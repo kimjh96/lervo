@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   documentFreshnessAutoApplicableHunks,
+  documentFreshnessProposedCandidate,
   documentFreshnessUserOwnedChange,
 } from "../src/document-freshness-candidate-state.js";
 import type {
@@ -296,6 +297,19 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
     );
   });
 
+  it("proposes a user-owned hunk only after its agreement where its bytes are proposed", () => {
+    const proposed = { ...candidate([userStatement]), userOwnedBytes: "proposed" as const };
+    expect(documentFreshnessUserOwnedChange(proposed)).toBe(false);
+    expect(
+      documentFreshnessAutoApplicableHunks({ ...proposed, crossCheck: "unavailable" }),
+    ).toEqual([]);
+    expect(
+      documentFreshnessAutoApplicableHunks({ ...proposed, crossCheck: "agreement" }).map(
+        (item) => item.hunkId,
+      ),
+    ).toEqual([userStatement.hunkId]);
+  });
+
   it("needs two independent agreements for a Lervo-managed safety hunk", () => {
     for (const required of [hunk({ changeClass: "safety_or_policy" })]) {
       const first = settleDocumentFreshnessCrossCheck(candidate([required]), {
@@ -374,6 +388,46 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
     expect(documentFreshnessCrossCheckRetryAt(settled)?.getTime()).toBe(settledAt + 3_600_000);
     const retried = { ...settled, crossCheckReview: { ...settled.crossCheckReview!, retries: 6 } };
     expect(documentFreshnessCrossCheckRetryAt(retried)?.getTime()).toBe(settledAt + 86_400_000);
+  });
+
+  it("keeps doubling the wait of a call that was charged, to sixteen days (ADR-0914)", () => {
+    const failed = settleDocumentFreshnessCrossCheck(candidate([managed]), {
+      ...reviewer,
+      tokensObserved: 28_500,
+      status: "unavailable",
+      reason: "cross_check_provider_failed",
+    });
+    const waitAfter = (retries: number) =>
+      documentFreshnessCrossCheckRetryAt({
+        ...failed,
+        crossCheckReview: { ...failed.crossCheckReview!, retries },
+      })!.getTime() - Date.parse(reviewer.settledAt);
+    const hour = 3_600_000;
+    expect([0, 4, 5, 8, 9, 20].map((retries) => waitAfter(retries) / hour)).toEqual([
+      1, 16, 32, 256, 384, 384,
+    ]);
+  });
+
+  it("sums what unanswered calls were charged, apart from answered rounds (ADR-0914)", () => {
+    const failure = {
+      ...reviewer,
+      status: "unavailable",
+      reason: "cross_check_provider_failed",
+    } as const;
+    const first = settleDocumentFreshnessCrossCheck(candidate([managed]), {
+      ...failure,
+      tokensObserved: 28_500,
+    });
+    const second = settleDocumentFreshnessCrossCheck(first, { ...failure, tokensObserved: 700 });
+    expect(second.crossCheckUnansweredTokens).toBe(29_200);
+    expect(second.tokensObserved).toBe(candidate([managed]).tokensObserved + 29_200);
+    const answered = settleDocumentFreshnessCrossCheck(second, {
+      ...reviewer,
+      tokensObserved: 9_000,
+      status: "verdicts",
+      verdicts: [{ hunkId: managed.hunkId, verdict: "agree", reason: "Follows." }],
+    });
+    expect(answered).toMatchObject({ state: "verified", crossCheckUnansweredTokens: 29_200 });
   });
 
   it("rejects an over-budget cross-check instead of holding it", () => {
@@ -593,5 +647,41 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
         observed: new Set(),
       }),
     ).toEqual([]);
+  });
+});
+
+describe("a candidate reopened in a knowledge store view (ADR-0909)", () => {
+  const suggested = { ...candidate([userStatement]), state: "suggested" as const };
+
+  it("reopens a suggestion by its checks, whether or not its bytes were already proposed", () => {
+    for (const stored of [suggested, { ...suggested, userOwnedBytes: "proposed" as const }]) {
+      expect(documentFreshnessProposedCandidate(stored)).toMatchObject({
+        userOwnedBytes: "proposed",
+        state: "verified_pending_cross_check",
+      });
+      expect(
+        documentFreshnessProposedCandidate({ ...stored, crossCheck: "agreement" }),
+      ).toMatchObject({ userOwnedBytes: "proposed", state: "verified" });
+    }
+  });
+
+  it("never reopens an archive as verified", () => {
+    expect(
+      documentFreshnessProposedCandidate({
+        ...suggested,
+        operation: "archive",
+        hunks: [],
+        archive: archivePlan,
+      }),
+    ).toMatchObject({ userOwnedBytes: "proposed", state: "verified_pending_cross_check" });
+  });
+
+  it("returns a proposed candidate that is not a suggestion unchanged", () => {
+    const verified = {
+      ...suggested,
+      state: "verified" as const,
+      userOwnedBytes: "proposed" as const,
+    };
+    expect(documentFreshnessProposedCandidate(verified)).toBe(verified);
   });
 });

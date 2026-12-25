@@ -10,6 +10,8 @@ import { ConversationImagesProvider } from "../src/features/conversation/view/Co
 import { shownSize } from "../src/features/conversation/view/MessageImages";
 import { ConversationItemView } from "../src/features/conversation/view/renderers";
 import { everyMessage } from "./every-message";
+import { ImageFailure, type Images } from "../src/ports/images";
+import { canvasImages } from "../src/platform/images";
 import { encodings, fittedSize, MAX_IMAGE_SIDE, MIN_IMAGE_SIDE } from "../src/platform/images/plan";
 
 const render = (item: ConversationItem) =>
@@ -107,5 +109,37 @@ describe("images in a message", () => {
     expect(cache.get("b")).toBeUndefined();
     expect(cache.get("a")).toBe("12345");
     expect(cache.get("c")).toBe("12345");
+  });
+});
+
+describe("the canvas images adapter", () => {
+  const drawn: Images = {
+    prepare: () => Promise.resolve({ mediaType: "image/png", data: "AA==", width: 1, height: 1 }),
+    prepareMark: () => Promise.resolve("AA=="),
+    thumbnail: () => Promise.resolve("data:image/png;base64,AA=="),
+  };
+
+  it("loads the drawing once for calls made while it loads", async () => {
+    let loads = 0;
+    const images = canvasImages(() => {
+      loads += 1;
+      return Promise.resolve(drawn);
+    });
+    const blob = new Blob([]);
+    await Promise.all([images.prepare(blob), images.prepareMark(blob), images.thumbnail(blob, 8)]);
+    await images.prepare(blob);
+    expect(loads).toBe(1);
+  });
+
+  it("rejects with an image failure that keeps the load's own, and loads again on the next call", async () => {
+    const failure = new Error("chunk did not load");
+    const results = [Promise.reject(failure), Promise.resolve(drawn)];
+    const images = canvasImages(
+      () => results.shift() ?? Promise.reject(new Error("no more loads")),
+    );
+    const rejected = await images.prepareMark(new Blob([])).catch((error: unknown) => error);
+    expect(rejected).toBeInstanceOf(ImageFailure);
+    expect(rejected).toMatchObject({ code: "image_drawing_unavailable", cause: failure });
+    await expect(images.prepareMark(new Blob([]))).resolves.toBe("AA==");
   });
 });

@@ -87,7 +87,7 @@ it("names the normalization roots a delegation excludes instead of an opaque aut
         ),
       ),
     },
-    stageData: { normalizationRejected: { "docs/specs/runtime.md": runtime } },
+    stageData: { canonicalOffset: 3, normalizationRejected: { "docs/specs/runtime.md": runtime } },
   } as unknown as KnowledgeConvergenceInput;
   const result = await generateNormalizationBatch(
     {

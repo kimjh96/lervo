@@ -1,8 +1,13 @@
 // ADR-0772 through the real hook path: a prompt and its `Stop` run through the CLI, and the
 // recorded stage observations name each `Stop` operation, or fold them for an older writer.
+import { mkdir, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+
 import type { ExecutionStagesObservedEventPayload } from "@lervo/schemas";
 import { terminalStopStageIds } from "@lervo/schemas";
 import { afterEach, expect, it } from "vitest";
+
+import { writeGoverningIndex } from "../src/turn-governance.js";
 
 import {
   removeTerminalHookRepositories,
@@ -15,14 +20,18 @@ afterEach(removeTerminalHookRepositories);
 
 const session = { session_id: "stage-path-session", turn_id: "turn-1" };
 
-/** Runs one prompt and its `Stop`, and returns each hook's stage observation. */
-async function promptAndStop(schema: number) {
+/**
+ * Runs one prompt and its `Stop`, and returns each hook's stage observation. `beforeStop` changes
+ * the repository between the two.
+ */
+async function promptAndStop(schema: number, beforeStop?: (root: string) => Promise<unknown>) {
   const root = await terminalHookRepository(schema);
   await terminalHook(root, {
     hook_event_name: "UserPromptSubmit",
     ...session,
     prompt: "Raise the password limit.",
   });
+  await beforeStop?.(root);
   await terminalHook(root, {
     hook_event_name: "Stop",
     ...session,
@@ -61,4 +70,19 @@ it("records the same Stop as catalog 2 below writer schema 25", async () => {
   expect(stop.payload.stageCatalogVersion).toBe(2);
   expect(stop.stageIds).toContain("lifecycle_inspection");
   for (const stageId of terminalStopStageIds) expect(stop.stageIds).not.toContain(stageId);
+}, 60_000);
+
+it("records the governance stage as failed when its record cannot be kept", async () => {
+  // A directory where the record's file belongs: the check can neither read nor write it.
+  const { stop } = await promptAndStop(25, async (root) => {
+    await writeGoverningIndex(root, { documents: ["AGENTS.md"], entries: {}, truncated: [] });
+    await writeFile(resolve(root, "login.ts"), "export const maximum = 128;\n");
+    await mkdir(resolve(root, ".lervo/state/turn-governance.json"), { recursive: true });
+  });
+  const failed = stop.payload.stages.filter((item) => item.outcome !== "completed");
+  expect(failed.map((item) => [item.stageId, item.outcome])).toEqual([
+    ["turn_governance", "failed"],
+    // A hook with a failed stage did not finish all its work, so its total says so too.
+    ["total", "failed"],
+  ]);
 }, 60_000);

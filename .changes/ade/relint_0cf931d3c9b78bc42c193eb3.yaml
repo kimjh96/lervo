@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_0cf931d3c9b78bc42c193eb3"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Reduced motion keeps a text field's color change and leaves every other stop to the motion tokens"

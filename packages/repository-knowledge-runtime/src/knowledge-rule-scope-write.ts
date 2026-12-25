@@ -46,7 +46,9 @@ export function knowledgeRuleScopeWrite(
     basedOn: rule.contentHash,
     reachScheme: 2 as const,
     mapScheme: 2 as const,
+    actionScheme: 2 as const,
     evidenceRefs: derived.evidenceRefs,
+    answeredBy: derived.answeredBy,
     inputsDigest: derived.inputsDigest,
     by: "lervo" as const,
     decidedAt: now.toISOString(),
@@ -88,6 +90,7 @@ function unchanged(current: StoredKnowledgeRuleProfile, write: KnowledgeRuleScop
     before.outcome === write.derivation.outcome &&
     before.reachScheme === write.derivation.reachScheme &&
     before.mapScheme === write.derivation.mapScheme &&
+    before.actionScheme === write.derivation.actionScheme &&
     before.reach === write.derivation.reach &&
     canonicalJson(languageGrounds(before)) === canonicalJson(languageGrounds(write.derivation)) &&
     canonicalJson(before.reasonIds) === canonicalJson(write.derivation.reasonIds) &&

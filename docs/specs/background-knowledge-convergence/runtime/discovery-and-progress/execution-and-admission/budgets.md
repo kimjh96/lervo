@@ -7,6 +7,7 @@ Execution bounds:
 - 16 attempts with backoff.
 - Eight documents and 1 MiB of source per delegated batch.
 - Eight provider calls.
+- 30 seconds of stage work per worker turn, counted from its first stage. Clearing the delivery of an ended obligation is not a stage ([ADR-0893](../../../../../decisions/knowledge/maintenance/admission/0893-spend-a-convergence-turn-only-on-stages-that-run.md)). The turn finishes its round: a spent budget or another waiting repository ends it only before a stage it already ran, so a turn can pass 30 seconds by the rest of one round. A waiting upgrade ends it between any two stages. `packages/repository-knowledge-runtime/src/worker.ts` hands the owner loop both questions ([ADR-0901](../../../../../decisions/knowledge/maintenance/admission/0901-give-way-before-a-convergence-turn-repeats-a-stage.md)).
 
 Before assigning normalization generation, read-only preflight narrows a miss-heavy ordered batch to the largest prefix whose worst-case calls fit the reviewed ceiling, reserving one call for independent review. A single document that cannot fit reports budget failure.
 

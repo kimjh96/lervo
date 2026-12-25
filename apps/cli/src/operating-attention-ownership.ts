@@ -15,7 +15,17 @@ import { hookStep } from "./hook-attention-step.js";
 import { instructionCaptureStep } from "./instruction-capture-attention.js";
 import { ownerStep } from "./operating-attention-owner-step.js";
 import { agentMemoryStepStep } from "./agent-memory-step-attention.js";
+import { knowledgeCycleSlotStep } from "./knowledge-cycle-slot.js";
+import { knowledgeObserverStep } from "./knowledge-observer-attention.js";
+import {
+  isKnowledgeStoreMoveItem,
+  knowledgeStoreMoveStep,
+} from "./knowledge-store-move-attention.js";
+import { knowledgeStopUnshownStep } from "./knowledge-stop-unshown-attention.js";
+import { turnSettlementStep } from "./turn-settlement-attention.js";
+import { detachedRunRecordStep } from "./detached-run-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
+import { launchRecordsStep } from "./launch-records-attention.js";
 import { workStep } from "./work-attention-items.js";
 
 const ATTENTION = "lervo application attention --json";
@@ -54,23 +64,24 @@ export function attributeOperatingAttention(
     case "document_freshness_blocked":
       ({ actor, waitingSince, recommendation, inspectCommand } = documentFreshnessStep(item));
       break;
-    case "document_freshness_applied":
-      actor = "resident freshness cycle";
-      inspectCommand = "lervo knowledge freshness status";
-      break;
     // ADR-0561: instruction capture never waits for the owner; each item is Lervo debt.
     case "durable_instruction_candidate":
     case "captured_decision":
+    case "cited_section_diverged":
     case "instruction_capture_blocked":
     case "terminal_texts_unread":
     case "owner_words_dropped":
+    case "owner_turns_too_long":
       ({ actor, waitingSince, recommendation, inspectCommand } = instructionCaptureStep(item));
       break;
     case "heavy_check_queue":
       ({ actor, waitingSince, recommendation, inspectCommand } = checkSlotStep(item));
       break;
     case "agent_memory_step_failed":
-      ({ actor, waitingSince, recommendation } = agentMemoryStepStep(item));
+    case "knowledge_observer_failed":
+    case "turn_settlement_failed":
+    case "detached_run_record_unreadable":
+      ({ actor, waitingSince, recommendation } = failedBackgroundStep(item));
       break;
     case "held_effect":
       ({ actor, waitingSince, recommendation, inspectCommand } = heldEffectStep(item));
@@ -113,6 +124,7 @@ export function attributeOperatingAttention(
       ({ actor, waitingSince, recommendation } = structuralConceptStep(item));
       break;
     case "git_index_lock_stale":
+    case "knowledge_save_kept":
     case "agent_memory_unattributed":
     case "workspace_worktree_foreign":
     case "cli_resident_stale":
@@ -121,19 +133,18 @@ export function attributeOperatingAttention(
     case "session_block_unchecked":
       ({ actor, consequence, waitingSince, recommendation, inspectCommand } = ownerStep(item));
       break;
+    case "document_freshness_applied":
+    case "knowledge_cycle_slot":
+    case "knowledge_cycle_slot_unreadable":
+    case "knowledge_stop_unshown":
+    case "knowledge_stop_unshown_unreadable":
     case "knowledge_convergence_continuity":
-      ({ actor, waitingSince, recommendation, inspectCommand } = continuityStep(item));
+    case "knowledge_publication":
+      ({ actor, waitingSince, recommendation, inspectCommand } = knowledgeResidentStep(item));
       break;
     case "knowledge_convergence_owner":
       ({ actor, consequence, waitingSince, recommendation, inspectCommand } =
         convergenceOwnerStep(item));
-      break;
-    // ADR-0708: publication is retired; this kind now carries held supersession and the
-    // ADR-0704 local base items, which the resident works through itself.
-    case "knowledge_publication":
-      actor = "knowledge resident";
-      waitingSince = item.firstObservedAt;
-      inspectCommand = "lervo knowledge convergence owner status";
       break;
     // ADR-0561: the coordinator backs up the losing side and prefers the configured one itself.
     case "repository_replica_divergence":
@@ -150,10 +161,15 @@ export function attributeOperatingAttention(
     case "conversation_cleanup_degraded":
       ({ actor, consequence, waitingSince, recommendation } = conversationCleanupStep(item));
       break;
+    // ADR-0869: Lervo reports what it took back; only an unlistable folder waits for the owner.
+    case "launch_records_set_aside":
+      ({ actor, consequence, waitingSince, recommendation } = launchRecordsStep(item));
+      break;
     // ADR-0700: what waits for the owner, and repositories where nobody is called.
     case "work_for_owner":
     case "work_records_unavailable":
     case "work_records_unmoved":
+    case "work_ledger_fold_unkept":
       ({ actor, consequence, waitingSince, recommendation, inspectCommand } = workStep(item));
       break;
     default: {
@@ -170,16 +186,85 @@ export function attributeOperatingAttention(
   );
 }
 
-/** ADR-0561: continuity renews within the installed policy limits; held continuity is Lervo debt. */
-function continuityStep(
-  item: Extract<OperatingAttentionItemV1, { kind: "knowledge_convergence_continuity" }>,
+/**
+ * A background step that failed, or whose failure record does not read, runs again on its own next
+ * run; nothing waits on anyone.
+ */
+function failedBackgroundStep(
+  item: Extract<
+    OperatingAttentionItemV1,
+    {
+      kind:
+        | "agent_memory_step_failed"
+        | "knowledge_observer_failed"
+        | "turn_settlement_failed"
+        | "detached_run_record_unreadable";
+    }
+  >,
 ) {
-  return {
-    actor: "knowledge resident",
-    waitingSince: item.observedAt,
-    recommendation: "Restore continuity within the installed policy limits",
-    inspectCommand: "lervo knowledge convergence doctor --json",
-  };
+  switch (item.kind) {
+    case "agent_memory_step_failed":
+      return agentMemoryStepStep(item);
+    case "knowledge_observer_failed":
+      return knowledgeObserverStep(item);
+    case "turn_settlement_failed":
+      return turnSettlementStep(item);
+    case "detached_run_record_unreadable":
+      return detachedRunRecordStep(item);
+  }
+}
+
+/** What the knowledge resident works through itself; nothing waits on the owner. */
+function knowledgeResidentStep(
+  item: Extract<
+    OperatingAttentionItemV1,
+    {
+      kind:
+        | "document_freshness_applied"
+        | "knowledge_cycle_slot"
+        | "knowledge_cycle_slot_unreadable"
+        | "knowledge_stop_unshown"
+        | "knowledge_stop_unshown_unreadable"
+        | "knowledge_convergence_continuity"
+        | "knowledge_publication";
+    }
+  >,
+) {
+  switch (item.kind) {
+    case "document_freshness_applied":
+      return {
+        actor: "resident freshness cycle",
+        waitingSince: null,
+        recommendation: "Recover within the existing delegation",
+        inspectCommand: "lervo knowledge freshness status",
+      };
+    case "knowledge_cycle_slot":
+    case "knowledge_cycle_slot_unreadable":
+      return knowledgeCycleSlotStep(item);
+    // ADR-0852 decision 7: a stop found after it ended.
+    case "knowledge_stop_unshown":
+    case "knowledge_stop_unshown_unreadable":
+      return { ...knowledgeStopUnshownStep(item), inspectCommand: ATTENTION };
+    // ADR-0561: continuity renews within the installed policy limits; held continuity is debt.
+    case "knowledge_convergence_continuity":
+      // ADR-0708: this wait ends only with the move, which the resident never makes.
+      if (isKnowledgeStoreMoveItem(item)) return knowledgeStoreMoveStep();
+      return {
+        actor: "knowledge resident",
+        waitingSince: item.observedAt,
+        recommendation: "Restore continuity within the installed policy limits",
+        inspectCommand: "lervo knowledge convergence doctor --json",
+      };
+    // ADR-0708: publication is retired; this kind now carries held supersession and the
+    // ADR-0704 local base items, which the resident works through itself.
+    case "knowledge_publication":
+      return {
+        actor: "knowledge resident",
+        waitingSince: item.firstObservedAt,
+        recommendation: "Recover within the existing delegation",
+        inspectCommand: "lervo knowledge convergence owner status",
+      };
+  }
 }
 
 /** The item with its attribution: the owner acts only when a consequence is the owner's. */
@@ -237,17 +322,36 @@ function waitedMilliseconds(waitingSince: string | null, now: Date): number | nu
   return Math.max(0, now.getTime() - since);
 }
 
+type HeldEffectItem = Extract<OperatingAttentionItemV1, { kind: "held_effect" }>;
+
+const HELD_EFFECT_ACTOR: Readonly<Record<HeldEffectItem["effect"], string>> = {
+  upgrade_knowledge: "repository upgrade",
+  upgrade_terminal_integration: "repository upgrade",
+  capability_install: "capability installer",
+  repository_hold: "repository upgrade",
+  provider_transcript_removal: "hosted session launch",
+};
+
+const HELD_EFFECT_INSPECT: Readonly<Record<HeldEffectItem["effect"], string>> = {
+  upgrade_knowledge: "lervo upgrade",
+  upgrade_terminal_integration: "lervo upgrade",
+  capability_install: "lervo capability list",
+  repository_hold: "lervo upgrade",
+  provider_transcript_removal: ATTENTION,
+};
+
 /** ADR-0561: a held foreground effect is Lervo debt retried by the next run, never owner work. */
-function heldEffectStep(item: Extract<OperatingAttentionItemV1, { kind: "held_effect" }>) {
+function heldEffectStep(item: HeldEffectItem) {
   return {
-    actor: item.effect === "capability_install" ? "capability installer" : "repository upgrade",
+    actor: HELD_EFFECT_ACTOR[item.effect],
     waitingSince: item.since,
     recommendation:
       item.reasonCode === "owner_hold" || item.reasonCode === "owner_restored"
         ? "Held by the owner; lervo repository release --root <repository> releases it"
-        : `Retry ${item.subject} once its plan or provider changes`,
-    inspectCommand:
-      item.effect === "capability_install" ? "lervo capability list" : "lervo upgrade",
+        : item.effect === "provider_transcript_removal"
+          ? `Retry removing ${item.subject} at the agent's next launch after its session rests`
+          : `Retry ${item.subject} once its plan or provider changes`,
+    inspectCommand: HELD_EFFECT_INSPECT[item.effect],
   };
 }
 

@@ -14,7 +14,8 @@
 // host hears it, so the order of a move's end and the next record never rests on the host's speed.
 // It fails too while working words show with a sweep that no longer runs, as a sweep that a clause
 // change cancelled, and while a fade or move a change started has ended and still holds the line at
-// the end of a scene.
+// the end of a scene, and while one scene's frames differ on a slow host, where real time passes
+// between them and the page's own work comes late.
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-status-line.mjs [--scene <name>] [--shots <directory>]
@@ -29,6 +30,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
+import { holdPageWork } from "./late-page-work.mjs";
 import { findingsOf, hollows, judge, wholeAt } from "./status-line-judge.mjs";
 
 const FRAME_MS = 16;
@@ -46,6 +48,36 @@ const PASSES = [
   { scheme: "dark", late: 0 },
   { scheme: "light", late: 3 },
 ];
+/**
+ * Scenes each pass plays once more as on a loaded runner, with real time passing between its frames
+ * and with what the timers queued coming only once the next frame's call has begun. It must read
+ * the very frames it read without either: the line's clock is the fake one. Before the clock owned
+ * the time of every motion that runs, a crossing that turns mid-way read 16 of its 102 frames up to
+ * 0.25 apart, and CI failed it on one run in three. `tones` changes the dot's state four times:
+ * before the dot's change waited for its start event, one frame read it back at its start, and CI
+ * failed it as `pop at dimmed@32` (pli_1e92b09a). Before the clock waited for what the timers
+ * queued, its breath stood a frame along on some runs (pli_faf07358).
+ */
+const STEADY = { scenes: new Set(["needs-mid-crossing", "tones"]), pauseMs: 40, within: 0.001 };
+
+/**
+ * The first place where `a` and `b` differ by more than STEADY.within, as `path a against b`, or
+ * undefined. The clock holds a motion at a rate of a millionth, not 0, so the time a frame takes to
+ * read moves it by about a millionth of its opacity (0.146190 against 0.146191); a frame real time
+ * moved differed by 0.254.
+ */
+function steadyApart(a, b, path) {
+  if (typeof a === "number" && typeof b === "number")
+    return Math.abs(a - b) <= STEADY.within ? undefined : `${path} ${a} against ${b}`;
+  if (a === null || b === null || typeof a !== "object" || typeof b !== "object")
+    return a === b ? undefined : `${path} ${JSON.stringify(a)} against ${JSON.stringify(b)}`;
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const key of keys) {
+    const apart = steadyApart(a[key], b[key], `${path}.${key}`);
+    if (apart !== undefined) return apart;
+  }
+  return undefined;
+}
 
 const { values: options } = parseArgs({
   options: { scene: { type: "string" }, shots: { type: "string" } },
@@ -60,16 +92,24 @@ const shots = options.shots === undefined ? null : resolve(options.shots);
  * Plays one scene on a page and returns its frames, each at its time from the first change, from
  * the frame before it. The cleared line and the scene's first records settle in steps of four
  * frames, since nothing reads them; each watched frame then costs one move of the fake clock and
- * one call to the page.
+ * one call to the page. A `slow` play has real time between its frames, and what the timers queue
+ * comes only once the next call has begun.
  */
-async function play(page, name, scene, pass) {
+async function play(page, name, scene, pass, slow = false) {
   let now = 0;
   const settle = async (ms) => {
     for (let t = 0; t < ms; t += SETTLE_STEP_MS) {
       const span = Math.min(SETTLE_STEP_MS, ms - t);
       await page.clock.runFor(span);
       now += span;
-      await page.evaluate((at) => globalThis.__line.tick(at), now);
+      await page.evaluate(
+        async ([at, late]) => {
+          globalThis.__lateWork.release();
+          await globalThis.__line.tick(at);
+          if (late) globalThis.__lateWork.hold();
+        },
+        [now, slow],
+      );
     }
   };
   await page.evaluate(() => globalThis.__line.clear());
@@ -84,8 +124,13 @@ async function play(page, name, scene, pass) {
     const due = [];
     for (; next < scene.steps.length && scene.steps[next] <= t; next += 1) due.push(next);
     const read = await page.evaluate(
-      ([shown, steps, at, moved]) => globalThis.__line.frame(shown, steps, at, moved),
-      [name, due, now, t > -FRAME_MS],
+      async ([shown, steps, at, moved, late]) => {
+        globalThis.__lateWork.release();
+        const shows = await globalThis.__line.frame(shown, steps, at, moved);
+        if (late) globalThis.__lateWork.hold();
+        return shows;
+      },
+      [name, due, now, t > -FRAME_MS, slow],
     );
     frames.push({ t, ...read });
     if (shots !== null) {
@@ -99,8 +144,10 @@ async function play(page, name, scene, pass) {
       });
     }
     await page.clock.runFor(FRAME_MS);
+    if (slow) await new Promise((done) => setTimeout(done, STEADY.pauseMs));
     now += FRAME_MS;
   }
+  await page.evaluate(() => globalThis.__lateWork.release());
   return frames;
 }
 
@@ -122,6 +169,7 @@ try {
       const errors = [];
       page.on("pageerror", (error) => errors.push(String(error)));
       try {
+        await page.addInitScript(holdPageWork);
         await page.clock.install({ time: 0 });
         await openServed(page, site);
         await page.waitForFunction(() => globalThis.__line !== undefined);
@@ -148,6 +196,18 @@ try {
             findings.push(
               `whole at ${whole.join(", ")}: ${scene.fleeting} showed though the line turned back from it`,
             );
+          if (STEADY.scenes.has(name)) {
+            const slow = await play(page, name, scene, `${pass}-slow`, true);
+            // Each frame that differs names the first value that differs, read as usual and slow.
+            const apart = frames.flatMap((frame, at) => {
+              const differs = steadyApart(frame, slow[at], "");
+              return differs === undefined ? [] : [`${frame.t}${differs}`];
+            });
+            if (apart.length > 0)
+              findings.push(
+                `steady: ${apart.length} of ${frames.length} frames differ on a slow host, at ${apart.join("; ")}`,
+              );
+          }
           played += 1;
           failures += findings.length === 0 ? 0 : 1;
           process.stdout.write(

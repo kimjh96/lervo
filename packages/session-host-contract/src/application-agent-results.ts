@@ -45,6 +45,7 @@ export const agentRoleResolutionSchema = {
       enum: [
         "role_not_found",
         "role_profile_invalid",
+        "evaluation_bundle_invalid",
         "role_contract_stale",
         "capability_binding_stale",
       ],

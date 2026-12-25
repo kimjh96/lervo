@@ -1,0 +1,622 @@
+{
+  "connection.notice.attention.agent_memory_unattributed.detail": [
+    {
+      "type": 0,
+      "value": "If your account cannot open "
+    },
+    {
+      "type": 8,
+      "value": "mono",
+      "children": [
+        {
+          "type": 1,
+          "value": "path"
+        }
+      ]
+    },
+    {
+      "type": 0,
+      "value": ", make it readable. If it is damaged, start a conversation: Lervo keeps the damaged file and goes on from what still reads ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "connection.notice.attention.cli_resident_stale.detail": [
+    {
+      "type": 0,
+      "value": "Run "
+    },
+    {
+      "type": 8,
+      "value": "mono",
+      "children": [
+        {
+          "type": 1,
+          "value": "command"
+        }
+      ]
+    },
+    {
+      "type": 0,
+      "value": " to restart "
+    },
+    {
+      "type": 8,
+      "value": "mono",
+      "children": [
+        {
+          "type": 1,
+          "value": "name"
+        }
+      ]
+    },
+    {
+      "type": 0,
+      "value": " ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "connection.notice.attention.cli_resident_stale.terminal.detail": [
+    {
+      "type": 0,
+      "value": "Stop "
+    },
+    {
+      "type": 8,
+      "value": "mono",
+      "children": [
+        {
+          "type": 1,
+          "value": "name"
+        }
+      ]
+    },
+    {
+      "type": 0,
+      "value": " with Ctrl-C in its terminal, then run "
+    },
+    {
+      "type": 8,
+      "value": "mono",
+      "children": [
+        {
+          "type": 1,
+          "value": "command"
+        }
+      ]
+    },
+    {
+      "type": 0,
+      "value": " again ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "connection.notice.attention.conversation_cleanup_degraded.detail": [
+    {
+      "type": 0,
+      "value": "Move "
+    },
+    {
+      "type": 8,
+      "value": "mono",
+      "children": [
+        {
+          "type": 1,
+          "value": "path"
+        }
+      ]
+    },
+    {
+      "type": 0,
+      "value": " aside, but keep it: it can bring closed conversations back ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "connection.notice.attention.git_index_lock_stale.detail": [
+    {
+      "type": 0,
+      "value": "Lervo sees no program using the lock, but one it cannot see may. Close every editor, container, and computer that uses this repository, then delete "
+    },
+    {
+      "type": 8,
+      "value": "mono",
+      "children": [
+        {
+          "type": 1,
+          "value": "path"
+        }
+      ]
+    },
+    {
+      "type": 0,
+      "value": " ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "connection.notice.attention.knowledge_convergence_owner.detail": [
+    {
+      "type": 0,
+      "value": "Lervo saves no knowledge until you delete "
+    },
+    {
+      "type": 8,
+      "value": "mono",
+      "children": [
+        {
+          "type": 1,
+          "value": "path"
+        }
+      ]
+    },
+    {
+      "type": 0,
+      "value": " ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "connection.notice.attention.knowledge_save_kept.detail": [
+    {
+      "type": 8,
+      "value": "mono",
+      "children": [
+        {
+          "type": 1,
+          "value": "name"
+        }
+      ]
+    },
+    {
+      "type": 0,
+      "value": " was saved twice while Lervo was writing it, and the newer save is in place. Compare it with "
+    },
+    {
+      "type": 8,
+      "value": "mono",
+      "children": [
+        {
+          "type": 1,
+          "value": "path"
+        }
+      ]
+    },
+    {
+      "type": 0,
+      "value": ", keep what you need, then delete the older file ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "connection.notice.attention.launch_records_set_aside.detail": [
+    {
+      "type": 0,
+      "value": "Make "
+    },
+    {
+      "type": 8,
+      "value": "mono",
+      "children": [
+        {
+          "type": 1,
+          "value": "path"
+        }
+      ]
+    },
+    {
+      "type": 0,
+      "value": " readable for your account ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "connection.notice.attention.other.detail": [
+    {
+      "type": 0,
+      "value": "Run "
+    },
+    {
+      "type": 8,
+      "value": "mono",
+      "children": [
+        {
+          "type": 0,
+          "value": "lervo application attention"
+        }
+      ]
+    },
+    {
+      "type": 0,
+      "value": " to see what to do ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "connection.notice.attention.repair.detail": [
+    {
+      "type": 0,
+      "value": "Repair "
+    },
+    {
+      "type": 8,
+      "value": "mono",
+      "children": [
+        {
+          "type": 1,
+          "value": "path"
+        }
+      ]
+    },
+    {
+      "type": 0,
+      "value": " or move it aside ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "connection.notice.attention.session_block_unsupported.detail": [
+    {
+      "type": 8,
+      "value": "mono",
+      "children": [
+        {
+          "type": 1,
+          "value": "name"
+        }
+      ]
+    },
+    {
+      "type": 0,
+      "value": " starts without Lervo's rules. Update it ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "connection.notice.attention.turn_judgments_unreadable.newer.detail": [
+    {
+      "type": 0,
+      "value": "A newer Lervo may have written "
+    },
+    {
+      "type": 8,
+      "value": "mono",
+      "children": [
+        {
+          "type": 1,
+          "value": "path"
+        }
+      ]
+    },
+    {
+      "type": 0,
+      "value": ". Run "
+    },
+    {
+      "type": 8,
+      "value": "mono",
+      "children": [
+        {
+          "type": 1,
+          "value": "command"
+        }
+      ]
+    },
+    {
+      "type": 0,
+      "value": " to update this one. If this stays, repair the file; do not move it aside ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "connection.notice.attention.work_ledger_fold_unkept.detail": [
+    {
+      "type": 0,
+      "value": "Let Lervo write the "
+    },
+    {
+      "type": 8,
+      "value": "mono",
+      "children": [
+        {
+          "type": 0,
+          "value": "work-ledger"
+        }
+      ]
+    },
+    {
+      "type": 0,
+      "value": " folder in its data folder ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "connection.notice.attention.work_records_unavailable.detail": [
+    {
+      "type": 0,
+      "value": "Agents start no work in "
+    },
+    {
+      "type": 8,
+      "value": "mono",
+      "children": [
+        {
+          "type": 1,
+          "value": "path"
+        }
+      ]
+    },
+    {
+      "type": 0,
+      "value": ". Ask an agent to look at it ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "connection.notice.attention.workspace_worktree_foreign.detail": [
+    {
+      "type": 0,
+      "value": "Git does not list "
+    },
+    {
+      "type": 8,
+      "value": "mono",
+      "children": [
+        {
+          "type": 1,
+          "value": "path"
+        }
+      ]
+    },
+    {
+      "type": 0,
+      "value": " as a worktree. Save what it holds, then move it away ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "connection.notice.attentionUnread.detail": [
+    {
+      "type": 0,
+      "value": "Whether something needs you is not known. Lervo checks again on its own ("
+    },
+    {
+      "type": 1,
+      "value": "codes"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "connection.notice.hubUnreachable.detail": [
+    {
+      "type": 0,
+      "value": "Last heard at "
+    },
+    {
+      "type": 1,
+      "value": "since"
+    },
+    {
+      "type": 0,
+      "value": ". Showing that state; new rules wait."
+    }
+  ],
+  "connection.notice.knowledgeEmpty.detail": [
+    {
+      "type": 0,
+      "value": "Run "
+    },
+    {
+      "type": 8,
+      "value": "code",
+      "children": [
+        {
+          "type": 0,
+          "value": "lervo knowledge store export"
+        }
+      ]
+    },
+    {
+      "type": 0,
+      "value": " on a host that has it, then "
+    },
+    {
+      "type": 8,
+      "value": "code",
+      "children": [
+        {
+          "type": 0,
+          "value": "lervo knowledge store import"
+        }
+      ]
+    },
+    {
+      "type": 0,
+      "value": " here."
+    }
+  ],
+  "connection.notice.restartFailed.detail": [
+    {
+      "type": 0,
+      "value": "Nothing stopped ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "connection.notice.startFailed.core": [
+    {
+      "type": 0,
+      "value": "Waiting work cannot start until Lervo starts ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "connection.notice.startFailed.detail": [
+    {
+      "type": 0,
+      "value": "The session host did not start ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "connection.notice.updated.keepsWorking": [
+    {
+      "type": 0,
+      "value": "Working agents keep working."
+    }
+  ],
+  "connection.notice.updated.nothingStops": [
+    {
+      "type": 0,
+      "value": "No agent is working now, so nothing stops. Conversations continue."
+    }
+  ],
+  "connection.notice.updated.turnsStop": [
+    {
+      "type": 6,
+      "value": "count",
+      "options": {
+        "one": {
+          "value": [
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " working agent's turn stops."
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " working agents' turns stop."
+            }
+          ]
+        }
+      },
+      "offset": 0,
+      "pluralType": "cardinal"
+    },
+    {
+      "type": 0,
+      "value": " Conversations continue."
+    }
+  ]
+}

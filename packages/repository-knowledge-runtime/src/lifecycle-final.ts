@@ -1,6 +1,7 @@
 import { scanCompleteConfiguredRepositoryKnowledge } from "@lervo/repository-knowledge";
 import { resolveConvergenceCandidates } from "./candidate-resolution.js";
-import { convergenceManagedKnowledgePath } from "./managed-knowledge-scope.js";
+import { lifecycleWriteScope } from "./convergence-write-scope.js";
+import { lifecyclePlannedWrites, missingConvergencePaths } from "./lifecycle-plan-scope.js";
 import { convergenceOperationEffects } from "./effect-source-fence.js";
 import {
   classifyConvergenceAssets,
@@ -15,19 +16,23 @@ import {
   type ParkedConvergenceSource,
 } from "./convergence-parking.js";
 import {
-  lifecyclePlanParked,
   lifecyclePlanRejection,
   parkedLifecycleCurrencyReasons,
   parkLifecyclePlan,
 } from "./lifecycle-plan-parking.js";
 import { commitSettledOutputsAtBoundary } from "./settled-output-boundary.js";
-import { convergenceAssessmentSources } from "./assessment-scope.js";
+import { canonicalCoverageComplete, type CanonicalCoverage } from "./canonical-coverage.js";
+import { reopenRefusedDocuments } from "./normalization-readmission.js";
+import { nextLifecyclePlan } from "./lifecycle-next-plan.js";
+import {
+  canonicalCursor,
+  convergenceAssessmentSources,
+  obligationCapturedSources,
+} from "./assessment-scope.js";
 import {
   canonicalJson,
   sha256,
-  createKnowledgeMigrationPlan,
   applyKnowledgeMigrationPlan,
-  createKnowledgeInstructionBridgePlan,
   applyKnowledgeInstructionBridgePlan,
   inspectConfiguredDocumentNormalization,
   inspectRepositoryKnowledgeCurrency,
@@ -40,7 +45,6 @@ import { reviewLifecyclePlan } from "./lifecycle-plan-review.js";
 import { completeConvergenceStage, waitingConvergenceStage } from "./stage-receipt.js";
 import { recordConvergenceMaterialization } from "./materialization-event.js";
 import { verifyConvergenceEffect } from "./stage-verification.js";
-import { pathWithinConvergenceRoots } from "./delegation.js";
 import {
   applyLifecycleEffect,
   parkedForUserOwnedContent,
@@ -75,29 +79,14 @@ export async function verifyConvergenceLifecycle(
       stageData: { canonicalRejection: null },
       proof: { status: "retained_rejection_isolated" },
     });
+  const reopened = await reopenRefusedDocuments(context, state);
+  if (reopened !== null) return reopened;
   const candidates = await resolveConvergenceCandidates(context, state, assertLease);
   if (candidates !== null) return candidates;
   // Publication and instruction bridges bind HEAD, so they are planned only after this commit.
   const committed = await commitSettledOutputsAtBoundary(context, state, "lifecycle_verification");
   if (committed !== null) return committed;
-  const bridge = await createKnowledgeInstructionBridgePlan({
-    repositoryRoot: root,
-    provider: "claude",
-  });
-  const migration = await createKnowledgeMigrationPlan({ repositoryRoot: root, mode: "migrate" });
-  // ADR-0485: a parked exact bridge plan yields to the remaining lifecycle work.
-  const parkedPlans = mergeParkedSources(
-    await carriedParkedSources(context.storage, state),
-    obligationParkedSources(state),
-  );
-  const bridgePending =
-    bridge.status !== "current" &&
-    !lifecyclePlanParked(parkedPlans, "instruction_bridge", sha256(canonicalJson(bridge)));
-  const plan = bridgePending
-    ? bridge
-    : migration.operations.some((operation) => operation.action !== "unchanged")
-      ? migration
-      : null;
+  const plan = await nextLifecyclePlan(context, state);
   if (plan) {
     const bridgePlan = "profile" in plan;
     const paths = plan.operations
@@ -146,6 +135,7 @@ export async function verifyConvergenceLifecycle(
           })
         : null;
     if (parkedUserOwned !== null) return parkedUserOwned;
+    const writeScope = await lifecycleWriteScope({ repositoryRoot: root, plan, paths, reviewed });
     return withConvergenceAssignment({
       storage: context.storage,
       provider: context.provider,
@@ -153,24 +143,20 @@ export async function verifyConvergenceLifecycle(
       role: "writer",
       state,
       paths,
-      writeScope: reviewed ? "reviewed_plan" : "delegation_roots",
+      writeScope,
       assertLease,
       run: async (authority) => {
         if (
-          (!reviewed &&
-            paths.some(
-              (path) =>
-                !convergenceManagedKnowledgePath(path) &&
-                !pathWithinConvergenceRoots(path, [
-                  ...authority.delegation.canonicalRoots,
-                  ...authority.delegation.normalizationRoots,
-                ]),
-            )) ||
+          (writeScope === "delegation_roots" &&
+            missingConvergencePaths(paths, [
+              ...authority.delegation.canonicalRoots,
+              ...authority.delegation.normalizationRoots,
+            ]).length > 0) ||
           approval?.reviewerAgentId === authority.agent.agentId
         )
           throw new KnowledgeConvergenceRuntimeError("knowledge_authority_unavailable");
-        // ADR-0561 and ADR-0610: every effect applies only when it can land as its own commit on
-        // the base branch over clean user files.
+        // ADR-0561 and ADR-0708: in a convergence view an effect applies without a commit, unless
+        // the owner holds the repository; anywhere else the base-branch rule of ADR-0610 holds it.
         const hold = await knowledgeEffectPreflight(root, paths, { generated: approval === null });
         if (hold !== null)
           return waitForLifecycleEffect({ context, state, planId: plan.planId, hold });
@@ -214,7 +200,7 @@ export async function verifyConvergenceLifecycle(
             : await applyKnowledgeMigrationPlan(plan, new Date(), record);
         const { receipt, commit } = await applyLifecycleEffect({
           repositoryRoot: root,
-          paths,
+          writes: lifecyclePlannedWrites(plan),
           notice: bridgePlan
             ? lifecycleEffectNotice(plan, lifecycleCrossCheck(approval))
             : knowledgeMigrationNotice(plan.planId),
@@ -251,7 +237,7 @@ export async function verifyConvergenceLifecycle(
   const lint = await lintRepositoryKnowledge(root);
   const after = sources.current(state.baseline.policyHash);
   const expectedSources = convergenceAssessmentSources(state);
-  const offset = Number(state.stageData.canonicalOffset ?? 0);
+  const offset = canonicalCursor(state);
   if (before.snapshotHash !== after.snapshotHash)
     throw new KnowledgeConvergenceRuntimeError("source_bytes_changed");
   const pendingNormalization = (
@@ -264,24 +250,7 @@ export async function verifyConvergenceLifecycle(
     pendingNormalization,
     currency.reasons,
   );
-  const parkedCanonical = new Set(
-    parked.filter((item) => item.stage === "canonical").map((item) => item.path),
-  );
-  const coveredSources = expectedSources.filter((source) => !parkedCanonical.has(source.path));
-  const coverage =
-    (state.stageData.canonicalCoverage as
-      { path: string; contentHash: string; disposition: string }[] | undefined) ?? [];
-  const completeCoverage =
-    coverage.length === coveredSources.length &&
-    new Set(coverage.map((item) => item.path)).size === coveredSources.length &&
-    coveredSources.every((source) =>
-      coverage.some(
-        (item) =>
-          item.path === source.path &&
-          item.contentHash === source.contentHash &&
-          ["no_change", "covered", "candidate"].includes(item.disposition),
-      ),
-    );
+  const coverage = (state.stageData.canonicalCoverage as CanonicalCoverage[] | undefined) ?? [];
   // Pending normalization that consists only of parked documents is reported as parked.
   const parkedNormalization = new Set(
     parked.filter((item) => item.stage === "normalization").map((item) => item.path),
@@ -300,7 +269,7 @@ export async function verifyConvergenceLifecycle(
     lint.coverage !== "complete" ||
     !lint.valid ||
     offset !== expectedSources.length ||
-    !completeCoverage
+    !canonicalCoverageComplete(coverage, expectedSources, parked)
   )
     return waitingConvergenceStage({
       artifacts: context.storage.artifacts,
@@ -369,7 +338,9 @@ export async function verifyConvergenceLifecycle(
 }
 
 /**
- * Parked sources of this obligation and the latest earlier one, still bound to their exact bytes.
+ * Parked sources of this obligation and the latest earlier one, still bound to their exact bytes:
+ * a canonical one to the bytes its assessment binds, a normalization one to the present bytes this
+ * obligation's own writes left.
  * A parked normalization document counts only while it is still pending.
  */
 async function currentParkedSources(
@@ -379,8 +350,10 @@ async function currentParkedSources(
   pendingNormalization: readonly string[],
   currencyReasons: readonly string[],
 ): Promise<ParkedConvergenceSource[]> {
-  const hashes = new Map(state.baseline.sources.map((source) => [source.path, source.contentHash]));
-  const assessed = new Set(expectedSources.map((source) => source.path));
+  const assessed = new Map(expectedSources.map((source) => [source.path, source.contentHash]));
+  const captured = new Map(
+    obligationCapturedSources(state).map((source) => [source.path, source.contentHash]),
+  );
   const pending = new Set(pendingNormalization);
   return mergeParkedSources(
     await carriedParkedSources(context.storage, state),
@@ -391,7 +364,8 @@ async function currentParkedSources(
       ? [...parkedLifecycleCurrencyReasons([item])].some((reason) =>
           currencyReasons.includes(reason),
         )
-      : hashes.get(item.path) === item.contentHash &&
-        (item.stage === "canonical" ? assessed.has(item.path) : pending.has(item.path)),
+      : item.stage === "canonical"
+        ? assessed.get(item.path) === item.contentHash
+        : pending.has(item.path) && captured.get(item.path) === item.contentHash,
   );
 }

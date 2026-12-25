@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -85,10 +85,62 @@ it("judges every unchecked turn in one cycle while a turn runs, not one per cycl
   const { context, statuses } = await backlog();
   const wait = vi.fn(async () => {});
   const result = await drainOwnerRuleTurnRejudges(context, { ask: judge(), rules, wait });
-  expect(result).toEqual({ status: "idle", judgedTurns: 3, heldBack: 0 });
+  expect(result).toEqual({ status: "idle", judgedTurns: 3, heldBack: 0, unreadable: 0 });
   expect(await statuses()).toEqual(["judged", "judged", "judged"]);
   expect(wait).not.toHaveBeenCalled();
 });
+
+it("judges the turns after one whose words cannot be read, in the same cycle (ADR-0852)", async () => {
+  const { context, clock, statuses } = await backlog();
+  const root = context.storage.paths.repositoryRoot;
+  const [t1] = await readTurnJudgments(root, new Date(clock.now));
+  const gone = { path: resolve(root, "gone.jsonl"), start: 0, end: 10 };
+  await writeTurnJudgments(root, [{ ...t1!, transcript: gone }], { now: start, waitMs: 1_000 });
+  const ask = judge();
+  const drain = () => drainOwnerRuleTurnRejudges(context, { ask, rules, wait: vi.fn() });
+  // One attempt per cycle: the drain does not take the same turn again once it found it unreadable.
+  expect(await drain()).toEqual({ status: "idle", judgedTurns: 2, heldBack: 0, unreadable: 1 });
+  expect(ask).toHaveBeenCalledTimes(2);
+  expect(await statuses()).toEqual(["unchecked", "judged", "judged"]);
+  const attempts = async () =>
+    (await readTurnJudgments(root, new Date(clock.now))).find((entry) => entry.turnKey === "t1");
+  expect(await attempts()).toMatchObject({
+    reason: "transcript_unreadable",
+    residentAttempts: 1,
+  });
+  // The next cycle spends the second attempt, and after it the turn is not tried again.
+  expect(await drain()).toEqual({ status: "idle", judgedTurns: 0, heldBack: 0, unreadable: 1 });
+  expect(await attempts()).toMatchObject({ residentAttempts: 2 });
+  expect(await drain()).toEqual({ status: "idle", judgedTurns: 0, heldBack: 0, unreadable: 0 });
+});
+
+// A process run as root reads a file whatever its mode, so the failure cannot be made there.
+it.skipIf(process.getuid?.() === 0)(
+  "judges in a later cycle a turn whose read failed in a way that passed (ADR-0852)",
+  async () => {
+    const { context, clock, statuses } = await backlog();
+    const root = context.storage.paths.repositoryRoot;
+    const [t1] = await readTurnJudgments(root, new Date(clock.now));
+    const denied = { ...t1!.transcript!, path: resolve(root, "denied.jsonl") };
+    await writeFile(denied.path, await readFile(t1!.transcript!.path));
+    await writeTurnJudgments(root, [{ ...t1!, transcript: denied }], { now: start, waitMs: 1_000 });
+    await chmod(denied.path, 0o000);
+    const ask = judge();
+    const drain = () => drainOwnerRuleTurnRejudges(context, { ask, rules, wait: vi.fn() });
+    expect(await drain()).toEqual({ status: "idle", judgedTurns: 2, heldBack: 0, unreadable: 1 });
+    expect(
+      (await readTurnJudgments(root, new Date(clock.now))).find((entry) => entry.turnKey === "t1"),
+    ).toMatchObject({
+      status: "unchecked",
+      reason: "transcript_read_failed",
+      residentAttempts: 1,
+    });
+    await chmod(denied.path, 0o600);
+    clock.now += 10 * 60_000;
+    expect(await drain()).toEqual({ status: "idle", judgedTurns: 1, heldBack: 0, unreadable: 0 });
+    expect(await statuses()).toEqual(["judged", "judged", "judged"]);
+  },
+);
 
 it("asks again after a wait when another call holds the slot", async () => {
   const { context, clock, statuses } = await backlog();
@@ -97,7 +149,7 @@ it("asks again after a wait when another call holds the slot", async () => {
   });
   const ask = judge(["knowledge_foreground_yield", "knowledge_capacity_unavailable"]);
   const result = await drainOwnerRuleTurnRejudges(context, { ask, rules, wait });
-  expect(result).toEqual({ status: "idle", judgedTurns: 3, heldBack: 2 });
+  expect(result).toEqual({ status: "idle", judgedTurns: 3, heldBack: 2, unreadable: 0 });
   expect(wait).toHaveBeenCalledTimes(2);
   expect(wait).toHaveBeenCalledWith(TURN_REJUDGE_RETRY_MILLISECONDS, context.signal);
   expect(await statuses()).toEqual(["judged", "judged", "judged"]);
@@ -114,6 +166,7 @@ it("ends the cycle's judgment on a hold that does not pass, and names it", async
     hold: "knowledge_provider_paused",
     judgedTurns: 0,
     heldBack: 1,
+    unreadable: 0,
   });
   expect(ask).toHaveBeenCalledTimes(1);
   expect(wait).not.toHaveBeenCalled();
@@ -128,7 +181,13 @@ it("leaves the rest for the next cycle once its time is spent", async () => {
     return answer(entry, call);
   };
   const result = await drainOwnerRuleTurnRejudges(context, { ask, rules });
-  expect(result).toEqual({ status: "judged", turnKey: "t2", judgedTurns: 2, heldBack: 0 });
+  expect(result).toEqual({
+    status: "judged",
+    turnKey: "t2",
+    judgedTurns: 2,
+    heldBack: 0,
+    unreadable: 0,
+  });
   expect(await statuses()).toEqual(["judged", "judged", "unchecked"]);
 });
 

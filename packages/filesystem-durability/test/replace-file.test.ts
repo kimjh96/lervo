@@ -84,3 +84,15 @@ it.skipIf(process.platform === "win32")(
     expect(await readFile(path, "utf8")).toBe("new\n");
   },
 );
+
+it("replaces nothing when the file no longer holds what the content was derived from", async () => {
+  const root = await directory();
+  const path = resolve(root, "state.json");
+  expect(await replaceFile(path, "first\n", { expected: null })).toBe(true);
+  expect(await replaceFile(path, "second\n", { expected: null })).toBe(false);
+  expect(await replaceFile(path, "second\n", { expected: "other\n" })).toBe(false);
+  expect(await readFile(path, "utf8")).toBe("first\n");
+  expect(await readdir(root)).toEqual(["state.json"]);
+  expect(await replaceFile(path, "second\n", { expected: "first\n" })).toBe(true);
+  expect(await readFile(path, "utf8")).toBe("second\n");
+});

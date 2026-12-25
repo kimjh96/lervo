@@ -1,9 +1,10 @@
 import { constants } from "node:fs";
-import { lstat, mkdir, open, opendir, rename, rm } from "node:fs/promises";
+import { open, opendir, rename, rm } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 
 import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
+import { terminalIntegrationDirectory } from "./terminal-integration-directory.js";
 import {
   newTranscriptStart,
   validTranscriptPosition,
@@ -47,21 +48,16 @@ export interface OpenTerminalTurn {
    * no Stop hook ran. Markers written before it existed lack it.
    */
   executionRootDigest?: string;
-}
-
-async function markerDirectory(root: string, create: boolean): Promise<string> {
-  let directory = root;
-  for (const segment of [".lervo", "state", "terminal-integration", "open-turns"]) {
-    directory = resolve(directory, segment);
-    if (create)
-      await mkdir(directory, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
-        if (error.code !== "EEXIST") throw error;
-      });
-    const stats = await lstat(directory);
-    if (!stats.isDirectory() || stats.isSymbolicLink())
-      throw new Error("Unsafe open-turn directory.");
-  }
-  return directory;
+  /**
+   * The knowledge store's last event sequence at this prompt, which the turn's agent memory record
+   * keeps (pli_0411f564). Absent when the prompt could not read it.
+   */
+  knowledgeSeqAtPrompt?: number;
+  /**
+   * The digest the knowledge store keeps for the session, so a turn that ends without a Stop still
+   * records where its deliveries are (ADR-0898). Markers written before it existed lack it.
+   */
+  knowledgeSessionDigest?: string;
 }
 
 function isMarker(value: unknown): value is OpenTerminalTurn {
@@ -82,6 +78,9 @@ function isMarker(value: unknown): value is OpenTerminalTurn {
         item.transcriptAbsent.length <= 4096 &&
         !item.transcriptAbsent.includes("\0"))) &&
     (item.executionRootDigest === undefined || HASH.test(item.executionRootDigest)) &&
+    (item.knowledgeSeqAtPrompt === undefined ||
+      (Number.isSafeInteger(item.knowledgeSeqAtPrompt) && item.knowledgeSeqAtPrompt >= 0)) &&
+    (item.knowledgeSessionDigest === undefined || HASH.test(item.knowledgeSessionDigest)) &&
     Number.isFinite(Date.parse(item.openedAt))
   );
 }
@@ -99,7 +98,7 @@ async function readAllMarkers(
   now: Date,
 ): Promise<{ open: OpenTerminalTurn[]; expired: OpenTerminalTurn[] } | null> {
   try {
-    const directory = await markerDirectory(root, false);
+    const directory = await terminalIntegrationDirectory(root, "open-turns", false);
     const entries = await opendir(directory);
     const markers: OpenTerminalTurn[] = [];
     const expired: OpenTerminalTurn[] = [];
@@ -154,7 +153,7 @@ export async function removeOpenTerminalTurn(
       (item) => item.providerSessionDigest === providerSessionDigest,
     );
     if (current?.contextEventId !== contextEventId) return;
-    const directory = await markerDirectory(root, false);
+    const directory = await terminalIntegrationDirectory(root, "open-turns", false);
     await rm(resolve(directory, markerName(providerSessionDigest)), { force: true });
   } catch {
     // A marker that stays is hidden after its expiry and deleted after its retention.
@@ -173,7 +172,7 @@ export async function openTerminalTurn(root: string, marker: OpenTerminalTurn): 
   let temporary: string | undefined;
   try {
     if (!isMarker(marker)) return;
-    const directory = await markerDirectory(root, true);
+    const directory = await terminalIntegrationDirectory(root, "open-turns", true);
     await readMarkers(root, new Date(marker.openedAt));
     temporary = resolve(
       root,
@@ -283,7 +282,7 @@ export async function closeTerminalTurn(
     if (!EVENT.test(contextEventId) || !HASH.test(providerSessionDigest)) return;
     const current = await sessionOpenTerminalTurn(root, providerSessionDigest, now);
     if (current?.contextEventId !== contextEventId) return;
-    const directory = await markerDirectory(root, false);
+    const directory = await terminalIntegrationDirectory(root, "open-turns", false);
     await rm(resolve(directory, markerName(providerSessionDigest)), { force: true });
   } catch {
     // Unavailable marker storage means no binding, never a failed Stop.

@@ -1,8 +1,8 @@
 // ADR-0549: the Lervo commits a learned notice covers, read from Git alone, so every host that
 // pulls the owner host's commits reads the same ones.
-import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
+import { execFile } from "@lervo/bounded-process";
 import { LERVO_KNOWLEDGE_COMMIT_EMAIL } from "@lervo/repository-knowledge";
 
 const execute = promisify(execFile);

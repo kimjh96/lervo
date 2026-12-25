@@ -1,20 +1,36 @@
 // ADR-0738, "Each violation is recorded per agent and rule": the host-private record of turn
 // judgments. Every `Stop` of the host writes it, so each write holds the file's lock, reads it,
-// merges only the writer's own entries, and writes it back; a reader sees a `pending` entry whose
-// handler was ended as `unchecked` (`hook_ended`), and an entry left `unchecked` for a day, or
-// one whose words no judgment can read again, as `unjudged`. It keeps the newest 7 days, at most
-// 4,000 judgments, and only as many of the newest as a reader reads: at most 16 MiB as written.
+// merges only the writer's own entries, and writes it back; a reader sees each entry as time has
+// settled it (`owner-rule-turn-judgment-entry.ts`). It keeps the newest 7 days, at most 4,000
+// judgments, and only as many of the newest as a reader reads: at most 16 MiB as written.
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { chmod, lstat, mkdir, open, rename, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import {
-  canonicalJson,
-  type OwnerRuleTurnItemKind,
-  type OwnerRuleTurnResult,
-} from "@lervo/repository-knowledge";
 import { withSqliteFileLock } from "@lervo/sqlite-connection";
+
+import {
+  entryOf,
+  settledTurnJudgment,
+  type TurnJudgmentEntry,
+  unsettled,
+} from "./owner-rule-turn-judgment-entry.js";
+
+// The entry's contract moved to its own module; callers keep importing it from here.
+export {
+  settledTurnJudgment,
+  TURN_JUDGMENT_PARKED_LIMIT_MS,
+  TURN_JUDGMENT_PENDING_MS,
+  TURN_JUDGMENT_UNJUDGED_MS,
+  type TurnJudgmentAfterHold,
+  type TurnJudgmentEntry,
+  type TurnJudgmentSession,
+  type TurnJudgmentStatus,
+  type TurnJudgmentUncheckedReason,
+  type TurnJudgmentViolation,
+  turnJudgmentUnjudgedAt,
+} from "./owner-rule-turn-judgment-entry.js";
 
 export const TURN_JUDGMENT_STATE_ROOT = ".lervo/state/knowledge";
 const STATE_FILE = "turn-judgments.json";
@@ -23,155 +39,9 @@ const MAXIMUM_FILE_BYTES = 16 * 1024 * 1024;
 
 export const TURN_JUDGMENT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 export const MAXIMUM_TURN_JUDGMENTS = 4000;
-/** A `pending` entry older than this was left by a handler the provider ended. */
-export const TURN_JUDGMENT_PENDING_MS = 60_000;
-/** An entry still `unchecked` this long after its turn is never judged. */
-export const TURN_JUDGMENT_UNJUDGED_MS = 24 * 60 * 60 * 1000;
-
-export type TurnJudgmentStatus = "pending" | "judged" | "unchecked" | "unjudged";
-/**
- * Why a turn was not judged. `budget`: its `Stop` had under 8 seconds left. `hook_ended`: the
- * handler was ended while it judged. `record_unwritable`: the `pending` entry could not be written
- * in time, so no call was made. `call_failed`, `timeout`, `response_invalid`: a call failed, ran
- * out of time, or answered outside its contract. `check_unfinished`: the judgment finished, and
- * the check of a violation it named did not. `transcript_unreadable`, `rules_unreadable`, and
- * `work_unreadable`: what the judgment reads could not be read; the last is the agent's open work
- * records, which a promise in its last message is judged against (ADR-0747).
- */
-export type TurnJudgmentUncheckedReason =
-  | "budget"
-  | "hook_ended"
-  | "record_unwritable"
-  | "call_failed"
-  | "timeout"
-  | "response_invalid"
-  | "check_unfinished"
-  | "transcript_unreadable"
-  | "rules_unreadable"
-  | "work_unreadable";
-
-export interface TurnJudgmentViolation {
-  ruleId: string;
-  kind: OwnerRuleTurnItemKind;
-  index: number;
-  /** At most 300 characters, from the message or action it names. */
-  quote: string;
-  judgmentDigest: string;
-  checkDigest: string;
-}
-
-/** What the second `Stop` found in what a held turn wrote after its first `Stop`. */
-export interface TurnJudgmentAfterHold {
-  status: Exclude<TurnJudgmentStatus, "pending" | "unjudged">;
-  reason?: TurnJudgmentUncheckedReason;
-  violations: TurnJudgmentViolation[];
-  /**
-   * The turn key of a later turn of the session whose first `Stop` held for what this records,
-   * or for the entry's own violations no hold had reached: that turn's `afterHold` then says
-   * whether they were put right (ADR-0753).
-   */
-  heldBy?: string;
-  /** The holder's own: what its second `Stop` read, and when, for the resident (ADR-0764). */
-  transcript?: { path: string; start: number; end: number };
-  at?: string;
-  /** On an entry the hold named: the holding turn's key, judged again with it. */
-  by?: string;
-  /** The resident's unfinished judgments and its judgment calls, as on a turn's entry. */
-  residentAttempts?: number;
-  residentJudgeCalls?: number;
-}
-
-export interface TurnJudgmentEntry {
-  /** One turn of one session: the digest of its session and the start of its transcript range. */
-  turnKey: string;
-  /** When the turn first ended. */
-  at: string;
-  updatedAt: string;
-  agentId: string | null;
-  sessionDigest: string;
-  turnDigest: string;
-  /** The provider the agent ran on. */
-  provider: string;
-  /** The provider and model that judged the turn, once a call was made. */
-  judge: { provider: string; model: string | null } | null;
-  status: TurnJudgmentStatus;
-  reason?: TurnJudgmentUncheckedReason;
-  /** `turn` when the transcript gave the whole turn; `last_message` when only that was judged. */
-  basis?: "turn" | "last_message";
-  rules: { ruleId: string; contentHash: string; result: OwnerRuleTurnResult }[];
-  violations: TurnJudgmentViolation[];
-  /** Where the turn's words are, so a later judgment reads them again; null when unknown. */
-  transcript: { path: string; start: number; end: number } | null;
-  /** Judgments the knowledge resident attempted on this unchecked turn and could not finish. */
-  residentAttempts?: number;
-  /** Judgment calls the knowledge resident made for this turn, including those whose checks were held back. */
-  residentJudgeCalls?: number;
-  /** The first `Stop` kept the turn open once, for its own or an earlier turn's confirmed violations. */
-  held?: true;
-  /**
-   * An earlier turn's entry: the turn key of the later turn whose first `Stop` held for its
-   * violations. Its `afterHold` then says whether that turn put them right; what that turn wrote is
-   * counted on that turn's entry, never on this one (ADR-0744).
-   */
-  heldBy?: string;
-  afterHold?: TurnJudgmentAfterHold;
-}
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
-const STATUSES = new Set<unknown>(["pending", "judged", "unchecked", "unjudged"]);
-
-function entryOf(value: unknown): TurnJudgmentEntry | null {
-  if (
-    !isRecord(value) ||
-    typeof value.turnKey !== "string" ||
-    !Number.isFinite(Date.parse(String(value.at))) ||
-    !Number.isFinite(Date.parse(String(value.updatedAt))) ||
-    !STATUSES.has(value.status) ||
-    !Array.isArray(value.rules) ||
-    !Array.isArray(value.violations) ||
-    typeof value.sessionDigest !== "string"
-  )
-    return null;
-  return value as unknown as TurnJudgmentEntry;
-}
-
-/**
- * What `entry` reads as at `now`: an abandoned `pending` is unchecked, and an unchecked turn is
- * unjudged once a day old or when no transcript range names its words (ADR-0745). Such a turn
- * was judged from its last message alone, which is not kept, so no later judgment can read it.
- */
-export function settledTurnJudgment(entry: TurnJudgmentEntry, now: Date): TurnJudgmentEntry {
-  const age = now.getTime() - Date.parse(entry.updatedAt);
-  if (entry.status === "pending" && age > TURN_JUDGMENT_PENDING_MS)
-    entry = { ...entry, status: "unchecked", reason: "hook_ended" };
-  if (
-    entry.status === "unchecked" &&
-    (entry.transcript === null || now.getTime() - Date.parse(entry.at) > TURN_JUDGMENT_UNJUDGED_MS)
-  )
-    return { ...entry, status: "unjudged" };
-  return entry;
-}
-
-/**
- * What `entry` is under every settlement time alone makes: `settledTurnJudgment` only turns an
- * abandoned `pending` into `unchecked` (`hook_ended`) and an `unchecked` into `unjudged`, and no
- * writer writes either result itself, so two reads of one entry at different times agree here.
- */
-function unsettled(entry: TurnJudgmentEntry): string {
-  const open =
-    entry.status === "pending"
-      ? { ...entry, status: "unchecked" as const, reason: "hook_ended" as const }
-      : entry;
-  return canonicalJson(open.status === "unjudged" ? { ...open, status: "unchecked" } : open);
-}
-
-/** When an `unjudged` turn became so: when it ended if no transcript range names its words, else a day later. */
-export function turnJudgmentUnjudgedAt(entry: TurnJudgmentEntry): string {
-  return entry.transcript === null
-    ? entry.at
-    : new Date(Date.parse(entry.at) + TURN_JUDGMENT_UNJUDGED_MS).toISOString();
-}
 
 type BoundedFile =
   { status: "missing" } | { status: "unreadable" } | { status: "read"; text: string };
@@ -321,8 +191,8 @@ async function writeRecord(root: string, text: string): Promise<void> {
  * A writer reads an entry before its calls and writes after them, so `readAs` names the copies it
  * read: an entry whose turn key one of them has is written only while the record still holds
  * that copy, as time alone may have settled it since, and otherwise is dropped, so nothing
- * another writer recorded meanwhile is undone. With `only: "afterHold"`, each entry adds its
- * `afterHold` to the entry the record holds now, where that one has none, and nothing else of it
+ * another writer recorded meanwhile is undone. An entry without an `afterHold` keeps the one the
+ * record holds. With `only: "afterHold"`, each entry adds its `afterHold` to the entry the record holds now, where that one has none, and nothing else of it
  * is written: a second `Stop` read its named entries before its calls, and a judgment the
  * resident recorded meanwhile stays. The lock wait is at most `waitMs`; past it this throws the
  * lock's contention error, and nothing was written. `shape`, under the lock, gets the entries the
@@ -358,7 +228,14 @@ export async function writeTurnJudgments(
         const latest = held.get(entry.turnKey);
         const copy = read.get(entry.turnKey);
         if (copy !== undefined && (latest === undefined || unsettled(latest) !== copy)) continue;
-        if (options.only !== "afterHold") replaced.set(entry.turnKey, entry);
+        if (options.only !== "afterHold")
+          replaced.set(
+            entry.turnKey,
+            // The turn's second `Stop` may have recorded its stretch while the first one judged.
+            entry.afterHold === undefined && latest?.afterHold !== undefined
+              ? { ...entry, afterHold: latest.afterHold }
+              : entry,
+          );
         else if (latest !== undefined && latest.afterHold === undefined && entry.afterHold)
           replaced.set(entry.turnKey, {
             ...latest,

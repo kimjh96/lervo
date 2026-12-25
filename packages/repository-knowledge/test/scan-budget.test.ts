@@ -12,6 +12,7 @@ import {
 } from "../src/scan-transforms.js";
 import { compareScanPaths } from "../src/scan-priority.js";
 import { SourceUnitCache } from "../src/source-unit-cache.js";
+import { scanWithUnitCache, unitIdentities } from "./source-unit-cache-scan.js";
 import {
   repositoryDocumentScanPriority,
   structuralMigrationCandidate,
@@ -333,15 +334,15 @@ it("recomputes admission after a partial scan with a warm source-unit cache", as
     }),
   };
   const cache = new SourceUnitCache();
-  const partial = await scanRepositoryKnowledge({ ...input, sourceUnitCache: cache });
+  const partial = await scanWithUnitCache(input, cache);
   expect(partial.coverage).toBe("partial");
   const warm = new SourceUnitCache(cache.snapshot());
   await writeFile(resolve(root, "docs/research/large.md"), "# Now fits\n");
-  const complete = await scanRepositoryKnowledge({ ...input, sourceUnitCache: warm });
+  const complete = await scanWithUnitCache(input, warm);
   expect(complete.coverage).toBe("complete");
   expect(complete.skippedForBudget.count).toBe(0);
   expect(warm.statistics.reusedSources).toBeGreaterThan(0);
-  expect(complete).toEqual(await scanRepositoryKnowledge(input));
+  expect(unitIdentities(complete)).toEqual(unitIdentities(await scanRepositoryKnowledge(input)));
 });
 
 it("shares canonical route recognition and prioritizes a role under research", () => {

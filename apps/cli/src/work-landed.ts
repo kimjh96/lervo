@@ -1,11 +1,19 @@
 // What a result's merge commit landed, as Git says (pli_a5c467f2, pli_9d2c82ed). The rules decide
 // whether an approval counts; Git alone can say which commits a merge carries unchanged, so this
 // port reads it and passes only the answer, with the reason for every merge it would not count.
-import type { WorkLanded, WorkLedger } from "@lervo/repository-knowledge";
+import { reviewsOf, type WorkLanded, type WorkLedger } from "@lervo/repository-knowledge";
 
-import { GitRunError, runGit } from "./workspace-base-git.js";
+import type { RefAnswersAt } from "./work-default-branch-answers.js";
+import {
+  COMMIT_ID,
+  DEFAULT_BRANCH_REFS,
+  heldByDefaultBranch,
+  within,
+  type CallsAnswered,
+} from "./work-default-branch.js";
+import type { LandedJudgments, LandedJudgmentsAt } from "./work-landed-judgments.js";
+import { runGit } from "./workspace-base-git.js";
 
-const COMMIT = /^[a-f0-9]{40,64}$/u;
 /** The most merges of the target branch followed back from a landed head. */
 const MAXIMUM_MERGES = 32;
 /** How long Git may take to merge one commit again before the merge counts as unreadable. */
@@ -36,30 +44,51 @@ export interface LandedReading {
   readonly misses: ReadonlyMap<string, readonly LandedMiss[]>;
 }
 
+/** What one result commit lands of itself, as {@link landedOne} reads it. */
+interface LandedOne {
+  readonly merged: readonly string[];
+  readonly misses: readonly LandedMiss[];
+}
+
+/** How an approved commit lands with a result commit, as {@link landedBy} judges the pair. */
+type LandedPair = "rebased_copy" | "carrier" | "none";
+
+/** Judgments kept while the default branch's tips and history stay (pli_552afa3b). */
+export type LandedKept = LandedJudgments<LandedOne, LandedPair>;
+
+/**
+ * `value`, marking the judgment unanswered when it is null. A judgment that met a call Git did not
+ * answer still says what it found, as strictly as before, but it is not kept: the next look asks
+ * again.
+ */
+function answered<Value>(value: Value | null, judged: CallsAnswered): Value | null {
+  if (value === null) judged.all = false;
+  return value;
+}
+
 async function parentsOf(root: string, commit: string): Promise<string[] | null> {
   const line = await runGit(root, ["rev-list", "--parents", "-n", "1", commit]).catch(() => null);
   const [named, ...parents] = line?.trim().split(/\s+/u) ?? [];
   return named === commit ? parents : null;
 }
 
-/** Whether `older` is in the history of `newer`; null when Git could not tell. */
-async function within(root: string, older: string, newer: string): Promise<boolean | null> {
-  return runGit(root, ["merge-base", "--is-ancestor", older, newer]).then(
-    () => true,
-    (error: unknown) => (error instanceof GitRunError && error.code === 1 ? false : null),
-  );
-}
-
 /**
  * Why a two-parent merge is not Git's own merge of its parents; null when it is. `--remerge-diff`
  * (Git 2.36) merges the parents again and lists each file whose result differs.
  */
-async function remergeMiss(root: string, merge: string): Promise<LandedMissCode | null> {
-  const changed = await runGit(
-    root,
-    ["show", "--remerge-diff", "--format=", "--name-only", "--no-color", "--no-ext-diff", merge],
-    { timeout: REMERGE_TIMEOUT_MS },
-  ).catch(() => null);
+async function remergeMiss(
+  root: string,
+  merge: string,
+  judged: CallsAnswered,
+): Promise<LandedMissCode | null> {
+  const changed = answered(
+    await runGit(
+      root,
+      ["show", "--remerge-diff", "--format=", "--name-only", "--no-color", "--no-ext-diff", merge],
+      { timeout: REMERGE_TIMEOUT_MS },
+    ).catch(() => null),
+    judged,
+  );
   if (changed === null) return "merge_unreadable";
   return changed.trim() === "" ? null : "merge_resolved_by_hand";
 }
@@ -70,30 +99,27 @@ async function remergeMiss(root: string, merge: string): Promise<LandedMissCode 
  * its first parent unchanged, so an approval of that parent still holds. The walk stops at the
  * first commit of the branch's own, or at the first merge it cannot count, which it names.
  */
-async function landedOne(
-  root: string,
-  commit: string,
-): Promise<{ merged: string[]; misses: LandedMiss[] }> {
-  const parents = await parentsOf(root, commit);
+async function landedOne(root: string, commit: string, judged: CallsAnswered): Promise<LandedOne> {
+  const parents = answered(await parentsOf(root, commit), judged);
   if (parents === null || parents.length < 2) return { merged: [], misses: [] };
   const miss = (merge: string, code: LandedMissCode) => [{ merge, code }];
   const [target, ...heads] = parents as [string, ...string[]];
   if (heads.length > 1) return { merged: [], misses: miss(commit, "merge_octopus") };
-  const own = await remergeMiss(root, commit);
+  const own = await remergeMiss(root, commit, judged);
   if (own !== null) return { merged: [], misses: miss(commit, own) };
   const merged = [heads[0]!];
   for (let tip = heads[0]!; ;) {
     if (merged.length > MAXIMUM_MERGES)
       return { merged, misses: miss(tip, "merge_chain_too_long") };
-    const before = await parentsOf(root, tip);
+    const before = answered(await parentsOf(root, tip), judged);
     if (before === null) return { merged, misses: miss(tip, "merge_unreadable") };
     if (before.length < 2) return { merged, misses: [] };
     const [first, ...others] = before as [string, ...string[]];
     if (others.length > 1) return { merged, misses: miss(tip, "merge_octopus") };
-    const held = await within(root, others[0]!, target);
+    const held = answered(await within(root, others[0]!, target), judged);
     if (held === null) return { merged, misses: miss(tip, "merge_unreadable") };
     if (!held) return { merged, misses: miss(tip, "merge_brings_other_work") };
-    const code = await remergeMiss(root, tip);
+    const code = await remergeMiss(root, tip, judged);
     if (code !== null) return { merged, misses: miss(tip, code) };
     merged.push(first);
     tip = first;
@@ -123,50 +149,121 @@ async function changedLines(root: string, from: string, to: string): Promise<str
     .join("\n");
 }
 
-/**
- * Of the approved commits, those whose own change, from where they left the target, has exactly
- * the lines the merge adds to its first parent: a rebased copy that lands that change unaltered
- * (pli_2bf49ea0). On 2026-12-05 #1178 landed rebased copies of its approved head, and the approval
- * needed a second review record. One line more, fewer, or different, and it does not count.
- */
-async function rebasedCopies(
+/** The lines a two-parent merge adds to its first parent, the target it landed on. */
+interface MergeChange {
+  readonly target: string;
+  readonly lines: string;
+}
+
+/** The change a merge lands; null for a commit that is not a two-parent merge or changes nothing. */
+async function mergeChange(
   root: string,
   merge: string,
-  approved: readonly string[],
-): Promise<string[]> {
-  if (approved.length === 0) return [];
-  const parents = await parentsOf(root, merge);
-  if (parents === null || parents.length !== 2) return [];
+  judged: CallsAnswered,
+): Promise<MergeChange | null> {
+  const parents = answered(await parentsOf(root, merge), judged);
+  if (parents === null || parents.length !== 2) return null;
   const target = parents[0]!;
-  const landedChange = await changedLines(root, target, merge);
-  if (landedChange === null || landedChange === "") return [];
-  const copies: string[] = [];
-  for (const commit of approved) {
-    const base = await runGit(root, ["merge-base", commit, target]).catch(() => null);
-    if (base === null) continue;
-    if ((await changedLines(root, base.trim(), commit)) === landedChange) copies.push(commit);
-  }
-  return copies;
+  const lines = answered(await changedLines(root, target, merge), judged);
+  return lines === null || lines === "" ? null : { target, lines };
 }
 
 /**
- * Of the approved commits, those that carry `commit` in their history and that the default branch
- * holds: the result landed as part of them, so an approval of one covers it (pli_7b9dc1e7). On
- * 2026-12-08 #1514 landed 13126c77b, the approved child of the result f4b5c5bb0, and a look gave
- * the reviewer a review of 13126c77b..f4b5c5bb0. A later commit the default branch does not hold
- * covers nothing, since the result landed without it; a pair Git cannot read counts nothing.
+ * Whether the approved commit's own change, from where it left the target, has exactly the lines
+ * the merge adds to its first parent: a rebased copy that lands that change unaltered
+ * (pli_2bf49ea0). On 2026-12-05 #1178 landed rebased copies of its approved head, and the approval
+ * needed a second review record. One line more, fewer, or different, and it does not count.
  */
-async function landedCarriers(
+async function isRebasedCopy(
+  root: string,
+  change: MergeChange,
+  approved: string,
+  judged: CallsAnswered,
+): Promise<boolean> {
+  const base = answered(
+    await runGit(root, ["merge-base", approved, change.target]).catch(() => null),
+    judged,
+  );
+  if (base === null) return false;
+  return answered(await changedLines(root, base.trim(), approved), judged) === change.lines;
+}
+
+/**
+ * Whether the approved commit carries `commit` in its history and the default branch holds it: the
+ * result landed as part of it, so its approval covers the result (pli_7b9dc1e7). On 2026-12-08
+ * #1514 landed 13126c77b, the approved child of the result f4b5c5bb0, and a look gave the reviewer
+ * a review of 13126c77b..f4b5c5bb0. A later commit the default branch does not hold covers nothing,
+ * since the result landed without it; a pair Git cannot read counts nothing.
+ */
+async function isLandedCarrier(
+  root: string,
+  commit: string,
+  later: string,
+  at: RefAnswersAt | null,
+  judged: CallsAnswered,
+): Promise<boolean> {
+  if (answered(await within(root, commit, later), judged) !== true) return false;
+  return answered(await heldByDefaultBranch(root, later, at, judged), judged) === true;
+}
+
+/** The change a merge lands, read once for all approved commits and only when one is judged. */
+type ChangeOnce = () => Promise<{ readonly change: MergeChange | null; readonly all: boolean }>;
+
+async function landedPair(
+  root: string,
+  commit: string,
+  approved: string,
+  changeOf: ChangeOnce,
+  at: RefAnswersAt | null,
+  judged: CallsAnswered,
+): Promise<LandedPair> {
+  const { change, all } = await changeOf();
+  if (!all) judged.all = false;
+  if (change !== null && (await isRebasedCopy(root, change, approved, judged)))
+    return "rebased_copy";
+  return (await isLandedCarrier(root, commit, approved, at, judged)) ? "carrier" : "none";
+}
+
+/** What the commit lands of itself: kept, or judged and kept when every Git call answered. */
+async function judgedOne(
+  root: string,
+  commit: string,
+  kept: LandedJudgmentsAt<LandedOne, LandedPair> | null,
+): Promise<LandedOne> {
+  const known = kept?.one(commit);
+  if (known !== undefined) return known;
+  const judged = { all: true };
+  const read = await landedOne(root, commit, judged);
+  if (judged.all) kept?.keepOne(commit, read);
+  return read;
+}
+
+/** How each approved commit lands with the commit, kept or judged as {@link judgedOne} is. */
+async function judgedPairs(
   root: string,
   commit: string,
   approved: readonly string[],
-): Promise<string[]> {
-  const carriers: string[] = [];
-  for (const later of approved) {
-    if ((await within(root, commit, later)) !== true) continue;
-    if ((await onDefaultBranch(root, [later])).has(later)) carriers.push(later);
+  kept: LandedJudgmentsAt<LandedOne, LandedPair> | null,
+): Promise<Map<string, LandedPair>> {
+  const pairs = new Map<string, LandedPair>();
+  let change: ReturnType<ChangeOnce> | undefined;
+  const changeOf: ChangeOnce = () =>
+    (change ??= (async () => {
+      const judged = { all: true };
+      return { change: await mergeChange(root, commit, judged), all: judged.all };
+    })());
+  for (const other of approved) {
+    const known = kept?.pair(commit, other);
+    if (known !== undefined) {
+      pairs.set(other, known);
+      continue;
+    }
+    const judged = { all: true };
+    const pair = await landedPair(root, commit, other, changeOf, kept?.answers ?? null, judged);
+    if (judged.all) kept?.keepPair(commit, other, pair);
+    pairs.set(other, pair);
   }
-  return carriers;
+  return pairs;
 }
 
 /**
@@ -175,29 +272,34 @@ async function landedCarriers(
  * as a rebased copy of the same change counts too, and so does a later commit the default branch
  * holds that carries the commit. A commit Git cannot read lands nothing, so the rules stay as
  * strict as without it; a merge Git cannot merge again is never counted, and its miss says why
- * (rule_71ba2fb3).
+ * (rule_71ba2fb3). With `kept`, a judgment made while every Git call answered is not made again
+ * while the default branch's tips and history stay (pli_552afa3b).
  */
 export async function landedBy(
   root: string,
   commits: readonly (string | null)[],
   approved: readonly (string | null)[] = [],
+  kept?: LandedKept,
 ): Promise<LandedReading> {
   const landed = new Map<string, readonly string[]>();
   const misses = new Map<string, readonly LandedMiss[]>();
   const candidates = [...new Set(approved)].filter(
-    (commit): commit is string => commit !== null && COMMIT.test(commit),
+    (commit): commit is string => commit !== null && COMMIT_ID.test(commit),
   );
-  for (const commit of new Set(commits)) {
-    if (commit === null || !COMMIT.test(commit)) continue;
-    const read = await landedOne(root, commit);
+  const asked = [...new Set(commits)].filter(
+    (commit): commit is string => commit !== null && COMMIT_ID.test(commit),
+  );
+  const at =
+    kept === undefined || asked.length === 0 ? null : await kept.at(root, DEFAULT_BRANCH_REFS);
+  for (const commit of asked) {
+    const read = await judgedOne(root, commit, at);
     const others = candidates.filter((one) => one !== commit && !read.merged.includes(one));
-    const own = await rebasedCopies(root, commit, others);
-    const later = await landedCarriers(
-      root,
-      commit,
-      others.filter((one) => !own.includes(one)),
-    );
-    const merged = [...read.merged, ...own, ...later];
+    const pairs = await judgedPairs(root, commit, others, at);
+    const merged = [
+      ...read.merged,
+      ...others.filter((one) => pairs.get(one) === "rebased_copy"),
+      ...others.filter((one) => pairs.get(one) === "carrier"),
+    ];
     if (merged.length > 0) landed.set(commit, merged);
     if (read.misses.length > 0) misses.set(commit, read.misses);
   }
@@ -206,12 +308,10 @@ export async function landedBy(
 
 /** The commits the reviews of these records approved by name, which a rebased copy may land. */
 export function approvedCommitsOf(ledger: WorkLedger, itemIds: readonly string[]): string[] {
-  const reviewed = new Set(itemIds);
   const commits: string[] = [];
-  for (const review of ledger.records.values())
-    if (review.reviews !== null && reviewed.has(review.reviews))
-      for (const { verdict, commit } of review.verdicts)
-        if (verdict === "approve" && commit !== null) commits.push(commit);
+  for (const review of reviewsOf(ledger, ...itemIds))
+    for (const { verdict, commit } of review.verdicts)
+      if (verdict === "approve" && commit !== null) commits.push(commit);
   return commits;
 }
 
@@ -232,26 +332,10 @@ export function landedMissText(misses: readonly LandedMiss[]): string[] {
   );
 }
 
-/** The refs the default branch can mean: the local branch and the remote's copy as last fetched. */
-const DEFAULT_BRANCH_REFS = ["refs/heads/main", "refs/remotes/origin/main"] as const;
-
-/**
- * ADR-0737: which of these commits the default branch holds, locally or in the remote's copy as of
- * the last fetch. No fetch runs: a merge made on the forge is seen after some fetch. A commit Git
- * cannot read is not on it, so nothing closes or calls on a guess.
- */
-export async function onDefaultBranch(
-  root: string,
-  commits: readonly string[],
-): Promise<ReadonlySet<string>> {
-  const held = new Set<string>();
-  for (const commit of new Set(commits)) {
-    if (!COMMIT.test(commit)) continue;
-    for (const ref of DEFAULT_BRANCH_REFS)
-      if ((await within(root, commit, ref)) === true) {
-        held.add(commit);
-        break;
-      }
-  }
-  return held;
-}
+// The default branch's reading moved to its own module; its callers keep this path.
+export {
+  DEFAULT_BRANCH_REFS,
+  DEFAULT_TRACKING_REF,
+  type DefaultBranchReading,
+  onDefaultBranch,
+} from "./work-default-branch.js";

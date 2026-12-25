@@ -1,8 +1,8 @@
 import {
   answersQuestions,
   interruptsTurns,
-  reportsReceipts,
   reportsUsage,
+  resumesTurns,
   sendsImages,
   type HostedDecodedEvent,
   type HostedSentImage,
@@ -17,7 +17,7 @@ import type { CoreLinkHandlers } from "./core-link-handlers.js";
 import { lines } from "./core-link-lines.js";
 import { ListChangeLink } from "./core-link-list-change-link.js";
 import { PUSHED_AT_ONCE, TurnPushLink } from "./core-link-turn-push.js";
-import { answerWithin, DECODER_ROOM_WAIT_MS, TURN_END_WAIT_MS, within } from "./core-link-wait.js";
+import { DECODER_ROOM_WAIT_MS, within } from "./core-link-wait.js";
 import { failedResponse, startedResponse } from "./core-link-responses.js";
 import type { RoomDelivery } from "./room-delivery.js";
 import { CoreLinkWork, type SentIds } from "./core-link-work.js";
@@ -109,6 +109,8 @@ export class CoreLinkServer {
           this.handlers.openWorkspace(
             request.workspaceId as string,
             request.mode as "native" | "cli" | undefined,
+            request.carriesContinues === true,
+            request.claimedSessionDigests as string[] | undefined,
           ),
         );
         return;
@@ -135,7 +137,12 @@ export class CoreLinkServer {
         this.respond(request.id, () => this.work.stopped(request.sessionId as string));
         return;
       case "turns.ended":
-        this.respond(request.id, () => this.work.turnEnded(request.sessionId as string));
+        this.respond(request.id, () =>
+          this.work.turnEnded(request.sessionId as string, request.unread === true),
+        );
+        return;
+      case "turns.unwatch":
+        this.respond(request.id, async () => this.work.unwatch());
         return;
       case "session.exited":
         this.decoders.sessionExited(request.sessionId as string);
@@ -146,6 +153,16 @@ export class CoreLinkServer {
             request.sessionId as string,
             request.exitCode as number | null,
           ),
+        );
+        return;
+      case "session.command_outgrew":
+        this.respond(request.id, () =>
+          this.handlers.recordOutgrownCommand(request.sessionId as string, {
+            program: request.program as string,
+            bytes: request.bytes as number,
+            limitBytes: request.limitBytes as number,
+            ended: request.ended as boolean,
+          }),
         );
         return;
       default:
@@ -171,11 +188,12 @@ export class CoreLinkServer {
 
   private page(request: Request): void {
     const task = this.handlers
-      .readTranscript(
-        request.workspaceId as string,
-        request.offset as number,
-        request.limit as number,
-      )
+      .readTranscript(request.workspaceId as string, {
+        offset: request.offset as number,
+        limit: request.limit as number,
+        ...(typeof request.after === "string" ? { after: request.after } : {}),
+        ...(typeof request.sessionId === "string" ? { sessionId: request.sessionId } : {}),
+      })
       .then((page) =>
         transcriptPage(
           request,
@@ -268,7 +286,10 @@ export class CoreLinkServer {
         this.openedOnce(request, known);
         return;
       }
-      this.decoders.open(decoderId, this.handlers.createDecoder(request.provider as string));
+      const decoder = this.handlers.createDecoder(request.provider as string);
+      // The session host moved the decoder off a replaced core inside a turn (pli_394cf43f).
+      if (request.inTurn === true && resumesTurns(decoder)) decoder.resumeTurn();
+      this.decoders.open(decoderId, decoder);
       const known = typeof request.sessionId === "string" ? this.name(decoderId, request) : null;
       this.decoders.setReads(decoderId, reads);
       this.openedOnce(request, known);
@@ -357,8 +378,6 @@ export class CoreLinkServer {
       return;
     }
     const output = decoder.output(Buffer.from(request.data as string, "base64"));
-    // Nothing waits on what the provider repeats, and an unread list would only grow.
-    if (reportsReceipts(decoder)) decoder.takeReceived();
     const background = this.decoders.takeBackground(decoderId);
     const activity = this.decoders.takeActivity(decoderId);
     const session = this.decoders.sessionOf(decoderId);
@@ -376,7 +395,7 @@ export class CoreLinkServer {
     // A turn's end is answered once the records hold it, or at the bound (pli_809926fe). The work
     // link takes the output's ends before it answers, so a next output past the bound keeps order.
     if (due === null) answer([]);
-    else for (const task of answerWithin(due, TURN_END_WAIT_MS, answer)) this.wait(task);
+    else this.work.answerEnd(due, answer);
     // Usage leaves the decoder after the events are answered: to the queue for a named session,
     // and held, bounded, for one the session host has not named yet.
     if (!reportsUsage(decoder)) return;

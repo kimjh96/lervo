@@ -6,6 +6,8 @@ import {
   loadRepositoryKnowledgePolicy,
   DOCUMENT_FRESHNESS_ASSESSMENT_CONTRACT,
   documentFreshnessDependencyDigest,
+  documentFreshnessDependencyPaths,
+  MAXIMUM_FRESHNESS_DEPENDENCY_PATHS,
   type DocumentFreshnessFindingV1,
   type DocumentFreshnessDependencyWitness,
 } from "@lervo/repository-knowledge";
@@ -20,27 +22,39 @@ export async function captureFreshnessDependencies(input: {
   finding: DocumentFreshnessFindingV1;
   evidence: DocumentFreshnessDependencyWitness["evidence"];
 }): Promise<DocumentFreshnessDependencyWitness | null> {
-  const paths = [
-    ...new Set([
-      ...input.finding.connectedPathChanges.flatMap((change) => [
-        change.path,
-        ...(change.renamedTo === null ? [] : [change.renamedTo]),
-      ]),
-      ...input.finding.references.map((ref) => ref.target),
-      ...input.evidence.map((item) => item.path),
+  // What the judgment read: these stay bound to their exact Git objects.
+  const judged = new Set([
+    ...input.finding.connectedPathChanges.flatMap((change) => [
+      change.path,
+      ...(change.renamedTo === null ? [] : [change.renamedTo]),
     ]),
+    ...input.evidence.map((item) => item.path),
+  ]);
+  const paths = [
+    ...new Set([...judged, ...input.finding.references.map((ref) => ref.target)]),
   ].sort();
-  if (paths.length > 256 || paths.some((path) => !freshnessEvidencePathAllowed(path))) return null;
+  if (
+    paths.length > MAXIMUM_FRESHNESS_DEPENDENCY_PATHS ||
+    paths.some((path) => !freshnessEvidencePathAllowed(path))
+  )
+    return null;
   try {
     // ADR-0606: one Git process per batch of paths, not one per path.
     const found = await freshnessObjects(input.root, input.finding.currentRevision, paths);
-    const objects = paths.map((path) => ({ path, objectName: found.get(path)?.id ?? null }));
+    // ADR-0943: a directory that is only referred to depends on existing, not on its content.
+    const directories = paths.filter(
+      (path) => !judged.has(path) && found.get(path)?.kind === "tree",
+    );
+    const objects = paths
+      .filter((path) => !directories.includes(path))
+      .map((path) => ({ path, objectName: found.get(path)?.id ?? null }));
     return {
       schemaVersion: 1,
       policyHash: sha256(canonicalJson(await loadRepositoryKnowledgePolicy(input.root))),
       verificationContractHash: DOCUMENT_FRESHNESS_ASSESSMENT_CONTRACT,
       referenceDigest: sha256(canonicalJson(input.finding.references)),
       objects,
+      ...(directories.length === 0 ? {} : { directories }),
       evidence: input.evidence,
     };
   } catch {
@@ -58,17 +72,18 @@ export async function freshnessDependenciesCurrent(
       witness.schemaVersion !== 1 ||
       witness.verificationContractHash !== DOCUMENT_FRESHNESS_ASSESSMENT_CONTRACT ||
       witness.policyHash !== sha256(canonicalJson(await loadRepositoryKnowledgePolicy(root))) ||
-      witness.objects.length > 256 ||
-      witness.evidence.length > 256
+      documentFreshnessDependencyPaths(witness).length > MAXIMUM_FRESHNESS_DEPENDENCY_PATHS ||
+      witness.evidence.length > MAXIMUM_FRESHNESS_DEPENDENCY_PATHS
     )
       return false;
-    const found = await freshnessObjects(
-      root,
-      "HEAD",
-      witness.objects.map((object) => object.path),
-    );
+    const found = await freshnessObjects(root, "HEAD", documentFreshnessDependencyPaths(witness));
     for (const object of witness.objects)
       if ((found.get(object.path)?.id ?? null) !== (object.objectName ?? null)) return false;
+    for (const path of witness.directories ?? []) {
+      if (found.get(path)?.kind !== "tree") return false;
+      // A new file below it changes the status, so only its presence in the working tree counts.
+      if (!(await lstat(resolve(root, path))).isDirectory()) return false;
+    }
     if (
       witness.objects.length > 0 &&
       (await freshnessGit(root, [

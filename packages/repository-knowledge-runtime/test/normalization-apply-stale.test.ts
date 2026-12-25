@@ -30,6 +30,7 @@ vi.mock("../src/stage-receipt.js", () => ({
 vi.mock("../src/source-observation.js", () => ({
   convergenceSourceObservation: vi.fn(() => ({})),
 }));
+vi.mock("../src/convergence-path-hold.js", () => ({ convergenceHeldPaths: async () => [] }));
 vi.mock("../src/workforce.js", () => ({
   withConvergenceAssignment: vi.fn(async (input: { run(authority: unknown): unknown }) =>
     input.run({
@@ -67,10 +68,14 @@ type Settled = {
   dependency?: Record<string, unknown>;
 };
 
-async function apply(stageData: Record<string, unknown> = {}): Promise<Settled> {
+async function apply(
+  stageData: Record<string, unknown> = {},
+  assessmentSources: object[] = [],
+): Promise<Settled> {
   const state = {
     obligationId: "kconv_1",
     snapshotHash: "sha256:snapshot",
+    baseline: { sources: assessmentSources },
     stageData: {
       normalizationBatch: { batchId: "batch", candidateId: "knorm_old", paths: ["docs/a.md"] },
       normalizationAcceptedCandidateId: candidateId,
@@ -135,6 +140,33 @@ it("bounds a chain of distinct stale candidates (ADR-0604)", async () => {
   expect(second.stageData).toMatchObject({
     normalizationStaleCandidateId: candidateId,
     normalizationStaleRegenerations: 2,
+  });
+});
+
+it("leaves a repeated stale batch to the assessments still to come (ADR-0958)", async () => {
+  const unassessed = [{ path: "docs/z.md", contentHash: "sha256:z", kind: "text" }];
+  const repeated = {
+    normalizationStaleCandidateId: candidateId,
+    normalizationStaleRegenerations: 1,
+  };
+  const result = await apply(repeated, unassessed);
+  expect(result.waiting).toBeUndefined();
+  expect(result.nextStage).toBe("assessment");
+  expect(result.stageData).toEqual({
+    normalizationCursor: "docs/a.md",
+    normalizationBatch: null,
+    normalizationReview: null,
+    normalizationAcceptedCandidateId: null,
+    normalizationStaleCandidateId: null,
+    normalizationStaleRegenerations: 0,
+  });
+  expect(result.proof).toEqual({ status: "stale_candidate_left", candidateId });
+  // The first stale candidate is still generated again at once.
+  expect((await apply({}, unassessed)).nextStage).toBe("normalization_generation");
+  // Once the cursor passed every source, the same chain settles attention.
+  expect(await apply({ ...repeated, canonicalOffset: 1 }, unassessed)).toMatchObject({
+    waiting: true,
+    reason: NORMALIZATION_CANDIDATE_STALE_REPEATED,
   });
 });
 

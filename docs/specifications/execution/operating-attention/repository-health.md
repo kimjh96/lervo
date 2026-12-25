@@ -26,13 +26,32 @@ this path never recovers state. The existing compact
 
 The health reader reads at most 64 KiB, validates schema and repository revision,
 and checks per-source timestamps. It also reads the bounded resident heartbeat
-projection: at most 64 rows. A fresh heartbeat with the same recorded resident
-state preserves convergence through the resident's 15-minute reconcile ceiling;
-missing, stale, future or changed hosting yields unknown. This read proves
-hosting only and cannot renew the maintenance observation. No health read scans
+projection: at most 64 rows. A running resident preserves convergence through
+the resident's 15-minute reconcile ceiling when it is stopped (`attention`,
+`waiting` or `stopped`) exactly when the recorded resident was. `idle`, `running`
+and `busy` alternate every cycle, so a change among them keeps the measure.
+A resident that stopped or recovered since the projection, or missing, stale or
+future hosting, yields unknown ([ADR-0811](../../../decisions/execution/applications/0811-keep-convergence-while-the-resident-only-changes-activity.md)). This read proves
+hosting only and cannot renew the convergence observation. No health read scans
 events, invokes providers or lint, or repairs state.
 
-The whole projection and maintenance observations expire after 20 minutes.
+Only a running resident prepares the projection, and each preparation reads the
+convergence state again from the queue in the event store. A full cycle can wait
+for other repositories longer than its own observation is valid, and the queue
+stays readable meanwhile. The repeated read resumes from the last event it read,
+writes nothing, and keeps the debt counts and the scan time of the last full
+cycle, because only a cycle scans the repository.
+
+The observation time is when the resident last moved, not when it read the queue.
+Preparation runs on a timer, also while a cycle is stuck, so it proves only that
+the process runs. A cycle or continuity turn moves when it passes a boundary
+between its steps; a resident without work, or one that waits for the host's
+full-cycle admission, moves all the time. A stuck cycle, or a single step longer
+than 20 minutes, therefore makes convergence unknown with reason `source_stale`.
+A stopped resident prepares nothing, so its last projection expires. A queue that
+cannot be read leaves the last cycle's observation with its own age.
+
+The whole projection and convergence observations expire after 20 minutes.
 Staleness evaluation, freshness cycle and capture evidence expire after 24 hours;
 resident heartbeat evidence expires after 120 seconds. Future timestamps are
 unknown. Missing, unreadable, invalid, stale and changed-revision projections
@@ -58,10 +77,13 @@ There is no event, history directory or append-only collection.
 
 ## Measures
 
-- **Convergence:** maintenance observation, live heartbeat, recorded stage stops
-  and continuity findings. State, reason, stop time, resident state, actor and
+- **Convergence:** the queue state read at preparation, live heartbeat, recorded
+  stage stops and continuity findings. State, reason, stop time, resident state, actor and
   recovery condition remain distinct. Repeated same-reason stage events retain
   the first stop time. Missing recovery is `none recorded`, with an inspect command.
+  An empty queue does not prove that the repository is unchanged. When the resident
+  is `running` or `busy` and the last full cycle scanned more than 20 minutes ago,
+  a measure within target is partial with reason `repository_scan_pending`.
   When the convergence fence reports `waiting_owner`, `yielding`, or `contended`,
   the measure reads the owner peer's published continuity observation instead of
   local stage records, reporting `owner_elsewhere` and `resident on <host label>`.
@@ -69,30 +91,55 @@ There is no event, history directory or append-only collection.
   with reason `owner_resident_<state>`. A missing, older-than-90-minute, or future
   owner observation is unknown with `owner_observation_missing_or_stale`; a local
   record never substitutes for it ([ADR-0548](../../../decisions/execution/applications/0548-report-convergence-where-it-runs-and-record-when-stops-are-shown.md)).
-- **Longest stop:** bounded stage history closes an episode on recorded progress
-  or resolution. Future events cannot open or close an episode. Stop duration
-  does not establish reporting. Owner terminal turns record each stop's first
-  prepared appearance in `.lervo/state/repository-health-appearance.json`.
-  A shown stop reports `reportedAt` and the time until it was shown; a stop
-  that started after recording began and was never shown reports its whole
-  duration as unreported. Older stops, or a missing record, keep both null with
-  `attention_appearance_unrecorded` and render `reporting unknown`.
+- **Longest stop:** the stop ledger, folded from every stage record, closes an
+  episode on recorded progress or resolution. Future events cannot open or close
+  an episode until the clock reaches them. The measure names the longest stop that
+  was still open at some point in the last seven days, so a long stop that ended
+  does not leave health once it recovers
+  ([ADR-0852](../../../decisions/knowledge/store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md)).
+  Stop duration does not establish reporting. Whether the stop was shown is read
+  from `terminal.context.prepared` events: the first one inside the stop that
+  carries `convergenceStopShown` gives `reportedAt` and the time until it was
+  shown, and a stop with no such turn reports its whole duration as unreported.
+  A stop that started before the eight-day activity window, or a prepared turn
+  inside it written below schema 27, keeps both null with
+  `attention_appearance_unrecorded` and renders `reporting unknown`. Activity that
+  was not all read keeps both null too, with `event_history_unavailable_or_bounded`,
+  while the stop itself keeps its value.
 - **Freshness:** current-HEAD staleness evaluation and cycle summary are independent.
-  Evaluation carries nullable stale/evaluated/unevaluated/unknown counts plus
+  Evaluation carries nullable verificationDue/evaluated/unevaluated/unknown counts plus
   `evaluationObservedAt` and `evaluationValidUntil`. Cycle carries nullable
   stale/safety/review/refreshed/blocked fields, first safety path, `cycleObservedAt`
   and `cycleValidUntil`. The reader expires each portion independently. Missing,
   changed-HEAD or stale evaluation preserves a valid cycle summary, and vice
   versa. The aggregate is partial when one portion is unknown and wholly unknown
   only when both are unknown. A cycle never supplies an evaluated denominator.
+  Under store authority the stage runs in the knowledge store view, so health reads
+  both there, names the view's files as sources, and judges the evaluation by the
+  view's HEAD (`apps/cli/src/repository-health-freshness-source.ts`). When the
+  checkout's HEAD moved after the view's last sync, the evaluation is of an older
+  revision and is unknown with `freshness_view_behind_head`; the cycle's own counts
+  stay, with their time.
+  Since [ADR-0887](../../../decisions/knowledge/documents/freshness/0887-compare-trees-in-the-resident-check.md),
+  `stale` is the cycle's findings, equal to `cycleStale`; `verificationDue` counts the
+  documents, records included, whose last verification no longer covers HEAD.
   Since [ADR-0716](../../../decisions/knowledge/documents/freshness/0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md),
   the staleness evaluation no longer decides a gap, because the stage acts on the
   suspicion queue instead. The cycle adds `suspicionQueue`: findings, unchecked
   changes, dropped suspicion sets, the resident check's status, and
   `stalledMilliseconds`. That value is set when the last cycle had findings, left
   its fence open, and no cycle followed for 6 hours. A gap comes from cycle
-  findings, safety or review counts, unchecked changes, a block, Lervo debt, or
-  a stall. The line reads, for example, `Lervo health: 2 freshness findings,
+  findings, safety or review counts, a block, Lervo debt, a stall, a resident
+  check that could not finish, a range of the resident left unchecked at any age
+  (`residentUnchecked`), a range of the resident dropped for capacity
+  (`droppedResident`, null when an older store did not say whose misses it
+  dropped) until a check from the view's covered HEAD covers it
+  ([ADR-0932](../../../decisions/knowledge/documents/freshness/0932-check-a-lost-resident-range-from-the-covered-head.md)), or another change left unchecked within the last day
+  (`lastUncheckedAt`). An unknown value counts as a gap; `unchecked` and
+  `dropped` are null when their stores exist but could not be read
+  (`apps/cli/src/repository-health-freshness.ts` decides the gap). Older misses of a gate
+  stay counted but are no gap alone: the resident checks those changes, though
+  some records can never be matched to that check. The line reads, for example, `Lervo health: 2 freshness findings,
 1 changes unchecked; freshness cycle. The stage has not run for 8h (resident
 checked); see lervo knowledge convergence status.`
 - **Lervo debt:** every change Lervo holds as its own debt ([ADR-0561](../../../decisions/foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md)).
@@ -121,16 +168,26 @@ checked); see lervo knowledge convergence status.`
   that decides canonical and archive scopes. An unchanged digest is re-observed
   after an hour so an idle repository's measure does not expire.
   The first two findings are gaps. A summary older than one day, or a failed
-  rebuild, is unknown. This measure never invokes lint.
-- **Find:** the reader keeps whole stage history and only eight days of per-turn
-  activity, retaining at most 10,000 events from at most 250,000 scanned; overflow
-  or failed reads are unknown. It establishes recorded last injection, seven-day
+  rebuild, is unknown. Amendments not linked back come from the relation web
+  ([ADR-0880](../../../decisions/knowledge/documents/links/0880-count-a-missing-back-link-by-the-planners-own-answer.md));
+  when it cannot refresh, only that count is unknown and coverage is partial.
+  This measure never invokes lint.
+- **Find:** the reader folds every stage record into a stop ledger of open stops
+  and every stop that closed in the last eight days, and keeps every per-turn activity record of the
+  last eight days in a reduced form. Each part has its own completeness, and
+  Find reads only the activity's. A full read pages activity back from the head
+  until a whole page is older than the window, so the 250,000-event scan bound follows the window,
+  not the store's age; overflow or failed reads are unknown ([ADR-0804](../../../decisions/execution/grounding/0804-bound-health-history-by-stages-and-the-activity-window.md)). It establishes recorded last injection, seven-day
   reference/preparation counts, and terminal turns with selected documents and
-  path citations. Either managed injection with references or terminal selection
+  path citations, with the turns whose last message was unavailable counted
+  apart as unknown. Either managed injection with references or terminal selection
   with citations proves Find ([ADR-0550](../../../decisions/execution/grounding/0550-measure-find-on-terminal-turns-and-replay-past-changes.md)).
-  The last replay over past changes adds recall and precision, and the governance
-  check adds how many changing turns missed the canon that names a changed path
-  ([ADR-0552](../../../decisions/execution/grounding/0552-check-changes-against-the-canon-that-names-them.md)). Future events are
+  The last replay over past changes adds recall and precision. The governance
+  check adds, over seven days of turns that changed a canon-named path, how many
+  ran no knowledge query and how many missed the selected canon that governs the
+  change, each with its unknowns apart
+  ([ADR-0852](../../../decisions/knowledge/store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md)
+  section 5, amending [ADR-0552](../../../decisions/execution/grounding/0552-check-changes-against-the-canon-that-names-them.md)). Future events are
   excluded. No local injection event means `last recorded injection unknown`; it
   cannot prove no injection occurred. Complete recorded counts may be zero.
   Prepared, injected, referenced and used remain distinct.
@@ -163,11 +220,19 @@ classification. Credential notices sort first. Exact review commands and
 
 Healthy output is empty. Each gap is one `Lervo health:` line naming its actor or
 recovery condition. Unknown and partial measures share one collapsed unknown
-line. The first line carries projection age. Raw event counter dumps stay in
+line that names each reason once; too little room leaves only the measure names. The first line carries projection age. Raw event counter dumps stay in
 JSON. Lervo debt is one line with its count, oldest age, most frequent reason, and
 the three oldest sources; details stay in `lervo application attention --json`.
 A missing credential adds one notice line naming the first recommendation and
 its inspect command.
+
+When a verification command caused a convergence stop, `failureOutput` holds the end
+of what the command printed. That stop comes before the debt line, because someone
+has to fix the command, and one line per stream follows it
+([ADR-0921](../../../decisions/knowledge/maintenance/cycle-observation/0921-show-what-a-failed-verification-command-printed.md)).
+The lines say when the command printed nothing or when a stream could not be read.
+`apps/cli/src/repository-health-projection.ts` puts the output in the projection, and
+`apps/cli/src/repository-health-format.ts` shortens it to the room left in the section.
 
 Currently read workstream approvals replace the cached workstream debt source.
 A missing, stale or changed-revision health file cannot hide a currently
@@ -181,4 +246,5 @@ are prepared bytes, never proof of delivery, acknowledgement or resolution.
 
 The private projection and generation state exclude prompt bodies, provider
 output, document contents, credentials, absolute host paths and platform-specific
-coordinates. Both are rebuildable state, never canonical authority.
+coordinates. The one exception is `failureOutput`: a command's own message can name
+a path. Both are rebuildable state, never canonical authority.

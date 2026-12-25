@@ -53,7 +53,7 @@ beforeEach(() => {
   ports.inspect.mockResolvedValue({ status: "current", issues: [], workspace: {} });
   ports.record.mockResolvedValue({
     eventId: "evt_turn",
-    changedPaths: [],
+    changes: { told: [{ checkout: "/repository", paths: [] }], untold: [] },
     referenceCount: 0,
     knowledgeJobQueued: false,
   });
@@ -137,9 +137,15 @@ describe("Stop failure versus isolation rejection", () => {
     for (const worker of [true, false]) {
       const { pending, output } = invoke(worker);
       expect(await pending).toBe(0);
-      expect(JSON.parse(output.join(""))).toEqual(
-        worker ? { decision: "block", reason: expect.stringContaining(code) } : {},
-      );
+      const answer = output.join("");
+      if (worker) {
+        expect(JSON.parse(answer)).toEqual({
+          decision: "block",
+          reason: expect.stringContaining(code),
+        });
+      } else {
+        expect(answer).toBe("");
+      }
       expect(ports.stages).toHaveBeenLastCalledWith(expect.objectContaining({ failureReason }));
     }
   });
@@ -167,7 +173,7 @@ describe("Stop failure versus isolation rejection", () => {
       ports.capture.mockRejectedValue(new Error("private capture failure"));
       const { pending, output } = invoke(worker);
       expect(await pending).toBe(0);
-      expect(JSON.parse(output.join(""))).toEqual({});
+      expect(output.join("")).toBe("");
     },
   );
 

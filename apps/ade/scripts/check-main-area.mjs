@@ -13,6 +13,14 @@
 // the line stood 15 px under tool lines but 30 px under a reply, and the dock's own space.12 then
 // left 11.81 and 12.36 px, a room the conversation has nowhere else (pli_ddb19275).
 //
+// And it runs the live end's checks (`live-end-checks.mjs`), the growing text's checks
+// (`grown-text-checks.mjs`), the list's layer checks (`list-layer-checks.mjs`), the check that a
+// view that left leaves memory too (`left-view-checks.mjs`), the check that a sent message keeps
+// the rows before it (`sent-message-checks.mjs`), the checks that a room's failed reads say why
+// (`failed-read-checks.mjs`), the check that a reply in a room waits for its own agent
+// (`waiting-reply-checks.mjs`), and the checks of the record of the view's moves
+// (`view-move-checks.mjs`).
+//
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-main-area.mjs
 /* global document, getComputedStyle, innerHeight, requestAnimationFrame -- handed to the page */
@@ -21,8 +29,16 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { failedReadChecks } from "./failed-read-checks.mjs";
+import { grownTextChecks } from "./grown-text-checks.mjs";
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
+import { leftViewChecks } from "./left-view-checks.mjs";
+import { listLayerChecks } from "./list-layer-checks.mjs";
+import { liveEndChecks } from "./live-end-checks.mjs";
 import { settle, watchTimers } from "./page-settle.mjs";
+import { sentMessageChecks } from "./sent-message-checks.mjs";
+import { viewMoveChecks } from "./view-move-checks.mjs";
+import { waitingReplyChecks } from "./waiting-reply-checks.mjs";
 
 const HEIGHT = 700;
 /** A long conversation: far taller than the window, as the owner's was. */
@@ -46,35 +62,39 @@ const ENDED = 40;
  * The endings the harness lays out (`Ending` in its page): a notice that is over ends two of them,
  * so the end must skip it as it skips a silent mark (Orin on #1394).
  */
-const ENDINGS = ["tools", "reply", "ended", "waiting", "waited", "stopping", "stopped"];
+const ENDINGS = [
+  ["tools", "reply", "ended"],
+  ["waiting", "waited"],
+  ["stopping", "stopped"],
+];
 /** Half a device pixel at 2x, the step the compositor places a layer on. */
 const ROOM_TOLERANCE = 0.25;
 
 /**
  * The room from the conversation's last row to the working line's top, and the room a message and
- * a run of tool lines keep between them (`--space-20`), in px. Both are measured between row
- * content boxes, the way the conversation spaces its rows. A notice that goes once it is over keeps
- * the row's room inside it (`data-row-room`), so its content box ends there: reading the row's
- * padding alone left that 14 px uncounted (Bora on #1394).
+ * a run of tool lines keep between them (`--space-20`), in px. A row holds only the room above it,
+ * so it ends where its content does.
  */
 const roomAboveLine = (page) =>
   page.evaluate(() => {
     // The conversation ends at its last row that shows something; a mark after it draws nothing.
     const rows = [...document.querySelectorAll("[data-index]:not([data-silent])")];
-    const last = rows.reduce((a, b) => (Number(b.dataset.index) > Number(a.dataset.index) ? b : a));
-    const box = last.querySelector("[data-row-room]") ?? last;
-    const end =
-      box.getBoundingClientRect().bottom - parseFloat(getComputedStyle(box).paddingBottom);
+    // The list lays its rows out in their order, the newest last.
+    const last = rows.at(-1);
+    const end = last.getBoundingClientRect().bottom;
     const room = parseFloat(getComputedStyle(last).getPropertyValue("--space-20"));
-    return {
-      room,
-      above: document.querySelector("[data-working-line]").getBoundingClientRect().top - end,
-    };
+    // A scroll rests on a whole pixel, so a list of fractional height ends a part of one off.
+    const view = last.closest('[role="log"]').getBoundingClientRect().bottom;
+    const rest = view - document.querySelector("[data-list-end]").getBoundingClientRect().bottom;
+    const line = document.querySelector("[data-working-line]").getBoundingClientRect().top;
+    return { room, rest, above: line - end - rest };
   });
 
 /**
  * Where the header, the conversation, and the reply card's field stand, whether the pointer reaches
- * each one's center, and whether anything outside the conversation scrolled.
+ * each one's center, and how far what holds the conversation scrolls when it is pushed. A box that
+ * only hides its overflow still scrolls, to a drag that selects past its edge or to a caret, so a
+ * layer reaching past its bottom would let the whole main area move.
  */
 const read = (page) =>
   page.evaluate(
@@ -97,13 +117,17 @@ const read = (page) =>
           clientHeight: element.clientHeight,
         };
       };
+      const pushed = (element) => {
+        element.scrollTop = element.scrollHeight;
+        return element.scrollTop;
+      };
       return {
         window: innerHeight,
         header: place(header),
         log: place(log),
         field: place(field),
-        main: document.querySelector("main").scrollTop,
-        page: document.scrollingElement.scrollTop,
+        main: pushed(document.querySelector("main")),
+        page: pushed(document.scrollingElement),
       };
     },
     [HEADER, LOG, FIELD],
@@ -294,18 +318,35 @@ const checks = Object.fromEntries(
         await assertWorks(page, `after a change, ${theme}`);
       },
     ],
+    ...listLayerChecks(theme, MESSAGES),
+    ...liveEndChecks(theme, (page) => show(page, ENDED, theme)),
+    ...grownTextChecks(theme, (page) => show(page, ENDED, theme)),
+    ...sentMessageChecks(theme, (page) => show(page, ENDED, theme)),
+    ...failedReadChecks(theme, (page) => show(page, ENDED, theme)),
+    ...waitingReplyChecks(theme, (page) => show(page, ENDED, theme)),
+    ...viewMoveChecks(theme, (page) => show(page, ENDED, theme)),
+    ...leftViewChecks(theme, (page, messages) => show(page, messages, theme, "tools")),
     [
       `the working line stands where the next item would, under tool lines, a reply, a reply whose turn ended, and a notice that is over, in ${theme}`,
       async (page) => {
-        // Each notice ending follows the one it grows from, on one page, as the core sends them.
-        for (const ending of ENDINGS) {
-          await show(page, ENDED, theme, ending);
-          const { room, above } = await roomAboveLine(page);
-          assert.equal(room, 20, `${theme}: space.20 reads ${room} px`);
-          assert.ok(
-            Math.abs(above - room) <= ROOM_TOLERANCE,
-            `${theme}: the line stands ${above.toFixed(2)} px under ${ending}, not ${room} px`,
-          );
+        // A conversation only grows at its end, so each ending follows the one it grows from on one
+        // page, and the first of each run opens anew: swapping one run's last item for another's is
+        // a change the core never sends, and the list follows only what was appended.
+        for (const run of ENDINGS) {
+          await show(page, "start", theme);
+          for (const ending of run) {
+            await show(page, ENDED, theme, ending);
+            const { room, rest, above } = await roomAboveLine(page);
+            assert.ok(
+              Math.abs(rest) < 1,
+              `${theme}: the list ends ${rest.toFixed(2)} px off under ${ending}`,
+            );
+            assert.equal(room, 20, `${theme}: space.20 reads ${room} px`);
+            assert.ok(
+              Math.abs(above - room) <= ROOM_TOLERANCE,
+              `${theme}: the line stands ${above.toFixed(2)} px under ${ending}, not ${room} px`,
+            );
+          }
         }
       },
     ],
@@ -337,6 +378,8 @@ try {
       } catch (error) {
         failed += 1;
         process.stdout.write(`FAILED  ${name}\n        ${error.message}\n`);
+        // A page error that unmounted the app fails the next query, not the error check: name it.
+        for (const pageError of errors) process.stdout.write(`        page error: ${pageError}\n`);
       } finally {
         await page.close();
       }

@@ -65,6 +65,11 @@ jobs:
       testUnits: ${{ steps.plan.outputs.testUnits }}
       # ADR-0779: the placement profile measured on recent main runs; empty places by the committed one.
       testProfile: ${{ steps.profile.outputs.testProfile }}
+    # The workflow's own read scopes, and the pull request's current base for the merge step.
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -86,7 +91,10 @@ jobs:
         if: github.event_name == 'pull_request'
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          BASE_REF: ${{ github.base_ref }}
+          # The script reads the base as it is now: a rerun keeps the event's base, which can be a
+          # stacked parent's deleted branch once GitHub moved the pull request to `main` (pli_57ba1bc5).
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
         run: node scripts/quality/ci-current-merge.mjs plan
       - name: Plan exact verification scope
         id: plan
@@ -189,6 +197,12 @@ jobs:
         env:
           BASE_SHA: ${{ needs.plan.outputs.base }}
         run: pnpm release:completion:check --base "$BASE_SHA"
+      # ADR-0615: a change to what the installed ADE does carries an ADE release intent.
+      - name: Check pull-request ADE release intent
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ needs.plan.outputs.base }}
+        run: pnpm release:ade:intent:check --base "$BASE_SHA"
       # ADR-0615: nothing else merges between a prepared release merge and its tag. A run in that
       # window fails here, so the pull request cannot merge until a run after the tag passes.
       - name: Hold merges until the prepared release is tagged
@@ -199,6 +213,9 @@ jobs:
       - name: Check direct-main release completion
         if: github.event_name == 'push'
         run: pnpm release:completion:check --base "${{ github.event.before }}"
+      - name: Check direct-main ADE release intent
+        if: github.event_name == 'push'
+        run: pnpm release:ade:intent:check --base "${{ github.event.before }}"
 
   native-runtime-reuse:
     name: Reuse native runtime artifacts
@@ -871,8 +888,9 @@ jobs:
         if: always()
         env:
           CI_JOBS: ${{ toJSON(needs) }}
-          # A cancelled pull request run reads whether a base change holds the required check on
-          # this head; nothing else here calls the API (ADR-0783).
+          # A cancelled pull request run reads its own jobs, since `needs` hides a failed shard, and
+          # whether a base change holds the required check on this head; nothing else here calls
+          # the API (ADR-0783, ADR-0786).
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PULL_REQUEST: ${{ github.event.pull_request.number }}
@@ -930,7 +948,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           TESTED_BASE: ${{ needs.plan.outputs.testedBase }}
-          VERIFICATION: ${{ steps.outcome.outputs.result }}
+          # A run cancelled before any job failed is no failure: the holds stay open (ADR-0786).
+          VERIFICATION: ${{ steps.disposition.outputs.cancelled == 'true' && 'cancelled' || steps.outcome.outputs.result }}
           SUPERSEDED: ${{ steps.disposition.outputs.superseded-by }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: node scripts/quality/ci-main-moved.mjs settle

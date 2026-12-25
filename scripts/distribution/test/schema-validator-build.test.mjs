@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { expect, it } from "vitest";
+import { schemaValidatorModulePath } from "../../shared/schema-validator-contract.mjs";
 
 const execute = promisify(execFile);
 const repository = resolve(import.meta.dirname, "../../..");
@@ -54,11 +55,15 @@ it("typechecks and builds without existing outputs and reproduces the validator 
       'const {validateSchema}=await import("./packages/schemas/dist/index.js"); if(validateSchema("event",null).valid) throw new Error("invalid event accepted"); console.log("validated");',
     ]);
     expect(result.stdout.trim()).toBe("validated");
+    const { byName } = JSON.parse(
+      await readFile(resolve(repository, "packages/schemas/dist/generated/manifest.json"), "utf8"),
+    );
     for (const name of [
       "validators.js",
-      "selected-validators.js",
       "coordinate-data-validators.js",
+      "validator-names.js",
       "manifest.json",
+      ...byName.names.map(schemaValidatorModulePath),
     ]) {
       const path = `packages/schemas/dist/generated/${name}`;
       expect(await readFile(resolve(root, path))).toEqual(

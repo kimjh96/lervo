@@ -357,15 +357,18 @@ describe("terminal integration CLI", () => {
         errors.join(""),
       ).toBe(0);
       expect(errors).toEqual([]);
-      return JSON.parse(messages.join("")) as {
-        decision?: string;
-        reason?: string;
-        hookSpecificOutput?: { additionalContext: string };
-      };
+      const answer = messages.join("");
+      return answer === ""
+        ? null
+        : (JSON.parse(answer) as {
+            decision?: string;
+            reason?: string;
+            hookSpecificOutput?: { additionalContext: string };
+          });
     };
 
     const prepared = await invoke("UserPromptSubmit", "worker-turn-1");
-    expect(prepared.hookSpecificOutput?.additionalContext).toContain(
+    expect(prepared?.hookSpecificOutput?.additionalContext).toContain(
       "does not advance the repository-wide workstream",
     );
     const inspectionOutput: string[] = [];
@@ -400,7 +403,7 @@ describe("terminal integration CLI", () => {
       reason: expect.stringContaining("writer_lease_lost"),
     });
     await writeFile(resolve(fixture.workspacePath, "README.md"), "# Assigned worker change\n");
-    expect(await invoke("Stop", "worker-turn-1")).toEqual({});
+    expect(await invoke("Stop", "worker-turn-1")).toBeNull();
     expect(
       (await readWorkspace(fixture.workspacePath, fixture.workspaceId))?.workspace,
     ).toMatchObject({ state: "paused", writerSession: null });
@@ -421,7 +424,7 @@ describe("terminal integration CLI", () => {
       "worker-turn-2",
       "replacement-worker-provider-session",
     );
-    expect(resumed.hookSpecificOutput?.additionalContext).toContain(
+    expect(resumed?.hookSpecificOutput?.additionalContext).toContain(
       "is resumed on worker workspace",
     );
     await writeFile(resolve(fixture.workspacePath, "outside-scope.txt"), "foreign\n");
@@ -430,7 +433,7 @@ describe("terminal integration CLI", () => {
       decision: "block",
       reason: expect.stringContaining("workspace_path_escape"),
     });
-    expect(blocked.reason).not.toMatch(/workstream_checkpoint_required|migrate knowledge/u);
+    expect(blocked?.reason).not.toMatch(/workstream_checkpoint_required|migrate knowledge/u);
   }, 30_000);
 
   it("reapplies a repeated runtime transition after an intervening application event", async () => {
@@ -541,7 +544,7 @@ describe("terminal integration CLI", () => {
       await runCli(["terminal", "hook", "--provider", "claude", "--contract", "2"], io),
       errors.join(""),
     ).toBe(0);
-    expect(JSON.parse(messages.join(""))).toEqual({});
+    expect(messages.join("")).toBe("");
     expect(
       JSON.parse(
         await readFile(resolve(root, ".lervo/state/terminal-integration/claude-stop.json"), "utf8"),
@@ -585,7 +588,7 @@ describe("terminal integration CLI", () => {
       }),
       errors.join(""),
     ).toBe(0);
-    expect(JSON.parse(messages.join(""))).toEqual({});
+    expect(messages.join("")).toBe("");
     expect(
       await readFile(resolve(root, ".lervo/state/terminal-integration/claude-stop.json"), "utf8"),
     ).toBe(allowedReceipt);
@@ -668,7 +671,7 @@ describe("terminal integration CLI", () => {
       }),
       errors.join(""),
     ).toBe(0);
-    expect(JSON.parse(messages.join(""))).toEqual({});
+    expect(messages.join("")).toBe("");
     expect(errors).toEqual([]);
 
     messages.length = 0;
@@ -710,7 +713,7 @@ describe("terminal integration CLI", () => {
     expect(await runCli(["terminal", "hook", "--provider", "codex", "--contract", "2"], io)).toBe(
       0,
     );
-    expect(messages).toEqual(["{}\n"]);
+    expect(messages).toEqual([""]);
     expect(errors.join("")).toBe("Lervo terminal integration failed (hook_input_invalid).\n");
     expect(errors.join("")).not.toContain(secret);
   });
@@ -738,15 +741,15 @@ describe("terminal integration CLI", () => {
       );
       return {
         exitCode,
-        output: JSON.parse(messages.join("")) as { decision?: string; reason?: string },
+        output: messages.join(""),
         errors,
       };
     };
 
     const recovery = await invoke(false);
-    expect(recovery).toEqual({ exitCode: 0, output: {}, errors: [] });
+    expect(recovery).toEqual({ exitCode: 0, output: "", errors: [] });
     const continued = await invoke(true);
-    expect(continued).toEqual({ exitCode: 0, output: {}, errors: [] });
+    expect(continued).toEqual({ exitCode: 0, output: "", errors: [] });
     await expect(
       access(resolve(root, ".lervo/state/terminal-integration/codex-stop.json")),
     ).rejects.toThrow();
@@ -896,6 +899,26 @@ describe("terminal integration CLI", () => {
       disposition: "lervo_debt",
       reason: "verification_failed",
     });
+  });
+
+  it("keeps a save made during the verification that then failed, and names it", async () => {
+    const root = await initializedRepository();
+    const saved = '{"permissions":{"deny":["Read"]}}\n';
+    const codexHooks = await readFile(resolve(root, ".codex/hooks.json"), "utf8");
+    await writeFile(resolve(root, ".claude/settings.json"), "{}\n");
+    await expect(
+      applyTerminalIntegrationStage({
+        repositoryRoot: root,
+        prepared: await planTerminalIntegrationStage(root),
+        now: new Date(),
+        verify: async () => {
+          await writeFile(resolve(root, ".claude/settings.json"), saved);
+          return "the fixture reader rejected the hooks";
+        },
+      }),
+    ).rejects.toThrow("left them as they are: .claude/settings.json.");
+    expect(await readFile(resolve(root, ".claude/settings.json"), "utf8")).toBe(saved);
+    expect(await readFile(resolve(root, ".codex/hooks.json"), "utf8")).toBe(codexHooks);
   });
 
   it("restores the provider hook files when the apply itself fails part-way", async () => {

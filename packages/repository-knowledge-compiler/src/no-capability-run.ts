@@ -21,8 +21,10 @@ export async function writeInvocationFiles(invocation: NoCapabilityJsonInvocatio
 export function parseNoCapabilityRun<T extends { telemetry: NoCapabilityTelemetry }>(
   strategy: NoCapabilityJsonInvocationStrategy,
   stdout: string,
-): { observed: T; usage: ProviderJsonUsage | null } {
-  const { result, usage } = withKnowledgeInvocationFailures(() => strategy.parseRun(stdout));
+): { observed: T; usage: ProviderJsonUsage | null; observedModelIds: string[] } {
+  const { result, usage, observedModelIds } = withKnowledgeInvocationFailures(() =>
+    strategy.parseRun(stdout),
+  );
   const observed = {
     ...result,
     telemetry: {
@@ -35,5 +37,5 @@ export function parseNoCapabilityRun<T extends { telemetry: NoCapabilityTelemetr
       complete: true,
     },
   } as unknown as T;
-  return { observed, usage };
+  return { observed, usage, observedModelIds };
 }

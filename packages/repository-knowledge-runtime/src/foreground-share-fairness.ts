@@ -1,6 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { FOREGROUND_SHARE_SPACING_MS } from "./foreground-share.js";
 import { sqliteRows } from "./sqlite-row.js";
 
 /**
@@ -11,11 +10,12 @@ import { sqliteRows } from "./sqlite-row.js";
 export type ForegroundShareClass = "owner_turns" | "convergence" | "maintenance";
 
 /**
- * A refusal this recent still counts as a class waiting for the share: two intervals, so a class
- * that asks once per interval stays waiting, and one that stops asking holds the others at most
- * this long.
+ * A refusal this recent still counts as a class waiting for the share (ADR-0810). A waiting
+ * resident asks again after 1, 2 and then 4 minutes, so five minutes keeps it first in line across
+ * those cycles; past them it asks without priority, and the share is open whenever no call runs.
+ * A class that stops asking holds an open share at most this long.
  */
-export const FOREGROUND_SHARE_WAIT_MS = 2 * FOREGROUND_SHARE_SPACING_MS;
+export const FOREGROUND_SHARE_WAIT_MS = 5 * 60_000;
 
 /** One row per class, so the table never holds more rows than there are classes. */
 export function createForegroundShareClassTable(db: DatabaseSync): void {
@@ -51,8 +51,8 @@ function servedBefore(a: ClassRow | undefined, b: ClassRow | undefined): boolean
 
 /**
  * Whether an open share goes to another class instead: one that still waits for it and was served
- * less recently than `shareClass`. A refusal dated ahead of now only follows a clock step back,
- * so it is ignored, as a grant is.
+ * less recently than `shareClass`. A refusal dated more than one wait ahead of now only follows a
+ * clock step back, so it is ignored.
  */
 export function foregroundShareYields(
   db: DatabaseSync,
@@ -66,7 +66,7 @@ export function foregroundShareYields(
       row.share_class !== shareClass &&
       row.refused_at !== null &&
       row.refused_at >= now - FOREGROUND_SHARE_WAIT_MS &&
-      row.refused_at <= now + FOREGROUND_SHARE_SPACING_MS &&
+      row.refused_at <= now + FOREGROUND_SHARE_WAIT_MS &&
       servedBefore(row, own),
   );
 }

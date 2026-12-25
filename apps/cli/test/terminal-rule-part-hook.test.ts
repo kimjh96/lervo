@@ -81,7 +81,9 @@ async function part(root: string, index: number): Promise<string | null> {
       { createTerminalStageObservation: () => new DisabledTerminalStageObservation() },
     ),
   ).toBe(0);
-  const answer = JSON.parse(stdout.join("")) as {
+  const text = stdout.join("");
+  if (text === "") return null;
+  const answer = JSON.parse(text) as {
     hookSpecificOutput?: { hookEventName: string; additionalContext: string };
   };
   return answer.hookSpecificOutput?.additionalContext ?? null;

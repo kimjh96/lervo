@@ -1,4 +1,4 @@
-import type { SessionStatus, Workspace } from "./types";
+import type { SessionBackground, SessionStatus, Workspace } from "./types";
 
 /**
  * Workspace rows grouped by repository, repositories by name. Each group keeps the list's order,
@@ -45,6 +45,25 @@ export function visibleStatus(status: SessionStatus | undefined): VisibleStatus 
   return null;
 }
 
+/**
+ * Whether an agent's turn runs in the session, as its last status says. One that asks the owner for
+ * permission or an answer is in its turn still, and goes on with it once the owner answers.
+ */
+export function runsTurn(status: SessionStatus | undefined): boolean {
+  return visibleStatus(status) !== null;
+}
+
+/**
+ * Whether a session's provider still runs work its agent left: one or more tasks. The sidebar row,
+ * the agent list, and the conversation's status line all ask this, so they never disagree on who
+ * works in the background (Lervo ADE agents, "The sidebar").
+ */
+export function runsInBackground(
+  background: SessionBackground | undefined,
+): background is SessionBackground {
+  return background !== undefined && background.tasks.length > 0;
+}
+
 /** A conversation's sessions with their agents: every participant's, or the lead's alone. */
 export function sessionsOf(
   workspace: Workspace,
@@ -72,9 +91,8 @@ export function workspaceStatus(
 
 /**
  * How many sessions of the listed conversations run a turn now, as their last statuses say: the
- * turns a restart of the session host would stop. One that waits for the owner's answer is in a
- * turn too. A status the list no longer names, such as one left from before a reconnect, counts
- * nothing (Orin, #1027).
+ * turns a restart of the session host would stop. A status the list no longer names, such as one
+ * left from before a reconnect, counts nothing (Orin, #1027).
  */
 export function turnsRunning(
   workspaces: readonly Workspace[],
@@ -84,10 +102,7 @@ export function turnsRunning(
     workspaces.flatMap((workspace) => sessionsOf(workspace).map(({ sessionId }) => sessionId)),
   );
   let count = 0;
-  for (const sessionId of sessions) {
-    const status = statuses[sessionId];
-    if (status === "starting" || status === "working" || status === "needs_user") count += 1;
-  }
+  for (const sessionId of sessions) if (runsTurn(statuses[sessionId])) count += 1;
   return count;
 }
 
@@ -111,4 +126,20 @@ export function notificationFor(
   if (next === "needs_user") return "needsYou";
   if (previous === "working" && next === "idle") return "finished";
   return null;
+}
+
+/**
+ * Whether the sidebar waits for the first lists: the session host is connected, so the footer
+ * names no wait or failure of its own, yet the core has sent no lists, none are kept from the last
+ * launch, and no reload failed, whose code shows instead.
+ */
+export function awaitsFirstLists(
+  lists: {
+    readonly loaded: boolean;
+    readonly cached: boolean;
+    readonly listFailure: string | null;
+  },
+  connected: boolean,
+): boolean {
+  return connected && !lists.loaded && !lists.cached && lists.listFailure === null;
 }

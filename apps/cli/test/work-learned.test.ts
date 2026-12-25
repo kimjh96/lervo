@@ -16,7 +16,6 @@ import {
   prepareLearned,
   refusedFirstText,
 } from "../src/work-learned.js";
-import { lessonPaths } from "../src/work-learned-paths.js";
 import { chooseLearnedSubject } from "../src/work-learned-subject.js";
 
 vi.mock("@lervo/repository-knowledge-runtime", async (actual) => {
@@ -250,8 +249,8 @@ describe("what an agent learned, kept with its work command (ADR-0726 decision 1
       expect(chooseLearnedSubject({ paths: [path], entries: [sibling] }), path).toMatchObject({
         lesson: sibling,
       });
-    // A directory kept with its `/` holds the files under it.
-    const kept = lesson("x-lesson", ["packages/x/"], "paths");
+    // A directory kept with its `/` is met by the subject it names.
+    const kept = lesson("packages/x", ["packages/x/"], "paths");
     expect(chooseLearnedSubject({ paths: ["packages/x/a.ts"], entries: [kept] })).toMatchObject({
       lesson: kept,
     });
@@ -285,6 +284,59 @@ describe("what an agent learned, kept with its work command (ADR-0726 decision 1
     expect(
       chooseLearnedSubject({ paths: ["apps/ade/session-host/src/"], entries: [] }),
     ).toMatchObject({ subject: "apps/ade/session-host/src", joins: null });
+  });
+
+  it("meets a lesson that kept directories only by its subject, as a large change widens its paths (pli_34cf6939)", () => {
+    // 2026-12-19 13:52Z, the third time: Noel's lesson on a whole-hook timer, named from its first
+    // path, kept the directories of a 40-file commit, apps/cli/src/ among them. A lesson on
+    // checkout-lervo-sync.ts was refused as "on the same files", which it never was.
+    const view = lesson(
+      "apps/ade/src/features/conversation/view",
+      [
+        ".changes/",
+        "apps/ade/src/features/conversation/view/",
+        "apps/cli/src/",
+        "apps/cli/test/",
+        "scripts/",
+      ],
+      "paths",
+    );
+    for (const path of [
+      "apps/cli/src/checkout-lervo-sync.ts",
+      "apps/cli/test/repository-health-projection.test.ts",
+    ])
+      expect(chooseLearnedSubject({ paths: [path], entries: [view] }), path).not.toMatchObject({
+        lesson: view,
+      });
+    expect(
+      chooseLearnedSubject({ paths: ["apps/cli/src/checkout-lervo-sync.ts"], entries: [view] }),
+    ).toEqual({ subject: "apps/cli/src", joins: null, fromPaths: true });
+    // Its subject still meets it; so does a file it names anywhere.
+    expect(
+      chooseLearnedSubject({
+        paths: ["apps/ade/src/features/conversation/view/ConversationView.tsx"],
+        entries: [view],
+      }),
+    ).toMatchObject({ lesson: view });
+    // A directory inside its subject, the subject's own among them, meets no file under it either:
+    // a 40-file change to apps/cli keeps apps/cli/ and apps/cli/src/, and is no lesson on one file.
+    const cli = lesson("apps/cli", ["apps/cli/", "apps/cli/src/", "packages/x/"], "paths");
+    for (const path of [
+      "apps/cli/src/checkout-lervo-sync.ts",
+      "apps/cli/src/deep/a.ts",
+      "apps/cli/test/b.test.ts",
+      "packages/x/c.ts",
+    ])
+      expect(chooseLearnedSubject({ paths: [path], entries: [cli] }), path).not.toMatchObject({
+        lesson: cli,
+      });
+    expect(
+      chooseLearnedSubject({ paths: ["apps/cli/package.json"], entries: [cli] }),
+    ).toMatchObject({ lesson: cli });
+    const named = lesson("apps/ade/src", ["apps/ade/src/a.ts", "apps/cli/src/b.ts"], "paths");
+    expect(chooseLearnedSubject({ paths: ["apps/cli/src/b.ts"], entries: [named] })).toMatchObject({
+      refusal: expect.stringContaining("is on the same files (apps/cli/src/b.ts)"),
+    });
   });
 
   it("records that Lervo named the subject only when it named it from paths (#1381)", async () => {
@@ -398,7 +450,7 @@ describe("what an agent learned, kept with its work command (ADR-0726 decision 1
       record: { itemId: "pli_0123456789abcdef01234567", ...record },
       agent: { agentId: `agt_${"a".repeat(24)}`, workspaceId: `wsp_${"b".repeat(24)}` },
       sessionDigest: `sha256:${"c".repeat(64)}`,
-      seen: { shown: {}, delivered: { [mentions.itemId]: mentions.contentHash } },
+      seen: { shown: {}, delivered: [{ [mentions.itemId]: mentions.contentHash }] },
       repositoryRoot: "/repo",
       storage: null as never,
       readPlanLedger: null as never,
@@ -509,7 +561,7 @@ describe("what an agent learned, kept with its work command (ADR-0726 decision 1
     );
     expect(() => check(["done", "--commit", "abc1234", "--learned", "none"])).not.toThrow();
     expect(() => check(["done", "--commit", "abc1234", "--approve"])).not.toThrow();
-    expect(() => check(["done"])).not.toThrow();
+    expect(() => check(["done", "pli_0123456789abcdef01234567"])).not.toThrow();
     expect(() => check(["done", "--learned-path", "a.ts"])).toThrow(/goes with --learned/u);
     expect(() =>
       check(["ask", "--learned", "x", "--learned-subject", "a", "--learned-new-subject", "b"]),
@@ -538,20 +590,14 @@ describe("what an agent learned, kept with its work command (ADR-0726 decision 1
   });
 
   it("bases a write on the version the session saw, preferring the current one (ADR-0726 decision 5)", () => {
-    const seen = { shown: { memory_a: "sha256:shown" }, delivered: { memory_a: "sha256:hook" } };
+    const seen = {
+      shown: { memory_a: "sha256:shown" },
+      delivered: [{ memory_a: "sha256:hook" }, { memory_a: "sha256:subagent" }],
+    };
     expect(writeBase(seen, "memory_a", "sha256:hook")).toBe("sha256:hook");
+    expect(writeBase(seen, "memory_a", "sha256:subagent")).toBe("sha256:subagent");
     expect(writeBase(seen, "memory_a", "sha256:other")).toBe("sha256:shown");
     expect(writeBase(NOTHING_SEEN, "memory_a", "sha256:other")).toBeNull();
-  });
-
-  it("names the directories of a change larger than an entry's 16 paths, never refusing it", () => {
-    const files = [
-      ...Array.from({ length: 12 }, (_, at) => `apps/cli/src/work-${at}.ts`),
-      ...Array.from({ length: 8 }, (_, at) => `packages/schemas/src/s-${at}.ts`),
-    ];
-    expect(lessonPaths(files)).toEqual(["apps/cli/src/", "packages/schemas/src/"]);
-    expect(lessonPaths(["a.ts", "b.ts"])).toEqual(["a.ts", "b.ts"]);
-    expect(lessonPaths(Array.from({ length: 40 }, (_, at) => `f${at}.ts`))).toEqual(["./"]);
   });
 
   it("asks for the same command again only before the work changed (Bora, #1276)", () => {

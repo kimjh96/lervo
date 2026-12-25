@@ -58,7 +58,7 @@ const tail = (text, count = 8) => (text ?? "").trimEnd().split("\n").slice(-coun
  * Installs the ADE at `tag` and answers the install record. `paths` gives the checkout (`root`),
  * the shared build cache (`target`), `/Applications` (`applications`), and the release directory
  * (`releases`). `effects.run(command, args, { cwd, env })` answers `{ status, stdout }`; the rest
- * create, rename, remove, write, and hash files. The clean worktree is removed however the install ends.
+ * list, create, rename, remove, write, and hash files. The clean worktree is removed however the install ends.
  */
 export function installApp(tag, paths, effects) {
   const version = versionOf(tag);
@@ -154,7 +154,7 @@ function installFrom(tree, release, paths, effects) {
     step("ade_install_signature_invalid", "codesign", ["--verify", "--deep", "--strict", staged]);
     hashes = effects.hashes(staged);
     effects.mkdir(directory);
-    replaced = swap(installed, staged, `${directory}/replaced-Lervo.app-${stamp}`, effects);
+    replaced = swap(installed, staged, `${directory}/${REPLACED}${stamp}`, effects);
   } catch (error) {
     effects.remove(staged);
     throw error;
@@ -167,6 +167,7 @@ function installFrom(tree, release, paths, effects) {
     installedAt: effects.now().toISOString(),
     app: installed,
     replaced,
+    earlierReplaced: removeEarlierReplaced(paths.releases, replaced, effects),
     gate: gate.trimEnd().split("\n").slice(-4),
     hashes,
   };
@@ -183,6 +184,44 @@ function installFrom(tree, release, paths, effects) {
     );
   }
   return record;
+}
+
+/** What a replaced app is called in its release directory, before its stamp. */
+const REPLACED = "replaced-Lervo.app-";
+
+/**
+ * Removes every replaced app in the release directories but the newest, which is the way back: each
+ * install left one of about 19 MB, and 24 had piled up (pli_f4c19a7b). `newest` is the app this
+ * install replaced, or null when it replaced none and the last stamp is the newest. Answers what
+ * was removed and what could not be, with why: the new app is in place, so neither stops the install.
+ */
+function removeEarlierReplaced(releases, newest, effects) {
+  const removed = [];
+  const failed = [];
+  const attempt = (path, act) => {
+    try {
+      act();
+    } catch (error) {
+      failed.push({ path, reason: error.message });
+    }
+  };
+  attempt(releases, () => {
+    const stampIn = (path) => path.slice(path.lastIndexOf(REPLACED));
+    const kept = effects
+      .list(releases)
+      .filter((name) => name.startsWith("ade-"))
+      .flatMap((name) => effects.list(`${releases}/${name}`).map((app) => `${name}/${app}`))
+      .filter((path) => path.split("/")[1].startsWith(REPLACED))
+      .sort((one, other) => (stampIn(one) < stampIn(other) ? -1 : 1))
+      .map((path) => `${releases}/${path}`);
+    for (const path of kept)
+      if (path !== (newest ?? kept.at(-1)))
+        attempt(path, () => {
+          effects.remove(path);
+          removed.push(path);
+        });
+  });
+  return { removed, failed };
 }
 
 /**

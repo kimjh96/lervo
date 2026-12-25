@@ -1,5 +1,5 @@
 import { callWaiting, FRESH, refuseWork, WorkDraft, type WorkMove } from "./work-record-draft.js";
-import { partyGone } from "./work-record-links.js";
+import { partyGone, openRecords } from "./work-record-links.js";
 import { LERVO, type WorkAgent, type WorkLedger, type WorkRecord } from "./work-record.js";
 
 /**
@@ -9,9 +9,8 @@ import { LERVO, type WorkAgent, type WorkLedger, type WorkRecord } from "./work-
  * week and for any worker, is the record already open.
  */
 export function lervoOpenRecord(ledger: WorkLedger, title: string): WorkRecord | undefined {
-  return [...ledger.records.values()].find(
-    (record) =>
-      record.state === "open" && record.requester.kind === "lervo" && record.title === title,
+  return openRecords(ledger).find(
+    (record) => record.requester.kind === "lervo" && record.title === title,
   );
 }
 

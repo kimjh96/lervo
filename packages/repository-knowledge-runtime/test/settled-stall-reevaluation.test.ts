@@ -54,7 +54,7 @@ it("lets the oldest waiter take the next turn and tells the holder others are wa
 });
 
 it(
-  "stops a cycle at the next stage boundary when another repository waits",
+  "gives way before a cycle repeats a stage when another repository waits",
   { timeout: 120_000 },
   async () => {
     const f = await fixture(true);
@@ -202,7 +202,7 @@ it("queues a stage whose turn spent its call again while host admission still ho
     await f.storage.close();
     await rm(f.directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   });
-  // A running turn and a share granted moments ago: admission holds for fifteen minutes.
+  // A running turn and the share's one call still running: admission holds (ADR-0810).
   const live = async () => true;
   const grant = await acquireKnowledgeProviderAdmission({
     repositoryRoot: f.root,
@@ -210,7 +210,7 @@ it("queues a stage whose turn spent its call again while host admission still ho
     liveWorkPending: live,
     directory: f.admissionDirectory,
   });
-  await grant!.release();
+  expect(grant).not.toBeNull();
   const host = createConvergenceRuntimeHost({
     storage: f.storage,
     provider: "claude",
@@ -239,4 +239,5 @@ it("queues a stage whose turn spent its call again while host admission still ho
   // A refusal by the host waits for admission; a spent turn quantum refused nothing.
   expect(await host.dependencyCurrent(await settled("knowledge_capacity_unavailable"))).toBe(true);
   expect(await host.dependencyCurrent(await settled("knowledge_turn_quantum_spent"))).toBe(false);
+  await grant!.release();
 });

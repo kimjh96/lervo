@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { documentFreshnessMayRun } from "../src/freshness-convergence-gate.js";
+import { knowledgeConvergenceStates } from "@lervo/schemas";
+
+import {
+  documentFreshnessMayRun,
+  documentWriteMayLand,
+} from "../src/freshness-convergence-gate.js";
 
 describe("document freshness convergence gate (ADR-0463 with ADR-0465)", () => {
   it("runs only while convergence is parked, never inside a batch-boundary stage", () => {
@@ -16,5 +21,12 @@ describe("document freshness convergence gate (ADR-0463 with ADR-0465)", () => {
       "superseded",
     ] as const)
       expect(documentFreshnessMayRun({ state }), state).toBe(false);
+  });
+
+  it("lands a store view write beside waiting work, never beside a stage in flight", () => {
+    const states = ["idle", ...knowledgeConvergenceStates] as const;
+    expect(states.filter((state) => documentWriteMayLand({ state }))).toEqual(
+      states.filter((state) => state !== "running" && state !== "recovery_required"),
+    );
   });
 });

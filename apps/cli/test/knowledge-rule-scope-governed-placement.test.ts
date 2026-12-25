@@ -44,20 +44,31 @@ vi.mock("../../../packages/repository-knowledge-runtime/src/change-review-host.j
 vi.mock("@lervo/repository-knowledge-compiler", async (original) => ({
   ...(await original<object>()),
   // The provider proposes `every_reply` with Korean, and its independent check agrees.
-  createNoCapabilityProviderJsonRunner: vi.fn(async (options: { systemPrompt: string }) => ({
-    resolve: async () =>
-      options.systemPrompt === knowledgeRuleScopeCheckInstruction
-        ? { schemaVersion: 1, verdict: "agree", reasonIds: [] }
-        : {
-            schemaVersion: 1,
-            reach: "every_reply",
-            paths: [],
-            actions: [],
-            documents: [],
-            language: { tag: "ko", quote: "All language in the conversation is Korean" },
-            confidence: "high",
-          },
-  })),
+  createNoCapabilityProviderJsonRunner: vi.fn(async (options: { systemPrompt: string }) => {
+    const checks = options.systemPrompt === knowledgeRuleScopeCheckInstruction;
+    const value = checks
+      ? { schemaVersion: 1, verdict: "agree", reasonIds: [], missedPaths: [] }
+      : {
+          schemaVersion: 1,
+          reach: "every_reply",
+          paths: [],
+          actions: [],
+          documents: [],
+          language: { tag: "ko", quote: "All language in the conversation is Korean" },
+          confidence: "high",
+        };
+    return {
+      resolveObserved: async () => ({
+        value,
+        usage: null,
+        source: {
+          provider: "claude",
+          models: [checks ? "check-model" : "proposal-model"],
+          cliVersion: "2.1.0 (Claude Code)",
+        },
+      }),
+    };
+  }),
 }));
 
 const roots: string[] = [];
@@ -130,6 +141,13 @@ it("sends a marked rule's proposal and check to admission as placements while th
   try {
     const profile = await readKnowledgeRuleProfile(check, readKnowledgeStore(check), koreanId);
     expect(knowledgeRuleEveryReply(profile)).toBe(true);
+    // The record names who gave each of the two answers it rests on.
+    const told = { provider: "claude", cliVersion: "2.1.0 (Claude Code)" };
+    expect(profile.scopeDerivation?.evidenceRefs).toHaveLength(2);
+    expect(profile.scopeDerivation?.answeredBy).toEqual([
+      { stage: "derive", ...told, models: ["proposal-model"] },
+      { stage: "check", ...told, models: ["check-model"] },
+    ]);
   } finally {
     await check.close();
   }

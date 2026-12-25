@@ -3,7 +3,12 @@
 // so it adds nothing to the start screen. It drives the app through the DOM, as a person would,
 // and never through a store, so it measures what a person waits for.
 
+import { busyConversation } from "./busy";
+import { captureScenes } from "./capture";
+import { chunkRestart } from "./chunk-restart";
+import { watchHidden } from "./hidden";
 import { longConversation } from "./layout";
+import { openFailure } from "./open-failure";
 import {
   LOG,
   nextPaint,
@@ -16,6 +21,7 @@ import {
   type,
   waitFor,
 } from "./page";
+import { watchStartup } from "./startup";
 
 /** The session host's messages, as the composition root's client delivers them. */
 interface HostMessages {
@@ -119,6 +125,7 @@ async function idle(view: IdleView, host: HostMessages): Promise<Report> {
   await new Promise((resolve) => setTimeout(resolve, IDLE_OBSERVE_MS));
   observer.disconnect();
   stop();
+  // eslint-disable-next-line lervo-ade-motion/met-motion -- An adapter imports no @lervo/ui, and this reads an idle window once, only in a measuring run.
   const running = document
     .getAnimations()
     .filter((animation) => animation.playState === "running")
@@ -172,7 +179,7 @@ async function conversation(): Promise<Report> {
   const frames: number[] = [];
   let previous = await nextPaint();
   for (let frame = 0; frame < 600; frame += 1) {
-    log.scrollTop = Math.max(0, log.scrollTop - 600);
+    log.scrollTop -= 600;
     const now = await new Promise<number>((resolve) => requestAnimationFrame(resolve));
     frames.push(now - previous);
     previous = now;
@@ -281,21 +288,46 @@ const scenarios: Record<string, (host: HostMessages) => Promise<Report>> = {
   "idle-lone-field-opaque": (host) => idle("lone-field-opaque", host),
   "idle-hidden": (host) => idle("hidden", host),
   conversation,
+  "busy-conversation": busyConversation,
   "long-conversation-light": () => longConversation("light"),
   "long-conversation-dark": () => longConversation("dark"),
+  // The runner serves the scripted core without its provider, from the start or in place of one
+  // that showed the conversation, so the open or the reconnect fails (open-failure.ts).
+  "open-failure-light": () => openFailure("light", "open-failure-light"),
+  "open-failure-dark": () => openFailure("dark", "open-failure-dark"),
+  // Started through LaunchServices by a harness that replaces the program (chunk-restart.ts).
+  "chunk-restart-light": () => chunkRestart("light", "chunk-restart-light"),
+  "chunk-restart-dark": () => chunkRestart("dark", "chunk-restart-dark"),
   streaming,
   keystroke,
+  ...captureScenes,
 };
 
-/** Runs `scenario` and hands its report to the shell, which writes it where the harness reads. */
+/**
+ * Runs `scenario` and hands its report to the shell, which writes it where the harness reads. A
+ * scenario whose window is hidden stops with `measure_window_hidden`, since WebKit draws nothing
+ * there to read.
+ */
 export async function runMeasurement(scenario: string, host: HostMessages): Promise<void> {
   const { invoke } = await import("@tauri-apps/api/core");
   const run = scenarios[scenario];
+  const startup = watchStartup(host);
+  const watch = watchHidden(scenario);
   let report: Report;
   try {
-    report = run === undefined ? { error: "scenario_unknown" } : await run(host);
+    report =
+      run === undefined
+        ? { error: "scenario_unknown" }
+        : await Promise.race([run(host), ...(watch === null ? [] : [watch.hidden])]);
   } catch (error) {
     report = { error: error instanceof Error ? error.message : "measure_failed" };
+  } finally {
+    watch?.stop();
   }
-  await invoke("measure_report", { report: JSON.stringify({ scenario, ...report }) });
+  // The store the webview keeps the page's state in, as the shell reads it from the webview, tells
+  // a capture whether this window is apart from the user's (`measure.rs`).
+  const store = await invoke<string>("measure_store").catch(() => "unread");
+  await invoke("measure_report", {
+    report: JSON.stringify({ scenario, store, ...startup(), ...report }),
+  });
 }

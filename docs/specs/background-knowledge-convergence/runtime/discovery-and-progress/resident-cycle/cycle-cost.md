@@ -4,7 +4,7 @@ Each completed host-resident cycle reports what it spent, so fence and capture w
 
 ## Output
 
-`lervo knowledge worker --watch --host` prints one line per completed cycle: `{ repositoryRoot, result, cost, memory }`. Skipped cycles print nothing, as before. `memory` is `{ heapUsedBytes, rssBytes }`: the whole process's V8 heap in use and resident set size when the line is written, read inside the process. A swapped-out page lowers the resident set size but not the heap figure, so heap growth stays visible when the host swaps. The heap figure still holds garbage not yet collected, so the lowest values over many cycles approximate the retained heap. It covers the resident process only, not provider CLIs or Git child processes. A memory read that throws leaves `memory` null, so the line is still written and the cycle is unaffected. `cost` is:
+`lervo knowledge worker --watch --host` prints one line per completed cycle: `{ at, pid, cliVersion, repositoryRoot, result, cost, memory, conditions }`. Skipped cycles print nothing, as before. `at`, `pid` and `cliVersion` name the time the line is written, the resident process, and the CLI version that process started with, because one host log outlives each resident: an upgrade starts a new process that appends to the same file. A version the process could not read is `null`, not omitted. Each failure line starts with the same three values as text, `<at> pid <pid> lervo <cliVersion|unknown> `, before the failure it names. A refused start writes its first line with the same prefix: the managed service restarts it every few seconds into the same log, so `knowledge_host_config_invalid` and a refused argument name their time, process and version too. The per-repository `lervo knowledge worker --watch` stamps its cycle lines `{ at, pid, cliVersion, result }`, its failure lines, and the line of a worker that fails to start the same way. `memory` is `{ heapUsedBytes, rssBytes }`: the whole process's V8 heap in use and resident set size when the line is written, read inside the process. A swapped-out page lowers the resident set size but not the heap figure, so heap growth stays visible when the host swaps. The heap figure still holds garbage not yet collected, so the lowest values over many cycles approximate the retained heap. It covers the resident process only, not provider CLIs or Git child processes. A memory read that throws leaves `memory` null, so the line is still written and the cycle is unaffected. `conditions` is `{ loadAverage, cycles: { running, waiting } }`, the values each [failure line](../../cli-wrappers/watch-and-cleanup.md) ends with, so a failure can be compared with cycles that finished; a value that could not be read is `null`. The per-repository worker's cycle lines do not carry it. `cost` is:
 
 - `gitProcesses`: Git processes the cycle started.
 - `wallMilliseconds` and `cpuMicroseconds`: elapsed time and process CPU (`process.cpuUsage()`, user plus system) for the cycle.
@@ -12,19 +12,44 @@ Each completed host-resident cycle reports what it spent, so fence and capture w
 
 The cost covers the fence observation and the full cycle. Publication and health projection refreshes run afterwards and are not included.
 
+`result` is what the cycle returned. Document freshness has two steps in it, and each reports for itself:
+
+- `freshness` is the step after convergence, which takes a full turn. `yielded` means convergence still had work, so the step waits; with a standing backlog that is every cycle.
+- `freshnessPreparation` is the step before the other stages, which runs on every third turn of the schedule, checks the repository, and applies one verified edit only in the knowledge store view while no convergence stage is in flight ([ADR-0909](../../../../../decisions/knowledge/documents/freshness/0909-apply-freshness-edits-in-the-store-view-beside-queued-convergence.md)). Once preparation has finished, every result the cycle returns carries what it found, also when an upgrade abandons a later stage midway. `completed` or `unchanged` here means the check ran, whatever `freshness` says.
+
+An absent `freshnessPreparation` does not say that the cycle had no preparation to do. Either it was not this cycle's turn, or the cycle ended before preparation finished, for example because an upgrade abandoned its scan. When a later stage fails, the cycle returns no `result`: the log holds that failure only, and a preparation that recorded an outcome is found in its `document.freshness.cycle.completed` event.
+
+`ownerTurns.deferredCalls` counts the governed provider calls that the owner-turn steps asked for and had put off, by call stage and then by reason, such as `{ "owner_rule_scope": { "knowledge_foreground_yield": 1 } }`. The reasons are fixed codes:
+
+- `knowledge_turn_quantum_spent`: an earlier step already spent the cycle's owner-turn call.
+- `knowledge_capacity_unavailable`: the host had no free call slot.
+- `knowledge_foreground_yield`: a foreground turn was running and the share was not open to this call.
+- `knowledge_provider_paused`: the provider is paused on this host.
+- `provider_not_admitted`: the repository's background work has no admitted provider.
+- `knowledge_authority_unavailable`: the call's ceiling or admission could not be read.
+
+`{}` means no call was put off. A stage that is absent asked for no call that was put off; it does not say that the stage had nothing due, because a step can stop before it asks. The counts carry no rule, turn or repository text. A line written by a build without this field has no `deferredCalls`, and its reasons are unknown.
+
+`packages/repository-knowledge-runtime/src/instruction-capture-assessment.ts` reports each put-off call where every governed owner-turn call passes, and `packages/repository-knowledge-runtime/src/owner-turn-capture-work.ts` counts them for the cycle. The tests are `packages/repository-knowledge-runtime/test/governed-placement-call.test.ts`, `packages/repository-knowledge-runtime/test/owner-turn-capture-work.test.ts`, and, for a cited rule's judgment that meets a spent call, `packages/repository-knowledge-runtime/test/instruction-capture-cited-review.test.ts`.
+
 ## Scopes
 
 Scope names are fixed labels in code, joined by `/` and nested at most four deep:
 
 - `fingerprint`: the change fence.
-- Worker phases: `terminal_skills`, `artifact_retention`, `freshness_prepare`, `retention`, `owner_turns`, `practice`, `change_review`, `convergence` and `freshness`.
-- Within `owner_turns`: `owner_rules`, the apply of stored owner rules. It runs between capture and scope derivation, so a captured rule is due for derivation in the cycle that stores it ([ADR-0732](../../../../../decisions/knowledge/store/0732-place-an-owner-rules-scope-where-the-rule-is-written.md)), and its time counts in `owner_turns` too. Each step has its own scope: `instruction_capture`, `rule_scope`, `rule_enforcement`, `turn_judgment`, `rule_report`, `rule_repeats` and `agent_memory`. Before they had one, 1,199 of the 1,857 owner-turn CPU seconds in an 11.5 h host log named no step ([Mac host resource use](../../../../../evidence/operations/mac-host-resource-use-2026-12-08.md)).
+- `admission_wait`: the time a cycle waits for the host's [one full-cycle admission](admission.md), while other repositories' cycles or an upgrade hold it. `admission_release` is the time it takes to give the admission back. `packages/repository-knowledge-runtime/src/resident-full-cycle.ts` opens both, and `packages/repository-knowledge-runtime/test/loop.test.ts` tests them. A line written before these scopes existed holds the wait only in `wallMilliseconds`.
+- Worker phases: `terminal_skills`, `artifact_retention`, `freshness_prepare`, `retention`, `owner_turns`, `decision_comparison`, `practice`, `change_review`, `convergence`, `back_links` and `freshness`. `decision_comparison` holds both comparison lanes of a cycle ([ADR-0930](../../../../../decisions/knowledge/documents/links/0930-compare-each-new-decision-record-with-the-older-ones.md)).
+- Within `owner_turns`: `owner_rules`, the apply of stored owner rules. It runs between capture and scope derivation, so a captured rule is due for derivation in the cycle that stores it ([ADR-0732](../../../../../decisions/knowledge/store/0732-place-an-owner-rules-scope-where-the-rule-is-written.md)), and its time counts in `owner_turns` too. Each step has its own scope: `instruction_capture`, `rule_scope`, `rule_enforcement`, `turn_judgment`, `rule_report`, `rule_repeats` and `agent_memory`. `rule_report` holds no request to GitHub: the CI runs it counts are read outside the cycle ([ADR-0962](../../../../../decisions/knowledge/maintenance/admission/0962-read-the-days-ci-runs-outside-the-full-cycle.md)). Before they had one, 1,199 of the 1,857 owner-turn CPU seconds in an 11.5 h host log named no step ([Mac host resource use](../../../../../evidence/operations/mac-host-resource-use-2026-12-08.md)).
 - Within `convergence`: `discover`, `dependency`, and `<stage>.<phase>` for each host call, where the phase is `prepare`, `assert_current`, `run` or `settle`. Calls made before the owner claims a stage use `discovery` as the stage.
 - Nested work: `provider_poll` (the once-per-second check during a provider call), `capture` (one complete source capture), `scan` and `tool_ownership`.
 - Within `terminal_skills`: `catalog` (reading the installed skill catalog), `transcript` (one turn's verified transcript range), `practice_observation` and `usage_refresh` (the skill usage projection).
 - Within `artifact_retention`: `roots` (the retention roots from the event log), `files` (listing the store's objects), `classify`, `references` (reading objects for references) and `sweep`.
 
+While a cycle runs, the first two levels of the scope it is in are also the step shown for the [holder of the full-cycle admission](admission.md) ([ADR-0960](../../../../../decisions/knowledge/maintenance/admission/0960-show-who-holds-the-knowledge-cycle-slot.md)).
+
 Git processes count only in the innermost scope. Wall and CPU time are inclusive: a scope's time also contains its nested scopes.
+
+The outermost scopes of a cycle run one after another, so a repository's cycle time parts into three: `admission_wait` is waiting for other work on the host, the other outermost scopes are this cycle's own work, and `wallMilliseconds` minus all outermost scopes is time no scope names. Read the last part as unknown, never as waiting. Provider calls count as this cycle's work.
 
 ## Attribution and bounds
 
@@ -34,4 +59,4 @@ A report holds at most 256 scopes and 48 subcommands per scope; further ones cou
 
 ## Privacy and failure meaning
 
-The report carries counts, fixed scope labels, timings and the two memory sizes only: no path, argument, output or body. Observation never fails a cycle and never changes its result. When nothing observes process cost, scopes are plain calls. The report is not persisted and records no canonical event.
+The report carries counts, fixed scope labels, timings, the two memory sizes, the load average and the two cycle counts only: no path, argument, output or body. Observation never fails a cycle and never changes its result. When nothing observes process cost, scopes are plain calls. The report is not persisted and records no canonical event.

@@ -1,11 +1,11 @@
 import type {
   HostedDecodedContent,
   HostedStreamDecoder,
-  HostedTranscriptItem,
   HostedTurnUsage,
 } from "@lervo/adapter-contract";
 import type { ResourceAccountingDescriptor } from "@lervo/schemas";
 
+import type { OutgrownCommand } from "./outgrown-commands.js";
 import type { OwnerWords } from "./owner-words.js";
 import type { NoticeShown, WorkLink, WorkNotice } from "./work-link.js";
 import type { NoticeKeeping } from "./work-notices-kept.js";
@@ -15,10 +15,17 @@ import type { RepositorySummary, WorkspaceSummary } from "./workspace-list-servi
 import type { WorkspaceStartResult } from "./workspace-start.js";
 import type { WorkspaceRestoreResult } from "./workspace-restore.js";
 import type { WorkspaceOpenResult } from "./workspace-open-service.js";
-import type { RoomJoinKnowledge, RoomJoinResult } from "./workspace-room.js";
+import type { TranscriptPage, TranscriptRead } from "./workspace-transcript-service.js";
+import type { RoomJoinKnowledge } from "./room-session-choice.js";
+import type { RoomJoinResult } from "./workspace-room.js";
 import type { RoomContext } from "./room-delivery.js";
 import type { RelationOf } from "./room-crossed-relation.js";
-import type { RoomAnswersResult, WorkReadResult } from "@lervo/session-host-contract";
+import type {
+  RoomAnswersResult,
+  AttentionReadResult,
+  WorkReadResult,
+  WorkspaceLeftResult,
+} from "@lervo/session-host-contract";
 
 import type { ListChange, ListChangeWatch } from "./core-link-list-changes.js";
 import type { TurnCheckRetryPorts } from "./turn-check-retry.js";
@@ -29,18 +36,26 @@ export interface CoreLinkHandlers {
   listWorkspaces(): Promise<{ workspaces: WorkspaceSummary[] }>;
   listRepositories(): Promise<{ repositories: RepositorySummary[] }>;
   listProviders(): Promise<{ providers: HostedProviderSummary[]; defaultProvider: string }>;
-  openWorkspace(workspaceId: string, mode?: "native" | "cli"): Promise<WorkspaceOpenResult>;
-  createDecoder(provider: string): HostedStreamDecoder;
-  readTranscript(
+  /**
+   * `carried`: the session host carries the conversation to a session that continues another.
+   * `claimedSessionDigests`: the sessions other session hosts claim, which count as running.
+   */
+  openWorkspace(
     workspaceId: string,
-    offset: number,
-    limit: number,
-  ): Promise<{ items: HostedTranscriptItem[]; complete: boolean }>;
+    mode: "native" | "cli" | undefined,
+    carried: boolean,
+    claimedSessionDigests: readonly string[] | undefined,
+  ): Promise<WorkspaceOpenResult>;
+  createDecoder(provider: string): HostedStreamDecoder;
+  /** A page of the transcript of the workspace's session, or of `read.sessionId`, one it ran before. */
+  readTranscript(workspaceId: string, read: TranscriptRead): Promise<TranscriptPage>;
   /** Retires a hosted workspace without discarding work. */
   retireWorkspace(
     workspaceId: string,
     options: { discardChanges: boolean; finished: boolean },
   ): Promise<object>;
+  /** Names the folders a removal of the workspace leaves, and changes nothing (ADR-0884). */
+  leftWorktrees?(workspaceId: string): Promise<WorkspaceLeftResult>;
   /**
    * Opens a new workspace with a retired workspace's kept changes (Lervo ADE sessions, "Restoring
    * a removed workspace").
@@ -82,8 +97,8 @@ export interface CoreLinkHandlers {
   roomAnswers?(arguments_: Record<string, unknown>): Promise<RoomAnswersResult>;
   /** The work a backed `@Name` went with (`work.read`). */
   readWork?(arguments_: Record<string, unknown>): Promise<WorkReadResult>;
-  /** What the core recorded about turns of a workspace's hosted session. */
-  summarizeTurns?(arguments_: Record<string, unknown>): Promise<object>;
+  /** What only a person can solve in one project (`attention.read`). */
+  readAttention?(arguments_: Record<string, unknown>): Promise<AttentionReadResult>;
   /**
    * Watches what the interface's lists read and reports each list that changes outside the link,
    * until stopped (`changes.watch`).
@@ -91,6 +106,11 @@ export interface CoreLinkHandlers {
   watchListChanges?(report: (change: ListChange) => void): ListChangeWatch;
   /** Records a hosted session's process exit unless its own hook recorded the end. */
   recordSessionExit(sessionId: string, exitCode: number | null): Promise<{ status: string }>;
+  /** Keeps, for its agent, a command the session host ended because of its memory (ADR-0956). */
+  recordOutgrownCommand(
+    sessionId: string,
+    command: Omit<OutgrownCommand, "reportedAt">,
+  ): Promise<{ status: string }>;
   /**
    * What the core adds to a decoded or transcript item before the session host receives it, such
    * as the Lervo command a shell call ran.
@@ -101,6 +121,8 @@ export interface CoreLinkHandlers {
    * sub-conversation links say when a transcript is read back (ADR-0763); none without it.
    */
   crossedRelations?(workspaceId: string): Promise<RelationOf>;
+  /** Writes one line to the core's error log, which the session host keeps (`core-stderr.log`). */
+  report?(line: string): void;
   /** Records the usage a hosted session's decoder reported for its finished turns. */
   recordTurnUsage(
     sessionId: string,

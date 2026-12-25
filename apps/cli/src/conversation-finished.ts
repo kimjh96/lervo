@@ -16,6 +16,7 @@ import {
   hostedConversationProfilesPath,
   readHostedConversationProfiles,
 } from "./hosted-conversation-profiles.js";
+import { openConversationAbove } from "./hosted-launch-conversations.js";
 import {
   type HostedLaunchRecord,
   hostedLaunchRecordsPath,
@@ -24,15 +25,28 @@ import {
   readHostedLaunchRecords,
 } from "./hosted-launch-records.js";
 
+interface SubConversation {
+  readonly workspaceId: string;
+  /** The open conversation above it, where work that waits for the owner goes on (ADR-0879). */
+  readonly above: string | null;
+}
+
 /** The open sub-conversations of a project: those an agent's conversation started (ADR-0666). */
-async function projectSubConversations(path: string, projectId: string): Promise<string[]> {
+async function projectSubConversations(
+  path: string,
+  projectId: string,
+): Promise<SubConversation[]> {
   const leads = new Map<string, HostedLaunchRecord>();
-  for (const record of await readHostedLaunchRecords(path))
+  const records = await readHostedLaunchRecords(path);
+  for (const record of records)
     if (record.projectId === projectId && isConversationLead(record, record.workspaceId))
       leads.set(record.workspaceId, record);
   return [...leads.values()]
     .filter((record) => record.parent !== undefined && record.retiredAt === undefined)
-    .map((record) => record.workspaceId);
+    .map((record) => ({
+      workspaceId: record.workspaceId,
+      above: openConversationAbove(records, record),
+    }));
 }
 
 /** Whether what kept a finished conversation open may be gone by now. */
@@ -61,8 +75,8 @@ export async function noteFinishedConversations(
   const profiles = await readHostedConversationProfiles(path);
   const reading = await readConversationCleanupReport(report);
   const open = reading.status === "read" ? reading.report.kept.filter((item) => !item.closed) : [];
-  for (const workspaceId of conversations) {
-    const finished = conversationWorkFinished(ledger, workspaceId);
+  for (const { workspaceId, above } of conversations) {
+    const finished = conversationWorkFinished(ledger, workspaceId, above);
     const known = profiles.get(workspaceId)?.doneAt !== undefined;
     const kept = open.find((entry) => entry.workspaceId === workspaceId);
     const again = finished && known && kept !== undefined && (await mayClose(kept));

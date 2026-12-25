@@ -4,6 +4,7 @@ import {
   sha256,
   type KnowledgeConvergenceInput,
   type KnowledgeConvergenceStageResult,
+  type KnowledgeConvergenceReplay,
   type KnowledgeConvergenceStatus,
 } from "@lervo/repository-knowledge";
 import type { ArtifactStore, OutboxStore } from "@lervo/storage-contract";
@@ -13,6 +14,19 @@ import { resolveIntegrationTarget } from "./integration-target-sync.js";
 import { committedBlobHashes } from "./committed-blob-hashes.js";
 import { workingTreeHash } from "./integration-target-discard.js";
 import { canonicalDocumentLayout } from "./canonical-layout.js";
+import {
+  judgedAnew,
+  parkedSources,
+  type ParkedConvergenceSource,
+  type ParkedSourceStage,
+  type ParkedTargetObservation,
+} from "./parked-source-record.js";
+
+export {
+  boundedReviewReasons,
+  type ParkedConvergenceSource,
+  type ParkedTargetObservation,
+} from "./parked-source-record.js";
 
 /**
  * ADR-0479: every other source, stage, and projection finished, and only parked sources keep the
@@ -24,148 +38,22 @@ export const KNOWLEDGE_SOURCES_PARKED = "knowledge_sources_parked";
 export const MAXIMUM_SOURCE_GENERATION_ATTEMPTS = 3;
 
 const MAXIMUM_PARKED_SOURCES = 256;
-const MAXIMUM_REASONS = 4;
-const MAXIMUM_REASON_LENGTH = 1_024;
-
-/**
- * `lifecycle` (ADR-0485) parks one exact reviewed lifecycle plan: its `path` is the closed plan kind
- * and its `contentHash` the plan hash, so a changed plan is reviewed again.
- */
-export type ParkedSourceStage = "canonical" | "normalization" | "lifecycle";
-
-/**
- * `review_rejected`: bounded regeneration with the reviewer's reasons was exhausted.
- * `owner_decision`: written only by versions before ADR-0561, which parked a source its generator
- * could not decide as an owner decision; it now parses as Lervo debt like `review_rejected`.
- * `target_diverged` (ADR-0530): an approved draft's integration-target bytes differ from the
- * reviewed preimage, so integrating it would replace bytes nobody reviewed.
- * `layout_capacity_exceeded`: the approved batch cannot fit the projected document layout.
- * `user_owned_content` (ADR-0561, AGENTS.md invariant 5): a reviewed lifecycle plan rewrites
- * user-owned bytes outside the delegated roots, so Lervo never applies it on its own.
- */
-export type ParkedSourceReason =
-  | "review_rejected"
-  | "owner_decision"
-  | "target_diverged"
-  | "layout_capacity_exceeded"
-  | "user_owned_content";
-
-/**
- * One draft target whose integration-ref bytes held a `target_diverged` source parked, with the
- * three byte states that decided it: the ref, `HEAD`, and the reviewed working-tree preimage.
- */
-export interface ParkedTargetObservation {
-  ref: string;
-  path: string;
-  observedHash: string | null;
-  headHash: string | null;
-  preimageHash: string | null;
-}
-
-export interface ParkedConvergenceSource {
-  stage: ParkedSourceStage;
-  path: string;
-  contentHash: string;
-  reason: ParkedSourceReason;
-  attempts: number;
-  reasons: string[];
-  /** `target_diverged` only: the source is readmitted once any of these target bytes change. */
-  targets?: ParkedTargetObservation[];
-  /** Capacity policy, routes, and observed counts; source edits also readmit this source. */
-  layoutCapacityHash?: string;
-}
-
-const PARKED_REASONS: ReadonlySet<unknown> = new Set([
-  "review_rejected",
-  "owner_decision",
-  "target_diverged",
-  "layout_capacity_exceeded",
-  "user_owned_content",
-]);
-const MAXIMUM_PARKED_TARGETS = 8;
-
-function parkedTargets(value: unknown): ParkedTargetObservation[] | null {
-  if (!Array.isArray(value) || value.length === 0 || value.length > MAXIMUM_PARKED_TARGETS)
-    return null;
-  const digest = (hash: unknown): hash is string | null =>
-    hash === null || (typeof hash === "string" && /^sha256:[a-f0-9]{64}$/u.test(hash));
-  const targets = value.map((item: Partial<ParkedTargetObservation> | null) =>
-    item !== null &&
-    typeof item === "object" &&
-    typeof item.ref === "string" &&
-    item.ref.startsWith("refs/") &&
-    typeof item.path === "string" &&
-    digest(item.observedHash) &&
-    digest(item.headHash) &&
-    digest(item.preimageHash)
-      ? {
-          ref: item.ref,
-          path: item.path,
-          observedHash: item.observedHash,
-          headHash: item.headHash,
-          preimageHash: item.preimageHash,
-        }
-      : null,
-  );
-  return targets.every((item) => item !== null) ? targets : null;
-}
-
-/** Reviewer text stays private and bounded; it guides regeneration and names the parked cause. */
-export function boundedReviewReasons(reasons: readonly string[]): string[] {
-  return reasons
-    .map((reason) => reason.trim().slice(0, MAXIMUM_REASON_LENGTH))
-    .filter((reason) => reason.length > 0)
-    .slice(-MAXIMUM_REASONS);
-}
-
-function parkedSource(value: unknown): ParkedConvergenceSource | null {
-  const item = value as Partial<ParkedConvergenceSource> | null;
-  if (
-    item === null ||
-    typeof item !== "object" ||
-    (item.stage !== "canonical" && item.stage !== "normalization" && item.stage !== "lifecycle") ||
-    typeof item.path !== "string" ||
-    typeof item.contentHash !== "string" ||
-    !/^sha256:[a-f0-9]{64}$/u.test(item.contentHash) ||
-    !PARKED_REASONS.has(item.reason) ||
-    !Number.isSafeInteger(item.attempts) ||
-    !Array.isArray(item.reasons) ||
-    !item.reasons.every((reason) => typeof reason === "string")
-  )
-    return null;
-  const targets = item.reason === "target_diverged" ? parkedTargets(item.targets) : null;
-  if (item.reason === "target_diverged" && targets === null) return null;
-  if (
-    item.reason === "layout_capacity_exceeded" &&
-    (item.stage !== "canonical" ||
-      typeof item.layoutCapacityHash !== "string" ||
-      !/^sha256:[a-f0-9]{64}$/u.test(item.layoutCapacityHash))
-  )
-    return null;
-  return {
-    stage: item.stage,
-    path: item.path,
-    contentHash: item.contentHash,
-    reason: item.reason!,
-    attempts: item.attempts!,
-    reasons: boundedReviewReasons(item.reasons),
-    ...(targets === null ? {} : { targets }),
-    ...(item.reason === "layout_capacity_exceeded"
-      ? { layoutCapacityHash: item.layoutCapacityHash }
-      : {}),
-  };
-}
 
 function key(item: Pick<ParkedConvergenceSource, "stage" | "path">): string {
   return `${item.stage}\0${item.path}`;
 }
 
-/** Sources this obligation parked, in stage data written by the stage that parked them. */
+/**
+ * Sources this obligation parked, in stage data written by the stage that parked them, without
+ * those the current logic judges anew.
+ */
 export function obligationParkedSources(state: KnowledgeConvergenceInput) {
-  const value = state.stageData.parkedSources;
-  return Array.isArray(value)
-    ? value.map(parkedSource).filter((item) => item !== null)
-    : ([] as ParkedConvergenceSource[]);
+  return parkedSources(state.stageData.parkedSources).filter((item) => !judgedAnew(item));
+}
+
+/** Sources this obligation parked under earlier logic that the current logic judges anew. */
+export function readmittedByCurrentLogic(state: KnowledgeConvergenceInput) {
+  return parkedSources(state.stageData.parkedSources).filter(judgedAnew);
 }
 
 /** Merges by stage and path; a newer parking of the same source replaces the older one. */
@@ -270,17 +158,30 @@ export async function carriedParkedSources(
     }
   }
   const dependency = await readDependency(storage.artifacts, latest);
-  if (dependency?.code !== KNOWLEDGE_SOURCES_PARKED || !Array.isArray(dependency.sources))
-    return [];
-  const sources = new Map(state.baseline.sources.map((source) => [source.path, source]));
-  const carried = dependency.sources
-    .map(parkedSource)
-    .filter(
-      (item): item is ParkedConvergenceSource =>
-        item !== null &&
-        (item.stage === "lifecycle" || sources.get(item.path)?.contentHash === item.contentHash),
-    );
-  const root = storage.paths?.repositoryRoot;
+  if (dependency?.code !== KNOWLEDGE_SOURCES_PARKED) return [];
+  return boundParkedSources(
+    storage.paths?.repositoryRoot,
+    parkedSources(dependency.sources),
+    state.baseline.sources,
+  );
+}
+
+/**
+ * Parked sources that still bind the given bytes. A changed source, a changed layout capacity,
+ * changed target bytes, or new logic after a verification or answer refusal readmits it; a lifecycle
+ * plan stays parked by its own plan hash.
+ */
+export async function boundParkedSources(
+  root: string | undefined,
+  items: readonly ParkedConvergenceSource[],
+  baselineSources: readonly { path: string; contentHash: string }[],
+): Promise<ParkedConvergenceSource[]> {
+  const sources = new Map(baselineSources.map((source) => [source.path, source]));
+  const carried = items.filter(
+    (item) =>
+      !judgedAnew(item) &&
+      (item.stage === "lifecycle" || sources.get(item.path)?.contentHash === item.contentHash),
+  );
   const kept: ParkedConvergenceSource[] = [];
   const capacityHash =
     root !== undefined && carried.some((item) => item.layoutCapacityHash !== undefined)
@@ -328,30 +229,33 @@ export async function parkedSourcesAttention(
 
 /**
  * Adds the parked sources of the active obligation's exact private dependency to an owner-local
- * status. Reviewer text stays private; the status names paths, causes, and attempts.
+ * status. Reviewer text stays private; the status names paths, causes, attempts, and the
+ * suite command that failed.
  */
 export async function withParkedSourcesStatus(
   storage: Pick<ProjectStorage, "artifacts" | "events">,
   status: KnowledgeConvergenceStatus,
+  replay: KnowledgeConvergenceReplay = () => replayKnowledgeConvergence(storage.events),
 ): Promise<KnowledgeConvergenceStatus> {
   if (status.reason !== KNOWLEDGE_SOURCES_PARKED) return status;
-  const active = replayKnowledgeConvergence(storage.events).find((row) => row.outcome === null);
+  const active = replay().find((row) => row.outcome === null);
   const dependency = await readDependency(
     storage.artifacts,
     active?.latest?.payload.dependencyHash,
   );
   if (dependency?.code !== KNOWLEDGE_SOURCES_PARKED || !Array.isArray(dependency.sources))
     return status;
-  const sources = dependency.sources.map(parkedSource).filter((item) => item !== null);
+  const sources = parkedSources(dependency.sources);
   return {
     ...status,
     parked: {
       count: sources.length,
-      sources: sources.map(({ stage, path, reason, attempts }) => ({
+      sources: sources.map(({ stage, path, reason, attempts, verification }) => ({
         stage,
         path,
         reason,
         attempts,
+        ...(verification === undefined ? {} : { failedCommand: verification.failedCommand }),
       })),
     },
   };

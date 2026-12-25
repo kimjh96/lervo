@@ -1,10 +1,8 @@
 import type { EventEnvelope } from "@lervo/schemas";
 import type { OutboxStore } from "@lervo/storage-contract";
-import type {
-  KnowledgeConvergenceHost,
-  KnowledgeConvergenceStatus,
-} from "./knowledge-convergence-contract.js";
+import type { KnowledgeConvergenceStatus } from "./knowledge-convergence-contract.js";
 import { convergenceRetryLimit } from "./knowledge-convergence-failure.js";
+import { carriedAttempts } from "./knowledge-convergence-settlement.js";
 import {
   replayKnowledgeConvergence,
   type KnowledgeConvergenceProjection,
@@ -12,7 +10,7 @@ import {
 
 export function convergenceStatus(
   input: { events: OutboxStore },
-  baseline: Awaited<ReturnType<KnowledgeConvergenceHost["discover"]>>,
+  baseline: Pick<KnowledgeConvergenceStatus, "debtCounts">,
   now: Date,
   transport: KnowledgeConvergenceStatus["transport"],
   rows: readonly KnowledgeConvergenceProjection[] = replayKnowledgeConvergence(input.events),
@@ -51,7 +49,8 @@ export function convergenceStatus(
     ...(state === "retry_scheduled" && delivery !== null
       ? {
           retry: {
-            attemptCount: delivery.attemptCount,
+            // ADR-0820: the count the retry limit is checked against.
+            attemptCount: delivery.attemptCount + carriedAttempts(delivery.event),
             attemptLimit: convergenceRetryLimit(delivery.lastFailure!.code),
             nextAttemptAt: delivery.availableAt,
           },

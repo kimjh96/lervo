@@ -90,6 +90,37 @@ describe("deterministic lexical search baseline", () => {
     );
   });
 
+  it("recalls a keyed source's projection instead of reading its text, and keeps keys out of the digest", () => {
+    const keyed = sources().map((source, index) => ({ ...source, projectionKey: `key-${index}` }));
+    const plain = prepareSearchCorpus(sources());
+    const unrecalled = prepareSearchCorpus(keyed, () => undefined);
+    expect(unrecalled.corpusDigest).toBe(plain.corpusDigest);
+    expect(unrecalled.sources.map((source) => source.projectionKey).sort()).toEqual(
+      keyed.map((source) => source.projectionKey).sort(),
+    );
+    expect(unrecalled.sources[0]!.labels).not.toBe(keyed[0]!.labels);
+
+    const recalledHash = `sha256:${"d".repeat(64)}`;
+    const asked: string[] = [];
+    const invalidText = keyed.map((source, index) =>
+      index === 0 ? { ...source, text: "control \u0001 character" } : source,
+    );
+    const recalled = prepareSearchCorpus(invalidText, (key) => {
+      asked.push(key);
+      return key === "key-0" ? recalledHash : undefined;
+    });
+    expect(asked.sort()).toEqual(keyed.map((source) => source.projectionKey).sort());
+    expect(
+      recalled.indexSources.find((source) => source.sourceId === keyed[0]!.sourceId)
+        ?.searchProjectionHash,
+    ).toBe(recalledHash);
+    expect(() => prepareSearchCorpus(invalidText, () => undefined)).toThrow("content contract");
+    expect(() => prepareSearchCorpus(invalidText)).toThrow("content contract");
+    expect(() =>
+      prepareSearchCorpus([{ ...keyed[0]!, projectionKey: "" }], () => recalledHash),
+    ).toThrow("allowed bounds");
+  });
+
   it("changes the derived index identity when an original content hash changes", () => {
     const changed = sources();
     changed[0] = { ...changed[0]!, contentHash: `sha256:${"c".repeat(64)}` };

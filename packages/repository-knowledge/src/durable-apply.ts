@@ -1,17 +1,6 @@
 import { constants } from "node:fs";
-import {
-  chmod,
-  lstat,
-  mkdir,
-  mkdtemp,
-  open,
-  readFile,
-  rename,
-  rm,
-  rmdir,
-  unlink,
-} from "node:fs/promises";
-import { dirname, relative, resolve, sep } from "node:path";
+import { chmod, lstat, open, readFile, rename, rm } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
 
 import { validateDocumentLayoutPermit, type DocumentLayoutPermit } from "@lervo/documents";
 import { syncDirectory } from "@lervo/filesystem-durability";
@@ -20,14 +9,25 @@ import { evaluateCurrentRepositoryDocumentLayout } from "./document-layout-enfor
 import { canonicalJson, sha256 } from "./integrity.js";
 import { withKnowledgeSourceWrite } from "./knowledge-source-gate.js";
 import {
+  beforePath,
   JOURNAL_NAME,
+  nextPath,
   readJournal,
   safeTarget,
   transactionRoot,
   type JournalOperation,
   type KnowledgeMaterializationJournal,
 } from "./materialization-journal.js";
+import {
+  assertOriginalsUnchanged,
+  publish,
+  returnLateSaves,
+  takeOriginal,
+  undoOperations,
+} from "./materialization-originals.js";
 import { materializationOwnerAlive } from "./materialization-owner.js";
+import { ensureSafeParent, pruneEmptyParents } from "./safe-parent-directories.js";
+import { createPreparingFolder, disposeTransaction } from "./transaction-disposal.js";
 import type { KnowledgeFileOperation } from "./types.js";
 import { RepositoryKnowledgeError } from "./types.js";
 
@@ -84,45 +84,6 @@ export interface DurableKnowledgeUserFileOperation {
   desiredHash: string;
 }
 
-async function ensureSafeParent(root: string, target: string): Promise<void> {
-  const child = relative(root, dirname(target));
-  let current = root;
-  for (const segment of child.split(sep).filter(Boolean)) {
-    const parent = current;
-    current = resolve(current, segment);
-    try {
-      const stat = await lstat(current);
-      if (!stat.isDirectory() || stat.isSymbolicLink())
-        throw new RepositoryKnowledgeError(
-          "knowledge_source_unsafe",
-          "The knowledge output parent is not a safe physical directory.",
-        );
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      await mkdir(current, { mode: 0o700 });
-      await syncDirectory(parent);
-    }
-  }
-}
-
-async function pruneEmptyParents(root: string, start: string): Promise<void> {
-  let current = start;
-  while (current !== root) {
-    const child = relative(root, current);
-    if (child === ".." || child.startsWith(`..${sep}`)) return;
-    try {
-      const stats = await lstat(current);
-      if (!stats.isDirectory() || stats.isSymbolicLink()) return;
-      await rmdir(current);
-      current = dirname(current);
-    } catch (error) {
-      if (["ENOENT", "ENOTEMPTY", "EEXIST"].includes((error as NodeJS.ErrnoException).code ?? ""))
-        return;
-      throw error;
-    }
-  }
-}
-
 async function writeDurableExclusive(path: string, content: string | Uint8Array): Promise<void> {
   let handle;
   try {
@@ -164,14 +125,6 @@ async function hashAt(path: string): Promise<string | null> {
   }
 }
 
-function nextPath(transaction: string, index: number): string {
-  return resolve(transaction, `next-${index}`);
-}
-
-function beforePath(transaction: string, index: number): string {
-  return resolve(transaction, `before-${index}`);
-}
-
 async function assertBindings(
   root: string,
   operations: JournalOperation[],
@@ -202,89 +155,23 @@ async function assertBindings(
   }
 }
 
-async function cleanupTransaction(transaction: string): Promise<void> {
-  const parent = dirname(transaction);
-  await rm(transaction, { recursive: true });
-  await syncDirectory(parent);
-}
-
-async function rollback(
+/** Ends the transaction, and names every save that had no free place to go back to. */
+async function finishTransaction(
   root: string,
   transaction: string,
   journal: KnowledgeMaterializationJournal,
+  result: "committed" | "rolled_back",
 ): Promise<void> {
-  for (let index = journal.operations.length - 1; index >= 0; index -= 1) {
-    const operation = journal.operations[index]!;
-    const target = safeTarget(root, operation.path);
-    const current = await hashAt(target);
-    if (operation.action === "move" || operation.action === "move_update") {
-      const destination = safeTarget(root, operation.destinationPath!);
-      const destinationHash = await hashAt(destination);
-      if (current === operation.beforeHash && destinationHash === null) continue;
-      if (
-        operation.action === "move_update" &&
-        current === null &&
-        destinationHash === null &&
-        (await hashAt(beforePath(transaction, index))) === operation.beforeHash
-      ) {
-        await ensureSafeParent(root, target);
-        await rename(beforePath(transaction, index), target);
-        await syncDirectory(dirname(target));
-        await syncDirectory(transaction);
-        continue;
-      }
-      if (current === null && destinationHash === operation.afterHash) {
-        await ensureSafeParent(root, target);
-        if (operation.action === "move_update") {
-          await unlink(destination);
-          await rename(beforePath(transaction, index), target);
-        } else {
-          await rename(destination, target);
-        }
-        await syncDirectory(dirname(destination));
-        if (dirname(destination) !== dirname(target)) await syncDirectory(dirname(target));
-        await pruneEmptyParents(root, dirname(destination));
-        continue;
-      }
-      throw new RepositoryKnowledgeError(
-        "knowledge_rollback_failed",
-        "The move source or destination changed externally and cannot be rolled back safely.",
-      );
-    }
-    if (operation.action === "create") {
-      if (current === operation.afterHash) {
-        await unlink(target);
-        await syncDirectory(dirname(target));
-        await pruneEmptyParents(root, dirname(target));
-      } else if (current !== null) {
-        throw new RepositoryKnowledgeError(
-          "knowledge_rollback_failed",
-          "The created target changed externally and cannot be rolled back safely.",
-        );
-      }
-      continue;
-    }
-    const backup = beforePath(transaction, index);
-    const backupHash = await hashAt(backup);
-    if (current === operation.beforeHash && backupHash === null) continue;
-    if (
-      (current === operation.afterHash || current === null) &&
-      backupHash === operation.beforeHash
-    ) {
-      if (current !== null && current === operation.afterHash) await unlink(target);
-      await ensureSafeParent(root, target);
-      await rename(backup, target);
-      await syncDirectory(dirname(target));
-      await syncDirectory(transaction);
-      continue;
-    }
-    throw new RepositoryKnowledgeError(
-      "knowledge_rollback_failed",
-      "The updated target and backup state cannot be rolled back safely.",
-    );
-  }
-  await assertBindings(root, journal.operations, "before");
-  await cleanupTransaction(transaction);
+  const settle = result === "committed" ? returnLateSaves : undoOperations;
+  const kept = await settle(root, transaction, journal);
+  await disposeTransaction(transaction);
+  if (kept.length === 0) return;
+  throw new RepositoryKnowledgeError(
+    result === "committed" ? "knowledge_finalization_failed" : "knowledge_rollback_failed",
+    `Two saves reached one file while Lervo was writing it. The file holds the newer one, and the other is kept: ${kept
+      .map(({ path, keptAt }) => `${path} at ${keptAt}`)
+      .join(", ")}.`,
+  );
 }
 
 type RecoveryInput = {
@@ -315,22 +202,12 @@ async function recoverMaterializationUnderGate(input: RecoveryInput): Promise<Re
     );
   const transaction = transactionRoot(root);
   const committed = journal.phase === "committed" || input.eventRecorded(journal.planId);
-  if (committed) {
-    try {
-      await assertBindings(root, journal.operations, "after");
-      await cleanupTransaction(transaction);
-      return { schemaVersion: 1, planId: journal.planId, disposition: "committed_cleanup" };
-    } catch (error) {
-      throw error instanceof RepositoryKnowledgeError
-        ? new RepositoryKnowledgeError(
-            "knowledge_recovery_invalid",
-            "The committed knowledge materialization output cannot be verified.",
-          )
-        : error;
-    }
-  }
-  await rollback(root, transaction, journal);
-  return { schemaVersion: 1, planId: journal.planId, disposition: "rolled_back" };
+  await finishTransaction(root, transaction, journal, committed ? "committed" : "rolled_back");
+  return {
+    schemaVersion: 1,
+    planId: journal.planId,
+    disposition: committed ? "committed_cleanup" : "rolled_back",
+  };
 }
 
 type DurableApplyInput<T> = {
@@ -493,7 +370,7 @@ async function applyOperationsUnderGate<T>(input: DurableApplyInput<T>): Promise
   await ensureSafeParent(root, transaction);
   let preparing: string | undefined;
   try {
-    preparing = await mkdtemp(resolve(transactionParent, ".materialization-preparing-"));
+    preparing = await createPreparingFolder(transactionParent);
     await chmod(preparing, 0o700);
     await replaceJournal(preparing, journal);
     for (let index = 0; index < changed.length; index += 1) {
@@ -557,29 +434,15 @@ async function applyOperationsUnderGate<T>(input: DurableApplyInput<T>): Promise
       journal.phase = "publishing";
       journal.activeIndex = index;
       await replaceJournal(transaction, journal);
-      if (operation.action === "move") {
-        await rename(target, destination!);
-        await syncDirectory(dirname(target));
-        if (dirname(destination!) !== dirname(target)) await syncDirectory(dirname(destination!));
-        await pruneEmptyParents(root, dirname(target));
-        await checkpoint(`original_moved:${index}`);
-      } else if (operation.action === "move_update") {
-        await rename(target, beforePath(transaction, index));
-        await syncDirectory(dirname(target));
-        await syncDirectory(transaction);
-        await checkpoint(`original_moved:${index}`);
-      } else if (operation.action === "update" || operation.action === "delete") {
-        await rename(target, beforePath(transaction, index));
-        await syncDirectory(dirname(target));
-        await syncDirectory(transaction);
+      if (operation.action !== "create") {
+        await takeOriginal(transaction, index, target, operation.path);
         if (operation.action === "delete") await pruneEmptyParents(root, dirname(target));
         await checkpoint(`original_moved:${index}`);
       }
-      if (operation.action !== "delete" && operation.action !== "move") {
-        const published = operation.action === "move_update" ? destination! : target;
-        await rename(nextPath(transaction, index), published);
-        await syncDirectory(dirname(published));
-        await syncDirectory(transaction);
+      if (operation.action !== "delete") {
+        const staged = operation.action === "move" ? beforePath : nextPath;
+        await publish(staged(transaction, index), destination ?? target, operation.path);
+        if (operation.action === "move") await pruneEmptyParents(root, dirname(target));
       }
       journal.publishedCount = index + 1;
       journal.activeIndex = null;
@@ -587,6 +450,7 @@ async function applyOperationsUnderGate<T>(input: DurableApplyInput<T>): Promise
       await checkpoint(`published:${index}`);
     }
     await assertBindings(root, bindings, "after");
+    await assertOriginalsUnchanged(transaction, bindings);
     journal.phase = "event_recording";
     await replaceJournal(transaction, journal);
     await input.recordApplied(input.receipt);
@@ -595,7 +459,7 @@ async function applyOperationsUnderGate<T>(input: DurableApplyInput<T>): Promise
     journal.phase = "committed";
     await replaceJournal(transaction, journal);
     await checkpoint("committed");
-    await cleanupTransaction(transaction);
+    await finishTransaction(root, transaction, journal, "committed");
     return input.receipt;
   } catch (error) {
     if (interrupted)
@@ -605,15 +469,17 @@ async function applyOperationsUnderGate<T>(input: DurableApplyInput<T>): Promise
         undefined,
         { cause: error },
       );
-    if (eventRecorded || journal.phase === "committed")
+    if (eventRecorded || journal.phase === "committed") {
+      if (error instanceof RepositoryKnowledgeError) throw error;
       throw new RepositoryKnowledgeError(
         "knowledge_finalization_failed",
         "Transaction cleanup did not complete after the materialization event.",
         undefined,
         { cause: error },
       );
+    }
     try {
-      await rollback(root, transaction, journal);
+      await finishTransaction(root, transaction, journal, "rolled_back");
     } catch (rollbackError) {
       throw rollbackError instanceof RepositoryKnowledgeError
         ? rollbackError

@@ -9,6 +9,7 @@ import {
   LervoMark,
   ListRow,
   Mark,
+  MarkCount,
   PaneHeader,
   PlusIcon,
   SectionHeading,
@@ -29,6 +30,7 @@ import {
   AttachmentTrayDemo,
   CardDemo,
   FileChipDemo,
+  FolderChipDemo,
   ImageViewerDemo,
   SegmentedDemo,
 } from "./demos";
@@ -82,11 +84,16 @@ export const entries: readonly Entry[] = [
     name: "File chip",
     purpose:
       "A file attached by path: a type badge, its name, and a quiet line under it; it shows the file in Finder, and a missing file is faint and does not open.",
-    use: ["Files waiting in an attachment tray (tray)", "Files a sent message named (message)"],
+    use: [
+      "Files waiting in an attachment tray (tray)",
+      "Files a sent message named (message)",
+      "Folders a removal left (message)",
+    ],
     avoid: ["Images, which show as themselves", "Links and commands"],
     variants: [
       { name: "Tray", render: () => <FileChipDemo size="tray" /> },
       { name: "Message", render: () => <FileChipDemo size="message" /> },
+      { name: "Folder", render: () => <FolderChipDemo /> },
       { name: "Moved or deleted", render: () => <FileChipDemo size="message" missing /> },
     ],
   },
@@ -164,6 +171,17 @@ export const entries: readonly Entry[] = [
         name: "Agent",
         render: () => <Mark id="agt_elio" name="Elio" src={null} size="md" shape="round" />,
       },
+    ],
+  },
+  {
+    module: "MarkCount",
+    name: "Mark count",
+    purpose: "How many members a group of small round marks stands for beyond the marks it shows.",
+    use: ["The last place of a group of agents' marks that has more agents than places"],
+    avoid: ["Counting anything but a mark group's members", "Standing alone without the group"],
+    variants: [
+      { name: "A few more", render: () => <MarkCount>+2</MarkCount> },
+      { name: "Past nine", render: () => <MarkCount>9+</MarkCount> },
     ],
   },
   ...textEntries,

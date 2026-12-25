@@ -1,13 +1,23 @@
 import { describe, expect, it } from "vitest";
 
+import { SEND_BACKS_WITHOUT_A_COMMIT } from "../src/work-record-answers.js";
 import { agent, Room, yuna } from "./work-record-fixture.js";
 
 // pli_dc3a7f4a replays pli_18e385d1: an agent asked for a review from a sub-conversation. Each
-// verdict went to the requester's session there. Only its second send-back, which named no new
-// commit, went up by rule 2: to the same agent in the parent conversation, then to that one's lead.
+// verdict went to the requester's session there. A send-back that rule 2 stops, one more
+// than results without a commit go back (ADR-0905), goes up: to the same agent in the parent conversation, then to that one's lead.
 const eren = agent("eren");
 const erenBelow = agent("eren", "wsp_below");
 const orinBelow = agent("orin", "wsp_below");
+
+/** Sends the review back as often as a result without a commit goes back, each answered again. */
+function sendBackUntilTheLast(room: Room, review: string) {
+  for (let round = 0; round < SEND_BACKS_WITHOUT_A_COMMIT; round += 1) {
+    room.send(erenBelow, review);
+    expect(room.record(review).with).toEqual(orinBelow);
+    room.done(orinBelow, review, null, "problem");
+  }
+}
 
 /** Eren's work given to Eren below, which asks Orin there for a review; Orin finds a problem. */
 function reviewBelow() {
@@ -36,10 +46,9 @@ describe("a review asked in a sub-conversation", () => {
     expect(room.record(review).with).toEqual(erenBelow);
   });
 
-  it("sends a second send-back with no new commit one step up, and says it in the move", () => {
+  it("sends the send-back after the last one that stays below one step up, and says it in the move", () => {
     const { room, review } = reviewBelow();
-    room.send(erenBelow, review);
-    room.done(orinBelow, review, null, "problem");
+    sendBackUntilTheLast(room, review);
     const again = room.send(erenBelow, review);
     expect(again.ok).toBe(true);
     if (!again.ok) return;
@@ -78,11 +87,10 @@ describe("a review asked in a sub-conversation", () => {
   });
 });
 
-/** The review sent back twice with nothing new, left by Eren above, held by Yuna. */
+/** The review sent back once more than it goes back without a commit, left by Eren above, held by Yuna. */
 function sentUpToYuna() {
   const { room, review } = reviewBelow();
-  room.send(erenBelow, review);
-  room.done(orinBelow, review, null, "problem");
+  sendBackUntilTheLast(room, review);
   room.send(erenBelow, review);
   room.calls();
   room.end(eren, review);

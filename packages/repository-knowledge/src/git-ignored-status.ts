@@ -1,5 +1,6 @@
-import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+
+import { execFile } from "@lervo/bounded-process";
 
 import type { GitIgnoredPaths } from "./git-ignored-paths.js";
 import { sha256 } from "./integrity.js";

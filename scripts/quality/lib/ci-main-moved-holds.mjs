@@ -18,9 +18,13 @@ export async function holdsOf(api, repository, headSha) {
 /**
  * Opens a hold on `headSha` for the `main` commit `mainSha`, newer than every check run before it.
  * Its text names `rerunId`, the run the sweep reruns if it ends with the hold open; without one,
- * nothing reruns the hold on its own.
+ * nothing reruns the hold on its own. `cancelled` marks a hold a run cancelled before its verdict opened.
  */
-export async function openHold(api, repository, { headSha, mainSha, runUrl, summary, rerunId }) {
+export async function openHold(
+  api,
+  repository,
+  { headSha, mainSha, runUrl, summary, rerunId, cancelled = false },
+) {
   await api(`repos/${repository}/check-runs`, {
     method: "POST",
     body: {
@@ -29,7 +33,7 @@ export async function openHold(api, repository, { headSha, mainSha, runUrl, summ
       status: "in_progress",
       external_id: mainSha,
       details_url: runUrl,
-      output: { title: MAIN_MOVED_HOLD_TITLE, summary, text: holdText(rerunId) },
+      output: { title: MAIN_MOVED_HOLD_TITLE, summary, text: holdText(rerunId, { cancelled }) },
     },
   });
 }
@@ -59,13 +63,16 @@ export async function refuseHolds(api, repository, holds, reason) {
 
 /** Why a push to `main` at `after` held `pullRequest`, for the hold's summary. */
 export function holdSummary(pullRequest, after) {
-  // Only a `same_path` pull request carries `overlap`, so each reason builds its own text.
+  // Only a pull request selected by path carries `overlap`, so each reason builds its own text.
+  const paths = () =>
+    pullRequest.overlap
+      .slice(0, 20)
+      .map((path) => `- \`${path}\``)
+      .join("\n");
   const why = {
-    same_path: () =>
-      `This pull request and \`main\` at ${after} both changed:\n\n${pullRequest.overlap
-        .slice(0, 20)
-        .map((path) => `- \`${path}\``)
-        .join("\n")}`,
+    same_path: () => `This pull request and \`main\` at ${after} both changed:\n\n${paths()}`,
+    listed_path: () =>
+      `\`main\` at ${after} changed what a check's list says about paths this pull request changes:\n\n${paths()}`,
     shared_input: () => `\`main\` at ${after} changed a file every verification reads.`,
     changes_unknown: () => `What \`main\` at ${after} changed could not be read.`,
     files_unknown: () => "What this pull request changes could not be read.",

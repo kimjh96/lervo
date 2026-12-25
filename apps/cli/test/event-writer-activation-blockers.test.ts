@@ -14,6 +14,14 @@ describe("event writer activation blockers", () => {
     }
   });
 
+  it("tells a history a newer Lervo moved on from a damaged coordinate", () => {
+    const newer = eventWriterBlocker({ code: "event_writer_schema_newer" }, 10).message;
+    expect(newer).toContain("A newer Lervo already moved");
+    expect(newer).not.toBe(
+      eventWriterBlocker({ code: "event_writer_coordinate_invalid" }, 10).message,
+    );
+  });
+
   it("keeps an unknown code bounded with the generic step", () => {
     expect(eventWriterBlocker({ code: "Not A Code" }, 10)).toMatchObject({
       code: "event_writer_activation_failed",

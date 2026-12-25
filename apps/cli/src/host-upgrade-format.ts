@@ -1,6 +1,7 @@
 import type { HostActivationRecord, HostLinkChange, HostLinkState } from "./host-cli-activation.js";
 import type { HostReleasePlan, HostUpgradeResult } from "./host-upgrade.js";
 import type { HostRollbackResult } from "./host-upgrade-rollback.js";
+import { ledgerFoldLines } from "./host-ledger-folds.js";
 import { retentionLines } from "./host-retention-report.js";
 
 const reconciledLine = (ids: string[]): string =>
@@ -37,6 +38,9 @@ export function formatHostUpgradeResult(result: HostUpgradeResult): string {
     reconciledLine(result.reconciledActivations) +
     `Activated ${release?.tag ?? "release"} (activation ${result.activation.activationId}).\n` +
     linkLines(result.activation.links) +
+    ledgerFoldLines(result.ledgerFolds)
+      .map((line) => `${line}\n`)
+      .join("") +
     retention +
     `Roll back with: lervo host upgrade --rollback ${result.activation.activationId} --apply\n`
   );

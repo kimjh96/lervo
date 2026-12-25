@@ -53,10 +53,25 @@ pub(super) struct Late {
     queue: VecDeque<Kept>,
     /// Output to read again on the process running now, oldest first.
     again: Vec<Vec<u8>>,
-    /// When a turn whose output was lost counts as ended, unless its provider writes again.
+    /// When a turn whose output was lost counts as ended, unless its provider writes again or a
+    /// question waits for the owner.
     unsure: Option<Instant>,
+    /// A question waits for the owner, so the provider's quiet says nothing of its turn.
+    question: bool,
     /// What was read before a message went out and has not been shown yet.
     read: Vec<Decoded>,
+}
+
+impl Late {
+    /// Whether no output waits to be decoded or shown.
+    pub(super) fn is_empty(&self) -> bool {
+        self.queue.is_empty() && self.again.is_empty() && self.read.is_empty()
+    }
+
+    /// Whether the running turn may have ended in output that was lost.
+    pub(super) fn is_unsure(&self) -> bool {
+        self.unsure.is_some()
+    }
 }
 
 impl LinkDecoder {
@@ -128,6 +143,20 @@ impl LinkDecoder {
         }
     }
 
+    /// The provider waits for the owner's answer, however long that takes: until
+    /// [`Self::question_over`], its quiet ends no turn (Nari on #2391).
+    pub(super) fn question_waits(&mut self) {
+        self.late.question = true;
+    }
+
+    /// The provider owes the next word again, since the owner answered or stopped the turn, or the
+    /// process that knew the question went: a turn whose output was lost is quiet from now on.
+    pub(super) fn question_over(&mut self) {
+        if std::mem::take(&mut self.late.question) {
+            self.heard_provider();
+        }
+    }
+
     fn front_waits(&self) -> bool {
         matches!(
             self.late.queue.front(),
@@ -145,7 +174,10 @@ impl LinkDecoder {
         if !self.late.again.is_empty() || !self.late.queue.is_empty() && !self.front_waits() {
             return;
         }
-        let unsure = self.late.unsure.filter(|_| self.in_turn);
+        let unsure = self
+            .late
+            .unsure
+            .filter(|_| self.in_turn && !self.late.question);
         match (self.late.queue.front_mut(), unsure) {
             (Some(kept), _) => {
                 if let Answer::Waiting(waiting) = &mut kept.answer {
@@ -184,14 +216,11 @@ impl LinkDecoder {
             };
             all.extend(self.answered(answered, &kept.chunk, kept.pin, slow));
         }
-        let quiet_over = self.late.unsure.is_some_and(|at| at <= Instant::now());
+        let quiet_over =
+            !self.late.question && self.late.unsure.is_some_and(|at| at <= Instant::now());
         if quiet_over && self.late.queue.is_empty() {
             self.late.unsure = None;
-            if self.in_turn {
-                let ended = [Decoded::Status(SessionEvent::TurnFinished)];
-                self.track(&ended, Some(false), None);
-                all.extend(ended);
-            }
+            all.extend(self.end_unread());
         }
         all
     }
@@ -250,7 +279,7 @@ impl LinkDecoder {
     ) -> Vec<Decoded> {
         let (mut decoded, replies, pin) = match answered {
             Ok(answered) => answered,
-            Err(failure) => return self.lost(&failure),
+            Err(failure) => return self.lost(&failure, chunk),
         };
         self.track(&decoded, Some(!chunk.ends_with(b"\n")), pin.or(kept_pin));
         let turn_changed = decoded.iter().any(|event| {
@@ -271,18 +300,24 @@ impl LinkDecoder {
         decoded
     }
 
-    /// Output went undecoded, so what the decoder last reported may no longer hold. Only the first
-    /// failure of a stretch is shown. A running turn may have ended in it, so it ends once its
-    /// provider stays quiet.
-    fn lost(&mut self, failure: &Failure) -> Vec<Decoded> {
-        if self.in_turn {
-            self.late.unsure = Some(Instant::now() + self.core.patience.quiet);
-        }
+    /// `chunk` went undecoded, so what the decoder last reported may no longer hold; only where
+    /// its lines end is known. Only the first failure of a stretch is shown.
+    fn lost(&mut self, failure: &Failure, chunk: &[u8]) -> Vec<Decoded> {
+        self.track(&[], Some(!chunk.ends_with(b"\n")), None);
+        self.doubt_turn();
         let shown = self.stretch.failed().then(|| answer::unavailable(failure));
         shown
             .into_iter()
             .chain([Decoded::Reset { lost: true }])
             .collect()
+    }
+
+    /// A running turn may have ended in output that was lost, so it counts as ended once its
+    /// provider stays quiet.
+    pub(super) fn doubt_turn(&mut self) {
+        if self.in_turn {
+            self.late.unsure = Some(Instant::now() + self.core.patience.quiet);
+        }
     }
 
     /// The output to read again, oldest first.

@@ -1,6 +1,6 @@
 import { assertCompleteRepositoryKnowledgeScan } from "./scan-coverage.js";
 import { lstat, readFile } from "node:fs/promises";
-import { basename, extname, relative, resolve, sep } from "node:path";
+import { posix, relative, resolve, sep } from "node:path";
 
 import { loadProjectManifest } from "@lervo/project";
 import { stringify } from "yaml";
@@ -25,8 +25,12 @@ import type {
   RepositoryEntrypointDisposition,
 } from "./types.js";
 import { RepositoryKnowledgeError } from "./types.js";
+import { documentConceptId, documentConceptTitle, isConceptDocument } from "./document-concepts.js";
 import { KNOWLEDGE_CONCEPT_MAXIMUM_BYTES } from "./concept-registry-read.js";
-import { assertNoKnowledgeMaterializationTransaction } from "./materialization-owner.js";
+import {
+  assertNoKnowledgeMaterializationTransaction,
+  type EnclosingKnowledgeTransaction,
+} from "./materialization-owner.js";
 import { summarizeRepositoryAgentArtifacts } from "./agent-artifact-summary.js";
 import {
   repositoryPublicationMessages,
@@ -42,7 +46,9 @@ import { archiveScopes, historicalDocumentMarker } from "./historical-documents.
 import { repositoryInstructionRouteBlock } from "./instruction-routes.js";
 import { summarizeIncrementalReconciliation } from "./incremental-reconciliation.js";
 import { loadDocumentLayoutContract } from "./document-layout-contract.js";
+import { publicationIgnoreOutput } from "./projection-ignore.js";
 import { scanUnitsBySource } from "./scan-unit-index.js";
+import { scanWithoutEvidence } from "./scan-without-evidence.js";
 import {
   isRebuildableStructuralProjectionPath,
   legacyStructuralBundleDirectory,
@@ -100,25 +106,6 @@ interface ConceptSidecar {
 
 function yaml(value: unknown): string {
   return stringify(value, { lineWidth: 0, sortMapEntries: true });
-}
-
-function titleFor(
-  source: RepositorySource,
-  language = "en",
-  fallbackTitle = "Repository source",
-): string {
-  const firstHeading = source.content?.match(/^#\s+(.+?)\s*$/m)?.[1]?.trim();
-  if (firstHeading !== undefined && !(language === "en" && /[\u3131-\uD79D]/u.test(firstHeading)))
-    return firstHeading;
-  const segments = source.path.split("/");
-  const fallback =
-    basename(source.path).toLocaleLowerCase() === "skill.md"
-      ? (segments.at(-2) ?? "skill")
-      : basename(source.path, extname(source.path));
-  const normalized = fallback.replaceAll(/[-_]/g, " ");
-  return language === "en" && /[\u3131-\u318E\uAC00-\uD7A3]/u.test(normalized)
-    ? fallbackTitle
-    : normalized;
 }
 
 function conceptType(source: RepositorySource): ConceptSidecar["type"] {
@@ -275,7 +262,7 @@ function sourceNavigationLine(
   messages: RepositoryPublicationMessages,
   historical: boolean,
 ): string {
-  const title = titleFor(source, language, messages.sourceTitleFallback).slice(0, 160);
+  const title = documentConceptTitle(source, language, messages.sourceTitleFallback).slice(0, 160);
   const label = historical ? ` — ${messages.historicalLabel}` : "";
   return `- [${title}](${markdownLink(path, source.path)}) — \`${source.path}\`${label}`;
 }
@@ -484,9 +471,10 @@ async function previousGenerated(root: string): Promise<{
         }
         for (const output of value.outputs) {
           if (typeof output?.path !== "string" || typeof output.contentHash !== "string") continue;
+          const outputPath = posix.normalize(output.path);
           if (manifestPath === structuralManifestPath)
-            currentStructuralOutputs.set(output.path, output.contentHash);
-          const recordedPaths = new Set([output.path, canonicalGeneratedArtifactPath(output.path)]);
+            currentStructuralOutputs.set(outputPath, output.contentHash);
+          const recordedPaths = new Set([outputPath, canonicalGeneratedArtifactPath(outputPath)]);
           for (const recordedPath of recordedPaths) {
             paths.add(recordedPath);
             if (
@@ -656,27 +644,17 @@ function desiredOutputs(input: {
     agents: disposition("AGENTS.md", "agent", "create_generated"),
     claude: disposition("CLAUDE.md", "provider_agent", "provider_bridge_required"),
   };
-  const documents = input.scan.sources.filter((source) => {
-    if (
-      source.status !== "included" ||
-      source.content === undefined ||
-      (!source.path.endsWith(".md") && !source.path.endsWith(".mdx"))
-    )
-      return false;
-    if (source.kind === "documentation" || source.kind === "instruction") return true;
-    return (
-      source.agentArtifact?.role === "skill" ||
-      source.agentArtifact?.role === "legacy_command" ||
-      source.agentArtifact?.role === "agent_definition"
-    );
-  });
+  const documents = input.scan.sources.filter(
+    (source) =>
+      source.status === "included" && source.content !== undefined && isConceptDocument(source),
+  );
   const instructionRouteBlock = instructionRouteBlockOf(input.scan, input.rulesInStore);
   const publicationSnapshotId = repositoryKnowledgePublicationSnapshotId(input.scan);
   const bundleId = stableId("bundle", {
     projectId: input.scan.projectId,
     purpose: "repository-knowledge",
   });
-  const indexPath = `${input.publicationRoot.replace(/\/$/, "")}/index.md`;
+  const indexPath = posix.join(input.publicationRoot, "index.md");
   const groups = documentGroups(documents, input.archiveScopes);
   const generatedConceptId = stableId("concept", {
     projectId: input.scan.projectId,
@@ -705,7 +683,7 @@ function desiredOutputs(input: {
   let activeCategoryCount = 0;
   for (const definition of groupDefinitions) {
     const sources = groups.get(definition.key) ?? [];
-    const categoryPath = `${input.publicationRoot.replace(/\/$/, "")}/${definition.slug}.md`;
+    const categoryPath = posix.join(input.publicationRoot, `${definition.slug}.md`);
     if (sources.length === 0) continue;
     activeCategoryCount += 1;
     const label = messages.groups[definition.key];
@@ -749,15 +727,12 @@ function desiredOutputs(input: {
     if (sourceUnit === undefined) continue;
     concepts.push({
       schemaVersion: 1,
-      conceptId: stableId("concept", {
-        projectId: input.scan.projectId,
-        sourceId: source.sourceId,
-      }),
+      conceptId: documentConceptId(input.scan.projectId, source.sourceId),
       bundleId,
       type: conceptType(source),
       publicationProfile: profile(source),
       publicationLanguage: input.publication.language,
-      title: titleFor(source, input.publication.language, messages.sourceTitleFallback),
+      title: documentConceptTitle(source, input.publication.language, messages.sourceTitleFallback),
       path: source.path,
       ownership: "user",
       publicationStatus: "stable",
@@ -895,6 +870,7 @@ async function inspectOperation(input: {
         action: "update",
         ownership: "lervo_generated",
         expectedCurrentHash: currentHash,
+        replacesLervoBytes: true,
       };
     }
     if (
@@ -968,9 +944,12 @@ async function inspectDeleteOperation(input: {
         ? "text/markdown"
         : input.path.endsWith(".yaml")
           ? "application/yaml"
-          : "application/json",
+          : input.path.endsWith("/.gitignore")
+            ? "text/plain"
+            : "application/json",
       expectedCurrentHash: currentHash,
       desiredHash: sha256("lervo:absent\n"),
+      replacesLervoBytes: true,
       reason: "no_longer_generated",
     };
   } catch (error) {
@@ -1006,6 +985,22 @@ export async function createKnowledgeMigrationPlan(input: {
   });
 }
 
+/** Deletes the generated files and manifests of an earlier plan that this one no longer writes. */
+async function staleGeneratedOperations(
+  root: string,
+  previous: Awaited<ReturnType<typeof previousGenerated>>,
+  desiredPaths: ReadonlySet<string>,
+): Promise<KnowledgeFileOperation[]> {
+  const stale = [
+    ...[...previous.structuralPaths].filter((path) => !desiredPaths.has(path)),
+    ...[...previous.structuralManifestPaths].filter((path) => path !== structuralManifestPath),
+  ];
+  const operations = await Promise.all(
+    stale.map((path) => inspectDeleteOperation({ root, path, previousHashes: previous.hashes })),
+  );
+  return operations.filter((operation) => operation !== null);
+}
+
 async function buildKnowledgeMigrationPlan(input: {
   root: string;
   manifest: Awaited<ReturnType<typeof loadProjectManifest>>;
@@ -1018,7 +1013,8 @@ async function buildKnowledgeMigrationPlan(input: {
   /** ADR-0713: held registry files this plan neither reads, writes, deletes, nor re-records. */
   heldOutputPaths?: ReadonlySet<string>;
 }): Promise<KnowledgeMigrationPlan> {
-  const { root, manifest, policy, scan, previous } = input;
+  const { root, manifest, policy, previous } = input;
+  const scan = scanWithoutEvidence(input.scan);
   const held = input.heldOutputPaths ?? new Set<string>();
   assertCompleteRepositoryKnowledgeScan(root, scan);
   const layout = await loadDocumentLayoutContract(root);
@@ -1037,8 +1033,16 @@ async function buildKnowledgeMigrationPlan(input: {
     scan,
     strategy: input.reconciliationMode,
   });
+  const publicationIgnore = await publicationIgnoreOutput({
+    root,
+    publicationRoot: policy.publicationRoot,
+    outputPaths: compilation.outputs.map((output) => output.path),
+  });
   const structuralOutputs: DesiredOutput[] = [
     ...compilation.outputs,
+    ...(publicationIgnore === null
+      ? []
+      : [{ ...publicationIgnore, contentHash: sha256(publicationIgnore.content) }]),
     ...currentKnowledgeProjectionOutputs(scan, impact),
   ].filter((output) => !held.has(output.path));
   // A held output keeps the hash the current manifest records for it: Lervo wrote nothing new.
@@ -1075,20 +1079,7 @@ async function buildKnowledgeMigrationPlan(input: {
     },
   ];
   const desiredPaths = new Set([...generationOutputs.map((output) => output.path), ...held]);
-  const staleOperations = (
-    await Promise.all(
-      [...previous.structuralPaths]
-        .filter((path) => !desiredPaths.has(path))
-        .map((path) => inspectDeleteOperation({ root, path, previousHashes: previous.hashes })),
-    )
-  ).filter((operation): operation is KnowledgeFileOperation => operation !== null);
-  const staleManifestOperations = (
-    await Promise.all(
-      [...previous.structuralManifestPaths]
-        .filter((path) => path !== structuralManifestPath)
-        .map((path) => inspectDeleteOperation({ root, path, previousHashes: previous.hashes })),
-    )
-  ).filter((operation): operation is KnowledgeFileOperation => operation !== null);
+  const staleOperations = await staleGeneratedOperations(root, previous, desiredPaths);
   const derivedStateOperations = await legacyKnowledgeProjectionDeleteOperations(root);
   const blockers = layout.blockers;
   const operations = [
@@ -1104,7 +1095,6 @@ async function buildKnowledgeMigrationPlan(input: {
       ),
     )),
     ...staleOperations,
-    ...staleManifestOperations,
     ...derivedStateOperations,
   ];
   operations.sort((left, right) => left.path.localeCompare(right.path));
@@ -1185,7 +1175,9 @@ export async function createKnowledgeMigrationPlanForScan(input: {
 async function configuredRepositoryKnowledgeScan(
   repositoryRoot: string,
   options: RepositoryKnowledgeScanOptions &
-    RepositoryKnowledgePreparedScanOptions & { allowTransactionPlanId?: string } = {},
+    RepositoryKnowledgePreparedScanOptions & {
+      allowTransactionPlanId?: string | EnclosingKnowledgeTransaction;
+    } = {},
 ): Promise<{
   manifest: Awaited<ReturnType<typeof loadProjectManifest>>;
   policy: Awaited<ReturnType<typeof loadRepositoryKnowledgePolicy>>;
@@ -1212,6 +1204,7 @@ async function configuredRepositoryKnowledgeScan(
       ...(options.supplementalSources === undefined
         ? {}
         : { supplementalSources: options.supplementalSources }),
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
     }));
   if (scan.projectId !== manifest.projectId || scan.policyId !== policy.policyId) {
     throw new RepositoryKnowledgeError(
@@ -1225,7 +1218,9 @@ async function configuredRepositoryKnowledgeScan(
 export async function scanConfiguredRepositoryKnowledge(
   repositoryRoot: string,
   options: RepositoryKnowledgeScanOptions &
-    RepositoryKnowledgePreparedScanOptions & { allowTransactionPlanId?: string } = {},
+    RepositoryKnowledgePreparedScanOptions & {
+      allowTransactionPlanId?: string | EnclosingKnowledgeTransaction;
+    } = {},
 ): Promise<{
   manifest: Awaited<ReturnType<typeof loadProjectManifest>>;
   policy: Awaited<ReturnType<typeof loadRepositoryKnowledgePolicy>>;

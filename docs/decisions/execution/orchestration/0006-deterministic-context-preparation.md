@@ -47,7 +47,7 @@ Reasons contain no source body. The orchestrator records the document ID and rea
 | Category | Representative codes | Disposition |
 | --- | --- | --- |
 | Contract | `invalid_expected_path`, `invalid_path_rule`, `required_rule_unresolved`, `duplicate_document_path`, `duplicate_shared_context_id`, `duplicate_handoff_id`, `handoff_recipient_mismatch`, `handoff_invalid`, `invalid_context_evidence`, `invalid_context_plan`, `invalid_loaded_context` | Stop with `contract_validation_failed`; do not retry automatically. |
-| Source loading | `document_missing`, `unsafe_document_path`, `document_read_failed`, `document_changed_during_read`, `content_hash_mismatch` | Close write capability with `required_context_missing`; repair or refresh the source and prepare again. |
+| Source loading | `document_missing`, `unsafe_document_path`, `document_read_failed`, `document_too_large`, `document_changed_during_read`, `content_hash_mismatch` | Close write capability with `required_context_missing`; repair or refresh the source and prepare again. |
 | Coordinate conflict | `content_expectation_conflict`, `receipt_id_conflict`, `document_not_registered`, `shared_context_document_missing` | Stop with `contract_validation_failed`; never emit ambiguous evidence. |
 
 Errors expose only managed relative paths and machine IDs, never document bytes, raw prompts, credentials, or provider payloads. This decision adds no event type or persistent state.

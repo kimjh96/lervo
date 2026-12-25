@@ -55,8 +55,7 @@ export interface RepositoryLayoutUserUpdate {
   reason:
     | "refresh_instruction_routes"
     | "normalize_agent_surface_references"
-    | "reconcile_document_rewriters"
-    | "exclude_rebuildable_publications";
+    | "reconcile_document_rewriters";
 }
 
 export interface RepositoryLayoutMachineMove {

@@ -1,9 +1,8 @@
 import type { HireableRole } from "@lervo/session-host-contract";
 
-import { type ApplicationCommands, RequestFailure } from "../../../ports";
+import { type ApplicationCommands, failureCode, RequestFailure } from "../../../ports";
 import { changeAgent } from "./controller";
 import { refreshProjectAgents } from "./listing";
-import { useAgentStore } from "./store";
 
 /**
  * Hiring and the project's own roles (Lervo ADE agents, "Hiring" and "Roles"; ADR-0662). Every
@@ -11,31 +10,12 @@ import { useAgentStore } from "./store";
  * not, and a refusal rejects with the core's code.
  */
 
-/** The sheet the agents show over Lervo: hiring, or one project role's words. */
-export type AgentSheet =
-  | { readonly kind: "hire"; readonly roleId: string | null }
-  | { readonly kind: "role"; readonly roleId: string };
-
 /** The choice in the hire sheet's role menu that adds a role before hiring. */
 export const NEW_ROLE = "new-role";
 
-/** Opens the hire sheet on a role, or on a new role when `roleId` is null. */
-export function openHireSheet(roleId: string | null): void {
-  useAgentStore.setState({ sheet: { kind: "hire", roleId } });
-}
-
-/** Opens a project role's sheet, where its words change and it can be removed. */
-export function openRoleSheet(roleId: string): void {
-  useAgentStore.setState({ sheet: { kind: "role", roleId } });
-}
-
-export function closeAgentSheet(): void {
-  if (useAgentStore.getState().sheet !== null) useAgentStore.setState({ sheet: null });
-}
-
-/** The core's code for a refused change, else the session host's own code. */
+/** The core's code for a refused change, else the failure's own code. */
 export function changeFailureCode(failure: unknown): string {
-  if (!(failure instanceof RequestFailure)) return "session_host_unavailable";
+  if (!(failure instanceof RequestFailure)) return failureCode(failure);
   const core = failure.parameters.coreCode;
   return typeof core === "string" ? core : failure.code;
 }

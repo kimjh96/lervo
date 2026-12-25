@@ -8,7 +8,9 @@ import {
   canonicalJson,
   knowledgeAuthority,
   knowledgeRuleProfile,
+  knowledgeRuleUncoveredActions,
   sha256,
+  type KnowledgeRuleAction,
   type KnowledgeRuleCiCheck,
   type KnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
@@ -63,7 +65,7 @@ export type KnowledgeRuleEnforcementCycleResult =
 /**
  * The resident's call: governed by the delegation, the host admission, and the budget. A call
  * marked `placement` is admitted on intake's terms (ADR-0733, ADR-0769): outside the foreground share's
- * spacing and the cycle's quantum, one call at a time.
+ * class order and the cycle's quantum, one call at a time.
  */
 function governedAsk(
   context: InstructionCaptureContext,
@@ -78,7 +80,7 @@ function governedAsk(
         runPrefix: stage === "derive" ? "ruleenforce" : "ruleenforcecheck",
         turnEventPrefix: "kren",
         stage: KNOWLEDGE_RULE_ENFORCEMENT_STAGE,
-        ...(placement === true ? { placement: true } : {}),
+        ...(placement === true ? { purpose: "owner_rule_placement" } : {}),
       },
       systemPrompt,
       catalogEntries: [],
@@ -96,6 +98,8 @@ function governedAsk(
 
 interface DueRule {
   rule: KnowledgeRuleProfile;
+  /** The actions of the scope the rule is stored with, which its profile must cover. */
+  actions: readonly KnowledgeRuleAction[];
   /** A proposal kept for this text, whose check runs without proposing again. */
   held: unknown;
   /** When this text's last derivation spent its attempt; null when none did. */
@@ -105,7 +109,8 @@ interface DueRule {
 }
 
 /**
- * The next rule due: in force or dormant, with no profile for its current text, and no attempt
+ * The next rule due: in force or dormant, with no profile for its current text or one Lervo
+ * decided that leaves an action of its stored scope with no point (ADR-0852), and no attempt
  * spent on that text in the last day, a kept proposal's check included. A rule whose call was held back goes behind
  * every rule that was not, the one held back longest ago first, so a rule whose calls keep waiting
  * never holds back the others. Among the rest, a kept proposal goes first, then texts never
@@ -126,7 +131,12 @@ async function nextDueRule(
     if (rule === null) continue;
     const profile = await readKnowledgeRuleProfile(store, ledger, item.itemId);
     if (profile.state === "superseded" || profile.state === "retired") continue;
-    if (profile.enforcement !== undefined) continue;
+    if (
+      profile.enforcement !== undefined &&
+      (profile.enforcement.by !== "lervo" ||
+        knowledgeRuleUncoveredActions(profile.scope.actions, profile.enforcement).length === 0)
+    )
+      continue;
     const held = state.held[rule.ruleId];
     const attempt = state.attempts[rule.ruleId];
     const attemptedAt = attempt?.contentHash === rule.contentHash ? Date.parse(attempt.at) : null;
@@ -135,7 +145,7 @@ async function nextDueRule(
     // A kept proposal gives its attempt back, so a recent attempt means a call that may have run.
     if (attemptedAt !== null && now.getTime() - attemptedAt < RETRY_AFTER_MS) continue;
     const kept = held?.contentHash === rule.contentHash ? held.value : undefined;
-    due.push({ rule, held: kept, attemptedAt, waitedAt });
+    due.push({ rule, actions: profile.scope.actions, held: kept, attemptedAt, waitedAt });
   }
   const tier = (each: DueRule) => (each.held !== undefined ? 0 : each.attemptedAt === null ? 1 : 2);
   const waitedOrder = (each: DueRule) => each.waitedAt ?? -1;
@@ -202,6 +212,7 @@ export async function runKnowledgeRuleEnforcementCycle(
     const step = await deriveKnowledgeRuleEnforcementStep({
       rule,
       ciChecks,
+      actions: due.actions,
       ask: placement ? (call) => ask({ ...call, placement: true }) : ask,
       now,
       ...(due.held === undefined ? {} : { heldProposal: due.held }),

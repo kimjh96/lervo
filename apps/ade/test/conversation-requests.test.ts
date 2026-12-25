@@ -8,6 +8,7 @@ import {
   type ShellMessage,
 } from "../src/platform/session-host";
 import { RequestFailure } from "../src/ports";
+import { reachedHost } from "./reached-host";
 
 type Answer = (message: ClientMessage & { requestId: string }) => HostMessage | undefined;
 
@@ -18,6 +19,7 @@ async function host(answer: Answer) {
   const transport: HostTransport = {
     async connect(onControl) {
       emit = onControl;
+      onControl(reachedHost);
     },
     async send(message) {
       sent.push(message);
@@ -65,7 +67,7 @@ describe("replies and resynchronization", () => {
     });
     const controller = new ConversationController(
       session.client,
-      { workspaceId: "wks_1", sessionId: "ses_1" },
+      { pagesNameSequence: () => false, workspaceId: "wks_1", sessionId: "ses_1" },
       (run) => run(),
     );
     await controller.open();
@@ -87,7 +89,7 @@ describe("replies and resynchronization", () => {
     });
     const controller = new ConversationController(
       session.client,
-      { workspaceId: "wks_1", sessionId: "ses_1" },
+      { pagesNameSequence: () => false, workspaceId: "wks_1", sessionId: "ses_1" },
       (run) => run(),
     );
     await controller.open();
@@ -117,7 +119,7 @@ describe("replies and resynchronization", () => {
     });
     const controller = new ConversationController(
       session.client,
-      { workspaceId: "wks_1", sessionId: "ses_1" },
+      { pagesNameSequence: () => false, workspaceId: "wks_1", sessionId: "ses_1" },
       (run) => run(),
     );
     await controller.open();
@@ -147,7 +149,12 @@ describe("replies and resynchronization", () => {
     });
     const controller = new ConversationController(
       session.client,
-      { workspaceId: "wks_1", sessionId: "ses_old", reopenNatively: true },
+      {
+        pagesNameSequence: () => false,
+        workspaceId: "wks_1",
+        sessionId: "ses_old",
+        reopenNatively: true,
+      },
       (run) => run(),
     );
     await controller.open();
@@ -166,7 +173,7 @@ describe("replies and resynchronization", () => {
     );
     const controller = new ConversationController(
       session.client,
-      { workspaceId: "wks_1", sessionId: "ses_1" },
+      { pagesNameSequence: () => false, workspaceId: "wks_1", sessionId: "ses_1" },
       (run) => run(),
     );
     await controller.open();

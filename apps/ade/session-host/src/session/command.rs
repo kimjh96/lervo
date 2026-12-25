@@ -44,6 +44,8 @@ pub(crate) struct Range {
     pub anchor: Option<String>,
     pub direction: Direction,
     pub limit: u64,
+    /// Whether the client asked for the page's sequence, which an older client cannot read.
+    pub with_sequence: bool,
     pub reply: Reply,
 }
 
@@ -68,6 +70,8 @@ pub(crate) enum Command {
         images: Vec<SentImage>,
         /// The number the interface gave it, if it gave one.
         message_id: Option<String>,
+        /// What it kept when it arrived, so a stop after it holds for it (`Turns::stopped_since`).
+        arrived: u64,
         reply: Reply,
     },
     /// The owner pressed Stop: what waits goes back. The provider was asked to stop already,

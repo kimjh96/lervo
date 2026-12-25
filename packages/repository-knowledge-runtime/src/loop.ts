@@ -1,14 +1,15 @@
 import { measureProcessCost } from "@lervo/repository-knowledge";
 import { readRepositoryHold } from "@lervo/repository-registry";
 import { residentContinuityTurns } from "./resident-continuity-turns.js";
-import { runAutonomousKnowledgeWorker } from "./worker.js";
 import { coalescedRefresh } from "./resident-projection-refresh.js";
+import { residentProgress, type ResidentStep } from "./resident-progress.js";
 import { residentCycleHealth } from "./resident-cycle-health.js";
 import type { KnowledgeResidentState } from "./resident-health.js";
-import { acquireFullCycleAdmission } from "./full-cycle-admission.js";
+import { residentFullCycle } from "./resident-full-cycle.js";
+import { residentActivity } from "./resident-activity.js";
 import { residentFingerprint } from "./resident-fingerprint.js";
 import { residentLocalWakeAt } from "./resident-local-wake.js";
-import { startResidentRetention } from "./resident-retention.js";
+import { startResidentWorkBesideCycles } from "./resident-beside-cycles.js";
 import { residentWakeOffset } from "./resident-wake-offset.js";
 import {
   readResidentCycleState,
@@ -63,6 +64,7 @@ export function startAutonomousKnowledgeWorker(
   input: AutonomousKnowledgeWorkerInput,
 ): () => Promise<void> {
   const { base, ceiling } = residentCadence(input);
+  const activity = input.activity ?? residentActivity();
   const root = input.storage.paths.repositoryRoot;
   const wakeOffset = residentWakeOffset(input.storage.manifest.projectId);
   const controller = new AbortController();
@@ -74,14 +76,13 @@ export function startAutonomousKnowledgeWorker(
   let previous: ResidentCycleState | null | undefined;
   let failureStreak = 0;
   let verdict: ConvergenceOwnerVerdict | null = null;
-  // Aborts an in-flight full cycle when an observation proves this host no longer owns convergence.
-  let ownedCycle: AbortController | null = null;
   const health = residentHealthWriter({
     repositoryRoot: root,
     workerId: input.workerId,
     signal,
     onFailure: input.onFailure,
   });
+  const progress = residentProgress(Date.now);
   const report = (state: KnowledgeResidentState, reason: string | null) =>
     health.report(state, reason);
   const deadlines = residentDeadlines(
@@ -90,8 +91,8 @@ export function startAutonomousKnowledgeWorker(
       continuity: () => void continuityTurns.run(),
       // During a cycle only the age bound applies; the cycle's own offer follows its changes.
       projection: () => void offerProjection({ ageOnly: trigger.running() !== null }),
-      // ADR-0660: a retention-only slice; it never runs the worker or any provider stage.
-      retention: () => void retention.run(),
+      retention: () => beside.handlers.retention(),
+      ci_runs: () => beside.handlers.ci_runs(),
     },
     (name) => input.onFailure(new Error(`The resident's ${name} deadline came back in the past.`)),
   );
@@ -107,36 +108,10 @@ export function startAutonomousKnowledgeWorker(
     // turns at once instead of polling while it waits for an owner.
     if (verdict.role === "owner" && was !== null && was !== "owner")
       void continuityTurns.run({ force: true });
-    if (verdict.role !== "owner") ownedCycle?.abort();
+    if (verdict.role !== "owner") fullCycle.abandon();
     return verdict;
   };
-  const runFull = async () => {
-    report("running", null);
-    const observed = verdict;
-    const owned = new AbortController();
-    ownedCycle = owned;
-    const cycleSignal = AbortSignal.any([signal, owned.signal]);
-    const admission = await acquireFullCycleAdmission({
-      repositoryRoot: root,
-      signal: cycleSignal,
-      ...(input.admissionDirectory === undefined ? {} : { directory: input.admissionDirectory }),
-      onWait: () => report("busy", "knowledge_cycle_admission_wait"),
-    });
-    try {
-      if (health.state() !== "running") report("running", null);
-      return await runAutonomousKnowledgeWorker({
-        ...input,
-        maximumProviderCallsPerTurn: 1,
-        shouldYield: () => admission.contended(),
-        yieldToUpgrade: () => admission.preempted(),
-        signal: cycleSignal,
-        ...(observed === null ? {} : { owner: async () => observed }),
-      });
-    } finally {
-      ownedCycle = null;
-      await admission.release();
-    }
-  };
+  const fullCycle = residentFullCycle(input, { signal, activity, health, verdict: () => verdict });
   // ADR-0561: while the owner holds the repository, the resident applies nothing there: the cycle
   // returns before any stage, and continuity and publication, which commit, push, and renew, wait.
   const repositoryHeld = async () => (await readRepositoryHold(root)) !== null;
@@ -146,12 +121,17 @@ export function startAutonomousKnowledgeWorker(
     signal,
     held: repositoryHeld,
     cycleRunning: () => trigger.running() !== null,
+    progress,
     onDue: (at) => deadlines.set("continuity", at),
     onFailure: input.onFailure,
   });
   const reconcileContinuity = () => continuityTurns.run();
   // One refresh at a time; the cycle's own refresh and this cadence share the same single flight.
-  const projection = coalescedRefresh(input.refreshHealth, signal, input.onFailure);
+  const projection = coalescedRefresh(
+    input.refreshHealth === undefined ? undefined : () => input.refreshHealth!(progress.movedAt()),
+    signal,
+    input.onFailure,
+  );
   let held = false;
   const refresher = residentProjectionRefresher({
     repositoryRoot: root,
@@ -169,13 +149,15 @@ export function startAutonomousKnowledgeWorker(
     deadlines.set("projection", refresher.nextDueAt(options));
   };
   const refreshProjection = () => offerProjection();
-  const runOnce = async () => {
+  const runOnce = async (step: ResidentStep) => {
     previous ??= await readResidentCycleState(root);
     if (woken && previous !== null) previous = { ...previous, idleStreak: 0 };
     woken = false;
     // Continuity is rate-limited internally and never blocks the cycle; its findings are state.
     await reconcileContinuity();
+    step.moved();
     const observedOwner = await observeOwnership();
+    step.moved();
     const observedPrevious = previous;
     const { value: cycle, cost } = await measureProcessCost(() =>
       runResidentCycle({
@@ -183,9 +165,10 @@ export function startAutonomousKnowledgeWorker(
         previous: observedPrevious,
         now: Date.now,
         ...residentObservers(input.storage, wakeOffset, observedOwner),
-        runFull,
+        runFull: () => fullCycle.run(step),
       }),
     );
+    step.moved();
     held = cycle.state.lastResult === "held";
     const cycleHealth = residentCycleHealth(cycle, {
       state: health.state(),
@@ -196,6 +179,7 @@ export function startAutonomousKnowledgeWorker(
     else if (cycle.outcome.kind === "failed" && !signal.aborted)
       input.onFailure(cycle.outcome.error);
     await keepOwnerLocalBase(input, verdict, signal, repositoryHeld);
+    step.moved();
     await health.settled();
     await refreshProjection();
     const now = Date.now();
@@ -219,47 +203,43 @@ export function startAutonomousKnowledgeWorker(
   // One cycle; ADR-0602: Infinity clears the deadline, so only a change or a due time wakes it.
   const runCycle = async () => {
     deadlines.set("reconcile", null);
+    const step = progress.begin();
     let at: number;
     try {
-      at = await runOnce();
+      at = await runOnce(step);
       failureStreak = 0;
     } catch (error) {
+      step.moved();
       if (!signal.aborted) input.onFailure(error);
       report("attention", "knowledge_resident_cycle_failed");
-      // ADR-0595: a cycle that keeps failing backs off like an idle one instead of retrying at the
-      // base cadence; a wakeup or a successful cycle resets the streak.
       failureStreak = Math.min(failureStreak + 1, 64);
-      at =
-        Date.now() +
-        residentReconcileDelay({
-          idleStreak: failureStreak,
-          now: Date.now(),
-          earliestAvailableAt: null,
-          baseMilliseconds: base,
-          ceilingMilliseconds: ceiling,
-        });
+      at = nextAfterFailures(failureStreak, { base, ceiling });
       await health.settled();
       await refreshProjection();
+    } finally {
+      step.end();
     }
     if (!signal.aborted) deadlines.set("reconcile", at);
-    if (!signal.aborted) void retention.afterCycle();
+    beside.afterCycle();
     // A continuity turn that met this cycle's own lock runs once the cycle has fully ended.
     setImmediate(() => continuityTurns.afterCycle());
   };
   const trigger = residentCycleTrigger({
     signal,
     debounceMilliseconds: input.wakeDebounceMilliseconds ?? 30_000,
-    run: runCycle,
+    run: () => activity.cycle(runCycle),
     onWake: () => {
       woken = true;
       failureStreak = 0;
     },
   });
   const cycle = trigger.cycle;
-  const retention = startResidentRetention(input, {
+  const beside = startResidentWorkBesideCycles(input, {
     signal,
+    held: repositoryHeld,
     cycleRunning: () => trigger.running() !== null,
-    arm: (at) => void (signal.aborted || deadlines.set("retention", at)),
+    setDeadline: (name, at) => deadlines.set(name, at),
+    wake: trigger.schedule,
   });
   const ownsQueue = () => verdict === null || verdict.role === "owner";
   const wakes = wireResidentWakes({
@@ -310,12 +290,28 @@ export function startAutonomousKnowledgeWorker(
     trigger.stop();
     await wakes.stop();
     await trigger.running();
-    await retention.settled();
+    await beside.settled();
     await projection.running();
     await continuityTurns.settled();
     deadlines.stop();
     await health.stop();
   };
+}
+
+/**
+ * ADR-0595: a cycle that keeps failing backs off like an idle one instead of retrying at the base
+ * cadence; a wakeup or a successful cycle resets the streak.
+ */
+function nextAfterFailures(failures: number, cadence: { base: number; ceiling: number }): number {
+  const now = Date.now();
+  const delay = residentReconcileDelay({
+    idleStreak: failures,
+    now,
+    earliestAvailableAt: null,
+    baseMilliseconds: cadence.base,
+    ceilingMilliseconds: cadence.ceiling,
+  });
+  return now + delay;
 }
 
 /** ADR-0704: the owner keeps the checkout's base branch at its remote copy after each cycle. */

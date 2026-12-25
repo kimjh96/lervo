@@ -1,19 +1,22 @@
 // ADR-0700: a turn is never cut off when its work changes, yet its agent should not finish work
 // that is no longer its own. When somebody else drops, puts aside, closes, hands on, or stops the
-// record a turn is for, the agent's next tool call says so, once, beside the rules it brings. A
-// change that leaves the record with the agent, such as a result from below, comes as a call after
-// the turn and is not said here; an answer to the agent's question is said with its words, so the
-// turn does not ask again (pli_d1c21572). A change to the agent's other records, in any
-// conversation, is said beside it (pli_98646d07, terminal-work-elsewhere.ts).
+// record a turn is for, the agent's next tool call says so, once, beside the rules it brings; an
+// answer to the agent's question is said with its words, so the turn does not ask again
+// (pli_d1c21572). A change to the agent's other records, in any conversation, is said beside it
+// (pli_98646d07, terminal-work-elsewhere.ts). A call that came for the agent while the turn runs,
+// such as a result from below, is told first with the text it would start a turn with, once
+// (pli_e6d6146a, work-turn-offers.ts); the turn's end records it as called.
 import { openReadOnlyProjectStorage } from "@lervo/project-storage";
 import {
   answeredBy,
   finishedByOwnSession,
   sameParty,
+  stillToTell,
   workChangedElsewhere,
   type TerminalIntegrationProvider,
   type WorkReadFrom,
   type WorkAgent,
+  type WorkElsewhere,
   type WorkLedger,
   type WorkRecord,
   withProcessCostScope as step,
@@ -33,6 +36,11 @@ import {
   type AnswerWords,
 } from "./terminal-work-elsewhere.js";
 import { readSince, tellOnce, workToldPath } from "./terminal-work-told.js";
+import { WorkOffers, type OfferTake, type WorkOffer } from "./work-turn-offers.js";
+
+/** What heads the calls that came for the agent while its turn runs (ADR-0700). */
+const CALLS_HEAD =
+  "Lervo work came to you while this turn runs; it is yours as if Lervo had called you after the turn:";
 
 /** A change somebody else made to the record a session's turn is for, not told yet. */
 export interface ChangedWork {
@@ -90,7 +98,10 @@ export function workChangeOf(
       };
 }
 
-/** The session and what it was told: its digest, where its launch left the records, and the file. */
+/**
+ * The session and what it was told: its digest, where its launch left the records, the file, the
+ * calls offered to it, and when this tool call is.
+ */
 interface Told {
   readonly digest: string;
   /**
@@ -99,21 +110,105 @@ interface Told {
    */
   readonly launched: WorkReadFrom | null;
   readonly path: string;
+  readonly offers: WorkOffers;
+  readonly now: string;
+  /** Past it, on `performance.now()`'s clock, the take waits no longer for the offers' file. */
+  readonly deadlineMs: number;
+  /** Aborted once the hook answered without these lines: no call is taken after that. */
+  readonly answeredWithout: AbortSignal | undefined;
+  /**
+   * The characters the hook's answer has left for these lines under the provider's limit
+   * (pli_88758379): a call that does not fit is left for a later hook or for after the turn.
+   */
+  readonly room: number;
 }
 
-/** The lines for the turn's own record and for the agent's other records, each told once. */
-async function linesOf(ledger: WorkLedger, self: WorkAgent, told: Told): Promise<string | null> {
+/** What parts the lines a hook adds: each part counts it toward the room. */
+const LINES_SEPARATOR = "\n\n";
+
+/** The lines a pre-tool hook adds, and what to keep once its answer is out. */
+export interface WorkChangeLines {
+  readonly text: string;
+  /** Keeps the calls the text tells as told; called only after the answer is out (ADR-0700). */
+  shown(): Promise<void>;
+  /**
+   * Puts the calls the text tells back for the next hook; called when the answer went out without
+   * the text (pli_fe059a9c).
+   */
+  withheld(): Promise<void>;
+}
+
+/**
+ * The calls offered to the session that the records still call for, each taken once, under one
+ * head (ADR-0700). Taken last, waiting no longer than the time left and taking nothing once the hook
+ * answered without them, so they stay for the next. A call taken is told only by `shown`, and an
+ * answer that went out without it puts it back (`withheld`), so a late answer loses none. A call is taken only when the very text the
+ * hook would add with it and the calls before it fits the room; one that does not stays offered
+ * (pli_88758379). The text is measured whole, since a call can change the lines beside it: the
+ * record it tells leaves the other records' list, and a line that list hid may then show.
+ */
+async function callsTaken(
+  ledger: WorkLedger,
+  told: Told,
+  textOf: (calls: readonly WorkOffer[]) => string | null,
+): Promise<readonly WorkOffer[]> {
+  const chosen: WorkOffer[] = [];
+  const decide = (offer: WorkOffer): OfferTake => {
+    if (!stillToTell(ledger, offer)) return "drop";
+    if ((textOf([...chosen, offer])?.length ?? 0) > told.room) return "leave";
+    chosen.push(offer);
+    return "take";
+  };
+  return told.offers.take(told.digest, decide, {
+    waitMs: told.deadlineMs - performance.now(),
+    ...(told.answeredWithout === undefined ? {} : { answeredWithout: told.answeredWithout }),
+  });
+}
+
+/**
+ * The text a hook adds with these calls: the calls under their head, the turn's own line, and the
+ * other records' lines without the records the calls tell, each part once.
+ */
+function linesText(
+  calls: readonly WorkOffer[],
+  own: string | null,
+  read: readonly WorkElsewhere[],
+  self: WorkAgent,
+  words: AnswerWords,
+): string | null {
+  const called = new Set(calls.map(({ itemId }) => itemId));
+  const parts = [
+    calls.length === 0
+      ? null
+      : [CALLS_HEAD, ...calls.map(({ text }) => text)].join(LINES_SEPARATOR),
+    own,
+    workElsewhereText(
+      read.filter(({ record }) => !called.has(record.itemId)),
+      self,
+      words,
+    ),
+  ].filter((text) => text !== null);
+  return parts.length === 0 ? null : parts.join(LINES_SEPARATOR);
+}
+
+/**
+ * The lines for the calls that came for the agent, for the turn's own record, and for the agent's
+ * other records, each told once; a record a call told is not said again beside it.
+ */
+async function linesOf(
+  ledger: WorkLedger,
+  self: WorkAgent,
+  told: Told,
+): Promise<WorkChangeLines | null> {
   const { digest, path } = told;
   const turnItemId = ledger.sessions.get(digest)?.itemId ?? null;
   // pli_98646d07: read by the store's order, never by clock; before the first read, by launch time.
-  const elsewhere = await readSince(path, digest, ledger.changes, (after) => {
+  const read = await readSince(path, digest, ledger.changes, (after) => {
     const from = after === undefined ? told.launched : { after };
     if (from === null) return [];
     return workChangedElsewhere(ledger, { agent: self, turnItemId, from });
   });
-  const answered = elsewhere.flatMap(({ record, change }) =>
-    change === "answered" ? [record] : [],
-  );
+  const answered = read.flatMap(({ record, change }) => (change === "answered" ? [record] : []));
   const turn = turnItemId === null ? undefined : ledger.records.get(turnItemId);
   if (turn !== undefined && answeredBy(ledger, turn) !== null) answered.push(turn);
   const words = await answersRead(ledger, answered);
@@ -122,8 +217,16 @@ async function linesOf(ledger: WorkLedger, self: WorkAgent, told: Told): Promise
     change !== null && (await tellOnce(path, digest, `${change.itemId}@${change.revision}`))
       ? change.text
       : null;
-  const lines = [own, workElsewhereText(elsewhere, self, words)].filter((text) => text !== null);
-  return lines.length === 0 ? null : lines.join("\n\n");
+  // One builder both measures the calls and makes the text, so what is counted is what is said.
+  const textOf = (calls: readonly WorkOffer[]) => linesText(calls, own, read, self, words);
+  const taken = await callsTaken(ledger, told, textOf);
+  const text = textOf(taken);
+  if (text === null) return null;
+  return {
+    text,
+    shown: () => told.offers.shown(digest, taken, told.now),
+    withheld: () => told.offers.putBack(digest, taken),
+  };
 }
 
 /**
@@ -158,9 +261,24 @@ export async function workChangeBeforeTool(input: {
    * and the next one goes on from where this read stopped. None reads to the end.
    */
   deadlineMs?: number;
-}): Promise<string | null> {
+  /** Aborted once the hook answered without these lines; past it, no call is taken. */
+  answeredWithout?: AbortSignal;
+  /** When this tool call is: a call it tells is kept as told then, once its answer is out. */
+  now: Date;
+  /** The calls offered to running turns; the host's own when none is given. */
+  offers?: WorkOffers;
+  /** The characters the hook's answer leaves for these lines; none sets no bound. */
+  room?: number;
+  /**
+   * The subagent that made the call, if one did. The lines are the session's agent's, and that
+   * agent never sees what a subagent's call is told, so such a call tells nothing and takes no
+   * offer (Bora, #1714).
+   */
+  subagentId?: string;
+}): Promise<WorkChangeLines | null> {
   const { agent } = input;
-  if (agent === null || agent.conversationId === null) return null;
+  if (agent === null || agent.conversationId === null || input.subagentId !== undefined)
+    return null;
   const self: WorkAgent = {
     kind: "agent",
     agentId: agent.agentId,
@@ -189,7 +307,18 @@ export async function workChangeBeforeTool(input: {
         : launch.workChanges === undefined
           ? { since: launch.preparedAt }
           : { after: launch.workChanges };
-    return await step("lines", () => linesOf(ledger, self, { digest, launched, path }));
+    return await step("lines", () =>
+      linesOf(ledger, self, {
+        digest,
+        launched,
+        path,
+        offers: input.offers ?? new WorkOffers(),
+        now: input.now.toISOString(),
+        deadlineMs: input.deadlineMs ?? Number.POSITIVE_INFINITY,
+        answeredWithout: input.answeredWithout,
+        room: input.room ?? Number.POSITIVE_INFINITY,
+      }),
+    );
   } catch {
     return null;
   }

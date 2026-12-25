@@ -9,8 +9,6 @@ export const REQUIRED_CHECK = "CI verification (lervo-ci-v1)";
 export const MAIN_MOVED_HOLD_TITLE = "Verification on current main";
 /** GitHub's compare lists at most 300 files; a list that long may be cut off. */
 export const COMPARE_FILE_LIMIT = 300;
-/** GitHub lists at most 3,000 files of a pull request. */
-export const PULL_REQUEST_FILE_LIMIT = 3000;
 
 const revisionPattern = /^[a-f0-9]{40}$/u;
 
@@ -30,34 +28,57 @@ export function sharedInput(path) {
 }
 
 /**
- * The paths a push to `main` changed, from GitHub's compare of the push's `before` and `after`, or
- * null when they are unknown: a comparison that is not `ahead` or lists as many files as GitHub
- * shows at most. A renamed file counts under both names.
+ * The paths the head of GitHub's compare changes against the merge base, or null when they are
+ * unknown: no list, or as many files as GitHub shows at most. A renamed file counts under both
+ * names. A `diverged` comparison still lists only the head's side.
  */
-export function changedPaths(comparison) {
+export function comparedPaths(comparison) {
   const files = comparison?.files;
-  if (comparison?.status !== "ahead" || !Array.isArray(files)) return null;
-  if (files.length >= COMPARE_FILE_LIMIT) return null;
+  if (!Array.isArray(files) || files.length >= COMPARE_FILE_LIMIT) return null;
   return files.flatMap((file) => [file.filename, file.previous_filename].filter(Boolean));
 }
 
 /**
- * The open pull requests whose merge with the new `main` can differ from the merge they were
- * verified on: each that shares a changed path with the push, or every one when the push changed a
- * shared input or its paths are unknown. A pull request whose own paths are unknown (`files` null)
- * is always included.
+ * The paths a push to `main` changed, from GitHub's compare of the push's `before` and `after`, or
+ * null when they are unknown, as in a comparison that is not `ahead`.
  */
-export function affectedPullRequests({ changed, pullRequests }) {
-  const reason =
-    changed === null ? "changes_unknown" : changed.some(sharedInput) ? "shared_input" : null;
+export function changedPaths(comparison) {
+  return comparison?.status === "ahead" ? comparedPaths(comparison) : null;
+}
+
+/**
+ * Why a push selects every open pull request, or null when it selects by path: its paths are
+ * unknown, or it changed a shared input. A list in `listed` changed only in entries that each name
+ * one path, so it selects by those paths instead (ADR-0889).
+ */
+export function everyPullRequestReason({ changed, listed = new Map() }) {
+  if (changed === null) return "changes_unknown";
+  return changed.some((path) => sharedInput(path) && !listed.has(path)) ? "shared_input" : null;
+}
+
+/**
+ * The open pull requests whose merge with the new `main` can differ from the merge they were
+ * verified on: each that shares a changed path with the push, each that changed a path whose list
+ * entry the push changed (`listed`, a file or a folder above it), or every one for the reasons of
+ * `everyPullRequestReason`. A pull request whose own paths are unknown (`files` null) is always
+ * included.
+ */
+export function affectedPullRequests({ changed, listed = new Map(), pullRequests }) {
+  const reason = everyPullRequestReason({ changed, listed });
   const touched = new Set(changed ?? []);
+  const named = [...new Set([...listed.values()].flat())];
   const affected = [];
   for (const pullRequest of pullRequests) {
     if (reason) affected.push({ ...pullRequest, reason });
     else if (pullRequest.files === null) affected.push({ ...pullRequest, reason: "files_unknown" });
     else {
       const overlap = pullRequest.files.filter((path) => touched.has(path));
+      const entries = pullRequest.files.filter((path) =>
+        named.some((entry) => path === entry || path.startsWith(`${entry}/`)),
+      );
       if (overlap.length > 0) affected.push({ ...pullRequest, reason: "same_path", overlap });
+      else if (entries.length > 0)
+        affected.push({ ...pullRequest, reason: "listed_path", overlap: entries });
     }
   }
   return affected;
@@ -146,7 +167,14 @@ export function runPredatesSettle({ run, jobs, settleSince }) {
  * A run whose plan gave no tested base (`untested`) and that failed tested this head on no `main`
  * at all, as when the head does not merge cleanly into `main` (#1553 on 899f78f65). Running it
  * again fails the same way, so every hold takes that failure (`untested`) instead of staying open
- * as unreadable. A cancelled run without a base gave no verdict and leaves the holds open.
+ * as unreadable.
+ *
+ * A run cancelled before any job failed (`verification` is `cancelled`) gave no verdict, with or
+ * without a base: on 2026-12-09 a person cancelled 31 runs to free runners, and run 48164090332
+ * failed both holds of an approved head that nothing had tested. So the holds stay open and the
+ * newest open one is opened again (`cancelled`), naming this run for the sweep (`rerun`). A run
+ * cancelled again after such a hold reruns nothing, since a job that ran past its time limit also
+ * reads as cancelled and would rerun forever; the hold then waits for a push or a person.
  */
 export function settleDecision({
   holds,
@@ -157,6 +185,12 @@ export function settleDecision({
 }) {
   if (holds.length === 0) return { action: "none" };
   if (superseded) return { action: "superseded" };
+  if (verification === "cancelled") {
+    const reopen = newestOpenHold(holds);
+    return reopen
+      ? { action: "cancelled", reopen, rerun: !openedByCancel(reopen) }
+      : { action: "none" };
+  }
   if (untested && verification === "failure")
     return {
       action: "untested",
@@ -183,12 +217,25 @@ const HOLD_RUN_LINE = "Run that verifies this head again: ";
 export const HOLD_STAYS_TEXT =
   "Nothing reruns this hold on its own; push or run Code quality again.";
 
+/** The line of a hold's `output.text` that marks a hold a run cancelled before its verdict opened. */
+export const HOLD_CANCELLED_LINE = "Opened again because a run was cancelled before its verdict.";
+
 /**
  * The `output.text` of a hold: the run the sweep reruns once it ends with this hold open, or
- * `HOLD_STAYS_TEXT` when `runId` is not a run id.
+ * `HOLD_STAYS_TEXT` when `runId` is not a run id. A hold a cancelled run opened also carries
+ * `HOLD_CANCELLED_LINE`, so the next cancelled run reruns nothing (`settleDecision`).
  */
-export function holdText(runId) {
-  return /^[1-9][0-9]*$/u.test(String(runId ?? "")) ? `${HOLD_RUN_LINE}${runId}` : HOLD_STAYS_TEXT;
+export function holdText(runId, { cancelled = false } = {}) {
+  const request = /^[1-9][0-9]*$/u.test(String(runId ?? ""))
+    ? `${HOLD_RUN_LINE}${runId}`
+    : HOLD_STAYS_TEXT;
+  return cancelled ? `${request}\n${HOLD_CANCELLED_LINE}` : request;
+}
+
+/** Whether a cancelled run opened `hold` (`holdText` with `cancelled`). */
+export function openedByCancel(hold) {
+  const text = hold?.output?.text;
+  return typeof text === "string" && text.split("\n").includes(HOLD_CANCELLED_LINE);
 }
 
 /**
@@ -243,5 +290,27 @@ export function headSuperseded(run) {
   return (
     pullRequests.length > 0 &&
     !pullRequests.some((pullRequest) => pullRequest.head?.sha === run.head_sha)
+  );
+}
+
+/**
+ * Whether anything verifies `headSha` on the base it got at `changedAt` (pli_57ba1bc5): a Code
+ * quality or base-change `pull_request` run of the head whose latest attempt started then or later,
+ * so its plan read the new base, or a hold opened then or later, which the sweep follows to its
+ * verdict. A base-change run that skipped its jobs was a title or body edit and verified nothing.
+ * An unreadable change time proves nothing, so nothing counts as verifying it.
+ */
+export function verifiedSinceBaseChange({ headSha, changedAt, runs = [], holds = [] }) {
+  const since = Date.parse(changedAt ?? "");
+  if (!Number.isFinite(since)) return false;
+  const startedSince = (value) => Date.parse(value ?? "") >= since;
+  return (
+    runs.some(
+      (run) =>
+        run.head_sha === headSha &&
+        run.event === "pull_request" &&
+        run.conclusion !== "skipped" &&
+        startedSince(run.run_started_at ?? run.created_at),
+    ) || holds.some((hold) => startedSince(hold.started_at))
   );
 }

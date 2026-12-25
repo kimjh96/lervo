@@ -7,7 +7,8 @@ import type { WorkstreamBookkeeping } from "./workstream-bookkeeping.js";
 import { deriveWorkstreamRevision, type WorkstreamChange } from "./workstream-revision.js";
 
 export interface WorkstreamRevisionPlan extends WorkstreamUpdatePlan {
-  droppedNotesThisRevision: number;
+  /** Notes the current snapshot still carried; its artifact keeps them (ADR-0866). */
+  retiredNoteCount: number;
   bookkeeping: WorkstreamBookkeeping;
 }
 
@@ -26,7 +27,7 @@ export async function createWorkstreamRevisionPlan(input: {
   const current = await readCurrentWorkstream(input.repositoryRoot).catch(() => null);
   const derivation =
     current === null
-      ? { snapshot: null, droppedNotesThisRevision: 0, blockers: [] }
+      ? { snapshot: null, retiredNoteCount: 0, blockers: [] }
       : deriveWorkstreamRevision({
           current,
           change: input.change,
@@ -51,7 +52,7 @@ export async function createWorkstreamRevisionPlan(input: {
     status: blockers.length === 0 ? "ready" : "blocked",
     blockers,
     operations: blockers.length === 0 ? plan.operations : [],
-    droppedNotesThisRevision: derivation.droppedNotesThisRevision,
+    retiredNoteCount: derivation.retiredNoteCount,
     bookkeeping: input.bookkeeping,
   };
 }

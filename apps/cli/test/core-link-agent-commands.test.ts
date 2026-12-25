@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -11,6 +11,7 @@ import { agentLaunchModel } from "../src/agent-launch-model.js";
 import { pendingAgentOrigins, recordPendingAgentOrigins } from "../src/agent-origin-stage.js";
 import { runCoreLinkAgentCommand } from "../src/core-link-agent-commands.js";
 import { runCoreLinkProjectCommand } from "../src/core-link-project-commands.js";
+import { turnOffHostUpkeep } from "./host-upkeep-fixture.js";
 
 const roots: string[] = [];
 const previous = process.env.LERVO_USER_STATE_DIRECTORY;
@@ -20,6 +21,8 @@ beforeEach(async () => {
   roots.push(state);
   // The registry lives here, never in the host's own state.
   process.env.LERVO_USER_STATE_DIRECTORY = state;
+  // Each test makes the Lervo agents it lists.
+  await turnOffHostUpkeep();
 });
 
 afterEach(async () => {
@@ -76,6 +79,73 @@ describe("the core link's agent commands", () => {
       source: "repository",
     });
     expect(listed.roles.find((role) => role.roleId === "developer")?.source).toBe("built_in");
+  });
+
+  // pli_a15e2274: one role file this release cannot resolve failed the whole role catalog, so the
+  // ADE listed no team and every agent command failed with it (ADR-0848).
+  it("lists the team and renames an agent when one role file does not resolve", async () => {
+    const { projectId, root } = await project();
+    const roles = join(root, ".lervo/roles");
+    const reviewerSource = (checks: unknown[]) =>
+      `${JSON.stringify({
+        schemaVersion: 1,
+        kind: "lervo_repository_role",
+        roleId: "release-reviewer",
+        version: "1.0.0",
+        extends: [{ roleId: "researcher", version: "1.0.0" }],
+        profile: { name: "Release Reviewer", description: "Reviews the release." },
+        checks,
+      })}\n`;
+    await mkdir(roles, { recursive: true });
+    await writeFile(join(roles, "release-reviewer.json"), reviewerSource([]));
+    const teammate = await registerAgent({
+      repositoryRoot: root,
+      roleId: "developer",
+      provider: "claude",
+      displayName: "Ciel",
+    });
+    await registerAgent({
+      repositoryRoot: root,
+      roleId: "release-reviewer",
+      provider: "claude",
+      displayName: "Rhea",
+    });
+    await writeFile(
+      join(roles, "release-reviewer.json"),
+      reviewerSource([
+        {
+          checkId: "release.unknown",
+          category: "a_category_this_release_does_not_know",
+          method: "deterministic",
+          requirement: "The release names a category a later release reads.",
+          verificationSuiteId: null,
+          evidenceRequired: true,
+        },
+      ]),
+    );
+    // The product owner's template is offered only while its own file does not fail.
+    await writeFile(join(roles, "product-owner.json"), "{");
+
+    const listed = (await runCoreLinkAgentCommand("agents.list", { projectId })) as Listed;
+    expect(listed.agents.find((agent) => agent.displayName === "Ciel")).toMatchObject({
+      roleName: "Developer",
+    });
+    expect(listed.agents.find((agent) => agent.displayName === "Rhea")).toMatchObject({
+      roleId: "release-reviewer",
+      roleName: "release-reviewer",
+      roleResolution: { status: "unresolved", code: "evaluation_bundle_invalid" },
+    });
+    const offered = listed.roles.map((role) => role.roleId);
+    expect(offered).toContain("developer");
+    expect(offered).not.toContain("release-reviewer");
+    expect(offered).not.toContain("product-owner");
+    const renamed = (await runCoreLinkAgentCommand("agent.rename", {
+      projectId,
+      agentId: teammate.agentId,
+      revision: teammate.revision,
+      name: "Ciel Park",
+    })) as { agent: { displayName: string; roleName: string } };
+    expect(renamed.agent).toMatchObject({ displayName: "Ciel Park", roleName: "Developer" });
   });
 
   it("hires a product owner, writing its role first, and refuses an unknown role", async () => {

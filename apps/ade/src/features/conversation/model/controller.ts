@@ -1,5 +1,4 @@
 import type {
-  ConversationItem,
   ConversationPageMessage,
   HostMessage,
   ImageMark,
@@ -10,13 +9,22 @@ import { RequestFailure, type SessionHost } from "../../../ports";
 import { forgetArrivals, withoutArrivals } from "../../workspaces/model";
 import { type MessageNumbering, newMessageNumber } from "./reply-sending";
 import { DeltaBuffer } from "./deltas";
-import { dataUrl } from "./images";
-import { openFailureCode, openFailureProcess } from "./open-failure";
+import {
+  type ReadPage,
+  readEarlier,
+  readEarlierAgain,
+  readLater,
+  readLatest,
+} from "./history-reads";
+import { appendLive } from "./live-append";
+import { checkSentMessage, readSentMessage, readSessionImage } from "./message-reads";
+import { openFailed, openStep, type Shown } from "./open-failure";
+import { PageReader } from "./page-reader";
 import { RecentWindows } from "./recent";
 import type { ConversationSource } from "./source";
 import { FIRST_MESSAGE_ID, standInWindow } from "./stand-in";
-import { useConversationStore } from "./store";
-import { applyAppended, applyDelta, applyPage, emptyWindow, PAGE_ITEMS } from "./window";
+import { type ConversationStoreHold, holdConversationStore, useConversationStore } from "./store";
+import { applyDelta, applyLatest, applyReaderAtLiveEnd, applyPage, emptyWindow } from "./window";
 
 /** A workspace's session, whose conversation the controller shows. */
 export interface SessionTarget {
@@ -34,6 +42,8 @@ export interface SessionTarget {
    * session that runs after all, so a stale report costs nothing more.
    */
   readonly running?: boolean;
+  /** Whether the session host reached now can name a page's sequence; without it, none is asked. */
+  readonly pagesNameSequence: () => boolean;
 }
 
 /** The windows of conversations closed recently, shared by every controller. */
@@ -41,6 +51,13 @@ const recentWindows = new RecentWindows();
 
 /** A reply that failed so reached no provider: the session it was for had ended. */
 const NOT_TAKEN: ReadonlySet<string> = new Set(["session_ended", "session_not_found"]);
+
+/** The hold of a controller that has not opened, whose writes land nowhere. */
+const NOT_HELD: ConversationStoreHold = {
+  holds: () => false,
+  set: () => undefined,
+  release: () => undefined,
+};
 
 /**
  * Shows one workspace's native conversation. It attaches to the session, loads the newest page,
@@ -52,9 +69,20 @@ export class ConversationController implements ConversationSource {
   private sessionId: string;
   private readonly unsubscribe: (() => void)[] = [];
   private readonly deltas: DeltaBuffer;
+  private readonly pages: PageReader;
   /** Whether the session's live page has shown, after which no stored page may replace it. */
   private live = false;
+  /** What the conversation shows, which names the step a failed open says it could not do. */
+  private shown: Shown = "nothing";
   private closed = false;
+  /** The open under way, which another reason to open joins instead of running beside it. */
+  private opening: Promise<void> | null = null;
+  /** Whether a reason to open came while an open ran, so one more runs after it. */
+  private openAgain = false;
+  /** The newest sequence this session's items reached; an item an attach repeats is not news. */
+  private heard = 0;
+  /** The store while this conversation is open; a write after another opened lands nowhere. */
+  private hold = NOT_HELD;
 
   constructor(
     private readonly client: SessionHost,
@@ -64,10 +92,13 @@ export class ConversationController implements ConversationSource {
   ) {
     this.sessionId = target.sessionId;
     this.deltas = new DeltaBuffer((deltas, arrived) => {
-      let window = useConversationStore.getState().window;
-      for (const [itemId, text] of deltas) window = applyDelta(window, itemId, text);
-      useConversationStore.setState({ window, grownAt: Object.fromEntries(arrived) });
+      this.hold.set((current) => {
+        let window = current.window;
+        for (const [itemId, text] of deltas) window = applyDelta(window, itemId, text);
+        return { window, grownAt: Object.fromEntries(arrived) };
+      });
     }, nextFrame);
+    this.pages = new PageReader(client, target.pagesNameSequence, () => this.deltas.release());
   }
 
   /**
@@ -77,18 +108,24 @@ export class ConversationController implements ConversationSource {
   async open(): Promise<void> {
     performance.mark("lervo:conversation-open");
     const first = this.target.firstMessage;
-    useConversationStore.setState({
-      sessionId: null,
+    const recent = first === undefined ? this.recent.get(this.target.sessionId) : undefined;
+    // A recent window holds rows the live session sent when it was last open.
+    const resumes = recent !== undefined && recent.items.length > 0;
+    if (resumes) this.shown = "live";
+    this.hold = holdConversationStore();
+    this.hold.set({
+      sessionId: resumes ? this.target.sessionId : null,
       window:
         first === undefined
-          ? (this.recent.get(this.target.sessionId) ?? emptyWindow)
+          ? (recent ?? emptyWindow)
           : standInWindow(first, Date.now(), this.target.firstImages),
       loadingEarlier: false,
+      earlierFailure: null,
       loadingLater: false,
+      latestFailure: null,
       arrived: new Set(),
       grownAt: {},
       error: null,
-      errorProcess: null,
     });
     this.unsubscribe.push(this.client.onMessage((message) => this.receive(message)));
     this.unsubscribe.push(
@@ -103,8 +140,9 @@ export class ConversationController implements ConversationSource {
     this.closed = true;
     for (const unsubscribe of this.unsubscribe.splice(0)) unsubscribe();
     const state = useConversationStore.getState();
-    if (state.sessionId === this.sessionId)
+    if (this.live && this.hold.holds() && state.sessionId === this.sessionId)
       this.recent.remember(this.target.sessionId, state.window);
+    this.hold.release();
     void this.client
       .send({ kind: "session.detach", sessionId: this.sessionId })
       .catch(() => undefined);
@@ -146,77 +184,72 @@ export class ConversationController implements ConversationSource {
     }
   }
 
-  async readImage(imageId: string): Promise<string> {
-    const answer = await this.client.request({
-      kind: "image.read",
-      sessionId: this.sessionId,
-      imageId,
-    });
-    if (answer.kind !== "image.data") throw new RequestFailure("answer_unexpected");
-    return dataUrl(answer.mediaType, answer.data);
+  readImage(imageId: string): Promise<string> {
+    return readSessionImage(this.client, this.sessionId, imageId);
   }
 
-  async checkMessage(messageId: string): Promise<"written" | "returned" | "unknown" | "absent"> {
-    const answer = await this.client.request({ kind: "message.check", messageId });
-    if (answer.kind !== "message.checked") throw new RequestFailure("answer_unexpected");
-    return answer.outcome;
+  checkMessage(messageId: string): ReturnType<typeof checkSentMessage> {
+    return checkSentMessage(this.client, messageId);
   }
 
-  async readMessage(messageId: string): Promise<string> {
-    const answer = await this.client.request({ kind: "message.read", messageId });
-    if (answer.kind !== "message.text") throw new RequestFailure("answer_unexpected");
-    return answer.text;
+  readMessage(messageId: string): Promise<string> {
+    return readSentMessage(this.client, messageId);
   }
 
   async interrupt(): Promise<void> {
     await this.client.request({ kind: "session.interrupt", sessionId: this.sessionId });
   }
 
-  async loadEarlier(): Promise<void> {
-    const state = useConversationStore.getState();
-    const first = state.window.items[0];
-    if (!state.window.hasEarlier || state.loadingEarlier || first === undefined) return;
-    useConversationStore.setState({ loadingEarlier: true });
-    try {
-      const page = await this.range("before", first.itemId);
-      useConversationStore.setState({
-        window: applyPage(useConversationStore.getState().window, page, "before"),
-      });
-    } finally {
-      useConversationStore.setState({ loadingEarlier: false });
-    }
+  loadEarlier(): Promise<void> {
+    return readEarlier(this.read, this.hold);
   }
 
-  /** Loads the page after the window's last item, when the window does not reach the live end. */
-  async loadLater(): Promise<void> {
-    const state = useConversationStore.getState();
-    const last = state.window.items.at(-1);
-    if (!state.window.hasLater || state.loadingLater || last === undefined) return;
-    useConversationStore.setState({ loadingLater: true });
-    try {
-      const page = await this.range("after", last.itemId);
-      useConversationStore.setState({
-        window: applyPage(useConversationStore.getState().window, page, "after"),
-      });
-    } finally {
-      useConversationStore.setState({ loadingLater: false });
-    }
+  retryEarlier(): Promise<void> {
+    return readEarlierAgain(this.read, this.hold);
   }
 
-  /** Replaces the window with the newest page, for "Jump to latest" after reading history. */
-  async showLatest(): Promise<void> {
-    if (!useConversationStore.getState().window.hasLater) return;
-    const page = await this.range("latest");
-    useConversationStore.setState({ window: applyPage(emptyWindow, page, "latest") });
+  loadLater(): Promise<void> {
+    return readLater(this.read, this.hold);
+  }
+
+  readerAtLiveEnd(live: boolean): void {
+    this.hold.set((current) => ({ window: applyReaderAtLiveEnd(current.window, live) }));
+  }
+
+  showLatest(): Promise<boolean> {
+    return readLatest(this.read, this.hold);
+  }
+
+  /**
+   * Attaches and loads the newest page. One open runs at a time: a reconnect or a resync during an
+   * open runs one more after it, so two opens never race to show the conversation or its failure.
+   */
+  private load(): Promise<void> {
+    if (this.opening !== null) {
+      this.openAgain = true;
+      return this.opening;
+    }
+    const run = async () => {
+      try {
+        do {
+          this.openAgain = false;
+          await this.openOnce();
+        } while (this.openAgain && !this.closed);
+      } finally {
+        this.opening = null;
+      }
+    };
+    this.opening = run();
+    return this.opening;
   }
 
   /** Attaches and loads the newest page, opening the session first when it does not run. */
-  private async load(): Promise<void> {
+  private async openOnce(): Promise<void> {
     try {
       if (this.target.reopenNatively === true) await this.openSession("native");
       else if (this.target.running === false) {
         // The index the session left shows while the session opens.
-        void this.range("latest").then(
+        void this.read("latest").then(
           (page) => this.showStored(page),
           () => undefined,
         );
@@ -225,10 +258,7 @@ export class ConversationController implements ConversationSource {
       await this.attachAndLoad();
     } catch (failure) {
       if (!(failure instanceof RequestFailure) || failure.code !== "session_not_found") {
-        useConversationStore.setState({
-          error: openFailureCode(failure),
-          errorProcess: openFailureProcess(failure),
-        });
+        this.hold.set({ error: openFailed(failure, openStep(this.shown)) });
         return;
       }
       try {
@@ -236,10 +266,7 @@ export class ConversationController implements ConversationSource {
         await this.openSession();
         await this.attachAndLoad();
       } catch (reopening) {
-        useConversationStore.setState({
-          error: openFailureCode(reopening),
-          errorProcess: openFailureProcess(reopening),
-        });
+        this.hold.set({ error: openFailed(reopening, openStep(this.shown)) });
       }
     }
   }
@@ -255,29 +282,39 @@ export class ConversationController implements ConversationSource {
       ...(mode === undefined ? {} : { conversationMode: mode }),
     });
     performance.mark("lervo:conversation-opened");
-    if (opened.kind === "session.opened") this.sessionId = opened.sessionId;
+    if (opened.kind !== "session.opened" || opened.sessionId === this.sessionId) return;
+    this.sessionId = opened.sessionId;
+    this.heard = 0;
   }
 
   private async attachAndLoad(): Promise<void> {
     await this.client.post({ kind: "session.attach", sessionId: this.sessionId, afterSequence: 0 });
     // `lervo:` marks time each step of opening a conversation for the interface harness.
     performance.mark("lervo:conversation-attached");
-    const page = await this.range("latest");
+    const page = await this.read("latest");
     performance.mark("lervo:conversation-page");
     // A session that does not run answers from the index it left: that shows, and it opens.
     if (page.stored === true) {
       this.showStored(page);
       throw new RequestFailure("session_not_found");
     }
+    const state = useConversationStore.getState();
+    // Attaching again to the session it already shows (a reconnect, a resync, a send that
+    // reopened it) keeps the window, so the reader's place and earlier pages stay.
+    const again = this.live && state.sessionId === this.sessionId;
     this.live = true;
-    const current = useConversationStore.getState().window;
+    this.shown = "live";
+    const current = state.window;
     // Until the session reports the first message, the stand-in stays.
     const waiting = page.items.length === 0 && current.items[0]?.itemId === FIRST_MESSAGE_ID;
-    useConversationStore.setState({
+    this.hold.set({
       sessionId: this.sessionId,
-      window: waiting ? current : applyPage(emptyWindow, page, "latest"),
+      window: waiting
+        ? current
+        : again
+          ? applyLatest(current, page)
+          : applyPage(emptyWindow, page, "latest"),
       error: null,
-      errorProcess: null,
     });
   }
 
@@ -290,20 +327,32 @@ export class ConversationController implements ConversationSource {
     if (this.live || this.closed || page.stored !== true || page.items.length === 0) return;
     if (current.items[0]?.itemId === FIRST_MESSAGE_ID) return;
     performance.mark("lervo:conversation-stored");
-    useConversationStore.setState({ window: applyPage(emptyWindow, page, "latest") });
+    this.shown = "saved";
+    // The index can answer after the open failed: the failure then names the saved rows.
+    this.hold.set(({ error }) => ({
+      sessionId: this.sessionId,
+      window: applyPage(emptyWindow, page, "latest"),
+      ...(error === null ? {} : { error: { ...error, step: openStep(this.shown) } }),
+    }));
   }
 
-  private async range(side: "latest" | "before" | "after", anchor?: string) {
-    const answer = await this.client.request({
-      kind: "conversation.range",
-      sessionId: this.sessionId,
-      // The newest page and each earlier page both read toward the start.
-      direction: side === "after" ? "after" : "before",
-      limit: PAGE_ITEMS,
-      ...(anchor === undefined ? {} : { anchorItemId: anchor }),
-    });
-    if (answer.kind !== "conversation.page") throw new RequestFailure("range_invalid");
-    return answer;
+  /** Reads one page of the session the controller shows. */
+  private readonly read: ReadPage = (side, anchor) => this.pages.read(this.sessionId, side, anchor);
+
+  /**
+   * Opens the conversation again when its open failed but its session reports new items: the
+   * attach took effect and only a later request failed, such as a newest page that timed out, so
+   * live items arrive under the failure. The failure stays only while the conversation is not
+   * open; an open that succeeds clears it, and one that fails shows its own failure. Only an item
+   * past the newest sequence heard is news. An answer to a request, the status each attach sends,
+   * and the open item an attach repeats are not, so neither a late page nor an attach asks a host
+   * slower than the request deadline again and again (pli_c3aec78f).
+   */
+  private reopenOnNews(sequence: number): void {
+    const news = sequence > this.heard;
+    this.heard = Math.max(this.heard, sequence);
+    if (!news || this.opening !== null || this.closed) return;
+    if (useConversationStore.getState().error !== null) void this.load();
   }
 
   private receive(message: HostMessage): void {
@@ -313,39 +362,19 @@ export class ConversationController implements ConversationSource {
       void this.load();
       return;
     }
+    if (message.kind !== "conversation.delta" && message.kind !== "conversation.appended") return;
+    this.pages.hear(message);
+    this.reopenOnNews(message.sequence);
     if (message.kind === "conversation.delta") {
       this.deltas.add(message.itemId, message.append);
       return;
     }
-    if (message.kind !== "conversation.appended") return;
     this.deltas.release();
     const state = useConversationStore.getState();
-    // The session's copy of the first message replaces the stand-in in place, without arriving.
-    const standIn = state.window.items.find((item) => item.itemId === FIRST_MESSAGE_ID);
-    const replacing =
-      standIn !== undefined &&
-      "text" in standIn &&
-      message.items.find((item) => item.kind === "user_message" && item.text === standIn.text);
-    const window = replacing
-      ? {
-          ...state.window,
-          items: state.window.items.filter((item) => item.itemId !== FIRST_MESSAGE_ID),
-        }
-      : state.window;
-    const known = new Set(window.items.map((item: ConversationItem) => item.itemId));
-    const next = applyAppended(window, message.items);
-    // Only items still in the window can animate, so the set stays within the window's bound.
-    const kept = new Set(next.items.map((item) => item.itemId));
-    const arrived = new Set([...state.arrived].filter((itemId) => kept.has(itemId)));
-    const added: string[] = [];
-    for (const item of message.items)
-      if (!known.has(item.itemId) && item !== replacing && kept.has(item.itemId)) {
-        arrived.add(item.itemId);
-        added.push(item.itemId);
-      }
-    useConversationStore.setState({ window: next, arrived });
+    const { window, arrived, added } = appendLive(state.window, state.arrived, message.items);
+    this.hold.set({ window, arrived });
     forgetArrivals(added, (done) =>
-      useConversationStore.setState((current) => ({
+      this.hold.set((current) => ({
         arrived: withoutArrivals(current.arrived, done),
       })),
     );

@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-09
 Amends: [ADR-0738](0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) ("Later, as foreground work of the same agent"), [ADR-0784](0784-give-a-served-stop-the-launchers-answer-wait-for-its-turn-judgment.md) (the rejected alternative "Judging only the current turn at a `Stop`"), [ADR-0753](0753-hold-a-violation-found-after-its-turn-at-the-sessions-next-stop.md) (which entries a hold takes), [ADR-0747](../../../coordination/work-records/0747-hold-a-turn-whose-last-message-promises-work-no-record-covers.md) (the records an earlier turn is judged against at a `Stop`), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md) (the record, Sent back once, Unfinished)
+Amended by: [ADR-0955](0955-ask-again-whether-a-rule-is-in-force-before-acting-on-its-break.md)
 Related: [ADR-0773](0773-judge-every-due-unchecked-turn-in-one-resident-cycle.md), [ADR-0745](0745-judge-unchecked-turns-while-turns-run.md)
 
 ## Context

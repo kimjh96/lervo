@@ -5,7 +5,7 @@ import {
   type KnowledgeConvergenceStageResult,
 } from "@lervo/repository-knowledge";
 
-import { convergenceAssessmentSources } from "./assessment-scope.js";
+import { approvedCanonicalAdvance } from "./canonical-isolation.js";
 import type { CanonicalBatch } from "./canonical-review.js";
 import {
   boundedReviewReasons,
@@ -81,22 +81,21 @@ export async function parkCanonicalTargetBatch(
         ? { targets: cause.targets }
         : { layoutCapacityHash: cause.layoutCapacityHash }),
     }));
-  const end = batch.offset + batch.count;
+  const advance = approvedCanonicalAdvance(state, batch, parkedPaths);
   return completeConvergenceStage({
     sources: convergenceSourceObservation(context),
     artifacts: context.storage.artifacts,
     state,
     stage: "canonical_integration",
-    nextStage:
-      end < convergenceAssessmentSources(state).length ? "assessment" : "normalization_generation",
+    nextStage: "normalization_generation",
     stageData: {
-      canonicalOffset: end,
+      ...advance.stageData,
       canonicalBatch: null,
       canonicalApproval: null,
       canonicalCoverage: [
         ...((state.stageData.canonicalCoverage as unknown[] | undefined) ?? []),
         ...batch.assessment.decisions
-          .filter((decision) => !parkedPaths.has(decision.path))
+          .filter((decision) => !parkedPaths.has(decision.path) && !advance.held.has(decision.path))
           .map((decision) => ({
             path: decision.path,
             contentHash: decision.contentHash,

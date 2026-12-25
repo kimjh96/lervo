@@ -4,6 +4,7 @@ import {
   loadTerminalHookNativeAssets,
   TERMINAL_HOOK_LAUNCHER_MAXIMUM_BYTES,
   type TerminalRuntimeAsset,
+  type TerminalRuntimeMember,
   hostTerminalRuntimeDeclares,
   hostTerminalRuntimeNeedsMaterialization,
   materializeHostTerminalRuntime,
@@ -51,6 +52,22 @@ export async function loadTerminalHookRuntimeAssets(): Promise<TerminalRuntimeAs
 }
 
 declare const __LERVO_TERMINAL_RUNTIME_HASH__: string;
+declare const __LERVO_TERMINAL_RUNTIME_MEMBERS__: readonly string[];
+
+/**
+ * The validator members the installed runtime loads beside itself, named by the build that bound
+ * them into its banner (ADR-0857). A source or test run has no built runtime and so no members.
+ */
+export async function loadTerminalHookRuntimeMembers(): Promise<TerminalRuntimeMember[]> {
+  if (process.env.NODE_ENV === "test" || typeof __LERVO_TERMINAL_RUNTIME_MEMBERS__ !== "object")
+    return [];
+  return Promise.all(
+    __LERVO_TERMINAL_RUNTIME_MEMBERS__.map(async (path) => ({
+      path,
+      content: await readFile(new URL(`./${path}`, import.meta.url)),
+    })),
+  );
+}
 
 async function installedRuntimeHash(): Promise<string> {
   return typeof __LERVO_TERMINAL_RUNTIME_HASH__ === "string"
@@ -194,6 +211,7 @@ export async function ensureHostTerminalRuntime(
     store,
     runtimeContent,
     assets: await loadTerminalHookRuntimeAssets(),
+    members: await loadTerminalHookRuntimeMembers(),
     capabilities: TERMINAL_HOOK_RUNTIME_CAPABILITIES,
     publisher: await realpath(
       process.env.LERVO_CLI_ENTRY ?? process.argv[1] ?? fileURLToPath(import.meta.url),

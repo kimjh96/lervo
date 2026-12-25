@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_cca3a550ebe3f240f8c3c766"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The knowledge worker no longer reads the whole repository each busy cycle for a held-item review it cannot run: the review checks whether any held item can be due first, and reads the instruction catalog only once its provider call is admitted."

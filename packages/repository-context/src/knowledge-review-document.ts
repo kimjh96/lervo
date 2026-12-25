@@ -49,7 +49,7 @@ function readFailureReason(error: unknown): ReviewContextSkipReason {
         return error.code;
     }
   }
-  // The repository reader deliberately uses this code for both oversized and unreadable files.
+  // A review skip names an oversized file (`document_too_large`) as unreadable, like a failed read.
   return "document_read_failed";
 }
 

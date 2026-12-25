@@ -1,10 +1,7 @@
 import { readRepositoryHold } from "@lervo/repository-registry";
-import { runCasRetentionSlice } from "./cas-retention-slice.js";
-import { fullCycleAdmissionDirectory } from "./full-cycle-admission.js";
-import { recordCasRetentionFailure } from "./cas-retention-observation.js";
-import { checkoutBaseHold } from "./checkout-base-branch.js";
-import { keepConvergenceDelegationHostLocal } from "./delegation-tracking.js";
-import { admittedBackgroundContext } from "./background-provider.js";
+import { fullCycleRetentionSlice } from "./full-cycle-retention-slice.js";
+import { runDecisionComparisonStep } from "./decision-comparison-step.js";
+import { runDocumentUpkeep } from "./document-upkeep.js";
 import { runPracticeLearningCycle } from "./practice-stage.js";
 import { loadConvergenceDelegation } from "./delegation.js";
 import { foregroundWorkPending } from "./foreground-admission.js";
@@ -17,21 +14,22 @@ import {
   type KnowledgeConvergenceStatus,
 } from "@lervo/repository-knowledge";
 import { withRepositoryKnowledgeWorkerLock } from "@lervo/repository-knowledge-compiler";
+import { changeReviewDeferred } from "./change-review-admission.js";
 import { createChangeReviewHost } from "./change-review-host.js";
 import { createConvergenceRuntimeHost } from "./host.js";
-import { knowledgeProviderAdmissionState } from "./provider-admission.js";
-import { providerAdmissionHolds } from "./foreground-share.js";
-import type { ConvergenceRuntimeContext } from "./stage-context.js";
 import { convergenceRuntimeContext } from "./convergence-runtime-context.js";
 import { convergenceRecoveryStatus } from "./recovery-status.js";
 import type { DocumentFreshnessCycleResult } from "./freshness-stage.js";
-import { runDocumentFreshnessCycleByWriteRoute } from "./freshness-write-route.js";
-import { documentFreshnessMayRun } from "./freshness-convergence-gate.js";
+import {
+  runDocumentFreshnessCycleByWriteRoute,
+  runReservedFreshnessCycle,
+} from "./freshness-write-route.js";
 import { runNonOwnerCycle } from "./non-owner-cycle.js";
 import { runOwnerTurnCaptureWork } from "./owner-turn-capture-work.js";
 import { materializationTransactionState } from "./materialization-transaction.js";
 import { inspectConvergenceDebt } from "./status.js";
 import { processConvergenceByWriteRoute } from "./convergence-write-route.js";
+import { isUpgradePreemption, withUpgradeSignal } from "./upgrade-preemption.js";
 import {
   readMaintenanceObservation,
   recordMaintenanceObservation,
@@ -46,40 +44,16 @@ import type {
 const MATERIALIZATION_BUSY = Symbol("materialization_busy");
 /** ADR-0574: an upgrade waits for the host's full-cycle admission; the cycle stopped between stages. */
 const YIELDED_TO_UPGRADE = Symbol("yielded_to_upgrade");
+const yieldedToUpgrade = {
+  status: "busy",
+  reason: "knowledge_cycle_yielded_to_upgrade",
+} as const;
 import { compactConvergenceWorkforce } from "./workforce-retention.js";
 import { compactConvergenceWorkspaces } from "./workspace-retention.js";
-import { withLintFailureStatus } from "./stage-lint-failure.js";
-import { withVerificationFailureStatus } from "./verification-failure-status.js";
+import { withStopCauseStatus } from "./stage-failure-cause.js";
+import { workerCycleBoundaries } from "./worker-cycle-boundaries.js";
+import { convergenceStageTurn } from "./convergence-stage-turn.js";
 import { convergenceStageAdmitted } from "./stage-admission-wait.js";
-
-async function changeReviewDeferred(context: ConvergenceRuntimeContext): Promise<boolean> {
-  let selected;
-  try {
-    selected = await admittedBackgroundContext(context);
-  } catch (error) {
-    if (
-      [
-        "provider_not_admitted",
-        "knowledge_provider_paused",
-        "knowledge_capacity_unavailable",
-        "knowledge_foreground_yield",
-        "knowledge_authority_unavailable",
-      ].includes((error as { code: string }).code)
-    )
-      return true;
-    throw error;
-  }
-  // ADR-0675: a running foreground turn defers the review only once its share is spent.
-  return providerAdmissionHolds(
-    await knowledgeProviderAdmissionState({
-      provider: selected.provider,
-      ...(context.admissionDirectory === undefined
-        ? {}
-        : { directory: context.admissionDirectory }),
-    }),
-    await context.liveWorkPending(),
-  );
-}
 
 /**
  * Startup, idle timer, event wakeups and detached CLI calls compose this same owner.
@@ -87,11 +61,21 @@ async function changeReviewDeferred(context: ConvergenceRuntimeContext): Promise
  * ADR-0706: a cycle's discovery, currency, layout, lint and freshness inspections each scan the
  * repository. One cycle shares one scan among them while its fingerprint holds (ADR-0582), and
  * releases it when the cycle ends.
+ *
+ * ADR-0832: a stage that a waiting upgrade abandoned, such as a repository observation, ends the
+ * cycle as a yield to the upgrade, like the checks between stages (ADR-0574), wherever it was.
  */
-export function runAutonomousKnowledgeWorker(
+export async function runAutonomousKnowledgeWorker(
   input: KnowledgeWorkerCycleInput,
 ): Promise<KnowledgeWorkerCycleOutcome> {
-  return withRepositoryKnowledgeScanReuse(() => runKnowledgeWorkerCycle(input));
+  // Held outside the cycle, so a stage an upgrade abandons does not take the result with it.
+  const kept: KeptFindings = {};
+  try {
+    return await withRepositoryKnowledgeScanReuse(() => runKnowledgeWorkerCycle(input, kept));
+  } catch (error) {
+    if (isUpgradePreemption(error)) return { ...yieldedToUpgrade, ...kept };
+    throw error;
+  }
 }
 
 /**
@@ -111,29 +95,104 @@ function ownerRuleApply(
     await withProcessCostScope("owner_rules", async () => apply());
   };
 }
-async function runKnowledgeWorkerCycle(
-  input: KnowledgeWorkerCycleInput,
-): Promise<KnowledgeWorkerCycleOutcome> {
-  const root = input.storage.paths.repositoryRoot;
-  // ADR-0561: the owner's repository hold stops every effect of the resident here. Nothing is
-  // lost: queued owner turns and pending stages stay due until the owner releases the hold.
-  if ((await readRepositoryHold(root)) !== null)
-    return { status: "busy", reason: "repository_owner_hold" };
-  // Transcript evidence is host-local observation; it requires no provider call or convergence authority.
-  await withProcessCostScope("terminal_skills", () =>
-    withRepositoryKnowledgeWorkerLock(root, async () => {
-      // Keep resident parsing lazy: hooks import the package's observation-only queue exports.
-      const { runTerminalSkillObservationCycle } = await import("./terminal-skill-stage.js");
-      return runTerminalSkillObservationCycle({ storage: input.storage, now: new Date() });
+/** Why a convergence pass stopped before its stages settled; any other failure propagates. */
+async function convergenceStopReason(
+  error: unknown,
+  root: string,
+): Promise<"recovery_required" | "busy"> {
+  // Another process's transaction can begin while discovery reads knowledge currency.
+  if ((error as { code?: unknown } | null)?.code !== "knowledge_recovery_required") throw error;
+  return (await materializationTransactionState(root)) === "recovery_required"
+    ? "recovery_required"
+    : "busy";
+}
+
+/**
+ * Transcript evidence is host-local observation; it requires no provider call or convergence
+ * authority. ADR-0832: a waiting upgrade stops it between turns and the rest stay queued; the
+ * answer is whether it ran to its end.
+ */
+function observeTerminalSkillsUnlessUpgradeWaits(input: KnowledgeWorkerCycleInput) {
+  return withProcessCostScope("terminal_skills", () =>
+    withUpgradeSignal(input, async (upgrade) => {
+      await withRepositoryKnowledgeWorkerLock(input.storage.paths.repositoryRoot, async () => {
+        // Keep resident parsing lazy: hooks import the package's observation-only queue exports.
+        const { runTerminalSkillObservationCycle } = await import("./terminal-skill-stage.js");
+        return runTerminalSkillObservationCycle({
+          storage: input.storage,
+          now: new Date(),
+          signal: upgrade,
+        });
+      }).catch(() => {});
+      return !upgrade.aborted;
     }),
-  ).catch(() => {});
-  const signal = input.signal ?? new AbortController().signal;
-  const liveWorkPending = input.liveWorkPending ?? foregroundWorkPending(root);
-  const providerQuantum = {
-    remaining: input.maximumProviderCallsPerTurn ?? Number.MAX_SAFE_INTEGER,
-  };
-  const practiceContext = {
-    providerQuantum,
+  );
+}
+
+/**
+ * Every third cycle's freshness step before the other stages. It applies in the store view what it
+ * verified, unless a convergence stage is in flight.
+ * `null`: this cycle's turn does not prepare.
+ */
+async function prepareDocumentFreshness(
+  root: string,
+  context: Parameters<typeof runDocumentFreshnessCycleByWriteRoute>[0]["context"],
+): Promise<DocumentFreshnessCycleResult | null> {
+  if (!(await reserveFreshnessPreparation(root))) return null;
+  const observed = await readMaintenanceObservation(root, context.storage.manifest.projectId);
+  return withProcessCostScope("freshness_prepare", () =>
+    runReservedFreshnessCycle({
+      context,
+      maximumCandidates: 1,
+      convergence: observed?.status ?? null,
+    }),
+  );
+}
+
+/** Whether preparation did the cycle's work: it spent the provider quantum or moved a candidate. */
+function preparationEndsCycle(
+  prepared: DocumentFreshnessCycleResult | null,
+  remainingCalls: number,
+): prepared is Extract<DocumentFreshnessCycleResult, { status: "completed" }> {
+  return (
+    prepared?.status === "completed" &&
+    (remainingCalls <= 0 ||
+      prepared.candidateCount > 0 ||
+      prepared.verifiedCount > 0 ||
+      prepared.deferred !== null)
+  );
+}
+
+/** The most stages one convergence turn runs when neither the caller nor the delegation says less. */
+const MAXIMUM_STAGES_PER_TURN = 8;
+
+function stagesPerTurn(
+  requested: number | undefined,
+  delegation: Awaited<ReturnType<typeof loadConvergenceDelegation>>,
+): number {
+  return Math.min(
+    requested ?? MAXIMUM_STAGES_PER_TURN,
+    delegation?.delegation.resourceCeilings.maximumStages ?? MAXIMUM_STAGES_PER_TURN,
+  );
+}
+
+/** Bounds what earlier convergence work left and gives stalled change jobs their turn again. */
+async function retainConvergenceState(storage: ProjectStorage): Promise<void> {
+  await compactConvergenceWorkspaces(storage);
+  await compactConvergenceWorkforce(storage);
+  await requeueStalledRepositoryKnowledgeJobs({
+    repositoryRoot: storage.paths.repositoryRoot,
+    events: storage.events,
+  });
+}
+
+/** What every provider call of a cycle needs, whichever step makes it. */
+function providerCallContext(
+  input: KnowledgeWorkerCycleInput,
+  signal: AbortSignal,
+  liveWorkPending: () => Promise<boolean>,
+) {
+  return {
     storage: input.storage,
     provider: input.provider,
     ...(input.executable === undefined ? {} : { executable: input.executable }),
@@ -142,48 +201,53 @@ async function runKnowledgeWorkerCycle(
       : { admissionDirectory: input.admissionDirectory }),
     signal,
     liveWorkPending,
-    now: () => new Date(),
   };
+}
+
+/**
+ * What this cycle's earlier steps found, once each finished: its freshness preparation and the
+ * comparisons a commit asked for. Every outcome after them carries this; a cycle that a later
+ * stage fails has no outcome, only its error.
+ */
+type KeptFindings = Pick<
+  Extract<KnowledgeWorkerCycleOutcome, { status: "processed" }>,
+  "freshnessPreparation" | "comparedRequests"
+>;
+
+async function runKnowledgeWorkerCycle(
+  input: KnowledgeWorkerCycleInput,
+  kept: KeptFindings,
+): Promise<KnowledgeWorkerCycleOutcome> {
+  const root = input.storage.paths.repositoryRoot;
+  // ADR-0561: the owner's repository hold stops every effect of the resident here. Nothing is
+  // lost: queued owner turns and pending stages stay due until the owner releases the hold.
+  if ((await readRepositoryHold(root)) !== null)
+    return { status: "busy", reason: "repository_owner_hold" };
+  if (!(await observeTerminalSkillsUnlessUpgradeWaits(input))) return yieldedToUpgrade;
+  const signal = input.signal ?? new AbortController().signal;
+  const liveWorkPending = input.liveWorkPending ?? foregroundWorkPending(root);
+  const boundaries = workerCycleBoundaries(input);
+  const { upgradeWaiting } = boundaries;
+  const callsPerTurn = input.maximumProviderCallsPerTurn ?? Number.MAX_SAFE_INTEGER;
+  // ADR-0881: owner-turn work runs before convergence in every turn and nearly always has a call to
+  // make, so it holds a quantum of its own and cannot spend the one convergence needs.
+  const ownerTurnQuantum = { remaining: callsPerTurn };
+  const providerQuantum = { remaining: callsPerTurn };
+  const callContext = providerCallContext(input, signal, liveWorkPending);
+  const practiceContext = { ...callContext, providerQuantum, now: () => new Date() };
+  const upgradePreemption =
+    input.yieldToUpgrade === undefined ? {} : { yieldToUpgrade: input.yieldToUpgrade };
   const ownerTurnWork = (applyOwnerStatedInstructions?: () => Promise<unknown>) =>
     withProcessCostScope("owner_turns", () =>
       runOwnerTurnCaptureWork({
+        ...callContext,
+        ...upgradePreemption,
         applyOwnerStatedInstructions,
-        storage: input.storage,
-        provider: input.provider,
-        ...(input.executable === undefined ? {} : { executable: input.executable }),
-        ...(input.admissionDirectory === undefined
-          ? {}
-          : { admissionDirectory: input.admissionDirectory }),
-        signal,
-        providerQuantum,
-        liveWorkPending,
+        providerQuantum: ownerTurnQuantum,
       }),
     );
-  // ADR-0610, ADR-0704: every later stage can write or commit here, so the cycle stops off the base
-  // branch or on the owner's commits there. Owner-turn capture writes no repository bytes, so it
-  // still runs: its queue holds 32 turns for a day, and an owner who stays off base must not lose
-  // their rules or the plan items those turns carry. Every other stage stays due until then.
-  const offBase = await checkoutBaseHold(root);
-  if (offBase !== null) {
-    await ownerTurnWork().catch(() => undefined);
-    return { status: "busy", reason: `repository_${offBase}` };
-  }
-  // ADR-0610: an older repository still tracks its host-local delegation; untrack it once.
-  await keepConvergenceDelegationHostLocal(root).catch(() => undefined);
   // ADR-0660: under this host's retention turn, so the host-wide pace holds in full cycles too.
-  await withProcessCostScope("artifact_retention", () =>
-    runCasRetentionSlice({
-      storage: input.storage,
-      directory: fullCycleAdmissionDirectory(input.admissionDirectory),
-      shouldYield: async () =>
-        signal.aborted || (await liveWorkPending()) || ((await input.shouldYield?.()) ?? false),
-    }),
-  ).catch((error: unknown) => recordCasRetentionFailure(input.storage, error));
-  const upgradeWaiting = async () => (await input.yieldToUpgrade?.()) ?? false;
-  const yieldedToUpgrade = {
-    status: "busy",
-    reason: "knowledge_cycle_yielded_to_upgrade",
-  } as const;
+  await fullCycleRetentionSlice(input, liveWorkPending, signal, boundaries.at);
   const owner = input.owner === undefined ? null : await input.owner();
   if (owner !== null && owner.role !== "owner")
     return runNonOwnerCycle({
@@ -193,18 +257,9 @@ async function runKnowledgeWorkerCycle(
       observePractice: () => runPracticeLearningCycle(practiceContext, "observe"),
       upgradeWaiting,
     });
-  const upgradePreemption =
-    input.yieldToUpgrade === undefined ? {} : { yieldToUpgrade: input.yieldToUpgrade };
   const shared = {
     ...upgradePreemption,
-    storage: input.storage,
-    provider: input.provider,
-    ...(input.executable === undefined ? {} : { executable: input.executable }),
-    ...(input.admissionDirectory === undefined
-      ? {}
-      : { admissionDirectory: input.admissionDirectory }),
-    signal,
-    liveWorkPending,
+    ...callContext,
     ...(input.sourceObservation === undefined
       ? {}
       : { sourceObservation: input.sourceObservation }),
@@ -214,62 +269,43 @@ async function runKnowledgeWorkerCycle(
   const context = contextFor(input.storage);
   const freshnessContext = {
     ...upgradePreemption,
-    storage: input.storage,
-    provider: input.provider,
-    ...(input.executable === undefined ? {} : { executable: input.executable }),
-    ...(input.admissionDirectory === undefined
-      ? {}
-      : { admissionDirectory: input.admissionDirectory }),
+    ...callContext,
     signal: context.signal,
     liveWorkPending: context.liveWorkPending,
     now: () => new Date(),
     providerQuantum: context.providerQuantum!,
   };
   const result = await withRepositoryKnowledgeWorkerLock(root, async () => {
-    const turnStartedAt = Date.now();
     const transaction = await materializationTransactionState(root);
     if (transaction === "busy") return MATERIALIZATION_BUSY;
     if (transaction === "recovery_required")
       return { outcomes: [], convergence: convergenceRecoveryStatus(input.storage) };
     if (await upgradeWaiting()) return YIELDED_TO_UPGRADE;
-    if (await reserveFreshnessPreparation(root)) {
-      const prepared = await withProcessCostScope("freshness_prepare", () =>
-        runDocumentFreshnessCycleByWriteRoute({
-          context: freshnessContext,
-          effects: "prepare",
-          maximumCandidates: 1,
-        }),
-      );
-      if (
-        prepared.status === "completed" &&
-        (context.providerQuantum!.remaining <= 0 ||
-          prepared.candidateCount > 0 ||
-          prepared.verifiedCount > 0 ||
-          prepared.deferred !== null)
-      ) {
-        const observed = await readMaintenanceObservation(root, input.storage.manifest.projectId);
-        return {
-          outcomes: [],
-          convergence: observed?.status ?? (await inspectConvergenceDebt(input.storage)).status,
-          freshness: prepared,
-        };
-      }
+    const prepared = await prepareDocumentFreshness(root, freshnessContext);
+    if (prepared !== null) kept.freshnessPreparation = prepared;
+    if (preparationEndsCycle(prepared, context.providerQuantum!.remaining)) {
+      const observed = await readMaintenanceObservation(root, input.storage.manifest.projectId);
+      return {
+        outcomes: [],
+        convergence: observed?.status ?? (await inspectConvergenceDebt(input.storage)).status,
+        freshness: prepared,
+      };
     }
     if (await upgradeWaiting()) return YIELDED_TO_UPGRADE;
-    await withProcessCostScope("retention", async () => {
-      await compactConvergenceWorkspaces(input.storage);
-      await compactConvergenceWorkforce(input.storage);
-      await requeueStalledRepositoryKnowledgeJobs({
-        repositoryRoot: root,
-        events: input.storage.events,
-      });
-    });
+    await withProcessCostScope("retention", () => retainConvergenceState(input.storage));
     // Owner-turn capture (ADR-0467) runs first: it is small, bounded per cycle, and its result is
     // what the next prompt shows. Its failure leaves the queue for a later cycle and blocks nothing.
     if (await upgradeWaiting()) return YIELDED_TO_UPGRADE;
     const ownerTurns = await ownerTurnWork(
       ownerRuleApply(input.applyOwnerStatedInstructions, upgradeWaiting),
     );
+    if (await upgradeWaiting()) return YIELDED_TO_UPGRADE;
+    // ADR-0930: a commit's agent waits for these answers, so they come before the longer stages.
+    kept.comparedRequests = await runDecisionComparisonStep({
+      context: freshnessContext,
+      lane: "requested",
+      upgradeWaiting,
+    });
     if (await upgradeWaiting()) return YIELDED_TO_UPGRADE;
     await withProcessCostScope("practice", () =>
       runPracticeLearningCycle(practiceContext, "write"),
@@ -298,49 +334,37 @@ async function runKnowledgeWorkerCycle(
           workerId: input.workerId,
           writableEventSchemaVersion: input.storage.writableEventSchemaVersion ?? 1,
           host: (storage) => createConvergenceRuntimeHost(contextFor(storage)),
-          maximumStages: Math.min(
-            input.maximumStages ?? 8,
-            delegation?.delegation.resourceCeilings.maximumStages ?? 8,
-          ),
-          // ADR-0752: claim no stage without the turn's call; ADR-0755 records a due one's wait.
-          stageAdmitted: () => convergenceStageAdmitted(context, input.storage.events),
-          shouldYield: async () =>
-            Date.now() - turnStartedAt >= 30_000 || ((await input.shouldYield?.()) ?? false),
+          maximumStages: stagesPerTurn(input.maximumStages, delegation),
+          shouldStop: upgradeWaiting,
+          ...convergenceStageTurn({
+            now: Date.now,
+            admitted: boundaries.at((stage) =>
+              convergenceStageAdmitted(context, input.storage.events, stage),
+            ),
+            contended: input.shouldYield,
+          }),
         }),
       );
     } catch (error) {
-      // Another process's transaction can begin while discovery reads knowledge currency.
-      if ((error as { code?: unknown } | null)?.code !== "knowledge_recovery_required") throw error;
-      if ((await materializationTransactionState(root)) === "recovery_required")
-        return {
-          outcomes,
-          convergence: convergenceRecoveryStatus(input.storage),
-          ownerTurns,
-        };
-      return MATERIALIZATION_BUSY;
+      const stopped = await convergenceStopReason(error, root);
+      if (stopped === "busy") return MATERIALIZATION_BUSY;
+      return { outcomes, convergence: convergenceRecoveryStatus(input.storage), ownerTurns };
     }
-    // Freshness runs after intake and convergence (ADR-0463) and only while convergence is parked,
-    // so its commit never lands inside an ADR-0465 batch boundary; its failure never blocks them.
-    if (await upgradeWaiting()) return YIELDED_TO_UPGRADE;
-    const freshness: DocumentFreshnessCycleResult = documentFreshnessMayRun(convergence)
-      ? await withProcessCostScope("freshness", () =>
-          runDocumentFreshnessCycleByWriteRoute({ context: freshnessContext }),
-        ).catch((): DocumentFreshnessCycleResult => ({ status: "unavailable" }))
-      : { status: "yielded" };
-    return { outcomes, convergence, freshness, ownerTurns };
+    const upkeep = await runDocumentUpkeep(freshnessContext, convergence, upgradeWaiting);
+    if (upkeep === null) return YIELDED_TO_UPGRADE;
+    return { outcomes, convergence, ...upkeep, ownerTurns };
   });
-  if (result.status === "busy" || result.result === MATERIALIZATION_BUSY) return { status: "busy" };
-  if (result.result === YIELDED_TO_UPGRADE) return yieldedToUpgrade;
-  // ADR-0562 section 3: the recorded stop names the failed verification command.
+  if (result.status === "busy" || result.result === MATERIALIZATION_BUSY)
+    return { status: "busy", ...kept };
+  if (result.result === YIELDED_TO_UPGRADE) return { ...yieldedToUpgrade, ...kept };
+  // ADR-0562 section 3: the recorded stop names its cause, such as the failed verification command.
   const convergence = result.result.convergence;
   await recordMaintenanceObservation({
     root,
     projectId: input.storage.manifest.projectId,
-    status: await withVerificationFailureStatus(input.storage, convergence)
-      .then((status) => withLintFailureStatus(input.storage, status))
-      .catch(() => convergence),
+    status: await withStopCauseStatus(input.storage, convergence).catch(() => convergence),
     owner,
     source: "worker",
   });
-  return { status: "processed", ...result.result };
+  return { status: "processed", ...result.result, ...kept };
 }

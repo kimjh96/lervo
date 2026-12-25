@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import {
   ConceptSidecarCache,
   createRepositoryLayoutMigrationPlan,
+  type KeyedPreparationProjection,
   type RepositoryLayoutMigrationPlan,
 } from "@lervo/repository-knowledge";
 import { knowledgeCandidateStoreIdentity } from "@lervo/repository-knowledge-runtime";
@@ -24,7 +25,7 @@ interface RememberedPlan {
 }
 
 const plans = new Map<string, RememberedPlan>();
-const conceptDecoding = new Map<string, unknown>();
+const conceptDecoding = new Map<string, KeyedPreparationProjection>();
 
 /**
  * The layout plan health shows, recomputed only when its inputs change (ADR-0601). The key is the

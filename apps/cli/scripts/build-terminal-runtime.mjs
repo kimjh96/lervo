@@ -4,12 +4,17 @@ import { nativeFileSyncSourceHash } from "../../../scripts/shared/native-file-sy
 import {
   TERMINAL_HOOK_RUNTIME_MAXIMUM_BYTES,
   TERMINAL_HOOK_LAUNCHER_MAXIMUM_BYTES,
+  terminalRuntimeMembersBanner,
 } from "@lervo/repository-knowledge";
 import { copyFile, readFile, stat, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { build } from "esbuild";
 import { nodeSqliteBundlePlugin } from "../../../scripts/distribution/lib/node-sqlite-bundle.mjs";
+import {
+  terminalRuntimeValidationPlugin,
+  terminalRuntimeValidatorMembers,
+} from "../../../scripts/distribution/lib/terminal-runtime-validation.mjs";
 import { normalizeGeneratedTextFile } from "../../../scripts/quality/lib/generated-text.mjs";
 
 /**
@@ -31,8 +36,18 @@ async function escapeRegularExpressionText(path) {
   if (escaped !== source) await writeFile(path, escaped);
 }
 
-/** Produces stable launcher bytes and a host bundle whose identity also binds native assets. */
+/** The generated map of every schema's validator, which the runtime loads per schema instead. */
+const COMPLETE_VALIDATOR_MAP = /packages\/schemas\/dist\/generated\/validators\.js$/u;
+/** The coordinate check against every version, whose cost grows with each one (ADR-0503). */
+const EVERY_VERSION_COORDINATE_CHECK = /packages\/schemas\/dist\/coordinate-data-validation\.js$/u;
+
+/**
+ * Produces stable launcher bytes and a host bundle whose identity also binds native assets and
+ * the validator members it loads beside itself. The members must already be in
+ * `outputDirectory` (`buildRepositoryRuntimeValidators`); the result names them.
+ */
 export async function buildTerminalRuntime({ repositoryRoot, cliRoot, outputDirectory }) {
+  const members = await terminalRuntimeValidatorMembers(repositoryRoot, outputDirectory);
   await copyNativeRuntimeArtifacts(
     {
       syncDirectory: resolve(repositoryRoot, "packages/filesystem-durability/dist/native"),
@@ -72,6 +87,7 @@ export async function buildTerminalRuntime({ repositoryRoot, cliRoot, outputDire
     banner: {
       js:
         `// Host native inventory: ${nativeDigest}\n` +
+        `${terminalRuntimeMembersBanner(members)}\n` +
         'import { createRequire as __lervoCreateRequire } from "node:module"; var require = __lervoCreateRequire(import.meta.url);',
     },
     format: "esm",
@@ -80,9 +96,21 @@ export async function buildTerminalRuntime({ repositoryRoot, cliRoot, outputDire
     mainFields: ["module", "main"],
     metafile: true,
     platform: "node",
-    plugins: [nodeSqliteBundlePlugin],
+    plugins: [terminalRuntimeValidationPlugin(repositoryRoot, members), nodeSqliteBundlePlugin],
     target: "node22.13",
   });
+
+  // ADR-0857: the runtime loads each schema's validator from its member, never the complete map.
+  const bundled = (pattern) =>
+    Object.values(hookResult.metafile.outputs).some((output) =>
+      Object.entries(output.inputs).some(
+        ([path, input]) => input.bytesInOutput > 0 && pattern.test(path),
+      ),
+    );
+  if (bundled(COMPLETE_VALIDATOR_MAP))
+    throw new Error("The complete schema validator map entered the hook bundle.");
+  if (bundled(EVERY_VERSION_COORDINATE_CHECK))
+    throw new Error("The coordinate check against every version entered the hook bundle.");
 
   // ADR-0542: transcript parsing belongs to the resident, never to the hook runtime.
   const residentSkillInputs = Object.values(hookResult.metafile.outputs).flatMap((output) =>
@@ -116,12 +144,16 @@ export async function buildTerminalRuntime({ repositoryRoot, cliRoot, outputDire
     (await stat(resolve(outputDirectory, "terminal-hook-launcher.mjs"))).size >
     TERMINAL_HOOK_LAUNCHER_MAXIMUM_BYTES
   )
-    throw new Error("The terminal launcher exceeds 16 KiB.");
+    throw new Error(`The terminal launcher exceeds ${TERMINAL_HOOK_LAUNCHER_MAXIMUM_BYTES} bytes.`);
   const terminalHookBytes = (await stat(resolve(outputDirectory, "terminal-hook.js"))).size;
   if (terminalHookBytes > TERMINAL_HOOK_RUNTIME_MAXIMUM_BYTES)
     throw new Error(
       `dist/terminal-hook.js is ${terminalHookBytes} bytes, above the ${TERMINAL_HOOK_RUNTIME_MAXIMUM_BYTES}-byte terminal hook runtime budget.`,
     );
 
-  return { contentHash: runtimeHash, metafile: hookResult.metafile };
+  return {
+    contentHash: runtimeHash,
+    metafile: hookResult.metafile,
+    members: members.map(({ path }) => path),
+  };
 }

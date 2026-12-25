@@ -1,8 +1,10 @@
-import { workRecordEventSchemaVersion, type EventDraftV22 } from "@lervo/event-contract";
+import {
+  workOriginEventSchemaVersion,
+  workRecordEventSchemaVersion,
+  type EventDraftV22,
+} from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
-  EMPTY_WORK_LEDGER,
-  foldWorkLedger,
   OWNER,
   sha256,
   type WorkLedger,
@@ -11,26 +13,20 @@ import {
   type WorkRecord,
 } from "@lervo/repository-knowledge";
 
-import { readPlanLedger } from "./plan-ledger-store.js";
+import { readOf, type WorkLedgerRead } from "./work-ledger-read.js";
 
 /**
  * ADR-0700: work records in the project's event store. A move is decided and written in one
  * transaction, so it is always decided from the latest copy: of two processes that move one record,
- * the second sees what the first did.
+ * the second sees what the first did. How the ledger is read is work-ledger-read's; it is named here
+ * too for the callers that read it from here.
  */
-export const WORK_LEDGER_EVENT_TYPES = [
-  "plan.work.changed",
-  "plan.work.called",
-  "plan.work.undelivered",
-  "plan.work.held",
-  "plan.work.unbacked",
-  "plan.work.backed",
-  "plan.work.next",
-  "plan.work.waiting",
-  "plan.work.shown",
-  "plan.work.pushed",
-] as const;
-const PAGE = 500;
+export {
+  readWorkLedger,
+  readWorkLedgerWithin,
+  WORK_LEDGER_EVENT_TYPES,
+  WorkLedgerRead,
+} from "./work-ledger-read.js";
 
 /**
  * The oldest event schema whose every reader knows the Lervo party. Lervo party readers shipped in
@@ -44,9 +40,29 @@ export const LERVO_PARTY_EVENT_SCHEMA_VERSION = 24;
  * owner, as every change of Lervo's own looks was before pli_28645ebe. Only the change's author is
  * so written; a record Lervo requests or holds waits for those readers (ADR-0726 decision 4).
  */
-function asReadersKnow(event: WorkLedgerEvent): WorkLedgerEvent {
+function asLervoPartyReadersKnow(event: WorkLedgerEvent): WorkLedgerEvent {
   if (event.type !== "plan.work.changed" || event.payload.by.kind !== "lervo") return event;
   return { ...event, payload: { ...event.payload, by: OWNER } };
+}
+
+/**
+ * A changed record as a repository whose writers may not know a record's origin writes it: without
+ * that origin. A release that reads 29 or less validates a record against a schema with no origin,
+ * and its every move rewrites the whole record, so it could move none of these records (ADR-0882).
+ */
+function asOriginReadersKnow(event: WorkLedgerEvent): WorkLedgerEvent {
+  if (event.type !== "plan.work.changed" || event.payload.record.origin === undefined) return event;
+  const { origin: _origin, ...record } = event.payload.record;
+  return { ...event, payload: { ...event.payload, record } };
+}
+
+/** The move's events as the repository's writer version lets them be written. */
+function asReadersKnow(events: readonly WorkLedgerEvent[], writable: number): WorkLedgerEvent[] {
+  return events.map((event) => {
+    const party =
+      writable >= LERVO_PARTY_EVENT_SCHEMA_VERSION ? event : asLervoPartyReadersKnow(event);
+    return writable >= workOriginEventSchemaVersion ? party : asOriginReadersKnow(party);
+  });
 }
 
 export class WorkRecordsInactiveError extends Error {
@@ -58,130 +74,6 @@ export class WorkRecordsInactiveError extends Error {
     );
     this.name = "WorkRecordsInactiveError";
   }
-}
-
-/** The ledger as it was last read, and the event it was read up to; a caller keeps it. */
-export class WorkLedgerRead {
-  private ledger: WorkLedger = EMPTY_WORK_LEDGER;
-  private seq = 0;
-  /**
-   * The last event folded, by which a store recreated at the same place is told apart. Its hash
-   * chains every event before it, so a store with another history never matches.
-   */
-  private last: { eventId: string; eventHash: string } | null = null;
-
-  /**
-   * Reads what is new, or all of it when the store is not the one that was read before: its head
-   * is behind, or the last event folded is no longer where it was.
-   */
-  of(storage: Pick<ProjectStorage, "events">): WorkLedger {
-    this.restartIfReplaced(storage);
-    while (this.foldPage(storage));
-    return this.ledger;
-  }
-
-  /**
-   * Reads as `of` does, but gives the event loop back after every page and stops once
-   * `deadlineMs` (on `performance.now()`'s clock) has passed with pages still to read: then it
-   * answers null, and the pages it folded stay for the next read. A process's first read folds the
-   * whole history, about 1 s of synchronous work on the owner's store with 31,682 work events and
-   * 17 to 40 s on a contended host, which no budget could cut short (pli_c65a9dd1).
-   */
-  async within(
-    storage: Pick<ProjectStorage, "events">,
-    deadlineMs: number,
-  ): Promise<WorkLedger | null> {
-    this.restartIfReplaced(storage);
-    for (;;) {
-      if (!this.foldPage(storage)) return this.ledger;
-      await yieldToEventLoop();
-      if (performance.now() >= deadlineMs) return null;
-      // Another read of this store may have moved on, or found it replaced, while this one waited.
-      this.restartIfReplaced(storage);
-    }
-  }
-
-  private restartIfReplaced(storage: Pick<ProjectStorage, "events">): void {
-    const head = storage.events.latest()?.seq ?? 0;
-    const kept = this.last === null ? null : storage.events.get(this.last.eventId);
-    const replaced =
-      this.last !== null && (kept?.seq !== this.seq || kept?.eventHash !== this.last.eventHash);
-    if (head < this.seq || replaced) {
-      this.ledger = EMPTY_WORK_LEDGER;
-      this.seq = 0;
-      this.last = null;
-    }
-  }
-
-  /** Folds the next page; true when a full page was read, so more may follow. */
-  private foldPage(storage: Pick<ProjectStorage, "events">): boolean {
-    const page = storage.events.list({
-      afterSeq: this.seq,
-      limit: PAGE,
-      types: WORK_LEDGER_EVENT_TYPES,
-    });
-    if (page.length === 0) return false;
-    this.ledger = foldWorkLedger(
-      page.map(({ type, payload }) => ({ type, payload }) as unknown as WorkLedgerEvent),
-      this.ledger,
-    );
-    const newest = page.at(-1)!;
-    this.seq = newest.seq;
-    this.last =
-      typeof newest.eventId === "string" && typeof newest.eventHash === "string"
-        ? { eventId: newest.eventId, eventHash: newest.eventHash }
-        : null;
-    return page.length === PAGE;
-  }
-}
-
-function yieldToEventLoop(): Promise<void> {
-  return new Promise((resolve) => setImmediate(resolve));
-}
-
-const reads = new WeakMap<object, WorkLedgerRead>();
-/**
- * The read of each store this process opened, by its data directory. Every hook opens a fresh
- * handle, so a read kept per handle folded the whole ledger again each time: on 2026-12-04 that
- * took 1.1 to 1.5 s of synchronous work on every tool call. A long-lived context server now reads
- * only the events written since. Events are append-only and every read starts from what is
- * committed, so a read kept across handles stays exact.
- */
-const readsByStore = new Map<string, WorkLedgerRead>();
-
-/** The ledger of this store. */
-export function readWorkLedger(
-  storage: Pick<ProjectStorage, "events"> & Partial<Pick<ProjectStorage, "paths">>,
-  read: WorkLedgerRead = readOf(storage),
-): WorkLedger {
-  return read.of(storage);
-}
-
-/**
- * The ledger of this store, or null when `deadlineMs` passed before it was read to the end. It
- * never holds the event loop for more than one page, and what it folded counts for the store's
- * next read in this process, so reads that each run out of time still finish it together.
- */
-export function readWorkLedgerWithin(
-  storage: Pick<ProjectStorage, "events"> & Partial<Pick<ProjectStorage, "paths">>,
-  deadlineMs: number,
-  read: WorkLedgerRead = readOf(storage),
-): Promise<WorkLedger | null> {
-  return read.within(storage, deadlineMs);
-}
-
-function readOf(
-  storage: Pick<ProjectStorage, "events"> & Partial<Pick<ProjectStorage, "paths">>,
-): WorkLedgerRead {
-  const store = storage.paths?.data;
-  if (store !== undefined) {
-    const known = readsByStore.get(store) ?? new WorkLedgerRead();
-    readsByStore.set(store, known);
-    return known;
-  }
-  const known = reads.get(storage.events) ?? new WorkLedgerRead();
-  reads.set(storage.events, known);
-  return known;
 }
 
 export function workEventDraft(
@@ -206,15 +98,20 @@ export function workEventDraft(
   } as EventDraftV22;
 }
 
-/** A record is a plan item too: the item opens with its first change and closes with its last. */
+/**
+ * A record is a plan item too: the item opens with its first change and closes with its last.
+ * `ledger` is the work ledger read under the store's write lock, whose fold holds the plan items, so
+ * whether the item exists is one lookup there and no plan read is made under the lock.
+ */
 export function workPlanItemEvents(
   storage: ProjectStorage,
+  ledger: Pick<WorkLedger, "planItems">,
   record: WorkRecord,
   changeEventId: string,
   now: string,
 ): EventDraftV22[] {
   const events: EventDraftV22[] = [];
-  if (record.revision === 1 && !readPlanLedger(storage).items.has(record.itemId))
+  if (record.revision === 1 && !ledger.planItems.has(record.itemId))
     events.push(
       workEventDraft(storage, "plan.item.captured", {
         itemId: record.itemId,
@@ -251,10 +148,10 @@ export function workPlanItemEvents(
  *
  * The ledger is folded before the write lock is taken, and under the lock only the events written
  * since are folded. A process that has not read the ledger yet, such as a `lervo work` command or
- * a wait's runner, folds every work event. On 2026-12-08 that took 2.2 s of CPU and 4 to 7.5 s on a
- * loaded host. Done under the lock, it held the store's write lock past the 5 s that every other
- * writer waits, and the resident's save of a turn's end failed with `database is locked`
- * (pli_873e1cb3).
+ * a wait's runner, folds every work event since the fold kept beside the store, or every one when
+ * there is none. On 2026-12-08 the whole history took 2.2 s of CPU and 4 to 7.5 s on a loaded host.
+ * Done under the lock, it held the store's write lock past the 5 s that every other writer waits,
+ * and the resident's save of a turn's end failed with `database is locked` (pli_873e1cb3).
  */
 export function moveWork(
   storage: ProjectStorage,
@@ -270,15 +167,15 @@ export function moveWork(
   if ((storage.writableEventSchemaVersion ?? 1) < workRecordEventSchemaVersion)
     throw new WorkRecordsInactiveError();
   const read = input.read ?? readOf(storage);
-  readWorkLedger(storage, read);
+  read.of(storage);
   return storage.events.transact((transaction) => {
-    const ledger = readWorkLedger(storage, read);
+    const ledger = read.ofUnderLock(storage);
     const decided = decide(ledger);
     if (!decided.ok) return decided;
-    const move =
-      (storage.writableEventSchemaVersion ?? 1) >= LERVO_PARTY_EVENT_SCHEMA_VERSION
-        ? decided
-        : { ...decided, events: decided.events.map(asReadersKnow) };
+    const move = {
+      ...decided,
+      events: asReadersKnow(decided.events, storage.writableEventSchemaVersion ?? 1),
+    };
     for (const { type, payload } of move.events) {
       const called =
         type === "plan.work.called"
@@ -295,7 +192,13 @@ export function moveWork(
       // A record's plan item closes once: a reviewer's later approval on its closed review closes
       // nothing again (ADR-0771 decision 3).
       if ((ledger.records.get(payload.record.itemId)?.state ?? "open") !== "open") continue;
-      for (const event of workPlanItemEvents(storage, payload.record, draft.eventId, input.now))
+      for (const event of workPlanItemEvents(
+        storage,
+        ledger,
+        payload.record,
+        draft.eventId,
+        input.now,
+      ))
         transaction.append(event);
     }
     return move;

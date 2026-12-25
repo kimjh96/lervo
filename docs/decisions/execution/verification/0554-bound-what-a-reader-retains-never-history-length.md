@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-01
 Amends: [ADR-0507](0507-verify-event-history-at-the-point-of-use.md) (reader bounds), [ADR-0403](../../knowledge/repository/0403-expand-execution-event-source-capacity.md) (the execution-event source selects a recent window instead of failing)
-Amended by: [ADR-0778](0778-resume-execution-evidence-verification-from-a-recorded-anchor.md) (execution evidence collectors keep their anchor in private state)
+Amended by: [ADR-0778](execution-evidence/0778-resume-execution-evidence-verification-from-a-recorded-anchor.md) (execution evidence collectors keep their anchor in private state)
 
 ## Context
 

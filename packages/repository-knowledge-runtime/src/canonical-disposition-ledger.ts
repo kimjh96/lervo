@@ -4,6 +4,7 @@ import type { EventEnvelope } from "@lervo/schemas";
 import type { ArtifactStore, OutboxStore } from "@lervo/storage-contract";
 import type { CanonicalBatch } from "./canonical-review.js";
 import type { CanonicalAssessment } from "./canonical-assessment-contract.js";
+import { integratedDraftUndone, type IntegratedDraft } from "./integrated-draft-history.js";
 import { ordinaryConvergenceSourceBytes } from "./source-file.js";
 
 type Decision = CanonicalAssessment["decisions"][number];
@@ -20,11 +21,22 @@ interface LedgerEntry extends SettledCanonicalDisposition {
   projectId: string;
   policyHash: string;
   references: Decision["canonicalReferences"];
+  /** Candidates only: the drafts that carry their requirements, and when they settled. */
+  drafted?: { seq: number; paths: string[] };
   /** Integrated drafts only: the exact target bytes the draft replaced. */
   beforeHash?: string | null;
 }
 
-const ledgers = new WeakMap<OutboxStore, { afterSeq: number; entries: Map<string, LedgerEntry> }>();
+interface Ledger {
+  afterSeq: number;
+  entries: Map<string, LedgerEntry>;
+  /** Every integrated draft of each document, oldest first. */
+  drafts: Map<string, IntegratedDraft[]>;
+  /** The last record that settled a whole baseline `current`. */
+  verifiedSeq: number;
+}
+
+const ledgers = new WeakMap<OutboxStore, Ledger>();
 const key = (path: string, contentHash: string) => `${path}\0${contentHash}`;
 
 /**
@@ -41,9 +53,10 @@ async function integratedInput(
 
 /** Reads both artifacts before recording, so a throwing read records nothing for the event. */
 async function recordIntegratedBatch(
-  entries: Map<string, LedgerEntry>,
+  { entries, drafts }: Ledger,
   artifacts: ArtifactStore,
   event: EventEnvelope,
+  seq: number,
 ): Promise<void> {
   if (
     event.type !== "repository.knowledge.stage.recorded" ||
@@ -98,6 +111,9 @@ async function recordIntegratedBatch(
       projectId: event.projectId,
       policyHash: approval.policyHash,
       references: decision.canonicalReferences,
+      ...(decision.disposition === "candidate"
+        ? { drafted: { seq, paths: batch.assessment.drafts.map((draft) => draft.path) } }
+        : {}),
     });
   }
   if (parked) return;
@@ -114,6 +130,10 @@ async function recordIntegratedBatch(
       references: [],
       beforeHash: draft.beforeHash,
     });
+    drafts.set(draft.path, [
+      ...(drafts.get(draft.path) ?? []),
+      { eventId: event.eventId, beforeHash: draft.beforeHash, contentHash },
+    ]);
   }
 }
 
@@ -124,23 +144,30 @@ async function recordIntegratedBatch(
 async function canonicalDispositionLedger(
   events: OutboxStore,
   artifacts: ArtifactStore,
-): Promise<Map<string, LedgerEntry>> {
-  const ledger = ledgers.get(events) ?? { afterSeq: 0, entries: new Map<string, LedgerEntry>() };
+): Promise<Ledger> {
+  const ledger: Ledger = ledgers.get(events) ?? {
+    afterSeq: 0,
+    entries: new Map(),
+    drafts: new Map(),
+    verifiedSeq: 0,
+  };
   for (;;) {
     const page = events.list({
       afterSeq: ledger.afterSeq,
       limit: 1_000,
-      types: ["repository.knowledge.stage.recorded"],
+      types: ["repository.knowledge.stage.recorded", "repository.knowledge.convergence.recorded"],
     });
     if (!page.length) break;
     for (const event of page) {
-      await recordIntegratedBatch(ledger.entries, artifacts, event);
+      if (event.type === "repository.knowledge.convergence.recorded") {
+        if (event.payload.terminalState === "current") ledger.verifiedSeq = event.seq;
+      } else await recordIntegratedBatch(ledger, artifacts, event, event.seq);
       // A transient read failure throws above, so the next replay retries this event.
       ledger.afterSeq = event.seq;
     }
   }
   ledgers.set(events, ledger);
-  return ledger.entries;
+  return ledger;
 }
 
 /** Coverage stays settled while every quoted canonical passage still exists in current bytes. */
@@ -162,6 +189,31 @@ function referencesCurrent(root: string, references: Decision["canonicalReferenc
   });
 }
 
+/** The document's current hash, null when it does not exist, or undefined when it cannot be read. */
+function currentHash(root: string, path: string): string | null | undefined {
+  try {
+    return sha256(ordinaryConvergenceSourceBytes(root, path));
+  } catch (error) {
+    return (error as { code?: unknown }).code === "ENOENT" ? null : undefined;
+  }
+}
+
+/**
+ * ADR-0967: a candidate's requirement lives only in the drafts of its batch. When a reset puts one
+ * of those documents back before its draft, the requirement is gone and the source is not settled.
+ * After a baseline settled `current`, the same bytes are the owner's own revert, which stands.
+ */
+function draftedRequirementUndone(root: string, ledger: Ledger, entry: LedgerEntry): boolean {
+  if (entry.drafted === undefined || entry.drafted.seq < ledger.verifiedSeq) return false;
+  return entry.drafted.paths.some((path) => {
+    const current = currentHash(root, path);
+    return (
+      current !== undefined &&
+      integratedDraftUndone(ledger.drafts.get(path) ?? [], entry.eventId, current)
+    );
+  });
+}
+
 /** Return the exact current sources whose semantic disposition is already integrated. */
 export async function settledCanonicalDispositions(input: {
   repositoryRoot: string;
@@ -173,13 +225,14 @@ export async function settledCanonicalDispositions(input: {
 }): Promise<SettledCanonicalDisposition[]> {
   const ledger = await canonicalDispositionLedger(input.events, input.artifacts);
   return input.sources.flatMap((source) => {
-    const entry = ledger.get(key(source.path, source.contentHash));
+    const entry = ledger.entries.get(key(source.path, source.contentHash));
     if (
       !entry ||
       entry.projectId !== input.projectId ||
       entry.policyHash !== input.policyHash ||
       (entry.disposition === "covered" &&
-        !referencesCurrent(input.repositoryRoot, entry.references))
+        !referencesCurrent(input.repositoryRoot, entry.references)) ||
+      draftedRequirementUndone(input.repositoryRoot, ledger, entry)
     )
       return [];
     return [
@@ -201,9 +254,9 @@ export async function integratedCanonicalDrafts(
   events: OutboxStore,
   artifacts: ArtifactStore,
 ): Promise<Map<string, string | null>> {
-  const ledger = await canonicalDispositionLedger(events, artifacts);
+  const { entries } = await canonicalDispositionLedger(events, artifacts);
   return new Map(
-    [...ledger.entries()]
+    [...entries]
       .filter(([, entry]) => entry.disposition === "integrated_draft")
       .map(([entryKey, entry]) => [entryKey, entry.beforeHash ?? null]),
   );

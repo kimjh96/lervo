@@ -48,6 +48,10 @@ const EXEMPT_STATE_PATHS: readonly RegExp[] = [
   // rebuildable today: losing the sets after the checkpoint advanced loses those suspicions.
   /^knowledge\/freshness-suspicions\/(sets|unchecked|resident)\.json$/u,
   /^knowledge\/freshness-suspicions\/store\.lock$/u,
+  // ADR-0743: the previous UTC day's owner rule report, and the temporary file it is renamed from.
+  // The worker writes it beside convergence once the day has closed, from the turn judgments and
+  // the rules in the store, never from a source the session captured, and no effect reads it.
+  /^knowledge\/rule-reports\/(\d{4}-\d{2}-\d{2}\.json|\.\d{4}-\d{2}-\d{2}-[\da-f-]{36}\.tmp)$/u,
 ];
 
 function walkFiles(root: string, directory: string, skip: (path: string) => boolean): string[] {

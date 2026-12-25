@@ -107,6 +107,52 @@ describe("an agent whose role does not resolve (ADR-0674)", () => {
   });
 });
 
+// pli_a15e2274: a role source naming a check category this release does not know failed the
+// evaluation bundle, and the whole team listing failed with it (ADR-0848).
+it("lists the team when one role source fails its evaluation bundle, with only that agent unresolved", async () => {
+  const root = await repository();
+  await mkdir(resolve(root, ".lervo/roles"), { recursive: true });
+  await writeFile(resolve(root, ".lervo/roles/learning-engineer.json"), roleSource);
+  const reviewerPath = resolve(root, ".lervo/roles/release-reviewer.json");
+  const reviewerSource = (checks: unknown[]) =>
+    `${JSON.stringify({
+      schemaVersion: 1,
+      kind: "lervo_repository_role",
+      roleId: "release-reviewer",
+      version: "1.0.0",
+      extends: [{ roleId: "researcher", version: "1.0.0" }],
+      profile: { name: "Release Reviewer", description: "Reviews the release." },
+      checks,
+    })}\n`;
+  await writeFile(reviewerPath, reviewerSource([]));
+  const teammate = await registerAgent({ repositoryRoot: root, roleId: "developer" });
+  const learning = await registerAgent({ repositoryRoot: root, roleId: "learning-engineer" });
+  const reviewer = await registerAgent({ repositoryRoot: root, roleId: "release-reviewer" });
+  await writeFile(
+    reviewerPath,
+    reviewerSource([
+      {
+        checkId: "release.unknown",
+        category: "a_category_this_release_does_not_know",
+        method: "deterministic",
+        requirement: "The release names a category a later release reads.",
+        verificationSuiteId: null,
+        evidenceRequired: true,
+      },
+    ]),
+  );
+
+  const agents = await listAgents(root);
+  expect(agents.map((agent) => agent.agentId).sort()).toEqual(
+    [teammate.agentId, learning.agentId, reviewer.agentId].sort(),
+  );
+  for (const agentId of [teammate.agentId, learning.agentId])
+    expect(agents.find((agent) => agent.agentId === agentId)).not.toHaveProperty("roleResolution");
+  expect(agents.find((agent) => agent.agentId === reviewer.agentId)).toMatchObject({
+    roleResolution: { status: "unresolved", code: "evaluation_bundle_invalid" },
+  });
+});
+
 // A hook needs only the agent's role ID to deliver its role's lessons (ADR-0693 decision 8). It
 // used to verify the whole team's role contracts for it on every session start (pli_95283bb6).
 it("reads an agent's stored role ID as the verified list gives it, without verifying the team", async () => {

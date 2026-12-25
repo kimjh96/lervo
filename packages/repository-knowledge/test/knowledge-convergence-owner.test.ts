@@ -8,7 +8,9 @@ import type { ArtifactStore } from "@lervo/storage-contract";
 
 import { SQLiteEventStore } from "../../event-store-sqlite/src/index.js";
 import { canonicalJson, sha256 } from "../src/integrity.js";
+import { discoverKnowledgeConvergenceObligation } from "../src/knowledge-convergence-discovery.js";
 import { processKnowledgeConvergence } from "../src/knowledge-convergence-owner.js";
+import { replayKnowledgeConvergence } from "../src/knowledge-convergence-replay.js";
 import {
   KNOWLEDGE_CONVERGENCE_DESTINATION,
   type KnowledgeConvergenceBaseline,
@@ -135,8 +137,8 @@ async function fixture() {
     host,
     calls,
     cycle,
-    drift: () => {
-      snapshotHash = sha256("new source");
+    drift: (source = "new source") => {
+      snapshotHash = sha256(source);
     },
     commitAt: (stage: string) => {
       commitAt = stage;
@@ -465,7 +467,165 @@ it("links a changed baseline to a successor and never dispatches its old continu
           event.payload.terminalState === "superseded",
       );
     expect(superseded?.payload.successorId).toMatch(/^kconv_/u);
-    expect(f.calls).toEqual(["assessment", "assessment"]);
+    // The old continuation is cleared, and both stages of the turn go to the successor.
+    expect(f.calls).toEqual(["assessment", "assessment", "canonical_review"]);
+  } finally {
+    f.events.close();
+  }
+});
+
+it("runs the newest obligation's stage in one yielding turn behind settled deliveries (ADR-0893)", async () => {
+  const f = await fixture();
+  const cycle = (stageAdmitted: boolean, maximumStages = 1) =>
+    processKnowledgeConvergence({
+      events: f.events,
+      artifacts: f.artifacts,
+      host: f.host,
+      workerId: "worker",
+      writableEventSchemaVersion: 4,
+      maximumStages,
+      shouldYield: () => true,
+      stageAdmitted: () => stageAdmitted,
+    });
+  try {
+    for (const source of ["first", "second", "third", "fourth"]) {
+      f.drift(source);
+      await cycle(false);
+    }
+    expect(f.events.outstandingCount(KNOWLEDGE_CONVERGENCE_DESTINATION)).toBe(4);
+    expect(await cycle(true)).toMatchObject({ activeStage: "canonical_review" });
+    expect(f.calls).toEqual(["assessment"]);
+    // Only the next stage of the newest obligation is left.
+    expect(f.events.outstandingCount(KNOWLEDGE_CONVERGENCE_DESTINATION)).toBe(1);
+  } finally {
+    f.events.close();
+  }
+});
+
+/** One cycle of at most eight stages under the given turn conditions. */
+function turnOf(
+  f: Awaited<ReturnType<typeof fixture>>,
+  conditions: Pick<
+    Parameters<typeof processKnowledgeConvergence>[0],
+    "shouldStop" | "shouldYield" | "stageAdmitted"
+  >,
+) {
+  return processKnowledgeConvergence({
+    events: f.events,
+    artifacts: f.artifacts,
+    host: f.host,
+    workerId: "worker",
+    writableEventSchemaVersion: 4,
+    maximumStages: 8,
+    ...conditions,
+  });
+}
+
+it("finishes its round of stages while another repository waits, and gives way before the next (ADR-0901)", async () => {
+  const f = await fixture();
+  try {
+    // One more batch is left after the first is applied, so a second round would follow.
+    const runStage = f.host.runStage;
+    let batches = 2;
+    f.host.runStage = async (stage, input, assertLease) => {
+      const result = await runStage(stage, input, assertLease);
+      return stage === "normalization_apply" && --batches > 0
+        ? { ...result, nextStage: "normalization_generation" }
+        : result;
+    };
+    const round = knowledgeConvergenceStages.slice(0, 6);
+    expect(await turnOf(f, { shouldYield: () => true })).toMatchObject({
+      activeStage: "normalization_generation",
+      state: "queued",
+    });
+    expect(f.calls).toEqual(round);
+  } finally {
+    f.events.close();
+  }
+});
+
+it("gives way before a second stage while two obligations are queued (ADR-0901)", async () => {
+  const f = await fixture();
+  // Two processes that each read the history before the other wrote leave both obligations open.
+  const openUnseen = (at: string) =>
+    discoverKnowledgeConvergenceObligation(f, new Date(at), () => []);
+  try {
+    await openUnseen("2026-01-01T00:00:00.000Z");
+    f.drift();
+    await openUnseen("2026-01-01T00:00:01.000Z");
+    f.revert();
+    expect(f.events.outstandingCount(KNOWLEDGE_CONVERGENCE_DESTINATION)).toBe(2);
+    await turnOf(f, { shouldYield: () => true });
+    expect(f.calls).toEqual(["assessment"]);
+    // Both still have a stage queued, so the next one was unknown rather than absent.
+    expect(f.events.outstandingCount(KNOWLEDGE_CONVERGENCE_DESTINATION)).toBe(2);
+  } finally {
+    f.events.close();
+  }
+});
+
+it("stops between any two stages for an upgrade, inside a round too (ADR-0901)", async () => {
+  const f = await fixture();
+  try {
+    await turnOf(f, { shouldStop: () => f.calls.length > 1 });
+    expect(f.calls).toEqual(["assessment", "canonical_review"]);
+  } finally {
+    f.events.close();
+  }
+});
+
+it("tells the turn which stage it asks to admit (ADR-0901)", async () => {
+  const f = await fixture();
+  try {
+    const asked: (string | null)[] = [];
+    await turnOf(f, {
+      stageAdmitted: (stage) => {
+        asked.push(stage);
+        return stage !== "normalization_review";
+      },
+    });
+    expect(asked).toEqual(knowledgeConvergenceStages.slice(0, 5));
+    expect(f.calls).toEqual(knowledgeConvergenceStages.slice(0, 4));
+  } finally {
+    f.events.close();
+  }
+});
+
+it("opens a successor with the stage data its host carries from the superseded obligation (ADR-0847)", async () => {
+  const f = await fixture();
+  try {
+    const runStage = f.host.runStage;
+    f.host.runStage = async (stage, input, assertLease) => {
+      const result = await runStage(stage, input, assertLease);
+      return {
+        ...result,
+        input: { ...result.input, stageData: { ...result.input.stageData, progress: stage } },
+      };
+    };
+    const seen: {
+      predecessor: KnowledgeConvergenceInput;
+      baseline: KnowledgeConvergenceBaseline;
+    }[] = [];
+    f.host.carriedStageData = async (predecessor, baseline) => {
+      seen.push({ predecessor, baseline });
+      return { carried: predecessor.stageData.progress };
+    };
+    await f.cycle();
+    expect(seen).toEqual([]);
+    f.drift();
+    let opened: KnowledgeConvergenceInput | null = null;
+    f.host.runStage = async (stage, input, assertLease) => {
+      opened ??= input;
+      return runStage(stage, input, assertLease);
+    };
+    await f.cycle(2);
+    // The predecessor's latest input reaches the host with the successor's baseline, and the
+    // successor's first stage runs on exactly what the host kept.
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.predecessor.stageData.progress).toBe("assessment");
+    expect(seen[0]!.baseline.sourceSnapshotHash).toBe(sha256("new source"));
+    expect(seen[0]!.predecessor.obligationId).not.toBe(opened!.obligationId);
+    expect(opened!.stageData).toEqual({ carried: "assessment" });
   } finally {
     f.events.close();
   }
@@ -656,6 +816,7 @@ function stageRecords(f: Awaited<ReturnType<typeof fixture>>) {
           failureCode: string | null;
           nextObligationId: string | null;
           dependencyHash: string | null;
+          inputArtifactHash: string;
         },
     );
 }
@@ -679,6 +840,12 @@ it("rewinds an obligation whose own commit was reset to its baseline (ADR-0600)"
     // One stale record, then one rewind to assessment; no stale and queued pairs repeat.
     expect(stageRecords(f).filter((record) => record.state === "stale")).toHaveLength(1);
     expect(f.calls.filter((stage) => stage === "assessment")).toHaveLength(2);
+    // ADR-0967: stage results are reused by input hash, so the restart shares no input with the run
+    // whose effects were undone.
+    const inputs = stageRecords(f)
+      .filter((record) => record.state === "current")
+      .map((record) => record.inputArtifactHash);
+    expect(new Set(inputs).size).toBe(inputs.length);
   } finally {
     f.events.close();
   }
@@ -758,6 +925,251 @@ it("settles an obligation whose effects keep being undone as attention after thr
     await f.cycle(3);
     await f.cycle(3);
     expect(stageRecords(f)).toHaveLength(settled);
+  } finally {
+    f.events.close();
+  }
+});
+
+// ADR-0902: `stages` is how far the obligation got before the repository moved away.
+it.each([1, 3])(
+  "runs stages again when the repository returns to bytes whose obligation was superseded after %i stages",
+  async (stages) => {
+    const f = await fixture();
+    snapshotDependencies(f);
+    try {
+      await f.cycle(stages);
+      // Five returns without any commit of Lervo's own, as a branch switch makes them.
+      for (let visit = 0; visit < 5; visit++) {
+        f.drift();
+        await f.cycle();
+        f.revert();
+        const before = f.calls.length;
+        await f.cycle();
+        expect(f.calls.length).toBe(before + 1);
+      }
+      for (let index = 0; index < 12 && !f.current(); index++) await f.cycle(8);
+      expect(f.current()).toBe(true);
+      expect(stageRecords(f).some((record) => record.state === "attention_required")).toBe(false);
+      expect(f.events.verifyIntegrity().valid).toBe(true);
+    } finally {
+      f.events.close();
+    }
+  },
+);
+
+it("opens another obligation when the superseded one never ran a stage (ADR-0902)", async () => {
+  const f = await fixture();
+  const discover = () =>
+    discoverKnowledgeConvergenceObligation(f, new Date(), () =>
+      replayKnowledgeConvergence(f.events),
+    );
+  try {
+    await discover();
+    f.drift();
+    await discover();
+    f.revert();
+    await discover();
+    const open = replayKnowledgeConvergence(f.events).filter((row) => row.outcome === null);
+    expect(open.map((row) => row.baseline.payload.sourceSnapshotHash)).toEqual([sha256("source")]);
+    // The open obligation now matches, so another look records nothing.
+    const recorded = f.events.list({ limit: 1_000 }).length;
+    await discover();
+    expect(f.events.list({ limit: 1_000 })).toHaveLength(recorded);
+  } finally {
+    f.events.close();
+  }
+});
+
+it("counts undone commits across superseded obligations, so three re-applies stay the most (ADR-0902)", async () => {
+  const f = await fixture();
+  snapshotDependencies(f);
+  try {
+    // Each commit is followed by other bytes and then by a return to the bytes before the commit.
+    for (let round = 0; round < 7; round++) {
+      f.commitAt("canonical_integration");
+      await f.cycle(3);
+      f.drift();
+      await f.cycle();
+      f.revert();
+    }
+    await f.cycle(3);
+    const records = stageRecords(f);
+    expect(records.at(-1)).toMatchObject({
+      stage: "assessment",
+      state: "attention_required",
+      failureCode: "knowledge_effect_undone_repeatedly",
+      dependencyHash: expect.stringMatching(/^sha256:[a-f0-9]{64}$/u),
+    });
+    // The first run and three more; every later return is stopped before its first stage.
+    expect(f.calls.filter((stage) => stage === "canonical_integration")).toHaveLength(4);
+    const settled = records.length;
+    await f.cycle(3);
+    await f.cycle(3);
+    expect(stageRecords(f)).toHaveLength(settled);
+  } finally {
+    f.events.close();
+  }
+});
+
+it("adds the rewinds of a superseded obligation to its successor's (ADR-0902)", async () => {
+  const f = await fixture();
+  snapshotDependencies(f);
+  const commitAndUndo = async () => {
+    f.commitAt("canonical_integration");
+    await f.cycle(3);
+    f.revert();
+    await f.cycle();
+  };
+  try {
+    // Two undone commits inside the first obligation, then other bytes supersede it.
+    await commitAndUndo();
+    await commitAndUndo();
+    f.drift();
+    await f.cycle();
+    f.revert();
+    await f.cycle();
+    // The successor may re-apply once more; the undo after that stops it.
+    await commitAndUndo();
+    await commitAndUndo();
+    await commitAndUndo();
+    const records = stageRecords(f);
+    expect(records.at(-1)).toMatchObject({
+      failureCode: "knowledge_effect_undone_repeatedly",
+    });
+    expect(f.calls.filter((stage) => stage === "canonical_integration")).toHaveLength(4);
+  } finally {
+    f.events.close();
+  }
+});
+
+it("stops a new opening whose superseded obligation already spent its three rewinds (ADR-0902)", async () => {
+  const f = await fixture();
+  snapshotDependencies(f);
+  try {
+    for (let rewind = 0; rewind < 3; rewind++) {
+      f.commitAt("canonical_integration");
+      await f.cycle(3);
+      f.revert();
+      await f.cycle();
+    }
+    // The fourth commit meets other bytes, so only the supersession shows that it was undone.
+    f.commitAt("canonical_integration");
+    await f.cycle(3);
+    f.drift();
+    await f.cycle();
+    f.revert();
+    const ran = f.calls.length;
+    await f.cycle(3);
+    await f.cycle(3);
+    expect(f.calls).toHaveLength(ran);
+    expect(stageRecords(f).at(-1)).toMatchObject({
+      state: "attention_required",
+      failureCode: "knowledge_effect_undone_repeatedly",
+    });
+  } finally {
+    f.events.close();
+  }
+});
+
+it("applies finished work once when the owner undoes its commit afterwards (ADR-0902)", async () => {
+  const f = await fixture();
+  const discover = f.host.discover;
+  const first = await discover();
+  // The same bytes hold the same debt again, so the return meets the finished obligation.
+  f.host.discover = async () => {
+    const found = await discover();
+    return found.sourceSnapshotHash === first.sourceSnapshotHash ? first : found;
+  };
+  const obligationsAtFirstBytes = () =>
+    replayKnowledgeConvergence(f.events).filter(
+      (row) => row.baseline.payload.sourceSnapshotHash === first.sourceSnapshotHash,
+    );
+  try {
+    f.commitAt("canonical_integration");
+    await f.cycle(knowledgeConvergenceStages.length);
+    await f.cycle(knowledgeConvergenceStages.length);
+    expect(obligationsAtFirstBytes().map((row) => row.outcome?.payload.terminalState)).toEqual([
+      "current",
+    ]);
+    const ran = f.calls.length;
+
+    f.revert();
+    await f.cycle(knowledgeConvergenceStages.length);
+    await f.cycle(knowledgeConvergenceStages.length);
+    expect(f.calls).toHaveLength(ran);
+    expect(f.calls.filter((stage) => stage === "canonical_integration")).toHaveLength(1);
+    expect(obligationsAtFirstBytes()).toHaveLength(1);
+  } finally {
+    f.events.close();
+  }
+});
+
+// ADR-0820: a foreground turn settles the stage as a wait, and the resumed stage used to start its
+// count again, so a failure that kept returning between turns never reached attention.
+it("keeps a failure's attempts across a foreground yield, so its repeats reach attention", async () => {
+  const f = await fixture();
+  let clock = Date.parse("2026-12-10T19:00:00.000Z");
+  const outcomes = ["load", "load", "yield", "load", "load"];
+  f.host.runStage = async () => {
+    const outcome = outcomes.shift();
+    if (outcome === "yield")
+      throw Object.assign(new Error("A turn is running."), { code: "knowledge_foreground_yield" });
+    throw Object.assign(new Error("The review context could not be loaded."), {
+      code: "review_context_unavailable",
+      cause: Object.assign(new Error("private /path detail"), { code: "EBUSY" }),
+    });
+  };
+  // The yield's wait is over by the next cycle.
+  f.host.dependencyCurrent = async () => false;
+  const cycle = () => f.cycle(1, 4, () => new Date(clock));
+  try {
+    expect(await cycle()).toMatchObject({ retry: { attemptCount: 1, attemptLimit: 4 } });
+    clock += 60_000;
+    expect(await cycle()).toMatchObject({ retry: { attemptCount: 2 } });
+    clock += 120_000;
+    expect(await cycle()).toMatchObject({
+      state: "waiting_authority",
+      reason: "knowledge_foreground_yield",
+    });
+    const wait = f.events
+      .list({ limit: 100 })
+      .findLast((event) => event.type === "repository.knowledge.stage.recorded")!;
+    // The yield spent no attempt: the wait keeps the two failures before it.
+    expect(wait.payload).toMatchObject({ state: "waiting_authority", attemptCount: 2 });
+    expect(await cycle()).toMatchObject({
+      state: "retry_scheduled",
+      reason: "review_context_load_failed",
+      retry: { attemptCount: 3, attemptLimit: 4 },
+    });
+    clock += 240_000;
+    expect(await cycle()).toMatchObject({
+      state: "attention_required",
+      reason: "review_context_load_failed",
+    });
+    expect(outcomes).toHaveLength(0);
+  } finally {
+    f.events.close();
+  }
+});
+
+it("spends no attempt on a foreground yield, so turns that keep running never exhaust a stage", async () => {
+  const f = await fixture();
+  const run = f.host.runStage;
+  let yields = 20;
+  f.host.runStage = async (...args) => {
+    if (yields-- > 0)
+      throw Object.assign(new Error("A turn is running."), { code: "knowledge_foreground_yield" });
+    return run(...args);
+  };
+  f.host.dependencyCurrent = async () => false;
+  try {
+    for (let index = 0; index < 20; index++)
+      expect(await f.cycle()).toMatchObject({
+        state: "waiting_authority",
+        reason: "knowledge_foreground_yield",
+      });
+    expect(await f.cycle(8)).toMatchObject({ state: "idle", outstanding: 0 });
+    expect(f.calls[0]).toBe("assessment");
   } finally {
     f.events.close();
   }

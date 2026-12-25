@@ -6,6 +6,7 @@
 // names judged when it arrives, since its words go out with what it called then (pli_5258517c).
 import {
   type BackedName,
+  endToldCalls,
   endWorkTurn,
   foldWorkLedger,
   MAXIMUM_BACKED_NAMES,
@@ -22,6 +23,7 @@ import {
   type WorkLedger,
   type WorkMove,
   type WorkPushedHead,
+  type WorkToldCall,
   type WorkTurnEnd,
   type WorkTurnEnding,
   type OnMain,
@@ -29,9 +31,12 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { mentionedAgents } from "./room-mentions.js";
-import type { WorkRoomPorts } from "./work-room-deliveries.js";
+import { settlePushes } from "./work-pushed-checks.js";
+import type { WorkRoomPorts } from "./work-room-port-contract.js";
 import { landedOf } from "./work-room-records.js";
 import { onMainOf } from "./work-room-landing.js";
+import type { StepTimes } from "./work-step-times.js";
+import type { TurnEndStep } from "./work-turn-end-cost.js";
 import type { TeamAgent } from "./workspace-participants.js";
 
 export interface TurnEndInput {
@@ -39,7 +44,8 @@ export interface TurnEndInput {
   /** The record the turn was for and what it was shown; null when this process cannot say. */
   readonly turn: Pick<WorkTurnEnd, "itemId" | "shown"> | null;
   readonly ending: WorkTurnEnding;
-  readonly changedFiles: boolean;
+  /** Whether the turn's agent committed files; null when nobody could read it (pli_16a8adf0). */
+  readonly changedFiles: boolean | null;
   /** What the merge commits of the results the turn was shown landed. */
   readonly landed: WorkLanded;
   /** Which of their commits the default branch holds; null where nothing reads Git (ADR-0737). */
@@ -67,6 +73,11 @@ export interface TurnEndInput {
   readonly provider?: string;
   /** What the turn's checkout pushed (ADR-0789); a whole or held end keeps it with its record. */
   readonly pushed?: readonly WorkPushedHead[];
+  /**
+   * The calls the turn was told at its tool calls (ADR-0700); a whole or held end records them as
+   * called and judges their records as the turn's own.
+   */
+  readonly told?: readonly WorkToldCall[];
 }
 
 /**
@@ -99,7 +110,6 @@ function namedIn(input: TurnEndInput): NamedInTurn {
 
 function turnEndMove(ledger: WorkLedger, input: TurnEndInput): WorkMove {
   const { agent, turn, ending, part } = input;
-  const nothing: WorkMove = { ok: true, itemId: agent.workspaceId, events: [] };
   const heldSince = part === "whole" ? null : input.heldSince;
   // The turn has not stopped while what it started runs: the core records that it waits.
   const wait =
@@ -109,22 +119,24 @@ function turnEndMove(ledger: WorkLedger, input: TurnEndInput): WorkMove {
   const base = wait.length === 0 ? ledger : foldWorkLedger(wait, ledger);
   // Only an end that recorded a wait is judged as the end of it.
   const judgedSince = part === "names" && wait.length === 0 ? null : heldSince;
+  const end = {
+    agent,
+    // What the turn was told while it ran (ADR-0700); a names part leaves it to the end.
+    told: part === "names" ? [] : (input.told ?? []),
+    ending,
+    changedFiles: input.changedFiles,
+    landed: input.landed,
+    onMain: input.onMain,
+    heldSince: judgedSince,
+    ...(input.provider === undefined ? {} : { provider: input.provider }),
+  };
+  // A turn for no record still records what it was told, so no call is told and called again.
   const judged =
     turn !== null
-      ? endWorkTurn(base, {
-          agent,
-          itemId: turn.itemId,
-          shown: turn.shown,
-          ending,
-          changedFiles: input.changedFiles,
-          landed: input.landed,
-          onMain: input.onMain,
-          heldSince: judgedSince,
-          ...(input.provider === undefined ? {} : { provider: input.provider }),
-        })
+      ? endWorkTurn(base, { ...end, itemId: turn.itemId, shown: turn.shown })
       : ending.kind === "stopped"
         ? ownerStopped(base, agent)
-        : nothing;
+        : endToldCalls(base, end);
   const named = namedIn(input);
   if (part === "held")
     return withPushes(withHeldEnd(judged, base, named, input.namesSaved), base, input);
@@ -151,13 +163,17 @@ function withPushes(move: WorkMove, base: WorkLedger, input: TurnEndInput): Work
 type TurnEndPorts = Pick<
   WorkRoomPorts,
   | "changedFiles"
+  | "commitsUnknown"
   | "landed"
+  | "keepPushed"
   | "ledger"
   | "mentioned"
   | "nextNamed"
   | "move"
+  | "offers"
   | "onMain"
   | "pushed"
+  | "pushesUnknown"
   | "sessionDigest"
 >;
 
@@ -170,6 +186,16 @@ export interface TurnAt {
   readonly turn: (NonNullable<TurnEndInput["turn"]> & { readonly startedMs: number }) | null;
   /** The session's provider, when the room knows it. */
   readonly provider?: string;
+}
+
+/**
+ * From when the turn's commits count as brought to the records it is judged on: its start, or, for a
+ * turn for no record, the earliest call it was told, since it knew of none of that work before
+ * (Orin, pli_8d06640b). A turn for no record that was told nothing is judged on no record.
+ */
+function commitsCountFrom(turn: TurnAt["turn"], told: readonly WorkToldCall[]): number | null {
+  if (turn !== null) return turn.startedMs;
+  return told.length === 0 ? null : Math.min(...told.map(({ toldAt }) => Date.parse(toldAt)));
 }
 
 /** When the turn started, when this process saw it start. */
@@ -228,6 +254,26 @@ async function tellNextSteps(
   if (ledger !== null && next !== null) ports.nextNamed(sessionId, shownNextSteps(ledger, next));
 }
 
+/**
+ * The calls the session's turn was told at its tool calls (ADR-0700). Offers that do not read are
+ * reported, and their calls are called again after the turn.
+ */
+async function toldIn(ports: TurnEndPorts, digest: string | null): Promise<WorkToldCall[]> {
+  const { offers } = ports;
+  if (offers === undefined || digest === null) return [];
+  return offers.told(digest).catch((error: unknown) => {
+    offers.failed(error);
+    return [];
+  });
+}
+
+/** Removes the session's offers once its end is saved; one not removed is reported. */
+async function clearOffers(ports: TurnEndPorts, digest: string | null): Promise<void> {
+  const { offers } = ports;
+  if (offers === undefined || digest === null) return;
+  await offers.clear(digest).catch((error: unknown) => offers.failed(error));
+}
+
 /** The records the saved end changed itself. */
 const changedBy = (saved: WorkMove): string[] =>
   saved.ok
@@ -251,20 +297,58 @@ export async function saveTurnEnd(
   held: { readonly earlier?: readonly BackedName[]; readonly since: string | null } = {
     since: null,
   },
+  steps: Pick<StepTimes<TurnEndStep>, "time"> = { time: (_step, run) => run() },
 ): Promise<{
   readonly said: BackedName[] | null;
   readonly waited: boolean;
   readonly changed: readonly string[];
 }> {
-  const changedFiles = turn !== null && (await ports.changedFiles(sessionId, turn.startedMs));
   const providerSessionDigest = await ports.sessionDigest(sessionId);
-  const shown = turn === null ? [] : [turn.itemId, ...turn.shown.map(({ itemId }) => itemId)];
-  const landed = await landedOf(ports, root, shown);
-  const onMain = await onMainOf(ports, root, shown);
-  // A names part keeps no heads: its held part, which ends the turn, reads them.
+  // A names part leaves the calls its turn was told to the part that ends the turn.
+  const told =
+    part === "names" ? [] : await steps.time("told", () => toldIn(ports, providerSessionDigest));
+  const commitsSince = commitsCountFrom(turn, told);
+  const read =
+    commitsSince === null
+      ? false
+      : await steps.time("commits", () => ports.changedFiles(sessionId, commitsSince));
+  const changedFiles = typeof read === "boolean" ? read : null;
+  if (typeof read !== "boolean")
+    ports.commitsUnknown?.({
+      itemId: turn?.itemId ?? null,
+      agentId: agent.agentId,
+      session: providerSessionDigest,
+      reason: read.unknown,
+      ...(read.error === undefined ? {} : { error: read.error }),
+    });
+  // A turn for no record is judged on what it was told too.
+  const shown = [
+    ...(turn === null ? [] : [turn.itemId, ...turn.shown.map(({ itemId }) => itemId)]),
+    ...told.flatMap((call) => [call.itemId, ...call.shown.map(({ itemId }) => itemId)]),
+  ];
+  const landed = await steps.time("landed", () => landedOf(ports, root, shown));
+  const onMain = await steps.time("on_main", () => onMainOf(ports, root, shown));
+  // A names part keeps no heads: its held part, which ends the turn, reads them. One that could not
+  // be read keeps none and is logged; its marker stays for the next end (pli_9fdc9c26).
+  const pushesUnknown = (error: unknown) =>
+    ports.pushesUnknown?.({
+      itemId: turn?.itemId ?? null,
+      agentId: agent.agentId,
+      session: providerSessionDigest,
+      error,
+    });
   const pushes =
-    part === "names" ? null : ((await ports.pushed?.(sessionId).catch(() => null)) ?? null);
-  const saved = await ports.move(root, (ledger) =>
+    part === "names"
+      ? null
+      : await steps.time(
+          "pushed",
+          async () =>
+            (await ports.pushed?.(sessionId).catch((error: unknown) => {
+              pushesUnknown(error);
+              return null;
+            })) ?? null,
+        );
+  const decide = (ledger: WorkLedger): WorkMove =>
     turnEndMove(ledger, {
       agent,
       turn,
@@ -282,13 +366,19 @@ export async function saveTurnEnd(
       namesSaved: held.earlier !== undefined,
       ...(pushes === null ? {} : { pushed: pushes.heads }),
       ...(provider === undefined ? {} : { provider }),
-    }),
-  );
+      told,
+    });
+  const saved = await steps.time("move", () => ports.move(root, decide));
+  // What the turn did not take is called after it, as without the hook.
+  if (saved.ok && part !== "names") await clearOffers(ports, providerSessionDigest);
   // A marker whose heads were not written stays for the next end.
-  if (saved.ok) await pushes?.release().catch(() => undefined);
+  if (saved.ok && pushes !== null)
+    await settlePushes(pushes, { root, agent }, { ...ports, failed: pushesUnknown });
   const shownNames = mention(ports, sessionId, saved, part, held.earlier);
   if (part !== "held")
-    await tellNextSteps(ports, root, sessionId, { agent, turn, providerSessionDigest });
+    await steps.time("next", () =>
+      tellNextSteps(ports, root, sessionId, { agent, turn, providerSessionDigest }),
+    );
   const waited =
     saved.ok &&
     saved.events.some(

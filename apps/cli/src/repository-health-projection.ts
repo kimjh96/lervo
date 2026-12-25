@@ -14,15 +14,17 @@ import type {
   ConvergenceContinuityState,
 } from "@lervo/repository-knowledge-runtime";
 import { recordedConvergenceStops, type HealthEventHistory } from "./repository-health-events.js";
+import { longestRecentStop } from "./repository-health-longest-stop.js";
 import {
   projectHealthFreshness,
   type HealthFreshnessCycleSource,
 } from "./repository-health-freshness.js";
 import { projectHealthLervoDebt, type HealthNodeDebt } from "./repository-health-lervo-debt.js";
-import { unknownHealthMeasure } from "./repository-health-measure.js";
-import type { HealthAppearanceState } from "./repository-health-appearance.js";
+import { residentStateStopped, unknownHealthMeasure } from "./repository-health-measure.js";
 import type { LinkWebSummary } from "./link-web-projection.js";
+import type { HealthFreshnessSource } from "./repository-health-freshness-source.js";
 import { convergenceRecovery } from "./repository-health-recovery.js";
+import type { TurnGovernanceSummary } from "./turn-governance.js";
 
 const DAY = 86_400_000;
 const MAINTENANCE = ".lervo/state/knowledge/maintenance-observation.json";
@@ -31,9 +33,19 @@ const EVENTS = ".lervo/data/events.sqlite";
 export interface HealthProjectionSources {
   now: Date;
   repositoryRevision: string;
+  /**
+   * Where the freshness state was read. Absent means the checkout, which has no view to be behind.
+   */
+  freshnessSource?: Pick<HealthFreshnessSource, "directory" | "viewBehind">;
+  /** HEAD of the root the freshness state was read from. */
   headRevision: string | null;
   resident: Awaited<ReturnType<typeof inspectKnowledgeResidentHealth>> | null;
-  maintenance: { observedAt: string; status: KnowledgeConvergenceStatus } | null;
+  /** `scannedAt` is when a full cycle last looked at the repository; absent means `observedAt`. */
+  maintenance: {
+    observedAt: string;
+    scannedAt?: string;
+    status: KnowledgeConvergenceStatus;
+  } | null;
   continuity: ConvergenceContinuityState | null;
   /** ADR-0466 verdict for this host; a non-owner reports the owner's state, not its own past. */
   ownerRole?: {
@@ -49,15 +61,13 @@ export interface HealthProjectionSources {
   attention: OperatingAttentionReportV1;
   layout: RepositoryLayoutMigrationPlan | null;
   history: HealthEventHistory | null;
-  /** ADR-0548 first prepared appearance of each stop in an owner turn. */
-  appearance?: HealthAppearanceState | null;
   /** ADR-0551 link web over current Markdown, rebuilt when tracked Markdown changes. */
   linkWeb?: Pick<
     LinkWebSummary,
     "observedAt" | "brokenCount" | "missingBacklinkCount" | "orphanCount" | "truncatedCount"
   > | null;
-  /** ADR-0552 seven-day governance check summary. */
-  governance?: { governedTurnCount: number; missedTurnCount: number } | null;
+  /** ADR-0852 section 5 seven-day governance check summary. */
+  governance?: TurnGovernanceSummary | null;
   /** ADR-0561 Node components holding Lervo debt; absent or null when no Node health is recorded. */
   nodeHealth?: HealthNodeDebt | null;
   /** ADR-0550 last replay summary over past changes. */
@@ -91,6 +101,7 @@ function observed<T>(
   };
 }
 
+const CONVERGENCE_MAXIMUM_AGE_MS = 20 * 60_000;
 const OWNER_PEER_MAXIMUM_AGE_MS = 90 * 60_000;
 
 /**
@@ -124,7 +135,7 @@ function ownerElsewhereConvergence(
     )
   )
     return unknownHealthMeasure("owner_resident_state_unrecorded", source);
-  const stopped = ["attention", "waiting", "stopped"].includes(peer.residentState!);
+  const stopped = residentStateStopped(peer.residentState);
   return observed(
     {
       state: "owner_elsewhere",
@@ -168,7 +179,7 @@ function convergence(
     resident.status !== "healthy" ||
     resident.state === "waiting" ||
     resident.state === "attention";
-  const open = !input.history?.complete
+  const open = !input.history?.stagesComplete
     ? []
     : recordedConvergenceStops(input.history, now).filter(
         (stop) => stop.until === null && (status.reason === null || stop.reason === status.reason),
@@ -179,7 +190,7 @@ function convergence(
       ? input.continuity.continuationFailure.firstObservedAt
       : null);
   const recovery = convergenceRecovery(status);
-  const measure = observed(
+  const measure: RepositoryHealthProjectionV1["measures"]["convergence"] = observed(
     {
       state: status.state,
       reason: status.reason ?? resident?.reason ?? null,
@@ -187,72 +198,59 @@ function convergence(
       owner: "resident",
       recovery,
       residentState: resident.state,
+      ...(status.verificationFailure?.output === undefined
+        ? {}
+        : { failureOutput: status.verificationFailure.output }),
     },
     maintenance.observedAt,
-    20 * 60_000,
+    CONVERGENCE_MAXIMUM_AGE_MS,
     source,
     stopped,
     now,
   );
+  // An empty queue is no news of a change that a due cycle has not looked at yet.
+  const scanAge = now.getTime() - Date.parse(maintenance.scannedAt ?? maintenance.observedAt);
+  if (
+    measure.status === "within_target" &&
+    (resident.state === "running" || resident.state === "busy") &&
+    scanAge > CONVERGENCE_MAXIMUM_AGE_MS
+  ) {
+    measure.coverage = "partial";
+    measure.reason = "repository_scan_pending";
+  }
   return measure;
 }
 
-const APPEARANCE = ".lervo/state/repository-health-appearance.json";
-
 /**
- * ADR-0548: a stop's first prepared appearance in an owner turn. A stop that began before recording
- * is unknown; a recorded stop never shown so far is unreported for its whole duration.
+ * ADR-0852 decision 7: the longest stop of the last seven days, and whether a prepared turn carried
+ * a convergence stop line while it lasted, both read from the event stream.
  */
-function stopReporting(
-  input: HealthProjectionSources,
-  stop: { since: string },
-  durationMilliseconds: number,
-): { reportedAt: string | null; unreportedMilliseconds: number } | null {
-  const appearance = input.appearance ?? null;
-  const since = Date.parse(stop.since);
-  if (
-    appearance === null ||
-    since < Date.parse(appearance.recordingSince) ||
-    (appearance.prunedThrough != null && since <= Date.parse(appearance.prunedThrough))
-  )
-    return null;
-  const shown = appearance.stops.find((item) => item.since === stop.since);
-  if (shown === undefined)
-    return { reportedAt: null, unreportedMilliseconds: durationMilliseconds };
-  return {
-    reportedAt: shown.firstPreparedAt,
-    unreportedMilliseconds: Math.max(0, Date.parse(shown.firstPreparedAt) - Date.parse(stop.since)),
-  };
-}
-
 function longestStop(
   input: HealthProjectionSources,
 ): RepositoryHealthProjectionV1["measures"]["longestStop"] {
-  if (input.history === null || !input.history.complete)
+  if (input.history === null || !input.history.stagesComplete)
     return unknownHealthMeasure("event_history_unavailable_or_bounded", [EVENTS]);
-  const stops = recordedConvergenceStops(input.history, input.now);
-  const duration = (s: (typeof stops)[number]) =>
-    Math.max(0, Date.parse(s.until ?? input.now.toISOString()) - Date.parse(s.since));
-  const longest = stops.sort((a, b) => duration(b) - duration(a))[0];
-  if (longest === undefined && convergence(input).status !== "within_target")
+  const longest = longestRecentStop(input.history, input.now);
+  if (longest === null && convergence(input).status !== "within_target")
     return unknownHealthMeasure("stop_start_unrecorded", [EVENTS, MAINTENANCE]);
-  const reporting = longest === undefined ? null : stopReporting(input, longest, duration(longest));
   const result = observed(
     {
-      since: longest?.since ?? null,
-      ageMilliseconds: longest === undefined ? 0 : duration(longest),
-      reportedAt: reporting?.reportedAt ?? null,
-      unreportedMilliseconds: reporting?.unreportedMilliseconds ?? null,
+      since: longest?.stop.since ?? null,
+      ageMilliseconds: longest?.durationMilliseconds ?? 0,
+      reportedAt: longest?.reporting?.reportedAt ?? null,
+      unreportedMilliseconds: longest?.reporting?.unreportedMilliseconds ?? null,
     },
     input.now.toISOString(),
     20 * 60_000,
-    reporting === null ? [EVENTS] : [EVENTS, APPEARANCE],
-    longest !== undefined,
+    [EVENTS],
+    longest !== null,
     input.now,
   );
-  if (longest !== undefined && reporting === null) {
+  if (longest !== null && longest.reporting === null) {
     result.coverage = "partial";
-    result.reason = "attention_appearance_unrecorded";
+    result.reason = input.history.activityComplete
+      ? "attention_appearance_unrecorded"
+      : "event_history_unavailable_or_bounded";
   }
   return result;
 }
@@ -293,28 +291,25 @@ function deferred(
 }
 
 function find(input: HealthProjectionSources): RepositoryHealthProjectionV1["measures"]["find"] {
-  if (input.history === null || !input.history.complete)
+  if (input.history === null || !input.history.activityComplete)
     return unknownHealthMeasure("event_history_unavailable_or_bounded", [EVENTS]);
   const start = input.now.getTime() - 7 * DAY;
-  const events = input.history.events.filter(
+  const events = input.history.activity.filter(
     (e) => Date.parse(e.occurredAt) <= input.now.getTime(),
   );
   const lastInjectedAt =
     events.filter((e) => e.type === "context.injected").at(-1)?.occurredAt ?? null;
   const window = events.filter((e) => Date.parse(e.occurredAt) >= start);
-  const turns = window
-    .filter((e) => e.type === "terminal.turn.observed")
-    .map((e) => e.payload as { selectedCount?: unknown; pathMentionCount?: unknown });
-  const counted = (value: unknown) =>
-    Number.isSafeInteger(value) && (value as number) > 0 ? (value as number) : 0;
+  const turns = window.filter((e) => e.type === "terminal.turn.observed");
   const value = {
     windowStart: new Date(start).toISOString(),
     lastInjectedAt,
     referencedCount: window.filter((e) => e.type === "context.referenced").length,
     terminalPreparedCount: window.filter((e) => e.type === "terminal.context.prepared").length,
     turnCount: turns.length,
-    selectedTurnCount: turns.filter((turn) => counted(turn.selectedCount) > 0).length,
-    pathMentionCount: turns.reduce((sum, turn) => sum + counted(turn.pathMentionCount), 0),
+    selectedTurnCount: turns.filter((turn) => turn.selectedCount > 0).length,
+    pathMentionCount: turns.reduce((sum, turn) => sum + (turn.pathMentionCount ?? 0), 0),
+    pathMentionUnknownTurnCount: turns.filter((turn) => turn.pathMentionCount === null).length,
     replay: input.findReplay ?? null,
     ...(input.governance == null ? {} : input.governance),
   };
@@ -347,19 +342,26 @@ function brokenLinks(
   const measure = observed(
     {
       count: web.brokenCount,
-      missingBacklinkCount: web.missingBacklinkCount,
+      ...(web.missingBacklinkCount === null
+        ? {}
+        : { missingBacklinkCount: web.missingBacklinkCount }),
       orphanCount: web.orphanCount,
     },
     web.observedAt,
     DAY,
     [LINK_WEB],
-    web.brokenCount > 0 || web.missingBacklinkCount > 0,
+    web.brokenCount > 0 || web.missingBacklinkCount !== 0,
     input.now,
   );
   // A document past the extraction bound may hide links, so counts are a lower bound.
   if ((web.truncatedCount ?? 0) > 0 && measure.value !== null) {
     measure.coverage = "partial";
     measure.reason = "link_extraction_bounded";
+  }
+  // Amendments nobody could count are unknown, so the measure stays a gap and names why.
+  if (web.missingBacklinkCount === null && measure.value !== null) {
+    measure.coverage = "partial";
+    measure.reason = "relation_web_stale";
   }
   return measure;
 }

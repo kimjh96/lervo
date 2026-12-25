@@ -3,15 +3,14 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import {
   changeFailureCode,
-  closeAgentSheet,
   hireWithRole,
   moveAgentRole,
-  openHireSheet,
   ownRole,
   removeRole,
 } from "../src/features/agents/model/roles";
+import { closeAgentSheet, openHireSheet } from "../src/features/agents/model/sheets";
 import { useAgentStore } from "../src/features/agents/model/store";
-import { type ApplicationCommands, RequestFailure } from "../src/ports";
+import { type ApplicationCommands, ImageFailure, RequestFailure } from "../src/ports";
 
 const lumi: AgentSummary = {
   agentId: `agt_${"a".repeat(24)}`,
@@ -98,6 +97,10 @@ describe("hiring and the project's roles", () => {
     const removing = removeRole(commands, "prj_a", "drawing-review");
     expect(changeFailureCode(await removing.catch((error: unknown) => error))).toBe("role_in_use");
     expect(changeFailureCode(new Error("offline"))).toBe("session_host_unavailable");
+    expect(changeFailureCode(new ImageFailure("image_unreadable"))).toBe("image_unreadable");
+    expect(changeFailureCode(new ImageFailure("image_drawing_unavailable"))).toBe(
+      "image_drawing_unavailable",
+    );
   });
 
   it("opens and closes the hire sheet, and edits only the project's own roles", () => {

@@ -4,6 +4,8 @@ import {
   footerLine,
   footerNotices,
   type Notice,
+  noticeAction,
+  noticeKey,
   type NoticeSources,
 } from "../src/features/connection/model/notices";
 import {
@@ -19,7 +21,8 @@ const quiet: NoticeSources = {
   update: { kind: "none" },
   appUpdate: { kind: "none" },
   knowledgeEmpty: false,
-  coreUnreachable: false,
+  coreFailure: null,
+  attention: null,
   turns: 0,
 };
 const { knowledgeEmpty: _, turns: __, ...connected } = quiet;
@@ -56,6 +59,34 @@ function fakes(options: { planned?: boolean; restart?: () => Promise<unknown> } 
 /** Lets the plan's read settle. */
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+describe("what only a person can solve", () => {
+  const problem = (id: string) => ({
+    id,
+    code: "git_index_lock_stale",
+    path: ".git/index.lock",
+    name: null,
+    command: null,
+    reason: null,
+  });
+
+  it("lists each problem and one line for what is not known, above every wait", () => {
+    const attention = { items: [problem("a"), problem("b")], unread: ["cli_resident_stale"] };
+    expect(kinds({ knowledgeEmpty: true, state: "reconnecting", attention })).toEqual([
+      "knowledgeEmpty",
+      "attention",
+      "attention",
+      "attentionUnread",
+      "reconnecting",
+    ]);
+    expect(footerLine(footerNotices({ ...quiet, attention }))?.more).toBe(2);
+    expect(new Set(footerNotices({ ...quiet, attention }).map(noticeKey)).size).toBe(3);
+  });
+
+  it("shows nothing while nothing needs a person", () => {
+    expect(kinds({ attention: { items: [], unread: [] } })).toEqual([]);
+  });
+});
+
 describe("the sidebar footer's notices", () => {
   beforeEach(() => useConnectionStore.setState({ ...connected }));
 
@@ -64,13 +95,13 @@ describe("the sidebar footer's notices", () => {
   });
 
   it("says that Lervo could not start while the app runs and its core does not", () => {
-    expect(footerNotices({ ...quiet, coreUnreachable: true })).toEqual([
-      { kind: "startFailed", code: "core_unavailable" },
+    expect(footerNotices({ ...quiet, coreFailure: "core_program_not_found" })).toEqual([
+      { kind: "startFailed", of: "core", code: "core_program_not_found" },
     ]);
     // A session host that cannot be reached says it once.
-    expect(footerNotices({ ...quiet, state: "unavailable", coreUnreachable: true })).toEqual([
-      { kind: "startFailed", code: "session_host_unavailable" },
-    ]);
+    expect(
+      footerNotices({ ...quiet, state: "unavailable", coreFailure: "core_program_not_found" }),
+    ).toEqual([{ kind: "startFailed", of: "sessionHost", code: "session_host_unavailable" }]);
   });
 
   it("orders the notices that count by urgency, and lists one wait after them", () => {
@@ -118,7 +149,11 @@ describe("the sidebar footer's notices", () => {
 
   it("ranks a Hub that stopped answering under a session host that cannot start", () => {
     const hub: Notice = { kind: "hubUnreachable", since: 0 };
-    const start: Notice = { kind: "startFailed", code: "session_host_unavailable" };
+    const start: Notice = {
+      kind: "startFailed",
+      of: "sessionHost",
+      code: "session_host_unavailable",
+    };
     const update: Notice = { kind: "updated", stops: null };
     expect(footerLine([start, hub, update])).toMatchObject({ top: start, more: 2 });
     expect(footerLine([hub, update])).toMatchObject({ top: hub, more: 1 });
@@ -170,6 +205,26 @@ describe("the sidebar footer's notices", () => {
     expect(
       footerNotices({ ...quiet, ...app, update: { kind: "available", reason: "host" }, turns: 2 }),
     ).toEqual([{ kind: "updated", stops: 2 }]);
+  });
+});
+
+describe("what a notice's button does (pli_1ba304e2)", () => {
+  it("retries the core for a core that could not start, whatever its code", () => {
+    for (const code of ["core_unavailable", "core_program_not_found", "core_program_denied"])
+      expect(noticeAction({ kind: "startFailed", of: "core", code })).toBe("retryCore");
+  });
+
+  it("reconnects the session host for a session host that could not start", () => {
+    expect(noticeAction({ kind: "startFailed", of: "sessionHost", code: "core_unavailable" })).toBe(
+      "reconnect",
+    );
+  });
+
+  it("restarts for updates from every other notice", () => {
+    expect(noticeAction({ kind: "updated", stops: 0 })).toBe("restart");
+    expect(noticeAction({ kind: "restartFailed", code: "application_restart_failed" })).toBe(
+      "restart",
+    );
   });
 });
 

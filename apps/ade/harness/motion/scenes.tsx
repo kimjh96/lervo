@@ -1,8 +1,9 @@
 // The motion harness's scenes (ADE motion, "The six motion rules"): the shared `Presence` and
 // `ViewPresence`, the working line, a status ring, a sidebar row's signs with the real working
-// marks, the reply card with its first attachment and its first letter, a tool line, an agent's
-// profile, an unsure message, a conversation's row, a wait that replaces a control, and the working
-// line's opened list of agents, each as the states its one place shows. `main.tsx` mounts them.
+// marks, the reply card with its first attachment and its first
+// letter, a tool line, an agent's profile, an unsure message, a conversation's row, a wait that
+// replaces a control, and the working line's opened list of agents, each as the states its one
+// place shows. `main.tsx` mounts them.
 
 import type { AgentSummary } from "@lervo/session-host-contract";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
@@ -25,6 +26,7 @@ import { StatusLine } from "../../src/features/conversation/view/StatusLine";
 import { useWorkspaceStore, type Workspace } from "../../src/features/workspaces";
 import list from "../../src/features/workspaces/view/WorkspaceList.module.css";
 import { HELD_SCENES } from "./held-scenes";
+import { MARK_SCENES } from "./mark-scenes";
 import { RING_SCENES } from "./ring-scenes";
 
 /** The words the harness shows outside a component; a harness has no message catalog. */
@@ -194,6 +196,7 @@ export const SCENES: Record<string, Scene> = {
     set: (state) =>
       useWorkspaceStore.setState({ statuses: state === 1 ? { ses_row: "working" } : {} }),
   },
+  ...MARK_SCENES,
   "first-attachment": {
     width: 480,
     states: [false, true].map((attached) => () => (

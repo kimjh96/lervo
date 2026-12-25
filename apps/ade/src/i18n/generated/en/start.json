@@ -19,30 +19,6 @@
       "value": "Hire an Agent"
     }
   ],
-  "agents.hire.newRole": [
-    {
-      "type": 0,
-      "value": "New Role"
-    }
-  ],
-  "agents.hire.newRole.detail": [
-    {
-      "type": 0,
-      "value": "A role of this project's own, with its own name and work"
-    }
-  ],
-  "agents.hire.onTeam": [
-    {
-      "type": 0,
-      "value": "On the team"
-    }
-  ],
-  "agents.hire.otherRoles": [
-    {
-      "type": 0,
-      "value": "Other roles"
-    }
-  ],
   "agents.hireProductOwner": [
     {
       "type": 0,
@@ -87,6 +63,28 @@
     {
       "type": 0,
       "value": "Agents"
+    }
+  ],
+  "agents.more": [
+    {
+      "type": 0,
+      "value": "+"
+    },
+    {
+      "type": 2,
+      "value": "count",
+      "style": null
+    }
+  ],
+  "agents.morePast": [
+    {
+      "type": 2,
+      "value": "count",
+      "style": null
+    },
+    {
+      "type": 0,
+      "value": "+"
     }
   ],
   "agents.participants.choose": [
@@ -141,54 +139,6 @@
       "value": "role"
     }
   ],
-  "agents.roleSummary.ceo": [
-    {
-      "type": 0,
-      "value": "Leads the teams and delegates"
-    }
-  ],
-  "agents.roleSummary.designer": [
-    {
-      "type": 0,
-      "value": "Shapes interfaces and their states"
-    }
-  ],
-  "agents.roleSummary.developer": [
-    {
-      "type": 0,
-      "value": "Builds and fixes, within its paths"
-    }
-  ],
-  "agents.roleSummary.ideation": [
-    {
-      "type": 0,
-      "value": "Finds options and tests assumptions"
-    }
-  ],
-  "agents.roleSummary.marketer": [
-    {
-      "type": 0,
-      "value": "Writes for a chosen audience"
-    }
-  ],
-  "agents.roleSummary.productOwner": [
-    {
-      "type": 0,
-      "value": "Plans, prioritizes, and hires"
-    }
-  ],
-  "agents.roleSummary.researcher": [
-    {
-      "type": 0,
-      "value": "Finds and checks what is true"
-    }
-  ],
-  "agents.roleSummary.writer": [
-    {
-      "type": 0,
-      "value": "Writes docs and release notes"
-    }
-  ],
   "agents.status.inBackground": [
     {
       "type": 0,
@@ -229,6 +179,130 @@
       "pluralType": "cardinal"
     }
   ],
+  "chunk.failed": [
+    {
+      "type": 0,
+      "value": "Lervo could not load this part of the window ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "chunk.restart": [
+    {
+      "type": 0,
+      "value": "Restart"
+    }
+  ],
+  "chunk.restartFailed": [
+    {
+      "type": 0,
+      "value": "Lervo could not restart ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "connection.notice.attention.agent_memory_unattributed": [
+    {
+      "type": 0,
+      "value": "Lervo could not save agent memory"
+    }
+  ],
+  "connection.notice.attention.cli_resident_stale": [
+    {
+      "type": 0,
+      "value": "A background program is outdated"
+    }
+  ],
+  "connection.notice.attention.conversation_cleanup_degraded": [
+    {
+      "type": 0,
+      "value": "Lervo could not close finished work"
+    }
+  ],
+  "connection.notice.attention.denial_effects_unaudited": [
+    {
+      "type": 0,
+      "value": "Lervo could not check refused actions"
+    }
+  ],
+  "connection.notice.attention.git_index_lock_stale": [
+    {
+      "type": 0,
+      "value": "A Git lock blocks commits"
+    }
+  ],
+  "connection.notice.attention.knowledge_convergence_owner": [
+    {
+      "type": 0,
+      "value": "A retired Hub holds the knowledge"
+    }
+  ],
+  "connection.notice.attention.knowledge_save_kept": [
+    {
+      "type": 0,
+      "value": "Lervo kept an older save"
+    }
+  ],
+  "connection.notice.attention.launch_records_set_aside": [
+    {
+      "type": 0,
+      "value": "Lervo could not list its data folder"
+    }
+  ],
+  "connection.notice.attention.other": [
+    {
+      "type": 0,
+      "value": "Lervo needs you"
+    }
+  ],
+  "connection.notice.attention.session_block_unsupported": [
+    {
+      "type": 0,
+      "value": "An agent program is too old"
+    }
+  ],
+  "connection.notice.attention.turn_judgments_unreadable": [
+    {
+      "type": 0,
+      "value": "Lervo could not check owner rules"
+    }
+  ],
+  "connection.notice.attention.work_ledger_fold_unkept": [
+    {
+      "type": 0,
+      "value": "Lervo could not save its work summary"
+    }
+  ],
+  "connection.notice.attention.work_records_unavailable": [
+    {
+      "type": 0,
+      "value": "Lervo could not read work records"
+    }
+  ],
+  "connection.notice.attention.workspace_worktree_foreign": [
+    {
+      "type": 0,
+      "value": "Lervo could not use a workspace folder"
+    }
+  ],
+  "connection.notice.attentionUnread": [
+    {
+      "type": 0,
+      "value": "Lervo could not check for problems"
+    }
+  ],
   "connection.notice.connecting": [
     {
       "type": 0,
@@ -241,58 +315,10 @@
       "value": "Hub unreachable"
     }
   ],
-  "connection.notice.hubUnreachable.detail": [
-    {
-      "type": 0,
-      "value": "Last heard at "
-    },
-    {
-      "type": 1,
-      "value": "since"
-    },
-    {
-      "type": 0,
-      "value": ". Showing that state; new rules wait."
-    }
-  ],
   "connection.notice.knowledgeEmpty": [
     {
       "type": 0,
       "value": "No Lervo knowledge yet"
-    }
-  ],
-  "connection.notice.knowledgeEmpty.detail": [
-    {
-      "type": 0,
-      "value": "Run "
-    },
-    {
-      "type": 8,
-      "value": "code",
-      "children": [
-        {
-          "type": 0,
-          "value": "lervo knowledge store export"
-        }
-      ]
-    },
-    {
-      "type": 0,
-      "value": " on a host that has it, then "
-    },
-    {
-      "type": 8,
-      "value": "code",
-      "children": [
-        {
-          "type": 0,
-          "value": "lervo knowledge store import"
-        }
-      ]
-    },
-    {
-      "type": 0,
-      "value": " here."
     }
   ],
   "connection.notice.more": [
@@ -355,20 +381,6 @@
       "value": "Restart failed"
     }
   ],
-  "connection.notice.restartFailed.detail": [
-    {
-      "type": 0,
-      "value": "Nothing stopped ("
-    },
-    {
-      "type": 1,
-      "value": "code"
-    },
-    {
-      "type": 0,
-      "value": ")."
-    }
-  ],
   "connection.notice.restarted": [
     {
       "type": 0,
@@ -393,78 +405,10 @@
       "value": "Lervo could not start"
     }
   ],
-  "connection.notice.startFailed.core": [
-    {
-      "type": 0,
-      "value": "Waiting work cannot start until Lervo starts."
-    }
-  ],
-  "connection.notice.startFailed.detail": [
-    {
-      "type": 0,
-      "value": "The session host did not start ("
-    },
-    {
-      "type": 1,
-      "value": "code"
-    },
-    {
-      "type": 0,
-      "value": ")."
-    }
-  ],
   "connection.notice.updated": [
     {
       "type": 0,
       "value": "Lervo updated"
-    }
-  ],
-  "connection.notice.updated.keepsWorking": [
-    {
-      "type": 0,
-      "value": "Working agents keep working."
-    }
-  ],
-  "connection.notice.updated.nothingStops": [
-    {
-      "type": 0,
-      "value": "No agent is working now, so nothing stops. Conversations continue."
-    }
-  ],
-  "connection.notice.updated.turnsStop": [
-    {
-      "type": 6,
-      "value": "count",
-      "options": {
-        "one": {
-          "value": [
-            {
-              "type": 7
-            },
-            {
-              "type": 0,
-              "value": " working agent's turn stops."
-            }
-          ]
-        },
-        "other": {
-          "value": [
-            {
-              "type": 7
-            },
-            {
-              "type": 0,
-              "value": " working agents' turns stop."
-            }
-          ]
-        }
-      },
-      "offset": 0,
-      "pluralType": "cardinal"
-    },
-    {
-      "type": 0,
-      "value": " Conversations continue."
     }
   ],
   "conversation.files.detail": [
@@ -604,6 +548,12 @@
     {
       "type": 1,
       "value": "height"
+    }
+  ],
+  "conversation.images.drawingUnavailable": [
+    {
+      "type": 0,
+      "value": "Lervo could not open its image drawing. Paste the image again to try once more."
     }
   ],
   "conversation.images.preparing": [
@@ -746,6 +696,20 @@
       "value": "Choose a project folder"
     }
   ],
+  "projects.addFailed": [
+    {
+      "type": 0,
+      "value": "Lervo could not add the project ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
   "projects.current": [
     {
       "type": 1,
@@ -873,80 +837,6 @@
       "value": "."
     }
   ],
-  "start.firstRun.adding": [
-    {
-      "type": 0,
-      "value": "Adding the folder"
-    }
-  ],
-  "start.firstRun.clone.detail": [
-    {
-      "type": 0,
-      "value": "From GitHub or any Git link"
-    }
-  ],
-  "start.firstRun.clone.title": [
-    {
-      "type": 0,
-      "value": "Clone repository"
-    }
-  ],
-  "start.firstRun.drop": [
-    {
-      "type": 0,
-      "value": "Drop the folder to add it as a project"
-    }
-  ],
-  "start.firstRun.failed": [
-    {
-      "type": 0,
-      "value": "Lervo could not add the project ("
-    },
-    {
-      "type": 1,
-      "value": "code"
-    },
-    {
-      "type": 0,
-      "value": ")."
-    }
-  ],
-  "start.firstRun.folder.detail": [
-    {
-      "type": 0,
-      "value": "A project already on this Mac"
-    }
-  ],
-  "start.firstRun.folder.title": [
-    {
-      "type": 0,
-      "value": "Open folder"
-    }
-  ],
-  "start.firstRun.new.detail": [
-    {
-      "type": 0,
-      "value": "Start from an empty folder"
-    }
-  ],
-  "start.firstRun.new.title": [
-    {
-      "type": 0,
-      "value": "New project"
-    }
-  ],
-  "start.firstRun.subtitle": [
-    {
-      "type": 0,
-      "value": "Add a project to start, or drop its folder on this window."
-    }
-  ],
-  "start.firstRun.title": [
-    {
-      "type": 0,
-      "value": "Welcome to Lervo"
-    }
-  ],
   "start.instruction.label": [
     {
       "type": 0,
@@ -957,96 +847,6 @@
     {
       "type": 0,
       "value": "Describe the work, as you would to a colleague"
-    }
-  ],
-  "start.keptChanges": [
-    {
-      "type": 0,
-      "value": "Removed. Lervo keeps its changes for up to 14 days."
-    }
-  ],
-  "start.keptChanges.copied": [
-    {
-      "type": 0,
-      "value": "Copied"
-    }
-  ],
-  "start.keptChanges.copy": [
-    {
-      "type": 0,
-      "value": "Copy restore command"
-    }
-  ],
-  "start.keptChanges.dismiss": [
-    {
-      "type": 0,
-      "value": "Dismiss"
-    }
-  ],
-  "start.keptChanges.failed": [
-    {
-      "type": 0,
-      "value": "Lervo could not restore the changes ("
-    },
-    {
-      "type": 1,
-      "value": "code"
-    },
-    {
-      "type": 0,
-      "value": "). Try again."
-    }
-  ],
-  "start.keptChanges.maybe": [
-    {
-      "type": 0,
-      "value": "Removed while Lervo was busy. If it had uncommitted changes, Lervo keeps them for up to 14 days."
-    }
-  ],
-  "start.keptChanges.missing": [
-    {
-      "type": 0,
-      "value": "Lervo no longer has these changes ("
-    },
-    {
-      "type": 1,
-      "value": "code"
-    },
-    {
-      "type": 0,
-      "value": ")."
-    }
-  ],
-  "start.keptChanges.none": [
-    {
-      "type": 0,
-      "value": "It had no uncommitted changes, so there is nothing to restore."
-    }
-  ],
-  "start.keptChanges.notRetired": [
-    {
-      "type": 0,
-      "value": "This workspace still exists, so there is nothing to restore ("
-    },
-    {
-      "type": 1,
-      "value": "code"
-    },
-    {
-      "type": 0,
-      "value": ")."
-    }
-  ],
-  "start.keptChanges.restore": [
-    {
-      "type": 0,
-      "value": "Restore"
-    }
-  ],
-  "start.keptChanges.restoring": [
-    {
-      "type": 0,
-      "value": "Restoring the changes"
     }
   ],
   "start.provider.label": [
@@ -1143,6 +943,12 @@
     {
       "type": 0,
       "value": "N"
+    }
+  ],
+  "workspaces.opening": [
+    {
+      "type": 0,
+      "value": "Opening the projects"
     }
   ],
   "workspaces.pinned": [

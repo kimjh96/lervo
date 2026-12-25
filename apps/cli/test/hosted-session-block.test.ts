@@ -8,6 +8,7 @@ import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-kno
 import { afterEach, describe, expect, it } from "vitest";
 
 import { sessionBlock } from "../src/hosted-session-block.js";
+import { roomGuideDigest } from "../src/room-guide.js";
 import { sessionBlockAttentionItems } from "../src/session-block-attention.js";
 import {
   readSessionBlockRecord,
@@ -72,6 +73,19 @@ describe("the session block", () => {
       0,
     )!;
     expect(unread.text).toContain("Owner rules Lervo could not read, so not shown here: rule_x");
+  });
+
+  it("ends with the room guide, whose size no rule of the owner's changes (ADR-0919)", () => {
+    const guide = "How agents hand work over.";
+    const plain = sessionBlock({ set: set(1), miss: null }, instructions, 1)!;
+    const block = sessionBlock({ set: set(1), miss: null }, instructions, 1, guide)!;
+    expect(plain.guideDigest).toBeNull();
+    expect(block.text).toBe(`${plain.text}\n\n${guide}`);
+    expect(block.guideDigest).toBe(roomGuideDigest(guide));
+    const at = new Date("2026-12-24T00:00:00.000Z");
+    expect(sessionBlockMeasure(block, at).characters).toBe(
+      sessionBlockMeasure(plain, at).characters,
+    );
   });
 
   it("is absent when there is nothing to carry", () => {

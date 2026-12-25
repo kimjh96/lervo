@@ -8,17 +8,42 @@ import styles from "./FooterNotices.module.css";
  * Each kind's short sentence. One that does not fit beside its action is not shortened: the action
  * wraps to a second row (`FooterNotices.module.css`, `.line`).
  */
-const sentences: Readonly<Record<NoticeKind, { id: string }>> = {
+const sentences: Readonly<Record<Exclude<NoticeKind, "attention">, { id: string }>> = {
   startFailed: { id: "connection.notice.startFailed" },
   hubUnreachable: { id: "connection.notice.hubUnreachable" },
   restartFailed: { id: "connection.notice.restartFailed" },
   updated: { id: "connection.notice.updated" },
   knowledgeEmpty: { id: "connection.notice.knowledgeEmpty" },
+  attentionUnread: { id: "connection.notice.attentionUnread" },
   restarting: { id: "connection.notice.restarting" },
   reconnecting: { id: "connection.notice.reconnecting" },
   connecting: { id: "connection.notice.connecting" },
   restarted: { id: "connection.notice.restarted" },
 };
+
+/** Each problem's short sentence, by its code; a newer core can name one this version lacks. */
+const problems: Readonly<Record<string, { id: string }>> = {
+  git_index_lock_stale: { id: "connection.notice.attention.git_index_lock_stale" },
+  knowledge_save_kept: { id: "connection.notice.attention.knowledge_save_kept" },
+  agent_memory_unattributed: { id: "connection.notice.attention.agent_memory_unattributed" },
+  launch_records_set_aside: { id: "connection.notice.attention.launch_records_set_aside" },
+  workspace_worktree_foreign: { id: "connection.notice.attention.workspace_worktree_foreign" },
+  cli_resident_stale: { id: "connection.notice.attention.cli_resident_stale" },
+  session_block_unsupported: { id: "connection.notice.attention.session_block_unsupported" },
+  turn_judgments_unreadable: { id: "connection.notice.attention.turn_judgments_unreadable" },
+  denial_effects_unaudited: { id: "connection.notice.attention.denial_effects_unaudited" },
+  conversation_cleanup_degraded: {
+    id: "connection.notice.attention.conversation_cleanup_degraded",
+  },
+  work_records_unavailable: { id: "connection.notice.attention.work_records_unavailable" },
+  work_ledger_fold_unkept: { id: "connection.notice.attention.work_ledger_fold_unkept" },
+  knowledge_convergence_owner: { id: "connection.notice.attention.knowledge_convergence_owner" },
+};
+
+function sentenceOf(notice: Notice): { id: string } {
+  if (notice.kind !== "attention") return sentences[notice.kind];
+  return problems[notice.item.code] ?? { id: "connection.notice.attention.other" };
+}
 
 type Tone = "failed" | "attention" | "accent" | "waiting" | "quiet";
 
@@ -32,6 +57,8 @@ const tones: Readonly<Record<NoticeKind, Tone>> = {
   restartFailed: "failed",
   updated: "accent",
   knowledgeEmpty: "attention",
+  attention: "attention",
+  attentionUnread: "attention",
   restarting: "waiting",
   reconnecting: "waiting",
   connecting: "waiting",
@@ -78,7 +105,7 @@ export function NoticeLine(props: {
     <>
       <span className={styles.dot} data-tone={toneOf(notice)} />
       <span className={styles.text}>
-        <FormattedMessage {...sentences[notice.kind]} />
+        <FormattedMessage {...sentenceOf(notice)} />
       </span>
       {/* A new count crossfades with the old one in place (ADE motion, "Changing in place"). */}
       <Presence as="span" contentKey={String(more)}>
@@ -94,7 +121,7 @@ export function NoticeLine(props: {
       {/* motion: Fixed parts */}
       {action === null && props.onToggle !== undefined ? (
         <span className={styles.caret}>
-          <DisclosureCaret open={open} closed="down" />
+          <DisclosureCaret open={open} turn="down-up" />
         </span>
       ) : null}
     </>

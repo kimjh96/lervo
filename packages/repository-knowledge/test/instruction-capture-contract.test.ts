@@ -17,6 +17,10 @@ import {
   validateDurableInstructionCandidate,
 } from "../src/durable-instruction-candidate.js";
 import {
+  listDurableInstructionCandidates,
+  storeDurableInstructionCandidate,
+} from "../src/durable-instruction-candidate-store.js";
+import {
   createDurableInstructionPlan,
   type GroundedDurableInstruction,
 } from "../src/durable-instruction.js";
@@ -240,6 +244,10 @@ describe("instruction capture assessment contract (ADR-0467)", () => {
     expect(request.openPlanItems[0]).toEqual({ reference: "p1", kind: "plan", title: "Item 0" });
     expect(JSON.stringify(request.openPlanItems)).not.toContain("pli_");
     expect(instructionCaptureAssessmentInstruction).toContain("planItems");
+    // Without "status requests", 8 of 70 runs on questions about status became plan items (ADR-0954).
+    expect(instructionCaptureAssessmentInstruction).toContain(
+      "Questions, status requests, acknowledgements, and finished work are not items.",
+    );
   });
 
   it("reads plan closes on their own and never closes done without named evidence (ADR-0563)", () => {
@@ -326,6 +334,30 @@ describe("instruction capture assessment contract (ADR-0467)", () => {
     expect(objected.untrustedOwnerTurn).toBe("That rule is a nuisance; drop it.");
     expect(instructionCaptureAssessmentInstruction).toContain(
       "A later message that objects to the rule, limits it, or reverses it does take it back.",
+    );
+  });
+
+  it("shows what the owner said before the exchange, and only as what the words are about (ADR-0954)", () => {
+    const words = {
+      surface: "conversation",
+      ownerTurn: "From now on, check with me before you finish.",
+      precedingAgentTurn: null,
+      semanticCatalog: null,
+    } as const;
+    const earlier = { ownerTurn: "The invoice total jumps.", precedingAgentTurn: "Which one?" };
+    expect(instructionCaptureRequest({ ...words, earlierTurns: [earlier] })).toMatchObject({
+      untrustedOwnerTurn: words.ownerTurn,
+      untrustedEarlierTurns: [earlier],
+    });
+    for (const none of [{}, { earlierTurns: [] }])
+      expect(instructionCaptureRequest({ ...words, ...none })).not.toHaveProperty(
+        "untrustedEarlierTurns",
+      );
+    expect(instructionCaptureAssessmentInstruction).toContain(
+      "take no rule, decision, or plan item from them",
+    );
+    expect(instructionCaptureAssessmentInstruction).toContain(
+      "A rule holds only within it, unless the words widen it",
     );
   });
 
@@ -528,5 +560,113 @@ describe("practice field isolation (ADR-0543)", () => {
     expect(() =>
       parseInstructionCaptureAssessment({ ...response, practice: null, unexpected: 1 }),
     ).toThrow(TypeError);
+  });
+
+  it("reads the rule covered words name, and nothing for a missing or malformed name (ADR-0938)", () => {
+    const covered = {
+      schemaVersion: 1,
+      captureClass: "durable_instruction",
+      durableInstruction: { ...rule, conflict: "covered" },
+      decision: null,
+      reasonIds: [],
+      practice: null,
+      planItems: [],
+      closedPlanItems: [],
+    };
+    const path = `docs/instructions/generated/rule_${"a".repeat(24)}.md`;
+    expect(parseInstructionCaptureAssessment({ ...covered, coveredBy: path }).coveredBy).toBe(path);
+    for (const coveredBy of [undefined, null, " ", 7, [path]])
+      expect(parseInstructionCaptureAssessment({ ...covered, coveredBy })).toMatchObject({
+        coveredBy: null,
+        durableInstruction: { conflict: "covered" },
+      });
+  });
+
+  it("names the rule a candidate restates, which its instruction lists as replaced (ADR-0938)", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-restating-candidate-"));
+    roots.push(root);
+    const path = (digit: string) => `docs/instructions/generated/rule_${digit.repeat(24)}.md`;
+    const instruction = {
+      ...rule,
+      operation: "replace",
+      replaces: [path("7"), "docs/instructions/owner.md"],
+    } as GroundedDurableInstruction;
+    const plan = await createDurableInstructionPlan({
+      repositoryRoot: root,
+      projectId: "prj_capturefixture",
+      requestDigest: `sha256:${"1".repeat(64)}`,
+      resolverResultDigest: `sha256:${"2".repeat(64)}`,
+      instruction,
+    });
+    const candidate = createDurableInstructionCandidate({
+      plan,
+      provider: "claude",
+      sourceSnapshotId: `ksnap_${"3".repeat(24)}`,
+      instruction,
+      now: new Date("2026-12-24T00:00:00.000Z"),
+      restates: path("7"),
+    });
+    expect(validateDurableInstructionCandidate(candidate).restates).toBe(path("7"));
+    for (const invalid of [path("6"), "docs/instructions/owner.md", 7])
+      expect(() =>
+        validateDurableInstructionCandidate({ ...candidate, restates: invalid }),
+      ).toThrow("The durable-instruction candidate record is invalid.");
+    // What the check knew of later words is kept only for a restatement, as a time and rule IDs.
+    const later = `rule_${"8".repeat(24)}`;
+    const restatedWords = { saidAt: "2026-12-01T00:00:00.000Z", checkedLater: [later] };
+    const { restates: _restates, ...restatingNothing } = candidate;
+    // Checked again on the same sources, the candidate takes the newer record.
+    const store = (digit: string, words: typeof restatedWords) =>
+      storeDurableInstructionCandidate({
+        repositoryRoot: root,
+        candidate: {
+          ...candidate,
+          instructionCatalogDigest: `sha256:${digit.repeat(64)}`,
+          restatedWords: words,
+        },
+      });
+    await store("1", { ...restatedWords, checkedLater: [] });
+    await store("2", restatedWords);
+    expect(
+      (await listDurableInstructionCandidates(root)).map((entry) => entry.restatedWords),
+    ).toEqual([restatedWords]);
+    expect(
+      validateDurableInstructionCandidate({ ...candidate, restatedWords }).restatedWords,
+    ).toEqual(restatedWords);
+    expect(
+      validateDurableInstructionCandidate({
+        ...candidate,
+        restatedWords: { saidAt: null, checkedLater: [] },
+      }).restatedWords?.saidAt,
+    ).toBeNull();
+    for (const invalid of [
+      { ...candidate, restatedWords: null },
+      { ...candidate, restatedWords: { ...restatedWords, saidAt: "yesterday" } },
+      { ...candidate, restatedWords: { ...restatedWords, words: "Decide." } },
+      { ...candidate, restatedWords: { ...restatedWords, checkedLater: [later, later] } },
+      { ...candidate, restatedWords: { ...restatedWords, checkedLater: [path("8")] } },
+      {
+        ...candidate,
+        restatedWords: {
+          ...restatedWords,
+          checkedLater: Array.from(
+            { length: 257 },
+            (_, index) => `rule_${index.toString(16).padStart(24, "0")}`,
+          ),
+        },
+      },
+      { ...restatingNothing, restatedWords },
+    ])
+      expect(() => validateDurableInstructionCandidate(invalid)).toThrow(
+        "The durable-instruction candidate record is invalid.",
+      );
+    // A rule cannot restate itself, even when its instruction lists it.
+    expect(() =>
+      validateDurableInstructionCandidate({
+        ...candidate,
+        instruction: { ...instruction, replaces: [candidate.targetPath] },
+        restates: candidate.targetPath,
+      }),
+    ).toThrow("The durable-instruction candidate record is invalid.");
   });
 });

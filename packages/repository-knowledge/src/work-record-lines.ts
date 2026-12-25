@@ -1,4 +1,5 @@
 import { sameParty, type WorkAgent, type WorkLedger, type WorkRecord } from "./work-record.js";
+import { openRecords } from "./work-record-links.js";
 
 /**
  * ADR-0700: what an agent's turn in a conversation is shown. Its own moves, and for a turn the
@@ -10,7 +11,7 @@ export interface AgentWork {
 }
 
 export function workOf(ledger: WorkLedger, agent: WorkAgent): AgentWork {
-  const open = [...ledger.records.values()].filter(({ state }) => state === "open");
+  const open = openRecords(ledger);
   return {
     mine: open.filter((item) => sameParty(item.with, agent)),
     waitingForOwner: open.filter(

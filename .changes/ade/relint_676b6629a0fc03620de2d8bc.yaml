@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_676b6629a0fc03620de2d8bc"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "On a busy Mac the app still finds and ends a command that takes more than half of the memory: it waits up to 10 seconds instead of 2 for the system to say what a command takes, and a command the system does not answer for no longer holds back the end of another."

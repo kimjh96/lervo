@@ -101,6 +101,7 @@ async function followUntilStopped(dependencies: HostFollowLoopDependencies): Pro
           activationId: result.activationId,
           repositories: result.pass?.repositories.length ?? null,
           ...(result.precededBy === null ? {} : { precededBy: result.precededBy }),
+          ...(result.ledgerFolds === null ? {} : { ledgerFolds: result.ledgerFolds }),
         }),
       );
       if (result.handover) return HOST_FOLLOW_HANDOVER_EXIT_CODE;

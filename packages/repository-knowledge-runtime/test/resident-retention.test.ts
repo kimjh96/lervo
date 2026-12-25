@@ -50,14 +50,13 @@ it("keeps the next slice due while a pass leaves work, and comes back for a defe
   ).toEqual({ at: NOW + 12_000, backoff: 4 * PAUSE, wait: "retention_turn" });
 });
 
-it("lets the resident idle once no work is left, and on a held or off-base checkout", () => {
+it("lets the resident idle once no work is left, and on a held repository", () => {
   expect(nextRetentionWake(ran(false), 4 * PAUSE, NOW)).toEqual({
     at: null,
     backoff: PAUSE,
     wait: null,
   });
   expect(nextRetentionWake({ kind: "held" }, PAUSE, NOW).at).toBeNull();
-  expect(nextRetentionWake({ kind: "off_base" }, PAUSE, NOW).at).toBeNull();
 });
 
 it("backs off to ten minutes behind live work or busy cycles, and resumes after a slice", () => {

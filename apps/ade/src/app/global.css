@@ -9,6 +9,13 @@ body,
   margin: 0;
 }
 
+/* The window never scrolls whole; its panes do. Left open to scrolling, WebKit keeps a margin of
+   512 points around the window drawn ahead for it, 58 MB at 1920 by 985 points and 2x
+   (pli_2e6bc861). */
+html {
+  overflow: hidden;
+}
+
 /* The window's surface, as in the approved mockups: the glass tint over the opaque surface, or
    over the native material where the shell draws one (`data-material`, set by the shell before the
    first paint). The launch view and the frame both sit on it, so the window keeps its color while

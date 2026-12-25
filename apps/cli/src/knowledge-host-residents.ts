@@ -3,8 +3,8 @@ import { resolve } from "node:path";
 
 import { applyStoredInstructionCandidates } from "./durable-instruction-auto-apply.js";
 import { ensureHostTerminalRuntime } from "./terminal-runtime.js";
-import { inspectEventWriterCoordinate, resolveProjectPaths } from "@lervo/project";
-import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
+import { resolveProjectPaths } from "@lervo/project";
+import type { ProjectStorage } from "@lervo/project-storage";
 import { terminalHookRuntimeStorePath } from "@lervo/repository-knowledge";
 import {
   defaultNodeFleetRegistryPath,
@@ -18,11 +18,11 @@ import {
   watchFiles,
   hostKnowledgeResidentLockPath,
   hostKnowledgeResidentStatusPath,
-  knowledgeResidentHoldReason,
   startAutonomousKnowledgeWorker,
-  startKnowledgeResidentHold,
   type HostKnowledgeResidentLock,
   type HostResidentRepository,
+  type ResidentActivity,
+  type ResidentFailureSubject,
 } from "@lervo/repository-knowledge-runtime";
 
 import {
@@ -40,7 +40,7 @@ import {
 import { prefetchResidentProjections } from "./resident-projection-prefetch.js";
 import { hostResidentStatusWriter } from "./knowledge-host-status-writer.js";
 import { watchStandbyHolder } from "./knowledge-host-standby-watch.js";
-import { activationRetryAt } from "./knowledge-host-activation-retry.js";
+import { hostResidentAdmission, type HeldResident } from "./knowledge-host-resident-admission.js";
 import { refreshRelationWebWithCatalog } from "./relation-web-catalog.js";
 
 /**
@@ -57,12 +57,31 @@ interface RunningResident {
   stop: () => Promise<void>;
 }
 
-interface HeldResident {
-  reason: "event_schema_outdated";
-  detail: string | null;
-  retryAt: number;
-  attempts: number;
-  stop: () => Promise<void>;
+/** What the host status says of each repository a scan found: served, held, or left to another. */
+function observedRepositories(
+  candidates: Awaited<ReturnType<typeof hostResidentCandidates>>,
+  held: ReadonlyMap<string, HeldResident>,
+): HostResidentRepository[] {
+  return [
+    ...[...candidates.wanted.keys()].map((root): HostResidentRepository => {
+      const hold = held.get(root);
+      return hold === undefined
+        ? { repositoryRoot: root, state: "serving", reason: null, detail: null }
+        : { repositoryRoot: root, state: "held", reason: hold.reason, detail: hold.detail };
+    }),
+    ...candidates.nodeServed.map((root): HostResidentRepository => ({
+      repositoryRoot: root,
+      state: "node_served",
+      reason: null,
+      detail: null,
+    })),
+    ...candidates.notEnrolled.map((root): HostResidentRepository => ({
+      repositoryRoot: root,
+      state: "not_enrolled",
+      reason: null,
+      detail: null,
+    })),
+  ].sort((left, right) => (left.repositoryRoot < right.repositoryRoot ? -1 : 1));
 }
 
 /**
@@ -77,7 +96,9 @@ export function startHostKnowledgeResidents(input: {
   launch?: "service" | "manual";
   /** `cost` holds counts, scope names, and timings only; it carries no path or argument. */
   onCycle?: (root: string, result: unknown, cost: unknown) => void;
-  onFailure: (root: string, error: unknown) => void;
+  onFailure: (root: string, error: unknown, subject?: ResidentFailureSubject) => void;
+  /** Counts the cycles of every repository this process serves. */
+  activity?: ResidentActivity;
   scanMilliseconds?: number;
   activate?: (root: string) => Promise<LocalEventWriterActivation>;
   now?: () => Date;
@@ -138,70 +159,21 @@ export function startHostKnowledgeResidents(input: {
           now: () => new Date(),
         }),
       keepLocalBase: localBaseKeeper(storage.paths.repositoryRoot),
-      refreshHealth: () => prefetchResidentProjections(root),
+      refreshHealth: (movedAt) => prefetchResidentProjections(root, movedAt),
+      ...(input.activity === undefined ? {} : { activity: input.activity }),
       onCycle: (result, cost) => input.onCycle?.(root, result, cost),
-      onFailure: (error) => input.onFailure(root, error),
+      onFailure: (error, subject) => input.onFailure(root, error, subject),
     });
     residents.set(root, { storage, stop });
   };
 
-  const hold = (root: string, detail: string | null) => {
-    const current = held.get(root);
-    const attempts = (current?.attempts ?? 0) + 1;
-    // ADR-0602: a blocker with a local signal (the writer coordinate, the runtime pointer, the
-    // fleet registry, all watched) waits for it; one only another reader can clear (a Node on an
-    // earlier release) is retried with backoff from the activation retry bound.
-    const retryAt = activationRetryAt(detail, attempts, now().getTime());
-    if (current !== undefined) {
-      current.detail = detail;
-      current.retryAt = retryAt;
-      current.attempts = attempts;
-      return;
-    }
-    held.set(root, {
-      reason: "event_schema_outdated",
-      detail,
-      retryAt,
-      attempts,
-      stop: startKnowledgeResidentHold({
-        repositoryRoot: root,
-        workerId,
-        reason: "event_schema_outdated",
-        onFailure: (error) => input.onFailure(root, error),
-      }),
-    });
-  };
-
-  const openAdmitted = async (root: string): Promise<ProjectStorage | null> => {
-    const storage = await openProjectStorage(root);
-    if (knowledgeResidentHoldReason(storage.writableEventSchemaVersion) === null) return storage;
-    await storage.close();
-    return null;
-  };
-
-  /** Opens the checkout; returns an admitted storage, or null after recording a hold. */
-  const admit = async (root: string): Promise<ProjectStorage | null> => {
-    const previous = held.get(root);
-    // A blocker with a local signal is re-attempted on every rescan, which only a change starts.
-    if (
-      previous !== undefined &&
-      Number.isFinite(previous.retryAt) &&
-      now().getTime() < previous.retryAt
-    ) {
-      const coordinate = await inspectEventWriterCoordinate(root).catch(() => null);
-      if (knowledgeResidentHoldReason(coordinate?.coordinate.selectedEventSchemaVersion) !== null)
-        return null;
-    }
-    const admitted = await openAdmitted(root);
-    if (admitted !== null) return admitted;
-    const activation = await activate(root);
-    if (activation.status !== "held") {
-      const activated = await openAdmitted(root);
-      if (activated !== null) return activated;
-    }
-    hold(root, activation.status === "held" ? activation.code : null);
-    return null;
-  };
+  const admission = hostResidentAdmission({
+    held,
+    workerId,
+    activate,
+    now,
+    onFailure: input.onFailure,
+  });
 
   const release = async (root: string) => {
     const resident = residents.get(root);
@@ -236,36 +208,9 @@ export function startHostKnowledgeResidents(input: {
     for (const [root, provider] of candidates.wanted) {
       if (stopped || residents.has(root)) continue;
       scanProgress.repositoryRoot = root;
-      try {
-        const storage = await admit(root);
-        if (storage === null) continue;
-        await held.get(root)?.stop();
-        held.delete(root);
-        startResident(root, storage, provider);
-      } catch (error) {
-        input.onFailure(root, error);
-      }
+      await admission.serve(root, (storage) => startResident(root, storage, provider));
     }
-    observed = [
-      ...[...candidates.wanted.keys()].map((root): HostResidentRepository => {
-        const hold = held.get(root);
-        return hold === undefined
-          ? { repositoryRoot: root, state: "serving", reason: null, detail: null }
-          : { repositoryRoot: root, state: "held", reason: hold.reason, detail: hold.detail };
-      }),
-      ...candidates.nodeServed.map((root): HostResidentRepository => ({
-        repositoryRoot: root,
-        state: "node_served",
-        reason: null,
-        detail: null,
-      })),
-      ...candidates.notEnrolled.map((root): HostResidentRepository => ({
-        repositoryRoot: root,
-        state: "not_enrolled",
-        reason: null,
-        detail: null,
-      })),
-    ].sort((left, right) => (left.repositoryRoot < right.repositoryRoot ? -1 : 1));
+    observed = observedRepositories(candidates, held);
     scanProgress.completedAt = now().toISOString();
     scanProgress.repositoryRoot = null;
     await writeStatus();

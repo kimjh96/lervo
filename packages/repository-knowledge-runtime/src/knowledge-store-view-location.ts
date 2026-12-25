@@ -26,6 +26,12 @@ export interface KnowledgeStoreViewRegistration {
    * view did not start from.
    */
   baseProposals: Record<string, string>;
+  /**
+   * Bridge records the base rebound (ADR-0912). The view equals its base there, so harvest reads
+   * them besides the changed paths; otherwise the store would lack the record's proposal or keep
+   * a wrong one.
+   */
+  reboundRecords: string[];
 }
 
 export interface KnowledgeStoreViewLocation {
@@ -54,7 +60,11 @@ export async function readKnowledgeStoreViewRegistration(
     return value.schemaVersion === 1 &&
       value.checkoutRoot === location.checkoutRoot &&
       value.viewRoot === location.viewRoot
-      ? { ...value, baseProposals: value.baseProposals ?? {} }
+      ? {
+          ...value,
+          baseProposals: value.baseProposals ?? {},
+          reboundRecords: value.reboundRecords ?? [],
+        }
       : null;
   } catch {
     return null;
@@ -78,6 +88,13 @@ export async function knowledgeStoreViewOf(
   if (end !== real.length && real[end] !== sep) return null;
   const location = knowledgeStoreViewLocation(real.slice(0, index));
   return (await readKnowledgeStoreViewRegistration(location)) === null ? null : location;
+}
+
+/** The commit Lervo assembled for the view `root` lies in, or `null` for any other root. */
+export async function knowledgeStoreViewBaseOf(root: string): Promise<string | null> {
+  const location = await knowledgeStoreViewOf(root);
+  if (location === null) return null;
+  return (await readKnowledgeStoreViewRegistration(location))?.baseCommit ?? null;
 }
 
 export class KnowledgeStoreViewRootError extends Error {

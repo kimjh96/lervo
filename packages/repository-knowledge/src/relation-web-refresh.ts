@@ -1,8 +1,8 @@
-import { execFile } from "node:child_process";
 import { lstat, mkdir, readFile, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
+import { execFile } from "@lervo/bounded-process";
 import {
   defaultDecisionTaxonomy,
   LervoProjectError,
@@ -90,8 +90,11 @@ async function headRevision(root: string): Promise<string | null> {
   }
 }
 
-/** An uninitialized checkout has no tracked layout yet; an invalid one is a failure. */
-async function decisionTaxonomy(root: string): Promise<DecisionTaxonomy> {
+/**
+ * The layout the relation web classifies a checkout's documents with: an uninitialized checkout has
+ * no tracked layout yet; an invalid one is a failure.
+ */
+export async function relationWebTaxonomy(root: string): Promise<DecisionTaxonomy> {
   try {
     return await loadDecisionTaxonomy(root);
   } catch (error) {
@@ -101,9 +104,14 @@ async function decisionTaxonomy(root: string): Promise<DecisionTaxonomy> {
   }
 }
 
+/** The documents the relation web reads: Markdown outside Lervo's own `.lervo/` tree. */
+export function relationWebReadsDocument(path: string): boolean {
+  return /\.mdx?$/iu.test(path) && !path.startsWith(".lervo/");
+}
+
 async function readDocuments(root: string, files: readonly string[]) {
-  const taxonomy = await decisionTaxonomy(root);
-  const markdown = files.filter((path) => /\.mdx?$/iu.test(path) && !path.startsWith(".lervo/"));
+  const taxonomy = await relationWebTaxonomy(root);
+  const markdown = files.filter(relationWebReadsDocument);
   const documents = await Promise.all(
     markdown.map(async (path) => {
       const file = resolve(root, path);

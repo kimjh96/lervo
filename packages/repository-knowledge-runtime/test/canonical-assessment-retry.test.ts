@@ -118,3 +118,66 @@ it("keeps the original invalid assessment when the batch budget refuses the retr
   });
   expect(reviewKnowledgeJson).toHaveBeenCalledTimes(2);
 });
+
+it("settles a successor's unchanged workset with its predecessor's assessment and no call (ADR-0852)", async () => {
+  const { context, state } = await assessment();
+  provider([true]);
+  const first = await assessCanonicalBaseline(context, state, () => {});
+  const batch = first.input.stageData.canonicalBatch as {
+    batchId: string;
+    generatorAgentId: string;
+  };
+  const successor = {
+    ...state,
+    obligationId: "kconv_canonical_assessment_successor",
+    stageData: { carriedAssessment: batch },
+  };
+  const result = await assessCanonicalBaseline(context, successor, () => {});
+  expect(reviewKnowledgeJson).toHaveBeenCalledTimes(1);
+  expect(result).toMatchObject({ state: "current", nextStage: "canonical_review" });
+  const carried = result.input.stageData.canonicalBatch as typeof batch;
+  // The batch is the successor's own, and the reviewer stays independent of the first generator.
+  expect(carried.batchId).not.toBe(batch.batchId);
+  expect(carried.generatorAgentId).toBe(batch.generatorAgentId);
+  expect(result.input.stageData.carriedAssessment).toBeNull();
+});
+
+it("assesses again when the carried assessment judged other bytes or has review feedback to answer", async () => {
+  const { context, state, source } = await assessment();
+  provider([true, true, true]);
+  const first = await assessCanonicalBaseline(context, state, () => {});
+  const batch = first.input.stageData.canonicalBatch as {
+    sources: { contentHash: string }[];
+  };
+  const other = {
+    ...batch,
+    sources: batch.sources.map((item) => ({ ...item, contentHash: sha256("other bytes") })),
+  };
+  // pli_6076447b (Orin): an assessment made afresh uses neither carried value again.
+  const approval = { decision: "approve" };
+  const fresh = await assessCanonicalBaseline(
+    context,
+    { ...state, stageData: { carriedAssessment: other, carriedApproval: approval } },
+    () => {},
+  );
+  expect(reviewKnowledgeJson).toHaveBeenCalledTimes(2);
+  expect(fresh.input.stageData.carriedApproval).toBeNull();
+  const feedback = {
+    carriedAssessment: batch,
+    carriedApproval: approval,
+    canonicalReviewRetry: {
+      offset: 0,
+      count: 1,
+      rationale: "The disposition is still needs_review.",
+      sources: [{ path: SOURCE, contentHash: source.contentHash }],
+    },
+  };
+  const result = await assessCanonicalBaseline(
+    context,
+    { ...state, stageData: feedback },
+    () => {},
+  );
+  expect(reviewKnowledgeJson).toHaveBeenCalledTimes(3);
+  expect(result.input.stageData.carriedAssessment).toBeNull();
+  expect(result.input.stageData.carriedApproval).toBeNull();
+});

@@ -8,4 +8,4 @@ export {
   menuOrigin,
   menuPlacement,
 } from "./menu-place";
-export { useOpenerAway } from "./opener-away";
+export { useOpenerAway, useOpenerThere } from "./opener-away";

@@ -1,32 +1,28 @@
 // Closing a finished sub-conversation (ADR-0700, ADR-0703): what is checked before anything is
 // removed and once more right before each worktree goes, what is recorded of it, and where the
 // records of a removed conversation go. What cannot be checked is kept.
-import { rm, rmdir } from "node:fs/promises";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
-
+import { listAgents } from "@lervo/agent-workforce";
 import type { ConversationKeptReasonV1 } from "@lervo/application-contract";
-import { partyKey, sha256, type WorkAgent, type WorkLedger } from "@lervo/repository-knowledge";
+import { partyKey, type WorkAgent, type WorkLedger } from "@lervo/repository-knowledge";
 
 import { CommandFailure } from "./command-error-output.js";
 import {
   closedWorktreeFilesDirectory,
   conversationCleanupReportPath,
   forgetOpen,
-  recordClosing,
   recordKept,
-  recordNotClosed,
-  type RemovedWorktree,
 } from "./conversation-cleanup-report.js";
 import {
+  conversationOpenWork,
   conversationParties,
   conversationWorkFinished,
+  conversationWorkWentOn,
   moveWorkOf,
   readWork,
   retireParties,
 } from "./conversation-work.js";
-import { carryLervoFiles, LervoFilesNotCarried } from "./conversation-worktree-lervo-files.js";
 import {
-  type WorktreeCheck,
+  type UncommittedChanges,
   worktreeState,
   type WorktreeState,
 } from "./conversation-worktree-state.js";
@@ -36,133 +32,57 @@ import {
 } from "./hosted-conversation-profiles.js";
 import {
   hostedLaunchRecordsPath,
-  roomSessionRecords,
-  type HostedLaunchRecord,
+  type HostedPlace,
+  readHostedLaunchRecords,
 } from "./hosted-launch-records.js";
-import { runGit } from "./workspace-base-git.js";
+import { openConversationAbove, roomSessionRecords } from "./hosted-launch-conversations.js";
+import { type ReadSessionTranscript, sessionTranscript } from "./room-session-transcript.js";
+import { keepClosedWords } from "./work-closed-words.js";
+import { workWordsDirectory } from "./work-words-store.js";
 import { workstreamTitle } from "./workstream-title.js";
+import { closeWorktree, type WorktreeClosed, type WorktreeToClose } from "./worktree-closing.js";
 
 export interface KeptWorktree {
   readonly path: string;
   readonly title: string;
-  /** Whether the conversation closed and only this worktree was left. */
+  /** Whether only this worktree was left: its conversation closed, or its agent left it. */
   readonly closed: boolean;
+  /** Its agent left it, and no conversation closed. */
+  readonly agentLeft?: true;
   readonly reason: ConversationKeptReasonV1;
 }
 
 /** What removing a hosted workspace does for the work of its conversation. */
 export interface ConversationClosingEffects {
   /** Refuses with `conversation_not_finished` unless it is a sub-conversation whose work ended. */
-  assertFinished(root: string, launch: HostedLaunchRecord): Promise<void>;
-  /** What becomes of the worktree as it is now. */
-  state(worktree: string, check?: WorktreeCheck): Promise<WorktreeState>;
-  title(launch: HostedLaunchRecord, worktree: string | null): Promise<string>;
-  /** Lists why the conversation stays open, or that a worktree was left when it closed. */
-  kept(launch: HostedLaunchRecord, kept: KeptWorktree): Promise<void>;
-  /** Nothing keeps the conversation open any more: it closed, or it has work again. */
-  notOpen(launch: HostedLaunchRecord): Promise<void>;
+  assertFinished(root: string, launch: HostedPlace): Promise<void>;
+  /** What becomes of the worktree as it is now; `uncommitted` is `open` unless said otherwise. */
+  state(worktree: string, uncommitted?: UncommittedChanges): Promise<WorktreeState>;
+  title(launch: HostedPlace, worktree: string | null): Promise<string>;
   /**
-   * Records what brings the worktree back, before it is removed, and keeps its commit in Git for as
-   * long, with `commits` only its reflog reaches; then carries Lervo's own files at `carry` out of
-   * it. Refuses when that cannot be done: `conversation_not_recorded`, or `lervo_files_not_carried`
-   * with everything put back.
+   * Keeps what was said on each open record of the conversation, before anything is removed: no
+   * transcript of its sessions can be read once their worktrees are gone. Refuses with
+   * `conversation_not_recorded` when the words cannot be written.
+   */
+  keepWords(root: string, launch: HostedPlace, title: string): Promise<void>;
+  /** Lists why the conversation stays open, or that a worktree was left when it closed. */
+  kept(launch: HostedPlace, kept: KeptWorktree): Promise<void>;
+  /** Nothing keeps the conversation open any more: it closed, or it has work again. */
+  notOpen(launch: HostedPlace): Promise<void>;
+  /**
+   * Closes a worktree by `remove`, with what brings it back recorded before it goes. Refuses with
+   * `conversation_not_recorded`, `worktree_closing`, or `worktree_files_not_carried`.
    */
   closing(
-    launch: HostedLaunchRecord,
-    closing: {
-      root: string;
-      title: string;
-      worktree: string;
-      carry: readonly string[];
-      commits: readonly string[];
-    },
-  ): Promise<{ undo(): Promise<void> }>;
-  /** Hands the removed conversation's records on, and forgets that it was kept. */
-  leave(root: string, workspaceId: string): Promise<void>;
-}
-
-/** The branch the worktree has checked out, or null on a detached `HEAD`. */
-const branchOf = (worktree: string) =>
-  runGit(worktree, ["symbolic-ref", "--quiet", "--short", "HEAD"]).catch(() => null);
-
-/**
- * What brings the worktree back: its commit held by a ref of its own, each commit only its reflog
- * reaches held by a ref beside it, and where Lervo's own files of it go when there are any.
- */
-async function keepInGit(
-  root: string,
-  {
-    workspaceId,
-    worktree,
-    commits,
-  }: { workspaceId: string; worktree: string; commits: readonly string[] },
-  files: string | undefined,
-): Promise<RemovedWorktree> {
-  const head = await runGit(worktree, ["rev-parse", "HEAD"]);
-  const name = sha256(worktree).slice("sha256:".length, "sha256:".length + 16);
-  const headRef = `refs/lervo/closed/${workspaceId}/${name}`;
-  const commitRefs = commits.map((_, index) => `${headRef}-reflog-${index + 1}`);
-  const updates = [
-    [headRef, head],
-    ...commits.map((commit, index) => [commitRefs[index]!, commit]),
-  ];
-  const written: string[] = [];
-  try {
-    for (const [ref, commit] of updates) {
-      await runGit(root, ["update-ref", ref!, commit!]);
-      written.push(ref!);
-    }
-  } catch (error) {
-    // Every ref is written, or none.
-    for (const ref of written) await runGit(root, ["update-ref", "-d", ref]).catch(() => undefined);
-    throw error;
-  }
-  // An earlier close of the same worktree may have kept more.
-  const listed = await runGit(root, [
-    "for-each-ref",
-    "--format=%(refname)",
-    `${headRef}-reflog-*`,
-  ]).catch(() => "");
-  for (const ref of listed.split("\n").filter((line) => line !== ""))
-    if (!commitRefs.includes(ref))
-      await runGit(root, ["update-ref", "-d", ref]).catch(() => undefined);
-  return {
-    repositoryRoot: root,
-    path: worktree,
-    branch: await branchOf(worktree),
-    head,
-    headRef,
-    ...(commitRefs.length === 0 ? {} : { commitRefs }),
-    ...(files === undefined ? {} : { lervoFiles: resolve(files, workspaceId, name) }),
-  };
-}
-
-/** Lets go of the refs that kept a removed worktree's commits. */
-async function forgetRefs({ repositoryRoot, headRef, commitRefs = [] }: RemovedWorktree) {
-  for (const ref of [headRef, ...commitRefs])
-    await runGit(repositoryRoot, ["update-ref", "-d", ref]).catch(() => undefined);
-}
-
-/**
- * Deletes Lervo's files carried out of a removed worktree, only from where a close puts them,
- * `<files>/<workspace>/<worktree>`, whatever the report says.
- */
-async function forgetFiles(files: string, { lervoFiles }: RemovedWorktree): Promise<void> {
-  if (lervoFiles === undefined) return;
-  const parts = relative(files, lervoFiles).split(sep);
-  if (isAbsolute(lervoFiles) === false || parts.length !== 2) return;
-  if (parts.some((part) => part === "" || part === "." || part === "..")) return;
-  await rm(lervoFiles, { recursive: true, force: true }).catch(() => undefined);
-  // The conversation's directory goes with its last worktree, and only when nothing is in it.
-  await rmdir(dirname(lervoFiles)).catch(() => undefined);
-}
-
-/** Lets go of what brought removed worktrees back: their refs, and Lervo's files of them. */
-async function forgetClosed(files: string, worktrees: readonly RemovedWorktree[]): Promise<void> {
-  for (const worktree of worktrees) {
-    await forgetRefs(worktree);
-    await forgetFiles(files, worktree);
-  }
+    launch: HostedPlace,
+    closing: WorktreeToClose,
+    remove: () => Promise<void>,
+  ): Promise<WorktreeClosed>;
+  /**
+   * Hands the removed conversation's records on, and forgets that it was kept. Those of a `finished`
+   * one, which its owner did not remove, go on in the conversation above (ADR-0879).
+   */
+  leave(root: string, launch: HostedPlace, finished: boolean): Promise<void>;
 }
 
 /** Everyone of the conversation, with its lead, as its sessions and the records name them. */
@@ -189,6 +109,7 @@ async function partiesOf(ledger: WorkLedger, path: string, workspaceId: string) 
 
 export function conversationClosingEffects(
   environment: NodeJS.ProcessEnv = process.env,
+  transcript: ReadSessionTranscript = sessionTranscript,
 ): ConversationClosingEffects {
   const records = hostedLaunchRecordsPath(environment);
   const report = conversationCleanupReportPath(environment);
@@ -204,7 +125,11 @@ export function conversationClosingEffects(
       const ledger = await readWork(root).catch(() =>
         refuse("Lervo could not read the work records, so it closes nothing."),
       );
-      if (!conversationWorkFinished(ledger, workspaceId))
+      const above = openConversationAbove(await readHostedLaunchRecords(records), launch);
+      if (conversationWorkFinished(ledger, workspaceId, above)) return;
+      const sessions = await roomSessionRecords(records, workspaceId);
+      const agentIds = sessions.flatMap(({ agentId }) => (agentId === undefined ? [] : [agentId]));
+      if (!conversationWorkWentOn(ledger, workspaceId, agentIds))
         refuse("The conversation has open work, or never had any recorded.");
     },
     state: worktreeState,
@@ -215,6 +140,22 @@ export function conversationClosingEffects(
         (worktree === null ? null : await workstreamTitle(worktree).catch(() => null)) ??
         launch.branch
       );
+    },
+    async keepWords(root, { workspaceId }, title) {
+      const ledger = await readWork(root);
+      await keepClosedWords(ledger, conversationOpenWork(ledger, workspaceId), {
+        title,
+        launches: await readHostedLaunchRecords(records),
+        team: await listAgents(root).catch(() => []),
+        transcript,
+        directory: workWordsDirectory(environment),
+      }).catch(() => {
+        throw new CommandFailure(
+          "conversation_not_recorded",
+          "Lervo cannot keep what was said on the conversation's open work, so it closes nothing.",
+          { workspaceId },
+        );
+      });
     },
     async kept(launch, kept) {
       const { workspaceId, projectId } = launch;
@@ -227,65 +168,18 @@ export function conversationClosingEffects(
         );
     },
     notOpen: (launch) => forgetOpen(report, launch.workspaceId),
-    async closing(launch, { root, title, worktree, carry, commits }) {
-      const { workspaceId, projectId } = launch;
-      const kept = carry.length > 0 ? files : undefined;
-      const removed = await keepInGit(root, { workspaceId, worktree, commits }, kept);
-      const { written, dropped } = await recordClosing(
-        report,
-        { workspaceId, projectId, title },
-        removed,
-        new Date(),
-      );
-      if (written === "unreadable") {
-        await forgetClosed(files, [removed]);
-        throw new CommandFailure(
-          "conversation_not_recorded",
-          "Lervo cannot record what it closes, so it closes nothing.",
-          { workspaceId },
-        );
-      }
-      // A record past its days may name what this close just made, when it closes the same worktree.
-      await forgetClosed(
-        files,
-        dropped.filter((entry) => entry.headRef !== removed.headRef),
-      );
-      const forget = async () => {
-        await recordNotClosed(report, workspaceId, worktree);
-        await forgetClosed(files, [removed]);
-      };
-      const { lervoFiles } = removed;
-      const carried =
-        lervoFiles === undefined
-          ? null
-          : await carryLervoFiles(worktree, carry, lervoFiles).catch(async (error: unknown) => {
-              const broughtBack = error instanceof LervoFilesNotCarried && error.broughtBack;
-              if (broughtBack) await forget();
-              else {
-                // The worktree stays, so nothing says it went. A file that did not go back stays
-                // where it went, and nothing deletes it.
-                await recordNotClosed(report, workspaceId, worktree);
-                await forgetRefs(removed);
-              }
-              throw new CommandFailure(
-                "lervo_files_not_carried",
-                "Lervo could not move its own files out of the worktree, so it left the worktree.",
-                { workspaceId, path: worktree, ...(broughtBack ? {} : { kept: lervoFiles }) },
-              );
-            });
-      return {
-        async undo() {
-          await carried?.bringBack();
-          await forget();
-        },
-      };
-    },
-    async leave(root, workspaceId) {
+    closing: (launch, closing, remove) => closeWorktree({ report, files }, launch, closing, remove),
+    async leave(root, launch, finished) {
+      const { workspaceId } = launch;
       // Whoever removed it, nothing keeps it open any more.
       await forgetOpen(report, workspaceId).catch(() => undefined);
       const sessions = await partiesOf(await readWork(root), records, workspaceId);
       if (sessions.length === 0) return;
-      const move = () => moveWorkOf(root, (ledger) => retireParties(ledger, sessions), new Date());
+      const above = finished
+        ? openConversationAbove(await readHostedLaunchRecords(records), launch)
+        : null;
+      const move = () =>
+        moveWorkOf(root, (ledger) => retireParties(ledger, sessions, above), new Date());
       // Once more when another process held the store.
       await move().catch(move);
     },

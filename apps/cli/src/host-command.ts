@@ -33,6 +33,12 @@ import { hostUpgradeLayout, type HostUpgradeLayout } from "./host-upgrade-layout
 import { installedCliProbes } from "./host-link-activation.js";
 import { retainNodeRuntimes } from "./node-runtime-retention.js";
 import { hostInstallConsumers } from "./host-install-consumers.js";
+import {
+  hostLedgerFoldPorts,
+  KEEP_LEDGER_FOLD_ACTION,
+  keepHostLedgerFolds,
+  runKeepLedgerFoldCommand,
+} from "./host-ledger-folds.js";
 import { readHostProcessTable } from "./host-process-observation.js";
 import { rollbackActivation } from "./host-upgrade-rollback.js";
 import type { CliIo } from "./types.js";
@@ -50,6 +56,7 @@ export interface HostCommandOverrides {
   platform?: NodeJS.Platform;
   installer?: HostUpgradeDependencies["installer"];
   probes?: HostUpgradeDependencies["probes"];
+  keepLedgerFolds?: HostUpgradeDependencies["keepLedgerFolds"];
   pathEnvironment?: string;
   now?: () => Date;
   newActivationId?: () => string;
@@ -141,6 +148,8 @@ function upgradeDependencies(
     layout,
     installer: overrides.installer ?? pnpmInstaller,
     probes: overrides.probes ?? installedCliProbes,
+    keepLedgerFolds:
+      overrides.keepLedgerFolds ?? keepHostLedgerFolds(hostLedgerFoldPorts(process.env)),
     now: overrides.now ?? (() => new Date()),
     newActivationId: overrides.newActivationId ?? newHostActivationId,
     readCliPointer: () => readCurrentCliInstall(overrides.homeDirectory, platform),
@@ -225,6 +234,7 @@ export async function runHostCommand(
   overrides: HostCommandOverrides = {},
 ): Promise<number> {
   if (args[0] === "check-slots") return runCheckSlotCommand(args.slice(1), io);
+  if (args[0] === KEEP_LEDGER_FOLD_ACTION) return runKeepLedgerFoldCommand(args.slice(1), io);
   const json = args.includes("--json");
   try {
     if (args[0] !== "upgrade") invalid(`Usage:\n${hostUsage}`);

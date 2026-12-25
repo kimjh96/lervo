@@ -4,30 +4,47 @@
 // focus leaving the card, and deleting the `@`. Until 2026-12-09 the list kept only the menu's
 // class after the menu's motion moved to the overlay glass, so no closing animation ran, its end
 // never came, and a closed list stayed on screen for good.
-/* global document, Element -- handed to the page */
+/* global document, Element, getComputedStyle, MutationObserver -- handed to the page */
 import assert from "node:assert/strict";
+
+import { goneOnceSettled } from "./page-settle.mjs";
 
 const LIST = "#mention-suggestions";
 const FIELD = "textarea";
-/** Longer than the closing and the overlay's fallback, so a list that stays has stayed. */
-const GONE_MS = 1500;
-/** Longer than a list takes to start rising once it shows. */
-const RISE_MS = 500;
 
-/** Records each animation that starts on the list, by name, from before the list opens. */
+/**
+ * Records the animation the list's style gives it, by name, when the list joins the page and when
+ * its closing is marked, from before the list opens. The style names the motion the list takes;
+ * whether a frame starts it before the overlay's fallback ends the closing is the runner's load:
+ * on a CI runner the fallback once took the list off the page before any frame started its
+ * closing, and a scene that waited for that start failed a list that closed on the glass
+ * (1 of 69 ADE layout jobs, pli_8c845518).
+ */
 const keepListAnimations = (page) =>
   page.evaluate((selector) => {
-    const listening = globalThis.__listAnimations !== undefined;
+    const watching = globalThis.__listAnimations !== undefined;
     globalThis.__listAnimations = [];
-    if (listening) return;
-    document.addEventListener(
-      "animationstart",
-      (event) => {
-        if (event.target instanceof Element && event.target.matches(selector))
-          globalThis.__listAnimations.push(event.animationName);
-      },
-      true,
-    );
+    if (watching) return;
+    const read = (list) => globalThis.__listAnimations.push(getComputedStyle(list).animationName);
+    new MutationObserver((changes) => {
+      for (const change of changes) {
+        if (change.type === "attributes") {
+          if (change.target.matches(selector) && change.target.hasAttribute("data-closing"))
+            read(change.target);
+          continue;
+        }
+        for (const node of change.addedNodes) {
+          if (!(node instanceof Element)) continue;
+          const list = node.matches(selector) ? node : node.querySelector(selector);
+          if (list !== null) read(list);
+        }
+      }
+    }).observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["data-closing"],
+    });
   }, LIST);
 
 const listAnimations = (page) => page.evaluate(() => globalThis.__listAnimations);
@@ -40,25 +57,17 @@ async function opened(page) {
   await page.click(FIELD);
   await page.keyboard.type("@");
   await page.waitForSelector(LIST, { state: "visible", timeout: 2000 });
-  // Closed before its first frame, the list would never start to rise; `closed` judges whether
-  // it did, so a list without the glass still fails there on what a person sees.
-  await page
-    .waitForFunction(() => globalThis.__listAnimations.includes("lervo-glass-open"), undefined, {
-      timeout: RISE_MS,
-    })
-    .catch(() => undefined);
 }
 
 /**
- * Asserts the list left the page, and that it rose and sank on the overlay glass as every menu
- * does, so its own closing ended it rather than the overlay's fallback alone.
+ * Asserts the list left the page, and that its style gave it the overlay's rise when it
+ * showed and its sink when its closing was marked, as every menu's does: a list with only
+ * the menu's style takes no closing motion, and its closing never ends on its own.
  */
 async function closed(page, how) {
-  await page
-    .waitForSelector(LIST, { state: "detached", timeout: GONE_MS })
-    .catch(() => assert.fail(`the list stayed after ${how}`));
+  await goneOnceSettled(page, LIST, how);
   const names = await listAnimations(page);
-  for (const motion of ["lervo-glass-open", "lervo-glass-close"])
+  for (const motion of ["lervo-lift-open", "lervo-lift-close"])
     assert.ok(names.includes(motion), `no ${motion} around ${how}: ${JSON.stringify(names)}`);
 }
 

@@ -4,7 +4,8 @@
 // core's memory so a compacted or new session sees what was asked and answered, not only that it
 // happened. Private host state beside the launch records, never the repository or the ledger,
 // which holds no words (ADR-0700).
-import { readdir, rm, stat } from "node:fs/promises";
+import { rmSync, statSync } from "node:fs";
+import { readdir, stat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 import type { WorkCause } from "@lervo/repository-knowledge";
@@ -17,7 +18,7 @@ import type { PersistWords } from "./work-room-words.js";
 export const KEPT_EXCHANGES = 8;
 /** The most characters of one exchange's words. */
 export const EXCHANGE_CHARACTERS = 8_000;
-/** A record's words that no exchange touched for this long are removed. */
+/** A record's words that no exchange touched for this long are removed when the core starts. */
 const WORDS_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 /** The most bytes a record's file holds: what `readWorkWords` reads, and what a write keeps to. */
 export const WORDS_FILE_BYTES = 128 * 1024;
@@ -39,6 +40,17 @@ export interface WorkExchange {
    * move that answered, which its asker reads with the record at once.
    */
   readonly answer?: true;
+  /**
+   * The words of `ask --question` for this record (pli_eb6c143a): the question itself, kept with
+   * the move that asked, which the asked agent reads with the record at once.
+   */
+  readonly question?: true;
+  /**
+   * The conversation the words were written in, when it closed and its open work went on above
+   * (ADR-0879): its title, and the branch its agent worked on. The words are then the only copy
+   * Lervo reads, since a session's transcript cannot be read once its worktree is gone.
+   */
+  readonly closed?: { readonly title: string; readonly branch: string };
 }
 
 export function workWordsDirectory(environment: NodeJS.ProcessEnv = process.env): string {
@@ -63,12 +75,13 @@ function exchangesOf(value: unknown): WorkExchange[] {
   );
 }
 
-/** The same exchange kept again: one agent, one revision, and a reason, an answer, or a turn's words. */
+/** The same exchange kept again: one agent, one revision, and a reason, an answer, a question, or a turn's words. */
 const sameExchange = (one: WorkExchange, other: WorkExchange): boolean =>
   one.revision === other.revision &&
   one.by.agentId === other.by.agentId &&
   one.reason === other.reason &&
-  one.answer === other.answer;
+  one.answer === other.answer &&
+  one.question === other.question;
 
 /** A record's file as it is written, the one form whose size a write measures. */
 export function wordsFile(itemId: string, exchanges: readonly WorkExchange[]): string {
@@ -87,9 +100,25 @@ export async function readWorkWords(
 }
 
 /**
+ * Drops the oldest exchange that may leave. The newest question may still be open, and its reader
+ * has these words only, so it stays with the exchange just kept. False when nothing may leave.
+ */
+function dropOldest(exchanges: WorkExchange[]): boolean {
+  const question = exchanges.findLastIndex((exchange) => exchange.question === true);
+  const oldest = exchanges.findIndex(
+    (_, index) => index !== question && index < exchanges.length - 1,
+  );
+  if (oldest === -1) return false;
+  exchanges.splice(oldest, 1);
+  return true;
+}
+
+/**
  * Keeps one exchange's words with each of these records. The same agent's words at the same
- * revision are kept once, and a verdict's reason beside them; only the newest `KEPT_EXCHANGES` stay, and records no exchange touched
- * for 30 days are removed.
+ * revision are kept once, and a verdict's reason beside them; only the newest `KEPT_EXCHANGES` stay,
+ * the newest question among them.
+ * A turn's end waits for this, so it reads and writes these records' files only, never the folder:
+ * old ones leave by `removeOldWorkWords`.
  */
 export async function keepWorkWords(
   itemIds: Iterable<string>,
@@ -104,25 +133,44 @@ export async function keepWorkWords(
       (earlier) => !sameExchange(earlier, next),
     );
     const text = [...next.text].slice(0, EXCHANGE_CHARACTERS).join("");
-    const exchanges = [...kept, { ...next, text }].slice(-KEPT_EXCHANGES);
+    const exchanges = [...kept, { ...next, text }];
+    while (exchanges.length > KEPT_EXCHANGES && dropOldest(exchanges));
     // Long Korean words take three bytes a character: the oldest leave until the file fits what a
     // read accepts, so a full file never reads as empty and loses every exchange (Bora, #1237).
     // The bytes measured are the bytes written.
     let content = wordsFile(itemId, exchanges);
-    while (exchanges.length > 1 && Buffer.byteLength(content) > WORDS_FILE_BYTES) {
-      exchanges.shift();
+    while (Buffer.byteLength(content) > WORDS_FILE_BYTES && dropOldest(exchanges))
       content = wordsFile(itemId, exchanges);
-    }
     await writePrivateTextFile(path, content);
   }
-  const now = Date.now();
-  for (const name of await readdir(directory).catch(() => [] as string[])) {
+}
+
+/**
+ * Removes the words of the records no exchange touched for 30 days, and answers how many. It looks
+ * at every file, so nothing that someone waits for runs it (pli_8dca1c5b): with 7,917 files, each
+ * looked at in a turn of a busy event loop, a turn's end took up to 41 seconds.
+ */
+export async function removeOldWorkWords(
+  now: number,
+  directory: string = workWordsDirectory(),
+): Promise<number> {
+  const names = await readdir(directory).catch((error: NodeJS.ErrnoException) => {
+    // No turn has kept any words on this host yet.
+    if (error.code === "ENOENT") return [];
+    throw error;
+  });
+  const old = (found: { readonly mtimeMs: number } | undefined) =>
+    found !== undefined && now - found.mtimeMs > WORDS_RETENTION_MS;
+  let removed = 0;
+  for (const name of names) {
     const path = resolve(directory, name);
-    const modified = await stat(path)
-      .then((found) => found.mtimeMs)
-      .catch(() => now);
-    if (now - modified > WORDS_RETENTION_MS) await rm(path, { force: true });
+    if (!old(await stat(path).catch(() => undefined))) continue;
+    // A turn's end may have kept new words since: looked at again and removed with nothing between.
+    if (!old(statSync(path, { throwIfNoEntry: false }))) continue;
+    rmSync(path, { force: true });
+    removed += 1;
   }
+  return removed;
 }
 
 /** The room's `PersistWords`: each record's revision, last change, and when it changed. */

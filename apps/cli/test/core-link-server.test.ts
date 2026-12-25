@@ -1,6 +1,6 @@
 import {
-  advertisedCoreRequestNames,
-  applicationCommandNames,
+  ADVERTISED_NAMES_FIRST_BOUND,
+  advertisedNames,
   applicationResultSchemas,
   coreLinkProtocolDocument,
 } from "@lervo/session-host-contract";
@@ -49,6 +49,10 @@ const started: WorkspaceStartResult = {
 /** Each `recordTurnUsage` call: the session and the models it carried. */
 const recordedUsage: [string, (string | null)[]][] = [];
 const elioSession = "3f1e2d3c-4b5a-4c6d-8e9f-0a1b2c3d4e5f";
+/** The sessions other session hosts claim, as each `core.open` named them. */
+const openedClaims: (readonly string[] | undefined)[] = [];
+/** The workspace whose session reached its bound, so opening it starts a new one (ADR-0821). */
+const rotatedWorkspace = "wsp_fedcba9876543210fedcba98";
 
 function handlers(release?: Promise<void>): CoreLinkHandlers {
   return {
@@ -58,8 +62,23 @@ function handlers(release?: Promise<void>): CoreLinkHandlers {
         throw new CommandFailure("workspace_start_failed", "failed", { stage: "workstream" });
       return started;
     },
-    async openWorkspace() {
-      throw new CommandFailure("workspace_not_found", "missing");
+    async openWorkspace(workspaceId, _mode, carried, claimedSessionDigests) {
+      openedClaims.push(claimedSessionDigests);
+      if (workspaceId !== rotatedWorkspace)
+        throw new CommandFailure("workspace_not_found", "missing");
+      const opened = {
+        schemaVersion: 1 as const,
+        status: "opened" as const,
+        workspaceId,
+        sessionId: "9d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a",
+        provider: "claude",
+        resumed: false,
+        transcript: false,
+        launch: { ...started.launch, initialInput: null },
+        hostedEvents: "recorded" as const,
+      };
+      // Only a session host that carries the conversation gets a session that continues another.
+      return carried ? { ...opened, continues: started.sessionId } : opened;
     },
     async joinRoom(arguments_) {
       if (arguments_.agentId !== "agt_arin")
@@ -97,14 +116,16 @@ function handlers(release?: Promise<void>): CoreLinkHandlers {
     listRepositories: async () => ({ repositories: [{ projectId: "prj_1", name: "app" }] }),
     listProviders: () => listHostedProviders({ PATH: "" }),
     createDecoder: createHostedStreamDecoder,
-    async readTranscript(workspaceId, offset) {
+    async readTranscript(workspaceId, { offset, after }) {
       if (workspaceId !== started.workspaceId)
         throw new CommandFailure("workspace_not_found", "missing");
+      if (after === "gone") return { items: [], complete: true, afterLost: true };
       return {
         items: [
           { content: { kind: "user_message", text: "Fix the build." }, createdAtMs: 1000 + offset },
         ],
         complete: true,
+        resume: { after: `${after ?? ""}+1`, settled: 1 },
       };
     },
     async retireWorkspace(workspaceId) {
@@ -112,11 +133,19 @@ function handlers(release?: Promise<void>): CoreLinkHandlers {
         throw new CommandFailure("workspace_has_changes", "changed");
       return { workspaceId, worktree: "removed", branch: "deleted" };
     },
+    async leftWorktrees(workspaceId) {
+      if (workspaceId !== started.workspaceId)
+        throw new CommandFailure("workspace_not_found", "missing");
+      return { workspaceId, leftWorktrees: [{ workspaceId, path: "/old/fix" }] };
+    },
     async restoreWorkspace(workspaceId) {
       if (workspaceId !== "wsp_retired")
         throw new CommandFailure("git_failed", "failed", { stage: "changes" });
       return { ...started, restoredFrom: workspaceId };
     },
+    recordOutgrownCommand: async (sessionId, command) => ({
+      status: sessionId === started.sessionId && command.ended ? "recorded" : "unknown_session",
+    }),
     recordSessionExit: async (sessionId, exitCode) => ({
       status: sessionId === started.sessionId && exitCode === null ? "recorded" : "unknown_session",
     }),
@@ -183,6 +212,43 @@ describe("the core-link server", () => {
       id: 3,
       code: "workspace_not_found",
     });
+    expect(written.find((response) => response.id === 1)!.launch as object).not.toHaveProperty(
+      "continues",
+    );
+  });
+
+  it("hands core.open the sessions other session hosts claim, and refuses names of another form", async () => {
+    openedClaims.length = 0;
+    const open = { kind: "core.open", workspaceId: rotatedWorkspace };
+    const claimedSessionDigests = ["0f".repeat(32)];
+    await serve([
+      { ...open, id: 1, claimedSessionDigests },
+      { ...open, id: 2 },
+    ]);
+    expect(openedClaims).toEqual([claimedSessionDigests, undefined]);
+    const { end } = await serve([{ ...open, id: 3, claimedSessionDigests: [started.sessionId] }]);
+    expect(end).not.toBe("input_closed");
+    expect(openedClaims).toHaveLength(2);
+  });
+
+  it("names the session a rotated session continues in core.open's launch", async () => {
+    const { written } = await serve([
+      { kind: "core.open", id: 1, workspaceId: rotatedWorkspace, carriesContinues: true },
+      { kind: "core.open", id: 2, workspaceId: rotatedWorkspace },
+    ]);
+    // A session host that does not say it carries the conversation is never given one.
+    expect(written.find((response) => response.id === 2)!.launch as object).not.toHaveProperty(
+      "continues",
+    );
+    expect(written.find((response) => response.id === 1)).toMatchObject({
+      kind: "core.result",
+      launch: {
+        sessionId: "9d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a",
+        workspaceId: rotatedWorkspace,
+        transcript: false,
+        continues: started.sessionId,
+      },
+    });
   });
 
   it("answers workspace.retire with the result and passes on its failure", async () => {
@@ -219,6 +285,31 @@ describe("the core-link server", () => {
       code: "workspace_has_changes",
     });
     expect(written.find((response) => response.id === 3)).toMatchObject({
+      kind: "core.failed",
+      code: "workspace_not_found",
+    });
+  });
+
+  it("answers workspace.left with the folders a removal left", async () => {
+    const command = (id: number, workspaceId: string) => ({
+      kind: "core.command",
+      id,
+      command: "workspace.left",
+      arguments: { workspaceId },
+    });
+    const { written } = await serve([command(1, started.workspaceId), command(2, "../x")]);
+    const answered = written.find((response) => response.id === 1);
+    expect(answered).toEqual({
+      kind: "core.result",
+      id: 1,
+      result: {
+        workspaceId: started.workspaceId,
+        leftWorktrees: [{ workspaceId: started.workspaceId, path: "/old/fix" }],
+      },
+    });
+    const valid = validResult("workspace.left");
+    expect(valid(answered?.result), JSON.stringify(valid.errors)).toBe(true);
+    expect(written.find((response) => response.id === 2)).toMatchObject({
       kind: "core.failed",
       code: "workspace_not_found",
     });
@@ -336,16 +427,18 @@ describe("the core-link server", () => {
         id: 1,
         result: { repositories: [{ projectId: "prj_1", name: "app" }] },
       },
-      // The workspace list names every command this core answers.
+      // The workspace list names every command past the base ones this core answers.
       {
         kind: "core.result",
         id: 2,
         result: {
           workspaces: [],
-          commands: [...applicationCommandNames, ...advertisedCoreRequestNames],
+          commands: [...advertisedNames],
         },
       },
     ]);
+    // More would leave the conversation list of an installed session host without an answer.
+    expect(advertisedNames.length).toBeLessThanOrEqual(ADVERTISED_NAMES_FIRST_BOUND);
     const providers = written[2]?.result as { providers: { provider: string }[] };
     expect(providers.providers.map((entry) => entry.provider)).toEqual(["claude", "codex"]);
     for (const [command, response] of [
@@ -358,6 +451,49 @@ describe("the core-link server", () => {
     }
   });
 
+  it("answers what only a person can solve in the project it was asked about", async () => {
+    const asked: unknown[] = [];
+    const written: Record<string, unknown>[] = [];
+    const found = {
+      items: [
+        {
+          id: "git_index_lock_stale:1",
+          code: "git_index_lock_stale",
+          path: "/work/app/.git/index.lock",
+          name: null,
+          command: null,
+          reason: null,
+        },
+      ],
+      unread: ["session_block_unsupported"],
+    };
+    const read = { kind: "core.command", command: "attention.read", arguments: { projectId: "p" } };
+    await new CoreLinkServer(
+      {
+        ...handlers(),
+        async readAttention(arguments_) {
+          asked.push(arguments_);
+          if (asked.length > 1) throw new CommandFailure("repository_not_registered", "missing");
+          return found;
+        },
+      },
+      (line) => written.push(JSON.parse(line) as Record<string, unknown>),
+    ).serve(
+      input([
+        { ...read, id: 1 },
+        { ...read, id: 2 },
+      ]),
+    );
+    expect(asked).toEqual([{ projectId: "p" }, { projectId: "p" }]);
+    expect(written).toContainEqual({ kind: "core.result", id: 1, result: found });
+    const valid = validResult("attention.read");
+    expect(valid(found), JSON.stringify(valid.errors)).toBe(true);
+    // A read that fails is told as failed, never as nothing to solve.
+    expect(written).toContainEqual(
+      expect.objectContaining({ kind: "core.failed", id: 2, code: "repository_not_registered" }),
+    );
+  });
+
   it("answers the session host's exit report", async () => {
     const { written } = await serve([
       { kind: "session.exited", id: 1, sessionId: started.sessionId, exitCode: null },
@@ -366,6 +502,27 @@ describe("the core-link server", () => {
     expect(written[0]).toEqual({ kind: "core.result", id: 1, result: { status: "recorded" } });
     // A malformed report ends the link like any malformed line.
     expect(written).toHaveLength(1);
+  });
+
+  it("answers the session host's report of a command it ended, and advertises that it takes it", async () => {
+    const report = {
+      kind: "session.command_outgrew",
+      sessionId: started.sessionId,
+      program: "Python",
+      bytes: 13_000_000_000,
+      limitBytes: 12_884_901_888,
+      ended: true,
+    };
+    const { written } = await serve([
+      { kind: "core.command", id: 1, command: "workspace.list", arguments: {} },
+      { ...report, id: 2 },
+      { ...report, id: 3, ended: "yes" },
+    ]);
+    const listed = written[0] as { result: { commands: string[] } };
+    expect(listed.result.commands).toContain("session.command_outgrew");
+    expect(written[1]).toEqual({ kind: "core.result", id: 2, result: { status: "recorded" } });
+    // A malformed report ends the link like any malformed line.
+    expect(written).toHaveLength(2);
   });
 
   it("takes the decoder of the run that ended in the exit report, and advertises that it does", async () => {
@@ -405,6 +562,26 @@ describe("the core-link server", () => {
       request: { subtype: "interrupt" },
     });
     expect(written[2]).toEqual({ kind: "decoder.decoded", id: 3, events: [] });
+  });
+
+  it("opens a decoder inside a running turn when the session host moved it there", async () => {
+    // pli_394cf43f: the session host leaves a replaced core at a line boundary inside a turn.
+    const { written } = await serve([
+      { kind: "core.command", id: 1, command: "workspace.list", arguments: {} },
+      { kind: "decoder.open", id: 2, decoderId: "dec_1", provider: "claude", inTurn: true },
+      { kind: "decoder.interrupt", id: 3, decoderId: "dec_1" },
+      { kind: "decoder.open", id: 4, decoderId: "dec_2", provider: "claude" },
+      { kind: "decoder.interrupt", id: 5, decoderId: "dec_2" },
+    ]);
+    const listed = written[0] as { result: { commands: string[] } };
+    expect(listed.result.commands).toContain("decoder.in_turn");
+    // The moved turn stops on the current core; a decoder opened between turns has none to stop.
+    const stop = written.find((response) => response.id === 3) as { input: string };
+    expect(JSON.parse(Buffer.from(stop.input, "base64").toString())).toMatchObject({
+      type: "control_request",
+      request: { subtype: "interrupt" },
+    });
+    expect(written.find((response) => response.id === 5)).toMatchObject({ input: "" });
   });
 
   it("carries what a turn does only to a session host that asked, apart from events", async () => {
@@ -751,6 +928,27 @@ describe("the core-link server", () => {
       kind: "core.failed",
       code: "workspace_not_found",
     });
+  });
+
+  it("gives a page's mark only to a session host that asked, and reads after one it sends (ADR-0824)", async () => {
+    const read = { kind: "transcript.read", workspaceId: started.workspaceId, offset: 0, limit: 9 };
+    const { written } = await serve([
+      { ...read, id: 1, resume: true, after: "A" },
+      { ...read, id: 2, resume: true, after: "gone" },
+      { ...read, id: 3, after: "A" },
+    ]);
+    expect(written.find((response) => response.id === 1)).toMatchObject({
+      complete: true,
+      resume: { after: "A+1", settled: 1 },
+    });
+    expect(written.find((response) => response.id === 2)).toEqual({
+      kind: "transcript.page",
+      id: 2,
+      items: [],
+      complete: true,
+      afterLost: true,
+    });
+    expect(written.find((response) => response.id === 3)).not.toHaveProperty("resume");
   });
 
   it("annotates decoded items and transcript pages before the session host receives them", async () => {

@@ -12,6 +12,7 @@ import {
   unregisterRepository,
 } from "@lervo/repository-registry";
 
+import { knowledgeContinuityText } from "./knowledge-continuity-onboarding-text.js";
 import { onboardKnowledgeContinuity } from "./knowledge-continuity-onboarding.js";
 import { formatNodeFleetStatus } from "./node-fleet-status-format.js";
 import type { CliIo } from "./types.js";
@@ -283,7 +284,7 @@ export async function runRepositoryCommand(args: string[], io: CliIo): Promise<n
       io.stdout(
         parsed.values.json
           ? `${JSON.stringify({ ...result, knowledgeContinuity }, null, 2)}\n`
-          : `Repository ${result.registration.projectId}: ${result.change}\n  ${result.registration.name}\n  ${result.registration.repositoryRoot}\n${knowledgeContinuity === null ? "" : `  knowledge continuity: delegation ${knowledgeContinuity.delegation} · owner-host ${knowledgeContinuity.ownerHost}\n`}`,
+          : `Repository ${result.registration.projectId}: ${result.change}\n  ${result.registration.name}\n  ${result.registration.repositoryRoot}\n${knowledgeContinuityText(knowledgeContinuity)}`,
       );
       return 0;
     }

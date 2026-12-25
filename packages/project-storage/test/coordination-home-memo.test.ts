@@ -318,23 +318,21 @@ describe("remembered coordination homes", () => {
     },
   );
 
-  it.skipIf(process.platform === "win32")("always asks Git for a linked worktree", async () => {
-    const root = await gitRepository();
-    await execute("git", ["-C", root, "config", "user.email", "lervo-test@example.invalid"]);
-    await execute("git", ["-C", root, "config", "user.name", "Lervo Test"]);
-    await execute("git", ["-C", root, "add", "."]);
-    await execute("git", ["-C", root, "commit", "-m", "fixture"]);
-    const sibling = await temporaryDirectory();
-    await rm(sibling, { recursive: true });
-    await execute("git", ["-C", root, "worktree", "add", "--detach", sibling, "HEAD"]);
-    const home = await resolveRepositoryCoordinationHome(sibling);
-    await expect(resolveRepositoryCoordinationHome(sibling, { readOnly: true })).resolves.toEqual(
-      home,
-    );
-    await withoutGit(() =>
-      expect(resolveRepositoryCoordinationHome(sibling, { readOnly: true })).rejects.toMatchObject({
-        code: "coordination_home_invalid",
-      }),
-    );
-  });
+  it.skipIf(process.platform === "win32")(
+    "reuses a linked worktree's coordinates while its inputs are unchanged",
+    async () => {
+      const root = await gitRepository();
+      await execute("git", ["-C", root, "config", "user.email", "lervo-test@example.invalid"]);
+      await execute("git", ["-C", root, "config", "user.name", "Lervo Test"]);
+      await execute("git", ["-C", root, "add", "."]);
+      await execute("git", ["-C", root, "commit", "-m", "fixture"]);
+      const sibling = await temporaryDirectory();
+      await rm(sibling, { recursive: true });
+      await execute("git", ["-C", root, "worktree", "add", "--detach", sibling, "HEAD"]);
+      const home = await resolveRepositoryCoordinationHome(sibling);
+      await reusesCoordinates(sibling, home);
+      await writeFile(resolve(sibling, ".git"), await readFile(resolve(sibling, ".git")));
+      await asksGit(sibling);
+    },
+  );
 });

@@ -6,7 +6,10 @@
  * arrives marked stale with the current state beside it. Pure: callers read the store and the
  * anchors' states.
  */
+import { KNOWLEDGE_EVENT_ITEM_LIMIT } from "@lervo/schemas";
+
 import { type AgentMemoryEntry } from "./agent-memory-entry.js";
+import { isJudgedLesson, judgedFirst } from "./agent-memory-judged.js";
 import { agentMemoryUnmergedLines } from "./agent-memory-unmerged.js";
 import {
   agentMemoryMark,
@@ -119,15 +122,19 @@ export function selectAgentMemoryAtStart(input: {
   /** The files the session's work touches, such as its worktree's changes against `main`. */
   relevantPaths?: readonly string[];
 }): AgentMemorySelection {
-  const awake = input.entries.filter(
-    (stored) => !dormant(stored.entry) && !fromWorkRecordFields(stored.entry),
-  );
-  if (awake.length === 0) return EMPTY;
   const relevant = input.relevantPaths ?? [];
   const touches = (stored: DeliverableAgentMemory) =>
     stored.entry.scope.paths.some((glob) =>
       relevant.some((path) => knowledgeGlobMatch(glob, path) !== null),
     );
+  // A lesson from a judgment is for its files: a start that touches none leaves it for the edit that does.
+  const awake = input.entries.filter(
+    (stored) =>
+      !dormant(stored.entry) &&
+      !fromWorkRecordFields(stored.entry) &&
+      (!isJudgedLesson(stored.entry) || touches(stored)),
+  );
+  if (awake.length === 0) return EMPTY;
   // A commitment that waits on nothing first, a waiting one next, then entries on the files the
   // session's work touches, then this conversation's, then the newest. An entry canon holds back
   // comes first, so its agent supersedes it.
@@ -165,8 +172,16 @@ function handedOver(stored: DeliverableAgentMemory, delivered: Readonly<Record<s
   return delivered[stored.itemId]?.startsWith("subject:") === true;
 }
 
+/**
+ * Chooses from `candidates` in their order. Only the first `KNOWLEDGE_EVENT_ITEM_LIMIT` are
+ * selected, so the delivery's record names each selected, loaded, and omitted entry within the
+ * contract; this delivery names none of the rest. At session start they are the lowest ranked,
+ * so no start names them while the ranking holds, and the start share holds far fewer subject
+ * lines than the limit. A read, action, or prompt chooses only from the entries it matches, so one
+ * of them can still bring such an entry's text (pli_dcd2902f).
+ */
 function textSelection(
-  chosen: readonly DeliverableAgentMemory[],
+  candidates: readonly DeliverableAgentMemory[],
   states: ReadonlyMap<string, AgentMemoryAnchorView>,
   characterLimit: number,
   delivered: Readonly<Record<string, string>>,
@@ -176,6 +191,7 @@ function textSelection(
   },
 ): AgentMemorySelection {
   const header = options.header;
+  const chosen = candidates.slice(0, KNOWLEDGE_EVENT_ITEM_LIMIT);
   if (chosen.length === 0) return EMPTY;
   const blocks: string[] = [];
   const loaded: AgentMemoryLoad[] = [];
@@ -229,7 +245,10 @@ function textSelection(
   };
 }
 
-/** Before a read or action: the text of entries whose scope matches, once per session. */
+/**
+ * Before a read or action: the text of entries whose scope matches, once per session. What a review
+ * sent back on these files comes first, since the room is short and that is what repeats (ADR-0885).
+ */
 export function selectAgentMemoryForAction(input: {
   entries: readonly DeliverableAgentMemory[];
   states: ReadonlyMap<string, AgentMemoryAnchorView>;
@@ -243,7 +262,7 @@ export function selectAgentMemoryForAction(input: {
       input.delivered[stored.itemId] !== stored.contentHash &&
       scopeMatches(stored.entry, input.trigger),
   );
-  return textSelection(chosen, input.states, input.characterLimit, input.delivered);
+  return textSelection(judgedFirst(chosen), input.states, input.characterLimit, input.delivered);
 }
 
 /** Whether the prompt names `anchor`: the same pull request, a prefix of its plan item, its tag. */

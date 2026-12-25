@@ -1,20 +1,13 @@
 import { createRequire } from "node:module";
-import selected from "../../../packages/schemas/dist/generated/selected-validators.js";
-
-/** Loading changes at the artifact boundary; generated validator functions remain canonical. */
-export function createRuntimeValidatorMap(selectedValidators, loadFull) {
-  let complete;
-  return new Proxy(Object.freeze(selectedValidators), {
-    get(target, name) {
-      if (Object.hasOwn(target, name)) return target[name];
-      complete ??= loadFull();
-      return complete[name];
-    },
-  });
-}
+import names from "../../../packages/schemas/dist/generated/validator-names.js";
+import {
+  createRuntimeValidatorMap,
+  runtimeValidatorExtension,
+  runtimeValidatorModule,
+} from "./runtime-validator-loading.mjs";
 
 const require = createRequire(import.meta.url);
 export default createRuntimeValidatorMap(
-  selected,
-  () => require("./repository-runtime-validators.cjs").default,
+  names,
+  (name) => require(`./${runtimeValidatorModule(name)}${runtimeValidatorExtension}`).default,
 );

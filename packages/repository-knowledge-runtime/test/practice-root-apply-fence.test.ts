@@ -7,7 +7,7 @@ import { sha256 } from "@lervo/repository-knowledge";
 
 import { retirePracticeSkill } from "../src/practice-retirement.js";
 import type { PracticeState } from "../src/practice-state.js";
-import { fixture } from "./fixture.js";
+import { checkoutFixture } from "./fixture.js";
 
 const plan = vi.hoisted(() => ({ edit: null as (() => void) | null, applied: 0 }));
 
@@ -53,7 +53,7 @@ vi.mock("@lervo/repository-knowledge", async (load) => {
   };
 });
 
-const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
+const fixtures: Awaited<ReturnType<typeof checkoutFixture>>[] = [];
 afterEach(async () => {
   plan.edit = null;
   plan.applied = 0;
@@ -64,7 +64,7 @@ afterEach(async () => {
 });
 
 it("refuses the root retirement when another writer edits after the earlier fences", async () => {
-  const f = await fixture(true);
+  const f = await checkoutFixture(true);
   fixtures.push(f);
   const path = ".agents/skills/unused/SKILL.md";
   const content = "---\nname: unused\n---\n# Unused\n";

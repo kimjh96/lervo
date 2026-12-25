@@ -1,12 +1,20 @@
-import { pathWithinConvergenceRoots } from "./delegation.js";
-import { convergenceManagedKnowledgePath } from "./managed-knowledge-scope.js";
+import { replacesOnlyLervoBytes, type PlannedWrites } from "@lervo/repository-knowledge";
 
-type LifecycleOperations = {
+import { pathWithinConvergenceRoots } from "./delegation.js";
+import {
+  convergenceManagedKnowledgePath,
+  rebuildableKnowledgePath,
+} from "./managed-knowledge-scope.js";
+
+export type LifecycleOperations = {
   operations: ReadonlyArray<{
     path: string;
     action: string;
     destinationPath?: string;
     ownership?: string;
+    replacesLervoBytes?: true;
+    expectedCurrentHash?: string;
+    desiredHash?: string;
   }>;
 };
 
@@ -24,6 +32,33 @@ export function lifecycleChangedPaths(plan: LifecycleOperations): string[] {
   ].sort();
 }
 
+/** What the plan leaves at every path `lifecycleChangedPaths` names. */
+export function lifecyclePlannedWrites(plan: LifecycleOperations): PlannedWrites {
+  const writes = new Map<string, string | null>(
+    lifecycleChangedPaths(plan).map((path) => [path, null]),
+  );
+  for (const { path, action, destinationPath, ...operation } of plan.operations) {
+    if (action === "unchanged" || action === "delete") continue;
+    // A moved file keeps its bytes, unless the move also rewrites them.
+    const written = action === "move" ? operation.expectedCurrentHash : operation.desiredHash;
+    if (written === undefined) throw new Error(`The plan does not say what it writes to ${path}.`);
+    writes.set(destinationPath ?? path, written);
+  }
+  return writes;
+}
+
+/**
+ * Whether Lervo can rebuild everything the plan changes: each change creates a rebuildable output,
+ * or replaces or deletes one whose bytes the plan knows as Lervo's own (ADR-0933).
+ */
+export function changesOnlyRebuildableBytes(plan: LifecycleOperations): boolean {
+  return plan.operations
+    .filter((operation) => operation.action !== "unchanged")
+    .every(
+      (operation) => rebuildableKnowledgePath(operation.path) && replacesOnlyLervoBytes(operation),
+    );
+}
+
 /** The exact plan is atomic: every path it changes outside the given roots, destinations included. */
 export function missingLifecyclePaths(
   plan: LifecycleOperations,
@@ -36,6 +71,24 @@ export function missingConvergencePaths(paths: string[], roots: readonly string[
   return paths.filter(
     (path) =>
       !convergenceManagedKnowledgePath(path) && !pathWithinConvergenceRoots(path, [...roots]),
+  );
+}
+
+/**
+ * ADR-0927: whether every file the plan changes is Lervo's own generated one, in the managed roots
+ * or under the publication root the policy names. That root may hold a person's documents too, so
+ * whose file each operation writes allows the plan, and the folder itself grants nothing.
+ */
+export function writesOnlyGeneratedPublication(
+  plan: LifecycleOperations,
+  publicationRoot: string,
+): boolean {
+  const folder = publicationRoot === "." ? "" : `${publicationRoot}/`;
+  return plan.operations.every(
+    ({ path, action, ownership }) =>
+      action === "unchanged" ||
+      (ownership === "lervo_generated" &&
+        (convergenceManagedKnowledgePath(path) || path.startsWith(folder))),
   );
 }
 

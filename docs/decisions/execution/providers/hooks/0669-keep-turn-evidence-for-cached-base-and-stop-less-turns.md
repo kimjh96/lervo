@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-29
 Amends: [ADR-0645](0645-answer-an-unserved-prompt-from-the-cached-base.md) ("What such a turn does not record" and its consequences for turn evidence)
+Amended by: [ADR-0862](../../grounding/0862-find-changed-code-no-canon-names-and-have-its-author-name-it.md) (settling a turn without a Stop also runs the governance check)
 Related: [ADR-0650](../../../distribution/0650-raise-the-event-writer-target-to-schema-16-after-its-readers.md), [context, reference, and turn evidence](../../../../specifications/execution/events-and-privacy/terminal-observations/context-reference-and-turn-evidence.md), [event envelope compatibility](../../../../specifications/execution/events-and-privacy/event-envelope-compatibility.md)
 
 ## Context

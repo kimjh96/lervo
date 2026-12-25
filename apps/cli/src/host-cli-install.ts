@@ -1,4 +1,3 @@
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   lstat,
@@ -12,6 +11,8 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { resolve } from "node:path";
+
+import { execFile } from "@lervo/bounded-process";
 
 import { CommandFailure } from "./command-error-output.js";
 import { closureOverrides, compareInstalledClosure } from "./host-cli-dependencies.js";

@@ -3,9 +3,10 @@ import { contentHash } from "./filesystem.js";
 import { readSmallEntry } from "./small-entry.js";
 import {
   defaultEventWriterCoordinate,
+  failUnreadEventWriterCoordinate,
   readValidatedEventWriterCoordinate,
 } from "./event-writer-coordinate-contract.js";
-import { EventWriterActivationError, failEventWriterActivation } from "./event-writer-errors.js";
+import { EventWriterActivationError } from "./event-writer-errors.js";
 import { maximumEventWriterCoordinateBytes } from "./event-writer-activation-transaction-io.js";
 
 export async function readEventWriterCoordinateFile(
@@ -40,11 +41,7 @@ export async function readEventWriterCoordinateFile(
       { cause: error },
     );
   }
-  if (value === null)
-    failEventWriterActivation(
-      "event_writer_coordinate_invalid",
-      "The event writer coordinate does not satisfy its versioned contract.",
-    );
+  if (value === null) failUnreadEventWriterCoordinate(JSON.parse(entry.content), projectId);
   return {
     coordinate: readValidatedEventWriterCoordinate(value, projectId),
     contentHash: contentHash(entry.content),

@@ -22,12 +22,17 @@ import { readDeliverableKnowledgeRules } from "../src/knowledge-store-reads.js";
 
 // ADR-0693 "Against canon": a verdict whose hold could not be written settles nothing.
 vi.mock("../src/instruction-capture-assessment.js", () => ({ runGovernedCaptureCall: vi.fn() }));
+/** Which write of a check the store refuses: the one that sets a hold, or the one that ends it. */
+const refusing = vi.hoisted(() => ({ write: "hold" as "hold" | "release" }));
 vi.mock("../src/agent-memory-store.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/agent-memory-store.js")>();
   return {
     ...actual,
     recordAgentMemory: vi.fn(async (...args: Parameters<typeof actual.recordAgentMemory>) => {
-      if ((args[1].entry.heldAgainstCanon ?? null) !== null)
+      const { heldAgainstCanon } = args[1].entry;
+      if (
+        refusing.write === "hold" ? (heldAgainstCanon ?? null) !== null : heldAgainstCanon === null
+      )
         throw new actual.AgentMemoryError("agent_memory_invalid", "refused for the test");
       return actual.recordAgentMemory(...args);
     }),
@@ -124,5 +129,44 @@ describe("a hold the store refuses (ADR-0693)", () => {
     );
     expect(holds).toHaveLength(1);
     await expect(write.results[holds[0]!]!.value).rejects.toBeInstanceOf(AgentMemoryError);
+  });
+
+  it("keeps an entry unsettled while its release is refused", async () => {
+    refusing.write = "release";
+    const storage = await project();
+    const root = storage.paths.repositoryRoot;
+    await recordAgentMemory(storage, {
+      entry: decision,
+      checkEvidence: async () => ({ verdict: "verified" }),
+    });
+    const check = (verdict: string, ruleIds: string[]) => {
+      vi.mocked(runGovernedCaptureCall).mockResolvedValue({
+        status: "assessed",
+        provider: "claude",
+        value: { schemaVersion: 1, verdict, ruleIds },
+        usage: null,
+      } as never);
+      const context = {
+        storage,
+        provider: "claude" as const,
+        signal: new AbortController().signal,
+        liveWorkPending: async () => false,
+        now: () => new Date("2026-12-01T12:00:00.000Z"),
+      };
+      return checkAgentMemoryAgainstCanon(context, storage);
+    };
+    expect(await check("contradicts", [ruleId])).toMatchObject({ held: 1, failed: 0 });
+    await writeFile(
+      resolve(root, `docs/instructions/generated/${ruleId}.md`),
+      "# Merge pull requests\n\nAny merge method will do.\n",
+    );
+    expect(await check("consistent", [])).toMatchObject({ released: 0, failed: 1 });
+    const entries = (await readAgentMemory(storage, null)).entries;
+    expect(entries[0]?.entry.heldAgainstCanon?.ruleIds).toEqual([ruleId]);
+    const { ruleSetDigest } = await readDeliverableKnowledgeRules(storage, root);
+    // It agreed with every rule in force, yet it is still held: that is no finished check.
+    expect([...(await agentMemoryCanonUnchecked(root, entries, ruleSetDigest)).values()]).toEqual([
+      "check_failed",
+    ]);
   });
 });

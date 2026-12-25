@@ -99,6 +99,12 @@ it(
   async () => {
     const f = await fixture(true);
     fixtures.push(f);
+    // ADR-0871: a document only waiting for normalization is not assessed, so a changed one is.
+    const specification = resolve(f.root, "docs/specs/runtime.md");
+    await writeFile(
+      specification,
+      `${await readFile(specification, "utf8")}\nThe runtime keeps background work bounded.\n`,
+    );
     await writeFile(resolve(f.root, ".env"), "PRIVATE_TEST_SECRET=never-pass-to-provider\n");
     execFileSync("git", ["-C", f.root, "add", "-f", ".env"]);
     const result = await runAutonomousKnowledgeWorker({

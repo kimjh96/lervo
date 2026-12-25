@@ -25,6 +25,7 @@ import {
   type HostCliProbes,
 } from "./host-link-activation.js";
 import type { InspectInstallConsumers } from "./host-install-consumers.js";
+import type { HostLedgerFoldReport, KeepHostLedgerFolds } from "./host-ledger-folds.js";
 import { sharedProcessTable, type ReadProcessTable } from "./host-process-observation.js";
 import { retainHostInstalls } from "./host-release-retention.js";
 import {
@@ -41,6 +42,8 @@ export interface HostUpgradeDependencies {
   layout: HostUpgradeLayout;
   installer: HostCliInstaller;
   probes: HostCliProbes;
+  /** ADR-0950: keeps each repository's work ledger fold with the release about to run. */
+  keepLedgerFolds: KeepHostLedgerFolds;
   now: () => Date;
   newActivationId: () => string;
   /** The install root ADR-0488's `current` pointer names, which pruning must keep. */
@@ -74,6 +77,8 @@ type HostUpgradeOutcome = { reconciledActivations: string[] } & (
       reusedInstall: boolean;
       /** The release directories install retention removed; `retention.installs` says more. */
       pruned: string[];
+      /** ADR-0950: the folds the core starts from; a skipped one says why. */
+      ledgerFolds: HostLedgerFoldReport;
     }
 );
 
@@ -263,6 +268,8 @@ async function activateRelease(
       downloadDirectory,
     },
   };
+  // Before the switch: the core restarts on the new release as soon as the links name it.
+  const ledgerFolds = await dependencies.keepLedgerFolds(install.packageRoot);
   const expected = new RegExp(`^lervo ${release.version.replaceAll(".", "\\.")}$`, "u");
   const journal = await activateLinks(layout, dependencies.probes, record, expected);
   const installs = await installRetention(dependencies, noPins, snapshot);
@@ -272,6 +279,7 @@ async function activateRelease(
       activation: journal.find((entry) => entry.activationId === record.activationId) ?? record,
       reusedInstall: install.reused,
       pruned: installs.removed,
+      ledgerFolds,
       reconciledActivations,
     },
     installs,

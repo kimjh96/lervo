@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { checkAgentMemoryAgainstCanon } from "../src/agent-memory-canon.js";
 import { runAgentMemoryCycle } from "../src/agent-memory-cycle.js";
+import { keepPushedHeads } from "../src/agent-memory-pushed-heads.js";
 import { settleTurnEffects } from "../src/agent-memory-effects.js";
 import { enqueueAgentMemoryTurn, listAgentMemoryTurns } from "../src/agent-memory-queue.js";
 import { readAgentMemory, recordAgentMemory } from "../src/agent-memory-store.js";
@@ -235,6 +236,81 @@ describe("agent memory upkeep in the resident (ADR-0693, ADR-0701)", () => {
     expect(backfillSubjectOrigins).toHaveBeenCalledTimes(3);
     // The failure was kept as the origins step, and the backfill that finished removed it.
     expect(await readAgentMemoryStepFailures(storage.paths.repositoryRoot)).toEqual([]);
+  });
+
+  it("counts what the check against canon did, and is idle while it only waits (ADR-0951)", async () => {
+    const { storage } = await project();
+    const cycle = () => runAgentMemoryCycle(context(storage), { openStore: openStore(storage) });
+    const counts = { checked: 0, held: 0, released: 0, failed: 0, calls: 0, due: 5 };
+    const canon = { ...counts, ended: "deferred" as const };
+    vi.mocked(checkAgentMemoryAgainstCanon).mockResolvedValueOnce(canon);
+    expect(await cycle()).toEqual({ status: "idle" });
+    vi.mocked(checkAgentMemoryAgainstCanon).mockResolvedValueOnce({
+      ...canon,
+      calls: 2,
+      ended: "upgrade_waiting",
+    });
+    expect(await cycle()).toMatchObject({
+      status: "completed",
+      canonCalls: 2,
+      dueAgainstCanon: 5,
+      canonEnded: "upgrade_waiting",
+    });
+    // An entry can settle without a call, and one that fails is not lost with the cycle.
+    const settled = { ...canon, checked: 2, held: 1, released: 1, failed: 3 };
+    vi.mocked(checkAgentMemoryAgainstCanon).mockResolvedValueOnce(settled);
+    expect(await cycle()).toMatchObject({
+      status: "completed",
+      canonCalls: 0,
+      checkedAgainstCanon: 2,
+      heldAgainstCanon: 1,
+      releasedByCanon: 1,
+      failedAgainstCanon: 3,
+    });
+  });
+
+  it("keeps a pushed commit's failed check, and says when the checks cannot be read (ADR-0896)", async () => {
+    const { root, storage, after } = await project();
+    const agent = { agentId, workspaceId: `wsp_${"b".repeat(24)}` };
+    // A day old: read as it is, whatever its branch did since.
+    const at = new Date(now.getTime() - 25 * 3_600_000);
+    await keepPushedHeads(root, {
+      agent,
+      heads: [{ commit: after, ref: "refs/heads/work" }],
+      at,
+    });
+    const checks = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("forge unreadable"))
+      .mockResolvedValueOnce([
+        {
+          id: "1",
+          group: "1",
+          name: "Test",
+          report: false,
+          outcome: "failed",
+          startedAt: at.toISOString(),
+          completedAt: at.toISOString(),
+        },
+      ]);
+    const forge = { checks, reason: async () => "parser.ts:1 is wrong" };
+    const cycle = (time: Date) =>
+      runAgentMemoryCycle(
+        { ...context(storage), now: () => time },
+        { openStore: openStore(storage), forge },
+      );
+    expect(await cycle(now)).toEqual({ status: "idle" });
+    expect(await readAgentMemoryStepFailures(root)).toEqual([
+      expect.objectContaining({
+        step: "failed_checks",
+        code: expect.stringContaining("forge unreadable") as string,
+      }),
+    ]);
+    expect(await cycle(new Date(now.getTime() + 2 * 3_600_000))).toMatchObject({ failedChecks: 1 });
+    expect(await readAgentMemoryStepFailures(root)).toEqual([]);
+    expect(JSON.stringify((await readAgentMemory(storage, agentId)).entries)).toContain(
+      "parser.ts:1 is wrong",
+    );
   });
 
   it("keeps a rise that throws where it is seen, and clears it once a rise runs", async () => {

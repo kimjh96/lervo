@@ -8,10 +8,12 @@ import {
   inspectKnowledgeResidentHealth,
   readConvergenceContinuityState,
   readConvergenceOwnerFence,
+  reobserveConvergence,
 } from "@lervo/repository-knowledge-runtime";
 import { inspectOperatingAttention } from "./operating-attention-inspection.js";
 import { readHealthEventHistoryIncrementally } from "./repository-health-events.js";
-import { readHealthAppearance } from "./repository-health-appearance.js";
+import { recordUnshownStops, unshownEndedStops } from "./knowledge-stop-unshown-attention.js";
+import { observeHealthFreshnessSource } from "./repository-health-freshness-source.js";
 import { healthLayoutPlan } from "./repository-health-layout.js";
 import { projectLearnedNotice } from "./learned-notice-projection.js";
 import { refreshLinkWeb } from "./link-web-projection.js";
@@ -36,7 +38,6 @@ import {
   publishRepositoryHealth,
 } from "./repository-health-publication.js";
 import { captureTerminalRepositorySnapshot } from "./terminal-repository-snapshot.js";
-import { observeRepositoryHead } from "./workstream-repository-head.js";
 import { unknownRepositoryHealth } from "./repository-health-reader.js";
 
 async function state<T>(root: string, path: string): Promise<T | null> {
@@ -52,11 +53,26 @@ async function state<T>(root: string, path: string): Promise<T | null> {
   }
 }
 
+/** What one prefetch captured, and the step after publication that failed, if one did. */
+export interface RepositoryHealthPrefetch {
+  /** The repository revision the prefetch captured, so a caller reuses that one walk. */
+  readonly revision: string;
+  /**
+   * The record of unshown stops when it could not be written (ADR-0852 decision 7). The steps
+   * after it ran anyway; the caller reports it once its own steps are under way. Null otherwise.
+   */
+  readonly failure: Error | null;
+}
+
 /**
- * Called only by detached prefetch or after a resident cycle. No provider, lint or mutation
- * authority. Returns the repository revision it captured, so a caller reuses that one walk.
+ * Called only by a running resident, also while a cycle runs. The call proves that the process
+ * turns, not that the cycle moves, so `movedAt` says when it last did; without it, convergence keeps
+ * the age of the last full cycle's record. No provider, lint or mutation authority.
  */
-export async function prefetchRepositoryHealth(root: string): Promise<string> {
+export async function prefetchRepositoryHealth(
+  root: string,
+  movedAt: Date | null = null,
+): Promise<RepositoryHealthPrefetch> {
   const generation = await beginRepositoryHealthProjection(root);
   const now = new Date();
   const snapshot = await captureTerminalRepositorySnapshot(root);
@@ -66,12 +82,13 @@ export async function prefetchRepositoryHealth(root: string): Promise<string> {
       unknownRepositoryHealth(snapshot.revision, now, "event_store_missing"),
       generation,
     );
-    return snapshot.revision;
+    return { revision: snapshot.revision, failure: null };
   }
   const storage = await openReadOnlyProjectStorage(root);
+  let failure: Error | null = null;
   try {
+    const freshnessSource = await observeHealthFreshnessSource(root, now);
     const [
-      head,
       resident,
       maintenance,
       continuity,
@@ -81,19 +98,15 @@ export async function prefetchRepositoryHealth(root: string): Promise<string> {
       capture,
       attention,
       layout,
-      appearance,
       findReplay,
       governance,
       linkWeb,
       nodeHealth,
       lifecycle,
     ] = await Promise.all([
-      observeRepositoryHead(root, now),
       inspectKnowledgeResidentHealth(root, now).catch(() => null),
-      state<NonNullable<HealthProjectionSources["maintenance"]>>(
-        root,
-        ".lervo/state/knowledge/maintenance-observation.json",
-      ),
+      // The last cycle's record alone expires while the resident waits for other repositories.
+      reobserveConvergence(storage, movedAt, now).catch(() => null),
       readConvergenceContinuityState(root).catch(() => null),
       readConvergenceOwnerFence(root)
         .then((fence) =>
@@ -106,9 +119,9 @@ export async function prefetchRepositoryHealth(root: string): Promise<string> {
               },
         )
         .catch(() => null),
-      readRecordedDocumentStalenessReport(root).catch(() => null),
+      readRecordedDocumentStalenessReport(freshnessSource.root).catch(() => null),
       state<NonNullable<HealthProjectionSources["freshnessCycle"]>>(
-        root,
+        freshnessSource.root,
         ".lervo/state/knowledge/freshness-cycle.json",
       ),
       state<{ lastCycleAt: string | null }>(
@@ -117,7 +130,6 @@ export async function prefetchRepositoryHealth(root: string): Promise<string> {
       ),
       inspectOperatingAttention({ repositoryRoot: root, observedAt: now, cachedSourcesOnly: true }),
       healthLayoutPlan({ root, revision: snapshot.revision, now }),
-      readHealthAppearance(root),
       readFindReplaySummary(root),
       readTurnGovernance(root).then((state) => turnGovernanceSummary(state, now)),
       // ADR-0551: rebuilt here only when tracked Markdown changed; a failure leaves it unknown.
@@ -128,7 +140,7 @@ export async function prefetchRepositoryHealth(root: string): Promise<string> {
         ".lervo/state/node-runtime-health.json",
       ),
       // ADR-0562: health reads the recorded shadow lifecycle and never evaluates it.
-      readRecordedDocumentLifecycleSummary(root).catch(() => null),
+      readRecordedDocumentLifecycleSummary(freshnessSource.root).catch(() => null),
     ]);
     let history: HealthProjectionSources["history"] = null;
     try {
@@ -139,7 +151,8 @@ export async function prefetchRepositoryHealth(root: string): Promise<string> {
     const projection = projectRepositoryHealth({
       now,
       repositoryRevision: snapshot.revision,
-      headRevision: head?.commit ?? null,
+      freshnessSource,
+      headRevision: freshnessSource.head,
       resident,
       maintenance,
       continuity,
@@ -151,7 +164,6 @@ export async function prefetchRepositoryHealth(root: string): Promise<string> {
       attention,
       layout,
       history,
-      appearance,
       findReplay,
       governance,
       linkWeb,
@@ -160,6 +172,14 @@ export async function prefetchRepositoryHealth(root: string): Promise<string> {
     // ADR-0601: the label is the revision captured before any read, so a racing repository edit
     // leaves a projection whose label readers already see as an earlier revision, never current.
     await publishRepositoryHealth(root, projection, generation);
+    // ADR-0852 decision 7: an ended stop no turn was told of waits to be shown once. Recorded after
+    // health is published, and its failure is returned rather than thrown, so a record it cannot
+    // write neither hides health nor stops the steps after it; the caller reports it.
+    if (history !== null)
+      failure = await recordUnshownStops(root, unshownEndedStops(history, now), now).then(
+        () => null,
+        (error: unknown) => (error instanceof Error ? error : new Error(String(error))),
+      );
     // ADR-0549: the learned notice is prepared here, off the prompt path. Failure loses one notice.
     await refreshLearnedNotice(root, now).catch(() => undefined);
     // ADR-0550: a weekly provider-free replay keeps the Find evaluation current.
@@ -167,7 +187,7 @@ export async function prefetchRepositoryHealth(root: string): Promise<string> {
   } finally {
     await storage.close();
   }
-  return snapshot.revision;
+  return { revision: snapshot.revision, failure };
 }
 
 async function refreshLearnedNotice(root: string, now: Date): Promise<void> {

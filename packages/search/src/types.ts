@@ -20,6 +20,12 @@ export interface SearchSourceInput extends SearchSourceReference {
   title?: string;
   labels: readonly string[];
   text: string;
+  /**
+   * A caller's digest of this source's path, title, labels, and text: equal keys promise equal
+   * values. A preparation that already validated and hashed a source under its key can recall the
+   * result instead of reading the text again. It never enters the corpus digest.
+   */
+  projectionKey?: string;
 }
 
 export interface SearchHit {

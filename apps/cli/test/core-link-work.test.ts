@@ -32,18 +32,23 @@ async function serve(
     readonly events: HostedDecodedEvent[];
     readonly ends?: HostedTurnEnd[];
     readonly background?: { kind: string }[] | null;
+    /** Where the provider took up work; a decoder without any reports none. */
+    readonly uptakes?: number[];
   }[] = [],
   notices = false,
   /** Settles when the owner's words are kept. */
   kept: Promise<void> | null = null,
-  /** The owner's words cannot be kept for a rule. */
-  wordsFail = false,
+  /** The owner's words cannot be kept for a rule; an error is what keeping them throws. */
+  wordsFail: boolean | Error = false,
   /** Settles when a turn's end is written to the records. */
   recorded: Promise<void> | null = null,
   /** What the server wrote, as it writes it. */
   written: Record<string, unknown>[] = [],
 ) {
   const did: string[] = [];
+  /** The uptakes each output was passed on with. */
+  const tookUp: (readonly number[] | null)[] = [];
+  const logged: string[] = [];
   const kept_: object[] = [];
   const settled: object[] = [];
   const left = [...outputs];
@@ -59,6 +64,9 @@ async function serve(
     },
     takeTurnEnds: () => now?.ends ?? [],
     takeBackground: () => now?.background ?? null,
+    ...(outputs.some(({ uptakes }) => uptakes !== undefined)
+      ? { takeUptakes: () => now?.uptakes ?? [] }
+      : {}),
     answer: () => ({ input: new Uint8Array([1]), events: [] }),
     takeReplies: () => new Uint8Array(),
     interrupt: () => {
@@ -72,12 +80,16 @@ async function serve(
       did.push(`sent ${sessionId} ${deliveryId ?? "-"} ${owner ? "owner" : "agent"}`);
       return owner ? kept : null;
     },
+    placeOf: () => ({ given: [], ahead: 0, aheadBy: {} }),
     output: async (
       sessionId: string,
       _events: unknown,
       ends: HostedTurnEnd[],
       tasks: number | null,
+      _answers: readonly string[],
+      uptakes: readonly number[] | null,
     ) => {
+      tookUp.push(uptakes);
       did.push(`output ${sessionId} ${ends.map(({ kind }) => kind).join(",")} ${tasks ?? "-"}`);
       if (ends.length > 0) await recorded;
       return ends.length > 0 ? [TURN] : [];
@@ -88,6 +100,8 @@ async function serve(
     },
     exited: (sessionId: string) => did.push(`exited ${sessionId}`),
     endedElsewhere: async (sessionId: string) => void did.push(`ended elsewhere ${sessionId}`),
+    endedUnread: async (sessionId: string) => void did.push(`ended unread ${sessionId}`),
+    unwatch: () => void did.push("unwatch"),
     reported: async ({ deliveryId, outcome }: { deliveryId: string; outcome: string }) =>
       Boolean(did.push(`reported ${deliveryId} ${outcome}`)),
     message: async (id: string) => (id.startsWith("msg_a") ? "The whole." : null),
@@ -125,19 +139,21 @@ async function serve(
         ["agt_juno", "s2"],
       ]),
     }),
+    recordOutgrownCommand: async () => ({ status: "unknown_session" }),
     recordSessionExit: async () => ({}),
     recordTurnUsage: async () => "recorded",
+    report: (line: string) => void logged.push(line),
     workLink: (notice: (sessionId: string, code: string) => void) => {
       tell = notice;
       if (notices) notice("s1", "work_message_unrecorded");
       return work;
     },
     keepOwnerWords: async (words: object) => {
-      if (wordsFail) throw new Error("the disk is full");
+      if (wordsFail) throw wordsFail instanceof Error ? wordsFail : new Error("the disk is full");
       kept_.push(words);
     },
     settleOwnerWords: async (message: object) => {
-      if (wordsFail) throw new Error("the disk is full");
+      if (wordsFail) throw wordsFail instanceof Error ? wordsFail : new Error("the disk is full");
       settled.push(message);
     },
   } as unknown as CoreLinkHandlers;
@@ -153,6 +169,8 @@ async function serve(
   );
   return {
     did,
+    tookUp,
+    logged,
     written,
     settled,
     words: kept_,
@@ -227,7 +245,11 @@ describe("the core link and work records (ADR-0700)", () => {
       await vi.advanceTimersByTimeAsync(TURN_END_WAIT_MS - 1);
       expect(answered().map(({ id }) => id)).toEqual([1]);
       await vi.advanceTimersByTimeAsync(10);
-      expect(answered().at(-1)).toMatchObject({ id: 2, events: [{}, finished] });
+      // The answer at the bound says that the end is late (rule_71ba2fb3, pli_a3d629b1).
+      expect(answered().at(-1)).toMatchObject({
+        id: 2,
+        events: [{ content: { kind: "lervo_notice", code: "work_turn_late" } }, {}, finished],
+      });
       expect(answered().at(-1)!.deliveries ?? []).toEqual([]);
       // The records are written after all; the turns they start go to an app that watches.
       record();
@@ -285,10 +307,35 @@ describe("the core link and work records (ADR-0700)", () => {
     });
   });
 
+  it("stops giving calls out once the app asks another process for the turns, and says so once (pli_3c8d04bb)", async () => {
+    const { did, logged, written } = await serve([{ kind: "turns.unwatch" }]);
+    expect(did).toEqual(["unwatch"]);
+    expect(logged.filter((line) => line.startsWith("work_calls_unwatched"))).toEqual([
+      "work_calls_unwatched",
+    ]);
+    expect(written.find(({ id }) => id === 2)).toEqual({ kind: "core.result", id: 2, result: {} });
+  });
+
   it("passes on a turn that ended on the core it replaced, and answers once it is passed on (pli_18bc49f9)", async () => {
     const { did, written } = await serve([{ kind: "turns.ended", sessionId: "s1" }]);
     expect(did).toEqual(["ended elsewhere s1"]);
     expect(written.find(({ id }) => id === 2)).toEqual({ kind: "core.result", id: 2, result: {} });
+  });
+
+  it("passes on that no core read a turn's end, apart from one a core judged (pli_aac69cff)", async () => {
+    const { did, written } = await serve([
+      { kind: "turns.ended", sessionId: "s1", unread: true },
+      { kind: "turns.ended", sessionId: "s2", unread: false },
+    ]);
+    expect(did).toEqual(["ended unread s1", "ended elsewhere s2"]);
+    expect(written.find(({ id }) => id === 2)).toEqual({ kind: "core.result", id: 2, result: {} });
+  });
+
+  it("passes on where the provider took up work, and says when the decoder cannot tell", async () => {
+    const telling = await serve([output, output], [{ events: [], uptakes: [0] }, { events: [] }]);
+    expect(telling.tookUp).toEqual([[0], []]);
+    const silent = await serve([output], [{ events: [] }]);
+    expect(silent.tookUp).toEqual([null]);
   });
 
   it("shows once, in the conversation, what could not be saved", async () => {
@@ -345,6 +392,37 @@ describe("the core link and work records (ADR-0700)", () => {
         expect.objectContaining({ sessionId: "s1", code: "owner_words_unsaved", parameters: {} }),
       ],
     });
+  });
+
+  it("shows and logs why the owner's words were not kept, where they are kept and settled (pli_13092416)", async () => {
+    const message = `msg_${"a".repeat(24)}`;
+    const full = Object.assign(new Error("save failed", { cause: new Error("no space") }), {
+      code: "ENOSPC",
+    });
+    const report = { kind: "turns.report", sessionId: "s1", deliveryId: message };
+    const { written, logged } = await serve(
+      [
+        { kind: "turns.watch", running: [], unknown: [], notices: true },
+        { kind: "decoder.send", decoderId: "d1", text: "Please do this.", messageId: message },
+        { ...report, outcome: "written" },
+      ],
+      [],
+      false,
+      null,
+      full,
+    );
+    const shown = written
+      .filter(({ kind }) => kind === "core.notices")
+      .flatMap(({ notices }) => notices as { code: string; parameters: object }[])
+      .filter(({ code }) => code === "owner_words_unsaved");
+    expect(shown.map(({ parameters }) => parameters)).toEqual([
+      { code: "ENOSPC" },
+      { code: "ENOSPC" },
+    ]);
+    expect(logged.filter((line) => line.includes("owner_words_unsaved"))).toEqual([
+      'work_save_failed notice=owner_words_unsaved try=2 error=Error:ENOSPC "save failed" cause=Error "no space"',
+      'work_save_failed notice=owner_words_unsaved try=2 error=Error:ENOSPC "save failed" cause=Error "no space"',
+    ]);
   });
 
   it("says of each numbered message whether its agent got it, and of no other turn", async () => {

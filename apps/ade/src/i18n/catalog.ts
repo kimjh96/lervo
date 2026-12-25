@@ -14,8 +14,12 @@ const viewCatalogs = {
   "agent-profile": () => import("./generated/en/agent-profile.json"),
   "agent-sheets": () => import("./generated/en/agent-sheets.json"),
   conversation: () => import("./generated/en/conversation.json"),
+  "first-run": () => import("./generated/en/first-run.json"),
+  "hire-menu": () => import("./generated/en/hire-menu.json"),
+  "notice-detail": () => import("./generated/en/notice-detail.json"),
   "project-sheet": () => import("./generated/en/project-sheet.json"),
   "project-switcher": () => import("./generated/en/project-switcher.json"),
+  "removal-notes": () => import("./generated/en/removal-notes.json"),
   "workspace-header": () => import("./generated/en/workspace-header.json"),
 } satisfies Record<string, () => Promise<{ default: unknown }>>;
 
@@ -45,9 +49,16 @@ export function messagesFor(locale: string): Messages {
 function loadMessages(view: ViewCatalog): Promise<void> {
   let added = loading.get(view);
   if (added === undefined) {
-    added = viewCatalogs[view]().then((catalog) => {
-      Object.assign(english, catalog.default as Messages);
-    });
+    // A failed load is not kept, so the view's next load imports its messages again.
+    added = viewCatalogs[view]().then(
+      (catalog) => {
+        Object.assign(english, catalog.default as Messages);
+      },
+      (error: unknown) => {
+        loading.delete(view);
+        throw error;
+      },
+    );
     loading.set(view, added);
   }
   return added;

@@ -25,10 +25,7 @@ import {
   readRecordedTerminalRepositoryKnowledge,
 } from "./terminal-knowledge-lifecycle-inspection.js";
 import { inspectTerminalRepositoryReplicaService } from "./terminal-repository-replica-service-inspection.js";
-import {
-  latestTerminalTurnDeclaration,
-  terminalDeliberationDeclarationMatches,
-} from "./terminal-turn-observation.js";
+import { inspectTurnDeclaration } from "./terminal-turn-declaration-inspection.js";
 import { inspectTerminalWorkspace } from "./terminal-workspace-lifecycle.js";
 import { verifiedCurrentWorkstream } from "./workstream-services.js";
 
@@ -43,35 +40,39 @@ export async function terminalTurnDeclarationRequired(root: string): Promise<boo
 }
 
 /**
- * The checkout's knowledge lifecycle. `as_recorded` takes the entry the last complete inspection
- * recorded for this revision, whatever execution events it read, and inspects completely only when
- * there is none (ADR-0776): collecting those events walks the whole event log.
+ * The checkout's knowledge lifecycle. `as_recorded` takes the last one recorded, for this revision
+ * or an earlier one, and inspects completely only when none was ever recorded (ADR-0923): an
+ * inspection reads the whole repository and the whole event log.
  */
 async function inspectLifecycleKnowledge(
   coordinates: Omit<
     Parameters<typeof inspectTerminalRepositoryKnowledge>[0],
     "supplementalSources"
   >,
+  repositoryRoot: string,
   knowledgeEvidence: "collected" | "as_recorded",
 ) {
   const recorded =
     knowledgeEvidence === "as_recorded"
-      ? await readRecordedTerminalRepositoryKnowledge(coordinates)
+      ? await readRecordedTerminalRepositoryKnowledge({ ...coordinates, repositoryRoot })
       : null;
-  if (recorded !== null) return { ...recorded, recorded: true };
+  if (recorded !== null) {
+    const { issues, advisories, current, recordedAt } = recorded;
+    return { issues, advisories, recorded: { current, at: recordedAt } };
+  }
   const inspected = await inspectTerminalRepositoryKnowledge({
     ...coordinates,
     supplementalSources: await collectLocalKnowledgeSources(coordinates.root),
   });
-  return { ...inspected, recorded: false };
+  return { ...inspected, recorded: null };
 }
 
 /**
  * Inspects a turn's lifecycle. `root` holds the turn's store, workstream events, and activation
  * receipts; `checkoutRoot`, a linked worktree when it differs, holds the files, branch, and
- * integration the turn worked on. `knowledgeEvidence: "as_recorded"` takes the knowledge lifecycle
- * the last complete inspection recorded for this revision, whatever execution events it read, and
- * inspects completely only when there is none (ADR-0776); a turn's gates keep the exact match.
+ * integration the turn worked on. `knowledgeEvidence: "as_recorded"` takes the last
+ * recorded knowledge lifecycle, for this revision or an earlier one, and inspects completely only
+ * when none was ever recorded (ADR-0923); a turn's gates keep the exact match.
  */
 export async function inspectTerminalLifecycle(
   root: string,
@@ -160,57 +161,13 @@ export async function inspectTerminalLifecycle(
       repositoryChange.changed &&
       (await terminalTurnDeclarationRequired(root))
     ) {
-      const declaration = latestTerminalTurnDeclaration(
+      const declared = inspectTurnDeclaration(
         workstreamStorage.events,
-        expected.contextEventId,
-        expected.provider,
+        expected,
+        currentRepository.revision,
       );
-      if (declaration === null) {
-        issues.push({
-          code: "turn_declaration_missing",
-          command: `lervo terminal declare --provider ${expected.provider} --observation ${expected.observationId} --stdin`,
-        });
-      } else {
-        const declarationRevisionCurrent =
-          declaration.payload.repositoryRevision === currentRepository.revision;
-        if (!declarationRevisionCurrent) {
-          issues.push({
-            code: "turn_declaration_stale",
-            command: `lervo terminal declare --provider ${expected.provider} --observation ${expected.observationId} --stdin`,
-          });
-        }
-        if (declaration.payload.canonicalizationDisposition === "not_applicable_read_only") {
-          issues.push({
-            code: "canonicalization_disposition_invalid",
-            command: "review canonical repository sources and redeclare the turn",
-          });
-        }
-        if (declaration.payload.knowledgeDisposition === "not_applicable_read_only") {
-          issues.push({
-            code: "knowledge_disposition_invalid",
-            command: "run lervo migrate knowledge and redeclare the turn",
-          });
-        }
-        // ADR-0561: no declaration waits for the owner. `pending_background` (and a stored
-        // `pending_user_approval`) leaves lifecycle work to Lervo's background reviewer, which
-        // reports it in attention; the background canonical reviewer resolves any candidate.
-        const deliberationCurrent = terminalDeliberationDeclarationMatches(
-          workstreamStorage.events,
-          declaration.payload,
-        );
-        if (!deliberationCurrent) {
-          issues.push({
-            code: "deliberation_declaration_invalid",
-            command: "complete or accurately redeclare the requested deliberation lifecycle",
-          });
-        }
-        repositoryKnowledgeInspectionRequired =
-          declarationRevisionCurrent &&
-          declaration.payload.knowledgeDisposition !== "not_applicable_read_only" &&
-          declaration.payload.knowledgeDisposition !== "pending_background" &&
-          declaration.payload.knowledgeDisposition !== "pending_user_approval" &&
-          deliberationCurrent;
-      }
+      issues.push(...declared.issues);
+      repositoryKnowledgeInspectionRequired = declared.knowledgeInspectionRequired;
     }
   } catch {
     issues.push({ code: "workstream_state_invalid", command: "lervo workstream current --json" });
@@ -230,6 +187,7 @@ export async function inspectTerminalLifecycle(
     (expected === undefined || issues.length === 0) && repositoryKnowledgeInspectionRequired
       ? await inspectLifecycleKnowledge(
           { root: checkoutRoot, repositoryRevision: currentRepository.revision, materialization },
+          root,
           knowledgeEvidence,
         )
       : null;
@@ -242,7 +200,9 @@ export async function inspectTerminalLifecycle(
     repositoryRoot: root,
     issues,
     knowledgeAdvisories: knowledge?.advisories ?? [],
-    ...(knowledge?.recorded === true ? { knowledgeRecorded: true as const } : {}),
+    ...(knowledge == null || knowledge.recorded === null
+      ? {}
+      : { knowledgeRecorded: knowledge.recorded }),
     serviceAdvisories: replicaService.advisories,
     activation,
     runtimeActivation,

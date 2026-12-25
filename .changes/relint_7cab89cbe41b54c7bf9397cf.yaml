@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_7cab89cbe41b54c7bf9397cf"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A new decision record is compared with the older ones in one background cycle, so its author can learn of an undeclared difference before the merge."

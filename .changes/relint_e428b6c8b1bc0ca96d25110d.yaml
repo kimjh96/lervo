@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e428b6c8b1bc0ca96d25110d"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Reverse header repair (ADR-0805) now also writes Amended by lines into specifications an ADR amends, and into documents already past the documentation bound, so their missing back-links settle."

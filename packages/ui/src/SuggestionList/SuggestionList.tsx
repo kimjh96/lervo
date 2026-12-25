@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { glassStyles } from "../glass";
 import { overlayStyles, useOverlayClosing } from "../Overlay";
 import { insideWindow, keepInView, MENU_GAP, MENU_MARGIN } from "../placement";
 import { menuStyles } from "../PopoverMenu";
@@ -77,7 +78,8 @@ export function SuggestionList(props: {
       id={props.id}
       role="listbox"
       aria-label={props.label}
-      className={`${menuStyles.menu} ${overlayStyles.glass}`}
+      className={`${glassStyles.menu} ${menuStyles.menu} ${overlayStyles.glass}`}
+      data-glass="menu"
       data-above=""
       data-wide=""
       data-closing={props.open ? undefined : ""}

@@ -59,6 +59,17 @@ function heldAs(branch: string, localBranch: string): string {
     : `has \`${localBranch}\` checked out, which tracks it,`;
 }
 
+/**
+ * How a branch held only by trackers gets one owner: Git lets one worktree check it out under its
+ * own name, and that worktree owns it ahead of trackers. Empty when the holder has it so.
+ */
+function trackerOwnership(branch: string, localBranch: string): string {
+  return localBranch === branch
+    ? ""
+    : `No conversation has \`${branch}\` checked out under its own name, so every one that ` +
+        `tracks it holds it; the one that checks it out under that name owns it. `;
+}
+
 /** The refusal of a push or a detach onto a branch another conversation holds. */
 export function branchHeldMessage(input: {
   readonly operation: "push" | "detach";
@@ -75,7 +86,8 @@ export function branchHeldMessage(input: {
     `Lervo stopped this ${what}. Branch ${branchLabel(input.remote, input.branch)} belongs to ` +
       `${conversationLabel(holder)}, where ${sessionHolderLabel(holder)} ` +
       `${heldAs(input.branch, input.localBranch)} in \`${holder.worktree ?? "its worktree"}\`. ` +
-      `${BRANCH_CONFLICT_REASON} Do not ${again} another way. ` +
+      `${BRANCH_CONFLICT_REASON} ${trackerOwnership(input.branch, input.localBranch)}` +
+      `Do not ${again} another way. ` +
       branchChoices(holder, input.claimantAgentId),
   );
 }
@@ -140,9 +152,12 @@ export function droppedCommitsMessage(input: {
 export function unresolvedBranchMessage(operand: string): string {
   return bounded(
     `Lervo stopped this command because it cannot tell which branch \`${operand}\` writes ` +
-      `without running it: a shell expansion, a pattern, or every branch at once. Nothing was ` +
-      `pushed. Run it again with each branch written out, such as ` +
-      `\`git push origin HEAD:<branch>\`, so Lervo can check that no other conversation holds it.`,
+      `without running it: a shell expansion, a directory it cannot read or that is no ` +
+      `repository yet, an earlier switch to a branch it cannot read, a pattern, or every branch ` +
+      `at once. Nothing ran. Run it again with each branch written out, such as ` +
+      `\`git push origin HEAD:<branch>\`, and any other directory as \`git -C /path push\`, so ` +
+      `Lervo can check that no other conversation holds it. Make a new worktree or clone in its ` +
+      `own command first.`,
   );
 }
 

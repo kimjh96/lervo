@@ -10,7 +10,7 @@ Admission validates the workflow ID, repository, exact revision, branch, event, 
 
 ## Generation and reviewed candidate
 
-Pending release intent creates a candidate through the existing exact plan/apply generators. An open candidate whose parent main contains stays while main moves (`release_pr_kept`): intent merged after its preparation waits for the next release, and the reconcile only makes sure the candidate's verification started. A dispatched run, a parent main no longer contains, or a pull request GitHub reports as conflicting refreshes it. A candidate whose parent is the exact source is revalidated rather than regenerated. Fresh generation verifies manifest and SBOM. Both paths run base-bound completion, require a clean worktree, and restrict the committed diff to:
+Pending release intent creates a candidate through the existing exact plan/apply generators. An open candidate whose parent main contains stays while main moves (`release_pr_kept`): intent merged after its preparation waits for the next release, and the reconcile only makes sure the candidate's verification started. A dispatched run, a parent main no longer contains, or a pull request GitHub reports as conflicting refreshes it. A source that lacks a release already merged into main prepares nothing (`release_source_superseded`), and a newer main check prepares the next release. A candidate whose parent is the exact source is revalidated rather than regenerated. Fresh generation verifies manifest and SBOM. Both paths run base-bound completion, require a clean worktree, and restrict the committed diff to:
 
 - `apps/cli/package.json`
 - `apps/cli/release-artifact-manifest.json`

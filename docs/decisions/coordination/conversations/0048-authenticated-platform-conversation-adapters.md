@@ -1,11 +1,12 @@
 # ADR-0048: Authenticated Slack and Discord conversation adapters
 
-Status: `accepted`
+Status: `superseded`
 Decision date: 2026-08-20
+Superseded by: [ADR-0560](../../foundation/0560-remove-unused-subsystems-to-harden-the-core.md) (Slack and native chat), [ADR-0673](../../execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) (the Discord adapter and the common conversation platform ports)
 
-Partially superseded by [ADR-0560](../../foundation/0560-remove-unused-subsystems-to-harden-the-core.md): the Slack part is removed. Lervo no longer ships `@lervo/adapter-slack`, its request verification and delivery, or the native chat adapter. The common conversation platform ports and the Discord adapter stay.
+Partially superseded by [ADR-0560](../../foundation/0560-remove-unused-subsystems-to-harden-the-core.md): the Slack part is removed. Lervo no longer ships `@lervo/adapter-slack`, its request verification and delivery, or the native chat adapter. At that time the common conversation platform ports and the Discord adapter stayed; ADR-0673 has since removed both.
 
-Partially superseded by [ADR-0673](../../execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) (the Discord adapter).
+Superseded in the remaining part by [ADR-0673](../../execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md). It removed the Discord adapter (`packages/adapter-discord`, `packages/discord-gateway`) and, as packages left without an importer, `packages/conversation-platform` and `packages/conversation-platform-sqlite`, which held the common CAS body, descriptor and receipt, and identity ports below. No adapter or port from this decision ships. The sections below are kept as history.
 
 ## Context
 

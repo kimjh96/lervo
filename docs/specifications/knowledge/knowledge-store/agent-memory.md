@@ -1,7 +1,7 @@
 # Agent memory
 
 Status: `proposed`
-As of: 2026-12-01
+As of: 2026-12-24
 
 This page records where agent memory and learning stood in late 2026 and what Lervo sets out to do better. [ADR-0693](../../../decisions/knowledge/store/0693-keep-agent-memory-as-merged-entries-in-the-knowledge-store.md) is the decision that follows from it. The owner asked on 2026-12-01 for a step beyond Hermes, not a copy of it. Hermes is one reference point among several.
 
@@ -46,6 +46,22 @@ Two further choices follow from Lervo's invariants rather than from the referenc
 
 - **Bound to live state.** An entry can anchor to a pull request head, a plan item, a tag, or a file hash. Delivery checks the anchor and marks a moved one stale. A validity window only says when a fact stopped holding; an anchor checks it against the repository now.
 - **Outside the turn.** Entries come from work records as they change ([ADR-0701](../../../decisions/knowledge/store/0701-take-agent-memory-from-work-records-not-from-reading-turns.md)), and curation runs in the knowledge resident after the turn. They never spend the working agent's context or time. In Letta, by contrast, the agent spends its own context managing its memory.
+
+## Reading a step against the lessons (trial)
+
+[ADR-0928](../../../decisions/knowledge/store/agent-memory/0928-try-holding-a-step-once-to-read-it-against-the-agents-lessons.md) tries one step more than delivery: a covered call is refused once, so the agent reads it against its lessons before it runs. It is off unless a trial runs.
+
+- **Policy:** `packages/repository-knowledge-runtime/src/lesson-comparison.ts` decides the arm of a turn and whether a call is held. `apps/cli/src/lesson-comparison-delivery.ts` asks it from the pre-tool hook. `apps/cli/src/lesson-comparison-drafts.ts` reads from the transcript whether two calls were drafted in one message.
+- **State:** `packages/repository-knowledge-runtime/src/lesson-comparison-store.ts` keeps it in `.lervo/state/knowledge/lesson-comparison/`. `trial.json` holds `id`, `startedAt`, and `endsAt`. Each trial has a directory with one file for each turn, and `outside.json`, which counts the calls in no arm: `unnamedTurn` and `trialFull`.
+- **A turn** keeps its context event as `key`, `trialId`, `arm`, `openedAt`, `provider`, the digest of its `session`, `agentId`, `transcriptPath`, `lessons` (how many it held in full), `firstCall`, the count of its `calls`, its `holds`, and `pastLimit`.
+- **A hold** keeps the refused `draft` (`toolUseId`, `at`, `digest`), its `kinds`, the `answer` that ran in its place, the digests of answers another check `refused`, and one `state`:
+  - `waiting`: no call has answered it.
+  - `sent_same`: the same call ran.
+  - `sent_changed`: a call drafted after the refusal ran in its place.
+  - `unclear`: a call ran in its place, but Lervo cannot tell when it was drafted.
+- **Privacy:** the state is private to the host. It holds the digest of a call, never its text or a lesson's text.
+- **Bounds:** 12 holds for each turn and 16,384 turns for each trial. No turn is dropped. Starting a trial removes the turns of earlier trials that have not changed for 90 days.
+- **Failure:** a file that does not read holds no call and is not written over. `lervo knowledge lesson-comparison report` counts it as unreadable. The report never says whether a turn broke a lesson.
 
 ## Hosts
 

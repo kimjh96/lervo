@@ -3,6 +3,7 @@ import {
   absentTerminalTranscript,
   terminalTranscriptPosition,
 } from "@lervo/repository-knowledge-runtime";
+import { setReachedCheckoutsAside } from "./terminal-turn-reached-checkouts.js";
 import { terminalKnowledgeBootstrapNotice } from "./knowledge-bootstrap.js";
 import {
   KNOWLEDGE_ACTION_CHARACTERS,
@@ -21,17 +22,18 @@ import {
 } from "./terminal-prompt-context.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import { recordTerminalStageObservation } from "./terminal-stage-persistence.js";
-import { recordHealthStopAppearance } from "./repository-health-appearance.js";
-import { convergenceStopLine } from "./repository-health-format.js";
 import { writeLearnedNoticeCursor } from "./learned-notice-state.js";
 import { markTurnGovernanceShown } from "./turn-governance.js";
 import { recordPreparedTerminalContext } from "./terminal-turn-observation.js";
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
-import { promptKnowledge } from "./terminal-knowledge-hooks.js";
+import { promptKnowledge } from "./terminal-session-knowledge.js";
 import { endedWithEveryReplyRules, everyReplyEndingFor } from "./terminal-every-reply-rules.js";
+import { transcriptLengthBefore } from "./terminal-knowledge-observation-wait.js";
+import { recordPromptRuleForms } from "./terminal-prompt-rule-forms.js";
 import { deliverPromptMemory } from "./terminal-memory-delivery.js";
 import { proposalContextAtPrompt } from "./terminal-proposal-gate.js";
 import { memorySessionAgent } from "./memory-session-agent.js";
+import { outgrownCommandLines } from "./terminal-outgrown-command.js";
 import { promptOldMessages, promptOldMessagesShown } from "./terminal-old-messages.js";
 import type { UnmanagedTerminalCoordinates } from "./terminal-hook-contract.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
@@ -70,6 +72,12 @@ async function promptContextWithKnowledge(input: {
     }),
   ).catch(() => null);
   const agent = sessionAgent.then((found) => found?.agentId ?? null);
+  // The rules and the memory read run side by side, and the rules may be recorded before the memory
+  // read sees the store, so the turn starts at the earlier of the two (ADR-0898).
+  let knowledgeSeqAtPrompt: number | undefined;
+  const opened = (seq: number) => {
+    knowledgeSeqAtPrompt = Math.min(knowledgeSeqAtPrompt ?? seq, seq);
+  };
   const [assembled, knowledge, memory, oldMessages] = await Promise.all([
     prepareTerminalPromptContext({
       root: input.root,
@@ -101,6 +109,7 @@ async function promptContextWithKnowledge(input: {
         providerSessionId: input.providerSessionId,
         agentId,
         ...(input.transcriptPath === undefined ? {} : { transcriptPath: input.transcriptPath }),
+        opened,
         deadline: input.deadlineMs,
         now: new Date(input.occurredAt),
       }),
@@ -116,6 +125,8 @@ async function promptContextWithKnowledge(input: {
         prompt: input.prompt,
         characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
         ...(input.transcriptPath === undefined ? {} : { transcriptPath: input.transcriptPath }),
+        opened,
+        deadlineMs: input.deadlineMs,
         now: new Date(input.occurredAt),
       }),
     ).catch(() => null),
@@ -133,16 +144,24 @@ async function promptContextWithKnowledge(input: {
     now: new Date(input.occurredAt),
     deadline: input.deadlineMs,
   });
-  const extra = [knowledge, memory, oldMessages?.text ?? null, proposals.text].filter(
-    (part): part is string => part !== null,
-  );
+  const outgrown = await outgrownCommandLines(input, input.environment);
+  const told = [knowledge, memory, oldMessages?.text ?? null, outgrown?.text ?? null];
+  const extra = [...told, proposals.text].filter((part): part is string => part !== null);
+  const kept = {
+    ...assembled,
+    sessionAgentId: await agent,
+    ...(knowledgeSeqAtPrompt === undefined ? {} : { knowledgeSeqAtPrompt }),
+  };
   return extra.length === 0
-    ? assembled
+    ? kept
     : {
-        ...assembled,
+        ...kept,
         additionalContext: [assembled.additionalContext, ...extra].join("\n\n"),
         ...(oldMessages === null ? {} : { oldMessages }),
-        proposalsShown: () => proposals.shown(),
+        contextShown: async () => {
+          await outgrown?.shown();
+          await proposals.shown();
+        },
       };
 }
 
@@ -187,6 +206,8 @@ export async function prepareAndRecordTerminalPrompt({
   const transcript = await terminalTranscriptPosition(provider, transcriptPath);
   const transcriptAbsent =
     transcript === null ? await absentTerminalTranscript(provider, transcriptPath) : null;
+  const transcriptLength =
+    transcriptPath === undefined ? 0 : await transcriptLengthBefore(transcriptPath);
   const context = await endedPromptContext(
     { root, executionRoot, occurredAt },
     () =>
@@ -206,9 +227,11 @@ export async function prepareAndRecordTerminalPrompt({
       }),
     timing,
   );
+  // Before the answer: a call of this turn may run as soon as the prompt is delivered.
+  await setReachedCheckoutsAside(root, coordinates.providerSessionDigest, new Date(occurredAt));
   deliver?.(context.additionalContext);
   // A served prompt is shown now; any other only once every step below has succeeded.
-  if (deliver !== undefined) await context.proposalsShown?.();
+  if (deliver !== undefined) await context.contextShown?.();
   const observationEventId = newTerminalIdentifier("evt");
   const observationStorage = await timing.measure("event_commit", () => openProjectStorage(root));
   try {
@@ -273,18 +296,59 @@ export async function prepareAndRecordTerminalPrompt({
   // ADR-0548 and ADR-0549: in its own process, only a context that every step above prepared
   // successfully is the one the provider receives, so delivery is recorded last. A served prompt
   // already delivered it (ADR-0636). A failure loses only these observations.
-  if (deliver === undefined) await context.proposalsShown?.();
-  await recordOwnerTurnStopAppearance(root, context, occurredAt).catch(() => undefined);
+  if (deliver === undefined) await context.contextShown?.();
+  await recordPromptContextShown(context, {
+    root,
+    provider,
+    providerSessionId,
+    occurredAt,
+    environment,
+    transcript:
+      transcriptPath === undefined ? null : { path: transcriptPath, offset: transcriptLength },
+  });
+  // A turn this prompt replaced without a Stop, or one an earlier worker never settled.
+  await launchTerminalTurnSettlements(root, executionRoot ?? root).catch(() => false);
+  return context.additionalContext;
+}
+
+/** Marks what the delivered context showed, so a later prompt does not show it again. */
+async function recordPromptContextShown(
+  context: Awaited<ReturnType<typeof endedPromptContext>>,
+  {
+    root,
+    provider,
+    providerSessionId,
+    occurredAt,
+    environment,
+    transcript,
+  }: {
+    root: string;
+    provider: TerminalIntegrationProvider;
+    providerSessionId: string;
+    occurredAt: string;
+    environment: NodeJS.ProcessEnv;
+    /** The session's transcript and its size before the answer. */
+    transcript: { path: string; offset: number } | null;
+  },
+): Promise<void> {
   const governance = context.governance;
   if (governance !== undefined && context.additionalContext.includes(governance.line))
-    await markTurnGovernanceShown(root, governance.pendingAt, occurredAt).catch(() => undefined);
+    await markTurnGovernanceShown(root, governance.session, governance.pendingAt, occurredAt).catch(
+      () => undefined,
+    );
   await promptOldMessagesShown(context.oldMessages, occurredAt, environment).catch(() => undefined);
   const learned = context.learnedNotice;
   if (learned !== undefined && context.additionalContext.includes(learned.line))
     await writeLearnedNoticeCursor(root, learned, occurredAt).catch(() => undefined);
-  // A turn this prompt replaced without a Stop, or one an earlier worker never settled.
-  await launchTerminalTurnSettlements(root, executionRoot ?? root).catch(() => false);
-  return context.additionalContext;
+  await recordPromptRuleForms({
+    evidenceRoot: root,
+    provider,
+    providerSessionId,
+    agentId: context.sessionAgentId ?? null,
+    ending: context.everyReply ?? null,
+    occurredAt,
+    transcript,
+  }).catch(() => undefined);
 }
 
 /**
@@ -298,7 +362,13 @@ async function endedPromptContext(
   timing: TerminalStageObservationPort,
 ): Promise<PreparedTerminalPromptContext> {
   const now = new Date(input.occurredAt);
-  const ending = everyReplyEndingFor({ ...input, evidenceRoot: input.root, hook: "prompt", now });
+  const ending = everyReplyEndingFor({
+    ...input,
+    evidenceRoot: input.root,
+    hook: "prompt",
+    form: "full",
+    now,
+  });
   const prepared = await timing.measure("context_assembly", assemble);
   // A fresh clone has no generated knowledge; say so instead of implying no matches.
   const bootstrapNotice = await terminalKnowledgeBootstrapNotice({
@@ -310,22 +380,10 @@ async function endedPromptContext(
     bootstrapNotice === null
       ? prepared.additionalContext
       : `${prepared.additionalContext}\n${bootstrapNotice}`;
-  return { ...prepared, additionalContext: endedWithEveryReplyRules(noticed, await ending) };
-}
-
-async function recordOwnerTurnStopAppearance(
-  root: string,
-  context: PreparedTerminalPromptContext,
-  occurredAt: string,
-): Promise<void> {
-  const health = context.attention.health ?? null;
-  const line =
-    health === null ? null : convergenceStopLine(health, new Date(context.attention.observedAt));
-  const value = health?.measures.convergence.value ?? null;
-  const shown = line !== null && value?.since != null && context.additionalContext.includes(line);
-  await recordHealthStopAppearance({
-    root,
-    stop: shown ? { since: value!.since!, reason: value!.reason } : null,
-    at: occurredAt,
-  });
+  const everyReply = await ending;
+  return {
+    ...prepared,
+    additionalContext: endedWithEveryReplyRules(noticed, everyReply),
+    ...(everyReply === null ? {} : { everyReply }),
+  };
 }

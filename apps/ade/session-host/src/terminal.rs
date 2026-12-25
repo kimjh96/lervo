@@ -56,6 +56,7 @@ impl Prepared {
     /// Starts the session's actor and returns its handle.
     pub(crate) fn start(self, watchers: StatusSink) -> SessionHandle {
         let (handle, commands, ended) = SessionHandle::new(ConversationMode::Cli, self.channel);
+        let handle = handle.with_provider(self.process.id());
         let actor = Terminal {
             fanout: Fanout::new(self.session, ended, watchers),
             channel: self.channel,
@@ -177,8 +178,8 @@ impl Terminal {
                 &range.request,
                 self.fanout.session(),
                 Vec::new(),
-                false,
-                false,
+                (false, false),
+                range.with_sequence.then(|| self.fanout.sequence()),
             )),
             // After the end, input and resizes have no process to reach.
             // A terminal conversation is never a room: agents join only the native one.

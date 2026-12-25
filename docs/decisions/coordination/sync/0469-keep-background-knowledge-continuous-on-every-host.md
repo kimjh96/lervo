@@ -4,8 +4,8 @@ Status: `accepted`
 Decision date: 2026-10-06
 Amends: [ADR-0466](0466-coordinate-cross-host-knowledge-convergence-with-a-hub-owner-lease.md) (host configuration, Hub permission), [ADR-0434](../../knowledge/repository/canonicalization/0434-converge-background-canonicalization-normalization-and-knowledge.md) (delegation continuity)
 Related: [ADR-0453](../conversations/agent-organization/0453-act-for-the-owner-through-a-principal-mandate.md), [ADR-0452](../../foundation/0452-open-collaboration-by-default-with-authority-at-consequential-effects.md), [ADR-0451](../../knowledge/repository/canonicalization/0451-keep-terminal-hooks-off-the-developer-critical-path.md), [ADR-0467](../../knowledge/documents/0467-capture-owner-turns-semantically-in-the-knowledge-resident.md), [ADR-0468](0468-propagate-knowledge-supersession-across-replicated-checkouts.md)
-Amended by: [ADR-0478](0478-renew-each-delegation-with-one-writer.md) (one renewal writer, deterministic renewal), [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (Lervo debt)
-
+Amended by: [ADR-0477](0477-carry-delegation-bound-definitions-across-hosts.md) (seeding from a peer), [ADR-0478](0478-renew-each-delegation-with-one-writer.md) (one renewal writer, deterministic renewal), [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (Lervo debt), [ADR-0872](../../knowledge/repository/entrypoints/0872-plan-the-instruction-bridge-after-migration-creates-agents.md) (template seed roots)
+Amended by: [ADR-0470](../../operations/services/0470-admit-every-knowledge-resident-and-run-one-host-resident-service.md), [ADR-0472](../../knowledge/documents/0472-start-absent-integration-refs-and-bound-untyped-stage-failures.md), [ADR-0473](../../knowledge/documents/0473-publish-knowledge-within-its-write-scope-and-never-rewrite-a-tool-generated-document.md), [ADR-0694](../hosts/0694-retire-the-hub-and-work-on-one-mac.md), [ADR-0939](../hosts/0939-start-knowledge-upkeep-with-a-hosts-first-project.md) (a host without a delegation, what revocation stops)
 
 ## Context
 
@@ -33,7 +33,7 @@ A **host continuity policy** is the owner's standing consent for background know
 
 `lervo knowledge convergence delegation renewal-policy install|revoke` is a plan/apply owner command; `show` prints the policy. `install` derives limits and template from the current repository's reviewed delegation, never exceeding an owner-reviewed scope.
 
-The owner's 2026-10-06 instruction is the standing policy for hosts where the owner already reviewed a delegation. A resident finding an active reviewed delegation and no policy file adopts a policy derived from that delegation, with authority `owner_instruction` and reference `ADR-0469`. A revoked policy file blocks adoption; a host without a reviewed delegation adopts nothing.
+The owner's 2026-10-06 instruction is the standing policy for hosts where the owner already reviewed a delegation. A resident finding an active reviewed delegation and no policy file adopts a policy derived from that delegation, with authority `owner_instruction` and reference `ADR-0469`. A revoked policy file blocks adoption; a host without a reviewed delegation adopts nothing. [ADR-0939](../hosts/0939-start-knowledge-upkeep-with-a-hosts-first-project.md) gives such a host a default policy with its first project.
 
 ### Same-scope renewal
 
@@ -61,14 +61,7 @@ Renewals are not committed or published. Tracked grants replicate as working-tre
 
 ### Seeding a missing host
 
-Each resident publishes a **host record** through the Hub holding its ADR-0466 lease at `/v1/sync/projects/{projectId}/knowledge-convergence-hosts`. The record carries exchangeable delegation scope—everything except parent agent, review, term, and state—plus policy state, owner role, publication state, resident state, and closed finding codes. Agent identities, Hub addresses, token paths, and hostnames never leave the host. The Hub keeps one record per host, at most eight per repository identity; older observations never replace newer ones.
-
-A host without a delegation may seed one under a policy allowing seeding:
-
-- **From a peer:** use the freshest active peer scope within policy limits. Repository identity must match. Local role contracts, profiles, and capability bindings must resolve to the peer's exact hashes; the plan revalidates suites. Only the accountable agent is local: an active agent with the parent role contract, or a newly hired `Knowledge Steward` with that role. [ADR-0477](0477-carry-delegation-bound-definitions-across-hosts.md) amends this: before seeding, install missing bound suites, repository roles, and the asset manifest from the exact reviewed bytes another host shared through the Hub.
-- **From the template:** use roots present in this checkout, locally resolved role pins, and the repository's latest `repository.default.vN` suite (else `repository.default`, else its only non-pilot suite).
-
-`lervo knowledge convergence delegation seed` runs the same reconciliation immediately.
+A host without a delegation seeds one from a peer or the template: [Seeding a missing host](knowledge-ownership/seeding-a-missing-host.md).
 
 ### Zero-touch owner-host configuration
 

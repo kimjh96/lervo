@@ -3,19 +3,18 @@
 
 use serde_json::{Value, json};
 
-use crate::link::{LinkError, Route};
+use lervo_session_core::ports::CoreReport;
 use lervo_session_core::signals::BackgroundCounts;
 
+use crate::CoreLink;
 use crate::names::{SESSION_BACKGROUND, SESSION_DECODER, SESSION_EXITED};
-use crate::{COMMAND_DEADLINE, CoreLink};
+use crate::session_report::Handed;
 
 impl CoreLink {
-    /// Sends the report only to the resident process that advertised `session.exited`; an older
-    /// one ends the link on a request it cannot validate. When a swap replaced that process
-    /// before the new one's commands were recorded, it asks the current one once and sends the
-    /// report there. The report names the decoder of the run that ended only to a process that
-    /// advertised `session.decoder`, and the background work's counts only to one that advertised
-    /// `session.background`. The answer only says what was recorded.
+    /// Sends the report to a process that advertised `session.exited`. One that no process took
+    /// is reported for the log. The report names the decoder of the run that ended only to a
+    /// process that advertised `session.decoder`, and the background work's counts only to one
+    /// that advertised `session.background`. The answer only says what was recorded.
     pub(crate) async fn report_session_exit(
         &self,
         session_id: &str,
@@ -23,10 +22,7 @@ impl CoreLink {
         decoder_id: Option<&str>,
         background: Option<BackgroundCounts>,
     ) {
-        for _ in 0..2 {
-            let Some(generation) = self.advertiser_of(SESSION_EXITED) else {
-                return;
-            };
+        let request = |generation| {
             let mut request =
                 json!({"kind": SESSION_EXITED, "sessionId": session_id, "exitCode": exit_code});
             if let Some(decoder_id) = decoder_id
@@ -44,16 +40,13 @@ impl CoreLink {
                     "other": counts.other,
                 });
             }
-            let route = Route::Only(generation);
-            match self
-                .ask_along(request, COMMAND_DEADLINE, route, false)
-                .await
-            {
-                Err(LinkError::Replaced) => {
-                    let _ = self.refresh_advertised(None, COMMAND_DEADLINE).await;
-                }
-                _ => return,
-            }
+            request
+        };
+        if let Handed::Lost(cause) = self.hand_report(SESSION_EXITED, request).await {
+            self.report(CoreReport::SessionExitUnreported {
+                session_id: session_id.to_owned(),
+                cause,
+            });
         }
     }
 }

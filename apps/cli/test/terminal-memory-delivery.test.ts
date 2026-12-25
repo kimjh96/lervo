@@ -1,11 +1,18 @@
 import { execFile } from "node:child_process";
-import { writeFile } from "node:fs/promises";
+import { readFile, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
-import { readAgentMemory, recordAgentMemory } from "@lervo/repository-knowledge-runtime";
+import {
+  readAgentMemory,
+  readDeliverableKnowledgeRules,
+  readKnowledgeRuleSetDigest,
+  recordAgentMemory,
+  recordKnowledgeDelivery,
+} from "@lervo/repository-knowledge-runtime";
+import { KNOWLEDGE_EVENT_ITEM_LIMIT } from "@lervo/schemas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runAgentCommand } from "../src/agent-command.js";
@@ -14,16 +21,21 @@ import { runAgentMemoryReadCommand } from "../src/agent-memory-read-command.js";
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import { agentMemoryUnattributedAttentionItems } from "../src/agent-memory-unattributed-attention.js";
 import { readAgentMemoryUnattributed } from "../src/memory-session-agent.js";
-import { roomBlock } from "../src/room-context.js";
+import { roomSections } from "../src/room-context.js";
 import { sessionWorkPaths } from "../src/session-work-paths.js";
+import { runTerminalHookCommand } from "../src/terminal-hook-command.js";
+import { DisabledTerminalStageObservation } from "../src/terminal-stage-observation.js";
 import { deliverTerminalKnowledge } from "../src/terminal-knowledge-delivery.js";
 import { readTerminalKnowledgeSession } from "../src/terminal-knowledge-session.js";
-import { deliverPromptMemory } from "../src/terminal-memory-delivery.js";
+import { deliverPromptMemory, readSessionMemory } from "../src/terminal-memory-delivery.js";
+import { sessionOpenTerminalTurn } from "../src/terminal-open-turns.js";
 import type { MemorySelectionMeter } from "../src/terminal-memory-meter.js";
 import {
+  commitFile,
   deliveries,
   hook,
   io,
+  pathRule,
   repository,
   sessionStart,
   tool,
@@ -32,8 +44,21 @@ import {
 // The room block needs a whole registered room; these tests only check whether it is asked for.
 vi.mock("../src/room-context.js", async (original) => ({
   ...(await original<typeof import("../src/room-context.js")>()),
-  roomBlock: vi.fn(async () => null),
+  roomSections: vi.fn(async () => null),
 }));
+
+// Memory's check against canon needs only the rule set's digest; which read it asks for is
+// counted here (pli_34cf6939).
+vi.mock("@lervo/repository-knowledge-runtime", async (original) => {
+  const actual = await original<typeof import("@lervo/repository-knowledge-runtime")>();
+  return {
+    ...actual,
+    readDeliverableKnowledgeRules: vi.fn(actual.readDeliverableKnowledgeRules),
+    readKnowledgeRuleSetDigest: vi.fn(actual.readKnowledgeRuleSetDigest),
+    // A delivery's record can fail; a test makes it (pli_dcd2902f).
+    recordKnowledgeDelivery: vi.fn(actual.recordKnowledgeDelivery),
+  };
+});
 
 // The files a session's work touches are read only at session start (Bora, #1241); counted here.
 vi.mock("../src/session-work-paths.js", async (original) => {
@@ -55,7 +80,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.unstubAllEnvs();
-  vi.mocked(roomBlock).mockClear();
+  vi.mocked(roomSections).mockClear();
 });
 
 /** Records the hosted launch of an agent's Claude session; only that session uses its memory. */
@@ -103,6 +128,23 @@ const sessionEnvironment = (): Record<string, string> => ({
   CLAUDE_CODE_SESSION_ID: sessionId,
 });
 
+/** The knowledge store's last sequence, and that of its latest prompt delivery. */
+async function storeSeqs(root: string): Promise<{ latest: number; promptDelivery?: number }> {
+  const store = await openKnowledgeStoreStorage(root);
+  try {
+    const prompt = store.events
+      .list({ afterSeq: 0, limit: 1000, types: ["knowledge.delivery.recorded"] })
+      .filter((event) => (event.payload as { trigger?: unknown }).trigger === "prompt")
+      .at(-1);
+    return {
+      latest: store.events.latestSeq!() ?? 0,
+      ...(prompt === undefined ? {} : { promptDelivery: prompt.seq }),
+    };
+  } finally {
+    await store.close();
+  }
+}
+
 async function remember(root: string, args: string[]) {
   const output = io(root);
   expect(
@@ -147,7 +189,77 @@ async function agentRepository(schema: 21 | 24 = 21) {
   return root;
 }
 
+/** Records `count` more decisions for the agent, as an agent with long accumulated memory has. */
+async function rememberMany(root: string, count: number): Promise<void> {
+  const storage = await openKnowledgeStoreStorage(root);
+  try {
+    const [template] = (await readAgentMemory(storage, agentId)).entries;
+    for (let index = 0; index < count; index += 1)
+      await recordAgentMemory(storage, {
+        entry: {
+          ...template!.entry,
+          kind: "decision",
+          subject: `area/topic-${index}`,
+          text: `Decision ${index} for later work.`,
+          scope: { paths: [], actions: [] },
+          anchors: [],
+          closesOn: [],
+          recordedAt: new Date(Date.now() + index).toISOString(),
+        },
+        checkEvidence: async () => ({ verdict: "verified" }),
+      });
+  } finally {
+    await storage.close();
+  }
+}
+
+/** A session that read under apps holds the path rule as delivered, as before a compaction. */
+async function deliveredBeforeCompaction(root: string): Promise<void> {
+  await sessionStart(root, "startup");
+  await tool(root, "Read", { file_path: resolve(root, "apps/a.ts") });
+  const before = await readTerminalKnowledgeSession(root, "claude", hookSession);
+  expect(before.delivered[pathRule]).toBeDefined();
+}
+
 describe("agent memory through terminal hooks (ADR-0693)", () => {
+  it("starts again after compaction with more memory than one record names, and records it (pli_dcd2902f)", async () => {
+    const root = await agentRepository(24);
+    await rememberMany(root, KNOWLEDGE_EVENT_ITEM_LIMIT + 44);
+    await launchSession(hookSession);
+    servedBy(null);
+    await deliveredBeforeCompaction(root);
+    const start = (await sessionStart(root, "compact")).hookSpecificOutput!.additionalContext!;
+    expect(start).toMatch(/Lervo knowledge v\d+ \(sha256:/u);
+    expect(start).toContain("Your memory (non-canonical");
+    const recorded = (await deliveries(root)).filter(
+      (delivery) => delivery.trigger === "session_start",
+    );
+    expect(recorded).toHaveLength(2);
+    expect(recorded[1]!.selectedMemoryIds).toHaveLength(KNOWLEDGE_EVENT_ITEM_LIMIT);
+    // The compaction emptied the delivered set, so the next read brings the path rule again.
+    const after = await readTerminalKnowledgeSession(root, "claude", hookSession);
+    expect(after.delivered[pathRule]).toBeUndefined();
+  });
+
+  it("keeps a compaction's reset when its record fails, and says the start could not deliver (pli_dcd2902f)", async () => {
+    const root = await agentRepository(24);
+    await launchSession(hookSession);
+    servedBy(null);
+    await deliveredBeforeCompaction(root);
+    vi.mocked(recordKnowledgeDelivery).mockImplementationOnce(() => {
+      throw new Error("record refused");
+    });
+    const start = (await sessionStart(root, "compact")).hookSpecificOutput!.additionalContext!;
+    expect(start).toContain(
+      "Lervo could not deliver knowledge at this start (unexpected_error). Read the owner rules now with `lervo knowledge rules` and `lervo knowledge rules show <rule-id>`.",
+    );
+    expect(start).not.toContain("Your memory (non-canonical");
+    const after = await readTerminalKnowledgeSession(root, "claude", hookSession);
+    expect(after.delivered[pathRule]).toBeUndefined();
+    const read = await tool(root, "Read", { file_path: resolve(root, "apps/a.ts") });
+    expect(read.hookSpecificOutput?.additionalContext).toContain("Split CLI modules");
+  });
+
   it("starts an agent session with its entries' text, given once, and counts it (ADR-0726)", async () => {
     const root = await agentRepository();
     await launchSession(hookSession);
@@ -158,7 +270,7 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     expect(start).toContain("Your memory (non-canonical");
     // The session's room is asked for because its record names an agent.
     // Without a launch ID, no launch's block holds the instructions, so the room keeps them.
-    expect(roomBlock).toHaveBeenCalledWith(hookSession, {});
+    expect(roomSections).toHaveBeenCalledWith(hookSession, {});
     expect(start).toContain("- commitment review/888");
     // No check against the owner rules has settled it yet, so it says so (ADR-0693).
     expect(start).toContain(
@@ -193,6 +305,39 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     expect(recorded.some((delivery) => "memoryCharacters" in delivery)).toBe(false);
   });
 
+  it("checks an agent's memory against the rule set's digest, reading no rule body (pli_34cf6939)", async () => {
+    const root = await agentRepository();
+    vi.mocked(readDeliverableKnowledgeRules).mockClear();
+    vi.mocked(readKnowledgeRuleSetDigest).mockClear();
+    const storage = await openKnowledgeStoreStorage(root);
+    try {
+      const memory = await readSessionMemory({
+        storage,
+        evidenceRoot: root,
+        executionRoot: root,
+        agentId,
+        deadlineMs: performance.now() + 10_000,
+        now: new Date(),
+      });
+      expect(memory!.entries.find((stored) => stored.entry.kind === "decision")).toMatchObject({
+        canonUnchecked: "not_checked_yet",
+      });
+    } finally {
+      await storage.close();
+    }
+    const shown = io(root);
+    expect(
+      await runAgentMemoryReadCommand(["show"], shown.value, sessionEnvironment()),
+      shown.stderr.join(""),
+    ).toBe(0);
+    expect(shown.stdout.join("")).toContain(
+      "- decision apps/layout (unchecked against owner rules: not_checked_yet)",
+    );
+    // The hook's read and the command's each ask for the digest; neither reads the rules' text.
+    expect(readKnowledgeRuleSetDigest).toHaveBeenCalledTimes(2);
+    expect(readDeliverableKnowledgeRules).not.toHaveBeenCalled();
+  });
+
   it("records each delivery's memory characters, and selection time only from a tool hook, at schema 24 (ADR-0726)", async () => {
     const root = await agentRepository(24);
     await launchSession(hookSession);
@@ -214,6 +359,7 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
       agentId,
       prompt: "How should apps/layout keep its commands?",
       characterLimit: 1500,
+      deadlineMs: Number.POSITIVE_INFINITY,
       now: new Date(),
     });
     expect(recalled).toContain("apps/layout");
@@ -274,6 +420,7 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
         occasion,
         agentId,
         memoryMeter: meter,
+        deadlineMs: Number.POSITIVE_INFINITY,
         now: new Date(),
       });
 
@@ -344,14 +491,20 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     ]);
     await launchSession(hookSession);
     servedBy(null);
+    const before = await storeSeqs(root);
     const prompt = await hook(root, [], {
       hook_event_name: "UserPromptSubmit",
       prompt: "Where is PR #888 now?",
       cwd: root,
     });
     expect(prompt.hookSpecificOutput?.additionalContext).toContain(
-      "commitment review/888: Ask Orin to review the schema pull request.",
+      "commitment review/888 (unchecked against owner rules: not_checked_yet): Ask Orin to review the schema pull request.",
     );
+    // The turn's marker keeps where the store stood before the prompt's own delivery (pli_0411f564).
+    const marker = await sessionOpenTerminalTurn(root, sha256(`claude\0${hookSession}`));
+    const after = await storeSeqs(root);
+    expect(marker?.knowledgeSeqAtPrompt).toBeGreaterThanOrEqual(before.latest);
+    expect(marker?.knowledgeSeqAtPrompt).toBeLessThan(after.promptDelivery!);
   });
 
   it("gives an agent's session its room again after compaction, so its persona holds", async () => {
@@ -361,7 +514,80 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     await sessionStart(root, "compact");
     // The room block, which carries the agent's persona (pli_39b90759), is sent again.
     // Without a launch ID, no launch's block holds the instructions, so the room keeps them.
-    expect(roomBlock).toHaveBeenCalledWith(hookSession, {});
+    expect(roomSections).toHaveBeenCalledWith(hookSession, {});
+  });
+
+  it("keeps the lessons and names what it left out when the room does not fit (ADR-0919)", async () => {
+    const root = await agentRepository();
+    await launchSession(hookSession);
+    servedBy(other);
+    const room = [
+      { kind: "identity", name: "who you are", text: "Lervo room: you are Juno." },
+      { kind: "team", name: "the team", text: `Team: ${"t".repeat(3_000)}` },
+      { kind: "guide", name: "how to hand work over", text: `Guide: ${"g".repeat(7_000)}` },
+    ] as const;
+    vi.mocked(roomSections).mockResolvedValueOnce([...room]);
+    const start = (await sessionStart(root, "compact")).hookSpecificOutput!.additionalContext!;
+    expect(start.length).toBeLessThanOrEqual(9_000);
+    expect(start).toContain("Your memory (non-canonical");
+    expect(start).toContain("- commitment review/888");
+    expect(start).toContain(room[1].text);
+    expect(start).not.toContain("Guide: g");
+    const [, path] =
+      /only up to 9000 characters: how to hand work over\. Read them in (\S+) when you need them\.$/u.exec(
+        start,
+      )!;
+    expect(await readFile(path!, "utf8")).toBe(`## how to hand work over\n\n${room[2].text}\n`);
+    expect((await stat(path!)).mode & 0o777).toBe(0o600);
+    // A later start that fits leaves no file that claims something is missing.
+    await sessionStart(root, "resume");
+    await expect(stat(path!)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("defers a rule a Codex start has no room for, and never records it as delivered (ADR-0919)", async () => {
+    const root = await agentRepository();
+    await launchSession(hookSession, agentId, "codex");
+    servedBy(null);
+    // First by ID, so the start would pack it whatever its length.
+    const long = `rule_${"0".repeat(24)}`;
+    await commitFile(
+      root,
+      `docs/instructions/generated/${long}.md`,
+      `---\nlervo:\n  durableInstruction:\n    ruleId: ${long}\n    weight: required\n---\n\n# Long rule\n\n${"long ".repeat(660)}\n`,
+    );
+    vi.mocked(roomSections).mockResolvedValueOnce([
+      { kind: "identity", name: "who you are", text: "i".repeat(220) },
+      { kind: "team", name: "the team", text: "t".repeat(900) },
+      { kind: "guide", name: "how to hand work over", text: "g".repeat(3_900) },
+    ]);
+    const say = async (input: Record<string, unknown>) => {
+      const output = io(root, JSON.stringify({ session_id: hookSession, cwd: root, ...input }));
+      await runTerminalHookCommand(["--provider", "codex", "--contract", "2"], output.value, {
+        createTerminalStageObservation: () => new DisabledTerminalStageObservation(),
+      });
+      return (
+        JSON.parse(output.stdout.join("")) as {
+          hookSpecificOutput: { additionalContext: string };
+        }
+      ).hookSpecificOutput.additionalContext;
+    };
+    const start = await say({ hook_event_name: "SessionStart", source: "resume" });
+    expect(start.length).toBeLessThanOrEqual(4_000);
+    expect(start).toContain("Lervo knowledge v");
+    expect(start).toContain("how to hand work over");
+    expect(start).not.toContain("long long");
+    const loaded = (await deliveries(root)).flatMap(
+      (delivery) => (delivery.loadedRuleIds as string[] | undefined) ?? [],
+    );
+    expect(loaded).not.toContain(long);
+    const session = await readTerminalKnowledgeSession(root, "codex", hookSession);
+    expect(session.delivered[long]).toBeUndefined();
+    const next = await say({
+      hook_event_name: "UserPromptSubmit",
+      prompt: "go on",
+      turn_id: "turn-1",
+    });
+    expect(next).toContain("long ".repeat(660).trim());
   });
 
   it("gives the owner's own terminal no memory, even served by the agent's server", async () => {
@@ -371,7 +597,7 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     const start = (await sessionStart(root, "startup")).hookSpecificOutput?.additionalContext ?? "";
     expect(start).not.toContain("Your memory");
     // The server's agent identity no longer brings the room block either.
-    expect(roomBlock).not.toHaveBeenCalled();
+    expect(roomSections).not.toHaveBeenCalled();
     const read = await tool(root, "Read", { file_path: resolve(root, "apps/a.ts") });
     expect(read.hookSpecificOutput?.additionalContext ?? "").not.toContain("Keep one command");
     expect(await readAgentMemoryUnattributed(root)).toBeNull();
@@ -417,11 +643,12 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
         agentId,
         prompt,
         characterLimit: 1500,
+        deadlineMs: Number.POSITIVE_INFINITY,
         now: new Date(),
       });
     expect(await recall("Did anyone review the schema?")).toBeNull();
     expect(await recall("Where is PR #888 now?")).toContain(
-      "commitment review/888: Ask Orin to review the schema pull request.",
+      "commitment review/888 (unchecked against owner rules: not_checked_yet): Ask Orin to review the schema pull request.",
     );
     expect(await recall("And PR #888 again?")).toBeNull();
     expect(
@@ -432,11 +659,68 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
         agentId: null,
         prompt: "pr 888",
         characterLimit: 1500,
+        deadlineMs: Number.POSITIVE_INFINITY,
         now: new Date(),
       }),
     ).toBeNull();
     const recorded = await deliveries(root);
     expect(recorded.at(-1)).toMatchObject({ trigger: "prompt", selectedRuleIds: [] });
+  });
+
+  it("keeps the store's last sequence at the prompt, before its recall, so the turn's deliveries come after it (pli_0411f564)", async () => {
+    const root = await agentRepository();
+    await promisify(execFile)("git", [
+      "-C",
+      root,
+      "remote",
+      "add",
+      "origin",
+      "https://github.com/o/r.git",
+    ]);
+    const latest = async () => {
+      const store = await openKnowledgeStoreStorage(root);
+      try {
+        return store.events.latestSeq!() ?? 0;
+      } finally {
+        await store.close();
+      }
+    };
+    const recall = (prompt: string, opened: (seq: number) => void) =>
+      deliverPromptMemory({
+        evidenceRoot: root,
+        executionRoot: root,
+        provider: "claude",
+        providerSessionId: "session-window",
+        agentId,
+        prompt,
+        characterLimit: 1500,
+        opened,
+        deadlineMs: Number.POSITIVE_INFINITY,
+        now: new Date(),
+      });
+    const quiet = vi.fn();
+    const before = await latest();
+    expect(await recall("Did anyone review the schema?", quiet)).toBeNull();
+    expect(quiet.mock.calls).toEqual([[before]]);
+    const kept = vi.fn();
+    const atPrompt = await latest();
+    expect(await recall("Where is PR #888 now?", kept)).toContain("commitment review/888");
+    expect(kept.mock.calls).toEqual([[atPrompt]]);
+    // The prompt's own delivery is the first after the kept sequence.
+    expect(await latest()).toBe(atPrompt + 1);
+    const nobody = vi.fn();
+    await deliverPromptMemory({
+      ...{ evidenceRoot: root, executionRoot: root },
+      provider: "claude",
+      providerSessionId: "s",
+      agentId: null,
+      prompt: "pr 888",
+      characterLimit: 1500,
+      opened: nobody,
+      deadlineMs: Number.POSITIVE_INFINITY,
+      now: new Date(),
+    });
+    expect(nobody).not.toHaveBeenCalled();
   });
 
   it("hands over another agent's subject lines when the prompt names what they hold", async () => {
@@ -458,6 +742,7 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
       agentId: haru,
       prompt: "Take over PR #888 from Noel.",
       characterLimit: 1500,
+      deadlineMs: Number.POSITIVE_INFINITY,
       now: new Date(),
     });
     expect(text).toContain(`- commitment review/888 (agent ${agentId}, agent_record in ${here})`);

@@ -129,12 +129,13 @@ it("folds schema 19 history and schema 20 writes in one store, in order, after a
     contents: new Map([[contentHash, bytes]]),
     writer: "local",
   });
-  const acknowledged = acknowledgeKnowledge(storage, {
+  const acknowledged = await acknowledgeKnowledge(storage, {
     sessionDigest: later,
     agentId,
     version: 1,
     appliedRuleIds: [ruleId],
     checkoutRuleSetDigest: sha256("checkout rules"),
+    checkoutRules: [{ ruleId, state: "active" }],
     now: new Date("2026-12-01T02:00:00.000Z"),
   });
   recordKnowledgeDelivery(

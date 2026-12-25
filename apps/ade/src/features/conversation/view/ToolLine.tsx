@@ -34,7 +34,8 @@ function shortCommand(subject: ToolDetail["subject"]): string | undefined {
   return short === null || short === subject.text ? undefined : short;
 }
 
-function Subject({ subject }: { subject: ToolDetail["subject"] }) {
+function Subject(props: { subject: ToolDetail["subject"]; short: string | undefined }) {
+  const { subject, short } = props;
   const quoted = QUOTED.has(subject.kind);
   return (
     <span className={styles.subject} data-mono={MONO.has(subject.kind) ? "true" : undefined}>
@@ -45,7 +46,7 @@ function Subject({ subject }: { subject: ToolDetail["subject"] }) {
       ) : quoted ? (
         `"${subject.text}"`
       ) : (
-        (shortCommand(subject) ?? subject.text)
+        (short ?? subject.text)
       )}
     </span>
   );
@@ -221,13 +222,14 @@ function LervoName() {
  * it ran. A line that also ran other commands reads the same, and opening it shows them with the
  * rest of the command; a failure is the line's, at its end, since either part may have failed.
  */
-function Summary({ tool, detail }: { tool: ToolItem["tool"]; detail: ToolDetail }) {
+function Summary(props: { tool: ToolItem["tool"]; detail: ToolDetail; short: string | undefined }) {
+  const { tool, detail, short } = props;
   const lervo = detail.lervo;
   if (lervo === undefined)
     return (
       <>
         <span className={styles.name}>{tool.name}</span>
-        <Subject subject={detail.subject} />
+        <Subject subject={detail.subject} short={short} />
         <ResultPlace result={resultOf(tool)} />
       </>
     );
@@ -267,10 +269,11 @@ function Summary({ tool, detail }: { tool: ToolItem["tool"]; detail: ToolDetail 
 
 /**
  * One tool call as a quiet line: the tool, what it acted on, and its result. A shell command shows
- * as its program and subcommand, and opens to the whole command. A call with output
- * or a change opens to its preview. Opening and closing move the details' space with their fade
- * (ADE motion, "Disclosure"). A line without detail, such as one stored before details existed or a
- * call whose input names nothing, shows the tool and its status, aligned with the others. `ToolLinesProvider` keeps which lines are open.
+ * as its program and subcommand, and opens to the whole command. A call with output or a change
+ * opens to its preview, under the line. Opening and closing move the details' space with their
+ * fade (ADE motion, "Disclosure"). A line without detail, such as one stored before details
+ * existed or a call whose input names nothing, shows the tool and its status, aligned with the
+ * others. `ToolLinesProvider` keeps which lines are open.
  */
 export function ToolLine({ item }: { item: ToolItem }) {
   const [opened, toggle] = useToolLine(item.itemId);
@@ -278,7 +281,8 @@ export function ToolLine({ item }: { item: ToolItem }) {
   const detail = tool.detail;
   const lervo = detail?.lervo;
   // A shell command the line names in short opens to the whole command.
-  const shortened = detail !== undefined && shortCommand(detail.subject) !== undefined;
+  const short = detail === undefined ? undefined : shortCommand(detail.subject);
+  const shortened = short !== undefined;
   const opens =
     detail !== undefined && (detail.preview !== undefined || lervo !== undefined || shortened);
   return (
@@ -288,7 +292,7 @@ export function ToolLine({ item }: { item: ToolItem }) {
             name. A call that gains details as it finishes fades its caret in. */}
         <span className={styles.caret}>
           <Presence as="span" enterOnMount={false}>
-            {opens ? <DisclosureCaret open={opened} closed="end" /> : null}
+            {opens ? <DisclosureCaret open={opened} turn="end-down" /> : null}
           </Presence>
         </span>
         {/* What the line says changes in place as the call runs, repeats, finishes, or gains its
@@ -311,12 +315,13 @@ export function ToolLine({ item }: { item: ToolItem }) {
               />
             </span>
           ) : (
-            <Summary tool={tool} detail={detail} />
+            <Summary tool={tool} detail={detail} short={short} />
           )}
         </Presence>
       </SummaryRow>
-      {/* Opened details open their space and fade in; closed ones fade out and close it. Details
-          open in loaded history show at once (ADE motion, "Disclosure"). */}
+      {/* Opened details open their space under the line and fade in; closed ones fade out and close
+          it, so the line stays where it was pressed. Details open in loaded history show at once
+          (ADE motion, "Disclosure"; pli_2ca6971b). */}
       <Presence dwell={false} enterOnMount={false}>
         {opened && opens ? (
           <PreviewLines

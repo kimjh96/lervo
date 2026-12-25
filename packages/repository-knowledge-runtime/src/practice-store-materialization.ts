@@ -22,6 +22,7 @@ import {
 } from "./knowledge-store.js";
 import {
   KNOWLEDGE_WRITER_UPGRADE_PENDING,
+  knowledgeHeldAsFiles,
   knowledgeOwnerWriteRoute,
   withKnowledgeStoreAt,
 } from "./knowledge-write-route.js";
@@ -78,7 +79,7 @@ export async function materializePracticeByRoute(
     root,
     async (storage): Promise<KnowledgeWriteDecision | "repository" | "taken"> => {
       const route = knowledgeOwnerWriteRoute(storage);
-      if (route.route === "repository") return "repository";
+      if (knowledgeHeldAsFiles(route)) return "repository";
       if (route.route === "held") throw new Error(KNOWLEDGE_WRITER_UPGRADE_PENDING);
       const bytes = new TextEncoder().encode(draft);
       const contentHash = sha256(bytes);
@@ -135,7 +136,7 @@ export async function retirePracticeByRoute(
   await assertNotKnowledgeStoreView(root, "Practice");
   const routed = await withKnowledgeStoreAt(root, async (storage) => {
     const route = knowledgeOwnerWriteRoute(storage);
-    if (route.route === "repository") return false;
+    if (knowledgeHeldAsFiles(route)) return false;
     if (route.route === "held") throw new Error(KNOWLEDGE_WRITER_UPGRADE_PENDING);
     const ledger = readKnowledgeStore(storage);
     const itemId = knowledgeSkillItemId(skill.name);

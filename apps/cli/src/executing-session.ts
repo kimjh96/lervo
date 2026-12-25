@@ -1,7 +1,8 @@
 // The provider session a command really runs under (ADR-0700): the nearest process above it whose
 // arguments name a session Lervo launched. The environment can say otherwise, so it is not asked.
-import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+
+import { execFile } from "@lervo/bounded-process";
 
 import { readHostedLaunchRecords } from "./hosted-launch-records.js";
 

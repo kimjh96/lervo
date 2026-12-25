@@ -3,12 +3,12 @@ import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react
 import { useIntl } from "react-intl";
 
 import { type PreparedImage, useApplicationCommands, useSessionHost } from "../../../ports";
-import { type HostFeature, useHostKnows } from "../../connection";
+import { type HostFeature, useAskHostKnows, useHostKnows } from "../../connection";
 import { isRunning, useWorkspaceStore, visibleStatus } from "../../workspaces";
 import { backedWorkReader } from "../model/backed-work";
 import { ConversationController } from "../model/controller";
 import { remember, sentImages } from "../model/images";
-import { laneOf } from "../model/questions";
+import { laneOf, LEAD_LANE } from "../model/questions";
 import {
   checkHeld,
   type Holding,
@@ -16,19 +16,16 @@ import {
   replyTaken,
   type SentReply,
 } from "../model/reply-sending";
-import { useRoomStore } from "../model/room-store";
 import type { ConversationSource } from "../model/source";
 import { StandInConversation } from "../model/stand-in-conversation";
-import { turnSummarizer } from "../model/turn-summaries";
 import { startNotices } from "./StartNotice";
 import { ConversationPane } from "./ConversationPane";
 import { useConversationLine } from "./conversation-line";
 import { useLeadActivity } from "./lead-activity";
-import { BackedWorkProvider, ReadsPeopleProvider } from "./mention-judgment";
+import { BackedWorkProvider } from "./mention-judgment";
+import { useQueuedSince } from "./queued-since";
 import { useRoom } from "./room";
-
-/** How far before the send a reply's item may be stamped, by the core's clock. */
-const QUEUED_SKEW_MS = 1_000;
+import { useMemberRows } from "./window-rows";
 
 /** The longest a sent reply's line waits for the turn's status before it lets the reply go. */
 const SENT_WAIT_MS = 5_000;
@@ -63,6 +60,7 @@ export function WorkspaceConversation(props: {
   const baseNotice = props.baseNotice ?? null;
   const hireFailure = props.hireFailure ?? null;
   const coordinationFailure = props.coordinationFailure ?? null;
+  const pagesNameSequence = useAskHostKnows("pageSequence");
   const source = useMemo(
     () =>
       workspaceId === null || sessionId === null
@@ -71,11 +69,12 @@ export function WorkspaceConversation(props: {
             workspaceId,
             sessionId,
             reopenNatively,
+            pagesNameSequence,
             running: isRunning(useWorkspaceStore.getState().statuses[sessionId]),
             ...(firstMessage === undefined ? {} : { firstMessage }),
             ...(firstImages === undefined ? {} : { firstImages }),
           }),
-    [host, workspaceId, sessionId, firstMessage, firstImages, reopenNatively],
+    [host, workspaceId, sessionId, firstMessage, firstImages, reopenNatively, pagesNameSequence],
   );
   const commands = useApplicationCommands();
   const room = useRoom({ host, commands, workspaceId, sessionId });
@@ -86,11 +85,7 @@ export function WorkspaceConversation(props: {
   // Only a session host that knows `session.interrupt`, and a core that advertises
   // `decoder.interrupt`, can stop a turn.
   const stops = useBothKnow("interrupt", "decoder.interrupt");
-  // Only a core that advertises `turn.summary` keeps the records a turn summary reads.
-  const coreSummarizes = useWorkspaceStore(
-    (store) => store.advertisedCommands?.includes("turn.summary") === true,
-  );
-  const [queuedSince, markQueued] = useQueuedSince(source, working);
+  const [queuedSince, markQueued] = useQueuedSince(source, sessionId);
   // Only a core that advertises `decoder.images` carries images, and only one that advertises
   // `message.read` keeps the whole of a message, each through a session host that knows it.
   const takesImages = useBothKnow("images", "decoder.images");
@@ -121,13 +116,7 @@ export function WorkspaceConversation(props: {
       release();
     }
   };
-  const summarize = useMemo(
-    () =>
-      workspaceId === null || sessionId === null || !coreSummarizes
-        ? undefined
-        : turnSummarizer(commands, workspaceId),
-    [commands, workspaceId, sessionId, coreSummarizes],
-  );
+
   const lead = useLeadActivity({ sessionId, stopping, holding });
   const people = useConversationLine({
     sessionId,
@@ -148,7 +137,7 @@ export function WorkspaceConversation(props: {
         : async (itemId: string, questionId: string, answers: Readonly<Record<string, string>>) => {
             await host.request({
               kind: "session.answer",
-              sessionId: laneOf(itemId) === "" ? sessionId : laneOf(itemId),
+              sessionId: laneOf(itemId) === LEAD_LANE ? sessionId : laneOf(itemId),
               questionId,
               answers: { ...answers },
             });
@@ -166,7 +155,6 @@ export function WorkspaceConversation(props: {
         waiting={starting ? intl.formatMessage({ id: "conversation.reply.starting" }) : undefined}
         onStop={working && !starting && !stopping && stops ? stop : undefined}
         continues={firstMessage !== undefined}
-        summarize={summarize}
         onSend={send}
         onCheck={check}
         acceptsImages={takesImages}
@@ -207,14 +195,14 @@ function useHeldReply(source: ConversationSource, working: boolean) {
   // lets go once one of them works, when the conversation changes, or after `SENT_WAIT_MS`
   // without a status.
   const [sent, setSent] = useState<SentReply<ConversationSource> | null>(null);
-  const lanes = useRoomStore((store) => store.members);
+  const lanes = useMemberRows();
   const statuses = useWorkspaceStore((store) => store.statuses);
   const taken =
     sent !== null &&
     replyTaken(
       sent,
       working,
-      Object.values(lanes),
+      lanes,
       (sessionId) => visibleStatus(statuses[sessionId]) === "working",
     );
   if (sent !== null && (taken || sent.source !== source)) setSent(null);
@@ -227,19 +215,6 @@ function useHeldReply(source: ConversationSource, working: boolean) {
   const holding =
     held?.source === source ? held.holding : sent?.source === source ? "sending" : null;
   return { holding, hold, check, markSent };
-}
-
-/**
- * When the replies sent while the agent works began: such a reply waits for the agent's next step,
- * and the time marks those replies until the turn ends or the conversation changes. It resets
- * during render. `markQueued` marks a reply sent now.
- */
-function useQueuedSince(source: ConversationSource, working: boolean) {
-  const [queued, setQueued] = useState<{ since: number; source: ConversationSource } | null>(null);
-  if (queued !== null && (!working || queued.source !== source)) setQueued(null);
-  const markQueued = () =>
-    setQueued(working ? { since: Date.now() - QUEUED_SKEW_MS, source } : null);
-  return [queued?.since ?? null, markQueued] as const;
 }
 
 /**
@@ -263,24 +238,17 @@ function useStop(source: ConversationSource, working: boolean) {
 
 /**
  * Gives the conversation its reader of backed work. Only a core that advertises `work.read`,
- * through a session host whose contract knows its result, opens a backed name's work; a next step a
- * person gave or holds reads with the person as a null party, only from a core that advertises
- * `work.read_people` through a session host whose contract takes one.
+ * through a session host whose contract knows its result, opens a backed name's work.
  */
 function WorkReading(props: { workspaceId: string | null; children: ReactNode }) {
   const { workspaceId } = props;
   const commands = useApplicationCommands();
   const readsWork = useBothKnow("workRead", "work.read");
-  const readsPeople = useBothKnow("workReadPeople", "work.read_people");
   const read = useMemo(
     () => (workspaceId === null || !readsWork ? null : backedWorkReader(commands, workspaceId)),
     [commands, workspaceId, readsWork],
   );
-  return (
-    <BackedWorkProvider value={read}>
-      <ReadsPeopleProvider value={readsPeople}>{props.children}</ReadsPeopleProvider>
-    </BackedWorkProvider>
-  );
+  return <BackedWorkProvider value={read}>{props.children}</BackedWorkProvider>;
 }
 
 /** Whether the session host knows `feature` and the core advertises `command`. */

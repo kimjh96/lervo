@@ -4,8 +4,8 @@ import { readProjectProfile } from "@lervo/project";
 import {
   defaultRepositoryRegistryPath,
   listRegisteredRepositories,
+  type RepositoryRegistration,
 } from "@lervo/repository-registry";
-import { readPrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 import { conversationOrder } from "@lervo/session-host-contract";
 
 import {
@@ -19,17 +19,17 @@ import {
   hostedLaunchRecordsPath,
   isConversationLead,
   listedTime,
+  readHostedLaunchRecords,
 } from "./hosted-launch-records.js";
 import { conversationAncestors } from "./conversation-ancestry.js";
 import { hostedProviderModes } from "./hosted-session-adapters.js";
-import { listWorktrees, type WorktreeListing } from "./workspace-start-effects.js";
+import { listWorktreesOrNone, type WorktreeListing } from "./workspace-start-effects.js";
 import { repositoryKnowledgeEmptyHost } from "./repository-knowledge-empty-host.js";
-import { worktreeIn } from "./workspace-worktree.js";
+import { worktreeOfRecord } from "./workspace-worktree.js";
 import { workstreamTitle } from "./workstream-title.js";
 
 /** Workspaces in one answer, newest first. */
 export const MAX_LISTED_WORKSPACES = 100;
-const MAX_RECORD_FILE_BYTES = 1024 * 1024;
 
 export interface RepositorySummary {
   projectId: string;
@@ -116,9 +116,7 @@ export async function listRepositories(): Promise<{ repositories: RepositorySumm
 }
 
 async function latestRecords(): Promise<ListedWorkspace[]> {
-  const file = await readPrivateJsonFile(hostedLaunchRecordsPath(), MAX_RECORD_FILE_BYTES);
-  if (file.status !== "read") return [];
-  const records = (file.value as { records?: HostedLaunchRecord[] }).records ?? [];
+  const records = await readHostedLaunchRecords(hostedLaunchRecordsPath());
   // Only the lead's record leads, and the newest one does. A member's record may come before it:
   // the bound of kept records dropped the lead's older ones, so its next launch is the first kept.
   // Before 2026-11-29 the list skipped such members, and a conversation showed only its lead.
@@ -192,9 +190,37 @@ async function listedInOrder(): Promise<ListedWorkspace[]> {
   );
 }
 
+/** An open conversation, and the project it belongs to. */
+interface OpenWorkspace {
+  listed: ListedWorkspace;
+  repository: RepositoryRegistration;
+}
+
+/**
+ * Each workspace's worktree, or null when none is left, all looked for at once: the start screen
+ * waits for them. A project's worktree listing is asked for at most once, and only when one of its
+ * workspaces does not stand where Lervo made it.
+ */
+async function worktreesOf(open: readonly OpenWorkspace[]): Promise<(string | null)[]> {
+  const listings = new Map<string, Promise<WorktreeListing>>();
+  const listing =
+    ({ projectId, repositoryRoot }: RepositoryRegistration) =>
+    () => {
+      const asked = listings.get(projectId) ?? listWorktreesOrNone(repositoryRoot);
+      listings.set(projectId, asked);
+      return asked;
+    };
+  return Promise.all(
+    // A conversation whose worktree checked out another branch is still that conversation.
+    open.map(({ listed, repository }) =>
+      worktreeOfRecord(repository.repositoryRoot, listed.lead, listing(repository)),
+    ),
+  );
+}
+
 /**
  * The workspaces with a hosted launch on this host whose worktree still exists, pinned first and
- * then newest first. It reads one worktree listing per repository and one workstream file per
+ * then newest first. It reads each workspace's own Git entry, and one workstream file per
  * workspace whose owner gave it no title.
  */
 export async function listWorkspaces(): Promise<{ workspaces: WorkspaceSummary[] }> {
@@ -204,23 +230,18 @@ export async function listWorkspaces(): Promise<{ workspaces: WorkspaceSummary[]
       registration,
     ]),
   );
-  const worktrees = new Map<string, Promise<WorktreeListing>>();
+  const open = (await listedInOrder()).flatMap((listed): OpenWorkspace[] => {
+    const repository = registrations.get(listed.lead.projectId);
+    // Closed, and only its worktree was left (ADR-0700).
+    const closed = listed.lead.retiredAt !== undefined;
+    return closed || repository === undefined ? [] : [{ listed, repository }];
+  });
+  const worktrees = await worktreesOf(open);
   const workspaces: WorkspaceSummary[] = [];
-  for (const listed of await listedInOrder()) {
+  for (const [place, { listed, repository }] of open.entries()) {
     if (workspaces.length >= MAX_LISTED_WORKSPACES) break;
     const record = listed.lead;
-    // Closed, and only its worktree was left (ADR-0700).
-    if (record.retiredAt !== undefined) continue;
-    const repository = registrations.get(record.projectId);
-    if (repository === undefined) continue;
-    if (!worktrees.has(record.projectId))
-      worktrees.set(record.projectId, listWorktrees(repository.repositoryRoot));
-    // A conversation whose worktree checked out another branch is still that conversation.
-    const listing = await worktrees.get(record.projectId);
-    const worktree =
-      listing === undefined
-        ? null
-        : await worktreeIn(listing, repository.repositoryRoot, record.branch);
+    const worktree = worktrees[place] ?? null;
     if (worktree === null) continue;
     workspaces.push({
       workspaceId: record.workspaceId,

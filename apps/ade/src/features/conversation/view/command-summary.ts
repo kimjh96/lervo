@@ -16,55 +16,52 @@ const WORD = /^[a-z][\w:.-]*$/iu;
 /** The command's words up to its first pipe or redirection, quotes kept whole, quotes removed. */
 function words(segment: string): string[] {
   const found: string[] = [];
+  const mark = /['"|<>\s]/gu;
   let current = "";
-  let quote: string | null = null;
-  for (const character of segment) {
-    if (quote !== null) {
-      if (character === quote) quote = null;
-      else current += character;
-      continue;
-    }
+  let start = 0;
+  for (let at = mark.exec(segment); at !== null; at = mark.exec(segment)) {
+    current += segment.slice(start, at.index);
+    start = mark.lastIndex;
+    const [character] = at;
     if (character === "'" || character === '"') {
-      quote = character;
-      current += "\u0000";
+      const closed = segment.indexOf(character, start);
+      const end = closed === -1 ? segment.length : closed;
+      current += `\u0000${segment.slice(start, end)}`;
+      start = Math.min(end + 1, segment.length);
+      mark.lastIndex = start;
       continue;
     }
-    if (character === "|" || character === ">" || character === "<") break;
-    if (/\s/u.test(character)) {
-      if (current.length > 0) found.push(current);
-      current = "";
-      continue;
-    }
-    current += character;
+    if (current.length > 0) found.push(current);
+    if (character === "|" || character === ">" || character === "<") return found;
+    current = "";
   }
+  current += segment.slice(start);
   if (current.length > 0) found.push(current);
   return found;
 }
 
-/** The parts of a command line that `&&`, `||`, and `;` separate, outside quotes. */
-function segments(command: string): string[] {
-  const found: string[] = [];
-  let current = "";
-  let quote: string | null = null;
-  for (let index = 0; index < command.length; index += 1) {
-    const character = command[index] ?? "";
-    if (quote !== null) {
-      if (character === quote) quote = null;
-      current += character;
+/**
+ * The parts of a command line that `&&`, `||`, and `;` separate, outside quotes, each cut from the
+ * line only when it is asked for: the first or second part names most lines, however long a script
+ * follows it, and a room opens with hundreds of them (pli_6e4f7888).
+ */
+function* segments(command: string): Generator<string> {
+  const mark = /['";\n]|&&|\|\|/gu;
+  let start = 0;
+  for (let at = mark.exec(command); at !== null; at = mark.exec(command)) {
+    const [found] = at;
+    if (found === "'" || found === '"') {
+      const closed = command.indexOf(found, mark.lastIndex);
+      if (closed === -1) break;
+      mark.lastIndex = closed + 1;
       continue;
     }
-    if (character === "'" || character === '"') quote = character;
-    const pair = command.slice(index, index + 2);
-    if (pair === "&&" || pair === "||" || character === ";" || character === "\n") {
-      found.push(current);
-      current = "";
-      if (pair === "&&" || pair === "||") index += 1;
-      continue;
-    }
-    current += character;
+    const part = command.slice(start, at.index).trim();
+    if (part.length > 0) yield part;
+    start = mark.lastIndex;
   }
-  found.push(current);
-  return found.map((part) => part.trim()).filter((part) => part.length > 0);
+  const last = command.slice(start).trim();
+  if (last.length > 0) yield last;
 }
 
 /**

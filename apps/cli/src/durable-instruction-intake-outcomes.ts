@@ -1,7 +1,10 @@
 // The intake outcomes that put no rule in force (ADR-0561): a rule the owner's words do not
 // confirm is held, visible; a request with no words of the owner's is refused; and words grounding
 // or the check could not finish wait in the background capture queue until they are stored.
-import type { DurableInstructionCandidateInspection } from "@lervo/repository-knowledge";
+import type {
+  CitedSectionText,
+  DurableInstructionCandidateInspection,
+} from "@lervo/repository-knowledge";
 import {
   enqueueInstructionCapture,
   heldOwnerRuleClosure,
@@ -13,10 +16,11 @@ import {
   type ProposedOwnerRule,
 } from "@lervo/repository-knowledge-runtime";
 
+import type { CorrectionStop } from "./durable-instruction-correction.js";
 import type { IntakeEnforcementReport } from "./durable-instruction-enforcement.js";
 import type { HeldReplacementKept } from "./durable-instruction-held-check.js";
 import { ownerSaidAt } from "./durable-instruction-fidelity.js";
-import type { OwnerRuleWords } from "./durable-instruction-owner-words.js";
+import type { OwnerRuleWords, OwnerWordsRefusal } from "./durable-instruction-owner-words.js";
 
 /**
  * ADR-0561 intake outcomes. `applied` and `current`: the rule is in place. `stored`: the rule is
@@ -118,16 +122,35 @@ export async function laterWordsKept(
 }
 
 /**
+ * ADR-0938: a correction that would not replace the rule it names. The same rule again changes
+ * nothing, so nothing is held; any other stop is held, and the rule it names stays in force.
+ */
+export async function stoppedCorrection(
+  input: { repositoryRoot: string; proposed: ProposedOwnerRule; now: Date },
+  plan: { reasonIds: string[] },
+  stop: CorrectionStop,
+): Promise<DurableInstructionIntakeResult> {
+  const reasonIds = [...plan.reasonIds, stop];
+  return stop === "restatement_unchanged"
+    ? { ...EMPTY_INTAKE_RESULT, status: "not_stored", reasonIds: [...new Set(reasonIds)].sort() }
+    : holdUnconfirmed({ ...input, reasonIds });
+}
+
+/**
  * The request names no words of the owner's, so it is no owner rule. Without quotes the agent only
- * has to add them; a quote no kept turn holds may be a rule the owner did state, so it stays held.
+ * has to add them; a quote no kept turn holds, or holds only in part, may be a rule the owner did
+ * state, so it stays held. A correction of a rule that is not in force has nothing to correct, and
+ * one that quotes only words the owner has since stated again has to quote the newest.
  */
 export async function refusedDurableInstruction(input: {
   repositoryRoot: string;
   request: string;
-  reasonId: "owner_words_missing" | "owner_words_not_found";
+  reasonId: OwnerWordsRefusal;
   now: Date;
 }): Promise<DurableInstructionIntakeResult> {
-  return input.reasonId === "owner_words_missing"
+  return input.reasonId === "owner_words_missing" ||
+    input.reasonId === "corrected_rule_not_in_force" ||
+    input.reasonId === "newest_owner_words_not_quoted"
     ? { ...EMPTY_INTAKE_RESULT, status: "not_stored", reasonIds: [input.reasonId] }
     : holdUnconfirmed({
         ...input,
@@ -136,15 +159,38 @@ export async function refusedDurableInstruction(input: {
       });
 }
 
+/**
+ * What the background queue cannot keep, by the reason a request that needs it is not queued: it
+ * holds the owner's words, not the sections they cite (ADR-0809) nor the rule they correct
+ * (ADR-0938). A retry without them would state another rule, so the agent submits it again.
+ */
+function notQueuedReasons(input: {
+  owner: OwnerRuleWords;
+  cited?: readonly CitedSectionText[];
+}): string[] {
+  return [
+    ...((input.cited ?? []).length === 0 ? [] : ["cited_sections_not_queued"]),
+    ...(input.owner.corrects === undefined ? [] : ["correction_not_queued"]),
+  ];
+}
+
 /** Keeps the owner's words for the background capture path, which retries until it stores them. */
 export async function queueForBackground(input: {
   repositoryRoot: string;
   provider: "codex" | "claude";
   owner: OwnerRuleWords;
+  cited?: readonly CitedSectionText[];
   proposed: ProposedOwnerRule;
   now: Date;
   reasonIds: string[];
 }): Promise<DurableInstructionIntakeResult> {
+  const notQueued = notQueuedReasons(input);
+  if (notQueued.length > 0)
+    return {
+      ...EMPTY_INTAKE_RESULT,
+      status: "not_stored",
+      reasonIds: [...new Set([...input.reasonIds, ...notQueued])].sort(),
+    };
   const queued = await enqueueInstructionCapture({
     repositoryRoot: input.repositoryRoot,
     source: "terminal_prompt",

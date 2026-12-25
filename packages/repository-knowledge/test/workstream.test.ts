@@ -44,7 +44,6 @@ describe("repository workstreams", () => {
       objective: "Make fresh agent sessions resume from verified state.",
       nextActions: ["Enforce a terminal checkpoint."],
       blockers: [],
-      notes: [],
       references: [{ path: "docs/specifications/execution.md", label: "Execution contract" }],
       updatedAt: "2026-08-24T00:30:00.000Z",
     };
@@ -87,7 +86,6 @@ describe("repository workstreams", () => {
       objective: "Retire one goal whose worker attempt could not be reconciled.",
       nextActions: [],
       blockers: ["The aborted attempt has no terminal event."],
-      notes: [],
       references: [],
       updatedAt: "2026-08-24T01:00:00.000Z",
     };
@@ -120,16 +118,23 @@ describe("repository workstreams", () => {
       status: "blocked",
       blockers: [{ code: "current_workstream_exists" }],
     });
+    const settledSnapshot = {
+      ...unsettled.snapshot!,
+      revision: 2,
+      blockers: [],
+      updatedAt: "2026-08-24T01:30:00.000Z",
+    };
+    await expect(
+      createWorkstreamUpdatePlan({
+        repositoryRoot: root,
+        projectId: "prj_workstream_test",
+        snapshot: { ...settledSnapshot, notes: ["The aborted attempt is retired."] },
+      }),
+    ).resolves.toMatchObject({ status: "blocked", blockers: [{ code: "notes_retired" }] });
     const settled = await createWorkstreamUpdatePlan({
       repositoryRoot: root,
       projectId: "prj_workstream_test",
-      snapshot: {
-        ...unsettled.snapshot!,
-        revision: 2,
-        blockers: [],
-        notes: ["The aborted attempt is retired with its exact evidence."],
-        updatedAt: "2026-08-24T01:30:00.000Z",
-      },
+      snapshot: settledSnapshot,
     });
     await applyWorkstreamUpdatePlan({
       plan: settled,
@@ -162,7 +167,6 @@ describe("repository workstreams", () => {
       objective: "Answer and independently accept one local research request.",
       nextActions: [],
       blockers: [],
-      notes: [],
       references: [],
       updatedAt: "2026-08-24T01:00:00.000Z",
     };
@@ -298,13 +302,15 @@ describe("repository workstreams", () => {
       title: "Atlas redesign handoff",
       objective: "Finish the bounded atlas migration.",
       nextActions: ["Read docs/architecture/atlas.md.", "Run the focused tests."],
-      notes: ["Current deployment state: Preview is deployed."],
       references: [
         { path: "docs/architecture/atlas.md", label: "Architecture: docs/architecture/atlas.md" },
       ],
       origin: { kind: "legacy_continuation", sourceContentHash: plan.sourceContentHash },
     });
+    // ADR-0866: sections with no snapshot field stay in the recorded source, not in notes.
+    expect(current).not.toHaveProperty("notes");
     expect(artifacts?.sourceContent).toBe(handoff);
+    expect(artifacts?.sourceContent).toContain("- Preview is deployed.");
     expect(JSON.parse(artifacts!.snapshotContent)).toEqual(current);
     expect(
       (
@@ -470,7 +476,6 @@ describe("repository workstreams", () => {
       objective: "Keep the current identity.",
       nextActions: [],
       blockers: [],
-      notes: [],
       references: [],
       updatedAt: "2026-08-24T02:10:00.000Z",
     };

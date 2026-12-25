@@ -18,6 +18,7 @@ import { sessionBlock, type SessionBlock } from "./hosted-session-block.js";
 import { withSessionEnvironment, type SessionNames } from "./hosted-session-environment.js";
 import { hostedSessionPromptPath } from "./hosted-session-settings.js";
 import { instructionLines } from "./room-context.js";
+import { roomGuide, roomGuideText } from "./room-guide.js";
 import { recordSessionBlockLaunch, sessionBlockMeasure } from "./session-block-size.js";
 import { newLaunchId, writeSessionPromptEvidence } from "./session-prompt-evidence.js";
 import { loadRepositoryRuleSet } from "./terminal-repository-rule-set.js";
@@ -37,6 +38,13 @@ export interface SessionPromptPlan {
   write(launch: HostedLaunch): Promise<void>;
 }
 
+/** The conversation an agent's session works in, whose guide the block carries (ADR-0919). */
+export interface SessionPromptRoom {
+  readonly projectId: string;
+  /** The session joins to read and answer only. */
+  readonly readOnly: boolean;
+}
+
 export interface SessionPromptRequest {
   readonly adapter: HostedSessionAdapter;
   readonly sessionId: string;
@@ -44,6 +52,7 @@ export interface SessionPromptRequest {
   readonly repositoryRoot: string;
   /** The agent whose session it is, whose owner instructions the block carries. */
   readonly agentId?: string;
+  readonly room: SessionPromptRoom;
   readonly now?: Date;
 }
 
@@ -52,6 +61,7 @@ export interface SessionPromptPorts {
   roots(workingDirectory: string): Promise<{ evidenceRoot: string; executionRoot: string }>;
   ruleSet: typeof loadRepositoryRuleSet;
   instructions(repositoryRoot: string, agentId: string): Promise<SessionInstructions>;
+  readonly guide: typeof roomGuide;
   promptPath(sessionId: string): string;
   launchId(): string;
 }
@@ -63,6 +73,7 @@ export const defaultSessionPromptPorts: SessionPromptPorts = {
   ruleSet: loadRepositoryRuleSet,
   instructions: async (repositoryRoot, agentId) =>
     (await teamAgents(repositoryRoot)).find((agent) => agent.agentId === agentId)?.instructions,
+  guide: roomGuide,
   promptPath: (sessionId) => hostedSessionPromptPath(sessionId),
   launchId: () => newLaunchId(() => randomBytes(12).toString("hex")),
 };
@@ -106,6 +117,7 @@ export async function planSessionPrompt(
         launchId,
         rules: block.rules,
         instructionsDigest: block.instructionsDigest,
+        guideDigest: block.guideDigest,
         now,
       }).catch(() => undefined);
       await recordSessionBlockLaunch(roots.evidenceRoot, {
@@ -157,7 +169,19 @@ async function buildBlock(
     request.agentId === undefined
       ? undefined
       : await ports.instructions(request.repositoryRoot, request.agentId).catch(() => undefined);
-  return sessionBlock(loaded, instructionLines(instructions), instructions?.length ?? 0);
+  // A start prints the guide its launch does not carry, so a failed read here loses nothing.
+  const guide =
+    request.agentId === undefined
+      ? null
+      : await ports
+          .guide({
+            ...request.room,
+            repositoryRoot: request.repositoryRoot,
+            agentId: request.agentId,
+            provider: request.adapter.provider,
+          })
+          .then(roomGuideText, () => null);
+  return sessionBlock(loaded, instructionLines(instructions), instructions?.length ?? 0, guide);
 }
 
 /**
@@ -165,7 +189,12 @@ async function buildBlock(
  * participant's launch, and the write that must run before the launch returns.
  */
 export async function prepareLaunchWithSessionPrompt(
-  context: { adapter: HostedSessionAdapter; repositoryRoot: string; agentId?: string | undefined },
+  context: {
+    adapter: HostedSessionAdapter;
+    repositoryRoot: string;
+    agentId?: string | undefined;
+    room: SessionPromptRoom;
+  },
   intent: HostedLaunchIntent,
   names: SessionNames,
 ): Promise<{ launch: HostedLaunch; writeSessionPrompt: () => Promise<void> }> {
@@ -174,6 +203,7 @@ export async function prepareLaunchWithSessionPrompt(
     sessionId: intent.sessionId,
     workingDirectory: intent.workingDirectory,
     repositoryRoot: context.repositoryRoot,
+    room: context.room,
     ...(context.agentId === undefined ? {} : { agentId: context.agentId }),
   });
   const launch = withSessionEnvironment(

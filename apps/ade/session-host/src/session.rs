@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lervo_session_core::sequence::SequenceCounter;
-use lervo_session_core::signals::{BackgroundCounts, Signals};
+use lervo_session_core::signals::{BackgroundCounts, BackgroundTask, Signals};
 
 use crate::signals::BackgroundHold;
 use lervo_session_core::status::{SessionEvent, SessionStatus};
@@ -15,7 +15,7 @@ use lervo_session_protocol::{HostMessage, Identifier};
 use tokio::sync::{mpsc, watch};
 
 use crate::messages;
-use crate::native::Brake;
+use crate::native::{Brake, Stood};
 use crate::subscriber::{Subscriber, encoded};
 use lervo_session_core::ports::ConversationMode;
 
@@ -33,6 +33,20 @@ pub(crate) use command::{Command, Range, Reply};
 /// Where a session reports each status change for connections that watch every session.
 pub(crate) type StatusSink = crate::watch::WatchSender;
 
+/// Where a session's provider process is, as its actor alone writes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Run {
+    /// It runs with work the session host must not end: a turn, a question for the person, a
+    /// delivered turn that waits, what the owner wrote during a stop, or background work within its
+    /// hold. A session is here from its start until it says otherwise, and a terminal session,
+    /// which never tells, stays here while it runs.
+    Occupied,
+    /// It runs with none of that work.
+    Free,
+    /// It ended.
+    Ended,
+}
+
 /// A handle that sends commands to a session's actor.
 #[derive(Clone)]
 pub(crate) struct SessionHandle {
@@ -40,10 +54,14 @@ pub(crate) struct SessionHandle {
     /// The terminal channel `session.opened` assigned. Native sessions do not use it.
     pub(crate) channel: u32,
     commands: mpsc::Sender<Command>,
-    /// Becomes `true` when the provider process ended; the actor alone writes it.
-    ended: watch::Receiver<bool>,
+    /// Where the provider process is; the actor alone writes it.
+    run: watch::Receiver<Run>,
+    /// The provider's first process, when the system numbered it.
+    provider: Option<u32>,
     /// The way a stop takes to a native session's provider.
     brake: Option<Brake>,
+    /// Where a native session stands before the next program takes over; a terminal has none.
+    standing: Option<watch::Receiver<Stood>>,
 }
 
 impl SessionHandle {
@@ -51,17 +69,36 @@ impl SessionHandle {
     pub(crate) fn new(
         mode: ConversationMode,
         channel: u32,
-    ) -> (Self, mpsc::Receiver<Command>, watch::Sender<bool>) {
+    ) -> (Self, mpsc::Receiver<Command>, watch::Sender<Run>) {
         let (commands, receiver) = mpsc::channel(COMMAND_QUEUE);
-        let (ended_sender, ended) = watch::channel(false);
+        let (run_sender, run) = watch::channel(Run::Occupied);
         let handle = Self {
             mode,
             channel,
             commands,
-            ended,
+            run,
+            provider: None,
             brake: None,
+            standing: None,
         };
-        (handle, receiver, ended_sender)
+        (handle, receiver, run_sender)
+    }
+
+    /// The handle of a session whose provider's first process is `provider`.
+    pub(crate) fn with_provider(mut self, provider: Option<u32>) -> Self {
+        self.provider = provider;
+        self
+    }
+
+    /// The provider's first process while the session runs with work (`Run::Occupied`).
+    pub(crate) fn working_provider(&self) -> Option<u32> {
+        self.provider.filter(|_| self.is_occupied())
+    }
+
+    /// Waits until the session runs with work, or until its actor exited.
+    pub(crate) async fn occupied(&self) {
+        let mut run = self.run.clone();
+        let _ = run.wait_for(|run| *run == Run::Occupied).await;
     }
 
     /// The handle of a session whose provider a stop reaches through `brake`.
@@ -73,6 +110,22 @@ impl SessionHandle {
     /// The way a stop takes to a native session's provider.
     pub(crate) fn brake(&self) -> Option<Brake> {
         self.brake.clone()
+    }
+
+    /// The handle of a session that says through `standing` whether another program can take it.
+    pub(crate) fn with_standing(mut self, standing: watch::Receiver<Stood>) -> Self {
+        self.standing = Some(standing);
+        self
+    }
+
+    /// Where the session stands before the next program takes over; none for a terminal.
+    pub(crate) fn standing(&self) -> Option<watch::Receiver<Stood>> {
+        self.standing.clone()
+    }
+
+    /// Whether no command waits for the actor.
+    pub(crate) fn is_unasked(&self) -> bool {
+        self.commands.capacity() == self.commands.max_capacity()
     }
 
     /// Sends a command. Returns `false` once the actor is gone.
@@ -88,7 +141,12 @@ impl SessionHandle {
 
     /// Whether the provider process still runs.
     pub(crate) fn is_running(&self) -> bool {
-        !*self.ended.borrow() && !self.commands.is_closed()
+        *self.run.borrow() != Run::Ended && !self.commands.is_closed()
+    }
+
+    /// Whether the provider process runs with work the session host must not end (`Run`).
+    pub(crate) fn is_occupied(&self) -> bool {
+        *self.run.borrow() == Run::Occupied && !self.commands.is_closed()
     }
 
     /// Whether the actor exited.
@@ -103,9 +161,9 @@ impl SessionHandle {
 
     /// Waits until the provider process ended.
     pub(crate) async fn ended(&self) {
-        let mut ended = self.ended.clone();
+        let mut run = self.run.clone();
         // A dropped sender means the actor exited, so the process ended too.
-        let _ = ended.wait_for(|ended| *ended).await;
+        let _ = run.wait_for(|run| *run == Run::Ended).await;
     }
 }
 
@@ -121,16 +179,12 @@ pub(crate) struct Fanout {
     hold: BackgroundHold,
     sequences: SequenceCounter,
     subscribers: Vec<Subscriber>,
-    ended: watch::Sender<bool>,
+    run: watch::Sender<Run>,
     watchers: StatusSink,
 }
 
 impl Fanout {
-    pub(crate) fn new(
-        session: Identifier,
-        ended: watch::Sender<bool>,
-        watchers: StatusSink,
-    ) -> Self {
+    pub(crate) fn new(session: Identifier, run: watch::Sender<Run>, watchers: StatusSink) -> Self {
         Self {
             session,
             status: SessionStatus::Starting,
@@ -139,7 +193,7 @@ impl Fanout {
             hold: BackgroundHold::default(),
             sequences: SequenceCounter::new(),
             subscribers: Vec::new(),
-            ended,
+            run,
             watchers,
         }
     }
@@ -151,6 +205,11 @@ impl Fanout {
     /// The next sequence for a message that changes state.
     pub(crate) fn next_sequence(&mut self) -> NonZeroU64 {
         self.sequences.advance()
+    }
+
+    /// The sequence of the session's newest change, or 0 before its first.
+    pub(crate) fn sequence(&self) -> u64 {
+        self.sequences.last()
     }
 
     /// The last sequence sent, for messages that repeat state to one subscriber.
@@ -165,9 +224,22 @@ impl Fanout {
         };
         self.status = next;
         if next.is_ended() {
-            self.ended.send_replace(true);
+            self.run.send_replace(Run::Ended);
         }
         self.report_status();
+    }
+
+    /// Says whether the provider runs with work the session host must not end. An ended session
+    /// stays ended.
+    pub(crate) fn occupied(&self, occupied: bool) {
+        let next = if occupied { Run::Occupied } else { Run::Free };
+        self.run.send_if_modified(|run| {
+            let changes = *run != Run::Ended && *run != next;
+            if changes {
+                *run = next;
+            }
+            changes
+        });
     }
 
     /// Applies `change` to the session's activity and background work, and reports the status
@@ -202,6 +274,12 @@ impl Fanout {
     /// The background work's counts for the exit report; none when it was never reported.
     pub(crate) fn background_counts(&self) -> Option<BackgroundCounts> {
         self.signals.exit_counts()
+    }
+
+    /// The background work the provider last reported, and whether that is unconfirmed.
+    pub(crate) fn background(&self) -> Option<(Vec<BackgroundTask>, bool)> {
+        let (tasks, unconfirmed) = self.signals.shown_background()?;
+        Some((tasks.to_vec(), unconfirmed))
     }
 
     fn report_status(&mut self) {
@@ -291,63 +369,4 @@ pub(crate) fn undelivered(commands: &mut mpsc::Receiver<Command>) -> Vec<String>
 }
 
 #[cfg(test)]
-mod tests {
-    use std::time::Duration;
-
-    use super::{Command, Fanout, SessionHandle, undelivered};
-    use crate::subscriber::{Output, Subscriber};
-    use lervo_session_core::ports::ConversationMode;
-    use lervo_session_protocol::Identifier;
-    use tokio::sync::{mpsc, watch};
-
-    #[tokio::test]
-    async fn answers_the_deliveries_still_queued_when_a_session_ends_without_lingering() {
-        let (handle, mut commands, _ended) = SessionHandle::new(ConversationMode::Native, 1);
-        let deliver = |delivery: &str| Command::Deliver {
-            delivery_id: delivery.to_owned(),
-            text: "turn".to_owned(),
-        };
-        assert!(handle.send(deliver("dlv_1")).await);
-        assert!(handle.send(Command::Stop).await);
-        assert!(handle.send(deliver("dlv_2")).await);
-        assert_eq!(undelivered(&mut commands), ["dlv_1", "dlv_2"]);
-        // The queue is closed, so a later delivery is refused instead of lost.
-        assert!(!handle.send(deliver("dlv_3")).await);
-    }
-
-    #[tokio::test]
-    async fn waits_for_the_end_of_the_process_within_a_deadline() {
-        let (handle, _commands, ended) = SessionHandle::new(ConversationMode::Cli, 1);
-        assert!(!handle.ended_within(Duration::from_millis(20)).await);
-        assert!(handle.is_running());
-        ended.send_replace(true);
-        assert!(handle.ended_within(Duration::from_millis(20)).await);
-        assert!(!handle.is_running());
-    }
-
-    #[tokio::test]
-    async fn lets_a_session_rest_that_only_a_rooms_lane_follows() {
-        let mut fanout = Fanout::new(
-            Identifier::try_from("ses_1").unwrap(),
-            watch::channel(false).0,
-            crate::watch::spawn(),
-        );
-        let (sender, _queue) = mpsc::unbounded_channel();
-        let output = |connection| Output::new(connection, sender.clone());
-        fanout.subscribe(Subscriber::new(output(1)).following(), true);
-        assert!(!fanout.attended());
-        // The conversation opened on its own keeps it running until it closes.
-        fanout.subscribe(Subscriber::new(output(2)), true);
-        assert!(fanout.attended());
-        fanout.detach(2);
-        assert!(!fanout.attended());
-    }
-
-    #[tokio::test]
-    async fn counts_an_actor_that_exited_as_ended() {
-        let (handle, commands, ended) = SessionHandle::new(ConversationMode::Cli, 1);
-        drop((commands, ended));
-        assert!(handle.ended_within(Duration::from_millis(20)).await);
-        assert!(handle.is_gone());
-    }
-}
+mod tests;

@@ -1,0 +1,161 @@
+// The checks of a pushed commit (ADR-0896), read from the forge that ran them. The port speaks of
+// runs, outcomes, and reasons only; the adapter below is the one place that knows GitHub's answers.
+import type { CheckRun } from "@lervo/repository-knowledge";
+
+import { askForge, listFromForge } from "./check-forge-error.js";
+import { ghRunner, type Runner } from "./github-cli-runner.js";
+
+export { CheckForgeError } from "./check-forge-error.js";
+
+/** The forge reads, replaceable in tests. Each rejects with a CheckForgeError when it is not read. */
+export interface CheckForge {
+  /** Every run of every check on the commit, reruns too. */
+  checks(commit: string): Promise<CheckRun[]>;
+  /** What a failed run said is wrong, in lines; null when it said nothing. */
+  reason(runId: string): Promise<string | null>;
+}
+
+/** GitHub's conclusions; one not named here judged nothing. */
+const OUTCOMES: Readonly<Record<string, CheckRun["outcome"]>> = {
+  success: "passed",
+  failure: "failed",
+  timed_out: "failed",
+  cancelled: "cancelled",
+};
+const JOB = /\/job\/(\d+)$/u;
+// The runner writes a command's group, its output, and then the error that ended the step.
+const GROUP_END = "##[endgroup]";
+const ERROR = "##[error]";
+// A job log carries the terminal colours its tools wrote.
+const COLOUR = /\u001b\[[0-9;]*[A-Za-z]/gu;
+const LOG_TIME = /^\uFEFF?\d{4}-\d\d-\d\dT\S+Z ?/u;
+
+interface GitHubRun {
+  id: number;
+  name: string;
+  status: string;
+  conclusion: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  suite: number | null;
+  app: string | null;
+  url: string | null;
+}
+
+/** One workflow run: the suite its checks are in, the workflow it ran, and its newest attempt. */
+interface GitHubWorkflowRun {
+  id: number;
+  suite: number;
+  workflow: number;
+  attempt: number;
+}
+
+/** Where a runner checks the repository out: `…/work/<repository>/<repository>/`. */
+const RUNNER_CHECKOUT = /\/[^\s:"'()]*\/_?work\/([^/\s]+)\/\1\//gu;
+
+/** The output of the step that failed: what follows the last group before the first error. */
+export function failedStepOutput(log: string): string | null {
+  const lines = log
+    .split("\n")
+    .map((line) => line.replace(/\r$/u, "").replace(LOG_TIME, "").replace(COLOUR, ""));
+  const error = lines.findIndex((line) => line.startsWith(ERROR));
+  if (error === -1) return null;
+  const start = lines.slice(0, error).findLastIndex((line) => line.startsWith(GROUP_END));
+  return [...lines.slice(start + 1, error), lines[error]!.slice(ERROR.length)].join("\n");
+}
+
+/** The `gh` adapter: the repository is the one `gh` resolves from the checkout. */
+export function ghCheckForge(root: string, run: Runner = ghRunner(root, "gh")): CheckForge {
+  const lines = (text: string) => text.split("\n").filter((line) => line !== "");
+  const ask = (args: string[]) => askForge(run, args);
+  const list = <T>(path: string, each: string) => listFromForge<T>(run, path, each);
+  /** The attempt each job ran in, for the workflow runs that had more than one. */
+  const attempts = async (workflowRuns: readonly GitHubWorkflowRun[]) => {
+    const attemptOf = new Map<number, number>();
+    for (const { id, attempt } of workflowRuns)
+      if (attempt > 1)
+        for (const job of await list<{ id: number; attempt: number }>(
+          `actions/runs/${id}/jobs?filter=all&per_page=100`,
+          ".jobs[] | {id, attempt: .run_attempt}",
+        ))
+          attemptOf.set(job.id, job.attempt);
+    return attemptOf;
+  };
+  // A runner prints whole paths; the repository's own path is what names the file here.
+  const inRepository = (text: string | null) => text?.replace(RUNNER_CHECKOUT, "") ?? null;
+  return {
+    checks: async (commit) => {
+      const runs = await list<GitHubRun>(
+        `commits/${commit}/check-runs?filter=all&per_page=100`,
+        ".check_runs[] | {id, name, status, conclusion, startedAt: .started_at, completedAt: .completed_at, suite: .check_suite.id, app: .app.slug, url: .details_url}",
+      );
+      // Only a failure asks which workflow and attempt its jobs belong to.
+      const failing = new Set(
+        runs
+          .filter((each) => OUTCOMES[each.conclusion ?? ""] === "failed")
+          .map(({ suite }) => suite),
+      );
+      const workflowRuns =
+        failing.size === 0
+          ? []
+          : await list<GitHubWorkflowRun>(
+              `actions/runs?head_sha=${commit}&per_page=100`,
+              ".workflow_runs[] | {id, suite: .check_suite_id, workflow: .workflow_id, attempt: .run_attempt}",
+            );
+      const workflowOf = new Map(workflowRuns.map(({ suite, workflow }) => [suite, workflow]));
+      const attemptOf = await attempts(workflowRuns.filter(({ suite }) => failing.has(suite)));
+      return runs.map((each) => {
+        const suite = each.suite ?? each.id;
+        // A job runs its check; a check posted through the API links to the run it speaks for.
+        const report = !JOB.test(each.url ?? "");
+        const workflow = workflowOf.get(suite);
+        // A new event runs a workflow in a new suite, and a posted check lands in any suite of its
+        // app. A job of no known workflow is told from its namesakes by its suite, so it stands.
+        const owner = report
+          ? `app/${each.app ?? suite}`
+          : workflow === undefined
+            ? `suite/${suite}`
+            : `workflow/${workflow}`;
+        return {
+          id: String(each.id),
+          group: `${suite}/${attemptOf.get(each.id) ?? 1}`,
+          check: `${owner}/${each.name}`,
+          name: each.name,
+          report,
+          outcome: each.status === "completed" ? (OUTCOMES[each.conclusion ?? ""] ?? "none") : null,
+          startedAt: each.startedAt,
+          completedAt: each.completedAt,
+        };
+      });
+    },
+    reason: async (runId) => {
+      const path = `repos/{owner}/{repo}/check-runs/${runId}`;
+      // A check points at a file it judged; the runner's own notices point at `.github`.
+      const annotations = lines(
+        await ask([
+          "api",
+          `${path}/annotations?per_page=100`,
+          "--paginate",
+          "--jq",
+          '.[] | select(.annotation_level == "failure" and .path != ".github") | "\\(.path):\\(.start_line) \\(.message | gsub("\\\\s+"; " "))"',
+        ]),
+      );
+      if (annotations.length > 0) return inRepository(annotations.join("\n"));
+      const said = JSON.parse(
+        await ask(["api", path, "--jq", "{summary: .output.summary, url: .details_url}"]),
+      ) as { summary: string | null; url: string | null };
+      if ((said.summary ?? "").trim() !== "") return inRepository(said.summary);
+      const job = JOB.exec(said.url ?? "")?.[1];
+      if (job === undefined) return null;
+      return inRepository(
+        failedStepOutput(
+          await ask([
+            "api",
+            "--allow-escape-sequences",
+            `repos/{owner}/{repo}/actions/jobs/${job}/logs`,
+          ]),
+        ),
+      );
+    },
+  };
+}

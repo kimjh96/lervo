@@ -1,8 +1,12 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import {
+  confirmDocumentFreshnessSuspicion,
+  listOpenDocumentFreshnessSuspicions,
+} from "../src/document-freshness-confirmation.js";
 import {
   documentFreshnessConnected,
   documentFreshnessUnconnected,
@@ -19,6 +23,7 @@ import {
   documentFreshnessPolicySectionValid,
 } from "../src/document-freshness-policy.js";
 import {
+  openDocumentFreshnessSuspicions,
   queuedDocumentFreshnessSuspicions,
   type DocumentFreshnessSuspicionSetV1,
   type DocumentFreshnessSuspectDocument,
@@ -26,7 +31,6 @@ import {
 import {
   readDocumentFreshnessSuspicionSets,
   readDocumentFreshnessSuspicionStore,
-  retainDocumentFreshnessSuspicionSets,
   updateDocumentFreshnessSuspicionSets,
 } from "../src/document-freshness-suspicion-store.js";
 import { documentUnconnectedIssue } from "../src/document-unconnected-lint.js";
@@ -115,6 +119,24 @@ describe("ADR-0716 suspicion queue", () => {
     expect(queuedDocumentFreshnessSuspicions(sets, now)).toEqual([]);
   });
 
+  it("never hides an entry behind the set the same turn end left in another checkout", () => {
+    const ended = "2026-12-01T00:00:00.000Z";
+    const path = "docs/specs/a.md";
+    const updated = set("1", ended, [document(path, settled("updated", ended))]);
+    const left = set("2", ended, [document(path, settled("unresolved", ended))]);
+    for (const sets of [
+      [updated, left],
+      [left, updated],
+    ]) {
+      expect(queuedDocumentFreshnessSuspicions(sets, now)).toMatchObject([
+        { suspicionSetId: left.suspicionSetId },
+      ]);
+      expect(openDocumentFreshnessSuspicions(sets)).toMatchObject([
+        { suspicionSetId: left.suspicionSetId },
+      ]);
+    }
+  });
+
   it("stores sets in one bounded file and drops settled sets after retention", async () => {
     const root = await mkdtemp(join(tmpdir(), "lervo-suspicions-"));
     directories.push(root);
@@ -188,32 +210,129 @@ describe("ADR-0716 suspicion queue", () => {
       (await readDocumentFreshnessSuspicionSets(root)).map((item) => item.suspicionSetId).sort(),
     ).toEqual([first.suspicionSetId, second.suspicionSetId]);
   });
+});
 
-  it("counts the sets past 512 it drops, keeping open sets before settled ones", async () => {
-    const at = (index: number) =>
-      new Date(Date.parse("2026-12-04T00:00:00.000Z") + index * 1000).toISOString();
-    const many = Array.from({ length: 600 }, (_, index) =>
-      set(
-        String(index + 100),
-        at(index),
-        index < 100
-          ? [document("docs/open.md", null)]
-          : [document("docs/done.md", settled("updated", at(index)))],
-      ),
-    );
-    const retained = retainDocumentFreshnessSuspicionSets(many, now);
-    expect(retained.kept).toHaveLength(512);
-    expect(retained.dropped).toBe(88);
-    expect(retained.kept.filter((item) => item.documents[0]!.settlement === null)).toHaveLength(
-      100,
-    );
+describe("ADR-0716 suspicion sets that cannot be read", () => {
+  const store = async (content?: string) => {
     const root = await mkdtemp(join(tmpdir(), "lervo-suspicions-"));
     directories.push(root);
-    expect((await updateDocumentFreshnessSuspicionSets(root, now, () => many)).dropped).toBe(88);
-    expect(await readDocumentFreshnessSuspicionStore(root)).toMatchObject({
-      droppedSetCount: 88,
-      lastDroppedAt: now.toISOString(),
+    const path = join(root, ".lervo/state/knowledge/freshness-suspicions/sets.json");
+    await mkdir(dirname(path), { recursive: true });
+    if (content !== undefined) await writeFile(path, content);
+    return { root, path };
+  };
+  const first = set("1", "2026-12-04T01:00:00.000Z", [document("docs/a.md", null)]);
+  const add = (root: string) =>
+    updateDocumentFreshnessSuspicionSets(root, now, (sets) => [...sets, first]);
+
+  it("reads no drop only from a store that does not exist yet", async () => {
+    const { root } = await store();
+    expect(await readDocumentFreshnessSuspicionStore(root)).toEqual({
+      sets: [],
+      unreadable: null,
+      droppedSetCount: 0,
+      droppedOpenSuspicionCount: 0,
+      lastDroppedAt: null,
     });
+    expect(await listOpenDocumentFreshnessSuspicions(root)).toEqual([]);
+  });
+
+  it.each([
+    ["cut short", '{"schemaVersion":1,"sets":['],
+    ["holding no list", '{"schemaVersion":1,"sets":{}}'],
+    ["of another version", '{"schemaVersion":2,"sets":[]}'],
+    ["holding null", "null"],
+    ["past the size bound", " ".repeat(8 * 1024 * 1024 + 1)],
+  ])("keeps a store %s beside the new one, whose drops stay unknown", async (_, damaged) => {
+    const { root, path } = await store(damaged);
+    expect(await readDocumentFreshnessSuspicionStore(root)).toMatchObject({
+      sets: [],
+      unreadable: "content_invalid",
+      droppedSetCount: null,
+    });
+    expect(await listOpenDocumentFreshnessSuspicions(root)).toBeNull();
+    await add(root);
+    await updateDocumentFreshnessSuspicionSets(root, now, (sets) => sets);
+    expect(await readDocumentFreshnessSuspicionStore(root)).toMatchObject({
+      sets: [first],
+      unreadable: null,
+      droppedSetCount: null,
+    });
+    const kept = (await readdir(dirname(path))).filter((name) => name.includes(".damaged-"));
+    expect(kept).toHaveLength(1);
+    expect((await readFile(join(dirname(path), kept[0]!), "utf8")) === damaged).toBe(true);
+  });
+
+  it("replaces a damaged store on the retry after a write that failed once it was kept", async () => {
+    const { root, path } = await store("null");
+    const kept = async () =>
+      (await readdir(dirname(path))).filter((name) => name.includes(".damaged-"));
+    const tooLarge = { ...first, workId: "w".repeat(8 * 1024 * 1024) };
+    await expect(
+      updateDocumentFreshnessSuspicionSets(root, now, () => [tooLarge]),
+    ).rejects.toMatchObject({ code: "freshness_suspicion_capacity" });
+    expect(await kept()).toHaveLength(1);
+    expect(await readFile(path, "utf8")).toBe("null");
+    await add(root);
+    expect(await readDocumentFreshnessSuspicionStore(root)).toMatchObject({
+      sets: [first],
+      droppedSetCount: null,
+    });
+    expect(await kept()).toHaveLength(1);
+  });
+
+  it.each([
+    ["link", (path: string) => symlink("elsewhere.json", path)],
+    ["folder", (path: string) => mkdir(path)],
+  ])("does not know the sets of a %s, and refuses to replace it", async (_, place) => {
+    const { root, path } = await store();
+    await place(path);
+    expect(await readDocumentFreshnessSuspicionStore(root)).toMatchObject({
+      droppedSetCount: null,
+    });
+    await expect(add(root)).rejects.toMatchObject({ code: "freshness_suspicions_unreadable" });
+  });
+
+  // Root reads a file whatever its mode, so this needs an ordinary user.
+  it.skipIf(process.getuid?.() === 0)(
+    "keeps a store it could not read now, and fails the update",
+    async () => {
+      const { root, path } = await store();
+      await add(root);
+      await chmod(path, 0o000);
+      expect(await readDocumentFreshnessSuspicionStore(root)).toMatchObject({
+        unreadable: "read_failed",
+        droppedSetCount: null,
+      });
+      await expect(add(root)).rejects.toMatchObject({ code: "freshness_suspicions_unreadable" });
+      await chmod(path, 0o600);
+      expect(await readDocumentFreshnessSuspicionStore(root)).toMatchObject({
+        sets: [first],
+        droppedSetCount: 0,
+      });
+    },
+  );
+
+  it("counts a set it cannot read as dropped", async () => {
+    const { root } = await store(
+      JSON.stringify({ schemaVersion: 1, sets: [first, { later: true }], droppedSetCount: 2 }),
+    );
+    expect(await readDocumentFreshnessSuspicionStore(root)).toMatchObject({
+      sets: [first],
+      droppedSetCount: 3,
+    });
+  });
+
+  it("answers suspicions_unreadable, never not_suspect, for a confirmation", async () => {
+    const { root } = await store("null");
+    expect(
+      await confirmDocumentFreshnessSuspicion({
+        root,
+        documentPath: "docs/a.md",
+        sessionDigest: null,
+        now,
+      }),
+    ).toEqual({ status: "suspicions_unreadable" });
   });
 });
 

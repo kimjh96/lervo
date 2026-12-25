@@ -10,6 +10,7 @@ import type { ListCache } from "./lists";
 import type { Menus } from "./menus";
 import type { ProjectMemory } from "./project-memory";
 import type { ApplicationCommands, HostReplacement, SessionHost } from "./session-host";
+import type { ViewMoveLog } from "./view-moves";
 
 /** The adapters the composition root gives the views. */
 export interface Adapters {
@@ -25,6 +26,7 @@ export interface Adapters {
   readonly choosers: Choosers;
   readonly menus: Menus;
   readonly projects: ProjectMemory;
+  readonly viewMoves: ViewMoveLog;
 }
 
 const AdaptersContext = createContext<Adapters | null>(null);
@@ -98,4 +100,9 @@ export function useDrafts(): Drafts {
 /** The lists kept from the last launch, which the workspace models refresh. */
 export function useListCache(): ListCache {
   return useAdapters().lists;
+}
+
+/** Where the conversation view's moves that no reader made are kept. */
+export function useViewMoveLog(): ViewMoveLog {
+  return useAdapters().viewMoves;
 }

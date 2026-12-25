@@ -131,10 +131,18 @@ appendFileSync(
     pendingOwnerRuleCount: request.semanticCatalog?.pendingOwnerRules?.length ?? null,
     priorCrossCheckDisagreementPresent: request.priorCrossCheckDisagreement !== undefined,
     laterRuleCount: request.laterRules?.length ?? 0,
+    replacedRuleCount: request.replaces?.length ?? 0,
+    citedSectionCount: request.untrustedCitedSections?.length ?? 0,
+    restates: request.restates?.path ?? null,
+    restatedRuleTitle: request.restatedRule?.title ?? null,
+    proposedRuleTitle: request.proposedRule?.title ?? null,
     addressedAgent: request.addressedAgent ?? null,
     earlierOwnerTurnDigests: (request.untrustedEarlierExchange ?? []).map(
       (message) =>
         `sha256:${createHash("sha256").update(message.untrustedOwnerTurn).digest("hex")}`,
+    ),
+    earlierTurnDigests: (request.untrustedEarlierTurns ?? []).map(
+      (message) => `sha256:${createHash("sha256").update(message.ownerTurn).digest("hex")}`,
     ),
   })}\n`,
 );
@@ -162,12 +170,14 @@ const none = {
   reasonIds: [],
 };
 // ADR-0561 cross-check: the plan's `crossCheck` verdict, agreeing by default. `later_conflict`
-// disagrees only when the request shows a rule the owner stated later.
+// disagrees only when the request shows a rule the owner stated later. The plan's `comparisons`
+// (ADR-0959) are answered as given; without them the answer carries none.
 const laterConflict =
   entry?.crossCheck === "later_conflict" && (request.laterRules?.length ?? 0) > 0;
 const response = crossCheck
   ? {
       schemaVersion: 1,
+      ...(entry?.comparisons === undefined ? {} : { comparisons: entry.comparisons }),
       verdict: entry?.crossCheck === "disagree" || laterConflict ? "disagree" : "agree",
       reasonIds: [laterConflict ? "later_owner_words_conflict" : "fixture_cross_check"],
       statesNoRule: false,

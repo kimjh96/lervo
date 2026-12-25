@@ -52,7 +52,11 @@ function validValue(key: (typeof KEYS)[number], v: Record<string, unknown>): boo
         nullable(v.since, time) &&
         text(v.owner) &&
         text(v.recovery) &&
-        nullable(v.residentState, text)
+        nullable(v.residentState, text) &&
+        (v.failureOutput === undefined ||
+          (object(v.failureOutput) &&
+            nullable(v.failureOutput.stderr, text) &&
+            nullable(v.failureOutput.stdout, text)))
       );
     case "longestStop":
       return (
@@ -65,6 +69,7 @@ function validValue(key: (typeof KEYS)[number], v: Record<string, unknown>): boo
       return (
         nullable(v.firstSafetyPath, text) &&
         ["stale", "evaluated", "unevaluated", "unknown"].every((k) => nullable(v[k], count)) &&
+        (v.verificationDue === undefined || nullable(v.verificationDue, count)) &&
         [
           "evaluationObservedAt",
           "evaluationValidUntil",
@@ -82,8 +87,11 @@ function validValue(key: (typeof KEYS)[number], v: Record<string, unknown>): boo
             (queue) =>
               object(queue) &&
               count(queue.findings) &&
-              count(queue.unchecked) &&
-              count(queue.dropped) &&
+              nullable(queue.unchecked, count) &&
+              (queue.lastUncheckedAt === undefined || nullable(queue.lastUncheckedAt, time)) &&
+              (queue.residentUnchecked === undefined || nullable(queue.residentUnchecked, count)) &&
+              (queue.droppedResident === undefined || nullable(queue.droppedResident, count)) &&
+              nullable(queue.dropped, count) &&
               nullable(queue.resident, text) &&
               nullable(queue.stalledMilliseconds, count),
           )) &&
@@ -169,8 +177,16 @@ function validValue(key: (typeof KEYS)[number], v: Record<string, unknown>): boo
           v.turnCount,
           v.selectedTurnCount,
           v.pathMentionCount,
+          v.pathMentionUnknownTurnCount,
+          v.namedTurnCount,
+          v.noQueryTurnCount,
+          v.queryUnknownTurnCount,
           v.governedTurnCount,
           v.missedTurnCount,
+          v.missedUnknownTurnCount,
+          v.codePathCount,
+          v.namedPathCount,
+          v.untoldTurnCount,
         ].every((value) => value === undefined || count(value)) &&
         (v.replay === undefined || v.replay === null || validReplay(v.replay))
       );

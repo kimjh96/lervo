@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-10-05
 Amends: [ADR-0023](0023-evidence-based-document-staleness.md), [ADR-0192](../repository/0192-repository-scoped-decision-taxonomy.md)
+Amended by: [ADR-0716](freshness/0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md)
 
 ## Context
 

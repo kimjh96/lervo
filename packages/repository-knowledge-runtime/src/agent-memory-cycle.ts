@@ -1,13 +1,16 @@
 import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
 
 import { checkAgentMemoryAnchors } from "./agent-memory-anchor-cycle.js";
-import { checkAgentMemoryAgainstCanon } from "./agent-memory-canon.js";
-import { settleTurnEffects } from "./agent-memory-effects.js";
+import { checkAgentMemoryAgainstCanon, type AgentMemoryCanonEnd } from "./agent-memory-canon.js";
+import { createAgentMemoryEvidenceCheck } from "./agent-memory-evidence.js";
+import { failedChecksUnread, keepFailedChecks } from "./agent-memory-failed-checks.js";
+import { readReachedItems, settleTurnEffects } from "./agent-memory-effects.js";
 import { listAgentMemoryTurns, removeAgentMemoryTurn } from "./agent-memory-queue.js";
 import { riseAgentMemory } from "./agent-memory-rise.js";
 import { runAgentMemoryStep } from "./agent-memory-step-failures.js";
 import { backfillSubjectOrigins } from "./agent-memory-subject-origins.js";
 import { readAgentMemoryTurn } from "./agent-memory-turn.js";
+import { ghCheckForge, type CheckForge } from "./check-forge.js";
 import type { InstructionCaptureContext } from "./instruction-capture-assessment.js";
 import { agentMemoryWritable } from "./knowledge-store-writability.js";
 import { readPlanLedger } from "./plan-ledger-store.js";
@@ -27,10 +30,27 @@ export type AgentMemoryCycleResult =
       read: number;
       /** Turns whose transcript range no longer verifies, taken out without a read. */
       unreadable: number;
+      /**
+       * Queued turns with a session whose prompt kept no store sequence, so the cycle's one delivery
+       * read started at the store's first delivery for them (pli_0411f564).
+       */
+      readFromStart: number;
       expired: number;
       /** Entries a check against the owner rules held back or released this cycle. */
       heldAgainstCanon: number;
       releasedByCanon: number;
+      /** What that check did: calls it made, entries it settled or could not, and those still due. */
+      canonCalls: number;
+      checkedAgainstCanon: number;
+      failedAgainstCanon: number;
+      dueAgainstCanon: number;
+      /** Why it asked nothing more; `null` when the check itself did not run through. */
+      canonEnded: AgentMemoryCanonEnd | null;
+      /** Lessons from checks that failed on pushed commits (ADR-0896), and commits given up unread. */
+      failedChecks: number;
+      pushedHeadsGivenUp: number;
+      /** Pushed commits let go because the repository is on no forge Lervo reads. */
+      pushedHeadsWithoutForge: number;
       rose: number;
       /** Lessons the once-per-checkout backfill marked as named from their paths (#1381). */
       subjectOrigins: number;
@@ -41,7 +61,10 @@ export type AgentMemoryCycleResult =
 /** One resident cycle of agent memory upkeep. */
 export async function runAgentMemoryCycle(
   context: InstructionCaptureContext,
-  options: { openStore?: (root: string) => Promise<KnowledgeStoreStorage> } = {},
+  options: {
+    openStore?: (root: string) => Promise<KnowledgeStoreStorage>;
+    forge?: CheckForge;
+  } = {},
 ): Promise<AgentMemoryCycleResult> {
   const root = context.storage.paths.repositoryRoot;
   const store = await (options.openStore ?? openKnowledgeStoreStorage)(root);
@@ -53,9 +76,18 @@ export async function runAgentMemoryCycle(
     const result = {
       read: 0,
       unreadable: 0,
+      readFromStart: 0,
       expired,
       heldAgainstCanon: 0,
       releasedByCanon: 0,
+      canonCalls: 0,
+      checkedAgainstCanon: 0,
+      failedAgainstCanon: 0,
+      dueAgainstCanon: 0,
+      canonEnded: null as AgentMemoryCanonEnd | null,
+      failedChecks: 0,
+      pushedHeadsGivenUp: 0,
+      pushedHeadsWithoutForge: 0,
       rose: 0,
       subjectOrigins: 0,
       subjectOriginsFailure: null as string | null,
@@ -76,11 +108,15 @@ export async function runAgentMemoryCycle(
     });
     if (origins?.status === "completed") result.subjectOrigins = origins.changed;
     if (origins?.status === "failed") result.subjectOriginsFailure = origins.reason.slice(0, 400);
+    // One read of the deliveries for every queued turn, never one per turn (pli_8eed97c4).
+    const reached = readReachedItems(store, turns);
+    result.readFromStart = reached.fromStart;
     for (const turn of turns) {
       const read = await readAgentMemoryTurn({ root, turn });
       if (read === null) result.unreadable += 1;
       else {
-        await settleTurnEffects({ store, turn, read, now });
+        const items = reached.byTurn.get(turn.contextEventId) ?? new Set<string>();
+        await settleTurnEffects({ store, turn, read, reached: items, now });
         result.read += 1;
       }
       await removeAgentMemoryTurn(root, turn.contextEventId);
@@ -88,6 +124,11 @@ export async function runAgentMemoryCycle(
     const canon = await checkAgentMemoryAgainstCanon(context, store);
     result.heldAgainstCanon = canon.held;
     result.releasedByCanon = canon.released;
+    result.canonCalls = canon.calls;
+    result.checkedAgainstCanon = canon.checked;
+    result.failedAgainstCanon = canon.failed;
+    result.dueAgainstCanon = canon.due;
+    result.canonEnded = canon.ended;
     await checkAgentMemoryAnchors({
       root,
       store,
@@ -95,6 +136,26 @@ export async function runAgentMemoryCycle(
       readPlanLedger: readLedger,
       now,
     });
+    const checks = await runAgentMemoryStep({
+      root,
+      step: "failed_checks",
+      now,
+      run: () =>
+        keepFailedChecks({
+          root,
+          store,
+          forge: options.forge ?? ghCheckForge(root),
+          checkEvidence: createAgentMemoryEvidenceCheck({
+            repositoryRoot: root,
+            readPlanLedger: readLedger,
+          }),
+          now,
+        }),
+      failed: failedChecksUnread,
+    });
+    result.failedChecks = checks?.kept ?? 0;
+    result.pushedHeadsGivenUp = checks?.givenUp ?? 0;
+    result.pushedHeadsWithoutForge = checks?.withoutForge ?? 0;
     // ADR-0693 decision 8: team levels and growth, every 6 hours.
     // A failed rise is kept like the anchor steps' failures and runs again when next due.
     const rise = await runAgentMemoryStep({
@@ -107,10 +168,12 @@ export async function runAgentMemoryCycle(
     const idle =
       turns.length === 0 &&
       expired === 0 &&
+      result.failedChecks + result.pushedHeadsGivenUp + result.pushedHeadsWithoutForge === 0 &&
       result.rose === 0 &&
       result.subjectOrigins === 0 &&
       result.subjectOriginsFailure === null &&
-      result.heldAgainstCanon + result.releasedByCanon === 0;
+      // An entry still due is no work done; a hold or release always counts as checked too.
+      result.canonCalls + result.checkedAgainstCanon + result.failedAgainstCanon === 0;
     return idle ? { status: "idle" } : { status: "completed", ...result };
   } finally {
     await store.close();

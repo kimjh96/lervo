@@ -13,7 +13,11 @@ import {
 
 import { noticeEffect } from "./effect-notice.js";
 import { runInitCommand } from "./init-command.js";
-import { onboardKnowledgeContinuity } from "./knowledge-continuity-onboarding.js";
+import {
+  onboardKnowledgeContinuity,
+  type KnowledgeContinuityOnboarding,
+} from "./knowledge-continuity-onboarding.js";
+import { onboardKnowledgeStore } from "./knowledge-store-onboarding.js";
 import { GitRunError, runGit } from "./workspace-base-git.js";
 
 /** A failure of adding a project, with its code (Lervo ADE projects, failure meaning). */
@@ -46,6 +50,8 @@ export interface AddedProject {
   lervoInitialized: boolean;
   /** Whether Lervo made the repository's first commit, so work can start from it. */
   firstCommit: boolean;
+  /** Whether adding it started background knowledge upkeep on this host (ADR-0939). */
+  knowledgeUpkeepStarted: boolean;
 }
 
 /** The identity of a first commit when Git has none configured for the owner. */
@@ -190,6 +196,32 @@ export function cloneFolderName(url: string): string {
   return name;
 }
 
+/** A repository link as Git compares it: without trailing slashes or `.git`. */
+function sameRepositoryLink(url: string): string {
+  return url
+    .trim()
+    .replace(/[/\\]+$/u, "")
+    .replace(/\.git$/u, "");
+}
+
+/**
+ * Whether the folder at `path` is a checkout one of whose remotes is `url`, so a clone into it
+ * would clone the same repository again. A folder Git cannot read is not.
+ */
+async function clonesLink(path: string, url: string): Promise<boolean> {
+  try {
+    const remotes = await runGit(path, ["config", "--get-regexp", "^remote\\..*\\.url$"], {
+      timeout: GIT_TIMEOUT_MS,
+    });
+    const wanted = sameRepositoryLink(url);
+    return remotes
+      .split("\n")
+      .some((line) => sameRepositoryLink(line.slice(line.indexOf(" ") + 1)) === wanted);
+  } catch {
+    return false;
+  }
+}
+
 async function insideGitWorkTree(path: string): Promise<boolean> {
   try {
     return (
@@ -201,12 +233,16 @@ async function insideGitWorkTree(path: string): Promise<boolean> {
   }
 }
 
-/** Runs `lervo init` in the folder, with its onboarding, as a terminal run would. */
-async function initialize(root: string, name: string): Promise<void> {
+/**
+ * Runs `lervo init` in the folder, with its onboarding, as a terminal run would. Returns whether
+ * that onboarding started knowledge upkeep on this host, because its own output is not shown.
+ */
+async function initialize(root: string, name: string): Promise<boolean> {
+  const output: string[] = [];
   const errors: string[] = [];
   const code = await runInitCommand(["--root", root, "--name", name, "--json"], {
     cwd: root,
-    stdout: () => undefined,
+    stdout: (message: string) => output.push(message),
     stderr: (message: string) => errors.push(message),
   });
   if (code !== 0)
@@ -214,6 +250,10 @@ async function initialize(root: string, name: string): Promise<void> {
       "project_init_failed",
       errors.join("").trim().slice(0, 400) || "lervo init failed.",
     );
+  const { knowledgeContinuity } = JSON.parse(output.join("")) as {
+    knowledgeContinuity: KnowledgeContinuityOnboarding | null;
+  };
+  return knowledgeContinuity?.policy === "adopted";
 }
 
 /**
@@ -235,7 +275,7 @@ async function adopt(root: string, name: string, created?: { displayName: string
   const gitInitialized = !(await insideGitWorkTree(root));
   if (gitInitialized) await runGit(root, ["init", "--quiet"], { timeout: GIT_TIMEOUT_MS });
   const lervoInitialized = !(await exists(join(root, ".lervo/project.yaml")));
-  if (lervoInitialized) await initialize(root, name);
+  const startedByInit = lervoInitialized && (await initialize(root, name));
   // The folder keeps an ASCII name; the name the owner gave shows through the profile, which the
   // first commit includes.
   if (created !== undefined && created.displayName !== name)
@@ -244,19 +284,29 @@ async function adopt(root: string, name: string, created?: { displayName: string
     registryPath: defaultRepositoryRegistryPath(),
     repositoryRoot: root,
   });
-  const firstCommit =
-    created === undefined ? false : await commitFirst(registration.repositoryRoot);
   // A project that already had Lervo, such as a clone, skipped `lervo init`. Its skills are
   // packaged here, so its knowledge stages need no `lervo upgrade` first. A failure leaves the
   // stage to `lervo upgrade --apply`, which reports it as pending.
-  if (!lervoInitialized)
+  // Its knowledge moves to this host's store here too; attention names a project that could not.
+  if (!lervoInitialized) {
     await packageRepositorySkills(registration.repositoryRoot).catch(() => undefined);
+    await onboardKnowledgeStore(registration.repositoryRoot, { policyCreated: false });
+  }
   // ADR-0469: a registered checkout joins background knowledge continuity at once.
-  await onboardKnowledgeContinuity({
+  const { policy } = await onboardKnowledgeContinuity({
     repositoryRoot: registration.repositoryRoot,
     register: false,
-  }).catch(() => undefined);
-  return { registration, gitInitialized, lervoInitialized, firstCommit };
+  });
+  // Last, so the first commit holds what onboarding wrote, such as the default verification suite.
+  const firstCommit =
+    created === undefined ? false : await commitFirst(registration.repositoryRoot);
+  return {
+    registration,
+    gitInitialized,
+    lervoInitialized,
+    firstCommit,
+    knowledgeUpkeepStarted: startedByInit || policy === "adopted",
+  };
 }
 
 /** Adds a project from a folder, a clone link, or a name alone, and registers it on this host. */
@@ -277,8 +327,14 @@ export async function addProject(
   await outsideWorkTree(source.into);
   if (source.kind === "clone") {
     const destination = join(source.into, cloneFolderName(source.url));
-    if (await exists(destination))
+    if (await exists(destination)) {
+      if (await clonesLink(destination, source.url))
+        throw new ProjectAddError(
+          "project_already_cloned",
+          `${destination} is already a clone of this repository. Add that folder instead.`,
+        );
       throw new ProjectAddError("project_folder_exists", `${destination} already exists.`);
+    }
     try {
       await runGit(source.into, ["clone", "--quiet", "--", source.url, destination], {
         timeout: options.cloneTimeoutMs ?? CLONE_TIMEOUT_MS,

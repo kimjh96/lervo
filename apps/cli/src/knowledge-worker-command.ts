@@ -1,9 +1,12 @@
+import { loadavg } from "node:os";
+
 import { applyStoredInstructionCandidates } from "./durable-instruction-auto-apply.js";
 import {
   localBaseKeeper,
   runAutonomousKnowledgeWorker,
   createChangeReviewHost,
   admittedBackgroundContext,
+  residentActivity,
   startAutonomousKnowledgeWorker,
   type ConvergenceOwnerVerdict,
   noCapabilityJsonInvocationStrategy,
@@ -16,6 +19,13 @@ import {
 import { knowledgeWorkerFailureLine } from "./knowledge-worker-failure.js";
 import { untilTerminated } from "./process-termination.js";
 import { asCliResident } from "./cli-resident-record.js";
+import { residentLogConditions } from "./resident-log-conditions.js";
+import {
+  residentLogStamper,
+  stampedTextLine,
+  type ResidentLogStamp,
+} from "./resident-log-stamp.js";
+import { readCliPackageVersion } from "./version-command.js";
 
 import { openProjectStorage } from "@lervo/project-storage";
 import type {
@@ -92,7 +102,13 @@ export async function runKnowledgeWorkerCommand(
    * The full CLI refreshes the core health projection each watch cycle. One-shot cycles
    * leave that projection to their resident. No worker implementation enters the hook bundle.
    */
-  options: { refreshHealth?: (root: string) => Promise<void> } = {},
+  options: {
+    refreshHealth?: (root: string, movedAt: Date) => Promise<void>;
+    /** Who and when each watch line names; the process's own time, pid and CLI version by default. */
+    stamp?: () => ResidentLogStamp;
+    /** The host's load averages each failure line reads; `os.loadavg` by default. */
+    readLoad?: () => readonly number[];
+  } = {},
 ): Promise<number> {
   const provider = args.includes("--provider") ? args[args.indexOf("--provider") + 1] : undefined;
   if (
@@ -104,10 +120,21 @@ export async function runKnowledgeWorkerCommand(
     );
     return 1;
   }
+  const stamp =
+    options.stamp ??
+    residentLogStamper({
+      now: () => new Date(),
+      pid: process.pid,
+      readVersion: readCliPackageVersion,
+    });
   try {
     if (args.includes("--watch")) {
       const storage = await openProjectStorage(io.cwd);
+      const activity = residentActivity();
+      const conditions = () =>
+        residentLogConditions({ readLoad: options.readLoad ?? loadavg, readCycles: activity.read });
       const stop = startAutonomousKnowledgeWorker({
+        activity,
         storage,
         workerId: `cli-${process.pid}`,
         provider,
@@ -121,10 +148,21 @@ export async function runKnowledgeWorkerCommand(
         keepLocalBase: localBaseKeeper(storage.paths.repositoryRoot),
         ...(options.refreshHealth === undefined
           ? {}
-          : { refreshHealth: () => options.refreshHealth!(storage.paths.repositoryRoot) }),
-        onCycle: (result) => io.stdout(`${JSON.stringify(result)}\n`),
-        onFailure: (error) =>
-          io.stderr(knowledgeWorkerFailureLine(error, storage.paths.repositoryRoot)),
+          : {
+              refreshHealth: (movedAt) =>
+                options.refreshHealth!(storage.paths.repositoryRoot, movedAt),
+            }),
+        onCycle: (result) => io.stdout(`${JSON.stringify({ ...stamp(), result })}\n`),
+        onFailure: (error, subject) =>
+          io.stderr(
+            knowledgeWorkerFailureLine(
+              error,
+              storage.paths.repositoryRoot,
+              stamp(),
+              conditions(),
+              subject,
+            ),
+          ),
       });
       try {
         await asCliResident("knowledge_worker", untilTerminated);
@@ -137,7 +175,12 @@ export async function runKnowledgeWorkerCommand(
     io.stdout(`${JSON.stringify(await runKnowledgeWorker({ root: io.cwd, provider }))}\n`);
     return 0;
   } catch (error) {
-    io.stderr(`Knowledge worker failed: ${error instanceof Error ? error.message : "unknown"}\n`);
+    io.stderr(
+      stampedTextLine(
+        stamp(),
+        `Knowledge worker failed: ${error instanceof Error ? error.message : "unknown"}\n`,
+      ),
+    );
     return 1;
   }
 }

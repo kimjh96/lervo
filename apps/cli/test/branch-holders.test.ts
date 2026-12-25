@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
@@ -25,6 +25,9 @@ let repository: string;
 let a: string;
 let b: string;
 let c: string;
+let early: string;
+let e: string;
+let f: string;
 
 /** A conversation record whose newest generation is in `state`. */
 function conversation(id: string, agentId: string, path: string, state = "active") {
@@ -56,6 +59,9 @@ beforeAll(async () => {
   a = resolve(root, "a");
   b = resolve(root, "b");
   c = resolve(root, "c");
+  early = resolve(root, "early");
+  e = resolve(root, "e");
+  f = resolve(root, "f");
   await execute("git", ["init", "-q", "--bare", "--initial-branch", "main", remote]);
   await execute("git", ["init", "-q", "--initial-branch", "main", repository]);
   await git(repository, "config", "user.email", "lervo-test@example.invalid");
@@ -69,10 +75,49 @@ beforeAll(async () => {
   await git(repository, "worktree", "add", "-q", "--track", "-b", "noel/b", b, "origin/lervo/a");
   await git(repository, "worktree", "add", "-q", "-b", "lervo/c", c);
   await git(c, "push", "-q", "-u", "origin", "lervo/c");
+  // A second tracker of `lervo/a` whose branch sorts before it, as `haru/bk-1620-land` did.
+  await git(
+    repository,
+    "worktree",
+    "add",
+    "-q",
+    "--track",
+    "-b",
+    "arin/early",
+    early,
+    "origin/lervo/a",
+  );
+  // `lervo/shared` is checked out under its own name nowhere; two worktrees only track it.
+  await git(repository, "push", "-q", "origin", "main:refs/heads/lervo/shared");
+  await git(
+    repository,
+    "worktree",
+    "add",
+    "-q",
+    "--track",
+    "-b",
+    "haru/e",
+    e,
+    "origin/lervo/shared",
+  );
+  await git(
+    repository,
+    "worktree",
+    "add",
+    "-q",
+    "--track",
+    "-b",
+    "juno/f",
+    f,
+    "origin/lervo/shared",
+  );
   workspaces = [
     conversation("wsp_a", "agt_arin", a),
     conversation("wsp_b", "agt_noel", b),
     conversation("wsp_c", "agt_ciel", c, "recovery_required"),
+    conversation("wsp_early", "agt_eren", early),
+    conversation("wsp_e", "agt_haru", e),
+    conversation("wsp_f", "agt_juno", f),
   ];
 }, 60_000);
 
@@ -90,12 +135,58 @@ describe("findBranchHolders", () => {
       workspaces,
     }).then((found) => found.map(({ conversationId, via }) => `${conversationId}:${via}`));
 
-  it("finds a conversation that has the branch checked out and one that tracks it", async () => {
-    expect(await holders("wsp_x", "lervo/a")).toEqual(["wsp_a:checked_out", "wsp_b:upstream"]);
+  it("lists the conversation that has the branch checked out before those that track it", async () => {
+    expect(await holders("wsp_x", "lervo/a")).toEqual([
+      "wsp_a:checked_out",
+      "wsp_early:upstream",
+      "wsp_b:upstream",
+    ]);
   });
 
-  it("never counts the claimant's own conversation", async () => {
-    expect(await holders("wsp_a", "lervo/a")).toEqual(["wsp_b:upstream"]);
+  it("lets only the conversation that has the branch checked out under its name push it", async () => {
+    // The incident of #1620: one worktree had the branch checked out, another tracked it, and
+    // each refused the other. The one that has it checked out holds it alone.
+    expect(await holders("wsp_a", "lervo/a")).toEqual([]);
+    expect(await holders("wsp_a", "lervo/a", null)).toEqual([]);
+    // A tracker is refused, and the holder it is told about is the one that has it checked out.
+    expect(await holders("wsp_b", "lervo/a")).toEqual(["wsp_a:checked_out", "wsp_early:upstream"]);
+    expect(await holders("wsp_early", "lervo/a")).toEqual(["wsp_a:checked_out", "wsp_b:upstream"]);
+  });
+
+  it("lets every tracker hold a branch nobody has checked out under its name", async () => {
+    expect(await holders("wsp_e", "lervo/shared")).toEqual(["wsp_f:upstream"]);
+    expect(await holders("wsp_f", "lervo/shared")).toEqual(["wsp_e:upstream"]);
+  });
+
+  it("gives no precedence when Lervo does not know the claimant's conversation", async () => {
+    expect(await holders(null, "lervo/a")).toEqual([
+      "wsp_a:checked_out",
+      "wsp_early:upstream",
+      "wsp_b:upstream",
+    ]);
+  });
+
+  it("reaches a conversation and the claimant through a symlinked worktree path", async () => {
+    // Git records each worktree's real path, but a conversation's record may name a symlink.
+    const linked = resolve(root, "linked");
+    await mkdir(linked);
+    await symlink(a, resolve(linked, "a"));
+    await symlink(b, resolve(linked, "b"));
+    const throughLinks = [
+      conversation("wsp_a", "agt_arin", resolve(linked, "a")),
+      conversation("wsp_b", "agt_noel", resolve(linked, "b")),
+    ];
+    const found = (claimant: string) =>
+      findBranchHolders({
+        repositoryRoot: repository,
+        claimantConversationId: claimant,
+        remote: "origin",
+        branch: "lervo/a",
+        workspaces: throughLinks,
+      }).then((holders) => holders.map(({ conversationId, via }) => `${conversationId}:${via}`));
+    expect(await found("wsp_x")).toEqual(["wsp_a:checked_out", "wsp_b:upstream"]);
+    expect(await found("wsp_a")).toEqual([]);
+    expect(await found("wsp_b")).toEqual(["wsp_a:checked_out"]);
   });
 
   it("matches an upstream only on the named remote", async () => {
@@ -147,6 +238,11 @@ describe("resolveBranchTarget", () => {
     expect(await resolved(target(b, { source: "HEAD", destination: "refs/heads/lervo/x" }))).toBe(
       "origin/lervo/x",
     );
+    // Git completes `heads/<name>` to the remote's `refs/heads/<name>`.
+    expect(await resolved(target(b, { source: "HEAD", destination: "heads/lervo/a" }))).toBe(
+      "origin/lervo/a",
+    );
+    expect(await resolved(target(b, { destination: "heads/lervo/a" }))).toBe("origin/lervo/a");
     expect(await resolved(target(a, { source: "HEAD" }))).toBe("origin/lervo/a");
     expect(await resolved(target(b, { source: "lervo/a" }))).toBe("origin/lervo/a");
     expect(await resolved(target(b, { destination: "lervo/a" }))).toBe("origin/lervo/a");
@@ -179,16 +275,41 @@ describe("resolveBranchTarget", () => {
     expect(await resolved(target(clone, { remote: null }))).toBe("origin/topic");
   });
 
-  it("claims nothing for a tag, a missing source, or a push Git would refuse", async () => {
+  it("claims nothing for a tag or a push Git would refuse", async () => {
     await git(a, "tag", "v1");
     expect(await resolved(target(a, { source: "v1" }))).toBe("none");
-    expect(await resolved(target(a, { source: "no-such-ref", destination: "x" }))).toBe("none");
     await git(c, "switch", "-q", "--detach");
     try {
       expect(await resolved(target(c, { remote: null }))).toBe("none");
     } finally {
       await git(c, "switch", "-q", "lervo/c");
     }
+  });
+
+  it("claims the own name of a source an earlier statement may make", async () => {
+    for (const source of ["no-such-ref", "heads/no-such-ref", "refs/heads/no-such-ref"])
+      expect(await resolved(target(a, { source })), source).toBe("origin/no-such-ref");
+    expect(await resolved(target(a, { source: "refs/tags/no-such-tag" }))).toBe("none");
+  });
+
+  it("claims the destination of a source an earlier statement may make", async () => {
+    const value = target(a, { source: "no-such-ref", destination: "lervo/x" });
+    expect(await resolved(value)).toBe("origin/lervo/x");
+  });
+
+  it("cannot tell what a push writes from a folder that may still become a repository", async () => {
+    const empty = resolve(root, "empty");
+    // Git answers here with the outer worktree until a worktree or clone is made in it.
+    const inside = resolve(a, "empty-inside");
+    await Promise.all([mkdir(empty), mkdir(inside)]);
+    for (const directory of [empty, inside, resolve(root, "not-made-yet")])
+      for (const fields of [
+        { remote: null },
+        { source: "HEAD", destination: "lervo/a" },
+        { source: "lervo/a" },
+        { destination: "lervo/a" },
+      ])
+        expect(await resolved(target(directory, fields)), directory).toBe("unresolved");
   });
 
   it("reads a detach onto a remote-tracking branch, and nothing else", async () => {

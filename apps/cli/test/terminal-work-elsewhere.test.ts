@@ -118,7 +118,7 @@ describe("a work change reaches every session of its agent (pli_98646d07)", () =
         event: "PreToolUse",
         providerSessionId: sessionId,
         toolName: "Bash",
-        toolInput: { command: "git status" },
+        toolInput: { command: "ls" },
         toolUseId: null,
         workingDirectory: checkout,
       },
