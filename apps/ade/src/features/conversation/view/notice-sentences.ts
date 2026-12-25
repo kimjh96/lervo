@@ -58,6 +58,15 @@ export const workInactiveSentences = {
   failed: { message: { id: "notice.work_inactive.failed" }, severity: "failure" },
 } as const satisfies Record<string, NoticeSentence>;
 
+/**
+ * `command_outgrew_memory`'s two sentences: Lervo ended a command for the memory it took, and all
+ * of it ended, or some of it may still run (`OutgrownCommandLine`).
+ */
+export const outgrownCommandSentences = {
+  ended: { message: { id: "notice.command_outgrew_memory" }, severity: "failure" },
+  left: { message: { id: "notice.command_outgrew_memory.left" }, severity: "failure" },
+} as const satisfies Record<string, NoticeSentence>;
+
 /** A notice that something could not be saved: with the core's fixed code for why, and without. */
 export interface CodedNoticeSentences {
   readonly coded: NoticeSentence;

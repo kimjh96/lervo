@@ -80,7 +80,7 @@ Only agents who already repeated a rule wait. An agent at step 1 streams as now.
 
 ### A prompt inside a turn keeps the turn's range
 
-When a new prompt's marker replaces a marker that no `Stop` closed, the new marker keeps the old marker's transcript start. The next `Stop` judges every word since the last judged one, including an interrupted turn's, which was shown and never judged. This is a fix to the ADR-0738 implementation and ships before the rest of this ADR.
+When a new prompt's marker replaces a marker that no `Stop` closed, the new marker keeps the old marker's transcript start. The next `Stop` judges every word since the last judged one, including an interrupted turn's, which was shown and never judged. This is a fix to the ADR-0738 implementation and ships before the rest of this ADR. The record starts a new turn where the session's recorded turns end, because a marker also outlives a judged turn whose Stop was never observed, and carried a judged start: 563 of 2,605 consecutive judgments overlapped in the week to 2026-12-25, 2 since 2026-12-24 (pli_8adf0486).
 
 ### The second `Stop` records the correction of every entry its hold named
 

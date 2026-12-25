@@ -19,6 +19,7 @@ import {
   hostKnowledgeResidentLockPath,
   hostKnowledgeResidentStatusPath,
   startAutonomousKnowledgeWorker,
+  type AgentMemoryCanonResult,
   type HostKnowledgeResidentLock,
   type HostResidentRepository,
   type ResidentActivity,
@@ -84,6 +85,25 @@ function observedRepositories(
   ].sort((left, right) => (left.repositoryRoot < right.repositoryRoot ? -1 : 1));
 }
 
+/** What a resident reports to its host, each report named with the repository it is about. */
+function residentReports(
+  root: string,
+  host: Pick<
+    Parameters<typeof startHostKnowledgeResidents>[0],
+    "activity" | "onCycle" | "onMemoryCheck" | "onFailure"
+  >,
+): Pick<
+  Parameters<typeof startAutonomousKnowledgeWorker>[0],
+  "activity" | "onCycle" | "onMemoryCheck" | "onFailure"
+> {
+  return {
+    ...(host.activity === undefined ? {} : { activity: host.activity }),
+    onCycle: (result, cost) => host.onCycle?.(root, result, cost),
+    onMemoryCheck: (result) => host.onMemoryCheck?.(root, result),
+    onFailure: (error, subject) => host.onFailure(root, error, subject),
+  };
+}
+
 /**
  * ADR-0469 host resident, with ADR-0470 admission: one process keeps a knowledge resident for
  * every repository this host knows that is not served by its own Node. A checkout whose event
@@ -96,6 +116,8 @@ export function startHostKnowledgeResidents(input: {
   launch?: "service" | "manual";
   /** `cost` holds counts, scope names, and timings only; it carries no path or argument. */
   onCycle?: (root: string, result: unknown, cost: unknown) => void;
+  /** A pass of the check of agents' memory against the owner rules, beside the cycles (ADR-0973). */
+  onMemoryCheck?: (root: string, result: AgentMemoryCanonResult) => void;
   onFailure: (root: string, error: unknown, subject?: ResidentFailureSubject) => void;
   /** Counts the cycles of every repository this process serves. */
   activity?: ResidentActivity;
@@ -160,9 +182,7 @@ export function startHostKnowledgeResidents(input: {
         }),
       keepLocalBase: localBaseKeeper(storage.paths.repositoryRoot),
       refreshHealth: (movedAt) => prefetchResidentProjections(root, movedAt),
-      ...(input.activity === undefined ? {} : { activity: input.activity }),
-      onCycle: (result, cost) => input.onCycle?.(root, result, cost),
-      onFailure: (error, subject) => input.onFailure(root, error, subject),
+      ...residentReports(root, input),
     });
     residents.set(root, { storage, stop });
   };

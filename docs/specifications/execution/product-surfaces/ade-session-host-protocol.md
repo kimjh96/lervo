@@ -189,7 +189,7 @@ A conversation item has an opaque `itemId`, a `kind`, a creation time, and a `st
 | `lervo_notice`  | A Lervo code with parameters, such as `knowledge_lint_passed`                                                                                                                                                                                                            |
 | `peer_message`  | A message another agent session sent this one: the sender's session name, the text, `origin` when it crossed from another conversation, and `fromAgentId` when Lervo delivered it and its record of the delivery names the sending agent ([core link](ade-core-link.md)) |
 
-A Lervo notice carries a code, and the interface renders it from its message catalog. Conversation text from the user and the agent passes through unchanged.
+A Lervo notice carries a code, and the interface renders it from its message catalog. Conversation text from the user and the agent passes through unchanged. A notice that the session host or the core adds while an item streams waits until that item is complete, so it never cuts the agent's text short. A provider that ends first completes the item, and the notice follows it.
 
 ### A notice's sentence
 
@@ -289,7 +289,7 @@ A count that is not a non-negative integer, a `startLine` below 1, or a `kind` o
     - Privacy: identifiers, numbers, and one file name. No arguments and no path.
     - Failure meaning: `ended` 0 means some of it may still run and hold memory. Repeated entries of one session mean its agent starts the same command again.
   - **`session.command_memory_unwatched`.** What some or all commands take is not known, so they are left to run.
-    - Fields: `cause`, a code. `memory_unknown`: the system did not say how much memory there is. `task_failed`: the look itself failed. `process_table_unreadable`: the process table could not be read. `provider_unknown`: the system did not say whether a child is a command or the provider behind a wrapper. `command_unmeasured`: the system did not say what a command takes. After the last three the looks go on, and the next entry of that cause comes only after a look without it.
+    - Fields: `cause`, a code. `memory_unknown`: the system did not say how much memory there is. `task_failed`: the look itself failed. `process_table_unreadable`: the process table could not be read. `provider_unknown`: the system did not say whether a child is a command or the provider behind a wrapper. `command_unmeasured`: the system did not say what a command takes, or, of one over its limit, which of its processes are Lervo's own. After the last three the looks go on, and the next entry of that cause comes only after a time without it: a look for the first two, and for `command_unmeasured` a time in which each command that was not measured has been measured or is no longer large.
     - Privacy: codes only.
     - Failure meaning: a command can take all of the memory. After the first two causes that holds for every command until the session host starts again, after `process_table_unreadable` for every command until the table is read, and after the last two only for the commands nobody could judge.
   - **`session.command_outgrew_unreported`.** A command was ended for its memory, and no resident process took the report.

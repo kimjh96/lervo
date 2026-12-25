@@ -15,13 +15,12 @@ import type { SessionAgent } from "./session-agent.js";
 import { withAgentInstructions } from "./turn-judgment-instructions.js";
 import type { TurnJudgmentStopPorts } from "./turn-judgment-ports.js";
 import { promiseJudged, turnPromiseWork } from "./turn-judgment-promise.js";
+import { noteUnrecorded, record } from "./turn-judgment-record.js";
 import { judgeTurnRange, type TurnRangeJudgment } from "./turn-judgment-run.js";
 import { sendBackRecorded } from "./turn-judgment-send-back.js";
 import {
   identify,
   judgeWholeTurn,
-  noteUnrecorded,
-  record,
   type TurnIdentity,
   type TurnJudgmentStopInput,
 } from "./turn-judgment-stop.js";

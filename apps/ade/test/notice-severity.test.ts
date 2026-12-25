@@ -11,6 +11,7 @@ import {
   codedNoticeSentences,
   noticeMessages,
   type NoticeSentence,
+  outgrownCommandSentences,
   startNoticeMessages,
   unknownSeverity,
   workInactiveSentences,
@@ -35,11 +36,15 @@ const sentences: readonly NoticeSentence[] = [
   ...Object.values(noticeMessages),
   ...Object.values(workInactiveSentences),
   ...Object.values(codedNoticeSentences).flatMap(({ coded, uncoded }) => [coded, uncoded]),
+  ...Object.values(outgrownCommandSentences),
   ...Object.values(startNoticeMessages),
   ...Object.values(baseNoticeMessages),
 ];
 
-const notice = (code: string, parameters: Record<string, string> = {}): ConversationItem => ({
+const notice = (
+  code: string,
+  parameters: Extract<ConversationItem, { kind: "lervo_notice" }>["parameters"] = {},
+): ConversationItem => ({
   kind: "lervo_notice",
   itemId: "n1",
   createdAtMs: 1,
@@ -127,6 +132,37 @@ describe("a notice's severity (ADE design patterns, \"Severity is the sentence's
       expect(uncoded).not.toContain("{code}");
     },
   );
+
+  it("says what a command Lervo ended held, the limit, and the code (pli_1b5151a8)", () => {
+    const outgrown = (ended: boolean) =>
+      render(
+        notice("command_outgrew_memory", {
+          program: "python3.13",
+          bytes: 14_620_000_000,
+          limitBytes: 12 * 1024 ** 3,
+          ended,
+        }),
+      );
+    const all = outgrown(true);
+    expect(all).toContain('data-severity="failure"');
+    expect(all).toContain(
+      "Lervo ended a command that took too much memory (command_outgrew_memory)",
+    );
+    expect(all).toContain(
+      "python3.13 and what it started held 13.6 GB, and one command may take 12.0 GB",
+    );
+    expect(all).toContain("Lervo stopped nothing else.");
+    const left = outgrown(false);
+    expect(left).toContain('data-severity="failure"');
+    expect(left).toContain("some of it may still run (command_outgrew_memory)");
+    expect(left).toContain("quit python3.13 in Activity Monitor");
+  });
+
+  it("shows an ended command it cannot read as an unknown notice, not as blanks", () => {
+    const partial = render(notice("command_outgrew_memory", { program: "python3.13" }));
+    expect(partial).toContain('data-severity="warning"');
+    expect(partial).toContain("cannot show this notice");
+  });
 
   it("knows a coded and an uncoded sentence for every notice that something was not saved", () => {
     expect(Object.keys(codedNoticeSentences).sort()).toEqual([

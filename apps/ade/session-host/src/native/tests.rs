@@ -21,6 +21,7 @@ use crate::session::{Command, Reply, SessionHandle};
 use crate::subscriber::{Outgoing, Output};
 use crate::turns::Turns;
 
+mod beside;
 mod commands;
 mod index;
 mod standing;

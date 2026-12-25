@@ -77,6 +77,12 @@ interface DroppedWritten {
   newestAt: string;
 }
 
+/** What Git said at one commit HEAD was on: which commits it does not contain. */
+export interface OutsideHead {
+  head: string;
+  commits: string[];
+}
+
 export interface WrittenRecord {
   schemaVersion: 1;
   /** The checkout's path. */
@@ -88,6 +94,8 @@ export interface WrittenRecord {
   unlistedSince?: string;
   commits: WrittenCommit[];
   breaks: WrittenBreak[];
+  /** Kept so a tool call asks Git again only once HEAD moved; absent until a break waited elsewhere. */
+  outside?: OutsideHead;
   /** Absent while nothing was dropped. */
   dropped?: DroppedWritten;
   updatedAt: string;
@@ -162,6 +170,19 @@ export function withNewCommits(
 export function withUnlistedCommits(record: WrittenRecord, now: Date): WrittenRecord {
   const at = now.toISOString();
   return { ...record, unlistedSince: record.unlistedSince ?? at, updatedAt: at };
+}
+
+/**
+ * The record with what Git said of HEAD, for the commits its breaks name. What a commit contains never
+ * changes, so an answer at the same HEAD adds to the kept one, and one at another HEAD replaces it.
+ */
+export function withOutsideHead(record: WrittenRecord, said: OutsideHead | null): WrittenRecord {
+  if (said === null || said.commits.length === 0) return record;
+  const kept = record.outside?.head === said.head ? record.outside.commits : [];
+  const named = new Set(record.breaks.map(({ commit }) => commit));
+  const commits = [...new Set([...kept, ...said.commits])].filter((commit) => named.has(commit));
+  if (record.outside?.head === said.head && commits.length === kept.length) return record;
+  return { ...record, outside: { head: said.head, commits } };
 }
 
 /** A check that ended with no result: its process was stopped. */

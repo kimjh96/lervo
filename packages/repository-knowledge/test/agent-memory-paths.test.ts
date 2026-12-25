@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { lessonPaths, namedFiles } from "../src/index.js";
+import { knowledgeGlobMatch, lessonPaths, namedFiles } from "../src/index.js";
 
 describe("the files a lesson is about", () => {
   it("are those its words name, and none when they name none", () => {
@@ -17,6 +17,11 @@ describe("the files a lesson is about", () => {
     ];
     expect(lessonPaths(files)).toEqual(["apps/cli/src/", "packages/schemas/src/"]);
     expect(lessonPaths(["a.ts", "b.ts"])).toEqual(["a.ts", "b.ts"]);
-    expect(lessonPaths(Array.from({ length: 40 }, (_, at) => `f${at}.ts`))).toEqual(["./"]);
+    // No file's delivery matches the repository itself, so what is at its root stays.
+    const atRoot = Array.from({ length: 40 }, (_, at) => `f${at}.ts`);
+    expect(lessonPaths(atRoot)).toEqual(atRoot.slice(0, 16));
+    const above = lessonPaths([...atRoot, ...files]);
+    expect(above).toEqual(["apps/", "packages/", ...atRoot.slice(0, 14)]);
+    expect(above.some((path) => knowledgeGlobMatch(path, files[0]!) !== null)).toBe(true);
   });
 });

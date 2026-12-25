@@ -94,6 +94,19 @@ describe("the judgment of what a commit wrote (ADR-0968)", () => {
     ).toMatchObject({ breaks: [], cleared: 1, undecided: 0 });
   });
 
+  it("checks the first 64 places a call names, and counts the rest as undecided", async () => {
+    const lines = Array.from({ length: 70 }, (_, at) => `wait(${at});`);
+    const many = {
+      path: "a.ts",
+      diff: `@@ -0,0 +1,70 @@\n${lines.map((line) => `+${line}\n`).join("")}`,
+    };
+    const { ask, calls } = fakeAsk(lines.map((quote) => ({ ...place, quote })));
+    const judged = await judgeWrittenFiles({ files: [many], rules: [rule(["a.ts"])], ask });
+    expect(judged.breaks.map(({ quote }) => quote)).toEqual(lines.slice(0, 64));
+    expect(judged).toMatchObject({ failed: [], undecided: 6 });
+    expect(calls).toHaveLength(65);
+  });
+
   it("names the files of a call that failed or answered outside the contract", async () => {
     for (const answer of [
       { status: "failed", reason: "timeout" },

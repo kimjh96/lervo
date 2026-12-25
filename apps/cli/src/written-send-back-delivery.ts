@@ -11,6 +11,8 @@ import {
   takeWrittenBreaks,
   undeliveredWrittenBreaks,
   updateWrittenRecord,
+  withOutsideHead,
+  type OutsideHead,
   type WrittenBreak,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -50,6 +52,18 @@ function writtenDenial(
   return `Lervo (ADR-0968) denied this one call: text committed in this checkout breaks ${brokenCount(breaks.map((item) => item.ruleId))}. ${items.join(" ")} Correct it now, in this turn, wherever the same text stands, and commit the correction. If a line does not break its rule, leave it and say why in your answer. Then make this call as you meant to; it is not denied again for the same lines.`;
 }
 
+/** Keeps what Git said of HEAD, so the next call does not ask it again. */
+const keepSaid = ({ evidenceRoot, executionRoot }: WrittenCheckout, said: OutsideHead) =>
+  updateWrittenRecord(
+    evidenceRoot,
+    executionRoot,
+    (current) => {
+      const kept = current && withOutsideHead(current, said);
+      return { record: kept === current ? null : kept, result: undefined };
+    },
+    { waitMs: LOCK_WAIT_MS },
+  );
+
 async function deliver(
   { evidenceRoot, executionRoot }: WrittenCheckout,
   now: Date,
@@ -58,9 +72,12 @@ async function deliver(
   const record = await readWrittenRecord(evidenceRoot, executionRoot);
   const undelivered = record === null ? [] : undeliveredWrittenBreaks(record);
   if (undelivered.length === 0) return null;
-  const presence = await writtenLinesNow(executionRoot, undelivered);
+  const { presence, said } = await writtenLinesNow(executionRoot, undelivered, record?.outside);
   const here = undelivered.filter((item) => presence(item) !== "not_looked");
-  if (here.length === 0) return null;
+  if (here.length === 0) {
+    if (said !== null) await keepSaid({ evidenceRoot, executionRoot }, said);
+    return null;
+  }
   const standing = await ownerRuleStandings(
     evidenceRoot,
     [...new Set(here.map(({ ruleId }) => ruleId))],
@@ -74,7 +91,7 @@ async function deliver(
       if (current === null || !waiting()) return { record: null, result: [] };
       // A break recorded since the look is not looked at, and waits for the next call.
       const marked = takeWrittenBreaks(
-        current,
+        withOutsideHead(current, said),
         { presence, ended: (ruleId) => standing(ruleId) === "ended" },
         now,
       );
@@ -128,12 +145,13 @@ export function settleWrittenBreaksAtStop(
       const record = await readWrittenRecord(evidenceRoot, executionRoot);
       const followed = record === null ? [] : followedWrittenBreaks(record);
       if (followed.length === 0) return;
-      const presence = await writtenLinesNow(executionRoot, followed);
+      const { presence, said } = await writtenLinesNow(executionRoot, followed, record?.outside);
       await updateWrittenRecord(
         evidenceRoot,
         executionRoot,
         (current) => {
-          const settled = current && settleWrittenBreaks(current, presence, now);
+          const settled =
+            current && settleWrittenBreaks(withOutsideHead(current, said), presence, now);
           return { record: settled === current ? null : settled, result: undefined };
         },
         { waitMs: LOCK_WAIT_MS },

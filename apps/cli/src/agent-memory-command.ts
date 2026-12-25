@@ -34,6 +34,7 @@ import {
 import { callerAgent } from "./agent-memory-caller.js";
 import { markMemoryShown, readSeenMemory, unmergedLines, writeBase } from "./agent-memory-seen.js";
 import { CommandFailure, writeCommandError } from "./command-error-output.js";
+import { lessonPathForm } from "./lesson-path-form.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
@@ -90,6 +91,22 @@ async function readText(values: ReturnType<typeof parseRecordArguments>["values"
   return (await io.stdin(16 * 1024)).trim();
 }
 
+/** The paths in the form delivery matches; one no delivery could match is refused. */
+async function entryPaths(root: string, given: readonly string[]): Promise<string[]> {
+  const forms = await Promise.all(given.map((path) => lessonPathForm(root, path)));
+  return [
+    ...new Set(
+      forms.map((form, at) => {
+        if ("path" in form) return form.path;
+        const what = form.not === "outside" ? "is outside this repository" : "is all of it";
+        throw new AgentMemoryUsageError(
+          `--path ${given[at]!} ${what}, where no entry is delivered. Give a file, folder, or glob inside the repository.`,
+        );
+      }),
+    ),
+  ];
+}
+
 /** The entry the arguments describe, its evidence resolved against the checkout. */
 async function entryOf(
   values: ReturnType<typeof parseRecordArguments>["values"],
@@ -114,7 +131,7 @@ async function entryOf(
     subject: values.subject,
     kind,
     text: await readText(values, io),
-    scope: { paths: [...new Set(values.path ?? [])], actions: [...new Set(actions)] },
+    scope: { paths: await entryPaths(root, values.path ?? []), actions: [...new Set(actions)] },
     source: {
       origin: "agent_record",
       sessionDigest: sessionId === undefined || sessionId === "" ? null : sha256(sessionId),
