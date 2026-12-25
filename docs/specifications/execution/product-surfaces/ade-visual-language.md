@@ -105,7 +105,7 @@ Ratios use the WCAG 2 relative-luminance formula. On 2026-11-23 the shell ran on
 
 The worst backgrounds are the black backdrop in light mode and the white backdrop in dark mode. Three light colors and the dark tertiary text are slightly darker or lighter than S1.5a's values so that they pass there; the dark tint is stronger than the light one for the same reason. S1.5a's tint of `0.88` had passed a blended estimate but hid the glass that the owner approved.
 
-**Floating cards over the conversation.** On 2026-12-25 the real app showed the reply card and a failure card over lines of dense, semibold Korean text in the primary color, which replaced the conversation's own. The lines stood at 8 places, 3 px apart, so an edge of the card crossed one at some of them. Each ratio is the lowest over the 8 places, one run in each mode, for the token's color against the brightest glass (dark) or the darkest (light) inside the failure card. Before is the card whose glass blurred only its own box.
+**Floating cards over the conversation.** On 2026-12-25 the real app showed the reply card and a failure card over lines of dense, semibold Korean text in the primary color, which replaced the conversation's own. The lines stood at 8 places, 3 px apart, so an edge of the card crossed one at some of them. Each ratio is the lowest over the 8 places, in one run in each mode before and two now, for the token's color against the brightest glass (dark) or the darkest (light) inside the failure card. Before is the card whose glass blurred only its own box.
 
 | Token                  | Dark before | Dark now | Light before | Light now | Threshold     |
 | ---------------------- | ----------- | -------- | ------------ | --------- | ------------- |
@@ -115,7 +115,7 @@ The worst backgrounds are the black backdrop in light mode and the white backdro
 | `color.status.failed`  | 3.33        | 5.06     | 4.34         | 5.72      | 4.5 (text)    |
 | `color.accent`         | 2.84        | 4.31     | 3.47         | 4.57      | 3.0 (graphic) |
 
-On the line of the reply card's placeholder, the tertiary color now reads at 4.74 in dark mode and 6.42 in light mode. The accent colors no text on a floating card. While files are dragged over the window, the card's tint brightens the dark glass, over which the tertiary color reads at 4.37, so the placeholder takes the secondary color, at 5.25, until they leave. A bright image behind a card is not measured.
+On the line of the reply card's placeholder, the tertiary color now reads at 4.64 in dark mode and 6.42 in light mode. The accent colors no text on a floating card. While files are dragged over the window, the card's tint brightens the dark glass, over which the tertiary color reads at 4.25, so the placeholder takes the secondary color, at 5.09, until they leave. A bright image behind a card is not measured.
 
 ## Typography
 
