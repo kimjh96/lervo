@@ -754,6 +754,10 @@ export {
   writePrivateTextFile,
 } from "./private-state-file.js";
 export * from "./agent-memory.js";
+export {
+  readSetAsidePrivateRecords,
+  type SetAsidePrivateRecord,
+} from "./private-record-set-aside.js";
 export { DocumentProposalBaseUnresolved } from "./document-proposal-base.js";
 export {
   agedDocumentProposals,

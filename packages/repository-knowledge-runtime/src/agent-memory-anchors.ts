@@ -12,6 +12,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import type { StoredAgentMemory } from "./agent-memory-store.js";
+import { AGENT_MEMORY_STATE_BYTES } from "./agent-memory-git.js";
 import { readPrivate, writePrivate } from "./instruction-capture-private-file.js";
 
 /**
@@ -73,14 +74,25 @@ export async function cacheAgentMemoryAnchorStates(
     next[anchorKey(state.anchor)] = { ...anchorView(state), checkedAt: now.toISOString() };
   for (const [key, view] of Object.entries(earlier))
     if (!(key in next) && Object.keys(next).length < CACHE_ENTRIES) next[key] = view;
-  await writePrivate(root, ANCHOR_STATE_ROOT, ANCHOR_STATE_FILE, {
-    schemaVersion: 1,
-    states: next,
-  });
+  await writePrivate(
+    root,
+    ANCHOR_STATE_ROOT,
+    ANCHOR_STATE_FILE,
+    {
+      schemaVersion: 1,
+      states: next,
+    },
+    AGENT_MEMORY_STATE_BYTES,
+  );
 }
 
 async function readCache(root: string): Promise<Record<string, CachedView>> {
-  const value = (await readPrivate(resolve(root, ANCHOR_STATE_ROOT, ANCHOR_STATE_FILE))) as {
+  const value = (await readPrivate(
+    root,
+    ANCHOR_STATE_ROOT,
+    ANCHOR_STATE_FILE,
+    AGENT_MEMORY_STATE_BYTES,
+  )) as {
     schemaVersion?: unknown;
     states?: unknown;
   } | null;

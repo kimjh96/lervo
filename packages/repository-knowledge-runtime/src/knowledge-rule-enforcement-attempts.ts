@@ -57,7 +57,7 @@ function entries<T>(record: unknown, keep: (item: Partial<T>) => boolean): Recor
 export async function readKnowledgeRuleEnforcementState(
   root: string,
 ): Promise<KnowledgeRuleEnforcementState> {
-  const value = (await readPrivate(resolve(root, STATE_ROOT, STATE_FILE))) as {
+  const value = (await readPrivate(root, STATE_ROOT, STATE_FILE)) as {
     schemaVersion?: unknown;
     attempts?: unknown;
     held?: unknown;

@@ -79,7 +79,7 @@ export async function withOwnerRuleWatchLock<T>(
 
 async function readWatch(checkout: string): Promise<Watch | null> {
   const root = await watchRoot(checkout);
-  const watch = (await readPrivate(resolve(root, INSTRUCTION_CAPTURE_ROOT, WATCH_FILE))) as {
+  const watch = (await readPrivate(root, INSTRUCTION_CAPTURE_ROOT, WATCH_FILE)) as {
     schemaVersion?: unknown;
     rules?: unknown;
   } | null;

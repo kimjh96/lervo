@@ -49,7 +49,9 @@ async function readKeptAssessment(
   capture: QueuedInstructionCapture,
 ): Promise<KeptAssessment | null> {
   const value = (await readPrivate(
-    keptPath(root, capture.captureId),
+    root,
+    KEPT_ASSESSMENT_ROOT,
+    `${capture.captureId}.json`,
   )) as Partial<KeptAssessment> | null;
   if (
     value?.schemaVersion === 1 &&

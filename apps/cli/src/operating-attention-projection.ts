@@ -26,6 +26,7 @@ import {
 import type { CheckSlotSnapshot } from "@lervo/node-work-admission";
 import type {
   AgentMemoryStepFailure,
+  SetAsidePrivateRecord,
   StaleGitIndexLock,
 } from "@lervo/repository-knowledge-runtime";
 import type { WorkstreamSnapshot } from "@lervo/schemas";
@@ -40,6 +41,7 @@ import { knowledgeProposalAttentionItems } from "./knowledge-proposal-attention.
 import { gitIndexLockAttentionItems } from "./git-index-lock-attention.js";
 import { keptSaveAttentionItems, type KeptSaves } from "./kept-save-attention.js";
 import { agentMemoryStepAttentionItems } from "./agent-memory-step-attention.js";
+import { privateRecordAttentionItems } from "./private-record-attention.js";
 import { knowledgeObserverAttentionItems } from "./knowledge-observer-attention.js";
 import { turnSettlementAttentionItems } from "./turn-settlement-attention.js";
 import type { TerminalTurnSettlementFailure } from "./terminal-turn-settlement-failures.js";
@@ -208,6 +210,8 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   agentMemoryUnattributed?: AgentMemoryUnattributed | null;
   /** Memory upkeep steps whose latest run failed; null when the record did not read. */
   agentMemoryStepFailures?: readonly AgentMemoryStepFailure[] | null;
+  /** Private knowledge records kept aside because they did not read; null when unlisted. */
+  setAsidePrivateRecords?: readonly SetAsidePrivateRecord[] | null;
   /** pli_85ab3e21: knowledge observer steps whose latest run failed, or an unreadable record. */
   knowledgeObserverFailures?: DetachedRunReading<KnowledgeObserverFailure["step"]> | null;
   /** pli_47954897: turn settlement worker steps whose latest run failed, or an unreadable record. */
@@ -279,6 +283,7 @@ export function createOperatingAttentionReport(
         ...(input.denialEffects ?? []),
         ...agentMemoryUnattributedAttentionItems(input.agentMemoryUnattributed, input.observedAt),
         ...agentMemoryStepAttentionItems(input.agentMemoryStepFailures, input.observedAt),
+        ...privateRecordAttentionItems(input.setAsidePrivateRecords, input.observedAt),
         ...knowledgeObserverAttentionItems(input.knowledgeObserverFailures, input.observedAt),
         ...turnSettlementAttentionItems(input.turnSettlementFailures, input.observedAt),
         ...conversationCleanupAttentionItems(

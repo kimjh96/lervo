@@ -24,6 +24,7 @@ import {
 import { knowledgeStopUnshownStep } from "./knowledge-stop-unshown-attention.js";
 import { turnSettlementStep } from "./turn-settlement-attention.js";
 import { detachedRunRecordStep } from "./detached-run-attention.js";
+import { privateRecordStep } from "./private-record-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
 import { launchRecordsStep } from "./launch-records-attention.js";
 import { workStep } from "./work-attention-items.js";
@@ -81,6 +82,7 @@ export function attributeOperatingAttention(
     case "knowledge_observer_failed":
     case "turn_settlement_failed":
     case "detached_run_record_unreadable":
+    case "private_records_set_aside":
       ({ actor, waitingSince, recommendation } = failedBackgroundStep(item));
       break;
     case "held_effect":
@@ -198,7 +200,8 @@ function failedBackgroundStep(
         | "agent_memory_step_failed"
         | "knowledge_observer_failed"
         | "turn_settlement_failed"
-        | "detached_run_record_unreadable";
+        | "detached_run_record_unreadable"
+        | "private_records_set_aside";
     }
   >,
 ) {
@@ -211,6 +214,8 @@ function failedBackgroundStep(
       return turnSettlementStep(item);
     case "detached_run_record_unreadable":
       return detachedRunRecordStep(item);
+    case "private_records_set_aside":
+      return privateRecordStep(item);
   }
 }
 

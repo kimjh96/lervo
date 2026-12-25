@@ -216,6 +216,64 @@ describe("the work record store (ADR-0700)", () => {
     expect(underLock.every((seq) => seq > before)).toBe(true);
   });
 
+  it("opens a new record's plan item without reading the plan under the write lock (pli_d81b4d30)", async () => {
+    const root = await project();
+    const [other, storage] = [await open(root), await open(root)];
+    const source = {
+      origin: "agent_command",
+      provider: null,
+      sessionDigest: null,
+      transcriptOffset: null,
+    } as const;
+    for (const title of ["One", "Two", "Three"])
+      capturePlanItem(other, { parentId: null, kind: "plan", title, source });
+    const known = capturePlanItem(other, { parentId: null, kind: "plan", title: "Known", source });
+    const { events } = storage;
+    const [list, transact] = [events.list.bind(events), events.transact.bind(events)];
+    let locked = false;
+    const underLock: unknown[] = [];
+    events.list = (query) => {
+      const page = list(query);
+      if (locked) underLock.push(...page);
+      return page;
+    };
+    events.transact = (write) =>
+      transact((transaction) => {
+        locked = true;
+        try {
+          return write(transaction);
+        } finally {
+          locked = false;
+        }
+      });
+    const captured = (itemId: string) =>
+      list({ types: ["plan.item.captured"], limit: 500 }).filter(
+        ({ payload }) => (payload as { itemId: string }).itemId === itemId,
+      ).length;
+    // Each move is a new process's, which has read nothing yet.
+    for (const itemId of [id(1), known.itemId]) {
+      const move = moveWork(
+        storage,
+        (ledger) =>
+          assignWork(ledger, {
+            itemId,
+            by: yuna,
+            to: juno,
+            parentId: null,
+            title: "Known",
+            doneWhen: "Its tests pass",
+            after: [],
+            now,
+          }),
+        { now, read: new WorkLedgerRead() },
+      );
+      expect(move.ok).toBe(true);
+      // One item for the record, whether the plan held it before or not.
+      expect(captured(itemId)).toBe(1);
+    }
+    expect(underLock).toEqual([]);
+  });
+
   it("writes every event of a move or none", async () => {
     const root = await project();
     const storage = await open(root);

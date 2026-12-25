@@ -70,6 +70,8 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.step} · ${item.code} · failed ${item.failures} time${item.failures === 1 ? "" : "s"} · from ${item.firstAt} · latest ${item.since}`,
   turn_settlement_failed: (item) =>
     `${item.step} · ${item.code} · failed ${item.failures} time${item.failures === 1 ? "" : "s"} · from ${item.firstAt} · latest ${item.since}`,
+  private_records_set_aside: (item) =>
+    `${item.count} kept aside · ${item.records.map((record) => `${record.path} (${record.reason})`).join(", ")} · since ${item.since}`,
   detached_run_record_unreadable: (item) =>
     `${item.worker} · ${item.path} · ${item.reason} · failures unknown`,
   workspace_worktree_foreign: (item) =>

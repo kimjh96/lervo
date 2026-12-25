@@ -64,7 +64,7 @@ const identified = (value: Partial<KnowledgeRuleScopeAttempt> | undefined) =>
 
 /** The record; a missing or unreadable one reads as empty, which only costs a provider call. */
 export async function readKnowledgeRuleScopeState(root: string): Promise<KnowledgeRuleScopeState> {
-  const value = (await readPrivate(resolve(root, STATE_ROOT, STATE_FILE))) as {
+  const value = (await readPrivate(root, STATE_ROOT, STATE_FILE)) as {
     schemaVersion?: unknown;
     attempts?: Record<string, Partial<KnowledgeRuleScopeAttempt>>;
     held?: Record<string, Partial<KnowledgeRuleScopeHeldProposal>>;

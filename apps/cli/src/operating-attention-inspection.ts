@@ -16,7 +16,10 @@ import {
   loadRepositoryKnowledgePolicy,
   workstreamFreshnessPolicy,
 } from "@lervo/repository-knowledge";
-import { readAgentMemoryStepFailures } from "@lervo/repository-knowledge-runtime";
+import {
+  readAgentMemoryStepFailures,
+  readSetAsidePrivateRecords,
+} from "@lervo/repository-knowledge-runtime";
 
 import { readDocumentFreshnessAttention } from "./document-freshness-attention.js";
 import { readHeldEffectsWithRepositoryHold } from "./held-effect-debt.js";
@@ -137,21 +140,24 @@ async function readOwnerRuleAttention(repositoryRoot: string, observedAt: Date) 
 }
 
 /** What attention reads of the background steps that keep a record of their own failures. */
-async function readBackgroundStepAttention(repositoryRoot: string) {
+async function readBackgroundStepAttention(repositoryRoot: string, observedAt: Date) {
   const [
     agentMemoryUnattributed,
     agentMemoryStepFailures,
+    setAsidePrivateRecords,
     knowledgeObserverFailures,
     turnSettlementFailures,
   ] = await Promise.all([
     readAgentMemoryUnattributed(repositoryRoot).catch(() => null),
     readAgentMemoryStepFailures(repositoryRoot).catch(() => null),
+    readSetAsidePrivateRecords(repositoryRoot, observedAt).catch(() => null),
     readKnowledgeObserverFailures(repositoryRoot).catch(() => null),
     terminalTurnSettlementFailures.read(repositoryRoot).catch(() => null),
   ]);
   return {
     agentMemoryUnattributed,
     agentMemoryStepFailures,
+    setAsidePrivateRecords,
     knowledgeObserverFailures,
     turnSettlementFailures,
   };
@@ -235,7 +241,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readRepositoryRuleSetMisses(input.repositoryRoot, observedAt).catch(() => null),
       readSessionBlockRecord(input.repositoryRoot).catch(() => null),
       readOwnerRuleAttention(input.repositoryRoot, observedAt),
-      readBackgroundStepAttention(input.repositoryRoot),
+      readBackgroundStepAttention(input.repositoryRoot, observedAt),
       presentCleanupReport(conversationCleanupReportPath()).catch(() => null),
       unseenSetAsideReports(hostedLaunchRecordsPath()).catch(() => null),
       readKnowledgeProposalAttention(input.repositoryRoot, checkoutRoot, observedAt).catch(

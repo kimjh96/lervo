@@ -6,6 +6,7 @@ import type { GitPushVerifySkippedAttentionItemV1 } from "./git-push-attention.j
 import type { KnowledgeObserverFailedAttentionItemV1 } from "./knowledge-observer-attention.js";
 import type { TurnSettlementFailedAttentionItemV1 } from "./turn-settlement-attention.js";
 import type { DetachedRunRecordUnreadableAttentionItemV1 } from "./detached-run-attention.js";
+import type { PrivateRecordsSetAsideAttentionItemV1 } from "./private-record-attention.js";
 import type { RepositoryRuleSetMissedAttentionItemV1 } from "./repository-rule-set-attention.js";
 import type {
   SessionBlockLargeAttentionItemV1,
@@ -532,6 +533,7 @@ export type OperatingAttentionItemV1 =
   | KnowledgeObserverFailedAttentionItemV1
   | TurnSettlementFailedAttentionItemV1
   | DetachedRunRecordUnreadableAttentionItemV1
+  | PrivateRecordsSetAsideAttentionItemV1
   | WorkspaceWorktreeForeignAttentionItemV1
   | GitHookSkippedUserOwnedAttentionItemV1
   | GitPushVerifySkippedAttentionItemV1
