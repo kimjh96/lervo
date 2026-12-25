@@ -131,12 +131,14 @@ it("leaves nothing of a failed test, and the next run takes what a killed one le
       [resolve(root, "node_modules/vitest/vitest.mjs"), "run", "--root", project],
       { env: { ...process.env, TMPDIR: temporary, HOME: home, ...more }, encoding: "utf8" },
     );
-  const left = async () =>
-    (await readdir(temporary)).filter((name) => /^(?:lervo|left)-/u.test(name));
+  const left = () => readdir(temporary);
 
   const killed = vitest({ KILLS_RUN: "1" });
   expect(killed.signal).toBe("SIGKILL");
-  expect(await left()).toHaveLength(1);
+  const [run, ...others] = await left();
+  expect(others).toEqual([]);
+  // What Vitest itself made is there too, so the next run takes it with the run's folder.
+  expect(await readdir(resolve(temporary, run))).toContain("vitest");
 
   const failed = vitest();
   expect(failed.stdout + failed.stderr).toContain("fails after it");

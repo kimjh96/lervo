@@ -75,12 +75,19 @@ export async function startTestRun() {
   return { directory, end: () => removeRun(directory) };
 }
 
+/** The folder of Vitest's own files, inside the run's. */
+const VITEST_DIRECTORY = "vitest";
+
 /**
  * Vitest global setup: one folder for everything this run's workers and tests make. The pool ends
- * its workers with a signal, so no worker can remove its own; the run removes them all.
+ * its workers with a signal, so no worker can remove its own; the run removes them all. Vitest's
+ * main process keeps the modules it transforms in the project's `tmpDir`, a folder of a random name
+ * beside the run's that a killed run leaves for good. It makes that folder after this setup, so
+ * here it still moves into the run's.
  */
-export default async function setup({ provide }) {
+export default async function setup(project) {
   const run = await startTestRun();
-  provide("lervoTestRunDirectory", run.directory);
+  project.tmpDir = resolve(run.directory, VITEST_DIRECTORY);
+  project.provide("lervoTestRunDirectory", run.directory);
   return run.end;
 }
