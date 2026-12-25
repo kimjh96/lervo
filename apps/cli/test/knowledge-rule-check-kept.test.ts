@@ -1,5 +1,7 @@
 import { readRuleSource } from "@lervo/repository-knowledge-runtime";
 import type { RuleComparison } from "@lervo/repository-knowledge";
+import { readdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 
 import { formatRuleChecks } from "../src/knowledge-rule-check-format.js";
@@ -89,8 +91,31 @@ it("keeps and shows what the check compared for a stored, restated, and correcte
   vi.useRealTimers();
 });
 
-it("says that a rule checked before this was kept has nothing known", () => {
-  const unknown = "Unknown: this rule was checked before Lervo kept what the check compared.";
+it("shows the check of the same words for a rule stored before checks were kept", async () => {
+  const root = await storeRepository();
+  const ruleId = await storedRule(root, WORDS, NARROW, LATER);
+  const { checks: _checks, ...before } = (await readRuleSource(root, ruleId))!;
+  const files = await readdir(root, { recursive: true });
+  const file = files.find((name) => name.endsWith(`rule-sources/${ruleId}.json`))!;
+  await writeFile(join(root, file), `${JSON.stringify(before)}\n`);
+  expect(await show(root, ruleId)).toContain("Unknown: Lervo keeps nothing of");
+  vi.setSystemTime(LATER);
+  const again = await intake(root, { request: WORDS, ownerWords: [WORDS] }, NARROW, async () => ({
+    verdict: "agree",
+    reasonIds: ["faithful"],
+    comparison: compared,
+  }));
+  expect(again.result, again.stderr).toMatchObject({ status: "current", ruleId });
+  const shown = await show(root, ruleId);
+  expect(shown).toContain("When the rule was stated again, ");
+  expect(shown).toContain('- added: no words / the rule "The agent makes every decision"');
+  expect(shown).not.toContain("Unknown: Lervo keeps nothing of");
+  expect(await readRuleSource(root, ruleId)).toMatchObject(before);
+  vi.useRealTimers();
+});
+
+it("says that a rule with no kept check has nothing known", () => {
+  const unknown = "Unknown: Lervo keeps nothing of what a check of this rule compared.";
   expect(formatRuleChecks(undefined)).toContain(unknown);
   expect(formatRuleChecks([])).toContain(unknown);
 });

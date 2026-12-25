@@ -17,7 +17,7 @@ On 2026-12-25, two readers compared 52 stored rules with their kept words. They 
 2. **Lervo verifies the pairs.** A pair counts only when its words stand in a text the check was given and its rule text stands in the proposed rule. Lervo, not the check, says where the words stand: the owner's words, the owner's earlier words, a cited section, an earlier rule, or the reply the owner answered. A sentence of the rule that no pair speaks of is listed as not compared.
 3. **What is not known says so.** An answer without a usable comparison is kept as `unknown` with a reason. It is never shown as a comparison that found nothing wrong.
 4. **The comparison never changes the verdict.** A missing or unusable one neither refuses nor passes a rule. An agreement with a pair that is not `same` stays an agreement, and anyone can see it.
-5. **It is kept in the rule's private source.** `checks` holds the newest check of each occasion: the text was stored (`registered`), the owner said the rule again (`stated_again`), or a cited section changed (`sections_changed`). A second check of the same occasion takes the place of the first. `lervo knowledge rules show <rule-id>` prints them after the owner's words, and `--json` returns them.
+5. **It is kept in the rule's private source.** `checks` holds the newest check of each occasion: the text was stored (`registered`), the rule was stated again and its text stayed (`stated_again`), or a cited section changed (`sections_changed`). A second check of the same occasion takes the place of the first. A rule judged again in the same words, or in older ones, keeps the new check and the words it had. `lervo knowledge rules show <rule-id>` prints them after the owner's words, and `--json` returns them.
 
 ## Options left out
 
@@ -43,7 +43,8 @@ On 2026-12-25, two readers compared 52 stored rules with their kept words. They 
 - Words of the owner that no pair quotes are not listed. A `dropped` pair exists only when the check noticed the loss.
 - The pairs are the check's own account, given before its verdict. Lervo verifies that the quotes are real, not that the judgment is right.
 - The 5 rules above show unknown until they are stored, said, or judged again.
-- Saying a rule again when intake keeps no newer words writes nothing, so its last check stays.
+- A source whose words leave no room for a check, even one without its pairs, stays as it is and keeps its earlier checks. One past the read bound would read as no source at all.
+- A pair may quote a small part of a sentence. That sentence then counts as compared, although the rest of it was not. In the 1,479 pairs of the runs below, the shortest quote of a rule has 4 characters and the shortest quote of the words has 3.
 - Each check writes a longer answer and takes longer; the numbers are below.
 
 ## Verification
@@ -73,5 +74,6 @@ Focused tests:
 - `packages/repository-knowledge-runtime/test/instruction-capture-rule-check.test.ts`: one check for each occasion, and the bound, in `packages/repository-knowledge-runtime/src/instruction-capture-rule-check.ts`.
 - `packages/repository-knowledge-runtime/test/instruction-capture-cited-rejudge.test.ts`: a rule judged again keeps the comparison when the check agrees and when it disagrees.
 - `apps/cli/test/durable-instruction-cross-check.test.ts`: `apps/cli/src/durable-instruction-cross-check.ts` reads an answer against the request it answers.
-- `apps/cli/test/knowledge-rule-check-kept.test.ts`: a rule that intake stored, that the owner said again, and that was corrected shows its comparison in text and in `--json`, through `apps/cli/src/knowledge-rule-check-format.ts` and `apps/cli/src/knowledge-store-format.ts`. An older source shows unknown.
+- `packages/repository-knowledge-runtime/test/instruction-capture-rule-restated.test.ts`: a rule judged again in words its source already holds, older ones, or ones of no known time keeps the check and no words, in `packages/repository-knowledge-runtime/src/instruction-capture-rule-restated.ts`.
+- `apps/cli/test/knowledge-rule-check-kept.test.ts`: a rule that intake stored, that the owner said again, and that was corrected shows its comparison in text and in `--json`, through `apps/cli/src/knowledge-rule-check-format.ts` and `apps/cli/src/knowledge-store-format.ts`. An older source shows unknown until intake judges the same words again.
 - `apps/cli/test/instruction-capture-held-check.test.ts`: the same for background capture.

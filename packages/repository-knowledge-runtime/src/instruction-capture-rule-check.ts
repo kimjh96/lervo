@@ -8,8 +8,8 @@ import type {
 import { MAXIMUM_PRIVATE_RECORD_BYTES } from "./instruction-capture-private-file.js";
 
 /**
- * Why the check ran. `registered`: the rule's text was stored. `stated_again`: the owner said it
- * again and the text stayed. `sections_changed`: a document section it cites changed.
+ * Why the check ran. `registered`: the rule's text was stored. `stated_again`: the rule
+ * was stated again, in newer words or the same ones, and the text stayed. `sections_changed`: a document section it cites changed.
  */
 export type RuleCheckOccasion = "registered" | "stated_again" | "sections_changed";
 

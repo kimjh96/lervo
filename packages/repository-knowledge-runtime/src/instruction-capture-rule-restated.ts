@@ -64,6 +64,20 @@ function withoutRestatement(source: RuleSource): Pick<RuleSource, "messages" | "
 }
 
 /**
+ * Keeps only how the check judged the rule: the source already holds these words, or newer ones. A
+ * source whose words leave no room for a check stays as it is, because one past the bound reads as
+ * no source at all.
+ */
+async function keepCheckAlone(
+  root: string,
+  source: RuleSource,
+  check: RuleSourceCheck,
+): Promise<void> {
+  const judged = { ...source, checks: withRuleCheck(source.checks, check) };
+  if (fitsPrivateRecord(withinRecordBound(judged))) await writeRuleSource(root, judged);
+}
+
+/**
  * Keeps the owner's newest words for a rule in force, which the independent check agreed say that
  * rule. The words the rule came from, who said each sentence, and its cited sections stay. Only the
  * newest statement is kept beside them, so the source does not grow each time.
@@ -85,7 +99,7 @@ export async function keepRestatedOwnerWords(
   const source = await readRuleSource(root, input.ruleId);
   if (source === null) return recordRuleSource(root, input);
   const since = turnsSaidSince(source, input.turns);
-  if (since.length === 0) return;
+  if (since.length === 0) return keepCheckAlone(root, source, input.check);
   const addressees = await teamAgentNames(root);
   const wordsOf = ({ turn }: RuleSourceTurn): string => {
     if (input.quotes.length === 0) return turn;

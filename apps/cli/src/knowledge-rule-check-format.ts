@@ -10,7 +10,7 @@ const HEADING = "--- What the check compared (kept on this Mac only) ---";
 
 const OCCASION: Record<RuleCheckOccasion, string> = {
   registered: "When this text was stored",
-  stated_again: "When the owner said it again",
+  stated_again: "When the rule was stated again",
   sections_changed: "When a section it cites changed",
 };
 
@@ -55,11 +55,11 @@ function checkLines(check: RuleSourceCheck): string[] {
   ];
 }
 
-/** Each kept check with what it compared; a source kept before checks were says that is unknown. */
+/** Each kept check with what it compared; a source with none says that is unknown. */
 export function formatRuleChecks(checks: readonly RuleSourceCheck[] | undefined): string {
   const lines =
     checks === undefined || checks.length === 0
-      ? ["Unknown: this rule was checked before Lervo kept what the check compared."]
+      ? ["Unknown: Lervo keeps nothing of what a check of this rule compared."]
       : checks.flatMap(checkLines);
   return `${[HEADING, ...lines].join("\n")}\n`;
 }
