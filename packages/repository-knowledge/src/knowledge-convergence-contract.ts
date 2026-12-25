@@ -177,6 +177,7 @@ export interface KnowledgeConvergenceStatus {
       reason:
         | "review_rejected"
         | "verification_failed"
+        | "answer_refused"
         | "owner_decision"
         | "target_diverged"
         | "layout_capacity_exceeded"

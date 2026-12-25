@@ -6,6 +6,7 @@ import {
   canonicalJson,
   sha256,
   compileConfiguredDocumentNormalizationCandidateObserved,
+  DocumentNormalizationAnswerRefusedError,
   convergenceInputArtifactHash,
   markDocumentNormalizationCallRefused,
   storeDocumentNormalizationCandidate,
@@ -37,6 +38,7 @@ import {
 import { convergenceSourceObservation } from "./source-observation.js";
 import { isUpgradePreemption } from "./upgrade-preemption.js";
 import { normalizationMayRewrite } from "./normalization-protected-paths.js";
+import { settleRefusedAnswer } from "./normalization-answer-settlement.js";
 
 export interface NormalizationBatch {
   candidateId: string;
@@ -311,7 +313,10 @@ async function generate(
   } catch (error) {
     // Whatever a concurrent shard reported after the abandonment, the stage defers for the upgrade.
     if (preemption.signal.aborted && !context.signal.aborted) throw preemption.signal.reason;
-    throw error;
+    if (!(error instanceof DocumentNormalizationAnswerRefusedError)) throw error;
+    await authority.assertCurrent();
+    context.assertSourceExact(state);
+    return settleRefusedAnswer(context, state, error);
   }
   await authority.assertCurrent();
   context.assertSourceExact(state);
