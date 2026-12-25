@@ -14,6 +14,7 @@ import {
 import { afterEach, beforeEach, expect, it } from "vitest";
 
 import { syncKnowledgeStoreView } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-view-sync.js";
+import { observeHealthFreshnessSource } from "../src/repository-health-freshness-source.js";
 import { expireHealthFreshness } from "../src/repository-health-freshness.js";
 import { prefetchRepositoryHealth } from "../src/repository-health-prefetch.js";
 import { REPOSITORY_HEALTH_PATH } from "../src/repository-health-reader.js";
@@ -201,4 +202,32 @@ it("refuses a view the checkout's HEAD moved past since its last sync", async ()
     status: "unknown",
     reason: "freshness_view_behind_head",
   });
+});
+
+it("counts a view as behind when Git cannot read a commit it is judged by", async () => {
+  const root = await storeRepository(roots);
+  const viewRoot = await viewed(root);
+  const observed = async () => (await observeHealthFreshnessSource(root, new Date())).viewBehind;
+  const checkoutBranch = git(root, "symbolic-ref", "HEAD").trim();
+  const viewHead = git(viewRoot, "rev-parse", "HEAD").trim();
+  const unborn = () => git(root, "symbolic-ref", "HEAD", "refs/heads/lervo-test-unborn");
+  expect(await observed()).toBe(false);
+
+  // The checkout's branch has no commit yet, so its HEAD names none.
+  unborn();
+  expect(await observed()).toBe(true);
+  git(root, "symbolic-ref", "HEAD", checkoutBranch);
+
+  // The view's HEAD has no parent, so the commit of its last sync cannot be read.
+  const parentless = git(viewRoot, "commit-tree", "HEAD^{tree}", "-m", "no parent").trim();
+  git(viewRoot, "update-ref", "--no-deref", "HEAD", parentless);
+  expect(await observed()).toBe(true);
+
+  // Neither can be read: two missing commits are not one same commit.
+  unborn();
+  expect(await observed()).toBe(true);
+
+  git(root, "symbolic-ref", "HEAD", checkoutBranch);
+  git(viewRoot, "update-ref", "--no-deref", "HEAD", viewHead);
+  expect(await observed()).toBe(false);
 });
