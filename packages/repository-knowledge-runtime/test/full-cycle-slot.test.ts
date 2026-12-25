@@ -1,6 +1,6 @@
 // ADR-0960: a reader learns who holds the host's full-cycle admission, what it does, and who waits.
 import { existsSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -46,7 +46,7 @@ it("names the holder, its recorded step and who waits, and is free after the rel
     waiting: 0,
     waitingSince: null,
   });
-  await held.recordStep("owner_turns/rule_report", 1_234);
+  await held.recordStep({ name: "owner_turns/rule_report", since: 1_234 });
   const leave = new AbortController();
   const waited = new Promise<void>((resolveWait) => {
     void acquireFullCycleAdmission({
@@ -77,31 +77,38 @@ it("never shows a former holder's step, and keeps a root it cannot name as unkno
     signal: never,
     directory,
   });
-  await first.recordStep("convergence", 1);
+  await first.recordStep({ name: "convergence", since: 1 });
   await first.release();
   const second = await acquireFullCycleAdmission({
     repositoryRoot: "/repo/elsewhere",
     signal: never,
     directory,
   });
-  await first.recordStep("freshness", 2);
+  await first.recordStep({ name: "freshness", since: 2 });
+  await first.recordStep(null);
   expect(await read(directory)).toMatchObject({
     status: "held",
     holder: { repositoryRoot: null, step: null },
   });
+  // Nor can a former holder's late word that it is in no step erase what this one recorded.
+  await second.recordStep({ name: "retention", since: 3 });
+  await first.recordStep(null);
+  expect(await read(directory)).toMatchObject({ holder: { step: { name: "retention" } } });
   await second.release();
 });
 
-it("names an upgrade by its priority and reads a lapsed lease as free", async () => {
+it.each(["upgrade", "retention"] as const)("names a %s from its admission on", async (priority) => {
   const directory = await host();
   const held = await acquireFullCycleAdmission({
     repositoryRoot: "/repo/a",
     signal: never,
     directory,
-    priority: "upgrade",
+    priority,
     leaseMilliseconds: 60_000,
   });
-  expect(await read(directory)).toMatchObject({ holder: { step: { name: "upgrade" } } });
+  const reading = await read(directory);
+  if (reading.status !== "held") throw new Error("not held");
+  expect(reading.holder.step).toEqual({ name: priority, since: reading.holder.heldSince });
   expect(await read(directory, Date.now() + 120_000)).toEqual({ status: "free" });
   await held.release();
 });
@@ -110,6 +117,58 @@ it("says the holder is unknown when the database does not read", async () => {
   const directory = await host();
   await writeFile(resolve(directory, "full-cycle-admission.sqlite"), "not a database at all");
   expect(await read(directory)).toEqual({ status: "unreadable", code: expect.any(String) });
+});
+
+it.skipIf(process.getuid?.() === 0)(
+  "says a held slot is unknown, never free, while its directory or the one above is closed",
+  async () => {
+    const top = await host();
+    const directory = resolve(top, "admission");
+    await mkdir(directory);
+    const held = await acquireFullCycleAdmission({
+      repositoryRoot: "/repo/a",
+      signal: never,
+      directory,
+    });
+    for (const closed of [directory, top]) {
+      await chmod(closed, 0o000);
+      try {
+        expect(await read(directory)).toEqual({ status: "unreadable", code: "EACCES" });
+      } finally {
+        await chmod(closed, 0o700);
+      }
+    }
+    expect(await read(directory)).toMatchObject({ status: "held" });
+    await held.release();
+  },
+);
+
+it("gives a step up at once while another connection holds the write lock, and takes it after", async () => {
+  const directory = await host();
+  const held = await acquireFullCycleAdmission({
+    repositoryRoot: "/repo/a",
+    signal: never,
+    directory,
+  });
+  await held.recordStep({ name: "convergence", since: 1 });
+  const other = new DatabaseSync(resolve(directory, "full-cycle-admission.sqlite"));
+  try {
+    other.exec("BEGIN IMMEDIATE");
+    // The write blocks the event loop, so waiting out the 5-second busy timeout would show here.
+    const started = performance.now();
+    await expect(held.recordStep({ name: "freshness", since: 2 })).rejects.toThrow("locked");
+    await expect(held.recordStep(null)).rejects.toThrow("locked");
+    expect(performance.now() - started).toBeLessThan(2_000);
+    other.exec("ROLLBACK");
+  } finally {
+    other.close();
+  }
+  expect(await read(directory)).toMatchObject({ holder: { step: { name: "convergence" } } });
+  await held.recordStep({ name: "freshness", since: 2 });
+  expect(await read(directory)).toMatchObject({ holder: { step: { name: "freshness" } } });
+  await held.recordStep(null);
+  expect(await read(directory)).toMatchObject({ status: "held", holder: { step: null } });
+  await held.release();
 });
 
 it("reads the admission database of an earlier release, which holds no step", async () => {
@@ -134,12 +193,12 @@ it("records the step a cycle is in to two levels, with its start, and tries a fa
     vi.waitFor(() => expect(written.length).toBe(count), { interval: 2 });
   await recordingFullCycleSteps(
     {
-      recordStep: async (step, since) => {
+      recordStep: async (step) => {
         if (refuse) {
           refuse = false;
           throw new Error("busy");
         }
-        written.push([step, since]);
+        if (step !== null) written.push([step.name, step.since]);
       },
     },
     () =>
@@ -161,9 +220,9 @@ it("records the step a cycle is in to two levels, with its start, and tries a fa
 it("writes the step a cycle is in once its deadline passes and arms nothing while a step lasts", async () => {
   vi.useFakeTimers();
   try {
-    const written: string[] = [];
+    const written: (string | null)[] = [];
     await recordingFullCycleSteps(
-      { recordStep: async (step) => void written.push(step) },
+      { recordStep: async (step) => void written.push(step?.name ?? null) },
       async () => {
         await withProcessCostScope("prepare", async () => undefined);
         await withProcessCostScope("discover", async () => {
@@ -180,6 +239,30 @@ it("writes the step a cycle is in once its deadline passes and arms nothing whil
     expect(vi.getTimerCount()).toBe(0);
     await vi.advanceTimersByTimeAsync(5_000);
     expect(written).toEqual(["discover", "retention"]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("writes that a cycle is in no step once one it wrote has ended, and nothing for one it never wrote", async () => {
+  vi.useFakeTimers();
+  try {
+    const written: (string | null)[] = [];
+    await recordingFullCycleSteps(
+      { recordStep: async (step) => void written.push(step?.name ?? null) },
+      async () => {
+        await withProcessCostScope("prepare", async () => undefined);
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(written).toEqual([]);
+        await withProcessCostScope("discover", () => vi.advanceTimersByTimeAsync(5_000));
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(written).toEqual(["discover", null]);
+        expect(vi.getTimerCount()).toBe(0);
+        await withProcessCostScope("discover", () => vi.advanceTimersByTimeAsync(5_000));
+        expect(written).toEqual(["discover", null, "discover"]);
+      },
+      { now: () => 1 },
+    );
   } finally {
     vi.useRealTimers();
   }

@@ -20,6 +20,7 @@ afterEach(async () => {
 const held = {
   status: "held",
   repository: "holder",
+  registryUnreadable: null,
   heldSince: "2026-12-25T00:37:16.000Z",
   step: "owner_turns/rule_report",
   stepSince: "2026-12-25T01:00:00.000Z",
@@ -28,7 +29,7 @@ const held = {
 } as const;
 
 describe("the knowledge cycle slot (ADR-0960)", () => {
-  it("names the holder from the registry, and leaves it unnamed when the registry does not read", async () => {
+  it("names the holder from the registry, and says with its code when the registry does not read", async () => {
     const directory = await mkdtemp(join(tmpdir(), "lervo-cycle-slot-"));
     directories.push(directory);
     const registryPath = join(directory, "repositories.json");
@@ -55,10 +56,14 @@ describe("the knowledge cycle slot (ADR-0960)", () => {
       directory,
     });
     try {
-      await admission.recordStep("convergence/discover", Date.parse("2026-12-25T01:00:00.000Z"));
+      await admission.recordStep({
+        name: "convergence/discover",
+        since: Date.parse("2026-12-25T01:00:00.000Z"),
+      });
       expect(await readKnowledgeCycleSlot(new Date(), { directory, registryPath })).toMatchObject({
         status: "held",
         repository: "holder",
+        registryUnreadable: null,
         step: "convergence/discover",
         stepSince: "2026-12-25T01:00:00.000Z",
         waiting: 0,
@@ -68,7 +73,13 @@ describe("the knowledge cycle slot (ADR-0960)", () => {
       expect(await readKnowledgeCycleSlot(new Date(), { directory, registryPath })).toMatchObject({
         status: "held",
         repository: null,
+        registryUnreadable: "repository_registry_invalid",
         step: "convergence/discover",
+      });
+      await rm(registryPath);
+      expect(await readKnowledgeCycleSlot(new Date(), { directory, registryPath })).toMatchObject({
+        repository: null,
+        registryUnreadable: null,
       });
     } finally {
       await admission.release();
@@ -88,6 +99,7 @@ describe("the knowledge cycle slot (ADR-0960)", () => {
         requiresUserAction: false,
         blocking: false,
         repository: "holder",
+        registryUnreadable: null,
         heldSince: held.heldSince,
         step: held.step,
         stepSince: held.stepSince,
@@ -107,6 +119,18 @@ describe("the knowledge cycle slot (ADR-0960)", () => {
       knowledgeCycleSlotSummary({ ...item, repository: null, step: null, stepSince: null }),
     ).toBe(
       "a repository this host does not name holds it since 2026-12-25T00:37:16.000Z · step unknown · 7 waiting since 2026-12-25T00:38:00.000Z",
+    );
+  });
+
+  it("says that the registry was not read, never that it does not name the holder", () => {
+    const [item] = knowledgeCycleSlotAttentionItems({
+      ...held,
+      repository: null,
+      registryUnreadable: "repository_registry_invalid",
+    });
+    if (item?.kind !== "knowledge_cycle_slot") throw new Error("no item");
+    expect(knowledgeCycleSlotSummary(item)).toMatch(
+      /^a repository Lervo could not name \(repository_registry_invalid\) holds it since /u,
     );
   });
 

@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { probeProcessPresence, wakeProcessPresence } from "@lervo/project-storage";
 import { isSqliteLockContention } from "@lervo/sqlite-connection";
 
-import { database, identifiedFailure } from "./full-cycle-admission-store.js";
+import { database, identifiedFailure, type FullCycleStep } from "./full-cycle-admission-store.js";
 import { sqliteRow, sqliteRows } from "./sqlite-row.js";
 
 /** Rows with the presence each holder or waiter of this release recorded beside them. */
@@ -68,14 +68,58 @@ export async function tryAcquireOrWait(
   }
 }
 
+/** One admission as its holder row records it. */
+interface Admission {
+  repositoryHash: string;
+  nonce: string;
+  now: number;
+  leaseMilliseconds: number;
+  /** ADR-0960: a holder that does one thing says so in the write that admits it. */
+  step?: string;
+}
+
+function insertHolder(db: DatabaseSync, input: Admission): void {
+  db.prepare("INSERT OR REPLACE INTO holder VALUES(1,?,?,?,?,?)").run(
+    process.pid,
+    input.nonce,
+    input.repositoryHash,
+    input.now,
+    input.now + input.leaseMilliseconds,
+  );
+  if (input.step !== undefined)
+    db.prepare("INSERT OR REPLACE INTO holder_step VALUES(1,?,?,?)").run(
+      input.nonce,
+      input.step,
+      input.now,
+    );
+}
+
+/**
+ * ADR-0960: records what the holder `nonce` does, or with null that it is in no step it names.
+ * It runs on the working holder's event loop, so it never waits for the lock: contention throws
+ * at once. A holder that was replaced changes nothing.
+ */
+export async function writeHolderStep(
+  directory: string,
+  nonce: string,
+  step: FullCycleStep | null,
+): Promise<void> {
+  const db = await database(directory, 0);
+  try {
+    if (step === null) db.prepare("DELETE FROM holder_step WHERE nonce=?").run(nonce);
+    else
+      db.prepare(
+        "INSERT OR REPLACE INTO holder_step SELECT 1,nonce,?,? FROM holder WHERE slot=1 AND nonce=?",
+      ).run(step.name, step.since, nonce);
+  } finally {
+    db.close();
+  }
+}
+
 function tryAcquire(
   db: DatabaseSync,
-  input: {
-    repositoryHash: string;
-    nonce: string;
+  input: Admission & {
     since: number;
-    now: number;
-    leaseMilliseconds: number;
     presence: string | null;
     probedHolder?: unknown;
     holderLives?: boolean;
@@ -118,13 +162,7 @@ function tryAcquire(
     const position = queue.findIndex((row) => row.nonce === input.nonce);
     const admitted = !held && position === 0;
     if (admitted) {
-      db.prepare("INSERT OR REPLACE INTO holder VALUES(1,?,?,?,?,?)").run(
-        process.pid,
-        input.nonce,
-        input.repositoryHash,
-        input.now,
-        input.now + input.leaseMilliseconds,
-      );
+      insertHolder(db, input);
       db.prepare("DELETE FROM waiters WHERE nonce=?").run(input.nonce);
     }
     db.exec("COMMIT");
@@ -185,14 +223,9 @@ export async function othersWaiting(
  * for every attempt; a holder or waiter that appeared since counts as occupied. Null when
  * occupied or contended.
  */
-export async function admitImmediately(input: {
-  directory: string;
-  repositoryHash: string;
-  nonce: string;
-  now: number;
-  leaseMilliseconds: number;
-  presence: string | null;
-}): Promise<number | null> {
+export async function admitImmediately(
+  input: Admission & { directory: string; presence: string | null },
+): Promise<number | null> {
   const { now } = input;
   let db: DatabaseSync | null = null;
   try {
@@ -219,13 +252,7 @@ export async function admitImmediately(input: {
         db.exec("ROLLBACK");
         return null;
       }
-      db.prepare("INSERT OR REPLACE INTO holder VALUES(1,?,?,?,?,?)").run(
-        process.pid,
-        input.nonce,
-        input.repositoryHash,
-        now,
-        now + input.leaseMilliseconds,
-      );
+      insertHolder(db, input);
       if (input.presence !== null)
         db.prepare("INSERT OR REPLACE INTO admission_presence VALUES(?,?)").run(
           input.nonce,

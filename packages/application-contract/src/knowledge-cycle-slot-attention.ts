@@ -9,10 +9,12 @@ import type { OperatingAttentionItemBaseV1 } from "./operating-attention.js";
 export interface KnowledgeCycleSlotAttentionItemV1 extends OperatingAttentionItemBaseV1 {
   kind: "knowledge_cycle_slot";
   state: "informational";
-  /** The holder's registered name; null when this host's registry does not name it. */
+  /** The holder's registered name; null when the registry does not name it or did not read. */
   repository: string | null;
+  /** The code of the registry's failed read, which leaves the name unknown; null when it read. */
+  registryUnreadable: string | null;
   heldSince: string;
-  /** The step the holder recorded last; null when it recorded none, which reads as unknown. */
+  /** The step the holder is in as last recorded; null when it recorded none: unknown. */
   step: string | null;
   stepSince: string | null;
   waiting: number;

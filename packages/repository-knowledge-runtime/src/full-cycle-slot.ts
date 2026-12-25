@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { lstat } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { fullCycleAdmissionDirectory, fullCycleRepositoryHash } from "./full-cycle-admission.js";
@@ -8,7 +8,7 @@ import {
   WAITER_STALE_MILLISECONDS,
   WAITERS,
 } from "./full-cycle-admission-queue.js";
-import { database, DATABASE_NAME } from "./full-cycle-admission-store.js";
+import { database, DATABASE_NAME, type FullCycleStep } from "./full-cycle-admission-store.js";
 import { PRIORITY_ADVANCE_MILLISECONDS } from "./full-cycle-admission-wait.js";
 import { sqliteRow, sqliteRows } from "./sqlite-row.js";
 
@@ -18,14 +18,14 @@ export interface FullCycleSlotHolder {
   repositoryRoot: string | null;
   repositoryHash: string;
   heldSince: number;
-  /** The step the holder recorded last, and since when; null when it recorded none. */
-  step: { name: string; since: number } | null;
+  /** The step the holder recorded last; null when it recorded none or is in none it names. */
+  step: FullCycleStep | null;
 }
 
 /**
  * - `free`: nothing holds the admission, or this host never used it.
  * - `held`: a live holder holds it.
- * - `unreadable`: the admission database did not answer, so the holder is unknown.
+ * - `unreadable`: the admission database could not be reached or read, so the holder is unknown.
  */
 export type FullCycleSlotReading =
   | { status: "free" }
@@ -45,6 +45,17 @@ function waitStart(since: number, now: number): number {
     : since;
 }
 
+/** Only a database that is not there says nobody used it; one out of reach throws. */
+async function admissionWasUsed(directory: string): Promise<boolean> {
+  try {
+    await lstat(resolve(directory, DATABASE_NAME));
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+}
+
 /**
  * ADR-0960: who holds the host's full-cycle admission, what it does, and who waits. It takes no
  * turn and asks no holder to yield, and it creates nothing on a host that never used admission.
@@ -56,8 +67,8 @@ export async function readFullCycleSlot(input: {
   directory?: string;
 }): Promise<FullCycleSlotReading> {
   const directory = fullCycleAdmissionDirectory(input.directory);
-  if (!existsSync(resolve(directory, DATABASE_NAME))) return { status: "free" };
   try {
+    if (!(await admissionWasUsed(directory))) return { status: "free" };
     const db = await database(directory);
     try {
       const holder = sqliteRow(db.prepare(HOLDER).get());

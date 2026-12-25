@@ -2,8 +2,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { isSqliteLockContention } from "@lervo/sqlite-connection";
 
-import { update, wakeWaiters } from "./full-cycle-admission-queue.js";
-import { identifiedFailure } from "./full-cycle-admission-store.js";
+import { update, wakeWaiters, writeHolderStep } from "./full-cycle-admission-queue.js";
+import { identifiedFailure, type FullCycleStep } from "./full-cycle-admission-store.js";
 
 /** A holder renews this often, or ten times per lease when its lease is shorter. */
 const RENEW_MILLISECONDS = 60_000;
@@ -39,7 +39,7 @@ export function holdFullCycleAdmission(input: {
   /** Runs once the release ended, before any waiter is woken; also when the release failed. */
   onEnd: () => void;
 }): {
-  recordStep(step: string, since: number): Promise<void>;
+  recordStep(step: FullCycleStep | null): Promise<void>;
   confirm(): Promise<FullCycleAdmissionConfirmation>;
   release(): Promise<void>;
 } {
@@ -80,17 +80,8 @@ export function holdFullCycleAdmission(input: {
     Math.min(RENEW_MILLISECONDS, Math.max(1, Math.floor(leaseMilliseconds / 10))),
   );
   renewal.unref();
-  const recordStep = async (step: string, stepSince: number) => {
-    await update(
-      directory,
-      "INSERT OR REPLACE INTO holder_step SELECT 1,nonce,?,? FROM holder WHERE slot=1 AND nonce=?",
-      step,
-      stepSince,
-      nonce,
-    );
-  };
   return {
-    recordStep,
+    recordStep: (step) => writeHolderStep(directory, nonce, step),
     confirm: async () => {
       const giveUpAt =
         performance.now() +

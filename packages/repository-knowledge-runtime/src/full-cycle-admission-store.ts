@@ -5,6 +5,12 @@ import { openSqliteDatabase, SQLITE_BUSY_TIMEOUT_MS } from "@lervo/sqlite-connec
 
 import { KnowledgeConvergenceRuntimeError } from "./failure.js";
 
+/** ADR-0960: what a holder does, and since when in epoch milliseconds. */
+export interface FullCycleStep {
+  name: string;
+  since: number;
+}
+
 /** The admission database's file in its directory. */
 export const DATABASE_NAME = "full-cycle-admission.sqlite";
 /**
@@ -30,8 +36,14 @@ export function nextAdmissionPoll(poll: number, basePoll = POLL_MILLISECONDS): n
   return Math.min(poll * 2, maximum);
 }
 
-/** Opens the host admission database, refusing a symlinked or non-file coordinate. */
-export async function database(directory: string): Promise<DatabaseSync> {
+/**
+ * Opens the host admission database, refusing a symlinked or non-file coordinate. A statement
+ * that meets another process's lock blocks this process's event loop up to `busyTimeoutMs`.
+ */
+export async function database(
+  directory: string,
+  busyTimeoutMs = SQLITE_BUSY_TIMEOUT_MS,
+): Promise<DatabaseSync> {
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const parent = await lstat(directory);
   if (!parent.isDirectory() || parent.isSymbolicLink())
@@ -44,7 +56,7 @@ export async function database(directory: string): Promise<DatabaseSync> {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
-  const db = openSqliteDatabase(path, { busyTimeoutMs: SQLITE_BUSY_TIMEOUT_MS });
+  const db = openSqliteDatabase(path, { busyTimeoutMs });
   try {
     await chmod(path, 0o600);
     // ADR-0576: every waiter writes a heartbeat each poll. In rollback-journal mode a commit

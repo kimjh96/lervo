@@ -43,7 +43,7 @@ interface CostTally {
 /** Hears which scope a run is in; `open` holds its open scopes in the order they started. */
 interface ScopeFollower {
   open: { readonly scope: string }[];
-  moved: (scope: string) => void;
+  moved: (scope: string | null) => void;
 }
 
 interface CostContext {
@@ -225,18 +225,17 @@ function enterScope(follower: ScopeFollower, scope: string): () => void {
   follower.moved(scope);
   return () => {
     follower.open.splice(follower.open.indexOf(entry), 1);
-    const innermost = follower.open.at(-1);
-    if (innermost !== undefined) follower.moved(innermost.scope);
+    follower.moved(follower.open.at(-1)?.scope ?? null);
   };
 }
 
 /**
  * Tells `moved` the scope `run` is in each time one starts or ends: the last one started that is
- * still open. Only scopes of `run`'s own async context are heard, so a process that hosts several
+ * still open, or null when none is. Only scopes of `run`'s own async context are heard, so a process that hosts several
  * runs at once can say where each of them is. `moved` must not throw; it hears labels only.
  */
 export async function followProcessCostScopes<T>(
-  moved: (scope: string) => void,
+  moved: (scope: string | null) => void,
   run: () => Promise<T>,
 ): Promise<T> {
   const parent = contexts.getStore();

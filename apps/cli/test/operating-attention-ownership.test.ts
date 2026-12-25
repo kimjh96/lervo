@@ -616,6 +616,7 @@ describe("attention authority at consequential effects", () => {
       state: "informational",
       itemId: "knowledge_cycle_slot",
       repository: "holder",
+      registryUnreadable: null,
       heldSince: healthNow.toISOString(),
       step: "owner_turns/rule_report",
       stepSince: healthNow.toISOString(),

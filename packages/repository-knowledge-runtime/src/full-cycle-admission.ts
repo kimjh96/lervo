@@ -10,7 +10,7 @@ import {
   type FullCycleAdmissionConfirmation,
 } from "./full-cycle-admission-hold.js";
 import { othersWaiting } from "./full-cycle-admission-queue.js";
-import { POLL_MILLISECONDS } from "./full-cycle-admission-store.js";
+import { POLL_MILLISECONDS, type FullCycleStep } from "./full-cycle-admission-store.js";
 import { issueAttention } from "./repository-watch-state.js";
 import {
   PRIORITY_ADVANCE_MILLISECONDS,
@@ -53,10 +53,11 @@ export interface FullCycleAdmission {
    */
   confirm(): Promise<FullCycleAdmissionConfirmation>;
   /**
-   * ADR-0960: records what this holder does and since when, for `readFullCycleSlot`. It changes
-   * nothing once another holder was admitted, and throws when the database does not take it.
+   * ADR-0960: records what this holder does and since when, for `readFullCycleSlot`; null when it
+   * is in no step it names. It changes nothing once another holder was admitted, and throws when
+   * the database does not take it, at once when another process holds its lock.
    */
-  recordStep(step: string, since: number): Promise<void>;
+  recordStep(step: FullCycleStep | null): Promise<void>;
 }
 
 /**
@@ -142,6 +143,10 @@ export async function acquireFullCycleAdmission(input: {
       since,
       leaseMilliseconds,
       immediate: input.priority === "retention",
+      // A holder that is no resident's cycle does one thing: its priority names it.
+      ...(input.priority === undefined || input.priority === "resident"
+        ? {}
+        : { step: input.priority }),
       signal: input.signal,
       pollMilliseconds,
       presence: presenceToken,
@@ -176,10 +181,6 @@ export async function acquireFullCycleAdmission(input: {
       presence.release();
     },
   });
-  // A holder that is no resident's cycle does one thing: its priority names it. Without the
-  // record a reader sees an unknown step, and the holder's own work goes on.
-  if (input.priority !== undefined && input.priority !== "resident")
-    await hold.recordStep(input.priority, admittedAt).catch(() => undefined);
   return {
     ...hold,
     contended: () => othersWaiting(directory, nonce, Date.now()).catch(() => false),

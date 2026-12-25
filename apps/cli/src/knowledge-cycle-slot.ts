@@ -16,8 +16,10 @@ export type KnowledgeCycleSlot =
   | { status: "unreadable"; code: string }
   | {
       status: "held";
-      /** Null when this host's registry does not name the holder. */
+      /** Null when this host's registry does not name the holder, or could not be read. */
       repository: string | null;
+      /** Why the registry could not be read, so the holder's name is unknown; null when it was. */
+      registryUnreadable: string | null;
       heldSince: string;
       step: string | null;
       stepSince: string | null;
@@ -27,14 +29,25 @@ export type KnowledgeCycleSlot =
 
 const iso = (milliseconds: number) => new Date(milliseconds).toISOString();
 
-/** Reads the slot. Without a readable registry the holder has no name, and the rest still shows. */
+/** A registry failure that carries no code of its own. */
+const REGISTRY_UNREADABLE = "repository_registry_unreadable";
+
+async function registeredRepositories(path: string | undefined) {
+  try {
+    const repositories = await listRegisteredRepositories(path ?? defaultRepositoryRegistryPath());
+    return { repositories, unreadable: null };
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    return { repositories: [], unreadable: typeof code === "string" ? code : REGISTRY_UNREADABLE };
+  }
+}
+
+/** Reads the slot. A registry that does not read is said with its code; the rest still shows. */
 export async function readKnowledgeCycleSlot(
   now: Date,
   sources: { directory?: string; registryPath?: string } = {},
 ): Promise<KnowledgeCycleSlot> {
-  const repositories = await Promise.resolve()
-    .then(() => listRegisteredRepositories(sources.registryPath ?? defaultRepositoryRegistryPath()))
-    .catch(() => []);
+  const { repositories, unreadable } = await registeredRepositories(sources.registryPath);
   const reading = await readFullCycleSlot({
     repositoryRoots: repositories.map((repository) => repository.repositoryRoot),
     now: now.getTime(),
@@ -47,6 +60,7 @@ export async function readKnowledgeCycleSlot(
     repository:
       repositories.find((repository) => repository.repositoryRoot === holder.repositoryRoot)
         ?.name ?? null,
+    registryUnreadable: unreadable,
     heldSince: iso(holder.heldSince),
     step: holder.step?.name ?? null,
     stepSince: holder.step === null ? null : iso(holder.step.since),
@@ -92,6 +106,7 @@ export function knowledgeCycleSlotAttentionItems(
       itemId: "knowledge_cycle_slot",
       state: "informational",
       repository: slot.repository,
+      registryUnreadable: slot.registryUnreadable,
       heldSince: slot.heldSince,
       step: slot.step,
       stepSince: slot.stepSince,
@@ -107,7 +122,12 @@ export function knowledgeCycleSlotAttentionItems(
 export function knowledgeCycleSlotSummary(item: KnowledgeCycleSlotAttentionItemV1): string {
   const step =
     item.step === null ? "step unknown" : `${item.step} since ${item.stepSince ?? "unknown"}`;
-  return `${item.repository ?? "a repository this host does not name"} holds it since ${item.heldSince} · ${step} · ${item.waiting} waiting since ${item.waitingSince}`;
+  const holder =
+    item.repository ??
+    (item.registryUnreadable === null
+      ? "a repository this host does not name"
+      : `a repository Lervo could not name (${item.registryUnreadable})`);
+  return `${holder} holds it since ${item.heldSince} · ${step} · ${item.waiting} waiting since ${item.waitingSince}`;
 }
 
 /** The slot passes between residents on its own, so nothing waits on a person. */

@@ -190,7 +190,7 @@ it("records the step its admitted cycle is in while the cycle runs", async () =>
   const { stop } = resident();
   try {
     await vi.advanceTimersByTimeAsync(MINUTE);
-    expect(recordStep.mock.calls).toEqual([["owner_turns", expect.any(Number)]]);
+    expect(recordStep.mock.calls).toEqual([[{ name: "owner_turns", since: expect.any(Number) }]]);
   } finally {
     finish();
     await stop();
