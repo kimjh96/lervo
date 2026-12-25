@@ -6,12 +6,13 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use lervo_session_core::ports::{Decoded, DeliveredTurn, RoomDelivery, StreamDecoder};
-use lervo_session_core::transcript::{Content, Input};
+use lervo_session_core::ports::{DeliveredTurn, RoomDelivery, StreamDecoder};
+use lervo_session_core::transcript::Content;
 use lervo_session_stream::StreamProcess;
 use lervo_session_stream::family::Ended;
 
-use super::{Native, Outcome, now_ms};
+use super::{Native, Outcome};
+use crate::clock::now_ms;
 use crate::rooms::{OWNER_STOPPED, RoomWork};
 use crate::turns::Phase;
 
@@ -257,13 +258,11 @@ impl<D: StreamDecoder> Native<D> {
     }
 
     pub(super) fn notice(&mut self, code: &str) {
-        self.apply(vec![Decoded::Conversation(Input::Item {
-            content: Content::LervoNotice {
-                code: code.to_owned(),
-                parameters: BTreeMap::new(),
-            },
-            created_at_ms: now_ms(),
-        })]);
+        let content = Content::LervoNotice {
+            code: code.to_owned(),
+            parameters: BTreeMap::new(),
+        };
+        self.show_beside(content, now_ms());
     }
 
     /// Shows that the provider was ended because it did not stop. True when it was.

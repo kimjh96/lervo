@@ -13,6 +13,7 @@ use lervo_session_core::ports::{
     CommandOutcome, CommandOutgrew, ConversationMode, Core, Decoded, Failure, FailureCode, Launch,
     StreamDecoder,
 };
+use lervo_session_core::transcript::NoticeValue;
 use lervo_session_protocol::Identifier;
 use lervo_session_protocol::codec::MessageCodec;
 use lervo_session_stream::family::{Judgement, Large, MemoryLook};
@@ -155,10 +156,10 @@ fn provider() -> Child {
 }
 
 #[tokio::test]
-async fn ends_a_command_that_outgrew_and_tells_the_core_and_the_log() {
+async fn ends_a_command_that_outgrew_and_tells_the_core_the_log_and_the_conversation() {
     let mut running = running();
     let mut provider = provider();
-    let _session = running.join(&provider);
+    let (_run, mut commands) = running.join(&provider);
     // Half of it is what one command may take.
     let memory = 80 * MEGABYTE;
     tokio::spawn(follow(
@@ -177,6 +178,23 @@ async fn ends_a_command_that_outgrew_and_tells_the_core_and_the_log() {
     assert_eq!(entry["megabytes"], told.bytes / MEGABYTE);
     assert_eq!(entry["limitMegabytes"], 40);
     assert_eq!(entry["ended"], 1);
+    let shown = tokio::time::timeout(PATIENCE, commands.recv()).await;
+    let Some(Command::Notice {
+        code, parameters, ..
+    }) = shown.unwrap()
+    else {
+        panic!("the conversation shows no line");
+    };
+    assert_eq!(code, "command_outgrew_memory");
+    let bytes = |bytes: u64| NoticeValue::Integer(i64::try_from(bytes).unwrap());
+    let expected = [
+        ("bytes", bytes(told.bytes)),
+        ("ended", NoticeValue::Flag(true)),
+        ("limitBytes", bytes(told.limit_bytes)),
+        ("program", NoticeValue::Text(told.program)),
+    ];
+    let expected = expected.map(|(name, value)| (name.to_owned(), value));
+    assert_eq!(parameters, expected.into());
     assert!(provider.try_wait().unwrap().is_none());
     drop(provider.stdin.take());
     provider.wait().unwrap();

@@ -1,14 +1,16 @@
 //! Ends a command of a hosted session that takes more than its share of this computer's memory
-//! (ADR-0956), and tells the core, whose next words to the agent say why. The other commands, the
-//! provider, and its turn go on. While no session works, nothing is looked at.
+//! (ADR-0956). It tells the core, whose next words to the agent say why, and the conversation,
+//! where the person reads it. The other commands, the provider, and its turn go on. While no
+//! session works, nothing is looked at.
 
 mod judging;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
-use lervo_session_core::ports::{CommandOutgrew, ConversationMode, Core};
+use lervo_session_core::ports::{CommandOutgrew, ConversationMode, ConversationNotice, Core};
+use lervo_session_core::transcript::NoticeValue;
 use lervo_session_protocol::Identifier;
 use lervo_session_stream::family::{Judgement, Large, MemoryLook, MemoryWatch, Outgrown};
 use tokio::task::JoinSet;
@@ -34,6 +36,8 @@ const TERMINAL_PACE: Duration = Duration::from_secs(10);
 const NEAR_PACE: Duration = Duration::from_millis(500);
 /// How long a command that was asked to end may take before it is killed.
 const GRACE: Duration = Duration::from_secs(1);
+/// The code the conversation's line and the agent's note share.
+const OUTGREW_CODE: &str = "command_outgrew_memory";
 const BYTES_PER_MEGABYTE: u64 = 1024 * 1024;
 
 /// The sessions that work now.
@@ -167,7 +171,8 @@ async fn working<C: Core>(host: &Weak<Host<C>>) -> Option<Working> {
     }
 }
 
-/// Ends `outgrown`, a command of `session`, then records it and tells the core.
+/// Ends `outgrown`, a command of `session`, then records it, tells the core, and shows it in the
+/// conversation.
 async fn end<C: Core>(host: Weak<Host<C>>, session: Identifier, outgrown: Outgrown, limit: u64) {
     let started = Instant::now();
     let (pid, program, bytes) = (
@@ -200,9 +205,31 @@ async fn end<C: Core>(host: Weak<Host<C>>, session: Identifier, outgrown: Outgro
         limit_bytes: limit,
         ended,
     };
+    let notice = notice(&outgrew);
     let core = Arc::clone(&host.core);
-    // The core may be starting; the looks go on meanwhile.
+    // The core may be starting; the looks go on meanwhile, and the conversation hears at once.
     tokio::spawn(async move { core.command_outgrew(&outgrew).await });
+    host.show_notice(notice).await;
+}
+
+/// The conversation's line of the ended command, where the person reads that it did not fail by
+/// itself.
+fn notice(outgrew: &CommandOutgrew) -> ConversationNotice {
+    let bytes = |bytes: u64| NoticeValue::Integer(i64::try_from(bytes).unwrap_or(i64::MAX));
+    ConversationNotice {
+        session: outgrew.session_id.clone(),
+        code: OUTGREW_CODE.to_owned(),
+        parameters: BTreeMap::from([
+            (
+                "program".to_owned(),
+                NoticeValue::Text(outgrew.program.clone()),
+            ),
+            ("bytes".to_owned(), bytes(outgrew.bytes)),
+            ("limitBytes".to_owned(), bytes(outgrew.limit_bytes)),
+            ("ended".to_owned(), NoticeValue::Flag(outgrew.ended)),
+        ]),
+        created_at_ms: crate::clock::now_ms(),
+    }
 }
 
 /// Why a look left commands unjudged, as codes.

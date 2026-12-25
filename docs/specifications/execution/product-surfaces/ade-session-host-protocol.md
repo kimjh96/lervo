@@ -189,7 +189,7 @@ A conversation item has an opaque `itemId`, a `kind`, a creation time, and a `st
 | `lervo_notice`  | A Lervo code with parameters, such as `knowledge_lint_passed`                                                                                                                                                                                                            |
 | `peer_message`  | A message another agent session sent this one: the sender's session name, the text, `origin` when it crossed from another conversation, and `fromAgentId` when Lervo delivered it and its record of the delivery names the sending agent ([core link](ade-core-link.md)) |
 
-A Lervo notice carries a code, and the interface renders it from its message catalog. Conversation text from the user and the agent passes through unchanged.
+A Lervo notice carries a code, and the interface renders it from its message catalog. Conversation text from the user and the agent passes through unchanged. A notice that the session host or the core adds while an item streams waits until that item is complete, so it never cuts the agent's text short. A provider that ends first completes the item, and the notice follows it.
 
 ### A notice's sentence
 
