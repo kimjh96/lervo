@@ -233,7 +233,10 @@ describe("a push that changed only list entries (ADR-0889)", () => {
     content: Buffer.from(text).toString("base64").replace(/.{60}/gu, "$&\n"),
   });
 
-  async function replay(merged, { contents = {}, extraChanged = [], open } = {}) {
+  async function replay(
+    merged,
+    { contents = {}, contentsBefore = {}, extraChanged = [], open } = {},
+  ) {
     const { pushes } = JSON.parse(await readFile(fixture, "utf8"));
     const recorded = pushes.find((candidate) => candidate.merged === merged);
     const { before, after } = recorded.push;
@@ -256,8 +259,12 @@ describe("a push that changed only list entries (ADR-0889)", () => {
         routes[`GET repos/${repository}/contents/${path}?ref=${recorded.push[side]}`] = base64(
           texts[side],
         );
-    for (const [path, answer] of Object.entries(contents))
-      routes[`GET repos/${repository}/contents/${path}?ref=${after}`] = answer;
+    for (const [revision, answers] of [
+      [before, contentsBefore],
+      [after, contents],
+    ])
+      for (const [path, answer] of Object.entries(answers))
+        routes[`GET repos/${repository}/contents/${path}?ref=${revision}`] = answer;
     const { api, calls } = fakeApi(routes);
     const outcomes = await hold({ api, repository, before, after, runUrl, log: quiet });
     const held = Object.fromEntries(outcomes.map(({ number, reason }) => [number, reason]));
@@ -279,6 +286,34 @@ describe("a push that changed only list entries (ADR-0889)", () => {
   it("replays fd9726a80: an idle timer entry holds the one that shares a path, not #2417", async () => {
     const { held } = await replay(2446);
     assert.deepEqual(held, { 2451: "same_path" });
+  });
+
+  it("holds by a path's idle timer entries when only the first or only the last changed", async () => {
+    const { lists } = await replay(2446);
+    const recorded = JSON.parse(lists[allowlist].after);
+    const path = "packages/repository-knowledge-runtime/src/provider-call.ts";
+    const twoEntries = (first, last) =>
+      base64(
+        JSON.stringify({
+          ...recorded,
+          entries: [
+            { path, kind: "interval", count: first, reason: "Ends with the call." },
+            { path, kind: "rearm", count: last, reason: "Ends with the call." },
+          ],
+        }),
+      );
+    const open = [
+      { number: 7, files: [path] },
+      { number: 8, files: ["docs/other.md"] },
+    ];
+    for (const [name, after] of Object.entries({ first: [2, 1], last: [1, 2] })) {
+      const { held } = await replay(2446, {
+        contentsBefore: { [allowlist]: twoEntries(1, 1) },
+        contents: { [allowlist]: twoEntries(...after) },
+        open,
+      });
+      assert.deepEqual(held, { 7: "listed_path" }, name);
+    }
   });
 
   it("holds every pull request when the idle timer allowlist changed its scope", async () => {
