@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -127,6 +127,20 @@ describe("worktrees that share one Rust build cache (pli_7aab8f63)", () => {
     expect(says(second, more)).toBe(own(second, "second"));
     expect(says(first, more)).toBe(own(first, "first"));
     expect(says(second, more)).toBe(own(second, "second"));
+  }, 120_000);
+
+  it("leave alone what others put in a build folder that a person set", () => {
+    const { first, second, cache } = worktrees();
+    const target = join(cache, "..", "a-person's");
+    const more = { CARGO_TARGET_DIR: target };
+    const theirs = ["debug/notes.txt", "release/other-tool", "release/bundle/dmg/Other.dmg"];
+    for (const path of theirs) {
+      mkdirSync(dirname(join(target, path)), { recursive: true });
+      writeFileSync(join(target, path), "theirs");
+    }
+    expect(says(second, more)).toBe(own(second, "second"));
+    expect(says(first, more)).toBe(own(first, "first"));
+    expect(theirs.filter((path) => !existsSync(join(target, path)))).toEqual([]);
   }, 120_000);
 
   it("wait for a command whose wrapper was killed, for as long as it goes on", async () => {

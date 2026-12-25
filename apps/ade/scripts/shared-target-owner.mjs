@@ -6,9 +6,11 @@
 // command that holds the cache therefore takes it over first: when the last build was another
 // worktree's, Cargo cleans the workspace's own crates and builds them from this worktree.
 // Dependencies come from the registry and stay, for every worktree. Cargo does the cleaning, since
-// where it keeps a unit is its own and changes between versions (Orin on #2348).
+// where it keeps a unit is its own and changes between versions, and nothing else is removed: the
+// directory can be one a person set, with files of theirs in it (Orin on #2348). An app bundle
+// stays too; the install, the one script that reads it, reads the one it has just made.
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { PROFILES } from "./shared-target-prune.mjs";
@@ -17,14 +19,6 @@ import { PROFILES } from "./shared-target-prune.mjs";
 const MARK = ".lervo-worktree";
 /** Cargo's names for the profiles that build into the directories of `PROFILES`. */
 const CARGO_PROFILES = ["dev", "release"];
-
-/** What the bundler puts in a profile beside Cargo's own files, such as the renamed program. */
-function bundledIn(profile) {
-  const files = readdirSync(profile, { withFileTypes: true }).filter(
-    (entry) => !entry.isDirectory() && !entry.name.startsWith("."),
-  );
-  return [...files.map((entry) => join(profile, entry.name)), join(profile, "bundle")];
-}
 
 /**
  * Makes the build cache at `target` the one of the Cargo workspace at `workspace`. The caller holds
@@ -43,10 +37,8 @@ export function takeOver(target, workspace) {
   const mark = join(target, MARK);
   const owner = `${workspace}\n${cargo("--version").trim()}\n`;
   if (existsSync(mark) && readFileSync(mark, "utf8") === owner) return;
-  const built = PROFILES.map((name) => join(target, name)).filter((path) => existsSync(path));
-  if (built.length > 0)
+  if (PROFILES.some((name) => existsSync(join(target, name))))
     for (const profile of CARGO_PROFILES)
       cargo("clean", "--quiet", "--workspace", "--profile", profile);
-  for (const path of built.flatMap(bundledIn)) rmSync(path, { recursive: true, force: true });
   writeFileSync(mark, owner);
 }
