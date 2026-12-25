@@ -22,10 +22,10 @@ The migration plan already records the branch the knowledge was moved from (`bas
    - On that branch, the view starts from the checkout's `HEAD`, the owner's unpushed commits included.
    - Elsewhere it starts from the branch's remote copy, or from the local branch when the move came from local commits or `origin` has no copy.
    - Document proposals are judged against the same ref, never `HEAD`, so an unpushed commit still settles none.
-3. **Once the default branch gets the setup, it is the base again**, with no command.
-4. **When neither holds it**, the view stops with `knowledge_store_view_setup_uncommitted`. The message names the commit it looked at, the missing file, and the next step: commit the `.lervo` files there.
+3. **Once the default branch gets the setup, it is the base again**, with no command. A checked-out local default branch can lack the setup after origin's copy got it. The view then starts from the ref that proposals are judged against, not from the older setup branch, and needs no pull.
+4. **When neither holds it**, the view stops with `knowledge_store_view_setup_uncommitted`. The message names the commit it looked at, the missing file, and the next step: commit the `.lervo` files there. When origin's default branch already holds them, the next step is to pull it instead. That happens when the store was moved from local commits, so the local default branch with its own commits stays the base, and the setup branch is gone.
 
-`document-proposal-base.ts` owns the choice for the view and for proposals.
+`packages/repository-knowledge-runtime/src/document-proposal-base.ts` owns the choice for the view and for proposals. `packages/repository-knowledge-runtime/src/knowledge-store-view-sync.ts` owns the named failure.
 
 ## States, privacy, and failure meaning
 
@@ -41,11 +41,13 @@ The migration plan already records the branch the knowledge was moved from (`bas
 ## Consequences
 
 - plen's view starts from `fix/home-data-freshness`. Text on that branch counts as knowledge before it merges, because it is where the project's setup lives.
-- The change fence watches only the default branch's refs while the checkout is elsewhere. If the setup branch moves while the checkout is on a third branch, the view follows when another input starts a cycle.
+- While a local default branch without the setup is checked out and origin's copy holds it, the owner's unpushed commits on that local branch are not knowledge until it gets the setup.
+- The change fence watches only the default branch's refs while the checkout is elsewhere. If the setup branch moves while the checkout is on a third branch, the view follows when another input starts a cycle. The same holds when origin's default branch moves while a local one without the setup is checked out.
 - If the setup branch is deleted before it merges, upkeep stops with the code above.
-- Each sync looks for the policy's path in Git twice, and three times while the default branch lacks the setup.
+- Each sync looks for the policy's path in Git twice, and at most five times when it finds the setup elsewhere or nowhere.
 
 ## Verification
 
 - `apps/cli/test/knowledge-store-view-setup-branch.test.ts` moves a repository whose `main` never held the setup and covers both checkouts, proposals, the return to the default branch, and the named failure. 4 of its 5 tests fail with the earlier code. The fifth fails when the default branch no longer comes first.
+- The same file covers a local default branch that is behind origin's or has its own commits, both next steps of the named failure, a move from local commits, and a setup branch that lost the policy.
 - Not measured yet: a cycle in plen under an installed release.

@@ -8,6 +8,8 @@
 mod carried;
 mod commands;
 mod leftovers;
+#[cfg(unix)]
+mod memory;
 mod provider;
 mod table;
 
@@ -18,6 +20,8 @@ pub use carried::CarriedFamily;
 use commands::Commands;
 pub use leftovers::{Left, Program, Why};
 use leftovers::{Told, is_daemon};
+#[cfg(unix)]
+pub use memory::{MemoryLook, MemoryWatch, Outgrown, Unknown, physical_memory};
 use provider::Provider;
 pub(crate) use table::RUN;
 use table::{Mark, Process, Table, table};

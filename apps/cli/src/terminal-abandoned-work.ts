@@ -40,6 +40,8 @@ export type TerminalWorkName =
   | "release_hold"
   | "room_block"
   | "rule_call_refusal_record"
+  /** Whether the rules a hold or a send-back names are still in force (ADR-0955). */
+  | "rule_standing"
   /** A tool call's delivery of what the session's send-back record holds (ADR-0854). */
   | "send_back"
   | "session_agent"

@@ -1,0 +1,314 @@
+// A failing setup step should stop the test at once, so this test module may unwrap.
+#![allow(clippy::unwrap_used)]
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use super::super::commands::reaches;
+use super::super::signal;
+use super::super::table::{Mark, Process, Table, parse, processes, processes_with_resident};
+use super::{
+    MemoryWatch, Outgrown, Unknown, commands, parse_footprint, parse_share, under,
+    without_background,
+};
+
+const MEGABYTE: u64 = 1024 * 1024;
+
+/// The provider 20 with the command 21, whose helper 23 left its line of parents, the tool server
+/// 30, and 40 of nobody.
+fn running() -> Table {
+    let mut table = parse(
+        "20 10 20 S Wed Dec  2 20:01:00 2026 node\n21 20 21 S Wed Dec  2 20:02:00 2026 zsh\n\
+         22 21 21 S Wed Dec  2 20:02:01 2026 Python\n23 1 21 S Wed Dec  2 20:02:02 2026 Python\n\
+         30 20 20 S Wed Dec  2 20:01:01 2026 node\n40 1 40 S Wed Dec  2 20:00:00 2026 Safari\n",
+    );
+    for (pid, process) in &mut table {
+        process.session = Some(match pid {
+            21..=23 => 21,
+            40 => 40,
+            _ => 10,
+        });
+    }
+    table
+}
+
+#[test]
+fn counts_a_helper_that_left_its_parents_to_its_command() {
+    let commands = commands(&running(), &BTreeSet::from([20]));
+    let expected = [
+        (21, BTreeSet::from([21, 22, 23])),
+        (30, BTreeSet::from([30])),
+    ];
+    assert_eq!(commands, BTreeMap::from(expected));
+}
+
+#[test]
+fn sums_what_a_provider_started_and_not_the_provider() {
+    let resident = running().keys().map(|pid| (*pid, 1)).collect();
+    assert_eq!(under(&running(), &resident, 20), 4);
+}
+
+#[test]
+fn reads_the_summary_of_several_processes_and_the_line_of_one() {
+    let one = "Python [7]: 64-bit    Footprint: 200 B (16384 bytes per page)\n\
+               Auxiliary data:\n    phys_footprint: 210 B\n";
+    assert_eq!(parse_footprint(one), Some(200));
+    let two = format!("{one}{one}\nSummary Footprint: 300 B\n");
+    assert_eq!(parse_footprint(&two), Some(300));
+    assert_eq!(parse_footprint("footprint: Unable to find pid"), None);
+}
+
+#[test]
+fn reads_the_share_of_a_process_with_what_is_in_swap() {
+    let told = "Rss:  900 kB\nPss:  300 kB\nPss_Anon:  200 kB\nSwap:  90 kB\nSwapPss:  50 kB\n";
+    assert_eq!(parse_share(told), Some(350 * 1024));
+    assert_eq!(parse_share(""), None);
+}
+
+#[test]
+fn spares_what_lervo_runs_and_everything_when_nobody_can_tell() {
+    let mut table = running();
+    table.get_mut(&22).unwrap().mark = Mark::Background;
+    let members = BTreeSet::from([21, 22, 23]);
+    let spared = without_background(members.clone(), Some(&table));
+    assert_eq!(spared, BTreeSet::from([21, 23]));
+    assert!(without_background(members, None).is_empty());
+}
+
+#[test]
+fn takes_nothing_for_a_command_that_ended_before_it_was_measured() {
+    let mut watch = MemoryWatch::new(1);
+    watch.measure = |_| None;
+    // The processes of this table ended long ago.
+    assert_eq!(watch.taken(&running(), &BTreeSet::from([21, 22])), Ok(0));
+}
+
+/// A provider of a test. Nothing it started runs on after the test, a failed one included.
+struct Running {
+    first: Child,
+    /// The command that leads a kernel session, once it is known.
+    command: Option<u32>,
+}
+
+impl Running {
+    fn start(provider: &mut Command) -> Self {
+        let first = provider.stdin(Stdio::piped()).spawn().unwrap();
+        Self {
+            first,
+            command: None,
+        }
+    }
+
+    fn id(&self) -> u32 {
+        self.first.id()
+    }
+
+    /// Waits until what the provider started holds `bytes` resident, and tells its one command.
+    fn holding(&mut self, bytes: u64) -> u32 {
+        let until = Instant::now() + Duration::from_secs(30);
+        loop {
+            let (table, resident) = processes_with_resident().unwrap();
+            let mut children = table.iter().filter(|(_, child)| child.parent == self.id());
+            self.command = children.next().map(|(pid, _)| *pid);
+            if under(&table, &resident, self.id()) >= bytes {
+                return self.command.unwrap();
+            }
+            assert!(Instant::now() < until, "nothing held that much");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// What the provider started and still runs.
+    fn started(&self) -> Vec<u32> {
+        let table = processes().unwrap_or_default();
+        let led = |process: &Process| self.command.is_some() && process.session == self.command;
+        let started = table.iter().filter(|(pid, process)| {
+            let under = **pid != self.id() && reaches(&table, self.id(), **pid);
+            !process.ended && (under || led(process))
+        });
+        started.map(|(pid, _)| *pid).collect()
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        for _ in 0..20 {
+            let started = self.started();
+            if started.is_empty() {
+                break;
+            }
+            signal(&started, nix::sys::signal::Signal::SIGKILL);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let _ = self.first.kill();
+        let _ = self.first.wait();
+    }
+}
+
+/// The script of a provider that waits for its input and runs `commands`, each in the background.
+fn script(commands: &[&str]) -> String {
+    let mut script = String::new();
+    for command in commands {
+        script.push_str("/bin/sh -c '");
+        script.push_str(command);
+        script.push_str("' </dev/null >/dev/null 2>&1 & ");
+    }
+    script.push_str("read -r end; kill -9 $(jobs -p) 2>/dev/null; wait");
+    script
+}
+
+fn provider(commands: &[&str]) -> Running {
+    let mut provider = Command::new("/bin/bash");
+    Running::start(provider.args(["-c", &script(commands)]))
+}
+
+/// A provider whose one command is the Python `program`, which leads a kernel session.
+fn python(program: &str) -> Running {
+    let program = format!("import os, signal, subprocess, sys, time\nos.setsid()\n{program}");
+    let mut provider = Command::new("/bin/bash");
+    provider
+        .args(["-c", "python3 -c \"$1\" </dev/null & read -r end", "-"])
+        .arg(program);
+    Running::start(&mut provider)
+}
+
+/// The running processes of the kernel session that the one command of `provider` led.
+fn session(leader: u32) -> Vec<u32> {
+    let table = processes().unwrap();
+    let within = |process: &Process| process.session == Some(leader) && !process.ended;
+    let within = table.iter().filter(|(_, process)| within(process));
+    within.map(|(pid, _)| *pid).collect()
+}
+
+/// Holds about 60 MB in a shell variable, stopped, so it leaves no process of its own behind.
+const HOLDS: &str = "x=$(head -c 60000000 /dev/zero | tr \"\\0\" x); kill -STOP $$; echo $x";
+
+fn outgrown(watch: &mut MemoryWatch, provider: u32) -> Outgrown {
+    let until = Instant::now() + Duration::from_secs(30);
+    loop {
+        if let Some(outgrown) = watch.look(&[provider]).unwrap().outgrown.pop() {
+            return outgrown;
+        }
+        assert!(Instant::now() < until, "no command outgrew the limit");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn children(provider: u32) -> usize {
+    let table = processes().unwrap();
+    let running = |process: &&Process| process.parent == provider && !process.ended;
+    table.values().filter(running).count()
+}
+
+#[test]
+fn ends_the_command_that_outgrew_and_no_other() {
+    let mut provider = provider(&[HOLDS, "kill -STOP $$; true"]);
+    let limit = 40 * MEGABYTE;
+    let outgrown = outgrown(&mut MemoryWatch::new(limit), provider.id());
+    assert!(outgrown.bytes > limit && outgrown.bytes < 100 * limit);
+    assert_eq!(outgrown.provider, provider.id());
+    assert!(outgrown.end(Duration::from_millis(200)));
+    assert_eq!(children(provider.id()), 1);
+    assert!(provider.first.try_wait().unwrap().is_none());
+}
+
+#[test]
+fn leaves_commands_within_the_limit() {
+    let provider = provider(&["kill -STOP $$; true", "kill -STOP $$; true"]);
+    let look = MemoryWatch::new(200 * MEGABYTE)
+        .look(&[provider.id()])
+        .unwrap();
+    assert!(!look.near && look.outgrown.is_empty());
+}
+
+#[test]
+fn ends_no_provider_behind_a_wrapper_and_only_its_command_that_outgrew() {
+    let mut wrapper = Command::new("/bin/bash");
+    wrapper
+        .args(["-c", "/bin/bash -c \"$1\"; true", "-"])
+        .arg(script(&[HOLDS, "kill -STOP $$; true"]));
+    let wrapper = Running::start(&mut wrapper);
+    let outgrown = outgrown(&mut MemoryWatch::new(40 * MEGABYTE), wrapper.id());
+    assert!(outgrown.end(Duration::from_millis(200)));
+    let table = processes().unwrap();
+    let mut behind = table
+        .iter()
+        .filter(|(_, child)| child.parent == wrapper.id());
+    let (provider, _) = behind.next().unwrap();
+    assert_eq!(children(*provider), 1);
+}
+
+/// Looks with `watch` until it says what it does not know, and expects both commands to run on.
+fn leaves_all_for(mut watch: MemoryWatch, unknown: Unknown) {
+    let mut provider = provider(&[HOLDS, "kill -STOP $$; true"]);
+    provider.holding(55 * MEGABYTE);
+    let look = watch.look(&[provider.id()]).unwrap();
+    assert!(look.near && look.outgrown.is_empty());
+    assert_eq!(look.unknown, BTreeSet::from([unknown]));
+    assert_eq!(children(provider.id()), 2);
+}
+
+#[test]
+fn ends_nothing_that_may_be_the_provider() {
+    let mut watch = MemoryWatch::new(40 * MEGABYTE);
+    watch.inputs = |_| BTreeMap::new();
+    leaves_all_for(watch, Unknown::Provider);
+}
+
+#[test]
+fn ends_nothing_that_nobody_could_measure() {
+    let mut watch = MemoryWatch::new(40 * MEGABYTE);
+    watch.measure = |_| None;
+    leaves_all_for(watch, Unknown::Memory);
+}
+
+#[test]
+fn counts_shared_memory_once() {
+    let mut provider = python(
+        "held = bytearray(60_000_000)\nheld[::4096] = b'x' * len(held[::4096])\n\
+         for _ in range(4):\n    if os.fork() == 0:\n        sum(held[::4096])\n        \
+         break\ntime.sleep(60)",
+    );
+    provider.holding(250 * MEGABYTE);
+    let look = MemoryWatch::new(150 * MEGABYTE)
+        .look(&[provider.id()])
+        .unwrap();
+    assert!(look.near && look.outgrown.is_empty() && look.unknown.is_empty());
+}
+
+/// Python that starts a program Lervo runs behind a session, which runs `{}`.
+const BEHIND: &str = "subprocess.Popen([sys.executable, '-c', \"{}\"], \
+                      env=dict(os.environ, LERVO_BACKGROUND='1'))\n";
+
+#[test]
+fn counts_nothing_that_lervo_runs_behind_a_session() {
+    let behind = BEHIND.replace(
+        "{}",
+        "import time; held = b'x' * 60_000_000; time.sleep(60)",
+    );
+    let mut provider = python(&format!("{behind}time.sleep(60)"));
+    provider.holding(60 * MEGABYTE);
+    let look = MemoryWatch::new(40 * MEGABYTE)
+        .look(&[provider.id()])
+        .unwrap();
+    assert!(look.near && look.outgrown.is_empty() && look.unknown.is_empty());
+}
+
+#[test]
+fn kills_what_ignores_the_request_with_what_it_starts_meanwhile_and_spares_lervos_own() {
+    let sleeps = "import time; time.sleep(60)";
+    let behind = BEHIND.replace("{}", sleeps);
+    let mut provider = python(&format!(
+        "{behind}signal.signal(signal.SIGTERM, lambda *_: \
+         subprocess.Popen([sys.executable, '-c', '{sleeps}']))\n\
+         held = b'x' * 60_000_000\nfor _ in range(60): time.sleep(1)",
+    ));
+    let command = provider.holding(60 * MEGABYTE);
+    let before = session(command);
+    let outgrown = outgrown(&mut MemoryWatch::new(40 * MEGABYTE), provider.id());
+    assert!(outgrown.end(Duration::from_secs(1)));
+    let left = session(command);
+    assert_eq!((before.len(), left.len()), (2, 1));
+    assert!(before.contains(&left[0]) && left[0] != command);
+}

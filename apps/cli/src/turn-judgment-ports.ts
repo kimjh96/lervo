@@ -31,6 +31,11 @@ import {
   type TurnTranscript,
 } from "@lervo/repository-knowledge-runtime";
 
+import {
+  ownerRulesReadWithin,
+  ownerRuleStandings,
+  type OwnerRuleStanding,
+} from "./ended-owner-rules.js";
 import { lookUpSessionAgent } from "./session-agent.js";
 import { knowledgeReading } from "./terminal-knowledge-reading.js";
 import { sessionOpenTerminalTurn, type OpenTerminalTurn } from "./terminal-open-turns.js";
@@ -63,6 +68,12 @@ export interface TurnJudgmentStopPorts {
   rules: typeof turnJudgmentRules;
   /** The agent's own instructions in force, judged beside the rules (ADR-0852, section 3). */
   instructions: AgentInstructionsPort;
+  /** How each rule stands now; `unknown` when that was not read `withinMs`. Never rejects. */
+  standings(
+    root: string,
+    ruleIds: readonly string[],
+    withinMs: number,
+  ): Promise<(ruleId: string) => OwnerRuleStanding>;
   transcript(path: string, start: number, end?: number): Promise<TurnTranscript | null>;
   /** The transcript's size now, which is where the turn a `Stop` ends stops; null when unknown. */
   transcriptEnd(path: string): Promise<number | null>;
@@ -165,6 +176,8 @@ export const defaultTurnJudgmentStopPorts: Omit<TurnJudgmentStopPorts, "openAsk"
   writtenRecords: sessionWrittenRecords,
   rules: turnJudgmentRules,
   instructions: agentInstructionSubjects,
+  standings: (root, ruleIds, withinMs) =>
+    ownerRuleStandings(root, ruleIds, ownerRulesReadWithin(withinMs)),
   transcript: readTurnTranscript,
   transcriptEnd: async (path) => {
     const stats = await lstat(path).catch(() => null);

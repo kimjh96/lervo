@@ -16,6 +16,7 @@ import {
   type OwnerRuleTurnAsk,
 } from "@lervo/repository-knowledge-runtime";
 
+import type { OwnerRuleStanding } from "../src/ended-owner-rules.js";
 import type { TurnJudgmentStopPorts } from "../src/turn-judgment-ports.js";
 
 const roots: string[] = [];
@@ -174,6 +175,8 @@ export async function setUp(options: {
   rules?: (typeof RULE & { fixedLanguage?: string })[];
   /** The agent's own instructions in force; none by default (ADR-0852, section 3). */
   instructions?: TurnJudgmentStopPorts["instructions"];
+  /** How a rule stands each time the `Stop` asks; every rule is in force by default. */
+  standing?: (ruleId: string) => OwnerRuleStanding;
 }) {
   // The first Stop's records close the turn's open-turn marker, as recordObservedTerminalTurn does.
   let markerClosed = false;
@@ -215,6 +218,13 @@ export async function setUp(options: {
         if (include?.includes(rule.ruleId) === true && !byId.has(rule.ruleId))
           byId.set(rule.ruleId, rule);
       return { selected, byId };
+    },
+    // Each read answers for the rules it was asked about, as they stood when it read them.
+    standings: async (_evidenceRoot, ruleIds) => {
+      const read = new Map(
+        ruleIds.map((ruleId) => [ruleId, options.standing?.(ruleId) ?? "in_force"] as const),
+      );
+      return (ruleId) => read.get(ruleId) ?? "unknown";
     },
     transcript: async (path, start, end) => {
       const lines = transcripts.get(path) ?? [];

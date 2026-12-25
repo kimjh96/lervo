@@ -1,6 +1,7 @@
 // ADR-0744, "Repeats escalate, for every rule": a break of a rule the owner has since ended asks
 // nothing of anyone, so neither an agent's prompt nor the attention report brings it back. The
-// turn judgments keep it, and `lervo knowledge rules violations` still lists it.
+// turn judgments keep it, and `lervo knowledge rules violations` still lists it. No turn is held and
+// no tool call is sent back for it either, so each reads the rules again right before it acts.
 import { openReadOnlyKnowledgeStoreStorage } from "@lervo/project-storage";
 import { turnSubjectSource } from "@lervo/repository-knowledge";
 import {
@@ -9,6 +10,7 @@ import {
   type DeliverableKnowledgeRules,
 } from "@lervo/repository-knowledge-runtime";
 
+import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import { noLongerApplies } from "./terminal-launch-carried-rules.js";
 import type { AgentInstructionsPort } from "./turn-judgment-instructions.js";
 
@@ -35,6 +37,12 @@ export const OWNER_RULE_MAY_HAVE_ENDED =
 
 /** Whether a rule named by an earlier break still applies; `unknown` when that could not be read. */
 export type OwnerRuleStanding = "in_force" | "ended" | "unknown";
+
+/** `read`, for a hook, which waits at most `withinMs` for it: past that no rule's state is known. */
+export const ownerRulesReadWithin =
+  (withinMs: number, read: OwnerRulesRead = readOwnerRules): OwnerRulesRead =>
+  (root) =>
+    withinTerminalDeadline(performance.now() + withinMs, "rule_standing", () => read(root));
 
 /**
  * How each instruction of `ruleIds` stands: in force while its agent still has it. A default is

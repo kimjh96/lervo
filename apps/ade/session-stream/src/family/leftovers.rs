@@ -221,9 +221,11 @@ impl super::Family {
 impl super::Family {
     /// Finds which processes in `table` the provider is.
     fn find_provider(&mut self, table: &Table) {
-        self.provider_is =
-            self.looked_for
-                .processes(table, self.provider.pid, super::provider::inputs);
+        let first = self.provider.pid;
+        let found = self
+            .looked_for
+            .processes(table, first, super::provider::inputs);
+        self.provider_is = found.is;
     }
 
     /// Sorts what is left in `table`: what to report, and whom to tell.

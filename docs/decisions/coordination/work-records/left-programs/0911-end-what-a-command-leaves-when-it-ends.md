@@ -4,7 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-23
 Amends: [ADR-0703](../0703-let-nothing-of-lervos-keep-a-finished-worktree.md) (decision 5: "A turn's end ends nothing")
 Amended by: [ADR-0947](0947-ask-whose-a-program-is-of-the-providers-own-child.md) (whose a program is, and what the log says of it); [ADR-0948](0948-tell-only-the-first-of-a-line-of-left-programs.md) (decision 1: only the first of a line of programs is told)
-Related: [turns the core starts](../../../../specifications/execution/product-surfaces/ade-core-link/turns-the-core-starts.md), [ADR-0730](../0730-let-an-agent-hand-lervo-a-wait-that-outlives-its-session.md)
+Related: [turns the core starts](../../../../specifications/execution/product-surfaces/ade-core-link/turns-the-core-starts.md), [ADR-0730](../0730-let-an-agent-hand-lervo-a-wait-that-outlives-its-session.md), [ADR-0956](0956-end-a-command-that-takes-half-of-the-computers-memory.md) (a bound on the memory of a command that still runs)
 
 ## Context
 

@@ -51,7 +51,7 @@ fn line(table: &Table, ends: impl Fn(u32) -> bool, pid: u32) -> Option<Vec<u32>>
 
 /// The child of `provider` that `pid` came from: a command's shell, or another program of the
 /// provider's, such as a tool server.
-fn child(table: &Table, provider: &BTreeSet<u32>, pid: u32) -> Option<u32> {
+pub(super) fn child(table: &Table, provider: &BTreeSet<u32>, pid: u32) -> Option<u32> {
     line(table, |at| provider.contains(&at), pid)?.pop()
 }
 

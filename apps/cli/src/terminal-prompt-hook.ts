@@ -33,6 +33,7 @@ import { recordPromptRuleForms } from "./terminal-prompt-rule-forms.js";
 import { deliverPromptMemory } from "./terminal-memory-delivery.js";
 import { proposalContextAtPrompt } from "./terminal-proposal-gate.js";
 import { memorySessionAgent } from "./memory-session-agent.js";
+import { outgrownCommandLines } from "./terminal-outgrown-command.js";
 import { promptOldMessages, promptOldMessagesShown } from "./terminal-old-messages.js";
 import type { UnmanagedTerminalCoordinates } from "./terminal-hook-contract.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
@@ -143,9 +144,9 @@ async function promptContextWithKnowledge(input: {
     now: new Date(input.occurredAt),
     deadline: input.deadlineMs,
   });
-  const extra = [knowledge, memory, oldMessages?.text ?? null, proposals.text].filter(
-    (part): part is string => part !== null,
-  );
+  const outgrown = await outgrownCommandLines(input, input.environment);
+  const told = [knowledge, memory, oldMessages?.text ?? null, outgrown?.text ?? null];
+  const extra = [...told, proposals.text].filter((part): part is string => part !== null);
   const kept = {
     ...assembled,
     sessionAgentId: await agent,
@@ -157,7 +158,10 @@ async function promptContextWithKnowledge(input: {
         ...kept,
         additionalContext: [assembled.additionalContext, ...extra].join("\n\n"),
         ...(oldMessages === null ? {} : { oldMessages }),
-        proposalsShown: () => proposals.shown(),
+        contextShown: async () => {
+          await outgrown?.shown();
+          await proposals.shown();
+        },
       };
 }
 
@@ -227,7 +231,7 @@ export async function prepareAndRecordTerminalPrompt({
   await setReachedCheckoutsAside(root, coordinates.providerSessionDigest, new Date(occurredAt));
   deliver?.(context.additionalContext);
   // A served prompt is shown now; any other only once every step below has succeeded.
-  if (deliver !== undefined) await context.proposalsShown?.();
+  if (deliver !== undefined) await context.contextShown?.();
   const observationEventId = newTerminalIdentifier("evt");
   const observationStorage = await timing.measure("event_commit", () => openProjectStorage(root));
   try {
@@ -292,7 +296,7 @@ export async function prepareAndRecordTerminalPrompt({
   // ADR-0548 and ADR-0549: in its own process, only a context that every step above prepared
   // successfully is the one the provider receives, so delivery is recorded last. A served prompt
   // already delivered it (ADR-0636). A failure loses only these observations.
-  if (deliver === undefined) await context.proposalsShown?.();
+  if (deliver === undefined) await context.contextShown?.();
   await recordPromptContextShown(context, {
     root,
     provider,

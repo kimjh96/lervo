@@ -56,6 +56,7 @@ impl Prepared {
     /// Starts the session's actor and returns its handle.
     pub(crate) fn start(self, watchers: StatusSink) -> SessionHandle {
         let (handle, commands, ended) = SessionHandle::new(ConversationMode::Cli, self.channel);
+        let handle = handle.with_provider(self.process.id());
         let actor = Terminal {
             fanout: Fanout::new(self.session, ended, watchers),
             channel: self.channel,

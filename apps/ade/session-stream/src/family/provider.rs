@@ -19,21 +19,31 @@ pub(super) struct Provider {
     apart: BTreeMap<u32, String>,
 }
 
+/// What one look found of a provider.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Found {
+    /// The processes it is.
+    pub(super) is: BTreeSet<u32>,
+    /// Those that may be the provider as well, because nobody told what they read.
+    pub(super) unsure: BTreeSet<u32>,
+}
+
 impl Provider {
     /// The provider's processes in `table`: `first`, and each that reads the input of `first` and
     /// that one of them started in its own kernel session. `inputs` tells what the given processes
-    /// read; one it cannot tell of does not count.
+    /// read.
     pub(super) fn processes(
         &mut self,
         table: &Table,
         first: u32,
         inputs: impl Fn(&[u32]) -> BTreeMap<u32, String>,
-    ) -> BTreeSet<u32> {
+    ) -> Found {
         let same = |process: &Process, started: &str| process.started == started && !process.ended;
         self.apart
             .retain(|pid, started| table.get(pid).is_some_and(|process| same(process, started)));
         let own = table.get(&first).and_then(|process| process.session);
         let mut provider = BTreeSet::from([first]);
+        let mut unsure = BTreeSet::new();
         loop {
             let mut ask: Vec<u32> = table
                 .iter()
@@ -45,13 +55,18 @@ impl Provider {
                 .map(|(pid, _)| *pid)
                 .collect();
             if ask.is_empty() {
-                return provider;
+                break;
             }
             ask.push(first);
             let read = inputs(&ask);
             let Some(input) = read.get(&first) else {
-                return provider;
+                unsure.extend(ask.into_iter().filter(|pid| *pid != first));
+                break;
             };
+            unsure = ask
+                .into_iter()
+                .filter(|pid| !read.contains_key(pid))
+                .collect();
             let known = provider.len();
             for (pid, its) in &read {
                 if its == input {
@@ -61,8 +76,12 @@ impl Provider {
                 }
             }
             if provider.len() == known {
-                return provider;
+                break;
             }
+        }
+        Found {
+            is: provider,
+            unsure,
         }
     }
 }
@@ -127,7 +146,7 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     use super::super::table::{Table, parse as table};
-    use super::{Provider, parse};
+    use super::{Found, Provider, parse};
 
     /// 20 runs 21, which runs 22, and each reads what the session host writes. 23 is a tool server
     /// and 24 a command that was given the same input, but leads a kernel session.
@@ -153,17 +172,28 @@ mod tests {
         };
         let mut provider = Provider::default();
         let found = provider.processes(&wrapped(), 20, inputs);
-        assert_eq!(found, BTreeSet::from([20, 21, 22]));
+        assert_eq!(found.is, BTreeSet::from([20, 21, 22]));
+        assert!(found.unsure.is_empty());
         asked.borrow_mut().clear();
         assert_eq!(provider.processes(&wrapped(), 20, inputs), found);
         assert!(!asked.borrow().contains(&23) && !asked.borrow().contains(&24));
     }
 
     #[test]
-    fn is_the_first_process_alone_when_no_input_can_be_read() {
-        let mut provider = Provider::default();
-        let found = provider.processes(&wrapped(), 20, |_| BTreeMap::new());
-        assert_eq!(found, BTreeSet::from([20]));
+    fn is_unsure_of_each_child_whose_input_nobody_tells() {
+        let found = |inputs: fn(&[u32]) -> BTreeMap<u32, String>| {
+            Provider::default().processes(&wrapped(), 20, inputs)
+        };
+        let of = |is: &[u32], unsure: &[u32]| Found {
+            is: is.iter().copied().collect(),
+            unsure: unsure.iter().copied().collect(),
+        };
+        assert_eq!(found(|_| BTreeMap::new()), of(&[20], &[21]));
+        let but_22 = |pids: &[u32]| {
+            let told = pids.iter().filter(|pid| **pid != 22);
+            told.map(|pid| (*pid, "host".to_owned())).collect()
+        };
+        assert_eq!(found(but_22), of(&[20, 21], &[22]));
     }
 
     #[test]

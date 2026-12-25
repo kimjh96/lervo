@@ -109,6 +109,7 @@ describe("a break of the agent's own instruction, wherever it is told", () => {
           rule: "Keep it.",
           quote: "x",
         })) as unknown as Parameters<typeof sendBackDenial>[0],
+        () => "in_force",
       );
     expect(denial(ONE)).toContain("break one of your own instructions. The instruction ain_1");
     expect(denial(ONE, TWO)).toContain("break 2 of your own instructions.");
@@ -125,6 +126,7 @@ describe("a break of the agent's own instruction, wherever it is told", () => {
           afterHold: false,
           violations: ruleIds.map((ruleId) => violation(ruleId, "action")),
           ruleText: new Map(),
+          standing: () => "in_force",
         } as unknown as Parameters<typeof turnJudgmentHoldText>[0][number],
       ]);
     expect(text(ONE)).toContain("it broke this agent's own instructions it was given.");
@@ -146,6 +148,7 @@ describe("an instruction's breaks in the violations report", () => {
       agentId: null,
       now,
       countedRules: [],
+      standing: () => "in_force",
     });
   const shown = (entries: TurnJudgmentEntry[]) =>
     report(entries).violations.map((item) => [

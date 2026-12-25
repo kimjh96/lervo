@@ -35,6 +35,7 @@ describe("the send-back report (ADR-0854)", () => {
             item("old", { foundAt: "2026-12-19T09:00:00.000Z" }),
             item("a"),
             item("b", { ...delivered }),
+            item("e", { endedAt: "2026-12-20T09:01:00.000Z" }),
           ]),
           record([
             item("c", { ...delivered, outcome: "kept", source: "turn_judgment" }),
@@ -48,17 +49,18 @@ describe("the send-back report (ADR-0854)", () => {
     expect(summary).toMatchObject({
       sessions: 2,
       unreadable: 1,
-      states: { undelivered: 1, pending: 1, kept: 1, broken_again: 1 },
+      states: { undelivered: 1, rule_ended: 1, pending: 1, kept: 1, broken_again: 1 },
       unchecked: { stretches: 2, bytes: 600 },
     });
-    expect(summary.sendBacks.map((sent) => sent.quote)).toEqual(["a", "b", "c", "d"]);
+    expect(summary.sendBacks.map((sent) => sent.quote)).toEqual(["a", "b", "e", "c", "d"]);
     const lines = formatSendBackSummary(summary);
     expect(lines[0]).toBe(
-      "Rule send-backs (ADR-0854): 4 in 2 sessions: 1 kept after, 1 broken again after, 1 delivered with no judged words since, 1 not delivered: no tool call since.",
+      "Rule send-backs (ADR-0854): 5 in 2 sessions: 1 kept after, 1 broken again after, 1 delivered with no judged words since, 1 not delivered: no tool call since, 1 not delivered: their rule has ended.",
     );
     expect(lines[1]).toContain("1 session records could not be read; their send-backs are unknown");
     expect(lines[2]).toContain("2 stretches (600 bytes) of words were not judged");
-    expect(lines[5]).toContain('rule_language (turn_judgment): "c" (kept after)');
+    expect(lines[5]).toContain('"e" (not delivered: its rule has ended)');
+    expect(lines[6]).toContain('rule_language (turn_judgment): "c" (kept after)');
   });
 
   it("says the records are per session when asked for one agent", () => {
