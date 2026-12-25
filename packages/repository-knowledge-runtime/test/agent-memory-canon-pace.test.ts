@@ -16,10 +16,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { checkAgentMemoryAgainstCanon } from "../src/agent-memory-canon.js";
 import { recordAgentMemory } from "../src/agent-memory-store.js";
-import { runGovernedCaptureCall } from "../src/instruction-capture-assessment.js";
+import {
+  runGovernedCaptureCall,
+  type InstructionCaptureContext,
+} from "../src/instruction-capture-assessment.js";
 import { recordKnowledgeDelivery } from "../src/knowledge-store-delivery.js";
 
-// ADR-0951: how many calls the check against canon makes in a cycle, and which entries get them.
+// ADR-0951 and ADR-0973: how fast a pass of the check against canon asks, and which entries first.
 
 vi.mock("../src/instruction-capture-assessment.js", () => ({ runGovernedCaptureCall: vi.fn() }));
 const governed = vi.mocked(runGovernedCaptureCall);
@@ -140,51 +143,87 @@ function context(storage: ProjectStorage, now: () => Date = () => new Date(start
   };
 }
 
+/** A pass whose clock moves only by its waits and by `callMilliseconds` for each call. */
+function paced(storage: ProjectStorage, callMilliseconds = 0) {
+  let at = Date.parse(start);
+  const waits: number[] = [];
+  const startedAt: number[] = [];
+  const answer = governed.getMockImplementation()!;
+  governed.mockImplementation(async (input) => {
+    startedAt.push((at - Date.parse(start)) / 1000);
+    at += callMilliseconds;
+    return answer(input);
+  });
+  const run = () =>
+    checkAgentMemoryAgainstCanon(
+      context(storage, () => new Date(at)),
+      storage,
+      async (time) => {
+        waits.push(time);
+        at += time;
+      },
+    );
+  return { run, waits, startedAt };
+}
+
+/** A pass whose waits between calls end at once. */
+const check = (input: InstructionCaptureContext, storage: ProjectStorage) =>
+  checkAgentMemoryAgainstCanon(input, storage, async () => undefined);
+
 const reachedFile = (storage: ProjectStorage) =>
   resolve(storage.paths.repositoryRoot, ".lervo/state/knowledge/agent-memory/reached.json");
 
-describe("the pace of the check against canon (ADR-0951)", () => {
-  it("makes its own eight calls, and leaves the turn's one call to the work beside it", async () => {
+describe("the pace of the check against canon (ADR-0973)", () => {
+  it("starts one call every 30 seconds, whatever each call takes, until none is due", async () => {
     const storage = await project();
-    await lessons(storage, ["a", "b", "c", "d", "e"]);
-    for (const remaining of [1, 0]) {
-      const providerQuantum = { remaining };
-      const result = await checkAgentMemoryAgainstCanon(
-        { ...context(storage), providerQuantum },
-        storage,
-      );
-      // Two calls for each entry: four entries in the first cycle, the fifth in the second.
-      expect(result).toMatchObject(
-        remaining === 1
-          ? { calls: 8, checked: 4, due: 1, ended: "calls_spent" }
-          : { calls: 2, checked: 1, due: 0, ended: "none_due" },
-      );
-      expect(providerQuantum.remaining).toBe(remaining);
-    }
-    expect(governed.mock.calls.some(([input]) => "providerQuantum" in input.context)).toBe(false);
+    await lessons(storage, ["a", "b", "c"]);
+    const pass = paced(storage, 12_000);
+    expect(await pass.run()).toMatchObject({ calls: 6, checked: 3, due: 0, ended: "none_due" });
+    expect(pass.startedAt).toEqual([0, 30, 60, 90, 120, 150]);
+    // Nothing follows the last answer, so the pass does not wait after it.
+    expect(pass.waits).toEqual([18_000, 18_000, 18_000, 18_000, 18_000]);
   });
 
-  it("starts no call once five minutes have passed, and goes on where it stopped", async () => {
+  it("does not wait after a call that took longer than the spacing", async () => {
     const storage = await project();
-    await lessons(storage, ["a", "b"]);
-    let minutes = 0;
-    const answer = governed.getMockImplementation()!;
-    governed.mockImplementation(async (input) => {
-      minutes += 2;
-      return answer(input);
-    });
-    const clock = () => new Date(Date.parse(start) + minutes * 60_000);
-    expect(await checkAgentMemoryAgainstCanon(context(storage, clock), storage)).toMatchObject({
-      calls: 3,
-      checked: 1,
+    await lessons(storage, ["a"]);
+    const pass = paced(storage, 45_000);
+    expect(await pass.run()).toMatchObject({ calls: 2, checked: 1 });
+    expect(pass.waits).toEqual([]);
+  });
+
+  it("ends a pass after five minutes, and the next goes on where it stopped", async () => {
+    const storage = await project();
+    await lessons(storage, ["a", "b", "c", "d", "e", "f"]);
+    const pass = paced(storage);
+    expect(await pass.run()).toMatchObject({ calls: 10, checked: 5, due: 1, ended: "time_spent" });
+    expect(await pass.run()).toMatchObject({ calls: 2, checked: 1, due: 0, ended: "none_due" });
+  });
+
+  it("asks the same call again after ten seconds when another background call runs", async () => {
+    const storage = await project();
+    await lessons(storage, ["a"]);
+    const pass = paced(storage);
+    governed.mockResolvedValueOnce({ status: "deferred", reason: "knowledge_foreground_yield" });
+    expect(await pass.run()).toMatchObject({ calls: 2, checked: 1, failed: 0, deferral: null });
+    expect(pass.waits).toEqual([10_000, 30_000]);
+    const ids = governed.mock.calls.map(([input]) => input.call.captureId);
+    expect(ids[1]).toBe(ids[0]);
+    expect(ids[2]).not.toBe(ids[0]);
+  });
+
+  it("ends the pass, naming the reason, when a gap would not let the call run", async () => {
+    const storage = await project();
+    await lessons(storage, ["a"]);
+    const pass = paced(storage);
+    governed.mockResolvedValueOnce({ status: "deferred", reason: "knowledge_provider_paused" });
+    expect(await pass.run()).toMatchObject({
+      calls: 0,
       due: 1,
-      ended: "time_spent",
+      ended: "deferred",
+      deferral: "knowledge_provider_paused",
     });
-    expect(await checkAgentMemoryAgainstCanon(context(storage, clock), storage)).toMatchObject({
-      calls: 1,
-      checked: 1,
-      due: 0,
-    });
+    expect(pass.waits).toEqual([]);
   });
 
   it("asks first about the entry whose text an agent last received", async () => {
@@ -194,7 +233,7 @@ describe("the pace of the check against canon (ADR-0951)", () => {
     deliver(storage, itemIds.get("named")!, "text", "2026-12-01T09:00:00.000Z");
     governed.mockResolvedValueOnce({ status: "deferred", reason: "knowledge_provider_paused" });
     const listed = vi.spyOn(storage.events, "list");
-    const deferred = await checkAgentMemoryAgainstCanon(context(storage), storage);
+    const deferred = await check(context(storage), storage);
     expect(deferred).toMatchObject({ calls: 0, due: 3, ended: "deferred" });
     const starts = listed.mock.calls.flatMap(([query]) =>
       query?.types?.includes("knowledge.delivery.recorded") ? [query.afterSeq] : [],
@@ -205,7 +244,7 @@ describe("the pace of the check against canon (ADR-0951)", () => {
     deliver(storage, itemIds.get("old")!, "text", "2026-12-01T10:00:00.000Z");
     // A subject line gives the agent no lesson to follow, so it moves nothing.
     deliver(storage, itemIds.get("named")!, "subject", "2026-12-01T11:00:00.000Z");
-    await checkAgentMemoryAgainstCanon(context(storage), storage);
+    await check(context(storage), storage);
     expect(asked).toEqual(["old", "old", "newest", "newest", "named", "named"]);
   });
 
@@ -215,7 +254,7 @@ describe("the pace of the check against canon (ADR-0951)", () => {
     deliver(storage, itemIds.get("old")!, "text", "2026-12-01T10:00:00.000Z");
     await mkdir(resolve(reachedFile(storage), ".."), { recursive: true });
     await writeFile(reachedFile(storage), '{"schemaVersion":1,"afterSeq":0,"at":{"x":1}}');
-    await checkAgentMemoryAgainstCanon(context(storage), storage);
+    await check(context(storage), storage);
     expect(asked).toEqual(["newest", "newest", "old", "old"]);
   });
 
@@ -224,13 +263,13 @@ describe("the pace of the check against canon (ADR-0951)", () => {
     const itemIds = await lessons(storage, ["a"]);
     const kept = async () =>
       (JSON.parse(await readFile(reachedFile(storage), "utf8")) as { at: object }).at;
-    await checkAgentMemoryAgainstCanon(context(storage), storage);
+    await check(context(storage), storage);
     deliver(storage, itemIds.get("a")!, "text", "2026-12-01T10:00:00.000Z");
     deliver(storage, `memory_${"f".repeat(24)}`, "text", "2026-12-01T10:00:00.000Z");
     // A write replaces the file, so a file left alone keeps its number.
     const files = new Set<number>();
     for (let read = 0; read < 3; read += 1) {
-      await checkAgentMemoryAgainstCanon(context(storage), storage);
+      await check(context(storage), storage);
       expect(await kept()).toEqual({ [itemIds.get("a")!]: "2026-12-01T10:00:00.000Z" });
       files.add((await stat(reachedFile(storage))).ino);
     }
@@ -240,16 +279,16 @@ describe("the pace of the check against canon (ADR-0951)", () => {
   it("drops the delivery of an entry that is no longer current, with no new delivery", async () => {
     const storage = await project();
     await lessons(storage, ["a"]);
-    await checkAgentMemoryAgainstCanon(context(storage), storage);
+    await check(context(storage), storage);
     const kept = JSON.parse(await readFile(reachedFile(storage), "utf8")) as object;
     const at = { [`memory_${"f".repeat(24)}`]: "2026-12-01T10:00:00.000Z" };
     await writeFile(reachedFile(storage), JSON.stringify({ ...kept, at }));
-    await checkAgentMemoryAgainstCanon(context(storage), storage);
+    await check(context(storage), storage);
     expect(JSON.parse(await readFile(reachedFile(storage), "utf8"))).toEqual({ ...kept, at: {} });
   });
 });
 
-describe("the ways the check against canon stops (ADR-0951)", () => {
+describe("the ways the check against canon stops", () => {
   const checksFile = (storage: ProjectStorage) =>
     resolve(storage.paths.repositoryRoot, ".lervo/state/knowledge/agent-memory/canon-checks.json");
   const kept = async (storage: ProjectStorage) => {
@@ -271,7 +310,7 @@ describe("the ways the check against canon stops (ADR-0951)", () => {
     });
   }
 
-  it("starts no call after the cycle is aborted, and holds the cut call against no entry", async () => {
+  it("starts no call after the resident stops, and holds the cut call against no entry", async () => {
     const storage = await project();
     await lessons(storage, ["a", "b", "c"]);
     const resident = new AbortController();
@@ -281,17 +320,17 @@ describe("the ways the check against canon stops (ADR-0951)", () => {
       return { status: "failed" };
     });
     const aborted = { ...context(storage), signal: resident.signal };
-    expect(await checkAgentMemoryAgainstCanon(aborted, storage)).toMatchObject({
+    expect(await check(aborted, storage)).toMatchObject({
       calls: 3,
       checked: 1,
       failed: 0,
       due: 2,
-      ended: "cycle_aborted",
+      ended: "stopped",
     });
     expect(await kept(storage)).toEqual({ judged: 1, failed: 0 });
-    // The next cycle asks the cut call at once: no failure delays the entry.
+    // The next pass asks the cut call at once: no failure delays the entry.
     asked.length = 0;
-    await checkAgentMemoryAgainstCanon(context(storage), storage);
+    await check(context(storage), storage);
     expect(asked).toEqual(["b", "b", "a", "a"]);
   });
 
@@ -304,10 +343,10 @@ describe("the ways the check against canon stops (ADR-0951)", () => {
       return undefined;
     });
     const aborted = { ...context(storage), signal: resident.signal };
-    expect(await checkAgentMemoryAgainstCanon(aborted, storage)).toMatchObject({
+    expect(await check(aborted, storage)).toMatchObject({
       calls: 2,
       checked: 1,
-      ended: "cycle_aborted",
+      ended: "stopped",
     });
   });
 
@@ -320,28 +359,28 @@ describe("the ways the check against canon stops (ADR-0951)", () => {
       onDisk = await kept(storage);
       throw new Error("database is locked");
     });
-    await expect(checkAgentMemoryAgainstCanon(context(storage), storage)).rejects.toThrow(
-      "database is locked",
-    );
+    await expect(check(context(storage), storage)).rejects.toThrow("database is locked");
     expect(onDisk).toEqual({ judged: 4, failed: 0 });
     expect(asked).toEqual(["e", "e", "d", "d", "c", "c", "b"]);
     asked.length = 0;
-    await checkAgentMemoryAgainstCanon(context(storage), storage);
+    await check(context(storage), storage);
     expect(asked).toEqual(["b", "a", "a"]);
   });
 
-  it("starts no call while an upgrade waits, before the first one and between two", async () => {
+  it("ends its real wait between two calls at once when the resident stops", async () => {
     const storage = await project();
-    await lessons(storage, ["a", "b"]);
-    const run = (yieldToUpgrade: () => Promise<boolean>) =>
-      checkAgentMemoryAgainstCanon({ ...context(storage), yieldToUpgrade }, storage);
-    expect(await run(async () => true)).toMatchObject({ calls: 0, ended: "upgrade_waiting" });
-    expect(await run(async () => asked.length >= 1)).toMatchObject({
-      calls: 1,
-      failed: 0,
-      due: 2,
-      ended: "upgrade_waiting",
+    await lessons(storage, ["a"]);
+    const resident = new AbortController();
+    atCall(1, async () => {
+      setImmediate(() => resident.abort());
+      return undefined;
     });
-    expect(await run(async () => false)).toMatchObject({ calls: 3, checked: 2, ended: "none_due" });
+    const began = performance.now();
+    const stopped = { ...context(storage), signal: resident.signal };
+    expect(await checkAgentMemoryAgainstCanon(stopped, storage)).toMatchObject({
+      calls: 1,
+      ended: "stopped",
+    });
+    expect(performance.now() - began).toBeLessThan(15_000);
   });
 });

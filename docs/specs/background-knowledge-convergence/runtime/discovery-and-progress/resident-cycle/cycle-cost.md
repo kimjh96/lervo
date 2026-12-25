@@ -30,6 +30,10 @@ An absent `freshnessPreparation` does not say that the cycle had no preparation 
 
 `{}` means no call was put off. A stage that is absent asked for no call that was put off; it does not say that the stage had nothing due, because a step can stop before it asks. The counts carry no rule, turn or repository text. A line written by a build without this field has no `deferredCalls`, and its reasons are unknown.
 
+### The check of agents' memory
+
+The check runs beside the cycles ([ADR-0973](../../../../../decisions/knowledge/store/agent-memory/0973-check-agents-memory-against-the-owner-rules-beside-the-cycles.md)), so it has a line of its own: `{ at, pid, cliVersion, repositoryRoot, memoryCheck, conditions }`, one per pass of at most five minutes that asked, settled, or failed something, or was put off. `memoryCheck` holds `calls` (provider calls that ran), `checked` (entries settled against every rule), `held`, `released`, `failed`, `due` (entries still due when the pass ended), `ended`, and `deferral`. `ended` is `none_due`, `time_spent`, `deferred`, or `stopped`; `deferral` is one of the reasons above when `ended` is `deferred`, else `null`. A call that waits for a gap is not a deferral and is not counted. The line carries no path of an entry, no rule, and no text.
+
 `packages/repository-knowledge-runtime/src/instruction-capture-assessment.ts` reports each put-off call where every governed owner-turn call passes, and `packages/repository-knowledge-runtime/src/owner-turn-capture-work.ts` counts them for the cycle. The tests are `packages/repository-knowledge-runtime/test/governed-placement-call.test.ts`, `packages/repository-knowledge-runtime/test/owner-turn-capture-work.test.ts`, and, for a cited rule's judgment that meets a spent call, `packages/repository-knowledge-runtime/test/instruction-capture-cited-review.test.ts`.
 
 ## Scopes

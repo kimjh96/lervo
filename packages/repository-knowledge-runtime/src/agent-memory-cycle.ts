@@ -1,7 +1,6 @@
 import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
 
 import { checkAgentMemoryAnchors } from "./agent-memory-anchor-cycle.js";
-import { checkAgentMemoryAgainstCanon, type AgentMemoryCanonEnd } from "./agent-memory-canon.js";
 import { createAgentMemoryEvidenceCheck } from "./agent-memory-evidence.js";
 import { failedChecksUnread, keepFailedChecks } from "./agent-memory-failed-checks.js";
 import { readReachedItems, settleTurnEffects } from "./agent-memory-effects.js";
@@ -36,16 +35,6 @@ export type AgentMemoryCycleResult =
        */
       readFromStart: number;
       expired: number;
-      /** Entries a check against the owner rules held back or released this cycle. */
-      heldAgainstCanon: number;
-      releasedByCanon: number;
-      /** What that check did: calls it made, entries it settled or could not, and those still due. */
-      canonCalls: number;
-      checkedAgainstCanon: number;
-      failedAgainstCanon: number;
-      dueAgainstCanon: number;
-      /** Why it asked nothing more; `null` when the check itself did not run through. */
-      canonEnded: AgentMemoryCanonEnd | null;
       /** Lessons from checks that failed on pushed commits (ADR-0896), and commits given up unread. */
       failedChecks: number;
       pushedHeadsGivenUp: number;
@@ -78,13 +67,6 @@ export async function runAgentMemoryCycle(
       unreadable: 0,
       readFromStart: 0,
       expired,
-      heldAgainstCanon: 0,
-      releasedByCanon: 0,
-      canonCalls: 0,
-      checkedAgainstCanon: 0,
-      failedAgainstCanon: 0,
-      dueAgainstCanon: 0,
-      canonEnded: null as AgentMemoryCanonEnd | null,
       failedChecks: 0,
       pushedHeadsGivenUp: 0,
       pushedHeadsWithoutForge: 0,
@@ -121,14 +103,6 @@ export async function runAgentMemoryCycle(
       }
       await removeAgentMemoryTurn(root, turn.contextEventId);
     }
-    const canon = await checkAgentMemoryAgainstCanon(context, store);
-    result.heldAgainstCanon = canon.held;
-    result.releasedByCanon = canon.released;
-    result.canonCalls = canon.calls;
-    result.checkedAgainstCanon = canon.checked;
-    result.failedAgainstCanon = canon.failed;
-    result.dueAgainstCanon = canon.due;
-    result.canonEnded = canon.ended;
     await checkAgentMemoryAnchors({
       root,
       store,
@@ -171,9 +145,7 @@ export async function runAgentMemoryCycle(
       result.failedChecks + result.pushedHeadsGivenUp + result.pushedHeadsWithoutForge === 0 &&
       result.rose === 0 &&
       result.subjectOrigins === 0 &&
-      result.subjectOriginsFailure === null &&
-      // An entry still due is no work done; a hold or release always counts as checked too.
-      result.canonCalls + result.checkedAgainstCanon + result.failedAgainstCanon === 0;
+      result.subjectOriginsFailure === null;
     return idle ? { status: "idle" } : { status: "completed", ...result };
   } finally {
     await store.close();
