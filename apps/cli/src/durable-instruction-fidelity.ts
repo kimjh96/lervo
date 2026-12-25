@@ -2,6 +2,7 @@
 import {
   replacedRuleTexts,
   type CitedSectionText,
+  type DurableInstructionCrossCheckVerdict,
   type GroundedDurableInstruction,
   type ReplacedRuleText,
 } from "@lervo/repository-knowledge";
@@ -35,7 +36,7 @@ export async function checkFidelity(input: {
   citedSections?: readonly CitedSectionText[];
   services: Pick<CliServices, "crossCheckDurableInstruction">;
 }): Promise<
-  | { fidelity: "cross_checked" }
+  | { fidelity: "cross_checked"; verdict: DurableInstructionCrossCheckVerdict }
   | { reasonId: string; checkReasonIds?: string[]; statesNoRule?: boolean }
 > {
   const { owner } = input;
@@ -61,7 +62,7 @@ export async function checkFidelity(input: {
     let verdict = await ask(owner.excerpt ?? owner.text, owner.excerpt !== null);
     if (verdict.verdict === "unclear" && owner.excerpt !== null)
       verdict = await ask(owner.text, false);
-    if (verdict.verdict === "agree") return { fidelity: "cross_checked" };
+    if (verdict.verdict === "agree") return { fidelity: "cross_checked", verdict };
     // The check's own reasons are kept with the refusal (pli_63203b82), marked as the check's, so
     // whoever submitted the rule sees what to correct, such as an obligation given to another
     // actor.

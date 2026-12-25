@@ -25,6 +25,14 @@ import {
   recordRuleSource,
   writeRuleSourceCitations,
 } from "../src/instruction-capture-rule-source.js";
+import { ruleSourceCheck, type RuleCheckOccasion } from "../src/instruction-capture-rule-check.js";
+
+const agreed = (occasion: RuleCheckOccasion) =>
+  ruleSourceCheck(
+    occasion,
+    { verdict: "agree", reasonIds: [] },
+    new Date("2026-12-01T00:00:00.000Z"),
+  );
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -69,6 +77,7 @@ async function citingRule(sectionBody: string): Promise<string> {
         contentHash: sectionHash(sectionBody),
       },
     ],
+    check: agreed("registered"),
     now: new Date("2026-12-09T00:00:00.000Z"),
   });
   return root;
@@ -105,10 +114,21 @@ describe("rules that cite canonical sections are judged again when one changes (
     const changed = "Split a module when it holds two responsibilities. Keep each split small.";
     await writeFile(resolve(root, DOCUMENT), convention(changed));
     expect(await citedRuleJudgmentDue(root, now)).toBe(true);
-    const { ask, asked } = judge({ status: "judged", verdict: "agree", reasonIds: [] });
+    const comparison = { status: "unknown", reason: "comparison_unverified" } as const;
+    const { ask, asked } = judge({ status: "judged", verdict: "agree", reasonIds: [], comparison });
     expect(
       await rejudgeCitedRules({ repositoryRoot: root, readRule: inForce, ask, now }),
     ).toMatchObject({ judged: [{ ruleId, outcome: "reanchored" }] });
+    expect((await readRuleSource(root, ruleId))?.checks).toEqual([
+      agreed("registered"),
+      {
+        occasion: "sections_changed",
+        checkedAt: now.toISOString(),
+        verdict: "agree",
+        reasonIds: [],
+        comparison,
+      },
+    ]);
     // The check sees the owner's words, the rule, and the section as the repository holds it now.
     const body = JSON.stringify(asked[0]);
     expect(body).toContain(OWNER);
@@ -133,6 +153,10 @@ describe("rules that cite canonical sections are judged again when one changes (
     expect(
       await rejudgeCitedRules({ repositoryRoot: root, readRule: inForce, ask: disagree.ask, now }),
     ).toMatchObject({ judged: [{ ruleId, outcome: "diverged" }] });
+    expect((await readRuleSource(root, ruleId))?.checks).toMatchObject([
+      { occasion: "registered", verdict: "agree" },
+      { occasion: "sections_changed", verdict: "disagree" },
+    ]);
     expect((await readRuleSource(root, ruleId))?.citedSections).toEqual([
       {
         path: DOCUMENT,
@@ -311,6 +335,7 @@ describe("rules that cite canonical sections are judged again when one changes (
         ],
         quotes: [OWNER],
         citedSections: source.citedSections!,
+        check: agreed("registered"),
         now,
       });
     }

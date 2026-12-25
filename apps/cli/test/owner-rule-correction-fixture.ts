@@ -10,6 +10,7 @@ import type {
   EarlierOwnerTurn,
   GroundedDurableInstruction,
   ReplacedRuleText,
+  RuleComparison,
 } from "@lervo/repository-knowledge";
 import { recordOwnerTurn } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, expect, vi } from "vitest";
@@ -119,7 +120,11 @@ interface Checked {
   replaces?: readonly ReplacedRuleText[];
   laterRules?: readonly ReplacedRuleText[];
 }
-type Verdict = { verdict: "agree" | "disagree" | "unclear"; reasonIds: string[] };
+type Verdict = {
+  verdict: "agree" | "disagree" | "unclear";
+  reasonIds: string[];
+  comparison?: RuleComparison;
+};
 
 export async function intake(
   root: string,

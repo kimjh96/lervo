@@ -5,7 +5,12 @@
 import { ownerSaid } from "@lervo/repository-knowledge";
 
 import { teamAgentNames } from "./instruction-capture-owner-turn.js";
-import { MAXIMUM_PRIVATE_RECORD_BYTES } from "./instruction-capture-private-file.js";
+import {
+  fitsPrivateRecord,
+  withinRecordBound,
+  withRuleCheck,
+  type RuleSourceCheck,
+} from "./instruction-capture-rule-check.js";
 import {
   newestSaidAt,
   readRuleSource,
@@ -59,6 +64,20 @@ function withoutRestatement(source: RuleSource): Pick<RuleSource, "messages" | "
 }
 
 /**
+ * Keeps only how the check judged the rule: the source already holds these words, or newer ones. A
+ * source whose words leave no room for a check stays as it is, because one past the bound reads as
+ * no source at all.
+ */
+async function keepCheckAlone(
+  root: string,
+  source: RuleSource,
+  check: RuleSourceCheck,
+): Promise<void> {
+  const judged = { ...source, checks: withRuleCheck(source.checks, check) };
+  if (fitsPrivateRecord(withinRecordBound(judged))) await writeRuleSource(root, judged);
+}
+
+/**
  * Keeps the owner's newest words for a rule in force, which the independent check agreed say that
  * rule. The words the rule came from, who said each sentence, and its cited sections stay. Only the
  * newest statement is kept beside them, so the source does not grow each time.
@@ -72,13 +91,15 @@ export async function keepRestatedOwnerWords(
     turns: readonly RuleSourceTurn[];
     /** The sentences an agent quoted from the turns; none when the rule came from the message. */
     quotes: readonly string[];
+    /** ADR-0959: how the check judged the rule by these words. */
+    check: RuleSourceCheck;
     now: Date;
   },
 ): Promise<void> {
   const source = await readRuleSource(root, input.ruleId);
   if (source === null) return recordRuleSource(root, input);
   const since = turnsSaidSince(source, input.turns);
-  if (since.length === 0) return;
+  if (since.length === 0) return keepCheckAlone(root, source, input.check);
   const addressees = await teamAgentNames(root);
   const wordsOf = ({ turn }: RuleSourceTurn): string => {
     if (input.quotes.length === 0) return turn;
@@ -96,10 +117,12 @@ export async function keepRestatedOwnerWords(
     ...source,
     messages: [...earlier.messages, ...messages],
     ownerWords: [...earlier.ownerWords, ...words],
+    checks: withRuleCheck(source.checks, input.check),
   });
   const whole = kept(since.map(wordsOf));
   // A record past the read bound reads as no source at all. The time is what later words win by,
   // so it is kept without the words, and a correction from the earlier ones is still refused.
-  const fits = Buffer.byteLength(`${JSON.stringify(whole)}\n`) <= MAXIMUM_PRIVATE_RECORD_BYTES;
+  // What the checks compared goes first, before any of the owner's words.
+  const fits = fitsPrivateRecord(withinRecordBound(whole));
   await writeRuleSource(root, fits ? whole : kept(since.map(() => "")));
 }

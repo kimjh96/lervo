@@ -24,6 +24,8 @@
    so the conversation's box stays the same while a failure arrives or leaves; only the card takes a
    click. */
 .failure {
+  /* It hangs from the pane's top, so its glass scales from its top edge (ADE motion, principle 13). */
+  --overlay-origin: top center;
   z-index: var(--stack-dock);
   align-self: start;
   margin-block-start: var(--space-12);
