@@ -55,6 +55,9 @@ function withSourceLock<T>(root: string, update: () => Promise<T>): Promise<T> {
  * and gives the one to keep, or null to write nothing. Intakes, the resident, and background capture
  * run in different processes, so the read and the write are one step under one lock: a change made
  * from an older read would put back what another writer replaced. It must not call another writer.
+ *
+ * A source past the read bound reads as none, and the next statement of the rule would replace the
+ * owner's words. So a change that does not fit beside them is not made, and the source stays.
  */
 export async function updateRuleSource(
   root: string,
@@ -63,34 +66,33 @@ export async function updateRuleSource(
 ): Promise<void> {
   if (!RULE_ID.test(ruleId)) return;
   await withSourceLock(root, async () => {
-    const next = change(await readRuleSource(root, ruleId));
-    if (next === null) return;
-    // Bounded here, so a source with its checks always reads back.
-    await writePrivate(root, RULE_SOURCE_ROOT, `${ruleId}.json`, withinRecordBound(next));
+    const current = await readRuleSource(root, ruleId);
+    const changed = change(current);
+    if (changed === null) return;
+    const next = withinRecordBound(changed);
+    if (current !== null && !fitsPrivateRecord(next)) return;
+    await writePrivate(root, RULE_SOURCE_ROOT, `${ruleId}.json`, next);
   });
 }
 
-/**
- * The source with only how the check judged the rule: it already holds these words, or newer ones. A
- * source whose words leave no room for a check stays as it is, because one past the bound reads as
- * no source at all.
- */
-export function withCheckAlone(source: RuleSource, check: RuleSourceCheck): RuleSource | null {
-  const judged = { ...source, checks: withRuleCheck(source.checks, check) };
-  return fitsPrivateRecord(withinRecordBound(judged)) ? judged : null;
+/** The source with only how the check judged the rule: it already holds these words, or newer ones. */
+export function withCheckAlone(source: RuleSource, check: RuleSourceCheck): RuleSource {
+  return { ...source, checks: withRuleCheck(source.checks, check) };
 }
 
 /**
  * Keeps the source of a rule whose text was just stored. The rule can come in force and be stated
  * again before this runs. The rule ID names the text, so a source already here is one of the same
- * text: words said later stay the newest, and a check of the same words stays beside this one.
+ * text: words said later stay the newest, and a check of the same words stays beside this one. Words
+ * of no known time are not known to be later, so they replace none whose time is known.
  */
 function keepRegistered(root: string, record: RuleSource, check: RuleSourceCheck): Promise<void> {
   return updateRuleSource(root, record.ruleId, (current) => {
     const known = current === null ? null : newestSaidAt(current.messages);
     const said = newestSaidAt(record.messages);
-    if (current === null || known === null || said === null || known < said) return record;
+    if (current === null) return record;
     if (known === said) return { ...record, checks: withRuleCheck(current.checks, check) };
+    if (known === null || (said !== null && known < said)) return record;
     const sections = current.citedSections ?? record.citedSections;
     return withCheckAlone(
       { ...current, ...(sections === undefined ? {} : { citedSections: sections }) },

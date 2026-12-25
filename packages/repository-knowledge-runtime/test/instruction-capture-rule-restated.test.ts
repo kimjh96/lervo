@@ -154,6 +154,31 @@ describe("a rule the owner states again while it is in force", () => {
     expect(await source()).toEqual(full);
   });
 
+  it.each([
+    [
+      "a section that no longer agrees",
+      (full: RuleSource) => {
+        const diverged = { contentHash: "sha256:two", at: THIRD, reasonIds: ["contradicts"] };
+        return writeRuleSourceCitations(root, full, [{ ...section, diverged }]);
+      },
+    ],
+    [
+      "a judgment that failed",
+      (full: RuleSource) => writeRuleSourceCitations(root, full, [section], { failedAt: THIRD }),
+    ],
+  ])("keeps the owner's words when they leave no room for %s", async (_name, judge) => {
+    await first();
+    const { checks: _checks, ...stored } = await source();
+    const bytes = (words: string): number =>
+      Buffer.byteLength(`${JSON.stringify({ ...stored, ownerWords: [words] })}\n`);
+    const full = { ...stored, ownerWords: ["x".repeat(MAXIMUM_PRIVATE_RECORD_BYTES - bytes(""))] };
+    await updateRuleSource(root, ruleId, () => full);
+    await judge(full);
+    expect(await source()).toEqual(full);
+    await again([said("Once more.", SECOND)]);
+    expect((await source()).ownerWords[0]).toBe(full.ownerWords[0]);
+  });
+
   it("dates words of no known time by the statement since", async () => {
     await first(null);
     expect(newestSaidAt((await source()).messages)).toBeNull();
@@ -249,6 +274,21 @@ describe("two writers of one rule source at once", () => {
     const after = await source();
     expect(after).toMatchObject({ ownerWords: ["Once more."], citedSections: [section] });
     expect(after.checks).toEqual(expect.arrayContaining(both));
+  });
+
+  it("keeps words of a known time when a registration of no known time comes after them", async () => {
+    await first();
+    await newer();
+    const before = await source();
+    await first(null);
+    expect(await source()).toEqual({ ...before, checks: expect.arrayContaining(both) });
+    expect(await rulesSaidLater(root, [ruleId], FIRST)).toEqual([ruleId]);
+  });
+
+  it("keeps the checks of both when neither time is known", async () => {
+    await again([said("Review it. Every change gets a review.", null, "first")]);
+    await first(null);
+    expect((await source()).checks).toEqual(expect.arrayContaining(both));
   });
 
   it("keeps later words written before a corrected rule's source", async () => {
