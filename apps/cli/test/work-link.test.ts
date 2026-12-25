@@ -1030,6 +1030,72 @@ describe("turns the core starts by itself (ADR-0700)", () => {
     expect(did).toEqual(["cutOff noel", `began noel ${CALL}`, "ended noel normal - done"]);
   });
 
+  describe("told that no core read a turn's end (pli_aac69cff)", () => {
+    // The output that held the end was lost, so the turn this core gave has no end it can hear of.
+    // It counted as running until the session's process ended, and the next work waited for that.
+    const toNoel: RoomDelivery = { ...turn(2), agentId: "agt_noel", sessionId: "noel" };
+
+    it("judges the turn it gave once, as cut off, and gives the next work to the same session", async () => {
+      const { made, did } = link({
+        dueOf: (runs, judging) => (runs("noel") || judging("noel") ? [] : [toNoel]),
+      });
+      const sent: RoomDelivery[][] = [];
+      made.sent("noel", CALL, false);
+      made.watch((turns) => sent.push([...turns]), { running: ["noel"], unknown: [] });
+      await made.output("noel", [said("half")], [], null);
+      await made.settled();
+      expect(sent).toEqual([]);
+      await made.endedUnread("noel");
+      await made.settled();
+      expect(made.runs("noel")).toBe(false);
+      expect(sent).toEqual([[toNoel]]);
+      await made.endedUnread("noel");
+      made.exited("noel");
+      await made.settled();
+      expect(did).toEqual([`began noel ${CALL}`, "cutOff noel", "ended noel cut_off half done"]);
+    });
+
+    it("judges a turn it was only told of, since no other core did", async () => {
+      const { made, did } = link();
+      made.watch(() => undefined, { running: ["noel"], unknown: [] });
+      await made.endedUnread("noel");
+      made.exited("noel");
+      await made.settled();
+      expect(did).toEqual(["cutOff noel", "ended noel cut_off - done"]);
+    });
+
+    it("judges nothing when it read the end itself and only its answer was lost", async () => {
+      const { made, end, did } = link();
+      made.sent("noel", CALL, false);
+      await end("noel", [{ kind: "normal" }], [finished]);
+      await made.endedUnread("noel");
+      await made.endedUnread("nobody");
+      await made.settled();
+      expect(did).toEqual([`began noel ${CALL}`, "ended noel normal - done"]);
+    });
+
+    it("says nothing of the turn the owner stopped, and judges what was given after the stop", async () => {
+      const stopped = link();
+      stopped.made.sent("noel", CALL, false);
+      await stopped.made.stop("noel");
+      await stopped.made.endedUnread("noel");
+      await stopped.made.settled();
+      expect(stopped.made.runs("noel")).toBe(false);
+      expect(stopped.did).toEqual([`began noel ${CALL}`, "stopped"]);
+
+      const written = link();
+      written.made.sent("noel", CALL, false);
+      await written.made.stop("noel");
+      written.made.sent("noel", undefined, true);
+      await written.made.endedUnread("noel");
+      await written.made.settled();
+      expect(written.made.runs("noel")).toBe(false);
+      expect(written.did.filter((line) => line.startsWith("ended"))).toEqual([
+        "ended noel cut_off - done",
+      ]);
+    });
+  });
+
   it("sends them through the answer to a session only while no app asked", async () => {
     const { made, end } = link({ due: [turn(1)] });
     expect(await end("juno", [{ kind: "normal" }], [finished])).toEqual([turn(1)]);

@@ -90,6 +90,7 @@ async function serve(
     },
     exited: (sessionId: string) => did.push(`exited ${sessionId}`),
     endedElsewhere: async (sessionId: string) => void did.push(`ended elsewhere ${sessionId}`),
+    endedUnread: async (sessionId: string) => void did.push(`ended unread ${sessionId}`),
     unwatch: () => void did.push("unwatch"),
     reported: async ({ deliveryId, outcome }: { deliveryId: string; outcome: string }) =>
       Boolean(did.push(`reported ${deliveryId} ${outcome}`)),
@@ -307,6 +308,15 @@ describe("the core link and work records (ADR-0700)", () => {
   it("passes on a turn that ended on the core it replaced, and answers once it is passed on (pli_18bc49f9)", async () => {
     const { did, written } = await serve([{ kind: "turns.ended", sessionId: "s1" }]);
     expect(did).toEqual(["ended elsewhere s1"]);
+    expect(written.find(({ id }) => id === 2)).toEqual({ kind: "core.result", id: 2, result: {} });
+  });
+
+  it("passes on that no core read a turn's end, apart from one a core judged (pli_aac69cff)", async () => {
+    const { did, written } = await serve([
+      { kind: "turns.ended", sessionId: "s1", unread: true },
+      { kind: "turns.ended", sessionId: "s2", unread: false },
+    ]);
+    expect(did).toEqual(["ended unread s1", "ended elsewhere s2"]);
     expect(written.find(({ id }) => id === 2)).toEqual({ kind: "core.result", id: 2, result: {} });
   });
 

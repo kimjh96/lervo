@@ -86,7 +86,18 @@ impl LinkDecoder {
     /// was lost with the turn's output (pli_c1577541), it hears of it only from here.
     pub(super) fn tell_turn_ended(&mut self) {
         if let Some(end) = self.ended.take() {
-            self.core.tell_turn_ended(&self.session_id, end);
+            self.telling = Some(self.core.tell_turn_ended(&self.session_id, end));
+        }
+    }
+
+    /// Resolves once the word of the last turn's end is queued for the process that sends turns,
+    /// or is known to go to nobody. What starts the next turn waits for it: a process that heard
+    /// of the next turn first would take the end for that one's (pli_aac69cff).
+    pub(super) async fn turn_end_told(&mut self) {
+        if let Some(telling) = &mut self.telling {
+            // It ends by being dropped, so there is nothing to read from it.
+            let _ = telling.await;
+            self.telling = None;
         }
     }
 }

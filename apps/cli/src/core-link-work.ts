@@ -205,9 +205,13 @@ export class CoreLinkWork {
     return {};
   }
 
-  /** A turn of the session ended on the core this one replaced; answered once it is passed on. */
-  async turnEnded(sessionId: string): Promise<object> {
-    await this.link?.endedElsewhere(sessionId);
+  /**
+   * A turn of the session ended on the core this one replaced, or, `unread`, where no core read its
+   * end; answered once it is passed on.
+   */
+  async turnEnded(sessionId: string, unread: boolean): Promise<object> {
+    if (unread) await this.link?.endedUnread(sessionId);
+    else await this.link?.endedElsewhere(sessionId);
     return {};
   }
 

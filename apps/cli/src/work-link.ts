@@ -315,10 +315,7 @@ export class WorkLink {
 
   private ended(sessionId: string, session: Session, end: End): Promise<readonly RoomDelivery[]> {
     const ended = { end, ...takeTurnWords(session.turn), background: session.tasks > 0 };
-    if (end.kind !== "cut_off")
-      void this.inOrder("turn_end", () => this.messages.turnEnded(sessionId)).catch(
-        () => undefined,
-      );
+    void this.inOrder("turn_end", () => this.messages.turnEnded(sessionId)).catch(() => undefined);
     // The stopped turn says nothing more, but what waited for its last words may start now.
     return session.ended(ended)
       ? this.judged(sessionId, ended)
@@ -498,6 +495,21 @@ export class WorkLink {
     if (session?.endedElsewhere() !== true) return;
     takeTurnWords(session.turn);
     await this.look();
+  }
+
+  /**
+   * The app says that no turn of the session runs, and that no core read the end: the output that
+   * may have held it was lost (`turns.ended` with `unread`, pli_aac69cff). Its process lives, so the
+   * session stays, and what still counts as running here is judged once, as cut off. A session that
+   * no longer counts as running had its end judged already, and only the answer was lost.
+   */
+  async endedUnread(sessionId: string): Promise<void> {
+    const session = this.sessions.get(sessionId);
+    if (session === undefined) return;
+    const ending: Promise<unknown>[] = [];
+    // The end of a turn the owner stopped leaves what was given after the stop, whose end is lost too.
+    while (session.running) ending.push(this.ended(sessionId, session, { kind: "cut_off" }));
+    await Promise.all(ending);
   }
 
   /** The app asks for the turns the core starts by itself. */

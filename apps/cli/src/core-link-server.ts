@@ -137,7 +137,9 @@ export class CoreLinkServer {
         this.respond(request.id, () => this.work.stopped(request.sessionId as string));
         return;
       case "turns.ended":
-        this.respond(request.id, () => this.work.turnEnded(request.sessionId as string));
+        this.respond(request.id, () =>
+          this.work.turnEnded(request.sessionId as string, request.unread === true),
+        );
         return;
       case "turns.unwatch":
         this.respond(request.id, async () => this.work.unwatch());
