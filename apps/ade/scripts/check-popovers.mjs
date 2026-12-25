@@ -22,6 +22,7 @@ import { join } from "node:path";
 
 import { assertGlass } from "./glass-on-page.mjs";
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
+import { watchTimers } from "./page-settle.mjs";
 
 /** How far, in px, a surface that stays may stand from where it opened: rounding only. */
 const STILL_PX = 0.5;
@@ -278,6 +279,7 @@ async function main() {
     const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
+    await watchTimers(page);
     await checkGlass(page, server);
     await checkEscape(page, server);
     for (const each of CASES) {

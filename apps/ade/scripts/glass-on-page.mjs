@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 
 import { REPOSITORY_ROOT } from "./interface-sources.mjs";
+import { settle } from "./page-settle.mjs";
 import { GLASS_KINDS } from "./shared-glass.mjs";
 import { readTokensSync } from "./token-file.mjs";
 
@@ -95,8 +96,12 @@ const lengthenedByGlass = (page) =>
  * each surface, and that each has no fill of its own, blurs what lies behind it, takes it from the blur's reach past every
  * side, is cut back to the surface's own shape, is capped, and stands on its depth's shadow. The
  * reach lengthens nothing that scrolls.
+ *
+ * Glass comes by its blur, so the page settles first (`watchTimers` before it opens): read 400 ms
+ * after a press on a loaded runner, a menu still coming in blurred by 3.9 of its 12 px.
  */
 export async function assertGlass(page, scene, kinds) {
+  await settle(page);
   const surfaces = await glassOf(page);
   assert.deepEqual(
     surfaces.map(({ kind }) => kind).sort(),
