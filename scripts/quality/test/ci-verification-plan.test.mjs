@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { adeVerdictInputs, adeVerificationRequired } from "../lib/ci-ade-scope.mjs";
 import { classifyCiChanges } from "../lib/ci-change-classification.mjs";
 import { aggregateCiVerification } from "../lib/ci-verification-result.mjs";
 import { createCiVerificationPlan } from "../lib/ci-verification-plan.mjs";
@@ -203,6 +204,7 @@ describe("CI admission", () => {
       coverage: "documentation_only",
       baseRevision: tested,
       changedPathCount: 1,
+      ade: "false",
     });
   });
 });
@@ -410,6 +412,9 @@ describe("aggregate verification", () => {
     tests: "success",
     distribution: "success",
     distributionRequired: true,
+    ade: "skipped",
+    adeBrowser: "skipped",
+    adeRequired: false,
   };
   it("requires every required job and treats cancellation or unknown as failure", () => {
     expect(aggregateCiVerification(complete)).toBe("passed");
@@ -417,6 +422,96 @@ describe("aggregate verification", () => {
       for (const result of ["failure", "cancelled", "skipped", "unknown"])
         expect(aggregateCiVerification({ ...complete, [job]: result })).toBe("failed");
     expect(aggregateCiVerification({ ...complete, coverage: undefined })).toBe("failed");
+  });
+  it("carries the ADE jobs' verdict whenever the plan asks for them (ADR-0800)", () => {
+    const ade = { ...complete, ade: "success", adeBrowser: "success", adeRequired: true };
+    expect(aggregateCiVerification(ade)).toBe("passed");
+    for (const job of ["ade", "adeBrowser"])
+      for (const result of ["failure", "cancelled", "skipped", undefined]) {
+        expect(aggregateCiVerification({ ...ade, [job]: result })).toBe("failed");
+        // A job the plan did not ask for that still ran is no ADE verdict either.
+        if (result !== "skipped")
+          expect(aggregateCiVerification({ ...complete, [job]: result ?? "success" })).toBe(
+            "failed",
+          );
+      }
+    // A plan that names no ADE decision cannot pass.
+    for (const adeRequired of [undefined, "true"])
+      expect(aggregateCiVerification({ ...ade, adeRequired })).toBe("failed");
+  });
+  it("asks for the ADE jobs when a change reaches the ADE, a root input, or the workflow", () => {
+    const required = (eventName, paths) => adeVerificationRequired({ eventName, paths });
+    for (const path of [
+      "apps/ade/scripts/check-motion.mjs",
+      "apps/ade/src/features/x.tsx",
+      ".changes/ade/relint_x.yaml",
+      "packages/session-host-contract/src/x.ts",
+      "packages/design-tokens/tokens.json",
+      "packages/ui/src/Sheet/Sheet.tsx",
+      "packages/catalog/src/Catalog.tsx",
+      // The "ADE checks" job runs the ADE release checker, which imports the release modules.
+      "scripts/release/commands/check-ade-release.mjs",
+      "scripts/release/lib/release-intent.mjs",
+      // The ADE tests check the code against the motion table, and the build runs the marker.
+      "docs/specifications/execution/product-surfaces/ade-motion.md",
+      "scripts/distribution/mark-build-output.mjs",
+      ".github/workflows/code-quality.yml",
+      "pnpm-lock.yaml",
+      "package.json",
+    ])
+      expect(required("pull_request", ["docs/x.md", path]), path).toBe(true);
+    for (const path of [
+      "packages/core/src/x.ts",
+      "docs/specifications/execution/terminal-hooks.md",
+      "scripts/distribution/check-built-cli.mjs",
+      "README.md",
+      ".changes/relint_x.yaml",
+      ".github/workflows/release.yml",
+      "scripts/release/commands/create-release-intent.mjs",
+      "scripts/release/lib/nested/x.mjs",
+    ])
+      expect(required("push", [path]), path).toBe(false);
+    expect(required("pull_request", null)).toBe(true);
+    for (const eventName of ["workflow_dispatch", "schedule"])
+      expect(required(eventName, ["docs/x.md"])).toBe(true);
+  });
+  it("fails a run of the definition before ADR-0800 whose change reaches the ADE", () => {
+    const verdict = (outputs, jobs = {}) => {
+      const { legacy, ...inputs } = adeVerdictInputs({ plan: { outputs }, ...jobs });
+      return {
+        legacy: legacy === true,
+        status: aggregateCiVerification({ ...complete, ...inputs }),
+      };
+    };
+    const affected = (units) => ({ testSelection: "affected", testUnits: JSON.stringify(units) });
+    // A hold reruns a run with the workflow it started with: no ADE job and no `ade` output.
+    for (const outputs of [
+      { testSelection: "none", testUnits: "[]" },
+      affected(["packages/core", "scripts/release"]),
+    ])
+      expect(verdict(outputs), JSON.stringify(outputs)).toEqual({
+        legacy: false,
+        status: "passed",
+      });
+    for (const outputs of [
+      affected(["packages/core", "packages/ui"]),
+      affected(["apps/ade"]),
+      { testSelection: "full", testUnits: "[]" },
+      { testSelection: "affected", testUnits: "not json" },
+      { testSelection: "affected", testUnits: '{"apps/ade":1}' },
+      {},
+    ])
+      expect(verdict(outputs), JSON.stringify(outputs)).toEqual({ legacy: true, status: "failed" });
+    // The current definition is judged by its own output and jobs, never by the units.
+    const docsOnly = { testSelection: "none", testUnits: "[]" };
+    expect(verdict({ ...docsOnly, ade: "" }).status).toBe("failed");
+    expect(verdict(docsOnly, { ade: { result: "skipped" } }).status).toBe("failed");
+    expect(
+      verdict(
+        { ...docsOnly, ade: "true" },
+        { ade: { result: "success" }, "ade-browser": { result: "success" } },
+      ),
+    ).toEqual({ legacy: false, status: "passed" });
   });
   it("names a run the gate cancelled superseded, never passed or failed (ADR-0741)", () => {
     expect(aggregateCiVerification({ ...complete, superseded: true })).toBe("superseded");
