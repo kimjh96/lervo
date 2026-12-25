@@ -60,14 +60,14 @@ async function opened(page) {
 }
 
 /**
- * Asserts the list left the page, and that its style gave it the overlay glass's rise when it
- * showed and the glass's sink when its closing was marked, as every menu's does: a list with only
+ * Asserts the list left the page, and that its style gave it the overlay's rise when it
+ * showed and its sink when its closing was marked, as every menu's does: a list with only
  * the menu's style takes no closing motion, and its closing never ends on its own.
  */
 async function closed(page, how) {
   await goneOnceSettled(page, LIST, how);
   const names = await listAnimations(page);
-  for (const motion of ["lervo-glass-open", "lervo-glass-close"])
+  for (const motion of ["lervo-lift-open", "lervo-lift-close"])
     assert.ok(names.includes(motion), `no ${motion} around ${how}: ${JSON.stringify(names)}`);
 }
 

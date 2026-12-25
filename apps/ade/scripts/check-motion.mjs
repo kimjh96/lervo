@@ -20,6 +20,7 @@ import {
   sharedKeyframes,
 } from "./motion-shared-keyframes.mjs";
 import { classesOf, splitOutside, subjectOf } from "./selectors.mjs";
+import { glassWearers } from "./shared-glass.mjs";
 import { readSheet } from "./stylesheet-read.mjs";
 
 const MOVING = new Set([
@@ -42,14 +43,25 @@ const KEYFRAMED = new Set(["opacity", "transform", "background-position", "backd
 // A glass surface that closes leaves by its tint, its blur's radius, and its shadow, never by its own
 // opacity (ADE motion, principle 13): a keyframe that animates the blur may also animate these.
 const GLASS_CLOSING = new Set(["background-color", "box-shadow"]);
-// A floating card's glass is a layer under what it holds, so the card moves its shadow apart from the
-// blur, by these two shared keyframes alone (ADE motion, principle 13).
-const CARD_LIFT = new Set(["lervo-card-open", "lervo-card-close"]);
+// A floating surface's glass is a layer under what it holds, with a cap over it, so the surface moves
+// its shadow, and the cap its tint, apart from the blur, by these shared keyframes alone (ADE motion,
+// principle 13).
+const APART = new Map([
+  ["lervo-lift-open", "box-shadow"],
+  ["lervo-lift-close", "box-shadow"],
+  ["lervo-cap-open", "background-color"],
+  ["lervo-cap-close", "background-color"],
+]);
 /** Each closing of glass with the opening that plays it backwards. */
 const GLASS_PAIRS = [
   ["lervo-glass-close", "lervo-glass-open"],
-  ["lervo-card-close", "lervo-card-open"],
-  ["lervo-card-glass-close", "lervo-card-glass-open"],
+  ["lervo-lift-close", "lervo-lift-open"],
+  ["lervo-cap-close", "lervo-cap-open"],
+];
+/** What moves a floating surface's glass, the surface it lies in, and its cap, always together. */
+const GLASS_PARTS = [
+  ["lervo-glass-open", "lervo-lift-open", "lervo-cap-open"],
+  ["lervo-glass-close", "lervo-lift-close", "lervo-cap-close"],
 ];
 // The stylesheets that may key a blur: the shared glass keyframes and the one overlay motion, so the
 // sheet, the image viewer, and a menu never again open by copies that drift apart (pli_003f024e).
@@ -87,8 +99,8 @@ const CLOSING = /\[(?:(?:[\w-]+|\*)?\|)?data-(?:closing|leaving)(?:[~|^$*]?=[^\]
  * in one place leaves over `enter`, on the new content's clock (rule 3), as the launch mark does
  * under the frame.
  */
-const ARRIVALS = /\blervo-(?:appear|arrive|glass-open|card-open|card-glass-open)\b/u;
-const LEAVINGS = /\blervo-(?:leave|glass-close|card-close|card-glass-close)\b/u;
+const ARRIVALS = /\blervo-(?:appear|arrive|glass-open|lift-open|cap-open)\b/u;
+const LEAVINGS = /\blervo-(?:leave|glass-close|lift-close|cap-close)\b/u;
 
 function fadeViolations(property, value, file) {
   if (property !== "animation") return [];
@@ -183,13 +195,14 @@ function animationOf(body) {
  * An element with a backdrop blur never fades in (ADE craft rules, 14): WebKit draws no backdrop
  * blur on an element whose opacity animates, so its glass would show unblurred and then snap. It
  * opens by its glass instead, its tint, its blur's radius, and its shadow rising from nothing
- * (`lervo-glass-open`), and fades its content.
+ * (`lervo-glass-open`), and fades its content. An element that wears the shared glass (`worn`) has
+ * its blur in that glass's stylesheet, not here, and fades it all the same.
  */
-function blurFadeViolations(source, file, movers) {
+function blurFadeViolations(source, file, movers, worn) {
   const fadeIns = fadeInKeyframes(source, movers);
   const violations = [];
   for (const [, selector, body] of source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu)) {
-    if (!BLURS.test(body)) continue;
+    if (!BLURS.test(body) && !subjectClasses(selector).some((name) => worn.has(name))) continue;
     const names = animationOf(body)?.match(/[\w-]+/gu) ?? [];
     if (names.some((name) => fadeIns.has(name)))
       violations.push(`${file}: ${selector.trim()} fades in an element with a backdrop blur`);
@@ -215,8 +228,8 @@ function fadeOutKeyframes(source, movers) {
  * `lervo-glass-close` instead, while what it holds fades. On 2026-12-04 menus and sheets still sank
  * by their opacity.
  */
-function glassClosingViolations(source, file, movers) {
-  const glass = new Set();
+function glassClosingViolations(source, file, movers, worn) {
+  const glass = new Set(worn);
   for (const [, selector, body] of source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu))
     if (BLURS.test(body)) for (const name of subjectClasses(selector)) glass.add(name);
   const fadeOuts = fadeOutKeyframes(source, movers);
@@ -267,6 +280,15 @@ function glassOpeningViolations(source, file) {
   for (const [closing, opening] of GLASS_PAIRS)
     if (names.has(closing) && !names.has(opening))
       violations.push(`${file}: glass closes by ${closing} but never opens by ${opening}`);
+  // Glass that is a layer moves apart from its surface and its cap, so the three move together.
+  const layered = [...source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu)]
+    .filter(([, selector]) => /::before/u.test(selector))
+    .map(([, , body]) => animationOf(body) ?? "");
+  for (const [glass, ...others] of GLASS_PARTS)
+    if (layered.some((animation) => new RegExp(`\\b${glass}\\b`, "u").test(animation)))
+      for (const other of others)
+        if (!names.has(other))
+          violations.push(`${file}: ${glass} moves without ${other}, so the surface comes apart`);
   const surfaces = glassSurfaces(source);
   for (const [, selector, body] of source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu)) {
     const animation = animationOf(body);
@@ -281,8 +303,39 @@ function glassOpeningViolations(source, file) {
   return violations;
 }
 
-/** The violations in one stylesheet's text; `parts` are the numbers an opacity is made of. */
-export function motionViolations(css, file, parts = new Set()) {
+/** The motion each part of a surface that wears the shared glass opens by. */
+const OPENS_BY = [
+  [/::before$/u, "lervo-glass-open"],
+  [/::after$/u, "lervo-cap-open"],
+  [/(?:)/u, "lervo-lift-open"],
+];
+
+/**
+ * A surface that wears the shared glass opens each part by its own motion: the surface by its lift,
+ * its glass by its glass, and its cap by its cap. A blur keyed on the surface itself would blur only
+ * what lies inside it.
+ */
+function wornOpeningViolations(source, file, worn) {
+  const violations = [];
+  for (const [, selector, body] of source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu)) {
+    const animation = animationOf(body);
+    if (animation === undefined || animation === "none") continue;
+    for (const part of splitOutside(selector, /,/u)) {
+      if (CLOSING.test(part) || !classesOf(subjectOf(part)).some((name) => worn.has(name)))
+        continue;
+      const [, opening] = OPENS_BY.find(([layer]) => layer.test(part));
+      if (!new RegExp(`\\b${opening}\\b`, "u").test(animation))
+        violations.push(`${file}: ${part} opens floating glass by something other than ${opening}`);
+    }
+  }
+  return violations;
+}
+
+/**
+ * The violations in one stylesheet's text; `parts` are the numbers an opacity is made of, and `worn`
+ * the classes it gives an element that wears the shared glass (`glassWearers`).
+ */
+export function motionViolations(css, file, parts = new Set(), worn = new Set()) {
   const { source, unread } = readSheet(css);
   const violations = unread.map((reason) => `${file}: cannot read the stylesheet: ${reason}`);
   for (const match of source.matchAll(
@@ -318,13 +371,14 @@ export function motionViolations(css, file, parts = new Set()) {
       const animated = declaration[1];
       if (KEYFRAMED.has(animated) || parts.has(animated)) continue;
       if (glass && GLASS_CLOSING.has(animated)) continue;
-      if (file === SHARED_MOTION && CARD_LIFT.has(name) && animated === "box-shadow") continue;
+      if (file === SHARED_MOTION && APART.get(name) === animated) continue;
       violations.push(`${file}: @keyframes ${name} animates ${animated}`);
     }
   }
   const movers = opacityMovers(source, parts);
-  violations.push(...blurFadeViolations(source, file, movers));
-  violations.push(...glassClosingViolations(source, file, movers));
+  violations.push(...blurFadeViolations(source, file, movers, worn));
+  violations.push(...glassClosingViolations(source, file, movers, worn));
+  violations.push(...wornOpeningViolations(source, file, worn));
   violations.push(...glassOpeningViolations(source, file));
   return violations;
 }
@@ -366,15 +420,16 @@ export async function checkMotion(root) {
   for await (const path of interfaceFiles(root, /\.css$/u))
     css.set(path, await readFile(path, "utf8"));
   const parts = opacityParts([...css.values()]);
+  const { sources, sourceOf } = await interfaceModules(root);
+  const wearers = glassWearers(root, sources, sourceOf);
   const shared = sharedKeyframes(css.get(join(root, SHARED_MOTION)) ?? "");
   for (const [path, source] of css)
     violations.push(
-      ...motionViolations(source, relative(root, path), parts),
+      ...motionViolations(source, relative(root, path), parts, wearers.get(path)),
       ...mainThreadOpacityViolations(source, relative(root, path), parts),
       ...unlayeredBreathViolations(source, relative(root, path)),
       ...sharedKeyframeCopies(source, relative(root, path), shared),
     );
-  const { sources, sourceOf } = await interfaceModules(root);
   for (const [path, source] of sources)
     if (path.endsWith(".tsx"))
       violations.push(

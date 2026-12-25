@@ -104,6 +104,12 @@
   color: var(--color-text-secondary);
 }
 
+/* Held down, the row takes another step, over which even those words fell to 3.60:1 on the cap. */
+.item:active .shortcut,
+.item:active .detail {
+  color: var(--color-text-primary);
+}
+
 .shortcut {
   flex: none;
   color: var(--color-text-tertiary);

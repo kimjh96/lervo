@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f0b3a3d580a3dfc2398dc8c8"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Text behind a menu, a list, a window, a card, or the button that jumps to the latest message no longer smears into its edge, and a bright picture behind any of them no longer washes out its words. A menu row's faint words stay readable while the row is pressed."
