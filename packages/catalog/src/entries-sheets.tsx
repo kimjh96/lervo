@@ -1,14 +1,7 @@
 // The catalog's entries for the small windows that hold a short form over Lervo, the fields they
 // hold, and the one overlay motion they share with the image viewer and the menu.
 import { useState } from "react";
-import {
-  ChooserField,
-  EditableName,
-  FolderIcon,
-  NameField,
-  SelectField,
-  TextField,
-} from "@lervo/ui";
+import { ChooserField, EditableName, FolderIcon, SelectField, TextField } from "@lervo/ui";
 
 import styles from "./Catalog.module.css";
 import type { Entry } from "./entries";
