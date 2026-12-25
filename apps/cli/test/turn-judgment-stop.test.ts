@@ -124,7 +124,7 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
 
   it("records a session no Lervo agent runs with no conversation", async () => {
     const { root, ports, input } = await setUp({ lines: [assistant("m1", "Now the diffs.")] });
-    await turnJudgmentAtStop(input, { ...ports, agent: async () => null });
+    await turnJudgmentAtStop(input, { ...ports, agent: async () => ({ status: "none" }) });
     const [entry] = await record(root);
     expect(entry).toMatchObject({
       agentId: null,

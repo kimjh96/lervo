@@ -32,6 +32,7 @@ import { ownerRuleRepeatedItems, ownerRuleRepeatedStep } from "./owner-rule-repe
 import { ownerRuleViolatedItems } from "./owner-rule-violated-attention.js";
 import { settledReads } from "./settled-reads.js";
 import { countedOnlyRuleIds } from "./turn-judgment-rules.js";
+import { subjectName } from "./turn-subject-words.js";
 
 export type OwnerRuleTurnAttentionItem =
   | OwnerRuleViolatedAttentionItemV1
@@ -284,8 +285,8 @@ export function ownerRuleTurnStep(item: OwnerRuleTurnAttentionItem) {
         waitingSince: null,
         recommendation:
           item.counted === true
-            ? `Keep owner rule ${item.ruleId} in the turns ahead; a break never holds a turn, and goes back at the session's next tool call`
-            : `Keep owner rule ${item.ruleId} in the turns ahead; the next violation is held at its Stop or goes back at the next tool call`,
+            ? `Keep ${subjectName(item.ruleId)} in the turns ahead; a break never holds a turn, and goes back at the session's next tool call`
+            : `Keep ${subjectName(item.ruleId)} in the turns ahead; the next violation is held at its Stop or goes back at the next tool call`,
         inspectCommand: `lervo knowledge rules violations${item.agentId === null ? "" : ` --agent ${item.agentId}`}`,
       }
     : {

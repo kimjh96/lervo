@@ -15,6 +15,7 @@ import { isStartFailedLine, StartFailedLine } from "./StartFailedLine";
 import { MessageFiles } from "./MessageFiles";
 import { MessageImages } from "./MessageImages";
 import { usePacedText } from "./paced";
+import { useGrownText } from "./window-rows";
 import styles from "./renderers.module.css";
 import { ToolLine } from "./ToolLine";
 import { UnknownNotice } from "./UnknownNotice";
@@ -251,7 +252,10 @@ const renderers: { [Kind in ConversationItem["kind"]]: Renderer<Kind> } = {
   peer_message: PeerMessage,
 };
 
-export function ConversationItemView({ item }: { item: ConversationItem }) {
+/** An item with its text as streamed so far. Only the row that grows reads what a frame adds. */
+export function ConversationItemView(props: { item: ConversationItem }) {
+  const grown = useGrownText(props.item.itemId);
+  const item = grown === undefined ? props.item : { ...props.item, text: grown };
   const Render = renderers[item.kind] as Renderer<typeof item.kind>;
   return <Render item={item as never} />;
 }

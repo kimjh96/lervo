@@ -1,5 +1,15 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
@@ -213,6 +223,32 @@ describe("bringing a worktree's claim handler to the host launcher", () => {
       code: "file_changing",
     });
     expect(await readFile(settingsOf(root), "utf8")).toBe(settingsText(count));
+  });
+
+  it("keeps settings only the user may read closed to everyone else", async () => {
+    const root = await repository();
+    const { launcher } = await trusted();
+    await writeClaimHandler(root, "claude", options);
+    await chmod(settingsOf(root), 0o600);
+    expect(await refreshClaimHandler(root, "claude", { launcher })).toEqual({ status: "written" });
+    expect((await lstat(settingsOf(root))).mode & 0o777).toBe(0o600);
+  });
+
+  it("brings back no settings file someone deletes meanwhile", async () => {
+    const root = await repository();
+    const { launcher } = await trusted();
+    await writeClaimHandler(root, "claude", options);
+    let deleted = false;
+    meanwhile.edit = async (path) => {
+      if (path !== settingsOf(root)) return;
+      deleted = true;
+      await rm(path);
+    };
+    expect(await refreshClaimHandler(root, "claude", { launcher })).toEqual({
+      status: "unchanged",
+    });
+    expect(deleted).toBe(true);
+    await expect(lstat(settingsOf(root))).rejects.toThrow("ENOENT");
   });
 
   it("leaves settings in a linked folder, which are someone else's file", async () => {

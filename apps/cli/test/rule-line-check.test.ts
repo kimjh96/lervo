@@ -3,14 +3,21 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
-import { sha256 } from "@lervo/repository-knowledge";
+import { agentInstructionSubject, sha256 } from "@lervo/repository-knowledge";
 import { readSendBackRecord, type OwnerRuleTurnAsk } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { checkRuleLine, type RuleLineCheckPorts } from "../src/rule-line-check.js";
 import { LINE_CHECK_BYTES, lineWordsSince } from "../src/rule-line-words.js";
 
-import { assistant, englishJudge, now, recordJudge, RULE } from "./turn-judgment-fixture.js";
+import {
+  assistant,
+  englishJudge,
+  now,
+  recordJudge,
+  RULE,
+  twoRuleJudge,
+} from "./turn-judgment-fixture.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -96,6 +103,7 @@ describe("a tool call's line check of owner rules (ADR-0854)", () => {
           return { judge: { provider: "claude", model: "haiku" }, ask: ask ?? englishJudge(calls) };
         },
         rules: async () => [RULE],
+        instructions: async () => [],
         agent: async () => ({
           status: "agent",
           agent: { agentId: "agt_noel", conversationId: "wsp_1" },
@@ -116,6 +124,41 @@ describe("a tool call's line check of owner rules (ADR-0854)", () => {
     reading: claudeKnowledge,
   });
   const session = { provider: "claude" as const, providerSessionId: "session-1" };
+
+  it("judges the agent's own instructions beside the rules, and nothing when they cannot be read (ADR-0852)", async () => {
+    const own = agentInstructionSubject({
+      agentId: "agt_noel",
+      displayName: "Noel",
+      instructionId: "ain_1",
+      kind: "habit",
+      text: "Answer in Korean.",
+    });
+    const { root, path } = await transcript([prompt("p1"), assistant("m1", "Now the diffs.")]);
+    const asked: unknown[] = [];
+    const fake = ports({
+      ask: twoRuleJudge(),
+      instructions: async (...from) => {
+        asked.push(from);
+        return [own];
+      },
+    });
+    expect(await checkRuleLine(input(root, path), fake.ports)).toBe("finished");
+    expect(asked).toEqual([[root, "agt_noel"]]);
+    const sent = (await readSendBackRecord(root, session))!.sendBacks;
+    expect(sent.map((item) => item.ruleId).sort()).toEqual([own.ruleId, RULE.ruleId].sort());
+
+    const unread = await transcript([prompt("p1"), assistant("m1", "Now the diffs.")]);
+    const none = ports({
+      instructions: async () => {
+        throw new Error("registry");
+      },
+    });
+    expect(await checkRuleLine(input(unread.root, unread.path), none.ports)).toBe("finished");
+    expect(none.opened).toEqual([]);
+    const left = await readSendBackRecord(unread.root, session);
+    expect(left).toMatchObject({ sendBacks: [], unchecked: { stretches: 1 } });
+    expect(left!.unchecked.bytes).toBeGreaterThan(0);
+  });
 
   it("records a break of any rule it judged, with the rule and the words, once", async () => {
     const { root, path } = await transcript([prompt("p1"), assistant("m1", "Now the diffs.")]);

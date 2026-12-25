@@ -5,9 +5,9 @@ import {
   rolePersona,
 } from "@lervo/agent-workforce";
 import { lervoAgentIds, loadConvergenceDelegation } from "@lervo/repository-knowledge-runtime";
+import { roleCatalog } from "@lervo/roles";
 
 import { CommandFailure } from "./command-error-output.js";
-import { roleCatalog } from "./role-catalog.js";
 
 /** How many agents one conversation may start with (Lervo ADE agents, "Participants"). */
 const MAXIMUM_PARTICIPANTS = 8;

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { RoomMembers } from "../src/features/conversation/model/room-members";
 import { useRoomStore } from "../src/features/conversation/model/room-store";
+import { settled } from "../src/features/conversation/model/window";
 import type { SessionHost } from "../src/ports";
 
 const SESSIONS = ["ses_arin", "ses_bora", "ses_cole"];
@@ -71,7 +72,8 @@ async function joined() {
 function shown(): (string | undefined)[] {
   const { members } = useRoomStore.getState();
   return SESSIONS.map((sessionId) => {
-    const item = members[sessionId]?.window.items[0];
+    const lane = members[sessionId];
+    const item = lane === undefined ? undefined : settled(lane.window).items[0];
     return item?.kind === "agent_message" ? item.text : undefined;
   });
 }
