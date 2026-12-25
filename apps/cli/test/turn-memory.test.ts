@@ -20,6 +20,7 @@ import {
   turnsWaitForMemoryItems,
 } from "../src/turns-held-for-memory.js";
 import { residentRoomPorts } from "../src/work-link-resident.js";
+import { callOf } from "../src/work-room-deliveries.js";
 import { WorkRoom, type WorkRoomPorts } from "../src/work-room.js";
 
 /** pli_e350d104: under critical memory pressure Lervo starts no new agent turn, and says so. */
@@ -54,6 +55,9 @@ class Host {
   failing = false;
   readonly kept: (TurnsHeldForMemory | null)[] = [];
   readonly told: string[] = [];
+  /** Repositories whose records do not read, and what an earlier core left. */
+  readonly unread = new Set<string>();
+  left: TurnsHeldForMemory | null = null;
   readonly unkept: unknown[] = [];
   readonly outcomes: string[] = [];
   readonly running = new Set<string>();
@@ -63,7 +67,10 @@ class Host {
   constructor(gated = true) {
     const ports: WorkRoomPorts = {
       roots: async () => [...this.ledgers.keys()],
-      ledger: async (root) => this.ledgers.get(root)!,
+      ledger: async (root) => {
+        if (this.unread.has(root)) throw new Error("the records do not read");
+        return this.ledgers.get(root)!;
+      },
       unreadable: () => undefined,
       move: async (root, decide) => {
         const move = decide(this.ledgers.get(root)!);
@@ -93,7 +100,8 @@ class Host {
           this.reads += 1;
           return this.level;
         },
-        waits: (sessionId) => this.told.push(sessionId),
+        waits: (sessionId, reason) => this.told.push(`${sessionId} ${reason}`),
+        left: async () => this.left,
         keep: async (held) => {
           if (this.failing) throw new Error("the disk is full");
           this.kept.push(held);
@@ -128,6 +136,13 @@ class Host {
     return itemId;
   }
 
+  /** The room of a delivery is in the repository whose records hold its work. */
+  private contextOf(deliveryId: string): RoomContext {
+    const { itemId } = callOf(deliveryId)!;
+    const [repositoryRoot] = [...this.ledgers].find(([, { records }]) => records.has(itemId))!;
+    return { ...context, repositoryRoot };
+  }
+
   /** One whole look: the agents called, and when the next look is due. */
   async look(): Promise<{ called: string[]; nextAt: string | null }> {
     const look = this.room.look();
@@ -138,7 +153,7 @@ class Host {
       if (part.over === null) continue;
       for (const { sessionId, deliveryId } of calls) {
         this.running.add(sessionId!);
-        await this.room.began(context, sessionId!, deliveryId);
+        await this.room.began(this.contextOf(deliveryId), sessionId!, deliveryId);
       }
       return { called: calls.map(({ agentId }) => agentId), nextAt: part.over.nextAt };
     }
@@ -154,18 +169,20 @@ describe("turns while the computer is short of memory", () => {
     expect(host.outcomes).toEqual(["memory", "memory"]);
     expect(host.kept.at(-1)).toMatchObject({
       level: "critical",
-      since: START,
       readAt: START,
       turns: [
-        { root: "/a", itemId: haru, agentId: "agt_haru", workspaceId: "wsp_room" },
-        { root: "/b", itemId: bora, agentId: "agt_bora", workspaceId: "wsp_room" },
+        { root: "/a", itemId: haru, agentId: "agt_haru", reason: "critical", since: START },
+        { root: "/b", itemId: bora, agentId: "agt_bora", reason: "critical", since: START },
       ],
     });
     host.ms += MEMORY_STEP_MS;
     expect((await host.look()).called).toEqual([]);
-    expect(host.kept.at(-1)).toMatchObject({ since: START, readAt: after(MEMORY_STEP_MS) });
+    expect(host.kept.at(-1)).toMatchObject({
+      readAt: after(MEMORY_STEP_MS),
+      turns: [{ since: START }, { since: START }],
+    });
     // The conversation is told once for each call, not at each look.
-    expect(host.told).toEqual(["session-haru", "session-bora"]);
+    expect(host.told).toEqual(["session-haru critical", "session-bora critical"]);
   });
 
   it("starts the turns that waited one after another, then as before", async () => {
@@ -215,6 +232,8 @@ describe("turns while the computer is short of memory", () => {
     host.assign("/a", "haru");
     host.assign("/a", "bora");
     expect((await host.look()).called).toHaveLength(1);
+    // Nothing was critical yet, so nothing says it was.
+    expect(host.told).toEqual(["session-bora level_unread"]);
     host.ms += MEMORY_STEP_MS;
     host.level = "critical";
     expect((await host.look()).called).toEqual([]);
@@ -223,6 +242,107 @@ describe("turns while the computer is short of memory", () => {
     expect((await host.look()).called).toEqual([]);
     host.ms += 60_000;
     expect((await host.look()).called).toEqual(["agt_bora"]);
+  });
+
+  it("lets a repository it cannot read keep no other waiting, and does not say its turns wait", async () => {
+    const host = new Host();
+    host.assign("/a", "haru");
+    await host.look();
+    host.unread.add("/a");
+    host.level = "normal";
+    for (const name of NAMES) host.assign("/b", name);
+    host.ms += MEMORY_STEP_MS;
+    // One step may pass for a turn that is not found again; then all start, none after another.
+    expect(await host.look()).toEqual({ called: [], nextAt: after(2 * MEMORY_STEP_MS) });
+    expect(host.kept.at(-1)!.turns.map(({ root, reason }) => `${root} ${reason}`)).toEqual([
+      "/b behind_others",
+      "/b behind_others",
+      "/b behind_others",
+    ]);
+    host.ms += MEMORY_STEP_MS;
+    expect((await host.look()).called).toHaveLength(3);
+    expect(host.kept.at(-1)).toBeNull();
+    // It is looked for again for a while, and not for ever.
+    host.ms += 5 * 60_000;
+    expect((await host.look()).nextAt).not.toBeNull();
+    host.ms += 5 * 60_000;
+    expect((await host.look()).nextAt).toBeNull();
+    host.running.clear();
+    host.unread.clear();
+    expect((await host.look()).called).toEqual(["agt_haru"]);
+  });
+
+  it("starts the turn that waits longest before calls that came later", async () => {
+    const host = new Host();
+    host.assign("/b", "bora");
+    await host.look();
+    host.level = "normal";
+    host.assign("/a", "haru");
+    host.assign("/a", "nari");
+    host.ms += MEMORY_STEP_MS;
+    expect((await host.look()).called).toEqual(["agt_bora"]);
+    expect(host.kept.at(-1)!.turns.map(({ reason }) => reason)).toEqual([
+      "behind_others",
+      "behind_others",
+    ]);
+    host.ms += MEMORY_STEP_MS;
+    expect((await host.look()).called).toEqual(["agt_haru", "agt_nari"]);
+  });
+
+  it("starts turns that all waited for the level by when their wait began", async () => {
+    const host = new Host();
+    host.assign("/a", "haru");
+    host.assign("/b", "bora");
+    await host.look();
+    host.assign("/a", "nari");
+    host.ms += MEMORY_STEP_MS;
+    expect((await host.look()).called).toEqual([]);
+    host.level = "normal";
+    for (const next of ["agt_haru", "agt_bora", "agt_nari"]) {
+      host.ms += MEMORY_STEP_MS;
+      expect((await host.look()).called).toEqual([next]);
+    }
+  });
+
+  it("holds nothing for a repository that is gone", async () => {
+    const host = new Host();
+    host.assign("/a", "haru");
+    await host.look();
+    host.ledgers.delete("/a");
+    host.level = "normal";
+    host.assign("/b", "bora");
+    host.assign("/b", "nari");
+    expect(await host.look()).toEqual({ called: ["agt_bora", "agt_nari"], nextAt: null });
+    expect(host.kept.at(-1)).toBeNull();
+  });
+
+  it("goes on one after another where an earlier core ended, not from what is old", async () => {
+    const host = new Host();
+    for (const name of NAMES) host.assign("/a", name);
+    await host.look();
+    const next = (ms: number) => {
+      const core = new Host();
+      core.ledgers.set("/a", host.ledgers.get("/a")!);
+      core.left = host.kept.at(-1)!;
+      core.level = "normal";
+      core.ms += ms;
+      return core;
+    };
+    const soon = next(MEMORY_STEP_MS);
+    expect((await soon.look()).called).toEqual(["agt_haru"]);
+    expect(soon.told).toEqual([]);
+    expect((await next(60 * 60_000).look()).called).toHaveLength(3);
+  });
+
+  it("goes on when the clock is set back", async () => {
+    const host = new Host();
+    for (const name of NAMES) host.assign("/a", name);
+    await host.look();
+    host.level = "normal";
+    host.ms += MEMORY_STEP_MS;
+    expect((await host.look()).called).toHaveLength(1);
+    host.ms -= 60 * 60_000;
+    expect((await host.look()).called).toHaveLength(1);
   });
 
   it("goes on holding and says so when what waits cannot be kept", async () => {
@@ -267,6 +387,19 @@ describe("the level the kernel says", () => {
     expect(unread[0]).toMatchObject({ code: "memory_pressure_level_unknown" });
   });
 
+  it("is unknown when the program that reads it does not answer in time", async () => {
+    const unread: unknown[] = [];
+    const began = Date.now();
+    const level = macMemoryPressure((error) => unread.push(error), undefined, {
+      file: "/bin/sleep",
+      arguments: ["30"],
+      deadlineMs: 50,
+    });
+    expect(await level()).toBe("unknown");
+    expect(Date.now() - began).toBeLessThan(15_000);
+    expect(unread).toMatchObject([{ code: "read_timed_out" }]);
+  });
+
   it.runIf(process.platform === "darwin")("is read by the resident core's own ports", async () => {
     const told: unknown[] = [];
     const lines: string[] = [];
@@ -276,9 +409,9 @@ describe("the level the kernel says", () => {
       (...notice) => told.push(notice),
     );
     expect(["normal", "warning", "critical"]).toContain(await memory!.level());
-    memory!.waits("session-haru");
+    memory!.waits("session-haru", "critical");
     memory!.unkept(Object.assign(new Error("full"), { code: "ENOSPC" }));
-    expect(told).toEqual([["session-haru", "work_waits_for_memory"]]);
+    expect(told).toEqual([["session-haru", "work_waits_for_memory", { reason: "critical" }]]);
     expect(lines).toEqual(["turns_held_for_memory_unkept error=Error:ENOSPC"]);
   });
 
@@ -302,10 +435,11 @@ describe("the owner's list of turns that wait", () => {
     revision: 2,
     agentId: "agt_haru",
     workspaceId: "wsp_room",
+    reason: "critical" as const,
+    since: START,
   };
   const held: TurnsHeldForMemory = {
     level: "critical",
-    since: START,
     readAt: after(MEMORY_STEP_MS),
     turns: [turn, { ...turn, root: "/b" }],
   };
@@ -320,7 +454,7 @@ describe("the owner's list of turns that wait", () => {
     expect((await stat(path)).mode & 0o077).toBe(0);
     await keepTurnsHeldForMemory(path, null);
     expect(await readTurnsHeldForMemory(path)).toBeNull();
-    for (const broken of ["{", "{}", '{"held":{}}']) {
+    for (const broken of ["{", "{}", '{"held":{}}', '{"held":{"turns":[{}]}}']) {
       await writeFile(path, broken);
       expect(await readTurnsHeldForMemory(path)).toBe("unreadable");
     }
@@ -336,10 +470,17 @@ describe("the owner's list of turns that wait", () => {
     expect(item).toMatchObject({
       kind: "turns_wait_for_memory",
       requiresUserAction: false,
+      reason: "critical",
       level: "critical",
+      since: START,
       turns: [{ workItemId: "pli_one", revision: 2, title: "Fix the lock", agentId: "agt_haru" }],
     });
     expect(item!.instruction).toContain("1 agent turn waits because this computer was critically");
+    const said = (reason: "level_unread" | "behind_others") =>
+      turnsWaitForMemoryItems({ ...held, turns: [{ ...turn, reason }] }, "/a", records)[0]!
+        .instruction;
+    expect(said("level_unread")).toContain("because Lervo could not read how short of memory");
+    expect(said("behind_others")).toContain("waits behind turns that waited for this computer");
     expect(turnsWaitForMemoryItems(held, "/c", records)).toEqual([]);
     expect(turnsWaitForMemoryItems(null, "/a", records)).toEqual([]);
     expect(turnsWaitForMemoryItems("unreadable", "/a", records)).toMatchObject([

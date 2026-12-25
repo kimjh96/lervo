@@ -1,4 +1,4 @@
-# ADR-0977: Start no turn while the computer is critically short of memory
+# ADR-0979: Start no turn while the computer is critically short of memory
 
 Status: `accepted`
 Decision date: 2026-12-26
@@ -14,10 +14,11 @@ ADR-0956 ends one command that takes half of the memory. It says itself that sev
 
 1. **At the kernel's critical level the core starts no turn.** The level is `kern.memorystatus_vm_pressure_level`, which is what Activity Monitor's memory pressure shows. It is read when a turn is due, once for a repository in one look, and never otherwise.
 2. **A held turn stays a pending call.** Nothing is written to the work records, so no state can be left over when a core ends.
-3. **Turns that waited start one at a time, 15 seconds apart.** Ten turns that start together the moment the level falls would raise it again.
-4. **Unknown is neither normal nor critical.** Turns start one at a time while the level does not read, so a failed read cannot stop the team. Within 60 seconds after a critical level it counts as critical, because a Mac that short of memory may not run the program that reads it.
+3. **Turns that waited start one at a time, 15 seconds apart, the one that waits longest first.** Ten turns that start together the moment the level falls would raise it again. A call that came later waits behind them, in whichever repository it is, so new calls of one repository cannot keep an older one of another waiting. A core that starts within 10 minutes goes on from what the core before it left waiting.
+4. **Unknown is neither normal nor critical.** Turns start one at a time while the level does not read, so a failed read cannot stop the team. Within 60 seconds after a critical level it counts as critical, because a Mac that short of memory may not run the program that reads it. A clock that is set back ends each of these time spans, so none lasts longer than it says.
 5. **The core looks again every 15 seconds, only while a turn waits.** Nothing tells the core that the level fell, so this is the one exception to the rule that the link does not poll.
-6. **It says which turns wait and why**, in the log, in the agent's conversation, and in the owner's list. A message the owner writes always goes to its agent.
+6. **What a look did not see holds nobody back for long.** When the records of a repository with a waiting turn do not read, its turns are not listed as waiting, since nobody knows whether they do. The others wait for it 15 seconds at most. The core looks for those turns every 15 seconds for 10 minutes, and after that at the looks it makes for other reasons. A repository that is gone holds nothing.
+7. **It says which turns wait and why**, in the log, in the agent's conversation, and in the owner's list. The reason is one of three: `critical` (the level was critical), `level_unread` (Lervo could not read the level), or `behind_others` (other turns that waited go first). A message the owner writes always goes to its agent.
 
 ## Alternatives rejected
 
@@ -38,5 +39,5 @@ Not measured: a real critical level. The test must not starve the Mac it protect
 - At a critical level all work that agents give each other stands still, core work too, until the level falls. The owner's list names each turn.
 - The last of ten turns that waited starts 135 seconds after the first.
 - Turns a provider starts by itself when its background task ends, and the model runs of the knowledge maintenance, do not go through this look and are not held.
-- An app from before this decision does not know the line `work_waits_for_memory` and shows that it cannot show the notice, with its code.
+- The app's own sentence for the line `work_waits_for_memory` is pli_5f07955f. An app without it shows that it cannot show the notice, with its code.
 - On systems other than macOS nothing is read and nothing is held.

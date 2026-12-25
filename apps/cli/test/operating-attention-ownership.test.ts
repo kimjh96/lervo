@@ -232,6 +232,7 @@ describe("attention authority at consequential effects", () => {
       kind: "turns_wait_for_memory",
       state: "lervo_debt",
       itemId: "turns_wait_for_memory",
+      reason: "critical",
       level: "critical",
       since: healthNow.toISOString(),
       readAt: healthNow.toISOString(),

@@ -79,16 +79,21 @@ export interface WorkRecordsUnmovedAttentionItemV1 extends OperatingAttentionIte
 }
 
 /**
- * Turns the core holds back because this computer was critically short of memory (pli_e350d104). One
+ * Turns the core holds back for this computer's memory (pli_e350d104). One
  * item for a project while any of its turns waits. The core starts them itself, one after another,
  * once the level is no longer critical.
  */
 export interface TurnsWaitForMemoryAttentionItemV1 extends OperatingAttentionItemBaseV1 {
   kind: "turns_wait_for_memory";
   state: "lervo_debt";
+  /**
+   * The strongest reason among these turns: the level was critical, it could not be read, or turns
+   * of another project that waited for one of these go first. Null when what waits does not read.
+   */
+  reason: "critical" | "level_unread" | "behind_others" | null;
   /** The kernel's level when it was last read; `unknown` when it, or what waits, does not read. */
   level: "normal" | "warning" | "critical" | "unknown";
-  /** When the first of these holds began, and when the level was last read; null when unknown. */
+  /** Since when the longest of them waits, and when the level was last read; null when unknown. */
   since: string | null;
   readAt: string | null;
   /** The turns that wait, or null when what waits could not be read. */

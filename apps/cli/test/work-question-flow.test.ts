@@ -659,9 +659,8 @@ describe("a question and its words (pli_eb6c143a)", () => {
     const readAt = later.toISOString();
     await keepTurnsHeldForMemory(heldPath, {
       level: "critical",
-      since: readAt,
       readAt,
-      turns: [{ ...turn, workspaceId: "wsp_room" }],
+      turns: [{ ...turn, workspaceId: "wsp_room", reason: "critical", since: readAt }],
     });
     expect(await list()).toMatchObject([
       {

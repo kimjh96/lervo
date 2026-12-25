@@ -14,7 +14,11 @@ import { workLookLine } from "./work-look-cost.js";
 import { workTurnEndLine } from "./work-turn-end-cost.js";
 import { readWorkContext } from "./work-context.js";
 import { macMemoryPressure } from "./mac-memory-pressure.js";
-import { keepTurnsHeldForMemory, turnsHeldForMemoryPath } from "./turns-held-for-memory.js";
+import {
+  keepTurnsHeldForMemory,
+  readTurnsHeldForMemory,
+  turnsHeldForMemoryPath,
+} from "./turns-held-for-memory.js";
 import { type NoticeShown, WorkLink, type WorkNotice } from "./work-link.js";
 import { mentionsShown, nextShown } from "./work-notices.js";
 import { moveOldRecordsAtStart } from "./work-move-resident.js";
@@ -132,7 +136,13 @@ export function residentRoomPorts(
             level: macMemoryPressure((error) =>
               report(readFailureLine("memory_pressure_unread", error)),
             ),
-            waits: (sessionId) => notice(sessionId, "work_waits_for_memory"),
+            waits: (sessionId, reason) => notice(sessionId, "work_waits_for_memory", { reason }),
+            left: async () => {
+              const left = await readTurnsHeldForMemory(turnsHeldForMemoryPath());
+              if (left !== "unreadable") return left;
+              report("turns_held_for_memory_unread");
+              return null;
+            },
             keep: (held) => keepTurnsHeldForMemory(turnsHeldForMemoryPath(), held),
             unkept: (error) => report(readFailureLine("turns_held_for_memory_unkept", error)),
           },

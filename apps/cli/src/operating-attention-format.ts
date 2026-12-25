@@ -150,6 +150,7 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     item.turns === null
       ? "waiting turns unknown"
       : [
+          item.reason ?? "unknown reason",
           `memory ${item.level} at ${item.readAt ?? "an unknown time"}`,
           ...item.turns.map(
             ({ workItemId, title, agentId, workspaceId }) =>

@@ -92,7 +92,7 @@ export class RoomLook implements PartedLook {
   private async listed(): Promise<Part[]> {
     const roots = await this.room.ports.roots();
     this.room.cutOffs.among(roots);
-    this.room.deliveries.memory.among(roots);
+    await this.room.deliveries.memory.begin(roots);
     return roots.flatMap((root): Part[] => {
       let read = false;
       // Both parts go by the time the first began, so a time that passes between them is not lost.

@@ -8,7 +8,13 @@ import type { WorkLedger } from "@lervo/repository-knowledge";
 import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 
 import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
-import type { TurnsHeldForMemory } from "./turn-memory-gate.js";
+import {
+  type HeldTurn,
+  MEMORY_WAIT_REASONS,
+  type MemoryWaitReason,
+  strongestWaitReason,
+  type TurnsHeldForMemory,
+} from "./turn-memory-gate.js";
 
 const MAX_FILE_BYTES = 256 * 1024;
 
@@ -32,10 +38,36 @@ export async function readTurnsHeldForMemory(
   if (file.status === "invalid") return "unreadable";
   const held = (file.value as { held?: unknown } | null)?.held;
   if (held === null) return null;
-  return Array.isArray((held as Partial<TurnsHeldForMemory> | undefined)?.turns)
+  const turns = (held as Partial<TurnsHeldForMemory> | undefined)?.turns;
+  return Array.isArray(turns) && turns.every(isHeldTurn)
     ? (held as TurnsHeldForMemory)
     : "unreadable";
 }
+
+function isHeldTurn(turn: unknown): boolean {
+  const { reason, since } = (turn ?? {}) as Partial<HeldTurn>;
+  return (
+    reason !== undefined &&
+    MEMORY_WAIT_REASONS.includes(reason) &&
+    !Number.isNaN(Date.parse(since!))
+  );
+}
+
+/** Why turns wait, and when Lervo starts them, by the strongest reason among them. */
+const WORDS: Readonly<Record<MemoryWaitReason, { readonly why: string; readonly then: string }>> = {
+  critical: {
+    why: "because this computer was critically short of memory",
+    then: "Lervo starts them one after another once it is no longer critical. Quitting an app that holds much memory lets them start sooner, and a message",
+  },
+  level_unread: {
+    why: "because Lervo could not read how short of memory this computer is",
+    then: "Lervo starts them one after another until it can read the level. A message",
+  },
+  behind_others: {
+    why: "behind turns that waited for this computer's memory",
+    then: "Lervo starts them after those. A message",
+  },
+};
 
 const ITEM = {
   schemaVersion: 1,
@@ -57,6 +89,7 @@ export function turnsWaitForMemoryItems(
     return [
       {
         ...ITEM,
+        reason: null,
         level: "unknown",
         since: null,
         readAt: null,
@@ -65,26 +98,28 @@ export function turnsWaitForMemoryItems(
           "Lervo could not read which agent turns wait for this computer's memory. The core writes it again the next time a turn waits or it starts.",
       },
     ];
-  const turns = (held?.turns ?? [])
-    .filter(({ root }) => root === repositoryRoot)
-    .map(({ itemId, revision, agentId, workspaceId }) => ({
-      workItemId: itemId,
-      revision,
-      title: records?.get(itemId)?.title ?? null,
-      agentId,
-      workspaceId,
-    }));
-  if (held === null || turns.length === 0) return [];
-  const { level, since, readAt } = held;
+  const waiting = (held?.turns ?? []).filter(({ root }) => root === repositoryRoot);
+  const reason = strongestWaitReason(waiting.map((turn) => turn.reason));
+  if (held === null || reason === null) return [];
+  const turns = waiting.map(({ itemId, revision, agentId, workspaceId }) => ({
+    workItemId: itemId,
+    revision,
+    title: records?.get(itemId)?.title ?? null,
+    agentId,
+    workspaceId,
+  }));
+  const { level, readAt } = held;
+  const [since] = waiting.map((turn) => turn.since).sort();
   const count = turns.length === 1 ? "1 agent turn waits" : `${turns.length} agent turns wait`;
   return [
     {
       ...ITEM,
+      reason,
       level,
-      since,
+      since: since!,
       readAt,
       turns,
-      instruction: `${count} because this computer was critically short of memory; the level read ${level} at ${readAt}. Lervo starts them one after another once it is no longer critical. Quitting an app that holds much memory lets them start sooner, and a message you write to an agent still starts its turn.`,
+      instruction: `${count} ${WORDS[reason].why}; the level read ${level} at ${readAt}. ${WORDS[reason].then} you write to an agent still starts its turn.`,
     },
   ];
 }
