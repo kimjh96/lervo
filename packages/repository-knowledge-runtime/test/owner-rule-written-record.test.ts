@@ -10,6 +10,7 @@ import {
   takeWrittenBreaks,
   undeliveredWrittenBreaks,
   withNewCommits,
+  withOutsideHead,
   withUnlistedCommits,
   writtenBreakState,
   writtenCommitsWait,
@@ -152,6 +153,26 @@ describe("the commits a checkout's record holds (ADR-0968)", () => {
     const untold = again(judged(["1"]));
     expect(untold.breaks.map(({ branch }) => branch)).toEqual(["main", "side"]);
     expect(again(takeWrittenBreaks(judged(["1"]), look(), at(3)).record).breaks).toHaveLength(1);
+  });
+});
+
+describe("what Git said of the HEAD a break waits on (ADR-0968)", () => {
+  it("adds up at one HEAD, begins again at another, and holds only commits a break names", () => {
+    const one = judged(["1"]);
+    const two = { ...one, breaks: [...one.breaks, { ...one.breaks[0]!, id: "2", commit: "c2" }] };
+    const kept = withOutsideHead(two, { head: "h", commits: ["c1", "gone"] });
+    expect(kept).toEqual({ ...two, outside: { head: "h", commits: ["c1"] } });
+    const both = withOutsideHead(kept, { head: "h", commits: ["c2"] });
+    expect(both.outside).toEqual({ head: "h", commits: ["c1", "c2"] });
+    const moved = withOutsideHead(both, { head: "i", commits: ["c2"] });
+    expect(moved.outside).toEqual({ head: "i", commits: ["c2"] });
+  });
+
+  it("changes nothing when Git said nothing, or nothing new", () => {
+    const record = withOutsideHead(judged(["1"]), { head: "h", commits: ["c1"] });
+    expect(withOutsideHead(record, null)).toBe(record);
+    expect(withOutsideHead(record, { head: "i", commits: [] })).toBe(record);
+    expect(withOutsideHead(record, { head: "h", commits: ["c1"] })).toBe(record);
   });
 });
 

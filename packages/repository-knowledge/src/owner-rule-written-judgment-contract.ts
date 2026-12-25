@@ -15,8 +15,8 @@ export const OWNER_RULE_WRITTEN_CHECK_TASK = "owner_rule_written_check";
 /** The longest quote of a written line or of a rule that a break names. */
 export const OWNER_RULE_WRITTEN_QUOTE_CHARACTERS = 300;
 const REASON_CHARACTERS = 400;
-/** Breaks one part of a commit may name; each is checked on its own. */
-const MAXIMUM_BREAKS = 64;
+/** Breaks one part of a commit is asked to name at most; each is checked on its own. */
+export const OWNER_RULE_WRITTEN_MAXIMUM_BREAKS = 64;
 
 /** A rule, and the positions of the files in the part that it covers. */
 export interface OwnerRuleWrittenSubject extends OwnerRuleTurnSubject {
@@ -47,7 +47,7 @@ export const ownerRuleWrittenJudgmentResponseSchema = providerOutputSchema({
     schemaVersion: { const: 1 },
     breaks: {
       type: "array",
-      maxItems: MAXIMUM_BREAKS,
+      maxItems: OWNER_RULE_WRITTEN_MAXIMUM_BREAKS,
       items: {
         type: "object",
         additionalProperties: false,
@@ -138,11 +138,13 @@ const isPosition = (value: unknown): value is number =>
 const isText = (value: unknown, limit: number): value is string =>
   typeof value === "string" && value !== "" && value.length <= limit;
 
-/** The places the judgment named. Any deviation from the contract is a `TypeError`, never a guess. */
+/**
+ * The places the judgment named, more than it was asked for included, so the caller counts those it
+ * does not check. Any other deviation from the contract is a `TypeError`, never a guess.
+ */
 export function parseOwnerRuleWrittenJudgment(value: unknown): OwnerRuleWrittenBreak[] {
   const breaks = isRecord(value) && value.schemaVersion === 1 ? value.breaks : null;
-  if (!Array.isArray(breaks) || breaks.length > MAXIMUM_BREAKS)
-    throw new TypeError("The owner rule written judgment is invalid.");
+  if (!Array.isArray(breaks)) throw new TypeError("The owner rule written judgment is invalid.");
   return breaks.map((entry: unknown) => {
     if (
       !isRecord(entry) ||
