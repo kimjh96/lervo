@@ -169,8 +169,7 @@ describe("the parts of the rules for written files", () => {
       unreadable: [],
       rules: rules(count, 1_500, "a"),
     },
-    freshness: "current" as const,
-    reason: null,
+    miss: null,
   });
   const written = (count: number, length = 1_500) => ({
     cover: "These rules cover files.",
