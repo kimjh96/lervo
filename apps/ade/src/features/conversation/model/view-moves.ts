@@ -12,7 +12,11 @@ const STILL_PX = 2;
 const FOLLOWED_LINE_PX = 32;
 /** A move is over once the view was seen standing still for longer than this. */
 const APART_MS = 150;
-/** The longest one move grows before the next begins, so a move without end is still recorded. */
+/**
+ * The longest the frames seen before a move's last one cover, so a move without end is still
+ * recorded. The wait before that last frame, as in a hidden window, comes on top of it. `gapMs`
+ * alone does not show such a stop, because it also counts the wait before the first frame.
+ */
 const LONGEST_MS = 1000;
 /** What came this long before a move is told with it. */
 const BEFORE_MS = 250;

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_fb56e11956b543b4c478eaf4"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Each reply sent while an agent works keeps its waiting mark until every agent it went to answers or ends its turn, whatever the other agents say and however many replies follow."

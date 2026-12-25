@@ -2,13 +2,16 @@
 // the reply card gathers them (Lervo ADE sessions, "Questions").
 import type { Choices } from "@lervo/session-host-contract";
 
+/** The lead's lane, whose items the room leaves with their own names. */
+export const LEAD_LANE = "";
+
 /**
  * The session an item of the timeline came from: a joined agent's, whose items the room names
- * `<sessionId>:<itemId>`, or the lead's, as the empty string.
+ * `<sessionId>:<itemId>`, or the lead's, as `LEAD_LANE`.
  */
 export function laneOf(itemId: string): string {
   const at = itemId.indexOf(":");
-  return at === -1 ? "" : itemId.slice(0, at);
+  return at === -1 ? LEAD_LANE : itemId.slice(0, at);
 }
 
 /** One question's answer while the owner gathers it: the labels chosen and their own words. */
