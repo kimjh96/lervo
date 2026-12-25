@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d3c59cb70762c20c38424b36"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Tell an agent why its command was ended when the command took more than half of the computer's memory"

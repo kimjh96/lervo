@@ -56,6 +56,8 @@ pub(crate) struct SessionHandle {
     commands: mpsc::Sender<Command>,
     /// Where the provider process is; the actor alone writes it.
     run: watch::Receiver<Run>,
+    /// The provider's first process, when the system numbered it.
+    provider: Option<u32>,
     /// The way a stop takes to a native session's provider.
     brake: Option<Brake>,
     /// Where a native session stands before the next program takes over; a terminal has none.
@@ -75,10 +77,28 @@ impl SessionHandle {
             channel,
             commands,
             run,
+            provider: None,
             brake: None,
             standing: None,
         };
         (handle, receiver, run_sender)
+    }
+
+    /// The handle of a session whose provider's first process is `provider`.
+    pub(crate) fn with_provider(mut self, provider: Option<u32>) -> Self {
+        self.provider = provider;
+        self
+    }
+
+    /// The provider's first process while the session runs with work (`Run::Occupied`).
+    pub(crate) fn working_provider(&self) -> Option<u32> {
+        self.provider.filter(|_| self.is_occupied())
+    }
+
+    /// Waits until the session runs with work, or until its actor exited.
+    pub(crate) async fn occupied(&self) {
+        let mut run = self.run.clone();
+        let _ = run.wait_for(|run| *run == Run::Occupied).await;
     }
 
     /// The handle of a session whose provider a stop reaches through `brake`.

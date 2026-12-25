@@ -113,6 +113,7 @@ These are the ADE's budgets, including S1's initial targets. Until S1 records a 
 | UI CPU, idle with the window visible and no text field focused        | under 0.5% of one core             |
 | UI CPU, idle with the window hidden                                   | under 0.1% of one core             |
 | Session host CPU with twenty idle sessions                            | under 0.2% of one core             |
+| Looks at commands' memory while a session works                       | under 0.5% of one core             |
 | Session host memory per idle session                                  | at most 5 MB                       |
 | First paint after opening a workspace with 100,000 conversation items | 100 ms                             |
 | Scrolling that conversation                                           | 60 fps; no task longer than 50 ms  |
@@ -123,6 +124,8 @@ These are the ADE's budgets, including S1's initial targets. Until S1 records a 
 | Memory after the soak run                                             | within 5% of the starting baseline |
 
 The launch view counts toward the cold-start budget. It waits for the first lists so the start screen does not fill in after it appears, but it leaves no later than 500 ms after the window's navigation start, whether the lists have loaded or not.
+
+While a session works, the session host looks at the memory of its commands every 5 seconds ([ADR-0956](../../decisions/coordination/work-records/left-programs/0956-end-a-command-that-takes-half-of-the-computers-memory.md)). One look took about 12 ms on 2026-12-25 with 713 processes, or 0.24% of one core, however many sessions work. A terminal session never says that it rests, so it is looked at while it runs; while only terminal sessions run, a look comes every 10 seconds, or 0.12% of one core, which stays inside the budget for idle sessions.
 
 ### Revisions after the first baseline
 

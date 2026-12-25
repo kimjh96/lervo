@@ -153,6 +153,16 @@ export class CoreLinkServer {
           ),
         );
         return;
+      case "session.command_outgrew":
+        this.respond(request.id, () =>
+          this.handlers.recordOutgrownCommand(request.sessionId as string, {
+            program: request.program as string,
+            bytes: request.bytes as number,
+            limitBytes: request.limitBytes as number,
+            ended: request.ended as boolean,
+          }),
+        );
+        return;
       default:
         this.decode(request);
     }
