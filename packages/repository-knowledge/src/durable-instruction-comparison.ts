@@ -2,6 +2,7 @@
 // rule's text, the words that state it, and how the two compare. Only a pair whose text really
 // stands in what the check was given counts; everything else is reported as unknown. A comparison
 // never changes the verdict: a missing or unusable one leaves the verdict as the check gave it.
+import { providerOutputSchema } from "@lervo/schemas";
 import { ownerSentences } from "./owner-words.js";
 
 /** How a piece of the rule compares with the words that state it. */
@@ -20,7 +21,7 @@ export const MAXIMUM_COMPARED_PAIRS = 12;
 export const MAXIMUM_COMPARED_TEXT_CHARACTERS = 400;
 
 /** The part of the provider's response schema that carries the comparison. */
-export const ruleComparisonsSchema = {
+export const ruleComparisonsSchema = providerOutputSchema({
   type: "array",
   maxItems: MAXIMUM_COMPARED_PAIRS,
   items: {
@@ -33,7 +34,7 @@ export const ruleComparisonsSchema = {
     },
     required: ["words", "ruleText", "judgment"],
   },
-} as const;
+} as const);
 
 /** Which text of the check's input the words stand in, found by Lervo and not said by the check. */
 export type ComparedWordsSource =
