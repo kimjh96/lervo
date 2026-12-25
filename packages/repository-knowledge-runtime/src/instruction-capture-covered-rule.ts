@@ -14,6 +14,7 @@ import {
 import type { InstructionCaptureContext } from "./instruction-capture-assessment.js";
 import { crossCheckCapturedInstruction } from "./instruction-capture-cross-check.js";
 import type { QueuedInstructionCapture } from "./instruction-capture-queue.js";
+import { ruleSourceCheck } from "./instruction-capture-rule-check.js";
 import { keepRestatedOwnerWords, turnsSaidSince } from "./instruction-capture-rule-restated.js";
 import {
   newestSaidAt,
@@ -75,6 +76,7 @@ export async function settleCoveredRule(input: {
     exceptions,
     turns,
     quotes: [],
+    check: ruleSourceCheck("stated_again", { ...check, verdict: check.status }, input.now),
     now: input.now,
   });
   return "covered";

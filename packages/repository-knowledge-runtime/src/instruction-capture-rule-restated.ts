@@ -5,7 +5,12 @@
 import { ownerSaid } from "@lervo/repository-knowledge";
 
 import { teamAgentNames } from "./instruction-capture-owner-turn.js";
-import { MAXIMUM_PRIVATE_RECORD_BYTES } from "./instruction-capture-private-file.js";
+import {
+  fitsPrivateRecord,
+  withinRecordBound,
+  withRuleCheck,
+  type RuleSourceCheck,
+} from "./instruction-capture-rule-check.js";
 import {
   newestSaidAt,
   readRuleSource,
@@ -72,6 +77,8 @@ export async function keepRestatedOwnerWords(
     turns: readonly RuleSourceTurn[];
     /** The sentences an agent quoted from the turns; none when the rule came from the message. */
     quotes: readonly string[];
+    /** ADR-0959: how the check judged the rule by these words. */
+    check: RuleSourceCheck;
     now: Date;
   },
 ): Promise<void> {
@@ -96,10 +103,12 @@ export async function keepRestatedOwnerWords(
     ...source,
     messages: [...earlier.messages, ...messages],
     ownerWords: [...earlier.ownerWords, ...words],
+    checks: withRuleCheck(source.checks, input.check),
   });
   const whole = kept(since.map(wordsOf));
   // A record past the read bound reads as no source at all. The time is what later words win by,
   // so it is kept without the words, and a correction from the earlier ones is still refused.
-  const fits = Buffer.byteLength(`${JSON.stringify(whole)}\n`) <= MAXIMUM_PRIVATE_RECORD_BYTES;
+  // What the checks compared goes first, before any of the owner's words.
+  const fits = fitsPrivateRecord(withinRecordBound(whole));
   await writeRuleSource(root, fits ? whole : kept(since.map(() => "")));
 }

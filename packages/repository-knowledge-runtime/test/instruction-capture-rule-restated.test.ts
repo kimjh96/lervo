@@ -18,6 +18,14 @@ import {
   type RuleSource,
   type RuleSourceTurn,
 } from "../src/instruction-capture-rule-source.js";
+import { ruleSourceCheck, type RuleCheckOccasion } from "../src/instruction-capture-rule-check.js";
+
+const agreed = (occasion: RuleCheckOccasion) =>
+  ruleSourceCheck(
+    occasion,
+    { verdict: "agree", reasonIds: [] },
+    new Date("2026-12-01T00:00:00.000Z"),
+  );
 
 // ADR-0938: a rule the owner states again while it is in force is dated by the newest statement,
 // and keeps the words it came from beside it.
@@ -51,10 +59,18 @@ const first = (saidAt: string | null = FIRST) =>
     // Two quotes of one message: the words are not as many as the messages.
     quotes: ["Review it.", "Every change gets a review."],
     citedSections: [section],
+    check: agreed("registered"),
     now: new Date(FIRST),
   });
 const again = (turns: RuleSourceTurn[], quotes: string[] = []) =>
-  keepRestatedOwnerWords(root, { ruleId, ...rule, turns, quotes, now: new Date(THIRD) });
+  keepRestatedOwnerWords(root, {
+    ruleId,
+    ...rule,
+    turns,
+    quotes,
+    check: agreed("stated_again"),
+    now: new Date(THIRD),
+  });
 const source = async (): Promise<RuleSource> => (await readRuleSource(root, ruleId))!;
 
 describe("a rule the owner states again while it is in force", () => {
@@ -70,6 +86,7 @@ describe("a rule the owner states again while it is in force", () => {
         { via: "app", messageId: "msg_second", saidAt: SECOND, statedAgain: "beside" },
       ],
       ownerWords: ["Review it.", "Every change gets a review.", "Review all of it."],
+      checks: [agreed("registered"), agreed("stated_again")],
     });
     expect(restatedOwnerWords(before)).toBeNull();
     expect(restatedOwnerWords(after)).toEqual(["Review all of it."]);
@@ -130,6 +147,7 @@ describe("a rule the owner states again while it is in force", () => {
       ...rule,
       corrected: await source(),
       citedSections: [],
+      check: agreed("registered"),
       now: new Date(THIRD),
     });
     const corrected = (await readRuleSource(root, correctedId))!;
@@ -139,6 +157,7 @@ describe("a rule the owner states again while it is in force", () => {
       ...rule,
       turns: [said("And again.", THIRD)],
       quotes: [],
+      check: agreed("stated_again"),
       now: new Date(THIRD),
     });
     const after = (await readRuleSource(root, correctedId))!;

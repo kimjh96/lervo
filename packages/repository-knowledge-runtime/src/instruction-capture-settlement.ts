@@ -22,6 +22,7 @@ import {
 } from "./instruction-capture-rule-source.js";
 import { settleCoveredRule } from "./instruction-capture-covered-rule.js";
 import { checkCapturedHeldReplacements } from "./instruction-capture-held-check.js";
+import { ruleSourceCheck } from "./instruction-capture-rule-check.js";
 import { keepRestatedOwnerWords, turnsSaidSince } from "./instruction-capture-rule-restated.js";
 import { sourceTurns } from "./instruction-capture-source-turns.js";
 import {
@@ -217,10 +218,21 @@ async function materializeInstruction(input: {
     );
     return "rejected";
   }
+  const kept = ruleSourceCheck(
+    current === null ? "registered" : "stated_again",
+    { ...check, verdict: check.status },
+    input.now,
+  );
   if (current !== null) {
     const { statement, exceptions } = instruction;
     const rule = { ruleId: current, statement: statement ?? "", exceptions };
-    await keepRestatedOwnerWords(root, { ...rule, turns, quotes: [], now: input.now });
+    await keepRestatedOwnerWords(root, {
+      ...rule,
+      turns,
+      quotes: [],
+      check: kept,
+      now: input.now,
+    });
     return "covered";
   }
   // ADR-0782: one rule the statement reverses or repeats is superseded in its own version.
@@ -238,6 +250,7 @@ async function materializeInstruction(input: {
     plan,
     instruction,
     checked,
+    check: kept,
     turns,
     sections,
     quotes: restates?.source?.ownerWords ?? [],

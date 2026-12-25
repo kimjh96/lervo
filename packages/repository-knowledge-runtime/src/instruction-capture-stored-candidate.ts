@@ -14,6 +14,7 @@ import type { InstructionCaptureContext } from "./instruction-capture-assessment
 import { appendInstructionCaptureEvent } from "./instruction-capture-events.js";
 import type { CapturedHeldCheck } from "./instruction-capture-held-check.js";
 import type { QueuedInstructionCapture } from "./instruction-capture-queue.js";
+import type { RuleSourceCheck } from "./instruction-capture-rule-check.js";
 import { recordRuleSource, type RuleSourceTurn } from "./instruction-capture-rule-source.js";
 
 /** Records the ADR-0457 conversation event for a candidate that came from a managed conversation. */
@@ -58,6 +59,8 @@ export async function storeCheckedInstruction(input: {
   instruction: GroundedDurableInstruction;
   /** ADR-0782: the decision on each rule the plan holds, or null when there was none to make. */
   checked: Extract<CapturedHeldCheck, { status: "checked" }> | null;
+  /** ADR-0959: how the check judged the text it agreed with. */
+  check: RuleSourceCheck;
   turns: RuleSourceTurn[];
   sections: CitedSectionText[];
   quotes: string[];
@@ -96,6 +99,7 @@ export async function storeCheckedInstruction(input: {
     quotes: input.quotes,
     // The sections as the cross-check agreed with them, so a later change is judged again.
     citedSections: sections,
+    check: input.check,
     now: input.now,
   });
   const occurredAt = input.now.toISOString();

@@ -29,6 +29,14 @@ import { runInstructionCaptureCycle } from "../../../packages/repository-knowled
 import { checkoutFixture } from "../../../packages/repository-knowledge-runtime/test/fixture.js";
 import { runEventContractCommand } from "../src/event-contract-command.js";
 import type { CliIo } from "../src/types.js";
+import { ruleSourceCheck, type RuleCheckOccasion } from "@lervo/repository-knowledge-runtime";
+
+const agreed = (occasion: RuleCheckOccasion) =>
+  ruleSourceCheck(
+    occasion,
+    { verdict: "agree", reasonIds: [] },
+    new Date("2026-12-01T00:00:00.000Z"),
+  );
 
 // ADR-0782: the capture cycle judges each rule a captured statement holds, so a rule the owner's
 // words reverse without naming it is superseded with the statement (pli_36da0b0b).
@@ -43,6 +51,7 @@ const oldRuleId = `rule_${"a".repeat(24)}`;
 const oldPath = `docs/instructions/generated/${oldRuleId}.md`;
 const oldRule = `---\nlervo:\n  durableInstruction:\n    schemaVersion: 1\n    ruleId: ${oldRuleId}\n---\n\n# Restrict work to one host\n\nRun Lervo on the Mac only.\n`;
 const ownerTurn = "From now on resolve Mac and WSL conflicts without restricting work to one host.";
+const AGAIN = "Once more: Lervo stays on the Mac.";
 const statement = "Resolve Mac and WSL conflicts without restricting work to one host.";
 
 const fixtures: Array<{ storage: { close(): Promise<void> }; directory: string }> = [];
@@ -277,6 +286,7 @@ describe("capture judges a rule the owner's words reverse without naming it (ADR
       ],
       quotes: [],
       citedSections: [{ path: "docs/hosts.md", heading: "Hosts", contentHash: sha256("hosts") }],
+      check: agreed("registered"),
       now: new Date(),
     });
     const kept = await readRuleSource(f.root, candidate!.ruleId);
@@ -336,8 +346,51 @@ describe("capture judges a rule the owner's words reverse without naming it (ADR
   });
 });
 
+describe("capture keeps what the check compared beside the rule (ADR-0959)", () => {
+  const compared = (words: string, ruleText: string) => ({
+    comparisons: [{ words, ruleText, judgment: "same" }],
+  });
+  const pairs = (words: string, ruleText: string) => ({
+    verdict: "agree",
+    comparison: {
+      status: "compared",
+      pairs: [{ words: { text: words, source: "owner_words" }, ruleText, judgment: "same" }],
+    },
+  });
+
+  it("keeps it for a rule it stores, and tells no event of the owner's words", async () => {
+    const words = "resolve Mac and WSL conflicts";
+    const text = "Resolve Mac and WSL conflicts";
+    const f = await storeCaptureFixture({
+      [digest(ownerTurn)]: { ...planned({}), ...compared(words, text) },
+    });
+    expect(await f.capture()).toMatchObject({ instructionCandidateCount: 1 });
+    const [candidate] = await listDurableInstructionCandidates(f.root);
+    expect((await readRuleSource(f.root, candidate!.ruleId))?.checks).toMatchObject([
+      { occasion: "registered", ...pairs(words, text) },
+    ]);
+    expect(JSON.stringify(candidate)).not.toContain(words);
+    expect(JSON.stringify(f.storage.events.list())).not.toContain(words);
+  });
+
+  it("keeps it for a rule in force that the owner's words state again", async () => {
+    const f = await storeCaptureFixture({
+      [digest(AGAIN)]: {
+        ...planned({ operation: "add", conflict: "covered", replaces: [] }, oldPath),
+        ...compared("Lervo stays on the Mac.", "Run Lervo on the Mac only."),
+      },
+    });
+    await f.capture({ turn: AGAIN });
+    expect((await readRuleSource(f.root, oldRuleId))?.checks).toMatchObject([
+      {
+        occasion: "stated_again",
+        ...pairs("Lervo stays on the Mac.", "Run Lervo on the Mac only."),
+      },
+    ]);
+  });
+});
+
 describe("covered words date the stored rule they state again (ADR-0938)", () => {
-  const AGAIN = "Once more: Lervo stays on the Mac.";
   const OLDER = "Run Lervo on the Mac and on one more host.";
 
   it("takes the new time from the named rule in the store, so an older correction is held", async () => {

@@ -51,22 +51,19 @@ export async function crossCheckDurableInstruction(input: {
     systemPrompt: durableInstructionCrossCheckInstruction,
     timeoutMs: CROSS_CHECK_TIMEOUT_MS,
   });
-  return parseDurableInstructionCrossCheckResponse(
-    await runner.resolve(
-      durableInstructionCrossCheckRequest({
-        ownerText: input.ownerText,
-        precedingAgentTurn: input.precedingAgentTurn ?? null,
-        ...(input.earlierTurns === undefined ? {} : { earlierTurns: input.earlierTurns }),
-        ...(input.ownerQuotes === undefined ? {} : { ownerQuotes: input.ownerQuotes }),
-        ownerTextOmitted: input.ownerTextOmitted ?? false,
-        replaces: input.replaces ?? [],
-        ...(input.laterRules === undefined ? {} : { laterRules: input.laterRules }),
-        ...(input.citedSections === undefined ? {} : { citedSections: input.citedSections }),
-        ...(input.corrects === undefined ? {} : { corrects: input.corrects }),
-        instruction: input.instruction,
-      }),
-    ),
-  );
+  const request = durableInstructionCrossCheckRequest({
+    ownerText: input.ownerText,
+    precedingAgentTurn: input.precedingAgentTurn ?? null,
+    ...(input.earlierTurns === undefined ? {} : { earlierTurns: input.earlierTurns }),
+    ...(input.ownerQuotes === undefined ? {} : { ownerQuotes: input.ownerQuotes }),
+    ownerTextOmitted: input.ownerTextOmitted ?? false,
+    replaces: input.replaces ?? [],
+    ...(input.laterRules === undefined ? {} : { laterRules: input.laterRules }),
+    ...(input.citedSections === undefined ? {} : { citedSections: input.citedSections }),
+    ...(input.corrects === undefined ? {} : { corrects: input.corrects }),
+    instruction: input.instruction,
+  });
+  return parseDurableInstructionCrossCheckResponse(await runner.resolve(request), request);
 }
 
 export type CrossCheckDurableInstruction = typeof crossCheckDurableInstruction;
