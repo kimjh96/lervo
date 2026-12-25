@@ -18,8 +18,9 @@ const launcher = resolve(import.meta.dirname, "instruction-capture-claude.sh");
 /** Links the provider into `directory`, beside the plan and the call log it reads and writes there. */
 export async function installInstructionCaptureProvider(directory: string): Promise<string> {
   await mkdir(directory, { recursive: true });
-  await copyFile(fixtureProvider, resolve(directory, "provider.mjs"));
   const executable = resolve(directory, "claude");
+  // The launcher starts the script that has its own name and this extension.
+  await copyFile(fixtureProvider, `${executable}.mjs`);
   await symlink(launcher, executable);
   return executable;
 }
