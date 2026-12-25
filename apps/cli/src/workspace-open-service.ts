@@ -18,7 +18,7 @@ import {
 } from "./hosted-launch-records.js";
 import { launchPreparedEvent, type HostedSessionEventOutcome } from "./hosted-session-events.js";
 import { sessionNames } from "./hosted-session-environment.js";
-import { planSessionLaunch } from "./hosted-session-rotation.js";
+import { launchContinues, planSessionLaunch } from "./hosted-session-rotation.js";
 import { prepareLaunchWithSessionPrompt } from "./hosted-session-prompt.js";
 import {
   hostedSessionHooks,
@@ -32,6 +32,7 @@ import {
 } from "./hosted-transcript-removals.js";
 import { pendingStart, pendingStartsPath } from "./room-starts.js";
 import { runningSessions } from "./running-sessions.js";
+import { processNamesSession } from "./session-processes.js";
 import { locateWorkspaceSession, recordEvents, recordLaunch } from "./workspace-launch-service.js";
 
 export interface WorkspaceOpenResult {
@@ -47,8 +48,8 @@ export interface WorkspaceOpenResult {
   /** Whether the repository took the `launch_prepared` event (`hosted_events_inactive` otherwise). */
   hostedEvents: HostedSessionEventOutcome | "unavailable";
   /**
-   * The workspace's earlier session, which this new session continues because its provider record
-   * reached the bound (ADR-0821). The session host keeps that session's conversation as this
+   * The workspace's earlier session, which this session, new or not run yet, continues because its
+   * provider record reached the bound (ADR-0821). The session host keeps that session's conversation as this
    * one's.
    */
   continues?: string;
@@ -95,12 +96,12 @@ export async function openWorkspace(
       agentId: previous.agentId,
     },
     runs: runningSessions({ claimedSessionDigests }).anywhere,
+    processNames: processNamesSession,
     carried,
     repositoryRoot,
     noteRemoval: transcriptRemovalJournal(hostedTranscriptRemovalsPath(), () => new Date()),
   });
   const resume = plan.continuation === "resume";
-  const rotates = plan.continuation === "rotate";
   if (plan.continuation === "start" && (await startWaits(workspaceId, previous.agentId)))
     throw new CommandFailure(
       "workspace_not_started",
@@ -187,6 +188,6 @@ export async function openWorkspace(
     transcript: resume && hasTranscriptReader(adapter),
     launch,
     hostedEvents,
-    ...(rotates ? { continues: previous.sessionId } : {}),
+    ...launchContinues(plan, carried),
   };
 }

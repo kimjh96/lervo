@@ -68,6 +68,7 @@ async function plan(
     adapter,
     session: { sessionId, workingDirectory, continues, workspaceId: "wsp_a", agentId: "agt_a" },
     runs: () => false,
+    processNames: async () => false,
     carried: true,
     repositoryRoot: rest.repositoryRoot ?? (await repository()),
     noteRemoval: async () => undefined,
@@ -181,6 +182,43 @@ describe("a launch past the transcript bound (ADR-0821)", () => {
       continues: "old",
     });
     expect(removed).toEqual([]);
+  });
+
+  it("keeps the record of a continued session a process names, though no session host claims it", async () => {
+    // The provider outlived its killed session host (#2403's review).
+    const { adapter, removed } = provider(
+      new Map([
+        ["old", 10],
+        ["new", 10],
+      ]),
+    );
+    const kept = { continuation: "resume", sessionId: "new", continues: "old" };
+    const processNames = async (sessionId: string) => sessionId === "old";
+    expect(await plan(adapter, "new", { continues: "old", processNames })).toEqual(kept);
+    expect(removed).toEqual([]);
+  });
+
+  it("keeps the record and says so while the process table cannot be read", async () => {
+    const { adapter, removed } = provider(
+      new Map([
+        ["old", 10],
+        ["new", 10],
+      ]),
+    );
+    const repositoryRoot = await repository();
+    const processNames = async () => Promise.reject(new Error("ps"));
+    const launch = { continues: "old", repositoryRoot };
+    expect(await plan(adapter, "new", { ...launch, processNames })).toMatchObject({
+      continuation: "resume",
+      continues: "old",
+    });
+    expect(removed).toEqual([]);
+    expect(await readHeldEffects(repositoryRoot)).toMatchObject([
+      { effect: "provider_transcript_removal", reasonCode: "removal_failed" },
+    ]);
+    expect(await plan(adapter, "new", launch)).toMatchObject({ continues: undefined });
+    expect(removed).toEqual(["old"]);
+    expect(await readHeldEffects(repositoryRoot)).toEqual([]);
   });
 
   it("removes the continued record once the new session rested with a record of its own", async () => {

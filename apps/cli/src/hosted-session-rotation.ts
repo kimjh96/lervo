@@ -26,6 +26,19 @@ export interface SessionLaunchPlan {
   readonly continues: string | undefined;
 }
 
+/**
+ * What the launch of `plan` names in `continues` for a session host that carries the conversation:
+ * the session its own continues, until that has run. The session host may refuse the start that
+ * rotated, because the continued session still runs, so each later start names it again.
+ */
+export function launchContinues(
+  plan: SessionLaunchPlan,
+  carried: boolean,
+): { readonly continues?: string } {
+  const starts = plan.continuation === "rotate" || plan.continuation === "start";
+  return carried && starts && plan.continues !== undefined ? { continues: plan.continues } : {};
+}
+
 /** A launch of an agent's session that `planSessionLaunch` decides. */
 interface SessionLaunch {
   readonly adapter: HostedSessionAdapter;
@@ -41,6 +54,11 @@ interface SessionLaunch {
    * one it continues.
    */
   readonly runs: (sessionId: string) => boolean;
+  /**
+   * Whether any process of this host names a session, asked before its record leaves: `runs` misses
+   * a provider no session host claims. Rejects when that is unknown, and the record then stays.
+   */
+  readonly processNames: (sessionId: string) => Promise<boolean>;
   /** The launcher carries the conversation to a session that continues another (ADR-0821). */
   readonly carried: boolean;
   readonly repositoryRoot: string;
@@ -104,10 +122,10 @@ function derivedSessionId(sessionId: string): string {
 
 /**
  * Removes the provider record of `continued`, the session the launch's session continues, unless it
- * still runs, as one another session host kept does: its provider writes that record. A failure
- * to remove or to note it is Lervo debt (`held_effect` `provider_transcript_removal`), and the
- * record keeps `continues` so the next launch after the session rests tries again; a removal that
- * succeeds clears that debt.
+ * still runs, as one another session host kept, or one whose session host was killed, does: its
+ * provider writes that record. A failure to tell whether it runs, to remove it, or to note it is
+ * Lervo debt (`held_effect` `provider_transcript_removal`), and the record keeps `continues` so the
+ * next launch after the session rests tries again; a removal that succeeds clears that debt.
  */
 async function removeContinuedRecord(input: SessionLaunch, continued: string): Promise<boolean> {
   const { adapter, repositoryRoot } = input;
@@ -115,6 +133,7 @@ async function removeContinuedRecord(input: SessionLaunch, continued: string): P
   if (input.runs(continued)) return false;
   const subject = providerSessionDigest(adapter.provider, continued);
   try {
+    if (await input.processNames(continued)) return false;
     await removeNoted(input, adapter, continued);
   } catch {
     await holdEffect({

@@ -18,41 +18,59 @@ const HOLDER_GRACE: Duration = Duration::from_secs(8);
 /// How often the process table is read again while a holder ends.
 const HOLDER_POLL: Duration = Duration::from_millis(250);
 
-/// The process that still runs `program` on `session` after `HOLDER_GRACE`, if any. A blocking
-/// call; the caller runs it off the async runtime.
-pub(crate) fn lasting_holder(program: &str, session: &str) -> Option<u32> {
+/// The process table could not be read, so whether a session runs is unknown.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct TableUnread;
+
+/// The process that still runs `program` on `session` after `HOLDER_GRACE`, if any. The wait and
+/// the reads run off the async workers.
+pub(crate) async fn lasting_holder(
+    program: &str,
+    session: &str,
+) -> Result<Option<u32>, TableUnread> {
+    let (program, session) = (program.to_owned(), session.to_owned());
+    tokio::task::spawn_blocking(move || wait_for_holder(&program, &session))
+        .await
+        .unwrap_or(Err(TableUnread))
+}
+
+fn wait_for_holder(program: &str, session: &str) -> Result<Option<u32>, TableUnread> {
     let deadline = Instant::now() + HOLDER_GRACE;
     loop {
         let found = holder(program, session)?;
-        if Instant::now() >= deadline {
-            return Some(found);
+        if found.is_none() || Instant::now() >= deadline {
+            return Ok(found);
         }
         std::thread::sleep(HOLDER_POLL);
     }
 }
 
 /// The process that runs `program` with `session` as one of its arguments, other than this one
-/// and its children, or `None` when there is none or the process table cannot be read, so a
-/// start is never refused for a reason the session host cannot show.
-pub(crate) fn holder(program: &str, session: &str) -> Option<u32> {
+/// and its children, or `None` when there is none.
+fn holder(program: &str, session: &str) -> Result<Option<u32>, TableUnread> {
     if session.is_empty() {
-        return None;
+        return Ok(None);
     }
     let output = Command::new("/bin/ps")
         .args(["-axww", "-o", "pid=,ppid=,args="])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
+        .map_err(|_| TableUnread)?;
+    let table = String::from_utf8_lossy(&output.stdout);
+    let own = std::process::id();
+    if !output.status.success() || !lists(&table, own) {
+        return Err(TableUnread);
     }
-    find_holder(
-        &String::from_utf8_lossy(&output.stdout),
-        program,
-        session,
-        std::process::id(),
-    )
+    Ok(find_holder(&table, program, session, own))
+}
+
+/// Whether the table lists `own`, as a whole one does.
+fn lists(table: &str, own: u32) -> bool {
+    table
+        .lines()
+        .filter_map(|line| line.split_whitespace().next())
+        .any(|pid| pid.parse() == Ok(own))
 }
 
 /// The first line of `ps -o pid=,ppid=,args=` output, other than `own` and its children, whose
@@ -71,7 +89,7 @@ fn find_holder(table: &str, program: &str, session: &str, own: u32) -> Option<u3
 
 #[cfg(test)]
 mod tests {
-    use super::{find_holder, holder, lasting_holder};
+    use super::{find_holder, holder, lists, wait_for_holder};
 
     const SESSION: &str = "bb44f530-c6f2-44bb-94c6-62faae98cce9";
 
@@ -101,6 +119,16 @@ mod tests {
         assert_eq!(find_holder(&child, "claude", SESSION, 4), Some(6));
     }
 
+    #[test]
+    fn a_table_without_this_process_is_not_whole() {
+        assert!(lists(
+            "  101 1 /bin/zsh -l\n    5 1 lervo-session-host serve\n",
+            5
+        ));
+        assert!(!lists("  101 5 /bin/zsh -l 5\n", 5));
+        assert!(!lists("", 5));
+    }
+
     /// A shell that runs another shell on `session` for `seconds`: the inner one is not this
     /// process's child, as a provider of another session host is not.
     #[cfg(unix)]
@@ -125,7 +153,7 @@ mod tests {
         let mut outer = foreign_holder(&session, 30);
         let found = (0..50).find_map(|_| {
             std::thread::sleep(std::time::Duration::from_millis(20));
-            holder("/bin/sh", &session)
+            holder("/bin/sh", &session).ok().flatten()
         });
         for child in [&mut own, &mut outer] {
             let _ = child.kill();
@@ -134,7 +162,7 @@ mod tests {
         let found = found.unwrap_or_else(|| panic!("no foreign holder found"));
         assert_ne!(found, own.id());
         assert_ne!(found, outer.id());
-        assert_eq!(holder("/bin/sh", "no-such-session"), None);
+        assert_eq!(holder("/bin/sh", "no-such-session"), Ok(None));
     }
 
     #[cfg(unix)]
@@ -143,7 +171,7 @@ mod tests {
         let session = format!("ending-{}", std::process::id());
         let mut outer = foreign_holder(&session, 1);
         std::thread::sleep(std::time::Duration::from_millis(200));
-        assert_eq!(lasting_holder("/bin/sh", &session), None);
+        assert_eq!(wait_for_holder("/bin/sh", &session), Ok(None));
         let _ = outer.wait();
     }
 }

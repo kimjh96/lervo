@@ -13,7 +13,7 @@ import {
 } from "./hosted-launch-records.js";
 import { roomSessionRecords } from "./hosted-launch-conversations.js";
 import { launchPreparedEvent, type HostedSessionEventOutcome } from "./hosted-session-events.js";
-import { planSessionLaunch } from "./hosted-session-rotation.js";
+import { launchContinues, planSessionLaunch } from "./hosted-session-rotation.js";
 import {
   hostedTranscriptRemovalsPath,
   transcriptRemovalJournal,
@@ -35,6 +35,7 @@ import {
 import { teamAgents } from "./workspace-participants.js";
 import { chosenRecord, type RoomJoinKnowledge } from "./room-session-choice.js";
 import { runningSessions, type RunningSessions } from "./running-sessions.js";
+import { processNamesSession } from "./session-processes.js";
 import {
   absentWorktree,
   foreignWorktreeFailure,
@@ -65,8 +66,8 @@ export interface RoomJoinResult {
    */
   lead?: true;
   /**
-   * The agent's earlier session, which this new session continues because its provider record
-   * reached the bound (ADR-0821). The session host keeps that session's conversation as this
+   * The agent's earlier session, which this session, new or not run yet, continues because its
+   * provider record reached the bound (ADR-0821). The session host keeps that session's conversation as this
    * one's.
    */
   continues?: string;
@@ -246,6 +247,7 @@ async function continueSession(
             agentId,
           },
           runs: running.anywhere,
+          processNames: processNamesSession,
           carried: arguments_.carriesContinues === true,
           repositoryRoot,
           noteRemoval: transcriptRemovalJournal(hostedTranscriptRemovalsPath(), () => new Date()),
@@ -341,7 +343,7 @@ async function continueSession(
     // The lead's own session opens as the conversation's, whether it starts, resumes, or
     // continues its session here.
     ...(leads && (starting !== null || resume || rotates) ? { lead: true as const } : {}),
-    ...(rotates ? { continues: own.sessionId } : {}),
+    ...launchContinues(plan, arguments_.carriesContinues === true),
   };
 }
 

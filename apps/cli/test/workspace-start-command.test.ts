@@ -320,8 +320,13 @@ describe("lervo workspace start and open", () => {
       sessionId: rotated.sessionId,
       continues: started.sessionId,
     });
-    // The old transcript stays until the new session has run.
-    await openWorkspace(started.workspaceId, undefined, true);
+    // Until the new session has run, its launch names the old one again, since a session host may
+    // have refused the first, and the old transcript stays.
+    expect(await openWorkspace(started.workspaceId, undefined, true)).toMatchObject({
+      sessionId: rotated.sessionId,
+      continues: started.sessionId,
+    });
+    expect((await openWorkspace(started.workspaceId)).continues).toBeUndefined();
     expect(await stat(claudeTranscriptPath(old))).toBeDefined();
 
     // Once it ran and rested, the next launch resumes it and removes what it continued.
@@ -1003,6 +1008,15 @@ describe("agents joining a conversation", () => {
     expect(rotated.sessionId).not.toBe(joined.sessionId);
     expect(rotated.launch.workingDirectory).toBe(joined.launch.workingDirectory);
     expect(rotated.launch.initialInput).toContain("Check the footer.");
+    // A session host that refused it gets the same launch from the next join.
+    expect(
+      await joinWorkspaceRoom({
+        workspaceId,
+        agentId: researcher.agentId,
+        instruction: "Check the footer.",
+        carriesContinues: true,
+      }),
+    ).toMatchObject({ sessionId: rotated.sessionId, continues: joined.sessionId });
     await providerRan(rotated.sessionId, rotated.launch.workingDirectory);
     const after = await joinWorkspaceRoom({ workspaceId, agentId: researcher.agentId });
     expect(after).toMatchObject({ resumed: true, sessionId: rotated.sessionId });
