@@ -6,20 +6,28 @@ import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  LERVO_KNOWLEDGE_COMMIT_EMAIL,
   observeProcessCost,
   observeToolGeneratedDocuments,
   withRepositoryKnowledgeScanReuse,
 } from "../src/index.js";
+import { authorHistory, withAuthorHistoryReuse } from "../src/document-author-history.js";
 
 const roots: string[] = [];
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-async function commit(root: string, path: string, content: string, author: string): Promise<void> {
+async function commit(
+  root: string,
+  path: string,
+  content: string,
+  author: string,
+  email = "author@example.com",
+): Promise<void> {
   await writeFile(resolve(root, path), content);
   execFileSync("git", ["add", "--", path], { cwd: root });
-  const identity = ["-c", `user.name=${author}`, "-c", "user.email=author@example.com"];
+  const identity = ["-c", `user.name=${author}`, "-c", `user.email=${email}`];
   execFileSync("git", [...identity, "commit", "-qm", `docs: ${path}`], { cwd: root });
 }
 
@@ -84,6 +92,39 @@ describe("author history inside one run", () => {
       expect(await owned(root)).toEqual(["a.md", "b.md"]);
       expect(await owned(other)).toEqual(["b.md"]);
     });
+  });
+
+  it("answers a shallow clone at the same commit from its own history", async () => {
+    const root = await repository();
+    await commit(root, "a.md", "# A\n\nBy a person.\n", "Developer");
+    await commit(root, "b.md", "# B\n\nAgain.\n", "release[bot]");
+    const shallow = await mkdtemp(resolve(tmpdir(), "lervo-author-shallow-"));
+    roots.push(shallow);
+    execFileSync("git", ["clone", "-q", "--depth", "1", `file://${root}`, shallow]);
+    await withRepositoryKnowledgeScanReuse(async () => {
+      expect(await owned(root)).toEqual(["b.md"]);
+      // Its one commit is the bot's and holds both documents.
+      expect(await owned(shallow)).toEqual(["a.md", "b.md"]);
+    });
+  });
+
+  it("leaves Lervo's own commits out of a document's authors", async () => {
+    const root = await repository();
+    await commit(root, "a.md", "# A\n\nBy Lervo.\n", "Lervo", LERVO_KNOWLEDGE_COMMIT_EMAIL);
+    expect(await owned(root)).toEqual(["a.md", "b.md"]);
+  });
+
+  it("keeps the 64 newest path sets, so an older one is read again", async () => {
+    const root = await repository();
+    const set = (index: number) => authorHistory(root, ["a.md", `missing-${index}.md`]);
+    const reads = await historyReads(() =>
+      withAuthorHistoryReuse(async () => {
+        for (let index = 0; index < 65; index += 1) await set(index);
+        await set(64);
+        await set(0);
+      }),
+    );
+    expect(reads).toBe(66);
   });
 
   it("asks again after a history Git could not read", async () => {

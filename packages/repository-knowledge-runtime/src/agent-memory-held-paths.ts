@@ -23,10 +23,33 @@ export function keptNeverHeld(value: unknown): NeverHeldPaths | null {
     : null;
 }
 
-/** Whether a commit of `range` touched one of `paths`, or null when Git could not say. */
+/**
+ * Whether a commit of `range` touched one of `paths`, or null when Git could not say. Git otherwise
+ * follows one parent of a merge that left the paths as that parent had them, and skips what the
+ * other side did: a path added and removed on a merged branch then reads as never touched.
+ */
 async function touched(root: string, range: string, paths: string[]): Promise<boolean | null> {
-  const log = await git(root, ["log", "-1", "--format=%H", range, "--", ...paths]);
+  const log = await git(root, [
+    "log",
+    "-1",
+    "--full-history",
+    "--format=%H",
+    range,
+    "--",
+    ...paths,
+  ]);
   return log.ok ? log.out.trim() !== "" : null;
+}
+
+/**
+ * Whether Git refuses `path` itself, such as one outside the repository, so that no commit can hold
+ * it. A range without commits reads no history: only the path can fail there.
+ */
+async function refused(root: string, tip: string, path: string): Promise<boolean> {
+  const none = `${tip}..${tip}`;
+  return (
+    (await touched(root, none, [path])) === null && (await touched(root, none, ["."])) !== null
+  );
 }
 
 /**
@@ -54,6 +77,8 @@ export function heldPathReader(
       }
       const held = await touched(root, tip, [path]);
       if (held === false) never.add(path);
+      // Not kept as never held: asked together with others, it would fail the read of them all.
+      if (held === null && (await refused(root, tip, path))) return false;
       return held;
     },
     neverHeld: () => ({ tip, paths: [...never].sort() }),
