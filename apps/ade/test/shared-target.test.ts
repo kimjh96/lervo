@@ -16,6 +16,8 @@ import { afterEach, describe, expect, it } from "vitest";
 
 // @ts-expect-error The shared target is a plain build script without type declarations.
 import { cargoEnvironment, sharedTargetDir } from "../scripts/shared-target.mjs";
+// @ts-expect-error The test run's folder is a plain script without type declarations.
+import { testTemporaryDirectory } from "../../../scripts/quality/lib/test-run-directory.mjs";
 
 const directories: string[] = [];
 afterEach(() => {
@@ -81,7 +83,9 @@ describe("the shared Rust build cache", () => {
   });
 
   it("gives cargo test a temporary folder that ends with it, a failed one too, and no other command", () => {
-    const base = mkdtempSync(join(tmpdir(), "lervo-shared-target-"));
+    // Where test runs keep their folders: on macOS a run does not use the user's own temporary
+    // directory (ADR-0602), so a folder under that one would not be the folder's parent.
+    const base = mkdtempSync(join(testTemporaryDirectory(), "lervo-shared-target-"));
     directories.push(base);
     const temporary = join(base, "temporary");
     mkdirSync(temporary);
