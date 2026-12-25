@@ -61,7 +61,7 @@ impl Place {
 /// a new file for malware at its first start, one file after the other for the whole computer: 1.3 s
 /// for a session host, and over 10 s behind the new programs of others. Without this, a test would
 /// wait in that line within the bound of its first wait. The core ends as its input is empty.
-fn started_before(program: &Path) {
+pub fn started_before(program: &Path) {
     let mut first = Command::new(program);
     let ended = first
         .arg("--version")

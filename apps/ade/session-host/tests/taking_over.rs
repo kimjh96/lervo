@@ -13,7 +13,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use place::{Place, copy_program};
+use place::{Place, copy_program, started_before};
 
 /// The session host this test builds.
 const PROGRAM: &str = env!("CARGO_BIN_EXE_lervo-session-host");
@@ -26,11 +26,14 @@ fn install(path: &Path, after_asked: &str) {
     let script = format!(
         "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'lervo-session-host 99.0.0'; exit; fi\nif [ \"$1\" = --hand-over-format ]; then '{PROGRAM}' \"$1\"; {after_asked}; exit; fi\nexec '{PROGRAM}' \"$@\"\n"
     );
+    // The script starts the program this test builds, which can be a new file as well.
+    started_before(Path::new(PROGRAM));
     let source = path.with_extension("source");
     std::fs::write(&source, script).unwrap();
     std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o755)).unwrap();
     let staged = path.with_extension("new");
     copy_program(&source, &staged);
+    started_before(&staged);
     std::fs::rename(staged, path).unwrap();
 }
 

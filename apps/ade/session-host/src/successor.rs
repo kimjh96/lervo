@@ -23,6 +23,11 @@ pub use version::{hand_over_format_line, version_line};
 /// How long the installed file stands unchanged before it counts, as long as the shell waits for an
 /// install's files (`app_versions`), so a file still being copied never starts.
 const SETTLED: Duration = Duration::from_secs(60);
+/// How often one installed file is asked while it gives no answer in time, `SETTLED` apart. macOS
+/// checks a new file for malware at its first start, one file after the other for the whole
+/// computer, so a good file is silent for as long as others are ahead of it. A file that never
+/// answers is given up after the last ask.
+const MOST_ASKS: u32 = 10;
 
 /// Replaces this program with the one at the path inside this process. Returns only when the
 /// system refused.
@@ -94,6 +99,8 @@ fn stamp(path: &Path) -> Option<Stamp> {
 struct Watching {
     known: Option<Stamp>,
     other: Option<(Stamp, Instant)>,
+    /// How often the other one gave no answer in time.
+    silent: u32,
 }
 
 impl Watching {
@@ -117,9 +124,20 @@ impl Watching {
             }
             _ => {
                 self.other = Some((installed, now));
+                self.silent = 0;
                 None
             }
         }
+    }
+
+    /// Lets the other file, which gave no answer in time, settle again from `now`, so it is asked
+    /// once more. Answers false once it was asked `MOST_ASKS` times.
+    fn ask_again(&mut self, now: Instant) -> bool {
+        self.silent += 1;
+        if let Some((_, since)) = &mut self.other {
+            *since = now;
+        }
+        self.silent < MOST_ASKS
     }
 
     /// Knows `stamp` from now on, so it is not asked again until another install.
@@ -143,6 +161,8 @@ pub(crate) struct Successor {
     /// The version this session host names in its `welcome`.
     own: String,
     watching: Watching,
+    /// How long an installed file has for one answer.
+    answers_within: Duration,
     /// The installed file that names another version, while it stays in place.
     found: Option<Found>,
     handover: Option<oneshot::Sender<PathBuf>>,
@@ -166,7 +186,12 @@ impl Successor {
             executable: following.executable,
             settled,
             own,
-            watching: Watching { known, other: None },
+            watching: Watching {
+                known,
+                other: None,
+                silent: 0,
+            },
+            answers_within: ASK_DEADLINE,
             found: None,
             handover: Some(handover),
         };
@@ -202,14 +227,22 @@ impl Successor {
         if self.found.is_none() {
             let settled = self.watching.observe(installed, now, self.settled)?;
             let executable = self.executable.clone();
+            let within = self.answers_within;
             let asked = tokio::task::spawn_blocking(move || {
-                let version = ask_version(&executable, ASK_DEADLINE)?;
-                Ok((version, ask_hand_over(&executable, ASK_DEADLINE)))
+                let version = ask_version(&executable, within)?;
+                Ok((version, ask_hand_over(&executable, within)))
             })
             .await
             .unwrap_or(Err(NoVersion::NoAnswer(NoAnswer::Silent)));
             match asked {
-                Ok((version, hand_over)) if version != self.own => {
+                Ok((version, _)) if version == self.own => self.watching.know(settled),
+                Ok((_, HandOver::Unanswered)) | Err(NoVersion::NoAnswer(NoAnswer::Silent))
+                    if self.watching.ask_again(now) =>
+                {
+                    let reason = Field::Code(NoVersion::NoAnswer(NoAnswer::Silent).code());
+                    diagnostics.record("host.successor_unknown", &[("reason", reason)]);
+                }
+                Ok((_, hand_over)) => {
                     let field = ("handOver", Field::Code(hand_over.code()));
                     diagnostics.record("host.successor_found", &[field]);
                     self.found = Some(Found {
@@ -217,7 +250,6 @@ impl Successor {
                         in_place: hand_over == HandOver::Same,
                     });
                 }
-                Ok(_) => self.watching.know(settled),
                 Err(reason) => {
                     // The shell still offers its restart; another install is asked again.
                     diagnostics.record(
