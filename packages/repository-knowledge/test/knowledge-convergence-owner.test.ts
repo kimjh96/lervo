@@ -839,6 +839,12 @@ it("rewinds an obligation whose own commit was reset to its baseline (ADR-0600)"
     // One stale record, then one rewind to assessment; no stale and queued pairs repeat.
     expect(stageRecords(f).filter((record) => record.state === "stale")).toHaveLength(1);
     expect(f.calls.filter((stage) => stage === "assessment")).toHaveLength(2);
+    // ADR-0967: stage results are reused by input hash, so the restart shares no input with the run
+    // whose effects were undone.
+    const inputs = stageRecords(f)
+      .filter((record) => record.state === "current")
+      .map((record) => record.inputArtifactHash);
+    expect(new Set(inputs).size).toBe(inputs.length);
   } finally {
     f.events.close();
   }

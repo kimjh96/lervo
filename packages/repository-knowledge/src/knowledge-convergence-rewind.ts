@@ -11,6 +11,7 @@ import {
 } from "./knowledge-convergence-contract.js";
 import { KNOWLEDGE_STAGE_FAILURE_EVALUATION_CONTRACT } from "./knowledge-convergence-failure.js";
 import type { KnowledgeConvergenceProjection } from "./knowledge-convergence-replay.js";
+import { loadConvergenceInput, putConvergenceInput } from "./knowledge-convergence-artifact.js";
 import { convergenceEventId, queuedConvergenceStage } from "./knowledge-convergence-settlement.js";
 
 /**
@@ -154,8 +155,9 @@ export function undoneRepeatedlyStage(input: {
 /**
  * ADR-0600: the repository is back at this obligation's own baseline bytes while its latest stage
  * went stale at a later snapshot, so a reset undid the commits it made. Its id is the one discovery
- * would open again, so the obligation restarts at assessment from its baseline input. After
- * `MAXIMUM_OBLIGATION_REWINDS` restarts it settles as attention instead and records nothing more.
+ * would open again, so the obligation restarts at assessment from its baseline input, marked with
+ * the restart's number (ADR-0967). After `MAXIMUM_OBLIGATION_REWINDS` restarts it settles as
+ * attention instead and records nothing more.
  */
 export async function reconcileUndoneObligation(input: {
   events: OutboxStore;
@@ -211,12 +213,24 @@ export async function reconcileUndoneObligation(input: {
       baselineSnapshotHash: input.baseline.sourceSnapshotHash,
     }),
   );
+  // ADR-0967: a stage's stored result is reused by its input's hash. The restart needs inputs of its
+  // own, or the undone effects would be reported as done again without running.
+  const opened = await loadConvergenceInput(
+    input.artifacts,
+    row.baseline.payload.inputArtifactHash,
+    row.baseline.projectId,
+    obligationId,
+  );
+  const restarted = await putConvergenceInput(input.artifacts, {
+    ...opened,
+    stageData: { ...opened.stageData, obligationRewind: rewinds + 1 },
+  });
   const draft = queuedConvergenceStage({
     predecessor: latest,
     obligationId,
     stage: "assessment",
     snapshotHash: input.baseline.sourceSnapshotHash,
-    inputArtifactHash: row.baseline.payload.inputArtifactHash,
+    inputArtifactHash: restarted.contentHash,
     occurredAt,
     priorAttempts: latest.payload.attemptCount,
   });

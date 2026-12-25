@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-10-03
 Amends: [ADR-0434](0434-converge-background-canonicalization-normalization-and-knowledge.md) and [ADR-0445](0445-scope-baseline-assessment-to-observed-obligations.md)
-Amended by: [ADR-0447](0447-close-historical-backlog-by-owner-acceptance.md)
+Amended by: [ADR-0447](0447-close-historical-backlog-by-owner-acceptance.md), [ADR-0967](../../maintenance/0967-assess-a-source-again-when-its-integrated-draft-was-undone.md) (a `candidate` disposition ends when a reset undid its draft)
 
 ## Context
 
