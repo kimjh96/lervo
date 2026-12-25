@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use super::commands::{child, reaches};
 use super::leftovers::Program;
-use super::provider::{Provider, inputs};
+use super::provider::{Inputs, Provider};
 use super::table::{Table, processes, processes_with_resident, table};
 use super::{BETWEEN_ROUNDS, ROUNDS, alive, background, signal};
 
@@ -82,7 +82,7 @@ impl MemoryWatch {
         Self {
             limit,
             providers: BTreeMap::new(),
-            inputs,
+            inputs: |processes| Inputs::default().for_a_look()(processes),
             measure: footprint,
         }
     }

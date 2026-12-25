@@ -10,6 +10,7 @@ use lervo_session_core::retention::INDEX_CAP_BYTES;
 use lervo_session_core::transcript::Transcript;
 use lervo_session_protocol::Identifier;
 use lervo_session_store::{StoreError, retention};
+use lervo_session_stream::family::Inputs;
 use lervo_session_stream::{StreamCommand, StreamError, StreamProcess};
 use tokio::sync::{mpsc, watch};
 
@@ -191,7 +192,7 @@ impl<D: StreamDecoder> Prepared<D> {
         let (handle, commands, ended) = SessionHandle::new(ConversationMode::Native, self.channel);
         let root = self.process.root();
         let handle = handle.with_provider(root.as_ref().map(|root| root.pid));
-        let known = Known::new(root, self.session.clone(), self.diagnostics);
+        let known = Known::new(root, self.session.clone(), self.diagnostics, around.inputs);
         let brake = Brake::new(&self.process, known.clone());
         let (standing, stood) = Standing::new(around.ask);
         let handle = handle.with_brake(brake.clone()).with_standing(stood);
@@ -233,6 +234,8 @@ pub(crate) struct Surroundings {
     pub(crate) room: Room,
     /// What the session host asks of every session before the next program takes over.
     pub(crate) ask: watch::Receiver<Ask>,
+    /// Tells what the processes under its provider read.
+    pub(crate) inputs: Inputs,
 }
 
 /// A session's actor before it runs.

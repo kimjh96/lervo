@@ -22,6 +22,7 @@ pub use leftovers::{Left, Program, Waits, Why};
 use leftovers::{Told, is_daemon};
 #[cfg(unix)]
 pub use memory::{MemoryLook, MemoryWatch, Outgrown, Unknown, physical_memory};
+pub use provider::Inputs;
 use provider::Provider;
 pub(crate) use table::RUN;
 use table::{Mark, Process, Table, table};

@@ -4,12 +4,26 @@
 //! the provider is the first process with those that read the same input, and no name counts.
 
 use std::collections::{BTreeMap, BTreeSet};
+#[cfg(target_os = "macos")]
+use std::path::PathBuf;
+#[cfg(any(target_os = "macos", all(unix, test)))]
+use std::{
+    io::Read,
+    process::{Command, Stdio},
+    sync::mpsc,
+    time::Instant,
+};
 
 use super::table::{Process, Table};
 
 /// The system's program that tells what a process has open.
 #[cfg(target_os = "macos")]
 const LSOF: &str = "/usr/sbin/lsof";
+/// How long one look may take to ask it. A session's end waits for the look under way, so this is
+/// half of the 8 seconds a stop has. Behind a wrapper one look asks three times, and on a Mac with
+/// a load of 25 to 33 the slowest of 318 answers took 0.83 seconds.
+#[cfg(target_os = "macos")]
+const LONGEST_ASKING: std::time::Duration = std::time::Duration::from_secs(4);
 
 /// The processes the provider is, as the looks found them.
 #[derive(Default)]
@@ -86,40 +100,85 @@ impl Provider {
     }
 }
 
-/// What each of `processes` reads as its standard input, for those the system tells of.
-#[cfg(target_os = "linux")]
-pub(super) fn inputs(processes: &[u32]) -> BTreeMap<u32, String> {
-    let input = |pid: &u32| {
-        let input = std::fs::read_link(format!("/proc/{pid}/fd/0")).ok()?;
-        Some((*pid, input.to_string_lossy().into_owned()))
-    };
-    processes.iter().filter_map(input).collect()
+/// Tells what processes read as their standard input.
+#[derive(Clone, Debug)]
+pub struct Inputs {
+    #[cfg(target_os = "macos")]
+    lsof: PathBuf,
 }
 
-/// What each of `processes` reads as its standard input, for those the system tells of. Reading it
-/// from the kernel directly would take unsafe code, which this workspace forbids.
+impl Default for Inputs {
+    fn default() -> Self {
+        #[cfg(target_os = "macos")]
+        return Self::told_by(PathBuf::from(LSOF));
+        #[cfg(not(target_os = "macos"))]
+        Self {}
+    }
+}
+
 #[cfg(target_os = "macos")]
-pub(super) fn inputs(processes: &[u32]) -> BTreeMap<u32, String> {
-    use std::process::{Command, Stdio};
+impl Inputs {
+    /// Asks the program at `lsof`, which takes the arguments of the system's `lsof`.
+    #[must_use]
+    pub fn told_by(lsof: PathBuf) -> Self {
+        Self { lsof }
+    }
 
-    let pids: Vec<String> = processes.iter().map(u32::to_string).collect();
-    // `-b` and `-w` keep it from waiting for a file system that does not answer.
-    let output = Command::new(LSOF)
-        .args(["-b", "-w", "-n", "-P", "-a", "-d", "0", "-F", "ptdn", "-p"])
-        .arg(pids.join(","))
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output();
-    // It also fails when one of the processes ended, and still tells of the others.
-    output.map_or_else(
-        |_| BTreeMap::new(),
-        |output| parse(&String::from_utf8_lossy(&output.stdout)),
-    )
+    /// For one look, which starts now: what each of the given processes reads, for those the system
+    /// tells of. All the look asks together takes no longer than `LONGEST_ASKING`; what it is not
+    /// told by then is unknown. Reading it from the kernel directly would take unsafe code, which
+    /// this workspace forbids.
+    pub(super) fn for_a_look(&self) -> impl Fn(&[u32]) -> BTreeMap<u32, String> + '_ {
+        let until = Instant::now() + LONGEST_ASKING;
+        move |processes| {
+            let pids: Vec<String> = processes.iter().map(u32::to_string).collect();
+            let mut lsof = Command::new(&self.lsof);
+            // `-b` and `-w` keep it from waiting for a file system that does not answer.
+            lsof.args(["-b", "-w", "-n", "-P", "-a", "-d", "0", "-F", "ptdn", "-p"])
+                .arg(pids.join(","));
+            // It also fails when one of the processes ended, and still tells of the others.
+            let told = told_until(&mut lsof, until);
+            told.map_or_else(BTreeMap::new, |text| parse(&text))
+        }
+    }
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub(super) fn inputs(_processes: &[u32]) -> BTreeMap<u32, String> {
-    BTreeMap::new()
+#[cfg(not(target_os = "macos"))]
+impl Inputs {
+    /// For one look: what each of the given processes reads, for those the system tells of.
+    pub(super) fn for_a_look(&self) -> impl Fn(&[u32]) -> BTreeMap<u32, String> + '_ {
+        |processes| {
+            let input = |pid: &u32| {
+                let input = std::fs::read_link(format!("/proc/{pid}/fd/0")).ok()?;
+                Some((*pid, input.to_string_lossy().into_owned()))
+            };
+            processes.iter().filter_map(input).collect()
+        }
+    }
+}
+
+/// What `program` writes until it closes its output, or `None` when it has not by `until`: a part
+/// may end inside a line. It is stopped then, and nothing waits for it to be gone.
+#[cfg(any(target_os = "macos", all(unix, test)))]
+fn told_until(program: &mut Command, until: Instant) -> Option<String> {
+    let mut running = program
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut output = running.stdout.take()?;
+    let (told, bytes) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        if output.read_to_end(&mut bytes).is_ok() {
+            let _ = told.send(bytes);
+        }
+    });
+    let bytes = bytes.recv_timeout(until.saturating_duration_since(Instant::now()));
+    let _ = running.kill();
+    std::thread::spawn(move || running.wait());
+    Some(String::from_utf8_lossy(&bytes.ok()?).into_owned())
 }
 
 /// The fields of `lsof -F ptdn`: a line `p<pid>`, then the type, the device, and the name of its
@@ -146,6 +205,8 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     use super::super::table::{Table, parse as table};
+    #[cfg(unix)]
+    use super::{Command, Instant, told_until};
     use super::{Found, Provider, parse};
 
     /// 20 runs 21, which runs 22, and each reads what the session host writes. 23 is a tool server
@@ -201,5 +262,56 @@ mod tests {
         let inputs = parse("p7\nf0\ntPIPE\nd0x1\nn->0x2\np8\nf0\ntCHR\nn/dev/null\n");
         assert_eq!(inputs[&7], "tPIPE d0x1 n->0x2 ");
         assert_eq!(inputs[&8], "tCHR n/dev/null ");
+    }
+
+    /// A shell that runs `script`.
+    #[cfg(unix)]
+    fn shell(script: &str) -> Command {
+        let mut shell = Command::new("/bin/sh");
+        shell.args(["-c", script]);
+        shell
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hears_a_program_out_that_failed_before_its_time() {
+        let until = Instant::now() + std::time::Duration::from_secs(30);
+        let told = told_until(&mut shell("echo p7; sleep 0.2; echo f0; exit 1"), until);
+        assert_eq!(told.unwrap(), "p7\nf0\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn is_told_nothing_by_a_program_that_does_not_end_in_time() {
+        let started = Instant::now();
+        let until = started + std::time::Duration::from_millis(300);
+        assert_eq!(
+            told_until(&mut shell("echo p7; exec sleep 60"), until),
+            None
+        );
+        assert!(Instant::now() >= until);
+        assert!(started.elapsed() < std::time::Duration::from_secs(30));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn is_unsure_of_every_child_when_lsof_does_not_answer_the_look_in_time() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = tempfile::tempdir().unwrap();
+        let lsof = directory.path().join("lsof");
+        std::fs::write(&lsof, "#!/bin/sh\nexec sleep 60\n").unwrap();
+        std::fs::set_permissions(&lsof, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let inputs = super::Inputs::told_by(lsof);
+        let started = Instant::now();
+        let look = inputs.for_a_look();
+        let found = Provider::default().processes(&wrapped(), 20, &look);
+        assert_eq!(found.is, BTreeSet::from([20]));
+        assert_eq!(found.unsure, BTreeSet::from([21]));
+        // What it asks next in the same look has no time of its own.
+        assert!(started.elapsed() >= super::LONGEST_ASKING);
+        let asked_again = Instant::now();
+        assert!(look(&[20]).is_empty());
+        assert!(asked_again.elapsed() < super::LONGEST_ASKING);
     }
 }
