@@ -199,11 +199,7 @@ impl LinkDecoder {
         let quiet_over = self.late.unsure.is_some_and(|at| at <= Instant::now());
         if quiet_over && self.late.queue.is_empty() {
             self.late.unsure = None;
-            if self.in_turn {
-                let ended = [Decoded::Status(SessionEvent::TurnFinished)];
-                self.track(&ended, Some(false), None);
-                all.extend(ended);
-            }
+            all.extend(self.end_unread());
         }
         all
     }
