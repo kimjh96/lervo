@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-25
-Amended by: [ADR-0954](0954-give-background-capture-what-the-owner-said-before-the-exchange.md) (background capture reads the earlier messages too)
+Amended by: [ADR-0954](0954-give-background-capture-what-the-owner-said-before-the-exchange.md) (background capture reads the earlier messages too, and earlier means said earlier)
 Amends: [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (the independent check finds the subject of the owner's words first, and intake gives it the owner's earlier messages)
 Related: [ADR-0702](0702-capture-an-owner-record-as-one-exchange-and-keep-feature-choices-out-of-rules.md) (background capture already reads a record's messages as one exchange), [ADR-0938](0938-correct-an-owner-rule-from-the-words-kept-beside-it.md) (a correction reads the words kept beside its rule), [ADR-0882](../../../coordination/work-records/0882-carry-the-owners-words-with-handed-work.md) (the kept owner turns), [durable-instruction intake](../../../../specifications/execution/events-and-privacy/knowledge-and-terminal-integration/durable-instruction-intake.md#what-the-words-were-about), [instruction capture runtime](../../../../specifications/knowledge/instruction-capture/runtime.md)
 
@@ -74,7 +74,7 @@ Not fixed here: a message that opens a new work record is read by background cap
 
 Focused tests:
 
-- `packages/repository-knowledge-runtime/test/owner-words-to.test.ts`: which messages `ownerTurnsBefore` in `packages/repository-knowledge-runtime/src/instruction-capture-owner-turn.ts` returns: the same agent only, nearest first, bounded, none for an unknown agent, and a shared bound for several messages.
+- `packages/repository-knowledge-runtime/test/owner-words-to.test.ts`: which messages `ownerTurnsBefore` in `packages/repository-knowledge-runtime/src/instruction-capture-owner-conversation.ts` returns: the same agent only, nearest first, bounded, none for an unknown agent, and a shared bound for several messages.
 - `packages/repository-knowledge/test/durable-instruction-cross-check-response.test.ts`: the request and instruction of `packages/repository-knowledge/src/durable-instruction-cross-check.ts`.
 - `apps/cli/test/knowledge-durable-instruction.test.ts` and `apps/cli/test/knowledge-durable-instruction-correction.test.ts`: writer and check get the same messages, on both intake routes, through `apps/cli/src/durable-instruction-owner-words.ts`, `apps/cli/src/durable-instruction-grounding.ts`, `apps/cli/src/durable-instruction-intake-attempt.ts`, `apps/cli/src/durable-instruction-fidelity.ts`, and `apps/cli/src/durable-instruction-cross-check.ts`.
 - `apps/cli/test/semantic-grounding.test.ts`: the grounding instruction of `apps/cli/src/semantic-grounding.ts` says when a directive is temporary.

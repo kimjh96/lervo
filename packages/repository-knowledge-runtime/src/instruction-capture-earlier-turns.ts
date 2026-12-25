@@ -3,7 +3,7 @@
 // check read those messages alike, or the check refuses a limit the writer was right to name.
 import type { EarlierOwnerTurn } from "@lervo/repository-knowledge";
 
-import { ownerTurnsBefore } from "./instruction-capture-owner-turn.js";
+import { ownerTurnsBefore } from "./instruction-capture-owner-conversation.js";
 import type { QueuedInstructionCapture } from "./instruction-capture-queue.js";
 import { sourceTurns } from "./instruction-capture-source-turns.js";
 

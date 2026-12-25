@@ -13,10 +13,11 @@ A message that opens a new work record, or joins none, has no earlier exchange. 
 
 ## Decision
 
-1. **Background capture reads what the owner said before the exchange.** `packages/repository-knowledge-runtime/src/instruction-capture-earlier-turns.ts` takes the same kept messages as intake, under the same bounds: at most 4, sent to the same agent, the nearest first, at most the last 2 KiB of each text. For an exchange they are the messages before its first one.
+1. **Background capture reads what the owner said before the exchange.** `packages/repository-knowledge-runtime/src/instruction-capture-earlier-turns.ts` takes the same kept messages as intake, under the same bounds: at most 4, sent to the same agent, the nearest first, at most the last 2 KiB of each text. For an exchange they are the messages before each of its own, without the exchange itself.
 2. **Writer and check read the same messages.** Both requests carry them as `untrustedEarlierTurns`, or the check would refuse a limit the writer was right to name.
 3. **They only show what the words are about.** No rule, decision, or plan item comes from them, since each was or will be assessed on its own. The one exception is that of ADR-0953: words that correct, narrow, widen, or explain an instruction in one of them state it with the reach it now has.
 4. **The writer finds the subject first.** A rule holds only within the subject the owner was speaking of, unless the words widen it, and its title and statement name it. The sentence names no topic, word, or rule.
+5. **Earlier means said earlier.** The app can report a message late, so Lervo keeps it after words the owner said later. Those later words were then read as what the message was about. `ownerTurnsAsSaid` in `packages/repository-knowledge-runtime/src/instruction-capture-owner-turn.ts` now puts the kept turns in the order they were said, and every reader of a conversation in `packages/repository-knowledge-runtime/src/instruction-capture-owner-conversation.ts` takes that order: intake, background capture, and the owner's words a work call shows ([ADR-0882](../../../coordination/work-records/0882-carry-the-owners-words-with-handed-work.md)). A kept turn whose time does not read counts as one that did not read.
 
 The assessment instruction stays within the runner's bound of 8,192 characters. To make room, sentences that repeated each other were joined, and a few examples and explanations for plan items were dropped.
 
@@ -63,5 +64,7 @@ Focused tests:
 
 - `packages/repository-knowledge/test/instruction-capture-contract.test.ts`: the request of `packages/repository-knowledge/src/instruction-capture-request.ts` and the instruction in `packages/repository-knowledge/src/instruction-capture-instruction.ts`.
 - `packages/repository-knowledge-runtime/test/instruction-capture-exchange.test.ts`: writer and check get the same agent's earlier messages and none of the exchange, and none when the agent is unknown, through `packages/repository-knowledge-runtime/src/instruction-capture-turn-request.ts` and `packages/repository-knowledge-runtime/src/instruction-capture-cross-check.ts`.
+- `packages/repository-knowledge-runtime/test/owner-words-to.test.ts`: a message reported late has only what was said before it as earlier messages, and a work call shows it in its place.
+- `apps/cli/test/durable-instruction-cross-check.test.ts`: `apps/cli/src/durable-instruction-cross-check.ts` asks the check with everything it was given about the owner's words, the earlier messages included.
 
 In the installed product, the measure is that of ADR-0953, on both routes.
