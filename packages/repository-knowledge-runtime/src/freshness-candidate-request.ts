@@ -2,6 +2,7 @@
 // governed provider calls over its pages, with what they spent.
 import {
   documentFreshnessResponseContract,
+  sha256,
   stableId,
   type DocumentFreshnessCandidateV1,
   type DocumentFreshnessDependencyWitness,
@@ -30,7 +31,16 @@ export type FreshnessRequestDeferral =
   "freshness_request_over_budget" | "freshness_evidence_truncated";
 
 export type FreshnessFindingOutcome =
-  | { status: "deferred"; reason: string; tokensObserved?: number }
+  /**
+   * The provider took no further call. ADR-0972: `carried` holds the pages answered so far, and
+   * `tokensObserved` is what today's pages and an abandoned call spent.
+   */
+  | {
+      status: "deferred";
+      reason: string;
+      carried?: FreshnessPageAnswers;
+      tokensObserved?: number;
+    }
   | {
       status: "evidence_deferred";
       reason:
@@ -49,14 +59,25 @@ export type FreshnessFindingOutcome =
   | { status: "skipped_for_budget"; carried?: FreshnessPageAnswers; tokensObserved?: number };
 
 /**
- * ADR-0791: the no-change answers a finding's pages gave over earlier cycles, for one stored bundle.
- * Each page is named by the content hash of the request it sent. `tokensObserved` is what those
- * pages spent, so the candidate is charged for every page however many days asked them.
+ * ADR-0791: the no-change answers a finding's pages gave over earlier cycles, for one bundle.
+ * ADR-0972: the bundle and each page are named by the hash of what they ask (`askedHash`).
+ * `tokensObserved` is what those pages spent, so the candidate is charged for every page however
+ * many cycles asked them.
  */
 export interface FreshnessPageAnswers {
   bundleHash: string;
   answers: Array<{ requestHash: string; explanation: string }>;
   tokensObserved: number;
+}
+
+/**
+ * ADR-0972: names a request by what it asks. The dependency witness is never sent to the provider
+ * and moves with files the document only links, so it does not make the same question a new one;
+ * the candidate still carries the current witness, and `admitRequest` checks it before every call.
+ */
+function askedHash(bundle: FreshnessEvidenceBundleV1): string {
+  const { dependencyWitness: _unsent, ...asked } = bundle;
+  return sha256(freshnessBundleBytes(asked));
 }
 
 /** Why a built request is not sent (ADR-0751), or null when every answer it may get can settle. */
@@ -145,8 +166,9 @@ async function proposeWithinBudget(input: {
  * ADR-0754: asks each request in turn. The first answer that is not a generated no-change, or that
  * used more than one request's budget, is the candidate's answer on its own request. When every
  * page of a split request answers no change, the answer is one no-change over the whole bundle.
- * ADR-0791: a page `carried` answered on an earlier day is not asked again, and before a page
+ * ADR-0791: a page `carried` answered in an earlier cycle is not asked again, and before a page
  * `tokensAvailable` cannot pay one request for, the answers so far are carried to a later day.
+ * ADR-0972: they are carried to the next cycle too when the provider defers a page's call.
  */
 export async function proposeOverPages(input: {
   context: FreshnessGenerationContext;
@@ -160,39 +182,40 @@ export async function proposeOverPages(input: {
   tokensAvailable?: number;
 }) {
   const { context, findingDigest, attempt, pages } = input;
+  const askedBundleHash = askedHash(input.bundle);
   // The digest is fixed at the suspicion's head and the bundle reads HEAD, so an unrecorded commit
   // can change the bundle under the same digest: only answers about these bytes are reused.
-  const earlier = input.carried?.bundleHash === input.bundleHash ? input.carried : undefined;
+  const earlier = input.carried?.bundleHash === askedBundleHash ? input.carried : undefined;
   const answered = new Map(earlier?.answers.map((item) => [item.requestHash, item.explanation]));
   const answers: FreshnessPageAnswers["answers"] = [];
   const explanations: string[] = [];
   let spent = 0;
+  const answersSoFar = (): FreshnessPageAnswers => {
+    const kept = new Set(answers.map((item) => item.requestHash));
+    return {
+      bundleHash: askedBundleHash,
+      answers: [
+        ...answers,
+        ...(earlier?.answers ?? []).filter((item) => !kept.has(item.requestHash)),
+      ],
+      tokensObserved: (earlier?.tokensObserved ?? 0) + spent,
+    };
+  };
   for (const page of pages) {
+    const askedPageHash = askedHash(page);
+    const prior = answered.get(askedPageHash);
+    // The last page is always asked, so the answer over every page has a proposal to carry it.
+    if (prior !== undefined && page !== pages.at(-1)) {
+      answers.push({ requestHash: askedPageHash, explanation: prior });
+      explanations.push(prior);
+      continue;
+    }
+    if (spent + input.maximumTokens > (input.tokensAvailable ?? Number.POSITIVE_INFINITY))
+      return { carried: answersSoFar(), spent };
     const requestHash =
       pages.length === 1
         ? input.bundleHash
         : (await context.storage.artifacts.put(freshnessBundleBytes(page))).contentHash;
-    const prior = answered.get(requestHash);
-    // The last page is always asked, so the answer over every page has a proposal to carry it.
-    if (prior !== undefined && page !== pages.at(-1)) {
-      answers.push({ requestHash, explanation: prior });
-      explanations.push(prior);
-      continue;
-    }
-    if (spent + input.maximumTokens > (input.tokensAvailable ?? Number.POSITIVE_INFINITY)) {
-      const kept = new Set(answers.map((item) => item.requestHash));
-      return {
-        carried: {
-          bundleHash: input.bundleHash,
-          answers: [
-            ...answers,
-            ...(earlier?.answers ?? []).filter((item) => !kept.has(item.requestHash)),
-          ],
-          tokensObserved: (earlier?.tokensObserved ?? 0) + spent,
-        },
-        spent,
-      };
-    }
     const generationId = stableId("kfg", { finding: findingDigest, bundle: requestHash, attempt });
     const proposed = await proposeWithinBudget({
       context,
@@ -203,7 +226,11 @@ export async function proposeOverPages(input: {
     if ("deferred" in proposed) {
       const charged = spent + (proposed.deferred.tokensObserved ?? 0);
       return {
-        deferred: { ...proposed.deferred, ...(charged > 0 ? { tokensObserved: charged } : {}) },
+        deferred: {
+          ...proposed.deferred,
+          ...(answers.length > 0 ? { carried: answersSoFar() } : {}),
+          ...(charged > 0 ? { tokensObserved: charged } : {}),
+        },
       };
     }
     spent += proposed.tokensObserved;
@@ -227,7 +254,7 @@ export async function proposeOverPages(input: {
         spent,
       };
     explanations.push(proposal.explanation);
-    answers.push({ requestHash, explanation: proposal.explanation });
+    answers.push({ requestHash: askedPageHash, explanation: proposal.explanation });
     if (explanations.length === pages.length)
       return {
         request: input.bundle,

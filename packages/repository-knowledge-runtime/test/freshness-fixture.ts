@@ -193,7 +193,12 @@ async function freshnessFixtureOn(base: Awaited<ReturnType<typeof fixture>>) {
         return [];
       }
     },
-    cycle(now = new Date(testNow()), effects: "prepare" | "apply" = "apply") {
+    /** `calls` bounds the provider calls the cycle may make, as a resident's turn does. */
+    cycle(
+      now = new Date(testNow()),
+      effects: "prepare" | "apply" = "apply",
+      calls: number | null = null,
+    ) {
       return runDocumentFreshnessCycle({
         effects,
         context: {
@@ -204,6 +209,7 @@ async function freshnessFixtureOn(base: Awaited<ReturnType<typeof fixture>>) {
           signal: new AbortController().signal,
           liveWorkPending: async () => false,
           now: () => now,
+          ...(calls === null ? {} : { providerQuantum: { remaining: calls } }),
         },
       });
     },
