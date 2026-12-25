@@ -39,7 +39,7 @@ import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLine
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 import type { ViewMove } from "../../src/ports/view-moves";
-import { growJoined, join, RowReads, rowsTaken } from "./joined-agent";
+import { growJoined, join, RowReads, rowsTaken, useDrawCount } from "./joined-agent";
 
 import { loadEarlier, showAgentsWork, standsAtLiveEnd } from "./agents-work";
 import { jumpToLatest, showTeamRoom } from "./team-room";
@@ -195,6 +195,7 @@ const ADAPTERS = {
  */
 function Workspace(props: { working: boolean }) {
   const queuedSince = useShownQueuedSince();
+  useDrawCount();
   return (
     <MainView background="native">
       <PaneHeader title={TITLE} />

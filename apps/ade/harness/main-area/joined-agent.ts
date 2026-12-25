@@ -1,7 +1,7 @@
-// A joined agent's reply in the main area harness, and how often the view took new rows: what
-// `scripts/grown-text-checks.mjs` reads. A reply that grows shows its text in its own row, the
-// lead's and a joined agent's alike, and the view's rows stay the same values while it does
-// (ADE convention, "Performance"; pli_06976a54).
+// A joined agent's reply in the main area harness, and how often the view took new rows and the
+// workspace around it drew again: what `scripts/grown-text-checks.mjs` reads. A reply that grows
+// shows its text in its own row, the lead's and a joined agent's alike, and neither happens while
+// it does (ADE convention, "Performance"; pli_06976a54).
 import { useEffect } from "react";
 
 import { useRoomStore } from "../../src/features/conversation/model/room-store";
@@ -12,8 +12,8 @@ const LEAD = "agt_harness";
 const MEMBER = { agentId: "agt_joined", sessionId: "ses_joined" };
 const REPLY = "itm_joined";
 
-/** How often the lead's rows and the joined agents' rows became new values. */
-const taken = { lead: 0, members: 0 };
+/** How often the lead's and the joined agents' rows became new values, and the workspace drew. */
+const taken = { lead: 0, members: 0, workspace: 0 };
 
 /** Reads the rows as the conversation does, and counts each time they are new; it shows nothing. */
 export function RowReads(): null {
@@ -24,7 +24,12 @@ export function RowReads(): null {
   return null;
 }
 
-/** How often the rows became new values so far. */
+/** Counts each time the workspace that calls it draws. */
+export function useDrawCount(): void {
+  useEffect(() => void (taken.workspace += 1));
+}
+
+/** How often the rows became new values, and the workspace drew, so far. */
 export const rowsTaken = () => ({ ...taken });
 
 /** An agent joins the conversation with a reply under way that says `text`, `at` its time. */

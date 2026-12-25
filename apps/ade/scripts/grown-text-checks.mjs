@@ -1,7 +1,8 @@
 // The growing text's checks in the main area harness (ADE convention, "Performance"): text that
 // streams into a reply shows in that reply's row and in no other, the lead's and a joined agent's
-// alike, while the conversation's rows stay the same values. Rows that became new for each piece of text made the
-// view order and measure every row of a room again for each frame of it (pli_06976a54).
+// alike, while the conversation's rows stay the same values and the workspace around them does not
+// draw again. Rows that became new for each piece of text made the view order and measure every row
+// of a room again for each frame of it (pli_06976a54).
 /* global document, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
@@ -87,6 +88,6 @@ export const grownTextChecks = (theme, open) =>
       const saying = await rowsSaying(page, PIECES[0]);
       assert.deepEqual(saying, own, `${theme}: ${whose} text shows outside its own row, or twice`);
       const after = await page.evaluate(() => globalThis.__mainArea.rowsTaken());
-      assert.deepEqual(after, before, `${theme}: the rows became new as ${whose} text grew`);
+      assert.deepEqual(after, before, `${theme}: rows or workspace were new as ${whose} text grew`);
     },
   ]);
