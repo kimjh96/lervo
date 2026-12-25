@@ -13,6 +13,22 @@ const CODE = "request_timeout";
 /** The failures shown, as a reader gets them. */
 const alerts = (page) => page.locator('[role="alert"]:visible').allTextContents();
 
+/** How far the failure's card stands from the middle of the jump it belongs to, in px. */
+const cardOffCenter = (page) =>
+  page.evaluate(() => {
+    const middle = (element) => {
+      const box = element.getBoundingClientRect();
+      return box.left + box.width / 2;
+    };
+    const jump = [...document.querySelectorAll("button")].find(
+      (button) => button.textContent.trim() === "Jump to latest",
+    );
+    const alert = [...document.querySelectorAll('[role="alert"]')].find((candidate) =>
+      candidate.textContent.includes("latest messages"),
+    );
+    return Math.abs(middle(alert.parentElement) - middle(jump));
+  });
+
 /** Each check by its name; `open` shows a conversation at rest, whose place the room takes. */
 export const failedReadChecks = (theme, open) => [
   [
@@ -29,6 +45,8 @@ export const failedReadChecks = (theme, open) => [
         [latest],
         `${theme}: the failed jump says nothing`,
       );
+      const off = await cardOffCenter(page);
+      assert.ok(off <= 1, `${theme}: the card stands ${off} px off the middle of its jump`);
       await page.evaluate(() => {
         document.querySelector('[role="log"]').scrollTop = 0;
       });
