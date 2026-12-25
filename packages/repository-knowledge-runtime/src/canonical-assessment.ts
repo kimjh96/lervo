@@ -1,5 +1,9 @@
 import { KnowledgeConvergenceRuntimeError } from "./failure.js";
-import { convergenceAssessmentSources, obligationCapturedSources } from "./assessment-scope.js";
+import {
+  canonicalCursor,
+  convergenceAssessmentSources,
+  obligationCapturedSources,
+} from "./assessment-scope.js";
 import {
   canonicalJson,
   sha256,
@@ -41,7 +45,7 @@ async function canonicalAssessmentWorkset(
   state: KnowledgeConvergenceInput,
 ) {
   const root = context.storage.paths.repositoryRoot;
-  const cursor = Number(state.stageData.canonicalOffset ?? 0);
+  const cursor = canonicalCursor(state);
   const all = convergenceAssessmentSources(state);
   if (!Number.isSafeInteger(cursor) || cursor < 0 || cursor > all.length)
     throw new Error("Invalid canonical cursor.");

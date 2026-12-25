@@ -40,7 +40,6 @@ function canonicalIntegrationResult(
   const approved = batch === null ? null : approvedCanonicalAdvance(state, batch);
   const advance = approved ?? {
     held: new Set<string>(),
-    nextStage: "normalization_generation" as const,
     stageData: { canonicalOffset: sourceCount },
   };
   // A held source settles nothing here; its own workset records its decision (ADR-0858).
@@ -61,7 +60,8 @@ function canonicalIntegrationResult(
       artifacts: context.storage.artifacts,
       state,
       stage: "canonical_integration",
-      nextStage: advance.nextStage,
+      // ADR-0958: normalization has a turn after every settled workset.
+      nextStage: "normalization_generation",
       stageData: {
         ...advance.stageData,
         canonicalBatch: null,

@@ -13,6 +13,7 @@ import {
   convergenceStageFailureRecord,
   normalizedConvergenceFailure,
   reevaluatedConvergenceFailure,
+  settledConvergenceFailureState,
   unclassifiedFailureCause,
   VERIFICATION_FAILURE_CODES,
 } from "../src/knowledge-convergence-failure.js";
@@ -377,4 +378,14 @@ it("names what a failed apply wraps, never its message", () => {
   expect(failureRecord("knowledge_apply_failed", applied())).toMatchObject({
     cause: { code: null, name: null },
   });
+});
+
+it("names what a failure that is not retried settles as", () => {
+  expect(settledConvergenceFailureState("source_bytes_changed")).toBe("stale");
+  for (const code of ["knowledge_effect_uncertain", "knowledge_rollback_failed"])
+    expect(settledConvergenceFailureState(code)).toBe("recovery_required");
+  for (const code of ["knowledge_provider_paused", "assignment_path_conflict"])
+    expect(settledConvergenceFailureState(code)).toBe("waiting_authority");
+  for (const code of ["knowledge_compile_failed", "a_code_nobody_listed"])
+    expect(settledConvergenceFailureState(code)).toBe("attention_required");
 });
