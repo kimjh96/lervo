@@ -1,4 +1,4 @@
-// ADR-0966: where each checkout's record of written breaks is kept. Host-private state beside the
+// ADR-0968: where each checkout's record of written breaks is kept. Host-private state beside the
 // turn judgments, one small file per checkout, every change made under one short lock, and pruned
 // to a bound, so a long-lived host never grows it and a tool call reads only its own checkout.
 import { createHash } from "node:crypto";

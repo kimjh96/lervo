@@ -1,4 +1,4 @@
-// ADR-0966: a `Stop`'s part in the check of written text, once its answer is decided: whether the
+// ADR-0968: a `Stop`'s part in the check of written text, once its answer is decided: whether the
 // breaks delivered in the checkout were corrected, and the check of commits no tool call followed.
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 

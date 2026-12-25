@@ -18,7 +18,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * What asked: a tool call's line check, a turn's first `Stop`, the `Stop` after its hold, or the
- * check of what a commit wrote (ADR-0966).
+ * check of what a commit wrote (ADR-0968).
  */
 export const JUDGMENT_CALL_SOURCES = [
   "line_check",

@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-22
 Amends: [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md)
-Amended by: [ADR-0966](0966-judge-what-a-commit-wrote-and-send-its-breaks-back.md)
+Amended by: [ADR-0968](0968-judge-what-a-commit-wrote-and-send-its-breaks-back.md)
 Related: [ADR-0854](0854-send-every-confirmed-owner-rule-break-back-at-the-next-tool-call.md), [ADR-0738](0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md), [ADR-0855](../0855-finish-a-check-that-missed-its-deadline-and-record-why-it-missed.md), pli_5420d64679a2700f4fc47f5b, pli_dedbb7c2
 
 ## Context

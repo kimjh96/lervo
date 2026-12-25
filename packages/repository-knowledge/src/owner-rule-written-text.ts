@@ -1,4 +1,4 @@
-// ADR-0966: the text one commit wrote, as a judgment reads it. A commit's files are unified diffs;
+// ADR-0968: the text one commit wrote, as a judgment reads it. A commit's files are unified diffs;
 // this module splits them into parts one call can read, and answers whether a quote is in a line
 // the commit wrote. It reads the diff's form only, never what a line says.
 

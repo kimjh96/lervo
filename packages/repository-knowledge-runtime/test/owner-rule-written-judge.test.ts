@@ -36,7 +36,7 @@ function fakeAsk(places: object[], verdict: string | null = "break") {
   return { ask, calls };
 }
 
-describe("the judgment of what a commit wrote (ADR-0966)", () => {
+describe("the judgment of what a commit wrote (ADR-0968)", () => {
   const files = [file("a.ts", "wait(500);")];
 
   it("confirms a named place that stands in the diff and the rule, by an independent check", async () => {

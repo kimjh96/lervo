@@ -50,7 +50,7 @@ const look = (presence: WrittenLinePresence = "present", branch = "main", ended 
 });
 const states = (record: WrittenRecord) => record.breaks.map(writtenBreakState);
 
-describe("the commits a checkout's record holds (ADR-0966)", () => {
+describe("the commits a checkout's record holds (ADR-0968)", () => {
   it("adds each commit once, and moves its look on", () => {
     const record = start(["c1", "c2"]);
     const again = withNewCommits(record, "c3", ["c1", "c2", "c3"].map(commit), at(3));
@@ -153,7 +153,7 @@ describe("the commits a checkout's record holds (ADR-0966)", () => {
   });
 });
 
-describe("what becomes of a written break (ADR-0966)", () => {
+describe("what becomes of a written break (ADR-0968)", () => {
   it("tells three at a time, and each once", () => {
     const record = judged(["1", "2", "3", "4"]);
     const first = takeWrittenBreaks(record, look(), at(3));

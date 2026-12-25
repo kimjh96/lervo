@@ -6,7 +6,7 @@ const head = (path: string) => `diff --git a/${path} b/${path}\n--- a/${path}\n+
 const hunk = (at: number, lines: string[]) =>
   `@@ -${at},0 +${at},${lines.length} @@\n${lines.map((line) => `+${line}\n`).join("")}`;
 
-describe("the parts of a commit a judgment reads (ADR-0966)", () => {
+describe("the parts of a commit a judgment reads (ADR-0968)", () => {
   it("puts small files together and starts a part where the next file does not fit", () => {
     const files = ["a.ts", "b.ts", "c.ts"].map((path) => ({
       path,
@@ -41,7 +41,7 @@ describe("the parts of a commit a judgment reads (ADR-0966)", () => {
   });
 });
 
-describe("a quote of a written line (ADR-0966)", () => {
+describe("a quote of a written line (ADR-0968)", () => {
   const diff = `${head("a.ts")}@@ -1,2 +1,2 @@\n const kept = 1;\n-const old = 2;\n+  const added = 3;\n`;
   it("stands only when one added line holds it, with or without the diff's mark", () => {
     expect(writtenQuote(diff, "const added = 3;")).toBe("const added = 3;");

@@ -31,7 +31,7 @@ const first = (at: string, checkout: string, when = now) =>
     { waitMs: 1000 },
   );
 
-describe("where a checkout's written breaks are kept (ADR-0966)", () => {
+describe("where a checkout's written breaks are kept (ADR-0968)", () => {
   it("keeps each checkout's record apart, and loses no change made at once", async () => {
     const at = await root();
     expect(await readWrittenRecord(at, "/a")).toBeNull();

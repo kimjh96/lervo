@@ -1,4 +1,4 @@
-// ADR-0966: what the check of the agents' commits found, as `lervo knowledge rules violations` shows
+// ADR-0968: what the check of the agents' commits found, as `lervo knowledge rules violations` shows
 // it: each break of an owner rule in the text a commit wrote and what became of it, with what was
 // not read or not decided counted beside it instead of passed.
 import {
@@ -101,7 +101,7 @@ export function formatWrittenBreakSummary(summary: WrittenBreakSummary | null): 
     (state) => `${states[state]} ${STATE_TEXT[state]}`,
   );
   const lines = [
-    `Breaks in committed text (ADR-0966): ${breaks.length} in ${commits.judged} judged commits of ${summary.checkouts} checkouts: ${found.join("; ")}.`,
+    `Breaks in committed text (ADR-0968): ${breaks.length} in ${commits.judged} judged commits of ${summary.checkouts} checkouts: ${found.join("; ")}.`,
     `  Not known: ${commits.waiting} commits not judged yet, ${commits.unread} commits not read, ${summary.uncheckedFiles} files not read whole, ${summary.undecided} places not decided. The independent check cleared ${summary.cleared} places.`,
   ];
   if (summary.unreadable > 0)

@@ -1,4 +1,4 @@
-// ADR-0966: the owner rules a commit's text is judged against: those in force whose profile leaves
+// ADR-0968: the owner rules a commit's text is judged against: those in force whose profile leaves
 // them to a `review`, chosen for each file by scope as delivery chooses them for a written file. A
 // rule for every action is judged with the turn's words, not here.
 import { openReadOnlyKnowledgeStoreStorage } from "@lervo/project-storage";

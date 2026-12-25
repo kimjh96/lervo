@@ -1,4 +1,4 @@
-// ADR-0966: judges what a commit wrote against the owner rules that cover its files: one call for
+// ADR-0968: judges what a commit wrote against the owner rules that cover its files: one call for
 // each part of the diff names the places, and an independent call decides each place. Code holds
 // every answer to the diff and the rule's own text. A call that fails, and a check that cannot
 // tell, is counted as not decided, never as kept.

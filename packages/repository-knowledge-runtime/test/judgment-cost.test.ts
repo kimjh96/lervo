@@ -111,7 +111,7 @@ describe("judgmentCostByAgent", () => {
     });
   });
 
-  it("counts a check of a commit under its source alone, for it is of no turn (ADR-0966)", () => {
+  it("counts a check of a commit under its source alone, for it is of no turn (ADR-0968)", () => {
     const [juno] = judgmentCostByAgent({
       day,
       entries: [entry("t1", "s1", "agt_juno")],

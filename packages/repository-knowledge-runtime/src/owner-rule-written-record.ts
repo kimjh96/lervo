@@ -1,4 +1,4 @@
-// ADR-0966: what the agents' commits in one checkout were judged to have broken in the text they
+// ADR-0968: what the agents' commits in one checkout were judged to have broken in the text they
 // wrote, and what became of each break. A written line can still be corrected, unlike words already
 // shown, so a break is followed until its line is gone. This module is the record's shape and the
 // pure decisions on it; `owner-rule-written-store.ts` keeps it.

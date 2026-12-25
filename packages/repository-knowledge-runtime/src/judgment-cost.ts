@@ -32,7 +32,7 @@ export interface JudgmentAgentCalls {
   turns: JudgmentTurnCost[];
   /**
    * Line-check calls no recorded turn holds, such as those of a turn that has not ended. The check of
-   * a commit is of no turn (ADR-0966), so its calls stand under their source alone.
+   * a commit is of no turn (ADR-0968), so its calls stand under their source alone.
    */
   withoutTurn: JudgmentCallCount;
 }

@@ -1,4 +1,4 @@
-// ADR-0966: judges what a checkout's new commits wrote against the owner rules that cover their
+// ADR-0968: judges what a checkout's new commits wrote against the owner rules that cover their
 // files. It starts after a hook has answered, looks at HEAD alone, and calls a model only when HEAD
 // moved over a commit made there, so no tool call pays for it. Its reads run in the hook's slot;
 // its judgment is parked. What it confirms goes to the checkout's record, from which a later tool

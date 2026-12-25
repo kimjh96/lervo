@@ -67,7 +67,7 @@ export async function answerKnowledgeHook(
     io.answer(answer);
     // ADR-0854: a served call's line check starts once the call is answered; the hook never waits
     // for its judgment, which the context server keeps parked. The check of what the checkout's new
-    // commits wrote starts the same way (ADR-0966).
+    // commits wrote starts the same way (ADR-0968).
     if (openAsk !== undefined) checksAfterAnswer(input, provider, io.cwd, openAsk);
   }
   await shown();

@@ -1,4 +1,4 @@
-// ADR-0966: how a checkout stands now, for the check of what its commits wrote: the commit and branch
+// ADR-0968: how a checkout stands now, for the check of what its commits wrote: the commit and branch
 // it is on, and whether a written line is still in its file. Read from files; Git answers only for
 // a repository whose files do not say.
 import { lstat, readFile } from "node:fs/promises";

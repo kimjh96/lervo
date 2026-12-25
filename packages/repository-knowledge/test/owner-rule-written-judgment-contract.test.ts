@@ -9,7 +9,7 @@ import {
 
 const place = { rule: 0, file: 1, quote: "x = 1", ruleWords: "no literals", reason: "It is one." };
 
-describe("the contract of a judgment of written files (ADR-0966)", () => {
+describe("the contract of a judgment of written files (ADR-0968)", () => {
   it("asks with each rule's covered files by position", () => {
     const request = ownerRuleWrittenJudgmentRequest({
       rules: [{ ruleId: "rule_a", text: "Rule A", files: [1] }],

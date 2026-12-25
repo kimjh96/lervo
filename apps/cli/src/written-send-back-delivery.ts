@@ -1,4 +1,4 @@
-// ADR-0966: a tool call delivers the breaks the check of a checkout's commits confirmed. The call is
+// ADR-0968: a tool call delivers the breaks the check of a checkout's commits confirmed. The call is
 // denied once, naming each rule, the file, and the line, so the agent corrects the text while it
 // still works on it; nothing waits for approval, and the same call runs when the agent makes it
 // again. A line already gone, or whose rule the owner has ended, denies nothing and is marked so.
@@ -47,7 +47,7 @@ function writtenDenial(
     (item) =>
       `${sentenceStart(subjectName(item.ruleId))}: "${item.rule}"${standing(item.ruleId) === "unknown" ? ` ${OWNER_RULE_MAY_HAVE_ENDED}` : ""} In ${item.path}, commit ${item.commit.slice(0, SHORT_HASH)}: "${item.quote}". Why: ${item.reason}`,
   );
-  return `Lervo (ADR-0966) denied this one call: text committed in this checkout breaks ${brokenCount(breaks.map((item) => item.ruleId))}. ${items.join(" ")} Correct it now, in this turn, wherever the same text stands, and commit the correction. If a line does not break its rule, leave it and say why in your answer. Then make this call as you meant to; it is not denied again for the same lines.`;
+  return `Lervo (ADR-0968) denied this one call: text committed in this checkout breaks ${brokenCount(breaks.map((item) => item.ruleId))}. ${items.join(" ")} Correct it now, in this turn, wherever the same text stands, and commit the correction. If a line does not break its rule, leave it and say why in your answer. Then make this call as you meant to; it is not denied again for the same lines.`;
 }
 
 async function deliver(

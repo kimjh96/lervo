@@ -4,7 +4,7 @@ import type { OwnerRuleTurnSubject } from "./owner-rule-turn-judgment-contract.j
 import type { WrittenFile } from "./owner-rule-written-text.js";
 
 /**
- * ADR-0966: the provider contract of a judgment of what a commit wrote into files. One
+ * ADR-0968: the provider contract of a judgment of what a commit wrote into files. One
  * no-capability session names the places where the written lines break a rule that covers their
  * file; an independent one decides each named place from the rule and that file's diff. This module
  * holds their instructions, response contracts, requests, and strict parsing.

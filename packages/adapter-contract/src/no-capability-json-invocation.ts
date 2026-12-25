@@ -106,7 +106,7 @@ export interface NoCapabilityJsonInvocationStrategy {
   readonly fastModel?: string;
   /**
    * The model of the provider's balanced tier, for calls no hook waits for whose answer needs more
-   * than the fast tier gives, such as a judgment of written files (ADR-0966). Absent as `fastModel`.
+   * than the fast tier gives, such as a judgment of written files (ADR-0968). Absent as `fastModel`.
    */
   readonly balancedModel?: string;
   readonly admission: NoCapabilityAdmission;

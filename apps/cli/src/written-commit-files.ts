@@ -1,4 +1,4 @@
-// ADR-0966: what Git says a checkout's new commits wrote. Only commits made there count: a merge, a
+// ADR-0968: what Git says a checkout's new commits wrote. Only commits made there count: a merge, a
 // rebase, a pull, and a switch bring text that was written elsewhere.
 import type { WrittenFile } from "@lervo/repository-knowledge";
 
@@ -19,7 +19,7 @@ const DIFF_FORM = [
   "--no-color",
   "--submodule=short",
 ];
-/** Lines around each change a judgment reads, as measured for ADR-0966. */
+/** Lines around each change a judgment reads, as measured for ADR-0968. */
 const CONTEXT_LINES = "-U4";
 
 /** The commits made in the checkout at or after `since`, oldest first; it rejects when HEAD's log cannot be read. */

@@ -1,4 +1,4 @@
-# ADR-0966: Judge what a commit wrote and send its breaks back
+# ADR-0968: Judge what a commit wrote and send its breaks back
 
 Status: `accepted`
 Decision date: 2026-12-25
@@ -25,7 +25,7 @@ Cause: no judgment reads what a turn writes to files.
 - **A break is asked about again before it is told.** A line already gone, or a rule the owner has ended, denies nothing. A break found on another branch waits until that branch is checked out.
 - **The turn's end says what became of it.** A delivered break's line is looked for in its file: gone is `corrected_in_turn`, still there is `left`, and a line that goes later is `corrected_later`. `left` holds the breaks not corrected and the wrong findings the agent left alone. Lervo does not tell them apart.
 - **What was not judged is counted.** A failed call's files are tried once more in a later check. After that they count as not read, as do a line too long for a call and a commit whose text or rules could not be read. A checkout whose new commits Git could not list keeps its place, and the report says so. `lervo knowledge rules violations` shows these beside the breaks.
-- **The record is small and per checkout.** `.lervo/state/knowledge/owner-rule-turn-judgments/written-breaks/` holds one host-private file (mode 0600) per checkout: at most 128 commits, 64 breaks, and 512 KiB, for at most 256 checkouts. A tool call reads its own checkout's file only, so its cost does not grow with history. The file holds the quoted line, the rule's text, and the path. Nothing of it leaves the host except the judgment's calls to the session's own provider, which already read the text.
+- **The record is small and per checkout.** `.lervo/state/knowledge/written-breaks/` holds one host-private file (mode 0600) per checkout: at most 128 commits, 64 breaks, and 512 KiB, for at most 256 checkouts. A tool call reads its own checkout's file only, so its cost does not grow with history. The file holds the quoted line, the rule's text, and the path. Nothing of it leaves the host except the judgment's calls to the session's own provider, which already read the text.
 - **Its calls are recorded** with the source `written_check` (ADR-0875). They belong to no turn, so the report does not count them as calls with an unknown turn.
 
 ## Measurement before the change
@@ -46,6 +46,10 @@ The judgment ran outside the product on 12 commits drawn at random from the 215 
 The balanced model found as many of Orin's places and more of the known breaks, in less than half the time. Both miss more than half of what a reader finds. So a commit with nothing sent back is not a commit that keeps the rules, and a review still judges it. Whether the findings Orin did not list are breaks is being checked blind by a second reviewer.
 
 Of 128 commits a turn could be named for, a tool call came at least 90 seconds later in the same turn in 110. For 122 commits no turn could be named, so their share is unknown.
+
+## Time added to a hook
+
+Measured from the source on one Mac at a load average of about 15, not in an installed release. With 256 checkouts on record (44 MB) and this checkout's record full (128 commits, 64 breaks, 173 KB), the delivery's look added 0.6 ms at p95 to a tool call that had nothing to deliver, over 200 calls; with this checkout alone on record it was 1.2 ms. A turn's end with nothing to look at took 0.5 ms at p95 over 100. After the answer, listing the day's commits from a log of 1,820 `HEAD` moves took 69 ms at the longest of 20. The time of a call that does deliver was not measured; it is bounded at 500 ms.
 
 ## Rejected alternatives
 

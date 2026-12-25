@@ -121,7 +121,7 @@ export async function checkedKnowledgeAnswer({
     // checks, and its writes come with the same call when the agent makes it next.
     const sentBack = await sendBack;
     if (sentBack !== null) return { decision: "deny" as const, text: sentBack };
-    // ADR-0966: refused the same way for a line a commit wrote; a subagent's call is not told.
+    // ADR-0968: refused the same way for a line a commit wrote; a subagent's call is not told.
     const written =
       input.subagentId === undefined
         ? await writtenSendBackWithinHook(

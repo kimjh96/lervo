@@ -120,7 +120,7 @@ export interface RuleViolationsReport {
    */
   sendBacks?: SendBackSummary | null;
   /**
-   * The breaks found in the text the agents committed (ADR-0966); null with `--agent`, as records
+   * The breaks found in the text the agents committed (ADR-0968); null with `--agent`, as records
    * are per checkout; absent where no one read them.
    */
   writtenBreaks?: WrittenBreakSummary | null;

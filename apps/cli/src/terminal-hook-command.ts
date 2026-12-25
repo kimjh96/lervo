@@ -168,7 +168,7 @@ async function executeTerminalHookCommand(
       await timing.observe("session_checkpoint", () =>
         takeSessionCheckpoint(io, provider, input, "stop", startedAt),
       );
-    // ADR-0966: after either `Stop`'s answer, whatever became of the turn's records.
+    // ADR-0968: after either `Stop`'s answer, whatever became of the turn's records.
     const writtenText = () =>
       writtenTextAtStop(io, provider, input.providerSessionId, services.openTurnJudgmentAsk);
     if (input.event === "Stop" && input.stopHookActive)
