@@ -103,7 +103,7 @@ export async function importKnowledgeToHostStore(
   if (options.planId !== undefined && plan.planId !== options.planId)
     throw new KnowledgeStoreMigrationError(
       "knowledge_store_migration_plan_stale",
-      `Planning again gives ${plan.planId}, not ${options.planId}: the base branch, a publication pull request, the capture queue, or the store changed. Post the new plan and apply it.`,
+      `Planning again gives ${plan.planId}, not ${options.planId}: the base branch, a publication pull request, an uncommitted Lervo record, the capture queue, or the store changed. Post the new plan and apply it.`,
     );
   const planDigest = await storeKnowledgeStoreMigrationPlan(storage, plan);
   const record = recordOf(plan, planDigest);
