@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_706481094f53f81b56d4002d"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The resident now runs each background verification suite while it holds one of the host check slots, so a loaded host delays the suite instead of failing it."

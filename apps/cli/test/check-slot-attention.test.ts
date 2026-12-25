@@ -2,8 +2,9 @@
 // line or did in the last hour, with counts and durations only.
 import { describe, expect, it } from "vitest";
 
+import type { CheckSlotSnapshot } from "@lervo/node-work-admission";
+
 import { checkSlotAttentionItems } from "../src/check-slot-attention.js";
-import type { CheckSlotSnapshot } from "../src/check-slot-store.js";
 
 const observedAt = new Date("2026-12-04T08:30:00.000Z");
 const quiet: CheckSlotSnapshot = {

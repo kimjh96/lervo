@@ -1,0 +1,86 @@
+name: ADE release preparation
+
+# After main's push Code quality passes, opens or refreshes one bot ADE release pull request from the
+# ADE intents pending on that commit (ADR-0803), as release-preparation.yml does for the CLI
+# (ADR-0712). The pull request's head is one `chore(ade): prepare release` commit on fixed branch
+# lervo/release-ade, verified by a dispatched Code quality run and tagged `ade-v<version>` before it
+# merges (ADR-0788). ADE preparation writes only version files and notes, so it runs on Linux and
+# builds nothing. A dispatch refreshes the candidate from main's head once that head's push Code
+# quality run passed.
+on:
+  workflow_run:
+    workflows: [Code quality]
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: ade-release-preparation
+  cancel-in-progress: false
+
+env:
+  RELEASE_SOURCE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+  RELEASE_CI_RUN_ID: ${{ github.event.workflow_run.id }}
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  reconcile:
+    name: Reconcile the ADE release pull request
+    # Only a passed main push check prepares: a superseded run is no verdict, and the newer head's
+    # run prepares instead (ADR-0741).
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out exact main revision
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ env.RELEASE_SOURCE_SHA }}
+          fetch-depth: 0
+          persist-credentials: true
+      # Most main commits carry no ADE intent, so those runs end here without Node or dependencies.
+      - name: Find pending ADE intent
+        id: intent
+        shell: bash
+        run: |
+          if compgen -G '.changes/ade/*.yaml' > /dev/null; then
+            echo 'pending=true' >>"${GITHUB_OUTPUT}"
+          else
+            echo 'pending=false' >>"${GITHUB_OUTPUT}"
+          fi
+      - name: Set up Node
+        if: steps.intent.outputs.pending == 'true'
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          # Unauthenticated manifest read, not the Actions token (ADR-0718).
+          token: ""
+          node-version: 22.13.0
+          package-manager-cache: false
+      # The source is a main commit whose push Code quality passed (ADR-0712); a dispatch names
+      # main's head and is admitted only once that head's run passed (ADR-0781).
+      - name: Admit a verified commit on main
+        id: admission
+        if: steps.intent.outputs.pending == 'true'
+        run: node scripts/release/commands/check-release-ci.mjs --plan
+      - name: Set up pnpm
+        if: steps.admission.outputs.status == 'ready'
+        uses: pnpm/action-setup@d15e628ca66d93ee5f352c71671a7bc6a97af5c9 # v6.0.8
+      - name: Install dependencies
+        if: steps.admission.outputs.status == 'ready'
+        run: pnpm install --frozen-lockfile
+      - name: Prepare or update the ADE release pull request
+        if: steps.admission.outputs.status == 'ready'
+        id: prepare
+        shell: bash
+        run: node scripts/release/commands/reconcile-release-workflow.mjs ade-candidate

@@ -335,6 +335,36 @@ describe("the pre-tool hook refusing a denied call (ADR-0743)", () => {
     }
   });
 
+  it("lets a check watch handed to Lervo run, and still refuses a wrapped title it denies", async () => {
+    const titles = await denying(true, () => "deny pull_request_title");
+    const reason = async (command: string) =>
+      (await tool(titles, "Bash", { command })).hookSpecificOutput?.permissionDecisionReason;
+    for (const command of [
+      "lervo work wait --run -- gh pr checks 1539 --watch",
+      "lervo work wait --run -- gh pr checks 1539 --repo kimjh96/lervo --watch",
+      "lervo work wait pli_x --run --within 90m -- gh -R kimjh96/lervo pr checks 1539 --watch --fail-fast 2>&1 | tail -3",
+      // A repository or endpoint named as an operand writes no file `lervo` either.
+      "gh repo set-default kimjh96/lervo && lervo work list",
+      "gh repo edit kimjh96/lervo --enable-auto-merge && lervo work list",
+      "gh api -X PATCH repos/kimjh96/lervo -f delete_branch_on_merge=true && lervo work list",
+      // Nor does a fork or a repository not cloned, nor a checkout, by its command or alias.
+      "gh repo fork kimjh96/lervo --clone=false && lervo work list",
+      "gh repo create kimjh96/lervo --private && lervo work list",
+      "gh pr checkout 1568 -b orin/lervo && lervo work list",
+      "gh co 1568 -b orin/lervo && lervo work list",
+    ])
+      expect({ command, refused: await reason(command) }).toEqual({ command, refused: undefined });
+    for (const command of [
+      'lervo work wait --run -- gh pr create --repo kimjh96/lervo --title "Bad title."',
+      'lervo work wait --run -- gh pr edit 1 --repo kimjh96/lervo --title "Bad title."',
+      'gh pr edit 1 -R kimjh96/lervo --title "Bad title."',
+    ])
+      expect({ command, refused: await reason(command) }).toEqual({
+        command,
+        refused: expect.stringContaining("is not a Conventional Commits header"),
+      });
+  });
+
   it("never refuses a session no launch record names as an agent's", async () => {
     const root = await denying(false);
     const answer = await tool(root, "Read", { file_path: "/retired/notes.md" });

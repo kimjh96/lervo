@@ -43,8 +43,10 @@ export async function upgradeWaiting(source: UpgradePreemptionSource): Promise<b
 
 /**
  * ADR-0587: while a provider call runs, aborts it once an upgrade waits. Only the provider call
- * listens, and its caller discards the answer, so no durable write is interrupted. The returned
- * stop ends polling and waits for a check in flight, so no abort lands after the caller's fence.
+ * listens, and its caller discards the answer, so no durable write is interrupted. A convergence
+ * suite's wait for a host check slot listens the same way, and only while it waits (ADR-0793).
+ * The returned stop ends polling and waits for a check in flight, so no abort lands after the
+ * caller's fence.
  */
 export function abandonProviderCallOnUpgrade(
   source: UpgradePreemptionSource,

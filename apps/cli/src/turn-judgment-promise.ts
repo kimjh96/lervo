@@ -22,7 +22,10 @@ export type TurnPromiseWork =
   | { status: "read"; openWork: TurnPromiseWorkItem[] }
   | { status: "unreadable" };
 
-/** The agent's records, with those closed after `since` when earlier turns are judged too. */
+/**
+ * The agent's records, with those closed after `since` for a Stop after a hold that judges its own
+ * turn whole again (ADR-0796): no Stop judges an earlier turn, so a first Stop passes none.
+ */
 export async function turnPromiseWork(
   ports: Pick<TurnJudgmentStopPorts, "openWork">,
   evidenceRoot: string,
@@ -52,8 +55,8 @@ export function addPromiseRequirement(
 
 /**
  * The rules and open work one turn is judged with. `add`: the requirement is given although the
- * turn did not record it, as for a turn judged for the first time. `endedAt`: an earlier turn's end,
- * so it is judged against the records open then; null for the turn ending now. Open work is null,
+ * turn did not record it, as for a turn judged for the first time. `endedAt`: the end of a held turn
+ * judged whole again, so it is judged against the records open then; null for the turn ending now. Open work is null,
  * which leaves the turn `unchecked` (`work_unreadable`), only when the requirement is given and its
  * records could not be read.
  */

@@ -198,6 +198,8 @@ describe("Lervo's pre-commit hook under a real commit", () => {
       const result = await commit();
       expect(result.committed, String(body)).toBe(true);
       expect(result.seconds).toBeLessThan(5);
+      // A gate the watchdog stops shows only in the marker, never as the shell's job report.
+      expect(result.stderr, String(body)).not.toMatch(/Terminated/u);
       expect(await marker()).toMatch(/^commit git_hook \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\n$/u);
     }
   }, 30_000);

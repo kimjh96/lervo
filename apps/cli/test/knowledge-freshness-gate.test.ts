@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   RELATION_WEB_STATE_PATH,
@@ -13,12 +13,13 @@ import {
 import { readDocumentFreshnessUncheckedChanges } from "../../../packages/repository-knowledge/src/document-freshness-suspicion-store.js";
 import { buildRelationWeb } from "../../../packages/repository-knowledge/src/relation-web.js";
 
+import { runKnowledgeCommand } from "../src/knowledge-command.js";
 import { runKnowledgeFreshness } from "../src/knowledge-freshness-command.js";
 import {
   freshnessContextBeforeCommit,
   freshnessNoticeAtCommit,
 } from "../src/knowledge-freshness-gate.js";
-import { runKnowledgeGate } from "../src/knowledge-gate-command.js";
+import { GATE_WORK_UNTIL_MS, runKnowledgeGate } from "../src/knowledge-gate-command.js";
 import { knowledgeGitHookScript } from "../src/knowledge-git-hooks.js";
 import { knowledgeReading } from "../src/terminal-knowledge-reading.js";
 
@@ -174,6 +175,53 @@ describe("ADR-0716 commit gate in the CLI", () => {
     expect(
       (await readDocumentFreshnessUncheckedChanges(root)).map((item) => item.reasonCode),
     ).toEqual(["staged_paths_unavailable"]);
+  });
+
+  it("records a gate past its own bound as unchecked, inside the hook's watchdog", async () => {
+    const root = await stagedCodeChange();
+    const run = io(root);
+    // An instant already passed: the gate has no time left for the freshness check.
+    const until = performance.now();
+    expect(
+      await runKnowledgeGate(["--action", "commit"], run.io, environment, new Date(), until),
+    ).toBe(0);
+    expect(run.err()).toContain(
+      "Lervo could not check documents for this commit (deadline_exceeded)",
+    );
+    expect(
+      (await readDocumentFreshnessUncheckedChanges(root)).map((item) => item.reasonCode),
+    ).toEqual(["deadline_exceeded"]);
+    let listed = false;
+    const notice = await freshnessNoticeAtCommit({
+      workingDirectory: root,
+      now: new Date(),
+      until: performance.now(),
+      listPaths: async () => {
+        listed = true;
+        return [];
+      },
+    });
+    expect(notice).toContain("(deadline_exceeded)");
+    expect(listed).toBe(false);
+  });
+
+  it("bounds `lervo knowledge gate` by its process's time, as the hook's watchdog counts", async () => {
+    const root = await stagedCodeChange();
+    // A process older than the bound stands for a gate whose start and acknowledgement were slow.
+    while (performance.now() <= GATE_WORK_UNTIL_MS)
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    for (const name of ["LERVO_AGENT_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"])
+      vi.stubEnv(name, "");
+    const run = io(root);
+    try {
+      expect(await runKnowledgeCommand(["gate", "--action", "commit"], run.io)).toBe(0);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(run.err()).toContain("(deadline_exceeded)");
+    expect(
+      (await readDocumentFreshnessUncheckedChanges(root)).map((item) => item.reasonCode),
+    ).toEqual(["deadline_exceeded"]);
   });
 
   it.each([["git add -A && git commit -m x"], ["git commit -am x"]])(

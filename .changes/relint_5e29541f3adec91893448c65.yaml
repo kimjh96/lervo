@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_5e29541f3adec91893448c65"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Knowledge collections carry the verified execution-event window forward with their anchor, so Stop, terminal status, and attention read only the events appended since instead of re-reading the window."

@@ -5,15 +5,22 @@ name: Code quality after main moves
 # file on `main`, and the merge left `main` red. A push to `main` holds the required check,
 # `CI verification (lervo-ci-v1)`, on every open pull request head the push can turn red, and that
 # head's Code quality run verifies it again on the new `main`. Its verification job completes the
-# hold (ADR-0786). Nothing here pushes to a head, so no approval goes stale.
+# hold (ADR-0786). Nothing here pushes to a head, so no approval goes stale, and nothing here waits
+# for a run on a runner: a run that ends with a hold of its head open is rerun by the next sweep.
+# On 2026-12-08 waits held runners for about 933 minutes in 12 hours and delayed release runs.
 on:
   push:
     branches: [main]
+  # The schedule only catches what no request reached; GitHub may start it late or skip it.
+  schedule:
+    - cron: "*/15 * * * *"
   workflow_dispatch:
     inputs:
       run_id:
-        description: Code quality pull request run to rerun once it ends, when a hold on its head is still open
-        required: true
+        # Code quality runs started before ADR-0802 still dispatch with a run id; the sweep covers
+        # every open head, so the value is not read.
+        description: Ignored; every dispatch sweeps every open pull request head
+        required: false
         type: string
 
 permissions:
@@ -53,19 +60,24 @@ jobs:
           AFTER: ${{ github.sha }}
         run: node scripts/quality/ci-main-moved.mjs hold
 
-  wait:
-    name: Rerun the pull request run once it ends
-    if: github.event_name == 'workflow_dispatch'
-    # One wait per run; a second request for the same run queues behind it and finds it settled.
+  sweep:
+    name: Rerun the pull request runs that ended with a hold open
+    # Holds no runner while a run goes on: each hold names the run that settles it, and a sweep
+    # reruns that run once it ended with the hold open (ADR-0802). The push job sweeps too, so
+    # this job covers the schedule and a verification job's request.
+    if: github.event_name != 'push'
+    # One sweep at a time; a request while one runs queues one more, and GitHub drops older
+    # queued ones, which the queued one covers.
     concurrency:
-      group: main-moved-wait-${{ inputs.run_id }}
+      group: main-moved-sweep
       cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: 70
+    timeout-minutes: 10
     permissions:
       contents: read
       actions: write
-      checks: read
+      checks: write
+      pull-requests: read
     steps:
       - name: Check out repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -78,8 +90,7 @@ jobs:
           token: ""
           node-version: 22.13.0
           package-manager-cache: false
-      - name: Wait for the run, then rerun it if a hold is still open
+      - name: Rerun the runs that ended with a hold of their head open
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ inputs.run_id }}
-        run: node scripts/quality/ci-main-moved.mjs wait
+        run: node scripts/quality/ci-main-moved.mjs sweep

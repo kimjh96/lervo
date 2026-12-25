@@ -110,7 +110,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .dot {
-    transition: none;
     animation: none;
   }
 }

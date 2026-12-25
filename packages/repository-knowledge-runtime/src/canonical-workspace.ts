@@ -165,6 +165,7 @@ export async function verifyCanonicalWorkspace(
             signal: context.signal,
           },
           environment,
+          context,
         ),
     );
     assertConvergenceVerificationPassed(observed.result, observed.resultArtifact.contentHash);

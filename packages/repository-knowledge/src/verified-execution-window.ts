@@ -13,6 +13,14 @@ import {
   executionEvidenceFailure,
 } from "./execution-event-evidence.js";
 import { ExecutionEventWindow } from "./execution-event-window.js";
+import {
+  type CarriedExecutionWindow,
+  type CarriedWindowChange,
+  type ExecutionWindowBounds,
+  newestWithin,
+  readCarriedExecutionWindow,
+  writeCarriedExecutionWindow,
+} from "./execution-evidence-window.js";
 import type { RepositorySupplementalSource } from "./types.js";
 
 /** The reads an execution evidence collection uses; `get` and `listNewestFirst` enable resuming. */
@@ -88,7 +96,22 @@ export function collectVerifiedExecutionWindow(input: {
           head,
           now,
         });
-  const window = new ExecutionEventWindow(input.maximumEvents, input.maximumBytes);
+  const bounds = { maximumEvents: input.maximumEvents, maximumBytes: input.maximumBytes };
+  // A usable anchor implies a root and a store that offers `get`.
+  const carried =
+    anchor === null
+      ? null
+      : readCarriedExecutionWindow({
+          root: input.anchorRoot!,
+          anchor,
+          events: { get: (eventId) => events.get!(eventId) },
+          bounds,
+        });
+  // A full walk keeps the window; a carried one keeps what was appended since the anchor.
+  const observed = new ExecutionEventWindow(
+    carried?.bounds.maximumEvents ?? bounds.maximumEvents,
+    carried?.bounds.maximumBytes ?? bounds.maximumBytes,
+  );
   visitEventSnapshot({
     events,
     throughSeq: head.seq,
@@ -96,24 +119,68 @@ export function collectVerifiedExecutionWindow(input: {
     ...(anchor === null ? {} : { from: { seq: anchor.seq, eventHash: anchor.eventHash } }),
     visit: (event) => {
       if (event.projectId !== head.projectId) return executionEvidenceFailure();
-      // A resumed walk only validates; the window is read newest first below.
-      if (anchor === null) window.observe(event);
+      // Without a carried window a resumed walk only validates; the window is read newest first.
+      if (anchor === null || carried !== null) observed.observe(event);
       else executionEventSource(event);
     },
   });
-  const sources =
-    anchor === null
-      ? window.sources()
-      : newestExecutionSources(
-          (options) => events.listNewestFirst!(options),
-          head,
-          input.maximumEvents,
-          input.maximumBytes,
-        );
-  if (input.anchorRoot !== undefined)
+  const kept = keptWindow({ events, head, bounds, carried, observed, resumed: anchor !== null });
+  if (input.anchorRoot !== undefined) {
     writeExecutionEvidenceAnchor(
       input.anchorRoot,
       anchorAt(head, anchor === null ? now : new Date(anchor.auditedAt)),
     );
-  return sources;
+    if (carried === null || head.seq !== anchor!.seq)
+      writeCarriedExecutionWindow({
+        root: input.anchorRoot,
+        head,
+        bounds: kept.bounds,
+        change: kept.change,
+        carried: carried === null ? null : { from: anchor!, window: carried },
+      });
+  }
+  return newestWithin(kept.sources, bounds);
+}
+
+/**
+ * The window through the head, within the bounds it is kept in, and how the recorded window
+ * changes to become it: the full walk's, the carried window extended by what was appended since
+ * the anchor, or the window read newest first. When the appended events alone overflowed the
+ * carried bounds, they are the whole window.
+ */
+function keptWindow(input: {
+  events: ExecutionEvidenceEvents;
+  head: EventEnvelope;
+  bounds: ExecutionWindowBounds;
+  carried: CarriedExecutionWindow | null;
+  observed: ExecutionEventWindow;
+  resumed: boolean;
+}): {
+  bounds: ExecutionWindowBounds;
+  sources: RepositorySupplementalSource[];
+  change: CarriedWindowChange;
+} {
+  const { carried, observed } = input;
+  const replaced = (bounds: ExecutionWindowBounds, sources: RepositorySupplementalSource[]) => ({
+    bounds,
+    sources,
+    change: { keep: 0, insert: sources },
+  });
+  if (carried !== null) {
+    const appended = observed.sources();
+    if (!observed.complete()) return replaced(carried.bounds, appended);
+    const sources = newestWithin([...carried.sources, ...appended], carried.bounds);
+    const keep = Math.max(0, sources.length - appended.length);
+    return { bounds: carried.bounds, sources, change: { keep, insert: sources.slice(keep) } };
+  }
+  if (!input.resumed) return replaced(input.bounds, observed.sources());
+  return replaced(
+    input.bounds,
+    newestExecutionSources(
+      (options) => input.events.listNewestFirst!(options),
+      input.head,
+      input.bounds.maximumEvents,
+      input.bounds.maximumBytes,
+    ),
+  );
 }

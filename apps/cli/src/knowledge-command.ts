@@ -25,7 +25,7 @@ import { knowledgeUsage } from "./knowledge-usage.js";
 import { runKnowledgeCanonicalization } from "./knowledge-canonicalization-command.js";
 import { runKnowledgeRevert } from "./knowledge-revert-command.js";
 import { runKnowledgeWeb } from "./knowledge-web-command.js";
-import { runKnowledgeGate } from "./knowledge-gate-command.js";
+import { GATE_WORK_UNTIL_MS, runKnowledgeGate } from "./knowledge-gate-command.js";
 import {
   runKnowledgeAck,
   runKnowledgeRules,
@@ -160,7 +160,8 @@ export async function runKnowledgeCommand(
   if (subcommand === "rules") return runKnowledgeRules(args.slice(1), io);
   if (subcommand === "skills") return runKnowledgeSkills(args.slice(1), io);
   if (subcommand === "ack") return runKnowledgeAck(args.slice(1), io);
-  if (subcommand === "gate") return runKnowledgeGate(args.slice(1), io);
+  if (subcommand === "gate")
+    return runKnowledgeGate(args.slice(1), io, process.env, new Date(), GATE_WORK_UNTIL_MS);
   if (subcommand === "store") return runKnowledgeStoreMigration(args.slice(1), io);
   if (subcommand === "proposal") return runKnowledgeProposal(args.slice(1), io);
   io.stderr(`Specify a supported knowledge subcommand.\n${knowledgeUsage}\n`);

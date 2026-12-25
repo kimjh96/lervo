@@ -9,6 +9,7 @@ import { parseArgs } from "node:util";
 import type { KnowledgeGateAction } from "./knowledge-action-gate.js";
 import { freshnessNoticeAtCommit } from "./knowledge-freshness-gate.js";
 import { checkKnowledgeAction, recordFailedOpenCheck } from "./knowledge-gate-check.js";
+import { GATE_SECONDS } from "./knowledge-git-hooks.js";
 import { heldOwnerRuleDeletion } from "./knowledge-rule-deletion-gate.js";
 import type { CliIo } from "./types.js";
 
@@ -20,11 +21,23 @@ export const knowledgeGateUsage =
 
 const ACTIONS = new Set<KnowledgeGateAction>(["commit", "push"]);
 
+/**
+ * When, on the gate process's own `performance.now()` clock, its freshness check stops: the hook's
+ * two-second watchdog less half a second to record a miss and exit. Process start stands in for
+ * the hook's start, so a slow start leaves the check less time, never the watchdog.
+ */
+export const GATE_WORK_UNTIL_MS = GATE_SECONDS * 1_000 - 500;
+
+/**
+ * `until` bounds the freshness check on the `performance.now()` clock; the CLI passes
+ * `GATE_WORK_UNTIL_MS`. Without it the check keeps only its own bound from when it starts.
+ */
 export async function runKnowledgeGate(
   args: string[],
   io: CliIo,
   environment: NodeJS.ProcessEnv = process.env,
   now: Date = new Date(),
+  until?: number,
 ): Promise<number> {
   let parsed;
   try {
@@ -68,7 +81,7 @@ export async function runKnowledgeGate(
   }
   // ADR-0716: every commit the gate lets run is checked for the documents it makes suspect.
   if (action === "commit") {
-    const notice = await freshnessNoticeAtCommit({ workingDirectory, now });
+    const notice = await freshnessNoticeAtCommit({ workingDirectory, now, until });
     if (notice !== null) io.stderr(`${notice}\n`);
   }
   return 0;

@@ -1,5 +1,8 @@
-import { rm } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { copyFile, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { resolveProjectPaths } from "@lervo/project";
 import {
   documentFreshnessPolicy,
   loadRepositoryKnowledgePolicy,
@@ -7,8 +10,10 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { revertFreshnessCandidate } from "../src/freshness-revert.js";
+import { CONVERGENCE_DELEGATION_PATH } from "../src/delegation-contract.js";
 import { applyReverseHeaderEdits } from "../src/freshness-reverse-headers.js";
 import { listFreshnessCandidates } from "../src/freshness-state-store.js";
+import { KNOWLEDGE_STORE_VIEW_DIRECTORY } from "../src/knowledge-store-view-location.js";
 import { freshnessFixture, type FreshnessFixture } from "./freshness-fixture.js";
 import { testNow } from "./utc-day-clock.js";
 
@@ -161,6 +166,51 @@ describe("reverse header lines through the freshness apply path (ADR-0631)", () 
           maximumDocuments: 2,
         }),
       ).toEqual({ appliedCount: 2, remaining: true });
+    },
+  );
+
+  it(
+    "applies the line in the knowledge store view without a commit, for harvest to carry",
+    { timeout: 120_000 },
+    async () => {
+      const { f } = await setup();
+      // ADR-0687: the view is a detached worktree of the checkout's HEAD, registered beside it.
+      const checkout = await realpath(f.root);
+      const directory = resolve(checkout, KNOWLEDGE_STORE_VIEW_DIRECTORY);
+      const view = resolve(directory, "tree");
+      await mkdir(directory, { recursive: true });
+      execFileSync("git", ["-C", checkout, "worktree", "add", "-q", "--detach", view, "HEAD"]);
+      await writeFile(
+        resolve(directory, "view.json"),
+        `${JSON.stringify({ schemaVersion: 1, checkoutRoot: checkout, viewRoot: view, baseCommit: null, baseDigest: null, baseProposals: {} })}\n`,
+      );
+      // The view runs under the checkout's delegation, copied byte for byte.
+      await mkdir(resolve(view, ".lervo/knowledge"), { recursive: true });
+      await copyFile(
+        resolve(checkout, CONVERGENCE_DELEGATION_PATH),
+        resolve(view, CONVERGENCE_DELEGATION_PATH),
+      );
+      const head = (): string =>
+        execFileSync("git", ["-C", view, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+      const base = head();
+      const now = new Date(testNow());
+      expect(await refreshRelationWeb(view, { commands: [], now })).toMatchObject({
+        status: "current",
+      });
+      const policy = documentFreshnessPolicy(await loadRepositoryKnowledgePolicy(view));
+      const storage = { ...f.storage, paths: resolveProjectPaths(view) };
+      const run = () => applyReverseHeaderEdits({ context: { storage, now: () => now }, policy });
+      expect(await run()).toEqual({ appliedCount: 1, remaining: false });
+      expect(await readFile(resolve(view, BASE), "utf8")).toContain(
+        "Amended by: [ADR-0002](0002-amend.md)\n",
+      );
+      // No commit in the view and no byte in the checkout: harvest makes it a document proposal.
+      expect(head()).toBe(base);
+      expect(await f.read(BASE)).toBe(BASE_CONTENT);
+      const [candidate] = await listFreshnessCandidates(view);
+      expect(candidate).toMatchObject({ documentPath: BASE, state: "applied", commitHash: null });
+      // The applied line is settled; the next cycle proposes nothing again.
+      expect(await run()).toEqual({ appliedCount: 0, remaining: false });
     },
   );
 

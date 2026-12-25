@@ -1,6 +1,6 @@
 // What a waiting session and `lervo host check-slots status` read (ADR-0717): counts, places, and
 // durations, never a command.
-import type { CheckSlotCap, CheckSlotSnapshot } from "./check-slot-store.js";
+import type { CheckSlotCap, CheckSlotSnapshot } from "@lervo/node-work-admission";
 
 const seconds = (milliseconds: number) => `${Math.round(milliseconds / 1000)}s`;
 

@@ -48,12 +48,15 @@ import {
 import { agentOpenWorkRecords } from "./turn-promise-open-work.js";
 
 export const OWNER_RULE_TURN_JUDGMENT_STAGE = "owner_rule_turn_judgment";
-/** Judgments the resident attempts on one turn; one that keeps failing waits for its Stop. */
+/**
+ * Judgments the resident attempts on one turn. No `Stop` judges an earlier turn (ADR-0796), so one
+ * that keeps failing stays `unchecked`, reads as `unjudged` after a day, and is counted as such.
+ */
 const RESIDENT_ATTEMPTS = 2;
 /**
  * Judgment calls the resident makes for one turn, whatever became of them. A full host or a
  * provider pause can hold the checks back, and the judgment's answer is not kept, so each cycle
- * would judge the turn again; past this many the turn is left to its session's next `Stop`.
+ * would judge the turn again; past this many the turn stays `unchecked`, as past its attempts.
  */
 const RESIDENT_JUDGE_CALLS = 3;
 

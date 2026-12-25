@@ -156,8 +156,8 @@ export async function countedOnlyRuleIds(
 }
 
 /**
- * The rules the turn selected, in rule ID order, and the text of `include`, rules an earlier turn
- * of the session selected that are judged again with it; null when the rules cannot be read, since
+ * The rules the turn selected, in rule ID order, and the text of `include`, rules an earlier turn's
+ * unheld violations name for the hold to quote; null when the rules cannot be read, since
  * a turn is never judged against part of what it was given.
  */
 export async function turnJudgmentRules(
@@ -169,18 +169,13 @@ export async function turnJudgmentRules(
     now: Date;
     /** The turn's consequential actions and writes, which select narrower rules by scope. */
     triggers?: readonly KnowledgeDeliveryTrigger[];
-    /**
-     * An earlier turn of the session: the running turn file holds the current turn's writes, so
-     * it selects nothing for it.
-     */
-    earlierTurn?: boolean;
     include?: readonly string[];
   },
   ports: TurnJudgmentRulePorts = defaultTurnJudgmentRulePorts,
 ): Promise<{ selected: TurnJudgmentRule[]; byId: Map<string, TurnJudgmentRule> } | null> {
   const [wide, written, enforcement] = await Promise.all([
     ports.repositoryWide(input).catch(() => null),
-    input.earlierTurn === true ? Promise.resolve([]) : ports.writesSelected(input),
+    ports.writesSelected(input),
     ports.enforcement(input).catch(() => null),
   ]);
   if (wide === null) return null;

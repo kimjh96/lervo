@@ -76,7 +76,7 @@ A suspect's reasons are the suspect reasons above plus `cadence_due` (the sweep 
   - a lineage move of a removed target;
   - a supersession it already names;
   - a removal that every line naming the removed part already records.
-- `mechanical`: a missing reverse header line (`Amended by`, `Superseded in part by`, or a superseded status). This is a deterministic edit, never a provider call. [ADR-0631](../../decisions/knowledge/documents/links/0631-write-reverse-adr-header-lines-as-insert-only-freshness-edits.md) writes the `Amended by` and `Superseded in part by` lines through the freshness apply path; a superseded status changes the owner's line, so it stays for a person.
+- `mechanical`: a missing reverse header line (`Amended by`, `Superseded in part by`, or a superseded status). This is a deterministic edit, never a provider call. [ADR-0631](../../decisions/knowledge/documents/links/0631-write-reverse-adr-header-lines-as-insert-only-freshness-edits.md) writes the `Amended by` and `Superseded in part by` lines through the freshness apply path, into specifications as well ([ADR-0805](../../decisions/knowledge/documents/links/0805-write-reverse-header-lines-into-amended-specifications.md)); a superseded status changes the owner's line, so it stays for a person.
 - `provider`: the remainder, which goes to the freshness path of ADR-0463 and ADR-0561.
 - `cadence`: the document is waiting for the sweep.
 

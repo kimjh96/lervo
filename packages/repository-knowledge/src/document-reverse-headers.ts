@@ -6,11 +6,12 @@ import { relationNodeParts, type RelationDocument } from "./relation-web-model.j
 import type { RelationWeb } from "./relation-web.js";
 
 /**
- * ADR-0631: the reverse header lines Lervo writes itself. Another decision record declares that it
- * amends this one, or supersedes a named part of it, and this record does not name it back. The
- * edit only inserts a new header line; it never changes an existing byte. A full supersession that
- * this record's `Status:` line does not declare would overwrite the owner's status, so it is never
- * planned here.
+ * ADR-0631: the reverse header lines Lervo writes itself. A decision record declares that it
+ * amends this document, or supersedes a named part of it, and this document does not name it
+ * back. ADR-0805: the document may be a decision record or any other current document with a
+ * `Status:` header line, such as a specification. The edit only inserts a new header line; it
+ * never changes an existing byte. A full supersession that this document's `Status:` line does not
+ * declare would overwrite the owner's status, so it is never planned here.
  */
 export interface ReverseHeaderDeclaration {
   kind: "amended" | "superseded_in_part";
@@ -33,10 +34,12 @@ export type ReverseHeaderPlan =
   | { status: "skipped"; reason: "no_status_line" | "document_bound" | "self_check_failed" };
 
 /**
- * The document size bound the documentation lifecycle check holds every Markdown document to; the
- * root entrypoints have their own, smaller bounds (`documentFreshnessEntrypointBounds`). A reverse
- * line never pushes a record past it, so a long record keeps its reason instead of failing the
- * check that publication waits on.
+ * The document size bound the documentation check holds decision records and the other bounded
+ * documents to; the root entrypoints have their own, smaller bounds
+ * (`documentFreshnessEntrypointBounds`). A reverse line never pushes a document within it past it,
+ * so a long record keeps its reason instead of failing the check that publication waits on. A
+ * document already past it is one the check does not bound, such as a specification (ADR-0805), so
+ * the line cannot make it fail.
  */
 export const REVERSE_HEADER_DOCUMENT_BOUND = { bytes: 16_384, lines: 240 } as const;
 
@@ -45,21 +48,24 @@ const MAXIMUM_HEADER_LINES = 80;
 const MAXIMUM_PART_LABEL = 120;
 const headingPattern = /^\s{0,3}#{2,6}\s/u;
 const statusPattern = /^\s{0,8}(?:[-*]\s+)?(?:\*\*)?Status(?:\*\*)?\s*:/u;
-/** Lines the reverse lines follow: status, date, and the supersession and amendment keys. */
+/**
+ * Lines the reverse lines follow: status, a decision record's date or a specification's `As of`,
+ * and the supersession and amendment keys.
+ */
 const slotPattern =
-  /^\s{0,8}(?:[-*]\s+)?(?:\*\*)?(?:Status|Decision date|Supersedes|Superseded|Amends|Amended by)\b/u;
+  /^\s{0,8}(?:[-*]\s+)?(?:\*\*)?(?:Status|Decision date|As of|Supersedes|Superseded|Amends|Amended by)\b/u;
 const continuationPattern = /^(?:\s+\S|\s{0,8}[-*]\s+)/u;
 const listMarkerPattern = /^(\s{0,8}[-*]\s+)/u;
 
 /**
- * The reverse lines the web says this decision record lacks, in ADR order. Only a record that the
- * web knows as an ADR, and only lines another ADR declares, qualify.
+ * The reverse lines the web says this current document lacks, in ADR order. Only lines a record
+ * the web knows as an ADR declares qualify; the document itself need not be one (ADR-0805).
  */
 export function reverseHeaderDeclarations(
   web: RelationWeb,
   document: RelationDocument,
 ): ReverseHeaderDeclaration[] {
-  if (document.historical || document.adr === null) return [];
+  if (document.historical) return [];
   const declarations: ReverseHeaderDeclaration[] = [];
   for (const evidence of missingReverseHeaders(web, document)) {
     if (evidence.reason !== "amended" && evidence.reason !== "superseded_in_part") continue;
@@ -104,6 +110,13 @@ function reverseLines(path: string, declarations: readonly ReverseHeaderDeclarat
     if (declaration.kind === "superseded_in_part")
       lines.push(`Superseded in part by: ${link(path, declaration)}${partLabel(declaration.part)}`);
   return lines;
+}
+
+function withinDocumentBound(content: string): boolean {
+  return (
+    Buffer.byteLength(content, "utf8") <= REVERSE_HEADER_DOCUMENT_BOUND.bytes &&
+    content.split(/\r?\n/u).length <= REVERSE_HEADER_DOCUMENT_BOUND.lines
+  );
 }
 
 function targetKey(target: DocumentHeaderTarget): string {
@@ -181,10 +194,7 @@ export function planReverseHeaderEdit(input: {
       .map((line) => `${eol}${marker}${line}`)
       .join("");
   const output = content.slice(0, insertAt) + replacement + content.slice(insertAt);
-  if (
-    Buffer.byteLength(output, "utf8") > REVERSE_HEADER_DOCUMENT_BOUND.bytes ||
-    output.split(/\r?\n/u).length > REVERSE_HEADER_DOCUMENT_BOUND.lines
-  )
+  if (withinDocumentBound(content) && !withinDocumentBound(output))
     return { status: "skipped", reason: "document_bound" };
   const before = parseDocumentHeader({ path: input.path, content });
   const after = parseDocumentHeader({ path: input.path, content: output });

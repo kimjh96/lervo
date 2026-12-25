@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_296071644b2058e814f3d16e"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Under store authority, ADR-0631 reverse header repair now runs in the knowledge store view and becomes a document proposal, instead of stopping at the view's detached HEAD."

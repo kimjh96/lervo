@@ -3,7 +3,8 @@
 // agents do, and it shows an unsure message to open and fold, tool lines at a given width, the
 // sidebar footer's notice line, a room's changes of speaker (`speakers.tsx`), a finished
 // conversation to open lines in (`following.tsx`), a question's choices (`options.tsx`), a
-// sub-conversation's header (`title.tsx`), and mentions (`mentions.tsx`).
+// sub-conversation's header (`title.tsx`), mentions to hold (`mention-tints.tsx`), and the reply
+// card whose `@` offers agents (`mentions.tsx`).
 // `scripts/check-layout.mjs` drives it in WebKit through `__layout`.
 //
 // It lives outside `src`, as the catalog does, and reaches the conversation's internals on
@@ -27,9 +28,10 @@ import { WholeMessages } from "../../src/features/conversation/view/whole-messag
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { arrivals } from "./arrivals";
 import { following, followingAppend } from "./following";
+import { mentionTints } from "./mention-tints";
+import { mentions } from "./mentions";
 import { type Chosen, options } from "./options";
 import { speakers } from "./speakers";
-import { mentions } from "./mentions";
 import { title } from "./title";
 
 /** What each agent does, in the order their turns started; the first leads. */
@@ -253,6 +255,7 @@ function notice(): void {
       arrivals: ReturnType<typeof arrivals>;
       options: (chosen?: Chosen) => void;
       title: () => void;
+      mentionTints: () => void;
       mentions: () => void;
     };
   }
@@ -267,5 +270,6 @@ function notice(): void {
   arrivals: arrivals(root, intl),
   options: (chosen?: Chosen) => options(root, chosen),
   title: () => title(root, intl),
-  mentions: () => mentions(root),
+  mentionTints: () => mentionTints(root),
+  mentions: () => mentions(root, intl),
 };

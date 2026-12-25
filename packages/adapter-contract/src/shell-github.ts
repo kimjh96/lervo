@@ -151,6 +151,98 @@ export function apiReads(words: readonly string[]): boolean {
   );
 }
 
+/** `gh` commands that only read, by command, with the subcommands that do; none posts or edits. */
+const GH_READS = new Map<string, ReadonlySet<string> | "any">([
+  ["pr", new Set(["view", "list", "diff", "checks", "status"])],
+  ["issue", new Set(["view", "list", "status"])],
+  ["run", new Set(["view", "list"])],
+  ["repo", new Set(["view", "list"])],
+  ["release", new Set(["view", "list"])],
+  ["workflow", new Set(["view", "list"])],
+  ["search", "any"],
+  ["status", "any"],
+]);
+
+/**
+ * Whether one statement's words, program first and options after the command, are a `gh` read
+ * (ADR-0761): it posts, edits, and writes no file but its output.
+ */
+export function ghReads(words: readonly string[]): boolean {
+  if (words[0] !== "gh") return false;
+  if (words[1] === "api") return apiReads(words);
+  const reads = GH_READS.get(words[1] ?? "");
+  return reads === "any" || reads?.has(words[2] ?? "") === true;
+}
+
+/**
+ * The `gh` commands with subcommands that write local files, each with its other subcommands,
+ * whose operands are names: they send to or read from GitHub, or, as `pr checkout`, `issue
+ * develop`, and gh's shipped alias `co` for `pr checkout` do, write only the repository's own
+ * files, as `git checkout` does, under a branch they name. The ones left out write files their
+ * operands may name: `repo clone`; `repo fork` and `repo create` when they clone
+ * (`repoClones`); `gist clone`; `release`, `run`, and `attestation` `download`; `codespace cp`;
+ * and `extension` `create`, `install`, and `upgrade`.
+ */
+const EXTENSION_NAMES = "browse exec list remove search";
+const GH_NAME_ONLY: ReadonlyMap<string, string> = new Map([
+  [
+    "repo",
+    "archive autolink delete deploy-key edit gitignore license list rename set-default sync unarchive view",
+  ],
+  ["gist", "create delete edit list rename view"],
+  ["release", "create delete delete-asset edit list upload verify verify-asset view"],
+  ["run", "cancel delete list rerun view watch"],
+  ["attestation", "trusted-root verify"],
+  ["codespace", "code create delete edit jupyter list logs ports rebuild ssh stop view"],
+  ["extension", EXTENSION_NAMES],
+  ["ext", EXTENSION_NAMES],
+  ["extensions", EXTENSION_NAMES],
+  [
+    "pr",
+    "checkout checks close comment create diff edit list lock merge ready reopen review revert status unlock update-branch view",
+  ],
+  [
+    "issue",
+    "close comment create delete develop edit list lock pin reopen status transfer unlock unpin view",
+  ],
+]);
+
+/** A `--clone` or `-c` that tells `gh` not to clone: a value `strconv.ParseBool` reads as false. */
+const NO_CLONE = /^(?:--clone|-c)=(?:0|f|F|false|FALSE|False)$/u;
+
+/**
+ * Whether a `gh repo fork` or `gh repo create` clones the repository into a directory its operands
+ * may name, as the last `--clone`, or `-c` for `create`, before `--` says; neither clones without
+ * one when no terminal asks. A `-c` joined to another option, `-cd x`, is `-c`.
+ */
+function repoClones(words: readonly string[]): boolean {
+  const end = words.indexOf("--");
+  const said = words
+    .slice(3, end === -1 ? undefined : end)
+    .filter(
+      (word) => /^--clone(?:=|$)/u.test(word) || (words[2] === "create" && /^-c/u.test(word)),
+    );
+  const last = said.at(-1);
+  return last !== undefined && !NO_CLONE.test(last);
+}
+
+/**
+ * Whether a `gh` statement's operands, program first and options after the command, may name
+ * files it writes (ADR-0761): an alias or an extension, which Lervo cannot read; `copilot`, which
+ * runs an agent that may write any file; a subcommand that writes local files its operands may
+ * name, such as `gh repo clone o/r x` or `gh release download -O ./x`; and a subcommand Lervo
+ * does not know of a command that has one. Every other `gh` command's operands are names:
+ * `gh repo edit o/r`, `gh api repos/o/r`, `gh pr checkout 1 -b x`.
+ */
+export function ghWritesOperands(words: readonly string[]): boolean {
+  const command = words[1] ?? "";
+  if (!GH_COMMANDS.has(command) || command === "copilot") return true;
+  if (command === "repo" && (words[2] === "fork" || words[2] === "create"))
+    return repoClones(words);
+  const names = GH_NAME_ONLY.get(command);
+  return names !== undefined && !names.split(" ").includes(words[2] ?? "");
+}
+
 /**
  * The `title` field a `gh api` call sends, and whether it is read from a file (`-F title=@file`);
  * `input` when the body comes from `--input`, whose fields Lervo does not read.

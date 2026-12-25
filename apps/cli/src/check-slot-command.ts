@@ -3,11 +3,16 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 
+import {
+  type CheckSlotStore,
+  hostProcessAlive,
+  openHostCheckSlots,
+} from "@lervo/node-work-admission";
+
 import { acquireCheckSlot } from "./check-slot-acquire.js";
 import { checkSlotUnavailableText, formatCheckSlotStatus } from "./check-slot-format.js";
 import { holdCheckSlot } from "./check-slot-hold.js";
-import { hostProcessAlive, hostProcessStartedAt, openHostCheckSlots } from "./check-slot-host.js";
-import type { CheckSlotStore } from "./check-slot-store.js";
+import { hostProcessStartedAt } from "./check-slot-host.js";
 import { CommandFailure, writeCommandError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
 

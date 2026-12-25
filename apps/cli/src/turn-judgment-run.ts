@@ -18,7 +18,7 @@ import type { TurnJudgmentRule } from "./turn-judgment-rules.js";
 export interface TurnJudgmentJob {
   entry: TurnJudgmentEntry;
   range: { path: string; start: number; end?: number } | null;
-  /** The last message the provider reported, when the turn just ended; null for an earlier turn. */
+  /** The last message the provider reported, when the turn just ended; null when none was. */
   lastMessage: string | null;
   /** Null when the turn is judged for promises and its open records could not be read. */
   openWork: OwnerRuleTurnEvidence["openWork"] | null;

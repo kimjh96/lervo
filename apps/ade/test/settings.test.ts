@@ -56,6 +56,29 @@ describe("the OS settings check", () => {
     ]);
   });
 
+  it("lets a reduced-motion block stop only a loop, leaving the rest to the tokens", () => {
+    const css = `
+      .row { animation: global(lervo-arrive) var(--motion-duration-enter) var(--motion-easing-fade); }
+      .caret { transition: transform var(--motion-duration-leave) var(--motion-easing-fade); }
+      .field { transition: background-color var(--motion-duration-color) var(--motion-easing-standard); }
+      .dot { animation: breathe var(--motion-duration-breathe) var(--motion-easing-breathe) infinite; }
+      .tile::after { animation: sweep var(--motion-duration-shimmer) var(--motion-easing-shimmer) infinite; }
+      .layer[data-leaving] { animation: global(lervo-leave) var(--motion-duration-leave) var(--motion-easing-fade); }
+      @media (prefers-reduced-motion: reduce) {
+        .row { animation: none; }
+        .caret { transition: none; }
+        .field { transition-duration: 0ms; }
+        .dot, .tile::after { animation: none; }
+        .layer[data-leaving] { visibility: hidden; }
+      }
+    `;
+    expect(motionSettingViolations(css, "x.css", instant)).toEqual([
+      "x.css: .row stops an animation that ends under reduced motion, which the tokens own",
+      "x.css: .caret stops a transition under reduced motion, which the tokens own",
+      "x.css: .field stops a transition under reduced motion, which the tokens own",
+    ]);
+  });
+
   it("pairs the color duration with its property across longhands and the rules on one element", () => {
     const css = `
       .split { transition-property: transform; transition-duration: var(--motion-duration-color); }
