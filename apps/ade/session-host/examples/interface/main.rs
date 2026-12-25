@@ -5,8 +5,9 @@
 //! `cargo run --release -p lervo-session-host --example interface -- serve <state-dir>` seeds a
 //! native conversation of 100,000 items and serves until SIGINT or SIGTERM. The shell reaches it
 //! with `LERVO_SESSION_HOST_DIR=<state-dir>`. Served `without-provider` after the state directory,
-//! it refuses every open with `provider_cli_unavailable`; served `with-team`, it lists two agents,
-//! so the reply card's `@` offers them. The scripted core lists four workspaces:
+//! it refuses every open with `provider_cli_unavailable`; served `with-team`, it lists two agents
+//! and the roles it can hire, so the reply card's `@` offers the agents and the hire menu opens.
+//! The scripted core lists four workspaces:
 //!
 //! - `wks_history`, a native conversation over the seeded items;
 //! - `wks_stream`, a native conversation whose provider streams timestamped deltas after each
