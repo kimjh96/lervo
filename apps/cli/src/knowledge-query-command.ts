@@ -43,10 +43,10 @@ import { resolveCommandRoots } from "./terminal-roots.js";
 import { storeOwnerRules } from "./store-owner-rules.js";
 
 /**
- * Room for the passages an answer shows. With the hits, the notes, and a passage's own headings the
- * answer stays below the 30,000 characters after which a provider keeps only an answer's start.
+ * Room for the passages an answer shows, each counted as it is shown. With the hits and the notes
+ * the answer stays below the 30,000 characters after which a provider keeps only an answer's start.
  */
-const PASSAGES_MAXIMUM_BYTES = 12 * 1024;
+const PASSAGES_MAXIMUM_BYTES = 20 * 1024;
 
 /** Exit code of a query that ran but could not prepare its recommendations. */
 const RECOMMENDATIONS_NOT_PREPARED_EXIT = 3;

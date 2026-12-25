@@ -51,7 +51,7 @@ async function partHandlersCarry(
  * reads its answer as one no rule applied to (pli_dcd2902f).
  */
 function sessionStartKnowledgeFailure(error: unknown): string {
-  return `Lervo could not deliver knowledge at this start (${terminalHookFailureReason(error)}). Read the owner rules now with \`lervo knowledge rules\`.`;
+  return `Lervo could not deliver knowledge at this start (${terminalHookFailureReason(error)}). Read the owner rules now with \`lervo knowledge rules\` and \`lervo knowledge rules show <rule-id>\`.`;
 }
 
 /**
