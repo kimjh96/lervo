@@ -6,8 +6,10 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { enqueueInstructionCapture } from "../src/instruction-capture-queue.js";
 import {
+  MAXIMUM_EARLIER_OWNER_TURN_BYTES,
   MAXIMUM_OWNER_WORDS_PER_TURN,
   MAXIMUM_OWNER_WORDS_TOTAL,
+  ownerTurnsBefore,
   ownerWordsFrom,
   ownerWordsTo,
   recordOwnerTurn,
@@ -204,5 +206,68 @@ describe("the owner's words a message starts", () => {
       missing: true,
       unreadable: 0,
     });
+  });
+});
+
+/** ADR-0951: what a rule's words were said after, for its writer and its check. */
+describe("what the owner said before a message", () => {
+  const words = async (root: string, minutes: number[], now = at(60)) =>
+    (await ownerTurnsBefore(root, { messageIds: minutes.map(message), now })).map(
+      ({ ownerTurn }) => ownerTurn,
+    );
+
+  it("gives the four nearest messages to the same agent, oldest first, and nothing said since", async () => {
+    const root = await repository();
+    for (let n = 1; n <= 6; n += 1) await said(root, n, `Yuna ${n}`, "agt_yuna");
+    await said(root, 7, "Juno, another matter.", "agt_juno");
+    await said(root, 8, "The rule.", "agt_yuna");
+    await said(root, 9, "Said since.", "agt_yuna");
+    expect(await words(root, [8])).toEqual(["Yuna 3", "Yuna 4", "Yuna 5", "Yuna 6"]);
+  });
+
+  it("shares the bound between several messages, nearest first, without giving the messages themselves", async () => {
+    const root = await repository();
+    for (let n = 1; n <= 4; n += 1) await said(root, n, `Yuna ${n}`, "agt_yuna");
+    await said(root, 5, "First words.", "agt_yuna");
+    for (let n = 6; n <= 9; n += 1) await said(root, n, `Juno ${n}`, "agt_juno");
+    await said(root, 10, "Second words.", "agt_juno");
+    expect(await words(root, [5, 10])).toEqual(["Yuna 3", "Yuna 4", "Juno 8", "Juno 9"]);
+    // A message named itself is no earlier message of a later one in its conversation.
+    expect(await words(root, [4, 5])).toEqual(["Yuna 1", "Yuna 2", "Yuna 3"]);
+  });
+
+  it("gives none when the conversation is unknown or the message is no longer kept", async () => {
+    const root = await repository();
+    await said(root, 1, "To no known agent.");
+    await said(root, 2, "Yuna, first.", "agt_yuna");
+    await said(root, 3, "The rule, to no known agent.");
+    await said(root, 4, "The rule.", "agt_yuna");
+    expect(await words(root, [3])).toEqual([]);
+    expect(await words(root, [50])).toEqual([]);
+    expect(await ownerTurnsBefore(root, { messageIds: [null], now: at(60) })).toEqual([]);
+    expect(await words(root, [4], at(2 + 7 * 24 * 60))).toEqual(["Yuna, first."]);
+    expect(await words(root, [4], at(3 + 7 * 24 * 60))).toEqual([]);
+  });
+
+  it("keeps the end of a long message and of the reply it answered", async () => {
+    const root = await repository();
+    const long = (end: string) => `${"가".repeat(2_000)}${end}`;
+    await recordOwnerTurn(root, {
+      turn: long("the question"),
+      precedingAgentTurn: long("the reply"),
+      messageId: message(1),
+      addressedAgentId: "agt_yuna",
+      now: at(1),
+    });
+    await said(root, 2, "The rule.", "agt_yuna");
+    const [earlier] = await ownerTurnsBefore(root, { messageIds: [message(2)], now: at(3) });
+    for (const [text, end] of [
+      [earlier!.ownerTurn, "the question"],
+      [earlier!.precedingAgentTurn!, "the reply"],
+    ] as const) {
+      expect(text.endsWith(end)).toBe(true);
+      expect(Buffer.byteLength(text)).toBeLessThanOrEqual(MAXIMUM_EARLIER_OWNER_TURN_BYTES);
+      expect(text).not.toContain("\uFFFD");
+    }
   });
 });

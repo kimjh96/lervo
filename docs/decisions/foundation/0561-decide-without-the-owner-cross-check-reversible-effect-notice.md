@@ -7,6 +7,7 @@ Amended by: [ADR-0591](../distribution/0591-accept-the-previous-followers-upgrad
 Amended by: [ADR-0610](../knowledge/maintenance/0610-write-lervo-effects-only-on-the-base-branch-as-commits.md), [ADR-0631](../knowledge/documents/links/0631-write-reverse-adr-header-lines-as-insert-only-freshness-edits.md)
 Amended by: [ADR-0909](../knowledge/documents/freshness/0909-apply-freshness-edits-in-the-store-view-beside-queued-convergence.md) (user-owned edits in a store view are cross-checked and proposed)
 Amended by: [ADR-0916](../operations/storage/0916-store-a-backup-copy-as-its-difference-from-what-the-effect-wrote.md) (a backup stores a large copy as its difference from what the effect wrote)
+Amended by: [ADR-0951](../knowledge/documents/capture/0951-read-what-the-owner-was-talking-about-before-writing-the-rule.md) (the check finds the subject of the owner's words first, and intake gives it the owner's earlier messages)
 Related: [ADR-0453 principal mandate](../coordination/conversations/agent-organization/0453-act-for-the-owner-through-a-principal-mandate.md), [ADR-0560 core hardening](0560-remove-unused-subsystems-to-harden-the-core.md)
 
 ## Context

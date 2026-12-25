@@ -3,6 +3,7 @@ import {
   durableInstructionCrossCheckRequest,
   parseDurableInstructionCrossCheckResponse,
   type CitedSectionText,
+  type EarlierOwnerTurn,
   type DurableInstructionCrossCheckVerdict,
   type GroundedDurableInstruction,
   type ReplacedRuleText,
@@ -30,6 +31,8 @@ export async function crossCheckDurableInstruction(input: {
   provider: "codex" | "claude";
   ownerText: string;
   precedingAgentTurn?: string | null;
+  /** ADR-0951: what the owner said before these words in the same conversation, oldest first. */
+  earlierTurns?: readonly EarlierOwnerTurn[];
   ownerQuotes?: readonly string[];
   ownerTextOmitted?: boolean;
   replaces?: readonly ReplacedRuleText[];
@@ -53,6 +56,7 @@ export async function crossCheckDurableInstruction(input: {
       durableInstructionCrossCheckRequest({
         ownerText: input.ownerText,
         precedingAgentTurn: input.precedingAgentTurn ?? null,
+        ...(input.earlierTurns === undefined ? {} : { earlierTurns: input.earlierTurns }),
         ...(input.ownerQuotes === undefined ? {} : { ownerQuotes: input.ownerQuotes }),
         ownerTextOmitted: input.ownerTextOmitted ?? false,
         replaces: input.replaces ?? [],

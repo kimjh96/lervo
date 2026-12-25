@@ -1,4 +1,8 @@
-import { readRuleSource, readStoreInstructionPlanning } from "@lervo/repository-knowledge-runtime";
+import {
+  readRuleSource,
+  readStoreInstructionPlanning,
+  recordOwnerTurn,
+} from "@lervo/repository-knowledge-runtime";
 import { describe, expect, it } from "vitest";
 
 import { formatIntake } from "../src/knowledge-durable-instruction-command.js";
@@ -6,6 +10,7 @@ import { runCli } from "../src/main.js";
 import {
   CORRECTED,
   correctionScene,
+  DAY_MS,
   fileRepository,
   FIRST_SENTENCE,
   intake,
@@ -143,6 +148,30 @@ describe("correcting an owner rule from the words kept beside it (ADR-0938)", ()
       ]);
     },
   );
+
+  it("reads what the owner said before the corrected words while it is kept (ADR-0951)", async () => {
+    const root = await fileRepository();
+    const agent = `agt_${"a".repeat(24)}`;
+    const recent = new Date(LONG_AGO.getTime() + 29 * DAY_MS);
+    await recordOwnerTurn(root, {
+      turn: "Let us talk about the roadmap.",
+      precedingAgentTurn: null,
+      messageId: "message-before",
+      addressedAgentId: agent,
+      now: new Date(recent.getTime() - DAY_MS),
+    });
+    const narrow = await storedRule(root, WORDS, NARROW, recent, "applied", agent);
+    const corrected = await intake(
+      root,
+      { request: REQUEST, ownerWords: [FIRST_SENTENCE], corrects: narrow },
+      CORRECTED,
+    );
+    expect(corrected.notes[0]).toHaveLength(3);
+    expect(corrected.notes[0]![0]).toBe("Let us talk about the roadmap.");
+    expect(corrected.checked[0]!.earlierTurns).toEqual([
+      { ownerTurn: "Let us talk about the roadmap.", precedingAgentTurn: null },
+    ]);
+  });
 
   it("takes the words kept beside a rule for that rule only", async () => {
     const root = await fileRepository();

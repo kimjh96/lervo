@@ -1,3 +1,4 @@
+import type { EarlierOwnerTurn } from "@lervo/repository-knowledge";
 import {
   semanticResolutionFailureDecision,
   type DurableInstructionIntent,
@@ -54,16 +55,20 @@ function priorTurnTail(text: string): string {
   return bytes.subarray(start).toString("utf8");
 }
 
+/** One prior turn, or none when there is no text. */
+const priorTurn = (role: "user" | "assistant", text: string | null | undefined) =>
+  text == null || text.trim() === "" ? [] : [{ role, text: priorTurnTail(text) }];
+
 /** What the grounding is told when its previous restatement of the owner's words was refused. */
 function refusalNote(reasonIds: readonly string[]): string {
   const reasons = reasonIds.length === 0 ? "no reason given" : reasonIds.join(", ");
-  return priorTurnTail(
-    `Lervo: the owner's words in this request were grounded as a repository rule, and an independent check refused that restatement (${reasons}). They are still that rule: restate it again, with only what the owner said and no obligation, step, or actor the owner did not state.`,
-  );
+  return `Lervo: the owner's words in this request were grounded as a repository rule, and an independent check refused that restatement (${reasons}). They are still that rule: restate it again, with only what the owner said and no obligation, step, or actor the owner did not state.`;
 }
 
 export async function groundDurableInstructionRequest(input: {
   request: string;
+  /** ADR-0951: what the owner said before these words in the same conversation, oldest first. */
+  earlierTurns?: readonly EarlierOwnerTurn[];
   /** The agent reply the owner's words answered, when the request is the owner's words. */
   precedingAgentTurn?: string | null;
   /** ADR-0938: what Lervo adds beside the words of a rule they correct; each note's end is kept. */
@@ -85,16 +90,15 @@ export async function groundDurableInstructionRequest(input: {
       provider: input.provider,
       resolutionContext: {
         priorTurns: [
-          ...(input.precedingAgentTurn == null || input.precedingAgentTurn.trim() === ""
-            ? []
-            : [{ role: "assistant" as const, text: priorTurnTail(input.precedingAgentTurn) }]),
-          ...(input.notes ?? []).map((note) => ({
-            role: "assistant" as const,
-            text: priorTurnTail(note),
-          })),
+          ...(input.earlierTurns ?? []).flatMap((turn) => [
+            ...priorTurn("assistant", turn.precedingAgentTurn),
+            ...priorTurn("user", turn.ownerTurn),
+          ]),
+          ...priorTurn("assistant", input.precedingAgentTurn),
+          ...(input.notes ?? []).flatMap((note) => priorTurn("assistant", note)),
           ...(input.refusedFor === undefined
             ? []
-            : [{ role: "assistant" as const, text: refusalNote(input.refusedFor) }]),
+            : priorTurn("assistant", refusalNote(input.refusedFor))),
         ],
         currentWorkstream: input.currentWorkstream,
         pendingAuthorityIds: [],

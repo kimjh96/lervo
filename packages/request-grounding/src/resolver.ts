@@ -34,6 +34,12 @@ export interface SemanticGroundingResolverPort {
   }): Promise<unknown>;
 }
 
+/**
+ * Room for an owner rule's intake (ADR-0951): four earlier exchanges of two turns each, the reply
+ * the words answered, two notes of a correction, and the reason a restatement was refused.
+ */
+const MAXIMUM_PRIOR_TURNS = 12;
+
 function requestDigest(request: string): string {
   return `sha256:${createHash("sha256").update(request).digest("hex")}`;
 }
@@ -58,8 +64,10 @@ function validateInput(request: string, context: GroundingResolutionContext): vo
   if (request.length < 1 || Buffer.byteLength(request) > 16 * 1024) {
     throw new TypeError("The grounding request must contain at most 16 KiB of text.");
   }
-  if (context.priorTurns.length > 4) {
-    throw new TypeError("Grounding context may contain at most four prior turns.");
+  if (context.priorTurns.length > MAXIMUM_PRIOR_TURNS) {
+    throw new TypeError(
+      `Grounding context may contain at most ${MAXIMUM_PRIOR_TURNS} prior turns.`,
+    );
   }
   for (const turn of context.priorTurns) {
     if (

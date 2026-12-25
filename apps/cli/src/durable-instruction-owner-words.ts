@@ -1,11 +1,12 @@
 // Whose words an owner rule is checked against. An agent submits most rules, so its request is
 // never taken as the owner's words: it quotes the owner, and the quote must be in a turn the owner
 // wrote. Only a person at an interactive terminal states a rule without quoting one.
-import { ownerWordsExcerpt } from "@lervo/repository-knowledge";
+import { ownerWordsExcerpt, type EarlierOwnerTurn } from "@lervo/repository-knowledge";
 import {
   findCorrectedRule,
   findOwnerTurns,
   ownerQuoteRefusal,
+  ownerTurnsBefore,
   type CorrectedRule,
   type RuleCorrectionRefusal,
   type RuleSourceTurn,
@@ -18,6 +19,11 @@ export interface OwnerRuleWords {
   /** The owner's turns in full. */
   text: string;
   precedingAgentTurn: string | null;
+  /**
+   * ADR-0951: what the owner said before these words in the same conversation, oldest first. It
+   * shows what the words are about; it backs no obligation of its own.
+   */
+  earlierTurns: readonly EarlierOwnerTurn[];
   /** The sentences an agent quoted; none when a person stated the rule at a terminal. */
   quotes: readonly string[];
   /** What a check is given of the turns, when that is less than all of it. */
@@ -71,6 +77,7 @@ async function keptRuleWords(
   repositoryRoot: string,
   ruleId: string,
   quotes: readonly string[],
+  now: Date,
 ): Promise<OwnerRuleSource> {
   if (quotes.length === 0) return { status: "refused", reasonId: "owner_words_missing" };
   const found = await findCorrectedRule(repositoryRoot, ruleId, quotes);
@@ -82,6 +89,11 @@ async function keptRuleWords(
     words: {
       text,
       precedingAgentTurn: null,
+      // Older words than seven days are kept beside the rule alone, and have none.
+      earlierTurns: await ownerTurnsBefore(repositoryRoot, {
+        messageIds: messages.map((message) => message.messageId),
+        now,
+      }),
       quotes: ownerWords,
       excerpt: null,
       turns: messages.map((message) => ({ ...message, turn: text, precedingAgentTurn: null })),
@@ -100,7 +112,7 @@ export async function resolveOwnerRuleSource(input: {
   confirm: TerminalConfirmation;
 }): Promise<OwnerRuleSource> {
   if (input.corrects != null)
-    return keptRuleWords(input.repositoryRoot, input.corrects, input.ownerWords);
+    return keptRuleWords(input.repositoryRoot, input.corrects, input.ownerWords, input.now);
   if (input.ownerWords.length > 0) {
     const turns = await findOwnerTurns(input.repositoryRoot, input.ownerWords, input.now);
     if (turns === null)
@@ -114,6 +126,10 @@ export async function resolveOwnerRuleSource(input: {
       words: {
         text: turns.map((turn) => turn.turn).join("\n\n"),
         precedingAgentTurn: turns.at(-1)!.precedingAgentTurn,
+        earlierTurns: await ownerTurnsBefore(input.repositoryRoot, {
+          messageIds: turns.map((turn) => turn.messageId ?? null),
+          now: input.now,
+        }),
         quotes: input.ownerWords,
         excerpt: excerpts.some((excerpt) => excerpt.omitted)
           ? excerpts.map((excerpt) => excerpt.text).join("\n\n")
@@ -136,6 +152,7 @@ export async function resolveOwnerRuleSource(input: {
       words: {
         text: input.request,
         precedingAgentTurn: null,
+        earlierTurns: [],
         quotes: [],
         excerpt: null,
         turns: [
