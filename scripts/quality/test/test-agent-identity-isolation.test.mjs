@@ -1,10 +1,14 @@
 import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { expect, it } from "vitest";
+import { afterAll, expect, it } from "vitest";
 
-const setup = pathToFileURL(resolve(import.meta.dirname, "../lib/test-user-state-isolation.mjs"));
+const setup = pathToFileURL(resolve(import.meta.dirname, "../lib/test-user-state.mjs"));
+const run = mkdtempSync(resolve(tmpdir(), "lervo-isolation-"));
+afterAll(() => rmSync(run, { recursive: true, force: true }));
 const NAMES = [
   "LERVO_AGENT_ID",
   "LERVO_CONVERSATION_ID",
@@ -23,12 +27,12 @@ function sessionEnvironment(environment) {
 
 /** What the setup leaves of `NAMES` in a process that started with `environment`. */
 function afterSetup(environment) {
-  const script = `await import(process.argv[1]); console.log(JSON.stringify(${JSON.stringify(
+  const script = `(await import(process.argv[1])).isolateTestUserState(process.argv[2]); console.log(JSON.stringify(${JSON.stringify(
     NAMES,
   )}.map((name) => process.env[name] ?? null)));`;
   const output = execFileSync(
     process.execPath,
-    ["--input-type=module", "--eval", script, setup.href],
+    ["--input-type=module", "--eval", script, setup.href, run],
     { encoding: "utf8", env: sessionEnvironment(environment) },
   );
   return Object.fromEntries(NAMES.map((name, index) => [name, JSON.parse(output)[index]]));
@@ -57,19 +61,21 @@ it("runs tests as no agent, even from an agent's own session", () => {
 
 it("never uses the session's real Lervo state, so no test writes the owner's registry", () => {
   const left = afterSetup(SESSION);
-  expect(left.LERVO_USER_STATE_DIRECTORY).toMatch(/\/lervo-test-user-state-[^/]+$/u);
-  expect(left.LERVO_USER_CAPABILITY_ROOT).toMatch(/\/lervo-test-user-capabilities-[^/]+$/u);
+  expect(left.LERVO_USER_STATE_DIRECTORY).toMatch(new RegExp(`^${run}/user-state-[^/]+$`, "u"));
+  expect(left.LERVO_USER_CAPABILITY_ROOT).toMatch(
+    new RegExp(`^${run}/user-capabilities-[^/]+$`, "u"),
+  );
 });
 
 it("keeps the directory it made for every test file of one process", () => {
-  const script = `await import(process.argv[1] + "?first"); const first = process.env.LERVO_USER_STATE_DIRECTORY; await import(process.argv[1] + "?second"); console.log(JSON.stringify([first, process.env.LERVO_USER_STATE_DIRECTORY]));`;
+  const script = `(await import(process.argv[1] + "?first")).isolateTestUserState(process.argv[2]); const first = process.env.LERVO_USER_STATE_DIRECTORY; (await import(process.argv[1] + "?second")).isolateTestUserState(process.argv[2]); console.log(JSON.stringify([first, process.env.LERVO_USER_STATE_DIRECTORY]));`;
   const [first, second] = JSON.parse(
-    execFileSync(process.execPath, ["--input-type=module", "--eval", script, setup.href], {
+    execFileSync(process.execPath, ["--input-type=module", "--eval", script, setup.href, run], {
       encoding: "utf8",
       env: sessionEnvironment(SESSION),
     }),
   );
-  expect(first).toMatch(/\/lervo-test-user-state-[^/]+$/u);
+  expect(first).toMatch(new RegExp(`^${run}/user-state-[^/]+$`, "u"));
   expect(second).toBe(first);
 });
 
