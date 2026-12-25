@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_667aed36f625687ad07d3d2e"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Keep what a program that was meant to outlive its command started, such as the work of a batch under nohup, instead of ending it."

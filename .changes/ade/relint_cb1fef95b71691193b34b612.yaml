@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_cb1fef95b71691193b34b612"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "State in the code and its tests which two cases still change the first rows a conversation shows; nothing a person sees changes"
