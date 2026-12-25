@@ -7,7 +7,8 @@
 # "rooms" also advertises `decoder.deliveries` and answers output "mention\n" (`bWVudGlvbgo=`)
 # with a finished turn that delivers a mention. "questions" also advertises `decoder.questions`,
 # records each `workspace.start`, answers output "ask\n" (`YXNrCg==`) with a question with
-# choices and the reply "allow\n", and answers `decoder.answer` with "Blue\n".
+# choices and the reply "allow\n", and answers `decoder.answer` with "Blue\n" and the turn that
+# goes on.
 # "watching" also advertises `changes.watch`, answers it, and then reports one project's agents
 # as changed; "unwatching" advertises it and refuses it.
 # "calling" advertises `decoder.deliveries` and `turns.watch`, answers the watch, and then
@@ -15,7 +16,7 @@
 # save a `session.stopped`, and "mutestops" one that never answers it. "numbering" is "calling" that
 # also advertises `decoder.message_id`, `decoder.pressed_at`, `core.notices`, `core.work_next`
 # (which the adapter never asks for), and `message.read`, and keeps one message; "numbers" advertises `decoder.message_id` alone. "ending" is "calling" that
-# also advertises `turns.ended` and `turns.unread`, answers it, and adds
+# also advertises `decoder.questions`, `turns.ended`, and `turns.unread`, answers the end, and adds
 # "<pid> turns.ended <sessionId>" to the trace, or "<pid> turns.unread <sessionId>" for one with `unread`.
 # "draining" is "ending" that also advertises `turns.unwatch`, answers it, and adds
 # "<pid> turns.unwatch -" to the trace. It does not know `turns.unread` and ends on it.
@@ -108,7 +109,7 @@ while IFS= read -r line; do
             naming) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","session.decoder"]}}\n' "$id" ;;
             closing) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","session.decoder","room.interrupted"]}}\n' "$id" ;;
             watching|unwatching|fragile) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","changes.watch"]}}\n' "$id" ;;
-            ending) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.deliveries","turns.watch","session.stopped","decoder.stop_input","turns.ended","turns.unread"]}}\n' "$id" ;;
+            ending) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.deliveries","turns.watch","session.stopped","decoder.stop_input","turns.ended","turns.unread","decoder.questions"]}}\n' "$id" ;;
             draining) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.deliveries","turns.watch","session.stopped","decoder.stop_input","turns.ended","turns.unwatch"]}}\n' "$id" ;;
             calling|uncalling|unsaving|mutestops) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.deliveries","turns.watch","session.stopped","decoder.stop_input"]}}\n' "$id" ;;
             numbering) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.deliveries","turns.watch","session.stopped","decoder.message_id","decoder.questions","message.read","decoder.pressed_at","core.notices","core.work_next"]}}\n' "$id" ;;
@@ -225,7 +226,7 @@ while IFS= read -r line; do
       esac ;;
     decoder.answer)
       [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
-      printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"item","content":{"kind":"user_message","text":"Blue"},"createdAtMs":4}],"input":"Qmx1ZQo="}\n' "$id" ;;
+      printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"item","content":{"kind":"user_message","text":"Blue"},"createdAtMs":4},{"kind":"status","event":"turn_started"}],"input":"Qmx1ZQo="}\n' "$id" ;;
     decoder.output)
       # Each output a process receives, as "<pid> <data>" beside the file of starts.
       [ -n "$starts" ] && printf '%s %s\n' "$$" "$(printf '%s' "$line" | sed 's/.*"data":"\([^"]*\)".*/\1/')" >> "$starts.outputs"

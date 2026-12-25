@@ -206,7 +206,8 @@ function link(
     events: HostedDecodedEvent[],
     tasks: number | null = null,
     answers: readonly string[] = [],
-  ) => made.output(sessionId, events, ends, tasks, answers);
+    uptakes: readonly number[] | null = [],
+  ) => made.output(sessionId, events, ends, tasks, answers, uptakes);
   return {
     made,
     did,
@@ -1094,6 +1095,103 @@ describe("turns the core starts by itself (ADR-0700)", () => {
         "ended noel cut_off - done",
       ]);
     });
+
+    describe("and that turn's end comes after all (Nari on #2391)", () => {
+      const NEXT = `wrk_${"b".repeat(24)}_1`;
+      const normal: HostedTurnEnd = { kind: "normal" };
+      const begins: HostedDecodedEvent = { kind: "status", event: "turn_started" };
+      /** A session whose turn was judged without its end, and that was given the next work. */
+      const judgedUnread = async (options: Parameters<typeof link>[0] = {}) => {
+        const made = link(options);
+        made.made.sent("noel", CALL, false);
+        await made.made.endedUnread("noel");
+        made.made.sent("noel", NEXT, false);
+        await made.made.settled();
+        const ends = () => made.did.filter((line) => line.startsWith("ended"));
+        expect(ends()).toEqual(["ended noel cut_off - done"]);
+        return { ...made, ends };
+      };
+
+      it("judges each turn once, with its own words", async () => {
+        const { made, end, ends, turnMessages } = await judgedUnread();
+        await end("noel", [normal], [said("@Juno the old turn's"), finished], null, [
+          "@Juno the old turn's",
+        ]);
+        expect(made.runs("noel")).toBe(true);
+        expect(ends()).toHaveLength(1);
+        await end("noel", [], [begins], null, [], [0]);
+        await end("noel", [normal], [said("the next one's"), finished]);
+        await made.settled();
+        expect(made.runs("noel")).toBe(false);
+        expect(ends()).toEqual([
+          "ended noel cut_off - done",
+          "ended noel normal the next one's done",
+        ]);
+        expect(turnMessages.flat()).toEqual([]);
+      });
+
+      it("tells the two apart when one output holds the end and the next turn", async () => {
+        const { made, end, ends } = await judgedUnread();
+        const events = [said("old"), finished, begins, said("next"), finished];
+        await end("noel", [normal, { kind: "stopped" }], events, null, ["old"], [1]);
+        await made.settled();
+        expect(made.runs("noel")).toBe(false);
+        expect(ends()).toEqual(["ended noel cut_off - done", "ended noel stopped next done"]);
+      });
+
+      it("takes an end after the provider took up the next work for that work's", async () => {
+        // The old end never comes, or the running turn read the message and one end closes both.
+        for (const uptakes of [[0], null]) {
+          const { made, end, ends } = await judgedUnread();
+          await end("noel", [normal], [begins, said("next"), finished], null, [], uptakes);
+          await made.settled();
+          expect(made.runs("noel")).toBe(false);
+          expect(ends()).toEqual(["ended noel cut_off - done", "ended noel normal next done"]);
+        }
+      });
+
+      it("keeps a stop of the next work for that work's end", async () => {
+        const { made, end, ends } = await judgedUnread();
+        await made.stop("noel");
+        await end("noel", [normal], [finished]);
+        expect(made.runs("noel")).toBe(true);
+        await end("noel", [{ kind: "stopped" }], [begins, finished], null, [], [0]);
+        await made.settled();
+        expect(made.runs("noel")).toBe(false);
+        expect(ends()).toHaveLength(1);
+      });
+
+      it("judges nothing when nothing was given since, and gives what waited for it", async () => {
+        const waits: { due: boolean } = { due: false };
+        const { made, end, did } = link({
+          dueOf: (runs) => (waits.due && !runs("noel") ? [toNoel] : []),
+        });
+        const sent: RoomDelivery[][] = [];
+        made.sent("noel", CALL, false);
+        made.watch((turns) => sent.push([...turns]), { running: ["noel"], unknown: [] });
+        await made.endedUnread("noel");
+        // The provider writes on, which looks like a turn it began by itself.
+        await end("noel", [], [begins, said("still")]);
+        await made.settled();
+        waits.due = true;
+        expect(made.runs("noel")).toBe(true);
+        expect(sent).toEqual([]);
+        await end("noel", [normal], [finished]);
+        await made.settled();
+        expect(made.runs("noel")).toBe(false);
+        expect(sent).toEqual([[toNoel]]);
+        expect(did.filter((line) => line.startsWith("ended"))).toEqual([
+          "ended noel cut_off - done",
+        ]);
+      });
+    });
+  });
+
+  it("counts a turn that began behind an end in the same output as running", async () => {
+    const { made, end } = link();
+    made.sent("noel", CALL, false);
+    await end("noel", [{ kind: "normal" }], [finished, { kind: "status", event: "turn_started" }]);
+    expect(made.runs("noel")).toBe(true);
   });
 
   it("sends them through the answer to a session only while no app asked", async () => {

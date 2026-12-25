@@ -6,6 +6,7 @@
 #![allow(clippy::unwrap_used)]
 #![cfg(unix)]
 
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use lervo_core_link::{CoreLink, LinkDecoder, OutputPatience};
@@ -392,6 +393,71 @@ async fn tells_of_a_lost_end_before_the_message_that_follows_it() {
     let last = |start: &str| asked.iter().rposition(|line| line.starts_with(start));
     assert!(last(UNREAD).is_some(), "{asked:?}");
     assert!(last(UNREAD) < last("decoder.send"), "{asked:?}");
+}
+
+/// A turn that lost output and then asked the owner, on a core that is told of lost ends.
+async fn asks_after_a_loss(name: &str) -> (LinkDecoder, Trace) {
+    let (core, trace) = watching_core("ending", name).await;
+    let mut decoder = core.decoder(&launch());
+    decoder.send("go").await;
+    assert!(shown(&decoder.output(b"broken\n").await).1);
+    decoder.output(b"ask\n").await;
+    (decoder, trace)
+}
+
+/// Whether the decoder has something to read before several quiet times are over.
+async fn reads_within_the_quiet(decoder: &mut LinkDecoder) -> bool {
+    tokio::time::timeout(QUIET * 4, decoder.late())
+        .await
+        .is_ok()
+}
+
+/// A provider that asked is quiet for as long as the owner thinks. Its turn was ended and the core
+/// told, so the next work went in as the question's answer (Nari on #2391).
+#[tokio::test]
+async fn a_question_that_waits_does_not_end_the_turn_that_lost_output() {
+    let (mut decoder, trace) = asks_after_a_loss("asked-lost-end").await;
+    assert!(!reads_within_the_quiet(&mut decoder).await);
+    assert!(!ends_turn(&decoder.output(b"").await));
+    // The owner's answer starts the quiet anew, so the turn does not end as they answer.
+    decoder
+        .answer(
+            "req_1",
+            &BTreeMap::from([("Which color?".to_owned(), "Blue".to_owned())]),
+            "Blue",
+        )
+        .await
+        .unwrap();
+    assert!(!ends_turn(&decoder.output(b"").await));
+    let decoded = read_waiting(&mut decoder, Vec::new(), ends_turn).await;
+    assert_eq!(turn_ends(&decoded), 1, "{decoded:?}");
+    decoder.turn_ended();
+    assert_eq!(trace.told_in_the_end().await, [UNREAD]);
+}
+
+/// The end of a turn the owner stopped at its question can be lost too, and nobody answers then.
+#[tokio::test]
+async fn a_turn_stopped_at_its_question_ends_once_the_provider_stays_quiet() {
+    let (mut decoder, _trace) = asks_after_a_loss("stopped-lost-end").await;
+    let (bytes, _) = decoder.interrupt().await.unwrap();
+    assert!(!bytes.is_empty());
+    let decoded = read_waiting(&mut decoder, Vec::new(), ends_turn).await;
+    assert_eq!(turn_ends(&decoded), 1, "{decoded:?}");
+}
+
+/// The process the turn ran on still takes it for running, and would not say that the next began.
+#[tokio::test]
+async fn opens_anew_for_the_message_after_an_end_nobody_read() {
+    let (core, trace) = watching_core("ending", "lost-end-opens").await;
+    let mut decoder = core.decoder(&launch());
+    decoder.send("go").await;
+    let read = decoder.output(b"broken\n").await;
+    read_waiting(&mut decoder, read, ends_turn).await;
+    decoder.send("next").await;
+    let asked = trace.asked();
+    let of = |start: &str| asked.iter().filter(|line| line.starts_with(start)).count();
+    assert_eq!(of("decoder.open"), 2, "{asked:?}");
+    assert_eq!(of("in_turn"), 0, "{asked:?}");
 }
 
 /// The next program would read the rest of a line without its start.

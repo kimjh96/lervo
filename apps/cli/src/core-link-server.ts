@@ -1,7 +1,6 @@
 import {
   answersQuestions,
   interruptsTurns,
-  reportsReceipts,
   reportsUsage,
   resumesTurns,
   sendsImages,
@@ -378,8 +377,6 @@ export class CoreLinkServer {
       return;
     }
     const output = decoder.output(Buffer.from(request.data as string, "base64"));
-    // Nothing waits on what the provider repeats, and an unread list would only grow.
-    if (reportsReceipts(decoder)) decoder.takeReceived();
     const background = this.decoders.takeBackground(decoderId);
     const activity = this.decoders.takeActivity(decoderId);
     const session = this.decoders.sessionOf(decoderId);

@@ -68,6 +68,7 @@ impl LinkDecoder {
                     self.report_move(opened.generation, opened.carried);
                 }
                 (self.streaming, self.asking) = (false, false);
+                self.question_over();
                 self.opened_before = true;
                 self.open = true;
                 self.generation = opened.generation;

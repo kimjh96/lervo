@@ -30,14 +30,19 @@ impl LinkDecoder {
                     self.in_turn = true;
                     self.ended = None;
                     self.asking = false;
+                    self.question_over();
                 }
                 Decoded::Status(SessionEvent::TurnFinished) => {
                     if self.in_turn {
                         self.ended = Some(TurnEnd::DecodedOn(self.generation));
                     }
                     (self.in_turn, self.streaming, self.asking) = (false, false, false);
+                    self.question_over();
                 }
-                Decoded::Status(SessionEvent::QuestionAsked) => self.asking = true,
+                Decoded::Status(SessionEvent::QuestionAsked) => {
+                    self.asking = true;
+                    self.question_waits();
+                }
                 Decoded::Conversation(Input::Start { .. }) => self.streaming = true,
                 // A new item completes the streaming one first.
                 Decoded::Conversation(Input::Finish | Input::Item { .. }) => {
@@ -69,7 +74,9 @@ impl LinkDecoder {
         self.in_turn && (self.mid_line || self.streaming || self.asking)
     }
 
-    /// Ends the running turn whose end no process read, if one runs, and says so.
+    /// Ends the running turn whose end no process read, if one runs, and says so. The process the
+    /// decoder is open on still takes the turn for running and would say nothing as the next one
+    /// starts, so the next request opens the decoder anew, outside a turn.
     pub(super) fn end_unread(&mut self) -> Option<Decoded> {
         if !self.in_turn {
             return None;
@@ -77,6 +84,7 @@ impl LinkDecoder {
         let finished = Decoded::Status(SessionEvent::TurnFinished);
         self.track(std::slice::from_ref(&finished), Some(false), None);
         self.ended = Some(TurnEnd::Unread);
+        self.open = false;
         Some(finished)
     }
 

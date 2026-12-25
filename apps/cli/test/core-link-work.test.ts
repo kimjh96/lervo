@@ -32,6 +32,8 @@ async function serve(
     readonly events: HostedDecodedEvent[];
     readonly ends?: HostedTurnEnd[];
     readonly background?: { kind: string }[] | null;
+    /** Where the provider took up work; a decoder without any reports none. */
+    readonly uptakes?: number[];
   }[] = [],
   notices = false,
   /** Settles when the owner's words are kept. */
@@ -44,6 +46,8 @@ async function serve(
   written: Record<string, unknown>[] = [],
 ) {
   const did: string[] = [];
+  /** The uptakes each output was passed on with. */
+  const tookUp: (readonly number[] | null)[] = [];
   const logged: string[] = [];
   const kept_: object[] = [];
   const settled: object[] = [];
@@ -60,6 +64,9 @@ async function serve(
     },
     takeTurnEnds: () => now?.ends ?? [],
     takeBackground: () => now?.background ?? null,
+    ...(outputs.some(({ uptakes }) => uptakes !== undefined)
+      ? { takeUptakes: () => now?.uptakes ?? [] }
+      : {}),
     answer: () => ({ input: new Uint8Array([1]), events: [] }),
     takeReplies: () => new Uint8Array(),
     interrupt: () => {
@@ -79,7 +86,10 @@ async function serve(
       _events: unknown,
       ends: HostedTurnEnd[],
       tasks: number | null,
+      _answers: readonly string[],
+      uptakes: readonly number[] | null,
     ) => {
+      tookUp.push(uptakes);
       did.push(`output ${sessionId} ${ends.map(({ kind }) => kind).join(",")} ${tasks ?? "-"}`);
       if (ends.length > 0) await recorded;
       return ends.length > 0 ? [TURN] : [];
@@ -159,6 +169,7 @@ async function serve(
   );
   return {
     did,
+    tookUp,
     logged,
     written,
     settled,
@@ -318,6 +329,13 @@ describe("the core link and work records (ADR-0700)", () => {
     ]);
     expect(did).toEqual(["ended unread s1", "ended elsewhere s2"]);
     expect(written.find(({ id }) => id === 2)).toEqual({ kind: "core.result", id: 2, result: {} });
+  });
+
+  it("passes on where the provider took up work, and says when the decoder cannot tell", async () => {
+    const telling = await serve([output, output], [{ events: [], uptakes: [0] }, { events: [] }]);
+    expect(telling.tookUp).toEqual([[0], []]);
+    const silent = await serve([output], [{ events: [] }]);
+    expect(silent.tookUp).toEqual([null]);
   });
 
   it("shows once, in the conversation, what could not be saved", async () => {
