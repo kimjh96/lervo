@@ -1,15 +1,16 @@
-import { MAX_CONTEXT_SOURCE_BYTES, type EvidenceSelectionOmission } from "@lervo/context";
+import { MAX_CONTEXT_SOURCE_BYTES } from "@lervo/context";
 import type { KnowledgeQueryHit } from "@lervo/repository-knowledge";
 
+import { contextSizedHits } from "./context-sized-hits.js";
 import type { QualityCandidate, QualityPassage } from "./repository-quality-evidence.js";
-
-/** How many recommended documents, from the first, a preparation reads for exact text. */
-const EVIDENCE_CANDIDATE_LIMIT = 5;
 
 /** A recommended document left without exact text, and why. Sizes are given where one decided. */
 export type EvidenceOmission = { path: string } & (
-  | EvidenceSelectionOmission
-  | { reason: "evidence_source_too_large"; bytes: number; maximumBytes: number }
+  | {
+      reason: "evidence_source_too_large" | "evidence_over_budget";
+      bytes: number;
+      maximumBytes: number;
+    }
   | {
       reason:
         | "evidence_rank_limit"
@@ -20,27 +21,26 @@ export type EvidenceOmission = { path: string } & (
 );
 
 /**
- * The recommended documents a preparation reads for exact text. One over the context source bound
- * is never excerpted (ADR-0906), so the next one takes its place; every other hit is named.
+ * The recommended documents a preparation takes passages from: every one within the context source
+ * bound. A larger one is never excerpted (ADR-0906); it is named.
  */
 export function selectEvidenceCandidates(hits: readonly KnowledgeQueryHit[]): {
   candidates: KnowledgeQueryHit[];
   omitted: EvidenceOmission[];
 } {
-  const candidates: KnowledgeQueryHit[] = [];
-  const omitted: EvidenceOmission[] = [];
-  for (const hit of hits)
-    if (hit.byteCount > MAX_CONTEXT_SOURCE_BYTES)
-      omitted.push({
-        path: hit.path,
+  const candidates = contextSizedHits(hits);
+  const read = new Set(candidates);
+  return {
+    candidates,
+    omitted: hits
+      .filter((hit) => !read.has(hit))
+      .map(({ path, byteCount }) => ({
+        path,
         reason: "evidence_source_too_large",
-        bytes: hit.byteCount,
+        bytes: byteCount,
         maximumBytes: MAX_CONTEXT_SOURCE_BYTES,
-      });
-    else if (candidates.length >= EVIDENCE_CANDIDATE_LIMIT)
-      omitted.push({ path: hit.path, reason: "evidence_rank_limit" });
-    else candidates.push(hit);
-  return { candidates, omitted };
+      })),
+  };
 }
 
 /** The exact text a preparation delivers: none, with every candidate named, when it has no plan. */

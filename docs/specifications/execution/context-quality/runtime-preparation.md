@@ -42,24 +42,24 @@ lervo:
 
 The existing bounds remain: at most 64 rules, 64 paths, 32 action/artifact labels, 16 exception selectors, and 8 KiB frontmatter. Whole rule bodies include their original conditions and exceptions. Packing returns explicit prepared-path identities; source text cannot forge another rule's loaded status by containing a marker string.
 
-## Exact evidence sections
+## Exact evidence passages
 
-The domain selector parses Markdown structure, so fenced-code headings are not section boundaries. It retains the preamble, selected heading bodies and descendants, ancestor introductions, definition/condition/exception sections, explicit conditional paragraphs, and Markdown link definitions. It packs complete source ranges or reports omission. This conservative structural strategy is not a semantic proof that every implicit prose dependency has been resolved. Canonical instruction bodies always remain whole.
+Each recommended document is split into its passages (`packages/context/src/evidence-passages.ts`): every paragraph, list item, table, quotation, and code block, whole, with the headings above it. Fenced code is one block, so a `#` line inside it is no heading. A passage never ends inside a block, and it does not say what the rest of its document adds. Canonical instruction bodies always remain whole.
 
-Each range carries full-source hash, byte start/end and section hash. Strict UTF-8 decoding preserves the BOM and multibyte offsets. Changed source hashes, invalid bytes, oversized sources and insufficient capacity cannot produce a truncated successful passage. A relevant clause at the end of a long document can be selected without its unrelated middle sections.
+Each passage carries the full-source hash, byte start/end and its own hash. Strict UTF-8 decoding preserves the BOM and multibyte offsets. Changed source hashes, invalid bytes and oversized sources cannot produce a passage.
 
-Knowledge query and retrieval-mode terminal assembly use these passages. Terminal wrappers and existing 28 KiB/4 KiB envelopes remain bounded. Every recommended document either has a passage or is named without one (`pli_51417f79`): `packages/context/src/evidence-sections.ts` returns the reason instead of an empty answer, `packages/repository-context/src/repository-quality-evidence.ts` collects it, and `packages/repository-context/src/evidence-omission.ts` owns which hits are read and the reasons for the rest. A query prints one line per reason before its hits (`apps/cli/src/knowledge-query-output.ts`), its fixed code first, with the count and up to five paths; `--json` (`apps/cli/src/knowledge-query-command.ts`) lists all of them in `omittedPassages`, which is `null` when no recommendations were prepared. Naming a document changes neither the selection nor any bound.
+The search engine ranks the passages of all recommended documents together, each by its own words under its headings (`packages/repository-context/src/evidence-passage-ranking.ts`), and `packages/repository-context/src/repository-quality-evidence.ts` takes them in that order while they fit ([ADR-0965](../../../decisions/execution/grounding/0965-answer-a-query-with-documents-and-their-best-passages-first.md)). `lervo knowledge query` gives them 12 KiB (`apps/cli/src/knowledge-query-command.ts`).
 
-| Code                           | Why the document has no exact text                                                                 |
-| ------------------------------ | -------------------------------------------------------------------------------------------------- |
-| `evidence_over_budget`         | The sections that must stay together exceed the bytes earlier documents left; both sizes are given |
-| `evidence_section_bound`       | Those sections are more than one document may contribute                                           |
-| `evidence_no_matching_section` | The whole text does not fit and no section shares a query term                                     |
-| `evidence_source_too_large`    | The file is over the context source bound; both sizes are given                                    |
-| `evidence_observation_bound`   | The preparation already holds as many sources or sections as it can                                |
-| `evidence_instruction_source`  | The document is an instruction source of the same query; this claims no loading                    |
-| `evidence_rank_limit`          | It ranks below the documents a preparation reads                                                   |
-| `evidence_not_prepared`        | The preparation produced no plan; the `Context quality` line gives its codes                       |
+The text answer (`apps/cli/src/knowledge-query-output.ts`) prints the count and what the knowledge could not cover, the recommended documents, the passages under one line that says the rest of each document is not shown, then what was not searched, and the owner rules last. Every recommended document either has a passage or is named without one (`pli_51417f79`): `packages/repository-context/src/evidence-omission.ts` owns the reasons. After the passages the answer prints one line per reason, its fixed code first, with the count and up to five paths; `--json` lists all of them in `omittedPassages`, which is `null` when no recommendations were prepared. Naming a document changes neither the selection nor any bound.
+
+| Code                          | Why the document has no exact text                                              |
+| ----------------------------- | ------------------------------------------------------------------------------- |
+| `evidence_over_budget`        | Its best passage exceeds the bytes better passages left; both sizes are given   |
+| `evidence_source_too_large`   | The file is over the context source bound; both sizes are given                 |
+| `evidence_observation_bound`  | The preparation already holds as many sources or sections as it can             |
+| `evidence_instruction_source` | The document is an instruction source of the same query; this claims no loading |
+| `evidence_rank_limit`         | None of its passages is among the best for the query                            |
+| `evidence_not_prepared`       | The preparation produced no plan; the `Context quality` line gives its codes    |
 
 Managed full-document delivery remains a complete superset, not a prefix. Legacy terminal receipts understand only full/prefix documents: section-only passages are not misreported as either. Their legacy loading observation stays unobserved; new section receipt writers belong to the separate protocol rollout.
 

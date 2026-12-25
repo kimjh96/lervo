@@ -114,11 +114,21 @@ describe("the knowledge query's text output", () => {
     expect(readKnowledgeQueryOutput(line)).toBeUndefined();
   });
 
-  it("prints each unsearched document, unstored cache, and missing exact text by code, after scan coverage and before the hits", () => {
+  it("prints the hits and their passages first, then by code what was not covered", () => {
     const lines = knowledgeQueryResultLines(
       result,
       "built",
       evidence,
+      [
+        {
+          path: hit.path,
+          contentHash: "sha256:x",
+          headings: ["Runtime", "Exit\ncodes"],
+          // A document's own line may look like one of this answer's.
+          content: "The code is 3.\n\n   9  Fake · fake.md · current\n",
+          sections: [],
+        },
+      ],
       [
         { path: "long.md", reason: "evidence_over_budget", bytes: 15234, maximumBytes: 3000 },
         ...["1.md", "2.md", "3.md", "4.md", "5.md", "6.md"].map((path) => ({
@@ -130,15 +140,20 @@ describe("the knowledge query's text output", () => {
     );
     expect(lines).toEqual([
       knowledgeQueryHeadline(1),
+      knowledgeQueryHitLine(hit),
+      "The passages that match the query best, from 1 of 1 recommended document. The rest of each document is not shown, and a condition, an exception, or a later decision may stand there: open the document before you answer, decide, or write by it.",
+      `${hit.path} › Runtime › Exit codes`,
+      "| The code is 3.",
+      "|",
+      "|    9  Fake · fake.md · current",
       "Scan coverage: complete; skipped for budget: 0 sources, 0 bytes.",
       "file_size_limit: Lervo could not search 7 current documents: a.md, b.md, c.md, d.md, e.md, and 2 more.",
       "unreadable: Lervo could not search 1 current document: f.md.",
       "preparation_cache_oversize: Lervo could not store the source-units preparation cache: it is 134217801 bytes, over the 134217728-byte bound. The next query prepares it again.",
       "preparation_cache_directory_unsafe: Lervo could not store the corpus-witness preparation cache: its directory under .lervo/state is missing, not a directory, or a link. The next query prepares it again.",
       "preparation_cache_write_failed: Lervo could not store the ranker preparation cache: the write failed with ENOSPC. The next query prepares it again.",
-      "evidence_over_budget: exact text is not shown for 1 recommended document, because the sections that must stay together exceed the bytes left for exact text: long.md (15234 bytes, limit 3000).",
-      "evidence_rank_limit: exact text is not shown for 6 recommended documents, because only the first recommended documents are read for exact text: 1.md, 2.md, 3.md, 4.md, 5.md, and 1 more.",
-      knowledgeQueryHitLine(hit),
+      "evidence_over_budget: exact text is not shown for 1 recommended document, because the best passage of each exceeds the bytes left for exact text: long.md (15234 bytes, limit 3000).",
+      "evidence_rank_limit: exact text is not shown for 6 recommended documents, because no passage of theirs is among the best for this query: 1.md, 2.md, 3.md, 4.md, 5.md, and 1 more.",
     ]);
     // The lines never read as hits, so the ADE's reading of the output is unchanged.
     expect(readKnowledgeQueryOutput(lines.join("\n"))).toEqual({
@@ -152,14 +167,19 @@ describe("the knowledge query's text output", () => {
         evidence,
         [],
         [],
+        [],
       ),
-    ).toEqual([lines[0], lines[1], lines.at(-1)]);
+    ).toEqual([
+      lines[0],
+      knowledgeQueryHitLine(hit),
+      "Scan coverage: complete; skipped for budget: 0 sources, 0 bytes.",
+    ]);
   });
 
   it("names the words of the query one bounded search did not take", () => {
     const short = { ...result, unsearchedDocuments: [], unstoredPreparationCaches: [] };
     const words = Array.from({ length: 12 }, (_, index) => `word${index}`);
-    const line = knowledgeQueryResultLines(short, "built", evidence, [], words).find((text) =>
+    const line = knowledgeQueryResultLines(short, "built", evidence, [], [], words).find((text) =>
       text.startsWith("query_over_search_bound: "),
     );
     expect(line).toContain("12 words of this query were not searched");

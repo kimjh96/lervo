@@ -34,11 +34,7 @@ export * from "./instruction-packing.js";
 export { resolveInstructionPrecedence } from "./instruction-precedence.js";
 export type { InstructionTargets } from "./instruction-conditions.js";
 
-export {
-  selectEvidenceSections,
-  type EvidenceSelectionOmission,
-  type ExactEvidenceSection,
-} from "./evidence-sections.js";
+export { evidencePassages, type EvidencePassage } from "./evidence-passages.js";
 export { projectTaskQuery, taskQueryProjectorBuild } from "./task-query-projection.js";
 
 export { protectedMarkdownDigests } from "./protected-markdown.js";
