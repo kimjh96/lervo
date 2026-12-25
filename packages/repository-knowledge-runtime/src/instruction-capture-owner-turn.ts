@@ -10,6 +10,7 @@ import {
   ownerSaid,
   ownerSaidOnlyPart,
   sha256,
+  type EarlierOwnerTurn,
 } from "@lervo/repository-knowledge";
 
 import { countLongOwnerTurn } from "./instruction-capture-long-turns.js";
@@ -216,6 +217,60 @@ export async function findOwnerTurnByMessageId(
     if (turn?.messageId === messageId) return turn;
   }
   return null;
+}
+
+/** ADR-0953: the most earlier messages of the owner's that go with the words of one rule. */
+export const MAXIMUM_EARLIER_OWNER_TURNS = 4;
+/** ADR-0953: the most of one earlier message, and of the reply it answered; each end is kept. */
+export const MAXIMUM_EARLIER_OWNER_TURN_BYTES = 2_048;
+
+/**
+ * ADR-0953: what the owner wrote just before the messages with these numbers, each in the same
+ * agent's conversation, oldest first. The nearest message before each number comes first when the
+ * bound leaves some out. A message that names no agent, or is no longer kept, has none: which
+ * conversation it was in is unknown.
+ */
+export async function ownerTurnsBefore(
+  root: string,
+  input: { readonly messageIds: ReadonlyArray<string | null>; readonly now: Date },
+): Promise<EarlierOwnerTurn[]> {
+  const wanted = new Set(input.messageIds.filter((id) => id !== null));
+  if (wanted.size === 0) return [];
+  // Newest first, as every reader of the kept turns takes them.
+  const turns: OwnerTurn[] = [];
+  for (const name of (await names(root)).reverse()) {
+    if (expired(name, input.now)) break;
+    const turn = await readOwnerTurn(root, name);
+    if (turn !== null) turns.push(turn);
+  }
+  const isWanted = (turn: OwnerTurn) => turn.messageId !== undefined && wanted.has(turn.messageId);
+  const before = turns.flatMap((turn, at) =>
+    isWanted(turn) && turn.addressedAgentId !== undefined
+      ? [
+          turns
+            .slice(at + 1)
+            .filter(
+              (other) => other.addressedAgentId === turn.addressedAgentId && !isWanted(other),
+            ),
+        ]
+      : [],
+  );
+  const chosen = new Set<OwnerTurn>();
+  for (let step = 0; step < MAXIMUM_EARLIER_OWNER_TURNS; step += 1)
+    for (const conversation of before) {
+      const turn = conversation[step];
+      if (turn !== undefined && chosen.size < MAXIMUM_EARLIER_OWNER_TURNS) chosen.add(turn);
+    }
+  return turns
+    .filter((turn) => chosen.has(turn))
+    .reverse()
+    .map((turn) => ({
+      ownerTurn: boundedUtf8Tail(turn.turn, MAXIMUM_EARLIER_OWNER_TURN_BYTES),
+      precedingAgentTurn:
+        turn.precedingAgentTurn === null
+          ? null
+          : boundedUtf8Tail(turn.precedingAgentTurn, MAXIMUM_EARLIER_OWNER_TURN_BYTES),
+    }));
 }
 
 /** ADR-0882: the most of one owner's turn an agent is shown, in UTF-16 code units. */

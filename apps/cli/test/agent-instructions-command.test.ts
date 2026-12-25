@@ -60,6 +60,7 @@ function ports(
         words: {
           text: ownerWords.join("\n"),
           precedingAgentTurn: null,
+          earlierTurns: [],
           quotes: ownerWords,
           excerpt: null,
           turns: [

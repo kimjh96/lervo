@@ -88,7 +88,12 @@ export async function groundPlanAndCheck(
       quoted ? input.owner.quotes.join("\n") : input.request,
       cited,
     ),
-    ...(quoted ? { precedingAgentTurn: input.owner.precedingAgentTurn } : {}),
+    ...(quoted
+      ? {
+          earlierTurns: input.owner.earlierTurns,
+          precedingAgentTurn: input.owner.precedingAgentTurn,
+        }
+      : {}),
     ...(corrects === undefined ? {} : { notes: correctionNotes(corrects, input.request) }),
     ...(refusedFor === null ? {} : { refusedFor }),
     provider: input.provider,

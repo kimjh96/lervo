@@ -282,6 +282,28 @@ describe("typed semantic grounding", () => {
     ).toThrow("both requested and prohibited");
   });
 
+  it("takes an owner rule's whole context as prior turns, and refuses one turn more", async () => {
+    const resolve = (count: number) =>
+      resolveGroundedRequest({
+        request: "Show it to me first.",
+        resolutionContext: {
+          priorTurns: Array.from({ length: count }, () => ({ role: "user" as const, text: "a" })),
+          currentWorkstream: null,
+          pendingAuthorityIds: [],
+          repositoryCondition: "current",
+        },
+        decisionContext: context,
+        resolver: {
+          providerId: "codex",
+          resolve: async () => {
+            throw new Error("asked");
+          },
+        },
+      });
+    await expect(resolve(12)).rejects.toThrow("asked");
+    await expect(resolve(13)).rejects.toThrow("at most 12 prior turns");
+  });
+
   it("passes raw language only through the current provider adapter", async () => {
     const request = "이 규칙을 다음 작업에서도 지켜줘";
     let observedRequest = "";

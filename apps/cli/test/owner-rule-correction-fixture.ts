@@ -6,7 +6,11 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
-import type { GroundedDurableInstruction, ReplacedRuleText } from "@lervo/repository-knowledge";
+import type {
+  EarlierOwnerTurn,
+  GroundedDurableInstruction,
+  ReplacedRuleText,
+} from "@lervo/repository-knowledge";
 import { recordOwnerTurn } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 
@@ -19,7 +23,7 @@ import {
 } from "./knowledge-store-command-fixture.js";
 
 const execute = promisify(execFile);
-const DAY_MS = 24 * 60 * 60 * 1_000;
+export const DAY_MS = 24 * 60 * 60 * 1_000;
 export const LONG_AGO = new Date(Date.now() - 30 * DAY_MS);
 export const LATER = new Date(Date.now() - 20 * DAY_MS);
 export const WORDS = "You make every decision. Tell me only what you decided.";
@@ -109,6 +113,7 @@ export async function storeRepository(): Promise<string> {
 
 interface Checked {
   ownerText: string;
+  earlierTurns?: readonly EarlierOwnerTurn[];
   ownerTextOmitted?: boolean;
   corrects?: ReplacedRuleText;
   replaces?: readonly ReplacedRuleText[];
@@ -183,12 +188,15 @@ export async function storedRule(
   saidAt: Date,
   /** `current` when the rule is in force already, so the owner states it again. */
   status: "applied" | "current" = "applied",
+  /** The agent the owner wrote them to; none when that is unknown. */
+  addressedAgentId?: string,
 ): Promise<string> {
   vi.setSystemTime(saidAt);
   await recordOwnerTurn(root, {
     turn: words,
     precedingAgentTurn: null,
     messageId: `message-${saidAt.getTime()}`,
+    ...(addressedAgentId === undefined ? {} : { addressedAgentId }),
     now: saidAt,
   });
   const stored = await intake(root, { request: words, ownerWords: [words] }, rule);

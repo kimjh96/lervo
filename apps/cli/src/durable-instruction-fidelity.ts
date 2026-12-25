@@ -47,6 +47,7 @@ export async function checkFidelity(input: {
       // The words kept beside a corrected rule may be less than the owner's whole message.
       ownerTextOmitted: ownerTextOmitted || corrects !== undefined,
       precedingAgentTurn: owner.precedingAgentTurn,
+      earlierTurns: owner.earlierTurns,
       ...(owner.quotes.length === 0 ? {} : { ownerQuotes: owner.quotes }),
       instruction: input.instruction,
       replaces: input.replaces,

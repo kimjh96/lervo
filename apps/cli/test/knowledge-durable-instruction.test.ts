@@ -532,6 +532,62 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
     expect(JSON.parse(stdout.join(""))).toMatchObject({ status: "applied" });
   });
 
+  it("gives the writer and the check what the owner said earlier in the same conversation (ADR-0953)", async () => {
+    const root = await repository();
+    const agent = `agt_${"a".repeat(24)}`;
+    const owner = "From now on, show it to me before you call it done.";
+    const said = async (n: number, turn: string, reply: string | null, to: string) =>
+      recordOwnerTurn(root, {
+        turn,
+        precedingAgentTurn: reply,
+        messageId: `msg_${String(n).repeat(24)}`,
+        addressedAgentId: to,
+        now: new Date(Date.now() - (10 - n) * 60_000),
+      });
+    await said(1, "The report page is still slow.", "I changed the report page.", agent);
+    await said(2, "Rename the export button.", null, `agt_${"b".repeat(24)}`);
+    await said(3, owner, "The report page is fast now.", agent);
+    const seen: { prior?: unknown; checked?: unknown } = {};
+    const ground = grounding({
+      ...canonicalInstruction,
+      title: "The owner sees report page work before it is done",
+      statement: "Show the owner report page work before calling it done.",
+    });
+    await runCli(
+      ["knowledge", "instruction", "intake", "--provider", "codex", "--stdin", "--json"],
+      {
+        cwd: root,
+        stdout: () => undefined,
+        stderr: () => undefined,
+        stdin: async () =>
+          JSON.stringify({ schemaVersion: 1, request: owner, ownerWords: [owner] }),
+      },
+      {
+        groundProductionRequest: async (input) => {
+          seen.prior = input.resolutionContext.priorTurns;
+          return ground(input);
+        },
+        crossCheckDurableInstruction: async (input) => {
+          seen.checked = input.earlierTurns;
+          return { verdict: "agree", reasonIds: [] };
+        },
+      },
+    );
+    expect(seen).toEqual({
+      prior: [
+        { role: "assistant", text: "I changed the report page." },
+        { role: "user", text: "The report page is still slow." },
+        { role: "assistant", text: "The report page is fast now." },
+      ],
+      checked: [
+        {
+          ownerTurn: "The report page is still slow.",
+          precedingAgentTurn: "I changed the report page.",
+        },
+      ],
+    });
+  });
+
   it("restates the owner's words once more, told why, when the check refuses the first restatement", async () => {
     const root = await repository();
     const owner = "Make sure minor review notes are not just waved through.";

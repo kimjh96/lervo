@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d9c62a41ce56dd73457fb4ca"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Read the owner's earlier messages before writing or checking an owner rule, so a registered rule keeps the subject the owner was talking about."

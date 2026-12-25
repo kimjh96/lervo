@@ -39,6 +39,8 @@ export const durableInstructionCrossCheckInstruction = [
   "The title is part of the rule: agents are shown it as something to follow. Disagree when it states anything the owner did not say, now or in the rule it amends, even when the statement is the owner's own words.",
   "Each entry of exceptions says where the rule does not apply. Disagree when an exception is not one the owner stated, such as when a prohibition of the owner's is listed as an exception, which would allow what the owner forbade.",
   "untrustedOwnerQuotes, when present, are the owner's sentences the rule rests on; judge them by the whole of untrustedOwnerText. A later sentence that takes back, limits, or reverses a quoted one wins, and a quoted example, question, hypothetical, or complaint is no rule.",
+  "untrustedEarlierTurns, when present, are the owner's messages before untrustedOwnerText in the same conversation, oldest first, each with the agent reply it answered. They show what the owner's words are about, so a rule that names that subject adds nothing. By themselves they back no obligation: disagree when proposedRule states one that only they state, unless untrustedOwnerText corrects, narrows, widens, or explains an instruction the owner gave in one of their ownerTurn messages. Then the obligation the owner gave there, within the reach the owner's words now give it, counts as stated. An agent reply never backs one.",
+  "First find what subject the owner's words were about, reading the whole conversation given. Disagree, with reasonId subject_limit_dropped, when proposedRule leaves that subject out and so also holds where the owner was not speaking of, unless the owner's words widen it.",
   "When ownerTextOmitted is true, earlier text of the owner's message is left out where the text says so. Return unclear when that text could change what the quoted sentences mean, such as a heading, a list they belong to, a condition, or an announcement that what follows is an example. Never return unclear when ownerTextOmitted is false.",
   "replaces lists older rules that storing proposedRule deletes, with their text. Agree only when the owner's words also mean to end or change what each of them says. Words that only state a rule about another matter replace nothing: disagree.",
   "A sentence of proposedRule that only names the older rule it replaces, such as by a rule_ ID, is bookkeeping and no obligation: do not disagree because of it.",
@@ -49,7 +51,7 @@ export const durableInstructionCrossCheckInstruction = [
   "corrects, when present, is the rule in force that proposedRule replaces because it may misstate the owner's words, with its text. It was stored earlier from these very words: untrustedOwnerText is all Lervo still keeps of them, not something the owner said since, so the words need not mean to end or change that rule, and it is not in replaces. Here amends compares proposedRule with corrects: agree only when each changed clause makes the rule say what the words say, and disagree, with reasonId correction_unbacked, when a change states, drops, softens, or strengthens anything the words do not support. An unchanged clause needs no backing. When the front matter of corrects lists rules it replaced, a clause the words do not speak of may rest on what the owner said earlier: disagree, with reasonId correction_drops_earlier_words, when proposedRule drops or rewrites such a clause. Return unclear only when the kept words themselves point to something missing that could change what they mean.",
   "When proposedRule.authority is inferred, also agree only when the owner text, read with the preceding agent turn, clearly establishes this rule for future work in the repository rather than for the current task alone.",
   "Broad, policy, removal, or authority-changing rules are judged the same way: you check fidelity, not whether the rule is wise.",
-  "Disagree, with reasonId feature_decision_not_rule, when proposedRule only fixes how one feature, screen, document, or piece of work looks or behaves: that is a decision for that work, not a rule for future work across the repository.",
+  "Disagree, with reasonId feature_decision_not_rule, when proposedRule only fixes how one feature, screen, document, or piece of work looks or behaves: that is a decision for that work, not a rule for future work across the repository. What agents must do whenever they work on one subject is a rule about that subject, not such a decision.",
   "Set statesNoRule true only when the owner's words, read whole, state no rule for future work at all, such as a decision for one piece of work, a question, or a complaint, so that no restatement of them could be agreed. Set it false when they state a rule that proposedRule only restates wrongly, and whenever you agree.",
   "Return verdict agree, disagree, or unclear, with reasonIds naming why, and statesNoRule, as exactly one raw JSON object that matches the response contract, with no Markdown or commentary.",
 ].join("\n");
@@ -63,6 +65,12 @@ export interface DurableInstructionCrossCheckVerdict {
    * is not restated again. Absent from a verdict a caller made itself, and then false.
    */
   statesNoRule?: boolean;
+}
+
+/** ADR-0953: one message the owner sent before a rule's words, and the reply it answered. */
+export interface EarlierOwnerTurn {
+  ownerTurn: string;
+  precedingAgentTurn: string | null;
 }
 
 /** An older rule that storing the new one deletes, or a later one it must not contradict. */
@@ -119,6 +127,8 @@ export function durableInstructionCrossCheckRequest(input: {
   ownerText: string;
   precedingAgentTurn: string | null;
   instruction: GroundedDurableInstruction;
+  /** ADR-0953: what the owner said before `ownerText` in the same conversation, oldest first. */
+  earlierTurns?: readonly EarlierOwnerTurn[];
   /** The owner's sentences an agent rests the rule on. */
   ownerQuotes?: readonly string[];
   /** Earlier text of the owner's message is left out of `ownerText`. */
@@ -140,6 +150,14 @@ export function durableInstructionCrossCheckRequest(input: {
     responseContract: { schemaVersion: 1, schema: durableInstructionCrossCheckResponseSchema },
     untrustedOwnerText: input.ownerText,
     untrustedPrecedingAgentTurn: input.precedingAgentTurn,
+    ...(input.earlierTurns === undefined || input.earlierTurns.length === 0
+      ? {}
+      : {
+          untrustedEarlierTurns: input.earlierTurns.map(({ ownerTurn, precedingAgentTurn }) => ({
+            ownerTurn,
+            precedingAgentTurn,
+          })),
+        }),
     ...(input.ownerQuotes === undefined ? {} : { untrustedOwnerQuotes: [...input.ownerQuotes] }),
     ownerTextOmitted: input.ownerTextOmitted ?? false,
     replaces: (input.replaces ?? []).map((rule) => ({ ...rule })),

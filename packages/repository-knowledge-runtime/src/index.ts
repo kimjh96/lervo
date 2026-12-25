@@ -447,6 +447,7 @@ export {
   findOwnerTurns,
   MAXIMUM_OWNER_TURN_RECORD_BYTES,
   ownerQuoteRefusal,
+  ownerTurnsBefore,
   ownerWordsFrom,
   ownerWordsTo,
   recordOwnerTurn,
