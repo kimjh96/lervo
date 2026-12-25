@@ -26,7 +26,7 @@ export interface PreparedTerminalDocument {
 
 export interface PreparedTerminalPromptContext extends PreparedRepositoryCoordinates {
   /** Records the proposals the context shows; called once it was really shown. */
-  proposalsShown?: () => Promise<void>;
+  contextShown?: () => Promise<void>;
   preparationQuality: ContextPreparationReport;
   quality?: ContextQualityPreparationResult;
   additionalContext: string;

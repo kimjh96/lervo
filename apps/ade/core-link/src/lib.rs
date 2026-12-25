@@ -10,6 +10,7 @@
 mod advertised;
 mod calls;
 mod changes;
+mod command_outgrew;
 mod decoder;
 mod events;
 mod exit;
@@ -23,6 +24,7 @@ mod program;
 mod queued;
 mod reviving;
 mod session_exit;
+mod session_report;
 mod sinks;
 mod transcript;
 mod turns;
@@ -33,9 +35,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lervo_session_core::ports::{
-    CallSink, CarriedDecoder, ChangeSink, CommandOutcome, ConversationMode, Core, CoreErrors,
-    CoreReport, CoreReports, Failure, FailureCode, Launch, RunningTurns, StopHeard, TranscriptPage,
-    TurnReport,
+    CallSink, CarriedDecoder, ChangeSink, CommandOutcome, CommandOutgrew, ConversationMode, Core,
+    CoreErrors, CoreReport, CoreReports, Failure, FailureCode, Launch, RunningTurns, StopHeard,
+    TranscriptPage, TurnReport,
 };
 use lervo_session_core::signals::BackgroundCounts;
 use lervo_session_protocol::codec::CodecError;
@@ -374,6 +376,10 @@ impl Core for CoreLink {
     ) {
         self.report_session_exit(session_id, exit_code, decoder_id, background)
             .await;
+    }
+
+    async fn command_outgrew(&self, outgrew: &CommandOutgrew) {
+        self.report_command_outgrew(outgrew).await;
     }
 
     async fn transcript(

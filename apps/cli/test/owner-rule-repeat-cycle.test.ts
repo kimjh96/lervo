@@ -232,6 +232,40 @@ describe("the third step of a repeated owner rule (ADR-0744)", () => {
     expect(await events(root, "knowledge.rule.violation_observed")).toHaveLength(3);
   });
 
+  it("records and raises nothing for a rule the owner ended, and says so once", async () => {
+    const root = await repository();
+    const hours = [
+      "2026-12-06T13:50:53.902Z",
+      "2026-12-06T13:52:04.569Z",
+      "2026-12-06T14:16:15.385Z",
+    ];
+    await judgments(
+      root,
+      [JUNO, MIRA].flatMap((agent) => hours.map((at) => turn(agent, at, [RULE, OTHER]))),
+    );
+    await withStore(root, (storage) =>
+      changeKnowledgeRule(storage, {
+        ruleId: RULE,
+        now: NOW,
+        request: {
+          kind: "state",
+          toState: "retired",
+          reason: "owner_said",
+          by: "owner",
+          evidenceRefs: [],
+        },
+      }),
+    );
+    expect(await runOwnerRuleRepeatCycle({ root, now: NOW })).toMatchObject({
+      status: "settled",
+      raised: [OTHER],
+      notRaised: [{ ruleId: RULE, reason: "rule_ended" }],
+    });
+    const observed = await events(root, "knowledge.rule.violation_observed");
+    expect(new Set(observed.map((event) => event.ruleId))).toEqual(new Set([OTHER]));
+    expect(await profile(root, RULE)).toMatchObject({ weight: "normal", raisedByLervo: false });
+  });
+
   it("returns a rule Lervo raised to normal after 30 quiet days, never one the owner raised", async () => {
     const root = await repository();
     await owner(root, OTHER, "required");

@@ -6,6 +6,7 @@ import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { knowledgeRuleBlock, sha256, type KnowledgeRuleScope } from "@lervo/repository-knowledge";
 import {
+  changeKnowledgeRule,
   ownerRuleDayReport,
   readDeliverableKnowledgeRules,
   TURN_JUDGMENT_RECORD_PATH,
@@ -239,6 +240,38 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
     // A command's writes are not read, so the ADE rule is judged although no path named apps/ade.
     expect((await read(true))?.scoped.map((rule) => rule.ruleId)).toEqual([ruleId]);
     expect((await read(false))?.scoped).toEqual([]);
+  });
+
+  it("names no rule the owner ended, so a turn is judged against it nowhere (ADR-0955)", async () => {
+    const root = await migrated();
+    const named = () =>
+      defaultTurnJudgmentRulePorts.named({
+        evidenceRoot: root,
+        executionRoot: root,
+        ruleIds: [ruleId],
+        triggers: [],
+        everyRule: true,
+      });
+    expect((await named())?.named.map((rule) => rule.ruleId)).toEqual([ruleId]);
+    const storage = await openKnowledgeStoreStorage(root, { home: stateDirectory });
+    try {
+      await changeKnowledgeRule(storage, {
+        ruleId,
+        now: new Date("2026-12-06T15:00:00.000Z"),
+        request: {
+          kind: "state",
+          toState: "retired",
+          reason: "owner_said",
+          by: "owner",
+          evidenceRefs: [],
+        },
+      });
+    } finally {
+      await storage.close();
+    }
+    const after = await named();
+    expect(after?.named).toEqual([]);
+    expect(after?.scoped).toEqual([]);
   });
 
   it("refuses a profile that is not one, and stores nothing", async () => {

@@ -10,7 +10,11 @@ import { canonicalJson, sha256 } from "@lervo/repository-knowledge";
 
 import { CONVERGENCE_DELEGATION_PATH } from "./delegation-contract.js";
 import { loadConvergenceDelegation } from "./delegation.js";
-import { holdsKnowledgeSetup, knowledgeStoreViewHead } from "./document-proposal-base.js";
+import {
+  holdsKnowledgeSetup,
+  knowledgeStoreViewHead,
+  originHoldsKnowledgeSetup,
+} from "./document-proposal-base.js";
 import {
   KNOWLEDGE_POLICY_PATH,
   knowledgeStoreViewBase,
@@ -27,13 +31,14 @@ import { recordVerificationBase } from "./verification-base.js";
 
 /**
  * No branch the view may start from holds the repository's Lervo setup, such as before the first
- * commit of it. Upkeep reads committed files only, so there is nothing to build a view on yet.
+ * commit of it. Upkeep reads committed files only, so there is nothing to build a view on yet. The
+ * next step differs when origin's default branch already holds it: then the checkout needs a pull.
  */
 export class KnowledgeStoreViewSetupUncommitted extends Error {
   readonly code = "knowledge_store_view_setup_uncommitted";
-  constructor(commit: string) {
+  constructor(commit: string, originHoldsSetup: boolean) {
     super(
-      `The base branch at ${commit.slice(0, 12)} has no ${KNOWLEDGE_POLICY_PATH}, so knowledge upkeep has no setup to run with; commit the .lervo files there and the next cycle starts it.`,
+      `The base branch at ${commit.slice(0, 12)} has no ${KNOWLEDGE_POLICY_PATH}, so knowledge upkeep has no setup to run with; ${originHoldsSetup ? "origin's default branch has it, so pull it into the local default branch" : "commit the .lervo files there"} and the next cycle starts it.`,
     );
   }
 }
@@ -107,7 +112,10 @@ export async function syncKnowledgeStoreView(
   const head = await knowledgeStoreViewHead(location.checkoutRoot, storage);
   if (head === null) throw new Error("The checkout has no commit to build a convergence view on.");
   if (!(await holdsKnowledgeSetup(location.checkoutRoot, head)))
-    throw new KnowledgeStoreViewSetupUncommitted(head);
+    throw new KnowledgeStoreViewSetupUncommitted(
+      head,
+      await originHoldsKnowledgeSetup(location.checkoutRoot),
+    );
   const base = await knowledgeStoreViewBase(location.checkoutRoot, storage, head);
   const registration = await readKnowledgeStoreViewRegistration(location);
   const exists = await viewExists(location);

@@ -1,8 +1,8 @@
 //! What the core reports for the diagnostics log (session-host protocol, "Privacy and failure"):
 //! a stream decoder that opened without routing its conversation, one routed again, one that
 //! moved to another process inside a turn, a resident process that could not be started, one that
-//! ended, and a session's end that none of them took. Each entry holds identifiers, numbers, and codes, never message
-//! text.
+//! ended, and a session's end or a command ended for its memory that none of them took. Each
+//! entry holds identifiers, numbers, and codes, never message text.
 
 use lervo_session_core::ports::{CoreReport, CoreReports};
 
@@ -128,6 +128,13 @@ fn record(diagnostics: &Diagnostics, report: &CoreReport) {
                 ("cause", Field::Code(cause)),
             ],
         ),
+        CoreReport::CommandOutgrewUnreported { session_id, cause } => diagnostics.record(
+            "session.command_outgrew_unreported",
+            &[
+                ("session", Field::Code(session_id)),
+                ("cause", Field::Code(cause)),
+            ],
+        ),
     }
 }
 
@@ -156,6 +163,23 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         entries
+    }
+
+    #[test]
+    fn logs_why_no_core_took_the_report_of_an_ended_command() -> std::io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("diagnostics.log");
+        into_log(Diagnostics::open(path.clone(), 64 * 1024))(
+            CoreReport::CommandOutgrewUnreported {
+                session_id: "ses_1".to_owned(),
+                cause: "core_takes_no_report",
+            },
+        );
+        let entries = written(&path, 1);
+        assert_eq!(entries[0]["event"], "session.command_outgrew_unreported");
+        assert_eq!(entries[0]["session"], "ses_1");
+        assert_eq!(entries[0]["cause"], "core_takes_no_report");
+        Ok(())
     }
 
     #[test]

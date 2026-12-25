@@ -24,6 +24,9 @@ export function ownerRuleSendBackSummary(item: OwnerRuleViolatedAttentionItemV1)
     ...(atNextCall === null || atNextCall.undelivered === 0
       ? []
       : [`${atNextCall.undelivered} not yet delivered`]),
+    ...(atNextCall === null || atNextCall.ruleEnded === 0
+      ? []
+      : [`${atNextCall.ruleEnded} not delivered, the rule ended`]),
     ...(atNextCall === null || atNextCall.foundOnlyByLineCheck === 0
       ? []
       : [`${atNextCall.foundOnlyByLineCheck} found only by the line check`]),

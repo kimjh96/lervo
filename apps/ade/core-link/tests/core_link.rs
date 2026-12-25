@@ -10,8 +10,8 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use lervo_core_link::CoreLink;
 use lervo_session_core::ports::{
-    ConversationMode, Core, CoreCall, CoreReport, Decoded, DeliveredTurn, FailureCode, ListChange,
-    Running, StreamDecoder, TranscriptMark,
+    CommandOutgrew, ConversationMode, Core, CoreCall, CoreReport, Decoded, DeliveredTurn,
+    FailureCode, ListChange, Running, StreamDecoder, TranscriptMark,
 };
 use lervo_session_core::signals::{BackgroundCounts, BackgroundKind, BackgroundTask, TurnActivity};
 use lervo_session_core::status::SessionEvent;
@@ -403,6 +403,49 @@ async fn says_that_no_core_took_an_exit() {
         cause: "advertisement_unknown",
     };
     assert!(reported.lock().unwrap().contains(&unreported));
+}
+
+#[tokio::test]
+async fn hands_a_command_that_outgrew_to_a_process_that_takes_it_and_logs_it_otherwise() {
+    let outgrew = CommandOutgrew {
+        session_id: SESSION.to_owned(),
+        program: "Python".to_owned(),
+        bytes: 13_000_000_000,
+        limit_bytes: 12_884_901_888,
+        ended: true,
+    };
+    for (release, cause) in [
+        ("outgrown", None),
+        ("current", Some("core_takes_no_report")),
+    ] {
+        let name = format!("lervo-command-outgrew-{release}-{}.log", std::process::id());
+        let reports = std::env::temp_dir().join(name);
+        let _ = std::fs::remove_file(&reports);
+        let core = reporting(release, &reports);
+        let logged = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let kept = std::sync::Arc::clone(&logged);
+        core.report_to(std::sync::Arc::new(move |report| {
+            kept.lock().unwrap().push(report);
+        }));
+        core.command_outgrew(&outgrew).await;
+        let taken = collected(&reports, "session.command_outgrew");
+        let unreported = cause.map(|cause| CoreReport::CommandOutgrewUnreported {
+            session_id: SESSION.to_owned(),
+            cause,
+        });
+        assert_eq!(taken.len(), usize::from(cause.is_none()), "{release}");
+        if let Some(report) = taken.first() {
+            assert_eq!(report["program"], "Python");
+            assert_eq!(report["bytes"], 13_000_000_000_u64);
+            assert_eq!(report["limitBytes"], 12_884_901_888_u64);
+            assert_eq!(report["ended"], true);
+        }
+        let logged = logged.lock().unwrap();
+        let of_command =
+            |report: &&CoreReport| matches!(report, CoreReport::CommandOutgrewUnreported { .. });
+        assert_eq!(logged.iter().find(of_command), unreported.as_ref());
+        let _ = std::fs::remove_file(&reports);
+    }
 }
 
 #[tokio::test]

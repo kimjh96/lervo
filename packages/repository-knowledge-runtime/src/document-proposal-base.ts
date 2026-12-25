@@ -84,16 +84,15 @@ export async function holdsKnowledgeSetup(checkoutRoot: string, ref: string): Pr
 }
 
 /**
- * The branch the store's knowledge was moved from, when `defaultRef` never got the repository's
- * Lervo setup: Lervo was set up on a branch that has not merged (ADR-0942). Null once the default
- * branch holds the setup, or when that branch is gone.
+ * The branch the store's knowledge was moved from, for a default branch that never got the
+ * repository's Lervo setup: Lervo was set up on a branch that has not merged (ADR-0942). Null when
+ * that branch is gone or holds no setup either.
  */
 async function setupBranchRef(
   checkoutRoot: string,
   plan: KnowledgeStoreMigrationPlan | null,
-  defaultRef: string,
 ): Promise<string | null> {
-  if (plan === null || (await holdsKnowledgeSetup(checkoutRoot, defaultRef))) return null;
+  if (plan === null) return null;
   const tracked = `refs/remotes/origin/${plan.baseBranch}`;
   const ref =
     plan.baseSource !== "local" && (await revision(checkoutRoot, tracked)) !== null
@@ -114,36 +113,58 @@ export async function storedProposalBaseRef(
 ): Promise<string> {
   const plan = await appliedPlan(storage);
   const ref = await documentProposalBaseRef(checkoutRoot, plan?.baseSource === "local");
-  return (await setupBranchRef(checkoutRoot, plan, ref)) ?? ref;
+  if (await holdsKnowledgeSetup(checkoutRoot, ref)) return ref;
+  return (await setupBranchRef(checkoutRoot, plan)) ?? ref;
+}
+
+/** The base proposals are judged against by the default branch alone; `HEAD` when none is known. */
+async function defaultProposalBase(checkoutRoot: string, ownBranch: boolean): Promise<string> {
+  return documentProposalBaseRef(checkoutRoot, ownBranch).catch((error: unknown) => {
+    if (error instanceof DocumentProposalBaseUnresolved) return "HEAD";
+    throw error;
+  });
 }
 
 /** Where a view starts by the default branch alone: `HEAD` on it, the branch itself elsewhere. */
 async function defaultViewRef(checkoutRoot: string, ownBranch: boolean): Promise<string> {
   const elsewhere = await baseBranchElsewhere(checkoutRoot);
   if (elsewhere === null) return "HEAD";
-  const proposalBase = await documentProposalBaseRef(checkoutRoot, ownBranch).catch(
-    (error: unknown) => {
-      if (error instanceof DocumentProposalBaseUnresolved) return "HEAD";
-      throw error;
-    },
-  );
+  const proposalBase = await defaultProposalBase(checkoutRoot, ownBranch);
   return proposalBase === "HEAD" ? `refs/heads/${elsewhere}` : proposalBase;
+}
+
+/**
+ * Whether origin's default branch, as the last fetch saw it, holds the Lervo setup. A view that
+ * found none then needs a pull, not a commit.
+ */
+export async function originHoldsKnowledgeSetup(checkoutRoot: string): Promise<boolean> {
+  const ref = await defaultProposalBase(checkoutRoot, false);
+  return ref !== "HEAD" && (await holdsKnowledgeSetup(checkoutRoot, ref));
 }
 
 /**
  * The commit a knowledge store view starts from: the checkout's `HEAD` on its base branch, the
  * owner's own commits included, and the base branch while the checkout is elsewhere, so a feature
  * branch's unfinished text never becomes knowledge (ADR-0610). There it is the base proposals are
- * judged against, or the local base branch when `origin` names none. While the default branch has
- * no Lervo setup, the base branch is the one the store was moved from. Null when there is no commit.
+ * judged against, or the local base branch when `origin` names none. A checked-out default branch
+ * without the Lervo setup gives way to the base of its proposals when that holds it. While neither
+ * does, the base branch is the one the store was moved from. Null when there is no commit.
  */
 export async function knowledgeStoreViewHead(
   checkoutRoot: string,
   storage: KnowledgeStoreStorage,
 ): Promise<string | null> {
   const plan = await appliedPlan(storage);
-  const ref = await defaultViewRef(checkoutRoot, plan?.baseSource === "local");
-  const setupRef = await setupBranchRef(checkoutRoot, plan, ref);
+  const ownBranch = plan?.baseSource === "local";
+  const ref = await defaultViewRef(checkoutRoot, ownBranch);
+  if (await holdsKnowledgeSetup(checkoutRoot, ref)) return revision(checkoutRoot, ref);
+  if (ref === "HEAD") {
+    // The checked-out default branch never got the setup; the base of its proposals may hold it.
+    const proposalBase = await defaultProposalBase(checkoutRoot, ownBranch);
+    if (await holdsKnowledgeSetup(checkoutRoot, proposalBase))
+      return revision(checkoutRoot, proposalBase);
+  }
+  const setupRef = await setupBranchRef(checkoutRoot, plan);
   if (plan === null || setupRef === null) return revision(checkoutRoot, ref);
   const checkedOut = await viewGit(
     checkoutRoot,

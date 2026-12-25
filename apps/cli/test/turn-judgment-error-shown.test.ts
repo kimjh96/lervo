@@ -52,7 +52,7 @@ const thrice = (ruleId: string) => [1, 2, 3].map((hour) => broke(hour, ruleId));
 const sendBacks: SendBackSummary = {
   sessions: 1,
   unreadable: 0,
-  states: { undelivered: 0, pending: 0, kept: 1, broken_again: 0 },
+  states: { undelivered: 0, pending: 0, kept: 1, broken_again: 0, rule_ended: 0 },
   unchecked: { stretches: 0, bytes: 0 },
   sendBacks: [
     {
@@ -73,6 +73,7 @@ const report = (entries: TurnJudgmentEntry[], sent: SendBackSummary | null) =>
     now,
     countedRules: [],
     sendBacks: sent,
+    standing: () => "in_force",
   });
 
 describe("every count of confirmed violations says how often one is wrong (ADR-0924)", () => {

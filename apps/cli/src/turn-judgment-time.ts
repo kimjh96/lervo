@@ -20,6 +20,11 @@ export const TURN_JUDGMENT_HANDLER_LIMIT_MS = Math.min(
 export const TURN_JUDGMENT_MARGIN_MS = 3_000;
 /** Below this much time left, no call is made and the turn is `unchecked` (`budget`). */
 export const TURN_JUDGMENT_MINIMUM_MS = 8_000;
+/**
+ * What a `Stop` waits to read whether the rules its hold may name are still in force (ADR-0955). It
+ * comes out of the margin, so the record write after it keeps the rest.
+ */
+export const RULE_STANDING_WAIT_MS = 1_000;
 /** What stays after the last record write for the hook to answer. */
 const AFTER_RECORD_MS = 1_000;
 

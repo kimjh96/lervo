@@ -16,11 +16,16 @@ import type {
 } from "./owner-rule-turn-judgments.js";
 import { correctedRule, heldCorrection } from "./turn-judgment-correction.js";
 
-/** What became of a send-back: not yet delivered, or delivered and what followed. */
-export type SendBackState = "undelivered" | RuleSendBack["outcome"];
+/**
+ * What became of a send-back: not yet delivered, never to be since the owner ended its rule
+ * (ADR-0955), or delivered and what followed.
+ */
+export type SendBackState = "undelivered" | "rule_ended" | RuleSendBack["outcome"];
 
-export const sendBackState = (item: RuleSendBack): SendBackState =>
-  item.deliveredAt === undefined ? "undelivered" : item.outcome;
+export function sendBackState(item: RuleSendBack): SendBackState {
+  if (item.deliveredAt !== undefined) return item.outcome;
+  return item.endedAt === undefined ? "undelivered" : "rule_ended";
+}
 
 /** Turns a `Stop` kept open for the rule, as its hold recorded, and what they wrote after. */
 export interface HeldRuleCounts {
@@ -46,6 +51,8 @@ export interface NextCallRuleCounts {
   notKnown: number;
   /** Recorded and not yet delivered, since the session made no tool call after; not sent back. */
   undelivered: number;
+  /** Not sent back, since the owner had ended the rule by then; in none of the counts above. */
+  ruleEnded: number;
   /** Of all these, breaks only the line check found, so no turn judgment counts them. */
   foundOnlyByLineCheck: number;
 }
@@ -204,6 +211,7 @@ export function ruleSendBackCounts(
         brokenAgain: 0,
         notKnown: 0,
         undelivered: 0,
+        ruleEnded: 0,
         foundOnlyByLineCheck: 0,
       },
       foundAt: [],
@@ -241,6 +249,7 @@ export function ruleSendBackCounts(
     const { nextCall } = into;
     const state = sendBackState(item);
     if (state === "undelivered") nextCall.undelivered += 1;
+    else if (state === "rule_ended") nextCall.ruleEnded += 1;
     else {
       nextCall.sentBack += 1;
       if (state === "kept") nextCall.putRight += 1;

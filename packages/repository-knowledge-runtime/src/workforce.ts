@@ -28,6 +28,7 @@ import {
   type ConvergenceWorkerRole,
 } from "./delegation.js";
 import {
+  convergenceLeasePaths,
   convergenceResponsibilityPaths,
   type ConvergenceWriteScope,
 } from "./convergence-write-scope.js";
@@ -166,7 +167,7 @@ export async function withConvergenceAssignment(input: {
         "Retain exact source and candidate bindings; preserve user-owned bytes.",
       ],
       verificationSuiteIds: delegation.verification.map((suite) => suite.suiteId),
-      expectedPaths: [...new Set(input.paths)].sort(),
+      expectedPaths: convergenceLeasePaths(input.paths, agent.responsibilityPaths),
       accessMode: input.role === "writer" || input.role === "integrator" ? "write" : "read_only",
       requiredCapabilityHash: binding.capabilityHash,
       convergence: {

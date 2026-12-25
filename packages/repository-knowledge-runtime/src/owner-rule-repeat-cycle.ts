@@ -1,11 +1,13 @@
 // ADR-0744, the third step: what the knowledge store records once an agent breaks one owner rule in
 // a third turn within a day, and the rule lifecycle's bound on what that record raises. Each of the
 // turns becomes a `knowledge.rule.violation_observed`, a `normal` rule rises to `required` on three
-// of them, and a rule Lervo raised returns to `normal` after 30 days without one.
+// of them, and a rule Lervo raised returns to `normal` after 30 days without one. A rule the owner
+// has ended gains neither: its turns are no evidence for a weight that nothing reads (ADR-0955).
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   KNOWLEDGE_RULE_VIOLATION_WINDOW_MS,
   knowledgeAuthority,
+  knowledgeRuleInForce,
   type KnowledgeStoreLedger,
 } from "@lervo/repository-knowledge";
 
@@ -61,6 +63,7 @@ async function raiseRepeated(
   now: Date,
 ) {
   const byRule = new Map<string, string[]>();
+  const ended = new Set<string>();
   const notRaised: { ruleId: string; reason: string }[] = [];
   for (const repeat of repeats) {
     // A Lervo requirement judged with the rules, such as a turn's promise, is not an owner rule.
@@ -68,6 +71,15 @@ async function raiseRepeated(
       if (!notRaised.some((rule) => rule.ruleId === repeat.ruleId))
         notRaised.push({ ruleId: repeat.ruleId, reason: "not_an_owner_rule" });
       continue;
+    }
+    if (ended.has(repeat.ruleId)) continue;
+    if (!byRule.has(repeat.ruleId)) {
+      const { state } = await readKnowledgeRuleProfile(storage, ledger, repeat.ruleId);
+      if (!knowledgeRuleInForce(state)) {
+        ended.add(repeat.ruleId);
+        notRaised.push({ ruleId: repeat.ruleId, reason: "rule_ended" });
+        continue;
+      }
     }
     const events = byRule.get(repeat.ruleId) ?? [];
     for (const turn of repeat.turns)

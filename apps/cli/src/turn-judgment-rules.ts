@@ -10,6 +10,7 @@
 import { openReadOnlyKnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   knowledgeRuleBlock,
+  knowledgeRuleInForce,
   knowledgeRuleJudgedAtStop,
   knowledgeRuleRepositoryWide,
   knowledgeScopeMatch,
@@ -47,8 +48,8 @@ export interface TurnJudgmentRulePorts {
     providerSessionId: string;
   }): Promise<string[]>;
   /**
-   * The full text of the named rules, and of the narrower rules `triggers` select by scope, or of
-   * every narrower rule when `everyRule`; null when the store cannot be read.
+   * The full text of the named rules in force, and of the narrower rules `triggers` select by scope,
+   * or of every narrower rule when `everyRule`; null when the store cannot be read.
    */
   named(input: {
     evidenceRoot: string;
@@ -85,8 +86,7 @@ export function rulesSelectedBy(
 ): KnowledgeRuleProfile[] {
   return rules.filter(
     (rule) =>
-      rule.state !== "superseded" &&
-      rule.state !== "retired" &&
+      knowledgeRuleInForce(rule.state) &&
       !knowledgeRuleRepositoryWide(rule) &&
       (everyRule || triggers.some((trigger) => knowledgeScopeMatch(rule, trigger, ACTOR) !== null)),
   );
@@ -127,7 +127,9 @@ export const defaultTurnJudgmentRulePorts: TurnJudgmentRulePorts = {
       const { rules } = await readDeliverableKnowledgeRules(storage, executionRoot);
       const wanted = new Set(ruleIds);
       return {
-        named: rules.filter((rule) => wanted.has(rule.ruleId)).map(subject),
+        named: rules
+          .filter((rule) => wanted.has(rule.ruleId) && knowledgeRuleInForce(rule.state))
+          .map(subject),
         scoped: rulesSelectedBy(rules, triggers, everyRule).map(subject),
       };
     } finally {

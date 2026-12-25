@@ -31,6 +31,7 @@ import {
 
 import { writeCommandError } from "./command-error-output.js";
 import { ruleDeliveryCountLines } from "./knowledge-rule-delivery-lines.js";
+import { ownerRuleStandings, type OwnerRuleStanding } from "./ended-owner-rules.js";
 import { readRuleBreakReach, type RuleBreakReach } from "./rule-break-reach.js";
 import {
   formatSendBackSummary,
@@ -84,8 +85,14 @@ export interface RuleViolationsReport {
     /** Its rule is counted and never held, so no hold awaits it (ADR-0770). */
     counted: boolean;
     /**
-     * Not held, counted only by no rule, and no later turn of the session began since the entry was last written, so the
-     * session's next first `Stop` holds it (ADR-0753); false once one began or the entry is a day old.
+     * Whether the owner has ended its rule since, so nothing holds it (ADR-0955); null when the
+     * rules' state could not be read.
+     */
+    ruleEnded: boolean | null;
+    /**
+     * Not held, counted only by no rule, its rule not known to have ended, and no later turn of the
+     * session began since the entry was last written, so the session's next first `Stop` holds it
+     * (ADR-0753); false once one began or the entry is a day old.
      */
     holdAwaited: boolean;
     /** Whether the turn, held for this rule, was judged after and found to keep it. */
@@ -116,7 +123,12 @@ export function ruleViolationsReport(input: {
   countedRules: readonly string[] | null;
   sendBacks?: SendBackSummary | null;
   reach?: RuleBreakReach;
+  standing: (ruleId: string) => OwnerRuleStanding;
 }): RuleViolationsReport {
+  const endedOf = (ruleId: string): boolean | null => {
+    const standing = input.standing(ruleId);
+    return standing === "unknown" ? null : standing === "ended";
+  };
   const reachOf = (violation: TurnJudgmentViolation) =>
     input.reach === undefined ? {} : { reach: input.reach.of(violation) };
   const counted = new Set(input.countedRules ?? []);
@@ -160,7 +172,9 @@ export function ruleViolationsReport(input: {
         found: "first_stop",
         held,
         counted: isCounted,
-        holdAwaited: entry.held !== true && !isCounted && awaited(entry),
+        ruleEnded: endedOf(violation.ruleId),
+        holdAwaited:
+          entry.held !== true && !isCounted && endedOf(violation.ruleId) !== true && awaited(entry),
         putRight:
           !held || correction?.status !== "judged"
             ? null
@@ -183,8 +197,12 @@ export function ruleViolationsReport(input: {
           afterHold!.heldBy !== undefined &&
           (afterHold!.heldFor?.includes(violation.ruleId) ?? !counted.has(violation.ruleId)),
         counted: counted.has(violation.ruleId),
+        ruleEnded: endedOf(violation.ruleId),
         holdAwaited:
-          afterHold!.heldBy === undefined && !counted.has(violation.ruleId) && awaited(entry),
+          afterHold!.heldBy === undefined &&
+          !counted.has(violation.ruleId) &&
+          endedOf(violation.ruleId) !== true &&
+          awaited(entry),
         putRight: null,
         correctionUnchecked: null,
         ...reachOf(violation),
@@ -217,6 +235,22 @@ function reachText({ lastForm, heldInFull }: RuleReach): string {
   return `rule last arrived as ${lastForm}, ${held}`;
 }
 
+/** Whether a hold named the violation or still may, and what came of it. */
+function violationOutcome(item: RuleViolationsReport["violations"][number]): string {
+  const after = item.found === "after_hold" ? "after the turn was held; " : "";
+  if (item.held) {
+    if (item.found === "after_hold") return `${after}held at a later turn`;
+    if (item.putRight !== null) return item.putRight ? "held, put right" : "held, not put right";
+    return item.correctionUnchecked === null
+      ? "held"
+      : `held, correction not judged: ${item.correctionUnchecked}`;
+  }
+  if (item.counted) return `${after}counted, not held`;
+  if (item.ruleEnded === true) return `${after}not held: its rule has ended`;
+  const unread = item.ruleEnded === null ? "; whether its rule ended is unknown" : "";
+  return `${after}${item.holdAwaited ? "not held yet" : "not held"}${unread}`;
+}
+
 export function formatRuleViolations(report: RuleViolationsReport): string {
   const { turns } = report;
   const lines = [
@@ -239,28 +273,7 @@ export function formatRuleViolations(report: RuleViolationsReport): string {
     lines.push("Confirmed violations:");
     for (const item of report.violations) {
       const what = `${item.kind} ${item.index + 1}`;
-      const outcome =
-        item.found === "after_hold"
-          ? item.held
-            ? "after the turn was held; held at a later turn"
-            : item.counted
-              ? "after the turn was held; counted, not held"
-              : item.holdAwaited
-                ? "after the turn was held; not held yet"
-                : "after the turn was held; not held"
-          : item.held
-            ? item.putRight === true
-              ? "held, put right"
-              : item.putRight === false
-                ? "held, not put right"
-                : item.correctionUnchecked !== null
-                  ? `held, correction not judged: ${item.correctionUnchecked}`
-                  : "held"
-            : item.counted
-              ? "counted, not held"
-              : item.holdAwaited
-                ? "not held yet"
-                : "not held";
+      const outcome = violationOutcome(item);
       lines.push(
         `  ${item.at} ${item.agentId ?? "(no agent)"} ${item.ruleId} ${what}: "${item.quote}" (${outcome}${item.reach === undefined ? "" : `; ${reachText(item.reach)}`})`,
       );
@@ -320,6 +333,12 @@ export async function runKnowledgeRuleViolations(args: string[], io: CliIo): Pro
       agentId,
       now,
     });
+    const standing = await ownerRuleStandings(
+      roots.evidenceRoot,
+      entries.flatMap((entry) =>
+        [...entry.violations, ...(entry.afterHold?.violations ?? [])].map(({ ruleId }) => ruleId),
+      ),
+    );
     const report = ruleViolationsReport({
       entries,
       unrecorded: unrecorded.filter((note) => agentId === null || note.agentId === agentId).length,
@@ -329,6 +348,7 @@ export async function runKnowledgeRuleViolations(args: string[], io: CliIo): Pro
       countedRules,
       sendBacks,
       reach,
+      standing,
     });
     io.stdout(json ? `${JSON.stringify(report, null, 2)}\n` : formatRuleViolations(report));
     return 0;

@@ -42,7 +42,13 @@ import type { ViewMove } from "../../src/ports/view-moves";
 
 import { loadEarlier, showAgentsWork, standsAtLiveEnd } from "./agents-work";
 import { jumpToLatest, showTeamRoom } from "./team-room";
-import { leadAnswers, LEAD_QUEUED, showWaitingReply } from "./waiting-reply";
+import {
+  followRoomAnew,
+  leadAnswers,
+  setStatuses,
+  showWaitingReply,
+  useShownQueuedSince,
+} from "./waiting-reply";
 
 /** The words the harness shows; a harness has no catalog of its own. */
 const TITLE = "Fix the flaky test";
@@ -187,6 +193,7 @@ const ADAPTERS = {
  * working line above the card while an agent works.
  */
 function Workspace(props: { working: boolean }) {
+  const queuedSince = useShownQueuedSince();
   return (
     <MainView background="native">
       <PaneHeader title={TITLE} />
@@ -198,7 +205,7 @@ function Workspace(props: { working: boolean }) {
             onLoadLater={nothing}
             onLiveEnd={standsAtLiveEnd}
             onJumpToLatest={jumpToLatest}
-            queuedSince={LEAD_QUEUED}
+            queuedSince={queuedSince}
             dock={() => (
               <>
                 {props.working ? (
@@ -325,6 +332,8 @@ const page = {
   showAgentsWork,
   showTeamRoom,
   showWaitingReply,
+  setStatuses,
+  followRoomAnew,
   leadAnswers,
   deliver,
   arrive,

@@ -309,13 +309,13 @@ export {
   type LessonComparisonRead,
 } from "./lesson-comparison-store.js";
 export {
-  hasUndelivered,
   sendBackCarries,
   takeUndelivered,
   type JudgedWords,
   type RuleSendBack,
   type RuleSendBackRecord,
   type RuleSendBackTurnPart,
+  undeliveredRuleIds,
 } from "./owner-rule-send-back-record.js";
 export {
   readSendBackRecord,
