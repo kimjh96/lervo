@@ -4,6 +4,7 @@ import { dirname, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import { capabilityRoot } from "@lervo/capabilities";
+import type { PlannedWrites } from "@lervo/repository-knowledge";
 
 import { CommandFailure } from "./command-error-output.js";
 import {
@@ -17,6 +18,7 @@ import {
   type BackupEntry,
   type BackupManifest,
   type EffectBackupKind,
+  type FileEntry,
 } from "./effect-backup-manifest.js";
 import { pruneBackups } from "./effect-backup-retention.js";
 
@@ -86,13 +88,15 @@ function assertRestorable(repositoryRoot: string, path: string): void {
 
 /**
  * Takes the backup before an effect: the bytes of each file (or its absence), each directory the
- * effect will create, and each directory the effect removes, which is moved into the backup.
+ * effect will create, and each directory the effect removes, which is moved into the backup. An
+ * effect that knows what it leaves at its files says so in `writes`, by absolute path.
  */
 export async function takeEffectBackup(input: {
   repositoryRoot: string;
   effect: EffectBackupKind;
   reason: string;
   files?: readonly string[];
+  writes?: PlannedWrites;
   createdDirectories?: readonly string[];
   movedDirectories?: readonly string[];
   layoutMoves?: readonly BackedUpLayoutMove[];
@@ -104,9 +108,11 @@ export async function takeEffectBackup(input: {
   const entries: BackupEntry[] = [];
   for (const [index, path] of (input.files ?? []).entries()) {
     const beforeHash = await fileHash(path);
+    const written = input.writes?.get(path);
+    const planned = written === undefined ? {} : { afterHash: written };
     const stored = beforeHash === null ? null : `file-${index}`;
     if (stored === null) {
-      entries.push({ kind: "file", path, stored, beforeHash });
+      entries.push({ kind: "file", path, stored, beforeHash, ...planned });
       continue;
     }
     await writeFile(resolve(directory, stored), await readFile(path), { mode: 0o600 });
@@ -116,6 +122,7 @@ export async function takeEffectBackup(input: {
       stored,
       beforeHash,
       mode: (await lstat(path)).mode & 0o777,
+      ...planned,
     });
   }
   for (const path of input.createdDirectories ?? [])
@@ -145,7 +152,10 @@ export async function takeEffectBackup(input: {
   return { backupId, effect: input.effect };
 }
 
-/** Records what the effect wrote, so a restore refuses to undo a later edit. */
+/**
+ * Records what the effect wrote, so a restore refuses to undo a later edit. A file whose content
+ * the effect named beforehand keeps that: the disk may already hold a save made since.
+ */
 export async function sealEffectBackup(
   repositoryRoot: string,
   backup: EffectBackup,
@@ -155,7 +165,9 @@ export async function sealEffectBackup(
   for (const entry of manifest.entries)
     entries.push(
       entry.kind === "file"
-        ? { ...entry, afterHash: await fileHash(entry.path) }
+        ? entry.afterHash === undefined
+          ? { ...entry, afterHash: await fileHash(entry.path) }
+          : entry
         : entry.kind === "created_directory"
           ? { ...entry, afterDigest: await directoryDigest(entry.path) }
           : entry,
@@ -165,6 +177,19 @@ export async function sealEffectBackup(
     state: "sealed",
     entries,
   });
+}
+
+/**
+ * Whether a file holds something its effect did not leave there. An effect cut off before its seal
+ * may not have reached the file, or may have put it back, so the content from before it is no
+ * change either. Nor is an absent file: an undo takes the written file out before it puts the old
+ * one in, and restoring over nothing loses no save.
+ */
+async function fileChanged(entry: FileEntry, state: BackupManifest["state"]): Promise<boolean> {
+  if (entry.afterHash === undefined) return false;
+  const now = await fileHash(entry.path);
+  if (now === entry.afterHash) return false;
+  return state !== "taken" || (now !== null && now !== entry.beforeHash);
 }
 
 /** Reads and checks every file's copy, so a damaged one is found before the first write. */
@@ -206,7 +231,7 @@ export async function restoreEffectBackup(input: {
     assertRestorable(input.repositoryRoot, entry.path);
     const changed =
       entry.kind === "file"
-        ? entry.afterHash !== undefined && (await fileHash(entry.path)) !== entry.afterHash
+        ? await fileChanged(entry, manifest.state)
         : entry.kind === "created_directory"
           ? entry.afterDigest !== undefined &&
             (await directoryDigest(entry.path)) !== entry.afterDigest

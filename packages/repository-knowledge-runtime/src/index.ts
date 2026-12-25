@@ -647,6 +647,7 @@ export { readWorkerProviderSelection } from "./provider-cli-selection.js";
 export {
   changesOnlyRebuildableBytes,
   lifecycleChangedPaths,
+  lifecyclePlannedWrites,
   type LifecycleOperations,
 } from "./lifecycle-plan-scope.js";
 export {

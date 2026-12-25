@@ -8,7 +8,7 @@ import {
   serializableKnowledgeInstructionBridgePlan,
   type KnowledgeInstructionBridgePlan,
 } from "@lervo/repository-knowledge";
-import { lifecycleChangedPaths } from "@lervo/repository-knowledge-runtime";
+import { lifecyclePlannedWrites } from "@lervo/repository-knowledge-runtime";
 import { openProjectStorage } from "@lervo/project-storage";
 
 import { applyCrossCheckedEffect, crossCheckedEffectLines } from "./cross-checked-effect.js";
@@ -48,7 +48,7 @@ async function applyBridgeEffect<T>(input: {
       repositoryRoot,
       ...(input.provider === undefined ? {} : { provider: input.provider }),
       plan,
-      paths: lifecycleChangedPaths(plan),
+      writes: lifecyclePlannedWrites(plan),
       notice: {
         effect: "instruction_bridge",
         planId: plan.planId,

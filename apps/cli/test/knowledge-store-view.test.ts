@@ -92,6 +92,10 @@ const record = (version: string) =>
 const GUIDE = "# Guide\n\nOld first line.\n\nOld second line.\n";
 const LAYOUT = ".lervo/knowledge/document-layout.yaml";
 const LAYOUT_MOVED = "docs/guides/guide.md";
+const GUIDE_MOVE = new Map([
+  ["docs/guide.md", null],
+  [LAYOUT_MOVED, sha256(GUIDE)],
+]);
 const BRIDGE = ".lervo/knowledge/instruction-bridges/claude.json";
 const now = () => new Date("2026-12-02T09:00:00.000Z");
 
@@ -419,7 +423,7 @@ describe("convergence under store authority", () => {
     );
     const effect = await applyCommittedKnowledgeEffect({
       repositoryRoot: location.viewRoot,
-      paths: ["docs/guide.md", LAYOUT_MOVED],
+      writes: GUIDE_MOVE,
       generated: true,
       notice: {
         effect: "repository_layout",
@@ -456,7 +460,7 @@ describe("convergence under store authority", () => {
           expect(await knowledgeEffectPreflight(view, paths)).toBeNull();
           await applyCommittedKnowledgeEffect({
             repositoryRoot: view,
-            paths,
+            writes: GUIDE_MOVE,
             generated: true,
             notice: {
               effect: "repository_layout",

@@ -5,6 +5,7 @@ import { dirname, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { resolveProjectPaths } from "@lervo/project";
+import { sha256 } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, expect, it } from "vitest";
 
 import { restoreEffectBackup, sealEffectBackup, takeEffectBackup } from "../src/effect-backup.js";
@@ -44,9 +45,10 @@ function refresh(
   return applyGeneratedEffect({
     repositoryRoot: root,
     plan: {
-      operations: Object.keys(contents).map((path) => ({
+      operations: Object.entries(contents).map(([path, content]) => ({
         path,
         action: "update",
+        desiredHash: sha256(content),
         ...(extra.edited?.includes(path) ? {} : { replacesLervoBytes: true as const }),
       })),
     },

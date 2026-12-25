@@ -33,6 +33,7 @@ export interface FileEntry {
   beforeHash: string | null;
   /** The preimage's permission bits, restored with its bytes. */
   mode?: number;
+  /** What the effect leaves here: planned when the backup is taken, or read when it is sealed. */
   afterHash?: string | null;
 }
 

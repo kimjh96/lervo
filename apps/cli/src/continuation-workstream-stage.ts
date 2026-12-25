@@ -7,7 +7,7 @@ import {
   type RepositoryKnowledgeScan,
   type RepositorySupplementalSource,
 } from "@lervo/repository-knowledge";
-import { lifecycleChangedPaths } from "@lervo/repository-knowledge-runtime";
+import { lifecyclePlannedWrites } from "@lervo/repository-knowledge-runtime";
 import { openProjectStorage } from "@lervo/project-storage";
 
 import { applyCrossCheckedEffect, crossCheckedEffectLines } from "./cross-checked-effect.js";
@@ -83,7 +83,7 @@ export async function runContinuationWorkstreamStage(input: {
       repositoryRoot: input.repositoryRoot,
       ...(input.provider === undefined ? {} : { provider: input.provider }),
       plan: reviewed,
-      paths: lifecycleChangedPaths(reviewed),
+      writes: lifecyclePlannedWrites(reviewed),
       // The workstream is derived from the continuation document, which the plan leaves in place;
       // without its bytes the reviewer cannot judge whether the meaning was kept.
       evidencePaths: reviewed.sourcePath === null ? [] : [reviewed.sourcePath],
