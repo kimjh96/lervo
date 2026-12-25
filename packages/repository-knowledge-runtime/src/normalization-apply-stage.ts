@@ -1,3 +1,4 @@
+import { stageAfterNormalizationTurn } from "./assessment-normalization-turns.js";
 import { convergenceOperationEffects } from "./effect-source-fence.js";
 import {
   loadDocumentNormalizationCandidate,
@@ -37,21 +38,7 @@ export async function applyNormalizationBatch(
   const root = context.storage.paths.repositoryRoot;
   const batch = state.stageData.normalizationBatch as NormalizationBatch | null;
   const id = state.stageData.normalizationAcceptedCandidateId;
-  if (batch === null || id === null)
-    return completeConvergenceStage({
-      sources: convergenceSourceObservation(context),
-      artifacts: context.storage.artifacts,
-      state,
-      stage: "normalization_apply",
-      nextStage: batch === null ? "lifecycle_verification" : "normalization_generation",
-      // A wholly rejected batch settles its review here; a regeneration binds its own context.
-      stageData: {
-        normalizationCursor: batch?.paths.at(-1) ?? "",
-        ...(batch === null ? {} : { normalizationReview: null }),
-        ...settledStaleNormalization,
-      },
-      proof: { status: "no_approved_effect" },
-    });
+  if (batch === null || id === null) return leaveUnapprovedBatch(context, state, batch);
   if (typeof id !== "string" || !batch)
     throw new KnowledgeConvergenceRuntimeError("knowledge_job_source_invalid");
   const candidate = await loadDocumentNormalizationCandidate({
@@ -191,9 +178,10 @@ export async function applyNormalizationBatch(
         artifacts: context.storage.artifacts,
         state,
         stage: "normalization_apply",
-        nextStage: pending.pendingDocuments.length
-          ? "normalization_generation"
-          : "lifecycle_verification",
+        nextStage: stageAfterNormalizationTurn(
+          state,
+          pending.pendingDocuments.length ? "normalization_generation" : "lifecycle_verification",
+        ),
         stageData: {
           normalizationCursor: batch.paths.at(-1) ?? "",
           normalizationBatch: null,
@@ -206,5 +194,30 @@ export async function applyNormalizationBatch(
         proof: { receipt, verification, review },
       });
     },
+  });
+}
+
+/** Ends an apply that has no approved batch: nothing is written and the turn goes on. */
+function leaveUnapprovedBatch(
+  context: ConvergenceRuntimeContext,
+  state: KnowledgeConvergenceInput,
+  batch: NormalizationBatch | null,
+): Promise<KnowledgeConvergenceStageResult> {
+  return completeConvergenceStage({
+    sources: convergenceSourceObservation(context),
+    artifacts: context.storage.artifacts,
+    state,
+    stage: "normalization_apply",
+    nextStage: stageAfterNormalizationTurn(
+      state,
+      batch === null ? "lifecycle_verification" : "normalization_generation",
+    ),
+    // A wholly rejected batch settles its review here; a regeneration binds its own context.
+    stageData: {
+      normalizationCursor: batch?.paths.at(-1) ?? "",
+      ...(batch === null ? {} : { normalizationReview: null }),
+      ...settledStaleNormalization,
+    },
+    proof: { status: "no_approved_effect" },
   });
 }

@@ -59,6 +59,20 @@ function coveredPaths(
   );
 }
 
+/** The sources no workset takes again: parked at their exact bytes, or settled by a decision. */
+export function settledCanonicalPaths(
+  sources: readonly { path: string; contentHash: string }[],
+  parked: readonly ParkedConvergenceSource[],
+  state: KnowledgeConvergenceInput,
+): Set<string> {
+  const hashes = new Map(sources.map((source) => [source.path, source.contentHash]));
+  const currentHash = (path: string) => hashes.get(path);
+  return new Set([
+    ...parkedPaths(parked, "canonical", currentHash),
+    ...coveredPaths(state, currentHash),
+  ]);
+}
+
 /** Sources held back from an approved batch (ADR-0858) that still bind the current bytes. */
 export function heldCanonicalSources(
   state: KnowledgeConvergenceInput,
@@ -79,12 +93,7 @@ export function canonicalWorksetWindow(
   parked: readonly ParkedConvergenceSource[],
   state: KnowledgeConvergenceInput,
 ): { offset: number; maximumDocuments: number } {
-  const hashes = new Map(sources.map((source) => [source.path, source.contentHash]));
-  const currentHash = (path: string) => hashes.get(path);
-  const skipped = new Set([
-    ...parkedPaths(parked, "canonical", currentHash),
-    ...coveredPaths(state, currentHash),
-  ]);
+  const skipped = settledCanonicalPaths(sources, parked, state);
   const held = new Set(heldCanonicalSources(state, sources).map((source) => source.path));
   let start = offset;
   while (start < sources.length && skipped.has(sources[start]!.path)) start++;
@@ -113,9 +122,9 @@ export function undecidedCanonicalPaths(batch: CanonicalBatch): Set<string> {
 
 /**
  * ADR-0858: where an approved batch leaves the cursor. Its generator's `needs_review` sources are
- * held back and the cursor stops at the first of them, so each is judged alone before the
- * obligation moves on; the sources the batch settled are skipped. Without held sources the cursor
- * moves past the batch. `held` names the sources whose decision settled nothing.
+ * held back and the cursor stops at the first of them, so each is judged alone before the sources
+ * after the batch; the sources the batch settled are skipped. Without held sources the cursor moves
+ * past the batch. `held` names the sources whose decision settled nothing.
  */
 export function approvedCanonicalAdvance(
   state: KnowledgeConvergenceInput,
@@ -123,7 +132,6 @@ export function approvedCanonicalAdvance(
   excluded: ReadonlySet<string> = new Set(),
 ): {
   held: ReadonlySet<string>;
-  nextStage: "assessment" | "normalization_generation";
   stageData: { canonicalOffset: number; canonicalHeldSources: JudgedSource[] };
 } {
   const all = convergenceAssessmentSources(state);
@@ -141,14 +149,13 @@ export function approvedCanonicalAdvance(
   );
   return {
     held: new Set(heldNow.map((source) => source.path)),
-    nextStage: offset < all.length ? "assessment" : "normalization_generation",
     stageData: { canonicalOffset: offset, canonicalHeldSources: [...merged.values()] },
   };
 }
 
 /**
  * After the bounded feedback retry, a rejected multi-source batch is halved at the same offset so
- * the reviewer judges smaller worksets. A rejected single source is parked, and assessment moves
+ * the reviewer judges smaller worksets. A rejected single source is parked, and the cursor moves
  * past it. Under ADR-0561 a single source its generator marked `needs_review` is parked the same
  * way, as Lervo debt with the generator's and the reviewer's reasons, never as an owner decision.
  */
@@ -202,8 +209,7 @@ export async function isolateRejectedCanonicalBatch(input: {
   const end = batch.offset + batch.count;
   return completeConvergenceStage({
     ...common,
-    nextStage:
-      end < convergenceAssessmentSources(state).length ? "assessment" : "normalization_generation",
+    nextStage: "normalization_generation",
     stageData: {
       canonicalOffset: end,
       canonicalBatch: null,

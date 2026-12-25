@@ -2,7 +2,7 @@
 
 ## Batch-boundary commits
 
-`settled-output-boundary.ts` commits settled outputs before stage work at the start of `assessment` and `normalization_generation`. These stages follow every canonical integration and normalization apply ([ADR-0465](../../../../decisions/knowledge/documents/0465-commit-settled-knowledge-documents-at-batch-boundaries.md)).
+`settled-output-boundary.ts` commits settled outputs before stage work at the start of `assessment` and `normalization_generation`. Normalization generation follows every settled canonical workset. A normalization apply is followed by assessment while sources remain and by generation or `lifecycle_verification` after that, so every settled output meets a boundary before the next provider work ([ADR-0958](../../../../decisions/knowledge/semantics/normalization/0958-take-turns-between-canonical-assessment-and-normalization.md), [ADR-0465](../../../../decisions/knowledge/documents/0465-commit-settled-knowledge-documents-at-batch-boundaries.md)).
 
 A returned commit records the stage as `current`, with `committedHead` and private proof `settled_outputs_committed` containing HEAD coordinates and paths. It re-queues the same stage on the advanced snapshot. Discovery matches the obligation's latest snapshot, so the obligation's own commit does not supersede it.
 
