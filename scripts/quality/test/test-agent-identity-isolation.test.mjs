@@ -19,6 +19,8 @@ const NAMES = [
   "LERVO_CI_TEST_PROFILE",
   "PNPM_HOME",
   "PNPM_CONFIG_CACHE_DIR",
+  "RUSTUP_HOME",
+  "CARGO_HOME",
 ];
 
 /** This process's environment without the setup's own markers, plus what a session brings. */
@@ -103,6 +105,18 @@ it.runIf(process.platform === "darwin" || process.platform === "linux")(
     expect(afterSetup({ ...unset, PNPM_HOME: "/opt/pnpm" }).PNPM_HOME).toBe("/opt/pnpm");
   },
 );
+
+it("leaves Rust the toolchain it already has, without which no test can build", () => {
+  const home = resolve(run, "rust-developer");
+  mkdirSync(resolve(home, ".rustup"), { recursive: true });
+  const unset = { HOME: home, RUSTUP_HOME: undefined, CARGO_HOME: undefined };
+  // A cargo that rustup did not install keeps nothing here, so it is left to its own default.
+  expect(afterSetup(unset)).toMatchObject({
+    RUSTUP_HOME: resolve(home, ".rustup"),
+    CARGO_HOME: null,
+  });
+  expect(afterSetup({ ...unset, RUSTUP_HOME: "/opt/rustup" }).RUSTUP_HOME).toBe("/opt/rustup");
+});
 
 it("keeps the directory it made for every test file of one process", () => {
   const script = `(await import(process.argv[1] + "?first")).isolateTestUserState(process.argv[2]); const first = process.env.LERVO_USER_STATE_DIRECTORY; (await import(process.argv[1] + "?second")).isolateTestUserState(process.argv[2]); console.log(JSON.stringify([first, process.env.LERVO_USER_STATE_DIRECTORY]));`;

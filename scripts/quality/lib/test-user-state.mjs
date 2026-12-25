@@ -26,18 +26,25 @@ function writeLoginPath(home) {
     writeFileSync(resolve(home, name), `export PATH='${directory}':"$PATH"\n`);
 }
 
-/** Where pnpm keeps itself and its registry answers below a home, unless a variable names it. */
 const PNPM_FOLDERS = {
   darwin: { PNPM_HOME: "Library/pnpm", PNPM_CONFIG_CACHE_DIR: "Library/Caches/pnpm" },
   linux: { PNPM_HOME: ".local/share/pnpm", PNPM_CONFIG_CACHE_DIR: ".cache/pnpm" },
 };
 
+/** Where the tools this repository builds with are installed below a home, unless a variable says. */
+const TOOL_FOLDERS = {
+  RUSTUP_HOME: ".rustup",
+  CARGO_HOME: ".cargo",
+  ...PNPM_FOLDERS[process.platform],
+};
+
 /**
- * Leaves pnpm its folders of the developer's home. They hold the pnpm version `packageManager`
- * names, and in an empty home the first pnpm a test starts downloads that version again.
+ * Leaves the build tools their folders of the developer's home. They hold the pnpm version
+ * `packageManager` names, which the first pnpm of an empty home downloads again, and the Rust
+ * toolchain, without which the `cargo` that rustup installs starts nothing.
  */
-function keepPackageManager(developerHome) {
-  for (const [name, folder] of Object.entries(PNPM_FOLDERS[process.platform] ?? {})) {
+function keepBuildTools(developerHome) {
+  for (const [name, folder] of Object.entries(TOOL_FOLDERS)) {
     const path = resolve(developerHome, folder);
     if (process.env[name] === undefined && existsSync(path)) process.env[name] = path;
   }
@@ -56,7 +63,7 @@ export function isolateTestUserState(parent) {
   const home = isolate(parent, "HOME", "h-");
   if (home !== null) {
     writeLoginPath(home);
-    if (developerHome !== undefined) keepPackageManager(developerHome);
+    if (developerHome !== undefined) keepBuildTools(developerHome);
   }
   // User capability discovery (ADR-0565) otherwise probes `~/.lervo/capabilities/packages`, so a
   // developer's installed capabilities could change results and the CI ledger records host state.
