@@ -11,6 +11,7 @@ function privateEnvironment(value: unknown): value is NodeJS.ProcessEnv {
 import {
   providerCliIdentityHash,
   providerCliInvocationEnvironment,
+  type UnidentifiedProviderCli,
 } from "./provider-cli-identity.js";
 import { providerCliExposedTools, providerCliRejectionReasons } from "@lervo/schemas";
 import { resolve } from "node:path";
@@ -115,12 +116,18 @@ export async function readProviderCliCache(directory: string): Promise<ProviderC
  * the identities its own detection produced, and the login PATH is part of an identity, so a
  * detection that fell back to another shell sees the same file under another identity. A result
  * for an identity this resolution did not observe still holds for that identity, so it stays until
- * a current identity at the same executable shows that the file itself changed, or the bound of
- * 32 drops it; the current identities come first.
+ * what was read at the same executable shows that the file itself changed, or the bound of 32
+ * drops it; the current identities come first. A file that gave no version shows a change as well:
+ * other bytes, or, in the identity's own environment, a completed version command without one. A
+ * version command that did not finish on the same bytes shows nothing, so the identity stays.
  */
 export function retainedProviderCliCache(
   prior: ProviderCliCache | null,
-  current: { identities: ProviderCliIdentity[]; entries: ProviderCliCache["entries"] },
+  current: {
+    identities: ProviderCliIdentity[];
+    entries: ProviderCliCache["entries"];
+    unidentified: UnidentifiedProviderCli[];
+  },
 ): { identities: ProviderCliIdentity[]; entries: ProviderCliCache["entries"] } {
   const seen = new Set(current.identities.map((identity) => identity.identityHash));
   const replaced = (identity: ProviderCliIdentity) =>
@@ -131,6 +138,14 @@ export function retainedProviderCliCache(
         (observed.realPath !== identity.realPath ||
           observed.executableHash !== identity.executableHash ||
           observed.version !== identity.version),
+    ) ||
+    current.unidentified.some(
+      (file) =>
+        file.provider === identity.provider &&
+        file.executable === identity.executable &&
+        (file.realPath !== identity.realPath ||
+          file.executableHash !== identity.executableHash ||
+          (file.withoutVersion && isDeepStrictEqual(file.environment, identity.environment))),
     );
   const carried = (prior?.identities ?? []).filter(
     (identity) => !seen.has(identity.identityHash) && !replaced(identity),
