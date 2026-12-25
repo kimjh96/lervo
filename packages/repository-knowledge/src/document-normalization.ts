@@ -46,6 +46,8 @@ import {
 } from "./document-normalization-workset.js";
 import { declaredContinuationSource } from "./continuation-source-declaration.js";
 import { scanUnitsBySource } from "./scan-unit-index.js";
+import { planInstructionBridgeRebindings } from "./instruction-bridge-record.js";
+import { DocumentNormalizationAnswerRefusedError } from "./document-normalization-answer-refusal.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import { repositoryPathMatchesPatterns } from "./knowledge-intake-policy.js";
 import {
@@ -59,10 +61,12 @@ import {
 } from "./types.js";
 import { normalizationMayRewrite } from "./normalization-protected-paths.js";
 import {
+  holdsWikiLink,
   outputMarkdownLinkTargetIdentities,
   protectedMarkdownFragments,
   resolvedMarkdownLinkTargetIdentity,
 } from "./document-markdown-fragments.js";
+import type { EnclosingKnowledgeTransaction } from "./materialization-owner.js";
 
 const MAX_ENVELOPE_DOCUMENTS = 2;
 const MAX_ENVELOPE_BYTES = 32 * 1024;
@@ -268,7 +272,7 @@ export interface DocumentNormalizationCandidate {
   assurance: "unreviewed";
 }
 
-interface DocumentNormalizationRecord {
+export interface DocumentNormalizationRecord {
   schemaVersion: 1 | 2;
   recordId: string;
   candidateId: string;
@@ -599,7 +603,7 @@ function normalizationEnvelopes(input: {
           ...(item.source.path === "README.md" && hasRootAgentInstructions
             ? { requiredAgentInstructionPath: "AGENTS.md" as const }
             : {}),
-          ...(item.source.content.includes("[[")
+          ...(holdsWikiLink(item.source.content)
             ? { rewriteWikiLinksAsMarkdown: true as const }
             : {}),
         },
@@ -799,9 +803,6 @@ function requiredResponse(
       for (const index of output.coveredUnitIndexes) covered.add(index);
     }
     const combinedOutput = document.outputs.map((output) => output.content).join("\n");
-    const proseOutput = combinedOutput
-      .replace(/```[^\n]*\n[\s\S]*?```/gu, "")
-      .replace(/~~~[^\n]*\n[\s\S]*?~~~/gu, "");
     if (
       source.constraints.requiredAgentInstructionPath !== undefined &&
       !combinedOutput.includes(source.constraints.requiredAgentInstructionPath)
@@ -813,7 +814,7 @@ function requiredResponse(
     }
     if (
       source.constraints.rewriteWikiLinksAsMarkdown === true &&
-      /\[\[[^\]\n]+\]\]/u.test(proseOutput)
+      document.outputs.some((output) => holdsWikiLink(output.content))
     ) {
       throw new RepositoryKnowledgeError(
         "knowledge_compile_failed",
@@ -860,6 +861,33 @@ function requiredResponse(
     }
   }
   return response as DocumentNormalizationResponse;
+}
+
+/**
+ * The answer the provider just gave. When it was asked for one document and the contract refuses
+ * what it wrote, the refusal names that document (ADR-0952), so the caller can go on without it.
+ */
+function requiredAnswer(
+  value: unknown,
+  envelope: DocumentNormalizationEnvelope,
+): DocumentNormalizationResponse {
+  try {
+    return requiredResponse(value, envelope);
+  } catch (error) {
+    const [document, ...others] = envelope.documents;
+    if (
+      document === undefined ||
+      others.length > 0 ||
+      !(error instanceof RepositoryKnowledgeError) ||
+      error.code !== "knowledge_compile_failed"
+    )
+      throw error;
+    throw new DocumentNormalizationAnswerRefusedError(
+      error.message,
+      { sourcePath: document.path, sourceContentHash: document.contentHash },
+      { cause: error },
+    );
+  }
 }
 
 function candidateMaterials(
@@ -1237,16 +1265,16 @@ async function validateDocumentNormalizationCandidateAgainstScan(input: {
       invalidCandidate("portable skill resources do not match the current repository inventory");
 
     const combinedOutput = item.outputs.map((output) => output.content).join("\n");
-    const proseOutput = combinedOutput
-      .replace(/```[^\n]*\n[\s\S]*?```/gu, "")
-      .replace(/~~~[^\n]*\n[\s\S]*?~~~/gu, "");
     if (
       item.sourcePath === "README.md" &&
       hasRootAgentInstructions &&
       !combinedOutput.includes("AGENTS.md")
     )
       invalidCandidate("the root README no longer routes agents to AGENTS.md");
-    if (expectedItem.source.content.includes("[[") && /\[\[[^\]\n]+\]\]/u.test(proseOutput))
+    if (
+      holdsWikiLink(expectedItem.source.content) &&
+      item.outputs.some((output) => holdsWikiLink(output.content))
+    )
       invalidCandidate("a non-portable wiki link remains in normalized prose");
     const outputLinkTargets = outputMarkdownLinkTargetIdentities(item.outputs);
     const missingProtected = protectedMarkdownFragments(
@@ -1440,7 +1468,7 @@ export async function compileDocumentNormalizationCandidateObserved(
               elapsedMilliseconds: Math.ceil(performance.now() - startedAt),
               tokenUsage: observed.tokenUsage,
             });
-            const normalized = requiredResponse(observed.response, providerEnvelope);
+            const normalized = requiredAnswer(observed.response, providerEnvelope);
             await recordNormalizedDocuments({
               normalized,
               documents,
@@ -1793,7 +1821,7 @@ async function userRegionHashAt(path: string): Promise<string | null> {
   }
 }
 
-function validDocumentNormalizationRecord(
+export function validDocumentNormalizationRecord(
   value: unknown,
   path: string,
   outputLanguage: string,
@@ -1913,7 +1941,7 @@ export async function inspectConfiguredDocumentNormalization(input: {
   repositoryRoot: string;
   supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
   preparedScan?: RepositoryKnowledgePreparedScanOptions["preparedScan"];
-  allowTransactionPlanId?: string;
+  allowTransactionPlanId?: string | EnclosingKnowledgeTransaction;
 }): Promise<DocumentNormalizationLifecycleInspection> {
   const root = resolve(input.repositoryRoot);
   const [{ policy, scan }, taxonomy] = await Promise.all([
@@ -2300,6 +2328,42 @@ export async function loadDocumentNormalizationCandidate(input: {
   return candidate;
 }
 
+/** Deletes the records of earlier rewrites that this candidate's sources replace. */
+async function obsoleteRecordDeletions(
+  root: string,
+  candidate: DocumentNormalizationCandidate,
+): Promise<DurableKnowledgeDeleteOperation[]> {
+  const desiredRecordPaths = new Set(
+    candidate.items.map((item) => normalizationRecord({ candidate, item }).path),
+  );
+  const replacedSources = new Set(candidate.items.map((item) => item.sourcePath));
+  const obsoleteRecords: DurableKnowledgeDeleteOperation[] = [];
+  for (const path of await listKnowledgeArtifactPaths({
+    root,
+    directory: ".lervo/knowledge/document-normalizations",
+    extension: "yaml",
+    maximumFiles: 20_000,
+  })) {
+    if (desiredRecordPaths.has(path)) continue;
+    try {
+      const record = parse(
+        await readFile(resolve(root, path), "utf8"),
+      ) as Partial<DocumentNormalizationRecord>;
+      const contentHash = await hashAt(resolve(root, path));
+      if (
+        typeof record.sourcePath === "string" &&
+        replacedSources.has(record.sourcePath) &&
+        contentHash !== null
+      ) {
+        obsoleteRecords.push({ path, action: "delete", expectedCurrentHash: contentHash });
+      }
+    } catch {
+      /* invalid records remain visible to lint and are never silently deleted */
+    }
+  }
+  return obsoleteRecords;
+}
+
 export async function createDocumentNormalizationPlan(input: {
   repositoryRoot: string;
   candidate: DocumentNormalizationCandidate;
@@ -2342,36 +2406,7 @@ export async function createDocumentNormalizationPlan(input: {
     }
   }
   void input.now;
-  const desiredRecordPaths = new Set(
-    input.candidate.items.map(
-      (item) => normalizationRecord({ candidate: input.candidate, item }).path,
-    ),
-  );
-  const replacedSources = new Set(input.candidate.items.map((item) => item.sourcePath));
-  const obsoleteRecords: DurableKnowledgeDeleteOperation[] = [];
-  for (const path of await listKnowledgeArtifactPaths({
-    root,
-    directory: ".lervo/knowledge/document-normalizations",
-    extension: "yaml",
-    maximumFiles: 20_000,
-  })) {
-    if (desiredRecordPaths.has(path)) continue;
-    try {
-      const record = parse(
-        await readFile(resolve(root, path), "utf8"),
-      ) as Partial<DocumentNormalizationRecord>;
-      const contentHash = await hashAt(resolve(root, path));
-      if (
-        typeof record.sourcePath === "string" &&
-        replacedSources.has(record.sourcePath) &&
-        contentHash !== null
-      ) {
-        obsoleteRecords.push({ path, action: "delete", expectedCurrentHash: contentHash });
-      }
-    } catch {
-      /* invalid records remain visible to lint and are never silently deleted */
-    }
-  }
+  const obsoleteRecords = await obsoleteRecordDeletions(root, input.candidate);
   const operations: Array<
     DurableKnowledgeUserFileOperation | DurableKnowledgeDeleteOperation | KnowledgeFileOperation
   > = input.candidate.items.flatMap((item) => {
@@ -2403,6 +2438,15 @@ export async function createDocumentNormalizationPlan(input: {
   });
   operations.push(...skillManifestOperations);
   operations.push(...obsoleteRecords);
+  const instructionBridgeOperations = await planInstructionBridgeRebindings(
+    root,
+    new Map(
+      input.candidate.items.flatMap((item) =>
+        item.outputs.map((output) => [output.path, output.contentHash]),
+      ),
+    ),
+  );
+  operations.push(...instructionBridgeOperations);
   const materials = {
     projectId: scan.projectId,
     sourceSnapshotId: scan.snapshotId,
@@ -2416,6 +2460,11 @@ export async function createDocumentNormalizationPlan(input: {
       expectedCurrentHash: operation.expectedCurrentHash,
     })),
     skillManifestUpdates: skillManifestOperations.map((operation) => ({
+      path: operation.path,
+      expectedCurrentHash: operation.expectedCurrentHash,
+      desiredHash: operation.desiredHash,
+    })),
+    instructionBridgeUpdates: instructionBridgeOperations.map((operation) => ({
       path: operation.path,
       expectedCurrentHash: operation.expectedCurrentHash,
       desiredHash: operation.desiredHash,

@@ -4,17 +4,15 @@ import { posix, resolve } from "node:path";
 
 import { parse } from "yaml";
 
+import {
+  FROZEN_LIST_BEGIN,
+  PRETTIER_IGNORE,
+  frozenFormatEntriesIn,
+  frozenFormatPathsIn,
+} from "./frozen-format-list.mjs";
+
 const normalizationRoot = ".lervo/knowledge/document-normalizations";
 const policyPath = ".lervo/knowledge/policy.yaml";
-const prettierIgnore = ".prettierignore";
-// The Lervo-managed block the knowledge store cleanup writes (migration.md "Prettier"). Schema 2
-// may record a path's content hash on the comment line above it; schema 1 records none.
-const frozenBegins = [
-  "# lervo:begin knowledge-format-frozen schema=2",
-  "# lervo:begin knowledge-format-frozen schema=1",
-];
-const frozenEnd = "# lervo:end knowledge-format-frozen";
-const frozenHash = /^# (sha256:[a-f0-9]{64})$/u;
 const documentManifestRoot = ".lervo/documents";
 const legacyDocumentRegistry = ".lervo/documents.yaml";
 
@@ -66,51 +64,12 @@ export async function repositoryKnowledgeAuthority(repositoryRoot) {
 export async function frozenFormatPaths(repositoryRoot) {
   let text;
   try {
-    text = await readFile(resolve(repositoryRoot, prettierIgnore), "utf8");
+    text = await readFile(resolve(repositoryRoot, PRETTIER_IGNORE), "utf8");
   } catch (error) {
     if (error?.code === "ENOENT") return null;
     throw error;
   }
   return frozenFormatPathsIn(text);
-}
-
-/**
- * The entries a `.prettierignore` text's frozen-list block lists, `{ path, contentHash }` with the
- * schema 2 hash above the path or null, or null when it has no block.
- */
-export function frozenFormatEntriesIn(text) {
-  const lines = text.split("\n");
-  const begin = lines.findIndex((line) => frozenBegins.includes(line));
-  const end = lines.indexOf(frozenEnd);
-  if (begin < 0 || end < begin) return null;
-  const entries = [];
-  let hash = null;
-  for (const line of lines.slice(begin + 1, end)) {
-    const recorded = frozenHash.exec(line);
-    if (recorded !== null) hash = recorded[1];
-    else if (line !== "" && !line.startsWith("#")) {
-      entries.push({ path: line.replace(/^\//u, ""), contentHash: hash });
-      hash = null;
-    } else hash = null;
-  }
-  return entries;
-}
-
-/**
- * A `.prettierignore` text without its frozen-list entries, so two versions that differ only in
- * the list compare equal: shrinking the list changes the format of the paths it releases only.
- */
-export function formatIgnoreOutsideFrozenList(text) {
-  const lines = text.split("\n");
-  const begin = lines.findIndex((line) => frozenBegins.includes(line));
-  const end = lines.indexOf(frozenEnd);
-  if (begin < 0 || end < begin) return text;
-  return [...lines.slice(0, begin), ...lines.slice(end)].join("\n");
-}
-
-/** The paths a `.prettierignore` text's frozen-list block lists, or null when it has none. */
-export function frozenFormatPathsIn(text) {
-  return frozenFormatEntriesIn(text)?.map((entry) => entry.path) ?? null;
 }
 
 async function contentHash(path) {
@@ -140,12 +99,12 @@ export async function frozenFormatListProblems(
   baseFrozenPaths = () => frozenFormatPaths(repositoryRoot),
 ) {
   if ((await repositoryKnowledgeAuthority(repositoryRoot)) !== "store") return [];
-  const text = await readFile(resolve(repositoryRoot, prettierIgnore), "utf8").catch((error) => {
+  const text = await readFile(resolve(repositoryRoot, PRETTIER_IGNORE), "utf8").catch((error) => {
     if (error?.code === "ENOENT") return "";
     throw error;
   });
   const entries = frozenFormatEntriesIn(text);
-  if (entries === null) return [`${prettierIgnore} has no ${frozenBegins[0]} block.`];
+  if (entries === null) return [`${PRETTIER_IGNORE} has no ${FROZEN_LIST_BEGIN} block.`];
   const changed = new Set(await changedPaths());
   const base = await baseFrozenPaths();
   const listedAtBase = base === null ? new Set() : new Set(base);

@@ -12,7 +12,7 @@ import {
   agentMemoryWritable,
   measureAgentMemoryUse,
   readAgentMemory,
-  readDeliverableKnowledgeRules,
+  readKnowledgeRuleSetDigest,
   readKnowledgeStore,
   recallAgentMemory,
   recordKnowledgeDelivery,
@@ -85,11 +85,10 @@ async function canonView(
       .filter((stored) => heldBy(stored.entry) === null)
       .map((stored) => [stored.itemId, stored.entry.text]),
   );
-  const rules = await readDeliverableKnowledgeRules(storage, root).catch(() => null);
+  const ruleSetDigest = await readKnowledgeRuleSetDigest(storage, root).catch(() => null);
   const unchecked =
-    rules === null ? null : await agentMemoryCanonUnchecked(root, current, rules.ruleSetDigest);
+    ruleSetDigest === null ? null : await agentMemoryCanonUnchecked(root, current, ruleSetDigest);
   const note = (stored: { itemId: string; entry: AgentMemoryEntry }): string => {
-    if (stored.entry.kind !== "decision" && stored.entry.kind !== "feedback") return "";
     const why = unchecked === null ? "rules_unreadable" : unchecked.get(stored.itemId);
     return why === undefined ? "" : ` (unchecked against owner rules: ${why})`;
   };

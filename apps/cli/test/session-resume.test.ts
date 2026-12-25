@@ -2,8 +2,14 @@ import type { WorkstreamSnapshot } from "@lervo/schemas";
 import { describe, expect, it } from "vitest";
 
 import type { SessionCheckpoint } from "../src/session-checkpoint.js";
-import { checkpointToResume, RESUME_CHARACTERS, resumeBlock } from "../src/session-resume.js";
+import { checkpointToResume, resumeSections, type ResumeInput } from "../src/session-resume.js";
 import { RESUME_WORDS } from "../src/session-resume-words.js";
+
+/** The restored state as the start shows it when all of it fits. */
+const resumeText = (input: ResumeInput) =>
+  resumeSections(input)
+    ?.map((section) => section.text)
+    .join("\n\n") ?? null;
 
 const RESUME_CLOSING = RESUME_WORDS.en.closing;
 const RESUME_HEADINGS = RESUME_WORDS.en.heading;
@@ -31,7 +37,6 @@ const snapshot = {
   objective: "Ship ADR-0726 decision 0.",
   nextActions: ["Merge #1230 once CI is green", "Run the compaction probes"],
   blockers: [],
-  notes: [],
   references: [],
   updatedAt: "2026-12-06T00:30:00.000Z",
 } as unknown as WorkstreamSnapshot;
@@ -55,7 +60,7 @@ describe("the agent's restored working state (ADR-0726 decision 0)", () => {
   });
 
   it("reads as the agent's own state and plan, and closes by telling it to continue", () => {
-    const text = resumeBlock({
+    const text = resumeText({
       sessionId: "s-new",
       agentId: "agt_juno",
       worktree: "/work/juno",
@@ -76,11 +81,10 @@ describe("the agent's restored working state (ADR-0726 decision 0)", () => {
     expect(text).toContain("- Your next step 2: Run the compaction probes");
     expect(text).toContain('- pli_1 "Merge #1230": yours to do');
     expect(text.endsWith(RESUME_CLOSING)).toBe(true);
-    expect([...text].length).toBeLessThanOrEqual(RESUME_CHARACTERS);
   });
 
   it("marks a moved workstream stale with what changed, instead of withholding it", () => {
-    const text = resumeBlock({
+    const text = resumeText({
       sessionId: "s-new",
       agentId: "agt_juno",
       worktree: "/work/juno",
@@ -96,7 +100,7 @@ describe("the agent's restored working state (ADR-0726 decision 0)", () => {
 
   it("lists a live session of the agent instead of resuming it, with the records it is on", () => {
     const now = Date.parse("2026-12-06T01:05:00.000Z");
-    const text = resumeBlock({
+    const text = resumeText({
       sessionId: "s-new",
       agentId: "agt_juno",
       worktree: "/work/juno",
@@ -127,7 +131,7 @@ describe("the agent's restored working state (ADR-0726 decision 0)", () => {
     expect(others).toContain("; on pli_0123456789abcdef01234567");
     expect(text).not.toContain("s-stale");
     expect(
-      resumeBlock({
+      resumeText({
         sessionId: "s",
         agentId: null,
         worktree: "/w",
@@ -143,7 +147,7 @@ describe("the agent's restored working state (ADR-0726 decision 0)", () => {
       ...snapshot,
       nextActions: Array.from({ length: 32 }, (_, i) => `step ${i} ${"y".repeat(900)}`),
     };
-    const text = resumeBlock({
+    const sections = resumeSections({
       sessionId: "s",
       agentId: "agt_juno",
       worktree: "/work/juno",
@@ -154,13 +158,21 @@ describe("the agent's restored working state (ADR-0726 decision 0)", () => {
       },
       work: [],
     })!;
-    expect([...text].length).toBeLessThanOrEqual(RESUME_CHARACTERS);
-    expect(text).toMatch(/\(\d+ more not shown\)/u);
-    expect(text.endsWith(RESUME_CLOSING)).toBe(true);
+    const plan = sections.find((section) => section.kind === "plan")!;
+    // Its share, and the line that counts the steps left out.
+    expect(plan.text.length).toBeLessThanOrEqual(760);
+    expect(plan.text).toMatch(/\(\d+ more not shown\)$/u);
+    expect(sections.map((section) => section.kind)).toEqual([
+      "left_off",
+      "left_off",
+      "plan",
+      "left_off",
+    ]);
+    expect(sections.at(-1)?.text).toBe(RESUME_CLOSING);
   });
 
   it("speaks the conversation's language: a Korean room gets the block in Korean (rule_c57d6e8b)", () => {
-    const text = resumeBlock({
+    const text = resumeText({
       sessionId: "s-now",
       source: "compact",
       agentId: "agt_juno",
@@ -180,7 +192,7 @@ describe("the agent's restored working state (ADR-0726 decision 0)", () => {
     // The last words before the agent writes again are the conversation's.
     expect(text.endsWith(RESUME_WORDS.ko.closing)).toBe(true);
     // A repository whose policy names no conversation language keeps English.
-    const english = resumeBlock({
+    const english = resumeText({
       sessionId: "s-now",
       agentId: "agt_juno",
       worktree: "/work/juno",
@@ -212,11 +224,11 @@ it("shows under each open work who said what on it, in the conversation's langua
       ],
     ]),
   };
-  const english = resumeBlock(base)!;
+  const english = resumeText(base)!;
   expect(english).toContain(
     `- ${item} "Fix the cap": yours to do\n  - Bora found a problem (t2): A cap evicts useful entries.\n  - Juno changed it (t3): Fixed in abc.`,
   );
   expect(english).not.toContain("Bound memory by flow.");
-  const korean = resumeBlock({ ...base, language: "ko" })!;
+  const korean = resumeText({ ...base, language: "ko" })!;
   expect(korean).toContain("  - Bora: 문제를 찾음 (t2): A cap evicts useful entries.");
 });

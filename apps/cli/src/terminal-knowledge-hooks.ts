@@ -1,34 +1,22 @@
-// Where terminal hooks deliver knowledge (ADR-0687, delivery): the session start, a tool call the
-// pre-tool hook sends, and a prompt of a session whose pre-tool hook never ran. Each answers within
-// its budget and fails open: a hook that cannot deliver says nothing and never blocks the session.
+// Where the pre-tool hook delivers knowledge for one tool call (ADR-0687, delivery); a session start
+// and a prompt deliver theirs in terminal-session-knowledge.ts. It answers within its budget and
+// fails open: a hook that cannot deliver says nothing and never blocks the session. The part its
+// deadline bounds, and the record of a call that runs unchecked, is
+// terminal-knowledge-checked-answer.ts.
 import { homedir } from "node:os";
 
-import type {
-  KnowledgeDeliveryReading,
-  KnowledgeSessionStartSource,
-} from "@lervo/adapter-contract";
-import {
-  EMPTY_KNOWLEDGE_DELIVERY_SESSION,
-  installedRuleParts,
-  KNOWLEDGE_ACTION_CHARACTERS,
-  KNOWLEDGE_SESSION_START_CHARACTERS,
-  providerHookSettingsFiles,
-  type TerminalIntegrationProvider,
-} from "@lervo/repository-knowledge";
+import { HOOK_NO_ANSWER, type KnowledgeDeliveryReading } from "@lervo/adapter-contract";
+import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import { readCallForDenials } from "@lervo/repository-knowledge-runtime";
 
-import type { ParsedPreToolUseInput, ParsedSessionStartInput } from "./terminal-hook-contract.js";
+import type { ParsedPreToolUseInput } from "./terminal-hook-contract.js";
 import type { CliIo } from "./types.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
-import {
-  deliverTerminalKnowledge,
-  type TerminalKnowledgeCall,
-} from "./terminal-knowledge-delivery.js";
-import { readTerminalKnowledgeSession } from "./terminal-knowledge-session.js";
-import { LOCAL_KNOWLEDGE_VERSION_VERIFICATION } from "./knowledge-action-gate.js";
-import { recordUncheckedActions } from "./terminal-knowledge-enforcement.js";
-import { countUncheckedWrites, startPromptTurn } from "./terminal-turn-rules-record.js";
+import type { TerminalKnowledgeCall } from "./terminal-knowledge-delivery.js";
+import { checkedKnowledgeAnswer } from "./terminal-knowledge-checked-answer.js";
+import { noteReachedCheckouts } from "./terminal-turn-reached-checkouts.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
+import { decisionContextBeforeAction } from "./decision-comparison-checkout.js";
 import { freshnessContextBeforeCommit } from "./knowledge-freshness-gate.js";
 import { proposalContextBeforeTool } from "./terminal-proposal-gate.js";
 import {
@@ -36,39 +24,16 @@ import {
   repositoryHooksOptedIn,
   skipsPushHooks,
 } from "./push-verify-skipped.js";
-import { memorySessionLookup } from "./memory-session-agent.js";
-import { memorySelectionMeter } from "./terminal-memory-meter.js";
 import type { SessionAgent } from "./session-agent.js";
-import { workChangeBeforeTool } from "./terminal-work-change.js";
-import { answerWithHeavyCheck, heavyCheckHookRewrite } from "./heavy-check-hook.js";
-import { settingsText } from "./hosted-terminal-hooks.js";
-import {
-  answerLimit,
-  contextResets,
-  knowledgeObservable,
-  knowledgeReading,
-  repositoryWideAnswerCharacters,
-} from "./terminal-knowledge-reading.js";
+import { workChangeBeforeTool, type WorkChangeLines } from "./terminal-work-change.js";
+import { answerWithHeavyCheck, contextRoom, heavyCheckHookRewrite } from "./heavy-check-hook.js";
+import { knowledgeReading } from "./terminal-knowledge-reading.js";
+import { outgrownCommandLines } from "./terminal-outgrown-command.js";
 
 import { endedWithEveryReplyRules, everyReplyEndingAt } from "./terminal-every-reply-rules.js";
-
-/**
- * Whether part handlers carry the rules that apply to every action at this start, from the
- * settings files the provider merges into the session. A resume keeps what the session held, and
- * a provider without a reading has no part handlers.
- */
-async function partHandlersCarry(
-  provider: TerminalIntegrationProvider,
-  executionRoot: string,
-  source: KnowledgeSessionStartSource,
-): Promise<boolean> {
-  if (knowledgeReading(provider) === null || source === "resume") return false;
-  const files = providerHookSettingsFiles(provider, executionRoot);
-  const settings = (await Promise.all(files.map(settingsText))).filter(
-    (text): text is string => text !== null,
-  );
-  return installedRuleParts(provider, settings, source) > 0;
-}
+import { startRuleLineCheck } from "./rule-line-check.js";
+import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
+import { startWrittenCheck } from "./written-check.js";
 
 /** How long a knowledge hook may take before it answers with nothing. */
 export const KNOWLEDGE_HOOK_BUDGET_MS = 3000;
@@ -86,6 +51,8 @@ export async function answerKnowledgeHook(
   now: Date = new Date(),
   environment: NodeJS.ProcessEnv = process.env,
   budgetMs: number = KNOWLEDGE_HOOK_BUDGET_MS,
+  /** Opens the provider calls of a served call's line check (ADR-0854); absent, none is made. */
+  openAsk?: OpenTurnJudgmentAsk,
 ): Promise<void> {
   const { answer, shown } = await knowledgeHookAnswer(
     input,
@@ -96,16 +63,43 @@ export async function answerKnowledgeHook(
     budgetMs,
   );
   if (io.answer === undefined) io.stdout(answer);
-  else io.answer(answer);
+  else {
+    io.answer(answer);
+    // ADR-0854: a served call's line check starts once the call is answered; the hook never waits
+    // for its judgment, which the context server keeps parked. The check of what the checkout's new
+    // commits wrote starts the same way (ADR-0968).
+    if (openAsk !== undefined) checksAfterAnswer(input, provider, io.cwd, openAsk);
+  }
   await shown();
 }
 
 /**
+ * Starts the line check of the session's new words, and the check of the checkout's new commits, when
+ * the call is the session agent's own.
+ */
+function checksAfterAnswer(
+  input: ParsedPreToolUseInput,
+  provider: TerminalIntegrationProvider,
+  cwd: string,
+  openAsk: OpenTurnJudgmentAsk,
+): void {
+  const reading = knowledgeReading(provider);
+  const { transcriptPath, subagentId, providerSessionId } = input;
+  if (subagentId !== undefined) return;
+  const roots = resolveTerminalRoots(input.workingDirectory ?? cwd);
+  void startWrittenCheck(roots, { provider, providerSessionId }, openAsk);
+  if (reading?.turnMessages === undefined || transcriptPath === undefined) return;
+  void startRuleLineCheck(
+    roots,
+    { provider, providerSessionId, transcriptPath, reading },
+    { openAsk, now: () => new Date(), clock: () => performance.now() },
+  );
+}
+
+/**
  * What the provider's reading tells of one tool call: its actions, or none and `classified`
- * false when the reading fails; for owner-rule denials (ADR-0743), every path it reaches, null
- * when that reading fails, and the code it runs that the reading cannot read and that names
- * GitHub. A failed read of that code leaves the call unclassified for the denials alone
- * (`readForDenials`), so a GitHub denial refuses it rather than let it pass unchecked.
+ * false when the reading fails; for owner-rule denials (ADR-0743, ADR-0808), every path its
+ * structured fields name, null when that reading fails.
  */
 function readToolCall(
   reading: KnowledgeDeliveryReading,
@@ -116,18 +110,10 @@ function readToolCall(
   calls: TerminalKnowledgeCall[];
   classified: boolean;
   namedPaths: readonly string[] | null;
-  githubUnread: string | null;
-  readForDenials: boolean;
 } {
   // The after-the-fact audit of denied effects reads each call that ran the same way (ADR-0761).
   const read = readCallForDenials(reading, input.toolName, input.toolInput, workingDirectory, home);
-  return {
-    calls: read.calls,
-    classified: read.classified,
-    namedPaths: read.facts.namedPaths,
-    githubUnread: read.facts.githubUnread,
-    readForDenials: read.facts.actions !== null,
-  };
+  return { calls: read.calls, classified: read.classified, namedPaths: read.facts.namedPaths };
 }
 
 async function knowledgeHookAnswer(
@@ -140,9 +126,10 @@ async function knowledgeHookAnswer(
 ): Promise<{ answer: string; shown(): Promise<void> }> {
   const only = (text: string) => ({ answer: text, shown: async () => undefined });
   const reading = knowledgeReading(provider);
-  if (reading === null) return only("{}\n");
+  if (reading === null) return only(HOOK_NO_ANSWER);
   const workingDirectory = input.workingDirectory ?? cwd;
-  // ADR-0728: the rules for every reply end this answer, a refusal included; read beside the rest.
+  // ADR-0728: the rules for every reply end this answer, a refusal included, by title (ADR-0822);
+  // read beside the rest.
   const ending = everyReplyEndingAt(workingDirectory, "pre_tool", now);
   const deny = async (reason: string) =>
     only(reading.denyAnswer(endedWithEveryReplyRules(reason, await ending)));
@@ -150,12 +137,7 @@ async function knowledgeHookAnswer(
   const rewrite = heavyCheckHookRewrite(reading, input, environment);
   // Classified before the deadline starts, so a check that cannot finish knows what it let run.
   const home = environment.HOME ?? homedir();
-  const { calls, classified, namedPaths, githubUnread, readForDenials } = readToolCall(
-    reading,
-    input,
-    workingDirectory,
-    home,
-  );
+  const { calls, classified, namedPaths } = readToolCall(reading, input, workingDirectory, home);
   // ADR-0704: in a checkout that runs its repository's pre-push check, a push without Git's hooks
   // is refused before anything else, whatever the session's rules say, since nothing would check it.
   if (skipsPushHooks(calls) && (await repositoryHooksOptedIn(workingDirectory)))
@@ -168,71 +150,26 @@ async function knowledgeHookAnswer(
         now,
       }),
     );
-  let answering = true;
-  let session: { evidenceRoot: string; agent: SessionAgent | null } | null = null;
-  const deadline = performance.now() + budgetMs;
-  const answer = await withinTerminalDeadline(deadline, "knowledge_delivery", async () => {
-    const { evidenceRoot, executionRoot } = await resolveTerminalRoots(workingDirectory);
-    // ADR-0693: the session's agent from its launch record; a served hook's environment is the
-    // context server's. Records that do not read deliver no agent's rules or memory, and say so;
-    // the gate then holds nothing and records each action of the call as unchecked.
-    const lookup = await memorySessionLookup({
-      root: evidenceRoot,
-      provider,
-      providerSessionId: input.providerSessionId,
-      occasion: "delivery",
-      occurredAt: now.toISOString(),
-      environment,
-    });
-    session = { evidenceRoot, agent: lookup.status === "agent" ? lookup.agent : null };
-    return deliverTerminalKnowledge({
-      evidenceRoot,
-      executionRoot,
-      provider,
-      providerSessionId: input.providerSessionId,
-      calls: calls.length === 0 ? [{ kind: "read", paths: [] }] : calls,
-      characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
-      // ADR-0728: the endings' room comes out of the answer first, so they are never what a
-      // provider's limit cuts.
-      repositoryWideCharacterLimit: repositoryWideAnswerCharacters(
-        reading.contextCharacterLimit - ((await ending)?.length ?? 0),
-      ),
-      answerCharacterLimit: reading.contextCharacterLimit,
-      occasion: input.toolUseId ?? now.toISOString(),
-      agentId: lookup.status === "agent" ? lookup.agent.agentId : null,
-      // ADR-0726: a tool hook chooses memory alone in its process, so its clocks time only that.
-      memoryMeter: memorySelectionMeter(),
-      now,
-      ...(input.transcriptPath === undefined || reading.modelContexts === undefined
-        ? {}
-        : { transcriptPath: input.transcriptPath }),
-      session: (current) =>
-        current.preToolHookObservedAt === null
-          ? { ...current, preToolHookObservedAt: now.toISOString() }
-          : current,
-      enforcement: {
-        agent: lookup,
-        versionVerification: LOCAL_KNOWLEDGE_VERSION_VERIFICATION,
-        answering: () => answering,
-        call: { namedPaths, classified: readForDenials, githubUnread, home },
-      },
-      environment,
-    });
-  }).catch(() => null);
-  answering = false;
-  // The call runs unchecked: each consequential action in it is recorded as `failed_open`, and
-  // each write is counted in the turn's rule check (pli_c15a8772).
-  if (answer === null) {
-    await recordUncheckedActions(workingDirectory, calls, now);
-    await countUncheckedWrites({
-      workingDirectory,
-      provider,
-      providerSessionId: input.providerSessionId,
-      calls,
-      now,
-    });
-  }
+  const { answer, session } = await checkedKnowledgeAnswer({
+    input,
+    provider,
+    workingDirectory,
+    environment,
+    now,
+    budgetMs,
+    reading,
+    ending,
+    call: { calls, classified, namedPaths, home },
+  });
   if (answer?.decision === "deny") return deny(answer.text);
+  // Before the call runs, so whatever it changes in another checkout comes after its note.
+  await noteReachedCheckouts({
+    provider,
+    providerSessionId: input.providerSessionId,
+    workingDirectory,
+    calls: classified ? calls : "unclassified",
+    now,
+  });
   // ADR-0687: a call the acknowledgement gate let run is offered the proposals it touches, after
   // that gate, so a refused call is never offered one.
   const proposals = await proposalContextBeforeTool({
@@ -242,135 +179,79 @@ async function knowledgeHookAnswer(
     calls: classified ? calls : "unclassified",
     now,
   });
-  const work = await workChangeWithin(session, provider, input.providerSessionId);
-  const freshness = await freshnessContextBeforeCommit({ workingDirectory, calls, now });
-  const context = [
-    answer?.decision === "context" ? answer.text : null,
+  const [freshness, decisions] = await Promise.all([
+    freshnessContextBeforeCommit({ workingDirectory, calls, now }),
+    decisionContextBeforeAction({ workingDirectory, calls, now }),
+  ]);
+  const present = (texts: readonly (string | null | undefined)[]) =>
+    texts.filter((text): text is string => typeof text === "string" && text !== "");
+  const knowledge = answer?.decision === "context" ? answer.text : null;
+  const endingText = (await ending)?.text ?? null;
+  // pli_88758379: these lines take only the room the provider's limit leaves, so what they tell is
+  // never something the provider cut to a preview.
+  const roomBeside = (outgrown: string | null) =>
+    contextRoom(
+      reading.contextCharacterLimit,
+      rewrite,
+      present([knowledge, outgrown, proposals.text, freshness, decisions]),
+      endingText,
+    );
+  const outgrown = await outgrownCommandLines(
+    { ...input, provider },
+    environment,
+    roomBeside(null),
+  );
+  const room = roomBeside(outgrown?.text ?? null);
+  const work = await workChangeWithin(session, provider, input, now, room);
+  const context = present([
+    knowledge,
+    outgrown?.text,
     proposals.text,
-    work,
+    work?.text,
     freshness,
-  ].filter((text): text is string => text !== null && text !== "");
-  const answerText = answerWithHeavyCheck(reading, input.toolInput, rewrite, context, await ending);
+    decisions,
+  ]);
+  const answerText = answerWithHeavyCheck(reading, input.toolInput, rewrite, context, endingText);
   return context.length === 0
     ? only(answerText)
-    : { answer: answerText, shown: () => proposals.shown() };
+    : {
+        answer: answerText,
+        shown: async () => {
+          await outgrown?.shown();
+          await proposals.shown();
+          await work?.shown();
+        },
+      };
 }
 
 /** ADR-0700: the line that tells the session's agent its work changed, within its own budget. */
 function workChangeWithin(
   session: { evidenceRoot: string; agent: SessionAgent | null } | null,
   provider: TerminalIntegrationProvider,
-  providerSessionId: string,
-): Promise<string | null> {
+  {
+    providerSessionId,
+    subagentId,
+  }: Pick<ParsedPreToolUseInput, "providerSessionId" | "subagentId">,
+  now: Date,
+  room: number,
+): Promise<WorkChangeLines | null> {
   if (session === null) return Promise.resolve(null);
   // The read stops at the budget too, so it leaves nothing running for the server to wait on.
   const deadlineMs = performance.now() + WORK_CHANGE_BUDGET_MS;
-  return withinTerminalDeadline(deadlineMs, "work_change", () =>
-    workChangeBeforeTool({ ...session!, provider, providerSessionId, deadlineMs }),
-  ).catch(() => null);
-}
-
-/**
- * A session start's knowledge: the version and the rules that apply to every action that no part
- * handler of this start carries (ADR-0719), with the count of rules later reads and actions bring.
- * A source after which the model no longer holds earlier deliveries empties the session's
- * delivered set first; a provider without a reading declares no source, so every start empties it.
- */
-export async function sessionStartKnowledge(input: {
-  evidenceRoot: string;
-  executionRoot: string;
-  provider: TerminalIntegrationProvider;
-  session: ParsedSessionStartInput;
-  agentId: string | null;
-  conversationId?: string | null;
-  deadline: number;
-  now: Date;
-}): Promise<string | null> {
-  let answering = true;
-  const { deadline } = input;
-  const answer = await withinTerminalDeadline(deadline, "session_start_knowledge", async () => {
-    const carry = await partHandlersCarry(
-      input.provider,
-      input.executionRoot,
-      input.session.source,
-    ).catch(() => false);
-    return deliverTerminalKnowledge({
-      evidenceRoot: input.evidenceRoot,
-      executionRoot: input.executionRoot,
-      provider: input.provider,
-      providerSessionId: input.session.providerSessionId,
-      calls: [{ kind: "session_start" }],
-      characterLimit: KNOWLEDGE_SESSION_START_CHARACTERS,
-      partHandlersCarry: carry,
-      answerCharacterLimit: answerLimit(input.provider),
-      occasion: `session_start:${input.now.toISOString()}`,
-      agentId: input.agentId,
-      conversationId: input.conversationId ?? null,
-      now: input.now,
-      // Only a provider whose reading can settle an observation queues one.
-      ...(input.session.transcriptPath === undefined || !knowledgeObservable(input.provider)
-        ? {}
-        : { transcriptPath: input.session.transcriptPath }),
-      session: (current) =>
-        contextResets(input.provider, input.session.source)
-          ? { ...current, ...EMPTY_KNOWLEDGE_DELIVERY_SESSION }
-          : current,
-      answering: () => answering,
+  return withinTerminalDeadline(deadlineMs, "work_change", async (answeredWithout) => {
+    const lines = await workChangeBeforeTool({
+      ...session!,
+      provider,
+      providerSessionId,
+      deadlineMs,
+      answeredWithout,
+      now,
+      room,
+      ...(subagentId === undefined ? {} : { subagentId }),
     });
+    if (!answeredWithout.aborted) return lines;
+    // pli_fe059a9c: the answer went out without these lines, so the calls they took go back.
+    await lines?.withheld();
+    return null;
   }).catch(() => null);
-  answering = false;
-  return answer === null || answer.decision === "none" ? null : answer.text;
-}
-
-/**
- * A prompt's knowledge, only for a session whose pre-tool hook has not run: no tool call will bring
- * its rules, so the prompt does, once each. A provider that cannot say when its context was
- * compacted starts each of its prompts from an empty delivered set.
- */
-export async function promptKnowledge(input: {
-  evidenceRoot: string;
-  executionRoot: string;
-  provider: TerminalIntegrationProvider;
-  providerSessionId: string;
-  agentId: string | null;
-  transcriptPath?: string;
-  deadline: number;
-  now: Date;
-}): Promise<string | null> {
-  let answering = true;
-  const answer = await withinTerminalDeadline(input.deadline, "prompt_knowledge", async () => {
-    const current = await readTerminalKnowledgeSession(
-      input.evidenceRoot,
-      input.provider,
-      input.providerSessionId,
-    );
-    if (current.preToolHookObservedAt !== null) {
-      const reset = contextResets(input.provider, "prompt");
-      await startPromptTurn({ ...input, current, reset });
-      return null;
-    }
-    return deliverTerminalKnowledge({
-      evidenceRoot: input.evidenceRoot,
-      executionRoot: input.executionRoot,
-      provider: input.provider,
-      providerSessionId: input.providerSessionId,
-      calls: [{ kind: "prompt" }],
-      characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
-      repositoryWideCharacterLimit: repositoryWideAnswerCharacters(answerLimit(input.provider)),
-      answerCharacterLimit: answerLimit(input.provider),
-      occasion: `prompt:${input.now.toISOString()}`,
-      agentId: input.agentId,
-      now: input.now,
-      ...(input.transcriptPath === undefined || !knowledgeObservable(input.provider)
-        ? {}
-        : { transcriptPath: input.transcriptPath }),
-      session: (stored) =>
-        contextResets(input.provider, "prompt")
-          ? { ...stored, ...EMPTY_KNOWLEDGE_DELIVERY_SESSION }
-          : stored,
-      answering: () => answering,
-    });
-  }).catch(() => null);
-  answering = false;
-  return answer === null || answer.decision === "none" ? null : answer.text;
 }

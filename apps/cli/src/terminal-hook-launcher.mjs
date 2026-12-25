@@ -10,30 +10,27 @@ import { Readable } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 // See ADR-0539. Raise the version on any behavior change.
-const launcherVersion = 10;
+const launcherVersion = 11;
 const fail = () => {
   throw new Error("integrity");
 };
 const hash = (bytes) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
+const windows = process.platform === "win32";
 const assetNames = [
   "native/cas-io-darwin.node",
   "native/cas-io.json",
   "native/file-sync-darwin.node",
   "native/file-sync.json",
 ];
-const store =
-  process.platform === "win32"
-    ? resolve(
-        process.env.LOCALAPPDATA || resolve(homedir(), "AppData/Local"),
-        "Lervo/terminal-hooks",
-      )
-    : resolve(homedir(), ".lervo/terminal-hooks");
+const store = windows
+  ? resolve(process.env.LOCALAPPDATA || resolve(homedir(), "AppData/Local"), "Lervo/terminal-hooks")
+  : resolve(homedir(), ".lervo/terminal-hooks");
 
 function privateOwner(stat) {
-  if (process.platform !== "win32" && (stat.uid !== process.getuid() || stat.mode & 0o022)) fail();
+  if (!windows && (stat.uid !== process.getuid() || stat.mode & 0o022)) fail();
 }
 async function trustedParents() {
-  if (process.platform === "win32") return;
+  if (windows) return;
   const home = await realpath(homedir());
   const parent = await realpath(resolve(store, ".."));
   const within = relative(home, parent);
@@ -335,6 +332,7 @@ async function served() {
       environmentNames.map((name) => [name, process.env[name] ?? null]),
     ),
     elapsed: performance.now(),
+    startedAt: performance.timeOrigin,
     input: input.toString("utf8"),
     launcher: await thisLauncher(),
     session: sessionEnvironment(),
@@ -438,18 +436,16 @@ async function cached() {
 }
 if (
   process.env.LERVO_TERMINAL_HOOK_DELEGATION === "0" ||
-  process.platform === "win32" ||
+  windows ||
   !(await delegated().catch(() => false))
 ) {
-  if (process.platform !== "win32" && process.env.LERVO_TERMINAL_CONTEXT_SOCKET !== "0") {
+  if (!windows && process.env.LERVO_TERMINAL_CONTEXT_SOCKET !== "0") {
     const answer = await served().catch(() => false);
     const base = answer === false && (await cached().catch(() => null));
     if (answer !== false || base) {
       decided = true;
       process.stderr.write(answer.stderr ?? "");
-      process.stdout.write(base || (answer.stdout ?? "{}\n"), () =>
-        process.exit(answer.exitCode ?? 0),
-      );
+      process.stdout.write(base || (answer.stdout ?? ""), () => process.exit(answer.exitCode ?? 0));
       await new Promise(() => undefined);
     }
   }

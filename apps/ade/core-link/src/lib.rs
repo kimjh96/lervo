@@ -10,10 +10,12 @@
 mod advertised;
 mod calls;
 mod changes;
+mod command_outgrew;
 mod decoder;
 mod events;
 mod exit;
 mod failures;
+mod launches;
 mod link;
 mod lists;
 mod names;
@@ -22,6 +24,7 @@ mod program;
 mod queued;
 mod reviving;
 mod session_exit;
+mod session_report;
 mod sinks;
 mod transcript;
 mod turns;
@@ -32,8 +35,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lervo_session_core::ports::{
-    CallSink, ChangeSink, CommandOutcome, ConversationMode, Core, CoreErrors, CoreReport,
-    CoreReports, Failure, FailureCode, Launch, RUNNING_SESSIONS, RunningTurns, StopHeard,
+    CallSink, CarriedDecoder, ChangeSink, CommandOutcome, CommandOutgrew, ConversationMode, Core,
+    CoreErrors, CoreReport, CoreReports, Failure, FailureCode, Launch, RunningTurns, StopHeard,
     TranscriptPage, TurnReport,
 };
 use lervo_session_core::signals::BackgroundCounts;
@@ -47,7 +50,7 @@ pub use link::LinkError;
 use link::{Followed, Link, Route};
 use names::{
     BASE_COMMANDS, DECODER_DELIVERIES, DECODER_IMAGES, DECODER_INTERRUPT, DECODER_QUESTIONS,
-    DECODER_SESSION, ROOM_RUNNING, SESSION_ACTIVITY, SESSION_BACKGROUND,
+    DECODER_SESSION, SESSION_ACTIVITY, SESSION_BACKGROUND,
 };
 use reviving::Reviving;
 use sinks::Sinks;
@@ -131,12 +134,6 @@ impl CoreLink {
             return Err(LinkError::Unavailable);
         };
         self.link.request(request, deadline, route, refresh).await
-    }
-
-    async fn launch(&self, request: Value) -> Result<CommandOutcome, Failure> {
-        self.launch_current(request, false)
-            .await
-            .map(|(outcome, _)| outcome)
     }
 
     /// Sends `request` to the current resident process, started first when none runs, and
@@ -228,19 +225,22 @@ impl Core for CoreLink {
         )
     }
 
+    fn carried_decoder(&self, carried: CarriedDecoder) -> Option<LinkDecoder> {
+        let number = self.next_decoder.fetch_add(1, Ordering::Relaxed);
+        Some(LinkDecoder::carried(
+            self.clone(),
+            format!("dec_{number}"),
+            carried,
+        ))
+    }
+
     async fn open(
         &self,
         workspace_id: &str,
         mode: Option<ConversationMode>,
+        claimed: Vec<String>,
     ) -> Result<Launch, Failure> {
-        let mut request = json!({"kind": "core.open", "workspaceId": workspace_id});
-        if let (Some(mode), Value::Object(object)) = (mode, &mut request) {
-            object.insert("mode".to_owned(), Value::from(mode.code()));
-        }
-        let outcome = self.launch(request).await?;
-        outcome
-            .launch
-            .ok_or_else(|| Failure::new(FailureCode::ApplicationFailed))
+        self.open_workspace(workspace_id, mode, claimed).await
     }
 
     /// Sends a base command to any resident process and any other command only to the process
@@ -262,8 +262,8 @@ impl Core for CoreLink {
             self.learn_current(COMMAND_DEADLINE, Ask::Again).await?;
         }
         let mut arguments = arguments;
-        if command == "room.join" && self.advertiser_of(ROOM_RUNNING).is_none() {
-            arguments.remove(RUNNING_SESSIONS);
+        if command == "room.join" {
+            self.joining(&mut arguments);
         }
         if command == "workspace.start" && self.advertiser_of(DECODER_QUESTIONS).is_some() {
             // This session host shows the agents' questions with choices (Lervo ADE sessions,
@@ -338,6 +338,10 @@ impl Core for CoreLink {
         self.start_again();
     }
 
+    fn processes(&self) -> Vec<u32> {
+        self.link.processes()
+    }
+
     async fn report_turn(&self, report: &TurnReport) -> bool {
         self.send_turn_report(report).await
     }
@@ -375,12 +379,19 @@ impl Core for CoreLink {
             .await;
     }
 
+    async fn command_outgrew(&self, outgrew: &CommandOutgrew) {
+        self.report_command_outgrew(outgrew).await;
+    }
+
     async fn transcript(
         &self,
         workspace_id: &str,
+        session_id: Option<&str>,
+        after: Option<&str>,
         offset: u64,
         limit: u64,
     ) -> Result<TranscriptPage, Failure> {
-        self.read_transcript(workspace_id, offset, limit).await
+        self.read_transcript(workspace_id, session_id, after, offset, limit)
+            .await
     }
 }

@@ -117,6 +117,39 @@ it("accepts detected and admitted provider versions while rejecting paths and pr
   ).toBe(false);
 });
 
+it("accepts a named skip reason only on a candidate that was not admitted (pli_91e2319f)", () => {
+  const skipped = {
+    provider: "codex" as const,
+    version: "0.166.0",
+    executableHash: `sha256:${"a".repeat(64)}`,
+    admitted: false,
+    reason: "probe_budget_spent",
+    exposedTools: [],
+  };
+  const providerAdmission = (providers: (typeof skipped)[]) => ({
+    observedAt: "2026-10-31T00:00:00Z",
+    detectionFailure: null,
+    waiting: true,
+    selected: null,
+    providers,
+  });
+  expect(
+    isKnowledgeConvergenceHostRecord(
+      hostRecord({ providerAdmission: providerAdmission([skipped]) }),
+    ),
+  ).toBe(true);
+  expect(
+    isKnowledgeConvergenceHostRecord(
+      hostRecord({ providerAdmission: providerAdmission([{ ...skipped, admitted: true }]) }),
+    ),
+  ).toBe(false);
+  expect(
+    isKnowledgeConvergenceHostRecord(
+      hostRecord({ providerAdmission: providerAdmission([{ ...skipped, reason: "skipped" }]) }),
+    ),
+  ).toBe(false);
+});
+
 describe("the transported model selection (ADR-0612 M3)", () => {
   const modelSelection = {
     schemaVersion: 1 as const,

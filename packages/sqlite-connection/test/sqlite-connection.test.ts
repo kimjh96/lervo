@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { chmodSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
@@ -8,6 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   isSqliteLockContention,
+  isSqliteUnusableFile,
   openSqliteDatabase,
   SQLITE_BUSY_TIMEOUT_MS,
 } from "../src/index.js";
@@ -80,6 +82,32 @@ describe("SQLite connection opening", () => {
     expect(isSqliteLockContention(missing)).toBe(false);
     expect(isSqliteLockContention(new Error("database is locked"))).toBe(false);
     database.close();
+  });
+
+  it("tells a file that holds no database from one it cannot open or a held lock", async () => {
+    const path = await walDatabase();
+    const { released } = await holdExclusively(path, 300);
+    const database = openSqliteDatabase(path, { busyTimeoutMs: 0 });
+    const locked = thrown(() => database.exec("PRAGMA journal_mode = WAL;"));
+    expect(isSqliteUnusableFile(locked)).toBe(false);
+    await released;
+    database.close();
+
+    const text = resolve(path, "..", "text.sqlite");
+    writeFileSync(text, "not a database, but long enough to look like a header.");
+    const notDatabase = thrown(() =>
+      openSqliteDatabase(text, { busyTimeoutMs: 0 }).exec("SELECT 1 FROM sqlite_master"),
+    );
+    expect(notDatabase).toMatchObject({ message: expect.stringMatching(/not a database/u) });
+    expect(isSqliteUnusableFile(notDatabase)).toBe(true);
+
+    const closed = resolve(path, "..", "closed.sqlite");
+    writeFileSync(closed, "");
+    chmodSync(closed, 0o000);
+    const unopened = thrown(() => openSqliteDatabase(closed, { busyTimeoutMs: 0 }));
+    expect(unopened).toMatchObject({ message: expect.stringMatching(/unable to open/u) });
+    expect(isSqliteUnusableFile(unopened)).toBe(false);
+    expect(isSqliteUnusableFile(new Error("file is not a database"))).toBe(false);
   });
 
   it("applies connection options and rejects an invalid wait", async () => {

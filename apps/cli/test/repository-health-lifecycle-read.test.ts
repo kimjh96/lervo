@@ -11,10 +11,10 @@ vi.mock("../src/terminal-knowledge-lifecycle-cache.js", async (original) => {
   const actual = await original<typeof import("../src/terminal-knowledge-lifecycle-cache.js")>();
   return {
     ...actual,
-    readTerminalKnowledgeLifecycleCacheEntry: vi.fn(
-      (input: Parameters<typeof actual.readTerminalKnowledgeLifecycleCacheEntry>[0]) => {
+    readRecordedKnowledgeLifecycle: vi.fn(
+      (input: Parameters<typeof actual.readRecordedKnowledgeLifecycle>[0]) => {
         reads.count += 1;
-        return actual.readTerminalKnowledgeLifecycleCacheEntry(input);
+        return actual.readRecordedKnowledgeLifecycle(input);
       },
     ),
   };

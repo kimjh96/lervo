@@ -31,6 +31,7 @@ import {
   findPathShadow,
   type HostUpgradeDependencies,
 } from "../src/host-upgrade.js";
+import { formatHostUpgradeResult } from "../src/host-upgrade-format.js";
 import { hostUpgradeLayout } from "../src/host-upgrade-layout.js";
 import {
   extractingInstaller,
@@ -62,6 +63,7 @@ function dependencies(
     layout: hostUpgradeLayout({ homeDirectory: home, platform: "linux" }),
     installer: extractingInstaller,
     probes: installedCliProbes,
+    keepLedgerFolds: async () => ({ status: "ran", repositories: [] }),
     now: () => new Date("2026-11-16T00:00:00.000Z"),
     newActivationId: () => `hact_${String((counter += 1)).padStart(24, "0")}`,
     readCliPointer: async () => null,
@@ -154,6 +156,41 @@ describe("applyReleaseUpgrade", () => {
     const again = await applyReleaseUpgrade(source, "v9.9.9", deps);
     expect(again).toMatchObject({ status: "current", reusedInstall: true });
     expect(await readActivationJournal(deps.layout)).toHaveLength(1);
+  });
+
+  it("keeps the ledger folds with the new release before its links switch, once (ADR-0950)", async () => {
+    // The core restarted on a new release with no kept fold and folded each history itself while
+    // turn ends waited up to 11.6 s behind it (pli_8dca1c5b).
+    const home = await temporaryHome();
+    const seen: { packageRoot: string; link: string | null }[] = [];
+    const report = {
+      status: "ran" as const,
+      repositories: [
+        { repositoryRoot: "/one", fold: "kept" as const },
+        { repositoryRoot: "/two", fold: "skipped" as const, reason: "work_ledger_fold_time_limit" },
+      ],
+    };
+    const deps = dependencies(home, {
+      keepLedgerFolds: async (packageRoot) => {
+        const links = await readHostLinks(
+          hostUpgradeLayout({ homeDirectory: home, platform: "linux" }),
+        );
+        seen.push({ packageRoot, link: links.get("lervo") ?? null });
+        return report;
+      },
+    });
+    const source = fakeReleaseSource([releaseFixture()]);
+    const result = await applyReleaseUpgrade(source, "v9.9.9", deps);
+    // A fold that was not kept is reported and does not stop the release.
+    expect(result).toMatchObject({ status: "activated", ledgerFolds: report });
+    expect(formatHostUpgradeResult(result)).toContain(
+      "work ledger fold of /two: not kept (work_ledger_fold_time_limit)\n",
+    );
+    const active = await readlink(resolve(deps.layout.binDirectory, "lervo"));
+    expect(seen).toEqual([{ packageRoot: resolve(active, "../.."), link: null }]);
+
+    expect(await applyReleaseUpgrade(source, "v9.9.9", deps)).toMatchObject({ status: "current" });
+    expect(seen).toHaveLength(1);
   });
 
   it("restores the previous links when the new executable fails its health check", async () => {
@@ -600,6 +637,7 @@ describe("lervo host upgrade", () => {
       newActivationId: () => `hact_${"a".repeat(24)}`,
       inspectInstallConsumers: async () => ({ processes: [], serviceInstalls: [] }),
       readProcessTable: async () => "",
+      keepLedgerFolds: dependencies(home).keepLedgerFolds,
     };
     const base = ["upgrade", "--from-release", "v9.9.9", "--repository", "owner/lervo"];
     expect(await runHostCommand([...base, "--json"], io, overrides)).toBe(0);

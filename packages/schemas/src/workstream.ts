@@ -33,10 +33,24 @@ export const workstreamSnapshotSchema = {
       items: { type: "string", minLength: 1, maxLength: 1024 },
       maxItems: 16,
     },
+    /**
+     * Retired by ADR-0866: present only on snapshots written before it, kept so their history
+     * still validates. Lervo never writes or reads it; work records and documents hold facts.
+     */
     notes: {
       type: "array",
       items: { type: "string", minLength: 1, maxLength: 2048 },
       maxItems: 32,
+    },
+    /** The standing supervision request a successor goal answers (ADR-0866). */
+    standingSuccessor: {
+      type: "object",
+      properties: {
+        successorIndex: { type: "integer", minimum: 1 },
+        requestContentHash: sha256Schema,
+      },
+      required: ["successorIndex", "requestContentHash"],
+      additionalProperties: false,
     },
     references: {
       type: "array",
@@ -162,7 +176,7 @@ export const workstreamSnapshotSchema = {
       required: ["commit", "observedAt"],
       additionalProperties: false,
     },
-    /** Cumulative count of oldest notes dropped by rolling note retention. */
+    /** Retired with `notes` by ADR-0866: present only on snapshots written before it. */
     droppedNoteCount: { type: "integer", minimum: 0 },
   },
   required: [
@@ -174,7 +188,6 @@ export const workstreamSnapshotSchema = {
     "objective",
     "nextActions",
     "blockers",
-    "notes",
     "references",
     "origin",
     "updatedAt",

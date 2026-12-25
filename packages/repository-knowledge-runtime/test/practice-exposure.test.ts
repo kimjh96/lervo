@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sha256 } from "@lervo/repository-knowledge";
 import type { EventEnvelope } from "@lervo/schemas";
+import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { assessPracticeUsage } from "../src/practice-usage.js";
 import { observePracticeExposure } from "../src/practice-exposure.js";
 import { projectPracticeVersionUsage } from "../src/practice-usage-projection.js";
@@ -87,6 +88,8 @@ describe("load-based exposure through unused-skill review", () => {
   it("reaches thirty-day, twenty-turn re-evaluation from target presence and a later observed turn without invocation", async () => {
     const root = await mkdtemp(resolve(tmpdir(), "practice-exposure-"));
     roots.push(root);
+    // The usage review reads where the project's knowledge is held.
+    await applyInitPlan(await createInitPlan({ root, projectId: "prj_practice_fixture" }));
     const base = practiceContext(root);
     let at = new Date("2026-09-01T00:00:00Z");
     let events: EventEnvelope[] = [];

@@ -25,6 +25,10 @@ import {
   knowledgeStorePayloadAllowlists,
   knowledgeStorePayloadSchemas,
 } from "./knowledge-store-payload.js";
+import {
+  knowledgeQueryPayloadAllowlists,
+  knowledgeQueryPayloadSchemas,
+} from "./knowledge-query-payload.js";
 import { practicePayloadAllowlists, practicePayloadSchemas } from "./practice-payload.js";
 import {
   contextQualityPayloadAllowlists,
@@ -75,6 +79,7 @@ export const eventPayloadAllowlists = {
   ...agentCommitmentPayloadAllowlists,
   ...coordinationPayloadAllowlists,
   ...knowledgeStorePayloadAllowlists,
+  ...knowledgeQueryPayloadAllowlists,
   "managed.execution.reserved": ["executionKey", "requestHash"],
   "role.input.bound": roleInputPayloadFields,
   ...supervisionPayloadAllowlists,
@@ -1092,6 +1097,7 @@ export const eventPayloadAllowlists = {
     "leaseGeneration",
     "writerSessionId",
     "appliedInstructions",
+    "convergenceStopShown",
   ],
   "terminal.turn.declared": [
     "declarationId",
@@ -1145,6 +1151,8 @@ export const eventPayloadAllowlists = {
     "ending",
     "repositoryObservation",
     "repositoryUnobservedReason",
+    "loaded",
+    "knowledgeLink",
   ],
   "workstream.snapshot.recorded": [
     "workstreamId",
@@ -1528,6 +1536,7 @@ const eventPayloadSchemas: Partial<Record<EventType, SchemaName>> = {
   ...agentCommitmentPayloadSchemas,
   ...coordinationPayloadSchemas,
   ...knowledgeStorePayloadSchemas,
+  ...knowledgeQueryPayloadSchemas,
   "workstream.snapshot.recorded": "workstreamSnapshotRecordedEventPayload",
   "work.causality.recorded": "workCausalityRecordedEventPayload",
   "resource.usage.recorded": "resourceUsageRecordedEventPayload",

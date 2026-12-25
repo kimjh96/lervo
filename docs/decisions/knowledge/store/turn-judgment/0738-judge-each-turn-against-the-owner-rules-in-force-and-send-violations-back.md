@@ -2,8 +2,9 @@
 
 Status: `accepted`
 Decision date: 2026-12-06
-Amended by: ADR-0744, ADR-0745, ADR-0747, ADR-0753, ADR-0757, ADR-0764, ADR-0770
+Amended by: ADR-0744, ADR-0745, ADR-0747, ADR-0753, ADR-0757, ADR-0764, ADR-0770, ADR-0808, [ADR-0877](0877-judge-the-work-records-a-turn-wrote-as-words-of-the-turn.md)
 Amends: [ADR-0728](../0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md) (what follows delivery), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md) (hooks read the turn's own messages)
+Amended by: [ADR-0743](../0743-give-every-owner-rule-an-enforcement-point.md), [ADR-0784](0784-give-a-served-stop-the-launchers-answer-wait-for-its-turn-judgment.md), [ADR-0796](0796-judge-only-the-stops-own-turn-and-leave-earlier-turns-to-the-resident.md), [ADR-0845](0845-answer-a-served-stop-once-no-earlier-turn-is-left-to-hold.md), [ADR-0850](0850-answer-a-served-second-stop-before-its-after-hold-judgment.md), [ADR-0907](0907-give-a-judgment-whose-answer-is-out-its-own-time.md), [ADR-0924](0924-show-how-often-a-confirmed-violation-is-wrong-beside-its-count.md), [ADR-0945](0945-count-what-both-paths-sent-back-and-what-followed.md), [ADR-0955](0955-ask-again-whether-a-rule-is-in-force-before-acting-on-its-break.md), [ADR-0968](0968-judge-what-a-commit-wrote-and-send-its-breaks-back.md)
 Related: [ADR-0731](../../../coordination/work-records/0731-name-the-record-behind-every-next-step-at-turn-end.md), [ADR-0675](../../maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md), [ADR-0608](../../semantics/0608-build-every-provider-output-schema-through-one-checked-helper.md)
 
 ## Context
@@ -23,7 +24,7 @@ The figures come from runs on the Mac on 2026-12-06.
 - **Volume.** Between 05:00 and 09:00 UTC, 35 sessions ended 421 turns, 105 an hour. The agent's own text per turn had a median of 963 characters, a 90th percentile of 2,021, and a maximum of 4,767.
 - **One judgment.** A call with no tools, using `haiku`, read one session's progress lines and the language rule. It answered in 4.3 to 6.0 seconds, with about 4,800 input tokens. For 7 of 8 sessions it named exactly the English lines. For one session it also named two Korean lines that held a version name and `pre-push`.
 - **One check.** A second, independent call judged each named line alone. It kept the English line and cleared both Korean ones, in 4.3 seconds each.
-- **The share.** While turns run, [ADR-0675](../../maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md) admits background calls at most four times an hour. A judgment per turn cannot be background work.
+- **The share.** While turns run, ADR-0675 admits background calls at most four times an hour. A judgment per turn cannot be background work.
 
 ## Decision
 
@@ -33,12 +34,12 @@ At a turn's first `Stop`, Lervo judges what the turn said and did against the ow
 
 - **What is judged.** The turn's own words and actions.
   - Words: every text message the agent wrote in the turn, its progress lines and its last message.
-  - Actions: the tool calls as the adapter classifies them, which are the paths read and written and the consequential actions. File contents and tool output are never sent.
+  - Actions: each tool call as written (ADR-0808), never the content a file tool writes or tool output.
   - Open work: the agent's open work records at the turn's end, by ID, title, and state, as `lervo work list` shows them. Whether related work was left untouched shows only against them.
-  - Bounds: the rules and the agent's words are never cut. Each action is cut to 300 characters, and the actions together to 8,000; past that the judgment is told how many calls it does not see, and a rule whose answer needs them is `not_judgeable`. On 2026-12-06 a turn made a median of 3 tool calls and at most 300, and 90% of turns fit in 5,214 characters of actions.
+  - Bounds: the rules and the agent's words are never cut. Each action is cut to 300 characters, and the actions together to 8,000; the judgment is told which actions were cut and how many it lacks, and a rule needing what is missing is `not_judgeable`. On 2026-12-06 a turn made a median of 3 tool calls and at most 300, and 90% of turns fit in 5,214 characters of actions.
 - **Against which rules.** Each rule the turn selected:
   - every rule placed in `every_reply`;
-  - the rules that the turn's writes and actions selected, as `knowledge.turn.rules_checked` records them (#1238);
+  - the rules the turn's writes selected, and every narrower rule after a call that is not a file tool's (ADR-0808), as `knowledge.turn.rules_checked` records them (#1238);
   - every rule with no narrower scope that is not yet placed.
 - **Reading the turn.** The open-turn marker records where the turn's transcript began. The `Stop` hook reads the transcript from there, at most 1 MiB. The adapter turns those lines into messages through a new optional `turnMessages(transcriptLines)` on the knowledge reading, beside `modelContexts`. Core never parses a provider's transcript format (invariant 2). A provider without `turnMessages` is judged on its last message alone, and the judgment says so.
 
@@ -83,7 +84,7 @@ Orin's audit of 2026-12-06 (pli_3e825cd9) sorted the 23 rules in force by whethe
   - for each rule: its ID, its content hash, and its outcome;
   - for each confirmed violation: the quote, at most 300 characters, and the digests of both responses.
 - **No weight raise yet.** A turn judgment writes no `knowledge.rule.violation_observed` event, so it never raises a rule to `required`. Counted at the audit's rate, the language rule would pass three violations within the first hour of the release and send every session through the acknowledgement gate, on a judgment whose rate of wrong holds is not yet measured. The raise keeps its present sources: check results, review findings, and the owner restating a rule. Whether confirmed turn violations should count is a later decision, made on the record this decision keeps.
-- **The attention report.** It shows one `owner_rule_violated` item per agent and rule while the last day holds a confirmed violation. The item is `observed`, non-blocking, `actionOwner: agent`, and `requiresUserAction: false`. It carries the count, the first and newest times, and the newest quote.
+- **The attention report.** It shows one `owner_rule_violated` item per agent and rule while the last day holds a confirmed violation. The item is `observed`, non-blocking, `actionOwner: agent`, and `requiresUserAction: false`. It carries the count, the first and newest times, the newest quote, and what was sent back (ADR-0945).
 - **The audit view.** `lervo knowledge rules violations [--agent <id>] [--since <time>]` prints the judgments.
 
 ### A judgment that could not finish is said, then finished later

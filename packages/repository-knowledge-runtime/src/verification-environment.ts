@@ -4,6 +4,11 @@ import { tmpdir } from "node:os";
 import { delimiter, isAbsolute, join } from "node:path";
 
 import { type InProcessCheckSlotPorts, underHostCheckSlot } from "@lervo/node-work-admission";
+import {
+  ENCLOSING_KNOWLEDGE_TRANSACTION_VARIABLE,
+  formatEnclosingKnowledgeTransaction,
+  ownKnowledgeMaterializationTransaction,
+} from "@lervo/repository-knowledge";
 import { runVerificationSuite } from "@lervo/verification";
 
 import { toolEnvironment, type ToolEnvironmentDetection } from "./tool-environment.js";
@@ -67,6 +72,23 @@ function runningCliDirectory(cliEntry: string | undefined): Promise<string | nul
 }
 
 /**
+ * An effect is verified inside its own open transaction, so a suite command such as `lervo
+ * knowledge lint` must know it runs there. Without this it waited for the transaction, which waited
+ * for the suite, until the command timed out and the effect was rolled back.
+ */
+async function enclosingTransactionVariables(
+  repositoryRoot: string,
+): Promise<Record<string, string>> {
+  const transaction = await ownKnowledgeMaterializationTransaction({ repositoryRoot });
+  return transaction === null
+    ? {}
+    : {
+        [ENCLOSING_KNOWLEDGE_TRANSACTION_VARIABLE]:
+          formatEnclosingKnowledgeTransaction(transaction),
+      };
+}
+
+/**
  * The one way convergence runs a verification suite: always with the environment above, and while
  * this process holds one of the host's check slots (ADR-0793). Every convergence suite runs under
  * the resident's service manager, and a call that forgot the environment failed every canonical
@@ -99,7 +121,10 @@ export async function runConvergenceVerificationSuite(
     return await underHostCheckSlot(
       async () => {
         await stopWatching();
-        return runVerificationSuite(input, { environment });
+        return runVerificationSuite(input, {
+          environment,
+          runnerVariables: await enclosingTransactionVariables(input.repositoryRoot),
+        });
       },
       signal,
       slots,

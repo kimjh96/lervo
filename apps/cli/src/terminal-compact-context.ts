@@ -21,6 +21,7 @@ import {
   staleWorkstreamEntryCount,
 } from "./terminal-compact-format.js";
 import type { PreparedTerminalPromptContext } from "./terminal-prompt-context.js";
+import { terminalProviderSessionDigest } from "./terminal-event-coordinates.js";
 import { readRepositoryHealth } from "./repository-health-reader.js";
 import { formatLearnedNotice } from "./learned-notice-format.js";
 import { pendingTurnGovernance, readTurnGovernance } from "./turn-governance.js";
@@ -30,6 +31,7 @@ import {
   unshownLearnedNotice,
   type LearnedNoticeShown,
 } from "./learned-notice-state.js";
+import { preparedRepositoryCoordinates } from "./terminal-prepared-snapshot.js";
 import { measureTerminalRepositorySnapshot } from "./terminal-repository-snapshot.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import type { TerminalWorkspaceBinding } from "./terminal-workspace-lifecycle.js";
@@ -181,7 +183,7 @@ export async function prepareCompactTerminalPromptContext(
         acceptEarlierRevision: true,
       }),
       pendingLearnedNotice(input.root),
-      readTurnGovernance(input.root).then(pendingTurnGovernance, () => null),
+      sessionTurnGovernance(input),
     ]);
   const session = await sessionLines;
   const attention = createOperatingAttentionReport({
@@ -259,11 +261,7 @@ export async function prepareCompactTerminalPromptContext(
     recommendationCount: 0,
     documents: [],
     selectedPointers,
-    repositoryRevision: repositorySnapshot.revision,
-    repositoryFiles: repositorySnapshot.files,
-    ...(repositorySnapshot.commits === undefined
-      ? {}
-      : { repositoryCommits: repositorySnapshot.commits }),
+    ...preparedRepositoryCoordinates(repositorySnapshot),
     workstream,
     attention,
     ...(learned === null ? {} : { learnedNotice: learned }),
@@ -320,6 +318,20 @@ async function sessionTurnLines(
     repeats,
   ]);
   return { stillSuspect, repeats: repeatLines };
+}
+
+/** ADR-0552: this provider session's unshown check, or none for a context no session asked for. */
+function sessionTurnGovernance(
+  input: CompactTerminalPromptInput,
+): Promise<ReturnType<typeof pendingTurnGovernance>> {
+  const session = input.providerSessionId;
+  return session === undefined
+    ? Promise.resolve(null)
+    : readTurnGovernance(input.root).then(
+        (state) =>
+          pendingTurnGovernance(state, terminalProviderSessionDigest(input.provider, session)),
+        () => null,
+      );
 }
 
 /** ADR-0716: the session's freshness delta, or none for a context no session asked for. */

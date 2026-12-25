@@ -30,12 +30,48 @@ describe("ADR-0716 suspicion queue in freshness status", () => {
       status({
         resident: { status: "unchecked", reasonCode: "relation_web_stale", failedStep: "policy" },
         droppedSetCount: 88,
+        droppedOpenSuspicionCount: 4,
         uncheckedCount: 2,
+        lastUncheckedAt: "2026-12-05T01:00:00.000Z",
+        residentUncheckedCount: 1,
         droppedUncheckedCount: 3,
+        droppedResidentUncheckedCount: 1,
       }),
     );
     expect(text).toContain(
-      "suspicion queue: resident unchecked (relation_web_stale at policy) · unchecked changes 2 · unchecked changes dropped for capacity 3 · sets dropped for capacity 88",
+      "suspicion queue: resident unchecked (relation_web_stale at policy) · unchecked changes 2 · unchecked changes dropped 3 (1 of them ranges of the resident) · sets dropped 88 (4 open suspicions lost with them)",
+    );
+  });
+
+  it("says unknown, never 0, for what the store of unchecked changes did not tell", () => {
+    const queue = {
+      resident: { status: "checked" as const, suspicionSetIds: [] },
+      droppedSetCount: 0,
+      droppedOpenSuspicionCount: 0,
+      uncheckedCount: 0,
+      lastUncheckedAt: null,
+      residentUncheckedCount: 0,
+      droppedUncheckedCount: 22,
+      droppedResidentUncheckedCount: null,
+    };
+    expect(formatDocumentFreshnessStatus(status(queue))).toContain(
+      "unchecked changes 0 · unchecked changes dropped 22 (unknown of them ranges of the resident)",
+    );
+    const unread = {
+      ...queue,
+      uncheckedCount: null,
+      residentUncheckedCount: null,
+      droppedUncheckedCount: null,
+      droppedSetCount: null,
+      droppedOpenSuspicionCount: null,
+    };
+    expect(formatDocumentFreshnessStatus(status(unread))).toContain(
+      "unchecked changes unknown · unchecked changes dropped unknown · sets dropped unknown",
+    );
+    // A cycle an older version recorded has the sets without their open suspicions.
+    const { droppedOpenSuspicionCount: _absent, ...older } = { ...queue, droppedSetCount: 3885 };
+    expect(formatDocumentFreshnessStatus(status(older as unknown as typeof queue))).toContain(
+      "sets dropped 3885 (unknown open suspicions lost with them)",
     );
   });
 

@@ -79,6 +79,8 @@ export const PLAN_LEDGER_ITEM_EVENT_TYPES = [
 ] as const;
 
 export const PLAN_ITEM_ID = /^pli_[a-f0-9]{24}$/u;
+/** This module, whose item ID a work ledger fold checks; see `WORK_LEDGER_FOLD_MODULES`. */
+export const PLAN_LEDGER_MODULE: string = import.meta.url;
 export const MAXIMUM_PLAN_TITLE_LENGTH = 240;
 
 /** A stable item id: the same capture from the same source never makes a second item. */
@@ -94,61 +96,52 @@ export interface PlanLedger {
   items: ReadonlyMap<string, PlanItem>;
 }
 
-/**
- * Folds ledger events in sequence order. A capture of an existing item is a replay and changes
- * nothing; an update or close of an unknown item is ignored, and nothing changes a closed item,
- * so a late or duplicated event from another host can never reopen work. A parent that would make
- * a cycle, or that does not exist, leaves the item at the root.
- */
-export function foldPlanLedger(events: Iterable<PlanLedgerEvent>): PlanLedger {
-  const items = new Map<string, PlanItem>();
-  for (const event of events) {
-    const current = items.get(event.payload.itemId);
-    if (event.type === "plan.item.captured") {
-      if (current !== undefined) continue;
-      const { occurredAt, ...captured } = event.payload;
-      items.set(captured.itemId, {
-        ...captured,
-        source: { ...captured.source },
-        capturedAt: occurredAt,
-        updatedAt: occurredAt,
-        closed: null,
-      });
-      continue;
-    }
-    if (current === undefined || !planItemOpen(current)) continue;
-    if (event.type === "plan.item.updated") {
-      current.parentId = event.payload.parentId;
-      current.title = event.payload.title;
-      current.state = event.payload.state;
-      current.updatedAt = event.payload.occurredAt;
-      continue;
-    }
-    current.state = event.payload.state;
-    current.updatedAt = event.payload.occurredAt;
-    current.closed = {
-      reason: event.payload.reason,
-      evidence: event.payload.evidence.map((item) => ({ ...item })),
-      supersededBy: event.payload.supersededBy,
-      closedAt: event.payload.occurredAt,
-    };
-  }
-  for (const item of items.values())
-    if (item.parentId !== null && !validParent(items, item)) item.parentId = null;
-  return { items };
+/** The items a fold writes to: read by key, and changed only by setting a new item. */
+export interface PlanItemFold {
+  get(itemId: string): PlanItem | undefined;
+  set(itemId: string, item: PlanItem): unknown;
 }
 
-function validParent(items: ReadonlyMap<string, PlanItem>, item: PlanItem): boolean {
-  const seen = new Set<string>([item.itemId]);
-  let parentId = item.parentId;
-  while (parentId !== null) {
-    if (seen.has(parentId)) return false;
-    seen.add(parentId);
-    const parent = items.get(parentId);
-    if (parent === undefined) return false;
-    parentId = parent.parentId;
+/**
+ * Folds one ledger event; the store passes them in sequence order. A capture of an existing item is
+ * a replay and changes nothing; an update or close of an unknown item is ignored, and nothing
+ * changes a closed item, so a late or duplicated event from another host can never reopen work.
+ * Each change sets a new item and never changes one in place: a fold kept as rows shares its items
+ * with every ledger read from them (ADR-0826). Parents are not checked here; `planLedgerOf` reads
+ * them (plan-ledger-items.ts), so a parent captured after its child is still found.
+ */
+export function foldPlanItem(items: PlanItemFold, event: PlanLedgerEvent): void {
+  const current = items.get(event.payload.itemId);
+  if (event.type === "plan.item.captured") {
+    if (current !== undefined) return;
+    const { occurredAt, ...captured } = event.payload;
+    items.set(captured.itemId, {
+      ...captured,
+      source: { ...captured.source },
+      capturedAt: occurredAt,
+      updatedAt: occurredAt,
+      closed: null,
+    });
+    return;
   }
-  return true;
+  if (current === undefined || !planItemOpen(current)) return;
+  if (event.type === "plan.item.updated") {
+    const { parentId, title, state, occurredAt } = event.payload;
+    items.set(current.itemId, { ...current, parentId, title, state, updatedAt: occurredAt });
+    return;
+  }
+  const { state, reason, evidence, supersededBy, occurredAt } = event.payload;
+  items.set(current.itemId, {
+    ...current,
+    state,
+    updatedAt: occurredAt,
+    closed: {
+      reason,
+      evidence: evidence.map((item) => ({ ...item })),
+      supersededBy,
+      closedAt: occurredAt,
+    },
+  });
 }
 
 export interface PlanLedgerLine {

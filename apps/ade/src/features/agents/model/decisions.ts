@@ -1,6 +1,12 @@
 import type { AgentSummary, HireableRole } from "@lervo/session-host-contract";
 
-import { sessionsOf, visibleStatus, type Workspace } from "../../workspaces/model";
+import {
+  runsInBackground,
+  type SessionBackground,
+  sessionsOf,
+  visibleStatus,
+  type Workspace,
+} from "../../workspaces/model";
 
 /** Whether the core link answers the agent commands; an older core shows no agents. */
 export const managesAgents = (advertised: readonly string[] | null): boolean =>
@@ -82,7 +88,7 @@ export function agentActivity(
   agentId: string,
   workspaces: readonly Workspace[],
   statuses: Readonly<Record<string, Parameters<typeof visibleStatus>[0]>>,
-  backgrounds: Readonly<Record<string, unknown>> = {},
+  backgrounds: Readonly<Record<string, SessionBackground>> = {},
 ): AgentActivity {
   let activity: AgentActivity = null;
   for (const workspace of workspaces)
@@ -92,7 +98,7 @@ export function agentActivity(
       const status = visibleStatus(statuses[session.sessionId]);
       if (status === "needsYou") return "needsYou";
       if (status === "working") activity = "working";
-      else if (activity === null && Object.hasOwn(backgrounds, session.sessionId))
+      else if (activity === null && runsInBackground(backgrounds[session.sessionId]))
         activity = "background";
     }
   return activity;
@@ -136,13 +142,53 @@ export function rowBackgroundAgents(
   workspace: Workspace,
   folded: readonly Workspace[],
   statuses: Readonly<Record<string, Parameters<typeof visibleStatus>[0]>>,
-  backgrounds: Readonly<Record<string, unknown>>,
+  backgrounds: Readonly<Record<string, SessionBackground>>,
 ): string[] {
   const working = new Set(rowWorkingAgents(workspace, folded, statuses));
   const left = [workspace, ...folded]
     .flatMap((shown) => sessionsOf(shown))
-    .filter((session) => Object.hasOwn(backgrounds, session.sessionId))
+    .filter((session) => runsInBackground(backgrounds[session.sessionId]))
     .map((session) => session.agentId)
     .filter((agentId): agentId is string => agentId !== undefined && !working.has(agentId));
   return [...new Set(left)];
+}
+
+/** The most places a row's group of marks takes; past it, the last place shows a count. */
+const MARK_PLACES = 3;
+
+/** What a row's group of marks shows, and whom its ring names. */
+interface RowMarks<Agent> {
+  /** The agents whose places the group holds: at most `MARK_PLACES`, working ones first. */
+  readonly placed: readonly Agent[];
+  /**
+   * The count the last place shows over its agent's mark, such as 2 for "+2": every agent past the
+   * marks the group shows, the last place's own included. It is 0 while every agent fits.
+   */
+  readonly count: number;
+  /** Every agent in the group, working ones first, as its ring names them. */
+  readonly named: readonly Agent[];
+  /** Whether any of them runs a turn now, which the ring breathes for. */
+  readonly turns: boolean;
+}
+
+/**
+ * The group of marks at a conversation row's end, from the agents working there and those whose
+ * work runs on in the background, each that the shown project knows (mockup ade-dot-and-overflow,
+ * option C, 2026-12-07). Up to `MARK_PLACES` agents show as marks. Past that, the first two show
+ * and the last place shows "+N" for the rest, so the group never grows wider than three places
+ * and the title keeps its room. The last place keeps its agent, under the count, so the count
+ * comes and goes in that place instead of one place closing as another opens.
+ */
+export function rowMarks<Agent extends { readonly agentId: string }>(
+  working: readonly string[],
+  left: readonly string[],
+  agents: readonly Agent[],
+): RowMarks<Agent> {
+  const known = (ids: readonly string[]) =>
+    ids.flatMap((agentId) => agents.filter((agent) => agent.agentId === agentId));
+  const turning = known(working);
+  const named = [...turning, ...known(left)];
+  const placed = named.slice(0, MARK_PLACES);
+  const count = named.length > MARK_PLACES ? named.length - (MARK_PLACES - 1) : 0;
+  return { placed, count, named, turns: turning.length > 0 };
 }

@@ -12,7 +12,7 @@ use base64::engine::general_purpose::STANDARD;
 use super::LinkDecoder;
 use crate::advertised::Ask;
 use crate::link::{LinkError, Route};
-use crate::names::{DECODER_PEER_ORIGIN, DECODER_PEER_SENDER, DECODER_STOP_INPUT};
+use crate::names::{DECODER_IN_TURN, DECODER_PEER_ORIGIN, DECODER_PEER_SENDER, DECODER_STOP_INPUT};
 use crate::{
     DECODE_DEADLINE, DECODER_DELIVERIES, DECODER_SESSION, SESSION_ACTIVITY, SESSION_BACKGROUND,
     failures,
@@ -29,12 +29,15 @@ struct Opened {
     generation: u64,
     /// Why the decoder opened short of named and routed, for the diagnostics log.
     unrouted: Option<&'static str>,
+    /// Whether the process heard that a turn runs.
+    carried: bool,
 }
 
 impl LinkDecoder {
-    /// Whether `request` may go to the decoder as it stands. Between turns and lines the decoder
-    /// opens again on the current process when another one became current. Output behind a kept
-    /// request is read again with it, never alone on a decoder opened anew.
+    /// Whether `request` may go to the decoder as it stands. Unless it holds its process
+    /// (`holding`), the decoder opens again on the current process when another one became
+    /// current. Output behind a kept request is read again with it, never alone on a decoder
+    /// opened anew.
     pub(super) fn may_send(&mut self, request: &Value) -> Result<(), Failure> {
         if self.open && !self.holding() && self.generation != self.core.link.current_generation() {
             self.open = false;
@@ -62,7 +65,10 @@ impl LinkDecoder {
                 // The last decoder's state went with it; what it showed may no longer hold.
                 if self.opened_before {
                     self.reset = Some(self.reset.unwrap_or(false) || self.mid_line);
+                    self.report_move(opened.generation, opened.carried);
                 }
+                (self.streaming, self.asking) = (false, false);
+                self.question_over();
                 self.opened_before = true;
                 self.open = true;
                 self.generation = opened.generation;
@@ -111,14 +117,11 @@ impl LinkDecoder {
                 break;
             };
             let routed = self.core.advertiser_of(DECODER_DELIVERIES) == Some(generation);
+            let opening = self.opening(true, routed, Some(generation));
+            let carried = opening.get("inTurn").is_some();
             let answer = self
                 .core
-                .ask_along(
-                    self.opening(true, routed, Some(generation)),
-                    DECODE_DEADLINE,
-                    Route::Only(generation),
-                    false,
-                )
+                .ask_along(opening, DECODE_DEADLINE, Route::Only(generation), false)
                 .await;
             match answer {
                 Ok((response, _)) => {
@@ -128,6 +131,7 @@ impl LinkDecoder {
                         routed,
                         generation,
                         unrouted: (!routed).then_some("deliveries_unadvertised"),
+                        carried,
                     });
                 }
                 // The process ended, or another became current, since the record was read: ask
@@ -135,7 +139,9 @@ impl LinkDecoder {
                 Err(LinkError::Replaced | LinkError::Unavailable) => {}
                 // A process that is only slow would open the decoder unrouted if asked again
                 // without the session's ID, so the request fails instead.
-                Err(error @ LinkError::Timeout) => return Err(failures::from_link(&error)),
+                Err(error @ (LinkError::Timeout | LinkError::NotStarted(_))) => {
+                    return Err(failures::from_link(&error));
+                }
             }
         }
         let (response, generation) = self
@@ -153,13 +159,15 @@ impl LinkDecoder {
             routed: false,
             generation,
             unrouted: Some(unrouted),
+            carried: false,
         })
     }
 
     /// The `decoder.open` request, with the session's ID when `named` and `deliveries` when
     /// `routed`. It asks for the background work and the turn's activity only of the process of
     /// `generation`, when that process advertised them: another would end the link on a field it
-    /// cannot validate.
+    /// cannot validate. Inside a turn it says so to a process that advertised `decoder.in_turn`,
+    /// which then stops the turn and judges its end.
     fn opening(&self, named: bool, routed: bool, generation: Option<u64>) -> Value {
         let mut opening = json!({
             "kind": "decoder.open",
@@ -184,8 +192,26 @@ impl LinkDecoder {
                     opening[field] = Value::from(true);
                 }
             }
+            if self.in_turn && self.core.advertised_by(generation, DECODER_IN_TURN) {
+                opening["inTurn"] = Value::from(true);
+            }
         }
         opening
+    }
+
+    /// Reports a decoder that opened again on another process inside a turn, and whether that
+    /// process heard that the turn runs. What only the last process knew of the turn is lost
+    /// there, such as tool calls waiting for their results (ADE core link, "Drain").
+    fn report_move(&self, to: u64, carried: bool) {
+        if !self.in_turn || to == self.generation {
+            return;
+        }
+        self.core.report(CoreReport::DecoderMoved {
+            session_id: self.session_id.clone(),
+            from: self.generation,
+            to,
+            carried,
+        });
     }
 
     /// Names and routes an open, unnamed decoder on its own process, in the middle of a turn or

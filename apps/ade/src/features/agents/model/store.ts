@@ -2,7 +2,7 @@ import type { AgentModelChoice, AgentSummary, HireableRole } from "@lervo/sessio
 import { create } from "zustand";
 
 import { useWorkspaceStore } from "../../workspaces/model";
-import type { AgentSheet } from "./roles";
+import type { AgentSheet } from "./sheets";
 
 /** The selected project's agents and the roles it can hire (Lervo ADE agents, "The sidebar"). */
 export interface AgentState {

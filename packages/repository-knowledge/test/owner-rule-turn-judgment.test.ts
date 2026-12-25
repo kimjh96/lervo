@@ -30,8 +30,10 @@ const evidence: OwnerRuleTurnEvidence = {
   basis: "turn",
   messages: ["Now the diffs.", "`pnpm test`와 v0.88.0을 확인했어요."],
   actions: ["read apps/cli/src/a.ts", "push"],
+  actionsCut: [],
   actionsNotShown: 0,
   earlierTurnNotRead: false,
+  records: [],
   openWork: [{ itemId: "pli_1", title: "Ship it", state: "yours to do" }],
 };
 
@@ -57,6 +59,17 @@ describe("owner rule turn judgment contract (ADR-0738)", () => {
       untrustedRules: [{ position: 0 }, { position: 1 }],
       untrustedTurn: { messages: [{ position: 0, text: "Now the diffs." }, { position: 1 }] },
     });
+  });
+
+  it("tells the judge which actions were cut, so a rule needing their end is not judged on the rest", () => {
+    const judgment = ownerRuleTurnJudgmentRequest({
+      rules,
+      evidence: { ...evidence, actionsCut: [1] },
+    });
+    expect(judgment.untrustedTurn).toMatchObject({ actionsCut: [1] });
+    expect(ownerRuleTurnJudgmentInstruction).toContain(
+      "the end of an action cut short (actionsCut lists their positions)",
+    );
   });
 
   it("reads one answer per listed rule and refuses anything outside the contract", () => {
@@ -149,6 +162,30 @@ describe("what a turn judgment counts (ADR-0738, the decision in code)", () => {
       ],
       confirmed: [],
     });
+  });
+
+  it("reads each record whole, and checks a break against that record's title and done-when alone (ADR-0877)", () => {
+    const record = { title: `Rust ${"가".repeat(400)}`, doneWhen: "Rust builds stay small" };
+    const wrote = { ...evidence, records: [record] };
+    expect(ownerRuleTurnJudgmentRequest({ rules, evidence: wrote }).untrustedTurn).toMatchObject({
+      records: [{ position: 0, ...record }],
+    });
+    const named = (index: number, quote: string) =>
+      ownerRuleTurnSuspects({
+        rules,
+        evidence: wrote,
+        answers: parseOwnerRuleTurnJudgment({
+          schemaVersion: 1,
+          kept: [0],
+          notJudgeable: [],
+          violated: [{ rule: 1, violations: [{ kind: "record", index, quote }] }],
+        }),
+      });
+    expect(named(0, "Rust builds stay small")).toMatchObject([
+      { kind: "record", index: 0, text: `${record.title}\n${record.doneWhen}` },
+    ]);
+    expect(named(0, "nothing it says")).toEqual([]);
+    expect(named(1, "Rust")).toEqual([]);
   });
 
   it("counts a rule once in each message or action it breaks however many parts are quoted", () => {

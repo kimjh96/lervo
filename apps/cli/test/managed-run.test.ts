@@ -940,7 +940,6 @@ describe("lervo run vertical slice", () => {
         objective: "Create an initial result and refine it in a fresh provider session.",
         nextActions: ["Codex creates the initial result.", "Claude resumes and refines it."],
         blockers: [],
-        notes: [],
         references: [],
         updatedAt: "2026-08-19T00:01:00.000Z",
       },
@@ -1010,15 +1009,16 @@ describe("lervo run vertical slice", () => {
       {
         ...firstWorkstream,
         revision: 2,
-        nextActions: ["Claude resumes and refines the verified initial result."],
-        notes: [`Codex completed ${initial.resultArtifact.contentHash}.`],
+        nextActions: [
+          `Claude resumes and refines the verified initial result ${initial.resultArtifact.contentHash}.`,
+        ],
         updatedAt: "2026-08-19T00:02:00.000Z",
       },
       "codex",
     );
     const continuationBytes = await readFile(workstreamPath, "utf8");
     const tampered = JSON.parse(continuationBytes) as Record<string, unknown>;
-    tampered.notes = ["This projection no longer matches its recorded snapshot."];
+    tampered.nextActions = ["This projection no longer matches its recorded snapshot."];
     await writeFile(workstreamPath, `${JSON.stringify(tampered)}\n`);
     await expect(
       executeManagedRun({
@@ -1046,7 +1046,9 @@ describe("lervo run vertical slice", () => {
     expect(JSON.parse(claudeWorkstream.content)).toMatchObject({
       workstreamId: firstWorkstream.workstreamId,
       revision: 2,
-      nextActions: ["Claude resumes and refines the verified initial result."],
+      nextActions: [
+        `Claude resumes and refines the verified initial result ${initial.resultArtifact.contentHash}.`,
+      ],
     });
     expect(claudeWorkstream.contentHash).not.toBe(codexWorkstream.contentHash);
     expect(initial.runId).not.toBe(resumed.runId);

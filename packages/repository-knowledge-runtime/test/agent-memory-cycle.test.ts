@@ -17,8 +17,8 @@ import { inspectRepositoryCoordinationHome, type ProjectStorage } from "@lervo/p
 import { sha256 } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { checkAgentMemoryAgainstCanon } from "../src/agent-memory-canon.js";
 import { runAgentMemoryCycle } from "../src/agent-memory-cycle.js";
+import { keepPushedHeads } from "../src/agent-memory-pushed-heads.js";
 import { settleTurnEffects } from "../src/agent-memory-effects.js";
 import { enqueueAgentMemoryTurn, listAgentMemoryTurns } from "../src/agent-memory-queue.js";
 import { readAgentMemory, recordAgentMemory } from "../src/agent-memory-store.js";
@@ -44,10 +44,6 @@ vi.mock("../src/agent-memory-rise.js", async (actual) => {
 vi.mock("../src/agent-memory-subject-origins.js", async (actual) => {
   const origins = await actual<typeof import("../src/agent-memory-subject-origins.js")>();
   return { ...origins, backfillSubjectOrigins: vi.fn(origins.backfillSubjectOrigins) };
-});
-vi.mock("../src/agent-memory-canon.js", async (actual) => {
-  const canon = await actual<typeof import("../src/agent-memory-canon.js")>();
-  return { ...canon, checkAgentMemoryAgainstCanon: vi.fn(canon.checkAgentMemoryAgainstCanon) };
 });
 vi.mock("../src/agent-memory-effects.js", async (actual) => {
   const effects = await actual<typeof import("../src/agent-memory-effects.js")>();
@@ -237,6 +233,50 @@ describe("agent memory upkeep in the resident (ADR-0693, ADR-0701)", () => {
     expect(await readAgentMemoryStepFailures(storage.paths.repositoryRoot)).toEqual([]);
   });
 
+  it("keeps a pushed commit's failed check, and says when the checks cannot be read (ADR-0896)", async () => {
+    const { root, storage, after } = await project();
+    const agent = { agentId, workspaceId: `wsp_${"b".repeat(24)}` };
+    // A day old: read as it is, whatever its branch did since.
+    const at = new Date(now.getTime() - 25 * 3_600_000);
+    await keepPushedHeads(root, {
+      agent,
+      heads: [{ commit: after, ref: "refs/heads/work" }],
+      at,
+    });
+    const checks = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("forge unreadable"))
+      .mockResolvedValueOnce([
+        {
+          id: "1",
+          group: "1",
+          name: "Test",
+          report: false,
+          outcome: "failed",
+          startedAt: at.toISOString(),
+          completedAt: at.toISOString(),
+        },
+      ]);
+    const forge = { checks, reason: async () => "parser.ts:1 is wrong" };
+    const cycle = (time: Date) =>
+      runAgentMemoryCycle(
+        { ...context(storage), now: () => time },
+        { openStore: openStore(storage), forge },
+      );
+    expect(await cycle(now)).toEqual({ status: "idle" });
+    expect(await readAgentMemoryStepFailures(root)).toEqual([
+      expect.objectContaining({
+        step: "failed_checks",
+        code: expect.stringContaining("forge unreadable") as string,
+      }),
+    ]);
+    expect(await cycle(new Date(now.getTime() + 2 * 3_600_000))).toMatchObject({ failedChecks: 1 });
+    expect(await readAgentMemoryStepFailures(root)).toEqual([]);
+    expect(JSON.stringify((await readAgentMemory(storage, agentId)).entries)).toContain(
+      "parser.ts:1 is wrong",
+    );
+  });
+
   it("keeps a rise that throws where it is seen, and clears it once a rise runs", async () => {
     const { storage } = await project();
     const root = storage.paths.repositoryRoot;
@@ -272,9 +312,9 @@ describe("agent memory upkeep in the resident (ADR-0693, ADR-0701)", () => {
     expect(await inspectRepositoryCoordinationHome(root)).toBeNull();
   });
 
-  // Settling a turn and the check against the owner rules run outside the cycle's own steps, after
-  // the subject origin backfill. A throw from either is kept as the cycle, stops what follows it,
-  // and leaves the backfill's own record as the backfill left it (Bora, #1432).
+  // Settling a turn runs outside the cycle's own steps, after the subject origin backfill. A throw
+  // from it is kept as the cycle, stops what follows it, and leaves the backfill's own record as the
+  // backfill left it (Bora, #1432).
   it("keeps a throw after the origin backfill as the cycle, and the backfill's record as it ran", async () => {
     const { root, storage, before, after } = await project();
     const upkeep = () =>
@@ -289,21 +329,16 @@ describe("agent memory upkeep in the resident (ADR-0693, ADR-0701)", () => {
     expect(await readAgentMemoryStepFailures(root)).toEqual([
       expect.objectContaining({ step: "origins", failures: 1 }),
     ]);
-    // The backfill runs through and clears its record; the canon check throws after it.
-    vi.mocked(checkAgentMemoryAgainstCanon).mockRejectedValueOnce(new Error("rules unreadable"));
+    // The backfill runs through and clears its record; settling the turn throws after it, and the
+    // turn stays queued.
     vi.mocked(riseAgentMemory).mockClear();
-    expect(await upkeep()).toBeUndefined();
-    expect(await readAgentMemoryStepFailures(root)).toEqual([
-      expect.objectContaining({ step: "cycle", code: "rules unreadable", failures: 1 }),
-    ]);
-    expect(riseAgentMemory).not.toHaveBeenCalled();
-    // A turn whose settling throws stays queued, and its cycle is kept the same way.
     await queueTurn(root, before, after, "Added the parser.");
     vi.mocked(settleTurnEffects).mockRejectedValueOnce(new Error("feedback unreadable"));
     expect(await upkeep()).toBeUndefined();
     expect(await readAgentMemoryStepFailures(root)).toEqual([
-      expect.objectContaining({ step: "cycle", code: "feedback unreadable", failures: 2 }),
+      expect.objectContaining({ step: "cycle", code: "feedback unreadable", failures: 1 }),
     ]);
+    expect(riseAgentMemory).not.toHaveBeenCalled();
     expect((await listAgentMemoryTurns(root, now)).turns).toHaveLength(1);
     expect(await upkeep()).toMatchObject({ status: "completed", read: 1 });
     expect(await readAgentMemoryStepFailures(root)).toEqual([]);

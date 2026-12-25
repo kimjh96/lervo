@@ -93,6 +93,15 @@ describe("rule part evidence (ADR-0719)", () => {
     });
   });
 
+  it("leaves no rule of a subagent's start to a part, which answers the session alone (ADR-0941)", async () => {
+    const root = await withParts();
+    const answer = await sessionStart(root, "compact", {
+      agent_id: "sub-1",
+      transcript_path: transcriptPath,
+    });
+    expect(answer.hookSpecificOutput!.additionalContext!).toContain("Respond in Korean.");
+  });
+
   it("builds the set from the checkout's rules in a repository whose store this host never made", async () => {
     // Bora's case (a): the part handler is the first to open the store.
     const root = await withParts();

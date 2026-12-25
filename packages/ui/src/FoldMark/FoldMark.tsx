@@ -20,7 +20,7 @@ export function FoldMark(props: { open: boolean; onToggle: () => void }) {
         props.onToggle();
       }}
     >
-      <DisclosureCaret open={props.open} closed="end" />
+      <DisclosureCaret open={props.open} turn="end-down" />
     </span>
   );
 }

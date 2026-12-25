@@ -111,9 +111,9 @@ describe("lervo upgrade --knowledge-store after a local cleanup commit waited", 
     });
     expect(await exists(join(root, rulePath))).toBe(true);
     expect(await exists(join(root, extraPath))).toBe(true);
-    // Unasked, the upgrade reports the waiting cleanup as Lervo debt, never as current.
+    // Unasked, the upgrade names the waiting cleanup and leaves the repository's files alone.
     expect(await inspectKnowledgeStoreStage(root, false, options)).toMatchObject({
-      disposition: "lervo_debt",
+      disposition: "current",
       reason: "knowledge_store_cleanup_pending",
       planId,
     });

@@ -52,10 +52,16 @@ export {
   type EffectiveAgentInstruction,
   type RoleDefaultSource,
 } from "./role-default-instructions.js";
+export {
+  agentRoleDefaults,
+  readAgentInstructionsInForce,
+  type AgentInstructionInForce,
+} from "./agent-instructions-in-force.js";
 export * from "./agent-model.js";
 export {
   CONVERSATION_TASK_TYPE,
   CONVERSATION_WRITE_PATH_LIMIT,
+  MAXIMUM_ASSIGNMENT_EXPECTED_PATHS,
   MAXIMUM_CLAIM_PATHS_PER_CALL,
   MAXIMUM_CONVERSATION_EXPECTED_PATHS,
   isConversationTaskType,
@@ -67,6 +73,7 @@ export {
   type AssignmentPathRefusalCode,
   type ChangedPathHolder,
 } from "./assignment-path-conflict.js";
+export { coalesceLeaseEntries } from "./conversation-lease-coalescing.js";
 export { readAssignmentClaimRefusals } from "./assignment-claim-refusals.js";
 export { claimPathDigest } from "./claim-path-digest.js";
 export type { ConversationClaimMode } from "./conversation-lease-widening-plan.js";
@@ -126,10 +133,12 @@ export {
 } from "./conversation-workspace.js";
 export {
   hasConversationWorkspaceRecords,
+  listConversationCheckouts,
   listConversationWorkspaceGenerations,
   readNewestCheckoutWorkspace,
   readNewestConversationWorkspace,
   recordConversationWorkspaceGeneration,
+  type ConversationCheckout,
   type ConversationWorkspaceGenerationInput,
 } from "./conversation-workspace-store.js";
 export {

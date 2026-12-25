@@ -29,7 +29,7 @@ Direct terminal hooks measure only Lervo-owned ingress, repository discovery, li
 
 Stage persistence is not execution authority and does not rewrite or invalidate an already valid terminal context or turn event. If measurement or persistence fails, the hook returns its documented availability-safe result, records no false stage success, and terminal coverage reports the stage set as partial or unavailable. This supersedes ADR-0331's stronger atomicity wording.
 
-Managed work reports and terminal coverage reject contradictory observation-set IDs, invalid trees, duplicate terminal-hook sets, cross-run or cross-session joins, and more than one unique managed set per run. They never add durations across different environment profiles.
+Managed work reports and terminal coverage reject contradictory observation-set IDs, invalid trees, duplicate terminal-hook sets, cross-run or cross-session joins, and more than one unique managed set per run. They never add durations across different environment profiles. Terminal coverage reads only the runs of the turns it shows, so a stage set recorded under another run is never read: it joins no turn, and the turn's own set shows as missing.
 
 ## Performance protocol
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   EMPTY_KNOWLEDGE_DELIVERY_SESSION,
@@ -95,14 +95,57 @@ describe("delivery scope", () => {
     expect(knowledgeGlobMatch("apps/cli", "apps/cli-two/a.ts")).toBeNull();
   });
 
-  it("brings a rule narrowed to edit at prompts, reads, and writes, never at the start or other actions (review of #1290)", () => {
+  it("compiles a glob only when the text before its first wildcard can match", () => {
+    // Each tool call compares every kept memory's paths, so a compile for each one that names
+    // another folder made the call slower with every memory kept.
+    const compiled: string[] = [];
+    vi.stubGlobal(
+      "RegExp",
+      new Proxy(RegExp, {
+        construct(target, args: [string, string]) {
+          compiled.push(args[0]);
+          return new target(...args);
+        },
+      }),
+    );
+    try {
+      const path = "apps/cli/src/a.ts";
+      for (let index = 0; index < 100; index += 1) {
+        expect(knowledgeGlobMatch(`packages/kept-${index}/**`, path)).toBeNull();
+        expect(knowledgeGlobMatch(`packages/kept-${index}/a.ts`, path)).toBeNull();
+        expect(knowledgeGlobMatch(`docs/kept-${index}/`, path)).toBeNull();
+      }
+      expect(compiled).toEqual([]);
+      expect(knowledgeGlobMatch("apps/*/src/**", path)).not.toBeNull();
+      expect(knowledgeGlobMatch("**/a.ts", path)).not.toBeNull();
+      expect(compiled).toHaveLength(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("brings a rule narrowed to edit at prompts and writes, never at reads, the start, or other actions", () => {
     // The scope derivation's instructions say this of `edit`; a rule that also governs another act
-    // lists that act too.
+    // lists that act too. A read, or a call Lervo does not classify, is not an edit (ADR-0856).
     const edit = rule("e1", "scope:\n  actions: [edit]");
     expect(knowledgeScopeMatch(edit, { kind: "session_start" }, anyone)).toBeNull();
     expect(knowledgeScopeMatch(edit, { kind: "prompt" }, anyone)).toBe(1);
-    expect(knowledgeScopeMatch(edit, { kind: "read", paths: ["apps/x.ts"] }, anyone)).toBe(1);
+    expect(knowledgeScopeMatch(edit, { kind: "read", paths: ["apps/x.ts"] }, anyone)).toBeNull();
+    expect(knowledgeScopeMatch(edit, { kind: "read", paths: [] }, anyone)).toBeNull();
     expect(knowledgeScopeMatch(edit, { kind: "write", paths: ["apps/x.ts"] }, anyone)).toBe(1);
+    // A rule naming both paths and edit governs edits there; a read of its path does not bring it.
+    const editHere = rule("e2", "scope:\n  paths: [apps/**]\n  actions: [edit]");
+    expect(
+      knowledgeScopeMatch(editHere, { kind: "read", paths: ["apps/x.ts"] }, anyone),
+    ).toBeNull();
+    expect(knowledgeScopeMatch(editHere, { kind: "write", paths: ["apps/x.ts"] }, anyone)).toBe(
+      knowledgeGlobMatch("apps/**", "apps/x.ts")! + 1,
+    );
+    // A path rule that names no action governs every act there, a read included.
+    const here = rule("p1", "scope:\n  paths: [apps/**]");
+    expect(
+      knowledgeScopeMatch(here, { kind: "read", paths: ["apps/x.ts"] }, anyone),
+    ).not.toBeNull();
     for (const action of [
       "commit",
       "push",
@@ -114,6 +157,61 @@ describe("delivery scope", () => {
       "assign",
     ] as const)
       expect(knowledgeScopeMatch(edit, { kind: "action", action }, anyone)).toBeNull();
+  });
+
+  it("holds a possible write only for the rules for editing, never for a path rule or a rule for every action (ADR-0860)", () => {
+    // A shell statement Lervo does not model may write the names it carries, or nothing.
+    const possible = { kind: "write", paths: ["apps/x.ts"], possible: true } as const;
+    const edit = rule("e1", "scope:\n  actions: [edit]");
+    const editHere = rule("e2", "scope:\n  paths: [apps/**]\n  actions: [edit]");
+    const here = rule("p1", "scope:\n  paths: [apps/**]");
+    expect(knowledgeScopeMatch(edit, possible, anyone)).toBe(1);
+    expect(knowledgeScopeMatch(editHere, possible, anyone)).toBe(
+      knowledgeGlobMatch("apps/**", "apps/x.ts")! + 1,
+    );
+    // A path rule that names no action comes with the read of its paths, not with a possible write.
+    expect(knowledgeScopeMatch(here, possible, anyone)).toBeNull();
+    expect(
+      knowledgeScopeMatch(here, { kind: "write", paths: ["apps/x.ts"] }, anyone),
+    ).not.toBeNull();
+
+    const held = select([edit, editHere, here], possible);
+    expect(held).toMatchObject({
+      decision: "deny",
+      loadedRuleIds: [editHere.ruleId, edit.ruleId],
+    });
+    expect(held.text).not.toContain("Body of p1");
+    // The rules held, the same call runs; no once-per-scope denial is left behind.
+    expect(held.session.deniedScopes).toEqual([]);
+    expect(select([edit, editHere, here], possible, held.session).decision).toBe("none");
+
+    // A rule for every action rides on a possible write as context and never holds it.
+    const everywhere = rule("a1", "weight: required");
+    const wide = select([everywhere, here], possible);
+    expect(wide).toMatchObject({ decision: "context", loadedRuleIds: [everywhere.ruleId] });
+    expect(wide.session.deniedScopes).toEqual([]);
+  });
+
+  it("brings files already written the rules a write of them would, says why, and denies nothing (ADR-0886)", () => {
+    const written = { kind: "written", paths: ["apps/x.ts", "a", "b", "c", "d"] } as const;
+    const edit = rule("e1", "scope:\n  actions: [edit]", "E".repeat(900));
+    const here = rule("p1", "scope:\n  paths: [apps/**]", "P".repeat(900));
+    const elsewhere = rule("p2", "scope:\n  paths: [docs/**]");
+    const first = select([edit, here, elsewhere], written);
+    expect(first).toMatchObject({ decision: "context", loadedRuleIds: [here.ruleId] });
+    expect(first.text).toContain("an earlier command wrote (apps/x.ts, a, b, +2 more)");
+    expect(first.text).toContain("1 more owner rule for editing files comes in full");
+    expect(first.deferredRuleIds).toEqual([edit.ruleId]);
+    expect(first.session.deniedScopes).toEqual([]);
+    const next = select([edit, here, elsewhere], written, first.session);
+    expect(next).toMatchObject({ decision: "context", loadedRuleIds: [edit.ruleId] });
+    expect(select([edit, here, elsewhere], written, next.session).decision).toBe("none");
+    // A failed look is told whether or not a written file is known (ADR-0908).
+    expect(first.text).not.toContain("could not see");
+    const partly = select([edit], { kind: "written", paths: ["README.md"], unseen: true });
+    expect(partly.text).toContain("wrote (README.md). Lervo could not see whether");
+    const blind = select([edit], { kind: "written", paths: [], unseen: true });
+    expect(blind.text).toContain("Lervo could not see which files");
   });
 
   it("selects by trigger: session start takes every rule that applies to every action", () => {
@@ -190,6 +288,39 @@ describe("knowledge delivery selection", () => {
     const alone = select([huge], read);
     expect(alone.loadedRuleIds).toEqual([huge.ruleId]);
     expect(alone.text).toContain("y".repeat(5000));
+  });
+
+  it("defers a rule for every action that passes the text's own room, and records none of it (ADR-0919)", () => {
+    const short = rule("s1", "");
+    const long = rule("t1", "", "y".repeat(3300));
+    const start = (textCharacterLimit: number, session = EMPTY_KNOWLEDGE_DELIVERY_SESSION) =>
+      selectKnowledgeDelivery({
+        header: HEADER,
+        rules: [short, long],
+        trigger: { kind: "session_start" },
+        actor: anyone,
+        session,
+        characterLimit: KNOWLEDGE_SESSION_START_CHARACTERS,
+        repositoryWideCharacterLimit: 9000,
+        textCharacterLimit,
+      });
+    expect(start(9000).loadedRuleIds).toEqual([short.ruleId, long.ruleId]);
+    const bounded = start(3000);
+    expect(bounded.loadedRuleIds).toEqual([short.ruleId]);
+    expect(bounded.deferredRuleIds).toEqual([long.ruleId]);
+    expect(bounded.omittedRules).toEqual([]);
+    expect(bounded.session.delivered[long.ruleId]).toBeUndefined();
+    expect(bounded.ruleForms).toContainEqual({ ruleId: long.ruleId, form: "counted" });
+    expect(bounded.text.length).toBeLessThanOrEqual(3000);
+    expect(bounded.text).toContain("1 more owner rule");
+    // The next answer has only the deferred rule left, and brings it whole.
+    expect(select([short, long], { kind: "prompt" }, bounded.session).loadedRuleIds).toEqual([
+      long.ruleId,
+    ]);
+    // With no room for even the first, none is loaded rather than one the answer would drop.
+    const none = start(300, start(3000).session);
+    expect(none.loadedRuleIds).toEqual([]);
+    expect(none.deferredRuleIds).toEqual([long.ruleId]);
   });
 
   it("delivers once per session, and again only when the text changed", () => {
@@ -399,5 +530,65 @@ describe("knowledge delivery selection", () => {
     }
     expect(brought).toContain(huge.ruleId);
     expect(select([huge, ...ade], write, after).decision).toBe("none");
+  });
+
+  it("fills a denied write's answer with the rules it selects, so one denial carries them (ADR-0823)", () => {
+    const ade = ["a1", "a2", "a3", "a4", "a5"].map((id) =>
+      rule(id, "scope:\n  paths: [apps/ade/**]", `${id} `.repeat(230)),
+    );
+    const write = { kind: "write", paths: ["apps/ade/src/app.tsx"] } as const;
+    const whole = (
+      rules: readonly KnowledgeRuleProfile[],
+      trigger: KnowledgeDeliveryTrigger,
+      wholeCharacterLimit: number,
+      session = EMPTY_KNOWLEDGE_DELIVERY_SESSION,
+    ) =>
+      selectKnowledgeDelivery({
+        header: HEADER,
+        rules,
+        trigger,
+        actor: anyone,
+        session,
+        characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
+        repositoryWideCharacterLimit: 4000,
+        wholeCharacterLimit,
+      });
+    const first = whole(ade, write, 8600);
+    expect(first.decision).toBe("deny");
+    expect(first.loadedRuleIds.sort()).toEqual(ade.map((r) => r.ruleId).sort());
+    expect(first.text).not.toContain("when you repeat it");
+    expect(first.text.length).toBeLessThanOrEqual(8600);
+    expect(whole(ade, write, 8600, first.session).decision).toBe("none");
+
+    // The rules for every action the session has not received come out of the room first.
+    const wide = ["w1", "w2", "w3"].map((id) => rule(id, "", "z".repeat(900)));
+    const shared = whole([...wide, ...ade], write, 5000);
+    expect(shared.decision).toBe("deny");
+    expect(shared.loadedRuleIds).toEqual(expect.arrayContaining(wide.map((r) => r.ruleId)));
+    expect(shared.text.length).toBeLessThanOrEqual(5000);
+    expect(shared.text).toContain("more owner rules this call selects come in full");
+
+    // Never less than the action's own budget, and a read keeps it.
+    const narrow = whole(ade, write, 1000);
+    expect(narrow.loadedRuleIds).toEqual(select(ade, write).loadedRuleIds);
+    const read = whole(ade, { kind: "read", paths: ["apps/ade/src/app.tsx"] }, 8600);
+    expect(read.loadedRuleIds).toEqual(
+      select(ade, { kind: "read", paths: ["apps/ade/src/app.tsx"] }).loadedRuleIds,
+    );
+  });
+});
+
+describe("the form each rule of an answer arrived in (ADR-0853)", () => {
+  const long = (id: string) =>
+    rule(id, "scope:\n  paths: [apps/**]", `${"Long words. ".repeat(80)}End of ${id}.`);
+  const rules = [long("a1"), long("b1"), long("c1")];
+  const forms = (trigger: KnowledgeDeliveryTrigger) =>
+    select(rules, trigger, EMPTY_KNOWLEDGE_DELIVERY_SESSION, 1500).ruleForms.map(
+      ({ form }) => form,
+    );
+
+  it("is id for a rule a read names for space, and counted for one a write only counts", () => {
+    expect(forms({ kind: "read", paths: ["apps/a.ts"] })).toEqual(["full", "id", "id"]);
+    expect(forms({ kind: "write", paths: ["apps/a.ts"] })).toEqual(["full", "counted", "counted"]);
   });
 });

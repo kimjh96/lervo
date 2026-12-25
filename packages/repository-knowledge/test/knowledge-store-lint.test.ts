@@ -30,7 +30,7 @@ describe("store-mode knowledge lint", () => {
     expect(await lintKnowledgeStoreMode(root, {})).toEqual([]);
   });
 
-  it("fails a moved item that reappears and a missing frozen list", async () => {
+  it("fails a moved item that reappears, and needs no frozen list", async () => {
     const root = await repository({
       "docs/instructions/generated/rule_x.md": "# x\n",
       ".lervo/knowledge/history-acceptance.json": "{}\n",
@@ -40,7 +40,6 @@ describe("store-mode knowledge lint", () => {
     ).toEqual([
       ["knowledge_moved_item_reappeared", "docs/instructions/generated/rule_x.md"],
       ["knowledge_moved_item_reappeared", ".lervo/knowledge/history-acceptance.json"],
-      ["knowledge_frozen_list_missing", ".prettierignore"],
     ]);
   });
 

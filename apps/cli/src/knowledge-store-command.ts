@@ -354,8 +354,10 @@ export async function runKnowledgeAck(
       throw new KnowledgeStoreUsageError(
         "This provider does not name its session; pass --session with the provider session id.",
       );
-    const acknowledged = await withStorage(io, values.root, async (input) =>
-      acknowledgeKnowledge(input.storage, {
+    const acknowledged = await withStorage(io, values.root, async (input) => {
+      // While the repository holds its rules, the session acknowledges its checkout's rule files.
+      const checkout = await readDeliverableKnowledgeRules(input.storage, input.executionRoot);
+      return acknowledgeKnowledge(input.storage, {
         sessionDigest: sha256(sessionId),
         agentId,
         version,
@@ -364,12 +366,13 @@ export async function runKnowledgeAck(
         appliedMemoryIds: (values["applied-memory"] ?? []).map((applied) =>
           applied.startsWith("memory_") ? applied : agentMemoryItemId(agentId, applied),
         ),
-        // While the repository holds its rules, the session acknowledges its checkout's rule files.
-        checkoutRuleSetDigest: (
-          await readDeliverableKnowledgeRules(input.storage, input.executionRoot)
-        ).ruleSetDigest,
-      }),
-    );
+        checkoutRuleSetDigest: checkout.ruleSetDigest,
+        checkoutRules: [
+          ...checkout.rules.map(({ ruleId, state }) => ({ ruleId, state })),
+          ...checkout.unreadable.map((ruleId) => ({ ruleId, state: null })),
+        ],
+      });
+    });
     io.stdout(
       json
         ? `${JSON.stringify({ schemaVersion: 1, ...acknowledged }, null, 2)}\n`

@@ -1,5 +1,5 @@
-// Knowledge delivery for Codex (ADR-0687, delivery): which tool calls write or run a consequential
-// action, and how Codex's `PreToolUse` hook carries Lervo's answer. Codex sends shell commands as
+// Knowledge delivery for Codex (ADR-0687, delivery): which tool calls read, write, or run a
+// consequential action, and how Codex's `PreToolUse` hook carries Lervo's answer. Codex sends shell commands as
 // `Bash` and file edits as `apply_patch`, with the same output shape as Claude Code. The package
 // exports this module alone as `./knowledge`, so the terminal hook runtime reads tool calls
 // without loading the adapter. Codex runs a repository's hooks only in a path its owner trusted;
@@ -10,18 +10,11 @@ import { isAbsolute, resolve } from "node:path";
 import type {
   KnowledgeDeliveryReading,
   KnowledgeToolCall,
-  KnowledgeWrittenFile,
+  KnowledgeTurnCall,
 } from "@lervo/adapter-contract";
-import {
-  shellConsequentialActions,
-  shellExecution,
-  shellGitHubReadsOnly,
-  shellGitHubUnread,
-  shellNamedPaths,
-  writtenFile,
-} from "@lervo/adapter-contract/shell";
+import { shellRecordsWork, shellStatementCalls } from "@lervo/adapter-contract/shell";
 
-import { codexTurnToolResults } from "./transcript-tool-results.js";
+import { codexTurnToolResultReader } from "./transcript-tool-results.js";
 
 /**
  * Lervo's bound on what it asks Codex to take into the model's context. Codex's own limit is a
@@ -57,27 +50,30 @@ function quoted(word: string): string {
 }
 
 /**
- * The shell command of a `Bash` call: a string, or the words of an argument vector, each quoted,
- * so `["bash", "-lc", "gh pr review 1"]` reads as the script it runs, not as `bash -lc gh`.
+ * The shell command of a `Bash` call: a string, or the words of an argument vector, each quoted.
+ * Codex itself sends a command as `[<shell>, "-lc", <script>]`, so an argument vector of a shell
+ * option ending in `c` and one script is that provider format, and the script is the command; the
+ * hook does not follow what any other program runs (ADR-0808).
  */
 function shellCommand(input: unknown): string | null {
   const command = (input ?? {}) as { command?: unknown };
   if (typeof command.command === "string") return command.command;
-  if (Array.isArray(command.command) && command.command.every((word) => typeof word === "string"))
-    return (command.command as string[]).map(quoted).join(" ");
-  return null;
+  if (!Array.isArray(command.command) || !command.command.every((word) => typeof word === "string"))
+    return null;
+  const words = command.command as string[];
+  if (words.length === 3 && /^-[a-z]*c$/u.test(words[1]!)) return words[2]!;
+  return words.map(quoted).join(" ");
 }
 
 /**
- * What a Codex tool call does for knowledge delivery: the consequential actions a shell command
- * runs, in order, and the files a patch writes. A shell read is not classified, so it brings only
- * the rules that apply to every action.
+ * What a Codex tool call does for knowledge delivery: what a shell command's direct statements
+ * read, run, and may write (ADR-0860), and the files a patch writes. What another program the
+ * command runs does is not read (ADR-0808).
  */
 export function codexKnowledgeToolCalls(
   toolName: string,
   input: unknown,
   workingDirectory: string,
-  written: readonly KnowledgeWrittenFile[] = [],
 ): KnowledgeToolCall[] {
   if (toolName === "apply_patch") {
     const paths = patchedPaths(input, workingDirectory);
@@ -86,60 +82,41 @@ export function codexKnowledgeToolCalls(
   if (toolName !== "Bash") return [];
   const command = shellCommand(input);
   if (command === null) return [];
-  return shellExecution(command, written).statements.flatMap(({ words }) =>
-    shellConsequentialActions(words),
-  );
+  return shellStatementCalls(command, workingDirectory);
 }
 
-/** A patch's file header, or where it moves the file it updates. */
-const PATCH_HEADER = /^\*\*\* (Add|Update|Delete) File: (.+)$|^\*\*\* Move to: (.+)$/u;
-
-/**
- * The files a Codex tool call surely writes (ADR-0761): each file a patch adds or updates, with
- * the lines it adds, and the files a shell command writes, with the text where it shows it, read
- * with the files earlier calls wrote so a script one of them wrote writes its files too.
- */
-export function codexWrittenFiles(
-  toolName: string,
-  input: unknown,
-  earlier: readonly KnowledgeWrittenFile[] = [],
-): KnowledgeWrittenFile[] {
-  if (toolName === "Bash") {
-    const command = shellCommand(input);
-    return command === null ? [] : [...shellExecution(command, earlier).written];
-  }
-  if (toolName !== "apply_patch") return [];
-  const files: { target: string; lines: string[] }[] = [];
-  for (const text of strings(input)) {
-    let file: { target: string; lines: string[] } | null = null;
-    for (const line of text.split("\n")) {
-      const header = PATCH_HEADER.exec(line);
-      if (header?.[3] !== undefined && file !== null) file.target = header[3].trim();
-      else if (header !== null) {
-        file = header[1] === "Delete" ? null : { target: header[2]!.trim(), lines: [] };
-        if (file !== null) files.push(file);
-      } else if (file !== null && line.startsWith("+")) file.lines.push(line.slice(1));
-    }
-  }
-  return files.flatMap(({ target, lines }) => writtenFile(target, lines.join("\n")) ?? []);
+/** Whether a Codex shell command changes a Lervo work record (ADR-0928). */
+function codexRecordsWork(toolName: string, input: unknown): boolean {
+  const command = toolName === "Bash" ? shellCommand(input) : null;
+  return command !== null && shellRecordsWork(command);
 }
 
 /**
- * Every absolute path a Codex tool call reaches (ADR-0743): the directory it runs in, the files a
- * patch writes, and the absolute or home paths of a shell command's words, with `~` read as `home`.
+ * Every absolute path a Codex tool call names (ADR-0743): the directory it runs in and the files a
+ * patch writes. A shell command's text is not read for paths (ADR-0808).
  */
 export function codexNamedPaths(
   toolName: string,
   input: unknown,
   workingDirectory: string,
-  home: string,
 ): string[] {
   if (toolName === "apply_patch")
     return [...new Set([resolve(workingDirectory), ...patchedPaths(input, workingDirectory)])];
-  const command = toolName === "Bash" ? shellCommand(input) : null;
-  return command === null
-    ? [resolve(workingDirectory)]
-    : shellNamedPaths(command, workingDirectory, home);
+  return [resolve(workingDirectory)];
+}
+
+/**
+ * A Codex tool call as the turn judgment reads it (ADR-0808): its name and its input as written, a
+ * shell command whole. A patch keeps only its file headers, so the content it writes is never
+ * read; it runs no action.
+ */
+export function codexTurnCall(toolName: string, input: unknown): KnowledgeTurnCall {
+  if (toolName !== "apply_patch")
+    return { text: `${toolName} ${JSON.stringify(input ?? {})}`, filesOnly: false };
+  const headers = strings(input).flatMap((text) =>
+    [...text.matchAll(PATCH_FILE)].map((match) => match[0]),
+  );
+  return { text: `apply_patch ${JSON.stringify(headers)}`, filesOnly: true };
 }
 
 const answer = (hookSpecificOutput: Record<string, string>) =>
@@ -156,17 +133,12 @@ export const codexKnowledge: KnowledgeDeliveryReading = {
   // Lervo observes no Codex compaction, so each prompt carries its most relevant rules again.
   contextResetSources: "each_prompt",
   toolCalls: codexKnowledgeToolCalls,
+  recordsWork: codexRecordsWork,
+  turnCall: codexTurnCall,
+  // Codex reads files only through shell commands, whose output Lervo does not read.
+  textShown: () => false,
   namedPaths: codexNamedPaths,
-  writtenFiles: codexWrittenFiles,
-  turnToolResults: codexTurnToolResults,
-  githubUnread: (toolName, input, written = []) => {
-    const command = toolName === "Bash" ? shellCommand(input) : null;
-    return command === null ? null : shellGitHubUnread(command, written);
-  },
-  githubReadsOnly: (toolName, input) => {
-    const command = toolName === "Bash" ? shellCommand(input) : null;
-    return command !== null && shellGitHubReadsOnly(command);
-  },
+  turnToolResultReader: codexTurnToolResultReader,
   contextAnswer: (context) => answer({ additionalContext: context }),
   denyAnswer: (reason) =>
     answer({

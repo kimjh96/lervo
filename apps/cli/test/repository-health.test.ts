@@ -6,6 +6,7 @@ import {
   formatRepositoryHealth,
   MAXIMUM_HEALTH_SECTION_BYTES,
 } from "../src/repository-health-format.js";
+import { unknownHealthMeasure } from "../src/repository-health-measure.js";
 import {
   beginRepositoryHealthProjection,
   publishRepositoryHealth,
@@ -212,6 +213,44 @@ it("reads live heartbeat through the 15-minute reconcile interval and expires ab
   ).toBe("unknown");
 });
 
+it("keeps the recorded convergence across idle and running and drops it on a stop or a recovery", async () => {
+  const path = await root();
+  const live = (state: "idle" | "running" | "busy" | "attention" | "waiting" | "stopped") =>
+    vi.mocked(inspectKnowledgeResidentHealth).mockResolvedValue({
+      status: state === "attention" ? "degraded" : "healthy",
+      state,
+      heartbeatAt: healthNow.toISOString(),
+      reason: null,
+    });
+  const read = async () =>
+    (await readRepositoryHealth({ root: path, now: healthNow, repositoryRevision: healthRevision }))
+      .measures.convergence;
+  // Projected while idle, read while the resident runs the queued work it just woke for.
+  await publishRepositoryHealth(path, healthyProjection());
+  for (const state of ["running", "busy", "idle"] as const) {
+    live(state);
+    expect(await read()).toMatchObject({
+      status: "within_target",
+      value: { residentState: "idle" },
+    });
+  }
+  for (const state of ["attention", "waiting", "stopped"] as const) {
+    live(state);
+    expect(await read()).toMatchObject({
+      status: "unknown",
+      reason: "resident_observation_stale_or_changed",
+    });
+  }
+  const stopped = healthyProjection();
+  stopped.measures.convergence.status = "gap";
+  stopped.measures.convergence.value!.residentState = "attention";
+  await publishRepositoryHealth(path, stopped);
+  live("waiting");
+  expect(await read()).toMatchObject({ status: "gap", value: { residentState: "attention" } });
+  live("running");
+  expect(await read()).toMatchObject({ status: "unknown" });
+});
+
 it("fences an older calculation even when it finishes after a newer same-revision publication", async () => {
   const path = await root();
   const old = await beginRepositoryHealthProjection(path);
@@ -248,6 +287,28 @@ it("expires freshness evaluation and cycle independently between background upda
   });
   expect(read.measures.freshness).toMatchObject({
     coverage: "partial",
-    value: { stale: 0, safety: null, cycleObservedAt: null },
+    value: { stale: null, verificationDue: 0, safety: null, cycleObservedAt: null },
   });
+});
+
+it("says why each measure is unknown, once per reason", () => {
+  const p = healthyProjection();
+  p.measures.freshness = unknownHealthMeasure("freshness_view_behind_head");
+  p.measures.deferred = unknownHealthMeasure("source_stale");
+  p.measures.find = unknownHealthMeasure("source_stale");
+  const text = formatRepositoryHealth(p, healthNow);
+  expect(text).toBe(
+    "Lervo health: unknown: freshness: freshness_view_behind_head; deferred, find: source_stale (lervo application attention --json). [age 0m]",
+  );
+});
+
+it("names the unknown measures without reasons rather than dropping them for room", () => {
+  const p = healthyProjection();
+  const measures = ["freshness", "deferred", "find"] as const;
+  for (const [index, name] of measures.entries())
+    p.measures[name] = unknownHealthMeasure(`${"r".repeat(200)}_${index}`);
+  const text = formatRepositoryHealth(p, healthNow);
+  expect(text).toBe(
+    "Lervo health: unknown: freshness, deferred, find (lervo application attention --json). [age 0m]",
+  );
 });

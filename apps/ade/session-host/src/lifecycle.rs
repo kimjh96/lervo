@@ -11,8 +11,6 @@ use std::time::Duration;
 
 use lervo_session_protocol::{HostMessage, Identifier, RequestFailedMessageCode};
 
-use crate::claims::ClaimError;
-use crate::holders;
 use crate::host::Host;
 use crate::messages;
 use crate::native::{self, ExitReport, FirstInput, IndexPlace};
@@ -20,20 +18,10 @@ use crate::session::{Command, SessionHandle};
 use crate::start_failures::{native_failed, pty_failed, start_failed};
 use crate::terminal;
 use lervo_session_core::ports::{ConversationMode, Core, Launch};
-use lervo_session_core::transcript::{Content, Input};
-
-/// Transcript items in one `transcript.read` page.
-const TRANSCRIPT_PAGE: u64 = 500;
-/// A transcript larger than this is not read whole, and the index stays as it is.
-const MAX_TRANSCRIPT_ITEMS: usize = 100_000;
-const MAX_TRANSCRIPT_TEXT_BYTES: usize = 64 * 1024 * 1024;
 
 /// How long a mode switch waits for the running provider process to end. A native session kills
 /// its provider 8 seconds after asking it to end, so this leaves room for that.
 const STOP_DEADLINE: Duration = Duration::from_secs(10);
-
-/// The `reason` of a `session_start_failed` for a session another session host runs.
-const HELD_ELSEWHERE: &str = "session_held_elsewhere";
 
 /// Whose session a launch starts: the workspace's own, or an agent's that joined its conversation
 /// (Lervo ADE rooms).
@@ -63,7 +51,8 @@ impl<C: Core> Host<C> {
                 return messages::failed(request, RequestFailedMessageCode::SessionStopTimeout);
             }
         }
-        match self.core.open(workspace.as_str(), mode).await {
+        let claimed = self.claimed_elsewhere().await;
+        match self.core.open(workspace.as_str(), mode, claimed).await {
             // Opening a conversation writes nothing; what it still has to send nobody wrote here.
             Ok(launch) => {
                 self.start_as(request, &launch, Role::Lead, FirstInput::Other)
@@ -112,7 +101,7 @@ impl<C: Core> Host<C> {
 
     /// Reports the session's exit to the core once its process ends, after the request that
     /// started it has long been answered.
-    fn exit_report(&self, session: &Identifier) -> ExitReport {
+    pub(crate) fn exit_report(&self, session: &Identifier) -> ExitReport {
         let core = Arc::clone(&self.core);
         let session = session.as_str().to_owned();
         Box::new(move |exit_code, decoder, background| {
@@ -170,10 +159,26 @@ impl<C: Core> Host<C> {
         };
         let channel = self.next_channel.fetch_add(1, Ordering::Relaxed);
         if let Err(refused) = self
-            .claim(request, &session, channel, &launch.program)
+            .claim(request, session.as_str(), channel, &launch.program)
             .await
         {
             return refused;
+        }
+        // Kept before anything can refuse the start, so a later one still knows it.
+        let continues = self.continues(&session, launch.continues.clone()).await;
+        let named = continues.as_deref().or(launch.continues.as_deref());
+        let continued = match self
+            .claim_continued(request, session.as_str(), channel, &launch.program, named)
+            .await
+        {
+            Ok(continued) => continued,
+            Err(refused) => {
+                self.claims.release(session.as_str(), u64::from(channel));
+                return refused;
+            }
+        };
+        if let Some(continues) = continues.clone() {
+            self.carry(&session, &launch.workspace_id, continues).await;
         }
         let started = match launch.mode {
             ConversationMode::Cli => {
@@ -186,7 +191,9 @@ impl<C: Core> Host<C> {
             }
             ConversationMode::Native => {
                 let transcript = if launch.transcript {
-                    self.transcript(&launch.workspace_id).await
+                    self.read_transcript(&launch.workspace_id, session.as_str())
+                        .await
+                        .ok()
                 } else {
                     None
                 };
@@ -196,6 +203,7 @@ impl<C: Core> Host<C> {
                 let place = IndexPlace {
                     root: self.indexes.clone(),
                     in_use,
+                    diagnostics: self.diagnostics.clone(),
                 };
                 tokio::task::spawn_blocking(move || {
                     native::prepare(&launch, session, channel, decoder, &place, transcript)
@@ -203,11 +211,12 @@ impl<C: Core> Host<C> {
                 .await
                 .map_err(|_| start_failed(request, "task_failed"))
                 .and_then(|prepared| prepared.map_err(|error| native_failed(request, &error)))
-                .map(|prepared| {
-                    prepared.start(self.watch.clone(), on_exit, self.room.clone(), first_input)
-                })
+                .map(|prepared| prepared.start(self.surroundings(), on_exit, first_input))
             }
         };
+        if let Some(continued) = continued {
+            self.claims.release(continued, u64::from(channel));
+        }
         match started {
             Ok(handle) => {
                 self.release_at_end(&session, channel, &handle);
@@ -232,141 +241,6 @@ impl<C: Core> Host<C> {
                 failure
             }
         }
-    }
-
-    /// Claims the provider session for the process `channel` starts. A session another session
-    /// host runs refuses with `session_start_failed` and the reason `session_held_elsewhere`, and
-    /// nothing starts. A claim the system cannot record lets the start go on, as before claims.
-    async fn claim(
-        &self,
-        request: &Identifier,
-        session: &Identifier,
-        channel: u32,
-        program: &str,
-    ) -> Result<(), HostMessage> {
-        let claims = Arc::clone(&self.claims);
-        let claimed = session.as_str().to_owned();
-        let outcome =
-            tokio::task::spawn_blocking(move || claims.claim(&claimed, u64::from(channel))).await;
-        match outcome {
-            Ok(Ok(())) => {
-                self.check_process_table(request, session, channel, program)
-                    .await
-            }
-            Ok(Err(ClaimError::Held)) => {
-                self.diagnostics.record(
-                    "session.refused",
-                    &[
-                        ("session", Field::Code(session.as_str())),
-                        ("reason", Field::Code(HELD_ELSEWHERE)),
-                    ],
-                );
-                Err(start_failed(request, HELD_ELSEWHERE))
-            }
-            Ok(Err(ClaimError::Io(_))) | Err(_) => {
-                self.diagnostics.record(
-                    "claim.unavailable",
-                    &[("session", Field::Code(session.as_str()))],
-                );
-                Ok(())
-            }
-        }
-    }
-
-    /// The second layer behind the claim: a process that holds the session without a claim, such
-    /// as a terminal's `claude --resume` or a session host from before claims, still refuses the
-    /// start with `session_held_elsewhere`, naming that process. This host's own children are
-    /// left out, and a holder gets the stop grace to end (ADE sessions, "One process per
-    /// session"). A process table that cannot be read refuses nothing.
-    async fn check_process_table(
-        &self,
-        request: &Identifier,
-        session: &Identifier,
-        channel: u32,
-        program: &str,
-    ) -> Result<(), HostMessage> {
-        let (program, held) = (program.to_owned(), session.as_str().to_owned());
-        let holder = tokio::task::spawn_blocking(move || holders::lasting_holder(&program, &held))
-            .await
-            .ok()
-            .flatten();
-        let Some(process) = holder else {
-            return Ok(());
-        };
-        self.claims.release(session.as_str(), u64::from(channel));
-        self.diagnostics.record(
-            "session.refused",
-            &[
-                ("session", Field::Code(session.as_str())),
-                ("reason", Field::Code(HELD_ELSEWHERE)),
-            ],
-        );
-        let process = process.to_string();
-        Err(messages::failed_with(
-            request,
-            RequestFailedMessageCode::SessionStartFailed,
-            &[
-                ("reason", Some(HELD_ELSEWHERE)),
-                ("process", Some(process.as_str())),
-            ],
-        ))
-    }
-
-    /// Releases the session's claim once the process `channel` started ends, unless a later
-    /// process of the same session took the claim over.
-    fn release_at_end(&self, session: &Identifier, channel: u32, handle: &SessionHandle) {
-        let (claims, session, handle) = (
-            Arc::clone(&self.claims),
-            session.as_str().to_owned(),
-            handle.clone(),
-        );
-        tokio::spawn(async move {
-            handle.ended().await;
-            let _ = tokio::task::spawn_blocking(move || {
-                claims.release(&session, u64::from(channel));
-            })
-            .await;
-        });
-    }
-}
-
-impl<C: Core> Host<C> {
-    /// The provider transcript of the workspace's session, read page by page, or `None` when it
-    /// cannot be read whole within its bounds; the index then stays as it is.
-    async fn transcript(&self, workspace: &str) -> Option<Vec<Input>> {
-        let mut items = Vec::new();
-        let mut bytes = 0;
-        loop {
-            let page = self
-                .core
-                .transcript(workspace, items.len() as u64, TRANSCRIPT_PAGE)
-                .await
-                .ok()?;
-            let ended = page.complete || page.items.is_empty();
-            for item in page.items {
-                bytes += text_bytes(&item);
-                items.push(item);
-            }
-            if items.len() > MAX_TRANSCRIPT_ITEMS || bytes > MAX_TRANSCRIPT_TEXT_BYTES {
-                return None;
-            }
-            if ended {
-                return Some(items);
-            }
-        }
-    }
-}
-
-fn text_bytes(input: &Input) -> usize {
-    match input {
-        Input::Item {
-            content:
-                Content::UserMessage { text, .. }
-                | Content::AgentMessage(text)
-                | Content::Question { text, .. },
-            ..
-        } => text.len(),
-        _ => 0,
     }
 }
 

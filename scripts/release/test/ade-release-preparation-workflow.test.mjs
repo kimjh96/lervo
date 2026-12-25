@@ -232,6 +232,24 @@ describe("ADE release preparation workflow", () => {
     assert.equal(repo.git("rev-parse", `${repo.candidate()}^`), rewritten);
   });
 
+  it("prepares nothing from a source that an ADE release merged after", async () => {
+    const repo = await fixture();
+    const merged = repo.releaseMain();
+    assert.notEqual(merged, repo.sourceSha);
+    const late = repo.run();
+    assert.equal(late.status, 0, late.stderr);
+    assert.match(await readFile(repo.output, "utf8"), /^disposition=release_source_superseded$/mu);
+    assert.match(
+      late.stdout,
+      new RegExp(`^::notice::ADE 0\\.2\\.1 merged into main after ${repo.sourceSha}, `, "mu"),
+    );
+    assert.equal(repo.candidate(), "");
+    assert.doesNotMatch(
+      await readFile(repo.trace, "utf8"),
+      /release:ade|workflow run|pr create|pr edit/u,
+    );
+  });
+
   it("revalidates its own preparation of the same source instead of regenerating it", async () => {
     const repo = await fixture();
     assert.equal(repo.run().status, 0);
@@ -482,6 +500,17 @@ esac
       this.sourceSha = commitOn(this.sourceSha, "README.md", "moved\n", "docs: move main");
       git("push", "--quiet", "origin", `${this.sourceSha}:refs/heads/main`);
       return this.sourceSha;
+    },
+    releaseMain() {
+      // An ADE release that merges after the source, which stays the source of the next run.
+      const merged = commitOn(
+        this.sourceSha,
+        "apps/ade/package.json",
+        '{"version": "0.2.1"}\n',
+        "chore: merge the ADE release",
+      );
+      git("push", "--quiet", "origin", `${merged}:refs/heads/main`);
+      return merged;
     },
     rewriteMain() {
       // A main that no longer contains the candidate's source, as after a force push over it.

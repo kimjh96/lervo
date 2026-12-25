@@ -53,6 +53,7 @@ impl Core for LoadCore {
         &self,
         workspace_id: &str,
         _mode: Option<ConversationMode>,
+        _: Vec<String>,
     ) -> Result<Launch, Failure> {
         let me =
             std::env::current_exe().map_err(|_| Failure::new(FailureCode::ApplicationFailed))?;
@@ -86,6 +87,7 @@ impl Core for LoadCore {
             initial_images: Vec::new(),
             environment_remove: Vec::new(),
             transcript: false,
+            continues: None,
         })
     }
 

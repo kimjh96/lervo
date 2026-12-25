@@ -1,5 +1,4 @@
-import { execFile } from "node:child_process";
-
+import { execFile } from "@lervo/bounded-process";
 import type { NodeRuntimeHealthSnapshot } from "@lervo/node-runtime";
 import { probeProcessPresence, type ProcessPresenceProbe } from "@lervo/project-storage";
 

@@ -6,6 +6,7 @@ import {
   eventIdSchema,
   repositoryRelativePathSchema,
   sha256Schema,
+  timestampSchema,
 } from "./common.js";
 import {
   terminalTurnObservedUnobservedRules,
@@ -151,6 +152,20 @@ const queryProjectionReceiptSchema = {
  * rules Lervo prepared, never that the provider applied them. `omittedCount` is null exactly when
  * the catalog could not be read, as in the report.
  */
+/**
+ * Schema 27 (ADR-0852): the convergence stop line this turn's prepared context carried, by the
+ * stop's start when the projection knew it and its reason code. Absent means no such line.
+ */
+const convergenceStopShownSchema = {
+  type: "object",
+  properties: {
+    since: { anyOf: [timestampSchema, { type: "null" }] },
+    reason: { type: ["string", "null"], minLength: 1, maxLength: 256 },
+  },
+  required: ["since", "reason"],
+  additionalProperties: false,
+} as const;
+
 const appliedInstructionsSchema = {
   type: "object",
   properties: {
@@ -281,6 +296,7 @@ export const terminalContextPreparedEventPayloadSchema = {
     leaseGeneration: optionalPositiveIntegerSchema,
     writerSessionId: optionalWriterSessionIdSchema,
     appliedInstructions: appliedInstructionsSchema,
+    convergenceStopShown: convergenceStopShownSchema,
   },
   required: [
     "observationId",
@@ -432,6 +448,65 @@ export const terminalTurnEndingsWithoutStop = [
 export const terminalTurnEndings = ["stop_hook", ...terminalTurnEndingsWithoutStop] as const;
 export type TerminalTurnEnding = (typeof terminalTurnEndings)[number];
 
+/** Why a turn's reads through the provider's own read tool could not be observed (ADR-0852). */
+export const terminalTurnLoadedUnknownReasons = [
+  /** The provider's adapter reads no turn entries from its transcript. */
+  "no_turn_reading",
+  /** Neither the turn nor its start in the transcript is proven. */
+  "turn_start_unknown",
+  /** The turn's stretch of the transcript could not be read. */
+  "transcript_unreadable",
+  /** The turn's stretch was longer than one read takes, so its earliest calls were not read. */
+  "transcript_truncated",
+] as const;
+export type TerminalTurnLoadedUnknownReason = (typeof terminalTurnLoadedUnknownReasons)[number];
+
+/**
+ * Schema 28 (ADR-0852, section 5). The selected sources the turn read through the provider's own
+ * read tool, origin `agent_read`, with how many distinct paths that tool read; or `unknown` with
+ * why. A read through a shell command is never parsed, so it is not one of them.
+ */
+const terminalTurnLoadedSchema = {
+  oneOf: [
+    {
+      type: "object",
+      properties: {
+        origin: { const: "agent_read" },
+        status: { const: "observed" },
+        documentIds: { type: "array", maxItems: 256, uniqueItems: true, items: documentIdSchema },
+        readCount: { type: "integer", minimum: 0 },
+      },
+      required: ["origin", "status", "documentIds", "readCount"],
+      additionalProperties: false,
+    },
+    {
+      type: "object",
+      properties: {
+        origin: { const: "agent_read" },
+        status: { const: "unknown" },
+        reason: { type: "string", enum: terminalTurnLoadedUnknownReasons },
+      },
+      required: ["origin", "status", "reason"],
+      additionalProperties: false,
+    },
+  ],
+} as const;
+
+/**
+ * Schema 32 (ADR-0898). Which knowledge store session the turn ran in and where that store stood
+ * at the turn's prompt, so a reader finds the deliveries the turn received. `startSeq` is null
+ * when this turn's own prompt recorded none, so its start in the store is unknown.
+ */
+const terminalTurnKnowledgeLinkSchema = {
+  type: "object",
+  properties: {
+    sessionDigest: sha256Schema,
+    startSeq: { anyOf: [{ type: "integer", minimum: 0 }, { type: "null" }] },
+  },
+  required: ["sessionDigest", "startSeq"],
+  additionalProperties: false,
+} as const;
+
 export const terminalTurnObservedEventPayloadSchema = {
   $schema: "https://json-schema.org/draft/2020-12/schema",
   $id: "https://schemas.lervo.dev/v0/terminal-turn-observed-event-payload.schema.json",
@@ -477,6 +552,10 @@ export const terminalTurnObservedEventPayloadSchema = {
      */
     repositoryObservation: { const: "unobserved" },
     repositoryUnobservedReason: { type: "string", enum: terminalTurnUnobservedReasons },
+    /** Schema 28. What the turn read of its selected sources; absent below 28. */
+    loaded: terminalTurnLoadedSchema,
+    /** Schema 32. Where the turn's knowledge deliveries are; absent below 32. */
+    knowledgeLink: terminalTurnKnowledgeLinkSchema,
   },
   required: [
     "observationId",
@@ -583,6 +662,54 @@ export const terminalContextPreparedBeforeV15 = {
   then: {
     properties: {
       payload: { type: "object", propertyNames: { not: { const: "appliedInstructions" } } },
+    },
+  },
+} as const;
+
+/** Keeps `convergenceStopShown` out of the envelope versions older readers accept (ADR-0852). */
+export const terminalContextPreparedBeforeV27 = {
+  if: {
+    properties: {
+      type: { const: "terminal.context.prepared" },
+      schemaVersion: { type: "integer", maximum: 26 },
+    },
+    required: ["type", "schemaVersion"],
+  },
+  then: {
+    properties: {
+      payload: { type: "object", propertyNames: { not: { const: "convergenceStopShown" } } },
+    },
+  },
+} as const;
+
+/** Keeps `loaded` out of the envelope versions older readers accept (ADR-0852). */
+export const terminalTurnObservedBeforeV28 = {
+  if: {
+    properties: {
+      type: { const: "terminal.turn.observed" },
+      schemaVersion: { type: "integer", maximum: 27 },
+    },
+    required: ["type", "schemaVersion"],
+  },
+  then: {
+    properties: {
+      payload: { type: "object", propertyNames: { not: { const: "loaded" } } },
+    },
+  },
+} as const;
+
+/** Schema 32 adds the knowledge link; an event below 32 may not carry it. */
+export const terminalTurnObservedBeforeV32 = {
+  if: {
+    properties: {
+      type: { const: "terminal.turn.observed" },
+      schemaVersion: { type: "integer", maximum: 31 },
+    },
+    required: ["type", "schemaVersion"],
+  },
+  then: {
+    properties: {
+      payload: { type: "object", propertyNames: { not: { const: "knowledgeLink" } } },
     },
   },
 } as const;

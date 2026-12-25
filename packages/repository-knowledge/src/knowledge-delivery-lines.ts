@@ -1,0 +1,77 @@
+import type { KnowledgeRuleProfile } from "./knowledge-rule-profile.js";
+
+// The lines a knowledge delivery puts around the rules it carries: what it names, counts, and
+// defers, worded for the agent that reads them (delivery, "What is delivered").
+
+const showCommand = (ruleId: string) => `\`lervo knowledge rules show ${ruleId}\``;
+
+export function titleLine(rule: KnowledgeRuleProfile): string {
+  const state =
+    rule.state === "dormant" ? `dormant, ${rule.dormantBecause ?? "scope_unmatched"}` : rule.weight;
+  return `- ${rule.title} (${state}) · ${showCommand(rule.ruleId)}`;
+}
+
+/** The line for rules left out for space, and how many of them, from the first, it names by ID. */
+export function omittedLine(
+  ruleIds: readonly string[],
+  room: number,
+): { text: string; named: number } {
+  if (ruleIds.length === 0) return { text: "", named: 0 };
+  const head =
+    "Also applies, not shown for space; read each with `lervo knowledge rules show <rule-id>`: ";
+  let listed = ruleIds.length;
+  for (; listed > 0; listed -= 1) {
+    const rest = ruleIds.length - listed;
+    const line = `${head}${ruleIds.slice(0, listed).join(", ")}${rest > 0 ? `, +${rest} more` : ""}.`;
+    if (line.length <= room) return { text: line, named: listed };
+  }
+  return { text: `${head}+${ruleIds.length} more (\`lervo knowledge rules\`).`, named: 0 };
+}
+
+/** Says how many more rules the call selects, without naming them in place of their text. */
+export function actionDeferredLine(count: number): string {
+  const rules = count === 1 ? "rule this call selects comes" : "rules this call selects come";
+  return `${count} more owner ${rules} in full when you repeat it; the call runs once you hold them all.`;
+}
+
+/** Files a line about earlier writes names; the rest are counted. */
+const NAMED_WRITTEN_PATHS = 3;
+
+/**
+ * Says why rules for editing arrive after the files were written, and what to do (ADR-0886).
+ * `unseen` says that other files may have been written, since the look for them failed (ADR-0908).
+ */
+export function writtenFilesLine(paths: readonly string[], unseen: boolean): string {
+  if (paths.length === 0)
+    return "Lervo could not see which files your earlier commands wrote. If they edited any, check those files against these rules and correct what breaks one.";
+  const rest = paths.length - NAMED_WRITTEN_PATHS;
+  const named = paths.slice(0, NAMED_WRITTEN_PATHS).join(", ");
+  const cover = `These rules cover files an earlier command wrote (${named}${rest > 0 ? `, +${rest} more` : ""}).`;
+  return unseen
+    ? `${cover} Lervo could not see whether your earlier commands wrote others. Check those files, and any others they edited, against these rules and correct what breaks one.`
+    : `${cover} Check those files against them and correct what breaks one.`;
+}
+
+/** Says how many more rules for written files are still to come, without holding the call. */
+export function writtenDeferredLine(count: number): string {
+  const rules = count === 1 ? "rule for editing files comes" : "rules for editing files come";
+  return `${count} more owner ${rules} in full with your next tool call.`;
+}
+
+export function deferredLine(count: number): string {
+  const rules =
+    count === 1
+      ? "rule that applies to every action comes"
+      : "rules that apply to every action come";
+  return `${count} more owner ${rules} in full with the next answer; read all now with \`lervo knowledge rules\`.`;
+}
+
+/** Names the rules for every action that no hook answer can carry whole (ADR-0719). */
+export function repositoryRuleTooLongLine(ruleIds: readonly string[]): string {
+  if (ruleIds.length === 0) return "";
+  return `Owner rules that apply to every action but are too long for one hook answer; read each in full now with \`lervo knowledge rules show <rule-id>\`: ${ruleIds.join(", ")}.`;
+}
+
+export function sessionCountLine(remaining: number): string {
+  return `${remaining} more owner rule${remaining === 1 ? "" : "s"} reach you before the reads and actions they cover. Read any now with \`lervo knowledge rules show <rule-id>\` (all: \`lervo knowledge rules\`) and learned skills with \`lervo knowledge skills show <name>\`.`;
+}

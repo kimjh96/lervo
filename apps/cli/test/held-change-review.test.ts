@@ -43,13 +43,13 @@ async function refusal(sessionId: string, worktree: string, path: string): Promi
   );
   if (parsed.event !== "PreToolUse") throw new Error("not a pre-tool input");
   const answer = await answerClaimHook(parsed, "claude", worktree);
-  if (answer === "{}\n") return null;
+  if (answer === "") return null;
   return (JSON.parse(answer) as { hookSpecificOutput: { permissionDecisionReason: string } })
     .hookSpecificOutput.permissionDecisionReason;
 }
 
 /** The `Stop` hook of `sessionId`, run with `cwd` as its working directory. */
-async function stop(sessionId: string, cwd: string): Promise<{ decision?: string }> {
+async function stop(sessionId: string, cwd: string): Promise<{ decision?: string } | null> {
   const stdout: string[] = [];
   const exitCode = await runTerminalHookCommand(
     ["--provider", "claude", "--contract", "2"],
@@ -63,7 +63,8 @@ async function stop(sessionId: string, cwd: string): Promise<{ decision?: string
     { createTerminalStageObservation },
   );
   expect(exitCode).toBe(0);
-  return JSON.parse(stdout.join("")) as { decision?: string };
+  const text = stdout.join("");
+  return text === "" ? null : (JSON.parse(text) as { decision?: string });
 }
 
 /** Lets the lead's lease lapse, so only its recorded changes can hold its paths. */
@@ -87,7 +88,7 @@ async function expireLease(agentId: string): Promise<void> {
 async function firstHoldsA(): Promise<void> {
   const { first } = app;
   await writeFile(resolve(first.worktree, "src/a.ts"), "export const a = 2;\n");
-  expect(await stop(first.sessionId, first.worktree)).toEqual({});
+  expect(await stop(first.sessionId, first.worktree)).toBeNull();
   await expireLease(first.leadAgentId);
 }
 
@@ -150,7 +151,7 @@ describe("a recorded change holds only while the holder's worktree still has it"
     await writeFile(resolve(first.worktree, "src/b.ts"), "export const b = 1;\n");
     await git(first.worktree, "add", "src/b.ts");
     await git(first.worktree, "commit", "-m", "b");
-    expect(await stop(first.sessionId, first.worktree)).toEqual({});
+    expect(await stop(first.sessionId, first.worktree)).toBeNull();
     await expireLease(first.leadAgentId);
     const { recordId, record } = await recordOf(first.workspaceId);
     expect(record.paths).toEqual(["src/b.ts"]);
@@ -170,7 +171,7 @@ describe("a recorded change holds only while the holder's worktree still has it"
     // The writer's uncommitted change, then the teammate's turn ends while its working directory
     // is the writer's worktree, as after a read-only command it ran there.
     await writeFile(resolve(second.worktree, "src/a.ts"), "export const a = 4;\n");
-    expect(await stop(first.sessionId, second.worktree)).toEqual({});
+    expect(await stop(first.sessionId, second.worktree)).toBeNull();
     expect((await recordOf(first.workspaceId)).record.paths).toEqual([]);
     await expireLease(first.leadAgentId);
 

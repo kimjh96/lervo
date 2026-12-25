@@ -3,6 +3,8 @@
 Status: `accepted` (by the product owner on 2026-12-03; decisions 1, 3, 4, and 7 revised at implementation the same day, see "Revised at implementation")
 Decision date: 2026-12-03
 Amends: [ADR-0693](0693-keep-agent-memory-as-merged-entries-in-the-knowledge-store.md) (decision 2, capture in the turn)
+Amended by: [ADR-0726](0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md)
+Amended by: [ADR-0738](turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md)
 Related: [ADR-0675](../maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md), [ADR-0696](../../coordination/conversations/agent-organization/0696-let-agents-finish-what-they-take-without-being-woken.md), [ADR-0700](../../coordination/work-records/0700-call-agents-only-when-work-changes.md), [work records](../../../specifications/execution/operating-attention/work-records.md), [agent memory entries](../../../specifications/knowledge/knowledge-store/agent-memory-entries.md)
 
 ## Context

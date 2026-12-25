@@ -1,6 +1,7 @@
 import { type RefObject, useLayoutEffect, useRef } from "react";
 import { motion } from "@lervo/design-tokens";
 
+import { startMotion } from "./first-frame";
 import { reducedMotion } from "./reduced-motion";
 
 /** What an item's fade does: it arrives, it leaves, or it comes back while it leaves. */
@@ -35,19 +36,20 @@ export function fadeItem(
   const reduced = reducedMotion();
   const easing = motion.fadeEasing;
   if (fade === "leave")
-    return element.animate([{ opacity: from }, { opacity: 0 }], {
+    return startMotion(element, [{ opacity: from }, { opacity: 0 }], {
       duration: reduced ? 0 : motion.leaveMs,
       easing,
       fill: "forwards",
     });
   if (reduced) return null;
   if (fade === "arrive")
-    return element.animate(
+    return startMotion(
+      element,
       [{ opacity: 0, offset: 0, ...(rise ? { translate: `0 ${riseOf(element)}` } : {}) }],
       { duration: motion.enterMs, easing },
     );
   if (from >= 1) return null;
-  return element.animate([{ opacity: from, offset: 0 }], { duration: motion.enterMs, easing });
+  return startMotion(element, [{ opacity: from, offset: 0 }], { duration: motion.enterMs, easing });
 }
 
 /**

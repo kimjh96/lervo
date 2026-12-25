@@ -11,6 +11,7 @@ import { createRoot } from "react-dom/client";
 import { createIntl, RawIntlProvider } from "react-intl";
 
 import "../../src/app/global.css";
+import { startMotionsOnTheirFrame } from "@lervo/ui";
 import "@lervo/ui/motion.css";
 import { useAgentStore } from "../../src/features/agents";
 import pane from "../../src/features/conversation/view/ConversationPane.module.css";
@@ -48,6 +49,7 @@ useAgentStore.setState({
   agents: TEAM.map((name) => ({ ...SUMMARY, agentId: `agt_${name}`, displayName: name })),
 });
 
+startMotionsOnTheirFrame(document);
 const root = createRoot(document.getElementById("root")!);
 
 function render(records: Records, width: number) {
@@ -92,7 +94,7 @@ Element.prototype.animate = function (this: Element, ...args: Parameters<Element
   return run;
 };
 
-/** Moves the line's clock to `now` and tells the components of each move that ended in time. */
+/** Moves the motions to `now` and tells the components of each move that ended in time. */
 function step(now: number) {
   tick(now);
   for (const each of heard.splice(0)) {
@@ -113,6 +115,18 @@ async function settle() {
 }
 
 /**
+ * Moves the line's clock to `now`, once the page did what the timers up to `now` queued. A timer
+ * only queues React's render, and a loaded runner starts the driver's next call before that render
+ * comes: the dot then stopped or started its breath after the clock had moved instead of before,
+ * so the breath stood 16 ms along from there to the end of the scene (pli_faf07358).
+ */
+async function advance(now: number) {
+  await settle();
+  step(now);
+  await settle();
+}
+
+/**
  * A box outside the line whose size changes when a frame needs the page to render. The fake clock
  * moves the line's time, but WebKit sends an animation's `finish` event only in a rendering update,
  * which runs on real time: a frame read without one showed a move that had ended as still holding
@@ -130,49 +144,54 @@ new ResizeObserver(() => {
   done?.();
 }).observe(marker);
 
-/** Script moves whose end the components were told of in a rendering update. */
+/** Script moves whose end, and stylesheet motions whose start, a rendering update has sent. */
 const told = new WeakSet<Animation>();
 
+/** A stylesheet's animation or transition, whose start WebKit sends as an event. */
+const fromStylesheet = (animation: Animation): boolean =>
+  "animationName" in animation || "transitionProperty" in animation;
+
 /**
- * Waits for one rendering update when a script move ended since the last one, as the frame on
- * screen that shows its end has; a frame with no ended move needs none, which keeps the check fast.
+ * Waits for one rendering update when a script move ended or a stylesheet motion was made since the
+ * last one, as the frame on screen that first shows either has; a frame with neither needs none,
+ * which keeps the check fast. The page's first-frame start moves a stylesheet motion back by the
+ * time it ran before its start event (`@lervo/ui` motion), and WebKit sends that event only in a
+ * rendering update, which runs on real time: a start that came a few frames late found the dot's
+ * change 16 to 48 ms along on the clock and moved it back to its start for one frame, as far as
+ * the runner's frames happened to fall (pli_1e92b09a). In the frame that makes it, it has not run.
  */
-async function tellEnds() {
-  const ended = document
+async function sendMotionEvents() {
+  const due = document
     .getAnimations()
-    .filter(
-      (animation) =>
-        animation.playState === "finished" &&
-        !("animationName" in animation) &&
-        !("transitionProperty" in animation) &&
-        !told.has(animation),
+    .filter((animation) =>
+      fromStylesheet(animation)
+        ? animation.playState !== "finished" && !told.has(animation)
+        : animation.playState === "finished" && !told.has(animation),
     );
-  if (ended.length === 0) return;
+  if (due.length === 0) return;
   await new Promise<void>((done) => {
     rendered = done;
     marker.style.inlineSize = marker.style.inlineSize === "1px" ? "2px" : "1px";
   });
-  for (const animation of ended) told.add(animation);
+  for (const animation of due) told.add(animation);
 }
 
 /**
  * One watched frame in one call, so a driver pays one trip to the page a frame: the clock moved to
  * `now` once the driver moved the fake clock, the scene's `steps` due shown, the clock moved to
- * `now` again so the moves they started begin now, a rendering update that tells the components of
- * the moves that ended, and what the line shows. The page runs its queued tasks after each part.
+ * `now` again so the moves they started begin now, a rendering update that sends the starts of the
+ * motions they made and tells the components of the moves that ended, and what the line shows. The
+ * page runs its queued tasks after each part.
  */
 async function frame(name: string, steps: readonly number[], now: number, moved: boolean) {
-  if (moved) {
-    step(now);
-    await settle();
-  }
+  if (moved) await advance(now);
   for (const index of steps) {
     show(name, index);
     await settle();
   }
   step(now);
   await settle();
-  await tellEnds();
+  await sendMotionEvents();
   await settle();
   return read();
 }
@@ -347,6 +366,6 @@ function read() {
   late(frames: number) {
     lateFrames = frames;
   },
-  tick: step,
+  tick: advance,
   frame,
 };

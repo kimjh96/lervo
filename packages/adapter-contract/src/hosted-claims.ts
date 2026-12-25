@@ -20,7 +20,11 @@ export interface HostedWriteTarget {
  */
 export interface HostedBranchTarget {
   readonly operation: "push" | "detach";
-  /** Where Git runs: the session's working directory after a leading `cd` and `git -C`. */
+  /**
+   * Where Git runs: the session's working directory after each `cd` and `git -C`. When one of
+   * them cannot be read a push names the working directory itself and is not `resolvable`, and a
+   * detach has no target.
+   */
   readonly directory: string;
   /** The remote or URL a push names, or null when it names none. */
   readonly remote: string | null;
@@ -32,13 +36,35 @@ export interface HostedBranchTarget {
   /** A push's destination as written, or null when it follows the source or the upstream. */
   readonly destination: string | null;
   /**
-   * False when the command's target cannot be read without running it: a shell expansion, a
-   * pattern refspec, or a push of every branch, such as `--all` or `--mirror`.
+   * False when a push's target cannot be read without running it: a shell expansion, a directory
+   * that cannot be read, a pattern refspec, or a push of every branch, such as `--all` or
+   * `--mirror`. A detach that cannot be read has no target, since it writes no branch.
    */
   readonly resolvable: boolean;
   /** The shell words the target was read from, for a refusal to show. */
   readonly operand: string;
+  /**
+   * For a push, each switch an earlier statement of the same command makes, in order, in any
+   * directory; absent when there is none. A push that follows `HEAD` runs after them.
+   */
+  readonly headMoves?: readonly HostedHeadMove[];
 }
+
+/**
+ * Where a switch moves `HEAD`, in Git's words as written: `branch` to one it names or creates from
+ * `start`, `detached` onto `start`, `start` where Git decides whether the word is a branch, a
+ * commit, or a path, `previous` for `-`, and `unread` for a word the shell expands. A `start` that
+ * is null cannot be read either, which leaves the branch known and only its commit unknown.
+ */
+export type HostedHeadDestination =
+  | { readonly kind: "branch"; readonly name: string; readonly start: string | null }
+  | { readonly kind: "detached"; readonly start: string | null }
+  | { readonly kind: "start"; readonly start: string }
+  | { readonly kind: "previous" }
+  | { readonly kind: "unread" };
+
+/** A switch and where Git runs it, or null for a repository that cannot be told. */
+export type HostedHeadMove = HostedHeadDestination & { readonly directory: string | null };
 
 /**
  * A tool call's write intent: the tool's class, the targets found, and how they were found:

@@ -99,7 +99,7 @@ describe("lervo agent memory report (ADR-0726)", () => {
     expect(await runAgentCommand(["memory", "report", ...range], text.value)).toBe(0);
     const lines = text.stdout.join("");
     expect(lines).toContain(
-      "Not measured, as no event records how long a whole hook ran: whole hook p95 against its baseline.",
+      "Not measured, as no event records how long a whole hook ran: whole hook p95 against its baseline. Its target is on the performance page; lervo terminal hook-times reports each day.",
     );
     expect(lines).toContain(
       "Memory characters per delivery: session_start none (0), tool_call none (0), prompt none (0); target every delivery within its budget; fewer than 30 deliveries with memory, so not judged.",
@@ -115,7 +115,7 @@ describe("lervo agent memory report (ADR-0726)", () => {
       "target at most half the rate before (none); fewer than 30 works with a lesson, so not judged.",
     );
     expect(lines).toContain(
-      "target at most half the baseline's none (none), from 0 of 0 in 2026-12-03T00:00:00.000Z to 2026-12-05T10:15:00.000Z; fewer than 30 corrected works, so not judged.",
+      "target at most half the baseline's none (none), from 0 corrected works in 2026-12-15T14:19:00.000Z to 2026-12-22T14:19:00.000Z; fewer than 30 corrected works, so not judged.",
     );
     expect(lines).toContain(
       "Lessons used: 0 of 0 texts delivered (none); a text in a session that never acknowledged counts as not used; target at least 25.0%; fewer than 30 texts delivered, so not judged.",
@@ -139,16 +139,16 @@ describe("lervo agent memory report (ADR-0726)", () => {
         withLesson: rate(30, 12),
         beforeLesson,
         withoutLesson: rate(1, 0),
-        repeated: { corrected: 0, repeated: 0 },
+        repeated: { corrected: 40, repeated: 30, fileShare: 0.05 },
       };
-      const baseline = { corrected: 121, repeated: 82 };
+      const baseline = { corrected: 110, repeated: 53, fileShare: 0.2 };
       const report: AgentMemoryReport = {
         since: "2026-12-06T00:00:00.000Z",
         until: "2026-12-07T00:00:00.000Z",
         corrections,
         baseline: {
-          since: "2026-12-03T00:00:00.000Z",
-          until: "2026-12-05T10:15:00.000Z",
+          since: "2026-12-15T14:19:00.000Z",
+          until: "2026-12-22T14:19:00.000Z",
           repeated: baseline,
         },
         use: { byAgent: {}, bySubject: {}, byReceiver: {} },

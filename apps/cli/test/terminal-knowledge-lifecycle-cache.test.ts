@@ -6,6 +6,7 @@ import type { RepositorySupplementalSource } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  readRecordedKnowledgeLifecycle,
   readTerminalKnowledgeLifecycleCache,
   readTerminalKnowledgeLifecycleCacheEntry,
   writeTerminalKnowledgeLifecycleCache,
@@ -75,13 +76,16 @@ describe("terminal knowledge lifecycle cache", () => {
     expect(stored).not.toContain("failed");
   });
 
-  it("lets a cached reader take the entry at this revision whatever sources it was built from", async () => {
+  it("gives a report the recorded entry whatever it was built from, and says when it is earlier", async () => {
     // The fresh inspection keys its entry on the execution events it read, which change with
-    // every hook; the health projection and attention cannot read them without the traversal they
-    // exist to avoid, and passed none, so they never found an entry (pli_cbab9134).
+    // every hook; a report cannot read them without the traversal it exists to avoid
+    // (pli_cbab9134), and a busy repository's revision moves many times an hour (ADR-0923).
     const root = await mkdtemp(resolve(tmpdir(), "lervo-terminal-knowledge-cache-"));
     roots.push(root);
     const issues = [{ code: "document_normalization_pending", command: "lervo migrate knowledge" }];
+    await expect(
+      readRecordedKnowledgeLifecycle({ root, repositoryRevision: revision }),
+    ).resolves.toBeNull();
     await writeTerminalKnowledgeLifecycleCache({
       root,
       repositoryRevision: revision,
@@ -89,20 +93,12 @@ describe("terminal knowledge lifecycle cache", () => {
       issues,
     });
     await expect(
-      readTerminalKnowledgeLifecycleCacheEntry({
-        root,
-        repositoryRevision: revision,
-        supplementalSources: "as_recorded",
-      }),
-    ).resolves.toEqual({ issues, advisories: [] });
-    // It is still this revision's entry only, and the fresh inspection still matches exactly.
+      readRecordedKnowledgeLifecycle({ root, repositoryRevision: revision }),
+    ).resolves.toEqual({ issues, advisories: [], recordedAt: expect.any(Date), current: true });
     await expect(
-      readTerminalKnowledgeLifecycleCacheEntry({
-        root,
-        repositoryRevision: `sha256:${"b".repeat(64)}`,
-        supplementalSources: "as_recorded",
-      }),
-    ).resolves.toBeNull();
+      readRecordedKnowledgeLifecycle({ root, repositoryRevision: `sha256:${"b".repeat(64)}` }),
+    ).resolves.toMatchObject({ issues, current: false });
+    // The gates still match exactly.
     await expect(
       readTerminalKnowledgeLifecycleCacheEntry({
         root,

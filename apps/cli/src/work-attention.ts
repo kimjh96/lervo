@@ -4,21 +4,33 @@
 import { workRecordEventSchemaVersion } from "@lervo/event-contract";
 import { openReadOnlyProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import {
+  OPEN_RECORDS,
+  openRecords,
   ownersWork,
   WAITING_TOO_LONG_MS,
   type OwnerWork,
   type WorkLedger,
 } from "@lervo/repository-knowledge";
-import { readWorkLedger } from "@lervo/repository-knowledge-runtime";
+import {
+  readWorkLedger,
+  readWorkLedgerFoldNote,
+  readWorkLedgerWithin,
+} from "@lervo/repository-knowledge-runtime";
 import {
   defaultRepositoryRegistryPath,
   listRegisteredRepositories,
 } from "@lervo/repository-registry";
 
 import { inspectEventWriterStage } from "./event-writer-activation-stage.js";
-import { hostedLaunchRecordsPath, roomSessionRecords } from "./hosted-launch-records.js";
-import type { UnavailableWorkRecords, WorkAttention } from "./work-attention-items.js";
-import { onDefaultBranch } from "./work-landed.js";
+import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
+import { roomSessionRecords } from "./hosted-launch-conversations.js";
+import type {
+  UnavailableWorkRecords,
+  UnkeptWorkLedgerFold,
+  WorkAttention,
+} from "./work-attention-items.js";
+import { type DefaultBranchReading, onDefaultBranch } from "./work-landed.js";
+import { questionsOf, type QuestionAsked } from "./work-question-words.js";
 import { readWorkMoveState, workMoveAttentionItems, workMoveStatePath } from "./work-move-state.js";
 
 function codeOf(error: unknown): string {
@@ -32,20 +44,36 @@ async function notRaised(root: string): Promise<string> {
   return stage.blockers[0]?.code ?? "work_inactive";
 }
 
-/** Why the records of a repository cannot be used, or null when they can. */
-async function unavailable(root: string): Promise<UnavailableWorkRecords | null> {
+/** Why the last fold of a repository's work ledger was not kept, or null when it was. */
+function unkeptFold(root: string, dataDirectory: string): UnkeptWorkLedgerFold | null {
+  const note = readWorkLedgerFoldNote(dataDirectory);
+  if (note === null) return null;
+  return note === "unknown"
+    ? { path: root, reason: "unknown", bytes: null, code: null, seq: null }
+    : { path: root, ...note };
+}
+
+/** Why the records of a repository cannot be used, and why its fold was not kept. */
+export async function unavailableWork(root: string): Promise<{
+  readonly records: UnavailableWorkRecords | null;
+  readonly fold: UnkeptWorkLedgerFold | null;
+}> {
   try {
     const storage = await openReadOnlyProjectStorage(root);
     try {
       if ((storage.writableEventSchemaVersion ?? 1) < workRecordEventSchemaVersion)
-        return { path: root, reason: "inactive", code: await notRaised(root) };
-      readWorkLedger(storage);
-      return null;
+        return {
+          records: { path: root, reason: "inactive", code: await notRaised(root) },
+          fold: null,
+        };
+      // Without a kept fold this reads every work event, so the core answers others between pages.
+      await readWorkLedgerWithin(storage, Number.POSITIVE_INFINITY);
+      return { records: null, fold: unkeptFold(root, storage.paths.data) };
     } finally {
       await storage.close();
     }
   } catch (error) {
-    return { path: root, reason: "unreadable", code: codeOf(error) };
+    return { records: { path: root, reason: "unreadable", code: codeOf(error) }, fold: null };
   }
 }
 
@@ -59,8 +87,8 @@ export async function closedConversations(
   path: string,
 ): Promise<Set<string>> {
   const named = new Set<string>();
-  for (const record of ledger.records.values())
-    if (record.state === "open" && record.with.kind === "agent") named.add(record.with.workspaceId);
+  for (const [, record] of ledger.records.indexed(OPEN_RECORDS))
+    if (record.with.kind === "agent") named.add(record.with.workspaceId);
   const closed = new Set<string>();
   for (const workspaceId of named) {
     const records = await roomSessionRecords(path, workspaceId);
@@ -77,9 +105,9 @@ export async function closedConversations(
  */
 export function staleResultCommits(ledger: WorkLedger, now: Date): string[] {
   const commits: string[] = [];
-  for (const record of ledger.records.values()) {
+  for (const record of openRecords(ledger)) {
     const commit = record.result?.commit;
-    if (record.state !== "open" || commit == null) continue;
+    if (commit == null) continue;
     const since = ledger.changedAt.get(record.itemId) ?? record.createdAt;
     if (now.getTime() - Date.parse(since) >= WAITING_TOO_LONG_MS) commits.push(commit);
   }
@@ -97,26 +125,39 @@ export async function readWorkAttention(
   onMain: (
     root: string,
     commits: readonly string[],
-  ) => Promise<ReadonlySet<string>> = onDefaultBranch,
+  ) => Promise<DefaultBranchReading> = onDefaultBranch,
 ): Promise<Required<WorkAttention>> {
   const roots = await listRegisteredRepositories(registryPath).catch(() => []);
-  const found = await Promise.all(roots.map(({ repositoryRoot }) => unavailable(repositoryRoot)));
+  const found = await Promise.all(
+    roots.map(({ repositoryRoot }) => unavailableWork(repositoryRoot)),
+  );
   let work: readonly OwnerWork[] = [];
+  let questions: readonly QuestionAsked[] = [];
   try {
     const ledger = readWorkLedger(storage);
     const closed = await closedConversations(ledger, launchesPath).catch(() => new Set<string>());
-    // Git is read without a fetch; a commit it cannot read is not on the branch, so a stale
-    // approved result is shown rather than hidden.
-    const held = await onMain(repositoryRoot, staleResultCommits(ledger, now));
+    // Git is read without a fetch; a commit Git gives no answer for is not taken as on the branch, so a
+    // stale approved result is shown rather than hidden.
+    const held = (await onMain(repositoryRoot, staleResultCommits(ledger, now))).held;
     work = ownersWork(ledger, now.toISOString(), closed, held);
+    questions = await questionsOf(
+      ledger,
+      work.map(({ record }) => record),
+    );
   } catch {
     // The repository itself is listed as unreadable.
   }
   const unmoved = await readWorkMoveState(movePath).catch(() => null);
   return {
     work,
+    questions,
     workRecordsUnmoved: workMoveAttentionItems(unmoved, repositoryRoot),
     unavailableWorkRecords: found
+      .map(({ records }) => records)
+      .filter((item) => item !== null)
+      .sort((left, right) => left.path.localeCompare(right.path)),
+    unkeptWorkLedgerFolds: found
+      .map(({ fold }) => fold)
       .filter((item) => item !== null)
       .sort((left, right) => left.path.localeCompare(right.path)),
   };

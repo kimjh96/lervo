@@ -124,6 +124,14 @@ export function claudeNoCapabilityUsage(stdout: string): NoCapabilityJsonUsage |
   return totals;
 }
 
+/** The models `modelUsage` counts tokens for, as the run names them; empty when it names none. */
+export function claudeNoCapabilityModelIds(stdout: string): string[] {
+  const { modelUsage } = parsedNoCapabilityJsonObject(stdout, INVALID_RESULT);
+  return typeof modelUsage === "object" && modelUsage !== null && !Array.isArray(modelUsage)
+    ? Object.keys(modelUsage).sort()
+    : [];
+}
+
 /** Admission has no native structured-output tool. Only the exact single-turn reply qualifies. */
 export function assertClaudeAdmissionResponse(stdout: string): void {
   let wrapper: Record<string, unknown>;

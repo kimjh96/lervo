@@ -51,4 +51,28 @@ describe("the ADE release gate's real-app check (pli_27453b6f)", () => {
     expect(judgeRealApp(unmeasured).passed).toBe(false);
     expect(judgeRealApp(null)).toMatchObject({ passed: false });
   });
+
+  it("prints the error of a scenario that could not measure (pli_81946501)", () => {
+    const judged = judgeRealApp({
+      results: [
+        { scenario: "long-conversation-light", error: "host_connect_failed" },
+        { scenario: "long-conversation-dark", problemCount: 0, problems: "" },
+      ],
+      verdicts: [verdict("light", null), verdict("dark", 0)],
+    });
+    expect(judged.passed).toBe(false);
+    expect(judged.lines).toContain("long-conversation-light: host_connect_failed");
+  });
+
+  it("fails an app that never shows its window, whatever the other scenario found", () => {
+    const judged = judgeRealApp({
+      results: [
+        { scenario: "long-conversation-light", error: "measure_window_hidden: 2104 ms" },
+        { scenario: "long-conversation-dark", problemCount: 0, problems: "" },
+      ],
+      verdicts: [verdict("light", null), verdict("dark", 0)],
+    });
+    expect(judged.passed).toBe(false);
+    expect(judged.lines).toContain("long-conversation-light: measure_window_hidden: 2104 ms");
+  });
 });

@@ -54,6 +54,8 @@ pub(super) struct HeldMessage {
     pub(super) images: Vec<SentImage>,
     /// The number the interface gave it.
     pub(super) message_id: Option<String>,
+    /// What it kept when it arrived (`Turns::stopped_since`).
+    pub(super) arrived: u64,
     pub(super) reply: Reply,
 }
 
@@ -83,9 +85,16 @@ impl<D: StreamDecoder> Native<D> {
             let Some(held) = self.held.pop_front() else {
                 return;
             };
-            let pressed = held.pressed_at_ms;
+            let (pressed, arrived) = (held.pressed_at_ms, held.arrived);
             let given = self
-                .give_message(process, &held.text, &held.images, pressed, held.message_id)
+                .give_message(
+                    process,
+                    &held.text,
+                    &held.images,
+                    pressed,
+                    held.message_id,
+                    arrived,
+                )
                 .await;
             held.reply.send(match given {
                 Ok(()) => messages::sent(&held.request, self.fanout.session()),
@@ -102,8 +111,8 @@ impl<D: StreamDecoder> Native<D> {
     }
 
     /// Gives the provider what the owner wrote in the app, under a new number, and shows it. A
-    /// message the owner stopped meanwhile is not written: it would start the agent behind the
-    /// stop.
+    /// message the owner stopped after it `arrived` is not written: it would start the agent behind
+    /// the stop. Words after it lift the stop when they arrive, which may be before this.
     pub(super) async fn give_message(
         &mut self,
         process: &mut StreamProcess,
@@ -111,11 +120,12 @@ impl<D: StreamDecoder> Native<D> {
         images: &[SentImage],
         pressed_at_ms: u64,
         message_id: Option<String>,
+        arrived: u64,
     ) -> Result<(), NotGiven> {
         let session = self.fanout.session().as_str().to_owned();
         let after_stop = || NotGiven::Refused(Failure::new(FailureCode::ApplicationTimeout));
         // The core has not heard of it, so there is nothing to take back.
-        if self.room.turns.is_stopped(&session) {
+        if self.room.turns.stopped_since(&session, arrived) {
             return Err(after_stop());
         }
         let message = OwnerMessage {
@@ -147,7 +157,9 @@ impl<D: StreamDecoder> Native<D> {
         }
         let given = match encoded {
             Err(failure) => Err(NotGiven::Refused(failure)),
-            Ok(_) if self.room.turns.is_stopped(&session) || self.stopping() => Err(after_stop()),
+            Ok(_) if self.room.turns.stopped_since(&session, arrived) || self.stopping() => {
+                Err(after_stop())
+            }
             Ok((bytes, decoded)) => {
                 self.write_message(process, &bytes, &message.id)
                     .await
@@ -265,7 +277,7 @@ impl<D: StreamDecoder> Native<D> {
     pub(super) fn show_not_given(&mut self, text: String) {
         self.apply(vec![Decoded::Conversation(Input::Item {
             content: Content::UserMessage { text, images: None },
-            created_at_ms: super::now_ms(),
+            created_at_ms: crate::clock::now_ms(),
         })]);
         self.notice(MESSAGE_NOT_GIVEN);
     }

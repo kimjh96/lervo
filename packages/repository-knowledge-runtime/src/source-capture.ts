@@ -1,5 +1,7 @@
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { lstatSync } from "node:fs";
+import { setImmediate as turnOfTheEventLoop } from "node:timers/promises";
+import { promisify } from "node:util";
 
 import {
   canonicalJson,
@@ -32,6 +34,11 @@ import {
 } from "./symbolic-source.js";
 import { CONVERGENCE_DELEGATION_PATH } from "./delegation-contract.js";
 
+const execute = promisify(execFile);
+const MAXIMUM_GIT_OUTPUT_BYTES = 16 * 1024 * 1024;
+/** Files an awaited capture observes before other repositories' work gets a turn. */
+const SOURCES_PER_TURN = 64;
+
 const GENERATED = [".lervo/state/", ".lervo/data/", ".lervo/generated/", "docs/knowledge/"];
 export function convergenceSourcePath(path: string): boolean {
   return !GENERATED.some((prefix) => path === prefix.slice(0, -1) || path.startsWith(prefix));
@@ -47,19 +54,63 @@ export function convergenceSourceBytes(
     : ordinaryConvergenceSourceBytes(root, path);
 }
 
-function git(root: string, args: string[]): string {
-  recordSynchronousGitProcess(args);
-  try {
-    return execFileSync("git", ["-C", root, ...args], {
-      encoding: "utf8",
-      maxBuffer: 16 * 1024 * 1024,
-      stdio: ["ignore", "pipe", "ignore"],
-    });
-  } catch (error) {
-    throw new KnowledgeConvergenceRuntimeError("knowledge_job_source_unavailable", {
-      cause: error,
-    });
+/**
+ * What a capture needs from whoever runs it: one Git answer, or a turn for other work. The steps
+ * hold the order and every check once; a runner only decides whether to block or to wait.
+ */
+type CaptureStep = { kind: "git"; args: string[] } | { kind: "turn" };
+type CaptureSteps<T> = Generator<CaptureStep, T, string>;
+
+function sourceUnavailable(cause: unknown): KnowledgeConvergenceRuntimeError {
+  return new KnowledgeConvergenceRuntimeError("knowledge_job_source_unavailable", { cause });
+}
+
+function* git(...args: string[]): CaptureSteps<string> {
+  return yield { kind: "git", args };
+}
+
+/** Runs the steps with no await, for a fence that must stay next to the write it guards. */
+function captureNow<T>(root: string, steps: CaptureSteps<T>): T {
+  let next = steps.next();
+  while (!next.done) {
+    let answer = "";
+    if (next.value.kind === "git") {
+      const { args } = next.value;
+      recordSynchronousGitProcess(args);
+      try {
+        answer = execFileSync("git", ["-C", root, ...args], {
+          encoding: "utf8",
+          maxBuffer: MAXIMUM_GIT_OUTPUT_BYTES,
+          stdio: ["ignore", "pipe", "ignore"],
+        });
+      } catch (error) {
+        throw sourceUnavailable(error);
+      }
+    }
+    next = steps.next(answer);
   }
+  return next.value;
+}
+
+/** ADR-0894: runs the same steps while the resident's other repositories go on. */
+async function captureAwaited<T>(root: string, steps: CaptureSteps<T>): Promise<T> {
+  let next = steps.next();
+  while (!next.done) {
+    let answer = "";
+    if (next.value.kind === "turn") await turnOfTheEventLoop();
+    else
+      try {
+        const { stdout } = await execute("git", ["-C", root, ...next.value.args], {
+          encoding: "utf8",
+          maxBuffer: MAXIMUM_GIT_OUTPUT_BYTES,
+        });
+        answer = stdout;
+      } catch (error) {
+        throw sourceUnavailable(error);
+      }
+    next = steps.next(answer);
+  }
+  return next.value;
 }
 
 function classifiedSource(bytes: Buffer): CachedSourceHash {
@@ -104,12 +155,15 @@ function observeConvergenceSource(
 
 /** Current working-tree obligations; the complete capture still fences every repository source. */
 export function captureConvergenceChangedPaths(root: string): string[] {
+  return captureNow(root, changedPathSteps());
+}
+
+function* changedPathSteps(): CaptureSteps<string[]> {
+  const changed = yield* git("diff", "--name-only", "-z", "--diff-filter=ACMRTUXB", "HEAD");
+  const untracked = yield* git("ls-files", "--others", "--exclude-standard", "-z");
   return [
     ...new Set(
-      [
-        git(root, ["diff", "--name-only", "-z", "--diff-filter=ACMRTUXB", "HEAD"]),
-        git(root, ["ls-files", "--others", "--exclude-standard", "-z"]),
-      ]
+      [changed, untracked]
         .flatMap((output) => output.split("\0"))
         .filter((path) => path.length > 0 && convergenceSourcePath(path)),
     ),
@@ -128,32 +182,34 @@ export function captureConvergenceSources(
   root: string,
   policyHash: string,
 ): ConvergenceSourceCapture {
-  return captureConvergenceSourcesWithChangedPaths(root, policyHash).capture;
+  return withProcessCostScope("capture", () =>
+    captureNow(root, sourceCaptureSteps(root, policyHash)),
+  ).capture;
 }
 
 /**
  * The capture together with the closing changed-path observation its snapshot hash binds, so a
- * caller that needs both reads them from one closing observation instead of listing twice.
+ * caller that needs both reads them from one closing observation instead of listing twice. It
+ * lets other work run in between, so only a caller that fences the repository around it may use it.
  */
 export function captureConvergenceSourcesWithChangedPaths(
   root: string,
   policyHash: string,
-): { capture: ConvergenceSourceCapture; changedPaths: string[] } {
-  return withProcessCostScope("capture", () => captureSourcesAndChangedPaths(root, policyHash));
+): Promise<{ capture: ConvergenceSourceCapture; changedPaths: string[] }> {
+  return withProcessCostScope("capture", () =>
+    captureAwaited(root, sourceCaptureSteps(root, policyHash)),
+  );
 }
 
-function captureSourcesAndChangedPaths(
+function* sourceCaptureSteps(
   root: string,
   policyHash: string,
-): { capture: ConvergenceSourceCapture; changedPaths: string[] } {
+): CaptureSteps<{ capture: ConvergenceSourceCapture; changedPaths: string[] }> {
   const settings: ConvergenceSourceCaptureSettings = convergenceSourceCaptureSettings(root);
-  const head = git(root, ["rev-parse", "HEAD"]).trim();
+  const head = (yield* git("rev-parse", "HEAD")).trim();
+  const listed = yield* git("ls-files", "-z", "--cached", "--others", "--exclude-standard");
   const paths = [
-    ...new Set(
-      git(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
-        .split("\0")
-        .filter((path) => path.length > 0 && convergenceSourcePath(path)),
-    ),
+    ...new Set(listed.split("\0").filter((path) => path.length > 0 && convergenceSourcePath(path))),
   ].sort();
   if (paths.length > 20_000)
     throw new KnowledgeConvergenceRuntimeError("knowledge_source_limit_exceeded");
@@ -162,7 +218,8 @@ function captureSourcesAndChangedPaths(
   const cache = openSourceHashCache(root);
   const derivedReferences: ConvergenceSourceCaptureSettings["policy"]["symbolicReferences"] = [];
   try {
-    for (const path of paths) {
+    for (const [index, path] of paths.entries()) {
+      if (index > 0 && index % SOURCES_PER_TURN === 0) yield { kind: "turn" };
       let observed: CachedSourceHash & { byteLength: number };
       try {
         observed = observeConvergenceSource(root, path, settings, cache, derivedReferences);
@@ -189,9 +246,9 @@ function captureSourcesAndChangedPaths(
       settings.delegationContentHash
   )
     throw new KnowledgeConvergenceRuntimeError("source_bytes_changed");
-  if (git(root, ["rev-parse", "HEAD"]).trim() !== head)
+  if ((yield* git("rev-parse", "HEAD")).trim() !== head)
     throw new KnowledgeConvergenceRuntimeError("source_bytes_changed");
-  const changedPaths = captureConvergenceChangedPaths(root);
+  const changedPaths = yield* changedPathSteps();
   const snapshotHash = sha256(canonicalJson({ head, policyHash, sources, changedPaths }));
   return {
     capture: { head, snapshotId: `ksnap_${snapshotHash.slice(7, 31)}`, snapshotHash, sources },

@@ -65,15 +65,35 @@
   cursor: zoom-out;
 }
 
-/* Glass leaves by its glass, never by its own opacity, so it keeps its blur to its last frame. */
+/* Glass leaves by its glass, never by its own opacity, so it keeps its blur to its last frame. The
+   glass is a layer under what the surface holds, with its cap (`glass`), on the surface's clock. */
 .glass {
+  animation: global(lervo-lift-open) var(--motion-duration-enter) var(--motion-easing-fade);
+}
+
+.glass::before {
   animation: global(lervo-glass-open) var(--motion-duration-enter) var(--motion-easing-fade);
+}
+
+.glass::after {
+  animation: global(lervo-cap-open) var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
 .glass[data-closing],
 .layer[data-closing] .glass {
+  animation: global(lervo-lift-close) var(--motion-duration-leave) var(--motion-easing-fade)
+    forwards;
+}
+
+.glass[data-closing]::before,
+.layer[data-closing] .glass::before {
   animation: global(lervo-glass-close) var(--motion-duration-leave) var(--motion-easing-fade)
     forwards;
+}
+
+.glass[data-closing]::after,
+.layer[data-closing] .glass::after {
+  animation: global(lervo-cap-close) var(--motion-duration-leave) var(--motion-easing-fade) forwards;
 }
 
 .content {
@@ -89,7 +109,7 @@
    shadow from nothing, and fades with the content, and closing plays that forward. */
 .picture {
   animation:
-    global(lervo-glass-open) var(--motion-duration-enter) var(--motion-easing-fade),
+    global(lervo-lift-open) var(--motion-duration-enter) var(--motion-easing-fade),
     global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
@@ -106,7 +126,7 @@
 
 .layer[data-closing] .picture {
   animation:
-    global(lervo-glass-close) var(--motion-duration-leave) var(--motion-easing-fade) forwards,
+    global(lervo-lift-close) var(--motion-duration-leave) var(--motion-easing-fade) forwards,
     global(lervo-leave) var(--motion-duration-leave) var(--motion-easing-fade) forwards;
 }
 

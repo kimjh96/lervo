@@ -52,7 +52,7 @@ async function recordChange(sessionId: string, worktree: string, path: string): 
     }),
   );
   if (parsed.event !== "PreToolUse") throw new Error("not a pre-tool input");
-  expect(await answerClaimHook(parsed, "claude", worktree)).toBe("{}\n");
+  expect(await answerClaimHook(parsed, "claude", worktree)).toBe("");
   await writeFile(resolve(worktree, path), "changed\n");
   const exitCode = await runTerminalHookCommand(
     ["--provider", "claude", "--contract", "2"],

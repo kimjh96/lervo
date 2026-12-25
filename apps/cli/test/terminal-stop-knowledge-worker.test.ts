@@ -91,6 +91,22 @@ describe("the one-shot knowledge worker a Stop starts (pli_951c0015)", () => {
       }),
     ).toBe(false);
     expect(
+      residentServes({
+        ...live,
+        status: "degraded",
+        state: "attention",
+        reason: "event_schema_newer",
+      }),
+    ).toBe(false);
+    expect(
+      residentServes({
+        ...live,
+        status: "degraded",
+        state: "attention",
+        reason: "resident_start_failed",
+      }),
+    ).toBe(false);
+    expect(
       residentServes({ status: "not_running", state: null, heartbeatAt: null, reason: null }),
     ).toBe(false);
   });

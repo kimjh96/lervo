@@ -15,20 +15,20 @@ import {
 import { loadConvergenceDelegation } from "../src/delegation.js";
 import { reboundConvergenceDelegation } from "../src/delegation-rebinding.js";
 import { suiteDeletionCommit } from "../src/suite-deletion.js";
-import { fixture } from "./fixture.js";
+import { checkoutFixture } from "./fixture.js";
 
 // ADR-0758: argo's delegation bound `repository.docs`, which a merged commit deleted with the last
 // file in `.lervo/verifications`; every continuity cycle then failed on the missing suite.
 
 const execute = promisify(execFile);
-type Fixture = Awaited<ReturnType<typeof fixture>>;
+type Fixture = Awaited<ReturnType<typeof checkoutFixture>>;
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
 async function owned(): Promise<Fixture> {
-  const f = await fixture(true);
+  const f = await checkoutFixture(true);
   cleanups.push(async () => {
     await f.storage.close();
     await rm(f.directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });

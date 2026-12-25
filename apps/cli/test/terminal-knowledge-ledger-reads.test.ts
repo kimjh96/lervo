@@ -18,12 +18,13 @@ const readsLedger = (options: Parameters<SQLiteEventStore["list"]>[0]) =>
 async function ledgerOf(root: string, count: number): Promise<void> {
   const storage = await openKnowledgeStoreStorage(root);
   for (let session = 1; session <= count; session += 1)
-    acknowledgeKnowledge(storage, {
+    await acknowledgeKnowledge(storage, {
       sessionDigest: `sha256:${session.toString(16).padStart(64, "0")}`,
       agentId: `agt_${"a".repeat(24)}`,
       version: 0,
       appliedRuleIds: [],
       checkoutRuleSetDigest: `sha256:${"c".repeat(64)}`,
+      checkoutRules: [],
       now: new Date("2026-12-06T07:00:00.000Z"),
     });
   await storage.close();
@@ -57,6 +58,7 @@ it("replays the knowledge ledger once in a fresh process, and not again while th
       characterLimit: 6000,
       occasion: `toolu_${session}`,
       agentId: null,
+      deadlineMs: Number.POSITIVE_INFINITY,
       now: new Date("2026-12-06T08:00:00.000Z"),
     });
     expect(answer.decision).toBe("context");

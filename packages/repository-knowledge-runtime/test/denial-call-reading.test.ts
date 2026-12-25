@@ -1,43 +1,41 @@
 import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
-import type { KnowledgeDeliveryReading, KnowledgeWrittenFile } from "@lervo/adapter-contract";
+import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
 import { describe, expect, it } from "vitest";
 
-import { addWrittenFiles } from "../src/denial-call-reading.js";
+import { readCallForDenials } from "../src/denial-call-reading.js";
 
-const write = (file_path: string, content: string) => ({ file_path, content });
-
-describe("the files a turn's earlier calls wrote (ADR-0761)", () => {
-  it("keeps a file written again once, and one past the text bound without its text", () => {
-    const written: KnowledgeWrittenFile[] = [];
-    addWrittenFiles(claudeKnowledge, "Write", write("/r/a.sh", "x"), written);
-    addWrittenFiles(claudeKnowledge, "Write", write("/r/a.sh", "x"), written);
-    addWrittenFiles(claudeKnowledge, "Write", write("/r/a.sh", "y"), written);
-    expect(written).toEqual([
-      { name: "a.sh", path: true, content: "x" },
-      { name: "a.sh", path: true, content: "y" },
-    ]);
-    addWrittenFiles(claudeKnowledge, "Write", write("/r/big.sh", "z".repeat(256 * 1024)), written);
-    addWrittenFiles(
+describe("one tool call as the denials read it (ADR-0743, ADR-0808)", () => {
+  it("reads the paths a call's fields name, and a shell call's working directory alone", () => {
+    expect(
+      readCallForDenials(claudeKnowledge, "Write", { file_path: "/o/x", content: "" }, "/r", "/h")
+        .facts.namedPaths,
+    ).toContain("/o/x");
+    // The command text names a path under ~/orca, which no denial reads any more.
+    const shell = readCallForDenials(
       claudeKnowledge,
-      "Write",
-      write("/r/fits.sh", "z".repeat(256 * 1024 - 2)),
-      written,
+      "Bash",
+      { command: "python3 -c \"open('/h/orca/x','w')\"" },
+      "/r",
+      "/h",
     );
-    expect(written.slice(2)).toEqual([
-      { name: "big.sh", path: true, content: null },
-      { name: "fits.sh", path: true, content: "z".repeat(256 * 1024 - 2) },
-    ]);
+    expect(shell.facts.namedPaths).toEqual(["/r"]);
+    expect(shell.classified).toBe(true);
   });
 
-  it("adds nothing for a reading that throws", () => {
+  it("reads a reading that throws as one that failed, never as a clear call", () => {
     const throwing = {
       ...claudeKnowledge,
-      writtenFiles: () => {
+      toolCalls: () => {
+        throw new Error("unreadable");
+      },
+      namedPaths: () => {
         throw new Error("unreadable");
       },
     } satisfies KnowledgeDeliveryReading;
-    const written: KnowledgeWrittenFile[] = [];
-    addWrittenFiles(throwing, "Write", write("/r/a.sh", "x"), written);
-    expect(written).toEqual([]);
+    expect(readCallForDenials(throwing, "Bash", { command: "true" }, "/r", "/h")).toEqual({
+      calls: [],
+      classified: false,
+      facts: { namedPaths: null },
+    });
   });
 });

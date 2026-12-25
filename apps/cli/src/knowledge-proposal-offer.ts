@@ -2,6 +2,8 @@
 // documents"). At the commit gate and at a prompt, an agent session whose branch or index touches a
 // document with a proposal pending on the base branch is offered it once, merged three ways with
 // what it holds, and a commit that brought a proposal to the base branch settles it as `applied`.
+// A proposal pending 7 days or more is offered to every agent session once, touched or not, so a
+// document no pull request touches does not keep its proposal forever (pli_3d433ef4).
 // A check that cannot finish says so and is kept as Lervo debt; it never passes (rule_71ba2fb3).
 import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
@@ -10,6 +12,7 @@ import {
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
 import {
+  agedDocumentProposals,
   committedDocuments,
   DocumentProposalBaseUnresolved,
   inspectDocumentProposals,
@@ -144,19 +147,40 @@ async function merged(
   );
 }
 
-function offerText(
-  offers: readonly { proposal: TimedDocumentProposal; merge: ThreeWayMerge }[],
-): string {
-  const lines = offers.map(({ proposal, merge }) => {
-    const how =
-      merge.status === "clean"
-        ? `applies cleanly over what you staged: \`lervo knowledge proposal apply ${proposal.proposalId}\` writes it into the working tree`
-        : "conflicts with what you staged: apply it by hand, or decline it";
-    return `- ${proposal.path} (${proposal.kinds.join(", ")}, stored ${proposal.storedAt}) ${how}.`;
-  });
+interface Offer {
+  proposal: TimedDocumentProposal;
+  merge: ThreeWayMerge;
+  /** Whether this change touches the document; an untouched one is offered because it aged. */
+  touched: boolean;
+}
+
+function offerLine({ proposal, merge }: Offer): string {
+  const how =
+    merge.status === "clean"
+      ? `applies cleanly over what you staged: \`lervo knowledge proposal apply ${proposal.proposalId}\` writes it into the working tree`
+      : "conflicts with what you staged: apply it by hand, or decline it";
+  return `- ${proposal.path} (${proposal.kinds.join(", ")}, stored ${proposal.storedAt}) ${how}.`;
+}
+
+const DECLINE =
+  "decline it with `lervo knowledge proposal decline <id> --reason out_of_scope|incorrect|superseded`";
+
+function offerText(offers: readonly Offer[]): string {
+  const touched = offers.filter((offer) => offer.touched);
+  const aged = offers.filter((offer) => !offer.touched);
   return [
-    "Lervo holds reviewed proposals for documents this change touches (ADR-0687). Apply each as a separate commit in this pull request, or decline it with `lervo knowledge proposal decline <id> --reason out_of_scope|incorrect|superseded`:",
-    ...lines,
+    ...(touched.length === 0
+      ? []
+      : [
+          `Lervo holds reviewed proposals for documents this change touches (ADR-0687). Apply each as a separate commit in this pull request, or ${DECLINE}:`,
+          ...touched.map(offerLine),
+        ]),
+    ...(aged.length === 0
+      ? []
+      : [
+          `Lervo holds reviewed proposals unapplied for 7 days or more for documents no pull request touched (ADR-0687). Apply each as a separate commit in a pull request, or ${DECLINE}:`,
+          ...aged.map(offerLine),
+        ]),
   ].join("\n");
 }
 
@@ -181,9 +205,13 @@ async function offerWithStore(input: {
     ...(await branchChangedPaths(input.executionRoot, baseRef)),
     ...(await stagedPaths(input.executionRoot)),
   ]);
+  // A proposal pending 7 days or more reaches every agent session, whatever its change touches.
+  const aged = new Set(agedDocumentProposals(proposals, input.now).map(({ itemId }) => itemId));
   const candidates = proposals.filter(
     (proposal) =>
-      proposal.pending && !settled.includes(proposal.itemId) && touched.has(proposal.path),
+      proposal.pending &&
+      !settled.includes(proposal.itemId) &&
+      (touched.has(proposal.path) || aged.has(proposal.itemId)),
   );
   // A proposal the branch already holds, as itself or as the merge `apply` wrote, is applied there
   // and only waits for its pull request to land, so it is not offered again.
@@ -192,7 +220,7 @@ async function offerWithStore(input: {
     candidates.map((proposal) => proposal.path),
   );
   const applications = (await readProposalGateState(input.evidenceRoot)).applications;
-  const offers: { proposal: TimedDocumentProposal; merge: ThreeWayMerge }[] = [];
+  const offers: Offer[] = [];
   for (const proposal of candidates) {
     const bytes = onBranch.get(proposal.path);
     const branchHash = bytes === undefined ? null : sha256(bytes);
@@ -207,7 +235,11 @@ async function offerWithStore(input: {
     )
       continue;
     if (documentProposalOffered(storage, proposal, input.sessionDigest)) continue;
-    offers.push({ proposal, merge: await merged(storage, input.executionRoot, proposal) });
+    offers.push({
+      proposal,
+      merge: await merged(storage, input.executionRoot, proposal),
+      touched: touched.has(proposal.path),
+    });
   }
   if (offers.length === 0) return NONE;
   return { text: offerText(offers), proposals: offers.map(({ proposal }) => proposal) };

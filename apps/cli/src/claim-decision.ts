@@ -16,10 +16,15 @@ import {
 import { openProjectStorage } from "@lervo/project-storage";
 
 import { decideBranchClaim } from "./branch-claim.js";
-import { CLAIM_DEFERRED, type ClaimDecision, type WriteClaimRequest } from "./claim-contract.js";
+import {
+  CLAIM_DEFERRED,
+  type ClaimDecision,
+  type ClaimRefusalGroup,
+  type WriteClaimRequest,
+} from "./claim-contract.js";
 import { claimWriterSessionId, type ClaimingConversation } from "./claim-conversation.js";
 import { CLAIM_STORE_BUSY_MS, deferralCode, guardBeforeLock } from "./claim-deferral.js";
-import { resolveClaimHolder } from "./claim-holder.js";
+import { holderConversationId, resolveClaimHolder } from "./claim-holder.js";
 import { claimRefusalMessage } from "./claim-message.js";
 import { reviewHeldChanges } from "./held-change-review.js";
 import { groupHeldPaths, groupPaths, refusalGroups } from "./claim-refusal-groups.js";
@@ -81,19 +86,21 @@ async function denial(
       claimRefusalMessage({ code: first.code, paths, ...held, holder }),
       shellWords,
     ),
-    ...(others.length === 0
-      ? {}
-      : {
-          otherRefusals: others.map((group) => ({
-            code: group[0]!.code,
-            paths: groupPaths(group),
-            ...heldPathsField(group),
-            holder:
-              group[0]!.holderAgentId === null
-                ? null
-                : { agentId: group[0]!.holderAgentId, workspaceId: group[0]!.holderWorkspaceId },
-          })),
-        }),
+    ...(others.length === 0 ? {} : { otherRefusals: await Promise.all(others.map(otherRefusal)) }),
+  };
+}
+
+/** A holder's refusal the message does not name, as the claim log keeps it. */
+async function otherRefusal(group: readonly AssignmentPathRefusal[]): Promise<ClaimRefusalGroup> {
+  const first = group[0]!;
+  return {
+    code: first.code,
+    paths: groupPaths(group),
+    ...heldPathsField(group),
+    holder:
+      first.holderAgentId === null
+        ? null
+        : { agentId: first.holderAgentId, workspaceId: await holderConversationId(first) },
   };
 }
 

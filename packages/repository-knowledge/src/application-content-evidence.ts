@@ -29,7 +29,8 @@ export interface ApplicationContentSource {
   path: string;
   kind: RepositorySourceKind;
   status: string;
-  contentRetention?: "observed_only";
+  /** Set when the scan did not keep the text; it is then read through `readObservedText`. */
+  contentRetention?: "observed_only" | "deferred";
   content?: string;
 }
 
@@ -280,8 +281,8 @@ export async function observeApplicationContent<Source extends ApplicationConten
   for (const source of [...input.sources].sort((left, right) =>
     left.path.localeCompare(right.path),
   )) {
-    const observedOnly = source.contentRetention === "observed_only";
-    if (source.status !== "included" || (source.content === undefined && !observedOnly)) continue;
+    const unheld = source.contentRetention !== undefined;
+    if (source.status !== "included" || (source.content === undefined && !unheld)) continue;
     if (!REFERENCING_KINDS.has(source.kind) || source.path.startsWith(".lervo/")) continue;
     const packageRoot = owningWorkspacePackage(source.path, roots);
     if (packageRoot === null || !packagesWithDocuments.has(packageRoot)) continue;
@@ -291,7 +292,7 @@ export async function observeApplicationContent<Source extends ApplicationConten
     )
       moduleDirectories.set(posix.dirname(source.path), source.path);
     if (source.content === undefined && input.readObservedText === undefined)
-      throw new TypeError(`Observed-only source text is required: ${source.path}`);
+      throw new TypeError(`Unheld source text is required: ${source.path}`);
     const content = source.content ?? (await input.readObservedText!(source));
     if (content.length > MAXIMUM_SCANNED_SOURCE_BYTES) continue;
     const byTarget = references.get(packageRoot) ?? new Map();

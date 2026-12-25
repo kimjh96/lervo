@@ -30,6 +30,17 @@ export interface ConversationSource {
   /** The whole of a message of the owner's that Lervo keeps, by its number; rejects without it. */
   readMessage(messageId: string): Promise<string>;
   loadEarlier(): Promise<void>;
+  /** Reads the earlier page that failed again, when its failure says it can succeed. */
+  retryEarlier(): Promise<void>;
   loadLater(): Promise<void>;
-  showLatest(): Promise<void>;
+  /**
+   * Whether the reader stands at the live end: away from it, the window drops none of its items
+   * until they stand there again, and what arrives stops at its bound.
+   */
+  readerAtLiveEnd(live: boolean): void;
+  /**
+   * Shows the newest page for a jump to the latest. Resolves whether the window reaches the live
+   * end; one that could not read it keeps the failure in the store as `latestFailure`.
+   */
+  showLatest(): Promise<boolean>;
 }

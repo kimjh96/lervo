@@ -58,6 +58,17 @@ describe("code-quality workflow", () => {
       for (const name of names) assert.match(name, /^check-[a-z-]+\.mjs$/u, `test:${suite}`);
       return names;
     });
+    // Each suite carries its own time limit, which `include` adds to the suite's combination.
+    const { include } = workflow.jobs.layout.strategy.matrix;
+    for (const suite of suites) {
+      const limits = include.filter((entry) => entry.suite === suite);
+      assert.equal(limits.length, 1, `minutes for ${suite}`);
+      assert.ok(
+        Number.isInteger(limits[0].minutes) && limits[0].minutes > 0,
+        `minutes for ${suite}`,
+      );
+    }
+    assert.equal(workflow.jobs.layout["timeout-minutes"], "${{ matrix.minutes }}");
     for (const check of [
       "check-layout",
       "check-views",
@@ -67,6 +78,7 @@ describe("code-quality workflow", () => {
       "check-popovers",
       "check-status-line",
       "check-motion-rules",
+      "check-fade-clocks",
     ]) {
       assert.ok(checks.includes(`${check}.mjs`), check);
     }
@@ -110,6 +122,19 @@ describe("code-quality workflow", () => {
     assert.equal(directMain.if, "github.event_name == 'push'");
     assert.match(directMain.run, /release:completion:check --base/u);
     assert.match(directMain.run, /github\.event\.before/u);
+    // ADR-0615 (pli_62a6bf82): an ADE behavior change without an ADE intent fails both runs.
+    const adePullRequest = steps.find(
+      ({ name }) => name === "Check pull-request ADE release intent",
+    );
+    const adeDirectMain = steps.find(({ name }) => name === "Check direct-main ADE release intent");
+    assert.equal(adePullRequest.if, "github.event_name == 'pull_request'");
+    assert.equal(adePullRequest.env.BASE_SHA, "${{ needs.plan.outputs.base }}");
+    assert.equal(adePullRequest.run, 'pnpm release:ade:intent:check --base "$BASE_SHA"');
+    assert.equal(adeDirectMain.if, "github.event_name == 'push'");
+    assert.equal(
+      adeDirectMain.run,
+      'pnpm release:ade:intent:check --base "${{ github.event.before }}"',
+    );
     // ADR-0615 (pli_d7d28797): a pull request run fails between a release merge and its tag.
     const gap = steps.find(
       ({ name }) => name === "Hold merges until the prepared release is tagged",
@@ -1168,7 +1193,7 @@ it("skips the tests of a main push that is no longer main's head (ADR-0741)", as
 it("records a superseded run's receipt as superseded, and a failed cancel as failed", async () => {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-ci-result-"));
   try {
-    const record = async (supersede, quality = "success") => {
+    const record = async (supersede, quality = "success", overrides = {}) => {
       const output = resolve(root, "output");
       const summary = resolve(root, "summary");
       await writeFile(output, "");
@@ -1184,6 +1209,7 @@ it("records a superseded run's receipt as superseded, and a failed cancel as fai
         supersede: { result: supersede },
         test: { result: "skipped" },
         distribution: { result: "skipped" },
+        ...overrides,
       };
       const result = spawnSync("node", [resolve(repositoryRoot, "scripts/quality/ci-result.mjs")], {
         encoding: "utf8",
@@ -1193,6 +1219,9 @@ it("records a superseded run's receipt as superseded, and a failed cancel as fai
           GITHUB_OUTPUT: output,
           GITHUB_STEP_SUMMARY: summary,
           GITHUB_RUN_ID: "42",
+          // A pull request run cancelled before a verdict also reads the base-change hold, which
+          // its own tests cover; these cases read nothing from GitHub.
+          GITHUB_EVENT_NAME: "push",
         },
       });
       return {
@@ -1206,20 +1235,40 @@ it("records a superseded run's receipt as superseded, and a failed cancel as fai
       assert.deepEqual(await record(cancelled), {
         status: 0,
         receipt: "superseded",
-        output: "status=superseded\nsuperseded-by=main_head\n",
+        output: "status=superseded\nsuperseded-by=main_head\ncancelled=false\n",
       });
     // A cancel request that failed leaves a run whose tests never ran: it fails, never passes.
     assert.deepEqual(await record("failure"), {
       status: 1,
       receipt: "failed",
-      output: "status=failed\nsuperseded-by=\n",
+      output: "status=failed\nsuperseded-by=\ncancelled=false\n",
     });
     // Lint failed, so the cancel was skipped: the run fails and names the commit (pli_8f0ea657).
     assert.deepEqual(await record("skipped", "failure"), {
       status: 1,
       receipt: "failed",
-      output: "status=failed\nsuperseded-by=\n",
+      output: "status=failed\nsuperseded-by=\ncancelled=false\n",
     });
+    // A person cancelled it after its plan passed, as in run 48164090332 attempt 3 (pli_1517b970).
+    // It still fails. Only a pull request run settles holds, so this push run reads none of its
+    // jobs and names no cancel; `ci-base-change-takeover.test.mjs` covers the pull request run.
+    const cancelledByPerson = {
+      quality: { result: "cancelled" },
+      "release-artifacts": { result: "cancelled" },
+      gate: { result: "skipped", outputs: {} },
+      test: { result: "cancelled" },
+      distribution: { result: "cancelled" },
+    };
+    assert.deepEqual(await record("skipped", "cancelled", cancelledByPerson), {
+      status: 1,
+      receipt: "failed",
+      output: "status=failed\nsuperseded-by=\ncancelled=false\n",
+    });
+    // A job that failed before the cancel is a verdict: the holds take that failure.
+    assert.deepEqual(
+      await record("skipped", "cancelled", { ...cancelledByPerson, test: { result: "failure" } }),
+      { status: 1, receipt: "failed", output: "status=failed\nsuperseded-by=\ncancelled=false\n" },
+    );
   } finally {
     await rm(root, { recursive: true, force: true });
   }

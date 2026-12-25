@@ -228,6 +228,7 @@ fn launch(session: &str) -> Launch {
         initial_images: Vec::new(),
         environment_remove: Vec::new(),
         transcript: false,
+        continues: None,
     }
 }
 
@@ -395,7 +396,10 @@ async fn says_that_the_core_could_not_be_reached_after_its_last_try() {
     let core = CoreLink::new("/nonexistent/lervo".to_owned(), Vec::new()).unwrap();
     let mut seen = calls(&core);
     core.wake();
-    assert_eq!(next_calls(&mut seen, 1).await, [CoreCall::Unreachable]);
+    assert_eq!(
+        next_calls(&mut seen, 1).await,
+        [CoreCall::Unreachable(Some("core_program_not_found"))]
+    );
 }
 
 #[tokio::test]
@@ -442,11 +446,8 @@ async fn numbers_the_owners_messages_for_a_core_that_reads_the_numbers() {
             "{watch:?}"
         );
         assert_eq!(watch[0].contains(r#""notices":true"#), extras, "{watch:?}");
-        assert_eq!(
-            watch[0].contains(r#""nextSteps":true"#),
-            extras,
-            "{watch:?}"
-        );
+        // The core advertises `core.work_next`, and the watch still never asks for its line.
+        assert!(!watch[0].contains("nextSteps"), "{watch:?}");
         let answered = collected(&reports, "decoder.answer");
         assert_eq!(answered.len(), usize::from(extras), "{release}");
         assert!(answered.iter().all(|line| line.contains(number)));

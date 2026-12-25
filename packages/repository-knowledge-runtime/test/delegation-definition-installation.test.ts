@@ -15,7 +15,7 @@ import type { ConvergenceDefinitionSource } from "../src/delegation-definition-a
 import { installBoundDefinitions } from "../src/delegation-definition-installation.js";
 import type { ConvergenceDelegation } from "../src/delegation.js";
 import { peerHost } from "./convergence-owner-hosts.js";
-import { fixture } from "./fixture.js";
+import { checkoutFixture } from "./fixture.js";
 
 const SCOPE_HASH = `sha256:${"5".repeat(64)}`;
 const SUITE_PATH = ".lervo/verifications/knowledge.fixture.yaml";
@@ -27,7 +27,7 @@ afterEach(async () => {
 });
 
 async function hosts() {
-  const owner = await fixture(true);
+  const owner = await checkoutFixture(true);
   cleanups.push(async () => {
     await owner.storage.close();
     await rm(owner.directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
@@ -68,7 +68,7 @@ const install = (
   source: ConvergenceDefinitionSource,
 ) =>
   installBoundDefinitions({
-    storage: peer.storage as Awaited<ReturnType<typeof fixture>>["storage"],
+    storage: peer.storage as Awaited<ReturnType<typeof checkoutFixture>>["storage"],
     scope,
     scopeHash: SCOPE_HASH,
     source,

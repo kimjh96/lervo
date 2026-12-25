@@ -94,3 +94,34 @@ export function recordArrival(
   const last = pending.at(-1)?.length ?? shown;
   return length > last ? [...pending, { length, at }] : pending;
 }
+
+/** Where a streaming text's pace stands: how much of it shows, and the arrivals still to show. */
+export interface Pace {
+  readonly shown: number;
+  readonly arrivals: readonly Arrival[];
+}
+
+/**
+ * The paces of the streaming texts in one list, kept by item across their rows' mounts. The list
+ * mounts only the rows near the reader, so a reply's row leaves and mounts again as they scroll.
+ * A row that started its pace over showed all the reply's text at once, and the reply grew under
+ * the reader's scroll as it mounted (pli_293eb314). Only a text still behind is kept, so a list
+ * keeps no more than the replies it has not shown in full.
+ */
+export interface Paces {
+  /** Where the pace of item `id` stood when a row last showed it, if any of it was still behind. */
+  readonly at: (id: string) => Pace | undefined;
+  /** Keeps where the pace of item `id` stands for a text of `length` characters. */
+  readonly keep: (id: string, pace: Pace, length: number) => void;
+}
+
+export function listPaces(): Paces {
+  const kept = new Map<string, Pace>();
+  return {
+    at: (id) => kept.get(id),
+    keep: (id, pace, length) => {
+      if (pace.shown < length) kept.set(id, pace);
+      else kept.delete(id);
+    },
+  };
+}

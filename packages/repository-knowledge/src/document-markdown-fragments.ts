@@ -3,6 +3,8 @@
 // an identity, so a rewrite that drops a link is found.
 import { dirname, posix } from "node:path";
 
+import { fromMarkdown } from "mdast-util-from-markdown";
+
 import type {
   DocumentNormalizationEnvelopeDocument,
   DocumentNormalizationProfile,
@@ -62,6 +64,30 @@ export function protectedMarkdownFragments(
         .map((fragment) => [`${fragment.kind}\u0000${fragment.value}`, fragment]),
     ).values(),
   ];
+}
+
+interface PositionedNode {
+  type: string;
+  children?: PositionedNode[];
+  position?: { start: { offset?: number }; end: { offset?: number } };
+}
+
+function codeSpans(node: PositionedNode): Array<{ start: number; end: number }> {
+  if (node.type !== "code" && node.type !== "inlineCode")
+    return (node.children ?? []).flatMap(codeSpans);
+  const start = node.position?.start.offset;
+  const end = node.position?.end.offset;
+  return start === undefined || end === undefined ? [] : [{ start, end }];
+}
+
+/** Whether the prose holds a `[[wiki link]]`. Code that shows double brackets is not a link. */
+export function holdsWikiLink(content: string): boolean {
+  if (!content.includes("[[")) return false;
+  let prose = content;
+  for (const { start, end } of codeSpans(fromMarkdown(content) as PositionedNode))
+    prose =
+      prose.slice(0, start) + prose.slice(start, end).replace(/[^\n]/gu, " ") + prose.slice(end);
+  return /\[\[[^\]\n]+\]\]/u.test(prose);
 }
 
 function markdownLinkTargetIdentities(path: string, content: string): Set<string> {

@@ -1,18 +1,21 @@
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { promisify } from "node:util";
 
-import { canonicalJson, recordSynchronousGitProcess, sha256 } from "@lervo/repository-knowledge";
+import { canonicalJson, personHeldPublicationPages, sha256 } from "@lervo/repository-knowledge";
 import { defaultRepositoryHoldPath } from "@lervo/repository-registry";
 import type { ProjectStorage } from "@lervo/project-storage";
 import type { OutboxStore } from "@lervo/storage-contract";
 
 import { observeConvergenceQueue } from "./convergence-queue-observation.js";
 import { captureExchangeFence } from "./instruction-capture-exchange-wait.js";
-import { repositoryHeadIdentity } from "./repository-head-identity.js";
+import { readCiReadingState } from "./owner-rule-ci-runs.js";
+import { baseBranchIdentityElsewhere, repositoryHeadIdentity } from "./repository-head-identity.js";
 import { earliestMoment, residentLocalWake } from "./resident-local-wake.js";
 import { convergenceSourceCaptureSettings } from "./source-capture-settings.js";
 
+const execute = promisify(execFile);
 const MAXIMUM_OBSERVED_PATHS = 20_000;
 const KNOWLEDGE_STATE = ".lervo/state/knowledge";
 
@@ -36,13 +39,16 @@ export interface ConvergenceSourceFingerprint {
 /** The earlier of two optional moments. */
 export { earliestMoment };
 
-function git(root: string, args: string[]): string {
-  recordSynchronousGitProcess(args);
-  return execFileSync("git", ["--no-optional-locks", "-C", root, ...args], {
+/**
+ * ADR-0894: awaited, because one resident process serves every repository, and a slow Git here
+ * would hold them all. It has no time limit, so no answer is lost to one (ADR-0892).
+ */
+async function git(root: string, args: string[]): Promise<string> {
+  const { stdout } = await execute("git", ["--no-optional-locks", "-C", root, ...args], {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
-    stdio: ["ignore", "pipe", "ignore"],
   });
+  return stdout;
 }
 
 function metadata(path: string): string[] | null {
@@ -165,21 +171,38 @@ function instructionCaptureQueueNames(root: string): string[] {
 }
 
 /**
+ * ADR-0610: the base branch the store view reads while the checkout is elsewhere. This digest is
+ * also the one for a checkout whose Git metadata cannot be read directly (ADR-0599), so that state
+ * enters the digest under its own name instead of failing it. A base that moves there starts no
+ * cycle by itself; the next cycle anything else starts reads it.
+ */
+function observedBaseBranch(root: string): unknown {
+  try {
+    return baseBranchIdentityElsewhere(root);
+  } catch {
+    return "unreadable";
+  }
+}
+
+/**
  * The cheap change fence of ADR-0461. Any read failure propagates so the caller runs a full cycle;
  * equality proves only that the observed inputs did not change, never document currency.
  */
-export function convergenceRepositoryDigest(root: string): string {
-  const [indexPath, head] = git(root, ["rev-parse", "--git-path", "index", "HEAD"])
+export async function convergenceRepositoryDigest(root: string): Promise<string> {
+  const [indexPath, head] = (await git(root, ["rev-parse", "--git-path", "index", "HEAD"]))
     .trim()
     .split("\n");
   if (indexPath === undefined || head === undefined || !/^[a-f0-9]{40,64}$/u.test(head))
     throw new Error("Repository head observation is invalid.");
-  const status = git(root, ["status", "--porcelain=v2", "-z", "--untracked-files=all"]);
+  const status = await git(root, ["status", "--porcelain=v2", "-z", "--untracked-files=all"]);
+  const base = observedBaseBranch(root);
   const index = metadata(resolve(root, indexPath));
   const settings = convergenceSourceCaptureSettings(root);
   return sha256(
     canonicalJson({
       head,
+      // Absent on the base branch, where `head` already moves with it.
+      ...(base === null ? {} : { base }),
       status: sha256(status),
       dirty: porcelainStatusPaths(status).map((path) => [path, metadata(resolve(root, path))]),
       index: index === null ? null : { size: index[1], mtimeNs: index[2] },
@@ -189,6 +212,8 @@ export function convergenceRepositoryDigest(root: string): string {
       materialization: metadata(resolve(root, KNOWLEDGE_STATE, "materialization-transaction")),
       freshness: freshnessObservation(root),
       instructionCapture: instructionCaptureQueueNames(root),
+      // ADR-0927: Git shows no change to an ignored page, so one a person replaced wakes a cycle.
+      personHeldPages: await personHeldPublicationPages(root).catch(() => "unreadable"),
     }),
   );
 }
@@ -219,7 +244,7 @@ export function nonOwnerRepositoryDigest(root: string): string {
 }
 
 /** The non-owner digest, or the full one when the checkout's Git metadata cannot be read directly. */
-function residentRepositoryDigest(root: string, owner: boolean): string {
+async function residentRepositoryDigest(root: string, owner: boolean): Promise<string> {
   if (owner) return convergenceRepositoryDigest(root);
   try {
     return nonOwnerRepositoryDigest(root);
@@ -228,7 +253,7 @@ function residentRepositoryDigest(root: string, owner: boolean): string {
   }
 }
 
-export function convergenceSourceFingerprint(input: {
+export async function convergenceSourceFingerprint(input: {
   repositoryRoot: string;
   events: OutboxStore;
   /** The store's paths, so its work ledger read is reused across observations (ADR-0736). */
@@ -240,8 +265,8 @@ export function convergenceSourceFingerprint(input: {
    * ownership observation, and any owner, keeps the full digest.
    */
   owner?: boolean;
-}): ConvergenceSourceFingerprint {
-  const sourceDigest = residentRepositoryDigest(input.repositoryRoot, input.owner !== false);
+}): Promise<ConvergenceSourceFingerprint> {
+  const sourceDigest = await residentRepositoryDigest(input.repositoryRoot, input.owner !== false);
   const now = Date.now();
   const { practiceDue, localWakeAt, exchange } = residentLocalWake(
     input.repositoryRoot,
@@ -270,6 +295,9 @@ export function convergenceSourceFingerprint(input: {
         // ADR-0595: the host hold store lives outside the repository, so a hold or its release
         // changes the fence explicitly and wakes a backed-off held resident.
         repositoryHolds: metadata(defaultRepositoryHoldPath()),
+        // ADR-0962: the CI runs of the day's rule report are read outside the cycle; the end of a
+        // reading changes the fence, so the cycle that writes the waiting report runs.
+        ciReading: readCiReadingState(input.repositoryRoot).settled,
         // The daily skill usage window; `localWakeAt` wakes the resident when it rolls over.
         terminalSkillsDay: new Date(now - offset).toISOString().slice(0, 10),
       }),

@@ -68,7 +68,9 @@ export function continuityRemediation(finding: ContinuityFinding): string {
     case "provider_not_admitted":
       if (finding.detail?.includes(":paused:"))
         return "Provider admission re-probes a pause without a reset time after its backoff, when delegation allows that candidate. A known reset keeps its exact expiry.";
-      return "No allowed installed provider passes the no-capability contract. Provider admission retries detection; background work resumes when a provider is admitted.";
+      if (finding.detail?.includes(":probe_budget_spent"))
+        return `The delegation's admission-probe budget is spent (${finding.detail}), so provider admission skips that candidate without a paid probe. The next retry after the 24-hour budget window closes probes again.`;
+      return `No allowed installed provider is admitted (${finding.detail ?? "unknown"}). Provider admission retries detection; background work resumes when a provider is admitted.`;
     case "delegation_missing":
       return finding.severity === "lervo_debt"
         ? `${DEBT}: another host converges this repository, but this host has no delegation and no continuity policy to seed one. The first delegation installed on this host also installs the policy, and every resident on this host then seeds itself.`
@@ -93,7 +95,7 @@ export function continuityRemediation(finding: ContinuityFinding): string {
     case "policy_invalid":
       return `${DEBT}: the host continuity policy file fails its contract, so delegations on this host renew only once a valid policy is installed or adopted.`;
     case "policy_revoked":
-      return "The owner revoked the host continuity policy; delegations lapse at their expiry.";
+      return "The owner revoked the host continuity policy, so the host resident maintains no project's knowledge on this host. An installed policy starts it again.";
     case "policy_horizon_near":
       return "The host continuity policy horizon ends soon. The resident rolls it forward within the same limits on its next reconciliation.";
     case "owner_host_standalone":
@@ -135,6 +137,10 @@ export function continuityRemediation(finding: ContinuityFinding): string {
       return "The host knowledge resident serves this checkout and reconciles it on its next cycle; nothing is needed.";
     case "event_schema_outdated":
       return `This checkout's event writer is older than schema 4, so its knowledge resident is held. Run lervo upgrade and apply its plan: it backs up the event store and activates schema ${TARGET_EVENT_SCHEMA_VERSION}. The host resident activates local-only checkouts itself and retries every 30 minutes.${finding.detail === null ? "" : ` Current blocker (${finding.detail}): ${eventWriterBlocker({ code: finding.detail }, TARGET_EVENT_SCHEMA_VERSION).message}`}`;
+    case "event_schema_newer":
+      return `This checkout selects an event schema newer than the release running its knowledge resident reads, so the resident is held instead of failing on every scan. It resumes when the writer coordinate changes or the host resident restarts on the release that wrote it, as lervo upgrade does.${finding.detail === null ? "" : ` Current blocker (${finding.detail}): ${eventWriterBlocker({ code: finding.detail }, TARGET_EVENT_SCHEMA_VERSION).message}`}`;
+    case "resident_start_failed":
+      return `Lervo could not start the knowledge resident for this checkout (${finding.detail ?? "unknown"}), so it is held instead of being listed as served. The host resident's failure log has the whole error. The host tries again when the checkout's writer coordinate, the repository registry, or its delegation changes, and otherwise every 30 minutes, doubling to 8 hours; a failure its writer coordinate causes waits for the coordinate.`;
     case "hook_runtime_unavailable":
       return "The host terminal hook runtime is unavailable. The host resident restores and verifies it on its next cycle. If repair keeps failing, restore write access to the host runtime store.";
     case "replica_diverged":
@@ -143,7 +149,7 @@ export function continuityRemediation(finding: ContinuityFinding): string {
       if (finding.detail === "review_context_limit_exceeded")
         return "Background knowledge review stopped because its required context exceeds 1 MiB: the AGENTS.md chain and the applicable owner rules (`lervo knowledge rules`), plus the contracts the reviewed sources link to. Shorten the largest of them; the resident retries when they change.";
       return finding.detail === "knowledge_sources_parked"
-        ? "Background knowledge finished everything except parked sources. lervo knowledge convergence status --json lists them: edit a parked source to readmit it; a target_diverged source is also readmitted when its integration-target bytes change."
+        ? "Background knowledge finished everything except parked sources. lervo knowledge convergence status --json lists them: edit a parked source to readmit it. A target_diverged source is also readmitted when its integration-target bytes change. A verification_failed source names the command that failed; it and an answer_refused source, whose rewrites Lervo's own checks refused, are also readmitted when Lervo's convergence logic changes."
         : "Background knowledge convergence on this host stopped for this cause. lervo knowledge convergence status --json names the stage; the resident retries once the cause changes.";
   }
 }

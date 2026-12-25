@@ -1,3 +1,4 @@
+import type { PlannedWrites } from "@lervo/repository-knowledge";
 import type { KnowledgeEffectNotice } from "@lervo/repository-knowledge-runtime";
 
 import { CommandFailure } from "./command-error-output.js";
@@ -30,7 +31,8 @@ export async function applyCrossCheckedEffect<T>(input: {
   repositoryRoot: string;
   provider?: "codex" | "claude";
   plan: unknown;
-  paths: readonly string[];
+  /** What the plan leaves at every path it changes, which the cross-check reads. */
+  writes: PlannedWrites;
   /** Unchanged files the plan derives its content from, which the cross-check also reads. */
   evidencePaths?: readonly string[];
   notice: Omit<KnowledgeEffectNotice, "crossCheck">;
@@ -43,7 +45,7 @@ export async function applyCrossCheckedEffect<T>(input: {
     repositoryRoot: input.repositoryRoot,
     ...(input.provider === undefined ? {} : { provider: input.provider }),
     plan: input.plan,
-    paths: input.paths,
+    paths: [...input.writes.keys()],
     ...(input.evidencePaths === undefined ? {} : { evidencePaths: input.evidencePaths }),
   });
   if (crossCheck.verdict !== "agree")
@@ -54,7 +56,7 @@ export async function applyCrossCheckedEffect<T>(input: {
     );
   const { receipt, effect, undo } = await applyWorkingTreeEffect({
     repositoryRoot: input.repositoryRoot,
-    paths: input.paths,
+    writes: input.writes,
     ...(input.layoutMoves === undefined ? {} : { layoutMoves: input.layoutMoves }),
     notice: { ...input.notice, crossCheck: `${crossCheck.reviewer} agreed` },
     apply: () => input.apply(crossCheck),

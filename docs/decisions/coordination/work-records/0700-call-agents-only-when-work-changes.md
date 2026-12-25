@@ -4,6 +4,7 @@ Status: `proposed`
 Decision date: 2026-12-02
 Replaces, once accepted: [ADR-0696](../conversations/agent-organization/0696-let-agents-finish-what-they-take-without-being-woken.md), [ADR-0697](../conversations/agent-organization/0697-hold-over-the-exchange-budget-and-stop-loops-by-evidence.md)
 Amends, once accepted: [ADR-0563](../../foundation/0563-keep-the-plan-in-a-ledger-lervo-owns-and-check-it-at-every-stop.md), ADR-0693 (commitments), ADR-0695 (cleanup), ADR-0698 (send limits; sent work becomes a record in the other conversation), [ADR-0648](../conversations/agent-organization/0648-attest-a-conversation-note-by-its-delivery-receipt.md) (the agent's own result attests its note), [Lervo ADE rooms](../../../specifications/execution/product-surfaces/ade-rooms.md) "Routing" and "Bounds"
+Amended by: [ADR-0703](0703-let-nothing-of-lervos-keep-a-finished-worktree.md), [ADR-0716](../../knowledge/documents/freshness/0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md), [ADR-0731](0731-name-the-record-behind-every-next-step-at-turn-end.md), [ADR-0737](0737-judge-work-records-by-what-they-wait-for.md), [ADR-0747](0747-hold-a-turn-whose-last-message-promises-work-no-record-covers.md), [ADR-0765](0765-let-the-owners-delegate-act-on-what-the-owner-holds.md), [ADR-0768](0768-call-the-owners-delegate-on-what-the-owner-holds.md), [ADR-0771](0771-close-orphaned-work-on-the-approved-commit-main-holds.md), [ADR-0896](../../knowledge/store/agent-memory/0896-keep-a-failed-check-as-the-lesson-of-the-agent-that-pushed-it.md) (a pushed commit's checks are read once, for a lesson), [ADR-0905](send-backs/0905-send-a-new-result-without-a-commit-back-to-its-worker.md) (a new result without a commit goes back to its worker, up to a bound)
 
 ## Context
 
@@ -40,7 +41,7 @@ The owner's words are the pass conditions.
 
 **One message of the owner starts one turn.** That turn shows everything of that agent that waits for the owner. The agent takes up again, with `return`, only the records the message answers. The others stay in the owner's list.
 
-**Rule 2. Work that does not move goes one step up.** When a turn ends without a result or is cut off, the same agent gets the record once more. If that brings no new commit and no result either, the record goes to whoever asked for it. If they do not move it, it goes to whoever asked them. What it carries, a result or a question, goes with it, and each of them may send it back to the worker once. At the top it stays in the owner's list and calls nobody. Asking again, sending back again, or handing over again with nothing new since the last time also goes one step up. For sending back, only a new commit is new: otherwise a result and its return could go on forever. There are only so many steps, so nothing is counted.
+**Rule 2. Work that does not move goes one step up.** When a turn ends without a result or is cut off, the same agent gets the record once more. If that brings no new commit and no result either, the record goes to whoever asked for it. If they do not move it, it goes to whoever asked them. What it carries, a result or a question, goes with it, and each of them may send it back to the worker once. At the top it stays in the owner's list and calls nobody. Asking again, sending back again, or handing over again with nothing new since the last time also goes one step up. For sending back, only a new commit is new: otherwise a result and its return could go on forever. Since [ADR-0905](send-backs/0905-send-a-new-result-without-a-commit-back-to-its-worker.md), a new result that names no commit goes back to its worker too, at most three times for each sender. There are only so many steps, so nothing else is counted.
 
 A commit of the agent's own that changes files, a result, or a result from work under the record is "new". An empty commit or a merge is not. A record that waits for work under it has not stopped. Neither has a turn whose command still runs in the background.
 
@@ -85,7 +86,9 @@ Lervo never refuses a turn's end for work left. The overlap check may refuse it,
 
 **Late messages.** A call shows the record as it is now, above the text.
 
-**Work that changes during a turn.** A turn is never cut off for it. When somebody else drops, puts aside, closes, hands on, or stops the record a turn is for, the agent's next tool call names it, once, beside its rules; added later, as a dropped worker went on to the end of its turn. What leaves the record with the agent, such as an answer, comes as a call after the turn. Nobody is called for the line.
+**Work that changes during a turn.** A turn is never cut off for it. When somebody else drops, puts aside, closes, hands on, or stops the record a turn is for, the agent's next tool call names it, once, beside its rules; added later, as a dropped worker went on to the end of its turn. An answer on that record is named there with its words. Nobody is called for the line.
+
+A call that falls due for an agent while its turn runs in that conversation, such as a result of work it gave out or an answer on another of its records, used to wait for the turn's end, so the turn worked on without it. It is now offered to that turn: the next tool call shows the text the call would have started a turn with, once per revision, before the other lines. The turn's end counts the call as delivered and judges the results it showed as the called turn would have. A call the turn never took, or one the records changed before it was taken, still comes after the turn, as before. A call for the record the turn is for, or for the agent's own change, is never offered ([reach](../../../specifications/knowledge/work-records/reach.md#a-call-reaches-the-turn-that-runs), pli_e6d6146a).
 
 ### Why talk cannot loop
 
@@ -94,7 +97,7 @@ Lervo never refuses a turn's end for work left. The overlap check may refuse it,
 3. A question and its answer, or a result and its return, end by rule 2.
 4. Records cannot wait for each other in a circle. A command that would make one is refused and shows it. The check is in the write itself.
 
-Nothing is counted.
+Nothing is counted, except the send-backs of results without a commit ([ADR-0905](send-backs/0905-send-a-new-result-without-a-commit-back-to-its-worker.md)).
 
 ### Nothing lost, never two owners
 
@@ -106,17 +109,7 @@ Nothing is counted.
 
 ## The seven items
 
-Each is a plan item under `pli_cedc79fa6469eb5a69692e0f`.
-
-| #   | Removed                                                                                                    | In its place                                                                                                          |
-| --- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| 1   | Counting messages and stops, held exchanges, the typed resume line, the hourly send limit and "3 in a row" | Nothing                                                                                                               |
-| 2   | The AI guess of promises, its check, and waking the holder                                                 | Nothing                                                                                                               |
-| 3   | Refusing the end of a turn                                                                                 | Rule 2                                                                                                                |
-| 4   | Waking by name, owed answers, progress turns                                                               | The table of calls                                                                                                    |
-| 5   | Everything in "GitHub" of [work records](../../../specifications/knowledge/work-records.md#github)         | Nothing                                                                                                               |
-| 6   | Pull request state, quiet times, the hourly sweep                                                          | An agent's conversation can go when its records have closed and Git holds its work here; the owner's when they say so |
-| 7   | The count of open items, and six unrelated ones, in every turn                                             | The records whose move is that agent's. None: no line                                                                 |
+What this design removed, and what took its place, is in [what work records replaced](../../../specifications/knowledge/work-records/replaced.md), each a plan item under `pli_cedc79fa6469eb5a69692e0f`.
 
 Sizes are in [work records](../../../specifications/knowledge/work-records.md#size).
 
@@ -136,4 +129,5 @@ Sizes are in [work records](../../../specifications/knowledge/work-records.md#si
 - An agent's own note of a conversation is kept after it gave a result, not after each message it was sent.
 - The owner's message reaches the agents it names while the app can ask the core. When it cannot, the lead gets it alone; the core no longer gives it to the others afterward.
 - Every message has one number, which says whose it is and how it went. It was added after the design passed, because a message that the owner's stop kept from its agent could not be told from one the agent got: the core then took the end of the next turn for the stopped one's, and lost it. No new message is needed for it ([turns the core starts](../../../specifications/execution/product-surfaces/ade-core-link/turns-the-core-starts.md)).
+- A message that a stopped core left, and that no agent is known to have got, is never called without its words. When the app reports one as written to a session whose turn no longer runs, the core decides from the transcript when the app says which turns run. It no longer waits for an end of that session, which a session host that started again never sends (pli_36dcd04d).
 - Lines for a conversation go to the app by themselves (`core.notices`), which the design did not have: what cannot be saved is most often about a stopped agent, and a stopped agent says nothing a line could ride on.

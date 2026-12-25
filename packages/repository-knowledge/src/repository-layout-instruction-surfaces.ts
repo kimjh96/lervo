@@ -173,6 +173,12 @@ export async function planInstructionBridgeRecordOperations(input: {
       ? {}
       : { supplementalSources: input.supplementalSources }),
   });
+  // Git ignores CLAUDE.md: the plan removes the record instead of binding it (ADR-0922).
+  if (bridge.target.classification === "git_ignored")
+    return bridge.operations.filter(
+      (operation): operation is KnowledgeFileOperation =>
+        operation.path === bridge.bridgeRecordPath && operation.ownership !== "user",
+    );
   if (bridge.target.action !== "unchanged")
     throw new RepositoryKnowledgeError(
       "knowledge_reconciliation_conflict",

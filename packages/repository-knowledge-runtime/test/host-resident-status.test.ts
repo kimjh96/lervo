@@ -87,6 +87,20 @@ describe("host resident status", () => {
     ).toBe(false);
   });
 
+  it("reads a failed start as a held entry, which this parser has accepted since 2a8e5968b", () => {
+    // A new state would make every earlier reader reject the whole record, so a checkout the host
+    // could not start for is listed as held under a reason and the failure's code (pli_a54803de).
+    const failed = {
+      repositoryRoot: status.repositories[0]!.repositoryRoot,
+      state: "held",
+      reason: "resident_start_failed",
+      detail: "event_writer_coordinate_invalid",
+    };
+    expect(
+      parseHostKnowledgeResidentStatus({ ...status, repositories: [failed] })?.repositories,
+    ).toEqual([failed]);
+  });
+
   it("rejects records that leak messages or relative paths", async () => {
     expect(
       parseHostKnowledgeResidentStatus({

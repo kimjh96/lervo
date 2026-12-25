@@ -21,7 +21,7 @@ export async function prepareManagedOperationalSearchContext(input: {
   productDefault?: ProductDefaultSearchEngine;
 }) {
   const query = managedSearchQuery(input.query, input.fallbackQuery);
-  const operational = await withRetrievalPreparationBudget(() =>
+  const operational = await withRetrievalPreparationBudget((signal) =>
     runLocalOperationalSearch({
       repositoryRoot: input.repositoryRoot,
       projectId: input.projectId,
@@ -29,6 +29,7 @@ export async function prepareManagedOperationalSearchContext(input: {
       ...(input.productDefault === undefined ? {} : { productDefault: input.productDefault }),
       query,
       limit: 5,
+      signal,
     }),
   );
   const attempt = createSearchAttempt({

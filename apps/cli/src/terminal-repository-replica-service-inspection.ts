@@ -1,5 +1,5 @@
+import { execFile } from "@lervo/bounded-process";
 import { createProcessObserver, type ProcessObservation } from "@lervo/node-work-admission";
-import { execFile } from "node:child_process";
 import { lstat } from "node:fs/promises";
 import { homedir } from "node:os";
 

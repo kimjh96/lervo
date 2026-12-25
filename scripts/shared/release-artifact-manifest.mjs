@@ -4,6 +4,10 @@ import {
 } from "./repository-runtime-contract.mjs";
 import { repositoryRuntimeInventory } from "./repository-runtime-inventory.mjs";
 import {
+  terminalHookLauncherMaximumBytes,
+  terminalHookRuntimeMaximumBytes,
+} from "../../packages/runtime-security/dist/index.js";
+import {
   cliGraphPackageFiles,
   legacyCliGraphPackageFiles,
   cliNativeFiles,
@@ -201,10 +205,10 @@ export function validateReleaseArtifactManifest(manifest) {
         Number.isSafeInteger(entry.size) &&
         entry.size >= 0 &&
         (entry.path !== "dist/terminal-hook-launcher.mjs" ||
-          (entry.size > 0 && entry.size <= 16 * 1024)) &&
+          (entry.size > 0 && entry.size <= terminalHookLauncherMaximumBytes)) &&
         (entry.path !== "LICENSE" || (entry.size > 0 && entry.size <= 64 * 1024)) &&
         (entry.path !== "dist/terminal-hook.js" ||
-          (entry.size > 0 && entry.size <= 8 * 1024 * 1024)) &&
+          (entry.size > 0 && entry.size <= terminalHookRuntimeMaximumBytes)) &&
         (entry.path !== repositoryRuntimePath ||
           (entry.size > 0 && entry.size <= repositoryRuntimeMaximumBytes)) &&
         (!cliNativeFiles.includes(entry.path) ||

@@ -28,6 +28,8 @@ export interface SessionPromptEvidence {
   readonly at: string;
   readonly rules: readonly SessionBlockRule[];
   readonly instructionsDigest: string;
+  /** The room guide's digest (ADR-0919); absent when the launch carried none. */
+  readonly guideDigest?: string;
   /**
    * Rules whose retirement the session was told in full; later answers name them in one line
    * until the next launch.
@@ -73,6 +75,7 @@ export async function writeSessionPromptEvidence(input: {
   launchId: string;
   rules: readonly SessionBlockRule[];
   instructionsDigest: string;
+  guideDigest?: string | null;
   now: Date;
 }): Promise<void> {
   const directory = resolve(input.evidenceRoot, ...DIRECTORY);
@@ -89,6 +92,7 @@ export async function writeSessionPromptEvidence(input: {
     at: input.now.toISOString(),
     rules: input.rules,
     instructionsDigest: input.instructionsDigest,
+    ...(input.guideDigest == null ? {} : { guideDigest: input.guideDigest }),
     told: [],
   });
 }
@@ -119,7 +123,14 @@ function evidenceOf(value: unknown, launchId: string): SessionPromptEvidence | n
       : [],
   );
   const told = file.told.filter((ruleId): ruleId is string => typeof ruleId === "string");
-  return { launchId, at: file.at, rules, instructionsDigest: file.instructionsDigest, told };
+  return {
+    launchId,
+    at: file.at,
+    rules,
+    instructionsDigest: file.instructionsDigest,
+    ...(typeof file.guideDigest === "string" ? { guideDigest: file.guideDigest } : {}),
+    told,
+  };
 }
 
 /**

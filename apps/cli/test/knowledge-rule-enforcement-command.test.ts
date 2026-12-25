@@ -4,12 +4,14 @@ import { resolve } from "node:path";
 
 import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
-import { knowledgeRuleBlock, sha256 } from "@lervo/repository-knowledge";
+import { knowledgeRuleBlock, sha256, type KnowledgeRuleScope } from "@lervo/repository-knowledge";
 import {
+  changeKnowledgeRule,
   ownerRuleDayReport,
   readDeliverableKnowledgeRules,
   TURN_JUDGMENT_RECORD_PATH,
-  turnJudgmentTriggers,
+  turnJudgmentScope,
+  updateSendBackRecord,
   writeOwnerKnowledgeRule,
   writeTurnJudgments,
 } from "@lervo/repository-knowledge-runtime";
@@ -33,6 +35,7 @@ import {
   storeCommandRepository,
 } from "./knowledge-store-command-fixture.js";
 
+const NO_SCOPE: KnowledgeRuleScope = { paths: [], roles: [], phases: [], actions: [] };
 const roots: string[] = [];
 const configured = process.env.LERVO_USER_STATE_DIRECTORY;
 let stateDirectory = "";
@@ -194,7 +197,7 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
       now: new Date(),
     };
     // A turn that pushes under ~/orca sends the rule to the judge.
-    const triggers = turnJudgmentTriggers({
+    const scope = turnJudgmentScope({
       reading: claudeKnowledge,
       transcript: {
         lines: [
@@ -209,18 +212,66 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
             },
           }),
         ],
-        end: 0,
-        earlierNotRead: false,
       },
       executionRoot: root,
     });
-    expect(triggers).toContainEqual({ kind: "action", action: "push" });
-    const pushed = await turnJudgmentRules({ ...selection, triggers }, ports);
+    expect(scope.everyRule).toBe(true);
+    const pushed = await turnJudgmentRules({ ...selection, ...scope }, ports);
     expect(pushed?.selected.map((selected) => selected.ruleId)).toEqual([ruleId]);
     // A turn that made no call and no write delivered it nowhere, so it is not judged there.
     const quiet = await turnJudgmentRules(selection, ports);
     expect(quiet?.byId.has(ruleId)).toBe(true);
     expect(quiet?.selected).toEqual([]);
+  });
+
+  it("reads every narrower rule from the store after a command, path rules included (ADR-0808)", async () => {
+    const scoped =
+      "---\nlervo:\n  durableInstruction:\n    ruleId: x\n    scope:\n      paths: [apps/ade/**]\n---\n\n# Keep the ADE's motion calm\n\nNo element moves without a reason.\n";
+    const root = await storeCommandRepository(roots, scoped);
+    await migrateRulesToStore(root, new Map([[ruleId, scoped]]), stateDirectory);
+    const read = (everyRule: boolean) =>
+      defaultTurnJudgmentRulePorts.named({
+        evidenceRoot: root,
+        executionRoot: root,
+        ruleIds: [],
+        triggers: [],
+        everyRule,
+      });
+    // A command's writes are not read, so the ADE rule is judged although no path named apps/ade.
+    expect((await read(true))?.scoped.map((rule) => rule.ruleId)).toEqual([ruleId]);
+    expect((await read(false))?.scoped).toEqual([]);
+  });
+
+  it("names no rule the owner ended, so a turn is judged against it nowhere (ADR-0955)", async () => {
+    const root = await migrated();
+    const named = () =>
+      defaultTurnJudgmentRulePorts.named({
+        evidenceRoot: root,
+        executionRoot: root,
+        ruleIds: [ruleId],
+        triggers: [],
+        everyRule: true,
+      });
+    expect((await named())?.named.map((rule) => rule.ruleId)).toEqual([ruleId]);
+    const storage = await openKnowledgeStoreStorage(root, { home: stateDirectory });
+    try {
+      await changeKnowledgeRule(storage, {
+        ruleId,
+        now: new Date("2026-12-06T15:00:00.000Z"),
+        request: {
+          kind: "state",
+          toState: "retired",
+          reason: "owner_said",
+          by: "owner",
+          evidenceRefs: [],
+        },
+      });
+    } finally {
+      await storage.close();
+    }
+    const after = await named();
+    expect(after?.named).toEqual([]);
+    expect(after?.scoped).toEqual([]);
   });
 
   it("refuses a profile that is not one, and stores nothing", async () => {
@@ -245,10 +296,10 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
   it("lists the rules in force, dormant ones included, and never a superseded or retired one", () => {
     const listed = formatRuleEnforcement({
       rules: [
-        { ruleId: "rule_a", title: "In force", state: "active" },
-        { ruleId: "rule_b", title: "Dormant", state: "dormant" },
-        { ruleId: "rule_c", title: "Superseded", state: "superseded" },
-        { ruleId: "rule_d", title: "Retired", state: "retired" },
+        { ruleId: "rule_a", title: "In force", state: "active", scope: NO_SCOPE },
+        { ruleId: "rule_b", title: "Dormant", state: "dormant", scope: NO_SCOPE },
+        { ruleId: "rule_c", title: "Superseded", state: "superseded", scope: NO_SCOPE },
+        { ruleId: "rule_d", title: "Retired", state: "retired", scope: NO_SCOPE },
       ],
       unreadable: [],
     });
@@ -256,6 +307,33 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
     expect(listed).toContain("rule_b  Dormant");
     expect(listed).not.toContain("rule_c");
     expect(listed).not.toContain("rule_d");
+  });
+
+  it("names the scope actions no point acts on, beside the rule's scope_uncovered (ADR-0852)", () => {
+    const listed = formatRuleEnforcement({
+      rules: [
+        {
+          ruleId: "rule_edit",
+          title: "Fix where the invariant lives",
+          state: "active",
+          scope: { ...NO_SCOPE, actions: ["assign", "edit", "push"] },
+          enforcement: {
+            basedOn: sha256("rule_edit"),
+            points: [{ point: "turn_words", check: "the turn that reports a fix" }],
+            none: null,
+            noMechanism: [],
+            by: "lervo",
+            evidenceRefs: [evidence],
+            decidedAt: "2026-12-18T00:00:00.000Z",
+          },
+        },
+      ],
+      unreadable: [],
+    });
+    expect(listed).toContain(
+      "rule_edit  Fix where the invariant lives  [owner_rule_unenforced: scope_uncovered]",
+    );
+    expect(listed).toContain("  no point acts on its scope's edit, push\n");
   });
 
   it("drops the profile when the owner rewrites the rule, so the new text is decided again", async () => {
@@ -318,6 +396,37 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
       ],
       { now: new Date(), waitMs: 1000 },
     );
+    // ADR-0945: the same day's break that went back at a tool call.
+    await updateSendBackRecord(
+      root,
+      { provider: "claude", providerSessionId: "session" },
+      () => ({
+        record: {
+          provider: "claude",
+          transcriptPath: null,
+          checkedTo: 0,
+          unchecked: { stretches: 0, bytes: 0 },
+          updatedAt: at,
+          sendBacks: [
+            {
+              id: "rsb_1",
+              source: "line_check",
+              ruleId,
+              rule: "A rule.",
+              quote: "Words.",
+              path: null,
+              range: null,
+              foundAt: at,
+              deliveredAt: at,
+              deliveredOffset: 1,
+              outcome: "kept",
+            },
+          ],
+        },
+        result: null,
+      }),
+      { waitMs: 1000 },
+    );
     const output = io(root);
     expect(await runKnowledgeRuleReport(["--day", day], output.value)).toBe(0);
     const report = output.stdout.join("");
@@ -331,6 +440,11 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
     expect(report).toContain(
       "Escalation steps (ADR-0744): no agent broke one rule in a second turn within a day.",
     );
+    expect(report).toContain(
+      "Consequential actions (ADR-0855): none checked on the day (no record after event 0).",
+    );
+
+    expect(report).toContain("at the next tool call: 1 break · put right 1 · broken again 0");
 
     const json = io(root);
     expect(await runKnowledgeRuleReport(["--day", day, "--json"], json.value)).toBe(0);
@@ -338,6 +452,7 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
       day,
       escalation: [],
       rules: [{ ruleId, turnJudge: { given: 1, violated: 1 } }],
+      judgmentErrorSample: { reread: 65, wrong: 42, undecided: 1 },
     });
 
     // A day the judgment record no longer keeps, with no report written for it, says so.
@@ -397,24 +512,27 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
             ruleId: "rule_words",
             title: "Words",
             state: "active",
+            scope: NO_SCOPE,
             enforcement: profile("turn_words"),
           },
           {
             ruleId: "rule_review",
             title: "Review",
             state: "active",
+            scope: NO_SCOPE,
             enforcement: profile("review"),
           },
           {
             ruleId: "rule_reviews",
             title: "Reviews",
             state: "active",
+            scope: NO_SCOPE,
             enforcement: {
               ...profile("review"),
-              points: [{ point: "tool_call", check: "deny github_review" }],
+              points: [{ point: "tool_call", check: "deny path ~/orca" }],
             },
           },
-          { ruleId: "rule_new", title: "New", state: "active" },
+          { ruleId: "rule_new", title: "New", state: "active", scope: NO_SCOPE },
         ],
         unreadable: [],
         pointResults: {
@@ -424,7 +542,7 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
               ruleId: "rule_reviews",
               point: "tool_call",
               outcome: "refused",
-              check: "deny github_review",
+              check: "deny path ~/orca",
               provider: "claude",
               sessionDigest: "sha256:s",
               agentId: "agt_noel",
@@ -465,7 +583,7 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
     ]);
     expect(block("rule_gone")).toEqual([`  turn judge: ${counts}`]);
     expect(block("rule_reviews")).toEqual([
-      "  tool_call: deny github_review: refused 1 · allowed calls are not counted",
+      "  tool_call: deny path ~/orca: refused 1 · allowed calls are not counted",
     ]);
     expect(report).toContain(
       "The day's point result record had 2 lines that did not read, not counted.",

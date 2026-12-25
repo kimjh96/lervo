@@ -23,6 +23,7 @@ export function pendingStages(plan: RepositoryUpgradePlan): UpgradeReceipt["pend
     { stage: "event_writer", ...plan.stages.eventWriter },
     { stage: "knowledge_store", ...plan.stages.knowledgeStore },
     { stage: "event_writer_backup_retention", ...plan.stages.eventWriterBackupRetention },
+    { stage: "knowledge_upkeep", ...plan.stages.knowledgeUpkeep },
     { stage: "host_service", ...plan.stages.hostService },
     { stage: "replica_service", ...plan.stages.replicaService },
   ];

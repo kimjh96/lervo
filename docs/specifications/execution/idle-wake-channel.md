@@ -1,7 +1,7 @@
 # Idle wakeups and the event-store wake channel
 
 Status: `active`
-As of: 2026-12-03
+As of: 2026-12-25
 
 Since [ADR-0694](../../decisions/coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md) no Hub change wait exists: a resident clears any `hub_knowledge_changes_unavailable`, `hub_runtime_changes_unavailable` or `hub_upgrade_required` record an earlier release left, and every wake below is local.
 
@@ -25,7 +25,7 @@ Each failure is prevented, recovered or visible; the test that proves it follows
 - **A filesystem without FIFOs, or no `mkfifo`.** Visible: `event_channel_unsupported` or `event_channel_mkfifo_missing` in that subscriber's record. → `change-channel.test.ts`.
 - **`lervo state` status, reset and prune.** Prevented: the FIFOs are outside derived state, and channel and watch records are lifecycle-owned. → `state-plans-event-channel.test.ts` (with a live subscriber).
 - **A writer that cannot open a FIFO (another uid or mode).** Visible: `event_channel_subscriber_unreachable`, cleared when that writer's pings all land. → `change-channel.test.ts`.
-- **A repository watch that cannot be armed (ENOSPC, EMFILE).** Visible: `repository_watch_unavailable` with the fix, in that watch's own record, cleared when it is armed. → `repository-watch-state.test.ts`, `wake-channel-attention.test.ts`.
+- **A repository watch that cannot be armed (ENOSPC, EMFILE).** Visible: `repository_watch_unavailable` with the fix, in that watch's own record, cleared when it is armed. A watch reports nothing that changed before it was armed, so every caller reads the repository once after each arm; the resident is woken for that read. → `repository-watch-state.test.ts`, `wake-channel-attention.test.ts`, `packages/repository-knowledge-runtime/test/knowledge-worker-wakeups.test.ts`.
 - **History rewritten after a reader verified it.** Prevented at use: the store rejects a row whose hash or neighbour links changed wherever it is read, readers act only on verified copies, and publication and Hub batches re-prove their exact range. → `event-store.test.ts`, `workstream-revision-reader.test.ts`, `delivery-verification.test.ts`, `worker.test.ts`, `workstream-replication.test.ts`.
 - **Windows.** Prevented: the same guarantees over ping files and exclusive locks, with no pipe to impersonate a writer. A watch that cannot be armed raises `event_channel_unavailable`. → `change-channel.test.ts` in the Windows job.
 - **An idle host.** Prevented: there is no token read, store call, database open or timer. → `resident-idle-wait.test.ts` (12 simulated hours).
@@ -60,6 +60,7 @@ Nothing runs on a cadence. A timer is armed only for a known moment (a due time,
 - **An idle replica peer stream.** Prevented: a quiet stream writes nothing and arms no timer. SSH keepalives end a dead link, and that EOF is the only failure; a stopped peer process that keeps the link open does no harm while nothing is pending, and the next transfer's command deadline reports it once work arrives. → `repository-replica-ssh-subscription.test.ts`, `repository-replica-watch.test.ts`.
 - **A held Node resident waiting for activation.** Recovered when the writer coordinate changes. → `knowledge-worker-admission.test.ts`.
 - **A CLI host checkout held on an outdated writer.** Recovered on the signal that clears its blocker: the writer coordinate, the runtime pointer and the fleet registry are watched; only a blocker a remote reader must clear (a Node or Hub on an earlier release) is retried, from 30 minutes doubling to 8 hours. → `knowledge-host-activation-retry.test.ts`, `knowledge-host-residents.test.ts`.
+- **A resident whose every wait is a signal** (all checkouts held, or none registered). Prevented from ending: signal listeners, file watches, presence connections and retry timers do not hold a Node process, so the command's wait for SIGINT or SIGTERM holds it with a referenced message port, which never wakes it. Without the hold the process ends with exit code 13. → `knowledge-host-resident-process.test.ts` (the resident as its own process).
 
 ## Liveness on demand (step 3)
 

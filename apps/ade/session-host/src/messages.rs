@@ -134,12 +134,19 @@ pub fn core_outdated(outdated: bool) -> Option<HostMessage> {
 }
 
 /// The `notice` `core_unreachable`: whether the resident core was tried and could not be reached,
-/// so work that waits does not start and the interface offers to try again.
-pub fn core_unreachable(unreachable: bool) -> Option<HostMessage> {
-    let parameters = [(
+/// so work that waits does not start and the interface offers to try again, and the `reason` code
+/// for why when the session host has one, such as `core_program_not_found` (pli_1ba304e2).
+pub fn core_unreachable(unreachable: bool, reason: Option<&str>) -> Option<HostMessage> {
+    let mut parameters = vec![(
         ParametersKey::try_from("unreachable").ok()?,
         ParametersValue::Boolean(unreachable),
     )];
+    if let Some(reason) = reason.filter(|_| unreachable) {
+        parameters.push((
+            ParametersKey::try_from("reason").ok()?,
+            ParametersValue::String(ParametersValueString::try_from(reason).ok()?),
+        ));
+    }
     Some(HostMessage::from(NoticeMessage {
         code: Code::try_from("core_unreachable").ok()?,
         kind: NoticeMessageKind::Notice,
@@ -290,12 +297,14 @@ pub fn application_result(request: &Identifier, result: Map<String, Value>) -> H
     })
 }
 
+/// A page of a running session. Its items hold every change up to `through_sequence`, which is
+/// named only to a client that asked for it.
 pub fn page(
     request: &Identifier,
     session: &Identifier,
     items: Vec<ConversationItem>,
-    has_earlier: bool,
-    has_later: bool,
+    (has_earlier, has_later): (bool, bool),
+    through_sequence: Option<u64>,
 ) -> HostMessage {
     HostMessage::from(ConversationPageMessage {
         has_earlier,
@@ -305,6 +314,7 @@ pub fn page(
         request_id: request.clone(),
         session_id: session.clone(),
         stored: None,
+        through_sequence,
     })
 }
 
@@ -325,6 +335,7 @@ pub fn stored_page(
         request_id: request.clone(),
         session_id: session.clone(),
         stored: Some(true),
+        through_sequence: None,
     })
 }
 

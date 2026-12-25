@@ -20,7 +20,6 @@ const draft = {
   objective: "Let an agent see which start draft field Lervo refused.",
   nextActions: ["Fix the draft."],
   blockers: [],
-  notes: [],
   references: [{ path: "docs/specifications/execution.md", label: "Execution contract" }],
 };
 

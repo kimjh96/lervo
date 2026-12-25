@@ -10,6 +10,7 @@ export {
   type RuntimeModuleArtifact,
 } from "./runtime-module-artifact.js";
 export * from "./runtime-module-publication.js";
+export * from "./terminal-hook-artifact-contract.js";
 
 export { bindInstalledRuntimeProcess } from "./runtime-process-binding.js";
 

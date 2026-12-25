@@ -2,7 +2,12 @@ import {
   documentFreshnessUndoCommand,
   type DocumentFreshnessCandidateV1,
 } from "@lervo/repository-knowledge";
-import type { DocumentFreshnessStatusReport } from "@lervo/repository-knowledge-runtime";
+import type {
+  DocumentFreshnessStatusReport,
+  HeldFreshnessCandidate,
+} from "@lervo/repository-knowledge-runtime";
+
+import { documentFreshnessRetryText } from "./document-freshness-retry-text.js";
 
 function counts(record: Record<string, number>): string {
   const entries = Object.entries(record).sort(([left], [right]) => left.localeCompare(right));
@@ -21,6 +26,25 @@ function summarySetLines(summary: DocumentFreshnessStatusReport["summarySet"]): 
   return [`summary set (${summary.minimumAreas} areas): ${listed === "" ? "none" : listed}`];
 }
 
+/** Which dropped changes no later check covers; nothing to add to none or to an unknown count. */
+function droppedResidentNote(
+  queue: NonNullable<DocumentFreshnessStatusReport["suspicionQueue"]>,
+): string {
+  if (queue.droppedUncheckedCount === 0 || queue.droppedUncheckedCount === null) return "";
+  // A cycle state an older version wrote has no such count.
+  const resident = queue.droppedResidentUncheckedCount ?? "unknown";
+  return ` (${resident} of them ranges of the resident)`;
+}
+
+/** ADR-0940: how many open suspicions the dropped sets took with them. */
+function droppedOpenNote(
+  queue: NonNullable<DocumentFreshnessStatusReport["suspicionQueue"]>,
+): string {
+  if (queue.droppedSetCount === 0 || queue.droppedSetCount === null) return "";
+  // A cycle state an older version wrote has no such count.
+  return ` (${queue.droppedOpenSuspicionCount ?? "unknown"} open suspicions lost with them)`;
+}
+
 /**
  * ADR-0716: what the suspicion queue could not keep complete, said where the owner and agents
  * look, never as a passed check. Nothing here asks the owner to act.
@@ -31,9 +55,9 @@ function suspicionQueueLines(queue: DocumentFreshnessStatusReport["suspicionQueu
   const resident = queue.resident;
   const parts = [
     `resident ${resident.status}${resident.status === "unchecked" ? ` (${resident.reasonCode}${resident.failedStep === undefined ? "" : ` at ${resident.failedStep}`})` : ""}`,
-    `unchecked changes ${queue.uncheckedCount}`,
-    `unchecked changes dropped for capacity ${queue.droppedUncheckedCount}`,
-    `sets dropped for capacity ${queue.droppedSetCount}`,
+    `unchecked changes ${queue.uncheckedCount ?? "unknown"}`,
+    `unchecked changes dropped ${queue.droppedUncheckedCount ?? "unknown"}${droppedResidentNote(queue)}`,
+    `sets dropped ${queue.droppedSetCount ?? "unknown"}${droppedOpenNote(queue)}`,
   ];
   return [`suspicion queue: ${parts.join(" · ")}`];
 }
@@ -76,16 +100,24 @@ function classes(candidate: DocumentFreshnessCandidateV1): string {
 }
 
 export function formatDocumentFreshnessReview(
-  candidates: ReadonlyArray<DocumentFreshnessCandidateV1 & { retryAt: string | null }>,
+  candidates: readonly HeldFreshnessCandidate[],
 ): string {
   if (candidates.length === 0) return "Document freshness review: Lervo holds no candidate.\n";
   return `${[
     `Document freshness review: Lervo holds ${candidates.length} ${candidates.length === 1 ? "candidate" : "candidates"} (inspection only; no owner action)`,
-    ...candidates.map(
-      (candidate) =>
-        `  ${candidate.state} ${candidate.candidateId} ${candidate.documentPath} · ${candidate.priorityClass} · ${classes(candidate)} · hunks pending ${candidate.pendingHunkIds.length}${candidate.crossCheckReview?.unavailableReason == null ? "" : ` · cross-check unavailable (${candidate.crossCheckReview.unavailableReason})`}${candidate.retryAt === null ? "" : ` · Lervo retries at ${candidate.retryAt}`}`,
-    ),
+    ...candidates.map((candidate) => {
+      const retry = documentFreshnessRetryText(candidate);
+      return `  ${candidate.state} ${candidate.candidateId} ${candidate.documentPath} · ${candidate.priorityClass} · ${classes(candidate)} · hunks pending ${candidate.pendingHunkIds.length}${heldCrossCheck(candidate)}${retry === null ? "" : ` · Lervo retries at ${retry}`}`;
+    }),
   ].join("\n")}\n`;
+}
+
+function heldCrossCheck(candidate: DocumentFreshnessCandidateV1): string {
+  const review = candidate.crossCheckReview;
+  if (review?.status === "pending") return " · cross-check pending";
+  return review?.unavailableReason == null
+    ? ""
+    : ` · cross-check unavailable (${review.unavailableReason})`;
 }
 
 function crossCheckSummary(candidate: DocumentFreshnessCandidateV1): string {

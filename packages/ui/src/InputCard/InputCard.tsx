@@ -10,11 +10,12 @@ import {
 } from "react";
 import { motion } from "@lervo/design-tokens";
 
+import { glassStyles } from "../glass";
 import { focusFromKeyboard, watchFocusModality } from "../focus";
 import { PaperClipIcon } from "../icons";
 import styles from "./InputCard.module.css";
 import { Presence } from "../Presence";
-import { moveSpace, sizeOf } from "../motion";
+import { moveSpace, onItsWay, sizeOf } from "../motion";
 
 /** Ends a decorated field's copy, so a trailing new line keeps its height as in the field. */
 const LAST_LINE = "\n";
@@ -47,13 +48,14 @@ export function InputCard(props: {
 }) {
   const card = useLayoutMove(props.layout);
   const ring = useKeyboardRing(card, props.onFocusWithin);
+  const floating = props.surface === "floating";
   return (
     <form
       ref={card}
-      className={styles.card}
+      className={floating ? `${glassStyles.card} ${styles.card}` : styles.card}
       data-surface={props.surface}
       // Glass, which a view never fades as a whole (ADE motion, "Changing views").
-      data-glass={props.surface === "floating" ? "" : undefined}
+      data-glass={floating ? "card" : undefined}
       data-layout={props.layout}
       data-dropping={props.dropHint === undefined ? undefined : ""}
       data-keyboard-focus={ring ? "" : undefined}
@@ -173,8 +175,7 @@ function useLayoutMove(layout: InputCardLayout) {
     if (element === null) return;
     if (shown.current !== layout) {
       shown.current = layout;
-      const from =
-        animation.current?.playState === "running" ? sizeOf(element, "block") : height.current;
+      const from = onItsWay(animation.current) ? sizeOf(element, "block") : height.current;
       animation.current?.cancel();
       const to = sizeOf(element, "block");
       height.current = to;
@@ -191,7 +192,7 @@ function useLayoutMove(layout: InputCardLayout) {
       return;
     }
     // A running move shows its own height, not the one the card lays out to.
-    if (animation.current?.playState !== "running") height.current = sizeOf(element, "block");
+    if (!onItsWay(animation.current)) height.current = sizeOf(element, "block");
   });
   return card;
 }

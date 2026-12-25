@@ -4,6 +4,7 @@ import {
   type InstructionConditions,
   type InstructionTargets,
 } from "./instruction-conditions.js";
+import { MAXIMUM_INSTRUCTION_CATALOG_ENTRIES } from "@lervo/schemas";
 import { createHash } from "node:crypto";
 import { lstat, opendir, realpath } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -16,8 +17,6 @@ import { MAX_CONTEXT_SOURCE_BYTES } from "./source-limits.js";
 
 export const GENERATED_INSTRUCTION_DIRECTORY = "docs/instructions/generated";
 const RULE_FILE = /^rule_[a-f0-9]{24}\.md$/u;
-/** The most owner rules context delivers; a 65th rule file fails as `instruction_catalog_overflow`. */
-export const MAXIMUM_GENERATED_INSTRUCTIONS = 64;
 
 export interface InstructionSource {
   path: string;
@@ -45,7 +44,11 @@ export function isGeneratedInstructionPath(path: string): boolean {
   return false;
 }
 
-/** Enumerate every admitted rule or fail explicitly; never silently take the first N. */
+/**
+ * Enumerate every admitted rule or fail explicitly; never silently take the first N. Only the
+ * catalog's entry bound fails discovery: preparation, not discovery, bounds what it delivers, by
+ * bytes, and reports what it omits (ADR-0819).
+ */
 export async function generatedInstructionPaths(root: string): Promise<string[]> {
   // Inspect every parent using the same no-symlink contract as source reads.
   await repositoryFileExists(root, `${GENERATED_INSTRUCTION_DIRECTORY}/.lervo-inspection`);
@@ -67,10 +70,7 @@ export async function generatedInstructionPaths(root: string): Promise<string[]>
   let entries = 0;
   for await (const entry of await opendir(directory)) {
     entries += 1;
-    if (
-      entries > 4096 ||
-      (RULE_FILE.test(entry.name) && paths.length === MAXIMUM_GENERATED_INSTRUCTIONS)
-    )
+    if (entries > MAXIMUM_INSTRUCTION_CATALOG_ENTRIES)
       throw new ContextPreparationError(
         "instruction_catalog_overflow",
         "Instruction catalog exceeds its supported capacity.",

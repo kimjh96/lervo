@@ -1,6 +1,5 @@
 import type { DurableKnowledgeUserFileOperation } from "./durable-apply.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
-import { projectRebuildableKnowledgeIgnore } from "./projection-ignore.js";
 import type { RepositoryLayoutUserUpdate } from "./repository-layout-plan.js";
 import type { RepositoryLayoutReferenceChange } from "./repository-layout-references.js";
 import type { RepositorySource } from "./types.js";
@@ -24,7 +23,7 @@ export function planRepositoryLayoutReferenceUpdates(input: {
   documentMoveCount: number;
 }): {
   referenceOperations: DurableKnowledgeUserFileOperation[];
-  referenceUserUpdates: RepositoryLayoutUserUpdate[];
+  userUpdates: RepositoryLayoutUserUpdate[];
 } {
   const referenceOperations: DurableKnowledgeUserFileOperation[] = [
     ...input.referenceChanges.values(),
@@ -39,7 +38,7 @@ export function planRepositoryLayoutReferenceUpdates(input: {
       expectedCurrentHash: change.source.contentHash,
       desiredHash: sha256(change.content),
     }));
-  const referenceUserUpdates: RepositoryLayoutUserUpdate[] =
+  const userUpdates: RepositoryLayoutUserUpdate[] =
     input.documentMoveCount === 0
       ? referenceOperations.map((operation) => {
           const operationId = stableId("kdocop", {
@@ -70,61 +69,5 @@ export function planRepositoryLayoutReferenceUpdates(input: {
           };
         })
       : [];
-  return { referenceOperations, referenceUserUpdates };
-}
-
-/** The `.gitignore` write that keeps the rebuildable publication root out of version control. */
-export async function planRepositoryLayoutPublicationIgnore(input: {
-  root: string;
-  projectId: string;
-  publicationRoot: string;
-}): Promise<{
-  operations: DurableKnowledgeUserFileOperation[];
-  userUpdates: RepositoryLayoutUserUpdate[];
-}> {
-  const publicationIgnore = await projectRebuildableKnowledgeIgnore({
-    repositoryRoot: input.root,
-    publicationRoot: input.publicationRoot,
-  });
-  if (!publicationIgnore.changed) return { operations: [], userUpdates: [] };
-  const operationId = stableId("kdocop", {
-    projectId: input.projectId,
-    action: "exclude_rebuildable_publications",
-    path: publicationIgnore.path,
-    beforeHash: publicationIgnore.beforeHash,
-    afterHash: publicationIgnore.afterHash,
-  });
-  return {
-    operations: [
-      {
-        path: publicationIgnore.path,
-        action: publicationIgnore.beforeContent === null ? "create" : "update",
-        ownership: "user",
-        mediaType: "text/plain",
-        content: publicationIgnore.afterContent,
-        ...(publicationIgnore.beforeHash === null
-          ? {}
-          : { expectedCurrentHash: publicationIgnore.beforeHash }),
-        desiredHash: publicationIgnore.afterHash,
-      },
-    ],
-    userUpdates: [
-      {
-        operationId,
-        approvalHash: sha256(
-          canonicalJson({
-            operationId,
-            action: "write_user_configuration",
-            path: publicationIgnore.path,
-            beforeHash: publicationIgnore.beforeHash,
-            afterHash: publicationIgnore.afterHash,
-          }),
-        ),
-        path: publicationIgnore.path,
-        beforeHash: publicationIgnore.beforeHash,
-        afterHash: publicationIgnore.afterHash,
-        reason: "exclude_rebuildable_publications",
-      },
-    ],
-  };
+  return { referenceOperations, userUpdates };
 }

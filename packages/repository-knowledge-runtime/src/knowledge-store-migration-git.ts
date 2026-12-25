@@ -1,11 +1,13 @@
 // The Git boundary of the knowledge store migration: reading the base tree, blobs, a publication
 // pull request's changes, and each moved file's history, and building the cleanup branch. Reads
 // never touch the working tree or refs; only `cleanupBranch` writes, inside its own worktree.
-import { execFile, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
+
+import { execFile } from "@lervo/bounded-process";
 
 import { baseBranchRef } from "./checkout-base-branch.js";
 import { revertKnowledgeCleanup } from "./knowledge-store-migration-revert.js";
@@ -41,6 +43,9 @@ async function git(
   }
 }
 
+/** The mode Git gives a symbolic link; its blob is the link's target. */
+export const GIT_SYMLINK_MODE = "120000";
+
 export interface GitTreeEntry {
   path: string;
   mode: string;
@@ -48,15 +53,15 @@ export interface GitTreeEntry {
   size: number;
 }
 
-/** The base branch's name on `remote`, from its `HEAD` symbolic ref, or `main`. */
-export async function remoteDefaultBranch(root: string, remote: string): Promise<string> {
+/** The default branch of `remote` as the clone recorded it, or null when it recorded none. */
+export async function remoteHeadBranch(root: string, remote: string): Promise<string | null> {
   try {
     const ref = (
       await git(root, ["symbolic-ref", "--quiet", `refs/remotes/${remote}/HEAD`], "base")
     ).trim();
-    return ref.slice(`refs/remotes/${remote}/`.length) || "main";
+    return ref.slice(`refs/remotes/${remote}/`.length) || null;
   } catch {
-    return "main";
+    return null;
   }
 }
 

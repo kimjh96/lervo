@@ -34,6 +34,11 @@ vi.mock("../src/verification-source-changes.js", () => ({
   ) => ({ result: await run(async () => "r".repeat(64)), resultArtifact: { contentHash: "x" } }),
 }));
 vi.mock("../src/default-knowledge-suite.js", () => ({ loadConvergenceSuite: async () => ({}) }));
+// The stage first asks the owner's login shell for its PATH, which takes as long as the owner's
+// startup files do (up to 8 s before it gives up). These tests time the slot wait, not that shell.
+vi.mock("../src/tool-environment.js", () => ({
+  toolEnvironment: async () => ({ environment: process.env, detected: false }),
+}));
 vi.mock("../src/verification-outcome.js", () => ({
   assertConvergenceVerificationPassed: () => {},
 }));

@@ -109,7 +109,11 @@ describe("document freshness surfaces without the owner (ADR-0561)", () => {
       },
       commitHash: "c".repeat(40),
     });
-    const held = candidate({ crossCheckReview: unavailableReview });
+    const held = {
+      ...candidate({ crossCheckReview: unavailableReview }),
+      retryAt: "2026-10-05T01:10:00.000Z",
+      waitsForDailyBudget: false,
+    };
     const debt = {
       findingDigest: `sha256:${"6".repeat(64)}`,
       documentPath: "docs/guide.md",
@@ -178,6 +182,52 @@ describe("document freshness surfaces without the owner (ADR-0561)", () => {
     );
   });
 
+  it("says what a held retry waits for in the review list and in attention (ADR-0914)", () => {
+    const shown = (
+      retry: { retryAt: string | null; waitsForDailyBudget: boolean | null },
+      overrides: Partial<DocumentFreshnessCandidateV1> = {},
+    ) => {
+      const held = {
+        ...candidate({ crossCheckReview: unavailableReview, ...overrides }),
+        ...retry,
+      };
+      const [item] = documentFreshnessAttentionItems({
+        held: [held],
+        applied: [],
+        zeroSuccessHold: null,
+        debt: [],
+      });
+      return [formatDocumentFreshnessReview([held]), item!.instruction] as const;
+    };
+    const retryAt = "2026-10-06T00:00:00.000Z";
+    const [listed, instruction] = shown({ retryAt, waitsForDailyBudget: true });
+    expect(listed).toContain(
+      `cross-check unavailable (cross_check_response_invalid) · Lervo retries at ${retryAt}, when the daily budget renews`,
+    );
+    expect(instruction).toContain(
+      `(cross_check_response_invalid) and retries the cross-check at ${retryAt}, when the daily budget renews;`,
+    );
+    expect(shown({ retryAt, waitsForDailyBudget: null })[0]).toContain(
+      `${retryAt} or later (whether the daily budget can pay for it is unknown)`,
+    );
+    const pending = shown(
+      { retryAt: null, waitsForDailyBudget: false },
+      {
+        state: "generated",
+        crossCheckReview: {
+          ...unavailableReview,
+          status: "pending",
+          outcome: null,
+          unavailableReason: null,
+          settledAt: null,
+          retries: 1,
+        },
+      },
+    );
+    expect(pending[0]).toMatch(/· cross-check pending$/mu);
+    expect(pending[1]).toContain("(cross_check_pending) and finishes or regenerates it");
+  });
+
   it("shows held candidates and cross-check rounds for inspection only", () => {
     const agreed = candidate({
       state: "applied",
@@ -198,6 +248,7 @@ describe("document freshness surfaces without the owner (ADR-0561)", () => {
         {
           ...candidate({ crossCheckReview: unavailableReview }),
           retryAt: "2026-10-05T01:10:00.000Z",
+          waitsForDailyBudget: false,
         },
       ]),
     ).toContain(

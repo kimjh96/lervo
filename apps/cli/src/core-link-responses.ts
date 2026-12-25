@@ -23,6 +23,10 @@ export function startedResponse(started: Started, id: number): object {
       initialInput: launch.initialInput,
       environmentRemove: launch.environmentRemove,
       ...("transcript" in started ? { transcript: started.transcript } : {}),
+      // A session that rotates names the one it replaces, whose index the host carries (ADR-0821).
+      ...("continues" in started && started.continues !== undefined
+        ? { continues: started.continues }
+        : {}),
     },
   };
 }

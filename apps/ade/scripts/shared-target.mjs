@@ -7,7 +7,7 @@
 //
 //   node scripts/with-shared-target.mjs cargo clippy --workspace
 import { execFileSync } from "node:child_process";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -31,6 +31,16 @@ export function sharedTargetDir(cwd = root, environment = process.env) {
     return own === common ? undefined : join(common, "lervo-cargo-target", "ade");
   } catch {
     return undefined;
+  }
+}
+
+/** The ADE's Cargo workspace in the worktree that `cwd` is in, or this one outside a checkout. */
+export function workspaceOf(cwd = root) {
+  try {
+    const place = relative(git(root, "--show-toplevel"), root);
+    return join(git(cwd, "--show-toplevel"), place);
+  } catch {
+    return root;
   }
 }
 

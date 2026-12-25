@@ -13,6 +13,7 @@ import {
 import { AgentWorkforceError } from "./types.js";
 import {
   createWorkspace,
+  listLiveWorkspaces,
   listWorkspaces,
   readWorkspace,
   updateWorkspace,
@@ -26,7 +27,7 @@ export async function readNewestCheckoutWorkspace(
   repositoryRoot: string,
   pathDigests: string | readonly string[],
 ): Promise<AgentWorkspace | null> {
-  return newestCheckoutWorkspace(await listWorkspaces(repositoryRoot), pathDigests);
+  return newestCheckoutWorkspace(await listLiveWorkspaces(repositoryRoot), pathDigests);
 }
 
 /** The conversation's newest generation that is not `removed`, or null. */
@@ -34,7 +35,7 @@ export async function readNewestConversationWorkspace(
   repositoryRoot: string,
   conversationId: string,
 ): Promise<AgentWorkspace | null> {
-  return newestConversationWorkspace(await listWorkspaces(repositoryRoot), conversationId);
+  return newestConversationWorkspace(await listLiveWorkspaces(repositoryRoot), conversationId);
 }
 
 /** Every generation of one conversation, oldest first, `removed` ones included. */
@@ -65,6 +66,48 @@ export async function hasConversationWorkspaceRecords(
       if (error.code === "ENOENT") return false;
       throw error;
     },
+  );
+}
+
+/**
+ * Where a conversation's live generation works, when that generation's record last changed, and
+ * when the conversation's first recorded generation was made.
+ */
+export interface ConversationCheckout {
+  readonly conversationId: string;
+  readonly path: string;
+  readonly updatedAt: string;
+  readonly startedAt: string;
+}
+
+/**
+ * The checkout of every conversation's generations that are not `removed`. It writes nothing: a
+ * repository without a coordination home, or with one it cannot inspect, has none.
+ */
+export async function listConversationCheckouts(
+  repositoryRoot: string,
+): Promise<ConversationCheckout[]> {
+  const home = await inspectRepositoryCoordinationHome(repositoryRoot).catch(() => null);
+  if (home === null) return [];
+  const workspaces = await listWorkspaces(repositoryRoot);
+  const started = new Map<string, string>();
+  for (const { conversationId, createdAt } of workspaces) {
+    if (conversationId === undefined) continue;
+    const first = started.get(conversationId);
+    if (first === undefined || createdAt < first) started.set(conversationId, createdAt);
+  }
+  return workspaces.flatMap(
+    ({ conversationId, ownerWorkspacePath: path, state, createdAt, updatedAt }) =>
+      conversationId === undefined || path === undefined || state === "removed"
+        ? []
+        : [
+            {
+              conversationId,
+              path,
+              updatedAt,
+              startedAt: started.get(conversationId) ?? createdAt,
+            },
+          ],
   );
 }
 

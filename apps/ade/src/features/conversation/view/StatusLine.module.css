@@ -55,65 +55,6 @@
   padding-inline: calc(var(--size-ring-gap) + var(--size-ring-width)) var(--space-8);
 }
 
-/* The dot's strength is its base less its breath: the depth of the breath times where the shared
-   breath `--lervo-breath` is. Each is registered, so a change of state moves the base and the depth
-   over `change` while the breath runs on; no animation is ever taken off the dot, since WebKit then
-   cuts the strength to the new state's at once instead of leaving it from the strength on screen. */
-@property --dot-base {
-  syntax: "<number>";
-  inherits: false;
-  initial-value: 1;
-}
-
-@property --dot-depth {
-  syntax: "<number>";
-  inherits: false;
-  initial-value: 0;
-}
-
-/* The line's state, in the sidebar ring's language: blue and breathing while an agent works,
-   amber and still while someone or a stopped loop waits on the owner, and blue and still at the
-   breath's faintest while only work left in the background runs. A status is not a control, so its
-   color and strength change over `change`. The breath rests while the dot is still and starts from
-   full strength, so a breath that starts or stops never jumps. */
-.dot {
-  --dot-base: 1;
-  --dot-depth: 0;
-
-  display: block;
-  width: var(--size-dot-default);
-  height: var(--size-dot-default);
-  border-radius: var(--radius-full);
-  background: var(--color-status-working);
-  opacity: calc(var(--dot-base) - var(--dot-depth) * var(--lervo-breath));
-  transition:
-    background-color var(--motion-duration-change) var(--motion-easing-standard),
-    --dot-base var(--motion-duration-change) var(--motion-easing-fade),
-    --dot-depth var(--motion-duration-change) var(--motion-easing-fade);
-  animation: global(lervo-breathe) var(--motion-duration-breathe) var(--motion-easing-breathe)
-    infinite alternate paused;
-}
-
-.dot[data-tone="working"] {
-  --dot-depth: calc(1 - var(--motion-breathe-min-opacity));
-
-  animation-play-state: running;
-}
-
-.dot[data-tone="attention"] {
-  background: var(--color-status-needs-you);
-}
-
-.dot[data-tone="background"] {
-  --dot-base: var(--motion-breathe-min-opacity);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .dot {
-    animation: none;
-  }
-}
-
 /* The sentence takes the rest of the row, and what is still too long ends in an ellipsis. */
 .room {
   position: relative;
@@ -211,14 +152,20 @@
    within the line, since a minimum width would win over that limit. */
 .opened {
   min-width: min(var(--layout-menu-width), 100%);
+}
+
+/* The lists scroll inside the glass, cut by its corner. */
+.lists {
+  box-sizing: border-box;
   max-height: var(--layout-overlay-max-height);
   overflow: auto;
   overscroll-behavior: contain;
   padding: var(--space-6);
+  border-radius: inherit;
 }
 
 /* A long list takes the focus, so the keys scroll it, with its ring inside its edge. */
-.opened:focus-visible {
+.lists:focus-visible {
   outline: var(--focus-ring-width) solid var(--color-accent);
   outline-offset: var(--focus-ring-inset);
 }

@@ -1,10 +1,10 @@
 # Work records in the owner's list
 
-[ADR-0700](../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md) defines two item kinds of the [operating attention report](report-contract.md). They are the owner's list: what waits for the owner, and what no agent is doing although it should. Neither kind carries message text, and no event carries an item.
+[ADR-0700](../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md) defines two item kinds of the [operating attention report](report-contract.md). They are the owner's list: what waits for the owner, and what no agent is doing although it should. The only words an item carries are those of its open question, and no event carries an item.
 
 ## `work_for_owner`
 
-One item per open record of the project that waits for the owner or is not started. It carries `workItemId`, `title`, `reason`, `code`, the worker's `agentId` and `workspaceId`, and `since`, when the record last changed. It is non-blocking.
+One item per open record of the project that waits for the owner or is not started. It carries `workItemId`, `title`, `reason`, `code`, `question`, the worker's `agentId` and `workspaceId`, and `since`, when the record last changed. It is non-blocking.
 
 | `reason`              | Meaning                                                                                                                                                                                                                                                | How it goes on                                                                             |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
@@ -16,6 +16,8 @@ One item per open record of the project that waits for the owner or is not start
 | `limited`             | A provider's usage limit that named no reset time.                                                                                                                                                                                                     | The owner writes to the agent there.                                                       |
 | `waiting`             | Nobody has started it for ten minutes, although its agent is in no turn.                                                                                                                                                                               | By itself, when the app is connected.                                                      |
 | `conversation_closed` | Its conversation is closed: launch records name it, and every one is retired. With none, as on a host that never ran it, it is not counted as closed. Closing a conversation checks its work first, so this is an old record moved in after it closed. | The owner tells an agent in an open conversation to take it over, or that it is dropped.   |
+
+`question` holds what the record asks when its title does not say it: `{ "words": <text> }`, the words the asker gave with `lervo work ask` ([reach](../../knowledge/work-records/reach.md#a-question-goes-with-the-record-it-asks-about)). `{ "words": null }` means this host kept no words for it, so what it asks is unknown. It is `null` when a question record's title is all it asks, and for every other `reason`. The text report shows the words after the title, on one line. They stay on this host: they are read for the report and kept nowhere else.
 
 `waiting` is `lervo_debt`, belongs to the room resident, and asks nothing of the owner. Every other reason is `action_required` with `actionOwner: user`, `requiresUserAction: true`, and consequence `owner_decision`. A limit with a reset time is not listed: it ends by itself.
 

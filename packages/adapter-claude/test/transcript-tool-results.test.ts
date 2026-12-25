@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import { describeKnowledgeTurnToolResultsContract } from "../../adapter-contract/test/knowledge-turn-tool-results.contract.js";
 import { claudeKnowledge } from "../src/knowledge-reading.js";
-import { claudeTurnToolResults } from "../src/transcript-tool-results.js";
+import { claudeTurnToolResultReader } from "../src/transcript-tool-results.js";
+
+/** One stretch read whole. */
+const claudeTurnToolResults = (lines: readonly string[]) => claudeTurnToolResultReader()(lines);
 
 const line = (value: unknown) => JSON.stringify(value);
 const call = (id: string, name: string, input: unknown, extra: Record<string, unknown> = {}) =>
@@ -36,7 +39,7 @@ describeKnowledgeTurnToolResultsContract("claude", claudeKnowledge, {
   refusedTool: "Bash",
 });
 
-describe("claudeTurnToolResults", () => {
+describe("claudeTurnToolResultReader", () => {
   it("pairs each call with its result by ID, with where and when it ran", () => {
     expect(claudeTurnToolResults(recorded)[0]).toEqual({
       toolName: "Bash",
@@ -44,6 +47,7 @@ describe("claudeTurnToolResults", () => {
       workingDirectory: "/work/repo",
       output: url,
       ran: true,
+      error: false,
       calledAt: "2026-12-08T10:00:00.000Z",
       answeredAt: "2026-12-08T10:00:05.000Z",
     });
@@ -62,7 +66,7 @@ describe("claudeTurnToolResults", () => {
         { is_error: true },
       ),
     ]);
-    expect(joined).toMatchObject({ output: `Exit code 1\n${url}`, ran: true });
+    expect(joined).toMatchObject({ output: `Exit code 1\n${url}`, ran: true, error: true });
   });
 
   it("reads Claude Code's refusals as calls that never ran, only when the result is an error", () => {
@@ -76,12 +80,12 @@ describe("claudeTurnToolResults", () => {
         call("t1", "Bash", { command: "x" }),
         result("t1", text, { is_error: true }),
       ]);
-      expect(refused!.ran, text).toBe(false);
+      expect(refused, text).toMatchObject({ ran: false, error: true });
       const [printed] = claudeTurnToolResults([
         call("t1", "Bash", { command: "x" }),
         result("t1", text),
       ]);
-      expect(printed!.ran, text).toBe(true);
+      expect(printed, text).toMatchObject({ ran: true, error: false });
     }
   });
 
@@ -111,6 +115,7 @@ describe("claudeTurnToolResults", () => {
       workingDirectory: null,
       output: "",
       ran: true,
+      error: false,
       calledAt: null,
       answeredAt: null,
     });

@@ -65,6 +65,8 @@ describe("runFollowCycle", () => {
     harness.releases.push(release("9.9.10"), release("9.9.11"));
     const result = await runFollowCycle(harness.dependencies);
     expect(result).toMatchObject({ outcome: "upgraded", tag: "v9.9.11", handover: true });
+    // ADR-0950: the cycle carries which work ledger folds were kept before the switch.
+    expect(result.ledgerFolds).toEqual({ status: "ran", repositories: [] });
     expect(result.activationId).toMatch(/^hact_/u);
     const active = await readActiveCli(harness.layout);
     expect(active.version).toBe("9.9.11");

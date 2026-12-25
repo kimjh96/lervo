@@ -4,6 +4,7 @@ import {
 } from "./terminal-prepared-context-query.js";
 import {
   appliedInstructionsEventSchemaVersion,
+  convergenceStopShownEventSchemaVersion,
   turnEndingEventSchemaVersion,
 } from "@lervo/event-contract";
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
@@ -25,7 +26,11 @@ import type {
   UnmanagedTerminalCoordinates,
 } from "./terminal-hook-contract.js";
 import type { PreparedTerminalPromptContext } from "./terminal-prompt-context.js";
-import { writePreparedRepositorySnapshot } from "./terminal-prepared-snapshot.js";
+import { invalidPreparedPayload, versionedPreparedPayload } from "./terminal-prepared-payload.js";
+import {
+  preparedRepositorySnapshot,
+  writePreparedRepositorySnapshot,
+} from "./terminal-prepared-snapshot.js";
 import {
   carriedJudgeFrom,
   openTerminalTurn,
@@ -38,6 +43,7 @@ import {
 } from "./terminal-turn-settlement.js";
 import { settleOpenTurnAtCachedPrompt } from "./terminal-cached-base-turn-record.js";
 import { expireAbandonedTerminalTurns } from "./terminal-turn-expiry.js";
+import { promptKnowledgeMark } from "./terminal-turn-knowledge-link.js";
 import type { TerminalWorkspaceBinding } from "./terminal-workspace-lifecycle.js";
 import { answeredFromCachedBaseSince } from "./terminal-cached-base-turn.js";
 
@@ -80,33 +86,6 @@ export function terminalDeliberationDeclarationMatches(
   );
 }
 
-/**
- * The turn's owner-rule counts as schema 15 records them: the three fields of its instruction
- * preparation report, or nothing below schema 15 or without a report. They say how many rules
- * Lervo prepared, never that the provider applied them.
- */
-export function appliedInstructionsOf(
-  report: PreparedTerminalPromptContext["preparationQuality"]["instructions"],
-  writableSchemaVersion: number,
-): { status: string; preparedCount: number; omittedCount: number | null } | undefined {
-  if (report === undefined || writableSchemaVersion < appliedInstructionsEventSchemaVersion)
-    return undefined;
-  return {
-    status: report.status,
-    preparedCount: report.preparedCount,
-    omittedCount: report.omittedCount,
-  };
-}
-
-function invalidPayload(payload: Record<string, unknown>): string | null {
-  const validation = validateSchema("terminalContextPreparedEventPayload", payload);
-  return validation.valid
-    ? null
-    : validation.errors
-        .map((error) => `${error.instancePath || "/"} ${error.message ?? "is invalid"}`)
-        .join("; ");
-}
-
 export async function recordPreparedTerminalContext(input: {
   root: string;
   /** The checkout whose prepared snapshot Stop compares; defaults to `root`. */
@@ -127,15 +106,10 @@ export async function recordPreparedTerminalContext(input: {
   input.context.documents.forEach((document) =>
     assertTerminalRepositoryRelativePath(document.path),
   );
-  await writePreparedRepositorySnapshot(input.executionRoot ?? input.root, {
-    schemaVersion: 1,
-    observationId: input.observationId,
-    revision: input.context.repositoryRevision,
-    files: input.context.repositoryFiles,
-    ...(input.context.repositoryCommits === undefined
-      ? {}
-      : { commits: input.context.repositoryCommits }),
-  });
+  await writePreparedRepositorySnapshot(
+    input.executionRoot ?? input.root,
+    preparedRepositorySnapshot(input.observationId, input.context),
+  );
   const payload = {
     observationId: input.observationId,
     executionMode: "unmanaged",
@@ -183,19 +157,15 @@ export async function recordPreparedTerminalContext(input: {
     leaseGeneration: input.workspaceBinding?.leaseGeneration ?? null,
     writerSessionId: input.workspaceBinding?.writerSessionId ?? null,
   };
-  const invalid = invalidPayload(payload);
+  const invalid = invalidPreparedPayload(payload);
   if (invalid !== null) throw new Error(invalid);
   const storage = input.storage ?? (await openProjectStorage(input.root));
   try {
-    // Schema 15: the turn's owner-rule counts. Counts the screen refuses leave the field out
-    // rather than lose the turn's record.
-    const applied = appliedInstructionsOf(
-      input.context.preparationQuality.instructions,
+    const versioned = versionedPreparedPayload(
+      input.context,
+      payload,
       storage.writableEventSchemaVersion ?? 1,
     );
-    const counted =
-      applied !== undefined &&
-      invalidPayload({ ...payload, appliedInstructions: applied }) === null;
     const draft = terminalEventDraft({
       ...(input.eventId === undefined ? {} : { eventId: input.eventId }),
       projectId: storage.manifest.projectId,
@@ -203,10 +173,14 @@ export async function recordPreparedTerminalContext(input: {
       provider: input.provider,
       type: "terminal.context.prepared",
       occurredAt: input.occurredAt,
-      payload: counted ? { ...payload, appliedInstructions: applied } : payload,
+      payload: versioned.payload,
     });
     const result = storage.events.append(
-      counted ? { ...draft, schemaVersion: appliedInstructionsEventSchemaVersion } : draft,
+      versioned.schemaVersion === convergenceStopShownEventSchemaVersion
+        ? { ...draft, schemaVersion: convergenceStopShownEventSchemaVersion }
+        : versioned.schemaVersion === appliedInstructionsEventSchemaVersion
+          ? { ...draft, schemaVersion: appliedInstructionsEventSchemaVersion }
+          : draft,
     );
     // ADR-0669: a turn open past six hours, in any session, expired; its record comes first.
     await expireAbandonedTerminalTurns(input.root, storage, new Date(input.occurredAt)).catch(
@@ -248,6 +222,7 @@ export async function recordPreparedTerminalContext(input: {
       ...(judgeFrom === undefined ? {} : { judgeFrom }),
       ...(input.transcriptAbsent ? { transcriptAbsent: input.transcriptAbsent } : {}),
       executionRootDigest: terminalExecutionRootDigest(input.executionRoot ?? input.root),
+      ...promptKnowledgeMark(input.context.knowledgeSeqAtPrompt, input.providerSessionId),
     });
     return result.event.eventId;
   } finally {

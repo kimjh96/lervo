@@ -314,16 +314,23 @@ export default defineConfig(
     ...providerSchemaRule,
   },
   {
-    // A connection must install its busy handler before any statement that can need a lock.
-    name: "lervo/sqlite-connection-owner",
+    // One block for both owners: a later `no-restricted-syntax` would replace this one.
+    name: "lervo/one-owner-calls",
     files: ["apps/*/src/**/*.ts", "packages/*/src/**/*.ts"],
-    ignores: ["packages/sqlite-connection/src/**"],
+    ignores: ["packages/sqlite-connection/src/**", "packages/bounded-process/src/**"],
     rules: {
       "no-restricted-syntax": [
         "error",
         {
+          // A connection must install its busy handler before any statement that can need a lock.
           selector: "NewExpression[callee.name='DatabaseSync']",
           message: "Open SQLite connections with openSqliteDatabase from @lervo/sqlite-connection.",
+        },
+        {
+          // Node's own limit loses an answer when it passes while this process is blocked (ADR-0892).
+          selector:
+            "Program:has(ImportDeclaration[source.value='node:child_process'] ImportSpecifier[imported.name='execFile']) Property[key.name='timeout']",
+          message: "Run a process with a time limit through execFile from @lervo/bounded-process.",
         },
       ],
     },
@@ -412,13 +419,9 @@ export default defineConfig(
     // shrinks: a view leaves it in the change that moves its last control.
     name: "lervo/ade-controls-pending",
     files: [
-      // A select field with a visible label.
-      "apps/ade/src/features/agents/view/RoleFields.tsx",
       // The disclosure row (pli_a62f7f35).
       "apps/ade/src/features/conversation/view/StatusLine.tsx",
       "apps/ade/src/features/conversation/view/ToolLine.tsx",
-      // A location chooser that opens the system folder panel.
-      "apps/ade/src/features/projects/view/AddProjectSheet.tsx",
     ],
     rules: { "lervo-design-system/no-raw-control": "off" },
   },
@@ -438,6 +441,15 @@ export default defineConfig(
     ],
     plugins: { "lervo-ade-motion": adeMotionPlugin },
     rules: { "lervo-ade-motion/declared-motion": "error" },
+  },
+  {
+    // ADE motion, "Coming and going": a motion that is over is let go, so one module makes and
+    // reads them all.
+    name: "lervo/ade-met-motion",
+    files: ["apps/ade/src/**/*.{ts,tsx}", "packages/ui/src/**/*.{ts,tsx}"],
+    ignores: ["packages/ui/src/motion/ended.ts"],
+    plugins: { "lervo-ade-motion": adeMotionPlugin },
+    rules: { "lervo-ade-motion/met-motion": "error" },
   },
   {
     name: "lervo/ade-build-config",

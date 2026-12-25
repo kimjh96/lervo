@@ -1,8 +1,4 @@
-import { createReadStream } from "node:fs";
-import { access } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
-import { createInterface } from "node:readline";
 
 import {
   type HostedDecodedContent,
@@ -14,6 +10,8 @@ import {
 
 import { askedAndAnswered } from "./hosted-questions.js";
 import { compacted, peerMessage } from "./hosted-stream-items.js";
+import { MAX_LINE_CHARACTERS } from "./hosted-transcript-lines.js";
+import type { CheckedLine, LinePlace, TranscriptCallPlace } from "./hosted-transcript-mark.js";
 import {
   claudeShellOutput,
   claudeToolAddsLine,
@@ -22,8 +20,6 @@ import {
 } from "./hosted-tool-detail.js";
 import { asRecord } from "./normalization-utils.js";
 
-/** A line longer than this is skipped, so one bad line cannot grow memory. */
-const MAX_LINE_CHARACTERS = 16 * 1024 * 1024;
 const MAX_TOOL_NAME_CHARACTERS = 64;
 const COMMAND_NAME = /<command-name>\/?([^<]{1,200})<\/command-name>/u;
 const COMMAND_ARGS = /<command-args>([\s\S]*?)<\/command-args>/u;
@@ -59,25 +55,16 @@ function transcriptImage(block: Line): HostedImageMark | undefined {
 
 type Line = Record<string, unknown>;
 
+/** A call whose result has not been read, with the line that made it when the reader said. */
+interface PendingCall extends ClaudeToolCall {
+  readonly line: CheckedLine | undefined;
+}
+
 /** The tool Claude Code asks the person's choices with. */
 const ASK_USER_QUESTION = "AskUserQuestion";
 
 function text(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
-}
-
-/**
- * Where Claude Code keeps a session's transcript: `projects/<directory>/<session>.jsonl` under
- * its configuration directory, where `<directory>` is the working directory with every character
- * other than a letter or a digit replaced by `-`.
- */
-export function claudeTranscriptPath(
-  session: { readonly sessionId: string; readonly workingDirectory: string },
-  environment: NodeJS.ProcessEnv = process.env,
-): string {
-  const configuration = environment.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude");
-  const directory = session.workingDirectory.replaceAll(/[^A-Za-z0-9]/gu, "-");
-  return join(configuration, "projects", directory, `${session.sessionId}.jsonl`);
 }
 
 /**
@@ -89,7 +76,7 @@ export function claudeTranscriptPath(
  */
 export class ClaudeTranscriptDecoder {
   /** Calls whose result has not been read, by tool use ID. */
-  private readonly tools = new Map<string, ClaudeToolCall>();
+  private readonly tools = new Map<string, PendingCall>();
   /**
    * The last message of a model answer that stopped with `end_turn`, marked as the answer's end
    * and held until the next lines say whether the turn ended there. Claude Code then runs its Stop hooks, and a hook may send
@@ -104,8 +91,10 @@ export class ClaudeTranscriptDecoder {
    * held back until a later line decides: it leaves marked as the turn's end once Claude Code
    * records that its Stop hooks ran and none sent the agent on, and unmarked before anything
    * else the conversation shows. {@link end} releases one still held when the transcript ends.
+   * `place` gives where the line lies, with its check, so a call it makes can be found again
+   * ({@link pending}); it is asked only for a line that makes a call.
    */
-  line(source: string): HostedTranscriptItem[] {
+  line(source: string, place?: LinePlace): HostedTranscriptItem[] {
     if (source.length > MAX_LINE_CHARACTERS) return [];
     let line: Line | undefined;
     try {
@@ -120,7 +109,7 @@ export class ClaudeTranscriptDecoder {
       const stopped = Array.isArray(line.hookErrors) && line.hookErrors.length === 0;
       return [stopped && line.type === "system" ? { ...held, endsTurn: true } : held];
     }
-    const items = this.items(line);
+    const items = this.items(line, place);
     if (items.length === 0) return [];
     this.closing = undefined;
     const last = items.at(-1);
@@ -132,6 +121,44 @@ export class ClaudeTranscriptDecoder {
     return held === undefined ? items : [held, ...items];
   }
 
+  /**
+   * The calls still waiting for their result, with the lines that made them, when nothing else is
+   * held: every item of the lines read so far has left. Null while a message is held, or when a
+   * waiting call's line is unknown, so no read can resume here.
+   */
+  pending(): TranscriptCallPlace[] | null {
+    if (this.closing !== undefined) return null;
+    const places: TranscriptCallPlace[] = [];
+    for (const [id, { line }] of this.tools) {
+      if (line === undefined) return null;
+      places.push({ id, line });
+    }
+    return places;
+  }
+
+  /**
+   * Knows again the calls `ids` that the line `source` at `place` made, as a read that resumes
+   * after that line needs them. False when the line makes no such call.
+   */
+  recall(source: string, ids: readonly string[], place: CheckedLine): boolean {
+    let line: Line | undefined;
+    try {
+      line = asRecord(JSON.parse(source));
+    } catch {
+      return false;
+    }
+    const content = asRecord(line?.message)?.content;
+    const wanted = new Set(ids);
+    for (const block of Array.isArray(content) ? content.map(asRecord) : []) {
+      const id = text(block?.id);
+      const name = text(block?.name);
+      if (block?.type !== "tool_use" || id === undefined || name === undefined) continue;
+      if (!wanted.delete(id)) continue;
+      this.tools.set(id, { name, input: block.input, line: place });
+    }
+    return wanted.size === 0;
+  }
+
   /** The item still held when the transcript ends: its turn has not ended, or no hook said so. */
   end(): HostedTranscriptItem[] {
     const held = this.closing;
@@ -139,7 +166,7 @@ export class ClaudeTranscriptDecoder {
     return held === undefined ? [] : [held];
   }
 
-  private items(line: Line | undefined): HostedTranscriptItem[] {
+  private items(line: Line | undefined, place: LinePlace | undefined): HostedTranscriptItem[] {
     // A message another session sent is a meta line with the sender in its origin.
     const peer = line === undefined ? undefined : peerMessage(asRecord(line.origin));
     if (peer !== undefined) {
@@ -167,10 +194,26 @@ export class ClaudeTranscriptDecoder {
         workingDirectory: text(line.cwd),
         structured: line.toolUseResult,
       });
-    if (line.type === "assistant") return this.assistant(content, createdAtMs);
+    if (line.type === "attachment") return this.queued(asRecord(line.attachment), createdAtMs);
+    if (line.type === "assistant") return this.assistant(content, createdAtMs, place);
     if (line.type === "system" && line.subtype === "compact_boundary")
       return [item(compacted(asRecord(line.compactMetadata)?.trigger), createdAtMs)];
     return [];
+  }
+
+  /**
+   * A message the person sent while a turn was running: Claude Code adds it to that turn as a
+   * queued command and writes no user line for it, so this is the only record that it was read.
+   * A queued command Claude Code itself sends, such as a background task's notification, names
+   * what sent it in its `origin`, as a user line does.
+   */
+  private queued(attachment: Line | undefined, createdAtMs: number): HostedTranscriptItem[] {
+    if (attachment?.type !== "queued_command" || attachment.commandMode !== "prompt") return [];
+    if (asRecord(attachment.origin)?.kind !== undefined) return [];
+    return this.user(attachment.prompt, createdAtMs, {
+      workingDirectory: undefined,
+      structured: undefined,
+    });
   }
 
   private user(
@@ -249,7 +292,11 @@ export class ClaudeTranscriptDecoder {
     return items;
   }
 
-  private assistant(content: unknown, createdAtMs: number): HostedTranscriptItem[] {
+  private assistant(
+    content: unknown,
+    createdAtMs: number,
+    place: LinePlace | undefined,
+  ): HostedTranscriptItem[] {
     if (!Array.isArray(content)) return [];
     const items: HostedTranscriptItem[] = [];
     for (const block of content.map(asRecord)) {
@@ -258,7 +305,7 @@ export class ClaudeTranscriptDecoder {
         const id = text(block.id);
         const name = text(block.name);
         if (id !== undefined && name !== undefined)
-          this.tools.set(id, { name, input: block.input });
+          this.tools.set(id, { name, input: block.input, line: place?.() });
         // A question the agent asked with choices reads as its question, as it did live.
         const { asked } =
           name === ASK_USER_QUESTION ? askedAndAnswered(block.input, null) : { asked: null };
@@ -274,36 +321,4 @@ export class ClaudeTranscriptDecoder {
 
 function item(content: HostedDecodedContent, createdAtMs: number): HostedTranscriptItem {
   return { content, createdAtMs };
-}
-
-/**
- * Whether Claude Code keeps a transcript of the session in `workingDirectory`. Claude Code writes
- * one once the session's first message arrives, and `--resume` of a session without one ends at
- * once with "No conversation found".
- */
-export async function claudeSessionRecorded(
-  session: { readonly sessionId: string; readonly workingDirectory: string },
-  environment: NodeJS.ProcessEnv = process.env,
-): Promise<boolean> {
-  return access(claudeTranscriptPath(session, environment)).then(
-    () => true,
-    () => false,
-  );
-}
-
-/** The session's transcript items, oldest first; none when Claude Code kept no transcript. */
-export async function* readClaudeTranscript(
-  session: { readonly sessionId: string; readonly workingDirectory: string },
-  environment: NodeJS.ProcessEnv = process.env,
-): AsyncGenerator<HostedTranscriptItem> {
-  const stream = createReadStream(claudeTranscriptPath(session, environment), "utf8");
-  const missing = new Promise<boolean>((resolve) => {
-    stream.once("error", () => resolve(true));
-    stream.once("open", () => resolve(false));
-  });
-  if (await missing) return;
-  const decoder = new ClaudeTranscriptDecoder();
-  for await (const line of createInterface({ input: stream, crlfDelay: Infinity }))
-    yield* decoder.line(line);
-  yield* decoder.end();
 }

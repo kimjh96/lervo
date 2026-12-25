@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
+import { BESIDE_CYCLES_PURPOSE } from "./foreground-share.js";
 import { sqliteRow, sqliteRows } from "./sqlite-row.js";
 import { providerPauseReprobeAt } from "./provider-pause-backoff.js";
-import { foregroundShareNextAt, latestForegroundShareGrant } from "./foreground-share.js";
 
 export function admissionOwnerAlive(pid: number): boolean {
   try {
@@ -23,7 +23,6 @@ export function queryKnowledgeProviderAdmissionState(
   );
   const reason: "quota" | "authentication" | null =
     pause?.reason === "quota" || pause?.reason === "authentication" ? pause.reason : null;
-  const shareNextAt = foregroundShareNextAt(latestForegroundShareGrant(db), now.getTime());
   return {
     reason,
     nextReprobeAt:
@@ -32,12 +31,16 @@ export function queryKnowledgeProviderAdmissionState(
       pause !== undefined && (pause.reset_at === null || Number(pause.reset_at) > now.getTime()),
     observationHash: typeof pause?.observation_hash === "string" ? pause.observation_hash : null,
     resetAt: typeof pause?.reset_at === "number" ? new Date(pause.reset_at).toISOString() : null,
-    activeCalls: sqliteRows(db.prepare("SELECT owner_pid, nonce FROM requests").all()).filter(
-      (row) => row.nonce !== null && admissionOwnerAlive(Number(row.owner_pid)),
+    // A call beside full cycles makes no other call wait, so it is not one of them (ADR-0973).
+    activeCalls: sqliteRows(
+      db.prepare("SELECT owner_pid, nonce, purpose FROM requests").all(),
+    ).filter(
+      (row) =>
+        row.nonce !== null &&
+        row.purpose !== BESIDE_CYCLES_PURPOSE &&
+        admissionOwnerAlive(Number(row.owner_pid)),
     ).length,
     observedAt:
       typeof pause?.observed_at === "number" ? new Date(pause.observed_at).toISOString() : null,
-    // ADR-0675: null when the foreground share admits a call now.
-    foregroundShareNextAt: shareNextAt === null ? null : new Date(shareNextAt).toISOString(),
   };
 }

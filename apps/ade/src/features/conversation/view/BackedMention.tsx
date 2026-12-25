@@ -53,16 +53,9 @@ const STATUSES_FOR_YOU: Readonly<Partial<Record<BackedWork["status"], { id: stri
  * pli_9c40afe0): today's mention pill, pressable. Pressing it, or resting on it a moment, reads
  * the work through the core and then opens a popover with what the message gave and how the work
  * stands now, so nothing in it arrives after it opened. Escape, a press outside, leaving it, or
- * scrolling closes it, and focus goes back to the name. A next step's pill (`NextStepsLine`) shows
- * other words in it: `label` is then its accessible name, and `className` adds its own shape.
+ * scrolling closes it, and focus goes back to the name.
  */
-export function BackedMention(props: {
-  name: string;
-  backed: BackedName;
-  read: BackedWorkReader;
-  label?: string | undefined;
-  className?: string | undefined;
-}) {
+export function BackedMention(props: { name: string; backed: BackedName; read: BackedWorkReader }) {
   const intl = useIntl();
   const pill = useRef<HTMLSpanElement>(null);
   const described = useId();
@@ -114,11 +107,9 @@ export function BackedMention(props: {
       <Mention
         ref={pill}
         tone="backed"
-        className={props.className}
         expanded={open}
         label={
-          props.label ??
-          (work === null
+          work === null
             ? undefined
             : intl.formatMessage(
                 { id: "conversation.mention.backedLabel" },
@@ -127,7 +118,7 @@ export function BackedMention(props: {
                   kind: work.kind,
                   title: work.title,
                 },
-              ))
+              )
         }
         describedBy={open ? described : undefined}
         onPress={() => (open ? hide() : show("press"))}
@@ -179,8 +170,8 @@ function WithCommit(props: { commit: string | null; children: ReactNode }) {
 
 /**
  * The work as the popover shows it: who gave it to whom, what it was, and how it stands now. Work an
- * agent gave itself names it once. A null party is the person in the conversation, which only a
- * next step a person gave or holds reads (`work.read_people`): it reads as "You", with no mark.
+ * agent gave itself names it once. A null party is the person in the conversation, as the core's
+ * `work.read` answers it: it reads as "You", with no mark.
  */
 export function WorkCard(props: { work: BackedWork }) {
   const { work } = props;

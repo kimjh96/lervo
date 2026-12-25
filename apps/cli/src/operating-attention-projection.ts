@@ -9,6 +9,8 @@ import type {
   ConversationLanguageMismatchAttentionItemV1,
   EveryReplyRulesLargeAttentionItemV1,
   KnowledgeLifecycleAttentionItemV1,
+  KnowledgeStopUnshownAttentionItemV1,
+  KnowledgeStopUnshownUnreadableAttentionItemV1,
   OperatingAttentionItemV1,
   OperatingAttentionReportV1,
   RepositoryReplicaDivergenceAttentionItemV1,
@@ -17,8 +19,6 @@ import type {
 import {
   canonicalJson,
   sha256,
-  STALE_WORKSTREAM_INSTRUCTION,
-  workstreamApprovalConsequence,
   type CanonicalizationCandidateInspection,
   type StructuralConceptNearBound,
   type WorkstreamFreshness,
@@ -38,7 +38,13 @@ import {
 import { heldEffectAttentionItems, type HeldEffect } from "./held-effect-debt.js";
 import { knowledgeProposalAttentionItems } from "./knowledge-proposal-attention.js";
 import { gitIndexLockAttentionItems } from "./git-index-lock-attention.js";
+import { keptSaveAttentionItems, type KeptSaves } from "./kept-save-attention.js";
 import { agentMemoryStepAttentionItems } from "./agent-memory-step-attention.js";
+import { knowledgeObserverAttentionItems } from "./knowledge-observer-attention.js";
+import { turnSettlementAttentionItems } from "./turn-settlement-attention.js";
+import type { TerminalTurnSettlementFailure } from "./terminal-turn-settlement-failures.js";
+import type { KnowledgeObserverFailure } from "./knowledge-observer-failures.js";
+import type { DetachedRunReading } from "./detached-run-failures.js";
 import { agentMemoryUnattributedAttentionItems } from "./agent-memory-unattributed-attention.js";
 import { gitPushVerifySkippedAttentionItems } from "./git-push-verify-skipped-attention.js";
 import { repositoryRuleSetMissedAttentionItems } from "./repository-rule-set-attention.js";
@@ -53,9 +59,15 @@ import {
   type ForeignWorktree,
 } from "./workspace-worktree-attention.js";
 import { checkSlotAttentionItems } from "./check-slot-attention.js";
+import {
+  type KnowledgeCycleSlot,
+  knowledgeCycleSlotAttentionItems,
+} from "./knowledge-cycle-slot.js";
 import { cliResidentAttentionItems } from "./cli-resident-attention.js";
 import { conversationCleanupAttentionItems } from "./conversation-cleanup-attention.js";
 import type { ReportReading } from "./conversation-cleanup-report.js";
+import type { SetAsideReport } from "./hosted-launch-restores.js";
+import { launchRecordsAttentionItems } from "./launch-records-attention.js";
 import type { CliResidentObservation } from "./cli-resident-inspection.js";
 import {
   instructionCaptureAttentionItems,
@@ -68,6 +80,7 @@ import {
 import type { TerminalLifecycleInspection } from "./terminal-hook-contract.js";
 import { attributeOperatingAttention } from "./operating-attention-ownership.js";
 import { canonicalizationItem } from "./canonicalization-attention.js";
+import { workstreamAttentionItems } from "./operating-attention-workstream-items.js";
 
 const MAXIMUM_ATTENTION_ITEMS = 256;
 
@@ -90,70 +103,6 @@ function replicaDivergenceItem(
     blocking: false,
     instruction: `The replica coordinator saves the losing side of replica ${divergence.replicaId} to a lervo/replica-backup branch on that side's host, records the notice, and applies the configured side on its next cycle; lervo-node repository-replica restore puts the saved side back and holds the repository. A repository the owner holds stays divergent until lervo repository release.`,
   };
-}
-
-const STALE_INSTRUCTION = `${STALE_WORKSTREAM_INSTRUCTION} Inspect it with lervo workstream current.`;
-
-/**
- * Current workstream items carry the snapshot's authority framing. Stale items are owned by the
- * agent for re-verification: never blocking, never requiring user action, never a directive.
- */
-function workstreamAttentionItems(
-  workstream: WorkstreamSnapshot,
-  stale: boolean,
-): OperatingAttentionItemV1[] {
-  return [
-    ...(workstream.pendingDecisions ?? []).map((decision): OperatingAttentionItemV1 => ({
-      schemaVersion: 1,
-      kind: "workstream_decision",
-      itemId: decision.decisionId,
-      state: stale ? "stale" : "pending",
-      consequence: "unclassified",
-      decisionId: decision.decisionId,
-      question: decision.question,
-      choices: decision.choices.map((choice) => ({ ...choice })),
-      recommendedChoiceId: decision.recommendedChoiceId,
-      // ADR-0561: the principal proxy settles a recorded decision; it never waits for the owner.
-      actionOwner: "agent",
-      requiresUserAction: false,
-      blocking: !stale && decision.blocking,
-      instruction: stale
-        ? STALE_INSTRUCTION
-        : `Settle workstream decision ${decision.decisionId} within the operating mandate through a workstream update.`,
-    })),
-    ...(workstream.pendingApprovals ?? []).map((approval): OperatingAttentionItemV1 => ({
-      schemaVersion: 1,
-      kind: "workstream_approval",
-      itemId: approval.approvalId,
-      state: stale ? "stale" : "lervo_debt",
-      consequence: workstreamApprovalConsequence(approval.kind),
-      approvalId: approval.approvalId,
-      approvalKind: approval.kind,
-      summary: approval.summary,
-      bindingHash: approval.bindingHash,
-      // ADR-0561: a recorded approval is Lervo debt the working agent settles itself.
-      actionOwner: "agent",
-      requiresUserAction: false,
-      blocking: false,
-      instruction: stale
-        ? STALE_INSTRUCTION
-        : `Lervo debt: cross-check ${approval.approvalId}, make it reversible, apply it against its exact binding hash, report it, and remove it from the workstream.`,
-    })),
-    ...workstream.blockers.map((summary, blockerIndex): OperatingAttentionItemV1 => ({
-      schemaVersion: 1,
-      kind: "workstream_blocker",
-      itemId: `workstream_blocker_${sha256(summary).slice("sha256:".length, "sha256:".length + 24)}`,
-      state: stale ? "stale" : "blocked",
-      blockerIndex,
-      summary,
-      actionOwner: stale ? "agent" : "unassigned",
-      requiresUserAction: false,
-      blocking: !stale,
-      instruction: stale
-        ? STALE_INSTRUCTION
-        : "Inspect the blocker against current repository evidence before assigning an action owner.",
-    })),
-  ];
 }
 
 function ordered(items: OperatingAttentionItemV1[]): OperatingAttentionItemV1[] {
@@ -187,6 +136,17 @@ function lifecycleAttentionItems(lifecycle: {
   }));
 }
 
+/** ADR-0923: items recorded for an earlier revision say so, with when they were recorded. */
+function earlierLifecycleLimitation(
+  lifecycle: OperatingAttentionReportInput["knowledgeLifecycle"],
+): string[] {
+  if (lifecycle.coverage !== "earlier") return [];
+  const at = lifecycle.recordedAt?.toISOString() ?? "an unknown time";
+  return [
+    `The knowledge lifecycle items were recorded at ${at} for an earlier repository state. Lervo records them again in the background; \`lervo knowledge lint\` checks the present files now.`,
+  ];
+}
+
 /** The sources one operating attention report projects; each optional source adds its items. */
 export interface OperatingAttentionReportInput extends WorkAttention {
   projectId: string;
@@ -200,6 +160,8 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   knowledgeLifecycle: {
     coverage: OperatingAttentionReportV1["coverage"]["knowledgeLifecycle"];
     issues: TerminalLifecycleInspection["issues"];
+    /** When an `earlier` lifecycle was recorded (ADR-0923). */
+    recordedAt?: Date;
   };
   /** The open divergence the local replica receipt projects, when replication is configured. */
   repositoryReplicaDivergence?: RepositoryReplicaOpenDivergence | null;
@@ -215,6 +177,8 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   knowledgeProposals?: Parameters<typeof knowledgeProposalAttentionItems>[0];
   /** A Git index lock no Git command holds; every Lervo commit fails until the owner removes it. */
   staleGitIndexLock?: StaleGitIndexLock | null;
+  /** Older saves Lervo kept beside a newer one; null when unreadable. */
+  keptSaves?: KeptSaves | null;
   /** Hosted workspaces whose worktree path holds what the repository does not list. */
   foreignWorktrees?: readonly ForeignWorktree[] | null;
   /** ADR-0687: Git hook paths where Lervo installed nothing, leaving the user's arrangement. */
@@ -244,12 +208,24 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   agentMemoryUnattributed?: AgentMemoryUnattributed | null;
   /** Memory upkeep steps whose latest run failed; null when the record did not read. */
   agentMemoryStepFailures?: readonly AgentMemoryStepFailure[] | null;
+  /** pli_85ab3e21: knowledge observer steps whose latest run failed, or an unreadable record. */
+  knowledgeObserverFailures?: DetachedRunReading<KnowledgeObserverFailure["step"]> | null;
+  /** pli_47954897: turn settlement worker steps whose latest run failed, or an unreadable record. */
+  turnSettlementFailures?: DetachedRunReading<TerminalTurnSettlementFailure["step"]> | null;
   /** ADR-0700: the report of closed conversations; null when it could not be inspected. */
   conversationCleanup?: ReportReading | null;
+  /** ADR-0869: launch-record files kept unread, oldest first; null when they could not be listed. */
+  setAsideLaunchRecords?: readonly SetAsideReport[] | null;
+  /** ADR-0852 decision 7: stop windows that ended unshown and wait to be shown once. */
+  unshownStops?: readonly (
+    KnowledgeStopUnshownAttentionItemV1 | KnowledgeStopUnshownUnreadableAttentionItemV1
+  )[];
   /** ADR-0685: live residents that run another CLI version than the installed one. */
   cliResidents?: CliResidentObservation | null;
   /** ADR-0717: the host check slots; null when this host never used them or they do not read. */
   checkSlots?: CheckSlotSnapshot | null;
+  /** ADR-0960: who holds the host's knowledge cycle slot, and who waits for it. */
+  knowledgeCycleSlot?: KnowledgeCycleSlot | null;
   workstreamCoverage?: OperatingAttentionReportV1["coverage"]["workstream"];
   health?: OperatingAttentionReportV1["health"];
   observedAt: Date;
@@ -290,6 +266,7 @@ export function createOperatingAttentionReport(
         ...heldEffectAttentionItems(input.heldEffects ?? []),
         ...knowledgeProposalAttentionItems(input.knowledgeProposals),
         ...gitIndexLockAttentionItems(input.staleGitIndexLock),
+        ...keptSaveAttentionItems(input.keptSaves),
         ...foreignWorktreeAttentionItems(input.foreignWorktrees),
         ...skippedGitHookAttentionItems(input.skippedGitHooks),
         ...structuralConceptAttentionItems(input.structuralConceptsNearBound),
@@ -302,13 +279,18 @@ export function createOperatingAttentionReport(
         ...(input.denialEffects ?? []),
         ...agentMemoryUnattributedAttentionItems(input.agentMemoryUnattributed, input.observedAt),
         ...agentMemoryStepAttentionItems(input.agentMemoryStepFailures, input.observedAt),
+        ...knowledgeObserverAttentionItems(input.knowledgeObserverFailures, input.observedAt),
+        ...turnSettlementAttentionItems(input.turnSettlementFailures, input.observedAt),
         ...conversationCleanupAttentionItems(
           input.conversationCleanup,
           input.projectId,
           input.observedAt,
         ),
+        ...launchRecordsAttentionItems(input.setAsideLaunchRecords),
+        ...(input.unshownStops ?? []),
         ...cliResidentAttentionItems(input.cliResidents),
         ...checkSlotAttentionItems(input.checkSlots, input.observedAt),
+        ...knowledgeCycleSlotAttentionItems(input.knowledgeCycleSlot),
         ...workAttentionItems(input),
       ].map((item) => [item.itemId, attributeOperatingAttention(item, input.observedAt)]),
     ).values(),
@@ -348,6 +330,7 @@ export function createOperatingAttentionReport(
       items.length === 0 &&
       input.canonicalization.coverage === "complete" &&
       input.knowledgeLifecycle.coverage !== "unavailable" &&
+      input.knowledgeLifecycle.coverage !== "earlier" &&
       (input.health === undefined ||
         Object.values(input.health.measures).every(
           (measure) => measure.status === "within_target" && measure.coverage === "complete",
@@ -379,6 +362,7 @@ export function createOperatingAttentionReport(
       "This report is a read-only projection and grants no review, approval, write, provider, or external-effect authority.",
       "A prepared attention item does not prove that a provider or user received, understood, acknowledged, or acted on it.",
       "Unavailable source coverage is unknown, not current or empty.",
+      ...earlierLifecycleLimitation(input.knowledgeLifecycle),
     ],
     ...(input.health === undefined ? {} : { health: input.health }),
   };

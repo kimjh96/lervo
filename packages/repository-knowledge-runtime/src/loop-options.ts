@@ -1,13 +1,21 @@
 import type { ProjectStorage } from "@lervo/project-storage";
 import type { ProcessCostMeasurement } from "@lervo/repository-knowledge";
 
+import type { AgentMemoryCanonResult } from "./agent-memory-canon.js";
 import type { ConvergenceContinuity } from "./convergence-continuity.js";
 import type { ConvergenceOwnership } from "./convergence-owner.js";
+import type { ResidentActivity } from "./resident-activity.js";
 import type { runAutonomousKnowledgeWorker } from "./worker.js";
 
 export type AutonomousKnowledgeWorkerResult = Awaited<
   ReturnType<typeof runAutonomousKnowledgeWorker>
 >;
+
+/**
+ * What a resident's failure belongs to. A `health_refresh` failure leaves the convergence result as
+ * it was: the refresh only redraws read-only projections, and the resident offers it again.
+ */
+export type ResidentFailureSubject = "convergence" | "health_refresh";
 
 /** What a resident is composed from; see startAutonomousKnowledgeWorker. */
 export interface AutonomousKnowledgeWorkerInput {
@@ -23,15 +31,22 @@ export interface AutonomousKnowledgeWorkerInput {
   wakeDebounceMilliseconds?: number;
   /** `cost` covers the fence observation and the full cycle, attributed by scope. */
   onCycle?: (result: AutonomousKnowledgeWorkerResult, cost: ProcessCostMeasurement) => void;
+  /** Each pass of the memory check beside the cycles that asked or was put off (ADR-0973). */
+  onMemoryCheck?: ((result: AgentMemoryCanonResult) => void) | undefined;
   /**
    * Read-only projections, offered after every observation (including skipped and failed cycles)
    * and on their own check cadence, so a long cycle never leaves the projection older than its
    * display window. ADR-0595: an offer refreshes only when the projection's inputs changed, or
    * after the maximum age while nothing changed; a held repository has no age refresh.
+   * `movedAt` is when the resident last moved (`residentProgress`): an offer also comes while a
+   * cycle is stuck, so the offer alone proves no progress.
    */
-  refreshHealth?: () => Promise<void>;
+  refreshHealth?: (movedAt: Date) => Promise<void>;
   projectionMaximumAgeMilliseconds?: number;
-  onFailure: (error: unknown) => void;
+  /** An absent subject is `convergence`. */
+  onFailure: (error: unknown, subject?: ResidentFailureSubject) => void;
+  /** Counts this resident's cycles with those of every resident that shares it; own by default. */
+  activity?: ResidentActivity;
   intervalMilliseconds?: number;
   reconcileCeilingMilliseconds?: number;
   /** ADR-0466 owner fence; absent keeps the legacy single-host resident. */

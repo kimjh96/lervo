@@ -153,6 +153,11 @@
   overflow-wrap: anywhere;
 }
 
+/* An option of a command, which a line never ends inside. */
+.option {
+  white-space: nowrap;
+}
+
 .separator {
   height: 1px;
   margin: var(--space-4) var(--space-8);

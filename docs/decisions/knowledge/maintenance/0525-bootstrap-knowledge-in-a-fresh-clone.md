@@ -2,6 +2,8 @@
 
 Status: `accepted`
 Decision date: 2026-10-21
+Amends: [ADR-0327](../../execution/providers/hooks/0327-availability-safe-unmanaged-terminal-hooks.md) (what the prompt hook does beside retrieval: in an unbuilt checkout it also adds one line and starts at most one build)
+Amended by: [ADR-0906](preparation/0906-search-every-current-document.md) (what a query of an unbuilt checkout searches), [ADR-0937](preparation/0937-build-knowledge-on-its-own-only-over-bytes-lervo-knows.md) (when the build applies its plan)
 
 ## Context
 
@@ -22,7 +24,7 @@ An agent cannot tell "nothing matched" from "nothing was built", so it works wit
 
 A checkout is unbuilt when it has no applied structural generation manifest.
 
-- `lervo knowledge query --json` adds `knowledgeBuild: "built" | "not_built"`. Text output adds one line saying that zero recommendations do not mean zero matches and naming `lervo migrate knowledge`.
+- `lervo knowledge query --json` adds `knowledgeBuild: "built" | "not_built"`. Text output adds one line saying that a query searches only the checkout's documents, without generated pages or reviewed claims, and naming `lervo migrate knowledge`.
 - `lervo knowledge lint` keeps its `missing_generation_manifest` warning and now says that a fresh clone starts there.
 
 ### Tell the agent and build in the background
@@ -37,11 +39,11 @@ The applied build goes through the same apply, lint, and rollback path as `lervo
 
 `.lervo/state/knowledge/bootstrap.json` holds the build's local progress. It is Git-ignored, rebuildable, and never canonical.
 
-| Field       | Meaning                                                                       |
-| ----------- | ----------------------------------------------------------------------------- |
-| `status`    | `in_progress`, `built`, `deferred`, or `failed`                               |
-| `updatedAt` | Time of the last transition                                                   |
-| `reason`    | `tracked_paths_in_plan`, `migration_apply_failed`, `bootstrap_error`, or null |
+| Field       | Meaning                                                                                                   |
+| ----------- | --------------------------------------------------------------------------------------------------------- |
+| `status`    | `in_progress`, `built`, `deferred`, or `failed`                                                           |
+| `updatedAt` | Time of the last transition                                                                               |
+| `reason`    | `tracked_paths_in_plan`, `unrecorded_bytes_in_plan`, `migration_apply_failed`, `bootstrap_error`, or null |
 
 The file holds no paths, content, prompts, or provider identity.
 

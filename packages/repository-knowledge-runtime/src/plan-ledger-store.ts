@@ -4,10 +4,8 @@ import { promisify } from "node:util";
 import type { EventDraftV9 } from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
-  foldPlanLedger,
   MAXIMUM_PLAN_TITLE_LENGTH,
   PLAN_ITEM_ID,
-  PLAN_LEDGER_ITEM_EVENT_TYPES,
   planItemId,
   planItemOpen,
   sha256,
@@ -18,14 +16,16 @@ import {
   type PlanItemOpenState,
   type PlanItemSource,
   type PlanLedger,
-  type PlanLedgerEvent,
 } from "@lervo/repository-knowledge";
+
+import { readPlanLedger, readPlanLedgerWithin } from "./plan-ledger-read.js";
+
+export { readPlanLedger, readPlanLedgerWithin };
 
 const execute = promisify(execFile);
 
 /** ADR-0563 events wait for the schema 9 writer, like every event a new reader must know first. */
 export const PLAN_LEDGER_EVENT_SCHEMA_VERSION = 9;
-const PAGE = 500;
 
 export type PlanLedgerErrorCode =
   | "plan_ledger_inactive"
@@ -43,24 +43,6 @@ export class PlanLedgerError extends Error {
     super(message);
     this.name = "PlanLedgerError";
   }
-}
-
-/** Reads every ledger event in sequence order and folds it; bounded pages, no whole-log read. */
-export function readPlanLedger(storage: ProjectStorage): PlanLedger {
-  const events: PlanLedgerEvent[] = [];
-  let afterSeq = 0;
-  for (;;) {
-    const page = storage.events.list({
-      afterSeq,
-      limit: PAGE,
-      types: PLAN_LEDGER_ITEM_EVENT_TYPES,
-    });
-    for (const event of page)
-      events.push({ type: event.type, payload: event.payload } as PlanLedgerEvent);
-    if (page.length < PAGE) break;
-    afterSeq = page.at(-1)!.seq;
-  }
-  return foldPlanLedger(events);
 }
 
 function append(

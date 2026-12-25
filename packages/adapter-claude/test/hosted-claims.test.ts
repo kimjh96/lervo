@@ -86,10 +86,105 @@ describe("what a Claude Code tool call writes", () => {
     expect(bash("pnpm test 2>&1 | tail").detection).toBe("parsed");
   });
 
+  it("ends a subshell's last word at its closing parenthesis (pli_9efa365e)", () => {
+    expect(bash("(ls 2>&1)")).toEqual({ toolClass: "shell", targets: [], detection: "parsed" });
+    expect(files("if (ls 2>&1); then ls; fi")).toEqual([]);
+    expect(files("(ls > out.txt)")).toEqual(["/work/repo/out.txt"]);
+    expect(files("( (ls > out.txt) )")).toEqual(["/work/repo/out.txt"]);
+    // A redirection after the subshell is the subshell's own.
+    expect(files("(ls) > out.txt")).toEqual(["/work/repo/out.txt"]);
+    // A quoted or escaped parenthesis is part of the name.
+    expect(files("ls > 'a).txt'; ls > b\\).txt")).toEqual([
+      "/work/repo/a).txt",
+      "/work/repo/b).txt",
+    ]);
+  });
+
+  it("reads a case branch's name as no command (pli_8da93ca6)", () => {
+    const branches = (branch: string) => `case $x in a) ls;; ${branch};; esac`;
+    expect(files(`${branches("cd) rm x.txt")}; rm y.txt`)).toEqual(["/work/repo/y.txt"]);
+    expect(files(branches("rm) echo done.txt"))).toEqual([]);
+    // A subshell closed before the case leaves none open.
+    expect(files(`(ls > out.txt); ${branches("rm) echo done.txt")}`)).toEqual([
+      "/work/repo/out.txt",
+    ]);
+  });
+
+  it("reads an arithmetic command's > as a comparison, and two subshells as subshells", () => {
+    expect(files("((n > 1)) && ls > out.txt")).toEqual(["/work/repo/out.txt"]);
+    expect(files("if ((n > 1)); then ls; fi")).toEqual([]);
+    expect(files("((ls > out.txt); ls)")).toEqual(["/work/repo/out.txt"]);
+  });
+
   it("follows a leading cd, claims a glob's directory, and skips /dev", () => {
     expect(bash("cd packages/a && rm src/*.ts 2>/dev/null").targets).toEqual([
       { path: "/work/repo/packages/a/src", kind: "directory" },
     ]);
+  });
+
+  it("leaves a relative path after a cd it cannot read unknown (pli_710381cb)", () => {
+    const unknown = { toolClass: "shell", targets: [], detection: "undetected" };
+    for (const cd of [
+      "cd ~/x",
+      'cd "$D"',
+      "cd `pwd`/x",
+      "cd",
+      "cd -",
+      "cd -P sub",
+      "cd sub other",
+      "cd none-*",
+      "cd ~/x && cd sub",
+    ])
+      for (const write of ["cat > plan.md", "rm -r src", "sed -i '' s/a/b/ src/*.ts", "ls"])
+        expect(bash(`${cd} && ${write}`), `${cd} && ${write}`).toEqual(unknown);
+  });
+
+  it("still claims an absolute path after a cd it cannot read, and follows the next one it can", () => {
+    expect(bash("cd ~/x && cat a > /work/repo/plan.md && touch b")).toEqual({
+      toolClass: "shell",
+      targets: [{ path: "/work/repo/plan.md", kind: "file" }],
+      detection: "undetected",
+    });
+    expect(files("touch a && cd $D && touch b && cd /work/repo/sub && touch c")).toEqual([
+      "/work/repo/a",
+      "/work/repo/sub/c",
+    ]);
+  });
+
+  it("keeps a cd inside its subshell, and follows one after a reserved word", () => {
+    const at = (...names: string[]) => names.map((name) => `/work/repo/${name}`);
+    for (const [command, expected] of [
+      ["(cd ~/x && touch a)", []],
+      ["(cd ~/x && touch a); touch b", at("b")],
+      ["(cd sub && touch a) && touch b", at("sub/a", "b")],
+      ["(cd sub); (ls; touch b)", at("b")],
+      ["(cd sub && (cd deep && touch a) && touch b); touch c", at("sub/deep/a", "sub/b", "c")],
+      ["((cd sub; touch a); touch b)", at("sub/a", "b")],
+      ["(cd sub && ls > in) > out", at("sub/in", "out")],
+      ["(\n  cd sub\n  touch a\n)\ntouch b", at("sub/a", "b")],
+      ["(\n  cd sub\n  touch a\n) > out", at("sub/a", "out")],
+      ["(cd sub && cat > a <<'EOF'\ntext )\nEOF\n)\ntouch b", at("sub/a", "b")],
+      ["cd sub && (cd ~/x; ls) && touch b", at("sub/b")],
+      ["{ cd ~/x; touch a; }; touch b", []],
+      ["if cd sub; then touch x; fi; touch a", at("sub/x", "sub/a")],
+      ["({ cd ~/x; touch a; }); touch b", at("b")],
+      ["({ cd sub; touch a; }); touch b", at("sub/a", "b")],
+      ["(if cd ~/x; then touch a; fi); touch b", at("b")],
+      ["(touch a); for x in 1; do rm b; done", at("a", "b")],
+      ["echo '(cd sub' && touch a", at("a")],
+    ] as const)
+      expect(files(command), command).toEqual(expected);
+  });
+
+  it("follows a cd whose glob matches one folder", () => {
+    const root = mkdtempSync(resolve(tmpdir(), "lervo-claims-cd-"));
+    try {
+      mkdirSync(resolve(root, "package-one"));
+      const intent = claudeWriteIntent("Bash", { command: "cd package-* && touch a" }, root);
+      expect(intent?.targets.map(({ path }) => path)).toEqual([resolve(root, "package-one/a")]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("claims the files a glob in the last segment matches, not their folder (pli_6441dba0)", () => {
@@ -146,8 +241,8 @@ describe("what a Claude Code tool call writes", () => {
 
 describe("the pre-tool hook's answer", () => {
   it("speaks only to refuse, so the owner's permission settings still decide the rest", () => {
-    expect(claudeClaimAnswer({ decision: "allow" })).toBe("{}\n");
-    expect(claudeClaimAnswer({ decision: "defer" })).toBe("{}\n");
+    expect(claudeClaimAnswer({ decision: "allow" })).toBe("");
+    expect(claudeClaimAnswer({ decision: "defer" })).toBe("");
     expect(
       JSON.parse(claudeClaimAnswer({ decision: "deny", reason: "Ciel holds src/a.ts." })),
     ).toEqual({

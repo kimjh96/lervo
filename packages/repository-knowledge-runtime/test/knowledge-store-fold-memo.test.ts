@@ -117,6 +117,7 @@ const acknowledge = (storage: ProjectStorage, session: number) =>
     version: 0,
     appliedRuleIds: [],
     checkoutRuleSetDigest: `sha256:${"c".repeat(64)}`,
+    checkoutRules: [],
     now: new Date("2026-12-07T10:00:00.000Z"),
   });
 
@@ -126,10 +127,10 @@ const acknowledge = (storage: ProjectStorage, session: number) =>
 it("folds a read after a write on from its last fold, to the ledger a fresh read folds", async () => {
   const [handle, other] = await twoHandles();
   const { storage, rows } = counted(handle);
-  for (let session = 1; session <= 300; session += 1) acknowledge(storage, session);
+  for (let session = 1; session <= 300; session += 1) await acknowledge(storage, session);
   readKnowledgeStore(storage);
   const before = rows();
-  acknowledge(storage, 301);
+  await acknowledge(storage, 301);
   const ledger = readKnowledgeStore(storage);
   // acknowledge reads once before it writes, and the read after it lists the new event too.
   expect(rows() - before).toBeLessThanOrEqual(3);
@@ -159,7 +160,7 @@ const sessions = (storage: ProjectStorage) =>
 // #1392). Its hash chains them, so the read after the write folds from the start again.
 it("tells a rolled-back fold from writes that reappend its last event at its sequence", async () => {
   const [storage, other] = await twoHandles();
-  acknowledge(storage, 1);
+  await acknowledge(storage, 1);
   readKnowledgeStore(storage);
   let lostAt = 0;
   expect(() =>
@@ -176,7 +177,7 @@ it("tells a rolled-back fold from writes that reappend its last event at its seq
   });
   expect(storage.events.get(acknowledgement(other, 0xb).eventId)?.seq).toBe(lostAt);
   expect(sessions(storage)).toEqual([1, 0xc, 0xb]);
-  acknowledge(other, 9);
+  await acknowledge(other, 9);
   expect(sessions(storage)).toEqual([1, 0xc, 0xb, 9]);
   expect(readKnowledgeStore(storage)).toEqual(readKnowledgeStore(other));
 });
@@ -185,7 +186,7 @@ it("tells a rolled-back fold from writes that reappend its last event at its seq
 // events behind gets a full page of 499 new ones, and must still read the next page.
 it("reads on past a full first page when 500 events came since its fold", async () => {
   const [storage, other] = await twoHandles();
-  acknowledge(storage, 1);
+  await acknowledge(storage, 1);
   expect(sessions(storage)).toEqual([1]);
   other.events.transact((transaction) => {
     for (let session = 2; session <= 501; session += 1)
@@ -200,11 +201,11 @@ it("reads on past a full first page when 500 events came since its fold", async 
 it("folds from the start again when the event its last fold ends at is no longer the store's", async () => {
   const [first] = await twoHandles();
   const [second] = await twoHandles();
-  acknowledge(first, 1);
-  acknowledge(first, 2);
-  acknowledge(second, 1);
-  acknowledge(second, 3);
-  acknowledge(second, 4);
+  await acknowledge(first, 1);
+  await acknowledge(first, 2);
+  await acknowledge(second, 1);
+  await acknowledge(second, 3);
+  await acknowledge(second, 4);
   let events = first.events;
   const storage = {
     ...first,
@@ -264,6 +265,57 @@ it("reads each memory entry once per store, shares it frozen, and keeps only wha
   expect(back.entry).toEqual(first.entry);
 });
 
+// A tool hook that finds nothing new lists no history again (pli_34cf6939): the read stands while
+// the ledger does, a caller's changes to its list reach no other reader, and a write is seen.
+it("keeps the whole read while the ledger stands, and reads on after a write", async () => {
+  const [storage] = await twoHandles();
+  const record = (subject: string) =>
+    recordAgentMemory(storage, {
+      entry: entry(subject),
+      checkEvidence: async () => ({ verdict: "verified" }),
+    });
+  const subjects = async (agentId: string | null) =>
+    (await readAgentMemory(storage, agentId)).entries.map((stored) => stored.entry.subject);
+  await record("merge/style");
+  const first = (await readAgentMemory(storage, null)).entries;
+  const again = (await readAgentMemory(storage, null)).entries;
+  expect(again[0]).toBe(first[0]);
+  again.length = 0;
+  expect(await subjects(null)).toEqual(["merge/style"]);
+  expect(await subjects(`agt_${"b".repeat(24)}`)).toEqual([]);
+  await record("merge/order");
+  expect(await subjects(null)).toEqual(["merge/order", "merge/style"]);
+  expect(await subjects(`agt_${"a".repeat(24)}`)).toEqual(["merge/order", "merge/style"]);
+});
+
+// A read that failed for one entry is not kept, so an entry that can be read again comes back
+// without a write to the store, and until then every read names it.
+it("tries an unreadable entry again on the next read", async () => {
+  const [handle] = await twoHandles();
+  let broken = false;
+  const artifacts = new Proxy(handle.artifacts, {
+    get(target, property) {
+      if (property === "get")
+        return (uri: string) =>
+          broken ? Promise.reject(new Error("cannot read")) : target.get(uri);
+      const value: unknown = Reflect.get(target, property, target);
+      return typeof value === "function" ? (value as () => unknown).bind(target) : value;
+    },
+  });
+  const storage = { ...handle, artifacts };
+  const { itemId } = await recordAgentMemory(storage, {
+    entry: entry("merge/style"),
+    checkEvidence: async () => ({ verdict: "verified" }),
+  });
+  broken = true;
+  for (const _ of [1, 2])
+    expect(await readAgentMemory(storage, null)).toEqual({ entries: [], unreadable: [itemId] });
+  broken = false;
+  const read = await readAgentMemory(storage, null);
+  expect(read.unreadable).toEqual([]);
+  expect(read.entries).toHaveLength(1);
+});
+
 /** `storage` with a count of the content reads its artifacts serve. */
 function countedReads(storage: ProjectStorage): { storage: ProjectStorage; reads: () => number } {
   let reads = 0;
@@ -287,7 +339,7 @@ function countedReads(storage: ProjectStorage): { storage: ProjectStorage; reads
 it("keeps a store's fold and entries across its opens of one directory", async () => {
   const [handle, other] = await twoHandles();
   const directory = resolve(roots.at(-1)!, "store");
-  for (let session = 1; session <= 300; session += 1) acknowledge(handle, session);
+  for (let session = 1; session <= 300; session += 1) await acknowledge(handle, session);
   await recordAgentMemory(handle, {
     entry: entry("merge/style"),
     checkEvidence: async () => ({ verdict: "verified" }),
@@ -311,11 +363,11 @@ it("folds from the start again when a directory's store holds another history", 
   const [first] = await twoHandles();
   const [second] = await twoHandles();
   const directory = resolve(roots.at(-1)!, "store");
-  acknowledge(first, 1);
-  acknowledge(first, 2);
-  acknowledge(second, 1);
-  acknowledge(second, 3);
-  acknowledge(second, 4);
+  await acknowledge(first, 1);
+  await acknowledge(first, 2);
+  await acknowledge(second, 1);
+  await acknowledge(second, 3);
+  await acknowledge(second, 4);
   expect(sessions({ ...first, directory } as ProjectStorage)).toEqual([1, 2]);
   expect(sessions({ ...second, directory } as ProjectStorage)).toEqual([1, 3, 4]);
   expect(readKnowledgeStore({ ...second, directory } as ProjectStorage)).toEqual(
@@ -330,8 +382,8 @@ it("folds from the start again when a directory's store is shorter than its kept
   const [longer] = await twoHandles();
   const [shorter] = await twoHandles();
   const directory = resolve(roots.at(-1)!, "store");
-  for (const session of [1, 2, 3]) acknowledge(longer, session);
-  acknowledge(shorter, 7);
+  for (const session of [1, 2, 3]) await acknowledge(longer, session);
+  await acknowledge(shorter, 7);
   expect(sessions({ ...longer, directory } as ProjectStorage)).toEqual([1, 2, 3]);
   expect(sessions({ ...shorter, directory } as ProjectStorage)).toEqual([7]);
   expect(readKnowledgeStore({ ...shorter, directory } as ProjectStorage)).toEqual(

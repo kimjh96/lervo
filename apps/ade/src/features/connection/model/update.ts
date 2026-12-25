@@ -32,8 +32,10 @@ const HOST_RELEASES = {
   workRead: "0.21.0",
   /** `session.attach` takes `follows`, so a room's lane lets a resting agent's provider stop. */
   follows: "0.22.0",
-  /** `work.read` takes and answers a person as a null party, the first release after 0.26.2. */
-  workReadPeople: "0.27.0",
+  /** `attention.read` joined the core link's results in this release. */
+  attentionRead: "0.27.13",
+  /** `conversation.range` takes `withSequence`, so a page names the newest change it holds. */
+  pageSequence: "0.27.14",
 } as const;
 
 /** A request or field that only some session host releases know. */
@@ -82,16 +84,22 @@ export function updateFor(identity: HostIdentity, coreOutdated = false): HostUpd
  * The update after a connection reaches a session host with `identity`, or after it says whether
  * its core is outdated. While a restart runs, an older session host still shutting down keeps the
  * restart going, and the first session host with nothing newer to offer ends it as `restarted`,
- * because nothing else on screen shows the result.
+ * because nothing else on screen shows the result. A session host that replaced itself with an
+ * installed one between connections, so that the `previous` connection's reached another version,
+ * is stated as `restarted` too once it has nothing newer to offer: it did so on its own, and only
+ * this line says so afterwards.
  */
 export function nextUpdate(
   current: HostUpdate,
   identity: HostIdentity,
   coreOutdated = false,
+  previous: HostIdentity | null = null,
 ): HostUpdate {
   const next = updateFor(identity, coreOutdated);
-  if (current.kind !== "restarting") return next;
-  return next.kind === "available" ? current : { kind: "restarted" };
+  if (current.kind === "restarting")
+    return next.kind === "available" ? current : { kind: "restarted" };
+  const replaced = previous !== null && previous.hostVersion !== identity.hostVersion;
+  return replaced && next.kind === "none" ? { kind: "restarted" } : next;
 }
 
 /**
@@ -104,22 +112,28 @@ export function coreOutdatedIn(message: HostMessage): boolean | undefined {
 }
 
 /**
- * Offers to replace a session host of another build than the application's, or one whose resident core runs
- * an outdated CLI, on each connection. Nothing is replaced without the user: the session host's
- * sessions end with it, and the interface cannot tell when it has heard every running session's
- * status. The core's state belongs to one connection, so it is forgotten when the connection
- * ends; the next one's session host says it again. Returns the unsubscribe function.
+ * Offers to replace a session host of another build than the application's, or one whose resident
+ * core runs an outdated CLI, on each connection. The interface replaces nothing on its own: it
+ * cannot tell when it has heard every running session's status. The session host can, so once an
+ * install leaves another session host beside it, that one takes its place; the next connection then
+ * reaches another version, which this states afterwards.
+ * The core's state belongs to one connection, so it is forgotten when the connection ends; the
+ * next one's session host says it again. Returns the unsubscribe function.
  */
 export function bindHostUpdate(
   replacement: HostReplacement,
   host: Pick<SessionHost, "onMessage" | "onState">,
 ): () => void {
   let coreOutdated = false;
+  // The identity the last update came from, so a session host that replaced itself is told apart.
+  let previous: HostIdentity | null = null;
   const apply = () => {
     const identity = replacement.identity;
     if (identity === null) return;
+    const before = previous;
+    previous = identity;
     useConnectionStore.setState((store) => ({
-      update: nextUpdate(store.update, identity, coreOutdated),
+      update: nextUpdate(store.update, identity, coreOutdated, before),
     }));
   };
   apply();

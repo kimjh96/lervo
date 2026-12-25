@@ -136,3 +136,19 @@ it("replays an answer only for the binding it was given (ADR-0604)", async () =>
   await reviewKnowledgeJson(bound("sha256:plan-a"));
   expect(calls.provider).toBe(2);
 });
+
+it("replays an answer for the same author under another admitted identity (ADR-0918)", async () => {
+  answers.push({ valid: true }, { valid: true });
+  const by = (providerCliAnswerHash: string, identityHash: string) => {
+    const request = input(accept);
+    return {
+      ...request,
+      context: { ...request.context, providerCliAnswerHash, providerCliIdentity: { identityHash } },
+    } as typeof request;
+  };
+  await reviewKnowledgeJson(by("sha256:author", "sha256:one-path"));
+  await reviewKnowledgeJson(by("sha256:author", "sha256:other-path"));
+  expect(calls.provider).toBe(1);
+  await reviewKnowledgeJson(by("sha256:other-author", "sha256:one-path"));
+  expect(calls.provider).toBe(2);
+});

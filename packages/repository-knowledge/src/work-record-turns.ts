@@ -9,14 +9,19 @@ import {
   type WorkParty,
   type WorkRecord,
 } from "./work-record.js";
-import { childrenOf, waitingFor, partyGone, partiesWaitingAbove } from "./work-record-links.js";
+import { waitingFor, partyGone, partiesWaitingAbove, openRecords } from "./work-record-links.js";
 import { leavingTakes, openReviews, shownResults } from "./work-record-shown.js";
 import { unapprovedBy, type WorkLanded } from "./work-record-approval.js";
-import { callWaiting, FRESH, moveUp, WorkDraft, type WorkMove } from "./work-record-draft.js";
+import { callWaiting, moveUp, WorkDraft, type WorkMove } from "./work-record-draft.js";
+import { ownerStopped } from "./work-record-owner-acts.js";
+import { toldCallEvents, type WorkToldCall } from "./work-record-told.js";
 import { waitAtTurnEnd } from "./work-record-waits.js";
 import { noteShown, recordWait, seenAsIs, type OnMain } from "./work-record-wait-of.js";
 
-/** ADR-0700: what the owner's message, a turn's end, and a party that is gone do to records. */
+/**
+ * ADR-0700: what a turn's end and a party that is gone do to records; what the owner's message and
+ * stop do is in work-record-owner-acts.ts.
+ */
 export type WorkTurnEnding =
   | { readonly kind: "normal" | "failed" | "interrupted" | "cut_off" }
   /** The owner pressed stop. */
@@ -28,11 +33,20 @@ export interface WorkTurnEnd {
   readonly agent: WorkAgent;
   /** The record the turn was for. */
   readonly itemId: string;
-  /** The results the turn was shown, at the revision it was shown. */
+  /** The results the turn was shown, at the revision it was shown, at its start or at a tool call. */
   readonly shown: readonly { readonly itemId: string; readonly revision: number }[];
+  /**
+   * The calls the turn was told at a tool call while it ran (ADR-0700), recorded as called before
+   * the end is judged ({@link toldCallEvents}).
+   */
+  readonly told?: readonly WorkToldCall[];
   readonly ending: WorkTurnEnding;
-  /** The agent made a commit of its own that changes files, not a merge. */
-  readonly changedFiles: boolean;
+  /**
+   * The agent made a commit of its own that changes files, not a merge; null when the CLI could
+   * not read its commits, so rule 2 says that, not "brought nothing", when it sends the work up
+   * (pli_16a8adf0).
+   */
+  readonly changedFiles: boolean | null;
   /** What the merge commits of the results it was shown landed, as Git says. */
   readonly landed?: WorkLanded;
   /**
@@ -52,196 +66,25 @@ export interface WorkTurnEnd {
   readonly provider?: string;
 }
 
-/**
- * The owner's message starts a record, or joins the one open in that conversation (rule 1). It is
- * recorded once, by its `itemId`. One that is recorded late changes nothing the owner did after it,
- * which `later` says by order, never by a clock: a later message stands for it, and a stop holds.
- */
-export function ownerWrote(
-  ledger: WorkLedger,
-  input: {
-    readonly agent: WorkAgent;
-    readonly itemId: string;
-    readonly title: string;
-    /**
-     * The message starts a turn of its own. One that reaches a turn running for another record does
-     * not: that turn's end judges the other record, so this one's call is still to come.
-     */
-    readonly startsTurn: boolean;
-    readonly now: string;
-    /** What the owner did there after it, when it is recorded late. */
-    readonly later?: "message" | "stop";
-    /** It is recorded late: a stop that could not be put in order is taken to be after it. */
-    readonly left?: true;
-    /** The agent was retired: it is gone for good, and gets no record. */
-    readonly retired?: boolean;
-  },
-): WorkMove {
-  // The owner's own message: its change is the owner's, which `startedByOwner` reads.
-  const draft = new WorkDraft(ledger, OWNER);
-  const { agentId, workspaceId } = input.agent;
-  const key = partyKey(input.agent);
-  const message = { id: input.itemId };
-  const recorded = ledger.messages.get(input.itemId);
-  if (recorded !== undefined) {
-    const record = ledger.records.get(recorded.itemId)!;
-    // Told of again, as to a core that started meanwhile: its agent gets it now. What a core before
-    // left is only recorded, never called again: whether its agent got it is judged apart.
-    const again =
-      record.state === "open" &&
-      sameParty(record.with, input.agent) &&
-      record.revision === recorded.revision &&
-      input.later === undefined &&
-      input.left !== true;
-    const called = ledger.called.get(record.itemId) ?? 0;
-    if (again && input.startsTurn && called < recorded.revision)
-      draft.add({ type: "plan.work.called", payload: recorded });
-    return draft.move(recorded.itemId);
-  }
-  if (input.later === "message") return draft.move(input.itemId);
-  // A limit with a reset time is still there; the owner's word ends every other hold.
-  const hold = ledger.holds.get(key);
-  if (hold?.reason === "gone" && input.retired === true) return draft.move(input.itemId);
-  const stoppedSince = input.later === "stop" || (input.left === true && hold?.unordered === true);
-  if (hold !== undefined && hold.until === null && !stoppedSince) {
-    // What came for a stopped agent meanwhile waits for the owner too, and starts no turn now.
-    if (hold.reason === "stopped") leaveToOwner(draft, input.agent);
-    draft.add({
-      type: "plan.work.held",
-      payload: { agentId, workspaceId, reason: null, until: null },
-    });
-  }
-  const asNew = { ...FRESH, question: false, stopped: null };
-  const root = [...draft.ledger.records.values()].find(
-    (item) =>
-      item.state === "open" &&
-      item.requester.kind === "owner" &&
-      sameParty(item.worker, input.agent),
-  );
-  if (root !== undefined && stoppedSince) {
-    draft.change(root.itemId, "added", {}, false, message);
-    return draft.move(root.itemId);
-  }
-  if (root === undefined)
-    draft.create(
-      {
-        ...asNew,
-        itemId: input.itemId,
-        title: input.title,
-        doneWhen: "The owner's message is answered and what it asks for is done.",
-        requester: OWNER,
-        worker: input.agent,
-        with: stoppedSince ? OWNER : input.agent,
-        ...(stoppedSince ? { stopped: input.agent } : {}),
-        parentId: null,
-        after: [],
-        state: "open",
-        result: null,
-        urgent: false,
-        reviews: null,
-        verdicts: [],
-        createdAt: input.now,
-      },
-      message,
-    );
-  else
-    draft.change(
-      root.itemId,
-      "added",
-      { ...asNew, with: input.agent, urgent: !input.startsTurn },
-      true,
-      message,
-    );
-  const itemId = root?.itemId ?? input.itemId;
-  if (input.startsTurn && !stoppedSince) {
-    const { revision } = draft.ledger.records.get(itemId)!;
-    draft.add({ type: "plan.work.called", payload: { itemId, revision } });
-  }
-  return draft.move(itemId);
-}
-
-/**
- * No agent got the owner's message, and the app gave its words back. What it alone made is taken
- * back; a record it joined stays, is called by nothing, and is in the owner's list.
- */
-export function ownerTookBack(ledger: WorkLedger, messageId: string): WorkMove {
-  // Lervo takes it back because no agent got it; the owner did nothing (pli_28645ebe).
-  const draft = new WorkDraft(ledger, LERVO);
-  const made = ledger.messages.get(messageId);
-  const record = made === undefined ? undefined : ledger.records.get(made.itemId);
-  if (made === undefined || record?.state !== "open") return draft.move(messageId);
-  const { itemId, revision } = record;
-  // The owner's stop is the one change that says nothing of whether the agent got it.
-  const untouched = revision === made.revision + (record.stopped === null ? 0 : 1);
-  if (childrenOf(ledger, itemId).length > 0) return draft.move(itemId);
-  if (untouched && made.revision === 1) draft.change(itemId, "dropped", { state: "cancelled" });
-  else if (revision === made.revision)
-    draft.add({
-      type: "plan.work.undelivered",
-      payload: { itemId, revision, code: "message_returned" },
-    });
-  return draft.move(itemId);
-}
-
-/**
- * No agent is known to have got the owner's message: its record is called by nothing. A record that
- * changed since was worked on, so its agent had it; one already marked final for this revision, as a
- * core before this one did when it found the message unsure, gets no second mark (pli_9f7f2dc2).
- */
-export function ownerMessageUnsure(ledger: WorkLedger, messageId: string): WorkMove {
-  // Lervo found it unsure. Its only event, `plan.work.undelivered`, carries no party; the draft's
-  // party would reach only a change this move does not make (pli_28645ebe).
-  const draft = new WorkDraft(ledger, LERVO);
-  const made = ledger.messages.get(messageId);
-  const record = made === undefined ? undefined : ledger.records.get(made.itemId);
-  if (record?.state !== "open" || record.revision !== made!.revision) return draft.move(messageId);
-  const { itemId, revision } = record;
-  const missed = ledger.undelivered.get(itemId);
-  if (missed?.revision !== revision || !missed.final)
-    draft.add({ type: "plan.work.undelivered", payload: { itemId, revision, code: "unknown" } });
-  return draft.move(itemId);
-}
-
-/** Everything whose move is this agent's here waits for the owner, stopped. */
-function leaveToOwner(draft: WorkDraft, agent: WorkAgent): void {
-  for (const item of draft.ledger.records.values())
-    if (item.state === "open" && sameParty(item.with, agent))
-      draft.change(item.itemId, "stopped", { with: OWNER, stopped: agent, urgent: false });
-}
-
-/** The owner pressed stop, with or without a turn running. */
-export function ownerStopped(ledger: WorkLedger, agent: WorkAgent, ordered = true): WorkMove {
-  // The owner pressed stop: what it moves is the owner's change.
-  const draft = new WorkDraft(ledger, OWNER);
-  // An agent that is gone stays gone, and has nothing to stop.
-  if (partyGone(ledger, agent)) return draft.move(agent.workspaceId);
-  const { agentId, workspaceId } = agent;
-  draft.add({
-    type: "plan.work.held",
-    payload: {
-      agentId,
-      workspaceId,
-      reason: "stopped",
-      until: null,
-      ...(ordered ? {} : { unordered: true as const }),
-    },
-  });
-  leaveToOwner(draft, agent);
-  return draft.move(agent.workspaceId);
-}
+/** A turn's end without the record it was for, which a turn for none lacks. */
+type EndJudged = Omit<WorkTurnEnd, "itemId">;
 
 /** Closes the results a normally ended turn was shown and did not send back. */
-function accept(draft: WorkDraft, end: WorkTurnEnd): void {
-  const own = { itemId: end.itemId, revision: draft.ledger.called.get(end.itemId) ?? 0 };
+function accept(draft: WorkDraft, end: EndJudged, ownId: string | null): void {
+  const own =
+    ownId === null ? [] : [{ itemId: ownId, revision: draft.ledger.called.get(ownId) ?? 0 }];
   // What the turn was about comes first: closing its reviews would change it.
-  for (const { itemId, revision } of [own, ...end.shown]) {
+  for (const { itemId, revision } of [...own, ...end.shown]) {
     const item = draft.ledger.records.get(itemId);
     if (item?.state !== "open" || item.result === null || item.revision !== revision) continue;
     if (!sameParty(item.with, end.agent)) continue;
     // Its requester would not have it, so silence of whoever it went up to does not accept it.
     if (!leavingTakes(item)) continue;
     if (unapprovedBy(draft.ledger, item, item.result.commit, end.landed).length > 0) continue;
-    callWaiting(draft, draft.change(itemId, "closed", { state: "done" }), end);
+    callWaiting(draft, draft.change(itemId, "closed", { state: "done" }), {
+      itemId: ownId,
+      agent: end.agent,
+    });
   }
 }
 
@@ -307,49 +150,138 @@ export function endWorkTurn(ledger: WorkLedger, end: WorkTurnEnd): WorkMove {
     missed.revision === ledger.records.get(end.itemId)?.revision
   )
     return draft.move(end.itemId);
-  const normal = end.ending.kind === "normal";
-  if (normal) accept(draft, end);
+  judgeTurn(draft, end, end.itemId);
+  return draft.move(end.itemId);
+}
+
+/**
+ * A turn that was for no record ended, such as one the owner began in the terminal: the calls it was
+ * told at its tool calls are recorded and judged as {@link endWorkTurn} records and judges them, so
+ * none of them is called again after it (Bora, #1714). One that the owner stopped or that met a usage
+ * limit records none of them, as a turn for a record does not, and each is called again after it.
+ */
+export function endToldCalls(ledger: WorkLedger, end: Omit<EndJudged, "shown">): WorkMove {
+  const draft = new WorkDraft(ledger, end.agent);
+  const { kind } = end.ending;
+  if (!partyGone(ledger, end.agent) && kind !== "stopped" && kind !== "limited")
+    judgeTurn(draft, { ...end, shown: [] }, null);
+  return draft.move(end.agent.workspaceId);
+}
+
+/**
+ * ADR-0700: a call told at one of the turn's tool calls was called in the turn and shown to it, with
+ * the results its text showed, and rule 2 judges its record as the record the turn was for. A turn
+ * whose end judges nothing, stopped, limited, or cut off before the owner's words reached it, records
+ * none of them, so each is called again after it.
+ */
+function judgeTurn(draft: WorkDraft, end: EndJudged, ownId: string | null): void {
+  const told = (end.told ?? []).filter(({ itemId }) => itemId !== ownId);
+  for (const event of toldCallEvents(draft.ledger, told)) draft.add(event);
+  const judged: EndJudged = {
+    ...end,
+    shown: [
+      ...end.shown,
+      ...told.flatMap(({ itemId, revision, shown }) => [{ itemId, revision }, ...shown]),
+    ],
+  };
+  if (end.ending.kind === "normal") accept(draft, judged, ownId);
   const onMain = end.onMain ?? null;
-  noteShown(draft, end.shown, end.agent, onMain);
-  let record = draft.ledger.records.get(end.itemId);
-  if (record?.state !== "open" || !sameParty(record.with, end.agent)) return draft.move(end.itemId);
+  noteShown(draft, judged.shown, end.agent, onMain);
+  const own = ownId === null ? [] : [ownId];
+  for (const itemId of new Set([...own, ...told.map((call) => call.itemId)]))
+    settle(draft, judged, itemId, onMain);
+}
+
+/** Rule 2 for one record the ended turn was for, unless its holder moved it or it waits. */
+function settle(draft: WorkDraft, end: EndJudged, itemId: string, onMain: OnMain): void {
+  const normal = end.ending.kind === "normal";
+  let record = draft.ledger.records.get(itemId);
+  if (record?.state !== "open" || !sameParty(record.with, end.agent)) return;
   // A result the turn was not shown came while it ran, or the turn was for the owner's words, which
   // show none. It is shown in a turn of its own now, also while other work under the record is open,
   // unless an earlier turn of its holder was shown it at this revision (ADR-0737).
-  const shown = new Set(end.shown.map(({ itemId, revision }) => `${itemId}@${revision}`));
+  const shown = new Set(end.shown.map((item) => `${item.itemId}@${item.revision}`));
   const unseen = (item: WorkRecord) =>
     !shown.has(`${item.itemId}@${item.revision}`) &&
     !seenAsIs(draft.ledger, item, end.agent, onMain);
   if (shownResults(draft.ledger, record).some(unseen)) {
     draft.change(record.itemId, "ready", { urgent: true }, true);
-    return draft.move(end.itemId);
+    return;
   }
   const byWorker = sameParty(record.worker, end.agent);
-  const brought = end.changedFiles && byWorker;
+  const brought = end.changedFiles === true && byWorker;
+  // Its worker ended normally and nobody could read what it committed: it may have brought the work.
+  const unread = end.changedFiles === null && byWorker && normal;
   if (record.urgent) record = draft.change(record.itemId, "ready", { urgent: false });
   if (brought && (record.again || record.askedOf.length > 0 || record.handedBy.length > 0))
     record = draft.change(record.itemId, "ready", { again: false, askedOf: [], handedBy: [] });
-  if (byWorker && waitingFor(draft.ledger, record).length > 0) return draft.move(end.itemId);
-  if (record.result !== null && openReviews(draft.ledger, record.itemId).length > 0)
-    return draft.move(end.itemId);
+  if (byWorker && waitingFor(draft.ledger, record).length > 0) return;
+  if (record.result !== null && openReviews(draft.ledger, record.itemId).length > 0) return;
   // Its result waits for a review its holder must open, or for its approved commit to land: rule 2
   // does not read that as stopped work (ADR-0737).
   const wait = recordWait(draft.ledger, record, onMain);
-  if (wait === "approval" || wait === "landing" || (wait === "record" && byWorker))
-    return draft.move(end.itemId);
+  if (wait === "approval" || wait === "landing" || (wait === "record" && byWorker)) return;
   // Something came in while the turn ran, and its call is still to be delivered.
-  if (record.callRevision > (draft.ledger.called.get(record.itemId) ?? 0))
-    return draft.move(end.itemId);
+  if (record.callRevision > (draft.ledger.called.get(record.itemId) ?? 0)) return;
   const waited = waitAtTurnEnd(draft, record.itemId, {
     agent: end.agent,
     normal,
     heldSince: end.heldSince ?? null,
   });
-  if (waited) return draft.move(end.itemId);
+  if (waited) return;
   if (!record.again && (byWorker || !normal))
     draft.change(record.itemId, "again", { again: !brought }, true);
-  else moveUp(draft, record, end.agent);
-  return draft.move(end.itemId);
+  // An end that brought nothing, on work its worker was already called to again, goes up. One nobody
+  // could read goes up too, so the work never rests with a worker nothing calls, but its requester
+  // reads why: that this end could not be read, never more, since the earlier end may have been read
+  // or the call again may have come from a wait that ran out (pli_16a8adf0, Orin pli_b3d62b3b).
+  else moveUp(draft, record, end.agent, unread ? "unread" : "up");
+}
+
+/** The party is gone: it is given nothing, and has no next turn to be told in and no turn to end. */
+function noteGone(draft: WorkDraft, party: WorkAgent): void {
+  const { agentId, workspaceId } = party;
+  const { unbacked, reached } = draft.ledger;
+  const key = partyKey(party);
+  draft.add({
+    type: "plan.work.held",
+    payload: { agentId, workspaceId, reason: "gone", until: null },
+  });
+  if (unbacked.has(key) || reached.has(key))
+    draft.add({
+      type: "plan.work.unbacked",
+      payload: { agentId, workspaceId, named: [], itemId: null, providerSessionDigest: null },
+    });
+}
+
+/**
+ * ADR-0879: a finished conversation closed while records of it wait for the owner. Each goes on
+ * with the same agent in the conversation above, in the same write, so the owner's answer reaches an
+ * agent that is there. What a record waits for, and whose move it is, do not change. A call that was
+ * still to come goes to where the record is now, and the owner's delegate is called once more on
+ * what the owner holds, since its revision is new (ADR-0768).
+ */
+export function continueParty(
+  ledger: WorkLedger,
+  input: { readonly party: WorkAgent; readonly to: WorkAgent },
+): WorkMove {
+  const draft = new WorkDraft(ledger, LERVO);
+  noteGone(draft, input.party);
+  const moved = <T extends WorkParty>(party: T): T | WorkAgent =>
+    sameParty(party, input.party) ? input.to : party;
+  for (const item of openRecords(ledger)) {
+    const { requester, worker } = item;
+    const named = [requester, worker, item.with, ...item.askedOf, ...item.handedBy];
+    if (!named.some((party) => sameParty(party, input.party))) continue;
+    draft.change(item.itemId, "gone", {
+      requester: moved(requester),
+      worker: moved(worker),
+      with: moved(item.with),
+      askedOf: item.askedOf.map(moved),
+      handedBy: item.handedBy.map(moved),
+    });
+  }
+  return draft.move(input.party.workspaceId);
 }
 
 /**
@@ -362,20 +294,9 @@ export function retireParty(
   input: { readonly party: WorkAgent; readonly lead: WorkAgent },
 ): WorkMove {
   const draft = new WorkDraft(ledger, LERVO);
-  const { agentId, workspaceId } = input.party;
-  draft.add({
-    type: "plan.work.held",
-    payload: { agentId, workspaceId, reason: "gone", until: null },
-  });
-  // A party that is gone has no next turn to be told in, and no turn to end.
-  const key = partyKey(input.party);
-  if (ledger.unbacked.has(key) || ledger.reached.has(key))
-    draft.add({
-      type: "plan.work.unbacked",
-      payload: { agentId, workspaceId, named: [], itemId: null, providerSessionDigest: null },
-    });
+  noteGone(draft, input.party);
   const heir: WorkParty = partyGone(draft.ledger, input.lead) ? OWNER : input.lead;
-  const records = [...ledger.records.values()].filter((item) => item.state === "open");
+  const records = openRecords(ledger);
   for (const item of records) {
     if (!sameParty(item.requester, input.party)) continue;
     const held = sameParty(item.with, input.party);

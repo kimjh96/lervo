@@ -1,13 +1,20 @@
 // ADR-0669: a prepared turn that ended without a Stop and without a snapshot of its end. It ended
 // at a cached-base prompt, or its session never returned and it expired. Lervo records how it
 // ended and that its repository change was not observed, never a change it guessed.
-import { unobservedTurnEventSchemaVersion } from "@lervo/event-contract";
+import {
+  turnKnowledgeLinkEventSchemaVersion,
+  unobservedTurnEventSchemaVersion,
+} from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import type { EventEnvelope } from "@lervo/schemas";
 import type { EventStoreTransaction } from "@lervo/storage-contract";
 
 import { terminalEventDraft } from "./terminal-event-coordinates.js";
+import {
+  writableTurnKnowledgeLink,
+  type TurnKnowledgeLink,
+} from "./terminal-turn-knowledge-link.js";
 import { settledTerminalTurnEventId } from "./terminal-turn-settlement.js";
 import { selectedTerminalDocuments } from "./terminal-turn-selection.js";
 
@@ -44,16 +51,19 @@ export type UnobservedTerminalTurnEnd =
 /**
  * Appends the turn record of `contextEventId` inside `transaction`, unless the context is gone or
  * the turn already has a record. The ID is the one every settlement of the turn uses, and the
- * payload reads only the context and its selections, so every path records the same turn once.
+ * payload reads only the context, its selections, and its marker's link, so every path records the
+ * same turn once.
  */
 export function appendUnobservedTerminalTurnEnd(
-  storage: Pick<ProjectStorage, "events" | "manifest">,
+  storage: Pick<ProjectStorage, "events" | "manifest" | "writableEventSchemaVersion">,
   transaction: EventStoreTransaction,
   input: {
     provider: TerminalIntegrationProvider;
     providerSessionDigest: string;
     contextEventId: string;
     end: UnobservedTerminalTurnEnd;
+    /** Where the turn's knowledge deliveries are, as its marker holds it; null when it does not. */
+    knowledgeLink: TurnKnowledgeLink | null;
     occurredAt: string;
   },
 ): boolean {
@@ -69,46 +79,53 @@ export function appendUnobservedTerminalTurnEnd(
   const payload = context.payload as Record<string, unknown>;
   const providerTurnDigest =
     typeof payload.providerTurnDigest === "string" ? payload.providerTurnDigest : null;
+  const knowledgeLink = writableTurnKnowledgeLink(
+    input.knowledgeLink,
+    storage.writableEventSchemaVersion ?? 1,
+  );
   const field = (name: string) => payload[name] ?? null;
-  transaction.append({
-    ...terminalEventDraft({
-      eventId,
-      projectId: storage.manifest.projectId,
-      coordinates: {
-        runId: context.runId,
-        sessionId: context.sessionId,
-        providerSessionDigest: input.providerSessionDigest,
-        providerTurnDigest,
-      },
-      provider: input.provider,
-      type: "terminal.turn.observed",
-      occurredAt: input.occurredAt,
-      payload: {
-        observationId: `tobs_${sha256(eventId).slice("sha256:".length, "sha256:".length + 32)}`,
-        contextEventId: context.eventId,
-        referenceEventIds: [],
-        referenceCount: 0,
-        selectedCount: selectedTerminalDocuments(storage.events, context).length,
-        pathMentionCount: 0,
-        referenceTelemetry: "unavailable",
-        lifecycleStatus: "not_inspected",
-        completionResult: "not_checked",
-        ending: input.end.ending,
-        repositoryObservation: "unobserved",
-        repositoryUnobservedReason: input.end.reason,
-        providerSessionDigest: input.providerSessionDigest,
-        providerTurnDigest,
-        workspaceExecutionKind: field("workspaceExecutionKind"),
-        workspaceId: field("workspaceId"),
-        workspaceGeneration: field("workspaceGeneration"),
-        workspaceRevision: field("workspaceRevision"),
-        assignmentId: field("assignmentId"),
-        leaseGeneration: field("leaseGeneration"),
-        writerSessionId: field("writerSessionId"),
-        workspaceCheckpointEventId: null,
-      },
-    }),
-    schemaVersion: unobservedTurnEventSchemaVersion,
+  const draft = terminalEventDraft({
+    eventId,
+    projectId: storage.manifest.projectId,
+    coordinates: {
+      runId: context.runId,
+      sessionId: context.sessionId,
+      providerSessionDigest: input.providerSessionDigest,
+      providerTurnDigest,
+    },
+    provider: input.provider,
+    type: "terminal.turn.observed",
+    occurredAt: input.occurredAt,
+    payload: {
+      observationId: `tobs_${sha256(eventId).slice("sha256:".length, "sha256:".length + 32)}`,
+      contextEventId: context.eventId,
+      referenceEventIds: [],
+      referenceCount: 0,
+      selectedCount: selectedTerminalDocuments(storage.events, context).length,
+      pathMentionCount: 0,
+      referenceTelemetry: "unavailable",
+      lifecycleStatus: "not_inspected",
+      completionResult: "not_checked",
+      ending: input.end.ending,
+      repositoryObservation: "unobserved",
+      repositoryUnobservedReason: input.end.reason,
+      providerSessionDigest: input.providerSessionDigest,
+      providerTurnDigest,
+      workspaceExecutionKind: field("workspaceExecutionKind"),
+      workspaceId: field("workspaceId"),
+      workspaceGeneration: field("workspaceGeneration"),
+      workspaceRevision: field("workspaceRevision"),
+      assignmentId: field("assignmentId"),
+      leaseGeneration: field("leaseGeneration"),
+      writerSessionId: field("writerSessionId"),
+      workspaceCheckpointEventId: null,
+      ...(knowledgeLink === null ? {} : { knowledgeLink }),
+    },
   });
+  transaction.append(
+    knowledgeLink === null
+      ? { ...draft, schemaVersion: unobservedTurnEventSchemaVersion }
+      : { ...draft, schemaVersion: turnKnowledgeLinkEventSchemaVersion },
+  );
   return true;
 }

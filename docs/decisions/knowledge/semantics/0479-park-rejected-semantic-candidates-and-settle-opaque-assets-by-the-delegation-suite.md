@@ -10,6 +10,11 @@ Amended by:
 - [ADR-0485](0485-reevaluate-settled-semantic-candidates-once-per-evaluation-contract.md): lifecycle plans park; every settled stall is reevaluated once per contract.
 - [ADR-0491](0491-never-pin-tool-generated-files-as-assets-and-memoize-the-role-registry.md): tool-generated opaque files are not canonical assets.
 - [ADR-0530](../maintenance/0530-keep-background-knowledge-moving-past-divergent-targets.md): sources whose approved drafts meet divergent integration targets park as `target_diverged`.
+- [ADR-0847](canonical-review/0847-carry-canonical-review-progress-to-the-obligation-that-supersedes-it.md): the canonical retry, the halved span, and parked sources carry to the obligation that supersedes this one, over unchanged bytes.
+- [ADR-0858](canonical-review/0858-integrate-an-approved-batch-and-judge-its-undecided-sources-alone.md): an approved batch integrates its decided sources, and each of its `needs_review` sources is judged alone before it can regenerate and park.
+- [ADR-0920](0920-let-normalization-pass-a-batch-it-cannot-apply.md): a normalization batch that fails the repository's verification at apply, while the repository passes without it, counts one refused generation for each of its documents, until the evaluation logic changes.
+- [ADR-0952](normalization/0952-go-on-past-a-document-whose-answers-the-contract-refuses.md): an answer that Lervo's contract refuses counts one refused generation for its document, until the evaluation logic changes.
+- [ADR-0958](normalization/0958-take-turns-between-canonical-assessment-and-normalization.md): while assessments remain, a document whose turn failed comes after every other ready document, also after rejected ones, and after three failed turns at the same bytes it waits for the last assessment.
 
 Amended by: [ADR-0604](0604-share-one-review-contract-per-candidate-and-cache-only-accepted-answers.md)
 
@@ -60,8 +65,8 @@ Stage failures now carry `evaluationContract: "adr-0479"`. An older `knowledge_s
 
 No event type or state is added. One failure code is added:
 
-| Code | State | Meaning | Recovery |
-| --- | --- | --- | --- |
+| Code                       | State                | Meaning                                                                                            | Recovery                                                                                                                                                                  |
+| -------------------------- | -------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `knowledge_sources_parked` | `attention_required` | Every other source, stage, and projection finished; only parked sources prevent baseline currency. | Edit each parked source or resolve its `owner_decision`. Changed bytes automatically readmit it. Unchanged bytes remain parked across obligations without provider calls. |
 
 The private `parked_sources` dependency binds the snapshot hash, delegation hash, and each source's stage, path, content hash, reason, attempt count, and bounded reviewer reasons. Owner status for this reason adds `parked: { count, sources: [{ stage, path, reason, attempts }] }`, never reviewer text or document bytes. Public events carry only the code.

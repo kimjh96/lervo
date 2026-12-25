@@ -20,6 +20,8 @@ export interface RunVerificationSuiteInput {
 export interface RunVerificationSuiteOptions {
   now?: () => Date;
   environment?: Readonly<Record<string, string | undefined>>;
+  /** What the runner itself tells every command, whatever variables the command declares. */
+  runnerVariables?: Readonly<Record<string, string>>;
 }
 
 export interface RunVerificationSuiteResult {

@@ -2,6 +2,10 @@ import type { ConvergenceContinuityPolicyReading } from "./continuity-policy-sto
 import type { DelegationRenewalDecision } from "./delegation-continuity-decision.js";
 import type { ResidentHostObservation } from "./resident-host-observation.js";
 import type { ResidentCycleState } from "./resident-cycle-state.js";
+import {
+  isKnowledgeResidentHoldReason,
+  type KnowledgeResidentHoldReason,
+} from "./resident-admission.js";
 
 const HOUR_MS = 60 * 60_000;
 /** Without a policy, an expiring delegation is reported this long before it lapses. */
@@ -58,6 +62,8 @@ export type ContinuityFindingCode =
   | "replica_diverged"
   // ADR-0470 resident admission, observed from resident health and the host resident status.
   | "event_schema_outdated"
+  | "event_schema_newer"
+  | "resident_start_failed"
   | "continuity_pending"
   | "host_resident_scan_stalled"
   // ADR-0530: the owner's resident stopped convergence for a closed cause the status names.
@@ -259,6 +265,20 @@ export function continuityFindings(input: ContinuityFindingsInput): ContinuityFi
 export const CONTINUITY_STATE_STALE_MS = 2 * HOUR_MS;
 
 /** The closed detail naming which host should run an unobserved checkout's resident. */
+/**
+ * Why the checkout's resident is held, from the host resident's listing or the resident's own
+ * heartbeat. A host listing that names no reason is an earlier release's, which held only for an
+ * outdated writer.
+ */
+function residentHoldReason(
+  residentHold: string | null | undefined,
+  host: ResidentHostObservation | null,
+): KnowledgeResidentHoldReason | null {
+  if (host?.kind === "host_held")
+    return isKnowledgeResidentHoldReason(host.reason) ? host.reason : "event_schema_outdated";
+  return isKnowledgeResidentHoldReason(residentHold) ? residentHold : null;
+}
+
 function residentHostDetail(host: ResidentHostObservation | null): string | null {
   switch (host?.kind) {
     case "node":
@@ -275,7 +295,7 @@ function residentHostDetail(host: ResidentHostObservation | null): string | null
 /**
  * Pure: findings only a local reader can observe, added to the resident's persisted findings.
  * `expected` is true when this checkout should have a resident: it holds a delegation or the
- * host has an active continuity policy. A held resident (ADR-0470) reports its cause instead of
+ * host has an active continuity policy, and the owner has not revoked that policy. A held resident (ADR-0470) reports its cause instead of
  * an absent resident, and a checkout the host resident serves but has not reconciled yet is only
  * pending, so the advice never asks for a resident that already runs.
  */
@@ -303,11 +323,12 @@ export function localContinuityFindings(input: {
       detail: input.residentCycle.lastFailure?.code ?? "unclassified_failure",
     });
   const host = input.residentHost ?? null;
-  const held = input.residentHold === "event_schema_outdated" || host?.kind === "host_held";
+  const hold = residentHoldReason(input.residentHold, host);
+  const held = hold !== null;
   const detail = residentHostDetail(host);
   if (held)
     findings.push({
-      code: "event_schema_outdated",
+      code: hold,
       severity: "attention",
       detail: host?.kind === "host_held" ? host.detail : null,
     });

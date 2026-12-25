@@ -1,10 +1,12 @@
 // The layout harness's page (Lervo ADE rooms, "The working line"). It mounts the real working line
 // as wide as the window, so a driver can widen the window, press the line, and change what its
 // agents do, and it shows an unsure message to open and fold, tool lines at a given width, the
-// sidebar footer's notice line, a room's changes of speaker (`speakers.tsx`), a finished
-// conversation to open lines in (`following.tsx`), a question's choices (`options.tsx`), a
-// sub-conversation's header (`title.tsx`), mentions to hold (`mention-tints.tsx`), and the reply
-// card whose `@` offers agents (`mentions.tsx`).
+// sidebar footer's notice line and its lazy detail (`notice-detail.tsx`), a room's changes of
+// speaker (`speakers.tsx`), the launch view over the sidebar's list,
+// whose marks end on their own fades (`marks.tsx`), a question's choices (`options.tsx`), a
+// sub-conversation's header (`title.tsx`), mentions to hold (`mention-tints.tsx`), the reply card whose `@` offers agents
+// (`mentions.tsx`), the conversation header over a core that refuses to remove (`removal.tsx`), and the folders a
+// removal left (`left-folders.tsx`).
 // `scripts/check-layout.mjs` drives it in WebKit through `__layout`.
 //
 // It lives outside `src`, as the catalog does, and reaches the conversation's internals on
@@ -13,6 +15,7 @@ import type { AgentSummary } from "@lervo/session-host-contract";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { createIntl, RawIntlProvider } from "react-intl";
+import { startMotionsOnTheirFrame } from "@lervo/ui";
 
 import "../../src/app/global.css";
 import "@lervo/ui/motion.css";
@@ -27,10 +30,21 @@ import { NoticeLine } from "../../src/features/connection/view/NoticeLine";
 import { WholeMessages } from "../../src/features/conversation/view/whole-messages";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { arrivals } from "./arrivals";
-import { following, followingAppend } from "./following";
+import {
+  marks,
+  marksActive,
+  marksArrive,
+  marksLaunch,
+  marksPin,
+  marksUnfold,
+  marksWorking,
+} from "./marks";
+import { leftFolders } from "./left-folders";
 import { mentionTints } from "./mention-tints";
 import { mentions } from "./mentions";
+import { noticeDetail } from "./notice-detail";
 import { type Chosen, options } from "./options";
+import { refuse, removal } from "./removal";
 import { speakers } from "./speakers";
 import { title } from "./title";
 
@@ -90,9 +104,12 @@ function backgroundOf(count: number, command: string) {
 }
 
 await withMessages("conversation", () => Promise.resolve());
-// The header's words, such as the title's "Rename", for `title.tsx`.
 await withMessages("workspace-header", () => Promise.resolve());
+await withMessages("removal-notes", () => Promise.resolve());
 const intl = createIntl({ locale: defaultLocale, messages: messagesFor(defaultLocale) });
+startMotionsOnTheirFrame(document);
+/** The left folders a person opened since they were last shown. */
+const openedFolders: string[] = [];
 const root = createRoot(document.getElementById("root")!);
 // Every agent the scenes name is on the team, so the line shows their marks as the app does.
 useAgentStore.setState({
@@ -249,14 +266,24 @@ function notice(): void {
       unsure: typeof unsure;
       tools: typeof tools;
       notice: typeof notice;
+      noticeDetail: () => Promise<void>;
       speakers: () => void;
-      following: () => void;
-      followingAppend: () => void;
+      marks: () => void;
+      marksLaunch: () => void;
+      marksWorking: () => void;
+      marksPin: typeof marksPin;
+      marksUnfold: typeof marksUnfold;
+      marksArrive: typeof marksArrive;
+      marksActive: typeof marksActive;
       arrivals: ReturnType<typeof arrivals>;
       options: (chosen?: Chosen) => void;
       title: () => void;
       mentionTints: () => void;
       mentions: () => void;
+      removal: (code: string, held?: boolean) => void;
+      refuse: () => void;
+      leftFolders: (paths: readonly string[], unread?: Parameters<typeof leftFolders>[3]) => void;
+      openedFolders: string[];
     };
   }
 ).__layout = {
@@ -264,12 +291,25 @@ function notice(): void {
   unsure,
   tools,
   notice,
+  noticeDetail: () => noticeDetail(root, intl),
   speakers: () => speakers(root, intl),
-  following: () => following(root, intl),
-  followingAppend,
+  marks: () => marks(root, intl),
+  marksLaunch: () => marksLaunch(root, intl),
+  marksWorking: () => marksWorking(root, intl),
+  marksPin,
+  marksUnfold,
+  marksArrive,
+  marksActive,
   arrivals: arrivals(root, intl),
   options: (chosen?: Chosen) => options(root, chosen),
   title: () => title(root, intl),
   mentionTints: () => mentionTints(root),
   mentions: () => mentions(root, intl),
+  removal: (code, held) => removal(root, intl, code, held),
+  refuse,
+  leftFolders: (paths, unread = []) => {
+    openedFolders.length = 0;
+    leftFolders(root, intl, paths, unread, (path) => openedFolders.push(path));
+  },
+  openedFolders,
 };

@@ -4,7 +4,11 @@
 // The operating attention report names each one, with the path and what clears it.
 import type { WorkspaceWorktreeForeignAttentionItemV1 } from "@lervo/application-contract";
 
-import { hostedLaunchRecordsPath, projectWorkspaceBranches } from "./hosted-launch-records.js";
+import {
+  hostedLaunchRecordsPath,
+  projectWorkspaceBranches,
+  readHostedLaunchFile,
+} from "./hosted-launch-records.js";
 import { workspacePathFor } from "./workspace-start.js";
 import { listWorktrees } from "./workspace-start-effects.js";
 import { absentWorktree, worktreeIn } from "./workspace-worktree.js";
@@ -25,22 +29,40 @@ export interface ForeignWorktree {
 export async function readForeignWorktrees(
   repositoryRoot: string,
   projectId: string,
-): Promise<ForeignWorktree[]> {
-  try {
-    const branches = await projectWorkspaceBranches(hostedLaunchRecordsPath(), projectId);
-    if (branches.size === 0) return [];
-    const listing = await listWorktrees(repositoryRoot);
-    const foreign: ForeignWorktree[] = [];
-    for (const [workspaceId, branch] of [...branches].sort(([a], [b]) => a.localeCompare(b))) {
-      if (foreign.length >= MAXIMUM_FOREIGN_WORKTREES) break;
-      if ((await worktreeIn(listing, repositoryRoot, branch)) !== null) continue;
-      if ((await absentWorktree(repositoryRoot, { branch })) === "foreign")
-        foreign.push({ workspaceId, path: workspacePathFor(repositoryRoot, branch) });
-    }
-    return foreign;
-  } catch {
-    return [];
+): Promise<readonly ForeignWorktree[]> {
+  return foreignWorktrees(repositoryRoot, projectId).then(
+    ({ foreign }) => foreign,
+    () => [],
+  );
+}
+
+export interface ForeignWorktreeReading {
+  readonly foreign: readonly ForeignWorktree[];
+  /** The records do not read as a whole, so a workspace they no longer name may be foreign too. */
+  readonly partial: boolean;
+}
+
+/**
+ * The same workspaces, telling records that do not read from records that name none. Rejects when
+ * the repository's worktrees cannot be read.
+ */
+export async function foreignWorktrees(
+  repositoryRoot: string,
+  projectId: string,
+): Promise<ForeignWorktreeReading> {
+  const path = hostedLaunchRecordsPath();
+  const partial = (await readHostedLaunchFile(path)).status === "unreadable";
+  const branches = await projectWorkspaceBranches(path, projectId);
+  if (branches.size === 0) return { foreign: [], partial };
+  const listing = await listWorktrees(repositoryRoot);
+  const foreign: ForeignWorktree[] = [];
+  for (const [workspaceId, branch] of [...branches].sort(([a], [b]) => a.localeCompare(b))) {
+    if (foreign.length >= MAXIMUM_FOREIGN_WORKTREES) break;
+    if ((await worktreeIn(listing, repositoryRoot, branch)) !== null) continue;
+    if ((await absentWorktree(repositoryRoot, { branch })) === "foreign")
+      foreign.push({ workspaceId, path: workspacePathFor(repositoryRoot, branch) });
   }
+  return { foreign, partial };
 }
 
 /** One owner item per workspace: Lervo neither removes the directory nor works around it. */

@@ -1,4 +1,4 @@
-import { lstat, open, readdir, readFile } from "node:fs/promises";
+import { lstat, readdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { EVENT_WRITER_BACKUP_DIRECTORY } from "./event-writer-activation-backup.js";
@@ -13,6 +13,14 @@ export interface EventWriterBackupEntry {
   /** From `backup.json`; null when the backup is not verified. */
   createdAt: string | null;
   verified: boolean;
+  /** The full copy of the event store that an activation before 2026-12-23 left in it. */
+  databaseCopy: EventWriterBackupFile | null;
+}
+
+export interface EventWriterBackupFile {
+  /** Device and inode of the file. */
+  identity: string;
+  bytes: number;
 }
 
 /** A `.retired-*` directory an interrupted removal left behind. */
@@ -27,8 +35,11 @@ export type EventWriterBackupInventory =
   | { root: "unsafe" }
   | { root: "directory"; backups: EventWriterBackupEntry[]; retired: RetiredEventWriterBackup[] };
 
-const BACKUP_FILES = new Set(["events.sqlite", "event-contract.json", "backup.json"]);
-const SQLITE_HEADER = Buffer.from("SQLite format 3\0", "latin1");
+/** The full copy of the event store inside a backup that an earlier release wrote. */
+export const EVENT_WRITER_BACKUP_DATABASE = "events.sqlite";
+const BACKUP_FILES = new Set([EVENT_WRITER_BACKUP_DATABASE, "event-contract.json", "backup.json"]);
+/** 1 also recorded a copy of the event database; 2 keeps the writer coordinate only. */
+const BACKUP_RECORD_VERSIONS: readonly unknown[] = [1, 2];
 /** The directory holds one backup per activated version; more entries are not Lervo's layout. */
 const MAXIMUM_ENTRIES = 256;
 const RETIRED_NAME = /^\.retired-schema-[1-9][0-9]{0,3}-[0-9a-f-]{36}$/u;
@@ -55,36 +66,26 @@ export async function eventWriterBackupRoot(
 }
 
 /** Regular files of the backup layout only; a link, a subdirectory or a foreign name rejects it. */
-async function backupFiles(directory: string): Promise<Map<string, number> | null> {
-  const files = new Map<string, number>();
+async function backupFiles(directory: string): Promise<Map<string, EventWriterBackupFile> | null> {
+  const files = new Map<string, EventWriterBackupFile>();
   for (const name of await readdir(directory)) {
     if (!BACKUP_FILES.has(name)) return null;
     const info = await lstat(resolve(directory, name));
     if (info.isSymbolicLink() || !info.isFile()) return null;
-    files.set(name, info.size);
+    files.set(name, { identity: `${info.dev}:${info.ino}`, bytes: info.size });
   }
   return files;
 }
 
-async function sqliteHeader(path: string): Promise<boolean> {
-  const handle = await open(path, "r");
-  try {
-    const header = Buffer.alloc(SQLITE_HEADER.length);
-    const { bytesRead } = await handle.read(header, 0, header.length, 0);
-    return bytesRead === header.length && header.equals(SQLITE_HEADER);
-  } finally {
-    await handle.close();
-  }
-}
-
 /**
- * ADR-0470's `backup.json` with each file it declares copied present: the database starts with
- * the SQLite header and the coordinate parses. A failed check leaves the backup unverified.
+ * ADR-0470's `backup.json` with the coordinate it declares: a copied one is present and parses.
+ * A failed check leaves the backup unverified. A database copy is not part of it, since no
+ * rollback reads one.
  */
 async function verifiedCreatedAt(
   directory: string,
   version: number,
-  files: Map<string, number>,
+  files: ReadonlyMap<string, EventWriterBackupFile>,
 ): Promise<string | null> {
   if (!files.has("backup.json")) return null;
   try {
@@ -93,24 +94,16 @@ async function verifiedCreatedAt(
       unknown
     >;
     if (
-      record.schemaVersion !== 1 ||
+      !BACKUP_RECORD_VERSIONS.includes(record.schemaVersion) ||
       record.kind !== "event_writer_activation_backup" ||
       record.targetEventSchemaVersion !== version ||
       typeof record.createdAt !== "string" ||
       Number.isNaN(Date.parse(record.createdAt))
     )
       return null;
-    for (const [field, file] of [
-      ["eventDatabase", "events.sqlite"],
-      ["coordinate", "event-contract.json"],
-    ] as const) {
-      if (record[field] === "absent" && !files.has(file)) continue;
-      if (record[field] !== "copied" || !files.has(file)) return null;
-    }
-    if (files.has("events.sqlite") && !(await sqliteHeader(resolve(directory, "events.sqlite"))))
-      return null;
-    if (files.has("event-contract.json"))
-      JSON.parse(await readFile(resolve(directory, "event-contract.json"), "utf8"));
+    const kept = files.has("event-contract.json");
+    if (record.coordinate !== (kept ? "copied" : "absent")) return null;
+    if (kept) JSON.parse(await readFile(resolve(directory, "event-contract.json"), "utf8"));
     return record.createdAt;
   } catch {
     return null;
@@ -153,6 +146,7 @@ export async function readEventWriterBackupInventory(
       bytes: files === null ? 0 : total(files),
       createdAt,
       verified: createdAt !== null,
+      databaseCopy: files?.get(EVENT_WRITER_BACKUP_DATABASE) ?? null,
     });
   }
   backups.sort((left, right) => left.version - right.version);
@@ -160,8 +154,8 @@ export async function readEventWriterBackupInventory(
   return { root: "directory", backups, retired };
 }
 
-function total(files: Map<string, number>): number {
+function total(files: ReadonlyMap<string, EventWriterBackupFile>): number {
   let bytes = 0;
-  for (const size of files.values()) bytes += size;
+  for (const file of files.values()) bytes += file.bytes;
   return bytes;
 }

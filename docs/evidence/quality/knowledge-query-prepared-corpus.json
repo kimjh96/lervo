@@ -1,0 +1,2633 @@
+{
+  "decision": "ADR-0837",
+  "base": "9867700cc",
+  "candidate": "b3c296f60, the change recorded by ADR-0837 before the read recorder's clock was injected and the Git revision's scan input was moved into its own function, built on 9867700cc",
+  "repository": {
+    "revision": "2e02e9df5",
+    "trackedFiles": 9398,
+    "fingerprintFiles": 9349,
+    "corpusEntries": 1981,
+    "storedReadFiles": 2003,
+    "storedReadDirectories": 265,
+    "storedBytes": {
+      "corpusEntries": "16 MB",
+      "witness": "2.7 MB"
+    }
+  },
+  "conditions": {
+    "nice": 10,
+    "processPerRun": true,
+    "clones": "one APFS clone of this repository at 2e02e9df5 per build, each with that build's own warm preparation caches",
+    "order": "odd pairs ran the candidate first and even pairs the base first",
+    "query": "prepare with the product ranker, then answer `preparation cache` with a limit of 5",
+    "edited": "each edited run appends one line to docs/specifications/execution/state-lifecycle.md before preparing"
+  },
+  "median": "the mean of the two middle runs",
+  "p95": "nearest rank, the ceil(0.95 n)th value in ascending order: over 16 or 12 runs, the largest",
+  "single": {
+    "pairs": 16,
+    "failedRuns": 0,
+    "loadAverage": {
+      "min": 13,
+      "max": 16.1
+    },
+    "metrics": {
+      "totalMs": {
+        "before": {
+          "p50": 3959.5,
+          "p95": 11363
+        },
+        "after": {
+          "p50": 1878.5,
+          "p95": 3268
+        },
+        "pairsLower": 16,
+        "pairedMedianDifference": -2192.5
+      },
+      "totalCpuMs": {
+        "before": {
+          "p50": 2934,
+          "p95": 3906
+        },
+        "after": {
+          "p50": 883,
+          "p95": 1031
+        },
+        "pairsLower": 16,
+        "pairedMedianDifference": -2033.5
+      },
+      "prepareMs": {
+        "before": {
+          "p50": 3887.5,
+          "p95": 11282
+        },
+        "after": {
+          "p50": 1823,
+          "p95": 3033
+        },
+        "pairsLower": 16,
+        "pairedMedianDifference": -2211
+      },
+      "prepareCpuMs": {
+        "before": {
+          "p50": 2874.5,
+          "p95": 3846
+        },
+        "after": {
+          "p50": 814,
+          "p95": 974
+        },
+        "pairsLower": 16,
+        "pairedMedianDifference": -2026
+      },
+      "queryMs": {
+        "before": {
+          "p50": 56.5,
+          "p95": 150
+        },
+        "after": {
+          "p50": 56.5,
+          "p95": 235
+        },
+        "pairsLower": 6,
+        "pairedMedianDifference": 2
+      },
+      "rssMB": {
+        "before": {
+          "p50": 384,
+          "p95": 409
+        },
+        "after": {
+          "p50": 290,
+          "p95": 370
+        },
+        "pairsLower": 15,
+        "pairedMedianDifference": -70
+      }
+    },
+    "identicalAnswers": 16,
+    "answerDigests": ["4060fe77b5bd66f9"]
+  },
+  "edited": {
+    "pairs": 16,
+    "failedRuns": 0,
+    "loadAverage": {
+      "min": 11.5,
+      "max": 18.8
+    },
+    "metrics": {
+      "totalMs": {
+        "before": {
+          "p50": 4705.5,
+          "p95": 14778
+        },
+        "after": {
+          "p50": 5137,
+          "p95": 9717
+        },
+        "pairsLower": 9,
+        "pairedMedianDifference": -47
+      },
+      "totalCpuMs": {
+        "before": {
+          "p50": 3116.5,
+          "p95": 4363
+        },
+        "after": {
+          "p50": 3336.5,
+          "p95": 3976
+        },
+        "pairsLower": 4,
+        "pairedMedianDifference": 181.5
+      },
+      "prepareMs": {
+        "before": {
+          "p50": 4665,
+          "p95": 14658
+        },
+        "after": {
+          "p50": 5070.5,
+          "p95": 9654
+        },
+        "pairsLower": 8,
+        "pairedMedianDifference": 12.5
+      },
+      "prepareCpuMs": {
+        "before": {
+          "p50": 3054.5,
+          "p95": 4278
+        },
+        "after": {
+          "p50": 3275.5,
+          "p95": 3898
+        },
+        "pairsLower": 4,
+        "pairedMedianDifference": 203
+      },
+      "queryMs": {
+        "before": {
+          "p50": 56,
+          "p95": 133
+        },
+        "after": {
+          "p50": 53.5,
+          "p95": 99
+        },
+        "pairsLower": 7,
+        "pairedMedianDifference": 5
+      },
+      "rssMB": {
+        "before": {
+          "p50": 406.5,
+          "p95": 452
+        },
+        "after": {
+          "p50": 399,
+          "p95": 453
+        },
+        "pairsLower": 10,
+        "pairedMedianDifference": -3
+      }
+    },
+    "identicalAnswers": 16,
+    "answerDigests": ["4060fe77b5bd66f9"]
+  },
+  "runs": [
+    {
+      "note": "start edited",
+      "at": "2026-12-18T17:43:13Z",
+      "load": "13.60 15.84 18.41"
+    },
+    {
+      "variant": "cand",
+      "pair": 1,
+      "order": 1,
+      "mode": "edited",
+      "run": 1,
+      "load": 13.6,
+      "prepareMs": 4021,
+      "prepareCpuMs": 2913,
+      "queryMs": 38,
+      "totalMs": 4058,
+      "totalCpuMs": 2957,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 453
+    },
+    {
+      "variant": "main",
+      "pair": 1,
+      "order": 2,
+      "mode": "edited",
+      "run": 1,
+      "load": 13.1,
+      "prepareMs": 4524,
+      "prepareCpuMs": 2956,
+      "queryMs": 42,
+      "totalMs": 4566,
+      "totalCpuMs": 3003,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 432
+    },
+    {
+      "variant": "main",
+      "pair": 2,
+      "order": 1,
+      "mode": "edited",
+      "run": 2,
+      "load": 12.8,
+      "prepareMs": 3310,
+      "prepareCpuMs": 2925,
+      "queryMs": 55,
+      "totalMs": 3365,
+      "totalCpuMs": 2985,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 402
+    },
+    {
+      "variant": "cand",
+      "pair": 2,
+      "order": 2,
+      "mode": "edited",
+      "run": 2,
+      "load": 12.4,
+      "prepareMs": 5014,
+      "prepareCpuMs": 3416,
+      "queryMs": 87,
+      "totalMs": 5101,
+      "totalCpuMs": 3489,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 396
+    },
+    {
+      "variant": "cand",
+      "pair": 3,
+      "order": 1,
+      "mode": "edited",
+      "run": 3,
+      "load": 12.6,
+      "prepareMs": 3483,
+      "prepareCpuMs": 3193,
+      "queryMs": 51,
+      "totalMs": 3534,
+      "totalCpuMs": 3251,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 419
+    },
+    {
+      "variant": "main",
+      "pair": 3,
+      "order": 2,
+      "mode": "edited",
+      "run": 3,
+      "load": 12.4,
+      "prepareMs": 3558,
+      "prepareCpuMs": 2605,
+      "queryMs": 46,
+      "totalMs": 3604,
+      "totalCpuMs": 2655,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 423
+    },
+    {
+      "variant": "main",
+      "pair": 4,
+      "order": 1,
+      "mode": "edited",
+      "run": 4,
+      "load": 12.1,
+      "prepareMs": 2473,
+      "prepareCpuMs": 2551,
+      "queryMs": 42,
+      "totalMs": 2515,
+      "totalCpuMs": 2601,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 411
+    },
+    {
+      "variant": "cand",
+      "pair": 4,
+      "order": 2,
+      "mode": "edited",
+      "run": 4,
+      "load": 12.1,
+      "prepareMs": 5127,
+      "prepareCpuMs": 3175,
+      "queryMs": 47,
+      "totalMs": 5173,
+      "totalCpuMs": 3227,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 317
+    },
+    {
+      "variant": "cand",
+      "pair": 5,
+      "order": 1,
+      "mode": "edited",
+      "run": 5,
+      "load": 11.5,
+      "prepareMs": 4714,
+      "prepareCpuMs": 3219,
+      "queryMs": 52,
+      "totalMs": 4766,
+      "totalCpuMs": 3275,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 449
+    },
+    {
+      "variant": "main",
+      "pair": 5,
+      "order": 2,
+      "mode": "edited",
+      "run": 5,
+      "load": 13.2,
+      "prepareMs": 14656,
+      "prepareCpuMs": 3837,
+      "queryMs": 79,
+      "totalMs": 14734,
+      "totalCpuMs": 3904,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 364
+    },
+    {
+      "variant": "main",
+      "pair": 6,
+      "order": 1,
+      "mode": "edited",
+      "run": 6,
+      "load": 18.8,
+      "prepareMs": 14658,
+      "prepareCpuMs": 4278,
+      "queryMs": 120,
+      "totalMs": 14778,
+      "totalCpuMs": 4363,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 292
+    },
+    {
+      "variant": "cand",
+      "pair": 6,
+      "order": 2,
+      "mode": "edited",
+      "run": 6,
+      "load": 18.4,
+      "prepareMs": 7619,
+      "prepareCpuMs": 3782,
+      "queryMs": 48,
+      "totalMs": 7668,
+      "totalCpuMs": 3836,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 434
+    },
+    {
+      "variant": "cand",
+      "pair": 7,
+      "order": 1,
+      "mode": "edited",
+      "run": 7,
+      "load": 18.3,
+      "prepareMs": 9405,
+      "prepareCpuMs": 3898,
+      "queryMs": 99,
+      "totalMs": 9504,
+      "totalCpuMs": 3976,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 316
+    },
+    {
+      "variant": "main",
+      "pair": 7,
+      "order": 2,
+      "mode": "edited",
+      "run": 7,
+      "load": 18.3,
+      "prepareMs": 7622,
+      "prepareCpuMs": 3229,
+      "queryMs": 46,
+      "totalMs": 7668,
+      "totalCpuMs": 3280,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 452
+    },
+    {
+      "variant": "main",
+      "pair": 8,
+      "order": 1,
+      "mode": "edited",
+      "run": 8,
+      "load": 18.3,
+      "prepareMs": 5962,
+      "prepareCpuMs": 3370,
+      "queryMs": 60,
+      "totalMs": 6023,
+      "totalCpuMs": 3425,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 357
+    },
+    {
+      "variant": "cand",
+      "pair": 8,
+      "order": 2,
+      "mode": "edited",
+      "run": 8,
+      "load": 17.7,
+      "prepareMs": 5753,
+      "prepareCpuMs": 3568,
+      "queryMs": 41,
+      "totalMs": 5794,
+      "totalCpuMs": 3619,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 438
+    },
+    {
+      "variant": "cand",
+      "pair": 9,
+      "order": 1,
+      "mode": "edited",
+      "run": 9,
+      "load": 17.6,
+      "prepareMs": 5422,
+      "prepareCpuMs": 3361,
+      "queryMs": 60,
+      "totalMs": 5482,
+      "totalCpuMs": 3421,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 293
+    },
+    {
+      "variant": "main",
+      "pair": 9,
+      "order": 2,
+      "mode": "edited",
+      "run": 9,
+      "load": 17,
+      "prepareMs": 4886,
+      "prepareCpuMs": 3148,
+      "queryMs": 63,
+      "totalMs": 4949,
+      "totalCpuMs": 3209,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 303
+    },
+    {
+      "variant": "main",
+      "pair": 10,
+      "order": 1,
+      "mode": "edited",
+      "run": 10,
+      "load": 16.4,
+      "prepareMs": 4806,
+      "prepareCpuMs": 2945,
+      "queryMs": 39,
+      "totalMs": 4845,
+      "totalCpuMs": 2992,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 412
+    },
+    {
+      "variant": "cand",
+      "pair": 10,
+      "order": 2,
+      "mode": "edited",
+      "run": 10,
+      "load": 15.9,
+      "prepareMs": 4354,
+      "prepareCpuMs": 3103,
+      "queryMs": 55,
+      "totalMs": 4409,
+      "totalCpuMs": 3161,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 412
+    },
+    {
+      "variant": "cand",
+      "pair": 11,
+      "order": 1,
+      "mode": "edited",
+      "run": 11,
+      "load": 16.1,
+      "prepareMs": 5192,
+      "prepareCpuMs": 3564,
+      "queryMs": 47,
+      "totalMs": 5239,
+      "totalCpuMs": 3618,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 330
+    },
+    {
+      "variant": "main",
+      "pair": 11,
+      "order": 2,
+      "mode": "edited",
+      "run": 11,
+      "load": 16.3,
+      "prepareMs": 5130,
+      "prepareCpuMs": 3356,
+      "queryMs": 133,
+      "totalMs": 5263,
+      "totalCpuMs": 3456,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 332
+    },
+    {
+      "variant": "main",
+      "pair": 12,
+      "order": 1,
+      "mode": "edited",
+      "run": 12,
+      "load": 15.7,
+      "prepareMs": 5309,
+      "prepareCpuMs": 3283,
+      "queryMs": 106,
+      "totalMs": 5415,
+      "totalCpuMs": 3352,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 370
+    },
+    {
+      "variant": "cand",
+      "pair": 12,
+      "order": 2,
+      "mode": "edited",
+      "run": 12,
+      "load": 15.3,
+      "prepareMs": 5272,
+      "prepareCpuMs": 3332,
+      "queryMs": 62,
+      "totalMs": 5334,
+      "totalCpuMs": 3398,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 402
+    },
+    {
+      "variant": "cand",
+      "pair": 13,
+      "order": 1,
+      "mode": "edited",
+      "run": 13,
+      "load": 14.8,
+      "prepareMs": 4367,
+      "prepareCpuMs": 3012,
+      "queryMs": 83,
+      "totalMs": 4451,
+      "totalCpuMs": 3089,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 367
+    },
+    {
+      "variant": "main",
+      "pair": 13,
+      "order": 2,
+      "mode": "edited",
+      "run": 13,
+      "load": 14.2,
+      "prepareMs": 4458,
+      "prepareCpuMs": 3099,
+      "queryMs": 72,
+      "totalMs": 4529,
+      "totalCpuMs": 3167,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 371
+    },
+    {
+      "variant": "main",
+      "pair": 14,
+      "order": 1,
+      "mode": "edited",
+      "run": 14,
+      "load": 14.2,
+      "prepareMs": 3732,
+      "prepareCpuMs": 2963,
+      "queryMs": 47,
+      "totalMs": 3779,
+      "totalCpuMs": 3017,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 412
+    },
+    {
+      "variant": "cand",
+      "pair": 14,
+      "order": 2,
+      "mode": "edited",
+      "run": 14,
+      "load": 14.2,
+      "prepareMs": 4776,
+      "prepareCpuMs": 2992,
+      "queryMs": 66,
+      "totalMs": 4843,
+      "totalCpuMs": 3058,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 346
+    },
+    {
+      "variant": "cand",
+      "pair": 15,
+      "order": 1,
+      "mode": "edited",
+      "run": 15,
+      "load": 13.7,
+      "prepareMs": 4026,
+      "prepareCpuMs": 3099,
+      "queryMs": 51,
+      "totalMs": 4078,
+      "totalCpuMs": 3154,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 321
+    },
+    {
+      "variant": "main",
+      "pair": 15,
+      "order": 2,
+      "mode": "edited",
+      "run": 15,
+      "load": 13.2,
+      "prepareMs": 3487,
+      "prepareCpuMs": 2523,
+      "queryMs": 36,
+      "totalMs": 3524,
+      "totalCpuMs": 2564,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 452
+    },
+    {
+      "variant": "main",
+      "pair": 16,
+      "order": 1,
+      "mode": "edited",
+      "run": 16,
+      "load": 12.9,
+      "prepareMs": 3129,
+      "prepareCpuMs": 3010,
+      "queryMs": 57,
+      "totalMs": 3186,
+      "totalCpuMs": 3066,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 437
+    },
+    {
+      "variant": "cand",
+      "pair": 16,
+      "order": 2,
+      "mode": "edited",
+      "run": 16,
+      "load": 13.1,
+      "prepareMs": 9654,
+      "prepareCpuMs": 3593,
+      "queryMs": 63,
+      "totalMs": 9717,
+      "totalCpuMs": 3652,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 435
+    },
+    {
+      "note": "end edited",
+      "at": "2026-12-18T17:46:23Z",
+      "load": "12.96 15.35 17.73"
+    },
+    {
+      "note": "start single",
+      "at": "2026-12-18T17:46:23Z",
+      "load": "12.96 15.35 17.73"
+    },
+    {
+      "variant": "cand",
+      "pair": 1,
+      "order": 1,
+      "mode": "single",
+      "run": 1,
+      "load": 13,
+      "prepareMs": 3033,
+      "prepareCpuMs": 820,
+      "queryMs": 235,
+      "totalMs": 3268,
+      "totalCpuMs": 892,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 339
+    },
+    {
+      "variant": "main",
+      "pair": 1,
+      "order": 2,
+      "mode": "single",
+      "run": 1,
+      "load": 13,
+      "prepareMs": 6891,
+      "prepareCpuMs": 3066,
+      "queryMs": 150,
+      "totalMs": 7041,
+      "totalCpuMs": 3127,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 294
+    },
+    {
+      "variant": "main",
+      "pair": 2,
+      "order": 1,
+      "mode": "single",
+      "run": 2,
+      "load": 14.4,
+      "prepareMs": 3521,
+      "prepareCpuMs": 2474,
+      "queryMs": 37,
+      "totalMs": 3558,
+      "totalCpuMs": 2515,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 403
+    },
+    {
+      "variant": "cand",
+      "pair": 2,
+      "order": 2,
+      "mode": "single",
+      "run": 2,
+      "load": 14.1,
+      "prepareMs": 2245,
+      "prepareCpuMs": 808,
+      "queryMs": 96,
+      "totalMs": 2341,
+      "totalCpuMs": 874,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 358
+    },
+    {
+      "variant": "cand",
+      "pair": 3,
+      "order": 1,
+      "mode": "single",
+      "run": 3,
+      "load": 14.1,
+      "prepareMs": 2556,
+      "prepareCpuMs": 871,
+      "queryMs": 53,
+      "totalMs": 2609,
+      "totalCpuMs": 924,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 249
+    },
+    {
+      "variant": "main",
+      "pair": 3,
+      "order": 2,
+      "mode": "single",
+      "run": 3,
+      "load": 13.8,
+      "prepareMs": 11282,
+      "prepareCpuMs": 3347,
+      "queryMs": 80,
+      "totalMs": 11363,
+      "totalCpuMs": 3406,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 346
+    },
+    {
+      "variant": "main",
+      "pair": 4,
+      "order": 1,
+      "mode": "single",
+      "run": 4,
+      "load": 16.1,
+      "prepareMs": 4687,
+      "prepareCpuMs": 2538,
+      "queryMs": 38,
+      "totalMs": 4725,
+      "totalCpuMs": 2581,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 399
+    },
+    {
+      "variant": "cand",
+      "pair": 4,
+      "order": 2,
+      "mode": "single",
+      "run": 4,
+      "load": 15.9,
+      "prepareMs": 2485,
+      "prepareCpuMs": 749,
+      "queryMs": 40,
+      "totalMs": 2525,
+      "totalCpuMs": 792,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 264
+    },
+    {
+      "variant": "cand",
+      "pair": 5,
+      "order": 1,
+      "mode": "single",
+      "run": 5,
+      "load": 15.6,
+      "prepareMs": 974,
+      "prepareCpuMs": 694,
+      "queryMs": 38,
+      "totalMs": 1012,
+      "totalCpuMs": 737,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 370
+    },
+    {
+      "variant": "main",
+      "pair": 5,
+      "order": 2,
+      "mode": "single",
+      "run": 5,
+      "load": 15.6,
+      "prepareMs": 3417,
+      "prepareCpuMs": 2549,
+      "queryMs": 42,
+      "totalMs": 3458,
+      "totalCpuMs": 2594,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 392
+    },
+    {
+      "variant": "main",
+      "pair": 6,
+      "order": 1,
+      "mode": "single",
+      "run": 6,
+      "load": 15.1,
+      "prepareMs": 3006,
+      "prepareCpuMs": 2787,
+      "queryMs": 46,
+      "totalMs": 3052,
+      "totalCpuMs": 2839,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 386
+    },
+    {
+      "variant": "cand",
+      "pair": 6,
+      "order": 2,
+      "mode": "single",
+      "run": 6,
+      "load": 15.1,
+      "prepareMs": 1216,
+      "prepareCpuMs": 807,
+      "queryMs": 48,
+      "totalMs": 1264,
+      "totalCpuMs": 856,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 295
+    },
+    {
+      "variant": "cand",
+      "pair": 7,
+      "order": 1,
+      "mode": "single",
+      "run": 7,
+      "load": 15.1,
+      "prepareMs": 1559,
+      "prepareCpuMs": 853,
+      "queryMs": 49,
+      "totalMs": 1608,
+      "totalCpuMs": 904,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 334
+    },
+    {
+      "variant": "main",
+      "pair": 7,
+      "order": 2,
+      "mode": "single",
+      "run": 7,
+      "load": 14.7,
+      "prepareMs": 4453,
+      "prepareCpuMs": 2888,
+      "queryMs": 52,
+      "totalMs": 4506,
+      "totalCpuMs": 2944,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 368
+    },
+    {
+      "variant": "main",
+      "pair": 8,
+      "order": 1,
+      "mode": "single",
+      "run": 8,
+      "load": 15.8,
+      "prepareMs": 2765,
+      "prepareCpuMs": 2691,
+      "queryMs": 59,
+      "totalMs": 2824,
+      "totalCpuMs": 2747,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 382
+    },
+    {
+      "variant": "cand",
+      "pair": 8,
+      "order": 2,
+      "mode": "single",
+      "run": 8,
+      "load": 15.8,
+      "prepareMs": 1772,
+      "prepareCpuMs": 649,
+      "queryMs": 51,
+      "totalMs": 1822,
+      "totalCpuMs": 701,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 276
+    },
+    {
+      "variant": "cand",
+      "pair": 9,
+      "order": 1,
+      "mode": "single",
+      "run": 9,
+      "load": 15,
+      "prepareMs": 999,
+      "prepareCpuMs": 692,
+      "queryMs": 72,
+      "totalMs": 1072,
+      "totalCpuMs": 755,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 343
+    },
+    {
+      "variant": "main",
+      "pair": 9,
+      "order": 2,
+      "mode": "single",
+      "run": 9,
+      "load": 15,
+      "prepareMs": 3219,
+      "prepareCpuMs": 2549,
+      "queryMs": 38,
+      "totalMs": 3257,
+      "totalCpuMs": 2591,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 409
+    },
+    {
+      "variant": "main",
+      "pair": 10,
+      "order": 1,
+      "mode": "single",
+      "run": 10,
+      "load": 14.6,
+      "prepareMs": 4101,
+      "prepareCpuMs": 2991,
+      "queryMs": 85,
+      "totalMs": 4186,
+      "totalCpuMs": 3058,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 291
+    },
+    {
+      "variant": "cand",
+      "pair": 10,
+      "order": 2,
+      "mode": "single",
+      "run": 10,
+      "load": 14.2,
+      "prepareMs": 2947,
+      "prepareCpuMs": 974,
+      "queryMs": 57,
+      "totalMs": 3004,
+      "totalCpuMs": 1031,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 252
+    },
+    {
+      "variant": "cand",
+      "pair": 11,
+      "order": 1,
+      "mode": "single",
+      "run": 11,
+      "load": 14.2,
+      "prepareMs": 1487,
+      "prepareCpuMs": 868,
+      "queryMs": 102,
+      "totalMs": 1589,
+      "totalCpuMs": 932,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 333
+    },
+    {
+      "variant": "main",
+      "pair": 11,
+      "order": 2,
+      "mode": "single",
+      "run": 11,
+      "load": 14.3,
+      "prepareMs": 6842,
+      "prepareCpuMs": 3477,
+      "queryMs": 63,
+      "totalMs": 6905,
+      "totalCpuMs": 3538,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 377
+    },
+    {
+      "variant": "main",
+      "pair": 12,
+      "order": 1,
+      "mode": "single",
+      "run": 12,
+      "load": 15.3,
+      "prepareMs": 8013,
+      "prepareCpuMs": 3846,
+      "queryMs": 68,
+      "totalMs": 8081,
+      "totalCpuMs": 3906,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 352
+    },
+    {
+      "variant": "cand",
+      "pair": 12,
+      "order": 2,
+      "mode": "single",
+      "run": 12,
+      "load": 15.9,
+      "prepareMs": 2843,
+      "prepareCpuMs": 891,
+      "queryMs": 56,
+      "totalMs": 2899,
+      "totalCpuMs": 946,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 278
+    },
+    {
+      "variant": "cand",
+      "pair": 13,
+      "order": 1,
+      "mode": "single",
+      "run": 13,
+      "load": 15.9,
+      "prepareMs": 1874,
+      "prepareCpuMs": 912,
+      "queryMs": 61,
+      "totalMs": 1935,
+      "totalCpuMs": 971,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 248
+    },
+    {
+      "variant": "main",
+      "pair": 13,
+      "order": 2,
+      "mode": "single",
+      "run": 13,
+      "load": 15.4,
+      "prepareMs": 4281,
+      "prepareCpuMs": 2990,
+      "queryMs": 54,
+      "totalMs": 4335,
+      "totalCpuMs": 3044,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 388
+    },
+    {
+      "variant": "main",
+      "pair": 14,
+      "order": 1,
+      "mode": "single",
+      "run": 14,
+      "load": 14.9,
+      "prepareMs": 2777,
+      "prepareCpuMs": 2645,
+      "queryMs": 40,
+      "totalMs": 2817,
+      "totalCpuMs": 2690,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 400
+    },
+    {
+      "variant": "cand",
+      "pair": 14,
+      "order": 2,
+      "mode": "single",
+      "run": 14,
+      "load": 14.9,
+      "prepareMs": 1381,
+      "prepareCpuMs": 745,
+      "queryMs": 42,
+      "totalMs": 1423,
+      "totalCpuMs": 792,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 285
+    },
+    {
+      "variant": "cand",
+      "pair": 15,
+      "order": 1,
+      "mode": "single",
+      "run": 15,
+      "load": 14.3,
+      "prepareMs": 1724,
+      "prepareCpuMs": 775,
+      "queryMs": 73,
+      "totalMs": 1797,
+      "totalCpuMs": 838,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 357
+    },
+    {
+      "variant": "main",
+      "pair": 15,
+      "order": 2,
+      "mode": "single",
+      "run": 15,
+      "load": 14.3,
+      "prepareMs": 3674,
+      "prepareCpuMs": 2891,
+      "queryMs": 59,
+      "totalMs": 3733,
+      "totalCpuMs": 2948,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 373
+    },
+    {
+      "variant": "main",
+      "pair": 16,
+      "order": 1,
+      "mode": "single",
+      "run": 16,
+      "load": 14.6,
+      "prepareMs": 3425,
+      "prepareCpuMs": 2861,
+      "queryMs": 65,
+      "totalMs": 3490,
+      "totalCpuMs": 2924,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 387
+    },
+    {
+      "variant": "cand",
+      "pair": 16,
+      "order": 2,
+      "mode": "single",
+      "run": 16,
+      "load": 14.3,
+      "prepareMs": 2981,
+      "prepareCpuMs": 861,
+      "queryMs": 79,
+      "totalMs": 3060,
+      "totalCpuMs": 923,
+      "hits": 5,
+      "answers": "4060fe77b5bd66f9",
+      "rssMB": 245
+    },
+    {
+      "note": "end single",
+      "at": "2026-12-18T17:48:22Z",
+      "load": "14.27 15.33 17.44"
+    }
+  ],
+  "earlierRounds": {
+    "round1": {
+      "base": "8822995f5",
+      "candidate": "20b02d798, the first candidate, before the scan shared the reuse check's observations",
+      "single": {
+        "pairs": 32,
+        "failedRuns": 0,
+        "loadAverage": {
+          "min": 16.1,
+          "max": 24.8
+        },
+        "metrics": {
+          "totalMs": {
+            "before": {
+              "p50": 9388,
+              "p95": 14473
+            },
+            "after": {
+              "p50": 3606.5,
+              "p95": 6970
+            },
+            "pairsLower": 32,
+            "pairedMedianDifference": -5656.5
+          },
+          "totalCpuMs": {
+            "before": {
+              "p50": 3624,
+              "p95": 4057
+            },
+            "after": {
+              "p50": 893,
+              "p95": 1083
+            },
+            "pairsLower": 32,
+            "pairedMedianDifference": -2685
+          },
+          "prepareMs": {
+            "before": {
+              "p50": 9278.5,
+              "p95": 13972
+            },
+            "after": {
+              "p50": 3366.5,
+              "p95": 6707
+            },
+            "pairsLower": 32,
+            "pairedMedianDifference": -5704.5
+          },
+          "prepareCpuMs": {
+            "before": {
+              "p50": 3567,
+              "p95": 3976
+            },
+            "after": {
+              "p50": 832.5,
+              "p95": 1020
+            },
+            "pairsLower": 32,
+            "pairedMedianDifference": -2686
+          },
+          "queryMs": {
+            "before": {
+              "p50": 78,
+              "p95": 399
+            },
+            "after": {
+              "p50": 77.5,
+              "p95": 307
+            },
+            "pairsLower": 15,
+            "pairedMedianDifference": 2.5
+          },
+          "rssMB": {
+            "before": {
+              "p50": 320,
+              "p95": 427
+            },
+            "after": {
+              "p50": 252,
+              "p95": 337
+            },
+            "pairsLower": 29,
+            "pairedMedianDifference": -81
+          }
+        },
+        "identicalAnswers": 32,
+        "answerDigests": ["4060fe77b5bd66f9"]
+      },
+      "edited": {
+        "pairs": 16,
+        "failedRuns": 0,
+        "loadAverage": {
+          "min": 17.7,
+          "max": 27.5
+        },
+        "metrics": {
+          "totalMs": {
+            "before": {
+              "p50": 7868.5,
+              "p95": 18769
+            },
+            "after": {
+              "p50": 11126.5,
+              "p95": 26864
+            },
+            "pairsLower": 2,
+            "pairedMedianDifference": 2643.5
+          },
+          "totalCpuMs": {
+            "before": {
+              "p50": 3530,
+              "p95": 4189
+            },
+            "after": {
+              "p50": 3932.5,
+              "p95": 5054
+            },
+            "pairsLower": 2,
+            "pairedMedianDifference": 414.5
+          },
+          "prepareMs": {
+            "before": {
+              "p50": 7792,
+              "p95": 18527
+            },
+            "after": {
+              "p50": 11033.5,
+              "p95": 26813
+            },
+            "pairsLower": 2,
+            "pairedMedianDifference": 2537.5
+          },
+          "prepareCpuMs": {
+            "before": {
+              "p50": 3456.5,
+              "p95": 4062
+            },
+            "after": {
+              "p50": 3870,
+              "p95": 4944
+            },
+            "pairsLower": 2,
+            "pairedMedianDifference": 409
+          },
+          "queryMs": {
+            "before": {
+              "p50": 88.5,
+              "p95": 412
+            },
+            "after": {
+              "p50": 98,
+              "p95": 395
+            },
+            "pairsLower": 8,
+            "pairedMedianDifference": -1.5
+          },
+          "rssMB": {
+            "before": {
+              "p50": 377,
+              "p95": 484
+            },
+            "after": {
+              "p50": 373.5,
+              "p95": 534
+            },
+            "pairsLower": 7,
+            "pairedMedianDifference": 4
+          }
+        },
+        "identicalAnswers": 16,
+        "answerDigests": ["4060fe77b5bd66f9"]
+      }
+    },
+    "round2": {
+      "base": "8822995f5",
+      "candidate": "735f42ac9, with the observations shared",
+      "single": {
+        "pairs": 16,
+        "failedRuns": 0,
+        "loadAverage": {
+          "min": 13.2,
+          "max": 21.6
+        },
+        "metrics": {
+          "totalMs": {
+            "before": {
+              "p50": 5673.5,
+              "p95": 10477
+            },
+            "after": {
+              "p50": 2828,
+              "p95": 5048
+            },
+            "pairsLower": 16,
+            "pairedMedianDifference": -3671
+          },
+          "totalCpuMs": {
+            "before": {
+              "p50": 3341.5,
+              "p95": 3863
+            },
+            "after": {
+              "p50": 935,
+              "p95": 1028
+            },
+            "pairsLower": 16,
+            "pairedMedianDifference": -2410
+          },
+          "prepareMs": {
+            "before": {
+              "p50": 5615.5,
+              "p95": 10361
+            },
+            "after": {
+              "p50": 2751.5,
+              "p95": 4911
+            },
+            "pairsLower": 16,
+            "pairedMedianDifference": -3779.5
+          },
+          "prepareCpuMs": {
+            "before": {
+              "p50": 3276,
+              "p95": 3802
+            },
+            "after": {
+              "p50": 863.5,
+              "p95": 960
+            },
+            "pairsLower": 16,
+            "pairedMedianDifference": -2423
+          },
+          "queryMs": {
+            "before": {
+              "p50": 62,
+              "p95": 116
+            },
+            "after": {
+              "p50": 63,
+              "p95": 308
+            },
+            "pairsLower": 7,
+            "pairedMedianDifference": 6
+          },
+          "rssMB": {
+            "before": {
+              "p50": 392,
+              "p95": 485
+            },
+            "after": {
+              "p50": 273,
+              "p95": 359
+            },
+            "pairsLower": 15,
+            "pairedMedianDifference": -96
+          }
+        },
+        "identicalAnswers": 16,
+        "answerDigests": ["4060fe77b5bd66f9"]
+      },
+      "edited": {
+        "pairs": 16,
+        "failedRuns": 0,
+        "loadAverage": {
+          "min": 12.2,
+          "max": 20.4
+        },
+        "metrics": {
+          "totalMs": {
+            "before": {
+              "p50": 5309,
+              "p95": 9903
+            },
+            "after": {
+              "p50": 5908,
+              "p95": 9044
+            },
+            "pairsLower": 5,
+            "pairedMedianDifference": 754
+          },
+          "totalCpuMs": {
+            "before": {
+              "p50": 3345,
+              "p95": 4151
+            },
+            "after": {
+              "p50": 3571,
+              "p95": 4359
+            },
+            "pairsLower": 4,
+            "pairedMedianDifference": 266
+          },
+          "prepareMs": {
+            "before": {
+              "p50": 5233.5,
+              "p95": 9844
+            },
+            "after": {
+              "p50": 5842.5,
+              "p95": 8983
+            },
+            "pairsLower": 5,
+            "pairedMedianDifference": 789.5
+          },
+          "prepareCpuMs": {
+            "before": {
+              "p50": 3271,
+              "p95": 4091
+            },
+            "after": {
+              "p50": 3495,
+              "p95": 4293
+            },
+            "pairsLower": 4,
+            "pairedMedianDifference": 267
+          },
+          "queryMs": {
+            "before": {
+              "p50": 58.5,
+              "p95": 109
+            },
+            "after": {
+              "p50": 66.5,
+              "p95": 281
+            },
+            "pairsLower": 4,
+            "pairedMedianDifference": 8.5
+          },
+          "rssMB": {
+            "before": {
+              "p50": 336,
+              "p95": 573
+            },
+            "after": {
+              "p50": 383,
+              "p95": 530
+            },
+            "pairsLower": 5,
+            "pairedMedianDifference": 39
+          }
+        },
+        "identicalAnswers": 16,
+        "answerDigests": ["4060fe77b5bd66f9"]
+      }
+    }
+  },
+  "replay": {
+    "note": "ADR-0833's remeasure: find replay of apps/cli/src/repository-health-prefetch.ts, one process prepares and answers the 40 cases twice at a limit of 8",
+    "base": "fa0406f4f, before ADR-0833",
+    "candidate": "20b02d798",
+    "pairs": 12,
+    "failedRuns": 0,
+    "loadAverage": {
+      "min": 18.6,
+      "max": 39.1
+    },
+    "metrics": {
+      "prepareAndFirstPassCpuMs": {
+        "before": {
+          "p50": 8491,
+          "p95": 13205
+        },
+        "after": {
+          "p50": 4938,
+          "p95": 6605
+        },
+        "pairsLower": 12,
+        "pairedMedianDifference": -3550
+      },
+      "firstPassCpuMs": {
+        "before": {
+          "p50": 3338,
+          "p95": 4170
+        },
+        "after": {
+          "p50": 4065.5,
+          "p95": 5473
+        },
+        "pairsLower": 0,
+        "pairedMedianDifference": 796
+      },
+      "secondPassCpuMs": {
+        "before": {
+          "p50": 3239,
+          "p95": 4038
+        },
+        "after": {
+          "p50": 3246,
+          "p95": 4130
+        },
+        "pairsLower": 5,
+        "pairedMedianDifference": 48
+      },
+      "queryP50Ms": {
+        "before": {
+          "p50": 260.5,
+          "p95": 692
+        },
+        "after": {
+          "p50": 197.5,
+          "p95": 1069
+        },
+        "pairsLower": 7,
+        "pairedMedianDifference": -13
+      },
+      "queryMaxMs": {
+        "before": {
+          "p50": 646.5,
+          "p95": 2005
+        },
+        "after": {
+          "p50": 861,
+          "p95": 4346
+        },
+        "pairsLower": 3,
+        "pairedMedianDifference": 417
+      }
+    },
+    "identicalAnswers": 12,
+    "answerDigests": ["4ea4070017197910"],
+    "runs": [
+      {
+        "variant": "cand",
+        "pair": 1,
+        "order": 1,
+        "mode": "replay",
+        "run": 1,
+        "load": 20.7,
+        "prepareMs": 3052,
+        "prepareCpuMs": 836,
+        "cases": 40,
+        "firstPassCpuMs": 4125,
+        "secondPassCpuMs": 3328,
+        "prepareAndFirstPassCpuMs": 4961,
+        "queryP50Ms": 193,
+        "queryMaxMs": 700,
+        "answers": "4ea4070017197910",
+        "secondAnswersSame": true,
+        "rssMB": 173
+      },
+      {
+        "variant": "pre0833",
+        "pair": 1,
+        "order": 2,
+        "mode": "replay",
+        "run": 1,
+        "load": 21.1,
+        "prepareMs": 16379,
+        "prepareCpuMs": 5430,
+        "cases": 40,
+        "firstPassCpuMs": 3049,
+        "secondPassCpuMs": 3248,
+        "prepareAndFirstPassCpuMs": 8479,
+        "queryP50Ms": 99,
+        "queryMaxMs": 232,
+        "answers": "4ea4070017197910",
+        "secondAnswersSame": true,
+        "rssMB": 176
+      },
+      {
+        "variant": "pre0833",
+        "pair": 2,
+        "order": 1,
+        "mode": "replay",
+        "run": 2,
+        "load": 21.3,
+        "prepareMs": 18253,
+        "prepareCpuMs": 5743,
+        "cases": 40,
+        "firstPassCpuMs": 3467,
+        "secondPassCpuMs": 3311,
+        "prepareAndFirstPassCpuMs": 9210,
+        "queryP50Ms": 262,
+        "queryMaxMs": 603,
+        "answers": "4ea4070017197910",
+        "secondAnswersSame": true,
+        "rssMB": 179
+      },
+      {
+        "variant": "cand",
+        "pair": 2,
+        "order": 2,
+        "mode": "replay",
+        "run": 2,
+        "load": 22.1,
+        "prepareMs": 3307,
+        "prepareCpuMs": 743,
+        "cases": 40,
+        "firstPassCpuMs": 4139,
+        "secondPassCpuMs": 3340,
+        "prepareAndFirstPassCpuMs": 4882,
+        "queryP50Ms": 244,
+        "queryMaxMs": 1236,
+        "answers": "4ea4070017197910",
+        "secondAnswersSame": true,
+        "rssMB": 144
+      },
+      {
+        "variant": "cand",
+        "pair": 3,
+        "order": 1,
+        "mode": "replay",
+        "run": 3,
+        "load": 21.6,
+        "prepareMs": 4008,
+        "prepareCpuMs": 878,
+        "cases": 40,
+        "firstPassCpuMs": 3956,
+        "secondPassCpuMs": 3134,
+        "prepareAndFirstPassCpuMs": 4834,
+        "queryP50Ms": 202,
+        "queryMaxMs": 868,
+        "answers": "4ea4070017197910",
+        "secondAnswersSame": true,
+        "rssMB": 200
+      },
+      {
+        "variant": "pre0833",
+        "pair": 3,
+        "order": 2,
+        "mode": "replay",
+        "run": 3,
+        "load": 22.4,
+        "prepareMs": 14181,
+        "prepareCpuMs": 5057,
+        "cases": 40,
+        "firstPassCpuMs": 3173,
+        "secondPassCpuMs": 3218,
+        "prepareAndFirstPassCpuMs": 8230,
+        "queryP50Ms": 160,
+        "queryMaxMs": 419,
+        "answers": "4ea4070017197910",
+        "secondAnswersSame": true,
+        "rssMB": 162
+      },
+      {
+        "variant": "pre0833",
+        "pair": 4,
+        "order": 1,
+        "mode": "replay",
+        "run": 4,
+        "load": 22.4,
+        "prepareMs": 18837,
+        "prepareCpuMs": 5470,
+        "cases": 40,
+        "firstPassCpuMs": 3277,
+        "secondPassCpuMs": 3057,
+        "prepareAndFirstPassCpuMs": 8747,
+        "queryP50Ms": 119,
+        "queryMaxMs": 301,
+        "answers": "4ea4070017197910",
+        "secondAnswersSame": true,
+        "rssMB": 179
+      },
+      {
+        "variant": "cand",
+        "pair": 4,
+        "order": 2,
+        "mode": "replay",
+        "run": 4,
+        "load": 21.2,
+        "prepareMs": 4776,
+        "prepareCpuMs": 850,
+        "cases": 40,
+        "firstPassCpuMs": 3969,
+        "secondPassCpuMs": 3124,
+        "prepareAndFirstPassCpuMs": 4819,
+        "queryP50Ms": 109,
+        "queryMaxMs": 606,
+        "answers": "4ea4070017197910",
+        "secondAnswersSame": true,
+        "rssMB": 189
+      },
+      {
+        "variant": "cand",
+        "pair": 5,
+        "order": 1,
+        "mode": "replay",
+        "run": 5,
+        "load": 19.5,
+        "prepareMs": 4395,
+        "prepareCpuMs": 834,
+        "cases": 40,
+        "firstPassCpuMs": 3919,
+        "secondPassCpuMs": 2873,
+        "prepareAndFirstPassCpuMs": 4753,
+        "queryP50Ms": 123,
+        "queryMaxMs": 842,
+        "answers": "4ea4070017197910",
+        "secondAnswersSame": true,
+        "rssMB": 150
+      },
+      {
+        "variant": "pre0833",
+        "pair": 5,
+        "order": 2,
+        "mode": "replay",
+        "run": 5,
+        "load": 18.6,
+        "prepareMs": 9050,
+        "prepareCpuMs": 4218,
+        "cases": 40,
+        "firstPassCpuMs": 3691,
+        "secondPassCpuMs": 3224,
+        "prepareAndFirstPassCpuMs": 7909,
+        "queryP50Ms": 343,
+        "queryMaxMs": 1731,
+        "answers": "4ea4070017197910",
+        "secondAnswersSame": true,
+        "rssMB": 187
+      },
+      {
+        "variant": "pre0833",
+        "pair": 6,
+        "order": 1,
+        "mode": "replay",
+        "run": 6,
+        "load": 23.4,
+        "prepareMs": 10158,
+        "prepareCpuMs": 4637,
+        "cases": 40,
+        "firstPassCpuMs": 3046,
+        "secondPassCpuMs": 3230,
+        "prepareAndFirstPassCpuMs": 7683,
+        "queryP50Ms": 87,
+        "queryMaxMs": 245,
+        "answers": "4ea4070017197910",
+        "secondAnswersSame": true,
+        "rssMB": 195
+      },
+      {
+        "variant": "cand",
+        "pair": 6,
+        "order": 2,
+        "mode": "replay",
+        "run": 6,
+        "load": 20.4,
+        "prepareMs": 4158,
+        "prepareCpuMs": 909,
+        "cases": 40,
+        "firstPassCpuMs": 4006,
+        "secondPassCpuMs": 3313,
+        "prepareAndFirstPassCpuMs": 4915,
+        "queryP50Ms": 146,
+        "queryMaxMs": 375,
+        "answers": "4ea4070017197910",
+        "secondAnswersSame": true,
+        "rssMB": 162
+      },
+      {
+        "variant": "cand",
+        "pair": 7,
+        "order": 1,
+        "mode": "replay",
+        "run": 7,
+        "load": 18.6,
+        "prepareMs": 8297,
+        "prepareCpuMs": 924,
+        "cases": 40,
+        "firstPassCpuMs": 4168,
+        "secondPassCpuMs": 3324,
+        "prepareAndFirstPassCpuMs": 5092,
+        "queryP50Ms": 122,
+        "queryMaxMs": 736,
+        "answers": "4ea4070017197910",
+        "secondAnswersSame": true,
+        "rssMB": 193
+      },
+      {
+        "variant": "pre0833",
+        "pair": 7,
+        "order": 2,
+        "mode": "replay",
+        "run": 7,
+        "load": 19.8,
+        "prepareMs": 30314,
+        "prepareCpuMs": 6418,
+        "cases": 40,
+        "firstPassCpuMs": 3540,
+        "secondPassCpuMs": 3511,
+        "prepareAndFirstPassCpuMs": 9958,
+        "queryP50Ms": 431,
+        "queryMaxMs": 941,
+        "answers": "4ea4070017197910",
+        "secondAnswersSame": true,
+        "rssMB": 157
+      },
+      {
+        "variant": "pre0833",
+        "pair": 8,
+        "order": 1,
+        "mode": "replay",
+        "run": 8,
+        "load": 24.8,
+        "prepareMs": 18669,
+        "prepareCpuMs": 5183,
+        "cases": 40,
+        "firstPassCpuMs": 3320,
+        "secondPassCpuMs": 3139,
+        "prepareAndFirstPassCpuMs": 8503,
+        "queryP50Ms": 341,
+        "queryMaxMs": 996,
+        "answers": "4ea4070017197910",
+        "secondAnswersSame": true,
+        "rssMB": 164
+      },
+      {
+        "variant": "cand",
+        "pair": 8,
+        "order": 2,
+        "mode": "replay",
+        "run": 8,
+        "load": 23.5,
+        "prepareMs": 6232,
+        "prepareCpuMs": 888,
+        "cases": 40,
+        "firstPassCpuMs": 4129,
+        "secondPassCpuMs": 3093,
+        "prepareAndFirstPassCpuMs": 5017,
+        "queryP50Ms": 325,
+        "queryMaxMs": 1589,
+        "answers": "4ea4070017197910",
+        "secondAnswersSame": true,
+        "rssMB": 179
+      },
+      {
+        "variant": "cand",
+        "pair": 9,
+        "order": 1,
+        "mode": "replay",
+        "run": 9,
+        "load": 24.7,
+        "prepareMs": 3505,
+        "prepareCpuMs": 761,
+        "cases": 40,
+        "firstPassCpuMs": 3955,
+        "secondPassCpuMs": 3179,
+        "prepareAndFirstPassCpuMs": 4716,
+        "queryP50Ms": 218,
+        "queryMaxMs": 964,
+        "answers": "4ea4070017197910",
+        "secondAnswersSame": true,
+        "rssMB": 171
+      },
+      {
+        "variant": "pre0833",
+        "pair": 9,
+        "order": 2,
+        "mode": "replay",
+        "run": 9,
+        "load": 23,
+        "prepareMs": 15135,
+        "prepareCpuMs": 5163,
+        "cases": 40,
+        "firstPassCpuMs": 3135,
+        "secondPassCpuMs": 2941,
+        "prepareAndFirstPassCpuMs": 8298,
+        "queryP50Ms": 259,
+        "queryMaxMs": 579,
+        "answers": "4ea4070017197910",
+        "secondAnswersSame": true,
+        "rssMB": 179
+      },
+      {
+        "variant": "pre0833",
+        "pair": 10,
+        "order": 1,
+        "mode": "replay",
+        "run": 10,
+        "load": 22.7,
+        "prepareMs": 13167,
+        "prepareCpuMs": 4868,
+        "cases": 40,
+        "firstPassCpuMs": 3356,
+        "secondPassCpuMs": 3494,
+        "prepareAndFirstPassCpuMs": 8224,
+        "queryP50Ms": 245,
+        "queryMaxMs": 690,
+        "answers": "4ea4070017197910",
+        "secondAnswersSame": true,
+        "rssMB": 134
+      },
+      {
+        "variant": "cand",
+        "pair": 10,
+        "order": 2,
+        "mode": "replay",
+        "run": 10,
+        "load": 25.7,
+        "prepareMs": 16529,
+        "prepareCpuMs": 1011,
+        "cases": 40,
+        "firstPassCpuMs": 5123,
+        "secondPassCpuMs": 3884,
+        "prepareAndFirstPassCpuMs": 6134,
+        "queryP50Ms": 1069,
+        "queryMaxMs": 3951,
+        "answers": "4ea4070017197910",
+        "secondAnswersSame": true,
+        "rssMB": 151
+      },
+      {
+        "variant": "cand",
+        "pair": 11,
+        "order": 1,
+        "mode": "replay",
+        "run": 11,
+        "load": 38.6,
+        "prepareMs": 17034,
+        "prepareCpuMs": 1132,
+        "cases": 40,
+        "firstPassCpuMs": 5473,
+        "secondPassCpuMs": 4130,
+        "prepareAndFirstPassCpuMs": 6605,
+        "queryP50Ms": 841,
+        "queryMaxMs": 4346,
+        "answers": "4ea4070017197910",
+        "secondAnswersSame": true,
+        "rssMB": 116
+      },
+      {
+        "variant": "pre0833",
+        "pair": 11,
+        "order": 2,
+        "mode": "replay",
+        "run": 11,
+        "load": 35.8,
+        "prepareMs": 75750,
+        "prepareCpuMs": 9035,
+        "cases": 40,
+        "firstPassCpuMs": 4170,
+        "secondPassCpuMs": 3644,
+        "prepareAndFirstPassCpuMs": 13205,
+        "queryP50Ms": 589,
+        "queryMaxMs": 2005,
+        "answers": "4ea4070017197910",
+        "secondAnswersSame": true,
+        "rssMB": 116
+      },
+      {
+        "variant": "pre0833",
+        "pair": 12,
+        "order": 1,
+        "mode": "replay",
+        "run": 12,
+        "load": 33.9,
+        "prepareMs": 74999,
+        "prepareCpuMs": 7850,
+        "cases": 40,
+        "firstPassCpuMs": 3945,
+        "secondPassCpuMs": 4038,
+        "prepareAndFirstPassCpuMs": 11795,
+        "queryP50Ms": 692,
+        "queryMaxMs": 1345,
+        "answers": "4ea4070017197910",
+        "secondAnswersSame": true,
+        "rssMB": 108
+      },
+      {
+        "variant": "cand",
+        "pair": 12,
+        "order": 2,
+        "mode": "replay",
+        "run": 12,
+        "load": 39.1,
+        "prepareMs": 27412,
+        "prepareCpuMs": 1147,
+        "cases": 40,
+        "firstPassCpuMs": 3975,
+        "secondPassCpuMs": 3130,
+        "prepareAndFirstPassCpuMs": 5122,
+        "queryP50Ms": 161,
+        "queryMaxMs": 854,
+        "answers": "4ea4070017197910",
+        "secondAnswersSame": true,
+        "rssMB": 226
+      },
+      {
+        "variant": "main",
+        "pair": 0,
+        "order": 1,
+        "mode": "replay",
+        "run": 0,
+        "load": 34.6,
+        "prepareMs": 16896,
+        "prepareCpuMs": 3844,
+        "cases": 40,
+        "firstPassCpuMs": 3849,
+        "secondPassCpuMs": 3231,
+        "prepareAndFirstPassCpuMs": 7693,
+        "queryP50Ms": 252,
+        "queryMaxMs": 816,
+        "answers": "4ea4070017197910",
+        "secondAnswersSame": true,
+        "rssMB": 165
+      }
+    ]
+  },
+  "attribution": {
+    "build": "b3c296f60",
+    "note": "parts timed apart in separate processes; reused: nothing changed since the previous query; edited: one line appended, then 3 s waited so the edit is past the racy window",
+    "reused": {
+      "runs": 8,
+      "median": {
+        "load": 14.6,
+        "moduleMs": 293.5,
+        "sinceProcessStartMs": 307.5,
+        "witnessReadMs": 9,
+        "witnessReadCpuMs": 16.5,
+        "readsCheckMs": 15.5,
+        "readsCheckCpuMs": 47.5,
+        "scanCheckMs": 693,
+        "scanCheckCpuMs": 234.5,
+        "scanListingsMs": 10.5,
+        "scanListingsCpuMs": 41,
+        "scanStatsMs": 28,
+        "scanStatsCpuMs": 100.5,
+        "corpusReadMs": 27.5,
+        "corpusReadCpuMs": 31,
+        "rankerReadMs": 105.5,
+        "rankerReadCpuMs": 141.5,
+        "rankerPrepareMs": 98,
+        "rankerPrepareCpuMs": 137,
+        "rankerWriteMs": 0,
+        "rankerWriteCpuMs": 0
+      },
+      "each": [
+        {
+          "load": 15,
+          "moduleMs": 371,
+          "sinceProcessStartMs": 388,
+          "witnessReadMs": 6,
+          "witnessReadCpuMs": 14,
+          "readsCheckMs": 12,
+          "readsCheckCpuMs": 43,
+          "readsHold": true,
+          "scanCheckMs": 730,
+          "scanCheckCpuMs": 264,
+          "scanHolds": true,
+          "scanListingsMs": 10,
+          "scanListingsCpuMs": 40,
+          "scanStatsMs": 25,
+          "scanStatsCpuMs": 92,
+          "corpusReadMs": 23,
+          "corpusReadCpuMs": 28,
+          "rankerReadMs": 101,
+          "rankerReadCpuMs": 143,
+          "rankerPrepareMs": 110,
+          "rankerPrepareCpuMs": 142,
+          "rankerWriteMs": 0,
+          "rankerWriteCpuMs": 0
+        },
+        {
+          "load": 14.6,
+          "moduleMs": 267,
+          "sinceProcessStartMs": 282,
+          "witnessReadMs": 8,
+          "witnessReadCpuMs": 17,
+          "readsCheckMs": 17,
+          "readsCheckCpuMs": 50,
+          "readsHold": true,
+          "scanCheckMs": 648,
+          "scanCheckCpuMs": 223,
+          "scanHolds": true,
+          "scanListingsMs": 11,
+          "scanListingsCpuMs": 42,
+          "scanStatsMs": 29,
+          "scanStatsCpuMs": 105,
+          "corpusReadMs": 29,
+          "corpusReadCpuMs": 32,
+          "rankerReadMs": 94,
+          "rankerReadCpuMs": 134,
+          "rankerPrepareMs": 91,
+          "rankerPrepareCpuMs": 128,
+          "rankerWriteMs": 0,
+          "rankerWriteCpuMs": 0
+        },
+        {
+          "load": 14.6,
+          "moduleMs": 245,
+          "sinceProcessStartMs": 257,
+          "witnessReadMs": 7,
+          "witnessReadCpuMs": 11,
+          "readsCheckMs": 11,
+          "readsCheckCpuMs": 45,
+          "readsHold": true,
+          "scanCheckMs": 590,
+          "scanCheckCpuMs": 215,
+          "scanHolds": true,
+          "scanListingsMs": 9,
+          "scanListingsCpuMs": 39,
+          "scanStatsMs": 23,
+          "scanStatsCpuMs": 96,
+          "corpusReadMs": 22,
+          "corpusReadCpuMs": 26,
+          "rankerReadMs": 92,
+          "rankerReadCpuMs": 135,
+          "rankerPrepareMs": 86,
+          "rankerPrepareCpuMs": 120,
+          "rankerWriteMs": 0,
+          "rankerWriteCpuMs": 0
+        },
+        {
+          "load": 14.6,
+          "moduleMs": 259,
+          "sinceProcessStartMs": 271,
+          "witnessReadMs": 7,
+          "witnessReadCpuMs": 15,
+          "readsCheckMs": 14,
+          "readsCheckCpuMs": 51,
+          "readsHold": true,
+          "scanCheckMs": 656,
+          "scanCheckCpuMs": 194,
+          "scanHolds": true,
+          "scanListingsMs": 12,
+          "scanListingsCpuMs": 48,
+          "scanStatsMs": 28,
+          "scanStatsCpuMs": 89,
+          "corpusReadMs": 26,
+          "corpusReadCpuMs": 30,
+          "rankerReadMs": 111,
+          "rankerReadCpuMs": 140,
+          "rankerPrepareMs": 97,
+          "rankerPrepareCpuMs": 137,
+          "rankerWriteMs": 0,
+          "rankerWriteCpuMs": 0
+        },
+        {
+          "load": 14.6,
+          "moduleMs": 358,
+          "sinceProcessStartMs": 371,
+          "witnessReadMs": 21,
+          "witnessReadCpuMs": 27,
+          "readsCheckMs": 19,
+          "readsCheckCpuMs": 43,
+          "readsHold": true,
+          "scanCheckMs": 1226,
+          "scanCheckCpuMs": 274,
+          "scanHolds": true,
+          "scanListingsMs": 11,
+          "scanListingsCpuMs": 39,
+          "scanStatsMs": 41,
+          "scanStatsCpuMs": 108,
+          "corpusReadMs": 54,
+          "corpusReadCpuMs": 45,
+          "rankerReadMs": 186,
+          "rankerReadCpuMs": 187,
+          "rankerPrepareMs": 236,
+          "rankerPrepareCpuMs": 188,
+          "rankerWriteMs": 0,
+          "rankerWriteCpuMs": 0
+        },
+        {
+          "load": 14.5,
+          "moduleMs": 393,
+          "sinceProcessStartMs": 415,
+          "witnessReadMs": 11,
+          "witnessReadCpuMs": 16,
+          "readsCheckMs": 17,
+          "readsCheckCpuMs": 52,
+          "readsHold": true,
+          "scanCheckMs": 857,
+          "scanCheckCpuMs": 247,
+          "scanHolds": true,
+          "scanListingsMs": 10,
+          "scanListingsCpuMs": 41,
+          "scanStatsMs": 40,
+          "scanStatsCpuMs": 116,
+          "corpusReadMs": 35,
+          "corpusReadCpuMs": 36,
+          "rankerReadMs": 131,
+          "rankerReadCpuMs": 171,
+          "rankerPrepareMs": 121,
+          "rankerPrepareCpuMs": 152,
+          "rankerWriteMs": 0,
+          "rankerWriteCpuMs": 0
+        },
+        {
+          "load": 14.5,
+          "moduleMs": 320,
+          "sinceProcessStartMs": 333,
+          "witnessReadMs": 10,
+          "witnessReadCpuMs": 18,
+          "readsCheckMs": 19,
+          "readsCheckCpuMs": 43,
+          "readsHold": true,
+          "scanCheckMs": 811,
+          "scanCheckCpuMs": 246,
+          "scanHolds": true,
+          "scanListingsMs": 11,
+          "scanListingsCpuMs": 41,
+          "scanStatsMs": 28,
+          "scanStatsCpuMs": 108,
+          "corpusReadMs": 29,
+          "corpusReadCpuMs": 33,
+          "rankerReadMs": 110,
+          "rankerReadCpuMs": 152,
+          "rankerPrepareMs": 99,
+          "rankerPrepareCpuMs": 137,
+          "rankerWriteMs": 0,
+          "rankerWriteCpuMs": 0
+        },
+        {
+          "load": 14.5,
+          "moduleMs": 245,
+          "sinceProcessStartMs": 262,
+          "witnessReadMs": 11,
+          "witnessReadCpuMs": 22,
+          "readsCheckMs": 14,
+          "readsCheckCpuMs": 53,
+          "readsHold": true,
+          "scanCheckMs": 629,
+          "scanCheckCpuMs": 214,
+          "scanHolds": true,
+          "scanListingsMs": 9,
+          "scanListingsCpuMs": 42,
+          "scanStatsMs": 23,
+          "scanStatsCpuMs": 95,
+          "corpusReadMs": 21,
+          "corpusReadCpuMs": 26,
+          "rankerReadMs": 92,
+          "rankerReadCpuMs": 134,
+          "rankerPrepareMs": 94,
+          "rankerPrepareCpuMs": 136,
+          "rankerWriteMs": 0,
+          "rankerWriteCpuMs": 0
+        }
+      ]
+    },
+    "edited": {
+      "runs": 8,
+      "median": {
+        "load": 18.9,
+        "witnessReadMs": 12.5,
+        "witnessReadCpuMs": 9,
+        "checkMs": 1949,
+        "checkCpuMs": 345,
+        "recorderStoredMs": 31.5,
+        "recorderStoredCpuMs": 64.5,
+        "prepareMs": 1996.5,
+        "prepareCpuMs": 2009,
+        "rankerReadMs": 247.5,
+        "rankerReadCpuMs": 170.5,
+        "rankerPrepareMs": 153,
+        "rankerPrepareCpuMs": 192,
+        "cacheWriteMs": 318,
+        "cacheWriteCpuMs": 170.5,
+        "projectionsMs": 20.5,
+        "projectionsCpuMs": 19.5,
+        "corpusReadMs": 74.5,
+        "corpusReadCpuMs": 45.5,
+        "corpusWriteMs": 60,
+        "corpusWriteCpuMs": 27,
+        "witnessWriteMs": 17.5,
+        "witnessWriteCpuMs": 9
+      },
+      "each": [
+        {
+          "run": 1,
+          "load": 15.1,
+          "witnessReadMs": 11,
+          "witnessReadCpuMs": 10,
+          "keyMatches": true,
+          "checkMs": 1714,
+          "checkCpuMs": 389,
+          "reused": false,
+          "recorderStoredMs": 32,
+          "recorderStoredCpuMs": 63,
+          "prepareMs": 1706,
+          "prepareCpuMs": 1955,
+          "rankerReadMs": 123,
+          "rankerReadCpuMs": 119,
+          "rankerPrepareMs": 130,
+          "rankerPrepareCpuMs": 283,
+          "cacheWriteMs": 130,
+          "cacheWriteCpuMs": 71,
+          "projectionsMs": 13,
+          "projectionsCpuMs": 13,
+          "recorded": true,
+          "corpusReadMs": 38,
+          "corpusReadCpuMs": 30,
+          "corpusWriteMs": 34,
+          "corpusWriteCpuMs": 18,
+          "witnessWriteMs": 12,
+          "witnessWriteCpuMs": 7
+        },
+        {
+          "run": 2,
+          "load": 14.7,
+          "witnessReadMs": 7,
+          "witnessReadCpuMs": 7,
+          "keyMatches": true,
+          "checkMs": 1559,
+          "checkCpuMs": 316,
+          "reused": false,
+          "recorderStoredMs": 21,
+          "recorderStoredCpuMs": 66,
+          "prepareMs": 1367,
+          "prepareCpuMs": 1962,
+          "rankerReadMs": 104,
+          "rankerReadCpuMs": 104,
+          "rankerPrepareMs": 106,
+          "rankerPrepareCpuMs": 140,
+          "cacheWriteMs": 102,
+          "cacheWriteCpuMs": 68,
+          "projectionsMs": 14,
+          "projectionsCpuMs": 15,
+          "recorded": true,
+          "corpusReadMs": 36,
+          "corpusReadCpuMs": 27,
+          "corpusWriteMs": 28,
+          "corpusWriteCpuMs": 15,
+          "witnessWriteMs": 11,
+          "witnessWriteCpuMs": 7
+        },
+        {
+          "run": 3,
+          "load": 13.6,
+          "witnessReadMs": 9,
+          "witnessReadCpuMs": 9,
+          "keyMatches": true,
+          "checkMs": 1862,
+          "checkCpuMs": 320,
+          "reused": false,
+          "recorderStoredMs": 101,
+          "recorderStoredCpuMs": 72,
+          "prepareMs": 7252,
+          "prepareCpuMs": 2674,
+          "rankerReadMs": 2956,
+          "rankerReadCpuMs": 340,
+          "rankerPrepareMs": 2150,
+          "rankerPrepareCpuMs": 358,
+          "cacheWriteMs": 2520,
+          "cacheWriteCpuMs": 213,
+          "projectionsMs": 150,
+          "projectionsCpuMs": 56,
+          "recorded": true,
+          "corpusReadMs": 636,
+          "corpusReadCpuMs": 79,
+          "corpusWriteMs": 186,
+          "corpusWriteCpuMs": 33,
+          "witnessWriteMs": 122,
+          "witnessWriteCpuMs": 15
+        },
+        {
+          "run": 4,
+          "load": 19.4,
+          "witnessReadMs": 29,
+          "witnessReadCpuMs": 9,
+          "keyMatches": true,
+          "checkMs": 2689,
+          "checkCpuMs": 312,
+          "reused": false,
+          "recorderStoredMs": 30,
+          "recorderStoredCpuMs": 44,
+          "prepareMs": 9663,
+          "prepareCpuMs": 2823,
+          "rankerReadMs": 418,
+          "rankerReadCpuMs": 212,
+          "rankerPrepareMs": 185,
+          "rankerPrepareCpuMs": 200,
+          "cacheWriteMs": 482,
+          "cacheWriteCpuMs": 143,
+          "projectionsMs": 27,
+          "projectionsCpuMs": 24,
+          "recorded": true,
+          "corpusReadMs": 188,
+          "corpusReadCpuMs": 57,
+          "corpusWriteMs": 248,
+          "corpusWriteCpuMs": 38,
+          "witnessWriteMs": 116,
+          "witnessWriteCpuMs": 20
+        },
+        {
+          "run": 5,
+          "load": 21.5,
+          "witnessReadMs": 35,
+          "witnessReadCpuMs": 11,
+          "keyMatches": true,
+          "checkMs": 4097,
+          "checkCpuMs": 384,
+          "reused": false,
+          "recorderStoredMs": 46,
+          "recorderStoredCpuMs": 57,
+          "prepareMs": 3806,
+          "prepareCpuMs": 2792,
+          "rankerReadMs": 744,
+          "rankerReadCpuMs": 271,
+          "rankerPrepareMs": 319,
+          "rankerPrepareCpuMs": 238,
+          "cacheWriteMs": 455,
+          "cacheWriteCpuMs": 139,
+          "projectionsMs": 23,
+          "projectionsCpuMs": 21,
+          "recorded": true,
+          "corpusReadMs": 121,
+          "corpusReadCpuMs": 50,
+          "corpusWriteMs": 59,
+          "corpusWriteCpuMs": 27,
+          "witnessWriteMs": 14,
+          "witnessWriteCpuMs": 9
+        },
+        {
+          "run": 6,
+          "load": 21.3,
+          "witnessReadMs": 14,
+          "witnessReadCpuMs": 8,
+          "keyMatches": true,
+          "checkMs": 2692,
+          "checkCpuMs": 370,
+          "reused": false,
+          "recorderStoredMs": 26,
+          "recorderStoredCpuMs": 77,
+          "prepareMs": 1492,
+          "prepareCpuMs": 1904,
+          "rankerReadMs": 234,
+          "rankerReadCpuMs": 166,
+          "rankerPrepareMs": 176,
+          "rankerPrepareCpuMs": 184,
+          "cacheWriteMs": 559,
+          "cacheWriteCpuMs": 331,
+          "projectionsMs": 42,
+          "projectionsCpuMs": 34,
+          "recorded": true,
+          "corpusReadMs": 85,
+          "corpusReadCpuMs": 61,
+          "corpusWriteMs": 67,
+          "corpusWriteCpuMs": 31,
+          "witnessWriteMs": 31,
+          "witnessWriteCpuMs": 13
+        },
+        {
+          "run": 7,
+          "load": 19.2,
+          "witnessReadMs": 16,
+          "witnessReadCpuMs": 12,
+          "keyMatches": true,
+          "checkMs": 2036,
+          "checkCpuMs": 385,
+          "reused": false,
+          "recorderStoredMs": 31,
+          "recorderStoredCpuMs": 69,
+          "prepareMs": 1203,
+          "prepareCpuMs": 1692,
+          "rankerReadMs": 133,
+          "rankerReadCpuMs": 130,
+          "rankerPrepareMs": 90,
+          "rankerPrepareCpuMs": 123,
+          "cacheWriteMs": 148,
+          "cacheWriteCpuMs": 198,
+          "projectionsMs": 13,
+          "projectionsCpuMs": 15,
+          "recorded": true,
+          "corpusReadMs": 64,
+          "corpusReadCpuMs": 41,
+          "corpusWriteMs": 40,
+          "corpusWriteCpuMs": 19,
+          "witnessWriteMs": 10,
+          "witnessWriteCpuMs": 5
+        },
+        {
+          "run": 8,
+          "load": 18.6,
+          "witnessReadMs": 6,
+          "witnessReadCpuMs": 6,
+          "keyMatches": true,
+          "checkMs": 1559,
+          "checkCpuMs": 302,
+          "reused": false,
+          "recorderStoredMs": 72,
+          "recorderStoredCpuMs": 43,
+          "prepareMs": 2287,
+          "prepareCpuMs": 2056,
+          "rankerReadMs": 261,
+          "rankerReadCpuMs": 175,
+          "rankerPrepareMs": 120,
+          "rankerPrepareCpuMs": 150,
+          "cacheWriteMs": 181,
+          "cacheWriteCpuMs": 213,
+          "projectionsMs": 18,
+          "projectionsCpuMs": 18,
+          "recorded": true,
+          "corpusReadMs": 57,
+          "corpusReadCpuMs": 37,
+          "corpusWriteMs": 61,
+          "corpusWriteCpuMs": 27,
+          "witnessWriteMs": 21,
+          "witnessWriteCpuMs": 9
+        }
+      ]
+    }
+  }
+}

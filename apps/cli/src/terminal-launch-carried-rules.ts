@@ -3,11 +3,13 @@
 // delivery records them as `loaded` at the launch, never `injected`, and sends none of them again.
 // A rule that changed since is not counted, so it goes in full at its new hash. A rule retired or
 // superseded since the launch is told once, with its successor, and named in one line by each
-// later answer until the next launch.
+// later answer until the next launch. Another launch of the session replaces the system prompt, so
+// what only the earlier one carried is no longer held: it goes again where it applies, and the
+// delivery that notes the new launch names it as no longer applying (ADR-0949).
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   knowledgeRuleBlock,
-  knowledgeRuleRepositoryWide,
+  knowledgeRuleInForce,
   type KnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
 import {
@@ -17,6 +19,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import {
+  launchIdOf,
   readSessionPromptEvidence,
   recordRetiredRulesTold,
   type SessionPromptEvidence,
@@ -44,7 +47,8 @@ interface LaunchInput {
   record: (delivery: TerminalDeliveryRecord) => Promise<TerminalKnowledgeSession>;
 }
 
-const nothing = (session: TerminalKnowledgeSession): LaunchCarriedRules => ({
+/** A delivery the launch's evidence changes nothing of. */
+export const launchCarriedNothing = (session: TerminalKnowledgeSession): LaunchCarriedRules => ({
   session,
   notice: null,
   told: async () => undefined,
@@ -65,41 +69,74 @@ export function noLongerApplies(
   return !rules.emptyHost && !rules.unreadable.includes(ruleId);
 }
 
-/** Applies the launch's evidence to a delivery; without matching evidence it changes nothing. */
+/**
+ * The state once the hook's environment names another launch than the one whose rules it counts, or
+ * none, as in a session a terminal reopened: those rules are not held, and `left` names them. A
+ * rule a hook answer gave in this context stays held.
+ */
+function withoutEarlierLaunch(
+  session: TerminalKnowledgeSession,
+  launchId: string | null,
+): { session: TerminalKnowledgeSession; left: string[] } {
+  const { launchRules, ...rest } = session;
+  if (launchRules === undefined || launchRules.launchId === launchId) return { session, left: [] };
+  const delivered = Object.fromEntries(
+    Object.entries(session.delivered).filter(([id, hash]) => launchRules.rules[id] !== hash),
+  );
+  return { session: { ...rest, delivered }, left: Object.keys(launchRules.rules) };
+}
+
+/** Counts `marked` as delivered by the launch, and records them with what it no longer carries. */
+async function recordLaunchRules(
+  input: LaunchInput,
+  from: ReturnType<typeof withoutEarlierLaunch>,
+  launchId: string | null,
+  marked: readonly { ruleId: string; contentHash: string }[],
+): Promise<TerminalKnowledgeSession> {
+  const ids = marked.map((rule) => rule.ruleId);
+  const dropped = from.left.filter((ruleId) => !ids.includes(ruleId));
+  if (ids.length + dropped.length === 0) return from.session;
+  const hashes = Object.fromEntries(marked.map((rule) => [rule.ruleId, rule.contentHash]));
+  const held = { ...from.session.launchRules?.rules, ...hashes };
+  const blocks = input.rules.rules.filter((rule) => ids.includes(rule.ruleId));
+  return input.record({
+    session: {
+      ...from.session,
+      delivered: { ...from.session.delivered, ...hashes },
+      ...(launchId === null ? {} : { launchRules: { launchId, rules: held } }),
+    },
+    trigger: "launch",
+    decision: "context",
+    selectedRuleIds: [...ids, ...dropped],
+    loadedRuleIds: ids,
+    omittedRules: dropped.map((itemId) => ({ itemId, reason: "not_applicable" as const })),
+    ruleForms: ids.map((ruleId) => ({ ruleId, form: "full" as const })),
+    outputCharacters: blocks.reduce((sum, rule) => sum + knowledgeRuleBlock(rule).length, 0),
+    observe: false,
+  });
+}
+
+/**
+ * Applies the launch's evidence to a delivery. Without matching evidence it only stops counting
+ * what an earlier launch carried.
+ */
 export async function applyLaunchCarriedRules(input: LaunchInput): Promise<LaunchCarriedRules> {
+  const launchId = launchIdOf(input.environment);
+  const from = withoutEarlierLaunch(input.session, launchId);
   const evidence = await readSessionPromptEvidence(input).catch(() => null);
-  if (evidence === null) return nothing(input.session);
+  if (evidence === null)
+    return launchCarriedNothing(await recordLaunchRules(input, from, launchId, []));
   const current = new Map(input.rules.rules.map((rule) => [rule.ruleId, rule]));
   const carried = evidence.rules.filter((rule) => {
     const now = current.get(rule.ruleId);
     return (
-      now !== undefined && knowledgeRuleRepositoryWide(now) && now.contentHash === rule.contentHash
+      now !== undefined && knowledgeRuleInForce(now.state) && now.contentHash === rule.contentHash
     );
   });
-  const marked = carried.filter(
-    (rule) => input.session.delivered[rule.ruleId] !== rule.contentHash,
-  );
-  let session = input.session;
-  if (marked.length > 0) {
-    const delivered = { ...session.delivered };
-    for (const rule of marked) delivered[rule.ruleId] = rule.contentHash;
-    const ids = marked.map((rule) => rule.ruleId);
-    session = await input.record({
-      session: { ...session, delivered },
-      trigger: "launch",
-      decision: "context",
-      selectedRuleIds: ids,
-      loadedRuleIds: ids,
-      omittedRules: [],
-      outputCharacters: marked.reduce(
-        (sum, rule) => sum + knowledgeRuleBlock(current.get(rule.ruleId)!).length,
-        0,
-      ),
-      observe: false,
-    });
-  }
+  const marked = carried.filter((rule) => from.session.delivered[rule.ruleId] !== rule.contentHash);
+  const session = await recordLaunchRules(input, from, launchId, marked);
   const retired = evidence.rules.filter((rule) => noLongerApplies(input.rules, rule.ruleId));
-  if (retired.length === 0) return { ...nothing(session) };
+  if (retired.length === 0) return launchCarriedNothing(session);
   const untold = retired.filter((rule) => !evidence.told.includes(rule.ruleId));
   const successors = await successorsOf(input.storage, untold, current);
   return {

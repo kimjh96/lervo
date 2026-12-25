@@ -1,8 +1,10 @@
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { applyInitPlan, createInitPlan } from "@lervo/project";
+import { captureRepositorySnapshot } from "@lervo/orchestrator";
 import { openProjectStorage } from "@lervo/project-storage";
 import {
   applyKnowledgeMigrationPlan,
@@ -18,6 +20,8 @@ import {
   terminalEventDraft,
   unmanagedTerminalCoordinates,
 } from "../src/terminal-event-coordinates.js";
+import { rememberLifecycleRepositorySnapshot } from "../src/terminal-lifecycle-snapshot.js";
+import { writePreparedRepositorySnapshot } from "../src/terminal-prepared-snapshot.js";
 import { openTerminalTurn, singleOpenTerminalTurn } from "../src/terminal-open-turns.js";
 import { recordObservedTerminalTurn } from "../src/terminal-stop-observation.js";
 import type { TerminalLifecycleInspection } from "../src/terminal-hook-contract.js";
@@ -353,4 +357,65 @@ it("counts a quoted compact pointer with zero loaded documents and labels the re
   } finally {
     await storage.close();
   }
+});
+
+it("Stop in the main checkout counts the turn's edit, not the files a branch switch changed", async () => {
+  const root = await fixture();
+  const git = (...args: string[]) =>
+    execFileSync(
+      "git",
+      ["-C", root, "-c", "user.name=T", "-c", "user.email=t@lervo.invalid", ...args],
+      { encoding: "utf8" },
+    );
+  await mkdir(resolve(root, "src"));
+  await writeFile(resolve(root, "src/other.ts"), "export const other = 1;\n");
+  git("init", "-q", "-b", "main");
+  git("add", ".");
+  git("commit", "-q", "-m", "base");
+  git("checkout", "-q", "-b", "other");
+  await writeFile(resolve(root, "src/other.ts"), "export const other = 2;\n");
+  git("commit", "-q", "-am", "work from before the turn");
+  git("checkout", "-q", "main");
+  // The reflog keeps whole seconds, so the turn starts in a later one than its setup.
+  await new Promise((done) => setTimeout(done, 1100));
+  const { coordinates } = await prepare(root, "switching-session");
+  const before = await captureRepositorySnapshot(root);
+  await writePreparedRepositorySnapshot(root, {
+    schemaVersion: 1,
+    observationId: "tobs_turnknowledge01",
+    ...before,
+  });
+  git("checkout", "-q", "other");
+  await writeFile(resolve(root, "src/own.ts"), "export const own = 1;\n");
+  const after = await captureRepositorySnapshot(root);
+  const lifecycle = {
+    status: "current",
+    workspace: null,
+    repositoryChange: {
+      beforeRevision: before.revision,
+      afterRevision: after.revision,
+      changed: true,
+    },
+  } as TerminalLifecycleInspection;
+  rememberLifecycleRepositorySnapshot(lifecycle, root, after);
+  const observation = await recordObservedTerminalTurn({
+    root,
+    provider: "claude",
+    coordinates,
+    hookInput: {
+      event: "Stop",
+      providerSessionId: "switching-session",
+      providerTurnId: null,
+      stopHookActive: false,
+      lastAssistantMessage: "Done.",
+    },
+    lifecycle,
+    workspaceCheckpointEventId: null,
+    occurredAt: new Date().toISOString(),
+    environment: {},
+  });
+  expect(observation.changes).toEqual({
+    told: [{ checkout: root, paths: ["src/own.ts"] }],
+    untold: [],
+  });
 });

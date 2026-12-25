@@ -1,6 +1,6 @@
 import { type WorkAgent, type WorkLedger, type WorkParty, type WorkRecord } from "./work-record.js";
 import { refuseWork, type WorkMove } from "./work-record-draft.js";
-import { partyGone } from "./work-record-links.js";
+import { partyGone, reviewsOf } from "./work-record-links.js";
 import { openReviews } from "./work-record-shown.js";
 
 /**
@@ -41,8 +41,7 @@ const NOTHING_LANDED: WorkLanded = new Map();
 /** Each reviewer's last word on the record. */
 function words(ledger: WorkLedger, record: WorkRecord): Word[] {
   const latest = new Map<string, Word>();
-  for (const review of ledger.records.values()) {
-    if (review.reviews !== record.itemId) continue;
+  for (const review of reviewsOf(ledger, record.itemId)) {
     const dropped = review.state === "cancelled" || review.state === "aside";
     const about = ledger.resultOfVerdict.get(review.itemId) ?? [];
     for (const [index, { by, verdict, commit, at }] of review.verdicts.entries()) {

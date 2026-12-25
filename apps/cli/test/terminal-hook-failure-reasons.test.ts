@@ -78,7 +78,9 @@ async function hook(provider: "codex" | "claude", event = "UserPromptSubmit") {
       createTerminalStageObservation: () => new DisabledTerminalStageObservation(),
     },
   );
-  return { code, output: JSON.parse(output.join("")) };
+  // ADR-0827: a hook with no answer prints nothing.
+  const answer = output.join("");
+  return { code, output: answer === "" ? null : JSON.parse(answer) };
 }
 
 describe("a served prompt answered before its records (ADR-0636)", () => {
@@ -94,7 +96,7 @@ describe("a served prompt answered before its records (ADR-0636)", () => {
     });
     // Recording fails after the answer went out.
     ports.record.mockRejectedValue(new Error("storage unavailable"));
-    const answers: string[] = [];
+    const answers: Array<string | Promise<string>> = [];
     const output: string[] = [];
     const code = await runTerminalHookCommand(
       ["--provider", "claude", "--contract", "2"],
@@ -114,7 +116,9 @@ describe("a served prompt answered before its records (ADR-0636)", () => {
     );
     expect(code).toBe(0);
     expect(answers).toHaveLength(1);
-    expect(JSON.parse(answers[0]!).hookSpecificOutput.additionalContext).toBe("Prepared context");
+    expect(JSON.parse(await answers[0]!).hookSpecificOutput.additionalContext).toBe(
+      "Prepared context",
+    );
     // No second, degraded answer follows the delivered one.
     expect(output).toEqual([]);
   });
@@ -122,7 +126,7 @@ describe("a served prompt answered before its records (ADR-0636)", () => {
 
 describe("a served Stop (ADR-0636)", () => {
   it.each([
-    ["answers a non-worker Stop with {} once its repository is captured", null, ["{}\n"]],
+    ["answers a non-worker Stop with nothing once its repository is captured", null, [""]],
     ["lets a worker's Stop decide after its records", "worker", []],
   ] as const)("%s", async (_name, executionKind, early) => {
     ports.expectation.mockResolvedValue({
@@ -143,7 +147,7 @@ describe("a served Stop (ADR-0636)", () => {
         return 0;
       },
     );
-    const answers: string[] = [];
+    const answers: Array<string | Promise<string>> = [];
     await runTerminalHookCommand(
       ["--provider", "claude", "--contract", "2"],
       {
@@ -155,7 +159,7 @@ describe("a served Stop (ADR-0636)", () => {
       },
       { createTerminalStageObservation: () => new DisabledTerminalStageObservation() },
     );
-    expect(answers).toEqual(early);
+    expect(await Promise.all(answers)).toEqual(early);
     expect(ports.stop).toHaveBeenCalledTimes(1);
   });
 });
@@ -179,7 +183,7 @@ describe("rejected hook input (ADR-0635)", () => {
       { createTerminalStageObservation: () => new DisabledTerminalStageObservation() },
     );
     expect(code).toBe(0);
-    expect(output.join("")).toBe("{}\n");
+    expect(output.join("")).toBe("");
     expect(stderr.join("")).toBe("Lervo terminal integration failed (hook_input_invalid).\n");
     // The failure is still recorded, unattributed.
     expect(ports.record).toHaveBeenCalledWith(
@@ -271,7 +275,7 @@ describe.each(["codex", "claude"] as const)("%s hook failures", (provider) => {
   ] as const)("allows Stop after %s", async (reason) => {
     ports.stop.mockRejectedValue(new TerminalHookFailure(reason));
     const result = await hook(provider, "Stop");
-    expect(result).toEqual({ code: 0, output: {} });
+    expect(result).toEqual({ code: 0, output: null });
     expect(ports.record).toHaveBeenCalledWith(
       expect.objectContaining({
         hookEvent: "Stop",
@@ -283,7 +287,7 @@ describe.each(["codex", "claude"] as const)("%s hook failures", (provider) => {
 
   it("records unmatched Stop lookup failure instead of silently losing it", async () => {
     ports.expectation.mockRejectedValue(new Error("private storage detail"));
-    expect(await hook(provider, "Stop")).toEqual({ code: 0, output: {} });
+    expect(await hook(provider, "Stop")).toEqual({ code: 0, output: null });
     expect(ports.record).toHaveBeenCalledWith(
       expect.objectContaining({ failureReason: "lifecycle_inspection_failed" }),
     );

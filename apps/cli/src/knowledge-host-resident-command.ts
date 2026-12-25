@@ -1,15 +1,24 @@
 import { asCliResident } from "./cli-resident-record.js";
 import { knowledgeHostCycleLine } from "./knowledge-host-cycle-line.js";
 import { startHostKnowledgeResidents } from "./knowledge-host-residents.js";
+import { residentMemoryCheckLine } from "./resident-memory-check-line.js";
 import {
   applyKnowledgeHostServiceEnvironment,
   readKnowledgeHostServiceConfig,
 } from "./knowledge-host-service-config.js";
 import { knowledgeWorkerFailureLine } from "./knowledge-worker-failure.js";
 import { untilTerminated } from "./process-termination.js";
+import { residentLogConditions } from "./resident-log-conditions.js";
 import { knowledgeHostLogPath } from "./knowledge-host-service.js";
+import {
+  residentLogStamper,
+  stampedTextLine,
+  type ResidentLogStamp,
+} from "./resident-log-stamp.js";
 import { keepServiceLogBounded } from "./service-log-bound.js";
-import { homedir } from "node:os";
+import { readCliPackageVersion } from "./version-command.js";
+import { residentActivity } from "@lervo/repository-knowledge-runtime";
+import { homedir, loadavg } from "node:os";
 
 const hostUsage =
   "Usage: lervo knowledge worker --watch --host [--provider <claude|codex>] [--config <absolute-path>]\n";
@@ -24,13 +33,28 @@ const hostUsage =
 export async function runHostKnowledgeResidentsCommand(
   args: readonly string[],
   io: { stdout(message: string): void; stderr(message: string): void },
+  /** Who and when each log line names; the process's own time, pid and CLI version by default. */
+  options: {
+    stamp?: () => ResidentLogStamp;
+    /** The host's load averages each cycle and failure line reads; `os.loadavg` by default. */
+    readLoad?: () => readonly number[];
+  } = {},
 ): Promise<number> {
+  // The managed service appends every line, a refused start included, to the host log; launchd
+  // restarts a refused start, so each refusal names its own time, process and version too.
+  const stamp =
+    options.stamp ??
+    residentLogStamper({
+      now: () => new Date(),
+      pid: process.pid,
+      readVersion: readCliPackageVersion,
+    });
   const provider = args.includes("--provider") ? args[args.indexOf("--provider") + 1] : undefined;
   if (
     !args.includes("--watch") ||
     (provider !== undefined && provider !== "claude" && provider !== "codex")
   ) {
-    io.stderr(hostUsage);
+    io.stderr(stampedTextLine(stamp(), hostUsage));
     return 1;
   }
   let fallback: "codex" | "claude" | null = provider ?? null;
@@ -39,7 +63,7 @@ export async function runHostKnowledgeResidentsCommand(
     const path = args[args.indexOf("--config") + 1];
     const reading = path === undefined ? null : await readKnowledgeHostServiceConfig(path);
     if (reading?.status !== "loaded") {
-      io.stderr(`knowledge_host_config_invalid\n${hostUsage}`);
+      io.stderr(`${stampedTextLine(stamp(), "knowledge_host_config_invalid\n")}${hostUsage}`);
       return 1;
     }
     applyKnowledgeHostServiceEnvironment(reading.config);
@@ -51,19 +75,35 @@ export async function runHostKnowledgeResidentsCommand(
     launch === "service" && process.platform === "darwin"
       ? keepServiceLogBounded(knowledgeHostLogPath(homedir()))
       : () => undefined;
+  const activity = residentActivity();
+  const conditions = () =>
+    residentLogConditions({ readLoad: options.readLoad ?? loadavg, readCycles: activity.read });
   const stop = startHostKnowledgeResidents({
+    activity,
     provider: fallback,
     launch,
     onCycle: (root, result, cost) =>
       io.stdout(
         knowledgeHostCycleLine({
+          stamp: stamp(),
           repositoryRoot: root,
           result,
           cost,
           readMemory: () => process.memoryUsage(),
+          conditions: conditions(),
         }),
       ),
-    onFailure: (root, error) => io.stderr(knowledgeWorkerFailureLine(error, root)),
+    onMemoryCheck: (root, result) =>
+      io.stdout(
+        residentMemoryCheckLine({
+          stamp: stamp(),
+          repositoryRoot: root,
+          result,
+          conditions: conditions(),
+        }),
+      ),
+    onFailure: (root, error, subject) =>
+      io.stderr(knowledgeWorkerFailureLine(error, root, stamp(), conditions(), subject)),
   });
   try {
     await asCliResident("knowledge_host_worker", untilTerminated);

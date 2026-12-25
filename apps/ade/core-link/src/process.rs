@@ -34,6 +34,8 @@ pub(crate) struct Process {
     pub(crate) generation: u64,
     /// The executable the process was started from.
     pub(crate) identity: Option<ProgramIdentity>,
+    /// The process's number, while the system still knew it at the start.
+    pid: Option<u32>,
     requests: mpsc::Sender<String>,
     pending: Pending,
     /// Cleared by the reader when the process ends, before it fails the waiting requests.
@@ -91,10 +93,11 @@ impl Process {
             tokio::spawn(copy_errors(stderr, generation, errors));
         }
         let (released, release) = oneshot::channel();
+        let pid = child.id();
         // The watch owns the process from here. Without a runtime it is dropped with the
         // process, which is killed then.
         tokio::spawn(exit::watch(Watched {
-            pid: child.id(),
+            pid,
             child,
             generation,
             started: Instant::now(),
@@ -105,6 +108,7 @@ impl Process {
         Ok(Self {
             generation,
             identity,
+            pid,
             requests,
             pending,
             alive,
@@ -112,6 +116,11 @@ impl Process {
             turns: AtomicUsize::new(0),
             released: Some(released),
         })
+    }
+
+    /// The number of the process while it runs.
+    pub(crate) fn running_pid(&self) -> Option<u32> {
+        self.pid.filter(|_| self.is_alive())
     }
 
     pub(crate) fn is_alive(&self) -> bool {

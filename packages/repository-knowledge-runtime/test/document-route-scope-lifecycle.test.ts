@@ -23,7 +23,7 @@ afterEach(async () => {
 });
 
 it(
-  "classifies an outside-root document, then reviews, applies, and commits its move with no owner command",
+  "classifies an outside-root document, then reviews and applies its move in the view with no owner command and no commit",
   { timeout: 90_000 },
   async () => {
     const f = await fixture(true);
@@ -107,18 +107,13 @@ it(
           ),
       ),
     ).toBe(true);
-    // The move landed as its own Lervo commit carrying the notice fields.
-    const { stdout } = await execute("git", [
+    // ADR-0708: the move stays the view's working-tree change, which harvest turns into a proposal.
+    const { stdout: effects } = await execute("git", [
       "-C",
       f.root,
       "log",
-      "--author=knowledge@lervo.invalid",
-      "--format=%s%x1f%(trailers:key=Lervo-Effect,valueonly)",
+      "--format=%(trailers:key=Lervo-Effect,valueonly)",
     ]);
-    expect(stdout).toContain(
-      "docs: apply the cross-checked repository layout\x1frepository_layout",
-    );
-    const { stdout: tracked } = await execute("git", ["-C", f.root, "ls-files", "docs/operations"]);
-    expect(tracked).toContain("docs/operations/TRACE.md");
+    expect(effects.trim()).toBe("");
   },
 );

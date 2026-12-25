@@ -4,7 +4,12 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { gitCheckedOutBranchFromFiles, gitHeadFromFiles } from "../src/repository-snapshot-git.js";
+import {
+  gitCheckedOutBranchFromFiles,
+  gitHeadFromFiles,
+  gitMergeHeadsFromFiles,
+} from "../src/repository-snapshot-git.js";
+import { captureRepositorySnapshot } from "../src/repository-snapshot.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -95,4 +100,37 @@ it("names the checked-out branch as git symbolic-ref --short HEAD does", async (
   vi.unstubAllEnvs();
   await writeFile(resolve(root, ".git", "HEAD"), "ref: refs/remotes/origin/main\n");
   expect(await gitCheckedOutBranchFromFiles(root)).toBeUndefined();
+});
+
+it("names every commit a waiting merge brings in, in a linked worktree too", async () => {
+  const root = await committed();
+  const sides = [];
+  for (const name of ["one", "two"]) {
+    git(root, "checkout", "--quiet", "-b", name, "main");
+    await writeFile(resolve(root, `${name}.txt`), `${name}\n`);
+    git(root, "add", ".");
+    git(root, "commit", "--quiet", "-m", name);
+    sides.push(git(root, "rev-parse", "HEAD"));
+  }
+  const worktree = `${root}-merging`;
+  roots.push(worktree);
+  git(root, "worktree", "add", "--quiet", "-b", "side", worktree, "main");
+  expect(await gitMergeHeadsFromFiles(worktree)).toEqual([]);
+  expect(await captureRepositorySnapshot(worktree)).not.toHaveProperty("mergeHeads");
+  git(worktree, "merge", "--quiet", "--no-commit", "--no-ff", "one", "two");
+  expect(await gitMergeHeadsFromFiles(worktree)).toEqual(sides);
+  expect((await captureRepositorySnapshot(worktree)).mergeHeads).toEqual(sides);
+  // The checkout beside it holds no merge.
+  expect(await gitMergeHeadsFromFiles(root)).toEqual([]);
+  git(worktree, "commit", "--quiet", "-m", "merged");
+  expect(await gitMergeHeadsFromFiles(worktree)).toEqual([]);
+});
+
+it("does not say what a merge brings in when Git's files cannot tell", async () => {
+  const root = await committed();
+  await writeFile(resolve(root, ".git", "MERGE_HEAD"), "not a commit\n");
+  expect(await gitMergeHeadsFromFiles(root)).toBeUndefined();
+  vi.stubEnv("GIT_DIR", resolve(root, ".git"));
+  await rm(resolve(root, ".git", "MERGE_HEAD"));
+  expect(await gitMergeHeadsFromFiles(root)).toBeUndefined();
 });

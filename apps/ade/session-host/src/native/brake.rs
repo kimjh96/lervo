@@ -5,9 +5,11 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use lervo_session_stream::family::{self, Ended};
+use lervo_session_stream::family::Ended;
 use lervo_session_stream::{StreamInput, StreamProcess};
 use tokio::sync::watch;
+
+use super::known::Known;
 
 /// How long the end of a session waits to learn that its provider was ended. Ending one looks at
 /// the processes ten times, a tenth of a second apart.
@@ -19,7 +21,7 @@ const LONGEST_WAIT: Duration = Duration::from_millis(500);
 #[derive(Clone)]
 pub(crate) struct Brake {
     input: StreamInput,
-    process: Option<u32>,
+    known: Known,
     /// The bytes that stop a turn, once the core gave them.
     bytes: Arc<Mutex<Option<Vec<u8>>>>,
     /// The turn the owner stopped, until it is known that it runs on.
@@ -33,10 +35,10 @@ pub(crate) struct Brake {
 }
 
 impl Brake {
-    pub(super) fn new(process: &StreamProcess) -> Self {
+    pub(super) fn new(process: &StreamProcess, known: Known) -> Self {
         Self {
             input: process.writer(),
-            process: process.id(),
+            known,
             bytes: Arc::default(),
             stopping: Arc::default(),
             abandons: Arc::new(watch::Sender::new(0)),
@@ -101,14 +103,12 @@ impl Brake {
 
     /// Ends the provider with what it started. False when it still runs.
     pub(crate) async fn force(&self) -> bool {
-        let Some(process) = self.process else {
-            return false;
-        };
+        let known = self.known.clone();
         self.ending.store(true, std::sync::atomic::Ordering::SeqCst);
-        let ended = tokio::task::spawn_blocking(move || family::end(process)).await;
+        let ended = tokio::task::spawn_blocking(move || known.end()).await;
         // What became of it is told before the ending is over, so the session's end, which waits
         // only while an ending runs, never finds neither.
-        let ended = ended.ok().filter(|ended| ended.provider);
+        let ended = ended.ok().flatten().filter(|ended| ended.provider);
         let provider = ended.is_some();
         if ended.is_some() {
             self.ended.send_replace(ended);

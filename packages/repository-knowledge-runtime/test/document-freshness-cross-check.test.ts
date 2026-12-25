@@ -51,8 +51,8 @@ const ORIGINAL = agents(MANAGED_BEFORE, PROSE_BEFORE);
 
 /**
  * `AGENTS.md` with a Lervo-managed `statement` hunk inside a `lervo_v1` block and a user-owned
- * `factual_reference` hunk in prose. The reviewer judges both, but Lervo applies only the managed
- * hunk; the prose hunk stays a suggestion (ADR-0561, AGENTS.md invariant 5).
+ * `factual_reference` hunk in prose. The reviewer judges both, and both apply in the convergence
+ * view, where they become a document proposal (ADR-0687).
  */
 async function setup(crossCheck: Partial<FreshnessPlanEntry> = {}) {
   const f = await freshnessFixture();
@@ -92,7 +92,7 @@ const minutes = (count: number) => new Date(testNow() + count * 60_000);
 
 describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
   it(
-    "applies the agreed Lervo-managed hunk, keeps the user-owned hunk a suggestion, and commits the notice",
+    "applies the agreed managed and user-owned hunks in the view and records the notice",
     { timeout: 120_000 },
     async () => {
       const f = await setup();
@@ -116,22 +116,22 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
         crossCheckRequired: true,
       });
       expect(candidate).toMatchObject({
-        state: "partially_applied",
+        state: "applied",
         crossCheck: "agreement",
         authorityRequired: "none",
-        appliedHunkIds: [managed!.hunkId],
-        pendingHunkIds: [prose!.hunkId],
+        appliedHunkIds: [managed!.hunkId, prose!.hunkId],
+        pendingHunkIds: [],
         crossCheckReview: { status: "settled", outcome: "agreement", reviewerProvider: "claude" },
       });
       expect(candidate!.crossCheckReview!.verdicts.map((verdict) => verdict.verdict)).toEqual([
         "agree",
         "agree",
       ]);
-      expect(await f.read("AGENTS.md")).toBe(agents(MANAGED_AFTER, PROSE_BEFORE));
+      expect(await f.read("AGENTS.md")).toBe(agents(MANAGED_AFTER, PROSE_AFTER));
       expect(f.eventsOf("document.freshness.candidate.applied")[0]?.payload).toMatchObject({
         approvalSource: "lervo_managed",
-        appliedHunkCount: 1,
-        pendingHunkCount: 1,
+        appliedHunkCount: 2,
+        pendingHunkCount: 0,
       });
       // ADR-0561 notice fields travel with the commit, so every host reads the same notice.
       const log = await f.git(["log", "-1", "--format=%B"]);
@@ -194,7 +194,7 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
       });
       expect(f.eventsOf("document.freshness.candidate.verified")).toHaveLength(0);
       expect(await f.read("AGENTS.md")).toBe(ORIGINAL);
-      expect(await listDocumentFreshnessReview(f.root)).toEqual([]);
+      expect(await listDocumentFreshnessReview(f.root, new Date(testNow()))).toEqual([]);
       expect((await documentFreshnessAttentionSources(f.root, new Date(testNow()))).held).toEqual(
         [],
       );
@@ -206,7 +206,7 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
         (candidate) => candidate.candidateId !== rejected!.candidateId,
       );
       expect(next).toMatchObject({
-        state: "partially_applied",
+        state: "applied",
         crossCheck: "agreement",
         predecessorCandidateId: rejected!.candidateId,
       });
@@ -290,7 +290,7 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
           crossCheck: "unavailable",
           deliberationRunId: candidate!.crossCheckReview!.runId,
         });
-        const [held] = await listDocumentFreshnessReview(f.root);
+        const [held] = await listDocumentFreshnessReview(f.root, minutes(1));
         expect(held!.retryAt).toBe(
           new Date(Date.parse(candidate!.crossCheckReview!.settledAt!) + 3_600_000).toISOString(),
         );
@@ -299,31 +299,71 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
         await f.cycle(minutes(1 + 61));
         const all = await listFreshnessCandidates(f.root);
         const retried = all.find((item) => item.candidateId === candidate!.candidateId);
-        if (mode === "invalid") {
-          expect(retried).toMatchObject({
-            candidateId: candidate!.candidateId,
-            state: "partially_applied",
-            crossCheck: "agreement",
-            crossCheckReview: { retries: 1 },
-          });
-          expect(await f.read("AGENTS.md")).toBe(agents(MANAGED_AFTER, PROSE_BEFORE));
-          expect(f.eventsOf("document.freshness.candidate.verified")).toHaveLength(2);
-        } else {
-          // A failed call may have reached the model, so it was charged the remaining bound and
-          expect(candidate!.tokensObserved).toBe(30_000);
-          // the retry cannot fit: the candidate is rejected, and a fresh candidate with its own
-          // budget regenerates and applies.
-          expect(retried).toMatchObject({
-            state: "rejected",
-            rejection: { reasonCode: "freshness_budget_exhausted", rejectorKind: "budget" },
-          });
-          expect(all.find((item) => item.candidateId !== candidate!.candidateId)).toMatchObject({
-            state: "partially_applied",
-          });
-          expect(await f.read("AGENTS.md")).toBe(agents(MANAGED_AFTER, PROSE_BEFORE));
-        }
+        // A failed call may have reached the model, so the day is charged its whole bound. The retry
+        // still has that bound, so the same candidate settles instead of being rejected (ADR-0914).
+        if (mode === "fail") expect(candidate!.tokensObserved).toBe(30_000);
+        expect(candidate!.crossCheckUnansweredTokens).toBe(candidate!.tokensObserved - 1_500);
+        expect(all).toHaveLength(1);
+        expect(retried).toMatchObject({
+          state: "applied",
+          crossCheck: "agreement",
+          crossCheckReview: { retries: 1 },
+        });
+        expect(await f.read("AGENTS.md")).toBe(agents(MANAGED_AFTER, PROSE_AFTER));
+        expect(f.eventsOf("document.freshness.candidate.verified")).toHaveLength(2);
+        const { tokensUsed } = (
+          await inspectDocumentFreshnessStatus(f.root, new Date(testNow() + 62 * 60_000))
+        ).budget;
+        expect(tokensUsed).toBe(retried!.tokensObserved);
       },
     );
+
+  it(
+    "holds a due retry today's budget cannot pay, with its reason and the next day, then runs it (ADR-0914)",
+    { timeout: 120_000 },
+    async () => {
+      const f = await setup({ crossCheck: "fail" });
+      await f.cycle(minutes(1));
+      await plan(f, {});
+      const retryDue = minutes(1 + 61);
+      const state = await readFreshnessCycleState(f.root);
+      await writeFreshnessCycleState(f.root, {
+        ...state,
+        budget: {
+          ...state.budget,
+          day: retryDue.toISOString().slice(0, 10),
+          tokensUsed: 150_000 - 28_499,
+        },
+      });
+      await f.cycle(retryDue);
+      // A cycle that runs for another reason must not arm the retry either.
+      await writeFreshnessCycleState(f.root, {
+        ...(await readFreshnessCycleState(f.root)),
+        observationKey: null,
+      });
+      expect((await f.cycle(retryDue)).status).not.toBe("unchanged");
+      expect(await f.providerCalls()).toHaveLength(2);
+      const nextDay = new Date(Date.parse(retryDue.toISOString().slice(0, 10)) + 86_400_000);
+      const shown = {
+        state: "verified_pending_cross_check",
+        crossCheckReview: { unavailableReason: "cross_check_provider_failed" },
+        retryAt: nextDay.toISOString(),
+        waitsForDailyBudget: true,
+      };
+      expect(await listDocumentFreshnessReview(f.root, retryDue)).toMatchObject([shown]);
+      const attention = await documentFreshnessAttentionSources(f.root, retryDue);
+      expect(attention.held).toMatchObject([shown]);
+      const status = await inspectDocumentFreshnessStatus(f.root, retryDue);
+      expect(status.summary.awaitingReviewCount).toBe(1);
+      expect(status.oldestOpen).toMatchObject({ documentPath: "AGENTS.md" });
+
+      await f.cycle(new Date(nextDay.getTime() + 60_000));
+      expect(await listFreshnessCandidates(f.root)).toMatchObject([
+        { state: "applied", crossCheck: "agreement", crossCheckReview: { retries: 1 } },
+      ]);
+      expect(await f.read("AGENTS.md")).toBe(agents(MANAGED_AFTER, PROSE_AFTER));
+    },
+  );
 
   it(
     "rejects a cross-check that would exceed the candidate budget and holds the finding as debt",
@@ -454,7 +494,7 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
         state: "generated",
         crossCheckReview: { status: "pending", deferrals: 1 },
       });
-      expect(await listDocumentFreshnessReview(f.root)).toEqual([]);
+      expect(await listDocumentFreshnessReview(f.root, new Date(testNow()))).toEqual([]);
       expect(f.eventsOf("document.freshness.candidate.verified")).toHaveLength(0);
       expect(await f.read("AGENTS.md")).toBe(ORIGINAL);
 
@@ -462,14 +502,14 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
       const [settled] = await listFreshnessCandidates(f.root);
       expect(settled).toMatchObject({
         candidateId: pending!.candidateId,
-        state: "partially_applied",
+        state: "applied",
         crossCheck: "agreement",
       });
       expect((await f.providerCalls()).map((call) => call.task)).toEqual([
         "document_freshness_candidate",
         "document_freshness_cross_check",
       ]);
-      expect(await f.read("AGENTS.md")).toBe(agents(MANAGED_AFTER, PROSE_BEFORE));
+      expect(await f.read("AGENTS.md")).toBe(agents(MANAGED_AFTER, PROSE_AFTER));
     },
   );
 });

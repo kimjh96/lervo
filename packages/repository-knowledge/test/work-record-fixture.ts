@@ -10,13 +10,8 @@ import { shownResults } from "../src/work-record-shown.js";
 import type { WorkMove } from "../src/work-record-draft.js";
 import { dropWork } from "../src/work-record-drop.js";
 import { askWork, assignWork, finishWork, handWork } from "../src/work-record-moves.js";
-import {
-  endWorkTurn,
-  ownerStopped,
-  ownerWrote,
-  retireParty,
-  type WorkTurnEnd,
-} from "../src/work-record-turns.js";
+import { ownerStopped, ownerWrote } from "../src/work-record-owner-acts.js";
+import { endWorkTurn, retireParty, type WorkTurnEnd } from "../src/work-record-turns.js";
 import { pendingWorkCalls, type WorkCall } from "../src/work-record-calls.js";
 
 export const at = "2026-12-02T10:00:00.000Z";
@@ -190,7 +185,7 @@ export class Room {
   pending(now = at): WorkCall[] {
     return pendingWorkCalls(this.ledger, now);
   }
-  deliver({ itemId, revision }: WorkCall): void {
+  deliver({ itemId, revision }: Pick<WorkCall, "itemId" | "revision" | "agent">): void {
     this.ledger = foldWorkLedger(
       [{ type: "plan.work.called", payload: { itemId, revision } }],
       this.ledger,

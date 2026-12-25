@@ -1,10 +1,11 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import {
   compileConfiguredDocumentNormalizationCandidate,
+  DocumentNormalizationAnswerRefusedError,
   sha256,
   type DocumentNormalizationCandidate,
   type DocumentNormalizationEnvelope,
@@ -16,12 +17,21 @@ import { normalizationReviewContract } from "../src/normalization-review.js";
 import {
   normalizationAdmission,
   normalizationRejections,
+  recordNormalizationAnswerRefusal,
   recordNormalizationLinkRejections,
   recordNormalizationRejections,
+  recordNormalizationVerificationRejections,
 } from "../src/normalization-rejection.js";
+
+const logic = vi.hoisted(() => ({ contract: "adr-0532:aaaa" }));
+vi.mock("../src/evaluation-contract.js", async (load) => ({
+  ...(await load<typeof import("../src/evaluation-contract.js")>()),
+  convergenceEvaluationContract: () => logic.contract,
+}));
 
 const roots: string[] = [];
 afterEach(async () => {
+  logic.contract = "adr-0532:aaaa";
   for (const root of roots.splice(0))
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
@@ -268,4 +278,138 @@ it("settles a rewrite that broke a link as one rejected generation of the blamed
     links,
   );
   expect(second["docs/b.md"]).toMatchObject({ attempts: 2 });
+});
+
+const HASH_A = `sha256:${"a".repeat(64)}`;
+const oneDocument = {
+  items: [
+    {
+      operationId: "op_a",
+      sourcePath: "docs/a.md",
+      sourceContentHash: HASH_A,
+      outputs: [{ path: "docs/a.md" }],
+    },
+  ],
+} as unknown as DocumentNormalizationCandidate;
+const failure = { suiteId: "docs", commandId: "docs-check", exitCode: 1 } as Parameters<
+  typeof recordNormalizationVerificationRejections
+>[2];
+const refuse = (records: Record<string, unknown>) =>
+  recordNormalizationVerificationRejections(stored(records as never), oneDocument, failure);
+const REVIEWED = { "docs/a.md": { contentHash: HASH_A, attempts: 1, reasons: ["Lost a rule."] } };
+
+it("counts verification refusals apart and bounds both counts together (ADR-0920)", () => {
+  const once = refuse(REVIEWED);
+  expect(once["docs/a.md"]).toMatchObject({
+    attempts: 1,
+    reasons: ["Lost a rule."],
+    verification: {
+      attempts: 1,
+      evaluationContract: "adr-0532:aaaa",
+      failedCommand: { suiteId: "docs", commandId: "docs-check" },
+    },
+  });
+  expect(normalizationAdmission("docs/a.md", HASH_A, once["docs/a.md"])).toMatchObject({
+    kind: "regenerate",
+    feedback: { attempt: 3, reasons: ["Lost a rule.", expect.stringContaining("docs-check")] },
+  });
+  const twice = refuse(once);
+  expect(normalizationAdmission("docs/a.md", HASH_A, twice["docs/a.md"])).toMatchObject({
+    kind: "exhausted",
+    parked: {
+      reason: "verification_failed",
+      attempts: 3,
+      verification: {
+        evaluationContract: "adr-0532:aaaa",
+        failedCommand: { suiteId: "docs", commandId: "docs-check" },
+      },
+    },
+  });
+});
+
+it("forgets verification refusals under new logic and keeps what a reviewer rejected", () => {
+  const refused = refuse(refuse(REVIEWED));
+  const only = refuse(refuse(refuse({})));
+  logic.contract = "adr-0532:bbbb";
+  expect(Object.fromEntries(stored(refused))).toEqual(REVIEWED);
+  expect(Object.fromEntries(stored(only))).toEqual({});
+});
+
+it("parks under a null command when the private result could not be read", () => {
+  let records: Record<string, unknown> = {};
+  for (let attempt = 0; attempt < 3; attempt += 1)
+    records = recordNormalizationVerificationRejections(
+      stored(records as never),
+      oneDocument,
+      null,
+    );
+  expect(stored(records as never).get("docs/a.md")).toMatchObject({
+    verification: { attempts: 3, failedCommand: null },
+  });
+  expect(
+    normalizationAdmission("docs/a.md", HASH_A, stored(records as never).get("docs/a.md")),
+  ).toMatchObject({
+    kind: "exhausted",
+    parked: { reason: "verification_failed", verification: { failedCommand: null } },
+  });
+});
+
+const refuseAnswer = (records: Record<string, unknown>) =>
+  recordNormalizationAnswerRefusal(
+    stored(records as never),
+    new DocumentNormalizationAnswerRefusedError("The answer kept a wiki link.", {
+      sourcePath: "docs/a.md",
+      sourceContentHash: HASH_A,
+    }),
+  );
+
+it("counts refused answers apart and parks the document under its own reason (ADR-0952)", () => {
+  const once = refuseAnswer(REVIEWED);
+  expect(once).toEqual({
+    "docs/a.md": {
+      ...REVIEWED["docs/a.md"],
+      answer: {
+        attempts: 1,
+        reasons: ["The answer kept a wiki link."],
+        evaluationContract: "adr-0532:aaaa",
+      },
+    },
+  });
+  expect(normalizationAdmission("docs/a.md", HASH_A, once["docs/a.md"])).toMatchObject({
+    kind: "regenerate",
+    feedback: { attempt: 3, reasons: ["Lost a rule.", "The answer kept a wiki link."] },
+  });
+  const admission = normalizationAdmission("docs/a.md", HASH_A, refuseAnswer(once)["docs/a.md"]);
+  expect(admission).toMatchObject({
+    kind: "exhausted",
+    parked: {
+      reason: "answer_refused",
+      attempts: 3,
+      answer: { evaluationContract: "adr-0532:aaaa" },
+    },
+  });
+  expect(admission).not.toHaveProperty("parked.verification");
+});
+
+it("forgets refused answers under new logic and keeps what a reviewer rejected (ADR-0952)", () => {
+  const refused = refuseAnswer(REVIEWED);
+  const only = refuseAnswer({});
+  expect(stored(only).size).toBe(1);
+  logic.contract = "adr-0532:bbbb";
+  expect(Object.fromEntries(stored(refused))).toEqual(REVIEWED);
+  expect(stored(only).size).toBe(0);
+});
+
+it("names the failed verification when both refused the document (ADR-0952)", () => {
+  const both = refuse(refuseAnswer(refuseAnswer({})));
+  expect(normalizationAdmission("docs/a.md", HASH_A, both["docs/a.md"])).toMatchObject({
+    kind: "exhausted",
+    parked: { reason: "verification_failed", attempts: 3 },
+  });
+});
+
+it("counts no refusal whose stored command is not one", () => {
+  const refused = refuse({})["docs/a.md"]!;
+  const broken = { ...refused, verification: { ...refused.verification, failedCommand: {} } };
+  expect(stored({ "docs/a.md": broken } as never).size).toBe(0);
 });

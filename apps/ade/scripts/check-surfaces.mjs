@@ -29,8 +29,9 @@ const FIXED = new Set(["apps/ade/src/app/launch.css"]);
 
 /** A floating surface's material: its fill, its blur, or a floating layer's shadow. */
 const holdsFloatingMaterial = (body) =>
-  /--color-surface-floating(?:-card)?\b|--shadow-(?:menu|window|floating-card)\b/u.test(body) ||
-  declares(body, "backdrop-filter", /^(?!none\b)/u);
+  /--color-surface-floating(?:-card|-cap)?\b|--shadow-(?:menu|window|floating-card)\b/u.test(
+    body,
+  ) || declares(body, "backdrop-filter", /^(?!none\b)/u);
 
 /**
  * The rings drawn on purpose, each with why: a radio option's ring is the glyph of a choice not yet

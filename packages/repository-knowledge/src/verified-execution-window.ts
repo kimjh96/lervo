@@ -17,7 +17,6 @@ import {
   type CarriedExecutionWindow,
   type CarriedWindowChange,
   type ExecutionWindowBounds,
-  newestWithin,
   readCarriedExecutionWindow,
   writeCarriedExecutionWindow,
 } from "./execution-evidence-window.js";
@@ -70,7 +69,8 @@ function newestExecutionSources(
  * ADR-0778: the most recent execution events of the verified snapshot through the observed head,
  * within both bounds, oldest first. With `anchorRoot`, a collection resumes after the recorded
  * anchor: it proves the head extends the anchor, validates each execution event appended since,
- * and reads the window newest first. Without a usable anchor it walks and validates the whole
+ * and extends the carried window (ADR-0794) from the event that window runs through (ADR-0813),
+ * or reads the window newest first when none holds. Without a usable anchor it walks and validates the whole
  * history as ADR-0554 specifies, which also renews the daily audit. Either way it records the head
  * as the next anchor. Every failure is the caller's to classify.
  */
@@ -103,11 +103,14 @@ export function collectVerifiedExecutionWindow(input: {
       ? null
       : readCarriedExecutionWindow({
           root: input.anchorRoot!,
-          anchor,
+          head,
           events: { get: (eventId) => events.get!(eventId) },
           bounds,
         });
-  // A full walk keeps the window; a carried one keeps what was appended since the anchor.
+  // ADR-0813: a carried window resumes from the event it runs through, which a collection that
+  // wrote only the anchor may have left behind or ahead of the anchor.
+  const from = carried?.through ?? anchor;
+  // A full walk keeps the window; a carried one keeps what was appended since it.
   const observed = new ExecutionEventWindow(
     carried?.bounds.maximumEvents ?? bounds.maximumEvents,
     carried?.bounds.maximumBytes ?? bounds.maximumBytes,
@@ -116,7 +119,7 @@ export function collectVerifiedExecutionWindow(input: {
     events,
     throughSeq: head.seq,
     throughHash: head.eventHash,
-    ...(anchor === null ? {} : { from: { seq: anchor.seq, eventHash: anchor.eventHash } }),
+    ...(from === null ? {} : { from: { seq: from.seq, eventHash: from.eventHash } }),
     visit: (event) => {
       if (event.projectId !== head.projectId) return executionEvidenceFailure();
       // Without a carried window a resumed walk only validates; the window is read newest first.
@@ -130,23 +133,24 @@ export function collectVerifiedExecutionWindow(input: {
       input.anchorRoot,
       anchorAt(head, anchor === null ? now : new Date(anchor.auditedAt)),
     );
-    if (carried === null || head.seq !== anchor!.seq)
+    if (carried === null || head.seq !== carried.through.seq)
       writeCarriedExecutionWindow({
         root: input.anchorRoot,
         head,
         bounds: kept.bounds,
         change: kept.change,
-        carried: carried === null ? null : { from: anchor!, window: carried },
+        carried,
       });
   }
   return newestWithin(kept.sources, bounds);
 }
 
 /**
- * The window through the head, within the bounds it is kept in, and how the recorded window
- * changes to become it: the full walk's, the carried window extended by what was appended since
- * the anchor, or the window read newest first. When the appended events alone overflowed the
- * carried bounds, they are the whole window.
+ * The window through the head, and how the recorded window changes to become it: the full walk's,
+ * the carried window extended by what was appended since it, or the window read newest first.
+ * When the appended events alone overflowed the carried bounds, they are the whole window. A
+ * carried window's sources are only its newest within this reader's bounds (ADR-0834), so the
+ * extension is written as an append that the database trims to the kept bounds.
  */
 function keptWindow(input: {
   events: ExecutionEvidenceEvents;
@@ -164,14 +168,16 @@ function keptWindow(input: {
   const replaced = (bounds: ExecutionWindowBounds, sources: RepositorySupplementalSource[]) => ({
     bounds,
     sources,
-    change: { keep: 0, insert: sources },
+    change: { kind: "replace" as const, insert: sources },
   });
   if (carried !== null) {
     const appended = observed.sources();
     if (!observed.complete()) return replaced(carried.bounds, appended);
-    const sources = newestWithin([...carried.sources, ...appended], carried.bounds);
-    const keep = Math.max(0, sources.length - appended.length);
-    return { bounds: carried.bounds, sources, change: { keep, insert: sources.slice(keep) } };
+    return {
+      bounds: carried.bounds,
+      sources: [...carried.sources, ...appended],
+      change: { kind: "append", insert: appended },
+    };
   }
   if (!input.resumed) return replaced(input.bounds, observed.sources());
   return replaced(
@@ -183,4 +189,23 @@ function keptWindow(input: {
       input.bounds.maximumBytes,
     ),
   );
+}
+
+/**
+ * The longest suffix of `sources` within both bounds. A source too large for the byte bound ends
+ * it, as it ends the window of a full walk.
+ */
+function newestWithin(
+  sources: readonly RepositorySupplementalSource[],
+  bounds: ExecutionWindowBounds,
+): RepositorySupplementalSource[] {
+  let bytes = 0;
+  let start = sources.length;
+  while (start > 0 && sources.length - start < bounds.maximumEvents) {
+    const size = Buffer.byteLength(sources[start - 1]!.content);
+    if (bytes + size > bounds.maximumBytes) break;
+    bytes += size;
+    start -= 1;
+  }
+  return sources.slice(start);
 }

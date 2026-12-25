@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-29
 Amends: [ADR-0662](team-staffing/0662-let-a-lead-shape-the-projects-roles-and-name-hires-like-people.md) (where a role change in a linked worktree writes), [ADR-0209](../../../execution/orchestration/0209-versioned-repository-role-contracts.md) (an agent whose role does not resolve is listed, not fatal to the list)
+Amended by: [ADR-0848](0848-fail-only-the-role-a-role-file-cannot-resolve.md)
 Related: [ADR-0633](../../../execution/providers/hooks/0633-record-a-linked-worktree-in-its-registered-repository.md)
 
 ## Context

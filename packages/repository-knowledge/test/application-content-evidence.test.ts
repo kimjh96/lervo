@@ -122,30 +122,33 @@ describe("application content evidence", () => {
       ).size,
     ).toBe(0);
   });
-  it("rereads an observed-only source through the port instead of hiding its references", async () => {
-    const sources: ApplicationContentSource[] = [
-      source("apps/web/package.json", "{}", "build_definition"),
-      {
-        path: "apps/web/src/guide.ts",
-        kind: "code",
-        status: "included",
-        contentRetention: "observed_only",
-      },
-      source("apps/web/src/content/guide.md", "# Guide\n", "documentation"),
-    ];
-    const documentPaths = ["apps/web/src/content/guide.md"];
-    const read: string[] = [];
-    const evidence = await observeApplicationContent({
-      sources,
-      documentPaths,
-      documentationRoot: "docs",
-      readObservedText: async (item) => {
-        read.push(item.path);
-        return 'import guide from "./content/guide.md";\n';
-      },
-    });
-    expect(read).toEqual(["apps/web/src/guide.ts"]);
-    expect(evidence.get("apps/web/src/content/guide.md")).toHaveLength(1);
-    await expect(observe(sources, documentPaths)).rejects.toThrow(/Observed-only source text/u);
-  });
+  it.each(["observed_only", "deferred"] as const)(
+    "rereads a %s source through the port instead of hiding its references",
+    async (contentRetention) => {
+      const sources: ApplicationContentSource[] = [
+        source("apps/web/package.json", "{}", "build_definition"),
+        {
+          path: "apps/web/src/guide.ts",
+          kind: "code",
+          status: "included",
+          contentRetention,
+        },
+        source("apps/web/src/content/guide.md", "# Guide\n", "documentation"),
+      ];
+      const documentPaths = ["apps/web/src/content/guide.md"];
+      const read: string[] = [];
+      const evidence = await observeApplicationContent({
+        sources,
+        documentPaths,
+        documentationRoot: "docs",
+        readObservedText: async (item) => {
+          read.push(item.path);
+          return 'import guide from "./content/guide.md";\n';
+        },
+      });
+      expect(read).toEqual(["apps/web/src/guide.ts"]);
+      expect(evidence.get("apps/web/src/content/guide.md")).toHaveLength(1);
+      await expect(observe(sources, documentPaths)).rejects.toThrow(/Unheld source text/u);
+    },
+  );
 });

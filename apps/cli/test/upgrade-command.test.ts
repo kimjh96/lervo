@@ -46,14 +46,19 @@ function io(root: string, stdout: string[], stderr: string[]) {
   };
 }
 
-/** A repository whose first reviewed knowledge plan adds a route to a user-owned ignore file. */
-async function ignoreFixture(): Promise<string> {
-  const root = await mkdtemp(resolve(tmpdir(), "lervo-upgrade-existing-ignore-"));
+const USER_README = "# Example\n\nSee ARCHITECTURE.md.\n";
+
+/** A repository whose first reviewed knowledge plan moves a document the user's README names. */
+async function movedDocumentFixture(): Promise<string> {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-upgrade-moved-document-"));
   roots.push(root);
   await writeFile(resolve(root, "main.ts"), "export const value = true;\n");
-  await writeFile(resolve(root, ".gitignore"), "coverage/\n");
-  expect(await runCli(["init", "--minimal", "--name", "ignore-fixture"], io(root, [], []))).toBe(0);
-  expect(await readFile(resolve(root, ".gitignore"), "utf8")).toBe("coverage/\n");
+  await writeFile(resolve(root, "README.md"), USER_README);
+  await writeFile(resolve(root, "ARCHITECTURE.md"), "# Architecture\n\nRuntime design.\n");
+  expect(
+    await runCli(["init", "--minimal", "--name", "moved-document-fixture"], io(root, [], [])),
+  ).toBe(0);
+  expect(await readFile(resolve(root, "README.md"), "utf8")).toBe(USER_README);
   return root;
 }
 
@@ -506,7 +511,7 @@ describe("lervo upgrade", () => {
   });
 
   it("holds a reviewed plan that rewrites a user-owned file as Lervo debt (AGENTS.md invariant 5)", async () => {
-    const root = await ignoreFixture();
+    const root = await movedDocumentFixture();
     const firstOutput: string[] = [];
     const errors: string[] = [];
     expect(await runCli(["upgrade", "--json"], io(root, firstOutput, errors))).toBe(0);
@@ -522,7 +527,7 @@ describe("lervo upgrade", () => {
       disposition: "deferred",
       reason: "terminal_integration_must_apply_first",
     });
-    // Without the owner's delegation, Lervo never rewrites the user's ignore file on its own.
+    // Without the owner's delegation, Lervo never rewrites the user's README on its own.
     expect(first.stages.knowledge).toMatchObject({
       disposition: "lervo_debt",
       reason: "user_owned_content",
@@ -538,7 +543,7 @@ describe("lervo upgrade", () => {
       errors.join(""),
     ).toBe(0);
     expect(checks.checked).toEqual([]);
-    expect(await readFile(resolve(root, ".gitignore"), "utf8")).toBe("coverage/\n");
+    expect(await readFile(resolve(root, "README.md"), "utf8")).toBe(USER_README);
 
     // An owner command still applies it, cross-checked and committed as its undo point.
     commitRepository(root);
@@ -555,11 +560,13 @@ describe("lervo upgrade", () => {
       errors.join(""),
     ).toBe(0);
     expect(checks.checked.length).toBeGreaterThan(0);
-    expect(await readFile(resolve(root, ".gitignore"), "utf8")).toContain("docs/knowledge/\n");
+    expect(await readFile(resolve(root, "README.md"), "utf8")).toContain(
+      "docs/architecture/system.md",
+    );
   }, 60_000);
 
   it("changes nothing when an owner command's cross-check disagrees, and its backup keeps unsaved edits", async () => {
-    const root = await ignoreFixture();
+    const root = await movedDocumentFixture();
     commitRepository(root);
     const errors: string[] = [];
     const planned: string[] = [];
@@ -574,11 +581,12 @@ describe("lervo upgrade", () => {
       ),
     ).toBe(1);
     expect(errors.join("")).toContain("disagreed with plan");
-    expect(await readFile(resolve(root, ".gitignore"), "utf8")).toBe("coverage/\n");
+    expect(await readFile(resolve(root, "README.md"), "utf8")).toBe(USER_README);
     // ADR-0708: nothing is committed, and the backup taken first holds an unsaved edit exactly,
     // so the effect applies over it and its undo brings the edit back.
     errors.length = 0;
-    await writeFile(resolve(root, ".gitignore"), "coverage/\ndist/\n");
+    const edited = `${USER_README}\nAn unsaved edit.\n`;
+    await writeFile(resolve(root, "README.md"), edited);
     const agree = planCrossCheck("agree");
     const replanned: string[] = [];
     expect(await runCli(["migrate", "knowledge", "--json"], io(root, replanned, errors))).toBe(0);
@@ -597,10 +605,10 @@ describe("lervo upgrade", () => {
       errors.join(""),
     ).toBe(0);
     expect(agree.checked).toHaveLength(1);
-    expect(await readFile(resolve(root, ".gitignore"), "utf8")).not.toBe("coverage/\ndist/\n");
+    expect(await readFile(resolve(root, "README.md"), "utf8")).not.toBe(edited);
     const backupId = /Undo: lervo state restore (lbk_[a-f0-9]{24})/u.exec(applied.join(""))?.[1];
     expect(backupId).toBeDefined();
     expect(await runCli(["state", "restore", backupId!], io(root, [], errors))).toBe(0);
-    expect(await readFile(resolve(root, ".gitignore"), "utf8")).toBe("coverage/\ndist/\n");
+    expect(await readFile(resolve(root, "README.md"), "utf8")).toBe(edited);
   }, 60_000);
 });

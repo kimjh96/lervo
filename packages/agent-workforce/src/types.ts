@@ -93,11 +93,16 @@ export interface AgentRoleUnresolved {
 
 /**
  * Why the agent's binding cannot be verified here: its role is missing, its role sources are
- * invalid, its binding names another version of the role than this checkout holds, or its
- * capability binding no longer matches the role and the capabilities installed.
+ * invalid, its role's evaluation bundle is invalid, its binding names another version of the role
+ * than this checkout holds, or its capability binding no longer matches the role and the
+ * capabilities installed.
  */
 export type AgentRoleUnresolvedCode =
-  "role_not_found" | "role_profile_invalid" | "role_contract_stale" | "capability_binding_stale";
+  | "role_not_found"
+  | "role_profile_invalid"
+  | "evaluation_bundle_invalid"
+  | "role_contract_stale"
+  | "capability_binding_stale";
 
 export type AgentOrigin = "team" | "lervo";
 
@@ -281,6 +286,7 @@ export class AgentWorkforceError extends Error {
   constructor(
     readonly code:
       | "agent_invalid"
+      | "agent_suspended"
       | "agent_instruction_budget"
       | "agent_not_found"
       | "agent_role_unresolved"

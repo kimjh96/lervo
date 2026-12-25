@@ -1,6 +1,6 @@
-import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
+import { execFile } from "@lervo/bounded-process";
 import {
   assessWorkstreamFreshness,
   type WorkstreamFreshness,
@@ -22,13 +22,17 @@ async function git(root: string, args: string[], maxBuffer = 4096): Promise<stri
   return stdout.trim();
 }
 
-/** The repository HEAD observed at a workstream write; null outside Git or before a first commit. */
+/**
+ * The repository HEAD observed now, or the commit `revision` names, such as `HEAD^`; null outside
+ * Git, before a first commit, or when `revision` names no commit.
+ */
 export async function observeRepositoryHead(
   root: string,
   observedAt: Date,
+  revision = "HEAD",
 ): Promise<WorkstreamRepositoryHead | null> {
   try {
-    const commit = await git(root, ["rev-parse", "--verify", "HEAD"]);
+    const commit = await git(root, ["rev-parse", "--verify", "--quiet", `${revision}^{commit}`]);
     return COMMIT.test(commit) ? { commit, observedAt: observedAt.toISOString() } : null;
   } catch {
     return null;
@@ -64,7 +68,13 @@ export async function measureWorkstreamHeadDistance(
   const recorded = snapshot.repositoryHead?.commit;
   if (recorded === undefined) return { status: "not_recorded" };
   // HEAD's commit, read from Git's files when it can be; Git compares against that same commit.
-  const head = await repositorySnapshotGitHead(root);
+  let head: string | undefined;
+  try {
+    head = await repositorySnapshotGitHead(root);
+  } catch {
+    // Git gave no HEAD in time, so the distance is unknown, not zero.
+    return { status: "unresolvable" };
+  }
   const key = head === undefined ? undefined : `${root}\0${recorded}\0${head}`;
   const known = key === undefined ? undefined : measuredDistances.get(key);
   if (known !== undefined) return known;

@@ -1,21 +1,22 @@
-import type { TurnSummary } from "@lervo/session-host-contract";
 import { type ReactNode, useCallback, useLayoutEffect, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
-import { InlineAlert, Presence, Waiting } from "@lervo/ui";
+import { Presence, Waiting } from "@lervo/ui";
 
 import type { PreparedImage } from "../../../ports";
 import type { BackgroundLine } from "../model/background-line";
 import type { LineAgent } from "../model/working-line";
 import { sentImages } from "../model/images";
 import type { MessageNumbering, ReplyOutcome } from "../model/reply-sending";
+import { NO_SESSION, shownSession } from "../model/shown-session";
 import type { ConversationSource } from "../model/source";
 import { useConversationStore } from "../model/store";
+import type { QueuedSince } from "../model/turns";
 import { Composer } from "./Composer";
 import { Conversation } from "./Conversation";
 import { ConversationImagesProvider } from "./ConversationImages";
 import styles from "./ConversationPane.module.css";
 import { linePause } from "./messages";
-import { OpenFailure } from "./OpenFailure";
+import { PaneFailure } from "./PaneFailure";
 import { QuestionDock } from "./QuestionCard";
 import { StatusLine } from "./StatusLine";
 import {
@@ -25,7 +26,6 @@ import {
   useQuestions,
 } from "./questions-context";
 import { ToolLinesProvider } from "./ToolLinesProvider";
-import { TurnSummariesProvider, type TurnWindow } from "./TurnSummariesProvider";
 import { WholeMessages } from "./whole-messages";
 import type { Mentionable } from "../model/mentionables";
 import type { RoomPause } from "../model/room-pause";
@@ -70,20 +70,19 @@ export function ConversationPane(props: {
   acceptsImages?: boolean | undefined;
   /** The agents the reply card's `@` offers (Lervo ADE rooms). */
   mentionables?: readonly Mentionable[] | undefined;
-  /** When a reply was sent while the agent worked, so it waits for the agent's next step. */
-  queuedSince?: number | null | undefined;
-  /** Asks the core what it recorded about a turn; without it, no turn summary shows. */
-  summarize?: ((window: TurnWindow) => Promise<TurnSummary | null>) | undefined;
+  /** Since when each agent's replies wait for its next step. */
+  queuedSince?: QueuedSince | undefined;
   /** Answers an agent's question with choices; without it, the choices show as text. */
   onAnswer?: AnswerQuestion | undefined;
 }) {
   const intl = useIntl();
   const { source } = props;
   const error = useConversationStore((store) => store.error);
-  const errorProcess = useConversationStore((store) => store.errorProcess);
   const opening = useConversationStore(
     (store) => store.sessionId === null && store.window.items.length === 0 && store.error === null,
   );
+  // The view keeps state by item id, so it shows each session's items from nothing.
+  const conversation = useShownSession();
   // Opening before paint replaces the previous conversation's window before it can show.
   useLayoutEffect(() => {
     void source.open();
@@ -117,57 +116,60 @@ export function ConversationPane(props: {
           ) : null}
         </Presence>
       </div>
-      <Presence dwell={false} className={styles.error}>
-        {error === null ? null : (
-          <InlineAlert size="meta">
-            <OpenFailure code={error} process={errorProcess} />
-          </InlineAlert>
-        )}
-      </Presence>
+      {/* The failure floats over the conversation's top, out of its flow: an open that fails
+          again while the conversation shows must not move the scroller, and with it every row the
+          person reads, as the failure arrives or leaves (rule_d49652619312c52a5e7b7958). */}
+      <div className={styles.failure}>
+        <PaneFailure error={error} className={styles.failureCard} />
+      </div>
       <QuestionAnswers answer={props.onAnswer}>
-        <TurnSummariesProvider conversation={source} summarize={props.summarize}>
-          <ToolLinesProvider conversation={source}>
-            <ConversationImagesProvider read={readImage}>
-              <WholeMessages read={readMessage}>
-                <Conversation
-                  onLoadEarlier={() => void source.loadEarlier()}
-                  onLoadLater={() => void source.loadLater()}
-                  onJumpToLatest={() => void source.showLatest()}
-                  continues={props.continues}
-                  lead={props.notice}
-                  turnOpen={working}
-                  queuedSince={props.queuedSince ?? null}
-                  sends={sends}
-                  dock={(live) => (
-                    <>
-                      <WorkingRow
-                        line={line}
-                        background={props.background ?? null}
-                        paused={working ? null : (props.paused ?? null)}
-                        live={live}
-                      />
-                      <QuestionDock replyWriting={writing} />
-                      <Composer
-                        draftKey={props.draftKey}
-                        onCheck={readsMessages ? checkMessage : undefined}
-                        onSend={(text, images, numbering) => {
-                          const sent = send(text, images, numbering);
-                          setSends((count) => count + 1);
-                          return sent;
-                        }}
-                        acceptsImages={props.acceptsImages}
-                        mentionables={props.mentionables}
-                        onWriting={setWriting}
-                        onStop={props.onStop}
-                        waiting={props.waiting}
-                      />
-                    </>
-                  )}
-                />
-              </WholeMessages>
-            </ConversationImagesProvider>
-          </ToolLinesProvider>
-        </TurnSummariesProvider>
+        <ToolLinesProvider conversation={source}>
+          <ConversationImagesProvider read={readImage}>
+            <WholeMessages read={readMessage}>
+              <Conversation
+                // What the view keeps by item id names a session's items, so another session's
+                // items start a view of their own. They replace the rows in one frame, as before
+                // this key: reopened content shows without motion (ADE motion).
+                // eslint-disable-next-line lervo-ade-motion/declared-motion
+                key={conversation}
+                onLoadEarlier={() => void source.loadEarlier()}
+                onRetryEarlier={() => void source.retryEarlier()}
+                onLoadLater={() => void source.loadLater()}
+                onLiveEnd={(live) => source.readerAtLiveEnd(live)}
+                onJumpToLatest={() => source.showLatest()}
+                continues={props.continues === true || conversation !== NO_SESSION.key}
+                lead={props.notice}
+                queuedSince={props.queuedSince}
+                sends={sends}
+                dock={(live) => (
+                  <>
+                    <WorkingRow
+                      line={line}
+                      background={props.background ?? null}
+                      paused={working ? null : (props.paused ?? null)}
+                      live={live}
+                    />
+                    <QuestionDock replyWriting={writing} />
+                    <Composer
+                      draftKey={props.draftKey}
+                      onCheck={readsMessages ? checkMessage : undefined}
+                      onSend={(text, images, numbering) => {
+                        const sent = send(text, images, numbering);
+                        setSends((count) => count + 1);
+                        return sent;
+                      }}
+                      acceptsImages={props.acceptsImages}
+                      mentionables={props.mentionables}
+                      onWriting={setWriting}
+                      onStop={props.onStop}
+                      waiting={props.waiting}
+                    />
+                  </>
+                )}
+              />
+            </WholeMessages>
+          </ConversationImagesProvider>
+        </ToolLinesProvider>
       </QuestionAnswers>
     </div>
   );
@@ -203,4 +205,13 @@ function WorkingRow(props: {
       />
     </div>
   );
+}
+
+/** The key of the conversation the window shows (`shownSession`), as each window lands. */
+function useShownSession(): number {
+  const sessionId = useConversationStore((store) => store.sessionId);
+  const [shown, setShown] = useState(NO_SESSION);
+  const next = shownSession(shown, sessionId);
+  if (next !== shown) setShown(next);
+  return next.key;
 }
