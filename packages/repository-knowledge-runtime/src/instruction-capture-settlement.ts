@@ -20,6 +20,7 @@ import {
   rulePathsSaidAfter,
   rulesSaidLater,
 } from "./instruction-capture-rule-source.js";
+import { settleCoveredRule } from "./instruction-capture-covered-rule.js";
 import { checkCapturedHeldReplacements } from "./instruction-capture-held-check.js";
 import { keepRestatedOwnerWords, turnsSaidSince } from "./instruction-capture-rule-restated.js";
 import { sourceTurns } from "./instruction-capture-source-turns.js";
@@ -31,7 +32,11 @@ import {
   recordInstructionCaptureDisagreement,
   type QueuedInstructionCapture,
 } from "./instruction-capture-queue.js";
-import type { HeldCapture, InstructionCaptureState } from "./instruction-capture-state.js";
+import type {
+  CoveredRuleUnknown,
+  HeldCapture,
+  InstructionCaptureState,
+} from "./instruction-capture-state.js";
 import { routeOwnerFeedbackToAgent } from "./instruction-capture-agent-feedback.js";
 import { routeOwnerInstructionToAgent } from "./instruction-capture-agent-instruction.js";
 import {
@@ -54,6 +59,8 @@ type CaptureOutcome =
   | "ignored"
   | "personal_preference"
   | "covered"
+  /** ADR-0938: covered, but the rule it states again took no new time, and why. */
+  | CoveredRuleUnknown
   | "rejected"
   | "regenerate"
   | "retry"
@@ -132,7 +139,7 @@ async function materializeInstruction(input: {
   // ADR-0938: the rule in force these words state again, when its plan names it.
   const current = restates === null && !restated && plan.status === "current" ? plan.ruleId : null;
   if (restates === null && !restated && current === null && instruction.conflict === "covered")
-    return "covered";
+    return settleCoveredRule({ ...input, store, readRule });
   if (plan.status === "ungrounded") return "retry";
   if (plan.status !== "ready" && current === null) return "ignored";
   // A restatement that would leave the old rule in force beside it is no restatement.

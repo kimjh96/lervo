@@ -135,6 +135,7 @@ appendFileSync(
     citedSectionCount: request.untrustedCitedSections?.length ?? 0,
     restates: request.restates?.path ?? null,
     restatedRuleTitle: request.restatedRule?.title ?? null,
+    proposedRuleTitle: request.proposedRule?.title ?? null,
     addressedAgent: request.addressedAgent ?? null,
     earlierOwnerTurnDigests: (request.untrustedEarlierExchange ?? []).map(
       (message) =>
