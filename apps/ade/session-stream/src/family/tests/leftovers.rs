@@ -420,15 +420,29 @@ fn never_takes_what_lervo_runs_behind_the_session_for_the_provider() {
     assert!(tell.is_empty() && held(&found).is_empty());
 }
 
+/// A look met 20 with the provider's input, and the one that saw the command was told nothing.
 #[test]
-fn goes_on_from_what_a_look_told_of_the_provider() {
+fn takes_no_child_for_the_provider_because_an_earlier_look_did() {
     let (during, root) = behind_a_wrapper(before());
     let (later, _) = behind_a_wrapper(commands());
-    let mut family = Family::of(&root, None);
-    finds(&mut family, &during, tells_of_the_wrapper);
-    finds(&mut family, &later, tells_nothing);
-    let (_, tell) = family.sort_left(&later, Instant::now(), 10);
-    assert_eq!(tell, vec![51, 53, 54]);
+    let mut start = during.clone();
+    start.retain(|pid, _| *pid <= 20);
+    let last = |inputs| {
+        let mut family = Family::of(&root, None);
+        finds(&mut family, &start, tells_of_the_wrapper);
+        finds(&mut family, &during, tells_nothing);
+        finds(&mut family, &later, inputs);
+        let (found, tell) = family.sort_left(&later, Instant::now(), 10);
+        let waits = found.held.iter().find(|(one, _)| one.pid == 51);
+        (tell, waits.map(|(_, waits)| *waits))
+    };
+    assert_eq!(
+        last(tells_nothing),
+        (vec![], Some(Waits::Provider(Some(20))))
+    );
+    // 20 is a tool server that had no input of its own yet when it was met.
+    assert_eq!(last(tells_of_a_server), (vec![], Some(Waits::Starter(20))));
+    assert_eq!(last(tells_of_the_wrapper), (vec![51, 53, 54], None));
 }
 
 /// Two providers in the kernel session of a session host whose leader ended: 20, which left 92,

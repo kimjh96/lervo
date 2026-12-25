@@ -147,6 +147,44 @@ async fn says_that_nobody_tells_the_provider_from_what_it_started() {
     assert!(stayed["command"].is_u64());
 }
 
+/// A provider with a tool server that reads the provider's own input until a look met it, and then
+/// has none that the system tells of. Only then it starts three programs through launchers.
+const MET_EARLY: &str = r#"code='
+import os, subprocess, sys, time
+path = sys.argv[2]
+if sys.argv[3:] == ["server"]:
+    time.sleep(1.5)
+    os.close(0)
+    print("next", flush=True)
+    program = "python3 -c \"import time; time.sleep(60)\" >/dev/null 2>&1 & echo $! >>" + path
+    launcher = ["/bin/sh", "-c", program + "; sleep 1.5"]
+    for _ in range(3):
+        subprocess.Popen(launcher, start_new_session=True, stdin=subprocess.DEVNULL).wait()
+    time.sleep(60)
+    sys.exit()
+server = [sys.executable, "-c", sys.argv[1], sys.argv[1], path, "server"]
+server = subprocess.Popen(server, stdout=subprocess.PIPE)
+print("started", flush=True)
+server.stdout.readline()
+print("next", flush=True)
+sys.stdin.readline()
+print("ran", flush=True)
+sys.stdin.read()
+'
+exec python3 -c "$code" "$code" "$0""#;
+
+/// What a running tool server started stays when a look once met the server with the provider's
+/// input and nobody tells what it reads since.
+#[cfg(unix)]
+#[tokio::test]
+async fn keeps_what_a_server_started_that_a_look_met_with_the_providers_input() {
+    let seen = after_a_command("met-early", MET_EARLY).await;
+    assert_eq!(seen.still, [true; 3], "{}", seen.log);
+    assert_eq!(seen.kept_on, [false; 3], "they end with their session");
+    let stayed = seen.entry("session.program_stayed", 0);
+    assert_eq!(stayed["reason"], "provider_unknown", "{}", seen.log);
+}
+
 #[cfg(unix)]
 fn names_what_became_of_them(seen: &Seen) {
     // The log names the one that ended with its command, the one whose server runs, and the one
