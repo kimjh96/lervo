@@ -21,11 +21,12 @@ Measured on 2026-12-25 from 00:00Z to 15:40Z, over 1,651 runs and their 8,739 jo
 
 1. **A hold asks for no rerun.** `hold` opens the required check on every head the push can turn red, as before, naming the head's Code quality run. An ended run gets the outcome `sweep`. `hold` no longer reads the head's other runs, since only a rerun needed them.
 2. **The sweep alone reruns, two heads at once.** It reads every open head first. It then reruns heads while fewer than `HELD_RERUN_LIMIT` (2) of them have a held run past its first attempt that is queued or running. Two reruns take about the 20 jobs at their widest. The other heads get the outcome `waits` and keep their open holds, which use no runner.
-3. **The least often rerun head goes first, then the longest held.** Ordering by the hold's age alone would give both places to heads whose reruns `main` keeps overtaking.
-4. **A draft is not rerun.** GitHub merges no draft, so its hold stays open with the outcome `draft`. The next sweep after it is ready treats it as any other head. A pull request that waits for a person's verdict belongs in draft.
-5. **A verdict makes room at once.** When the settle step completes a hold, it asks for a sweep, as it already did when it left one open. The sweep on every push and every 15 minutes covers a request that failed.
-6. **Anyone can go ahead of the order.** The hold's summary says so: running the head's Code quality again verifies it now and settles its hold.
-7. **The delay of a hold is accepted.** A hold needs a runner, because GitHub starts nothing for a push without one, and `strict` and a merge queue stay ruled out (ADR-0786, Context). The delay is the queue's, so it falls with the queue. The main guard still catches a merge that lands before the hold.
+3. **The head whose last attempt started longest ago goes first.** A head just rerun goes behind every other one, so each gets its turn. Two other orders starve a head. By the hold's age, heads whose reruns `main` keeps overtaking keep both places. By the number of attempts, a head that ran often waits behind every newer one: in a simulation with 10 held heads and a push every 12 minutes, one on attempt 26 got no rerun in 48 hours, and in this order it got one after 0.2 hours.
+4. **A head is read again right before its rerun.** The sweep can wait up to 2 minutes for runs in their last job. If a push replaced the head in that time, a rerun would cancel the new head's run.
+5. **A draft is not rerun.** GitHub merges no draft, so its hold stays open with the outcome `draft`. The next sweep after it is ready treats it as any other head. A pull request that waits for a person's verdict belongs in draft.
+6. **A verdict makes room at once.** When the settle step completes a hold, it asks for a sweep, as it already did when it left one open. The sweep on every push and every 15 minutes covers a request that failed.
+7. **Anyone can go ahead of the order.** The hold's summary says so: running the head's Code quality again verifies it now and settles its hold.
+8. **The delay of a hold is accepted.** A hold needs a runner, because GitHub starts nothing for a push without one, and `strict` and a merge queue stay ruled out (ADR-0786, Context). The delay is the queue's, so it falls with the queue. The main guard still catches a merge that lands before the hold.
 
 ## Consequences
 
@@ -33,9 +34,11 @@ Measured on 2026-12-25 from 00:00Z to 15:40Z, over 1,651 runs and their 8,739 jo
 - **A red `main` still fails the heads that are rerun on it.** At most two at a time do so. No rule stops reruns while `main` is red, because the pull request that repairs `main` may itself be held.
 - **Two sweeps at once can pass the limit.** The sweep after a push and a requested one run in different concurrency groups. Each can start up to two reruns before it sees the other's. The next sweep counts them all.
 - **A run that a person reruns counts** while its head is held.
+- **A sweep that reaches the release reserve while it reads reruns nothing.** Before, it reran the heads it had read by then. The next sweep starts over, and the reserve is there so that releases go first.
 
 ## Verification
 
-- `scripts/quality/test/ci-main-moved.test.mjs` pushes to `main` with three affected heads: all three are held before any rerun, and two are rerun. Sweeps of three heads cover the order, the count of reruns already queued or running, a first run that does not count, a head overtaken several times, a draft, and a refused rerun whose place the next head takes.
+- `scripts/quality/test/ci-main-moved.test.mjs` pushes to `main` with three affected heads: all three are held before any rerun, and two are rerun. Sweeps of three heads cover the order, a head on attempt 26, the count of reruns already queued or running, a first run that does not count, a head someone else reran since the first reading, a draft, and a refused rerun whose place the next head takes.
+- A head that a push replaced between the two readings is not rerun.
 - The settle step asks for a sweep after a verdict, and a failed request leaves the verdict in place.
 - Not shown yet on GitHub: the wait for a runner and the hold's delay after this change. Both are measured again with the same method over a period with as many pull requests, under `pli_98740582404d483f985a614c`.

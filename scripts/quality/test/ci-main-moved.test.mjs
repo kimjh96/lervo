@@ -1968,6 +1968,13 @@ describe("sweeping the open heads", () => {
     assert.deepEqual(posts(moved.calls), []);
   });
 
+  it("reads a head again before its rerun, since the sweep waited for others (Orin)", async () => {
+    const moved = endedRun({ pull_requests: [{ number: 7, head: { sha: otherHead } }] });
+    const pushed = sweepWith({ runs: [endedRun(), moved] });
+    assert.deepEqual(await pushed.run(), [{ number: 7, outcome: "superseded" }]);
+    assert.deepEqual(posts(pushed.calls), []);
+  });
+
   it("leaves open, with a warning, a hold an attempt after it did not settle", async () => {
     const later = sweepWith({ runs: [endedRun({ run_started_at: "2026-12-08T22:00:00Z" })] });
     assert.deepEqual(await later.run(), [{ number: 7, outcome: "stays" }]);
@@ -1996,7 +2003,8 @@ describe("sweeping the open heads", () => {
 
   it("leaves a run another rerun already started to settle the holds", async () => {
     const elsewhere = sweepWith({
-      runs: [endedRun(), endedRun({ status: "queued" })],
+      // Read twice as ended, then refused because a rerun started in between.
+      runs: [endedRun(), endedRun(), endedRun({ status: "queued" })],
       routes: {
         [`POST repos/${repository}/actions/runs/501/rerun`]: () => {
           throw new GitHubCallError("HTTP 403", 403);
@@ -2036,7 +2044,7 @@ describe("sweeping the open heads", () => {
   });
 
   describe("a few reruns at once (ADR-0970)", () => {
-    /** Sweeps `heads`: each has a run attempt, a status, when it was held, and whether it is a draft. */
+    /** Sweeps `heads`: each has a run attempt, its start and status, and whether it is a draft. */
     async function sweepHeads(heads, routes = {}) {
       const listed = heads.map((head, index) => ({
         number: 11 + index,
@@ -2044,13 +2052,19 @@ describe("sweeping the open heads", () => {
         run: 601 + index,
         attempt: 1,
         status: "completed",
-        held: "2026-12-08T21:12:26Z",
+        started: "2026-12-08T21:00:00Z",
         ...head,
       }));
       const all = { ...routes };
-      for (const { sha, run, attempt, status, held } of listed) {
+      for (const { sha, run, attempt, status, started } of listed) {
         const path = `repos/${repository}/actions/runs/${run}`;
-        all[`GET ${path}`] ??= endedRun({ id: run, head_sha: sha, run_attempt: attempt, status });
+        all[`GET ${path}`] ??= endedRun({
+          id: run,
+          head_sha: sha,
+          run_attempt: attempt,
+          run_started_at: started,
+          status,
+        });
         all[`GET ${path}/jobs`] ??= {
           jobs: [{ name: REQUIRED_CHECK, status: "queued", labels, steps: [] }],
         };
@@ -2059,7 +2073,6 @@ describe("sweeping the open heads", () => {
           check_runs: [
             {
               ...openHold,
-              started_at: held,
               output: { title: MAIN_MOVED_HOLD_TITLE, text: holdText(run) },
             },
           ],
@@ -2077,13 +2090,13 @@ describe("sweeping the open heads", () => {
       };
     }
 
-    it("reruns two held heads, the longest held first, and names the ones that wait", async () => {
+    it("reruns the two heads whose last attempt is oldest, and names the ones that wait", async () => {
       const { outcomes, reran, logs } = await sweepHeads([
-        { held: "2026-12-08T21:30:00Z" },
-        { held: "2026-12-08T21:10:00Z" },
-        { held: "2026-12-08T21:20:00Z" },
+        { started: "2026-12-08T21:09:00Z" },
+        { started: "2026-12-08T21:02:00Z" },
+        { started: "2026-12-08T21:01:00Z" },
       ]);
-      assert.deepEqual(reran, [602, 603]);
+      assert.deepEqual(reran, [603, 602]);
       assert.deepEqual(outcomes, ["waits", "rerun", "rerun"]);
       assert.match(logs.at(-1), /#11 waits/u);
     });
@@ -2099,13 +2112,25 @@ describe("sweeping the open heads", () => {
       }
     });
 
-    it("lets a head whose reruns main keeps overtaking wait behind the others", async () => {
+    it("gives a head its turn however often it ran before (Orin)", async () => {
+      // Ordered by attempt count, a head on attempt 26 got no rerun in 48 simulated hours.
       const { reran } = await sweepHeads([
-        { attempt: 5, held: "2026-12-08T21:05:00Z" },
-        { held: "2026-12-08T21:10:00Z" },
-        { attempt: 2, held: "2026-12-08T21:20:00Z" },
+        { started: "2026-12-08T21:05:00Z" },
+        { attempt: 26, started: "2026-12-08T20:40:00Z" },
+        { attempt: 2, started: "2026-12-08T21:01:00Z" },
       ]);
       assert.deepEqual(reran, [602, 603]);
+    });
+
+    it("counts a head someone else reran since the first reading", async () => {
+      const path = `repos/${repository}/actions/runs/601`;
+      const run = { id: 601, head_sha: "1".repeat(40), run_started_at: "2026-12-08T20:59:00Z" };
+      let reads = 0;
+      const { outcomes } = await sweepHeads([{}, {}, {}], {
+        [`GET ${path}`]: () =>
+          endedRun(reads++ === 0 ? run : { ...run, run_attempt: 2, status: "queued" }),
+      });
+      assert.deepEqual(outcomes, ["running", "rerun", "waits"]);
     });
 
     it("keeps a draft's hold open and gives its place to the next head", async () => {

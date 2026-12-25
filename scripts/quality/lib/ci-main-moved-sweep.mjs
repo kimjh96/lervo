@@ -3,6 +3,7 @@
 // end; the sweep looks for ended ones on a schedule, on a dispatch from a verification job that had
 // holds, and after every push's holds. It alone starts these reruns, a few at a time (ADR-0970).
 import {
+  attemptStartedAt,
   holdRequest,
   isRevision,
   newestOpenHold,
@@ -70,7 +71,7 @@ function attemptOf(run) {
 /**
  * What one head needs, with nothing written. `finishing` marks a running run whose verification job
  * has started, and `verifyingAgain` a run past its first attempt that has not ended. A head to
- * rerun carries its `run`, its `holds` and when the oldest open one was opened.
+ * rerun carries its `run` and its `holds`.
  */
 async function readHead({ api, repository, headSha, draft, log }) {
   const holds = await holdsOf(api, repository, headSha);
@@ -96,9 +97,7 @@ async function readHead({ api, repository, headSha, draft, log }) {
   if (decision !== "rerun") return { decision };
   // GitHub merges no draft, so its hold waits, costing nothing, until the draft is ready.
   if (draft) return { decision: "draft" };
-  const open = holds.filter(({ status }) => status !== "completed");
-  const heldSince = Math.min(...open.map((hold) => Date.parse(hold.started_at)));
-  return { decision, run, holds, heldSince };
+  return { decision, run, holds };
 }
 
 /** Reruns the ended `run` of a held head; returns the head's outcome. */
@@ -137,25 +136,30 @@ async function orError(number, log, failed, act) {
 
 /**
  * Reruns the heads in `waiting` while fewer than `HELD_RERUN_LIMIT` held heads verify again. The
- * least often run goes first, then the longest held, so a head whose reruns `main` keeps
- * overtaking does not keep its place from the others. The rest keep their open holds, which cost no
- * runner, for a later sweep; every push to `main` until then costs them one rerun together.
+ * head whose last attempt started longest ago goes first, so a head just rerun goes behind every
+ * other one and each gets its turn. Each head is read again right before its rerun: the sweep may
+ * have waited since the first reading, and rerunning a head a push replaced cancels the new head's
+ * run (#1564). The rest keep their open holds, which cost no runner, for a later sweep; every push
+ * to `main` until then costs them one rerun together.
  */
 async function rerunWithinLimit({ api, repository, waiting, verifyingAgain, outcomes, log }) {
   let room = HELD_RERUN_LIMIT - verifyingAgain;
   const inTurn = waiting.toSorted(
-    (left, right) => attemptOf(left.run) - attemptOf(right.run) || left.heldSince - right.heldSince,
+    (left, right) => attemptStartedAt(left.run) - attemptStartedAt(right.run),
   );
-  for (const { number, head: headSha, run, holds } of inTurn) {
+  for (const { number, head: headSha, draft } of inTurn) {
     if (room <= 0) {
       outcomes.set(number, "waits");
       continue;
     }
-    const outcome = await orError(number, log, "error", () =>
-      rerunHead({ api, repository, headSha, run, holds, log }),
-    );
-    outcomes.set(number, outcome);
-    if (outcome === "rerun") room -= 1;
+    const result = await orError(number, log, { decision: "error" }, async () => {
+      const now = await readHead({ api, repository, headSha, draft, log });
+      if (now.decision !== "rerun") return now;
+      const { run, holds } = now;
+      return { decision: await rerunHead({ api, repository, headSha, run, holds, log }) };
+    });
+    outcomes.set(number, result.decision);
+    if (result.decision === "rerun" || result.verifyingAgain) room -= 1;
   }
 }
 
@@ -195,7 +199,7 @@ export async function sweep({
     api,
     repository,
     waiting: heads
-      .map(({ number, head }) => ({ number, head, ...read.get(number) }))
+      .map((pullRequest) => ({ ...pullRequest, ...read.get(pullRequest.number) }))
       .filter(({ decision }) => decision === "rerun"),
     verifyingAgain: [...read.values()].filter(({ verifyingAgain }) => verifyingAgain).length,
     outcomes,
