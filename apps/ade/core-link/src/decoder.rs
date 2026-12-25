@@ -328,7 +328,7 @@ impl StreamDecoder for LinkDecoder {
         self.stop_turn().await
     }
 
-    fn carry(&self) -> Option<CarriedDecoder> {
+    fn carry(&self) -> Result<CarriedDecoder, &'static str> {
         self.carry_at_boundary()
     }
 

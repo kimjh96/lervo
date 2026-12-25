@@ -34,5 +34,5 @@ Waiting longer does not help. The transcripts of the Lervo repository from 2026-
 - A question that waits for the owner, a session whose index is damaged, and a terminal session put it off for as long as they last. The diagnostics log names the reason at each try.
 - A conversation can show nothing new for up to 30 seconds while the others come to stand still.
 - If the new program ends by itself after `exec`, its providers end with it, as after a crash of the session host. The file is asked for its version and its format before, so a file that cannot start at all is not used.
-- A change to what is left between the programs needs a new format number. The first install after such a change waits for a moment at which nothing runs, or for the owner's Restart. So does the first install of this decision itself, because the session host that runs then does not know it.
+- A change to what is left between the programs that one of them could not read needs a new format number. A new field that may be missing does not. The first install after such a change waits for a moment at which nothing runs, or for the owner's Restart. So does the first install of this decision itself, because the session host that runs then does not know it.
 - Windows has no `exec`. There the session host waits for a moment at which nothing runs.
