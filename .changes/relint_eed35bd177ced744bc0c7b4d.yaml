@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_eed35bd177ced744bc0c7b4d"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Leave files a teammate landed on the local base branch out of a turn's own changed files when the turn, on another branch, rebased onto or merged them."

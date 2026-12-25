@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_b67018f801345ecc04f5409b"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Hold a project's move to the Lervo store when its clone is cut to a shallow one while Lervo reads which knowledge files the base branch deleted, so a dropped record no longer comes back"

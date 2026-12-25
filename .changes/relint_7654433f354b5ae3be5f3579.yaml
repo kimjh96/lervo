@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_7654433f354b5ae3be5f3579"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A knowledge query lists the documents first and shows the passages that match best from all of them, and in an open turn it points to the owner rules instead of repeating them."

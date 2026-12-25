@@ -119,6 +119,28 @@ it("falls back only for a synchronous native capacity rejection", async () => {
   expect(await batch(["/body"])).toEqual(result());
 });
 
+it.each([
+  ["a native throw", new Error("group failure"), "rejected"],
+  [
+    "a capacity rejection",
+    Object.assign(new Error("capacity"), { code: "native_cas_capacity" }),
+    "fulfilled",
+  ],
+])("keeps every place for a group after %s that started no work", async (_, error, status) => {
+  // One more than the four groups that work at once: a place lost each time would leave none.
+  const refused = 5;
+  const native = { batch: vi.fn(async () => [result()]) };
+  for (let group = 0; group < refused; group++)
+    native.batch.mockImplementationOnce(() => {
+      throw error;
+    });
+  const batch = createNativeCasBatch(native);
+  for (let group = 0; group < refused; group++)
+    expect((await Promise.allSettled([batch(["/refused"])]))[0]!.status).toBe(status);
+  expect(await batch(["/next"])).toEqual(result());
+  expect(native.batch).toHaveBeenCalledTimes(refused + 1);
+});
+
 it("rejects malformed groups without settling some members as successful", async () => {
   const badResults: unknown[] = [
     undefined,
