@@ -49,6 +49,20 @@ The third row covers 2026-12-23T00:01Z to 07:06Z, 990 deliveries at read-only ca
 
 So late rules do not explain the breaks confirmed in this window: most were broken while held. Such breaks are found by the turn judgment of [ADR-0738](../turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md), which sends them back; this decision does not change it.
 
+### The installed day of 2026-12-24
+
+The whole UTC day in the `lervo` project, builds 0.105.11 to 0.105.17, measured by `pli_9bdb9380` and `pli_559d6eea`:
+
+| Measure                            | 2026-12-24                                                 | Target | Result  |
+| ---------------------------------- | ---------------------------------------------------------- | ------ | ------- |
+| Breaks whose rule came too late    | 2 of the 77 whose time could be read; 21 of 98 are unknown | 0      | not met |
+| Turns with a rule recorded missing | 90 of 308                                                  | falls  | rose    |
+| Rules brought outside their scope  | 0 of 3,070, at 4,588 read-only deliveries                  | 0      | met     |
+
+- **Late breaks.** Each confirmed break was placed by the time of the message or call it quotes. A rule counts as held when it came whole in the running context or when the session's last launch carried it in the system prompt, which a compaction does not empty. Both late rules govern what a message says; neither governs editing. In 21 breaks the transcript could not be read at the recorded place. Which confirmed breaks are true was not checked here.
+- **Why the missing turns rose.** The rise starts with the first release that lets a possible write run before its rules (ADR-0886, in v0.105.6, committed 2026-12-23T03:55Z). Of the turns with a rule checked at a write, 14 of 781 had one missing from 2026-12-22T00:00Z to 2026-12-23T04:00Z, and 180 of 563 from then to 2026-12-25T00:25Z. In 73 of the day's 90 turns every missing rule came later in the same context. One case was read in full: an emptied context's first shell write ran at 00:04:15Z on 2026-12-25, and the look at the next call brought the rules at 00:04:46Z.
+- **What it means.** This is the order ADR-0886 accepted, now counted, and not a wrong record. It was expected to be rare; it is 29% of writing turns. No confirmed break of the day is tied to it, so the numbers show how often it happens and show no harm from it. They do not exclude harm: 21 breaks have no time, and the turn judgment does not find every break.
+
 ## Rejected alternatives
 
 - **Keep the delivered set through a compaction.** The model no longer holds the text, so later calls would go without rules they need.
