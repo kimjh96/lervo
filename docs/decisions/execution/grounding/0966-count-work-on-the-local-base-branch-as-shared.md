@@ -29,6 +29,7 @@ The base branch is the one Lervo already finds for a checkout (`baseBranchElsewh
 
 - Work a teammate landed on the local base branch before a turn took it is not the turn's. Work the turn took first stays the turn's after it lands, by whichever branch.
 - A teammate's unlanded branch that the turn merged looks the same as a subagent's, so it counts as the turn's, before and after it lands. Binding too much asks the turn to declare a file it did not write. Binding too little would leave its own work unchecked.
+- Work the turn took and then dropped, as with `git reset`, still counts as taken. When that branch lands later and the turn's branch follows the base, its files count as the turn's. A reflog shows that the branch moved back, not whether the turn gave the work up or is about to put it back.
 - Work a subagent landed on the base itself, before the turn took it, is not the turn's.
 - The same holds for a subagent's work that reaches the base first as a new commit, such as a squash.
 - A remote still tells no order: a subagent's work the turn merged and then pushed is not the turn's. That has been so since pli_a833ba95.
