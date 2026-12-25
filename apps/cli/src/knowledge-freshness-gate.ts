@@ -66,9 +66,9 @@ export async function commitPaths(
  * The commit's freshness notice, or null when the commit makes no living document suspect. A
  * check that cannot run, including a path list Git could not produce, says so in one line and is
  * recorded as unchecked; it never reads as passed. With `until`, an instant on the `performance.now()`
- * clock, the path list, any HEAD read beside it, and the check share the time left before it, and a
- * check with none left is recorded as `deadline_exceeded` before it reads anything, so a caller
- * stopped at that instant has its miss on record.
+ * clock, the path list, any HEAD read beside it, and the check share the time left before it. A
+ * check with none left is recorded as `deadline_exceeded` with the start the caller already knows
+ * and reads nothing itself, so a caller stopped at that instant has its miss on record.
  */
 export async function freshnessNoticeAtCommit(input: {
   workingDirectory: string;
@@ -79,6 +79,12 @@ export async function freshnessNoticeAtCommit(input: {
     scope: CommitPathScope,
     timeoutMs: number,
   ) => Promise<string[]>;
+  /**
+   * The commit HEAD was on when the caller's action began, answered within `timeoutMs`, or
+   * undefined when it is not known by then; with none left it answers only what it already read.
+   * A caller that may run past the commit reads it early, since HEAD moves with the commit.
+   */
+  startRevision?: ((timeoutMs: number) => Promise<string | undefined>) | undefined;
   until?: number | undefined;
   /** The working directory's roots when the caller already resolved them. */
   roots?: TerminalRoots | undefined;
@@ -98,17 +104,19 @@ export async function freshnessNoticeAtCommit(input: {
     const listing = Math.floor(Math.min(COMMIT_PATHS_TIMEOUT_MS, left()));
     // Only Git's own hook runs where the commit starts. Before a command, HEAD says nothing about
     // it: the command may switch branches first. A miss without a start is kept, never cleared.
-    const readStart = async () =>
-      scope === "staged"
-        ? repositorySnapshotGitHead(executionRoot, performance.now() + listing)
-        : undefined;
-    const [paths, startRevision] =
+    const readStart = async () => {
+      if (scope !== "staged") return undefined;
+      if (input.startRevision !== undefined) return input.startRevision(Math.max(0, listing));
+      return listing <= 0
+        ? undefined
+        : repositorySnapshotGitHead(executionRoot, performance.now() + listing);
+    };
+    const [paths, startRevision] = await Promise.all([
       listing <= 0
-        ? [null, undefined]
-        : await Promise.all([
-            (input.listPaths ?? commitPaths)(executionRoot, scope, listing).catch(() => null),
-            readStart().catch(() => undefined),
-          ]);
+        ? null
+        : (input.listPaths ?? commitPaths)(executionRoot, scope, listing).catch(() => null),
+      readStart().catch(() => undefined),
+    ]);
     const checked = await checkDocumentFreshnessAtCommit({
       root: executionRoot,
       stateRoot: evidenceRoot,

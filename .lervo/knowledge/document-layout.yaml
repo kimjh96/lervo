@@ -45,6 +45,10 @@ routes:
     path: knowledge/store/delivery-evidence
     priority: 97
     description: "What the records of a delivery prove about a turn: how an observed turn leads to the owner rules and documents its session was given, saw, and named, and what stays unknown."
+  - id: knowledge.store.ledger
+    path: knowledge/store/ledger
+    priority: 97
+    description: "How a process reads the store's event ledger without folding its whole history: the fold it keeps beside the store, which code may use it, and when it is removed."
   - id: knowledge.store.move
     path: knowledge/store/move
     priority: 97

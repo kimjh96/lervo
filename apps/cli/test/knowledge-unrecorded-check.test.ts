@@ -111,6 +111,7 @@ async function claimThatLocksTheStore(root: string, owner: CheckClaimOwner) {
       database.exec("BEGIN IMMEDIATE");
       return owner;
     },
+    open: async () => true,
     published: () => published,
   };
   const release = () => {
