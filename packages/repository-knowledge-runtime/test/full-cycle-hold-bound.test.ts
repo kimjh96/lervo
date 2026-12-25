@@ -70,7 +70,7 @@ describe("how long one cycle holds the host's slot (ADR-0982)", () => {
     expect(hold.yieldReason()).toBe(UPGRADE);
   });
 
-  it("asks work in flight at the bound, then again for one that comes later, until it ends", async () => {
+  it("asks work in flight once, at the bound, and never after the hold ended", async () => {
     let signals = 0;
     const stop = onHeldAdmissionSignal(() => (signals += 1));
     const { hold } = held();
@@ -78,11 +78,12 @@ describe("how long one cycle holds the host's slot (ADR-0982)", () => {
     expect(signals).toBe(0);
     await vi.advanceTimersByTimeAsync(1);
     expect(signals).toBe(1);
-    await vi.advanceTimersByTimeAsync(MINUTE);
-    expect(signals).toBe(3);
-    hold.end();
     await vi.advanceTimersByTimeAsync(60 * MINUTE);
-    expect(signals).toBe(3);
+    expect(signals).toBe(1);
+    hold.end();
+    held().hold.end();
+    await vi.advanceTimersByTimeAsync(60 * MINUTE);
+    expect(signals).toBe(1);
     stop();
   });
 });

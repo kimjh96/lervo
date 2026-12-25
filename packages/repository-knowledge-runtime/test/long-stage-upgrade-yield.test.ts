@@ -22,8 +22,12 @@ const stage = vi.hoisted(() => ({
   freshnessScans: 0,
   /** Called as each freshness observation starts. */
   onFreshnessObservation: null as (() => void) | null,
-  /** Lets the cycle's last freshness stage run whatever state convergence parks in. */
-  freshnessMayRun: false,
+  /**
+   * Whether the cycle's last freshness stage runs, whatever state convergence ends in; null asks
+   * the real gate. On a busy host the provider's identity check may not finish in time, and
+   * convergence then parks instead of keeping work, so a test that is not about the gate sets it.
+   */
+  freshnessMayRun: null as boolean | null,
   /** Called after a terminal skill turn left the queue; `removals` counts them. */
   onTurnRemoved: null as ((removals: number) => Promise<void> | void) | null,
   removals: 0,
@@ -54,7 +58,7 @@ vi.mock("../src/freshness-convergence-gate.js", async (importOriginal) => {
   return {
     ...actual,
     documentFreshnessMayRun: (...args: Parameters<typeof actual.documentFreshnessMayRun>) =>
-      stage.freshnessMayRun || actual.documentFreshnessMayRun(...args),
+      stage.freshnessMayRun ?? actual.documentFreshnessMayRun(...args),
   };
 });
 
@@ -75,7 +79,7 @@ afterEach(async () => {
   stage.holdFreshnessObservation = false;
   stage.freshnessScans = 0;
   stage.onFreshnessObservation = null;
-  stage.freshnessMayRun = false;
+  stage.freshnessMayRun = null;
   stage.onTurnRemoved = null;
   stage.removals = 0;
   for (const f of fixtures.splice(0)) {
@@ -351,6 +355,7 @@ describe("what a cycle says about its freshness preparation", () => {
     async () => {
       const f = await fixture(true);
       fixtures.push(f);
+      stage.freshnessMayRun = false;
       const first = await cycle(f);
       expect(first).toMatchObject({ status: "processed", freshness: { status: "yielded" } });
       expect(first).not.toHaveProperty("freshnessPreparation");

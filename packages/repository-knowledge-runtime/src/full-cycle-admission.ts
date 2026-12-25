@@ -61,8 +61,8 @@ export interface FullCycleAdmission {
 }
 
 /**
- * ADR-0602: listeners for a wake of a held admission's presence in this process, which an
- * upgrade sends when it starts waiting; `abandonProviderCallOnUpgrade` checks then instead of
+ * ADR-0602: listeners for a wake of a held admission's presence in this process, which every
+ * waiter sends when it starts waiting behind it; `abandonProviderCallOnUpgrade` checks then instead of
  * polling. `admissionSignalsHeld` counts the held admissions that can be woken.
  */
 const admissionSignals = new Set<() => void>();
@@ -73,7 +73,7 @@ export function onHeldAdmissionSignal(listener: () => void): () => void {
   return () => admissionSignals.delete(listener);
 }
 
-/** ADR-0982: asks the work in flight again; a hold past its bound does, as an upgrade's wake does. */
+/** ADR-0982: asks the work in flight again; a hold at its bound does, as a waiter's wake does. */
 export function signalHeldAdmissions(): void {
   for (const listener of [...admissionSignals]) listener();
 }

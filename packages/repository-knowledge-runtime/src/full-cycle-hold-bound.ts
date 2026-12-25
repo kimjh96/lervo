@@ -14,9 +14,6 @@ const SHARE_MILLISECONDS = 10 * 60_000;
  */
 export const FULL_CYCLE_HOLD_BOUND_MILLISECONDS = 20 * 60_000;
 
-/** How often work in flight is asked again past the bound, for a repository that comes later. */
-const RECHECK_MILLISECONDS = 30_000;
-
 /** What a cycle under a held admission is asked, between its steps and while its work runs. */
 export interface FullCycleHoldBound {
   /** Whether the cycle ends before its next step. */
@@ -45,7 +42,8 @@ export function spentWhileOthersWait(
 /**
  * ADR-0982: bounds one hold of the host's slot, from its admission on. A waiting upgrade is given
  * way to at once, as before (ADR-0574). Work in flight listens for a signal instead of polling
- * (ADR-0602), so the bound sends that signal itself.
+ * (ADR-0602): the bound sends that signal once, and a repository that starts to wait later sends
+ * its own.
  */
 export function boundFullCycleHold(
   admission: Pick<FullCycleAdmission, "contended" | "preempted">,
@@ -64,19 +62,12 @@ export function boundFullCycleHold(
     reason = "knowledge_cycle_yielded_to_waiting_repository";
     return true;
   };
-  let timer: NodeJS.Timeout;
-  const askAfter = (milliseconds: number) => {
-    timer = setTimeout(() => {
-      signalHeldAdmissions();
-      askAfter(RECHECK_MILLISECONDS);
-    }, milliseconds);
-    timer.unref();
-  };
-  askAfter(FULL_CYCLE_HOLD_BOUND_MILLISECONDS);
+  const deadline = setTimeout(signalHeldAdmissions, FULL_CYCLE_HOLD_BOUND_MILLISECONDS);
+  deadline.unref();
   return {
     mustYield: () => givesWay(shareSpent),
     mustAbandon: () => givesWay(boundReached),
     yieldReason: () => reason,
-    end: () => clearTimeout(timer),
+    end: () => clearTimeout(deadline),
   };
 }

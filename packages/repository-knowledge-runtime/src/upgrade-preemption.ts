@@ -7,7 +7,7 @@ import { admissionSignalsHeld, onHeldAdmissionSignal } from "./full-cycle-admiss
  * ADR-0587: how often an in-flight background provider call asks whether an upgrade waits, when
  * no admission in this process can be woken (a caller without one, or an upgrade of an earlier
  * release that sends no wake). ADR-0602: otherwise it asks once at the start and again only when
- * an upgrade wakes the held admission.
+ * a waiter, or the hold's own bound (ADR-0982), wakes the held admission.
  */
 const UPGRADE_PREEMPTION_POLL_MILLISECONDS = 1_000;
 

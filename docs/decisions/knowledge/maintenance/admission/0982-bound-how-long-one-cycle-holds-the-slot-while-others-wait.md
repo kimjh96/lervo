@@ -35,7 +35,7 @@ Time counts from the cycle's admission, and it matters only while another reposi
 - **The cycle says whom it gave way to.** Its outcome is `busy` with reason `knowledge_cycle_yielded_to_waiting_repository`. What is left stays due, as for an upgrade, and the reason carries no private data.
 - **A hold past the bound is shown.** The slot in `lervo knowledge convergence status` and the `knowledge_cycle_slot` attention item carry `pastBound`. It is true when something waits and a cycle has held the slot for 20 minutes. An upgrade has a limit of its own and is never marked.
 
-Work in flight listens for a signal instead of polling (ADR-0602). The hold sends that signal at the bound and every 30 seconds after it, so a repository that starts to wait later is noticed too. No timer runs once the hold ends.
+Work in flight listens for a signal instead of polling (ADR-0602). The hold sends that signal once, at the bound. A repository that starts to wait later wakes the holder itself, once per holder, as only an upgrade did before. No timer runs once the hold ends.
 
 ## Alternatives
 
@@ -53,7 +53,8 @@ Work in flight listens for a signal instead of polling (ADR-0602). The hold send
 
 ## Verification
 
-- `packages/repository-knowledge-runtime/test/full-cycle-hold-bound.test.ts`: both limits, no limit while nothing waits, an upgrade at once, whom the cycle gave way to, and the signal at the bound until the hold ends.
+- `packages/repository-knowledge-runtime/test/full-cycle-hold-bound.test.ts`: both limits, no limit while nothing waits, an upgrade at once, whom the cycle gave way to, and the one signal at the bound.
+- `packages/repository-knowledge-runtime/test/full-cycle-admission.test.ts`: a repository that starts to wait wakes the holder once.
 - `packages/repository-knowledge-runtime/test/loop-progress.test.ts`: a resident bounds its cycle from the admission on and stops the signal with it.
 - `packages/repository-knowledge-runtime/test/long-stage-upgrade-yield.test.ts`: terminal skills stop at their share and the cycle goes on; a spent share starts no freshness preparation; a scan past the bound is abandoned with the new reason.
 - `packages/repository-knowledge-runtime/test/owner-turn-capture-work.test.ts`: no further part of owner-turn work starts once the cycle gives way.
