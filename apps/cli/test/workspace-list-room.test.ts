@@ -2,7 +2,7 @@
 // hold them in (Lervo ADE rooms, "One timeline"), and the conversations above a sub-conversation
 // (ADR-0666); `room.join` reopens a member only when it has a session to resume.
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -18,7 +18,7 @@ import {
   recordHostedLaunch,
 } from "../src/hosted-launch-records.js";
 import { memberWorkspacesOf, roomSessionRecords } from "../src/hosted-launch-conversations.js";
-import { listWorkspaces } from "../src/workspace-list-service.js";
+import { listWorkspaces, MAX_LISTED_WORKSPACES } from "../src/workspace-list-service.js";
 import { startWorkspaceFromInstruction } from "../src/workspace-launch-service.js";
 import { openRanWorkspace, providerRan } from "./provider-ran-fixture.js";
 import { joinWorkspaceRoom } from "../src/workspace-room.js";
@@ -313,8 +313,12 @@ describe("reopening a conversation's member without a turn", () => {
 /**
  * Puts a `git` before the real one that answers `worktree list` only once it was asked
  * `projects` times, and fails after `seconds`, as it does when the projects are asked in turn.
+ * The answer counts how often it was asked.
  */
-async function gitAnswersTogether(projects: number, seconds: number): Promise<void> {
+async function gitAnswersTogether(
+  projects: number,
+  seconds: number,
+): Promise<() => Promise<number>> {
   const bin = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-git-together-")));
   roots.push(bin);
   const { stdout } = await execute("/usr/bin/which", ["git"]);
@@ -332,6 +336,7 @@ exec "${stdout.trim()}" "$@"
 `;
   await writeFile(resolve(bin, "git"), script, { mode: 0o755 });
   vi.stubEnv("PATH", `${bin}${delimiter}${process.env.PATH ?? ""}`);
+  return async () => (await readdir(bin)).filter((name) => name.startsWith("asked-")).length;
 }
 
 describe("the time workspace.list takes (ADE performance, the start screen)", () => {
@@ -366,5 +371,49 @@ describe("the time workspace.list takes (ADE performance, the start screen)", ()
       newer.workspaceId,
       older.workspaceId,
     ]);
+  });
+
+  it("asks a project once, however many of its conversations stand under another home", async () => {
+    const app = await repository();
+    const start = (instruction: string) =>
+      startWorkspaceFromInstruction({ instruction, repository: app.projectId });
+    const older = await start("Add a health check endpoint.");
+    const newer = await start("Fix the retry budget.");
+    vi.stubEnv("LERVO_WORKSPACES_HOME", resolve(app.root, "../moved-workspaces"));
+    const asked = await gitAnswersTogether(1, 3);
+
+    expect((await listWorkspaces()).workspaces.map(({ workspaceId }) => workspaceId)).toEqual([
+      newer.workspaceId,
+      older.workspaceId,
+    ]);
+    expect(await asked()).toBe(1);
+  });
+
+  it("answers the newest conversations up to its limit, and leaves out the oldest", async () => {
+    const app = await repository();
+    await startWorkspaceFromInstruction({
+      instruction: "Add a health check endpoint.",
+      repository: app.projectId,
+    });
+    const path = hostedLaunchRecordsPath();
+    const file = JSON.parse(await readFile(path, "utf8")) as { records: HostedLaunchRecord[] };
+    // One more conversation than the limit, a minute apart, all on the worktree that stands.
+    const records = Array.from({ length: MAX_LISTED_WORKSPACES + 1 }, (_, place) => {
+      const digits = place.toString(16).padStart(12, "0");
+      return {
+        ...file.records[0]!,
+        workspaceId: `wsp_${digits.padStart(24, "0")}`,
+        sessionId: `00000000-0000-4000-8000-${digits}`,
+        preparedAt: new Date(Date.UTC(2026, 11, 1, 0, place)).toISOString(),
+      };
+    });
+    await writeFile(path, JSON.stringify({ schemaVersion: 1, records }), { mode: 0o600 });
+
+    expect((await listWorkspaces()).workspaces.map(({ workspaceId }) => workspaceId)).toEqual(
+      records
+        .slice(1)
+        .reverse()
+        .map(({ workspaceId }) => workspaceId),
+    );
   });
 });
