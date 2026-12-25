@@ -57,9 +57,9 @@ export {
   type ClaimHandler,
   type ClaimHandlerBlocker,
   claimHandlerCovered,
-  holdsClaimHandler,
   type ClaimHandlerMerge,
   mergeClaimHandler,
+  moveClaimHandler,
 } from "./terminal-claim-handler.js";
 export { KNOWLEDGE_HOOK_TOOLS } from "./terminal-knowledge-handler.js";
 export {

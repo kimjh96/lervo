@@ -1,7 +1,11 @@
 import { parse } from "jsonc-parser";
 import { describe, expect, it } from "vitest";
 
-import { claimHandlerCovered, mergeClaimHandler } from "../src/terminal-claim-handler.js";
+import {
+  claimHandlerCovered,
+  mergeClaimHandler,
+  moveClaimHandler,
+} from "../src/terminal-claim-handler.js";
 
 const handler = {
   command: "lervo terminal hook --provider claude --contract 2 --claim",
@@ -86,5 +90,46 @@ describe("the claim handler in a worktree's local settings", () => {
       },
     });
     expect(mergeClaimHandler(shared, handler)).toEqual({ blocker: "handler_shared" });
+  });
+
+  const launcher = "node '/h/it'\"'\"'s/launcher.mjs' --provider claude --contract 2 --claim";
+  const settings = (command: string) => `{\r
+  // mine
+  "permissions": { "allow": ["Bash(ls)"] }, /* keep */
+  "hooks": { "PreToolUse": [ // before
+    { "matcher": "Edit",   "hooks": [{ "type": "command", "command": ${JSON.stringify(command)}, "timeout": 60 }] },
+    // about my check
+    { "matcher": "Bash", "hooks": [{ "type": "command", "command": "my-check" }] },
+  ] }
+}`;
+
+  it("changes only the command of the handler Lervo wrote, and every other byte stays", () => {
+    expect(moveClaimHandler(settings(handler.command), launcher)).toBe(settings(launcher));
+    expect(moveClaimHandler(settings(launcher), launcher)).toBe(settings(launcher));
+    // A start brings the group's tools and timeout along, in place too.
+    expect(merged(settings(handler.command)).content).toBe(
+      settings(handler.command)
+        .replace('"Edit"', JSON.stringify(handler.matcher))
+        .replace("60", "10"),
+    );
+  });
+
+  it.each([
+    `my-log "$0" && ${handler.command}`,
+    `${handler.command} | tee /tmp/mine.log`,
+    `${launcher}; my-log`,
+    `node '/h/mine.mjs' --provider claude --contract 2 --claim`,
+  ])("keeps a command of the user's that runs Lervo's hook: %s", (command) => {
+    const text = settings(command);
+    expect(moveClaimHandler(text, launcher)).toBeNull();
+    expect(mergeClaimHandler(text, handler)).toEqual({ blocker: "handler_shared" });
+    // It claims, so a hosted session there needs no handler of its own.
+    expect(claimHandlerCovered([text], "Edit")).toBe(true);
+  });
+
+  it("holds no handler of Lervo's in settings that do not parse or run none", () => {
+    expect(moveClaimHandler("{ not json", launcher)).toBeNull();
+    expect(moveClaimHandler("{}", launcher)).toBeNull();
+    expect(moveClaimHandler(settings("my-tool --claim"), launcher)).toBeNull();
   });
 });

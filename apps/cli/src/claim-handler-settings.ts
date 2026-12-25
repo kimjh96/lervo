@@ -2,7 +2,8 @@
 // runs"). With coordination active, `lervo workspace start` writes the provider's pre-tool hook
 // into the worktree's local settings, so every session there claims its writes, hosted or the
 // owner's own terminal. The repository's info/exclude gains a Lervo-managed block for that file,
-// so it never shows as a change. Lervo writes only its own handler group and its own block.
+// so it never shows as a change. Lervo writes only its own handler and its own block, and an edit
+// someone else makes to either file meanwhile stays.
 import { execFile } from "node:child_process";
 import { lstat, mkdir, readFile } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
@@ -11,8 +12,8 @@ import { promisify } from "node:util";
 import { replaceFile } from "@lervo/filesystem-durability";
 import {
   type ClaimHandlerBlocker,
-  holdsClaimHandler,
   mergeClaimHandler,
+  moveClaimHandler,
   PROVIDERS,
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
@@ -34,6 +35,8 @@ const LOCAL_SETTINGS: Readonly<Partial<Record<TerminalIntegrationProvider, strin
 };
 /** A settings or exclude file larger than this is not one Lervo edits. */
 const MAXIMUM_BYTES = 1024 * 1024;
+/** How often an edit starts again from what the file holds now, when it changed meanwhile. */
+const EDIT_ATTEMPTS = 5;
 const EXCLUDE_BEGIN = "# lervo:begin claim-handler schema=1";
 const EXCLUDE_END = "# lervo:end claim-handler";
 
@@ -49,6 +52,8 @@ export type ClaimHandlerSkip =
   | "exclude_unsafe"
   /** A refresh found a host launcher that is not this CLI's, so the handler stays as it was. */
   | "launcher_untrusted"
+  /** Someone else kept changing the settings or the exclude file while Lervo edited it. */
+  | "file_changing"
   | "write_failed";
 
 export type ClaimHandlerWrite =
@@ -61,10 +66,17 @@ class Skip extends Error {
   }
 }
 
-/** The file's text, null when it does not exist, or a skip when it is no plain file Lervo edits. */
-async function plainText(path: string, unsafe: ClaimHandlerSkip): Promise<string | null> {
+interface PlainFile {
+  readonly text: string;
+  readonly mode: number;
+}
+
+/** The file, null when it does not exist, or a skip when it is no plain file Lervo edits. */
+async function plainFile(path: string, unsafe: ClaimHandlerSkip): Promise<PlainFile | null> {
   let found;
   try {
+    // A linked folder holds someone else's file, as a linked file is one.
+    if (!(await lstat(dirname(path))).isDirectory()) throw new Skip(unsafe);
     found = await lstat(path);
   } catch (error) {
     // ENOTDIR: a running session whose worktree is gone continues at a path no directory can have.
@@ -73,7 +85,28 @@ async function plainText(path: string, unsafe: ClaimHandlerSkip): Promise<string
     throw error;
   }
   if (!found.isFile() || found.size > MAXIMUM_BYTES) throw new Skip(unsafe);
-  return readFile(path, "utf8");
+  return { text: await readFile(path, "utf8"), mode: found.mode & 0o777 };
+}
+
+/**
+ * Replaces the file with what `edit` makes of its text, and says whether it changed. `edit` gets
+ * the text the file holds now and awaits nothing; a file changed before the replacement lands is
+ * read and edited again, so nobody's entry is lost to an older reading.
+ */
+async function editFile(
+  path: string,
+  unsafe: ClaimHandlerSkip,
+  edit: (text: string | null) => string | null,
+): Promise<boolean> {
+  for (let attempt = 0; attempt < EDIT_ATTEMPTS; attempt += 1) {
+    const before = await plainFile(path, unsafe);
+    const expected = before?.text ?? null;
+    const after = edit(expected);
+    if (after === expected || after === null) return false;
+    await mkdir(dirname(path), { recursive: true });
+    if (await replaceFile(path, after, { mode: before?.mode ?? 0o644, expected })) return true;
+  }
+  throw new Skip("file_changing");
 }
 
 async function git(worktree: string, ...arguments_: string[]): Promise<string> {
@@ -101,12 +134,9 @@ async function writeExclude(worktree: string, rule: string): Promise<void> {
     worktree,
     await git(worktree, "rev-parse", "--path-format=absolute", "--git-common-dir"),
   );
-  const path = resolve(common, "info", "exclude");
-  const before = await plainText(path, "exclude_unsafe");
-  const after = withExcludeBlock(before, rule);
-  if (after === before) return;
-  await mkdir(dirname(path), { recursive: true });
-  await replaceFile(path, after, { mode: 0o644 });
+  await editFile(resolve(common, "info", "exclude"), "exclude_unsafe", (text) =>
+    withExcludeBlock(text, rule),
+  );
 }
 
 interface HandlerOptions {
@@ -124,29 +154,20 @@ function claimSettings(provider: string) {
     : { provider: known, local, matcher: claims.claimTools };
 }
 
-/** Puts `command` in the settings as Lervo's one claim handler, unless they already hold it. */
-async function putHandler(
+/**
+ * Edits the provider's settings. Git answers first, so nothing slow runs between reading the
+ * settings and replacing them.
+ */
+async function editSettings(
   worktree: string,
-  settings: { readonly local: string; readonly matcher: string },
-  before: string | null,
-  command: string,
+  local: string,
+  edit: (text: string | null) => string | null,
 ): Promise<ClaimHandlerWrite> {
-  const { local, matcher } = settings;
   if ((await git(worktree, "ls-files", "--", local)) !== "") throw new Skip("settings_tracked");
-  const merged = mergeClaimHandler(before, {
-    command: `${command} --claim`,
-    matcher,
-    timeoutSeconds: CLAIM_HOOK_TIMEOUT_SECONDS,
-  });
-  if ("blocker" in merged) throw new Skip(merged.blocker);
   // The exclude block comes first, so the file never shows as a change, even for a moment.
   await writeExclude(worktree, `/${local}`);
-  if (!merged.changed) return { status: "unchanged" };
-  const path = resolve(worktree, local);
-  await mkdir(dirname(path), { recursive: true });
-  const mode = before === null ? 0o644 : (await lstat(path)).mode & 0o777;
-  await replaceFile(path, merged.content, { mode });
-  return { status: "written" };
+  const changed = await editFile(resolve(worktree, local), "settings_unsafe", edit);
+  return { status: changed ? "written" : "unchanged" };
 }
 
 function skipped(error: unknown): ClaimHandlerWrite {
@@ -165,9 +186,20 @@ export async function writeClaimHandler(
   const settings = claimSettings(provider);
   if (settings === null) return { status: "skipped", code: "provider_claims_nothing" };
   try {
-    const before = await plainText(resolve(worktree, settings.local), "settings_unsafe");
     const { command } = await terminalHookCommandOf(settings.provider, options);
-    return await putHandler(worktree, settings, before, command);
+    const handler = {
+      command: `${command} --claim`,
+      matcher: settings.matcher,
+      timeoutSeconds: CLAIM_HOOK_TIMEOUT_SECONDS,
+    };
+    const merged = (text: string | null) => {
+      const result = mergeClaimHandler(text, handler);
+      if ("blocker" in result) throw new Skip(result.blocker);
+      return result.changed ? result.content : text;
+    };
+    // A file Lervo cannot edit is told apart before the exclude block is written for it.
+    merged((await plainFile(resolve(worktree, settings.local), "settings_unsafe"))?.text ?? null);
+    return await editSettings(worktree, settings.local, merged);
   } catch (error) {
     return skipped(error);
   }
@@ -177,8 +209,8 @@ export async function writeClaimHandler(
  * Brings a claim handler the worktree already holds to the host launcher. The start writes the
  * CLI's own hook when the launcher was not this CLI's at that moment, as during an upgrade, and
  * that command starts the whole CLI for every write. A session that continues in the worktree
- * calls this first. Settings without Lervo's handler stay as they are, and a launcher that cannot
- * be trusted now replaces nothing. It never throws.
+ * calls this first. Only the command of the handler Lervo wrote changes, in place: settings without
+ * one stay as they are, and a launcher that cannot be trusted now replaces nothing. It never throws.
  */
 export async function refreshClaimHandler(
   worktree: string,
@@ -188,11 +220,13 @@ export async function refreshClaimHandler(
   const settings = claimSettings(provider);
   if (settings === null) return { status: "unchanged" };
   try {
-    const before = await plainText(resolve(worktree, settings.local), "settings_unsafe");
-    if (before === null || !holdsClaimHandler(before)) return { status: "unchanged" };
     const { command, via } = await terminalHookCommandOf(settings.provider, options);
+    const moved = (text: string | null) =>
+      text === null ? null : moveClaimHandler(text, `${command} --claim`);
+    const before = await plainFile(resolve(worktree, settings.local), "settings_unsafe");
+    if (before === null || moved(before.text) === null) return { status: "unchanged" };
     if (via !== "launcher") throw new Skip("launcher_untrusted");
-    return await putHandler(worktree, settings, before, command);
+    return await editSettings(worktree, settings.local, moved);
   } catch (error) {
     return skipped(error);
   }
