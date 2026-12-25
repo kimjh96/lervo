@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import type { WrittenJudgment } from "../src/owner-rule-written-judge.js";
 import {
-  boundedWrittenRecord,
   claimWrittenCommits,
   finishWrittenCommit,
   firstWrittenRecord,
@@ -20,7 +19,11 @@ import {
 
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 25, 10, minute));
 const EXPIRES = 5 * 60_000;
-const commit = (hash: string) => ({ hash, previous: "base" });
+const commit = (hash: string, branch: string | null = "main") => ({
+  hash,
+  previous: "base",
+  branch,
+});
 const nothing: WrittenJudgment = { breaks: [], failed: [], tooLong: [], cleared: 0, undecided: 0 };
 const found = (quote: string, ruleId = "rule_a") => ({
   rule: { ruleId, text: "Owner rule rule_a:\n# Name values\n\nName each value." },
@@ -33,7 +36,7 @@ const start = (hashes: string[]) =>
   withNewCommits(
     firstWrittenRecord("/w", "base", at(0)),
     hashes.at(-1)!,
-    hashes.map(commit),
+    hashes.map((hash) => commit(hash)),
     at(1),
   );
 
@@ -41,10 +44,9 @@ const start = (hashes: string[]) =>
 function judged(quotes: string[]): WrittenRecord {
   const { record, claimed } = claimWrittenCommits(start(["c1"]), at(1), EXPIRES);
   const breaks = quotes.map((quote) => found(quote));
-  return finishWrittenCommit(record, claimed[0]!, { ...nothing, breaks }, "main", at(2));
+  return finishWrittenCommit(record, claimed[0]!, { ...nothing, breaks }, at(2));
 }
-const look = (presence: WrittenLinePresence = "present", branch = "main", ended = false) => ({
-  branch,
+const look = (presence: WrittenLinePresence = "present", ended = false) => ({
   presence: () => presence,
   ended: () => ended,
 });
@@ -53,7 +55,12 @@ const states = (record: WrittenRecord) => record.breaks.map(writtenBreakState);
 describe("the commits a checkout's record holds (ADR-0968)", () => {
   it("adds each commit once, and moves its look on", () => {
     const record = start(["c1", "c2"]);
-    const again = withNewCommits(record, "c3", ["c1", "c2", "c3"].map(commit), at(3));
+    const again = withNewCommits(
+      record,
+      "c3",
+      ["c1", "c2", "c3"].map((hash) => commit(hash)),
+      at(3),
+    );
     expect(again.commits.map(({ hash }) => hash)).toEqual(["c1", "c2", "c3"]);
     expect(again).toMatchObject({ head: "c3", lookedAt: at(3).toISOString() });
     // The commit the checkout was on when first seen was not written while Lervo looked.
@@ -84,9 +91,7 @@ describe("the commits a checkout's record holds (ADR-0968)", () => {
     const third = claimWrittenCommits(second.record, at(6), EXPIRES);
     expect(third.claimed.map(({ attempts }) => attempts)).toEqual([2, 2, 2, 2]);
     // The first check's late answer is not taken for the second's claim.
-    expect(finishWrittenCommit(third.record, first.claimed[0]!, nothing, "main", at(7))).toBe(
-      third.record,
-    );
+    expect(finishWrittenCommit(third.record, first.claimed[0]!, nothing, at(7))).toBe(third.record);
     // Stopped on its last attempt: said to be unread, never passed.
     const last = claimWrittenCommits(third.record, at(20), EXPIRES);
     expect(last.record.commits.filter(({ unread }) => unread)).toHaveLength(4);
@@ -95,7 +100,7 @@ describe("the commits a checkout's record holds (ADR-0968)", () => {
   it("tries the files of a failed call once more, then counts them as not read", () => {
     const first = claimWrittenCommits(start(["c1"]), at(1), EXPIRES);
     const failed = { ...nothing, failed: ["b.ts"], tooLong: ["big.json"], cleared: 1 };
-    const waiting = finishWrittenCommit(first.record, first.claimed[0]!, failed, "main", at(2));
+    const waiting = finishWrittenCommit(first.record, first.claimed[0]!, failed, at(2));
     expect(waiting.commits[0]).toMatchObject({
       state: "waiting",
       only: ["b.ts"],
@@ -103,7 +108,7 @@ describe("the commits a checkout's record holds (ADR-0968)", () => {
     });
     const second = claimWrittenCommits(waiting, at(3), EXPIRES);
     const again = { ...failed, tooLong: [] };
-    const done = finishWrittenCommit(second.record, second.claimed[0]!, again, "main", at(4));
+    const done = finishWrittenCommit(second.record, second.claimed[0]!, again, at(4));
     expect(done.commits[0]).toMatchObject({
       state: "done",
       unread: false,
@@ -116,7 +121,7 @@ describe("the commits a checkout's record holds (ADR-0968)", () => {
     let record = start(["c1"]);
     for (const minute of [1, 2]) {
       const claim = claimWrittenCommits(record, at(minute), EXPIRES);
-      record = finishWrittenCommit(claim.record, claim.claimed[0]!, null, "main", at(minute));
+      record = finishWrittenCommit(claim.record, claim.claimed[0]!, null, at(minute));
     }
     expect(record.commits[0]).toMatchObject({ state: "done", unread: true });
   });
@@ -130,26 +135,23 @@ describe("the commits a checkout's record holds (ADR-0968)", () => {
         EXPIRES,
       );
       const breaks = [found("wait(500)")];
-      return finishWrittenCommit(
-        claim.record,
-        claim.claimed[0]!,
-        { ...nothing, breaks },
-        "main",
-        at(4),
-      );
+      return finishWrittenCommit(claim.record, claim.claimed[0]!, { ...nothing, breaks }, at(4));
     };
     expect(next(once).breaks).toHaveLength(1);
     const { record } = takeWrittenBreaks(once, look("gone"), at(3));
     expect(states(next(record))).toEqual(["gone_before_delivery", "undelivered"]);
   });
 
-  it("keeps the newest 128 commits and every one still to be checked", () => {
-    const record = start(Array.from({ length: 130 }, (_, index) => `c${index}`));
-    const claimed = claimWrittenCommits(record, at(1), EXPIRES);
-    const done = finishWrittenCommit(claimed.record, claimed.claimed[0]!, nothing, "main", at(2));
-    const kept = boundedWrittenRecord(done).commits;
-    expect(kept).toHaveLength(129);
-    expect(kept[0]!.hash).toBe("c1");
+  it("names the branch its commit was made on, and adds the line of another branch until told", () => {
+    const again = (record: WrittenRecord) => {
+      const seen = withNewCommits(record, "c2", [commit("c2", "side")], at(3));
+      const { record: held, claimed } = claimWrittenCommits(seen, at(3), EXPIRES);
+      const breaks = [found("1")];
+      return finishWrittenCommit(held, claimed[0]!, { ...nothing, breaks }, at(4));
+    };
+    const untold = again(judged(["1"]));
+    expect(untold.breaks.map(({ branch }) => branch)).toEqual(["main", "side"]);
+    expect(again(takeWrittenBreaks(judged(["1"]), look(), at(3)).record).breaks).toHaveLength(1);
   });
 });
 
@@ -163,13 +165,13 @@ describe("what becomes of a written break (ADR-0968)", () => {
     expect(takeWrittenBreaks(second.record, look(), at(5)).record).toBe(second.record);
   });
 
-  it("does not tell a line already gone, a rule that ended, or another branch's", () => {
+  it("does not tell a line already gone, a rule that ended, or one not looked at", () => {
     const record = judged(["1"]);
     const gone = takeWrittenBreaks(record, look("gone"), at(3));
     expect([gone.taken, states(gone.record)]).toEqual([[], ["gone_before_delivery"]]);
-    const ended = takeWrittenBreaks(record, look("present", "main", true), at(3));
+    const ended = takeWrittenBreaks(record, look("present", true), at(3));
     expect([ended.taken, states(ended.record)]).toEqual([[], ["rule_ended"]]);
-    const other = takeWrittenBreaks(record, look("present", "other"), at(3));
+    const other = takeWrittenBreaks(record, look("not_looked"), at(3));
     expect(other.record).toBe(record);
     expect(undeliveredWrittenBreaks(other.record)).toHaveLength(1);
     // A file that cannot be read is told: only a line seen gone is not.
@@ -185,6 +187,7 @@ describe("what becomes of a written break (ADR-0968)", () => {
     const { record } = takeWrittenBreaks(judged(["1"]), look(), at(3));
     expect(states(record)).toEqual(["delivered"]);
     expect(settleWrittenBreaks(record, () => "unknown", at(4))).toBe(record);
+    expect(settleWrittenBreaks(record, () => "not_looked", at(4))).toBe(record);
     expect(states(settleWrittenBreaks(record, () => "gone", at(4)))).toEqual(["corrected_in_turn"]);
     const left = settleWrittenBreaks(record, () => "present", at(4));
     expect(states(left)).toEqual(["left"]);

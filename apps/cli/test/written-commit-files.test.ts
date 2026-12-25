@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -29,7 +29,7 @@ const soon = () => performance.now() + 20_000;
 const since = new Date(0);
 
 describe("the commits made in a checkout (ADR-0968)", () => {
-  it("names each commit made there, oldest first, and no merge, rebase, or switch", async () => {
+  it("names each commit made there with its branch, oldest first, and no merge or switch", async () => {
     const root = await repository();
     const first = await commit(root, { "a.ts": "1\n" });
     git(root, "checkout", "--quiet", "-b", "side");
@@ -38,11 +38,28 @@ describe("the commits made in a checkout (ADR-0968)", () => {
     const second = await commit(root, { "c.ts": "1\n" });
     git(root, "merge", "--quiet", "--no-edit", "side");
     expect(await commitsMadeSince(root, since, soon())).toEqual([
-      { hash: first, previous: null },
-      { hash: side, previous: first },
-      { hash: second, previous: first },
+      { hash: first, previous: null, branch: "main" },
+      { hash: side, previous: first, branch: "side" },
+      { hash: second, previous: first, branch: "main" },
     ]);
     expect(await commitsMadeSince(root, new Date(Date.now() + 60_000), soon())).toEqual([]);
+  });
+
+  it("leaves out a merge that was committed by hand, and names no branch for a detached HEAD", async () => {
+    const root = await repository();
+    const first = await commit(root, { "a.ts": "1\n" });
+    git(root, "checkout", "--quiet", "--detach");
+    const detached = await commit(root, { "b.ts": "1\n" });
+    git(root, "checkout", "--quiet", "main");
+    git(root, "checkout", "--quiet", "--detach");
+    const last = await commit(root, { "c.ts": "1\n" });
+    git(root, "merge", "--quiet", "--no-commit", detached);
+    await commit(root, { "a.ts": "2\n" });
+    expect(await commitsMadeSince(root, since, soon())).toEqual([
+      { hash: first, previous: null, branch: "main" },
+      { hash: detached, previous: first, branch: null },
+      { hash: last, previous: first, branch: null },
+    ]);
   });
 
   it("rejects when the log of HEAD cannot be read", async () => {
@@ -75,6 +92,18 @@ describe("the files a commit wrote (ADR-0968)", () => {
     expect(root0.map(({ path }) => path)).toEqual(["cut.ts", "gone.ts", "moved.ts"]);
   });
 
+  it("reads a file that became a link beside the commit's other files", async () => {
+    const root = await repository();
+    const first = await commit(root, { "a.ts": "1\n", "link.ts": "1\n" });
+    await rm(resolve(root, "link.ts"));
+    await symlink("a.ts", resolve(root, "link.ts"));
+    const hash = await commit(root, { "a.ts": "2\n", "z.ts": "3\n" });
+    const files = await writtenFilesOf(root, { hash, previous: first }, soon());
+    expect(files.map(({ path }) => path)).toEqual(["a.ts", "link.ts", "z.ts"]);
+    expect(files[1]!.diff).toContain("+a.ts\n");
+    expect(files[2]!.diff).toContain("+3\n");
+  });
+
   it("gives only the amendment of an amended commit", async () => {
     const root = await repository();
     await commit(root, { "a.ts": "1\n" });
@@ -93,8 +122,8 @@ describe("how a checkout stands now (ADR-0968)", () => {
     const head = await commit(root, { "a.ts": "wait(500);\n" });
     expect(await checkedOutHead(root)).toBe(head);
     expect(await checkedOutBranch(root)).toBe("main");
-    const item = (path: string, quote: string, branch: string | null = "main") =>
-      ({ path, quote, branch }) as WrittenBreak;
+    const item = (path: string, quote: string, branch: string | null = "main", commit = head) =>
+      ({ id: `${path} ${quote} ${branch} ${commit}`, path, quote, branch, commit }) as WrittenBreak;
     const items = [
       item("a.ts", "wait(500)"),
       item("a.ts", "wait(900)"),
@@ -102,12 +131,19 @@ describe("how a checkout stands now (ADR-0968)", () => {
       item("a.ts", "wait(500)", "side"),
       item(".git", "x"),
     ];
-    const now = await writtenLinesNow(root, "main", items);
-    expect(items.map(now)).toEqual(["present", "gone", "gone", "unknown", "unknown"]);
+    const now = await writtenLinesNow(root, items);
+    expect(items.map(now)).toEqual(["present", "gone", "gone", "not_looked", "unknown"]);
     git(root, "checkout", "--quiet", "--detach");
     expect(await checkedOutBranch(root)).toBeNull();
-    await writeFile(resolve(root, "a.ts"), "");
-    const detached = item("a.ts", "wait(500)", null);
-    expect((await writtenLinesNow(root, null, [detached]))(detached)).toBe("gone");
+    const later = await commit(root, { "a.ts": "" });
+    const [made, next] = [head, later].map((at) => item("a.ts", "wait(500)", null, at));
+    const seen = async () => [made!, next!].map(await writtenLinesNow(root, [made!, next!]));
+    expect(await seen()).toEqual(["gone", "gone"]);
+    // The commit before it does not hold what it wrote, so nothing there says it was corrected.
+    git(root, "checkout", "--quiet", "--detach", head);
+    expect(await seen()).toEqual(["present", "not_looked"]);
+    // One whose commit was made detached is found on a branch that holds it.
+    git(root, "checkout", "--quiet", "-b", "kept", later);
+    expect(await seen()).toEqual(["gone", "gone"]);
   });
 });

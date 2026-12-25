@@ -13,9 +13,6 @@ const COMMITS_PER_CLAIM = 4;
 const MAXIMUM_ATTEMPTS = 2;
 /** The most breaks one denial carries; the rest go with the next call. */
 const BREAKS_PER_DENIAL = 3;
-/** Commits and breaks a checkout keeps, newest last. */
-const MAXIMUM_COMMITS = 128;
-const MAXIMUM_BREAKS = 64;
 /** How many of a commit's unread files are kept by name; all of them are counted. */
 const UNCHECKED_NAMED = 10;
 
@@ -29,6 +26,8 @@ export interface WrittenCommit {
   hash: string;
   /** Where HEAD was before it, so an amended commit gives only the amendment. */
   previous: string | null;
+  /** The branch it was made on; null for a detached HEAD. */
+  branch: string | null;
   /** `waiting` for a check, being `checked`, or `done`. */
   state: "waiting" | "checking" | "done";
   seenAt: string;
@@ -55,7 +54,7 @@ export interface WrittenBreak {
   quote: string;
   reason: string;
   commit: string;
-  /** The branch checked out when it was found; null for a detached HEAD. */
+  /** The branch its commit was made on; null for a detached HEAD. */
   branch: string | null;
   foundAt: string;
   /** When a tool call was denied for it. */
@@ -64,8 +63,18 @@ export interface WrittenBreak {
   endedAt?: string;
   /** The first turn end after its delivery that could read its file. */
   turnEndedAt?: string;
-  /** When its line was first seen gone from its file on its branch. */
+  /** When its line was first seen gone from its file, where its commit was made. */
   goneAt?: string;
+}
+
+/** What the record's bounds dropped since it began, which no other count of it holds. */
+interface DroppedWritten {
+  commits: number;
+  breaks: number;
+  /** Those of `breaks` no call was denied for, though their line was not seen gone. */
+  untold: number;
+  /** When the newest of them was seen or found. */
+  newestAt: string;
 }
 
 export interface WrittenRecord {
@@ -79,6 +88,8 @@ export interface WrittenRecord {
   unlistedSince?: string;
   commits: WrittenCommit[];
   breaks: WrittenBreak[];
+  /** Absent while nothing was dropped. */
+  dropped?: DroppedWritten;
   updatedAt: string;
 }
 
@@ -100,8 +111,11 @@ export function writtenBreakState(item: WrittenBreak): WrittenBreakState {
   return item.goneAt === item.turnEndedAt ? "corrected_in_turn" : "corrected_later";
 }
 
-/** Whether a break's line stands in its file now; `unknown` on another branch or an unread file. */
-export type WrittenLinePresence = "present" | "gone" | "unknown";
+/**
+ * Whether a break's line stands in its file now: `unknown` for a file that could not be read, and
+ * `not_looked` where the checkout does not stand on its commit, or it was found after the look.
+ */
+export type WrittenLinePresence = "present" | "gone" | "unknown" | "not_looked";
 
 /** A checkout first seen: what it already held was not written while Lervo looked. */
 export function firstWrittenRecord(checkout: string, head: string, now: Date): WrittenRecord {
@@ -121,7 +135,7 @@ export function firstWrittenRecord(checkout: string, head: string, now: Date): W
 export function withNewCommits(
   record: WrittenRecord,
   head: string,
-  commits: readonly { hash: string; previous: string | null }[],
+  commits: readonly Pick<WrittenCommit, "hash" | "previous" | "branch">[],
   now: Date,
 ): WrittenRecord {
   const at = now.toISOString();
@@ -129,9 +143,10 @@ export function withNewCommits(
   const seen = new Set([record.head, ...record.commits.map(({ hash }) => hash)]);
   const added = commits
     .filter(({ hash }) => !seen.has(hash))
-    .map(({ hash, previous }): WrittenCommit => ({
+    .map(({ hash, previous, branch }): WrittenCommit => ({
       hash,
       previous,
+      branch,
       state: "waiting",
       seenAt: at,
       attempts: 0,
@@ -233,14 +248,14 @@ const breakId = (ruleId: string, path: string, quote: string, commit: string) =>
 
 /**
  * Records one claimed commit's judgment, null when nothing of it could be read. Nothing is recorded
- * when another check took the claim over. A break whose line an open break already names is not
- * added: a commit written again, as by a squash, carries the same lines.
+ * when another check took the claim over. A break whose line an open break already names on the
+ * same branch, or one already told on any, is not added: a commit written again, as by a squash or on
+ * another branch, carries the same lines.
  */
 export function finishWrittenCommit(
   record: WrittenRecord,
   claim: WrittenCommit,
   judgment: WrittenJudgment | null,
-  branch: string | null,
   now: Date,
 ): WrittenRecord {
   const held = record.commits.find(({ hash }) => hash === claim.hash);
@@ -248,7 +263,13 @@ export function finishWrittenCommit(
   const at = now.toISOString();
   const place = (item: { ruleId: string; path: string; quote: string }) =>
     `${item.ruleId}\0${item.path}\0${item.quote}`;
-  const open = new Set(record.breaks.filter(({ goneAt }) => goneAt === undefined).map(place));
+  const { branch } = held;
+  const open = new Set(
+    record.breaks
+      .filter(({ goneAt }) => goneAt === undefined)
+      .filter((item) => item.branch === branch || item.deliveredAt !== undefined)
+      .map(place),
+  );
   const added = (judgment?.breaks ?? []).flatMap((found: ConfirmedWrittenBreak): WrittenBreak[] => {
     const { path, quote, ruleWords, reason } = found;
     const { ruleId, text } = found.rule;
@@ -276,12 +297,11 @@ export function undeliveredWrittenBreaks(record: WrittenRecord): WrittenBreak[] 
 
 /**
  * Takes the breaks one denial carries, oldest first. One whose line is already gone, or whose rule
- * the owner ended, is marked so and not told; one of another branch waits until it is checked out.
+ * the owner ended, is marked so and not told; one not looked at waits for a call that can look.
  */
 export function takeWrittenBreaks(
   record: WrittenRecord,
   look: {
-    branch: string | null;
     presence: (item: WrittenBreak) => WrittenLinePresence;
     ended: (ruleId: string) => boolean;
   },
@@ -291,10 +311,11 @@ export function takeWrittenBreaks(
   const taken: WrittenBreak[] = [];
   let changed = false;
   const breaks = record.breaks.map((item) => {
-    if (writtenBreakState(item) !== "undelivered" || item.branch !== look.branch) return item;
+    const found = writtenBreakState(item) === "undelivered" ? look.presence(item) : "not_looked";
+    if (found === "not_looked") return item;
     let next: WrittenBreak | null = null;
     if (look.ended(item.ruleId)) next = { ...item, endedAt: at };
-    else if (look.presence(item) === "gone") next = { ...item, goneAt: at };
+    else if (found === "gone") next = { ...item, goneAt: at };
     else if (taken.length < BREAKS_PER_DENIAL) {
       next = { ...item, deliveredAt: at };
       taken.push(next);
@@ -335,8 +356,9 @@ export function settleWrittenBreaks(
   const followed = new Set(followedWrittenBreaks(record));
   let changed = false;
   const breaks = record.breaks.map((item) => {
-    const found = followed.has(item) ? presence(item) : "unknown";
-    if (found === "unknown" || (found === "present" && item.turnEndedAt !== undefined)) return item;
+    const found = followed.has(item) ? presence(item) : "not_looked";
+    if (found === "unknown" || found === "not_looked") return item;
+    if (found === "present" && item.turnEndedAt !== undefined) return item;
     changed = true;
     return {
       ...item,
@@ -345,14 +367,4 @@ export function settleWrittenBreaks(
     };
   });
   return changed ? { ...record, breaks, updatedAt: at } : record;
-}
-
-/** The newest commits and breaks a checkout keeps; a commit still to be checked is never dropped. */
-export function boundedWrittenRecord(record: WrittenRecord): WrittenRecord {
-  const past = record.commits.length - MAXIMUM_COMMITS;
-  return {
-    ...record,
-    commits: record.commits.filter((commit, at) => at >= past || commit.state !== "done"),
-    breaks: record.breaks.slice(-MAXIMUM_BREAKS),
-  };
 }

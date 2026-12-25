@@ -86,6 +86,11 @@ export interface CreatedCommit {
   hash: string;
   previous: string | null;
   subject: string;
+  /**
+   * The branch HEAD left at its first checkout after the commit, null when it was detached; absent
+   * when no checkout followed, so HEAD is still where the commit was made.
+   */
+  leftBranch?: string | null;
 }
 
 /** One step of HEAD in this checkout's reflog; the time is in the reflog's whole seconds. */
@@ -108,6 +113,10 @@ async function headSteps(root: string, deadlineAt: number | undefined): Promise<
   });
 }
 
+/** Git names what a checkout left: the branch, or the commit of a detached HEAD. */
+const LEAVING_ENTRY = /^checkout: moving from (\S+) to /u;
+const COMMIT_NAME = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
+
 const createsCommit = (subject: string) => CREATING_ENTRY.test(subject) && !movesHead(subject);
 
 /**
@@ -123,11 +132,15 @@ export async function createdCommits(
 ): Promise<CreatedCommit[] | null> {
   try {
     const steps = await headSteps(root, deadlineAt);
+    let leftBranch: string | null | undefined;
     return steps.flatMap(({ hash, time, subject }, index) => {
+      const left = LEAVING_ENTRY.exec(subject)?.[1];
+      if (left !== undefined) leftBranch = COMMIT_NAME.test(left) ? null : left;
       if (!hash || !Number.isFinite(time) || time < started || time > ended) return [];
       if (!createsCommit(subject)) return [];
       // Newest first, so the next entry is where HEAD was before this one.
-      return [{ hash, previous: steps[index + 1]?.hash || null, subject }];
+      const previous = steps[index + 1]?.hash || null;
+      return [{ hash, previous, subject, ...(leftBranch === undefined ? {} : { leftBranch }) }];
     });
   } catch (error) {
     if (error instanceof WorkDeadlineExceededError) throw error;

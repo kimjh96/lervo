@@ -43,21 +43,59 @@ async function textOf(path: string): Promise<string | null | undefined> {
   }
 }
 
-/** Whether the line of each of `items` stands in its file now, for those found on `branch`. */
+/**
+ * Which of `items` the checkout stands on: those made on its branch, and, for one made on a detached
+ * HEAD, those whose commit HEAD contains. A commit Git no longer has is on no HEAD, so its line is
+ * looked for wherever the checkout is.
+ */
+async function madeHere(
+  root: string,
+  items: readonly WrittenBreak[],
+): Promise<(item: WrittenBreak) => boolean> {
+  const detached = [
+    ...new Set(items.flatMap(({ branch, commit }) => (branch === null ? [commit] : []))),
+  ];
+  const [branch, outside] = await Promise.all([
+    checkedOutBranch(root),
+    detached.length === 0 ? null : commitsOutsideHead(root, detached),
+  ]);
+  return (item) =>
+    item.branch === null ? outside !== null && !outside.has(item.commit) : item.branch === branch;
+}
+
+/** Those of `commits` that HEAD does not contain, among others; null when Git does not say. */
+const commitsOutsideHead = (root: string, commits: readonly string[]) =>
+  turnGit(
+    root,
+    ["rev-list", "--ignore-missing", ...commits, "--not", "HEAD"],
+    performance.now() + HEAD_GIT_MS,
+  ).then(
+    (output) => new Set(output.split("\n")),
+    () => null,
+  );
+
+/**
+ * Whether the line of each of `items` stands in its file now. Where the checkout does not stand on
+ * its commit, a line that is not there says nothing, so that one is `not_looked`.
+ */
 export async function writtenLinesNow(
   root: string,
-  branch: string | null,
   items: readonly WrittenBreak[],
 ): Promise<(item: WrittenBreak) => WrittenLinePresence> {
-  const paths = new Set(items.filter((item) => item.branch === branch).map(({ path }) => path));
+  const isHere = await madeHere(root, items);
+  const here = items.filter(isHere);
+  const looked = new Set(here.map(({ id }) => id));
   const texts = new Map(
     await Promise.all(
-      [...paths].map(async (path) => [path, await textOf(resolve(root, path))] as const),
+      [...new Set(here.map(({ path }) => path))].map(
+        async (path) => [path, await textOf(resolve(root, path))] as const,
+      ),
     ),
   );
-  return (item) => {
-    const text = item.branch === branch ? texts.get(item.path) : undefined;
+  return ({ id, path, quote }) => {
+    if (!looked.has(id)) return "not_looked";
+    const text = texts.get(path);
     if (text === undefined) return "unknown";
-    return text?.includes(item.quote) === true ? "present" : "gone";
+    return text?.includes(quote) === true ? "present" : "gone";
   };
 }

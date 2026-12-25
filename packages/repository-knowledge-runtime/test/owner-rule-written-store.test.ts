@@ -42,7 +42,7 @@ describe("where a checkout's written breaks are kept (ADR-0968)", () => {
           at,
           "/a",
           (current) => ({
-            record: withNewCommits(current!, hash, [{ hash, previous: null }], now),
+            record: withNewCommits(current!, hash, [{ hash, previous: null, branch: "main" }], now),
             result: null,
           }),
           { waitMs: 5000 },
@@ -66,6 +66,28 @@ describe("where a checkout's written breaks are kept (ADR-0968)", () => {
     expect(await readFile(path, "utf8")).toBe("{");
     const read = await readWrittenRecords(at, new Date(0));
     expect([read.records.length, read.unreadable]).toEqual([1, 1]);
+  });
+
+  it("drops breaks that do not fit in a readable file, and counts them", async () => {
+    const at = await root();
+    const breaks = Array.from({ length: 60 }, (_, index) => ({
+      id: String(index),
+      ruleId: "rule_a",
+      rule: "r",
+      ruleWords: "r",
+      path: "a.ts",
+      quote: "x".repeat(20_000),
+      reason: "r",
+      commit: "c1",
+      branch: "main",
+      foundAt: now.toISOString(),
+    }));
+    const record = { ...firstWrittenRecord("/a", "base", now), breaks };
+    await updateWrittenRecord(at, "/a", () => ({ record, result: null }), { waitMs: 1000 });
+    const read = (await readWrittenRecord(at, "/a"))!;
+    expect(read.breaks.length).toBeGreaterThan(0);
+    expect(read.dropped).toMatchObject({ breaks: 60 - read.breaks.length });
+    expect(read.dropped!.untold).toBe(read.dropped!.breaks);
   });
 
   it("reports the records changed since a time, and none where no check ran", async () => {

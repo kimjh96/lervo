@@ -22,7 +22,7 @@ import {
 } from "./ended-owner-rules.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import { brokenCount, sentenceStart, subjectName } from "./turn-subject-words.js";
-import { checkedOutBranch, writtenLinesNow } from "./written-checkout.js";
+import { writtenLinesNow } from "./written-checkout.js";
 
 /** How long delivery, or a turn end's look, may take of its hook. */
 const WRITTEN_SEND_BACK_BUDGET_MS = 500;
@@ -58,40 +58,27 @@ async function deliver(
   const record = await readWrittenRecord(evidenceRoot, executionRoot);
   const undelivered = record === null ? [] : undeliveredWrittenBreaks(record);
   if (undelivered.length === 0) return null;
-  const branch = await checkedOutBranch(executionRoot);
-  const here = undelivered.filter((item) => item.branch === branch);
+  const presence = await writtenLinesNow(executionRoot, undelivered);
+  const here = undelivered.filter((item) => presence(item) !== "not_looked");
   if (here.length === 0) return null;
-  const ruleIds = [...new Set(here.map(({ ruleId }) => ruleId))];
-  const [presence, standing] = await Promise.all([
-    writtenLinesNow(executionRoot, branch, here),
-    ownerRuleStandings(evidenceRoot, ruleIds, standingReadsWithin(RULE_STANDING_WAIT_MS)),
-  ]);
+  const standing = await ownerRuleStandings(
+    evidenceRoot,
+    [...new Set(here.map(({ ruleId }) => ruleId))],
+    standingReadsWithin(RULE_STANDING_WAIT_MS),
+  );
   if (!waiting()) return null;
-  const looked = new Set(here.map(({ id }) => id));
   const taken = await updateWrittenRecord(
     evidenceRoot,
     executionRoot,
     (current) => {
       if (current === null || !waiting()) return { record: null, result: [] };
-      // A break recorded since the look waits for the next call, which looks at its line first.
-      const known = {
-        ...current,
-        breaks: current.breaks.filter(({ id }) => looked.has(id)),
-      };
+      // A break recorded since the look is not looked at, and waits for the next call.
       const marked = takeWrittenBreaks(
-        known,
-        { branch, presence, ended: (ruleId) => standing(ruleId) === "ended" },
+        current,
+        { presence, ended: (ruleId) => standing(ruleId) === "ended" },
         now,
       );
-      if (marked.record === known) return { record: null, result: [] };
-      const byId = new Map(marked.record.breaks.map((item) => [item.id, item]));
-      return {
-        record: {
-          ...marked.record,
-          breaks: current.breaks.map((item) => byId.get(item.id) ?? item),
-        },
-        result: marked.taken,
-      };
+      return { record: marked.record === current ? null : marked.record, result: marked.taken };
     },
     { waitMs: LOCK_WAIT_MS },
   );
@@ -141,8 +128,7 @@ export function settleWrittenBreaksAtStop(
       const record = await readWrittenRecord(evidenceRoot, executionRoot);
       const followed = record === null ? [] : followedWrittenBreaks(record);
       if (followed.length === 0) return;
-      const branch = await checkedOutBranch(executionRoot);
-      const presence = await writtenLinesNow(executionRoot, branch, followed);
+      const presence = await writtenLinesNow(executionRoot, followed);
       await updateWrittenRecord(
         evidenceRoot,
         executionRoot,

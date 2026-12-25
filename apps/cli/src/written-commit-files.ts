@@ -3,11 +3,13 @@
 import type { WrittenFile } from "@lervo/repository-knowledge";
 
 import { createdCommits, turnGit } from "./terminal-turn-authored-files.js";
+import { checkedOutBranch } from "./written-checkout.js";
 
-/** A commit, and where HEAD was before it. */
+/** A commit, where HEAD was before it, and the branch it was made on; null for a detached HEAD. */
 export interface NewCommit {
   hash: string;
   previous: string | null;
+  branch: string | null;
 }
 
 const COMMIT_ENTRY = /^commit(?! \(merge\))/u;
@@ -19,6 +21,8 @@ const DIFF_FORM = [
   "--no-color",
   "--submodule=short",
 ];
+/** The status of a file that became a link, or the other way: Git shows its removal and its addition. */
+const TYPE_CHANGE = "T";
 /** Lines around each change a judgment reads, as measured for ADR-0968. */
 const CONTEXT_LINES = "-U4";
 
@@ -28,11 +32,17 @@ export async function commitsMadeSince(
   since: Date,
   deadlineAt: number,
 ): Promise<NewCommit[]> {
+  // Read before the log: a checkout made after this is in the log, which then names what it left.
+  const checkedOut = await checkedOutBranch(root);
   const created = await createdCommits(root, Math.floor(since.getTime() / 1000), deadlineAt);
   if (created === null) throw new Error(`The log of HEAD in ${root} could not be read.`);
   return created
     .filter(({ subject }) => COMMIT_ENTRY.test(subject))
-    .map(({ hash, previous }) => ({ hash, previous }))
+    .map(({ hash, previous, leftBranch }) => ({
+      hash,
+      previous,
+      branch: leftBranch === undefined ? checkedOut : leftBranch,
+    }))
     .reverse();
 }
 
@@ -45,7 +55,7 @@ const addsLine = (diff: string) => /^@@ [\s\S]*^\+/mu.test(diff);
  */
 export async function writtenFilesOf(
   root: string,
-  { hash, previous }: NewCommit,
+  { hash, previous }: Pick<NewCommit, "hash" | "previous">,
   deadlineAt: number,
 ): Promise<WrittenFile[]> {
   const compared = (form: string[]) =>
@@ -57,13 +67,20 @@ export async function writtenFilesOf(
       deadlineAt,
     );
   const [names, whole] = await Promise.all([
-    compared(["--name-only", "-z"]),
+    compared(["--name-status", "-z"]),
     compared(["--patch", CONTEXT_LINES]),
   ]);
-  const paths = names.split("\0").filter((path) => path.trim() !== "");
+  const fields = names.split("\0").filter((field) => field.trim() !== "");
   // Every line of a file's own text starts with a mark, so only a header starts a file.
   const diffs = whole.split(/^(?=diff --git )/mu).filter((diff) => diff.trim() !== "");
-  if (paths.length !== diffs.length)
-    throw new Error(`Commit ${hash} names ${paths.length} files and shows ${diffs.length}.`);
-  return paths.map((path, at) => ({ path, diff: diffs[at]! })).filter(({ diff }) => addsLine(diff));
+  const files: WrittenFile[] = [];
+  let shown = 0;
+  for (let at = 0; at + 1 < fields.length; at += 2) {
+    const count = fields[at] === TYPE_CHANGE ? 2 : 1;
+    files.push({ path: fields[at + 1]!, diff: diffs.slice(shown, shown + count).join("") });
+    shown += count;
+  }
+  if (shown !== diffs.length)
+    throw new Error(`Commit ${hash} names ${shown} diffs and shows ${diffs.length}.`);
+  return files.filter(({ diff }) => addsLine(diff));
 }

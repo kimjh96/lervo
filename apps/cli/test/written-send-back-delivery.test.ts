@@ -186,6 +186,55 @@ describe("a tool call that delivers a break in a committed file (ADR-0968)", () 
     expect(await states(root)).toEqual(["gone_before_delivery"]);
   });
 
+  it("keeps a break with the branch its commit was made on, wherever the check ran", async () => {
+    const root = await repository();
+    const checkout = { evidenceRoot: root, executionRoot: root };
+    const told = () => writtenSendBackWithinHook(checkout, now, () => true);
+    const base = git(root, "rev-parse", "HEAD").trim();
+    await check(root);
+    git(root, "checkout", "--quiet", "-b", "feat");
+    await commit(root, "wait(500);");
+    git(root, "checkout", "--quiet", "-b", "next", base);
+    await write(root, "src/z.ts", "other();\n");
+    git(root, "add", "src");
+    git(root, "commit", "--quiet", "-m", "feat: other");
+    expect(await check(root)).toBe("finished");
+    expect(await told()).toBeNull();
+    expect((await readWrittenRecord(root, root))!.breaks).toMatchObject([{ branch: "feat" }]);
+    expect(await states(root)).toEqual(["undelivered"]);
+    git(root, "checkout", "--quiet", "feat");
+    expect(await told()).toContain("In src/a.ts, commit");
+  });
+
+  it("keeps the break of a detached commit where another detached HEAD does not hold it", async () => {
+    const root = await repository();
+    const checkout = { evidenceRoot: root, executionRoot: root };
+    const told = () => writtenSendBackWithinHook(checkout, now, () => true);
+    const base = git(root, "rev-parse", "HEAD").trim();
+    await check(root);
+    git(root, "checkout", "--quiet", "--detach");
+    await commit(root, "wait(500);");
+    const made = git(root, "rev-parse", "HEAD").trim();
+    await check(root);
+    git(root, "checkout", "--quiet", "--detach", base);
+    expect(await told()).toBeNull();
+    expect(await states(root)).toEqual(["undelivered"]);
+    git(root, "checkout", "--quiet", "--detach", made);
+    expect(await told()).toContain('"wait(500)"');
+    git(root, "checkout", "--quiet", "--detach", base);
+    await settleWrittenBreaksAtStop(checkout, now);
+    expect(await states(root)).toEqual(["delivered"]);
+  });
+
+  it("takes back what it marked when the hook stops waiting while it marks", async () => {
+    const { root, checkout } = await broken();
+    // The hook waits until the breaks are marked, and no longer when the answer is ready.
+    const answers = [true, true, false];
+    expect(await writtenSendBackWithinHook(checkout, now, () => answers.shift()!)).toBeNull();
+    expect(answers).toEqual([]);
+    expect(await states(root)).toEqual(["undelivered"]);
+  });
+
   it("keeps the break undelivered when the hook no longer waits, or its record is held", async () => {
     const { root, checkout } = await broken();
     expect(await writtenSendBackWithinHook(checkout, now, () => false)).toBeNull();
@@ -215,6 +264,13 @@ describe("a turn's end after a delivery (ADR-0968)", () => {
     await writeFile(resolve(root, "src/a.ts"), "wait(SETTLE_MS);\n");
     await settleWrittenBreaksAtStop(checkout, new Date(now.getTime() + 1));
     expect(await states(root)).toEqual(["corrected_later"]);
+  });
+
+  it("looks at the delivered breaks in any process, one that ends with its answer included", async () => {
+    const { root, checkout } = await broken();
+    await writtenSendBackWithinHook(checkout, now, () => true);
+    await writtenTextAtStop({ cwd: root }, "claude", session.providerSessionId, openAsk);
+    expect(await states(root)).toEqual(["left"]);
   });
 
   it("starts the check of the turn's last commit only in a process that goes on", async () => {

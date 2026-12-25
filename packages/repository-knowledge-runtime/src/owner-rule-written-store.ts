@@ -8,7 +8,8 @@ import { resolve } from "node:path";
 import { withSqliteFileLock } from "@lervo/sqlite-connection";
 
 import { TURN_JUDGMENT_STATE_ROOT } from "./owner-rule-turn-judgments.js";
-import { boundedWrittenRecord, type WrittenRecord } from "./owner-rule-written-record.js";
+import { boundedWrittenRecord, withoutWrittenBreaks } from "./owner-rule-written-bound.js";
+import { type WrittenRecord } from "./owner-rule-written-record.js";
 import {
   ensurePrivateDirectory,
   readPrivateJsonFile,
@@ -46,6 +47,7 @@ const isCommit = (value: unknown) =>
   isObject(value) &&
   isText(value.hash) &&
   isTextOrNull(value.previous) &&
+  isTextOrNull(value.branch) &&
   COMMIT_STATES.has(value.state) &&
   isText(value.seenAt) &&
   (value.state === "checking" ? isText(value.since) : isTextOrAbsent(value.since)) &&
@@ -72,6 +74,11 @@ const isBreak = (value: unknown) =>
   isTextOrNull(value.branch) &&
   [value.deliveredAt, value.endedAt, value.turnEndedAt, value.goneAt].every(isTextOrAbsent);
 
+const isDropped = (value: unknown) =>
+  isObject(value) &&
+  [value.commits, value.breaks, value.untold].every(isCount) &&
+  isText(value.newestAt);
+
 const isRecord = (value: unknown): value is WrittenRecord =>
   isObject(value) &&
   value.schemaVersion === 1 &&
@@ -80,7 +87,8 @@ const isRecord = (value: unknown): value is WrittenRecord =>
   Array.isArray(value.commits) &&
   value.commits.every(isCommit) &&
   Array.isArray(value.breaks) &&
-  value.breaks.every(isBreak);
+  value.breaks.every(isBreak) &&
+  (value.dropped === undefined || isDropped(value.dropped));
 
 /** A missing file is null; one that cannot be read throws. */
 async function readRecordFile(path: string): Promise<WrittenRecord | null> {
@@ -96,14 +104,14 @@ export function readWrittenRecord(root: string, checkout: string): Promise<Writt
   return readRecordFile(resolve(root, DIRECTORY, fileName(checkout)));
 }
 
-/** The record at most as large as a reader reads: its oldest breaks go first. */
+/** The record at most as large as a reader reads; the breaks that do not fit are counted. */
 function written(record: WrittenRecord): WrittenRecord {
   let kept = boundedWrittenRecord(record);
   while (
     kept.breaks.length > 0 &&
     Buffer.byteLength(JSON.stringify(kept, null, 2)) >= MAXIMUM_BYTES
   )
-    kept = { ...kept, breaks: kept.breaks.slice(1) };
+    kept = withoutWrittenBreaks(kept, 1);
   return kept;
 }
 

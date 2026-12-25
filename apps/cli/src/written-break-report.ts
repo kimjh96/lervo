@@ -26,6 +26,8 @@ export interface WrittenBreakSummary {
   /** Places the judge named that the independent check cleared, or could not decide. */
   cleared: number;
   undecided: number;
+  /** What the bounds of records dropped since they began; it is in no other count here. */
+  dropped: { commits: number; breaks: number; untold: number };
   states: Record<WrittenBreakState, number>;
   breaks: {
     at: string;
@@ -63,6 +65,11 @@ export function writtenBreakSummary(read: WrittenRecordRead, since: Date): Writt
       return { at, ruleId, path, commit, quote, state };
     })
     .sort((left, right) => (left.at < right.at ? -1 : left.at > right.at ? 1 : 0));
+  const dropped = read.records.flatMap((record) =>
+    record.dropped !== undefined && inPeriod(record.dropped.newestAt) ? [record.dropped] : [],
+  );
+  const lost = (count: (of: (typeof dropped)[number]) => number) =>
+    dropped.reduce((total, of) => total + count(of), 0);
   return {
     checkouts: read.records.length,
     unreadable: read.unreadable,
@@ -75,13 +82,18 @@ export function writtenBreakSummary(read: WrittenRecordRead, since: Date): Writt
     uncheckedFiles: sum(({ unchecked }) => unchecked.files),
     cleared: sum(({ cleared }) => cleared),
     undecided: sum(({ undecided }) => undecided),
+    dropped: {
+      commits: lost((of) => of.commits),
+      breaks: lost((of) => of.breaks),
+      untold: lost((of) => of.untold),
+    },
     states,
     breaks,
   };
 }
 
 const STATE_TEXT: Record<WrittenBreakState, string> = {
-  undelivered: "not told yet: no tool call on its branch since",
+  undelivered: "not told yet: no tool call where its commit was made since",
   rule_ended: "not told: its rule has ended",
   gone_before_delivery: "corrected before it was told",
   delivered: "told, its turn has not ended",
@@ -111,6 +123,11 @@ export function formatWrittenBreakSummary(summary: WrittenBreakSummary | null): 
   if (summary.unlisted > 0)
     lines.push(
       `  In ${summary.unlisted} checkouts Git could not list the new commits; how many were not judged is unknown.`,
+    );
+  const { dropped } = summary;
+  if (dropped.breaks + dropped.commits > 0)
+    lines.push(
+      `  Not counted above: full records dropped ${dropped.breaks} breaks, ${dropped.untold} of them never told, and ${dropped.commits} judged commits since they began.`,
     );
   for (const item of breaks)
     lines.push(

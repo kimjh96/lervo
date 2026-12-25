@@ -60,7 +60,6 @@ async function checkout() {
       return { judge: { provider: "claude", model: "sonnet" }, ask: (call) => state.ask(call) };
     },
     head: async () => state.head,
-    branch: async () => "main",
     commits: async () => {
       state.listed += 1;
       return state.commits;
@@ -79,7 +78,7 @@ async function checkout() {
   const check = (changed: Partial<WrittenCheckPorts> = {}) =>
     checkWrittenCommits(input, { ...ports, ...changed });
   const wrote = (...hashes: string[]) => {
-    state.commits = hashes.map((hash) => ({ hash, previous: "base" }));
+    state.commits = hashes.map((hash) => ({ hash, previous: "base", branch: "side" }));
     state.head = hashes.at(-1)!;
   };
   return { root, state, check, wrote, record: async () => (await readWrittenRecord(root, root))! };
@@ -104,7 +103,7 @@ describe("the check of what a checkout's commits wrote (ADR-0968)", () => {
       head: "c1",
       commits: [{ hash: "c1", state: "done", unread: false }],
       breaks: [
-        { ruleId: RULE.ruleId, path: "a.ts", quote: "wait(500)", commit: "c1", branch: "main" },
+        { ruleId: RULE.ruleId, path: "a.ts", quote: "wait(500)", commit: "c1", branch: "side" },
       ],
     });
     expect(await check()).toBe("nothing_new");

@@ -25,7 +25,7 @@ import {
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import { parkedTurnJudgment } from "./turn-judgment-parking.js";
 import { writtenTextRules } from "./written-check-rules.js";
-import { checkedOutBranch, checkedOutHead } from "./written-checkout.js";
+import { checkedOutHead } from "./written-checkout.js";
 import { commitsMadeSince, writtenFilesOf, type NewCommit } from "./written-commit-files.js";
 
 /** How long one check's judgment may take; files it did not reach are tried once more. */
@@ -49,7 +49,6 @@ export interface WrittenCheckInput {
 export interface WrittenCheckPorts {
   openAsk: OpenTurnJudgmentAsk;
   head(root: string): Promise<string | null>;
-  branch(root: string): Promise<string | null>;
   commits(root: string, since: Date, deadlineAt: number): Promise<NewCommit[]>;
   files(root: string, commit: NewCommit, deadlineAt: number): Promise<WrittenFile[]>;
   rules: typeof writtenTextRules;
@@ -134,10 +133,7 @@ async function judgeClaims(
   ports: WrittenCheckPorts,
   claimed: readonly WrittenCommit[],
 ): Promise<void> {
-  const [branch, { texts, rules }] = await Promise.all([
-    ports.branch(input.executionRoot),
-    textsOf(input, ports, claimed),
-  ]);
+  const { texts, rules } = await textsOf(input, ports, claimed);
   const covers = (files: readonly WrittenFile[]) =>
     files.some(({ path }) => rules?.some(({ paths }) => paths.has(path)));
   const ask = texts.some(({ files }) => files !== null && covers(files))
@@ -155,7 +151,7 @@ async function judgeClaims(
         input.evidenceRoot,
         input.executionRoot,
         (current) => ({
-          record: current && finishWrittenCommit(current, claim, judgment, branch, ports.now()),
+          record: current && finishWrittenCommit(current, claim, judgment, ports.now()),
           result: undefined,
         }),
         { waitMs: SEND_BACK_LOCK_WAIT_MS },
@@ -218,7 +214,6 @@ export async function checkWrittenCommits(
 
 const checkoutPorts = {
   head: checkedOutHead,
-  branch: checkedOutBranch,
   commits: commitsMadeSince,
   files: writtenFilesOf,
   rules: writtenTextRules,

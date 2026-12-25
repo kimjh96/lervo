@@ -12,6 +12,7 @@ const before = "2026-12-23T10:00:00.000Z";
 const commit = (hash: string, fields: Partial<WrittenCommit> = {}): WrittenCommit => ({
   hash,
   previous: null,
+  branch: "main",
   state: "done",
   seenAt: at,
   attempts: 1,
@@ -58,10 +59,17 @@ const since = new Date("2026-12-24T10:00:00.000Z");
 
 describe("the report of breaks in committed text (ADR-0968)", () => {
   it("counts what became of each break, and what was not read or decided, apart", () => {
-    const unlisted = { ...record, commits: [], breaks: [], unlistedSince: at };
-    const summary = writtenBreakSummary({ records: [record, unlisted], unreadable: 1 }, since);
+    const empty = { ...record, commits: [], breaks: [] };
+    const unlisted = { ...empty, unlistedSince: at };
+    const dropped = { commits: 2, breaks: 6, untold: 5, newestAt: at };
+    const old = { ...empty, dropped: { ...dropped, newestAt: before } };
+    const summary = writtenBreakSummary(
+      { records: [{ ...record, dropped }, unlisted, old], unreadable: 1 },
+      since,
+    );
     expect(summary).toMatchObject({
-      checkouts: 2,
+      checkouts: 3,
+      dropped: { commits: 2, breaks: 6, untold: 5 },
       unlisted: 1,
       commits: { judged: 1, waiting: 1, unread: 1 },
       uncheckedFiles: 2,
@@ -71,13 +79,14 @@ describe("the report of breaks in committed text (ADR-0968)", () => {
     });
     expect(summary.breaks.map(({ quote }) => quote)).toEqual(["fixed", "left", "new"]);
     const lines = formatWrittenBreakSummary(summary);
-    expect(lines[0]).toContain("3 in 1 judged commits of 2 checkouts");
+    expect(lines[0]).toContain("3 in 1 judged commits of 3 checkouts");
     expect(lines[0]).toContain(
       "1 corrected in the turn it was told; 0 corrected later; 1 told and left as written",
     );
     for (const said of [
       "1 commits not judged yet, 1 commits not read, 2 files not read whole, 1 places not decided",
       "In 1 checkouts Git could not list the new commits; how many were not judged is unknown.",
+      "full records dropped 6 breaks, 5 of them never told, and 2 judged commits",
       "1 checkout records could not be read; what they hold is unknown",
       'rule_values a.ts (c1): "left" (told and left as written)',
     ])
