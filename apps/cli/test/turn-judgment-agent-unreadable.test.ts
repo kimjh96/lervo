@@ -200,16 +200,18 @@ describe("a turn whose agent could not be read", () => {
 
   it("stays unchecked at a second Stop that cannot read it either, and is judged once one can", async () => {
     await UNREADABLE[0]![1]();
-    const { root, input, ports, given } = await stop([...HELD]);
-    await turnJudgmentAtStop(input, ports);
-    // The marker is still open, so the second `Stop` finds the turn's own unchecked entry.
-    await turnJudgmentAtReenteredStop(input, ports);
-    expect(given).toEqual([]);
-    expect((await record(root))[0]).toMatchObject({
-      status: "unchecked",
-      reason: "agent_unreadable",
-      afterHold: { status: "unchecked", reason: "agent_unreadable" },
-    });
+    for (const elapsedMs of [undefined, TURN_JUDGMENT_HANDLER_LIMIT_MS]) {
+      const { root, input, ports, given } = await stop([...HELD], elapsedMs);
+      await turnJudgmentAtStop(input, ports);
+      // The marker is still open, so the second `Stop` finds the turn's own unchecked entry.
+      await turnJudgmentAtReenteredStop(input, ports);
+      expect(given).toEqual([]);
+      expect((await record(root))[0]).toMatchObject({
+        status: "unchecked",
+        reason: "agent_unreadable",
+        afterHold: { status: "unchecked", reason: "agent_unreadable" },
+      });
+    }
 
     const later = await stop([...HELD]);
     await turnJudgmentAtStop(later.input, later.ports);
