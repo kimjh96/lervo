@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use lervo_session_core::content::ToolStatus;
 use lervo_session_core::transcript::{Content, Input};
 use lervo_session_protocol::Identifier;
-use lervo_session_stream::family::{CarriedFamily, Ended, Family, Left, Root, Why};
+use lervo_session_stream::family::{CarriedFamily, Ended, Family, Left, Root, Waits, Why};
 
 use crate::diagnostics::{Diagnostics, Field};
 
@@ -196,9 +196,13 @@ impl Known {
         let outlived = left.outlived.iter();
         let outlived = outlived.map(|one| (one, "hangup_outlived", None));
         let daemons = left.daemons.iter().map(|one| (one, "daemon", None));
-        let held = left.held.iter().map(|(one, child)| match child {
-            Some(child) => (one, "starter_runs", Some(*child)),
-            None => (one, "command_unknown", None),
+        let held = left.held.iter().map(|(one, waits)| {
+            let reason = match waits {
+                Waits::Starter(_) => "starter_runs",
+                Waits::Unseen => "command_unknown",
+                Waits::Provider(_) => "provider_unknown",
+            };
+            (one, reason, waits.on())
         });
         for (program, reason, child) in outlived.chain(daemons).chain(held) {
             let mut fields = vec![

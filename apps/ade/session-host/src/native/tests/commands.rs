@@ -125,6 +125,28 @@ async fn keeps_and_ends_the_same_behind_a_wrapper_that_stays() {
     names_what_became_of_them(&seen);
 }
 
+/// Behind a wrapper that stays, a provider whose input the system tells nothing of cannot be told
+/// from a tool server. What its command left stays, and the log says that this is why, not that a
+/// starter runs. It reads the wrapper's input under another number, so its own is closed.
+#[cfg(unix)]
+#[tokio::test]
+async fn says_that_nobody_tells_the_provider_from_what_it_started() {
+    let untold = COMMANDS
+        .replace("TOLD", "untold")
+        .replace("exec python3", "python3")
+        .replace("import subprocess", "import os, subprocess")
+        .replace("sys.stdin", "host")
+        .replace("path = sys", "host = os.fdopen(3)\npath = sys")
+        + " 3<&0 0<&-; exit $?";
+    let seen = after_a_command("untold", &untold).await;
+    kill("-9", seen.programs[2]);
+    assert_eq!(seen.still, [true; 3], "{}", seen.log);
+    assert_eq!(seen.kept_on[..2], [false; 2], "they end with their session");
+    let stayed = seen.entry("session.program_stayed", 1);
+    assert_eq!(stayed["reason"], "provider_unknown", "{}", seen.log);
+    assert!(stayed["command"].is_u64());
+}
+
 #[cfg(unix)]
 fn names_what_became_of_them(seen: &Seen) {
     // The log names the one that ended with its command, the one whose server runs, and the one

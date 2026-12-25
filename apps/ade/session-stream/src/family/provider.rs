@@ -17,6 +17,10 @@ pub(super) struct Provider {
     /// Children with an input of their own, each with its start time. A process never gets the
     /// input it was started without, so none is asked twice.
     apart: BTreeMap<u32, String>,
+    /// Those that read the input of the first process when the system last told, each with its
+    /// start time. They are asked again at each look: one that a look met before it got its own
+    /// input is put right by the next. When nobody tells, they stay what they were.
+    together: BTreeMap<u32, String>,
 }
 
 /// What one look found of a provider.
@@ -39,8 +43,11 @@ impl Provider {
         inputs: impl Fn(&[u32]) -> BTreeMap<u32, String>,
     ) -> Found {
         let same = |process: &Process, started: &str| process.started == started && !process.ended;
-        self.apart
-            .retain(|pid, started| table.get(pid).is_some_and(|process| same(process, started)));
+        for known in [&mut self.apart, &mut self.together] {
+            known.retain(|pid, started| {
+                table.get(pid).is_some_and(|process| same(process, started))
+            });
+        }
         let own = table.get(&first).and_then(|process| process.session);
         let mut provider = BTreeSet::from([first]);
         let mut unsure = BTreeSet::new();
@@ -59,20 +66,26 @@ impl Provider {
             }
             ask.push(first);
             let read = inputs(&ask);
-            let Some(input) = read.get(&first) else {
-                unsure.extend(ask.into_iter().filter(|pid| *pid != first));
-                break;
-            };
-            unsure = ask
-                .into_iter()
-                .filter(|pid| !read.contains_key(pid))
-                .collect();
+            let input = read.get(&first);
             let known = provider.len();
-            for (pid, its) in &read {
-                if its == input {
-                    provider.insert(*pid);
-                } else if let Some(process) = table.get(pid) {
-                    self.apart.insert(*pid, process.started.clone());
+            unsure.clear();
+            for pid in ask.into_iter().filter(|pid| *pid != first) {
+                let started = table[&pid].started.clone();
+                match input.zip(read.get(&pid)) {
+                    Some((input, its)) if input == its => {
+                        self.together.insert(pid, started);
+                        provider.insert(pid);
+                    }
+                    Some(_) => {
+                        self.together.remove(&pid);
+                        self.apart.insert(pid, started);
+                    }
+                    None if self.together.contains_key(&pid) => {
+                        provider.insert(pid);
+                    }
+                    None => {
+                        unsure.insert(pid);
+                    }
                 }
             }
             if provider.len() == known {
@@ -194,6 +207,39 @@ mod tests {
             told.map(|pid| (*pid, "host".to_owned())).collect()
         };
         assert_eq!(found(but_22), of(&[20, 21], &[22]));
+    }
+
+    #[test]
+    fn keeps_what_a_look_told_when_a_later_one_tells_nothing() {
+        let mut provider = Provider::default();
+        let told = |own: u32| {
+            move |pids: &[u32]| -> BTreeMap<u32, String> {
+                let input = |pid: &u32| (*pid, if *pid == own { "own" } else { "host" }.to_owned());
+                pids.iter().map(input).collect()
+            }
+        };
+        let sure = provider.processes(&wrapped(), 20, told(23));
+        assert_eq!(
+            provider.processes(&wrapped(), 20, |_| BTreeMap::new()),
+            sure
+        );
+        // Another process of the same number is asked for itself.
+        let mut later = wrapped();
+        later.get_mut(&22).unwrap().started = "later".to_owned();
+        let found = provider.processes(&later, 20, |_| BTreeMap::new());
+        assert_eq!(found.is, BTreeSet::from([20, 21]));
+        assert_eq!(found.unsure, BTreeSet::from([22]));
+        // A look met 23 before it got its own input, and the next puts that right for good.
+        let mut provider = Provider::default();
+        let met = provider.processes(&wrapped(), 20, told(0));
+        assert!(met.is.contains(&23));
+        for inputs in [told(23), told(0)] {
+            assert_eq!(provider.processes(&wrapped(), 20, inputs), sure);
+        }
+        assert_eq!(
+            provider.processes(&wrapped(), 20, |_| BTreeMap::new()),
+            sure
+        );
     }
 
     #[test]
