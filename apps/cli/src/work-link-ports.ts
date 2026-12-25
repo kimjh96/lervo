@@ -3,6 +3,7 @@ import type { TurnReport, WatchedSessions } from "./core-link-turn-push.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import type { WorkArrival, WorkArrivals } from "./work-arrivals.js";
 import type { PartedLook } from "./work-room-look.js";
+import type { LookCause } from "./work-room-resting.js";
 import type { DeliverySender, EndedWorkTurn, MessageRead, OwnerMessage } from "./work-room.js";
 
 /** What the link asks of the work room. */
@@ -29,8 +30,8 @@ export interface WorkLinkRoom {
   reported(reports: readonly TurnReport[]): Promise<readonly PromiseSettledResult<boolean>[]>;
   /** Every call due now, found in one step: for what rides an answer, before an app asks. */
   due(): Promise<readonly RoomDelivery[]>;
-  /** A look at the records in parts, each run when it is asked for. */
-  look(): PartedLook;
+  /** A look at the records in parts, each run when it is asked for; `cause`: why it was asked for. */
+  look(cause: LookCause): PartedLook;
   /** Of an agent's sessions in a conversation, the one whose turn was recorded last. */
   lastWorked(
     workspaceId: string,

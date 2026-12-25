@@ -104,13 +104,14 @@ The causes split as follows. A run wait on one record of an agent held back noth
 
 ### What a look costs
 
-A look reads every repository's records on every record change, and nothing said how long that took (pli_0f27aa00). pli_f3a66916 could only infer 17 to 23 seconds for each queued step. Now the resident core logs one line for each look, after its last part. A look runs in parts, two for each repository: the waits that ended, then the calls due ([ADR-0873](../../../decisions/coordination/work-records/0873-look-at-the-work-records-in-parts-so-a-turns-end-waits-for-one.md)). Other steps of the work link may run between two parts, and no time here counts them.
+A look read every repository's records on every record change, and nothing said how long that took (pli_0f27aa00). pli_f3a66916 could only infer 17 to 23 seconds for each queued step. Now the resident core logs one line for each look, after its last part. A look runs in parts, two for each repository it reads: the waits that ended, then the calls due ([ADR-0873](../../../decisions/coordination/work-records/0873-look-at-the-work-records-in-parts-so-a-turns-end-waits-for-one.md)). Other steps of the work link may run between two parts, and no time here counts them.
 
-- Log line: `work_look took_ms=<n> settle_ms=<n|failed> longest_ms=<n> repositories=<n> held=<n> given=<n> slowest_ms=<n> read_ms=<n> landed_waits_ms=<n> waits_run_out_ms=<n> handed_runs_ms=<n> runners_ms=<n> close_landed_ms=<n> delegate_ms=<n> calls_ms=<n>`, in the core's error log.
+- Log line: `work_look took_ms=<n> settle_ms=<n|failed> longest_ms=<n> repositories=<n> resting=<n> held=<n> given=<n> slowest_ms=<n> read_ms=<n> landed_waits_ms=<n> waits_run_out_ms=<n> handed_runs_ms=<n> runners_ms=<n> close_landed_ms=<n> delegate_ms=<n> calls_ms=<n>`, in the core's error log.
   - `took_ms`: the time of the look's parts together.
   - `settle_ms`: the time the parts took to list the repositories, judge held ends, and settle turns cut off before, or `failed` when one of these failed. `work_look_failed` says why. A look that could not list the repositories reads none and gives out nothing.
   - `longest_ms`: the time of the longest part, which is the longest a turn's end can wait for this look.
   - `repositories`: the repositories whose records the look read. One whose records cannot be read is not counted, and `work_records_unreadable` names it.
+  - `resting`: the repositories the look did not read because nothing in them may have moved, as described below. A core from before that change has no such field.
   - `held`: the repositories that gave out nothing because their cut-off turns are not settled yet.
   - `given`: the calls the look gave out.
   - `slowest_ms`: the time of the steps of the repository whose steps took longest.
@@ -120,7 +121,14 @@ A look reads every repository's records on every record change, and nothing said
 - Failure meaning: times come from the clock the room is given, so a clock that moves backward can make a time negative. A core from before this change logs no look.
 - Test: `apps/cli/test/work-room-look-cost.test.ts` reads two repositories twice at one second each and checks the time, the longest part, the repositories read, and the calls given. It checks that a repository whose cut-off turns cannot be settled is held, not read, and that the settling time is counted. It checks that a look whose settling failed is still logged, with every step at 0, and the resident's line. It checks that a conversation load of 300 ms counts in `calls`, that a repository whose read fails counts in `read` but not toward the repository before it, and that `slowest_ms` is the slower repository's read and calls.
 
-Whether a look should read only the repositories whose records changed is decided from a day of these lines on the installed build.
+A look reads only the repositories where something may have moved ([ADR-0979](../../../decisions/coordination/work-records/looks/0979-read-only-the-repositories-where-something-may-have-moved.md)). On 2026-12-25, 5,709 looks read eight repositories each, and 10% of them gave out a call. A repository now rests after a look read it, until one of these comes:
+
+- Its work events moved, or a time its records name came, such as the deadline of a wait.
+- It waits for something its records do not say, and the look asks about that: a busy session, a commit that is to land, a runner, the owner's delegate, or a wait that could not be ended. A look asks when anything but the records asked for it, such as a turn that ended, or when 30 seconds passed since a look last asked. A look that skips such a repository sets the one timer for that time. The look that asks sets none, so nothing looks on a cadence.
+
+A repository whose records or work events do not read, or whose cut-off turns are not settled, does not rest.
+
+- Test: `apps/cli/test/work-room-resting.test.ts` checks each reason a repository is read again, and `apps/cli/test/work-room-look-parts.test.ts` checks which repositories a look reads and the time it answers.
 
 On 0.102.3 these lines showed where the time went (pli_d9f2fa68). A look took 7.7 to 23.6 seconds, about 11 seconds most of the time, while settling took 0.2 to 0.5 seconds. Calls waited behind it, with a median of 66 ahead. The records themselves read in milliseconds once warm. The rest went to the calls. A look loaded the conversation of each call it looked at, once or more for each call, and loading one reads the project's team: 20 to 300 milliseconds. A call held back, for example because its agent's turn runs, stays due and does not take its agent's place, so each look loaded the conversation again for every call still waiting. On 12-19, 124 waiting calls in 5 conversations took 6.4 to 10.5 seconds to load this way, and loading each of the 5 conversations once took 0.3 to 1.2 seconds, at a load average of 23.5 on this Mac.
 

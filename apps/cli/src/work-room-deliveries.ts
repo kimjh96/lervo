@@ -89,14 +89,18 @@ export class WorkDeliveries {
     this.texts = new CallTexts(ports, words);
   }
 
-  /** Settles the waits of one repository that ended, before its calls are looked at. */
-  async settleWaits(root: string, read: WorkLedger, time: TimeStep): Promise<void> {
+  /**
+   * Settles the waits of one repository that ended, before its calls are looked at. Answers whether
+   * a runner there may still run ({@link stopUnwaitedRunners}).
+   */
+  async settleWaits(root: string, read: WorkLedger, time: TimeStep): Promise<boolean> {
     // A commit that landed by the deadline meets its wait, even when the look comes after it.
     const landed = await time("landed_waits", () => endLandedWaits(this.ports, root, read));
     const ranOut = await time("waits_run_out", () => endWaitsRunOut(this.ports, root, landed));
     const ledger = await time("handed_runs", () => endHandedRunWaits(this.ports, root, ranOut));
-    await time("runners", () => stopUnwaitedRunners(this.ports, root, ledger));
+    const runnersLeft = await time("runners", () => stopUnwaitedRunners(this.ports, root, ledger));
     await time("close_landed", () => closeLanded(this.ports, root, ledger));
+    return runnersLeft;
   }
 
   /** The calls of one repository that may go out now, one for each agent's conversation. */

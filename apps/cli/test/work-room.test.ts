@@ -331,7 +331,7 @@ class Host {
   }
   /** When records next move by themselves, as a whole look reads it. */
   async nextReset(): Promise<string | null> {
-    const look = this.room.look();
+    const look = this.room.look("sessions");
     for (;;) {
       const { over } = await look.next();
       if (over !== null) return over.nextAt;

@@ -72,6 +72,11 @@ export interface WorkRoomPorts {
   stopRunner?(root: string, files: HandedRunFiles): Promise<HandedRunnerStop>;
   ledger(root: string): Promise<WorkLedger>;
   /**
+   * Where a repository's work events stand: a number that changes with each of them, or null when
+   * that is not known, so every look reads the repository (ADR-0979). Absent where nothing watches.
+   */
+  recordsHead?(root: string): number | null;
+  /**
    * Who the records the owner holds call (ADR-0768). Absent where no agents are read, so nobody is
    * called.
    */

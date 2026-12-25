@@ -25,7 +25,8 @@ import { HeldEnds } from "./work-room-held-ends.js";
 import { endWatchedWaits } from "./work-room-waits.js";
 import { TurnWords } from "./work-room-words.js";
 import { persistWorkWords } from "./work-words-store.js";
-import { type PartedLook, RoomLook } from "./work-room-look.js";
+import { type PartedLook, RoomLooks } from "./work-room-look.js";
+import type { LookCause } from "./work-room-resting.js";
 import { lastWorked, recordedSenders } from "./work-room-records.js";
 import { reportCalls, type ReportsKnown } from "./work-room-reports.js";
 import { callOf, WorkDeliveries, type DeliverySender } from "./work-room-deliveries.js";
@@ -80,12 +81,17 @@ export class WorkRoom {
 
   private readonly deliveries: WorkDeliveries;
   private readonly cutOffs: CutOffTurns;
+  private readonly looks: RoomLooks;
 
   constructor(private readonly ports: WorkRoomPorts) {
     this.cutOffs = new CutOffTurns(ports);
     this.deliveries = new WorkDeliveries(ports, this.words, (sessionId) =>
       this.held.holdsCalls(sessionId),
     );
+    const { deliveries, cutOffs, held } = this;
+    const judge = (context: RoomContext, id: string, ended: EndedWorkTurn) =>
+      this.judge(context, id, ended, "held");
+    this.looks = new RoomLooks({ ports, deliveries, cutOffs, held, judge });
   }
 
   /** Runs `work` before anything that arrives from now on, which then waits for it in order. */
@@ -368,33 +374,14 @@ export class WorkRoom {
     });
   }
 
-  /** A look at every repository's records, each of its parts handled in order ({@link RoomLook}). */
-  look(): PartedLook {
-    const look = this.newLook();
+  /** A look at the repositories' records, each of its parts handled in order ({@link RoomLooks}). */
+  look(cause: LookCause): PartedLook {
+    const look = this.looks.begin(cause);
     return { next: () => this.inOrder(() => look.next()) };
   }
 
   /** Every call that may go out now, one for each agent's conversation: a whole look at once. */
   due(): Promise<RoomDelivery[]> {
-    return this.inOrder(async () => {
-      const look = this.newLook();
-      const due: RoomDelivery[] = [];
-      for (;;) {
-        const { calls, over } = await look.next();
-        due.push(...calls);
-        if (over !== null) return due;
-      }
-    });
-  }
-
-  private newLook(): RoomLook {
-    const { ports, deliveries, cutOffs, held } = this;
-    return new RoomLook({
-      ports,
-      deliveries,
-      cutOffs,
-      held,
-      judge: (context, id, ended) => this.judge(context, id, ended, "held"),
-    });
+    return this.inOrder(() => this.looks.whole());
   }
 }
