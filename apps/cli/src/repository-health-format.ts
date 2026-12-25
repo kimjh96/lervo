@@ -260,7 +260,7 @@ export function formatRepositoryHealth(
     const terminal =
       v.turnCount === undefined
         ? ""
-        : `${v.selectedTurnCount}/${v.turnCount} turns selected governing documents, ${v.pathMentionCount} cited; `;
+        : `${v.selectedTurnCount}/${v.turnCount} turns selected governing documents, ${v.pathMentionCount} cited${v.pathMentionUnknownTurnCount ? `, unknown for ${v.pathMentionUnknownTurnCount} turns` : ""}; `;
     const percent = (rate: number | null) =>
       rate === null ? "unknown" : `${Math.round(rate * 100)}%`;
     const replay =

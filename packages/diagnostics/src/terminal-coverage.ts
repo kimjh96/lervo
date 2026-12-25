@@ -201,9 +201,15 @@ function reportForContext(context: EventEnvelope, events: EventEnvelope[]): Term
     contextHash: string(payload.contextHash),
     selectedCount:
       turnPayload?.selectedCount === undefined ? null : number(turnPayload.selectedCount),
-    referenceCount: turnPayload === null ? null : number(turnPayload.referenceCount),
+    // Without the turn's last message its record holds 0 for both, which nothing observed.
+    referenceCount:
+      turnPayload === null || telemetry === "unavailable"
+        ? null
+        : number(turnPayload.referenceCount),
     pathMentionCount:
-      turnPayload?.pathMentionCount === undefined ? null : number(turnPayload.pathMentionCount),
+      turnPayload?.pathMentionCount === undefined || telemetry === "unavailable"
+        ? null
+        : number(turnPayload.pathMentionCount),
     capabilities: {
       hookContextPreparation: "observed",
       providerContextAcceptance: "unsupported",
