@@ -27,7 +27,22 @@ A first attempt shared one build folder between the Rust builds of this reposito
 
 ## Measured before the change to decision 6
 
-The installed product was sampled about once an hour on the owner's Mac, from 2026-12-23T01:08Z to 22:39Z. In 16 of 22 samples, marked output in resting places was over 10 GiB. In 6 it was over 20 GiB. It stayed over 70 GiB for at least two hours, with 73.8 GiB as the largest sample. The next pass took it from 80.2 to 10.0 GiB. A sample took 11 to 194 seconds. The same reading after the change is installed is still to be made (`pli_34bdfeaf7d1a10ed2ce856df`).
+The installed product was sampled about once an hour on the owner's Mac, from 2026-12-23T01:08Z to 22:39Z. In 16 of 22 samples, marked output in resting places was over 10 GiB. In 6 it was over 20 GiB. It stayed over 70 GiB for at least two hours, with 73.8 GiB as the largest sample. The next pass took it from 80.2 to 10.0 GiB. A sample took 11 to 194 seconds.
+
+## Measured after the change to decision 6
+
+The same sampler ran on the same Mac from 2026-12-24T01:36Z to 2026-12-25T00:58Z, with the change installed. Both days count only output that carries its own mark.
+
+| Marked output in resting places | Before, 22 samples | After, 24 samples |
+| ------------------------------- | ------------------ | ----------------- |
+| Over 10 GiB                     | 16                 | 1                 |
+| Over 20 GiB                     | 6                  | 1                 |
+| Largest sample                  | 73.8 GiB           | 22.6 GiB          |
+
+- **The one sample over the bound** was taken at 16:52Z. An hour later the sample was 7.0 GiB. The next largest was 7.0 GiB too, and no sample failed.
+- **The pass's own log also counts output without a mark of its own** (ADR-0926), so its figures are larger and are not compared with the samples. In the same hours it holds 25 passes. Five found more than 10 GiB: 10.6, 13.6, 17.9, 18.9, and 129.6 GiB. All 25 ended at 9.96 GiB or less, with 525 directories cleared, none failed, and none unread.
+- **The 129.6 GiB came to rest and went within about an hour.** The pass before it named 16:26Z as the first time a place could rest, and the core logged the clearing pass at about 17:04Z.
+- **Limits.** The bound holds after each pass, not between two passes. Most agents had stopped at a usage limit for part of the second day, so less was built, and how much of the fall that explains is unknown. That no place in use lost anything was not measured.
 
 ## Consequences
 

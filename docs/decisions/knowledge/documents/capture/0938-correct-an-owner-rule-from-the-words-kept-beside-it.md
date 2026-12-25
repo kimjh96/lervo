@@ -47,6 +47,8 @@ Finding the words was not enough. A rule replaces another only when its text nam
 
 10. **A rule stated again takes the newest words and their time.** The owner can state a rule that is already in force. The rule's text does not change, but later words win, so its source must know them. Once the independent check agrees that the new words say the rule, the source keeps them with their time beside the words the rule came from, marked `statedAgain`. Only the newest statement is kept, so a source does not grow each time. A correction then has to quote that statement: one that quotes only earlier words is refused with `newest_owner_words_not_quoted` (`not_stored`). A statement that a corrected rule was written from stays with the words it came from.
 
+    Words the background reading calls `covered` carry no rule text, so the reading names the rule in `coveredBy`. The name alone proves nothing: the check compares that rule's own text with the words, and only its agreement dates the rule. Otherwise the words stay covered, and the settled turn keeps why the rule took no new time.
+
 ## Options left out
 
 - **Keep every owner message longer.** The seven days bound how much of the owner's private conversation stays on the Mac. The words behind a rule are already kept for the rule's life, and they are enough.
@@ -58,6 +60,7 @@ Finding the words was not enough. A rule replaces another only when its text nam
 
 - A source message may carry `statedAgain`: `beside` when the rule's text came from the earlier words alone, `within` when the text was written again since from these words too.
 - New request field `corrects`, new candidate fields `restates` (a generated-rule path) and `restatedWords` (a time or null, and at most 256 rule IDs; valid only with `restates`), and new check-request field `corrects` (`path`, `text`). The new reasons are those listed above. An apply can now answer `not_applied` with a `reasonId`. The new effect notice is `owner_rule_restatement_not_applied`; it carries the candidate, both rule IDs, and the reason, never rule text. There is no new event.
+- The capture response gains `coveredBy`, a catalog path or null; a missing or malformed one is null. A settled turn may carry `coveredUnknown`: `covered_rule_unnamed`, `covered_rule_not_in_force`, or `covered_rule_unconfirmed`.
 - The owner's words stay in the private source and in the transient provider requests, as at intake. The candidate carries only a rule path, rule IDs, and a time; events and exports carry only a rule path.
 - A candidate record may be 32 KiB instead of the 16 KiB of ADR-0376, because 256 rule IDs beside a rule's text can pass 16 KiB.
 - A candidate stored without `restatedWords` takes the time from its rule's source, and no later rule counts as checked.
@@ -70,7 +73,8 @@ Finding the words was not enough. A rule replaces another only when its text nam
 - In files, a rule ended earlier is recognised only by its commits. Outside Git, in a shallow clone, or on a branch that never held it, such a rule counts as new.
 - The store's record of ended rules is not in the files. After knowledge is restored from the store to files, a rule that was ended in the store and never committed as a file counts as new, so a correction whose words give that rule's text brings it back.
 - When more rules were stated after the words than the check can be given, at most 256 with text that fits the catalog, a correction is not applied. It gives `later_owner_words_unchecked` each time, and the rule needs new words from the owner.
-- A rule stated again gets no new time when Lervo cannot tell which rule it was, because the reading calls it covered without giving that rule's text; when the time of the new words is no longer known; or when the check disagrees. A correction from the first words can then still replace it.
+- A rule stated again gets no new time when the reading names no rule, as for one that still waits to be applied; when the named rule is not in force, and a dormant one stays dormant; when the time of the new words is no longer known; or when the check disagrees. A correction from the first words can then still replace it.
+- On 2026-12-25, 120 of 120 readings of a repeated rule named it and the check agreed with 88; 0 of 60 readings of a changed rule were `covered`.
 - When the new words would make the source longer than a private record may be, only their time is kept. No quote can match them, so a correction needs the owner to state the rule once more.
 - A CLI from before this decision refuses a candidate with fields it does not know, and then reads no waiting candidate at all. Roll back only when no correction waits.
 - An ordinary waiting rule, which replaces nothing by `restates`, is still not compared again at its apply.
@@ -85,7 +89,8 @@ Finding the words was not enough. A rule replaces another only when its text nam
 - `packages/repository-knowledge-runtime/test/instruction-capture-rule-restated.test.ts`: what a source keeps when its rule is stated again, and what adds nothing.
 - `apps/cli/test/owner-rule-correction-fixture.ts`: the rules, kept words, and stand-in answers the correction tests share.
 - `apps/cli/test/knowledge-rule-conflict-supersede.test.ts`: the store's writer refuses a restatement when the rules changed after its plan.
-- `packages/repository-knowledge-runtime/test/instruction-capture-stage.test.ts`: a restatement with another title replaces the old rule, one that gives an ended rule is held, and one settled without a rule marks the rule it restates; words that state a rule in force again are kept only when the check agrees, and nothing is asked for older ones.
+- `packages/repository-knowledge-runtime/test/instruction-capture-stage.test.ts`: a restatement with another title replaces the old rule, one that gives an ended rule is held, and one settled without a rule marks the rule it restates; words that state a rule in force again, with its text or only its name, are kept only when the check agrees, and nothing is asked for older ones.
+- `apps/cli/test/instruction-capture-held-check.test.ts`: covered words date the named rule in the store, and an older correction is then held.
 - `apps/cli/test/instruction-candidate-owner-apply.test.ts`: when the commit of such a replacement fails, the next apply commits the old rule's deletion and does not restore the rule.
 
 In the installed product, the measure is whether a rule whose words are older than seven days is corrected through intake.

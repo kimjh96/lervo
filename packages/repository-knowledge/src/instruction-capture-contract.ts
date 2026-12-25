@@ -60,6 +60,11 @@ export interface InstructionCaptureAssessment {
   durableInstruction: GroundedDurableInstruction;
   decision: CapturedDecision | null;
   reasonIds: string[];
+  /**
+   * ADR-0938: the catalog path of the rule the words state again, given with `conflict: covered`;
+   * null when the reading named none, as every assessment kept from an older release does.
+   */
+  coveredBy?: string | null;
   practice?: ReusablePractice | null;
   practiceFailure?: "source_incomplete";
   /** ADR-0563 S2: work this exchange leaves open, for the plan ledger. */
@@ -156,6 +161,7 @@ export const instructionCaptureResponseSchema = providerOutputSchema({
     schemaVersion: { const: 1 },
     captureClass: { type: "string", enum: instructionCaptureClasses },
     durableInstruction: groundedDurableInstructionSchema,
+    coveredBy: { type: ["string", "null"], maxLength: 500 },
     decision: {
       oneOf: [
         { type: "null" },
@@ -187,6 +193,7 @@ export const instructionCaptureResponseSchema = providerOutputSchema({
     "schemaVersion",
     "captureClass",
     "durableInstruction",
+    "coveredBy",
     "decision",
     "reasonIds",
     "practice",
@@ -306,6 +313,7 @@ function decision(value: unknown): CapturedDecision | null {
 export function parseInstructionCaptureAssessment(value: unknown): InstructionCaptureAssessment {
   const body = record(value, "response");
   const {
+    coveredBy,
     practice: _practice,
     agentFeedback: _agentFeedback,
     agentInstruction: _agentInstruction,
@@ -313,12 +321,13 @@ export function parseInstructionCaptureAssessment(value: unknown): InstructionCa
     closedPlanItems: _closedPlanItems,
     ...rule
   } = body;
-  // The strict schema requires `practice` and both plan lists, but rule fields are validated
-  // without them, so a missing or malformed practice or plan list can never fail rule capture.
+  // The strict schema requires `coveredBy`, `practice`, and both plan lists, but rule fields are
+  // validated without them, so a missing or malformed one can never fail rule capture.
   exactKeys(
     rule,
     instructionCaptureResponseSchema.required.filter(
       (key) =>
+        key !== "coveredBy" &&
         key !== "practice" &&
         key !== "agentFeedback" &&
         key !== "agentInstruction" &&
@@ -336,6 +345,7 @@ export function parseInstructionCaptureAssessment(value: unknown): InstructionCa
     durableInstruction: durableInstruction(body.durableInstruction),
     decision: decision(body.decision),
     reasonIds: identifiers(body.reasonIds, 8, "reasonIds"),
+    coveredBy: typeof coveredBy === "string" && coveredBy.trim() !== "" ? coveredBy : null,
   };
   try {
     assessment.practice = parseReusablePractice(body.practice);
