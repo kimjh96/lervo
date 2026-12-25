@@ -1,4 +1,4 @@
-# ADR-0979: Start no turn while the computer is critically short of memory
+# ADR-0984: Start no turn while the computer is critically short of memory
 
 Status: `accepted`
 Decision date: 2026-12-26
