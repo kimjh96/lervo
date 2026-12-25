@@ -20,6 +20,8 @@
 /* global document, getComputedStyle, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
+import { settle } from "./page-settle.mjs";
+
 /** The frames an opening is followed for: past the list's arrival (`motion.duration.enter`). */
 const FRAMES = 40;
 /** Longer than the window's own arrival, so the list then arrives by itself. */
@@ -145,6 +147,8 @@ export const listLayerChecks = (theme, messages) => [
         [HELD_ITEMS, theme],
       );
       await page.waitForSelector('[role="log"][data-live="true"] [data-index]');
+      // The rows above land first, and the place of the earlier page's line closes with the last.
+      await settle(page);
       const before = await listLength(page);
       await page.evaluate((at) => globalThis.__mainArea.arrive("message", at), HELD_ITEMS + 1);
       await page.waitForSelector(`[role="log"][data-live="true"] [data-index="${HELD_ITEMS}"]`);

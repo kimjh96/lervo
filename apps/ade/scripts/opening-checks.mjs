@@ -145,8 +145,8 @@ const PART_MS = 80;
 
 /**
  * Opens a conversation that others had joined, whose attach repeats a growing reply before the
- * lead's page and then theirs land. Answers, for each frame that shows rows, how many the list has
- * and where each row in the view stands in it.
+ * lead's page and then theirs land. Answers, for each frame that shows rows, what each row in the
+ * view says and where it stands, by how many rows come after it: rows still land before the first.
  */
 const openByPart = (page, theme, messages) =>
   page.evaluate(
@@ -175,14 +175,19 @@ const openByPart = (page, theme, messages) =>
           if (rows.length > 0 && getComputedStyle(list).visibility !== "hidden") {
             const view = log.getBoundingClientRect();
             const inView = rows
-              .map((row) => [+row.dataset.index, row.getBoundingClientRect()])
+              .map((row) => [+row.dataset.index, row.getBoundingClientRect(), row.textContent])
               .filter(([, box]) => box.bottom > view.top && box.top < view.bottom);
+            const last = Math.max(...rows.map((row) => +row.dataset.index));
             frames.push({
               at: Math.round(performance.now() - start),
-              rows: Math.max(...rows.map((row) => +row.dataset.index)) + 1,
               off:
                 list.querySelector("[data-list-end]").getBoundingClientRect().bottom - view.bottom,
-              tops: inView.map(([index, box]) => [index, box.top - view.top]),
+              shown: inView.map(([index, box, says]) => ({
+                after: last - index,
+                says,
+                top: box.top - view.top,
+                whole: box.top > view.top + 1,
+              })),
             });
           }
           if (landed !== null && performance.now() - landed > until) done(frames);
@@ -202,8 +207,6 @@ const openByPart = (page, theme, messages) =>
 /** The pages of a full window (`MAX_WINDOW_ITEMS`), and the agents whose pages join at once. */
 const FULL_PAGES = 6;
 const JOINING = 5;
-/** Fewer rows than either brings, so a scene that brought only a few does not pass. */
-const MANY_ROWS = 300;
 /**
  * The most rows one task may mount: a view's, the overscan on both sides, and the few measured in a
  * frame (`measure-above.ts`). The list of `c56bbf13e` mounted every row above the view in one, and
@@ -215,29 +218,29 @@ const MEASURED_MS = 20_000;
 
 /**
  * What brings many rows to the live end at once: the view it brings them to, whose rows all stay in
- * the list, and the call that does.
+ * the list, the call that does, and how many rows the list has once every one of them came.
  */
 const MANY = {
-  "a full window opens": [["open"], ["readBack", FULL_PAGES, 0, FULL_PAGES]],
-  "the pages of five agents join": [
-    ["show", 20],
-    ["joinPages", JOINING],
-  ],
+  "a full window opens": {
+    from: ["open"],
+    bring: ["readBack", FULL_PAGES, 0, FULL_PAGES],
+    all: 600,
+  },
+  "the pages of five agents join": { from: ["show", 20], bring: ["joinPages", JOINING], all: 310 },
 };
 
 /**
- * Brings many rows to the live end at once, and answers how many rows the list then has, the most
- * any one task mounted, how many were mounted at some time once all were or the time was over, and
- * how far above its end the view then stood. Rows are counted as they mount, not by their index,
- * which moves as others join before them.
+ * Brings many rows to the live end at once. Once all came and were mounted at some time, or the time
+ * was over, answers how many rows the list has, the most any one task mounted, how many were mounted
+ * at some time, and the farthest above its end the view stood in any frame that showed rows. Rows
+ * are counted as they mount, not by their index, which moves as others join before them.
  */
-const mountMany = (page, theme, [[view, ...shown], [bring, ...given]]) =>
+const mountMany = (page, theme, { from, bring, all }) =>
   page.evaluate(
-    ([mode, before, call, limit]) =>
+    ([mode, before, call, whole, limit]) =>
       new Promise((done) => {
-        globalThis.__mainArea[before[0]](...before.slice(1), mode);
         const ROW = "[data-index]";
-        let mounted = document.querySelectorAll(ROW).length;
+        let mounted = 0;
         let most = 0;
         const within = (node) =>
           node instanceof Element
@@ -250,19 +253,22 @@ const mountMany = (page, theme, [[view, ...shown], [bring, ...given]]) =>
           most = Math.max(most, added.size);
           mounted += added.size;
         }).observe(document.body, { childList: true, subtree: true });
+        globalThis.__mainArea[before[0]](...before.slice(1), mode);
         const start = performance.now();
+        let off = 0;
         globalThis.__mainArea[call[0]](...call.slice(1));
         const wait = () => {
           const rows = Number([...document.querySelectorAll(ROW)].at(-1)?.dataset.index ?? -1) + 1;
-          if ((rows === 0 || mounted < rows) && performance.now() - start < limit)
-            return requestAnimationFrame(wait);
           const log = document.querySelector('main [role="log"]');
-          const off = log.scrollHeight - log.clientHeight - log.scrollTop;
+          if (rows > 0 && getComputedStyle(log.firstElementChild).visibility !== "hidden")
+            off = Math.max(off, log.scrollHeight - log.clientHeight - log.scrollTop);
+          if ((rows < whole || mounted < rows) && performance.now() - start < limit)
+            return requestAnimationFrame(wait);
           done({ rows, most, mounted, off });
         };
         requestAnimationFrame(wait);
       }),
-    [theme, [view, ...shown], [bring, ...given], MEASURED_MS],
+    [theme, from, bring, all, MEASURED_MS],
   );
 
 export const openingChecks = (theme, messages) => [
@@ -273,16 +279,24 @@ export const openingChecks = (theme, messages) => [
       const rest = frames.at(-1);
       assert.ok(rest !== undefined, `${theme}: the conversation never showed`);
       const places = new Map(
-        rest.tops.map(([index, top]) => [index, belongs(theme, top, rest.off)]),
+        rest.shown.map(({ after, top }) => [after, belongs(theme, top, rest.off)]),
       );
-      const early = frames.filter((frame) => frame.rows !== rest.rows);
+      const lacks = ({ shown }) =>
+        rest.shown.filter(
+          ({ after, says, whole }) =>
+            whole && shown.find((row) => row.after === after)?.says !== says,
+        );
+      const early = frames.filter((frame) => lacks(frame).length > 0);
       assert.equal(
         early.length,
         0,
-        `${theme}: ${early.length} frames show ${early[0]?.rows} of ${rest.rows} rows, from ${early[0]?.at} ms`,
+        `${theme}: ${early.length} frames lack ${early[0] && lacks(early[0]).length} of the ${rest.shown.length} rows in view, from ${early[0]?.at} ms`,
       );
-      const off = ({ tops }) =>
-        Math.max(0, ...tops.map(([index, top]) => Math.abs(top - (places.get(index) ?? Infinity))));
+      const off = ({ shown }) =>
+        Math.max(
+          0,
+          ...shown.map(({ after, top }) => Math.abs(top - (places.get(after) ?? Infinity))),
+        );
       const moved = frames.filter((frame) => off(frame) > 1);
       assert.equal(
         moved.length,
@@ -302,11 +316,11 @@ export const openingChecks = (theme, messages) => [
       },
     ]),
   ),
-  ...Object.entries(MANY).map(([what, calls]) => [
+  ...Object.entries(MANY).map(([what, scene]) => [
     `the rows above the view are measured a few at a time when ${what}, in ${theme}`,
     async (page) => {
-      const { rows, most, mounted, off } = await mountMany(page, theme, calls);
-      assert.ok(rows > MANY_ROWS, `${theme}: only ${rows} rows came`);
+      const { rows, most, mounted, off } = await mountMany(page, theme, scene);
+      assert.equal(rows, scene.all, `${theme}: the list has ${rows} rows`);
       assert.ok(most <= MOUNTED_MOST, `${theme}: one task mounted ${most} rows`);
       assert.ok(mounted >= rows, `${theme}: only ${mounted} of ${rows} rows were measured`);
       assert.ok(off <= 1, `${theme}: the view stood ${off} px above the end`);

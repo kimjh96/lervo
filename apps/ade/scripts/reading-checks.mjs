@@ -26,13 +26,16 @@ import {
 const FONTS = { "the app's font": null, Verdana: "Verdana" };
 /**
  * The history's pages, and how many of them the list opens with. The reader wheels once the list
- * rests, so the opening's rows are measured (`measure-above.ts`).
+ * rests, so the opening's rows are measured, or so many ms after the window came (`wheelsAfter`),
+ * while most of them still wait for that (`page-landing.ts`).
  */
 const READINGS = {
   "through pages that land late": { pages: 3, loaded: 1 },
   // A row shorter than the room above the first one, where a reader at the top waits for the page.
   "through late pages that end with a short reply": { pages: 3, loaded: 1, closing: "Done." },
   "through a full window": { pages: 6, loaded: 6 },
+  // The estimates of rows not yet measured were corrected in one write at the top (pli_32ab2aa4).
+  "through a full window that has just opened": { pages: 6, loaded: 6, wheelsAfter: 100 },
   // Other agents' items land between rows already measured, which then name their speaker.
   "through a full window that other agents joined": { pages: 6, loaded: 6, joining: 2 },
 };
@@ -293,7 +296,7 @@ const goesToEndByKey = (settle) =>
 /** The reading checks, each reading in each font; `settle` waits for the page to rest. */
 export function readingChecks(settle) {
   const readings = Object.entries(READINGS).flatMap(
-    ([reading, { pages, loaded, closing, joining }]) =>
+    ([reading, { pages, loaded, closing, joining, wheelsAfter }]) =>
       Object.entries(FONTS).map(([name, family]) => [
         `rows never go back up while a reader wheels up ${reading}, in ${name}`,
         async (page) => {
@@ -306,12 +309,13 @@ export function readingChecks(settle) {
             (history) => globalThis.__mainArea.readBack(...history),
             [pages, LATE_MS, loaded, closing],
           );
-          await settle(page);
+          if (wheelsAfter === undefined) await settle(page);
+          else await page.waitForTimeout(wheelsAfter);
           if (joining !== undefined) {
             await page.evaluate((agents) => globalThis.__mainArea.joinPages(agents), joining);
             await settle(page);
           }
-          await measured(page);
+          if (wheelsAfter === undefined) await measured(page);
           await followRows(page);
           await countMounted(page);
           const { reached, wheels } = await wheelsUntil(page, () => standsAtStart(page));
@@ -330,7 +334,7 @@ export function readingChecks(settle) {
           assert.ok(most <= MOUNTED_MOST, `one commit mounted ${most} rows`);
           // Each change is a correction the virtualizer writes once the wheel rests; in the app's
           // WebKit the write drops the first event of the next flick.
-          if (loaded === pages)
+          if (loaded === pages && wheelsAfter === undefined)
             assert.equal(
               lengths.length,
               1,

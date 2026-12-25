@@ -56,11 +56,13 @@ export function useEndInView(input: {
   reader: ReadersScroll;
   /** Whether the window's last row is the conversation's. */
   reachesEnd: boolean;
+  /** Whether no row waits to land above the list's first (`usePageLanding`). */
+  whole: boolean;
   rows: readonly ConversationItem[];
   endRoom: number;
   onAtEnd: (atEnd: boolean) => void;
 }): boolean {
-  const { scroller, virtualizer, reader, reachesEnd, rows, endRoom, onAtEnd } = input;
+  const { scroller, virtualizer, reader, reachesEnd, whole, rows, endRoom, onAtEnd } = input;
   const [settled, setSettled] = useState(false);
   const [taker] = useState(wheelTaker);
   const length = virtualizer.getTotalSize();
@@ -143,7 +145,7 @@ export function useEndInView(input: {
   }, [scroller, goToEnd, follows, reachesEnd]);
   // Read from the layout each commit made, so the list shows before that commit paints.
   const laid = useEffectEvent((element: HTMLElement) => {
-    if (!settled && showsItsEnd(virtualizer, element)) setSettled(true);
+    if (!settled && showsItsEnd(virtualizer, element, whole)) setSettled(true);
   });
   useLayoutEffect(() => {
     // Only a commit's layout tells it, and it settles once.
@@ -172,17 +174,19 @@ export function useEndInView(input: {
 
 /**
  * Whether the view shows the list's end as it is: at the end of the length the list knows now, with
- * the rows from the view's top to the last one mounted and measured, so none stands at an estimate.
+ * the rows from the view's top to the last one mounted and measured, so none stands at an estimate. A
+ * list shorter than the view shows it only once it is `whole`: rows still to land would push it down.
  */
 function showsItsEnd(
   virtualizer: Virtualizer<HTMLDivElement, Element>,
   element: HTMLElement,
+  whole: boolean,
 ): boolean {
   const rows = virtualizer.getVirtualItems();
   const first = rows[0];
   return (
     first !== undefined &&
-    (first.index === 0 || first.start <= element.scrollTop) &&
+    ((whole && first.index === 0) || first.start <= element.scrollTop) &&
     rows.at(-1)?.index === virtualizer.options.count - 1 &&
     rows.every(({ key }) => virtualizer.itemSizeCache.has(key)) &&
     standsAtEnd(element.scrollTop, virtualizer.getTotalSize() - element.clientHeight)

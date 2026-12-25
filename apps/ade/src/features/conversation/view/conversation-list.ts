@@ -25,7 +25,7 @@ import { rowRoom } from "./row-marks";
 import { firstInFlow, OVERSCAN_ROWS, type RowLies, rowLies, withRowsTold } from "./rows-to-mount";
 import { rowsInView, useToldPlace } from "./told-place";
 import type { useViewMoves } from "./view-moves";
-import { useViewWidth } from "./view-width";
+import { useViewSize } from "./view-size";
 
 /** A window of the conversation's items, and whether pages lie before or after it. */
 interface ShownWindow {
@@ -113,9 +113,9 @@ export function useConversationList<W extends ShownWindow>(input: {
   const { scroller, window } = input;
   const [atEnd, setAtEnd] = useState(true);
   const live = atEnd && !window.hasLater;
-  const width = useViewWidth(scroller);
+  const { width, height } = useViewSize(scroller);
   const shows = (at: number) => `${width} ${rowRoom(window.items, at, input.over, input.changes)}`;
-  const landing = usePageLanding(window, live, input.over, shows);
+  const landing = usePageLanding(window, live, height, input.over, shows);
   const { behind, shown } = landing;
   const startsConversation = !window.hasEarlier && behind === 0;
   const count = shown.length;
@@ -141,7 +141,7 @@ export function useConversationList<W extends ShownWindow>(input: {
     getItemKey,
     (index) => shows(index + behind),
     (index) => measureNow(virtualizer, index),
-    (index) => landing.holds(index + behind),
+    (index) => landing.landed(index + behind),
   );
   // The interface does not use the React Compiler, so the virtualizer's unmemoizable functions
   // need no compiler support.
@@ -179,6 +179,7 @@ export function useConversationList<W extends ShownWindow>(input: {
     virtualizer,
     reader,
     reachesEnd: !window.hasLater,
+    whole: !landing.waits,
     rows: shown,
     endRoom,
     onAtEnd: setAtEnd,
