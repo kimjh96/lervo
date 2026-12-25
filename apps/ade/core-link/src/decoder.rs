@@ -11,6 +11,7 @@ use lervo_session_core::ports::{
 };
 use lervo_session_protocol::core_link::CoreLinkResponse;
 use serde_json::{Value, json};
+use tokio::sync::oneshot;
 
 mod answer;
 mod carry;
@@ -65,6 +66,8 @@ pub struct LinkDecoder {
     in_turn: bool,
     /// Where the last turn's end was read, until the session says that the turn no longer runs.
     ended: Option<TurnEnd>,
+    /// Ends once the word of the last turn's end is queued, as `turn_end_told` waits for.
+    telling: Option<oneshot::Receiver<()>>,
     /// The last output ended inside a line, which the resident process holds until the rest.
     mid_line: bool,
     /// A message's text streams in, which only the process that started it continues.
@@ -125,6 +128,7 @@ impl LinkDecoder {
             routed: false,
             in_turn: false,
             ended: None,
+            telling: None,
             mid_line: false,
             streaming: false,
             asking: false,
@@ -179,6 +183,7 @@ impl LinkDecoder {
             // A message for a provider is not queued between the lists of running turns and the
             // process (`Calls::sending`).
             let asked = if sends {
+                self.turn_end_told().await;
                 let _sending = self.core.link.calls().sending.read().await;
                 queue(asking).await
             } else {

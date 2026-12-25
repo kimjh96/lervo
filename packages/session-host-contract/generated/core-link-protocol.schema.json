@@ -2473,6 +2473,9 @@
         },
         "sessionId": {
           "$ref": "#/$defs/Identifier"
+        },
+        "unread": {
+          "type": "boolean"
         }
       }
     },

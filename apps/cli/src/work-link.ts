@@ -6,7 +6,7 @@ import type { HostedDecodedEvent, HostedTurnEnd } from "@lervo/adapter-contract"
 import type { TurnReport, TurnWatch, WatchedSessions } from "./core-link-turn-push.js";
 import { isMessage, itemOfMessage, messageOfItem } from "./owner-message-ids.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
-import { answerEnded, followTurn, takeTurnWords } from "./room-turn.js";
+import { answerEnded, followTurn, leaveTurn, takeTurnWords, turnChanges } from "./room-turn.js";
 import type { WorkArrival } from "./work-arrivals.js";
 import type { WorkLinkPorts, WorkLinkRoom, WorkNotice } from "./work-link-ports.js";
 import { WorkPassing } from "./work-link-pass.js";
@@ -283,7 +283,8 @@ export class WorkLink {
 
   /**
    * What a session wrote: how its turns ended, how many commands and subagents it runs when that
-   * changed, and which of its messages ended an answer. Answers the turns that ride this answer.
+   * changed, which of its messages ended an answer, and where its provider took up work, as
+   * {@link WorkSession.takesLateEnd} reads it. Answers the turns that ride this answer.
    */
   async output(
     sessionId: string,
@@ -291,17 +292,27 @@ export class WorkLink {
     ends: readonly HostedTurnEnd[],
     tasks: number | null,
     answers: readonly string[] = [],
+    uptakes: readonly number[] | null = [],
   ): Promise<readonly RoomDelivery[]> {
     const session = this.of(sessionId);
+    if (session.takesLateEnd(ends.length, uptakes)) {
+      const rest = leaveTurn(session.turn, events, answers);
+      const after = this.output(sessionId, rest.events, ends.slice(1), tasks, rest.answers);
+      // Nothing is judged again, but what waited while the provider wrote on may start now.
+      const free = this.inOrder("due", () => this.dueAfter()).catch(() => []);
+      return [...(await after), ...(await free)];
+    }
     const had = session.tasks;
     if (tasks !== null) session.tasks = tasks;
     for (const event of events) followTurn(session.turn, event);
     for (const text of answers) answerEnded(session.turn, text);
-    if (events.some((event) => event.kind === "status" && event.event === "turn_started"))
-      session.began(this.ports.now());
+    const changes = turnChanges(events);
+    if (changes.includes("turn_started")) session.began(this.ports.now());
     // Every end is taken before any is saved: once the answer goes at its bound, the next output
     // may arrive while a save waits, and must not lend its words or its turn to an end (Bora, #1167).
     const ending = ends.map((end) => this.ended(sessionId, session, end));
+    // A turn that began behind the last of them runs on, so nothing is given to the session yet.
+    if (ends.length > 0 && changes.at(-1) === "turn_started") session.began(this.ports.now());
     const due: RoomDelivery[] = [];
     for (const turns of ending) due.push(...(await turns));
     if (ends.length === 0 && had > 0 && session.tasks === 0)
@@ -315,10 +326,7 @@ export class WorkLink {
 
   private ended(sessionId: string, session: Session, end: End): Promise<readonly RoomDelivery[]> {
     const ended = { end, ...takeTurnWords(session.turn), background: session.tasks > 0 };
-    if (end.kind !== "cut_off")
-      void this.inOrder("turn_end", () => this.messages.turnEnded(sessionId)).catch(
-        () => undefined,
-      );
+    void this.inOrder("turn_end", () => this.messages.turnEnded(sessionId)).catch(() => undefined);
     // The stopped turn says nothing more, but what waited for its last words may start now.
     return session.ended(ended)
       ? this.judged(sessionId, ended)
@@ -498,6 +506,23 @@ export class WorkLink {
     if (session?.endedElsewhere() !== true) return;
     takeTurnWords(session.turn);
     await this.look();
+  }
+
+  /**
+   * The app says that no turn of the session runs, and that no core read the end: the output that
+   * may have held it was lost (`turns.ended` with `unread`, pli_aac69cff). Its process lives, so the
+   * session stays, and what still counts as running here is judged once, as cut off. A session that
+   * no longer counts as running had its end judged already, and only the answer was lost. When the
+   * end comes after all, it is not judged again ({@link WorkSession.takesLateEnd}).
+   */
+  async endedUnread(sessionId: string): Promise<void> {
+    const session = this.sessions.get(sessionId);
+    if (session?.running !== true) return;
+    session.judgedUnread();
+    const ending: Promise<unknown>[] = [];
+    // The end of a turn the owner stopped leaves what was given after the stop, whose end is lost too.
+    while (session.running) ending.push(this.ended(sessionId, session, { kind: "cut_off" }));
+    await Promise.all(ending);
   }
 
   /** The app asks for the turns the core starts by itself. */

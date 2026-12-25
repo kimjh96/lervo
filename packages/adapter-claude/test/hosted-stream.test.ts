@@ -249,13 +249,24 @@ describe("Claude Code stream decoding", () => {
     ]);
   });
 
-  it("names the messages Claude Code repeated once, and no other session's", () => {
+  it("shows where Claude Code took up work among the ends of its turns", () => {
     const decoder = new ClaudeHostedStreamDecoder(() => 5);
-    decoder.output(
-      bytes([
-        { type: "system", subtype: "init", cwd: "/work" },
-        { type: "user", isReplay: true, message: { content: [{ type: "text", text: "Fix it." }] } },
-        { type: "user", isReplay: true, message: { content: "Then test it." } },
+    const init = { type: "system", subtype: "init", cwd: "/work" };
+    const repeated = { type: "user", isReplay: true, message: { content: "Fix it." } };
+    const ended = { type: "result", subtype: "success", is_error: false };
+    const uptakes = (...lines: object[]) => {
+      decoder.output(bytes(lines));
+      return decoder.takeUptakes();
+    };
+    // A turn begins with `init`, and a message sent meanwhile is repeated once it is read.
+    expect(uptakes(init, repeated, repeated)).toEqual([0]);
+    expect(uptakes(ended, init, repeated)).toEqual([1]);
+    expect(uptakes(repeated, ended, init, ended)).toEqual([0, 1]);
+    expect(uptakes(ended)).toEqual([]);
+    expect(uptakes()).toEqual([]);
+    // What another session sent, a tool's result, and any other notice take up nothing given.
+    expect(
+      uptakes(
         {
           type: "user",
           isReplay: true,
@@ -263,10 +274,9 @@ describe("Claude Code stream decoding", () => {
           message: { content: "Another Claude session sent a message." },
         },
         { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t" }] } },
-      ]),
-    );
-    expect(decoder.takeReceived()).toEqual(["Fix it.", "Then test it."]);
-    expect(decoder.takeReceived()).toEqual([]);
+        { type: "system", subtype: "status", status: "compacting" },
+      ),
+    ).toEqual([]);
   });
 
   it("sends images after the text in one user line and shows what the conversation keeps", () => {

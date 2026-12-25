@@ -4,7 +4,7 @@
   "reviews": [
     {
       "path": "apps/cli/src/core-link-server.ts",
-      "contentHash": "sha256:314e12b0c6af47f5ba71a7cdc8cce1ff8f9fd8f596050ae0e2f1621f42fe31ee",
+      "contentHash": "sha256:c812bf1d33fab333cb9138cbc14ae231b34729face62a0082f861a5cc7ef0a3f",
       "responsibility": "The resident process's reader of the core link: one validation, one dispatch, and one write order for every request.",
       "rationale": "Each method dispatches a validated request to its owner or keeps the link's order: commands run concurrently, decoder requests run at once and in order, and every answer goes through one write. Commands, decoded answers, the decoder table, rooms, list changes, turn pushes, work records, pages, waits, and usage live in their own modules; splitting out the decoder requests would split the ordering they share with that one write.",
       "disposition": "cohesive"
@@ -32,7 +32,7 @@
     },
     {
       "path": "apps/cli/src/work-link.ts",
-      "contentHash": "sha256:5e7d29747746891d830786e3ad413936007e28b974026c0d2ca5dd8421ad8ec3",
+      "contentHash": "sha256:46e9740c9731a7d986d613d08c7dbd690d69e48484e75a5a6a6d5f82f26ce33d",
       "responsibility": "The core link's side of work records: what sessions do passes to the work room in one order, and the room's turns go to the app.",
       "rationale": "One reason to change (the order between session events and the work room), one port (WorkLinkRoom), one fixture (work-link.test.ts); owner messages and passing live in work-messages.ts and work-link-pass.ts, unjudged ends in work-session-ends.ts. The queue, its steps counted by kind, the parts of the one look, the reports passed on together, the watch, and whether the process still gives calls out (turns.unwatch and turns.watch) share the one order, so splitting them would split that invariant.",
       "disposition": "cohesive"
@@ -67,9 +67,9 @@
     },
     {
       "path": "packages/adapter-claude/src/hosted-stream.ts",
-      "contentHash": "sha256:4178eeec2f5ad724b2252ce42e82e8c7da5704cc075b44a8e24a01f119cb0fa1",
+      "contentHash": "sha256:091c656442bb503e5b3d66eaac3c8309140b169858789be828d5bbc8ad5d9a12",
       "responsibility": "Decoding Claude Code's stream-json conversation",
-      "rationale": "The module is one stateful decoder: every method reads or changes the same turn, streaming block, and partial line. Line reading, items, tool details, questions, background signals, answer ends, and usage live in linked modules. What it adds for receipts is the text of a repeated message, taken once, and resuming a turn after the session host moved the decoder sets the same turn and streaming state.",
+      "rationale": "The module is one stateful decoder: every method reads or changes the same turn, streaming block, and partial line. Line reading, items, tool details, questions, background signals, answer ends, uptakes, and usage live in linked modules. Resuming a turn after the session host moved the decoder sets the same turn and streaming state.",
       "disposition": "cohesive"
     },
     {

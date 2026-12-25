@@ -392,9 +392,8 @@ it("holds Lervo's own record in a shallow clone, and moves it once the history i
   expect(authority(made)).toBe("store");
 });
 
-it("does not call a history whole that became whole only after it was read", async () => {
-  const made = await fixture();
-  const { checkout } = made;
+/** A pushed base whose history holds a dropped record. */
+async function droppedRecord({ checkout }: Fixture): Promise<string> {
   const { path, text } = normalizationRecord();
   await write(checkout, path, text);
   git(checkout, "add", "-A");
@@ -405,20 +404,28 @@ it("does not call a history whole that became whole only after it was read", asy
   git(checkout, "add", "-A");
   git(checkout, "commit", "--quiet", "-m", "docs: a commit past the boundary");
   git(checkout, "push", "--quiet", "origin", "main");
-  await makeShallow(made);
-  await write(checkout, path, text);
-  // A Git whose history grows to its start right after the deletions were read from it.
+  return path;
+}
+
+/** Runs a fetch right before or after the deletions are read from Git, as another program might. */
+async function fetchWhileRead(
+  { checkout, remote }: Fixture,
+  when: "before" | "after",
+  depth: string,
+): Promise<void> {
   const programs = `${checkout}-programs`;
   const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+  const fetch = `"${real}" -C "${checkout}" fetch --quiet ${depth} "file://${remote}" main`;
   await write(
     programs,
     "git",
     `#!/bin/sh
 case " $* " in
   *" --diff-filter=D "*)
+    ${when === "before" ? fetch : ":"}
     "${real}" "$@"
     answered=$?
-    "${real}" -C "${checkout}" fetch --quiet --unshallow origin
+    ${when === "after" ? fetch : ":"}
     exit $answered
     ;;
 esac
@@ -427,11 +434,23 @@ exec "${real}" "$@"
   );
   await chmod(join(programs, "git"), 0o755);
   vi.stubEnv("PATH", `${programs}:${process.env.PATH}`);
+}
+
+it.each([
+  ["became whole only after it was read", "after", "--unshallow", "false"],
+  ["was cut off before it was read", "before", "--depth=1", "true"],
+] as const)("does not call a history whole that %s", async (_name, when, depth, shallowAfter) => {
+  const made = await fixture();
+  const { checkout } = made;
+  const path = await droppedRecord(made);
+  if (when === "after") await makeShallow(made);
+  await write(checkout, path, normalizationRecord().text);
+  await fetchWhileRead(made, when, depth);
   await expect(moveKnowledgeToHostStore(offline(made))).rejects.toMatchObject({
     blockers: [{ code: "knowledge_store_migration_history_shallow", path }],
   });
   expect(authority(made)).toBe("repository");
-  expect(git(checkout, "rev-parse", "--is-shallow-repository").trim()).toBe("false");
+  expect(git(checkout, "rev-parse", "--is-shallow-repository").trim()).toBe(shallowAfter);
 });
 
 it("never moves by itself what the owner restored or another host's store holds", async () => {

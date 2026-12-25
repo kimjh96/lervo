@@ -1598,7 +1598,8 @@ async fn asks_for_questions_and_answers_them_only_through_a_process_that_adverti
             .await
             .unwrap();
         assert_eq!(bytes, b"Blue\n");
-        assert_eq!(shown.len(), 1);
+        // The owner's words, and the turn that goes on.
+        assert_eq!(shown.len(), 2);
         let _ = std::fs::remove_file(&reports);
     }
 }
