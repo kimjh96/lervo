@@ -371,6 +371,19 @@ export interface WorkLedger {
   /** By record: the revision of its last change that its worker did not make. */
   readonly notByWorker: ReadonlyMap<string, number>;
   /**
+   * By `answeredKey`: the revision of each party's last answer to a record, a change of an
+   * {@link ANSWER_CAUSES} cause, so a list shows every problem given since its holder last answered
+   * it. A wait, a question, or a step given under it answers nothing (pli_dddb9e67, Orin #1588).
+   */
+  readonly answered: ReadonlyMap<string, number>;
+  /**
+   * By record: its newest {@link PROBLEMS_REMEMBERED} changes that gave it a problem, a call of cause
+   * `problem` or a review's own problem verdict, oldest first. A list checks each one since its
+   * holder last answered for a kept reason, so a host that lost one reason of two still says so
+   * (Orin, #1588).
+   */
+  readonly problemsGiven: ReadonlyMap<string, readonly WorkProblemGiven[]>;
+  /**
    * The records whose last change an agent made for the owner (ADR-0765, `changedForOwner`). Item
    * IDs only; read from the record before and after each change, so no event carries it.
    */
@@ -530,6 +543,8 @@ export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
   undelivered: LayeredMap.empty(plainShape<WorkUndelivered>()),
   causedBy: LayeredMap.empty(plainShape<WorkParty>()),
   notByWorker: LayeredMap.empty(plainShape<number>()),
+  answered: LayeredMap.empty(plainShape<number>()),
+  problemsGiven: LayeredMap.empty(plainShape<readonly WorkProblemGiven[]>()),
   forOwner: LayeredSet.empty(),
   writtenBy: LayeredMap.empty(plainShape<WorkParty>()),
   deliveredFrom: LayeredMap.empty(plainShape<string>()),
@@ -555,6 +570,37 @@ export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
 
 export function partyKey(party: WorkParty): string {
   return party.kind === "agent" ? `${party.agentId}\0${party.workspaceId}` : party.kind;
+}
+
+/** The changes that answer a record: a result given, or one sent back. */
+export const ANSWER_CAUSES: ReadonlySet<WorkCause> = new Set(["done", "returned"]);
+
+/** The key of `party`'s last answer to `itemId` in `WorkLedger.answered`. */
+export function answeredKey(itemId: string, party: WorkParty): string {
+  return `${itemId}\0${partyKey(party)}`;
+}
+
+/** A change that gave a record a problem: its revision, and who gave it. */
+export interface WorkProblemGiven {
+  readonly revision: number;
+  readonly by: WorkParty;
+}
+
+/**
+ * The problems a record remembers. A host keeps fewer of a record's words than this (eight), so a
+ * reason lost to that bound is always among the problems remembered and can be said lost.
+ */
+export const PROBLEMS_REMEMBERED = 16;
+
+/** Whether a change gave its record a problem: a call for one, or a review's problem verdict. */
+function givesProblem(
+  current: WorkRecord | undefined,
+  record: WorkRecord,
+  cause: WorkCause,
+): boolean {
+  if (cause === "problem") return true;
+  const said = record.verdicts.slice(current?.verdicts.length ?? 0);
+  return said.some(({ verdict }) => verdict === "problem");
 }
 
 export function sameParty(left: WorkParty, right: WorkParty): boolean {
@@ -629,6 +675,8 @@ export function foldWorkLedger(
   const undelivered = derivedMap(base.undelivered, plainShape());
   const causedBy = derivedMap(base.causedBy, plainShape());
   const notByWorker = derivedMap(base.notByWorker, plainShape());
+  const answered = derivedMap(base.answered, plainShape());
+  const problemsGiven = derivedMap(base.problemsGiven, plainShape());
   const forOwner = derivedSet(base.forOwner);
   const writtenBy = derivedMap(base.writtenBy, plainShape());
   const deliveredFrom = derivedMap(base.deliveredFrom, plainShape());
@@ -705,7 +753,8 @@ export function foldWorkLedger(
     }
     const fold = { records, questions, changedOrder, waits, causedBy, notByWorker, forOwner };
     const said = { writtenBy, causes, actedRevision, askedRevision, changedAt, reached, messages };
-    const writes = { ...fold, ...said, resultsGiven, resultOfVerdict };
+    const standing = { answered, problemsGiven };
+    const writes = { ...fold, ...said, ...standing, resultsGiven, resultOfVerdict };
     if (foldRecordChange(writes, event.payload, changes + 1)) changes += 1;
   }
   return {
@@ -716,6 +765,8 @@ export function foldWorkLedger(
     undelivered,
     causedBy,
     notByWorker,
+    answered,
+    problemsGiven,
     forOwner,
     writtenBy,
     deliveredFrom,
@@ -758,6 +809,8 @@ type RecordChangeFold = {
       | "resultsGiven"
       | "resultOfVerdict"
       | "messages"
+      | "answered"
+      | "problemsGiven"
   ]: Mutable<WorkLedger[Key]>;
 } & { readonly [Key in "questions" | "forOwner"]: LayeredSet };
 
@@ -800,6 +853,13 @@ function foldRecordChange(ledger: RecordChangeFold, change: WorkChange, order: n
   else forOwner.delete(record.itemId);
   causes.set(record.itemId, change.cause);
   if (change.cause !== "gone") ledger.actedRevision.set(record.itemId, record.revision);
+  if (ANSWER_CAUSES.has(change.cause))
+    ledger.answered.set(answeredKey(record.itemId, change.by), record.revision);
+  if (givesProblem(current, record, change.cause)) {
+    const given = ledger.problemsGiven.get(record.itemId) ?? [];
+    const problem = { revision: record.revision, by: change.by };
+    ledger.problemsGiven.set(record.itemId, [...given, problem].slice(-PROBLEMS_REMEMBERED));
+  }
   if (change.cause === "asked") ledger.askedRevision.set(record.itemId, record.revision);
   const at = change.occurredAt ?? record.createdAt;
   changedAt.set(record.itemId, at);
