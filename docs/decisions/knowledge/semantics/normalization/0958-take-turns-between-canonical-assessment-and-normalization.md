@@ -9,17 +9,19 @@ Related: [ADR-0434](../../repository/canonicalization/0434-converge-background-c
 
 One obligation assessed every changed source, and only then normalized its first document. ADR-0871 took documents without a change out of that list. A repository with many changed sources still waits for all of them.
 
-In one repository on the owner's Mac, no obligation had recorded a normalization stage by 2026-12-25T06:55Z:
+In one repository on the owner's Mac, the current obligation had recorded no normalization stage by 2026-12-25T06:55Z. The last one of any obligation there was recorded on 2026-10-07; from 2026-09-30 until then, 89 obligations recorded 1,377. The current obligation stood at:
 
 | Figure                                        | Count |
 | --------------------------------------------- | ----- |
 | Sources in the assessment list                | 1,309 |
 | Sources the cursor had passed                 | 105   |
-| Sources assessed on 2026-12-24                | 60    |
+| Sources the cursor passed on 2026-12-24       | 63    |
 | Documents waiting for normalization           | 379   |
 | Of those, already assessed or not in the list | 58    |
 
-At 60 sources a day the first document would be normalized after about 20 more days. No stage failed. The order alone kept the applied count at zero.
+The figures come from the input of the last recorded stage: the list that `convergenceAssessmentSources` gives, `canonicalOffset`, and the baseline's `normalizationPaths`. The 58 are 52 documents outside the list and 6 the cursor had passed. The cursor stood at 33 in the last stage before 2026-12-24 and at 96 in the last stage of that day (UTC).
+
+At 63 sources a day the first document would be normalized after about 19 more days. No stage failed. The order alone kept the applied count at zero.
 
 ## Decision
 
@@ -55,15 +57,15 @@ No event type, state, or failure code is added. The stage data gains `normalizat
 - The first documents are normalized after the first workset, not after the last one.
 - Assessments and normalization share the same provider calls, so the assessment list takes more days.
 - The total work can grow. When a later workset edits a document that was already normalized, that document is normalized again. Four worksets that all edited one document took 4 normalization calls instead of 1, with the same final text. The most it can add is one normalization for each canonical edit.
-- In the integration receipts of five repositories on the owner's Mac, 117 edits went to a document, and 2 of them to a document that the same obligation had edited before. How many edits reached a document that an earlier turn would already have normalized is unknown. Documents are not held back for a possible later edit, because which source leads to which document is known only after its assessment.
+- Repeated edits are not rare everywhere. By 2026-12-25T10:11Z the integration receipts of the eight repositories on the owner's Mac held 194 edits of a document. 30 of them (15%) went to a document that the same obligation had edited before. 28 of the 30 are in one repository with 72 edits, where one obligation edited one document 11 times. The other seven repositories had 2 repeats in 122 edits. How many edits reached a document that an earlier turn would already have normalized is unknown. Documents are not held back for a possible later edit, because which source leads to which document is known only after its assessment.
 - A failed turn is visible in the private proof and the stage data, not in the status, until the last assessment is over.
-- An apply whose verification fails without the batch being at fault still stops an obligation that has assessments left. In the receipts of the repository above no normalization stage had stopped. In another repository, 7 applies stopped with `knowledge_verification_failed` on 2026-12-23.
+- An apply whose verification fails without the batch being at fault still stops an obligation that has assessments left. The current obligation of the repository above had no normalization stage that could have stopped. In another repository, 7 applies stopped with `knowledge_verification_failed` on 2026-12-23.
 - In a third repository all 7 generations that ended between 2026-12-24T14:23Z and 2026-12-25T05:56Z failed with `knowledge_compile_failed`. All 7 had the same cause: the contract refused one document's answer. [ADR-0952](0952-go-on-past-a-document-whose-answers-the-contract-refuses.md) settles that cause since v0.105.20; decision 4 covers the failures it leaves out.
-- In the repository above, 58 documents are ready at once. The list is walked in path order, and the next waiting document comes after about 180 more assessments. In between, normalization turns are skipped without a provider call. Assessing documents first was not done here, because it changes what canonical review sees first.
+- In the repository above, 58 documents are ready at once. The list is walked in path order, and the next waiting document comes after about 120 more assessments. In between, normalization turns are skipped without a provider call. Assessing documents first was not done here, because it changes what canonical review sees first.
 
 ## Verification
 
-- `packages/repository-knowledge-runtime/test/assessment-normalization-order.test.ts`: through the real worker, a document is normalized before the last source is assessed, every source is assessed once, and a changed document is assessed before its own rewrite. When every normalization call for one document fails, all sources are still assessed, the document takes at most three turns before the last assessment, and the obligation stops after it.
+- `packages/repository-knowledge-runtime/test/assessment-normalization-order.test.ts`: through the real worker, a document is normalized before the last source is assessed, every source is assessed once, and a changed document is assessed before its own rewrite. When every normalization call for one document fails, all sources are still assessed, the document takes exactly three turns before the last of six assessments, and the obligation stops after it.
 - `packages/repository-knowledge-runtime/test/assessment-normalization-turns.test.ts`: which documents wait for their assessment, and each reason that ends a turn, with assessments left and without. Failed generations and reviews end the turn, waiting and recovery codes do not, and a failed document comes back after the others.
 - `packages/repository-knowledge/test/knowledge-convergence-failure.test.ts`: what each kind of failure code settles as.
 - `packages/repository-knowledge-runtime/test/normalization-apply-settlement.test.ts` and `packages/repository-knowledge-runtime/test/normalization-apply-stale.test.ts`: where each settled, held, or stale batch goes.

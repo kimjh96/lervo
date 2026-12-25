@@ -12,15 +12,15 @@ import { fixture } from "./fixture.js";
 
 const CHANGED = "docs/specs/z.md";
 
-/** A repository whose changes make several canonical worksets of at most `maximumDocuments`. */
-async function changedRepository(maximumDocuments: number) {
+/** `CHANGED` and one file for each of `names` changed, in worksets of at most `maximumDocuments`. */
+async function changedRepository(maximumDocuments: number, names: readonly string[]) {
   const f = await fixture(true);
   onTestFinished(async () => {
     await f.storage.close();
     await rm(f.directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   });
   await mkdir(resolve(f.root, "src"));
-  for (const name of ["one", "two", "three"])
+  for (const name of names)
     await writeFile(resolve(f.root, "src", `${name}.ts`), `export const ${name} = "${name}";\n`);
   // Changed, so it is assessed itself; the committed runtime document only waits for normalization.
   await writeFile(resolve(f.root, CHANGED), "# Z\n\nKeep this local contract.\n");
@@ -51,7 +51,7 @@ async function documentCalls(f: Awaited<ReturnType<typeof fixture>>) {
 }
 
 it("normalizes between canonical worksets, never before a document's own assessment", async () => {
-  const f = await changedRepository(2);
+  const f = await changedRepository(2, ["one", "two", "three"]);
   expect(await settleParking(f)).toMatchObject({
     convergence: { state: "idle", lastVerifiedCurrency: expect.any(Object) },
   });
@@ -71,7 +71,9 @@ it("normalizes between canonical worksets, never before a document's own assessm
 }, 300_000);
 
 it("assesses every source although one document's normalization always fails", async () => {
-  const f = await changedRepository(1);
+  // Six worksets: more turns before the last assessment than a failing document may take.
+  const names = ["one", "two", "three", "four", "five"];
+  const f = await changedRepository(1, names);
   const failing = "docs/specs/runtime.md";
   const script = await readFile(f.executable, "utf8");
   const broken = script.replace(
@@ -80,17 +82,18 @@ it("assesses every source although one document's normalization always fails", a
   );
   expect(broken).not.toBe(script);
   await writeFile(f.executable, broken);
-  expect(await settleParking(f, 40)).toMatchObject({
+  expect(await settleParking(f, 60)).toMatchObject({
     convergence: { state: "attention_required", reason: "knowledge_compile_failed" },
   });
   const calls = await documentCalls(f);
   const assessed = calls.flatMap(({ kind, paths }) => (kind === "assess" ? paths : []));
-  expect(assessed.toSorted()).toEqual([CHANGED, "src/one.ts", "src/three.ts", "src/two.ts"]);
-  // The failure stops the obligation only after the last assessment, within the bound of its turns.
+  expect(assessed.toSorted()).toEqual(
+    [CHANGED, ...names.map((name) => `src/${name}.ts`)].toSorted(),
+  );
+  // ADR-0958 gives it three turns before the last assessment; the next failure stops the obligation.
   const last = calls.findLastIndex(({ kind }) => kind === "assess");
   const failedCalls = (part: typeof calls) =>
     part.filter(({ kind, paths }) => kind === "normalize" && paths.includes(failing)).length;
-  expect(failedCalls(calls.slice(0, last))).toBeGreaterThan(0);
-  expect(failedCalls(calls.slice(0, last))).toBeLessThanOrEqual(3);
+  expect(failedCalls(calls.slice(0, last))).toBe(3);
   expect(failedCalls(calls.slice(last))).toBeGreaterThan(0);
 }, 300_000);
