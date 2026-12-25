@@ -2,6 +2,7 @@
 
 Status: `proposed`
 Decision date: 2026-12-23
+Amended by: [ADR-0970](0970-rerun-a-few-held-heads-at-a-time.md) (decisions 1 and 2: a hold asks for no rerun and no longer reads the head's other runs)
 Amends: [ADR-0786](0786-verify-open-pull-requests-again-when-main-changes-what-they-touch.md), decision 1; [ADR-0802](0802-let-a-hold-name-its-run-and-sweep-ended-runs-instead-of-waiting-on-a-runner.md), decision 3; [Code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md), "The merge a pull request run verifies"
 Related: [ADR-0783](0783-let-a-pull-request-run-a-base-change-cancelled-give-way-to-its-hold.md), [ADR-0828](0828-verify-a-pull-request-on-its-current-base-and-hold-base-changes-no-event-reported.md), `pli_692576103b97d3bb1e172864`
 
