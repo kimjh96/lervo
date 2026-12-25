@@ -10,7 +10,12 @@ import {
   type WorkforceAssignment,
 } from "@lervo/agent-workforce";
 import { resolveRepositoryCoordinationHome, type ProjectStorage } from "@lervo/project-storage";
-import { canonicalJson, sha256, stableId } from "@lervo/repository-knowledge";
+import {
+  canonicalJson,
+  CONVERGENCE_OUTCOME_RECORDED,
+  sha256,
+  stableId,
+} from "@lervo/repository-knowledge";
 import { KnowledgeConvergenceRuntimeError } from "./failure.js";
 import { recordConvergenceWorkforceEvent } from "./workforce-event.js";
 
@@ -20,7 +25,7 @@ const MAXIMUM_PER_CYCLE = 16;
 /** The event that ended the obligation, or null while it is open. */
 function obligationEnd(storage: ProjectStorage, obligationId: string) {
   const terminal = storage.events.get(stableId("evt", [obligationId, "terminal"], 32));
-  return terminal?.type === "repository.knowledge.convergence.recorded" &&
+  return terminal?.type === CONVERGENCE_OUTCOME_RECORDED &&
     terminal.payload.obligationId === obligationId
     ? terminal
     : null;
