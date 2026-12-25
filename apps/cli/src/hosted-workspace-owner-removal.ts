@@ -122,21 +122,13 @@ export async function removeForOwner(
   const { changed, state } = await assertRemovable(effects, workspaceId, worktree, discardChanges);
   const copy = changed ? await copyChanges(effects, root, { workspaceId, worktree }) : undefined;
   const { carry, commits } = state;
-  const recorded =
-    carry.length === 0 && commits.length === 0
-      ? null
-      : await effects.closing.closing(launch, {
-          root,
-          title: await effects.closing.title(launch, worktree),
-          worktree,
-          carry,
-          commits,
-        });
-  try {
-    await effects.removeWorktree(root, worktree, copy !== undefined);
-  } catch (error) {
-    await recorded?.undo();
-    throw error;
+  const remove = () => effects.removeWorktree(root, worktree, copy !== undefined);
+  if (carry.length === 0 && commits.length === 0) await remove();
+  else {
+    const title = await effects.closing.title(launch, worktree);
+    const closing = { root, title, worktree, carry, commits };
+    const closed = await effects.closing.closing(launch, closing, remove);
+    if (typeof closed !== "string") throw closed.refusal;
   }
   return copy;
 }

@@ -123,6 +123,9 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
   conversations_cleaned: (item) =>
     [
       ...(item.count === 0 ? [] : [`${item.count} closed`]),
+      ...(item.insideWorktrees === undefined
+        ? []
+        : [`${item.insideWorktrees} worktrees inside places closed`]),
       ...(item.prunedBranches === undefined ? [] : [`${item.prunedBranches} branches deleted`]),
       `since ${item.since}`,
       ...(item.titles.length === 0 ? [] : [item.titles.join(", ")]),
