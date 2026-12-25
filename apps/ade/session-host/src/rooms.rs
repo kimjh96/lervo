@@ -5,8 +5,8 @@
 use std::sync::Arc;
 
 use lervo_session_core::ports::{
-    CommandOutcome, ConversationMode, Core, CoreCall, Launch, RUNNING_SESSIONS, RoomDelivery,
-    Running, TurnOutcome, TurnReport,
+    CLAIMED_SESSIONS, CommandOutcome, ConversationMode, Core, CoreCall, Launch, RUNNING_SESSIONS,
+    RoomDelivery, Running, TurnOutcome, TurnReport,
 };
 use lervo_session_protocol::{HostMessage, Identifier};
 use serde_json::{Map, Value};
@@ -255,8 +255,9 @@ impl<C: Core> Host<C> {
     /// `room.join`'s arguments with the sessions this host runs (`RUNNING_SESSIONS`). An agent
     /// may have several sessions in one conversation, and the join's launch names one of them:
     /// naming those that run lets the core answer with the agent's running session, which this
-    /// host then reuses, instead of one that would start beside it.
-    pub(crate) fn joining(&self, mut arguments: Map<String, Value>) -> Map<String, Value> {
+    /// host then reuses, instead of one that would start beside it. The sessions other hosts claim
+    /// go with them (`CLAIMED_SESSIONS`).
+    pub(crate) async fn joining(&self, mut arguments: Map<String, Value>) -> Map<String, Value> {
         let mut running: Vec<(u32, String)> = self
             .registry()
             .sessions
@@ -269,6 +270,8 @@ impl<C: Core> Host<C> {
         running.truncate(NAMED_RUNNING_SESSIONS);
         let sessions = running.into_iter().map(|(_, session)| Value::from(session));
         arguments.insert(RUNNING_SESSIONS.to_owned(), sessions.collect());
+        let claimed = self.claimed_elsewhere().await;
+        arguments.insert(CLAIMED_SESSIONS.to_owned(), Value::from(claimed));
         arguments
     }
 
@@ -323,7 +326,7 @@ impl<C: Core> Host<C> {
         );
         arguments.insert("agentId".into(), Value::from(delivery.agent_id.as_str()));
         arguments.insert("instruction".into(), Value::from(delivery.text.as_str()));
-        let arguments = self.joining(arguments);
+        let arguments = self.joining(arguments).await;
         let unavailable = || "room_session_unavailable".to_owned();
         let (launch, result) = match self.core.command("room.join", arguments).await {
             Ok(CommandOutcome {

@@ -1,5 +1,6 @@
 //! `carriesContinues` on `core.open` and `room.join` (ADR-0821), against a stand-in resident
-//! process of a core that lists `session.continues` and of one that does not.
+//! process of a core that lists `session.continues` and of one that does not, and
+//! `claimedSessionDigests` on both, which only a core that lists `session.claimed` hears.
 
 // A failing setup step should stop the test at once, so this test file may unwrap.
 #![allow(clippy::unwrap_used)]
@@ -40,7 +41,7 @@ async fn says_it_carries_continues_only_to_a_core_that_lists_session_continues()
         // No workspace list comes first: each request learns what the process running now
         // advertises before it is built, so the first open after a start says it too.
         let core = reporting(release, &reports);
-        let refused = core.open("wsp_1", None).await.unwrap_err();
+        let refused = core.open("wsp_1", None, Vec::new()).await.unwrap_err();
         assert_eq!(refused.core_code.as_deref(), Some("workspace_not_found"));
         let Value::Object(joining) = json!({"workspaceId": "wsp_1", "agentId": "agt_arin"}) else {
             unreachable!()
@@ -64,6 +65,42 @@ async fn says_it_carries_continues_only_to_a_core_that_lists_session_continues()
             assert_eq!(join["arguments"]["agentId"], "agt_arin", "{release}");
             assert_eq!(join["arguments"]["carriesContinues"], expected, "{release}");
         }
+        let _ = std::fs::remove_file(&reports);
+    }
+}
+
+#[tokio::test]
+async fn names_the_sessions_other_hosts_claim_only_to_a_core_that_lists_session_claimed() {
+    for (release, names) in [("continuing", false), ("claiming", true)] {
+        let reports = std::env::temp_dir().join(format!(
+            "lervo-claimed-sessions-{release}-{}.log",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&reports);
+        let core = reporting(release, &reports);
+        let digest = "0f".repeat(32);
+        core.open("wsp_1", None, vec![digest.clone()])
+            .await
+            .unwrap_err();
+        let Value::Object(joining) = json!({
+            "workspaceId": "wsp_1",
+            "agentId": "agt_arin",
+            "claimedSessionDigests": [digest],
+        }) else {
+            unreachable!()
+        };
+        core.command("room.join", joining).await.unwrap();
+
+        let expected = if names { json!([digest]) } else { Value::Null };
+        let opens = collected(&reports, "core.open");
+        assert_eq!(opens.len(), 1, "{release}");
+        assert_eq!(opens[0]["claimedSessionDigests"], expected, "{release}");
+        let joins = collected(&reports, "room.join");
+        assert_eq!(joins.len(), 1, "{release}");
+        assert_eq!(
+            joins[0]["arguments"]["claimedSessionDigests"], expected,
+            "{release}"
+        );
         let _ = std::fs::remove_file(&reports);
     }
 }

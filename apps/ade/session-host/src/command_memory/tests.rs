@@ -52,7 +52,12 @@ impl Core for Told {
         Mute
     }
 
-    async fn open(&self, _: &str, _: Option<ConversationMode>) -> Result<Launch, Failure> {
+    async fn open(
+        &self,
+        _: &str,
+        _: Option<ConversationMode>,
+        _: Vec<String>,
+    ) -> Result<Launch, Failure> {
         Err(Failure::new(FailureCode::ApplicationUnavailable))
     }
 
