@@ -71,7 +71,8 @@ export interface WorkLinkPorts {
 /**
  * What could not be saved, or cannot be recorded in this repository yet. `work_turn_late`: a turn's
  * end took the records past the core link's bound, so its names and the turns it starts come late
- * (rule_71ba2fb3). `work_message_unsure`: nobody
+ * (rule_71ba2fb3). `work_waits_for_memory`: the agent's next turn waits because this computer is
+ * critically short of memory (pli_e350d104). `work_message_unsure`: nobody
  * knows whether the agent got the owner's message, which the line shows. `work_mentions` shows no
  * line: it says which names of the turn's messages a record backs (rule_5a63f674); nor does
  * `work_next`, which says which records the turn named as its next steps (ADR-0731).
@@ -83,6 +84,7 @@ export type WorkNotice =
   | "work_call_unrecorded"
   | "work_turn_unrecorded"
   | "work_turn_late"
+  | "work_waits_for_memory"
   | "owner_words_unsaved"
   | "work_inactive"
   | "work_mentions"

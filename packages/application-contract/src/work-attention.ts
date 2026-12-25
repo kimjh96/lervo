@@ -79,6 +79,32 @@ export interface WorkRecordsUnmovedAttentionItemV1 extends OperatingAttentionIte
 }
 
 /**
+ * Turns the core holds back because this computer was critically short of memory (pli_e350d104). One
+ * item for a project while any of its turns waits. The core starts them itself, one after another,
+ * once the level is no longer critical.
+ */
+export interface TurnsWaitForMemoryAttentionItemV1 extends OperatingAttentionItemBaseV1 {
+  kind: "turns_wait_for_memory";
+  state: "lervo_debt";
+  /** The kernel's level when it was last read; `unknown` when it, or what waits, does not read. */
+  level: "normal" | "warning" | "critical" | "unknown";
+  /** When the first of these holds began, and when the level was last read; null when unknown. */
+  since: string | null;
+  readAt: string | null;
+  /** The turns that wait, or null when what waits could not be read. */
+  turns:
+    | readonly {
+        /** The work record the turn is for, at the revision that calls, and its title when known. */
+        workItemId: string;
+        revision: number;
+        title: string | null;
+        agentId: string;
+        workspaceId: string;
+      }[]
+    | null;
+}
+
+/**
  * A registered repository whose work ledger fold could not be kept beside its store (pli_c7df2503):
  * every process there reads its work events from the first again, which takes longer the more
  * there are. One item per repository, in every project's report, until a fold is kept.

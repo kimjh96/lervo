@@ -146,6 +146,17 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.reason}${item.code === null ? "" : ` ${item.code}`} · ${item.title}${askedOf(item.question)} · ${item.agentId} in ${item.workspaceId} · since ${item.since}`,
   work_records_unmoved: (item) =>
     `${item.code}${item.waiting === null ? "" : ` · ${item.waiting} waiting`} · since ${item.since}`,
+  turns_wait_for_memory: (item) =>
+    item.turns === null
+      ? "waiting turns unknown"
+      : [
+          `memory ${item.level} at ${item.readAt ?? "an unknown time"}`,
+          ...item.turns.map(
+            ({ workItemId, title, agentId, workspaceId }) =>
+              `${title ?? workItemId} (${agentId} in ${workspaceId})`,
+          ),
+          `since ${item.since ?? "an unknown time"}`,
+        ].join(" · "),
   work_records_unavailable: (item) => `${item.path} · ${item.reason} ${item.code}`,
   work_ledger_fold_unkept: (item) =>
     [

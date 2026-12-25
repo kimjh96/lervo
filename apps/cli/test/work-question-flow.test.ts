@@ -28,6 +28,7 @@ import { workChangeBeforeTool } from "../src/terminal-work-change.js";
 import { terminalWorkContext } from "../src/terminal-work-context.js";
 import { questionEnded } from "../src/work-answer-words.js";
 import { readWorkAttention } from "../src/work-attention.js";
+import { keepTurnsHeldForMemory } from "../src/turns-held-for-memory.js";
 import { workAttentionItems } from "../src/work-attention-items.js";
 import { runWorkCommand } from "../src/work-command.js";
 import { questionAsked } from "../src/work-question-words.js";
@@ -628,6 +629,47 @@ describe("a question and its words (pli_eb6c143a)", () => {
     const attention = await at.store((storage) => readWorkAttention(storage, at.root, new Date()));
     return workAttentionItems(attention).filter((item) => item.kind === "work_for_owner");
   };
+
+  it("says why work waits when its turn is held for memory, instead of that nobody starts it", async () => {
+    const at = await team();
+    const root = await at.owner(at.yuna);
+    const { itemId } = await at.run(
+      at.yuna,
+      ...["assign", "--to", at.mira, ...words("Publish the patch"), "--parent", root],
+    );
+    const later = new Date(Date.now() + 3_600_000);
+    const heldPath = resolve(at.root, "held.json");
+    const list = async () =>
+      workAttentionItems(
+        await at.store((storage) =>
+          readWorkAttention(
+            storage,
+            at.root,
+            later,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            heldPath,
+          ),
+        ),
+      ).filter((item) => "workItemId" in item || item.kind === "turns_wait_for_memory");
+    expect(await list()).toMatchObject([{ workItemId: itemId, reason: "waiting" }]);
+    const turn = { root: at.root, itemId: itemId!, revision: 1, agentId: at.mira };
+    const readAt = later.toISOString();
+    await keepTurnsHeldForMemory(heldPath, {
+      level: "critical",
+      since: readAt,
+      readAt,
+      turns: [{ ...turn, workspaceId: "wsp_room" }],
+    });
+    expect(await list()).toMatchObject([
+      {
+        kind: "turns_wait_for_memory",
+        turns: [{ workItemId: itemId, title: "Publish the patch" }],
+      },
+    ]);
+  });
 
   it("keeps new words of a question asked again, on the question that is open", async () => {
     const { at } = await working();

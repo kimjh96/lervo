@@ -10,6 +10,7 @@ import type {
 
 import type { JoinFailure } from "./room-join-failures.js";
 import type { RoomContext } from "./room-delivery.js";
+import type { TurnMemoryPort } from "./turn-memory-gate.js";
 import type { WorkCallTrace } from "./work-call-traces.js";
 import type { WorkLook } from "./work-look-cost.js";
 import type { WorkTurnEndCost } from "./work-turn-end-cost.js";
@@ -113,6 +114,11 @@ export interface WorkRoomPorts {
    * for its agent's turn to end.
    */
   offers?: WorkOfferPort;
+  /**
+   * How short of memory this computer is, and what waits for it (pli_e350d104). Absent where Lervo
+   * reads no such level, so turns start whatever the memory is.
+   */
+  memory?: TurnMemoryPort;
   /**
    * What became of a call at a look: it went out, or why it did not, each outcome of its revision
    * once (pli_14bd4574). Absent where nothing keeps them.

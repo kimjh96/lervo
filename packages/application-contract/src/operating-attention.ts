@@ -48,6 +48,7 @@ import type {
   WorkForOwnerAttentionItemV1,
   WorkLedgerFoldUnkeptAttentionItemV1,
   WorkRecordsUnavailableAttentionItemV1,
+  TurnsWaitForMemoryAttentionItemV1,
   WorkRecordsUnmovedAttentionItemV1,
 } from "./work-attention.js";
 
@@ -526,6 +527,7 @@ export type OperatingAttentionItemV1 =
   | KnowledgeProposalUncheckedAttentionItemV1
   | KnowledgeLinksProposedAttentionItemV1
   | WorkRecordsUnmovedAttentionItemV1
+  | TurnsWaitForMemoryAttentionItemV1
   | WorkLedgerFoldUnkeptAttentionItemV1
   | AgentMemoryUnattributedAttentionItemV1
   | AgentMemoryStepFailedAttentionItemV1

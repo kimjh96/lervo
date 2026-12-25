@@ -75,21 +75,24 @@ export class RoomLook implements PartedLook {
     return this.parts!.length === 0 ? this.over(calls) : { calls, over: null };
   }
 
-  private over(calls: readonly RoomDelivery[]): LookPart {
+  private async over(calls: readonly RoomDelivery[]): Promise<LookPart> {
     // Each look says what it read and how long it took, a failed one too (pli_0f27aa00).
-    if (this.parts !== null)
+    if (this.parts !== null) {
       this.room.ports.looked?.({
         ...this.cost.read(),
         repositories: this.repositories,
         held: this.owed.size,
         given: this.given,
       });
+      this.sooner(await this.room.deliveries.memory.over());
+    }
     return { calls, over: { nextAt: this.nextAt } };
   }
 
   private async listed(): Promise<Part[]> {
     const roots = await this.room.ports.roots();
     this.room.cutOffs.among(roots);
+    this.room.deliveries.memory.among(roots);
     return roots.flatMap((root): Part[] => {
       let read = false;
       // Both parts go by the time the first began, so a time that passes between them is not lost.
@@ -164,7 +167,11 @@ export class RoomLook implements PartedLook {
   }
 
   private timed(ledger: WorkLedger, since: string): void {
-    const at = nextRecordTimeOf(ledger, since);
+    this.sooner(nextRecordTimeOf(ledger, since));
+  }
+
+  /** The look after this one comes at the earliest time anything waits for. */
+  private sooner(at: string | null): void {
     if (at !== null && (this.nextAt === null || at < this.nextAt)) this.nextAt = at;
   }
 }
