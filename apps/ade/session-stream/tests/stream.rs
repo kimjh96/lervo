@@ -222,6 +222,45 @@ async fn keeps_a_running_commands_server_until_that_command_ends() {
     );
 }
 
+/// A command that runs on and holds programs it started without the conversation's variables, as a
+/// script does that gives what it runs an environment of its own: a plain one, one that takes no
+/// SIGHUP, and one that leads a kernel session of its own.
+const CLEANED: &str = r#"exec python3 -c '
+import os, subprocess, time
+wait = "import os, signal, time; {}; print(os.getpid(), flush=True); time.sleep(60)"
+for first in ["pass", "signal.signal(signal.SIGHUP, signal.SIG_IGN)", "os.setsid()"]:
+    subprocess.Popen(["python3", "-c", wait.format(first)], env={"PATH": os.environ["PATH"]})
+    time.sleep(0.5)
+time.sleep(60)
+'"#;
+
+#[tokio::test]
+async fn ends_what_a_command_left_without_the_conversations_variables() {
+    let commands = [CLEANED.to_owned()];
+    let (mut process, left) = provider_of(&commands, 4, "ses_cleaned:1").await;
+    let (mut other, theirs) = provider_of(&commands, 4, "ses_cleaned:2").await;
+    assert_eq!((left.len(), theirs.len()), (4, 4));
+    // The look at a quiet moment, while the command runs.
+    let noted = Family::during_command(&process.root().unwrap(), None);
+    kill(left[0]);
+    kill(theirs[0]);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let (_, ended, outlived, daemons) = after_another(&process, Some(noted)).await;
+    let kept: Vec<bool> = left[1..].iter().map(|pid| runs(*pid)).collect();
+    let others: Vec<bool> = theirs[1..].iter().map(|pid| runs(*pid)).collect();
+    for pid in left[1..].iter().chain(&theirs[1..]) {
+        kill(*pid);
+    }
+    process.kill().await.unwrap();
+    other.kill().await.unwrap();
+    assert_eq!(kept, [false, true, true]);
+    assert_eq!(others, [true; 3], "another session's programs run on");
+    assert_eq!(
+        (ended, outlived, daemons),
+        (vec![left[1]], vec![left[2]], vec![left[3]])
+    );
+}
+
 /// A program and one it started, which takes SIGHUP as the system gives it, as Claude Code does.
 /// Both numbers are printed, the starter's first.
 const STARTS_ONE: &str = r#"python3 -c '
