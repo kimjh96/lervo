@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_fb97d9a1e0dbc1baf4e6ac39"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The session host tells the core which sessions other session hosts run, so an agent that works under one is not started a second time under another."
