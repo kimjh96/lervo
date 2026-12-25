@@ -1,23 +1,16 @@
-<!-- lervo-release package="@lervo/cli" version="0.105.18" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.105.19" schema="1" -->
 
 ## What's changed
 
-- A Mac with no admitted AI provider again reports provider_unavailable for a document that waits for classification, instead of promising background classification.
-- A project keeps owner rules and gets knowledge upkeep from its start, without a separate move command; its files stay unchanged.
-- A stored owner rule that misstates the owner's words can be corrected from the words kept beside it, however long ago the owner said them.
-- Background upkeep and lervo migrate knowledge now build the same generated knowledge files from the same repository state, and the inventory no longer lists execution events.
-- Bring the owner rules for a commit made in another checkout of the project before it runs
-- Count what a held turn and a denied tool call each sent back for a broken owner rule, and what followed
-- Deciding where an owner rule applies now also sees the repository's test files, so rules that govern tests are left out of fewer of them.
-- Give each subagent the owner rules its own context lacks, instead of counting what its session received.
-- Keep a document judgment when a folder it only links gains files, and stop reading machine paths in links as removed files.
-- Keep settled document suspicions settled when the store drops old sets, and count the open ones it loses
-- Knowledge upkeep runs in a project whose default branch does not hold the Lervo setup yet: it starts from the branch the setup is on, and names the missing setup when no branch holds it.
-- lervo upgrade --apply starts background knowledge upkeep on a host that has projects and no knowledge policy; a policy that exists or was turned off stays as it is.
-- Make the Git hooks' document check start faster: it loads only its own code and lists the staged files once.
-- Name an abandoned Git index lock even while unrelated Git processes run, by asking which program has the lock open.
-- Start a rotated session under an ID the provider does not hold yet, and write down every transcript Lervo removes
-- Start background knowledge upkeep with a host's first project, and stop it on the whole host when its policy is revoked.
-- Start the decision comparison state again when its pages are damaged behind an intact header, and say so.
-- State the newer measured error beside confirmed owner rule breaks: 42 of 65 confirmations under 20 rules were wrong
-- The automatic first knowledge build no longer overwrites a generated page that a person edited; it leaves the page and names the command that keeps a copy.
+- A save someone makes while a Lervo command changes the same files now stays when that command fails and undoes itself, and the error names the file
+- Continue the session that took over from the one that worked last, before its first turn, and note a removed session directory whose transcript was already gone.
+- Keep each repository's work ledger fold before a new release runs, so turn ends no longer wait for the core to fold its history after an install
+- Keep the host knowledge resident running while every checkout is held or none is registered, so a repaired checkout is picked up again
+- Keep the newest words and time when the owner states a rule in force again, and refuse a correction of that rule from the older words.
+- lervo state restore names a save that a cut-off undo still holds, with its page, and lervo state reset refuses to move such a save away.
+- Lervo tells the start of background knowledge upkeep once even when the run that started it was cut, and an upgrade plan names registered projects whose folder is away.
+- Record which provider, models, and CLI version proposed and checked each new owner rule scope, and show them in lervo knowledge rules show.
+- Send an owner rule again when a relaunched session's system prompt no longer carries it, and stop counting that rule as held
+- Stop promising background classification for an AI provider that the last detection no longer finds
+- Stop telling an agent to keep an owner rule that ended: its earlier breaks leave the prompt and the attention report, and stay in the judgment record
+- Words that say an owner rule again in other words keep their time on the rule they name, once the check agrees, so older words can no longer correct that rule.

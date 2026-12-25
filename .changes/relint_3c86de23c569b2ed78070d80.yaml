@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_3c86de23c569b2ed78070d80"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "lervo state restore names a save that a cut-off undo still holds, with its page, and lervo state reset refuses to move such a save away."
