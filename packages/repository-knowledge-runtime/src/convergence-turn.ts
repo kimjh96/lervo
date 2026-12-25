@@ -1,3 +1,4 @@
+import { writableEventSchemaVersion } from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import type { KnowledgeConvergenceStatus } from "@lervo/repository-knowledge";
 
@@ -34,7 +35,7 @@ export function runConvergenceTurn(input: {
     processConvergenceByWriteRoute({
       storage,
       workerId,
-      writableEventSchemaVersion: storage.writableEventSchemaVersion ?? 1,
+      writableEventSchemaVersion: storage.writableEventSchemaVersion ?? writableEventSchemaVersion,
       host: (written) => createConvergenceRuntimeHost(input.contextFor(written, calls)),
       maximumStages: input.maximumStages,
       shouldStop: input.boundaries.upgradeWaiting,
