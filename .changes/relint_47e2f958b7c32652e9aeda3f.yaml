@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_47e2f958b7c32652e9aeda3f"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The daily owner rule report's CI runs are read outside the knowledge cycle, so other repositories no longer wait for GitHub's answers, and a failed read keeps its reason."

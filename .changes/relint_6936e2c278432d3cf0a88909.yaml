@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_6936e2c278432d3cf0a88909"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Show which repository holds the knowledge cycle slot, in which step and since when, in the status and, while others wait, in the attention list"

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e29a0e9bfdacf6e0a6a90c96"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Worktrees that agents made inside their places close once their work landed and nothing used them for a day. Lervo keeps what brings each back for 30 days, and those with changes that are not committed or not landed stay."
