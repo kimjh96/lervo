@@ -20,7 +20,10 @@ import {
 import { ruleSourceCheck } from "../src/instruction-capture-rule-check.js";
 import { recordRuleSource } from "../src/instruction-capture-rule-source.js";
 import { runInstructionCaptureCycle } from "../src/instruction-capture-stage.js";
-import { readInstructionCaptureState } from "../src/instruction-capture-state.js";
+import {
+  MAXIMUM_ASSESSMENTS_PER_HOUR,
+  readInstructionCaptureState,
+} from "../src/instruction-capture-state.js";
 import { fixture } from "./fixture.js";
 
 const execute = promisify(execFile);
@@ -36,6 +39,7 @@ const ANOTHER_MESSAGE = `msg_${"2".repeat(24)}`;
 /** What the fixture provider reports for one call. */
 const CHECK_TOKENS = 1_050;
 const RETRY_AFTER_MS = 5 * 60 * 1_000;
+const HOUR_MS = 60 * 60 * 1_000;
 
 const FIRST = { title: "Limit screen tests", statement: "Stop a screen test after one minute." };
 const AGAIN = { title: "One minute a test", statement: "A screen test may run for one minute." };
@@ -250,9 +254,10 @@ describe("a rule another rule from the same message already states (ADR-0977)", 
 
   it("is judged against the rules one request cannot show in the next one", async () => {
     const f = await scene();
-    // The background reads a bounded number of messages an hour, so the readings spread over some.
+    // More readings than one hour allows, so they spread over hours.
     const start = Date.now();
-    const hourOf = (step: number) => new Date(start + Math.floor(step / 8) * 60 * 60 * 1_000);
+    const hourOf = (step: number) =>
+      new Date(start + Math.floor(step / MAXIMUM_ASSESSMENTS_PER_HOUR) * HOUR_MS);
     for (let step = 0; step <= MAXIMUM_SAME_WORDS_RULES; step += 1) {
       const rule = { title: `Step ${step}`, statement: `Follow step ${step}.` };
       await f.reads(rule, MESSAGE, hourOf(step));
