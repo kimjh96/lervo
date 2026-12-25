@@ -48,6 +48,7 @@ The message alone cannot settle it. One real message rightly states 33 rules.
   - The new rule keeps the title of the stating rule. Ending that one by its title alone could lose a part, so both stay.
   - The rules are files in the repository, before the store migration, and the new rule also ends another rule. That route has no conflict check.
   - The other route stores a rule after the last look and before this one is stored.
+  - The owner stated the stored rule again in a later message before the first one was read. Its private source then names only the later message, so the first one no longer finds it.
 - A correction and the restatement of a cited rule are not compared. They come from the words of the very rule they replace.
 - The two rules in axli stay in force. This decision ends no stored rule.
 

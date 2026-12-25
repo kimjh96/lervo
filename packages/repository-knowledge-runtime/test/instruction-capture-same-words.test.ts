@@ -205,21 +205,26 @@ describe("a rule another rule from the same message already states (ADR-0977)", 
           ruleId,
           statement: FIRST.statement,
           exceptions: [],
+          // It rests on both messages, so the first still finds it.
           turns: [
+            { messageId: MESSAGE, saidAt: new Date().toISOString() },
             {
-              turn: FIRST.statement,
-              precedingAgentTurn: null,
               messageId: `msg_${"3".repeat(24)}`,
               saidAt: new Date(Date.now() + RETRY_AFTER_MS).toISOString(),
-              via: "app",
             },
-          ],
+          ].map((message) => ({
+            turn: FIRST.statement,
+            precedingAgentTurn: null,
+            via: "app" as const,
+            ...message,
+          })),
           quotes: [],
           check: ruleSourceCheck("stated_again", { verdict: "agree", reasonIds: [] }, new Date()),
           now: new Date(),
         });
 
       expect(await f.reads(replacing)).toMatchObject({ instructionCandidateCount: 1 });
+      expect(await f.checks()).toHaveLength(1);
       expect((await stored(f))?.instruction.replaces?.includes(generatedRulePath(ruleId))).toBe(
         !statedAgain,
       );
