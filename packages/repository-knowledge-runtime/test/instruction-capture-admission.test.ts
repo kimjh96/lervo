@@ -1,13 +1,13 @@
 // A deferred owner-turn assessment reads none of its inputs, and an admitted one releases its
-// admission even when reading them fails (pli_97862789, Orin's review of #1375).
-import { execFile } from "node:child_process";
+// admission even when reading them fails (pli_97862789, Orin's review of #1375). One whose provider
+// could not be prepared sent nothing, so it waits instead of failing (pli_f35f98e8).
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { promisify } from "node:util";
 
 import { measureProcessCost } from "@lervo/repository-knowledge";
+import { createNoCapabilityProviderJsonRunner } from "@lervo/repository-knowledge-compiler";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { assessInstructionCapture } from "../src/instruction-capture-assessment.js";
@@ -19,6 +19,7 @@ import { runInstructionCaptureCycle } from "../src/instruction-capture-stage.js"
 import { preparePracticeCapture } from "../src/practice-capture.js";
 import { acquireKnowledgeProviderAdmission } from "../src/provider-admission.js";
 import { fixture } from "./fixture.js";
+import { installInstructionCaptureProvider } from "./instruction-capture-provider.js";
 
 // The real practice read, counted, so a read before admission shows (instruction-capture-inputs.ts).
 vi.mock("../src/practice-capture.js", async (importOriginal) => {
@@ -26,11 +27,14 @@ vi.mock("../src/practice-capture.js", async (importOriginal) => {
   return { ...actual, preparePracticeCapture: vi.fn(actual.preparePracticeCapture) };
 });
 
-const execute = promisify(execFile);
-const fixtureProvider = resolve(
-  import.meta.dirname,
-  "../../../scripts/distribution/fixtures/instruction-capture-claude.mjs",
-);
+// The real runner, whose preparation a test can fail as an unanswered version check does.
+vi.mock("@lervo/repository-knowledge-compiler", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@lervo/repository-knowledge-compiler")>();
+  return {
+    ...actual,
+    createNoCapabilityProviderJsonRunner: vi.fn(actual.createNoCapabilityProviderJsonRunner),
+  };
+});
 
 const TURN_ONE = "Never resolve Mac/WSL conflicts by restricting work to one host.";
 const TURN_TWO = "Keep runtime requirements unchanged when a test fails.";
@@ -48,10 +52,7 @@ async function admissionFixture() {
   const base = await fixture(true);
   fixtures.push(base);
   const providerDirectory = resolve(base.directory, "capture-provider");
-  await mkdir(providerDirectory, { recursive: true });
-  const executable = resolve(providerDirectory, "claude");
-  await copyFile(fixtureProvider, executable);
-  await execute("chmod", ["0700", executable]);
+  const executable = await installInstructionCaptureProvider(providerDirectory);
   await writeFile(resolve(providerDirectory, "instruction-capture-plan.json"), "{}");
   const context = {
     storage: base.storage,
@@ -167,5 +168,46 @@ describe("owner-turn capture inputs wait for the admitted call (pli_97862789)", 
     expect(prepare).toHaveBeenCalledTimes(1);
     // The repository's call is free again: the failed read kept no admission.
     await f.admitOnce();
+  });
+});
+
+describe("an owner turn whose provider could not be prepared (pli_f35f98e8)", () => {
+  it("waits with no failed attempt, however often that happens, and is assessed once it can be", async () => {
+    const f = await admissionFixture();
+    await f.assessFirstTurn();
+    await f.enqueue(TURN_TWO, "msg_0000000000000000000000b2");
+    // One more than the failed attempts that drop an ordinary turn.
+    for (let cycle = 0; cycle < 4; cycle += 1) {
+      vi.mocked(createNoCapabilityProviderJsonRunner).mockRejectedValueOnce(
+        new Error("The provider compiler executable version could not be determined."),
+      );
+      const providerQuantum = { remaining: 1 };
+      await expect(
+        runInstructionCaptureCycle({ ...f.context, providerQuantum }),
+      ).resolves.toMatchObject({ assessedCount: 0, deferred: "provider_not_admitted" });
+      expect(providerQuantum.remaining).toBe(1);
+      expect(await listQueuedInstructionCaptures(f.root)).toMatchObject([
+        { ownerTurn: TURN_TWO, attempts: 0 },
+      ]);
+    }
+    await expect(runInstructionCaptureCycle(f.context)).resolves.toMatchObject({
+      assessedCount: 1,
+      deferred: null,
+    });
+    expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
+  });
+
+  it("still counts a failed attempt when the prepared provider gives no answer", async () => {
+    const f = await admissionFixture();
+    await f.assessFirstTurn();
+    await f.enqueue(TURN_TWO, "msg_0000000000000000000000b2");
+    vi.mocked(createNoCapabilityProviderJsonRunner).mockResolvedValueOnce({
+      provider: "claude",
+      resolve: () => Promise.reject(new Error("The provider JSON runner did not complete.")),
+    });
+    await expect(runInstructionCaptureCycle(f.context)).resolves.toMatchObject({ deferred: null });
+    expect(await listQueuedInstructionCaptures(f.root)).toMatchObject([
+      { ownerTurn: TURN_TWO, attempts: 1 },
+    ]);
   });
 });
