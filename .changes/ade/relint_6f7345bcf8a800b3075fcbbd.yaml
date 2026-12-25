@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_6f7345bcf8a800b3075fcbbd"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Text that agents write reaches only the line that grows, so a long conversation with several agents no longer rebuilds all of its lines for each piece."

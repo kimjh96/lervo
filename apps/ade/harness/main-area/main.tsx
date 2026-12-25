@@ -39,6 +39,7 @@ import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLine
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 import type { ViewMove } from "../../src/ports/view-moves";
+import { growJoined, join, RowReads, rowsTaken, useDrawCount } from "./joined-agent";
 
 import { loadEarlier, showAgentsWork, standsAtLiveEnd } from "./agents-work";
 import { jumpToLatest, showTeamRoom } from "./team-room";
@@ -194,10 +195,12 @@ const ADAPTERS = {
  */
 function Workspace(props: { working: boolean }) {
   const queuedSince = useShownQueuedSince();
+  useDrawCount();
   return (
     <MainView background="native">
       <PaneHeader title={TITLE} />
       <div className={pane.pane}>
+        <RowReads />
         <ToolLinesProvider conversation={CONVERSATION}>
           <Conversation
             onLoadEarlier={loadEarlier}
@@ -315,11 +318,11 @@ function arrive(kind: Arrival, at: number): void {
   useConversationStore.setState({ window: next.window, arrived: next.arrived });
 }
 
-/** Adds a sentence to the growing reply that arrived `at`, as a delta of the session host does. */
-function grow(at: number): void {
+/** Adds `text` to the growing reply that arrived `at`, as a delta of the session host does. */
+function grow(at: number, text = words(at)): void {
   const itemId = `live_${at}`;
   useConversationStore.setState(({ window, grownAt }) => ({
-    window: applyDelta(window, itemId, words(at)),
+    window: applyDelta(window, itemId, text),
     grownAt: { ...grownAt, [itemId]: performance.now() },
   }));
 }
@@ -338,6 +341,9 @@ const page = {
   deliver,
   arrive,
   grow,
+  join,
+  growJoined,
+  rowsTaken,
   takeMoves,
 };
 (globalThis as { __mainArea?: typeof page }).__mainArea = page;
