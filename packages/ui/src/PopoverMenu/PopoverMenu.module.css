@@ -1,5 +1,4 @@
-/* A menu the interface draws, as glass: the floating tint over the blurred window, with no drawn
-   edge and a menu's close shadow (`shadow.menu`), hung directly below the control that
+/* A menu the interface draws, on a menu's glass (`glass`), hung directly below the control that
    opened it and as wide as it. It opens and closes by the one overlay motion (`Overlay`, ADE
    motion, "Overlays"): its glass rises and sinks, and its rows fade as one. */
 .menu {
@@ -12,10 +11,6 @@
   /* Its sides only: above and below, the rows hold the room inside their scrolling region, so they
      scroll to the menu's edge (ADE craft rules, 29). */
   padding-inline: var(--space-4);
-  border-radius: var(--radius-md);
-  background: var(--color-surface-floating);
-  box-shadow: var(--shadow-menu);
-  backdrop-filter: blur(var(--glass-overlay-blur)) saturate(var(--glass-overlay-saturate));
   outline: none;
   /* It scales from the control it hangs from (ADE motion, principle 13); placing it sets the origin
      at the control's leading edge, also when the menu moves inward. */
@@ -101,6 +96,12 @@
     var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
     var(--color-surface-selected)
   );
+}
+
+/* The highlighted row's fill brightens the dark glass, over which the faint words fell to 3.80:1. */
+.item[data-active] .shortcut,
+.item[data-active] .detail {
+  color: var(--color-text-secondary);
 }
 
 .shortcut {

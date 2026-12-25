@@ -1,0 +1,84 @@
+/* The one material of every floating surface (ADE craft rules, 1): a sheer fill over the overlay
+   blur, one floating depth's shadow, and no drawn edge. A class names the kind of surface: a
+   floating card, a pill, a menu or popover, or a window over the app.
+
+   The glass is a layer of its own under what the surface holds, wider than the surface by the reach
+   of its blur and cut to the surface's shape. WebKit blurs only what lies behind the element itself
+   and stretches the row at its edge past that edge, so on the surface's own box a line of text the
+   edge crossed was smeared into it, brighter than the same line inside it: the words of a failure
+   fell to 4.02:1 on a card (pli_e26182a6) and a menu's faint words to 4.43:1 (pli_55cead45).
+
+   A cap over that layer holds what comes through it to one tone, darker or lighter by the mode, so
+   words stay readable over a bright image. Text behind the glass never reaches the cap and keeps
+   its shape. */
+.card,
+.pill,
+.menu,
+.window {
+  isolation: isolate;
+  border: 0;
+  border-radius: var(--glass-corner);
+}
+
+/* A surface that hangs over the window sets its own position, which wins over this one. */
+:where(.card, .pill, .menu, .window) {
+  position: relative;
+}
+
+.card::before,
+.pill::before,
+.menu::before,
+.window::before {
+  --glass-reach: calc(var(--glass-overlay-blur) * var(--glass-overlay-reach));
+
+  content: "";
+  position: absolute;
+  z-index: var(--stack-glass);
+  inset: calc(var(--glass-reach) * -1);
+  clip-path: inset(var(--glass-reach) round var(--glass-corner));
+  background: var(--color-surface-floating);
+  backdrop-filter: blur(var(--glass-overlay-blur)) saturate(var(--glass-overlay-saturate));
+  pointer-events: none;
+}
+
+.card::after,
+.pill::after,
+.menu::after,
+.window::after {
+  content: "";
+  position: absolute;
+  z-index: var(--stack-glass);
+  inset: 0;
+  border-radius: var(--glass-corner);
+  background: var(--color-surface-floating-cap);
+  mix-blend-mode: var(--glass-overlay-cap-blend);
+  pointer-events: none;
+}
+
+.card {
+  --glass-corner: var(--radius-xl);
+
+  box-shadow: var(--shadow-floating-card);
+}
+
+.card::before {
+  background: var(--color-surface-floating-card);
+}
+
+.pill {
+  --glass-corner: var(--radius-full);
+
+  box-shadow: var(--shadow-menu);
+}
+
+.menu {
+  --glass-corner: var(--radius-md);
+
+  box-shadow: var(--shadow-menu);
+}
+
+.window {
+  --glass-corner: var(--radius-xl);
+
+  box-shadow: var(--shadow-window);
+}

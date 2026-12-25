@@ -66,7 +66,7 @@ export function OverlayBackdrop(props: {
       <div
         className={styles.blur}
         // Glass, though every overlay portals it out of any view, whose crossing keeps it whole.
-        data-glass=""
+        data-glass="backdrop"
         onAnimationEnd={closing.onAnimationEnd}
       />
       <div
