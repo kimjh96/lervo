@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 
 import { assertCardGlass } from "./card-glass-on-page.mjs";
-import { assertGlassNeverFades } from "./glass-midway.mjs";
+import { assertGlassNeverFades, assertGlassStays } from "./glass-midway.mjs";
 import { settle } from "./page-settle.mjs";
 
 /** The code the room's reads are refused with (`harness/main-area/team-room.ts`). */
@@ -94,6 +94,13 @@ export const failedReadChecks = (theme, open) => [
       await settle(page);
       await wholeGlass([latest, jump], "the live end reached", () => run("readRoomToItsEnd"));
       await wholeGlass([CODE], "an open that failed", () => run("failOpen", true));
+      // An open tried again and refused at once takes the card away and brings it back in one task.
+      await assertGlassStays(page, CODE, `${theme}, an open refused again at once`, () =>
+        page.evaluate(() => {
+          globalThis.__mainArea.failOpen(false);
+          globalThis.__mainArea.failOpen(true);
+        }),
+      );
       await wholeGlass([CODE], "an open that works again", () => run("failOpen", false));
     },
   ],

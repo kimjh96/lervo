@@ -1,7 +1,7 @@
 // How floating glass comes and goes in a harness page: by its glass, never by an opacity, since
 // WebKit draws no backdrop blur on an element whose own opacity, or a holder's, is below 1 (ADE
 // motion, principle 13). Headless WebKit draws no blur either way, so this reads the opacities.
-/* global document, getComputedStyle -- handed to the page */
+/* global document, getComputedStyle, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
 import { settle } from "./page-settle.mjs";
@@ -70,4 +70,37 @@ export async function assertGlassNeverFades(page, names, scene, act) {
       `${scene}: the glass of "${name}" stands still, so nothing was checked`,
     );
   }
+}
+
+/**
+ * Asserts that the words on the glass `name` stands on stay whole in every frame as `act` takes the
+ * glass away and brings it back in one task. A leaving turned around before it moved has nothing to
+ * undo, so any frame that is not whole is the glass going out and coming in anew.
+ */
+export async function assertGlassStays(page, name, scene, act) {
+  await page.evaluate((words) => {
+    const frames = [];
+    let reading = true;
+    const read = () => {
+      const glass = [...document.querySelectorAll("[data-glass]")].find((candidate) =>
+        candidate.textContent.includes(words),
+      );
+      let opacity = glass === undefined ? 0 : 1;
+      for (let box = glass?.firstElementChild ?? null; box !== null; box = box.parentElement)
+        opacity *= Number(getComputedStyle(box).opacity);
+      frames.push(opacity);
+      if (reading) requestAnimationFrame(read);
+    };
+    read();
+    globalThis.__stopReading = () => {
+      reading = false;
+      return frames;
+    };
+  }, name);
+  await act();
+  await settle(page);
+  const frames = await stopReading(page);
+  assert.ok(frames.length > 1, `${scene}: no frame was read`);
+  const lowest = Math.min(...frames);
+  assert.equal(lowest, 1, `${scene}: "${name}" went down to ${lowest.toFixed(2)} and came back`);
 }
