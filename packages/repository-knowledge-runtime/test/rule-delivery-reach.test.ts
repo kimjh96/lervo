@@ -19,6 +19,7 @@ const delivery = (
   decision: "context",
   selectedRules: 0,
   loadedRuleIds: [],
+  droppedRuleIds: [],
   ruleForms: [],
   callKinds: null,
   contextStartedAt: trigger === "session_start" ? at : null,
@@ -90,6 +91,19 @@ describe("a rule's reach before an act", () => {
         delivery(50, "launch", { contextStartedAt: 50, ...launched }),
       ]),
     ).toEqual({ lastForm: "not_received", heldInFull: false });
+  });
+
+  it("holds a launch's rule no longer once a later launch of the context dropped it", () => {
+    const start = delivery(5, "session_start");
+    const first = delivery(10, "launch", { contextStartedAt: 5, ...carrying("full") });
+    const second = delivery(40, "launch", { contextStartedAt: 5, droppedRuleIds: [ruleId] });
+    expect(reach([start, first, second], 30).heldInFull).toBe(true);
+    expect(reach([start, first, second]).heldInFull).toBe(false);
+    const third = delivery(60, "launch", { contextStartedAt: 5, ...carrying("full") });
+    expect(reach([start, first, second, third])).toEqual({ lastForm: "full", heldInFull: true });
+    // What a hook gave in the same context is in the conversation, not in the replaced prompt.
+    const given = delivery(20, "tool_call", { contextStartedAt: 5, ...carrying("full") });
+    expect(reach([start, first, given, second]).heldInFull).toBe(true);
   });
 
   it("ignores what arrived after the act", () => {

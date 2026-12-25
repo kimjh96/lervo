@@ -50,7 +50,10 @@ async function project(writer: 29 | 31): Promise<ProjectStorage> {
 
 const ruleId = `rule_${"a".repeat(24)}`;
 
-function recordedAndRead(storage: ProjectStorage) {
+function recordedAndRead(
+  storage: ProjectStorage,
+  omittedRules: Parameters<typeof recordKnowledgeDelivery>[1]["omittedRules"] = [],
+) {
   recordKnowledgeDelivery(
     storage,
     {
@@ -63,7 +66,7 @@ function recordedAndRead(storage: ProjectStorage) {
       decision: "context",
       selectedRuleIds: [ruleId],
       loadedRuleIds: [],
-      omittedRules: [],
+      omittedRules,
       ruleForms: [{ ruleId, form: "id" }],
       callKinds: ["read"],
       contextStartedAt: "2026-12-21T23:00:00.000Z",
@@ -86,6 +89,16 @@ it("records the forms, the call kinds, and the context's start at schema 31", as
       contextStartedAt: Date.parse("2026-12-21T23:00:00.000Z"),
     }),
   ]);
+});
+
+it("reads the rules a delivery says no longer apply, apart from those left out for space", async () => {
+  const dropped = `rule_${"b".repeat(24)}`;
+  const large = `rule_${"c".repeat(24)}`;
+  const [read] = recordedAndRead(await project(31), [
+    { itemId: dropped, reason: "not_applicable" },
+    { itemId: large, reason: "character_limit" },
+  ]);
+  expect(read!.droppedRuleIds).toEqual([dropped]);
 });
 
 it("keeps the delivery without them below schema 31, where they read as unknown", async () => {

@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-19
 Amends: [ADR-0852](0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (the cause of rule breaks, and its implementation order)
-Amended by: [ADR-0941](delivery-evidence/0941-keep-what-each-subagent-received-apart-from-its-session.md) (a subagent's records name no `contextStartedAt`)
+Amended by: [ADR-0941](delivery-evidence/0941-keep-what-each-subagent-received-apart-from-its-session.md) (a subagent's records name no `contextStartedAt`), [ADR-0949](delivery-evidence/0949-stop-counting-an-earlier-launchs-rules-once-another-launch-runs.md) (how long a launch's rules are held)
 Related: [ADR-0728](0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md), [ADR-0729](0729-narrow-owner-rules-to-the-actions-they-govern-and-check-the-conversation-language.md), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md), [rule delivery evidence](../../../evidence/quality/owner-rule-delivery-2026-12-19.md), pli_722959722315635ec52bb34b
 
 ## Context

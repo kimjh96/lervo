@@ -2,7 +2,7 @@
 // that launch, neither print nor send again the rules the block holds at their current content.
 // They record them as loaded at the launch, send a changed rule in full, and tell a rule that no
 // longer applies once, then in one line.
-import { chmod, readFile, writeFile } from "node:fs/promises";
+import { chmod, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
@@ -24,6 +24,7 @@ import { answerRulePart, withoutLaunchCarried } from "../src/terminal-rule-part-
 import {
   commitFile,
   deliveries,
+  pathRule,
   repository,
   required,
   sessionStart,
@@ -33,6 +34,8 @@ import { FakeForge, git, ruleId, rulePath, storeRepository } from "./knowledge-s
 
 const launchId = `lch_${"a".repeat(24)}`;
 const launched = { LERVO_LAUNCH_ID: launchId };
+const laterLaunchId = `lch_${"b".repeat(24)}`;
+const relaunched = { LERVO_LAUNCH_ID: laterLaunchId };
 const gone = `rule_${"9".repeat(24)}`;
 
 async function carriedHash(root: string, id: string): Promise<string> {
@@ -49,12 +52,13 @@ async function launch(
   root: string,
   session: string,
   rules: { ruleId: string; contentHash: string }[],
+  id = launchId,
 ): Promise<void> {
   await writeSessionPromptEvidence({
     evidenceRoot: root,
     provider: "claude",
     providerSessionId: session,
-    launchId,
+    launchId: id,
     rules,
     instructionsDigest: "sha256:none",
     now: new Date(),
@@ -67,13 +71,14 @@ function deliver(
   environment: NodeJS.ProcessEnv,
   at: string,
   transcriptPath?: string,
+  paths: string[] = [],
 ) {
   return deliverTerminalKnowledge({
     evidenceRoot: root,
     executionRoot: root,
     provider: "claude",
     providerSessionId: session,
-    calls: [{ kind: "read", paths: [] }],
+    calls: [paths.length === 0 ? { kind: "read", paths } : { kind: "write", paths }],
     characterLimit: 1500,
     occasion: at,
     agentId: null,
@@ -173,6 +178,78 @@ describe("hooks of a launch that carried the session block (ADR-0728)", () => {
     expect(recorded).not.toContainEqual(
       expect.objectContaining({ trigger: "session_start", loadedRuleIds: [required] }),
     );
+  });
+
+  it("send a rule again once a relaunch no longer carries it, and record what it dropped", async () => {
+    const root = await repository(31);
+    const session = "session-relaunch";
+    const hash = await carriedHash(root, required);
+    await launch(root, session, [{ ruleId: required, contentHash: hash }]);
+    expect((await deliver(root, session, launched, "tool-1")).text).not.toContain(
+      `Owner rule ${required}:`,
+    );
+    await launch(root, session, [], laterLaunchId);
+    expect((await deliver(root, session, relaunched, "tool-2")).text).toContain(
+      `Owner rule ${required}:`,
+    );
+    expect(await storeEvents(root, "knowledge.delivery.recorded")).toContainEqual(
+      expect.objectContaining({
+        trigger: "launch",
+        loadedRuleIds: [],
+        omittedRules: [{ itemId: required, reason: "not_applicable" }],
+      }),
+    );
+    // Sent into the conversation, it is held whatever the next launch carries.
+    expect((await deliver(root, session, launched, "tool-3")).text).not.toContain(
+      `Owner rule ${required}:`,
+    );
+  });
+
+  it("send its rules again in a session a terminal reopened, or whose relaunch left no evidence", async () => {
+    const root = await repository(31);
+    const hash = await carriedHash(root, required);
+    for (const [session, environment] of [
+      ["session-reopened", {}],
+      ["session-unproven", relaunched],
+    ] as const) {
+      await launch(root, session, [{ ruleId: required, contentHash: hash }]);
+      await deliver(root, session, launched, "tool-1");
+      expect((await deliver(root, session, environment, "tool-2")).text).toContain(
+        `Owner rule ${required}:`,
+      );
+    }
+  });
+
+  it("keep a rule the relaunch carries too, and one whose own launch's evidence is gone", async () => {
+    const root = await repository(31);
+    const carried = [{ ruleId: required, contentHash: await carriedHash(root, required) }];
+    await launch(root, "session-kept", carried);
+    await deliver(root, "session-kept", launched, "tool-1");
+    await launch(root, "session-kept", carried, laterLaunchId);
+    expect((await deliver(root, "session-kept", relaunched, "tool-2")).text).not.toContain(
+      `Owner rule ${required}:`,
+    );
+    const evidence = resolve(root, ".lervo/state/terminal-integration/session-prompt");
+    for (const name of await readdir(evidence)) await rm(join(evidence, name));
+    expect((await deliver(root, "session-kept", relaunched, "tool-3")).text).not.toContain(
+      `Owner rule ${required}:`,
+    );
+  });
+
+  it("count a rule narrowed since the launch, whose text the system prompt still holds", async () => {
+    const root = await repository(31);
+    const terminal = await deliver(root, "session-terminal", {}, "tool-0", undefined, [
+      resolve(root, "apps/a.ts"),
+    ]);
+    expect(terminal.text).toContain(`Owner rule ${pathRule}:`);
+    const { delivered } = await readTerminalKnowledgeSession(root, "claude", "session-terminal");
+    await launch(root, "session-narrowed", [
+      { ruleId: pathRule, contentHash: delivered[pathRule]! },
+    ]);
+    const answer = await deliver(root, "session-narrowed", launched, "tool-1", undefined, [
+      resolve(root, "apps/a.ts"),
+    ]);
+    expect(answer.text).not.toContain(`Owner rule ${pathRule}:`);
   });
 
   it("wait for no transcript to show what the system prompt carried (ADR-0900)", async () => {
