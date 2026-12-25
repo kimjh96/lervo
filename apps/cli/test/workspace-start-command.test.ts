@@ -397,6 +397,7 @@ describe("lervo workspace start and open", () => {
         agentId: previous.agentId,
       },
       runs: () => false,
+      processNames: async () => false,
       carried: true,
       repositoryRoot,
       noteRemoval: async () => undefined,
