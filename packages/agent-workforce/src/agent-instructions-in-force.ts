@@ -10,7 +10,9 @@ import { readAgentRegistryState } from "./agent-registry.js";
 import {
   effectiveAgentInstructions,
   readAgentDefaults,
+  requireAgentDefaults,
   rolePersona,
+  type DefaultInstructionText,
   type EffectiveAgentInstruction,
 } from "./role-default-instructions.js";
 import type { AgentInstructionKind, WorkforceAgent } from "./types.js";
@@ -25,26 +27,51 @@ export interface AgentInstructionInForce {
   text: string;
 }
 
+type InstructedAgent = Pick<WorkforceAgent, "roleId" | "instructions">;
+
+/** The defaults of `repository` and `persona` that the owner's instructions leave in force. */
+const defaultsInForce = (
+  agent: InstructedAgent,
+  repository: readonly DefaultInstructionText[],
+  persona: readonly DefaultInstructionText[],
+): EffectiveAgentInstruction[] =>
+  effectiveAgentInstructions(agent.instructions, [...repository, ...persona]).filter(
+    (item) => item.byDefault,
+  );
+
+/** The persona of the agent's role; rejects when its role is there and does not resolve. */
+async function requireRolePersona(
+  root: string,
+  agent: InstructedAgent,
+): Promise<DefaultInstructionText[]> {
+  const { roles, failures } = await roleCatalog(root);
+  const failure = failures.get(agent.roleId);
+  if (failure !== undefined) throw failure;
+  return rolePersona(roles.find((role) => role.roleId === agent.roleId) ?? {});
+}
+
 /**
  * The defaults an agent follows until the owner gives their own (pli_052e709f): its role's persona
- * and the repository's default instructions, for the kinds the owner gave none of.
+ * and the repository's default instructions, for the kinds the owner gave none of. For what an
+ * agent is shown: a source that cannot be read gives none.
  */
 export async function agentRoleDefaults(
   root: string,
-  agent: Pick<WorkforceAgent, "roleId" | "instructions">,
+  agent: InstructedAgent,
 ): Promise<EffectiveAgentInstruction[]> {
-  const { roles } = await roleCatalog(root).catch(() => ({ roles: [] }));
-  return effectiveAgentInstructions(agent.instructions, [
-    ...(await readAgentDefaults(root)),
-    ...rolePersona(roles.find((role) => role.roleId === agent.roleId) ?? {}),
-  ]).filter((item) => item.byDefault);
+  return defaultsInForce(
+    agent,
+    await readAgentDefaults(root),
+    await requireRolePersona(root, agent).catch(() => []),
+  );
 }
 
 /**
  * The instructions in force for `agentId`, the owner's first. None for an agent the registry does
  * not hold, and none for Lervo's own agents, which no owner instructs. It verifies no role and
- * creates nothing; a registry that cannot be read rejects, so a caller never takes an unread
- * instruction for none. Roles that cannot be read give no persona, as in what the agent is given.
+ * creates nothing. It rejects when any source of them cannot be read, the registry, the default
+ * instructions, or the agent's own role, so a caller never takes an unread instruction for none.
+ * Another role's broken file is no source of this agent's, and rejects nothing (ADR-0848).
  */
 export async function readAgentInstructionsInForce(
   root: string,
@@ -55,6 +82,10 @@ export async function readAgentInstructionsInForce(
   const agent = value.agents.find((item) => item.agentId === agentId);
   if (agent === undefined || agent.origin === "lervo") return [];
   const { displayName } = withAgentDisplayIdentity(agent);
+  const [repository, persona] = await Promise.all([
+    requireAgentDefaults(root),
+    requireRolePersona(root, agent),
+  ]);
   return [
     ...(agent.instructions ?? []).map(({ instructionId, kind, text }) => ({
       agentId,
@@ -63,7 +94,7 @@ export async function readAgentInstructionsInForce(
       kind,
       text,
     })),
-    ...(await agentRoleDefaults(root, agent)).map(({ kind, text }) => ({
+    ...defaultsInForce(agent, repository, persona).map(({ kind, text }) => ({
       agentId,
       displayName,
       instructionId: null,

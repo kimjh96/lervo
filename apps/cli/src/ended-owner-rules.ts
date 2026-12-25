@@ -20,7 +20,7 @@ type RulesInForce = Pick<
 >;
 
 /** The project's owner rules as this host holds them now; it rejects when they cannot be read. */
-export type OwnerRulesRead = (root: string) => Promise<RulesInForce>;
+type OwnerRulesRead = (root: string) => Promise<RulesInForce>;
 
 const readOwnerRules: OwnerRulesRead = async (root) => {
   const storage = await openReadOnlyKnowledgeStoreStorage(root);
@@ -38,11 +38,32 @@ export const OWNER_RULE_MAY_HAVE_ENDED =
 /** Whether a rule named by an earlier break still applies; `unknown` when that could not be read. */
 export type OwnerRuleStanding = "in_force" | "ended" | "unknown";
 
-/** `read`, for a hook, which waits at most `withinMs` for it: past that no rule's state is known. */
-export const ownerRulesReadWithin =
-  (withinMs: number, read: OwnerRulesRead = readOwnerRules): OwnerRulesRead =>
-  (root) =>
-    withinTerminalDeadline(performance.now() + withinMs, "rule_standing", () => read(root));
+/** What a standing is read from: the project's owner rules, and an agent's own instructions. */
+export interface StandingReads {
+  rules: OwnerRulesRead;
+  instructions: AgentInstructionsPort;
+}
+
+const STANDING_READS: StandingReads = {
+  rules: readOwnerRules,
+  instructions: agentInstructionSubjects,
+};
+
+/**
+ * `reads`, for a hook, which waits at most `withinMs` for each: past that, how what it reads stands
+ * is not known.
+ */
+export function standingReadsWithin(
+  withinMs: number,
+  reads: StandingReads = STANDING_READS,
+): StandingReads {
+  const bounded = <Read>(read: () => Promise<Read>) =>
+    withinTerminalDeadline(performance.now() + withinMs, "rule_standing", read);
+  return {
+    rules: (root) => bounded(() => reads.rules(root)),
+    instructions: (root, agentId) => bounded(() => reads.instructions(root, agentId)),
+  };
+}
 
 /**
  * How each instruction of `ruleIds` stands: in force while its agent still has it. A default is
@@ -82,14 +103,13 @@ async function instructionStandings(
 export async function ownerRuleStandings(
   root: string,
   ruleIds: Iterable<string>,
-  read: OwnerRulesRead = readOwnerRules,
-  readInstructions: AgentInstructionsPort = agentInstructionSubjects,
+  reads: StandingReads = STANDING_READS,
 ): Promise<(ruleId: string) => OwnerRuleStanding> {
   const ids = [...ruleIds];
   const named = ids.some((ruleId) => turnSubjectSource(ruleId).source === "owner_rule");
   const [rules, instructions] = await Promise.all([
-    named ? read(root).catch(() => null) : null,
-    instructionStandings(root, ids, readInstructions),
+    named ? reads.rules(root).catch(() => null) : null,
+    instructionStandings(root, ids, reads.instructions),
   ]);
   return (ruleId) => {
     const { source } = turnSubjectSource(ruleId);

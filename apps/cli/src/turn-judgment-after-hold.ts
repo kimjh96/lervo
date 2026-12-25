@@ -11,6 +11,7 @@ import {
   violatedRuleIds,
 } from "@lervo/repository-knowledge-runtime";
 
+import type { SessionAgent } from "./session-agent.js";
 import { withAgentInstructions } from "./turn-judgment-instructions.js";
 import type { TurnJudgmentStopPorts } from "./turn-judgment-ports.js";
 import { promiseJudged, turnPromiseWork } from "./turn-judgment-promise.js";
@@ -179,6 +180,24 @@ function afterHoldRules(
   return { judged, openWork, openWhenEnded };
 }
 
+/** The agent `entry` names, as its first `Stop` read it; null when it names none. */
+const recordedAgent = (entry: TurnJudgmentEntry): SessionAgent | null =>
+  entry.agentId === null
+    ? null
+    : { agentId: entry.agentId, conversationId: entry.session?.conversationId ?? null };
+
+/** `entry`, naming the agent a later `Stop` read when its first could not. */
+const ofAgent = (entry: TurnJudgmentEntry, agent: SessionAgent | null): TurnJudgmentEntry =>
+  entry.agentId !== null || agent === null
+    ? entry
+    : {
+        ...entry,
+        agentId: agent.agentId,
+        ...(entry.session === undefined
+          ? {}
+          : { session: { ...entry.session, conversationId: agent.conversationId } }),
+      };
+
 async function judgeAfterHold(
   input: TurnJudgmentStopInput,
   ports: TurnJudgmentStopPorts,
@@ -198,6 +217,9 @@ async function judgeAfterHold(
     return;
   }
   const { first, named, heldRules: namedRules } = found;
+  // A session's agent does not change, so what the first `Stop` read of it answers for a second one
+  // that cannot read it, as it answers for the resident.
+  const agent = turn.agent ?? recordedAgent(first);
   const deadline = judgmentDeadline(input);
   // A first judgment that did not finish is the turn's own, done again over what the first read.
   // One still `pending` runs on parked and records itself (ADR-0907), so it is not made twice.
@@ -218,6 +240,10 @@ async function judgeAfterHold(
   }
   // The stretch the turn wrote after its hold: its words from where the first `Stop` read to now.
   const stretch: TranscriptStretch = { path: transcript.path, start: transcript.end, end };
+  if (agent === null && turn.agentUnreadable) {
+    await unchecked("agent_unreadable", stretch);
+    return;
+  }
   if (deadline - ports.clock() < TURN_JUDGMENT_MINIMUM_MS) {
     await unchecked("budget", stretch);
     return;
@@ -225,7 +251,7 @@ async function judgeAfterHold(
   const [rules, work] = await Promise.all([
     withAgentInstructions(
       ports.instructions,
-      { root: input.executionRoot, agentId: turn.agent?.agentId ?? null },
+      { root: input.executionRoot, agentId: agent?.agentId ?? null },
       ports.rules({
         evidenceRoot: input.evidenceRoot,
         executionRoot: input.executionRoot,
@@ -237,7 +263,7 @@ async function judgeAfterHold(
     ),
     // A turn judged whole again is judged against the records open when it ended, so a record
     // closed since then is read too; the stretch after the hold reads the records as they are.
-    turnPromiseWork(ports, input.evidenceRoot, turn.agent, whole ? first.at : null),
+    turnPromiseWork(ports, input.evidenceRoot, agent, whole ? first.at : null),
   ]);
   if (rules === null) {
     await unchecked("rules_unreadable", stretch);
@@ -312,7 +338,7 @@ async function judgeAfterHold(
   // Written only onto the entry as this `Stop` read it: the resident judges an unchecked entry,
   // held or not, while turns run, and a judgment it recorded meanwhile stays. The correction is
   // written after it, as `afterHold` alone, so no race drops it.
-  const rejudged = judgedTurnEntry(first, judged, result, bound.judge, ports.now());
+  const rejudged = judgedTurnEntry(ofAgent(first, agent), judged, result, bound.judge, ports.now());
   const written = await record(input, ports, [rejudged], { readAs: [first] });
   // The first `Stop` held what it confirmed before it stopped; what this judgment adds was held by
   // nothing, so it goes back (ADR-0854).

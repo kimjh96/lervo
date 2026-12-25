@@ -23,6 +23,10 @@ describe("the roles a repository offers", () => {
     expect(before.names.has("product-owner")).toBe(true);
     await mkdir(resolve(root, ".lervo/roles"), { recursive: true });
     await writeFile(resolve(root, ".lervo/roles/broken.json"), "{");
-    expect(await roleCatalog(root)).toEqual(before);
+    const { failures, ...listed } = await roleCatalog(root);
+    expect(listed).toEqual({ roles: before.roles, names: before.names });
+    // The role that does not resolve is told from one the project does not have.
+    expect([...before.failures.keys()]).toEqual([]);
+    expect([...failures.keys()]).toEqual(["broken"]);
   });
 });

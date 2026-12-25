@@ -361,6 +361,29 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
     expect(new Set(calls)).toEqual(new Set(["t2"]));
   });
 
+  it("judges no turn whose agent no Stop could read, and reaches the next (ADR-0852)", async () => {
+    const { idle, root } = await unchecked();
+    const [t1] = await readTurnJudgments(root, now);
+    const unread = { ...t1!, reason: "agent_unreadable" as const };
+    await writeTurnJudgments(root, [unread], { now, waitMs: 1_000 });
+    const run = () =>
+      runOwnerRuleTurnRejudgeCycle(idle, { ask: oneAtATime(), rules: async () => rules });
+    expect(await run()).toEqual({ status: "judged", turnKey: "t2" });
+    expect(await run()).toEqual({ status: "idle" });
+    const kept = async () =>
+      (await readTurnJudgments(root, now)).find((entry) => entry.turnKey === "t1");
+    expect(await kept()).toEqual(unread);
+    // One that names its agent is judged as that agent's.
+    await writeTurnJudgments(root, [{ ...unread, agentId: "agt_a" }], { now, waitMs: 1_000 });
+    expect(
+      await runOwnerRuleTurnRejudgeCycle(idle, {
+        ask: oneAtATime(),
+        rules: async () => rules,
+        instructions: async () => [],
+      }),
+    ).toEqual({ status: "judged", turnKey: "t1" });
+  });
+
   it("writes no unreadable outcome over an entry a Stop changed meanwhile (ADR-0852)", async () => {
     const { idle, root } = await unchecked();
     const [t1] = await readTurnJudgments(root, now);
@@ -494,6 +517,27 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
       expect(await runOwnerRuleTurnRejudgeCycle(idle, { ask: oneAtATime() })).toEqual({
         status: "idle",
       });
+    });
+
+    it("judges no correction of a turn whose agent no Stop could read (ADR-0852)", async () => {
+      const options = { ask: keptAll, rules: async () => rules };
+      const atSecond = await heldCorrection((transcript) => ({
+        afterHold: {
+          status: "unchecked",
+          reason: "agent_unreadable",
+          violations: [],
+          transcript,
+          at: now.toISOString(),
+        },
+      }));
+      expect(await runOwnerRuleTurnRejudgeCycle(atSecond.idle, options)).toEqual({
+        status: "idle",
+      });
+      const atFirst = await heldCorrection(() => ({
+        status: "unchecked",
+        reason: "agent_unreadable",
+      }));
+      expect(await runOwnerRuleTurnRejudgeCycle(atFirst.idle, options)).toEqual({ status: "idle" });
     });
 
     it("writes onto an entry its hold named only what breaks that entry's rules", async () => {

@@ -32,11 +32,11 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import {
-  ownerRulesReadWithin,
   ownerRuleStandings,
+  standingReadsWithin,
   type OwnerRuleStanding,
 } from "./ended-owner-rules.js";
-import { lookUpSessionAgent } from "./session-agent.js";
+import { lookUpSessionAgent, type SessionAgentLookup } from "./session-agent.js";
 import { knowledgeReading } from "./terminal-knowledge-reading.js";
 import { sessionOpenTerminalTurn, type OpenTerminalTurn } from "./terminal-open-turns.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
@@ -48,10 +48,11 @@ import { moveHint, ownerHint, ownWork, waitHint } from "./work-own-records.js";
 
 export interface TurnJudgmentStopPorts {
   marker(root: string, providerSessionDigest: string, now: Date): Promise<OpenTerminalTurn | null>;
+  /** The session's agent: `none` only when the launch records read and name none. */
   agent(
     provider: TerminalIntegrationProvider,
     providerSessionId: string,
-  ): Promise<{ agentId: string; conversationId: string | null } | null>;
+  ): Promise<SessionAgentLookup>;
   /**
    * The agent's open work records, each with its done-when (ADR-0747), and with `since` the records
    * that closed after it, each with when it closed, for a held turn judged whole again against the
@@ -166,18 +167,13 @@ async function agentOpenWork(
 /** Every port but the provider call, which the provider hook entries pass in. */
 export const defaultTurnJudgmentStopPorts: Omit<TurnJudgmentStopPorts, "openAsk"> = {
   marker: (root, digest, now) => sessionOpenTerminalTurn(root, digest, now),
-  agent: async (provider, providerSessionId) => {
-    const found = await lookUpSessionAgent(provider, providerSessionId).catch(() => null);
-    return found?.status === "agent"
-      ? { agentId: found.agent.agentId, conversationId: found.agent.conversationId }
-      : null;
-  },
+  agent: (provider, providerSessionId) => lookUpSessionAgent(provider, providerSessionId),
   openWork: (root, agent, since) => agentOpenWork(root, agent, since),
   writtenRecords: sessionWrittenRecords,
   rules: turnJudgmentRules,
   instructions: agentInstructionSubjects,
   standings: (root, ruleIds, withinMs) =>
-    ownerRuleStandings(root, ruleIds, ownerRulesReadWithin(withinMs)),
+    ownerRuleStandings(root, ruleIds, standingReadsWithin(withinMs)),
   transcript: readTurnTranscript,
   transcriptEnd: async (path) => {
     const stats = await lstat(path).catch(() => null);

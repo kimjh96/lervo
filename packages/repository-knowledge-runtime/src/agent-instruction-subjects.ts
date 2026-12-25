@@ -10,7 +10,7 @@ export type AgentInstructionSubject = ReturnType<typeof agentInstructionSubject>
 
 /**
  * The subjects of `agentId`'s instructions in force; none when the turn's agent is not known. A
- * registry that cannot be read rejects: a turn is never judged as if its agent had no instructions.
+ * source of them that cannot be read rejects: a turn is never judged against part of them.
  */
 export async function agentInstructionSubjects(
   repositoryRoot: string,

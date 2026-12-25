@@ -20,7 +20,8 @@ import {
   itemsOfRulesInForce,
   OWNER_RULE_MAY_HAVE_ENDED,
   ownerRuleStandings,
-  type OwnerRulesRead,
+  standingReadsWithin,
+  type StandingReads,
 } from "../src/ended-owner-rules.js";
 import { ownerRuleRepeatPromptLines } from "../src/owner-rule-repeat-attention.js";
 import type { TerminalWorkSession } from "../src/terminal-work-context.js";
@@ -157,14 +158,22 @@ describe("breaks of a rule the owner ended (ADR-0744)", () => {
 });
 
 describe("how a named rule stands", () => {
-  const rules: Awaited<ReturnType<OwnerRulesRead>> = {
+  const rules: Awaited<ReturnType<StandingReads["rules"]>> = {
     authority: "store",
     emptyHost: false,
     unreadable: [REPLACED],
     rules: [knowledgeRuleProfile(KEPT, "# Kept\n", "sha256:k")!],
   };
+  const unread = async (): Promise<never> => {
+    throw new Error("nothing of this source is named, so it is not read");
+  };
   const standing = async (read: Partial<typeof rules>, ruleId: string) =>
-    (await ownerRuleStandings("/unused", [ruleId], async () => ({ ...rules, ...read })))(ruleId);
+    (
+      await ownerRuleStandings("/unused", [ruleId], {
+        rules: async () => ({ ...rules, ...read }),
+        instructions: unread,
+      })
+    )(ruleId);
 
   it("ends a rule gone from the store, and guesses at none it could not read", async () => {
     expect(await standing({}, KEPT)).toBe("in_force");
@@ -176,11 +185,33 @@ describe("how a named rule stands", () => {
     expect(await standing({ authority: "repository" }, KEPT)).toBe("in_force");
   });
 
+  it("guesses at nothing a hook's read did not give in time, a rule or an instruction", async () => {
+    const own = agentInstructionSubject({
+      agentId: JUNO,
+      displayName: "Juno",
+      instructionId: "ain_1",
+      kind: "habit",
+      text: "Keep it.",
+    });
+    const never = () => new Promise<never>(() => undefined);
+    const read = { rules: async () => rules, instructions: async () => [own] };
+    const states = async (reads: StandingReads) =>
+      [KEPT, own.ruleId].map(
+        await ownerRuleStandings("/unused", [KEPT, own.ruleId], standingReadsWithin(50, reads)),
+      );
+    expect(await states(read)).toEqual(["in_force", "in_force"]);
+    expect(await states({ ...read, rules: never })).toEqual(["unknown", "in_force"]);
+    expect(await states({ ...read, instructions: never })).toEqual(["in_force", "unknown"]);
+  });
+
   it("reads no rules when only a promise is named", async () => {
     let reads = 0;
-    const of = await ownerRuleStandings("/unused", [TURN_PROMISE_REQUIREMENT_ID], async () => {
-      reads += 1;
-      return rules;
+    const of = await ownerRuleStandings("/unused", [TURN_PROMISE_REQUIREMENT_ID], {
+      rules: async () => {
+        reads += 1;
+        return rules;
+      },
+      instructions: unread,
     });
     expect(of(TURN_PROMISE_REQUIREMENT_ID)).toBe("in_force");
     expect(reads).toBe(0);
@@ -193,21 +224,17 @@ describe("how a named rule stands", () => {
     const byDefault = subject(JUNO, null);
     const gone = subject(JUNO, "ain_2");
     const changedDefault = subject(JUNO, null, "Older words.");
-    const unread = subject("agt_noel", "ain_3");
-    const all = [kept, byDefault, gone, changedDefault, unread].map((item) => item.ruleId);
+    const unreadable = subject("agt_noel", "ain_3");
+    const all = [kept, byDefault, gone, changedDefault, unreadable].map((item) => item.ruleId);
     const reads: (string | null)[] = [];
-    const of = await ownerRuleStandings(
-      "/unused",
-      all,
-      async () => {
-        throw new Error("no owner rule is named, so none is read");
-      },
-      async (_root, agentId) => {
+    const of = await ownerRuleStandings("/unused", all, {
+      rules: unread,
+      instructions: async (_root, agentId) => {
         reads.push(agentId);
         if (agentId !== JUNO) throw new Error("registry");
         return [kept, byDefault];
       },
-    );
+    });
     // A default is named by its words here; another checkout may still give the older ones.
     expect(all.map(of)).toEqual(["in_force", "in_force", "ended", "unknown", "unknown"]);
     expect(reads.sort()).toEqual([JUNO, "agt_noel"]);

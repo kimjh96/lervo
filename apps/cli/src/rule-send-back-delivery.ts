@@ -18,8 +18,8 @@ import {
 
 import {
   OWNER_RULE_MAY_HAVE_ENDED,
-  ownerRulesReadWithin,
   ownerRuleStandings,
+  standingReadsWithin,
   type OwnerRuleStanding,
 } from "./ended-owner-rules.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
@@ -62,7 +62,7 @@ async function deliver(
   if (ruleIds.length === 0) return null;
   const [stats, standing] = await Promise.all([
     lstat(input.transcriptPath).catch(() => null),
-    ownerRuleStandings(input.evidenceRoot, ruleIds, ownerRulesReadWithin(RULE_STANDING_WAIT_MS)),
+    ownerRuleStandings(input.evidenceRoot, ruleIds, standingReadsWithin(RULE_STANDING_WAIT_MS)),
   ]);
   if (!stats?.isFile() || !waiting()) return null;
   const taken = await updateSendBackRecord(

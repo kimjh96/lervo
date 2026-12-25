@@ -205,7 +205,10 @@ export async function setUp(options: {
               ? {}
               : { judgeFrom: position(resolve(root, "session.jsonl"), options.judgeFrom) }),
           },
-    agent: async () => ({ agentId: "agt_noel", conversationId: "wsp_1" }),
+    agent: async () => ({
+      status: "agent",
+      agent: { agentId: "agt_noel", conversationId: "wsp_1" },
+    }),
     instructions: options.instructions ?? (async () => []),
     openWork: options.openWork ?? (async () => null),
     writtenRecords: options.writtenRecords ?? (async () => []),

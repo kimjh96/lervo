@@ -114,13 +114,22 @@ const within = (attempts = 0, calls = 0) =>
   attempts < RESIDENT_ATTEMPTS && calls < RESIDENT_JUDGE_CALLS;
 
 /**
+ * Whether no `Stop` that left `reason` could read whose turn `entry` is. The resident reads the
+ * agent from the entry alone, so judging it would take an unread agent for none (ADR-0852).
+ */
+const agentUnread = (entry: TurnJudgmentEntry, reason: TurnJudgmentEntry["reason"]) =>
+  entry.agentId === null && reason === "agent_unreadable";
+
+/**
  * An unchecked turn the resident still judges: its provider's words can be read, its entry names
- * the stretch to read, and it is within its attempts and judgment calls. Past them, or with no
- * stretch, nothing judges it later and it waits only to read as `unjudged` (ADR-0852).
+ * the stretch to read and does not leave its agent unread, and it is within its attempts and
+ * judgment calls. Otherwise nothing judges it later and it waits only to read as `unjudged`
+ * (ADR-0852).
  */
 export function turnAwaitsResident(entry: TurnJudgmentEntry): boolean {
   return (
     entry.status === "unchecked" &&
+    !agentUnread(entry, entry.reason) &&
     entry.transcript !== null &&
     turnReadings.get(entry.provider)?.turnMessages !== undefined &&
     within(entry.residentAttempts, entry.residentJudgeCalls)
@@ -150,7 +159,12 @@ export function residentTarget(
         judgeCalls: entry.residentJudgeCalls ?? 0,
       };
     const correction = correctionToJudge(entry);
-    if (correction !== null && within(correction.residentAttempts, correction.residentJudgeCalls))
+    if (
+      correction !== null &&
+      !agentUnread(entry, entry.reason) &&
+      !agentUnread(entry, correction.reason) &&
+      within(correction.residentAttempts, correction.residentJudgeCalls)
+    )
       return {
         kind: "correction",
         entry,

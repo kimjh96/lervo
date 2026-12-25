@@ -149,7 +149,7 @@ describe("the agent's own instructions at a turn's end (ADR-0852, section 3)", (
       [assistant("m1", "확인했어요.")],
       async (_root, agentId) => (agentId === null ? [] : [OWN]),
     );
-    await turnJudgmentAtStop(input, { ...ports, agent: async () => null });
+    await turnJudgmentAtStop(input, { ...ports, agent: async () => ({ status: "none" }) });
     expect(read.mock.calls.map(([, agentId]) => agentId)).toEqual([null]);
     expect(given).toEqual([[RULE.text]]);
   });

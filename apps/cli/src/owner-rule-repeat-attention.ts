@@ -13,7 +13,7 @@ import {
 import {
   OWNER_RULE_MAY_HAVE_ENDED,
   ownerRuleStandings,
-  type OwnerRulesRead,
+  type StandingReads,
 } from "./ended-owner-rules.js";
 import type { TerminalWorkSession } from "./terminal-work-context.js";
 import { judgedTurnPlace } from "./turn-judgment-quote.js";
@@ -111,7 +111,7 @@ export async function ownerRuleRepeatPromptLines(
   root: string,
   workSession: TerminalWorkSession | undefined,
   now: Date,
-  readRules?: OwnerRulesRead,
+  reads?: StandingReads,
 ): Promise<string[]> {
   const agent = await workSession?.agent;
   if (agent === null || agent === undefined) return [];
@@ -123,7 +123,7 @@ export async function ownerRuleRepeatPromptLines(
   const standing = await ownerRuleStandings(
     root,
     repeats.map((repeat) => repeat.ruleId),
-    readRules,
+    reads,
   );
   return repeats.flatMap((repeat) => {
     const line = ownerRuleRepeatPromptLine(repeat);

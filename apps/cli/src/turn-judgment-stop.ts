@@ -19,6 +19,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import type { OwnerRuleStanding } from "./ended-owner-rules.js";
+import type { SessionAgent } from "./session-agent.js";
 import {
   eitherOf,
   endedRules,
@@ -66,7 +67,10 @@ export interface TurnIdentity {
   turnDigest: string;
   sessionDigest: string;
   transcript: { path: string; start: number; end: number } | null;
-  agent: { agentId: string; conversationId: string | null } | null;
+  /** The session's agent; null when it is no agent's, and when its agent could not be read. */
+  agent: SessionAgent | null;
+  /** The launch records could not say whether the session is an agent's, or whose. */
+  agentUnreadable: boolean;
 }
 
 export async function identify(
@@ -74,11 +78,13 @@ export async function identify(
   ports: TurnJudgmentStopPorts,
   now: Date,
 ): Promise<TurnIdentity> {
-  const [marker, agent] = await Promise.all([
+  const [marker, found] = await Promise.all([
     ports
       .marker(input.evidenceRoot, sha256(`${input.provider}\0${input.providerSessionId}`), now)
       .catch(() => null),
-    ports.agent(input.provider, input.providerSessionId).catch(() => null),
+    ports
+      .agent(input.provider, input.providerSessionId)
+      .catch(() => ({ status: "unreadable" }) as const),
   ]);
   const path = input.transcriptPath ?? marker?.transcript?.path;
   const end = path === undefined ? null : await ports.transcriptEnd(path).catch(() => null);
@@ -109,7 +115,8 @@ export async function identify(
       path === undefined || start === undefined || end === null || end < start
         ? null
         : { path, start, end },
-    agent,
+    agent: found.status === "agent" ? found.agent : null,
+    agentUnreadable: found.status === "unreadable",
   };
 }
 
@@ -240,8 +247,14 @@ export async function judgeWholeTurn(
   }
   const entry = pendingEntry(input, turn, now);
   const left = judgmentDeadline(input) - ports.clock();
-  if (left < TURN_JUDGMENT_MINIMUM_MS) {
-    if (!(await record(input, ports, [uncheckedEntry(entry, "budget", now)])))
+  // ADR-0852, section 3: a turn whose agent could not be read is never judged as no agent's.
+  const uncalled = turn.agentUnreadable
+    ? "agent_unreadable"
+    : left < TURN_JUDGMENT_MINIMUM_MS
+      ? "budget"
+      : null;
+  if (uncalled !== null) {
+    if (!(await record(input, ports, [uncheckedEntry(entry, uncalled, now)])))
       await noteUnrecorded(input, ports, turn, now);
     return null;
   }

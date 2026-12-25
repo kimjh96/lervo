@@ -14,13 +14,16 @@ export interface AgentInstructionSection {
     brokenTurns: number;
     instructions: { instructionId: string; turnJudge: OwnerRuleTurnJudgeCounts }[];
   }[];
-  /** Turns that name no agent, and so were judged against no agent's instructions. */
+  /**
+   * Turns of sessions that are no agent's, and so were judged against no agent's instructions. A
+   * turn whose agent could not be read is unchecked and is not counted here.
+   */
   turnsWithoutAgent: number;
 }
 
 /** The section over the day's `entries`, whose counts per subject are `counts`. */
 export function agentInstructionSection(
-  entries: readonly Pick<TurnJudgmentEntry, "agentId" | "rules">[],
+  entries: readonly Pick<TurnJudgmentEntry, "agentId" | "rules" | "reason">[],
   counts: ReadonlyMap<string, OwnerRuleTurnJudgeCounts>,
 ): AgentInstructionSection {
   const agents = new Map<string, AgentInstructionSection["agents"][number]>();
@@ -43,6 +46,8 @@ export function agentInstructionSection(
   }
   return {
     agents: [...agents.values()],
-    turnsWithoutAgent: entries.filter((entry) => entry.agentId === null).length,
+    turnsWithoutAgent: entries.filter(
+      (entry) => entry.agentId === null && entry.reason !== "agent_unreadable",
+    ).length,
   };
 }

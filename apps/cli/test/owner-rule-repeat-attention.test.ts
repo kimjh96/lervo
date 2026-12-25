@@ -247,12 +247,15 @@ describe("the second step in an agent's prompt (ADR-0744)", () => {
     roots.push(root);
     await writeTurnJudgments(root, entries, { now, waitMs: 1000 });
     const lines = (of: TerminalWorkSession | undefined) =>
-      ownerRuleRepeatPromptLines(root, of, now, async () => ({
-        authority: "store",
-        emptyHost: false,
-        unreadable: [],
-        rules: [knowledgeRuleProfile(LANGUAGE, "# Answer in Korean\n", "sha256:r")!],
-      }));
+      ownerRuleRepeatPromptLines(root, of, now, {
+        rules: async () => ({
+          authority: "store",
+          emptyHost: false,
+          unreadable: [],
+          rules: [knowledgeRuleProfile(LANGUAGE, "# Answer in Korean\n", "sha256:r")!],
+        }),
+        instructions: async () => [],
+      });
 
     const [mira] = await lines(session("agt_mira"));
     expect(mira).toBe(

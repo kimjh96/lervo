@@ -486,6 +486,8 @@ describe("the daily owner rule report (ADR-0743)", () => {
         turn(4, "agt_noel", [["rule_language", "violated"]]),
         turn(5, "agt_juno", [[others, "kept"]]),
         ...[6, 7, 8, 9].map((hour) => turn(hour, null, [["rule_language", "kept"]])),
+        // Whose turn this was could not be read, which is not a turn of no agent.
+        { ...turn(10, null, []), status: "unchecked", reason: "agent_unreadable" },
       ],
       rules,
       unreadable: [],
