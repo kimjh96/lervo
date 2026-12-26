@@ -28,6 +28,8 @@ if [ "$stage" = pr ] && ! [[ "$target" =~ ^[1-9][0-9]*$ ]]; then echo "invalid P
 deadline=$(( $(date +%s) + ${1:-2700} ))
 poll="${WAIT_RELEASE_POLL_SECONDS:-30}"
 last="starting"
+# The file that holds the CLI version.
+cli_manifest="apps/cli/package.json"
 reruns=0
 failures=0
 failure=""
@@ -58,6 +60,12 @@ gh_query() {
     return 1
   fi
   printf '%s\n' "$out"
+}
+
+cli_version_at() {
+  # Prints the CLI version a branch or commit holds on GitHub.
+  gh_query api "repos/{owner}/{repo}/contents/$cli_manifest?ref=$1" \
+    --jq '.content | gsub("\n"; "") | @base64d | fromjson | .version'
 }
 
 pause() {
@@ -201,7 +209,7 @@ pin_instruction() {
   # main never waits for its tag and a head behind main still merges as the bytes its runs verified
   # (ADR-0767, ADR-0788).
   case $3 in
-    cli) echo "tag it before it merges, once its review approves head $2: gh workflow run release-preparation.yml --ref main -f pull_request=$1 -f head=$2, then wait-release.sh tag <the version in its apps/cli/package.json>, then gh pr merge $1 --merge --match-head-commit $2";;
+    cli) echo "tag it before it merges, once its review approves head $2: gh workflow run release-preparation.yml --ref main -f pull_request=$1 -f head=$2, then wait-release.sh tag <the version in its $cli_manifest>, then gh pr merge $1 --merge --match-head-commit $2";;
     *) echo "tag it before it merges, once its review approves head $2: gh workflow run ade-release.yml --ref main -f pull_request=$1 -f head=$2, wait for that run to pass and tag ade-v<the version in its apps/ade/package.json>, then gh pr merge $1 --merge --match-head-commit $2";;
   esac
 }
@@ -267,8 +275,7 @@ main_released() {
   # yet or unknown.
   local base version code
   base=$(gh_query pr view "$1" --json baseRefName --jq .baseRefName) || return 3
-  version=$(gh_query api "repos/{owner}/{repo}/contents/apps/cli/package.json?ref=$base" \
-    --jq '.content | gsub("\n"; "") | @base64d | fromjson | .version') || return 3
+  version=$(cli_version_at "$base") || return 3
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { last="$last; $base CLI version unknown"; return 3; }
   git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null 2>"$round_errors.stderr"; code=$?
   case $code in
