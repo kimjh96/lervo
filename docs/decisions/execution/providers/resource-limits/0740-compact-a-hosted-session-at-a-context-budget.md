@@ -1,6 +1,6 @@
 # ADR-0740: Compact a hosted session at a context budget
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-06
 Related: [ADR-0726](../../../knowledge/store/0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) (the working state restored after a compaction), [ADR-0728](../../../knowledge/store/0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md) (the session-scoped files), pli_51e69b19
 

@@ -1,6 +1,6 @@
 # ADR-0710: Close held captures a stored rule covers, or that only settle one piece of work
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-04
 Amended by: [ADR-1010](1010-draw-one-line-between-a-standing-order-and-a-choice-for-one-piece-of-work.md) (a standing order about one subject is no work decision)
 Amends: [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (held items wait until stored, dismissed, or expired)

@@ -35,7 +35,8 @@ import {
 export * from "./workstream-branch-bindings.js";
 
 const HANDOFF_PATH = LEGACY_CONTINUATION_ALIAS;
-const CURRENT_WORKSTREAM_PATH = ".lervo/state/workstreams/current.json";
+/** The checkout's rebuildable projection of the workstream it continues. */
+export const CURRENT_WORKSTREAM_PATH = ".lervo/state/workstreams/current.json";
 const MAX_HANDOFF_BYTES = 128 * 1024;
 const HASH = /^sha256:[a-f0-9]{64}$/u;
 
