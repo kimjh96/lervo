@@ -65,6 +65,10 @@ The core log of the installed product, from 2026-12-20 10:37Z to 2026-12-22 05:2
 - **Requests for turns at a core start.** Five of the 25 late ends below had the app's request for turns ahead of them, which took 10.1 to 36.0 seconds. In all five the core had just started.
   - The request, `lookAtLeft` in `apps/cli/src/work-link.ts`, waited in the work room's queue for the start's work, which upgraded every repository and read its old records before anything else. That work took 3.2 to 33.2 seconds of each wait, and most of the rest was the steps of other turn ends (`pli_4f552d28`).
   - A start now waits only for repositories whose old records never moved ([work records](../../../specifications/knowledge/work-records.md)). Not measured yet in the installed product.
+- **Second installed day.** From 2026-12-25 08:49Z to 2026-12-26 08:49Z, on 0.105.20 to 0.106.2, 4 of 1,041 turn ends passed 10 seconds, the longest at 38.5 seconds. All four waited behind a look.
+  - For the one at 04:46Z the cause is that the knowledge convergence read the whole repository for 44.6 seconds inside the store's write lock, so the look's own write waited; that capture now runs before the lock ([ADR-0566](../../operations/services/0566-fence-every-durable-convergence-write-exactly.md)).
+  - No such capture was found at the times of the other three, and their cause is unknown. Two of them fell in minutes with a host load of 45 to 61.
+  - A day on a release with that change is still to be measured (`pli_8dca1c5b`).
 
 ## First installed day
 
