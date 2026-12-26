@@ -143,14 +143,6 @@ async function readRecord(
   return seen.state === "absent" ? null : seen.value;
 }
 
-/** One of many records: `inspect` leaves out one that does not read, which the stage then names. */
-async function readListed(...record: Parameters<typeof readRecord>): Promise<unknown> {
-  return readRecord(...record).catch((error: unknown) => {
-    if (error instanceof FreshnessStateUnreadableError) return null;
-    throw error;
-  });
-}
-
 async function writeRecord(root: string, path: string, value: unknown): Promise<void> {
   const { directory, name } = place(path);
   await writePrivate(root, directory, name, value, MAXIMUM_PER_ITEM_RECORD_BYTES);
@@ -211,7 +203,7 @@ export async function writeFreshnessCandidate(
   await writeRecord(root, path, candidate);
 }
 
-/** Every readable candidate, newest update first. */
+/** Every candidate, newest update first; `inspect` throws at one that does not read. */
 export async function listFreshnessCandidates(
   root: string,
   reading: FreshnessReading = "inspect",
@@ -222,7 +214,7 @@ export async function listFreshnessCandidates(
     for (const name of await namesIn(root, directory, /\.json$/u)) {
       const candidateId = name.slice(0, -".json".length);
       if (!documentFreshnessCandidateIdPattern.test(candidateId)) continue;
-      const value = await readListed(
+      const value = await readRecord(
         root,
         `${directory}/${name}`,
         isCandidate(candidateId),
@@ -264,13 +256,14 @@ export async function removeFreshnessHold(root: string, findingDigest: string): 
   await rm(resolve(root, holdPath(findingDigest)), { force: true });
 }
 
+/** Every hold; `inspect` throws at one that does not read. */
 export async function listFreshnessHolds(
   root: string,
   reading: FreshnessReading = "inspect",
 ): Promise<DocumentFreshnessHold[]> {
   const holds: DocumentFreshnessHold[] = [];
   for (const name of await namesIn(root, FRESHNESS_HOLD_ROOT, /^[a-f0-9]{32}\.json$/u)) {
-    const value = await readListed(root, `${FRESHNESS_HOLD_ROOT}/${name}`, validHold, reading);
+    const value = await readRecord(root, `${FRESHNESS_HOLD_ROOT}/${name}`, validHold, reading);
     if (value !== null) holds.push(value as DocumentFreshnessHold);
   }
   return holds;
@@ -314,7 +307,7 @@ export async function writeFreshnessCycleState(
  * the store keeps at most 512 candidates and 512 holds, newest first. Open candidates are kept.
  */
 export async function pruneFreshnessState(root: string, now: Date): Promise<void> {
-  const candidates = await listFreshnessCandidates(root);
+  const candidates = await listFreshnessCandidates(root, "set_aside");
   let kept = 0;
   for (const candidate of candidates) {
     const terminal = TERMINAL_STATES.has(candidate.state);
@@ -324,7 +317,7 @@ export async function pruneFreshnessState(root: string, now: Date): Promise<void
       await rm(resolve(root, candidatePath(candidate.candidateId)), { force: true });
     else kept += 1;
   }
-  const holds = (await listFreshnessHolds(root)).sort((left, right) =>
+  const holds = (await listFreshnessHolds(root, "set_aside")).sort((left, right) =>
     right.until.localeCompare(left.until),
   );
   for (const [index, hold] of holds.entries())

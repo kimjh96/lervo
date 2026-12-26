@@ -4,7 +4,8 @@
 
 - Project and current workstream revision coordinates.
 - A stable report digest excluding observation time.
-- Explicit workstream, canonicalization-registry, and knowledge-lifecycle coverage.
+- Explicit workstream, canonicalization-registry, knowledge-lifecycle, and document-freshness coverage.
+  Document-freshness coverage is `unavailable` when a freshness record does not read, and the text report prints it; `lervo knowledge freshness status` gives the file and the reason.
   Knowledge-lifecycle coverage is `cached` when the report takes the lifecycle recorded for the checkout's exact revision instead of inspecting it again. It is `earlier` when the last recorded lifecycle describes another revision: the items are still listed, a limitation line gives the time they were recorded, and the report is never `current`. It is `complete` when the command inspects, which it does only when nothing was ever recorded. The resident records the lifecycle again in the background once the entry is an hour old, and ten minutes after a recording that a file change discarded ([ADR-0923](../../../decisions/operations/trace/0923-show-the-last-recorded-knowledge-lifecycle-and-record-it-in-the-background.md)). [ADR-0776](../../../decisions/operations/trace/0776-read-attentions-knowledge-lifecycle-as-recorded-for-its-revision.md) explains why the command reads the recorded entry first.
 - Bounded, typed items with action owner, user-authority requirement, blocking state, and next instruction.
 - All, omitted, blocking, user-action, and stale item counts.

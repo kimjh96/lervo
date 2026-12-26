@@ -71,12 +71,12 @@ Records live in host-private `.lervo/state/knowledge/document-route-classificati
 
 This decision adds no event type. It removes the `unclassified_document`, `ambiguous_document_route`, `unclassified_decision`, and `ambiguous_decision_route` blockers. The following plan fields, blocker, and advisory apply:
 
-| Name | Kind | Required fields | Failure meaning |
-| --- | --- | --- | --- |
-| `deferredDocuments[]` | plan field | `classificationId`, `subject`, `path`, `contentHash`, `reason`, `workspacePackage` | None. The document awaits a semantic route and blocks nothing. |
-| `unknown_document_role` | plan blocker | `code`, `path`, `candidateRouteIds` (the declared role) | Explicit `lervo.document.role` names no catalog role. |
-| `retainedDocuments[]` | plan field | `path`, `basis`, and `evidence` or `semanticClassification` | None. The document remains in place for the recorded reason. |
-| `document_route_classification_deferred` | lifecycle advisory | `code`, `command`, `detail` (`<path>: <reason>`) | Agent-owned attention; never a lifecycle gate. |
+| Name                                     | Kind               | Required fields                                                                    | Failure meaning                                                |
+| ---------------------------------------- | ------------------ | ---------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `deferredDocuments[]`                    | plan field         | `classificationId`, `subject`, `path`, `contentHash`, `reason`, `workspacePackage` | None. The document awaits a semantic route and blocks nothing. |
+| `unknown_document_role`                  | plan blocker       | `code`, `path`, `candidateRouteIds` (the declared role)                            | Explicit `lervo.document.role` names no catalog role.          |
+| `retainedDocuments[]`                    | plan field         | `path`, `basis`, and `evidence` or `semanticClassification`                        | None. The document remains in place for the recorded reason.   |
+| `document_route_classification_deferred` | lifecycle advisory | `code`, `command`, `detail` (`<path>: <reason>`)                                   | Agent-owned attention; never a lifecycle gate.                 |
 
 Provider requests carry only the route catalog and each document's path, workspace package, content hash, and an excerpt of at most 8 KiB. Content is marked untrusted. Records and plans hold paths, hashes, outcomes, and a rationale of at most 1,024 characters, never document bodies. Provider unavailability, a paused provider, or a missing delegation leaves documents `pending`; it never routes or blocks them.
 

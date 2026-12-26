@@ -69,6 +69,7 @@ import { syncKnowledgeStoreView } from "../../../packages/repository-knowledge-r
 import { runAutonomousKnowledgeWorker } from "../../../packages/repository-knowledge-runtime/src/worker.js";
 // @ts-expect-error The verification scripts are plain ESM.
 import { observeRepositoryChange } from "../../../scripts/distribution/changed-verification/git-changes.mjs";
+import { readDocumentFreshnessAttention } from "../src/document-freshness-attention.js";
 import { runKnowledgeFreshness } from "../src/knowledge-freshness-command.js";
 import { runKnowledgeProposal } from "../src/knowledge-proposal-command.js";
 import { readKnowledgeStoreViewAttention } from "../src/knowledge-store-view-attention.js";
@@ -578,7 +579,13 @@ describe("convergence under store authority", () => {
       "# Guide\n\nNew first line.\n\nOld second line.\n",
     );
     await freshnessApplies(location, "# Guide\n\nNew first line.\n\nFresh second line.\n");
+    // Another candidate that does not read is kept aside; the change is still freshness's.
+    const broken = `.lervo/state/knowledge/freshness-candidates/ff/kfresh_${"f".repeat(24)}.json`;
+    await write(location.viewRoot, broken, "{broken");
     await harvestOnly(root, location);
+    expect(await inspectSetAsidePrivateRecords(root, new Date())).toEqual([
+      expect.objectContaining({ path: join(location.viewRoot, broken), reason: "json" }),
+    ]);
     expect(await proposals(root)).toEqual([
       expect.objectContaining({
         baseHash: sha256(GUIDE),
@@ -766,6 +773,16 @@ describe("convergence under store authority", () => {
     output = "";
     expect(await runKnowledgeFreshness(["revert", inView], io)).toBe(1);
     expect(output).toContain("lervo knowledge proposal decline");
+    // One candidate that does not read fails each list with its code, never a shorter list.
+    const broken = `.lervo/state/knowledge/freshness-candidates/ff/kfresh_${"f".repeat(24)}.json`;
+    await write(viewRoot, broken, "{broken");
+    for (const action of ["status", "review"]) {
+      output = "";
+      expect(await runKnowledgeFreshness([action], io), action).toBe(1);
+      expect(output).toContain(`freshness_state_unreadable: ${broken}`);
+    }
+    expect(await readDocumentFreshnessAttention(root, now())).toBeNull();
+    expect(await readFile(join(viewRoot, broken), "utf8")).toBe("{broken");
   });
 
   it("reads the main checkout's view from a linked worktree, which runs no stage (pli_7b7f1e99)", async () => {

@@ -126,26 +126,26 @@ describe("the freshness cycle's state", () => {
 });
 
 describe("one candidate or hold that does not read", () => {
-  it("is left out of a list that only shows them, and kept whole by the stage's list", async () => {
+  it("fails a list that only shows them, and is kept whole by the stage's list", async () => {
     const root = await repository();
     await writeFreshnessCandidate(root, candidateOf("a"));
     await writeFreshnessHold(root, holdOf("1"));
     await put(root, candidatePath("b"), "{broken");
     await put(root, holdPath("2"), "{broken hold");
-    const shown = async (...reading: ["set_aside"?]) => ({
-      candidates: (await listFreshnessCandidates(root, ...reading)).map((item) => item.candidateId),
-      holds: (await listFreshnessHolds(root, ...reading)).map((item) => item.findingDigest),
-    });
-    const readable = {
-      candidates: [candidateOf("a").candidateId],
-      holds: [holdOf("1").findingDigest],
-    };
-    expect(await shown()).toEqual(readable);
-    await expect(readFreshnessCandidate(root, candidateOf("b").candidateId)).rejects.toMatchObject({
+    const unreadable = (path: string) => ({
       code: "freshness_state_unreadable",
+      message: expect.stringContaining(path),
     });
+    await expect(listFreshnessCandidates(root)).rejects.toMatchObject(
+      unreadable(candidatePath("b")),
+    );
+    await expect(listFreshnessHolds(root)).rejects.toMatchObject(unreadable(holdPath("2")));
+    await expect(readFreshnessCandidate(root, candidateOf("b").candidateId)).rejects.toMatchObject(
+      unreadable(candidatePath("b")),
+    );
     expect(await kept(root)).toEqual([]);
-    expect(await shown("set_aside")).toEqual(readable);
+    expect(await listFreshnessCandidates(root, "set_aside")).toEqual([candidateOf("a")]);
+    expect(await listFreshnessHolds(root, "set_aside")).toEqual([holdOf("1")]);
     const records = await kept(root);
     expect(records.map(({ path }) => path).sort()).toEqual([candidatePath("b"), holdPath("2")]);
     const text = Object.fromEntries(
