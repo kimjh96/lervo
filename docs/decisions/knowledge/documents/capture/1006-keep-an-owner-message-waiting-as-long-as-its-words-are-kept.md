@@ -15,7 +15,7 @@ The bound dates from ADR-0467, when a message was read within minutes. Since ADR
 
 1. **One bound for waiting and for keeping.** The queue holds as many ordinary records as Lervo keeps owner turns (`MAXIMUM_OWNER_TURNS`, 256). A message does not leave the full queue while its words are still kept by count.
 2. **Write, count, then remove.** The new message is written first. Then the oldest ordinary records past the bound are counted, and only then removed. When the count cannot be written, the failure is thrown and nothing is removed. The next message tries again and counts all of them.
-3. **Show the count.** Attention lists `owner_turns_unread` with the number and the first time, for the 7 days an owner turn is kept after the last one. It never holds text.
+3. **Show the count.** Attention lists `owner_turns_unread` with the number and the first time, for the 7 days an owner turn is kept after the last one. It never holds text. A count that cannot be opened is shown as unknown, never as none.
 4. **A question about waiting reads one record.** `Stop` and the resident's admission checks ask only whether an assessable message waits. They stop at the first one, so their cost does not grow with the bound.
 
 ## Options left out

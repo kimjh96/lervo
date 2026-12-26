@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, readdir, rm, stat } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -22,6 +22,7 @@ import {
   recordOwnerTurn,
 } from "../src/instruction-capture-owner-turn.js";
 import { readUnreadOwnerTurns } from "../src/instruction-capture-unread-turns.js";
+import { readSetAsidePrivateRecords } from "../src/private-record-set-aside.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -251,5 +252,17 @@ describe("the owner's messages that wait to be read for rules (pli_90263314)", (
     await say(root, MAXIMUM_QUEUED_CAPTURES + 1);
     expect(await listAssessableInstructionCaptures(root)).toHaveLength(MAXIMUM_QUEUED_CAPTURES);
     expect(await readUnreadOwnerTurns(root, at(0))).toMatchObject({ count: 2 });
+  });
+
+  it("moves a damaged count aside whole instead of taking it for none", async () => {
+    const root = await repository();
+    const folder = resolve(root, INSTRUCTION_CAPTURE_ROOT);
+    await mkdir(folder, { recursive: true });
+    const damaged = '{"count":"seven"}';
+    await writeFile(resolve(folder, "unread-owner-turns.json"), damaged);
+    expect(await readUnreadOwnerTurns(root, at(0))).toBeNull();
+    const [aside, ...others] = await readSetAsidePrivateRecords(root, new Date());
+    expect(others).toEqual([]);
+    expect(await readFile(resolve(root, aside!.keptAt), "utf8")).toBe(damaged);
   });
 });

@@ -37,6 +37,7 @@ import { KNOWLEDGE_RESIDENT_ACTOR } from "./knowledge-resident-actor.js";
 import {
   OWNER_TURNS_UNREAD_RECOMMENDATION,
   ownerTurnsUnreadItem,
+  type UNREAD_COUNT_UNREADABLE,
 } from "./unread-owner-turns-attention.js";
 
 /** Rebuildable capture state the attention projection and compact prompt read (ADR-0467). */
@@ -63,7 +64,7 @@ export interface InstructionCaptureAttentionInput {
   /** The owner's turns too long to keep or to assess, by count and size. */
   longTurns?: LongOwnerTurns | null;
   /** The owner's messages that left the full queue before they were read (ADR-1006). */
-  unreadTurns?: UnreadOwnerTurns | null;
+  unreadTurns?: UnreadOwnerTurns | typeof UNREAD_COUNT_UNREADABLE | null;
   /** The owner's words given up before the app said their agent got them (ADR-0700). */
   droppedWords?: DroppedOwnerWords | null;
   /** This host's last apply failure per candidate; recorded only where candidates are applied. */

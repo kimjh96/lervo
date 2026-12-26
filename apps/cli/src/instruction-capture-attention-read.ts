@@ -19,6 +19,7 @@ import {
 import type { InstructionCaptureAttentionInput } from "./instruction-capture-attention.js";
 import { readDroppedOwnerWords } from "./owner-words-held.js";
 import { storeAppliedRules } from "./store-owner-rules.js";
+import { UNREAD_COUNT_UNREADABLE } from "./unread-owner-turns-attention.js";
 
 /** The applied rules: the store's under store authority, else the rule folder's. */
 async function appliedRules(root: string) {
@@ -31,7 +32,10 @@ async function appliedRules(root: string) {
   };
 }
 
-/** Reads the capture surfaces; an unreadable source contributes nothing rather than failing. */
+/**
+ * Reads the capture surfaces; an unreadable source contributes nothing rather than failing, except
+ * the count of messages left unread, which is then shown as unknown.
+ */
 export async function readInstructionCaptureAttention(
   root: string,
 ): Promise<InstructionCaptureAttentionInput> {
@@ -54,7 +58,9 @@ export async function readInstructionCaptureAttention(
     ]);
   const citedDiverged = await divergedCitedRules(root).catch(() => []);
   const longTurns = await readLongOwnerTurns(root, now).catch(() => null);
-  const unreadTurns = await readUnreadOwnerTurns(root, now).catch(() => null);
+  const unreadTurns = await readUnreadOwnerTurns(root, now).catch(
+    (): typeof UNREAD_COUNT_UNREADABLE => UNREAD_COUNT_UNREADABLE,
+  );
   const full = [...applyFailures.values()].some(
     (failure) => failure.code === INSTRUCTION_FOLDER_FULL_CODE,
   );

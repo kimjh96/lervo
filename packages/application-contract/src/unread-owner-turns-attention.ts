@@ -6,7 +6,8 @@ import type { OperatingAttentionItemBaseV1 } from "./operating-attention.js";
 export interface OwnerTurnsUnreadAttentionItemV1 extends OperatingAttentionItemBaseV1 {
   kind: "owner_turns_unread";
   state: "informational";
-  count: number;
-  /** When the first message of the count left the queue. */
-  since: string;
+  /** Null when the count exists and cannot be read: how many were not read is unknown, never none. */
+  count: number | null;
+  /** When the first message of the count left the queue; null with an unknown count. */
+  since: string | null;
 }

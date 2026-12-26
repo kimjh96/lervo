@@ -55,12 +55,17 @@ const ACTIVE_PRACTICE_CANDIDATE_STATES = new Set([
 
 /**
  * Whether this host has queued owner turns or practice work of its own (ADR-0467): unassessed
- * work, an active candidate, or a generated skill whose daily usage is assessed here.
+ * work, an active candidate, or a generated skill whose daily usage is assessed here. A queue that
+ * cannot be read counts as waiting: the step that drains it then runs and keeps why it failed.
  */
 export async function nonOwnerCapturePending(root: string): Promise<boolean> {
-  if (await assessableInstructionCaptureWaits(root).catch(() => false)) return true;
+  if (await assessableInstructionCaptureWaits(root).catch(() => true)) return true;
   // ADR-0693: an agent's settled turn waits for its memory capture.
-  if ((await readdir(resolve(root, AGENT_MEMORY_QUEUE)).catch(() => [])).length > 0) return true;
+  const memoryWaits = await readdir(resolve(root, AGENT_MEMORY_QUEUE)).then(
+    (names) => names.length > 0,
+    (error: NodeJS.ErrnoException) => error.code !== "ENOENT",
+  );
+  if (memoryWaits) return true;
   const practice = await readPracticeState(root);
   return (
     practice.works.length > 0 ||

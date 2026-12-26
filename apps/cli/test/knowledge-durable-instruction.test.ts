@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { access, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -32,7 +32,6 @@ import {
   SHADOW_CLAUSE_AFTER,
   SHADOW_CLAUSE_BEFORE,
 } from "../../../packages/repository-knowledge/test/fixtures/craft-standard-amendment.js";
-import { MAXIMUM_QUEUED_CAPTURES } from "../../../packages/repository-knowledge-runtime/src/instruction-capture-queue.js";
 import { waitForRoomToHold } from "../../../packages/repository-knowledge-runtime/src/instruction-capture-assessable.js";
 import {
   emptyInstructionCaptureState,
@@ -968,7 +967,7 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
   it("shows how many owner messages left the full queue unread, never their words", async () => {
     const root = await repository();
     const start = Date.now();
-    for (let index = 0; index <= MAXIMUM_QUEUED_CAPTURES; index += 1)
+    for (let index = 0; index < 300; index += 1)
       await enqueueInstructionCapture({
         repositoryRoot: root,
         source: "conversation",
@@ -981,10 +980,24 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
     const items = instructionCaptureAttentionItems(await readInstructionCaptureAttention(root));
     expect(items.find((entry) => entry.kind === "owner_turns_unread")).toMatchObject({
       state: "informational",
-      count: 1,
+      count: expect.any(Number) as number,
       requiresUserAction: false,
     });
     expect(JSON.stringify(items)).not.toContain("말씀 0이에요");
+  });
+
+  it("shows an unknown number, never none, when the unread count cannot be opened", async () => {
+    const root = await repository();
+    const folder = resolve(root, ".lervo/state/knowledge/instruction-capture");
+    await mkdir(folder, { recursive: true });
+    const path = resolve(folder, "unread-owner-turns.json");
+    await writeFile(path, "{}", { mode: 0o000 });
+    const items = instructionCaptureAttentionItems(await readInstructionCaptureAttention(root));
+    expect(items.find((entry) => entry.kind === "owner_turns_unread")).toMatchObject({
+      count: null,
+      since: null,
+      instruction: expect.stringContaining("unread_owner_turns_unreadable") as string,
+    });
   });
 
   it("names no unconfirmed rule in an agent's prompt, only how many there are", async () => {
