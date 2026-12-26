@@ -1,4 +1,4 @@
-//! The scripted core: four workspaces, their launches, and what it answers each command.
+//! The scripted core: how it opens its workspaces, and what it answers each command.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -11,93 +11,7 @@ use serde_json::{Map, Value, json};
 use crate::decoder::ScriptDecoder;
 use crate::projects::Projects;
 use crate::team::Team;
-
-/// The session whose index holds the seeded conversation.
-pub const HISTORY_SESSION: &str = "ses_history";
-
-/// What the scripted core answers when a workspace is removed, with the Lervo core's own codes.
-/// It removes nothing itself, so its list stays the same after every answer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Removal {
-    /// The refusal's code: `workspace_holds_only_copy` for a folder that may hold an only copy
-    /// (ADR-0867), `worktrees_unreadable` when its folders could not be read,
-    /// `workspace_partly_removed` when something stopped it on the way (ADR-0884), and
-    /// `work_not_handed_on` when it was removed but its work was not handed on.
-    Refused(&'static str),
-    /// It is removed, and its answer names the folder Lervo left (ADR-0884).
-    Removed,
-}
-
-/// The folder a removal left, if any, or the code of a read that failed.
-type Left = Result<Option<&'static str>, &'static str>;
-
-struct Workspace {
-    id: &'static str,
-    session: &'static str,
-    repository: &'static str,
-    project: &'static str,
-    branch: &'static str,
-    title: &'static str,
-    mode: ConversationMode,
-    /// What each removal in turn answers; the last answer repeats.
-    removals: &'static [Removal],
-    /// What each `workspace.left` in turn answers after a removal, and the last again: the folder
-    /// that stays, or the code of the read's own failure, after which what was left is unknown.
-    left: &'static [Left],
-}
-
-static WORKSPACES: [Workspace; 4] = [
-    Workspace {
-        id: "wks_history",
-        session: HISTORY_SESSION,
-        repository: "lervo",
-        project: "prj_interface_lervo",
-        branch: "desktop-design",
-        title: "Design the desktop app",
-        mode: ConversationMode::Native,
-        removals: &[Removal::Refused("workspace_holds_only_copy")],
-        left: &[Ok(None)],
-    },
-    Workspace {
-        id: "wks_stream",
-        session: "ses_stream",
-        repository: "lervo",
-        project: "prj_interface_lervo",
-        branch: "stream-replies",
-        title: "Stream a long reply",
-        mode: ConversationMode::Native,
-        removals: &[Removal::Refused("workspace_partly_removed")],
-        left: &[Ok(Some("/Users/lervo/worktrees/lervo/stream-replies"))],
-    },
-    Workspace {
-        id: "wks_echo",
-        session: "ses_echo",
-        repository: "lervo",
-        project: "prj_interface_lervo",
-        branch: "terminal-echo",
-        title: "Echo in the terminal",
-        mode: ConversationMode::Cli,
-        removals: &[
-            Removal::Refused("worktrees_unreadable"),
-            Removal::Refused("work_not_handed_on"),
-        ],
-        left: &[
-            Err("worktrees_unreadable"),
-            Err("workspace_members_unknown"),
-        ],
-    },
-    Workspace {
-        id: "wks_deploy",
-        session: "ses_deploy",
-        repository: "shiflo",
-        project: "prj_interface_shiflo",
-        branch: "deploy-checks",
-        title: "Tidy the deploy checks",
-        mode: ConversationMode::Native,
-        removals: &[Removal::Removed],
-        left: &[Ok(Some("/Users/lervo/worktrees/shiflo/deploy-checks"))],
-    },
-];
+use crate::workspaces::{Removal, WORKSPACES, Workspace};
 
 /// Whether the scripted providers can start. A core whose provider is missing refuses every open
 /// as the Lervo core does when the provider's CLI is not installed, so the open failure shows in
@@ -260,7 +174,7 @@ impl Core for InterfaceCore {
                 let workspaces: Vec<Value> = self
                     .workspaces()
                     .iter()
-                    .map(|workspace| listed(workspace, self.mode(workspace)))
+                    .map(|workspace| workspace.listed(self.mode(workspace)))
                     .collect();
                 // Like a current core, it advertises stopping a turn and removing a workspace.
                 let mut commands = vec![
@@ -313,20 +227,6 @@ fn refused(code: &str) -> Failure {
         core_code: Some(code.to_owned()),
         ..Failure::new(FailureCode::ApplicationFailed)
     }
-}
-
-fn listed(workspace: &Workspace, mode: ConversationMode) -> Value {
-    json!({
-        "workspaceId": workspace.id,
-        "projectId": workspace.project,
-        "repositoryName": workspace.repository,
-        "branch": workspace.branch,
-        "title": workspace.title,
-        "provider": "claude",
-        "conversationMode": mode.code(),
-        "sessionId": workspace.session,
-        "preparedAt": "2026-11-23T00:00:00.000Z",
-    })
 }
 
 #[cfg(test)]

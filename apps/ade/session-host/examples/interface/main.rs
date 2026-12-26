@@ -25,6 +25,7 @@ mod projects;
 mod providers;
 mod seed;
 mod team;
+mod workspaces;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -34,9 +35,10 @@ use lervo_session_host::serve::run;
 use lervo_session_transport::handshake::HostIdentity;
 use lervo_session_transport::token::create_private_directory;
 
-use crate::core::{HISTORY_SESSION, InterfaceCore, Provider};
+use crate::core::{InterfaceCore, Provider};
 use crate::projects::Projects;
 use crate::team::Team;
+use crate::workspaces::HISTORY_SESSION;
 
 /// Items in the seeded conversation.
 const HISTORY_ITEMS: u64 = 100_000;
