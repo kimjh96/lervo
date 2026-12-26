@@ -257,6 +257,67 @@ describe("a decision left proposed, in the branch heads a turn pushed (ADR-0995)
     expect(await decisionStatusAtStop(root, new Date("2026-12-26T07:00:00.000Z"))).toBeNull();
   });
 
+  /** A `main` whose remote has the proposed record, and the push of one more commit to it. */
+  async function pushedToMain() {
+    const { root, git, commit } = await checkout();
+    git("switch", "-q", "main");
+    const remote = resolve(root, ".git/remote.git");
+    git("init", "-q", "--bare", remote);
+    git("remote", "add", "origin", remote);
+    vi.stubEnv("GIT_COMMITTER_DATE", "2026-12-26T05:00:00Z");
+    onTestFinished(() => void vi.unstubAllEnvs());
+    git("push", "-q", "origin", "main");
+    // One command commits and pushes, so the check before it finds nothing to say.
+    expect(await before(root, "git commit -am 'chore: step' && git push")).toBeNull();
+    await commit("src/wait.ts", "// ADR-0001: waits.\nexport const wait = 1;\n");
+    await pushed(root, [git("rev-parse", "main"), "2026-12-26T06:01:00Z"]);
+    vi.stubEnv("GIT_COMMITTER_DATE", "2026-12-26T06:01:00Z");
+    git("push", "-q", "origin", "main");
+    expect(git("rev-parse", "origin/main")).toBe(git("rev-parse", "main"));
+    return { root, git, commit };
+  }
+
+  it("names what one command committed and pushed to the default branch", async () => {
+    const { root } = await pushedToMain();
+    expect(await decisionStatusAtStop(root, TURN)).toContain(`- ${RECORD}: src/wait.ts cites it.`);
+  });
+
+  it("names nothing that the default branch held before the push", async () => {
+    const { root, git, commit } = await pushedToMain();
+    await commit("src/other.ts", "export const other = 1;\n");
+    await pushed(root, [git("rev-parse", "main"), "2026-12-26T06:05:00Z"]);
+    vi.stubEnv("GIT_COMMITTER_DATE", "2026-12-26T06:05:01Z");
+    git("push", "-q", "origin", "main");
+    expect(await decisionStatusAtStop(root, TURN)).toBeNull();
+  });
+
+  it("finds the default branch behind many later updates of it", async () => {
+    const { root, git } = await pushedToMain();
+    vi.stubEnv("GIT_COMMITTER_DATE", "2026-12-26T06:02:00Z");
+    for (let step = 0; step < 60; step += 1)
+      git("update-ref", "-m", "fetch", "refs/remotes/origin/main", step % 2 ? "main" : "main~1");
+    expect(await decisionStatusAtStop(root, TURN)).toContain(`- ${RECORD}: src/wait.ts cites it.`);
+  });
+
+  it("says that it is unknown when Git kept no log of the default branch", async () => {
+    const { root } = await pushedToMain();
+    await rm(resolve(root, ".git/logs/refs/remotes"), { recursive: true });
+    const words = await decisionStatusAtStop(root, TURN);
+    expect(words).toMatch(
+      /^\[decision_status_unreadable\] Git's log of refs\/remotes\/origin\/main/u,
+    );
+  });
+
+  it("makes a check kept without its commits after the push reached the default branch", async () => {
+    const { root } = await pushedToMain();
+    await mkdir(markersOf(root), { recursive: true });
+    const failure = { code: "decision_status_timeout", reason: "It took longer." };
+    const check = { at: "2026-12-26T06:01:00.500Z", ...failure, range: null, told: false };
+    await writeFile(resolve(markersOf(root), "unknown.json"), JSON.stringify(check));
+    expect(await decisionStatusAtStop(root, null)).toContain(`- ${RECORD}: src/wait.ts cites it.`);
+    expect(await kept(root)).toEqual([]);
+  });
+
   it("holds only the turn that pushed for a marker that cannot be read", async () => {
     const { root, git } = await checkout();
     await pushed(root, [git("rev-parse", "HEAD"), "2026-12-26T06:01:00Z"]);

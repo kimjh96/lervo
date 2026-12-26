@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { decisionsLeftProposed, decisionsLeftProposedText } from "@lervo/repository-knowledge";
 import {
   checkoutRange,
+  checkoutRangeBefore,
   readDecisionLanding,
   type CheckoutRange,
 } from "@lervo/repository-knowledge-runtime";
@@ -151,7 +152,11 @@ type LaterStatusCheck = Pick<UnfinishedStatusCheck, "at" | "range">;
 /** Makes one check later. A finished one is kept no more; one that fails is kept, told. */
 async function checkedLater(root: string, later: LaterStatusCheck): Promise<string | null> {
   const checked = await finishedWithin(LATER_STATUS_MS, async () =>
-    rangeText(root, later.range ?? (await checkoutRange(root)), LATER_STATUS_MS),
+    rangeText(
+      root,
+      later.range ?? (await checkoutRangeBefore(root, new Date(later.at))),
+      LATER_STATUS_MS,
+    ),
   );
   if (checked.failure !== null) {
     await keepUnfinishedStatusCheck(root, { ...later, ...checked.failure, told: true });
@@ -178,7 +183,19 @@ const orFailure = (check: Promise<string | null>) =>
  * they found, or null.
  */
 export async function retriedStatusChecks(workingDirectory: string): Promise<string | null> {
-  return laterStatusChecks(workingDirectory, unfinishedStatusChecks);
+  return laterStatusChecks(workingDirectory, async (root) => {
+    const { checks, unreadable } = await unfinishedStatusChecks(root);
+    return [
+      ...unreadable.map((file) => droppedUnreadable(file)),
+      ...checks.map((check) => checkedLater(root, check)),
+    ];
+  });
+}
+
+/** Checks a branch head that a push at `at` sent, against the default branch before that push. */
+async function pushedHeadText(root: string, { commit, at }: { commit: string; at: string }) {
+  const range = await checkoutRangeBefore(root, new Date(at), commit);
+  return checkedLater(root, { at, range });
 }
 
 /**
@@ -197,28 +214,22 @@ export async function decisionStatusAtStop(
     const unkept = pushed.filter(
       ({ commit }) => !checks.some(({ range }) => range?.head === commit),
     );
-    const base = unkept.length === 0 ? null : (await checkoutRange(root)).base;
-    const heads = unkept.map(({ commit, at }) => ({ at, range: { base: base!, head: commit } }));
-    return { checks: [...checks.filter(({ told }) => !told), ...heads], unreadable };
+    return [
+      ...unreadable.map((file) => droppedUnreadable(file)),
+      ...checks.filter(({ told }) => !told).map((check) => checkedLater(root, check)),
+      ...unkept.map((head) => pushedHeadText(root, head)),
+    ];
   });
 }
 
 async function laterStatusChecks(
   workingDirectory: string,
-  toMake: (
-    root: string,
-  ) => Promise<{ checks: LaterStatusCheck[]; unreadable: UnreadableStatusCheck[] }>,
+  started: (root: string) => Promise<Promise<string | null>[]>,
 ): Promise<string | null> {
   try {
     const root = await enclosingRepositoryRoot(workingDirectory);
     if (root === null) return null;
-    const { checks, unreadable } = await toMake(root);
-    return joined(
-      await Promise.all([
-        ...unreadable.map((file) => orFailure(droppedUnreadable(file))),
-        ...checks.map((check) => orFailure(checkedLater(root, check))),
-      ]),
-    );
+    return joined(await Promise.all((await started(root)).map(orFailure)));
   } catch (error) {
     return decisionStatusText.unanswered(statusFailure(error, LATER_STATUS_MS, false));
   }

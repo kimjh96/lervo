@@ -28,6 +28,8 @@ import { documentProposalBaseRef } from "./document-proposal-base.js";
 const execute = promisify(execFile);
 const GIT_TIMEOUT_MS = 20_000;
 const MAXIMUM_OUTPUT_BYTES = 64 * 1024 * 1024;
+/** How many of a branch's newest updates are read before its whole log is. */
+const NEWEST_UPDATES = 50;
 
 async function git(root: string, args: string[], timeout = GIT_TIMEOUT_MS): Promise<string> {
   const { stdout } = await execute("git", args, {
@@ -83,6 +85,42 @@ export async function checkoutRange(checkout: string): Promise<CheckoutRange> {
   const named = await git(checkout, ["rev-parse", `${ref}^{commit}`, "HEAD^{commit}"]);
   const [base, head] = named.trim().split("\n") as [string, string];
   return { base, head };
+}
+
+/**
+ * Where the default branch stood when an action at `at` began, by Git's own log of that branch. The
+ * log's times and `at` are compared in whole seconds, so an update in the same second counts as
+ * the action's. Null when the log does not reach back that far.
+ */
+async function defaultBranchCommitAt(checkout: string, ref: string, at: Date) {
+  const began = Math.floor(at.getTime() / 1_000);
+  const log = ["log", "-g", "--date=unix", "--format=%H %gd"];
+  for (const limit of [[`--max-count=${NEWEST_UPDATES}`], []])
+    for (const line of (await git(checkout, [...log, ...limit, ref, "--"])).split("\n")) {
+      const [, commit, updated] = /^([0-9a-f]+) .*@\{(\d+)\}$/u.exec(line) ?? [];
+      if (commit !== undefined && Number(updated) < began) return commit;
+    }
+  return null;
+}
+
+/**
+ * The same two commits after a push or a merge that began at `at`. Once it reached the default
+ * branch, that branch holds `head` and the two no longer differ, so `head` is compared with where
+ * the branch stood before. It throws when Git kept no trace of that.
+ */
+export async function checkoutRangeBefore(
+  checkout: string,
+  at: Date,
+  head = "HEAD",
+): Promise<CheckoutRange> {
+  const ref = await defaultBranchRef(checkout);
+  const before = await defaultBranchCommitAt(checkout, ref, at);
+  const named = await git(checkout, ["rev-parse", `${ref}^{commit}`, `${head}^{commit}`]);
+  const [now, commit] = named.trim().split("\n") as [string, string];
+  if (before !== null) return { base: before, head: commit };
+  const held = await git(checkout, ["for-each-ref", `--contains=${commit}`, ref]);
+  if (held === "") return { base: now, head: commit };
+  throw new Error(`Git's log of ${ref} does not say where it stood at ${at.toISOString()}.`);
 }
 
 /** The blob of every document in `revision` the relation web reads; links are not documents. */
