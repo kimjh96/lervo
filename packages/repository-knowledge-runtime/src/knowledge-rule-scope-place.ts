@@ -191,10 +191,24 @@ export async function placeKnowledgeRuleScopeAtWrite(input: {
 }
 
 /**
+ * The profile as one no derivation has decided, when Lervo itself took its scope back. A scope the
+ * owner took back stays the owner's decision, so it is due for no derivation until the text changes.
+ */
+function withoutScopeLervoTookBack(
+  profile: StoredKnowledgeRuleProfile,
+): StoredKnowledgeRuleProfile {
+  const { scopeDerivation, ...undecided } = profile;
+  return scopeDerivation?.outcome === "withdrawn" && scopeDerivation.by === "lervo"
+    ? undecided
+    : profile;
+}
+
+/**
  * `lervo knowledge rules derive <rule-id>`: derives a stored rule now, as the resident's next
  * cycle would, and publishes the decision. A rule the resident would not derive now is left as it
- * is. The attempt is recorded where the resident keeps its own, so its cycle does not repeat it,
- * and a proposal the resident held for the rule is dropped for this newer judgment.
+ * is, except one whose scope Lervo took back: this command is how it is decided again (ADR-0994).
+ * The attempt is recorded where the resident keeps its own, so its cycle does not repeat it, and a
+ * proposal the resident held for the rule is dropped for this newer judgment.
  */
 export async function deriveKnowledgeRuleScopeNow(input: {
   repositoryRoot: string;
@@ -228,7 +242,8 @@ export async function deriveKnowledgeRuleScopeNow(input: {
       profile: await readKnowledgeRuleProfile(storage, ledger, input.ruleId),
     };
   });
-  const { rule, profile } = read;
+  const { rule } = read;
+  const profile = withoutScopeLervoTookBack(read.profile);
   if (rule.scopeStated === true) return { placement: { status: "stated" }, version: null };
   const repository = await (input.readRepository ?? readKnowledgeRuleScopeRepository)(
     input.repositoryRoot,

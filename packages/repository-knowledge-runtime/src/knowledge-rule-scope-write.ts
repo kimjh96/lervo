@@ -217,7 +217,8 @@ async function attemptScopes(
 /**
  * `lervo knowledge rules restore <rule-id> --scope`: takes a derived scope back. The rule returns
  * to the scope its text names, repository-wide when it names none, without the documents, and
- * its current text is not derived again. Recorded as the owner's or Lervo's as a restore is.
+ * the resident does not derive its current text again. Recorded as the owner's or Lervo's as a
+ * restore is; one Lervo recorded ends with `lervo knowledge rules derive` (ADR-0994).
  */
 export async function withdrawKnowledgeRuleScope(
   storage: KnowledgeStoreStorage,

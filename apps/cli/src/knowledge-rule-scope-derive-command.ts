@@ -1,7 +1,8 @@
 // `lervo knowledge rules derive <rule-id> --provider <codex|claude>` (ADR-0729, "Placed where the
 // rule is written"): derives a stored rule's scope now, in the foreground, as the resident's next
 // cycle would, and publishes the decision. A rule already stored never waits for the resident's
-// admitted call to be placed, and a rule the resident would not derive now is left as it is.
+// admitted call to be placed. A rule the resident would not derive now is left as it is, except one
+// whose scope Lervo took back, which only this command decides again (ADR-0994).
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 

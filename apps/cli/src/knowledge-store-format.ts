@@ -102,7 +102,12 @@ export function formatRuleScope(ruleId: string, profile: StoredKnowledgeRuleProf
     lines.push(
       `Notice: the derivation was unsure (${derivation.reasonIds.join(", ")}), so the rule keeps the scope its text names. ${unsureRetry(derivation.reasonIds)}`,
     );
-  else lines.push("How: a derived scope was taken back; this text is not derived again.");
+  else
+    lines.push(
+      derivation.by === "owner"
+        ? "How: the owner took a derived scope back; this text is not derived again."
+        : `How: Lervo took a derived scope back, ${derivation.decidedAt.slice(0, 16).replace("T", " ")}Z; its resident does not derive this text again. Decide it again with lervo knowledge rules derive ${ruleId} --provider <codex|claude>.`,
+    );
   for (const answer of derivation?.answeredBy ?? []) lines.push(`  ${ruleScopeAnswerLine(answer)}`);
   // ADR-0743: where the rule is checked, decided on this text.
   const enforcement =
