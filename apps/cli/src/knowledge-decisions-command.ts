@@ -10,11 +10,14 @@ import {
   decisionRestartText,
   decisionTextHash,
   decisionUnlistedText,
+  documentAdr,
   openDecisionComparisonStore,
+  proposedDecisions,
   reportedDecisionPaths,
   type CheckoutDecisionComparisons,
   type DecisionComparisonReport,
   type DecisionComparisonStore,
+  type ProposedDecision,
   type UndeclaredDecisionDifference,
   type UnknownDecisionComparison,
 } from "@lervo/repository-knowledge";
@@ -46,7 +49,22 @@ function unknownText({ path, older, reason }: UnknownDecisionComparison): string
 /** What this checkout's own records are known to be compared with, and whether that is all. */
 type OwnDecisionComparisons = CheckoutDecisionComparisons & { requests: DecisionRequestsState };
 
-function reportText(report: DecisionComparisonReport, own: OwnDecisionComparisons): string {
+/** ADR-0990: the merged records that declare nothing yet, and what each says is missing. */
+function proposedLines(proposed: readonly ProposedDecision[]): string[] {
+  const silent = proposed.filter(({ missing }) => missing === null).length;
+  return [
+    `Merged decisions that still say proposed: ${proposed.length}, ${silent} without what is missing.`,
+    ...proposed.map(
+      ({ path, missing }) => `  proposed: ${path}${missing === null ? "" : ` (${missing})`}`,
+    ),
+  ];
+}
+
+function reportText(
+  report: DecisionComparisonReport,
+  own: OwnDecisionComparisons,
+  proposed: readonly ProposedDecision[],
+): string {
   const { pairs } = report;
   const lines = [
     `Merged decision records compared: ${report.compared} of ${report.records}; ${report.unanswered} ended with a part unknown, ${report.records - report.compared - report.unanswered} not compared yet.`,
@@ -65,6 +83,7 @@ function reportText(report: DecisionComparisonReport, own: OwnDecisionComparison
     `Merged decisions: ${report.differences.length} undeclared differences, ${report.unknown.length} unknown.`,
     ...report.differences.map(differenceText),
     ...report.unknown.map(unknownText),
+    ...proposedLines(proposed),
   ];
   return `${lines.join("\n")}\n`;
 }
@@ -147,7 +166,16 @@ export async function runKnowledgeDecisions(
       upTo: "staged",
       now,
     });
-    const merged = await readDefaultBranchFiles(evidenceRoot, reportedDecisionPaths(store));
+    const mergedRecords = [...store.decisionHashes().keys()];
+    const merged = await readDefaultBranchFiles(evidenceRoot, [
+      ...new Set([...mergedRecords, ...reportedDecisionPaths(store)]),
+    ]);
+    const proposed = proposedDecisions(
+      mergedRecords.flatMap((path) => {
+        const content = merged.get(path);
+        return content === undefined ? [] : [{ path, adr: documentAdr(path, content), content }];
+      }),
+    );
     const report = decisionComparisonReport(store, (path) => merged.get(path) ?? null);
     const checkout: OwnDecisionComparisons = {
       ...checkoutDecisionComparisons({
@@ -159,8 +187,8 @@ export async function runKnowledgeDecisions(
     };
     io.stdout(
       json
-        ? `${JSON.stringify({ schemaVersion: 1, status: "compared", ...report, checkout }, null, 2)}\n`
-        : reportText(report, checkout),
+        ? `${JSON.stringify({ schemaVersion: 1, status: "compared", ...report, proposed, checkout }, null, 2)}\n`
+        : reportText(report, checkout, proposed),
     );
     return 0;
   } catch (error) {

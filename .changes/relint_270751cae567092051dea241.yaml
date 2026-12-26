@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_270751cae567092051dea241"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Name a decision record that still says proposed when its code is pushed or merged, and list such records in lervo knowledge decisions."

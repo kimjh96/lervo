@@ -66,7 +66,8 @@ async function defaultBranchRef(root: string): Promise<string> {
   return copies.length === 1 ? copies[0]! : local;
 }
 
-async function defaultBranchCommit(root: string): Promise<string> {
+/** The commit of that branch. */
+export async function defaultBranchCommit(root: string): Promise<string> {
   const ref = await defaultBranchRef(root);
   return (await git(root, ["rev-parse", "--verify", `${ref}^{commit}`])).trim();
 }

@@ -18,6 +18,7 @@ import { checkedKnowledgeAnswer } from "./terminal-knowledge-checked-answer.js";
 import { noteReachedCheckouts } from "./terminal-turn-reached-checkouts.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import { decisionContextBeforeAction } from "./decision-comparison-checkout.js";
+import { decisionStatusBeforeAction } from "./decision-status-checkout.js";
 import { freshnessContextBeforeCommit } from "./knowledge-freshness-gate.js";
 import { proposalContextBeforeTool } from "./terminal-proposal-gate.js";
 import {
@@ -195,9 +196,10 @@ async function knowledgeHookAnswer(
     calls: classified ? calls : "unclassified",
     now,
   });
-  const [freshness, decisions] = await Promise.all([
+  const [freshness, decisions, decisionStatus] = await Promise.all([
     freshnessContextBeforeCommit({ workingDirectory, calls, now }),
     decisionContextBeforeAction({ workingDirectory, calls, now }),
+    decisionStatusBeforeAction({ workingDirectory, calls }),
   ]);
   const present = (texts: readonly (string | null | undefined)[]) =>
     texts.filter((text): text is string => typeof text === "string" && text !== "");
@@ -209,7 +211,7 @@ async function knowledgeHookAnswer(
     contextRoom(
       reading.contextCharacterLimit,
       rewrite,
-      present([knowledge, duties, outgrown, proposals.text, freshness, decisions]),
+      present([knowledge, duties, outgrown, proposals.text, freshness, decisions, decisionStatus]),
       endingText,
     );
   const outgrown = await outgrownCommandLines(
@@ -227,6 +229,7 @@ async function knowledgeHookAnswer(
     work?.text,
     freshness,
     decisions,
+    decisionStatus,
   ]);
   const answerText = answerWithHeavyCheck(reading, input.toolInput, rewrite, context, endingText);
   return context.length === 0
