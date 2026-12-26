@@ -149,15 +149,17 @@ const ORDER = {
   reach_scheme: 3,
   map_scheme: 4,
   action_scheme: 5,
-  retry_on_inputs: 6,
-  retry_transient: 7,
+  probe_scheme: 6,
+  retry_on_inputs: 7,
+  retry_transient: 8,
 } as const;
 
 /**
  * The rules a derivation is due for: rule texts being placed first (ADR-0733), then a held
  * proposal's check, then stale scopes, then rules never derived, then decisions made under the old
  * `repository` reach (ADR-0729), then unsure ones on the old map (ADR-0739), then derived scopes
- * that name actions under their old meaning (ADR-0856), then retries.
+ * that name actions under their old meaning (ADR-0856), then scopes of paths decided without the
+ * search of what they leave out (ADR-1010), then retries.
  * No rule goes first by what it says: derivation judges meaning, so it cannot know which rule is
  * about language before it judges it.
  * A retry runs only when its attempt record allows: a passing failure after 7 days, a judgment
@@ -280,6 +282,7 @@ export async function runKnowledgeRuleScopeCycle(
     }
     let written: Awaited<ReturnType<typeof recordKnowledgeRuleScopes>> | null;
     const writes = new Map<string, KnowledgeRuleScopeWrite>();
+    let searchFailure: Error | undefined;
     try {
       for (const { rule, why, placement } of due.slice(0, RULES_PER_CYCLE)) {
         const ask = (options.ask ?? ((each, head) => governedAsk(context, each, head)))(
@@ -301,6 +304,7 @@ export async function runKnowledgeRuleScopeCycle(
             ...step.proposal,
             at: now.toISOString(),
           };
+          searchFailure = step.searchFailure;
           break;
         }
         delete state.held[rule.ruleId];
@@ -329,6 +333,8 @@ export async function runKnowledgeRuleScopeCycle(
       throw error;
     }
     await writeKnowledgeRuleScopeChanges(root, base, state, storeRules);
+    // The proposal is kept, so the next cycle searches again without another proposal call.
+    if (searchFailure !== undefined) throw searchFailure;
     const stored = [...writes.values()].filter((write) => written?.ruleIds.includes(write.ruleId));
     const derivedCount = stored.filter((write) => write.derivation.outcome === "derived").length;
     return {

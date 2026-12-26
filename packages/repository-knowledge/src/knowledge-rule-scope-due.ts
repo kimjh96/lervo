@@ -41,6 +41,8 @@ export function knowledgeRuleScopeStale(
  *   so it is a new judgment, due at once (ADR-0739).
  * - `action_scheme`: a derived scope that names actions, decided before actions meant what they
  *   mean now; a new judgment, due at once (ADR-0856).
+ * - `probe_scheme`: a derived scope of paths whose check never saw where governed work occurs in
+ *   what the scope leaves out; a new judgment, due at once (ADR-1010).
  * - `stale`: a derived scope names files the repository no longer tracks; it is derived again,
  *   and falls back to the scope its text names until then.
  * - `retry_transient`: unsure because a call failed in passing; tried again after 7 days.
@@ -59,6 +61,7 @@ export function knowledgeRuleScopeDue(
   | "reach_scheme"
   | "map_scheme"
   | "action_scheme"
+  | "probe_scheme"
   | "stale"
   | "retry_transient"
   | "retry_on_inputs"
@@ -75,8 +78,10 @@ export function knowledgeRuleScopeDue(
     profile.scope.actions.length > 0
   )
     return "action_scheme";
-  if (derivation.outcome === "derived")
-    return knowledgeRuleScopeStale(profile, trackedPaths) ? "stale" : null;
+  if (derivation.outcome === "derived") {
+    if (knowledgeRuleScopeStale(profile, trackedPaths)) return "stale";
+    return derivation.probeScheme !== 2 && profile.scope.paths.length > 0 ? "probe_scheme" : null;
+  }
   if (derivation.reasonIds.includes(KNOWLEDGE_RULE_SCOPE_GONE)) return "derive";
   if (derivation.mapScheme !== 2) return "map_scheme";
   return derivation.reasonIds.every((reason) =>

@@ -67,6 +67,7 @@ export function knowledgeRuleScopeWrite(
     reachScheme: 2 as const,
     mapScheme: 2 as const,
     actionScheme: 2 as const,
+    probeScheme: 2 as const,
     evidenceRefs: derived.evidenceRefs,
     answeredBy: derived.answeredBy,
     inputsDigest: derived.inputsDigest,
@@ -98,7 +99,8 @@ export function knowledgeRuleScopeWrite(
 /**
  * Whether a decision changes nothing delivery reads or the notice says: the same scope, documents,
  * outcome, reasons, reach, and conversation language for the same text. A decision under the new reaches
- * (ADR-0729), or on a map that lists each area's files, always differs from one made before them,
+ * (ADR-0729), on a map that lists each area's files, or after the search of what a scope leaves
+ * out (ADR-1010) always differs from one made before them,
  * so a re-derivation is stored and is not due at once again. A version for it would only ask every session to
  * acknowledge again, so none is published (Bora's review of #1060, B2). The owner taking back a
  * scope Lervo took back does change something: the decision is the owner's from then on. Lervo
@@ -114,6 +116,7 @@ function unchanged(current: StoredKnowledgeRuleProfile, write: KnowledgeRuleScop
     before.reachScheme === write.derivation.reachScheme &&
     before.mapScheme === write.derivation.mapScheme &&
     before.actionScheme === write.derivation.actionScheme &&
+    before.probeScheme === write.derivation.probeScheme &&
     before.reach === write.derivation.reach &&
     canonicalJson(languageGrounds(before)) === canonicalJson(languageGrounds(write.derivation)) &&
     canonicalJson(before.reasonIds) === canonicalJson(write.derivation.reasonIds) &&

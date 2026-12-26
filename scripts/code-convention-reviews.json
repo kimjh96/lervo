@@ -185,6 +185,13 @@
       "disposition": "cohesive"
     },
     {
+      "path": "packages/repository-knowledge/src/knowledge-rule-scope-contract.ts",
+      "contentHash": "sha256:1d64aeeae15133a99d72767a81d2d059dd0128c2cfc733b36d45d7e0cf5cfde7",
+      "responsibility": "Wire contract of owner-rule scope derivation: what its two sessions are asked and how their answers are read",
+      "rationale": "The instructions, the response schemas, the requests, and the parsers state one contract and change together when a field is added. The probes and their occurrences, the decision, when a derivation is due, the search, and the provider calls live in separate modules.",
+      "disposition": "cohesive"
+    },
+    {
       "path": "packages/repository-knowledge/src/lint-query.ts",
       "contentHash": "sha256:e11b1af3c76684a8e931dc7a66e99eb382134573714dce85e6a7f97c3ed83ca1",
       "responsibility": "Repository knowledge lifecycle lint",

@@ -1,7 +1,7 @@
 // The repository map a rule scope derivation reads (rule lifecycle, "Deriving scope"): the files Git
 // tracks, the workspace packages with their names and descriptions, the files each area holds, and
-// the titles of the documents that specify the product. No file content reaches the derivation
-// beyond those.
+// the titles of the documents that specify the product. No file content is in the map beyond
+// those.
 import { execFile } from "node:child_process";
 import { open, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -13,6 +13,10 @@ import {
   knowledgeRuleScopeAreaFiles,
   type KnowledgeRuleScopeAreaHeading,
 } from "./knowledge-rule-scope-area-files.js";
+import {
+  knowledgeRuleScopeTextSearchAt,
+  type KnowledgeRuleScopeTextSearch,
+} from "./knowledge-rule-scope-text-search.js";
 
 const run = promisify(execFile);
 
@@ -39,6 +43,8 @@ export interface KnowledgeRuleScopeRepository {
   trackedPaths: string[];
   /** The commit the map was read at, so a derivation names what it saw. */
   head: string;
+  /** Where texts occur in that commit's files; only counts and paths leave it (ADR-1010). */
+  findTexts: KnowledgeRuleScopeTextSearch;
 }
 
 async function title(root: string, path: string): Promise<string | null> {
@@ -138,6 +144,7 @@ async function readAtHead(root: string, head: string): Promise<KnowledgeRuleScop
     },
     trackedPaths,
     head,
+    findTexts: knowledgeRuleScopeTextSearchAt(root, head),
   };
 }
 

@@ -71,6 +71,7 @@ const map: KnowledgeRuleScopeRepository = {
   },
   trackedPaths: ["apps/ade/src/app.tsx", "apps/cli/src/bin.ts"],
   head: "0".repeat(40),
+  findTexts: async () => [],
 };
 
 /** Proposes `every_reply` with Korean, or the answer given, and counts each call's stage. */
@@ -93,6 +94,7 @@ function every(calls: string[], answer: "agree" | "low" | "fail" = "agree"): Kno
         documents: [],
         language: { tag: "ko", quote: "All language in the conversation is Korean" },
         confidence: answer === "low" ? "low" : "high",
+        probes: [],
       },
     };
   };
@@ -169,6 +171,43 @@ describe("placing an owner rule's scope where it is written (ADR-0732)", () => {
       }),
     );
     expect((await profileOf(root, koreanId)).scopeDerivation).toBeUndefined();
+  });
+
+  it("fails with the search's reason, not as a provider without an answer (ADR-1010)", async () => {
+    const root = await stored();
+    const calls: string[] = [];
+    const ask: KnowledgeRuleScopeAsk = async (call) => {
+      calls.push(call.stage);
+      return {
+        status: "answered",
+        value: {
+          schemaVersion: 1,
+          reach: "narrower",
+          paths: [{ glob: "apps/ade/**", quote: "every Lervo ADE surface" }],
+          actions: [],
+          documents: [],
+          language: null,
+          confidence: "high",
+          probes: ["surface("],
+        },
+      };
+    };
+    await expect(
+      placeKnowledgeRuleScopeAtWrite({
+        repositoryRoot: root,
+        ruleId: craftId,
+        text: craft,
+        ask,
+        now: new Date("2026-12-06T00:00:00.000Z"),
+        readRepository: async () => ({
+          ...map,
+          findTexts: async () => {
+            throw new Error("git stopped");
+          },
+        }),
+      }),
+    ).rejects.toThrow("Lervo could not search the repository for a rule's scope.");
+    expect(calls).toEqual(["derive"]);
   });
 
   it("derives only a text with no current decision, and reports an unsure or unanswered derivation", async () => {

@@ -85,6 +85,12 @@ export interface KnowledgeRuleScopeDerivation {
    * decision made before.
    */
   actionScheme?: 2;
+  /**
+   * What the check saw of the areas a scope of paths left out: `2` when it also saw where the texts
+   * the proposal expects in governed work occur there (ADR-1010). Absent in a decision made on
+   * names only.
+   */
+  probeScheme?: 2;
   /** The reach a `derived` decision placed the rule in; absent otherwise. */
   reach?: "every_reply" | "narrower";
   /**
@@ -156,6 +162,7 @@ function derivationReads(value: unknown): value is KnowledgeRuleScopeDerivation 
     (derivation.reachScheme === undefined || derivation.reachScheme === 2) &&
     (derivation.mapScheme === undefined || derivation.mapScheme === 2) &&
     (derivation.actionScheme === undefined || derivation.actionScheme === 2) &&
+    (derivation.probeScheme === undefined || derivation.probeScheme === 2) &&
     (derivation.reach === undefined ||
       derivation.reach === "every_reply" ||
       derivation.reach === "narrower") &&

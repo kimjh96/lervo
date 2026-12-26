@@ -137,6 +137,7 @@ function everyReplyScope(calls: string[]): KnowledgeRuleScopeAsk {
             documents: [],
             language: null,
             confidence: "high",
+            probes: [],
           },
         };
   };

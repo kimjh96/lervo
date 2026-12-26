@@ -51,6 +51,7 @@ const DUE_AT_ONCE: ReadonlySet<KnowledgeRuleScopeDueReason> = new Set([
   "reach_scheme",
   "map_scheme",
   "action_scheme",
+  "probe_scheme",
   "stale",
 ]);
 
@@ -151,6 +152,9 @@ async function place(input: {
     repository: input.repository,
     ask: input.ask,
   });
+  // A search that failed is Git failing here, like the map read before it, and never a decision.
+  if (step.status === "awaiting_check" && step.searchFailure !== undefined)
+    throw step.searchFailure;
   // A caller's call never defers its check, so only a proposal call without an answer stops here.
   if (step.status !== "decided") return { status: "not_placed", reason: "no_answer" };
   return { status: "placed", write: knowledgeRuleScopeWrite(input.rule, step.outcome, input.now) };
