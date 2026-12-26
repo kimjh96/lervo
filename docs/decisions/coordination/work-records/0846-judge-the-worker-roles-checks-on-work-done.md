@@ -18,7 +18,13 @@ A role contract lists evaluation checks, each with a category such as `artifact_
    - a reader that throws is `unknown` with `role_check_unreadable` and what it threw;
    - a `passed` or `failed` reading with no evidence is `unknown` with `role_check_without_evidence`.
 3. No category has a reader yet. `tests` and `installed_app` are `unknown` with `role_check_unread` until test runs and installed runs are recorded as evidence bound to a commit. `project_verification` and the other categories are not read by `work done` either.
-4. A `work done` that wrote a change judges the checks of the worker's role: for a result, the record's worker on the result's commit; for a verdict, the reviewed work's worker on the commit the verdict names, else the reviewed result's commit. A verdict on work the ledger does not hold is not judged. The role is read from the current role source. An agent the project does not know is `role_check_agent_unknown`, and a role that cannot be read is `role_check_role_unreadable`.
+4. A `work done` that wrote a change judges the checks of the worker's role:
+   - for a result, the record's worker on the result's commit;
+   - for a verdict, the reviewed work's worker on the commit the verdict names, else the reviewed result's commit;
+   - a verdict on work the ledger does not hold is not judged.
+
+   The role is read from the current role source. An agent the project does not know is `role_check_agent_unknown`, and a role that cannot be read is `role_check_role_unreadable`.
+
 5. The judgment is said with the move, as text after the change and as `roleChecks` in the JSON answer. It is not written to the record: the role source and the evidence can be read again. A failed or unknown check does not refuse the move.
 6. No role source names the new categories in the release that adds them. A release that does not know a category refuses the whole role source with `evaluation_bundle_invalid`, and one unreadable role fails the team listing, so a role source names `tests` or `installed_app` only after a release that reads them is installed on every repository.
 
