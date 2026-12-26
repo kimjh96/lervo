@@ -30,6 +30,7 @@ function exempt(path) {
     path.startsWith(".changes/") ||
     path.includes("/test/") ||
     path.includes("/tests/") ||
+    path.endsWith("/tests.rs") ||
     /(?:^|\/)test\.[cm]?[jt]s$/u.test(path) ||
     /\.test\.[cm]?[jt]sx?$/u.test(path)
   );
