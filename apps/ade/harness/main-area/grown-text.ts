@@ -33,7 +33,7 @@ export function useDrawCount(): void {
 export const rowsTaken = () => ({ ...taken });
 
 /** An agent joins the conversation with a reply under way that says `text`, `at` its time. */
-export function join(text: string, at: number): void {
+export function joinReplying(text: string, at: number): void {
   const reply = {
     kind: "agent_message",
     itemId: REPLY,

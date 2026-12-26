@@ -5,7 +5,7 @@ import { itemsOver } from "../src/features/conversation/model/items-over";
 import { appendLive } from "../src/features/conversation/model/live-append";
 import { roomView } from "../src/features/conversation/model/room";
 import type { ConversationWindow } from "../src/features/conversation/model/window";
-import { rowMarks } from "../src/features/conversation/view/row-marks";
+import { rowRoom } from "../src/features/conversation/view/row-marks";
 import { firstSettledRow } from "../src/features/conversation/view/shown-rows";
 
 const item = (at: number, content: Partial<ConversationItem>): ConversationItem =>
@@ -51,7 +51,7 @@ describe("firstSettledRow", () => {
     expect(startOf(window(items))).toBe(1);
   });
 
-  // The list started from the sent message, so every row before it left (pli_bca061c1).
+  // The list started from the sent message, so every row before it left (pli_6fb7a417).
   it("starts where it did when a message arrives in a window of agents' work alone", () => {
     const before = window([reads(1), reads(2), says(3)]);
     const after = appendLive(before, new Set(), [asks(4)]).window;
@@ -79,22 +79,19 @@ describe("firstSettledRow", () => {
       sessionId: "ses_member",
       window: window([says(45), reads(55), notes(65, "turn_ended"), says(85), reads(115)], false),
     };
-    const rowsOf = (from: number, members: (typeof member)[]) => {
+    const roomsOf = (from: number, members: (typeof member)[]) => {
       const view = roomView(window(lead.slice(from), from > 0), "agt_lead", members);
       const { items } = view.window;
       const over = itemsOver(items, new Set());
       return items
-        .map((shown, at) => {
-          const marks = rowMarks(items, at, over);
-          return [shown.itemId, { marks, speaks: view.changes.has(shown.itemId) }] as const;
-        })
+        .map((shown, at) => [shown.itemId, rowRoom(items, at, over, view.changes)] as const)
         .slice(startOf(view.window));
     };
     for (const members of [[], [member]]) {
-      const whole = new Map(rowsOf(0, members));
+      const whole = new Map(roomsOf(0, members));
       for (let from = 1; from < lead.length - 1; from += 1)
-        for (const [itemId, row] of rowsOf(from, members))
-          expect([from, itemId, row]).toEqual([from, itemId, whole.get(itemId)]);
+        for (const [itemId, room] of roomsOf(from, members))
+          expect([from, itemId, room]).toEqual([from, itemId, whole.get(itemId)]);
     }
   });
 });

@@ -5,7 +5,11 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { flushSync } from "react-dom";
 
-import { readEarlier, readLatest } from "../../src/features/conversation/model/history-reads";
+import {
+  readEarlier,
+  readLatest,
+  type ReadPage,
+} from "../../src/features/conversation/model/history-reads";
 import { useRoomStore } from "../../src/features/conversation/model/room-store";
 import {
   type ConversationStoreHold,
@@ -21,9 +25,9 @@ let room: ConversationStoreHold | null = null;
 
 const refuse = () => Promise.reject(new RequestFailure("request_timeout"));
 
-/** Reads the newest page for "Jump to latest": the room's is refused, and no other has one to read. */
-export const jumpToLatest = (): Promise<boolean> =>
-  room === null ? Promise.resolve(true) : readLatest(refuse, room);
+/** Reads the newest page for "Jump to latest" through `read`, but the room's, which is refused. */
+export const jumpToLatest = (read: ReadPage, hold: ConversationStoreHold): Promise<boolean> =>
+  room === null ? readLatest(read, hold) : readLatest(refuse, room);
 
 const said = (itemId: string, createdAtMs: number): ConversationItem => ({
   kind: "agent_message",

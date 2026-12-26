@@ -30,7 +30,7 @@ export * from "./OptionList";
 export * from "./PaneHeader";
 export * from "./Popover";
 export * from "./PopoverMenu";
-export * from "./Presence";
+export { Presence } from "./Presence";
 export * from "./SectionHeading";
 export * from "./SegmentedControl";
 export * from "./Select";
