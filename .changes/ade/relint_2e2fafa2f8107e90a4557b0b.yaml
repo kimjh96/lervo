@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_2e2fafa2f8107e90a4557b0b"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The conversation stays at its live end when the web view tells late where it stood, instead of stopping a little above it."

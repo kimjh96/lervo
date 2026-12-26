@@ -70,7 +70,7 @@ export const grownTextChecks = (theme, open) =>
       await page.evaluate(
         ([lead, joined, words]) => {
           globalThis.__mainArea.arrive("growing", lead);
-          globalThis.__mainArea.join(words, joined);
+          globalThis.__mainArea.joinReplying(words, joined);
         },
         [LEAD_AT, JOINED_AT, JOINED_OPENS],
       );

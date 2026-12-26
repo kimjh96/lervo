@@ -53,7 +53,7 @@ function room(sessions: Record<string, string>) {
   const followed: { agentId: string; sessionId: string }[] = [];
   const fake = {
     sessionOf: (agentId: string) => sessions[agentId],
-    follow: (member: { agentId: string; sessionId: string }) => followed.push(member),
+    follow: (members: typeof followed) => followed.push(...members),
   };
   return { room: fake as unknown as RoomMembers, followed };
 }

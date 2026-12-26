@@ -1,10 +1,21 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
-import { elementScroll } from "@tanstack/react-virtual";
+import type { Virtualizer } from "@tanstack/react-virtual";
 import { type RefObject, useLayoutEffect, useState } from "react";
 
-import { type LastInput, useViewMoveLog, type ViewMove, type ViewMoveLog } from "../../../ports";
+import {
+  type LastInput,
+  type PageScroll,
+  type PageScrollLog,
+  usePageScrollLog,
+  useViewMoveLog,
+  type ViewMove,
+  type ViewMoveLog,
+} from "../../../ports";
+import { PageScrollRun } from "../model/page-scroll";
 import { ViewMoves } from "../model/view-moves";
 import { END_PX } from "./live-end";
+
+type ScrollWrite = Virtualizer<HTMLDivElement, Element>["options"]["scrollToFn"];
 
 /** How long the view stays still before its frames are no longer read. */
 const STILL_MS = 200;
@@ -24,14 +35,17 @@ class Place {
   /**
    * Reads where the view stands. It writes nothing, and runs after the frame's own layout. A row's
    * place in the flow is a whole pixel, which the judgment's tolerance covers; a box of its own for
-   * every row and frame cost the page memory.
+   * every row and frame cost the page memory. A row laid aside to be measured is on no screen and
+   * has no place.
    */
   fill(scroller: HTMLElement, flow: HTMLElement): void {
     const from = flow.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
     this.clear();
     for (let row = flow.firstElementChild; row !== null; row = row.nextElementSibling) {
+      const { dataset, offsetTop } = row as HTMLElement;
+      if (dataset["aside"] !== undefined) continue;
       this.rows.push(row);
-      this.tops.push(from + (row as HTMLElement).offsetTop);
+      this.tops.push(from + offsetTop);
     }
     this.top = scroller.scrollTop;
     this.list = scroller.scrollHeight;
@@ -61,12 +75,17 @@ function shiftBetween(before: Place, now: Place): number | null {
 }
 
 /**
- * Watches one conversation's view for moves no reader made and records them (ADE conversation
- * scroll, "The record of a move"). It reads a frame only while something moves or arrives, after
- * that frame painted, and changes nothing in the page.
+ * Watches one conversation's view and records the moves no reader made, and what the page did while
+ * a reader scrolled (ADE conversation scroll, "The record of a move" and "The record of a scroll").
+ * It reads a frame only while something moves or arrives, after that frame painted, and changes
+ * nothing in the page.
  */
 class ViewWatch {
   private readonly log: ViewMoveLog;
+  private readonly scrolls: PageScrollLog;
+  private readonly scroll = new PageScrollRun();
+  /** When the first script of the frame to be read ran. */
+  private frameAt = 0;
   private moves = new ViewMoves();
   private place = new Place();
   private spare = new Place();
@@ -80,17 +99,20 @@ class ViewWatch {
   private items: readonly ConversationItem[] = [];
   private input: { readonly kind: LastInput; readonly at: number } = { kind: "none", at: 0 };
 
-  constructor(log: ViewMoveLog) {
+  constructor(log: ViewMoveLog, scrolls: PageScrollLog) {
     this.log = log;
+    this.scrolls = scrolls;
   }
 
-  /** The virtualizer's scroll write, whose distance is the list's move and not the reader's. */
-  readonly scrollTo: typeof elementScroll = (offset, options, instance) => {
-    const element = instance.scrollElement;
-    const before = element instanceof Element ? element.scrollTop : 0;
-    elementScroll(offset, options, instance);
-    if (element instanceof Element) this.written += element.scrollTop - before;
-  };
+  /** The virtualizer's scroll write, noting its distance: the list's move and not the reader's. */
+  readonly writes =
+    (write: ScrollWrite): ScrollWrite =>
+    (offset, options, instance) => {
+      const element = instance.scrollElement;
+      const before = element instanceof Element ? element.scrollTop : 0;
+      write(offset, options, instance);
+      if (element instanceof Element) this.written += element.scrollTop - before;
+    };
 
   /** Notes which rows came with a commit, before the first row it had and after the last. */
   readonly rowsShown = (items: readonly ConversationItem[]): void => {
@@ -121,7 +143,9 @@ class ViewWatch {
       if (!stopped && this.read(scroller, flow)) requestAnimationFrame(afterPaint);
     };
     const afterPaint = () => {
-      asked ??= setTimeout(readPainted, 0);
+      if (asked !== undefined) return;
+      this.frameAt = performance.now();
+      asked = setTimeout(readPainted, 0);
     };
     const begin = () => {
       if (this.reading) return false;
@@ -145,7 +169,14 @@ class ViewWatch {
     };
     const quiet = { capture: true, passive: true, signal };
     scroller.addEventListener("scroll", shown, { passive: true, signal });
-    scroller.addEventListener("wheel", heard("wheel"), quiet);
+    const turned = ({ timeStamp, deltaY }: WheelEvent) => {
+      const at = performance.now();
+      this.input = { kind: "wheel", at };
+      this.scroll.wheel({ at, ageMs: at - timeStamp, delta: deltaY }, Date.now());
+      // A wheel that moves nothing still ends with the frames after it.
+      this.wake();
+    };
+    scroller.addEventListener("wheel", turned, quiet);
     globalThis.addEventListener("keydown", heard("key"), quiet);
     globalThis.addEventListener("pointerdown", heard("pointer"), quiet);
     const resized = new ResizeObserver(shown);
@@ -160,6 +191,7 @@ class ViewWatch {
       listening.abort();
       resized.disconnect();
       this.keep(this.moves.end());
+      this.keepScroll(this.scroll.end());
       this.place.clear();
     };
   }
@@ -200,11 +232,26 @@ class ViewWatch {
         }),
       );
     }
+    const scroll = this.scroll.frame({
+      at: now,
+      paintMs: now - this.frameAt,
+      top: place.top,
+      written: this.written,
+      list: place.list,
+      rowsBefore: this.rowsBefore,
+      rowsAfter: this.rowsAfter,
+      mounted: place.rows.filter((row) => !before.rows.includes(row)).length,
+    });
+    this.keepScroll(scroll);
     before.clear();
     this.readAt = now;
     this.written = this.rowsBefore = this.rowsAfter = 0;
-    this.reading = now - this.movedAt <= STILL_MS || this.moves.waits;
+    this.reading = now - this.movedAt <= STILL_MS || this.moves.waits || this.scroll.turning;
     return this.reading;
+  }
+
+  private keepScroll(scroll: PageScroll | null): void {
+    if (scroll !== null) this.scrolls.record(scroll);
   }
 
   private keep(move: ViewMove | null): void {
@@ -213,16 +260,17 @@ class ViewWatch {
 }
 
 /**
- * Records the moves of the conversation's view that no reader made. `scroller` scrolls and `flow`
- * holds the mounted rows; the list scrolls through `scrollTo` and tells each commit's rows to
- * `rowsShown`.
+ * Records the moves of the conversation's view that no reader made, and what the page did during each
+ * scroll a reader made. `scroller` scrolls and `flow` holds the mounted rows; the list writes its
+ * scroll through `writes` and tells each commit's rows to `rowsShown`.
  */
 export function useViewMoves(
   scroller: RefObject<HTMLElement | null>,
   flow: RefObject<HTMLElement | null>,
-): Pick<ViewWatch, "scrollTo" | "rowsShown"> {
+): Pick<ViewWatch, "writes" | "rowsShown"> {
   const log = useViewMoveLog();
-  const [watch] = useState(() => new ViewWatch(log));
+  const scrolls = usePageScrollLog();
+  const [watch] = useState(() => new ViewWatch(log, scrolls));
   useLayoutEffect(() => {
     if (scroller.current === null || flow.current === null) return;
     return watch.start(scroller.current, flow.current);

@@ -43,7 +43,7 @@ export async function routeTurn(input: {
     // An agent without a running session, such as after the session host restarted, joins with
     // the turn as its instruction; a failure to join reaches the reply card.
     const joined = await commands.run("room.join", { workspaceId, agentId, instruction: text });
-    room?.follow({ agentId, sessionId: joined.sessionId });
+    room?.follow([{ agentId, sessionId: joined.sessionId }]);
   }
   return others.length > 0 && !agents.includes(leadAgentId) ? others : null;
 }
