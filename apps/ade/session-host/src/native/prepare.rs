@@ -192,7 +192,12 @@ impl<D: StreamDecoder> Prepared<D> {
         let (handle, commands, ended) = SessionHandle::new(ConversationMode::Native, self.channel);
         let root = self.process.root();
         let handle = handle.with_provider(root.as_ref().map(|root| root.pid));
-        let known = Known::new(root, self.session.clone(), self.diagnostics, around.inputs);
+        let known = Known::new(
+            root,
+            self.session.clone(),
+            self.diagnostics.clone(),
+            around.inputs,
+        );
         let brake = Brake::new(&self.process, known.clone());
         let (standing, stood) = Standing::new(around.ask);
         let handle = handle.with_brake(brake.clone()).with_standing(stood);
@@ -201,6 +206,7 @@ impl<D: StreamDecoder> Prepared<D> {
             initial_input: self.initial_input,
             initial_images: self.initial_images,
             directory: self.directory,
+            diagnostics: self.diagnostics,
             transcript: Transcript::new(self.stored),
             index: self.index,
             decoder: self.decoder,

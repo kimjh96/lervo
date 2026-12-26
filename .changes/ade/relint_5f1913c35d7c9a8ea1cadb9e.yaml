@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_5f1913c35d7c9a8ea1cadb9e"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "An image saved whole in a conversation is kept when an earlier session's cut-off copy of it joins."

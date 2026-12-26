@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_89387a76b099286d158ba9ed"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "An image whose saving was cut short when Lervo ended is saved whole when it is sent again."
