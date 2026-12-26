@@ -1,6 +1,7 @@
 // The catalog's entries for how the interface shows status, waiting, and change.
 import {
   DisclosureCaret,
+  FoldMark,
   LineDot,
   Mark,
   StatusDot,
@@ -100,6 +101,21 @@ export const feedbackEntries: readonly Entry[] = [
         render: () => <DisclosureCaret open={false} turn="down-up" />,
       },
       { name: "Open, pointing up", render: () => <DisclosureCaret open turn="down-up" /> },
+    ],
+  },
+  {
+    module: "FoldMark",
+    name: "Fold mark",
+    purpose:
+      "The fold at the end of a row whose children it shows or hides, for the pointer only: the row is the control, and its arrow keys fold it.",
+    use: ["A conversation's fold in the sidebar, at the end of its row"],
+    avoid: [
+      "A line that opens its own details, which is a line button with a disclosure caret",
+      "A fold that is the only way to show the children, since it takes no tab stop",
+    ],
+    variants: [
+      { name: "Folded", render: () => <FoldMark open={false} onToggle={() => undefined} /> },
+      { name: "Unfolded", render: () => <FoldMark open onToggle={() => undefined} /> },
     ],
   },
   {

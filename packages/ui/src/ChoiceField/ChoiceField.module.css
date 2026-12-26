@@ -18,20 +18,12 @@
   transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
 }
 
-/* Under the pointer the fill takes a step of the primary text color, as a text field's does, and
-   held down a further step, as a control's does (ADE design system, "States"). */
+/* Under the pointer the fill takes a step of the primary text color, as a text field's does,
+   and keeps it while held (ADE design system, "States"). */
 .field:hover:not(:disabled) {
   background: color-mix(
     in srgb,
     var(--color-text-primary) calc(var(--opacity-tint-hover) * 100%),
-    var(--color-surface-input)
-  );
-}
-
-.field:active:not(:disabled) {
-  background: color-mix(
-    in srgb,
-    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
     var(--color-surface-input)
   );
 }

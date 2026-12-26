@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_64fa0de20152df8e524e027a"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "When an agent's next turn waits because this Mac is low on memory, its conversation says so, and why, until a turn runs"

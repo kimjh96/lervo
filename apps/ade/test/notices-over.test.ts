@@ -41,6 +41,17 @@ describe("the notices that are over", () => {
     ]);
   });
 
+  it("takes back that a turn waits for memory once a turn runs, and shows it once an agent", () => {
+    const waits = notice("n1", "work_waits_for_memory");
+    expect(over(waits)).toEqual([]);
+    expect(over(waits, notice("n2", "work_turn_late"))).toEqual([]);
+    expect(over(waits, notice("n2", "work_waits_for_memory"))).toEqual(["n1"]);
+    expect(over(waits, notice("ses_2:n1", "work_waits_for_memory"))).toEqual([]);
+    expect(over(waits, user("ses_2:u1"))).toEqual([]);
+    expect(over(waits, user("u1"))).toEqual(["n1"]);
+    expect(over(waits, user("u1"), notice("n2", "work_waits_for_memory"))).toEqual(["n1"]);
+  });
+
   it("shows one line for one stop, and the one that says the most", () => {
     const [app, core] = [notice("n1", "stop_unsaved"), notice("n2", "work_stop_unsaved")];
     expect(over(app, core)).toEqual(["n2"]);

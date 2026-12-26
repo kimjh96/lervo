@@ -9,6 +9,8 @@ import { describe, expect, it } from "vitest";
 import {
   baseNoticeMessages,
   codedNoticeSentences,
+  memoryWaitSentences,
+  memoryWaitUnexplained,
   noticeMessages,
   type NoticeSentence,
   outgrownCommandSentences,
@@ -37,6 +39,8 @@ const sentences: readonly NoticeSentence[] = [
   ...Object.values(workInactiveSentences),
   ...Object.values(codedNoticeSentences).flatMap(({ coded, uncoded }) => [coded, uncoded]),
   ...Object.values(outgrownCommandSentences),
+  ...Object.values(memoryWaitSentences),
+  memoryWaitUnexplained,
   ...Object.values(startNoticeMessages),
   ...Object.values(baseNoticeMessages),
 ];
@@ -163,6 +167,26 @@ describe("a notice's severity (ADE design patterns, \"Severity is the sentence's
     expect(partial).toContain('data-severity="warning"');
     expect(partial).toContain("cannot show this notice");
   });
+
+  it.each([
+    [{ reason: "critical" }, "This Mac is very low on memory"],
+    [{ reason: "level_unread" }, "could not read how much memory this Mac has left (level_unread)"],
+    [{ reason: "behind_others" }, "starts by itself after the ones ahead of it"],
+    [
+      { reason: "from_a_newer_core" },
+      "next turn waits for memory on this Mac. It starts by itself",
+    ],
+    [{ reason: "toString" }, "next turn waits for memory on this Mac. It starts by itself"],
+    [{}, "next turn waits for memory on this Mac. It starts by itself"],
+  ])(
+    "says why a turn waits for memory, and only that it waits for %j (pli_5f07955f)",
+    (why, words) => {
+      const line = render(notice("work_waits_for_memory", why)).replaceAll("&#x27;", "'");
+      expect(line).toContain('data-severity="info"');
+      expect(line).toContain(words);
+      expect(line).not.toContain("from_a_newer_core");
+    },
+  );
 
   it("knows a coded and an uncoded sentence for every notice that something was not saved", () => {
     expect(Object.keys(codedNoticeSentences).sort()).toEqual([

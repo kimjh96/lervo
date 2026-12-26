@@ -7,6 +7,10 @@
 // It lets the launch view and the sidebar's moved and unfolded rows end on their own fades, and sets a working
 // row's marks in the middle of their ring (`layout-marks.mjs`),
 // plays a sidebar arrival once, not again after switching projects and back (`layout-arrivals.mjs`),
+// sets a question's choices as one list (`layout-options.mjs`),
+// keeps a renamed title's fill off its parent's chevron and its open field's fill under a press
+// (`layout-title.mjs`), keeps a held mention's hover tint with its words at 4.5:1
+// (`layout-mention-tints.mjs`),
 // closes mention suggestions every way a person does (`layout-mentions.mjs`),
 // keeps the header still under every refusal to remove a workspace (`layout-removal.mjs`),
 // and names each folder a removal left (`layout-left-folders.mjs`).
@@ -18,10 +22,13 @@
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-layout.mjs
 import { arrivalChecks } from "./layout-arrivals.mjs";
+import { mentionTintChecks } from "./layout-mention-tints.mjs";
+import { titleChecks } from "./layout-title.mjs";
 import { footerNoticeChecks } from "./layout-footer-notice.mjs";
 import { leftFoldersChecks } from "./layout-left-folders.mjs";
 import { marksChecks } from "./layout-marks.mjs";
 import { mentionChecks } from "./layout-mentions.mjs";
+import { optionChecks } from "./layout-options.mjs";
 import { removalChecks } from "./layout-removal.mjs";
 import { runLayoutChecks } from "./layout-runner.mjs";
 import { speakerChecks } from "./layout-speakers.mjs";
@@ -37,6 +44,9 @@ await runLayoutChecks({
   ...footerNoticeChecks,
   ...marksChecks,
   ...arrivalChecks,
+  ...optionChecks,
+  ...titleChecks,
+  ...mentionTintChecks,
   ...mentionChecks,
   ...removalChecks,
   ...leftFoldersChecks,
