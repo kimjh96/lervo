@@ -1,6 +1,6 @@
 # ADR-0983: Keep one main run testing while merges continue
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-26
 Amends: [ADR-0741](../continuous-integration/0741-run-main-checks-within-the-runner-cap.md), decision 1; [Code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md), "The main guard"
 Amended by: [ADR-1007](1007-give-mains-free-test-place-to-the-newest-waiting-run.md) (decisions 1, 2 and 5)
