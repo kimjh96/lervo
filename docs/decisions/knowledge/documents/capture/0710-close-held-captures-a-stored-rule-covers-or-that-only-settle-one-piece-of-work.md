@@ -1,6 +1,6 @@
 # ADR-0710: Close held captures a stored rule covers, or that only settle one piece of work
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-04
 Amends: [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (held items wait until stored, dismissed, or expired)
 Related: [ADR-0702](0702-capture-an-owner-record-as-one-exchange-and-keep-feature-choices-out-of-rules.md) (decision 2: a choice for one piece of work is no rule), [ADR-0604](../../semantics/0604-share-one-review-contract-per-candidate-and-cache-only-accepted-answers.md), [instruction capture runtime](../../../../specifications/knowledge/instruction-capture/runtime.md)

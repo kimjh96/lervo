@@ -1,6 +1,6 @@
 # ADR-0889: Hold only the pull requests a list entry names
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-22
 Amends: [ADR-0786](0786-verify-open-pull-requests-again-when-main-changes-what-they-touch.md), decision 1; [Code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md), "The merge a pull request run verifies"
 Related: [ADR-0802](0802-let-a-hold-name-its-run-and-sweep-ended-runs-instead-of-waiting-on-a-runner.md), [ADR-0828](0828-verify-a-pull-request-on-its-current-base-and-hold-base-changes-no-event-reported.md), `pli_c43a94c214fa33655e2fde2e`, `pli_b19ea2f684e7a345e8a4ec2e`
