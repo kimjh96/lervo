@@ -348,16 +348,19 @@ Measured on 2026-12-25 on a copy of the owner's store on the owner's Mac. Two co
 
 These runs carried no hook claim. In the comparison every gate before the change met another code's fold. How often that happens in daily work, and so how many of the 67 it explains, is unknown until a day in an installed release is counted.
 
-Counted on the owner's Mac from 2026-12-25T19:58Z to 2026-12-26T20:05Z, with CLI 0.106.0 to 0.106.4 installed. A check is one check ID at the Git hook:
+Counted in one project's store, Lervo's own, on the owner's Mac from 2026-12-25T19:58Z to 2026-12-26T20:05Z, with CLI 0.106.0 to 0.106.4 installed. All three columns count that project alone. A check is one check ID at the Git hook:
 
 | Git-hook checks                         | 2026-12-24 | 2026-12-25, before 0.106.0 | The day counted |
 | --------------------------------------- | ---------- | -------------------------- | --------------- |
 | No decision within the hook's 2 seconds | 23 of 478  | 110 of 617                 | 23 of 832       |
 | Share                                   | 4.8%       | 17.8%                      | 2.8%            |
 
-- Of the 23, 19 finished late (18 `allowed`, 1 `held`), 2 failed with `check_failed` during a load average of 38 to 42, and 2 never finished. Why those four ended so is unknown.
+- Of the 23, 19 finished late (18 `allowed`, 1 `held`), 2 failed with `check_failed` during a load average of 38 to 42, and 2 have no later result in the store. Whether those 2 finished, and why the 2 failed, is unknown.
 - For 21 of the 23, the provider's tool hook had decided the same action in time, so 2 of 832 actions had no check in time by ADR-0855's measure.
-- The goal of under 1% of Git-hook checks is not met. A profile of the installed gate at a load average near 22 took 175 to 238 ms up to its decision, with no single large part: 45 to 50 ms loading modules, about 35 ms reading the ledger, and about 2 ms on validators. How long the 19 late gates waited, and on what, was not recorded, so why they passed the watchdog is unknown.
+- The goal of under 1% of Git-hook checks is not met. A profile of the installed gate at a load average near 22 took 175 to 238 ms up to its decision, with no single large part: 45 to 50 ms loading modules, about 35 ms reading the ledger, and about 2 ms on validators.
+- Two recorded times show part of where the 19 late gates spent their time. A late result carries the time the gate's own code began, once its modules were loaded, and the hook's `deadline` line carries the time the hook gave up, cut to whole seconds. The hook gives up at least 2 seconds after it starts the gate, so from the hook's start of the gate to the gate's own code took at least 1 second less the time between the two records. That is at least 0.3 seconds for 14 of the 19. For one of them it is at least 1.56 seconds, and for another at least 2.51, so that gate had passed the watchdog before its check began. For the other 5 the two times show less than 0.1 seconds or nothing.
+- The two times do not show when each gate finished, what it waited on after it began, or why its start was slow. Those are unknown.
+- A second project on this Mac had 129 Git-hook checks in the same period, 5 of them with no decision in time (3.9%). Together that is 28 of 961 (2.9%). Three other stores could not be read, so their checks are unknown.
 
 ## Two live sessions of one agent
 
