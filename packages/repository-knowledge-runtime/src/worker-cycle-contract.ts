@@ -84,8 +84,9 @@ export type KnowledgeWorkerCycleOutcome =
       /** As in a processed cycle. */
       terminalSkillsUnkept?: string;
       /**
-       * `unkeptOutcomes` of owner-turn work that gave way between two parts; a cycle that ran it to
-       * its end carries them in `ownerTurns`.
+       * `unkeptOutcomes` of the owner-turn work this cycle ran, to its end or not, since a cycle that
+       * gave way does not carry its result; absent when each was kept or no such work ran. Every other
+       * outcome carries them in `ownerTurns`.
        */
       ownerTurnsUnkept?: OwnerTurnCaptureWorkResult["unkeptOutcomes"];
       freshnessPreparation?: DocumentFreshnessCycleResult;
@@ -131,8 +132,8 @@ export type KnowledgeWorkerCycleOutcome =
 /**
  * What a cycle's earlier steps found, once each finished: why the outcome of the skill observation
  * could not be kept, the freshness preparation, the comparisons a commit asked for, and the outcomes
- * owner-turn work could not keep before it gave way. Every outcome after them carries this; a cycle
- * that a later stage fails has no outcome, only its error.
+ * owner-turn work could not keep. Every outcome after them carries this, the last only when it is
+ * busy; a cycle that a later stage fails has no outcome, only its error.
  */
 export type KeptFindings = Pick<
   Extract<KnowledgeWorkerCycleOutcome, { status: "processed" }>,

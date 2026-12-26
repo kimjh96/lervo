@@ -57,7 +57,8 @@ export function observeTerminalSkillsUnlessUpgradeWaits(
           root: () => root,
           step: "terminal_skills",
           now,
-          signal: stopped,
+          // Only its own stop: a failure of the work after the last turn is kept, stopped or not.
+          stopped: (error) => stopped.aborted && error === stopped.reason,
           run: observe,
           unkept,
         }),

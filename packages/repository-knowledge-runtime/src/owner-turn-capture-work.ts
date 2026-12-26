@@ -77,8 +77,10 @@ export interface OwnerTurnCaptureWorkResult {
    * they have a record of their own. The attention report cannot show such a failure, so the
    * cycle's own line does (owner rule rule_71ba2fb3).
    */
-  unkeptOutcomes: Partial<Record<OwnerTurnStep | `agent_memory.${AgentMemoryStep}`, string>>;
+  unkeptOutcomes: Partial<Record<UnkeptOutcomeStep, string>>;
 }
+
+type UnkeptOutcomeStep = OwnerTurnStep | `agent_memory.${AgentMemoryStep}`;
 
 type DeferredCalls = Record<string, Partial<Record<GovernedCallDeferral, number>>>;
 
@@ -119,16 +121,21 @@ export async function runOwnerTurnCaptureWork(input: {
   applyOwnerStatedInstructions?: OwnerRuleApply | undefined;
   /** ADR-0982: asked between the parts; once it answers true, the parts left stay due. */
   mustYield?: () => Promise<boolean>;
-  /** Gets `unkeptOutcomes` when the work gives way, since no result carries them then. */
-  leftUnkept?: (outcomes: OwnerTurnCaptureWorkResult["unkeptOutcomes"]) => void;
+  /**
+   * Gets each of `unkeptOutcomes` as it happens: when the work gives way there is no result to carry
+   * them, and a cycle that gives way after the work ended drops the result.
+   */
+  onUnkept?: (step: UnkeptOutcomeStep, why: string) => void;
 }): Promise<OwnerTurnCaptureWorkResult> {
   const deferredCalls: DeferredCalls = {};
   const unkeptOutcomes: OwnerTurnCaptureWorkResult["unkeptOutcomes"] = {};
+  const unkept = (step: UnkeptOutcomeStep, why: string) => {
+    unkeptOutcomes[step] = why;
+    input.onUnkept?.(step, why);
+  };
   // Each part has settled its own writes before the next, so the cycle can end between any two.
   const beforeNextPart = async () => {
-    if ((await input.mustYield?.()) !== true) return;
-    if (Object.keys(unkeptOutcomes).length > 0) input.leftUnkept?.(unkeptOutcomes);
-    throw upgradePreemptionError();
+    if ((await input.mustYield?.()) === true) throw upgradePreemptionError();
   };
   const context = {
     storage: input.storage,
@@ -155,12 +162,10 @@ export async function runOwnerTurnCaptureWork(input: {
       root: () => input.storage.paths.repositoryRoot,
       step: name,
       now: context.now(),
-      signal: input.signal,
+      stopped: () => input.signal.aborted,
       run,
       failed,
-      unkept: (why) => {
-        unkeptOutcomes[name] = why;
-      },
+      unkept: (why) => unkept(name, why),
     });
   // Each step runs in its own process cost scope under `owner_turns`, so a host log names the step
   // that spent the cycle's CPU (pli_97862789: 1,199 of 1,857 owner-turn CPU seconds had no step).
@@ -173,10 +178,13 @@ export async function runOwnerTurnCaptureWork(input: {
   await step("agent_turn_cleanup", () => pruneExpiredAgentTurns(root(), context.now()));
   await step("private_write_cleanup", () => pruneLeftPrivateWrites(root(), context.now()));
   await beforeNextPart();
-  if (input.applyOwnerStatedInstructions !== undefined) {
-    const applied = await kept("apply_rules", input.applyOwnerStatedInstructions);
+  const apply = input.applyOwnerStatedInstructions;
+  if (apply !== undefined) {
+    const applied = await kept("apply_rules", () =>
+      withProcessCostScope("owner_rules", async () => apply()),
+    );
     if (applied?.placementMarkUnkept !== undefined)
-      unkeptOutcomes.placement_mark = applied.placementMarkUnkept;
+      unkept("placement_mark", applied.placementMarkUnkept);
   }
   await beforeNextPart();
   // Rule lifecycle, "Deriving scope": a rule this cycle captured and applied is due in the same
@@ -222,9 +230,7 @@ export async function runOwnerTurnCaptureWork(input: {
   await beforeNextPart();
   // ADR-0693 upkeep: no AI reads an agent's turn (ADR-0701).
   const agentMemory = await withProcessCostScope("agent_memory", async () =>
-    runAgentMemoryUpkeep(context, (name, why) => {
-      unkeptOutcomes[`agent_memory.${name}`] = why;
-    }),
+    runAgentMemoryUpkeep(context, (name, why) => unkept(`agent_memory.${name}`, why)),
   ).catch((): AgentMemoryCycleResult => UNAVAILABLE);
   return {
     instructionCapture: instructionCapture ?? UNAVAILABLE,

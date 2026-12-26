@@ -219,6 +219,46 @@ describe("entries at rest on evidence (ADR-0726 decision 4)", () => {
     expect(await scan()).toEqual({ dormant: 0, logs: 3 });
   });
 
+  it("keeps what it found of more paths than a default record holds", async () => {
+    const storage = await project();
+    const root = storage.paths.repositoryRoot;
+    const commit = (message: string) =>
+      execute("git", [
+        ...["-C", root, "-c", "user.name=T", "-c", "user.email=t@lervo.invalid"],
+        ...["commit", "-q", "--allow-empty", "-m", message],
+      ]);
+    await execute("git", ["-C", root, "init", "-q", "-b", "main"]);
+    await commit("start");
+    // Paths near 1,000 characters pass the bound with few entries, each of which costs one read.
+    const folder = Array.from({ length: 10 }, () => "deep".repeat(24)).join("/");
+    const paths = Array.from({ length: 72 }, (_, at) => `${folder}/${at}.ts`);
+    for (const [at, path] of paths.entries())
+      await recordAgentMemory(storage, {
+        entry: lesson(`long-${at}`, [path]),
+        checkEvidence: verified,
+      });
+    const scan = async () => {
+      const observer = observeProcessCost();
+      try {
+        const now = new Date("2026-12-06T10:00:00.000Z");
+        const { status } = await scanGonePaths({ store: storage, root, now });
+        const scopes = Object.values(observer.snapshot().scopes);
+        return {
+          status,
+          logs: scopes.reduce((sum, scope) => sum + (scope.gitProcesses.log ?? 0), 0),
+        };
+      } finally {
+        observer.close();
+      }
+    };
+    expect(await scan()).toEqual({ status: "scanned", logs: paths.length });
+    const file = resolve(root, ".lervo/state/knowledge/agent-memory/paths-gone.json");
+    expect((await stat(file)).size).toBeGreaterThan(MAXIMUM_PRIVATE_RECORD_BYTES);
+    expect(await scan()).toEqual({ status: "unchanged", logs: 0 });
+    await commit("elsewhere");
+    expect(await scan()).toEqual({ status: "scanned", logs: 1 });
+  });
+
   it("finds a path that came and went on a merged branch, whichever scan asks first", async () => {
     const now = new Date("2026-12-06T10:00:00.000Z");
     for (const scanBefore of [true, false]) {

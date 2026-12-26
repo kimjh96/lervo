@@ -6,7 +6,12 @@ import {
   type AgentMemoryEntry,
 } from "@lervo/repository-knowledge";
 
-import { AGENT_MEMORY_STATE_ROOT, baseRef, git } from "./agent-memory-git.js";
+import {
+  AGENT_MEMORY_STATE_BYTES,
+  AGENT_MEMORY_STATE_ROOT,
+  baseRef,
+  git,
+} from "./agent-memory-git.js";
 import { heldPathReader, keptNeverHeld, type HeldPathReader } from "./agent-memory-held-paths.js";
 import {
   AgentMemoryError,
@@ -115,7 +120,12 @@ export async function scanGonePaths(input: {
 }): Promise<AgentMemoryPathsScan> {
   const result: AgentMemoryPathsScan = { status: "unchanged", dormant: 0, woken: 0 };
   try {
-    const state = (await readPrivate(input.root, AGENT_MEMORY_STATE_ROOT, STATE_FILE)) as {
+    const state = (await readPrivate(
+      input.root,
+      AGENT_MEMORY_STATE_ROOT,
+      STATE_FILE,
+      AGENT_MEMORY_STATE_BYTES,
+    )) as {
       scanned?: unknown;
       neverHeld?: unknown;
       pendingNotices?: unknown;
@@ -128,13 +138,19 @@ export async function scanGonePaths(input: {
       await recordEffectNotice(input.root, earlier).catch(() => pending.push(earlier));
     let neverHeld = keptNeverHeld(state?.neverHeld);
     const remember = (scanned: unknown) =>
-      writePrivate(input.root, AGENT_MEMORY_STATE_ROOT, STATE_FILE, {
-        schemaVersion: 1,
-        scanned: typeof scanned === "string" ? scanned : null,
-        neverHeld,
-        pendingNotices: pending,
-        at: input.now.toISOString(),
-      });
+      writePrivate(
+        input.root,
+        AGENT_MEMORY_STATE_ROOT,
+        STATE_FILE,
+        {
+          schemaVersion: 1,
+          scanned: typeof scanned === "string" ? scanned : null,
+          neverHeld,
+          pendingNotices: pending,
+          at: input.now.toISOString(),
+        },
+        AGENT_MEMORY_STATE_BYTES,
+      );
     const base = await baseRef(input.root);
     if (base === null) return { ...result, status: "no_base" };
     const tipRead = await git(input.root, ["rev-parse", "--verify", "--quiet", base]);

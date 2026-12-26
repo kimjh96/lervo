@@ -32,7 +32,22 @@ const stage = vi.hoisted(() => ({
   /** Called after a terminal skill turn left the queue; `removals` counts them. */
   onTurnRemoved: null as ((removals: number) => Promise<void> | void) | null,
   removals: 0,
+  /** Whether the use state, which the observation refreshes after its last turn, fails. */
+  usageFails: false,
 }));
+
+vi.mock("../src/terminal-skill-usage-state.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/terminal-skill-usage-state.js")>();
+  return {
+    ...actual,
+    refreshTerminalSkillUsage: async (
+      ...args: Parameters<typeof actual.refreshTerminalSkillUsage>
+    ) => {
+      if (stage.usageFails) throw new Error("usage_state_broken");
+      return actual.refreshTerminalSkillUsage(...args);
+    },
+  };
+});
 
 vi.mock("@lervo/repository-knowledge", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@lervo/repository-knowledge")>();
@@ -83,6 +98,7 @@ afterEach(async () => {
   stage.freshnessMayRun = null;
   stage.onTurnRemoved = null;
   stage.removals = 0;
+  stage.usageFails = false;
   for (const f of fixtures.splice(0)) {
     await f.storage.close();
     await rm(f.directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
@@ -170,6 +186,27 @@ describe("terminal skill observation for a waiting upgrade (ADR-0832)", () => {
       });
     },
   );
+
+  it("keeps a failure of its own after the upgrade stopped it", { timeout: 60_000 }, async () => {
+    const f = await fixture(true);
+    fixtures.push(f);
+    await queueTurns(f.root);
+    stage.usageFails = true;
+    stage.onTurnRemoved = () => new Promise((resolveDelay) => setTimeout(resolveDelay, 50));
+    const result = await runAutonomousKnowledgeWorker({
+      storage: f.storage,
+      workerId: "resident",
+      provider: "claude",
+      executable: f.executable,
+      admissionDirectory: f.admissionDirectory,
+      yieldToUpgrade: async () => true,
+    });
+    expect(result).toEqual({ status: "busy", reason: "knowledge_cycle_yielded_to_upgrade" });
+    expect(stage.removals).toBeLessThan(TURNS);
+    expect(await readOwnerTurnStepFailures(f.root)).toMatchObject({
+      failures: [{ step: "terminal_skills", code: "usage_state_broken", failures: 1 }],
+    });
+  });
 });
 
 describe("terminal skill observation while another repository waits (ADR-0982)", () => {
@@ -210,6 +247,15 @@ describe("terminal skill observation while another repository waits (ADR-0982)",
     // As for an upgrade, it says nothing of the turns it did not reach.
     expect(failures).toMatchObject({
       failures: [{ step: "terminal_skills", code: "the_last_turn_does_not_read", failures: 1 }],
+    });
+  });
+
+  it("keeps a failure of its own after the share", { timeout: 60_000 }, async () => {
+    stage.usageFails = true;
+    const { left, failures } = await cycle(true);
+    expect(left).toHaveLength(TURNS - 3);
+    expect(failures).toMatchObject({
+      failures: [{ step: "terminal_skills", code: "usage_state_broken", failures: 2 }],
     });
   });
 
