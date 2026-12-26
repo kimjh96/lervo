@@ -1,6 +1,7 @@
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { motion } from "@lervo/design-tokens";
 
+import { onContentResize } from "./content-growth";
 import { animate } from "./ended";
 import { onItsWay, startMotion } from "./first-frame";
 import { fadeItem } from "./item-fade";
@@ -92,15 +93,21 @@ export function closedMargins(element: Element, axis: SpaceAxis): Margins {
 }
 
 /** Each element's latest move, which alone ends the clipping when it is cancelled. */
-const latestMove = new WeakMap<HTMLElement, Animation>();
+const latestMove = new WeakMap<Element, Animation>();
+
+/** Whether an element's space still opens, closes, or resizes, so its size now is not the one it keeps. */
+export const movesItsSpace = (element: Element): boolean => onItsWay(latestMove.get(element));
 
 /**
  * Moves an element's space from one size to another on the fade easing, so the content around it
  * slides instead of jumping (ADE motion, "Space"). What overflows the moving space along its axis
  * is clipped only while it moves. `hold` keeps the last size until the caller cancels the
  * animation, as a place whose old content still lays out at its full size needs; otherwise the
- * element returns to its natural size when the motion ends. An element that opens or closes moves its margins with its
- * size, so they never jump when it mounts or unmounts. Nothing moves under reduced motion, without
+ * element returns to its natural size when the motion ends. `grows` is for a space that opens: what
+ * its content grows by meanwhile is added to the whole move at once, as it is added once the space
+ * is open. An opening that kept its first target clipped a reply that grew in it, and showed all of
+ * that growth, 132 px, in the frame it ended (pli_8f19fa2d). An element that opens or closes moves
+ * its margins with its size, so they never jump when it mounts or unmounts. Nothing moves under reduced motion, without
  * the Web Animations API, or when the sizes match.
  */
 export function moveSpace(
@@ -111,6 +118,7 @@ export function moveSpace(
     to: number;
     duration: number;
     hold: boolean;
+    grows?: boolean;
     margins?: { from: Margins; to: Margins };
   },
 ): Animation | null {
@@ -130,16 +138,23 @@ export function moveSpace(
   // mark's ring, stays whole while an inline place closes.
   const clipped = block ? "overflow-y" : "overflow-x";
   element.style.setProperty(clipped, "clip");
-  const animation = startMotion(
-    element,
-    [frame(move.from, move.margins?.from), frame(move.to, move.margins?.to)],
-    {
-      duration: move.duration,
-      easing: motion.fadeEasing,
-      fill: "forwards",
-    },
-  );
+  const frames = (grown: number) => [
+    frame(Math.max(0, move.from + grown), move.margins?.from),
+    frame(move.to + grown, move.margins?.to),
+  ];
+  const animation = startMotion(element, frames(0), {
+    duration: move.duration,
+    easing: motion.fadeEasing,
+    fill: "forwards",
+  });
   latestMove.set(element, animation);
+  if (move.grows === true)
+    onContentResize(element, animation, () => {
+      const effect = animation.effect as KeyframeEffect;
+      // Without its keyframes the element lays out at the size its content has now.
+      effect.setKeyframes([]);
+      effect.setKeyframes(frames(sizeOf(element, move.axis) - move.to));
+    });
   // A cancelled move reports it later, after the move that replaced it has begun: only the
   // element's latest move ends the clipping, so the content never shows outside a space that
   // still moves, as a mark that came back did outside its row's working ring (2026-11-30).
@@ -225,6 +240,7 @@ export function useItemSpace<T extends HTMLElement>(
       to: leaving ? 0 : sizeOf(item, axis),
       duration: leaving ? motion.leaveMs : motion.enterMs,
       hold: leaving,
+      grows: !leaving,
       margins: { from: margins, to: leaving ? closed : marginsOf(item, axis) },
     });
   }, [leaving, axis]);

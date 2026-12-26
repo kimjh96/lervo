@@ -1,7 +1,7 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { describe, expect, it } from "vitest";
 
-import { roomView } from "../src/features/conversation/model/room";
+import { namedChanges, roomView } from "../src/features/conversation/model/room";
 
 function item(itemId: string, at: number, content: Partial<ConversationItem>): ConversationItem {
   return { itemId, createdAtMs: at, state: "complete", ...content } as ConversationItem;
@@ -11,6 +11,39 @@ const owner = (id: string, at: number, text: string) =>
   item(id, at, { kind: "user_message", text });
 const said = (id: string, at: number, text: string) =>
   item(id, at, { kind: "agent_message", text });
+
+describe("the changes of speaker that show a line", () => {
+  const view = roomView(
+    {
+      items: [
+        said("i1", 1000, "Implemented."),
+        item("i2", 2000, {
+          kind: "peer_message",
+          from: "Mira",
+          text: "Ship it.",
+          origin: { workspaceId: "wsp_1", relation: "parent" },
+        }),
+      ],
+      hasEarlier: false,
+      hasLater: false,
+    },
+    "agt_lead",
+    [
+      {
+        agentId: "agt_arin",
+        sessionId: "ses_arin",
+        window: { items: [said("i1", 1500, "Read.")], hasEarlier: false, hasLater: false },
+      },
+    ],
+  );
+
+  it("wait for the list of agents, except a peer message, which names its sender", () => {
+    expect([...view.changes]).toEqual(["i1", "ses_arin:i1", "i2"]);
+    expect([...namedChanges(view, [])]).toEqual(["i2"]);
+    expect([...namedChanges(view, ["agt_arin"])]).toEqual(["ses_arin:i1", "i2"]);
+    expect([...namedChanges(view, ["agt_lead", "agt_arin"])]).toEqual([...view.changes]);
+  });
+});
 
 describe("a conversation of several agents' sessions", () => {
   it("interleaves the sessions by time, names each speaker change, and drops repeats", () => {

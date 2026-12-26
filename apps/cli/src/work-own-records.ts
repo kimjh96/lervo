@@ -15,6 +15,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { questionEndedText, type QuestionEnded } from "./work-answer-words.js";
+import { problemStandingText, type ProblemStanding } from "./work-problem-reason.js";
 import { ownerAskedText, questionAskedText, type QuestionAsked } from "./work-question-words.js";
 import { handedWaitHint } from "./work-wait-text.js";
 
@@ -110,6 +111,17 @@ export function moveHint(
   record: WorkRecord,
   answers: readonly QuestionEnded[] = [],
   questions: readonly QuestionAsked[] = [],
+  problems: readonly ProblemStanding[] = [],
+): string {
+  const hint = plainMoveHint(record, answers, questions);
+  const problem = problems.find(({ itemId }) => itemId === record.itemId);
+  return problem === undefined ? hint : `${hint}; ${problemStandingText(problem)}`;
+}
+
+function plainMoveHint(
+  record: WorkRecord,
+  answers: readonly QuestionEnded[],
+  questions: readonly QuestionAsked[],
 ): string {
   if (record.result !== null) return "a result to take or send back";
   const answer = answers.find(({ itemId }) => itemId === record.itemId);

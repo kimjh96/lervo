@@ -12,6 +12,8 @@ mod leftovers;
 mod memory;
 mod provider;
 mod table;
+#[cfg(any(target_os = "macos", all(unix, test)))]
+mod told;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};

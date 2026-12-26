@@ -224,6 +224,28 @@ describe("the session-host client", () => {
     expect(scheduler.delays).toEqual([500]);
   });
 
+  // A request built before the handshake named what the session host does not know, or left out
+  // what it does.
+  it("builds a request it holds only once the session host is named", async () => {
+    const fake = fakeTransport(0, false);
+    const client = new SessionHostClient(fake.transport);
+    client.start();
+    await flush();
+    let known = false;
+    const posted = client.post(() => ({
+      kind: "session.attach",
+      sessionId: "ses_1",
+      afterSequence: 0,
+      ...(known ? { follows: true } : {}),
+    }));
+    await flush();
+    expect(fake.sent).toEqual([]);
+    known = true;
+    fake.emit(reachedHost);
+    await posted;
+    expect(fake.sent).toMatchObject([{ kind: "session.attach", follows: true }]);
+  });
+
   it("hands sends to the shell one at a time, in order", async () => {
     const started: string[] = [];
     const finish: (() => void)[] = [];

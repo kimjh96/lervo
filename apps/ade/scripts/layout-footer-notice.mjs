@@ -1,6 +1,8 @@
 // The layout check's sidebar footer notice (ADE design system, "States"): the line shows the hover
-// and the press of the button that opens its details, and the pointer on its action, a button of
-// its own, leaves the line as it is. Until 2026-12-07 holding Restart down darkened the whole line.
+// of the button that opens its details and keeps it while that button is held, and the pointer on
+// its action, a button of its own, leaves the line as it is. Until 2026-12-07 holding Restart down
+// darkened the whole line; until pli_f72d03f2 holding the line stepped its fill again, which the
+// color transition faded in, so a press read as a flicker (Mira).
 // A detail whose chunk could not load keeps its failure line, and "Restart" relaunches the window,
 // whose new process loads it (pli_6e6faee6). In #1689 mounting the detail loaded the chunk a
 // second time, so the line went away and came back and one press imported twice; and its "Try
@@ -67,11 +69,13 @@ async function openFailing(page, requests) {
 
 /** The checks; each opens the layout page itself. */
 export const footerNoticeChecks = {
-  "the footer notice line shows its own press, never its action's": async (page) => {
+  "the footer notice line keeps its hover while held, and never shows its action's": async (
+    page,
+  ) => {
     await page.evaluate(() => globalThis.__layout.notice());
     const opens = await states(page, OPENS);
     assert.notEqual(opens.hovered, opens.rest, "the line shows no hover under the pointer");
-    assert.notEqual(opens.held, opens.hovered, "the line shows no press");
+    assert.equal(opens.held, opens.hovered, `held, the line leaves its hover for ${opens.held}`);
     const action = await states(page, ACTION);
     assert.equal(action.hovered, action.rest, `on Restart the line fills ${action.hovered}`);
     assert.equal(action.held, action.rest, `holding Restart fills the line ${action.held}`);

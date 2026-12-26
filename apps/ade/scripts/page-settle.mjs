@@ -6,9 +6,11 @@
 import assert from "node:assert/strict";
 
 /** Frames in a row with nothing left to do, the frames a list takes to place itself at its end. */
-const QUIET_FRAMES = 10;
+export const QUIET_FRAMES = 10;
 /** How long a page may take to settle before the check names what it still waits for. */
 const SETTLE_LIMIT_MS = 10_000;
+/** The same for a page whose list has thousands of rows to measure, a few in each frame. */
+export const MEASURING_LIMIT_MS = 40_000;
 /** The latest a page may plan to take a thing that leaves off: past every motion and its fallback. */
 const LEAVING_WITHIN_MS = 1500;
 
@@ -43,10 +45,10 @@ export function watchTimers(page) {
 /**
  * Waits until no animation with an end still runs and no timer is due within `within`, for
  * `QUIET_FRAMES` frames in a row. A breath or a sweep, which never ends, does not count, nor does
- * a timer or an animation's end set past `within`. A page that still has work after
- * `SETTLE_LIMIT_MS` fails, naming it.
+ * a timer or an animation's end set past `within`. A page that still has work after `limit` fails,
+ * naming it.
  */
-export async function settle(page, within = SETTLE_LIMIT_MS) {
+export async function settle(page, { limit = SETTLE_LIMIT_MS, within = SETTLE_LIMIT_MS } = {}) {
   const left = await page.evaluate(
     ([quietFrames, limit, within]) =>
       new Promise((resolve, reject) => {
@@ -81,10 +83,10 @@ export async function settle(page, within = SETTLE_LIMIT_MS) {
         };
         requestAnimationFrame(frame);
       }),
-    [QUIET_FRAMES, SETTLE_LIMIT_MS, within],
+    [QUIET_FRAMES, limit, within],
   );
   if (left.length > 0)
-    throw new Error(`the page has not settled after ${SETTLE_LIMIT_MS} ms: ${left.join(", ")}`);
+    throw new Error(`the page has not settled after ${limit} ms: ${left.join(", ")}`);
 }
 
 /**
@@ -96,6 +98,6 @@ export async function settle(page, within = SETTLE_LIMIT_MS) {
  * late fails as one that never leaves does.
  */
 export async function goneOnceSettled(page, selector, how) {
-  await settle(page, LEAVING_WITHIN_MS);
+  await settle(page, { within: LEAVING_WITHIN_MS });
   assert.equal(await page.locator(selector).count(), 0, `${selector} stayed after ${how}`);
 }

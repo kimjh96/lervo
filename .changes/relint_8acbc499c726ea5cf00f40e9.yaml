@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_8acbc499c726ea5cf00f40e9"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Tell a written break on any branch that holds its commit, and keep the first 64 breaks when a judgment names more"

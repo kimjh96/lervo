@@ -20,6 +20,7 @@ import { join, resolve } from "node:path";
 
 import { assertGlass } from "./glass-on-page.mjs";
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
+import { settle, watchTimers } from "./page-settle.mjs";
 import { replyCardChecks } from "./reply-card-checks.mjs";
 
 const at = process.argv.indexOf("--shots");
@@ -38,8 +39,6 @@ const ACTION = `${ROW_BUTTONS}:not([data-variant="quiet"])`;
 const accented = async (page) =>
   (await card(page).locator(ACTION).getAttribute("data-variant")) === "primary";
 const RESIZE_LOOP = "ResizeObserver loop completed with undelivered notifications";
-
-const settle = (page) => page.waitForTimeout(800);
 
 const show = async (page, scene, theme) => {
   await page.evaluate(([shown, mode]) => globalThis.__questions.show(shown, mode), [scene, theme]);
@@ -376,6 +375,7 @@ try {
         if (!String(error).includes(RESIZE_LOOP)) errors.push(String(error));
       });
       try {
+        await watchTimers(page);
         await openServed(page, site);
         await page.waitForFunction(() => globalThis.__questions !== undefined);
         await check(page);
