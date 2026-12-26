@@ -14,6 +14,8 @@ const ANSWER = "The flaky test is fixed.";
 const BETWEEN = "lervo work done";
 /** Half a device pixel at 2x, the step the compositor places a layer on. */
 const TOLERANCE = 0.5;
+/** `size.target.min`, in px. */
+const SMALLEST_TARGET = 24;
 /** The rows of the turn `showHeldAnswer` adds. */
 const TURN_ROWS = 9;
 
@@ -36,6 +38,14 @@ const order = (page, texts) =>
       }),
     texts,
   );
+/** How far a press at the middle of the line reaches from top to bottom, in whole px. */
+const reach = (page) =>
+  line(page, 2).evaluate((button) => {
+    const { left, top, width, height } = button.getBoundingClientRect();
+    const hits = (y) => button.contains(document.elementFromPoint(left + width / 2, y));
+    const rows = Array.from({ length: Math.ceil(height) * 3 }, (_, px) => top - height + px);
+    return rows.filter(hits).length;
+  });
 /** The height of each of the last `count` rows, in px, oldest first. */
 const heights = (page, count) =>
   page.evaluate(
@@ -56,6 +66,8 @@ export const heldAnswerChecks = (theme, open) => [
       assert.equal(await seen(page, ANSWER), 1, `${theme}: the held answer does not show`);
       assert.equal(await seen(page, FIRST), 0, `${theme}: a closed line shows its first message`);
       assert.equal(await seen(page, SECOND), 0, `${theme}: a closed line shows its second`);
+      const pressed = await reach(page);
+      assert.ok(pressed >= SMALLEST_TARGET, `${theme}: the line answers over ${pressed} px`);
       const closed = await heights(page, TURN_ROWS);
       await line(page, 2).click();
       await settle(page);
