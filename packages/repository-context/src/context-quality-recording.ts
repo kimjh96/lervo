@@ -1,4 +1,4 @@
-import { writerEventSchemaVersion } from "@lervo/event-contract";
+import { writerEventSchemaVersion, reportStorageEventSchemaVersion } from "@lervo/event-contract";
 import { prepareQualityEvent, type QualityRecordInput } from "./context-quality-event.js";
 import { createQualityRecordingAdmission } from "./context-quality-admission.js";
 import { createQualityRecordingScopes } from "./context-quality-scope.js";
@@ -96,7 +96,10 @@ async function record(input: QualityRecordInput): Promise<ContextQualityRecordin
       async (storage, assertCurrent): Promise<ContextQualityRecording> => {
         if (input.projectId !== undefined && input.projectId !== storage.manifest.projectId)
           return { status: "unavailable" };
-        if (writerEventSchemaVersion(storage.writableEventSchemaVersion) < 6)
+        if (
+          writerEventSchemaVersion(storage.writableEventSchemaVersion) <
+          reportStorageEventSchemaVersion
+        )
           return { status: "writer_not_active" };
         let eventId!: string;
         const report = storage.events.reportWriter

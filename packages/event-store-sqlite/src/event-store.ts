@@ -6,6 +6,7 @@ import {
   type EventSchemaVersion,
   readableEventSchemaVersions,
   writerEventSchemaVersion,
+  reportStorageEventSchemaVersion,
 } from "@lervo/event-contract";
 import { type ProjectManifest } from "@lervo/schemas";
 import {
@@ -145,11 +146,12 @@ export class SQLiteEventStore implements OutboxStore {
     if (
       options.reportStorage !== undefined &&
       (!["sqlite_v1", "existing_sqlite_v1"].includes(options.reportStorage) ||
-        writerEventSchemaVersion(options.writableEventSchemaVersion) < 6)
+        writerEventSchemaVersion(options.writableEventSchemaVersion) <
+          reportStorageEventSchemaVersion)
     )
       throw new EventStoreError(
         "event_schema_unsupported",
-        "Report storage requires an explicit version-6 format selection.",
+        `Report storage requires an explicit version-${reportStorageEventSchemaVersion} format selection.`,
       );
     validateCheckpointOptions(options);
     if (

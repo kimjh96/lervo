@@ -6,14 +6,21 @@ import {
   listAssignments,
   listWorkspaces,
 } from "@lervo/agent-workforce";
-import { writerEventSchemaVersion } from "@lervo/event-contract";
+import {
+  writerEventSchemaVersion,
+  knowledgeConvergenceEventSchemaVersion,
+} from "@lervo/event-contract";
 import { resolveRepositoryCoordinationHome, type ProjectStorage } from "@lervo/project-storage";
 import { canonicalJson, sha256, stableId } from "@lervo/repository-knowledge";
 import { KnowledgeConvergenceRuntimeError } from "./failure.js";
 
 /** Keep recent projections and every live consumer; canonical events and private archives retain history. */
 export async function compactConvergenceWorkforce(storage: ProjectStorage): Promise<number> {
-  if (writerEventSchemaVersion(storage.writableEventSchemaVersion) < 4) return 0;
+  if (
+    writerEventSchemaVersion(storage.writableEventSchemaVersion) <
+    knowledgeConvergenceEventSchemaVersion
+  )
+    return 0;
   const root = storage.paths.repositoryRoot;
   const assignments = await listAssignments(root);
   if (assignments.length < 256) return 0;

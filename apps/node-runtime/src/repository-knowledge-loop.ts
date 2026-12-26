@@ -1,4 +1,7 @@
-import { writerEventSchemaVersion } from "@lervo/event-contract";
+import {
+  writerEventSchemaVersion,
+  knowledgeConvergenceEventSchemaVersion,
+} from "@lervo/event-contract";
 import {
   localBaseKeeper,
   applyStoredInstructionCandidates,
@@ -47,7 +50,8 @@ export function startRepositoryKnowledgeLoop(input: {
   awaitAdmission?: boolean;
 }): () => Promise<void> {
   if (
-    (writerEventSchemaVersion(input.storage?.writableEventSchemaVersion) >= 4 ||
+    (writerEventSchemaVersion(input.storage?.writableEventSchemaVersion) >=
+      knowledgeConvergenceEventSchemaVersion ||
       input.awaitAdmission === true) &&
     input.host === undefined &&
     input.workerEntry !== undefined
@@ -60,7 +64,8 @@ export function startRepositoryKnowledgeLoop(input: {
       onFailure: input.onFailure,
     });
   if (
-    writerEventSchemaVersion(input.storage?.writableEventSchemaVersion) >= 4 &&
+    writerEventSchemaVersion(input.storage?.writableEventSchemaVersion) >=
+      knowledgeConvergenceEventSchemaVersion &&
     input.host === undefined
   )
     return startAutonomousKnowledgeWorker({

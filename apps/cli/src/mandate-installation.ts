@@ -4,7 +4,7 @@ import {
   openRepositorySupervisionLeases,
   SupervisionMandateJournal,
 } from "@lervo/agent-workforce";
-import { writerEventSchemaVersion } from "@lervo/event-contract";
+import { writerEventSchemaVersion, supervisionEventSchemaVersion } from "@lervo/event-contract";
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import { readCurrentWorkstreamState } from "@lervo/repository-knowledge";
 import { loadProjectManifest } from "@lervo/project";
@@ -209,8 +209,12 @@ export async function revokeRepositoryMandate(input: {
 }) {
   const storage = await openProjectStorage(input.root);
   try {
-    if (writerEventSchemaVersion(storage.writableEventSchemaVersion) < 3)
-      throw new Error("Mandate revocation requires event writer version 3.");
+    if (
+      writerEventSchemaVersion(storage.writableEventSchemaVersion) < supervisionEventSchemaVersion
+    )
+      throw new Error(
+        `Mandate revocation requires event writer version ${supervisionEventSchemaVersion}.`,
+      );
     const inspected = await journal(
       storage,
       input.supervisionId,
@@ -267,8 +271,12 @@ export async function resolveRepositoryPreflight(input: {
 }) {
   const storage = await openProjectStorage(input.root);
   try {
-    if (writerEventSchemaVersion(storage.writableEventSchemaVersion) < 3)
-      throw new Error("Preflight resolution requires event writer version 3.");
+    if (
+      writerEventSchemaVersion(storage.writableEventSchemaVersion) < supervisionEventSchemaVersion
+    )
+      throw new Error(
+        `Preflight resolution requires event writer version ${supervisionEventSchemaVersion}.`,
+      );
     const inspected = await journal(
       storage,
       input.supervisionId,

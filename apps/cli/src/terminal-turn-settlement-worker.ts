@@ -5,6 +5,7 @@ import {
   turnEndingEventSchemaVersion,
   turnKnowledgeLinkEventSchemaVersion,
   writerEventSchemaVersion,
+  repositoryChangeEventSchemaVersion,
 } from "@lervo/event-contract";
 import type { RepositorySnapshot } from "@lervo/orchestrator";
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
@@ -219,7 +220,8 @@ async function storedRepositoryChange(input: {
     before === null ||
     after === null ||
     before.revision === after.revision ||
-    writerEventSchemaVersion(storage.writableEventSchemaVersion) < 3
+    writerEventSchemaVersion(storage.writableEventSchemaVersion) <
+      repositoryChangeEventSchemaVersion
   )
     return null;
   const change = await planRepositoryChangeInRepository({

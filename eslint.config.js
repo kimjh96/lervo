@@ -339,6 +339,13 @@ export default defineConfig(
           message:
             "Read the default event writer version with writerEventSchemaVersion from @lervo/event-contract.",
         },
+        {
+          // The version a feature starts at has a name in the contract; a bare number hides which one.
+          selector:
+            "BinaryExpression[left.type='CallExpression'][left.callee.name='writerEventSchemaVersion'][right.type='Literal']",
+          message:
+            "Compare the event writer version with the named version from @lervo/event-contract.",
+        },
       ],
     },
   },

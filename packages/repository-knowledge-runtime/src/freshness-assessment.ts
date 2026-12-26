@@ -1,6 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { writerEventSchemaVersion } from "@lervo/event-contract";
+import {
+  writerEventSchemaVersion,
+  knowledgeMaintenanceEventSchemaVersion,
+} from "@lervo/event-contract";
 import {
   canonicalJson,
   sha256,
@@ -110,6 +113,18 @@ async function rejectFreshnessCandidate(
   return next;
 }
 
+/** The assessment already recorded for the candidate's exact document and dependency bytes. */
+async function recordedAssessment(root: string, candidate: DocumentFreshnessCandidateV1) {
+  return (await readDocumentFreshnessAssessments(root)).find(
+    (record) =>
+      record.assessment.documentPath === candidate.documentPath &&
+      record.assessment.documentHash === candidate.sourceHash &&
+      candidate.dependencyWitness !== undefined &&
+      record.assessment.dependencyDigest ===
+        documentFreshnessDependencyDigest(candidate.dependencyWitness),
+  );
+}
+
 /** Resume a no-change proposal through a fresh independent provider process, never an apply. */
 export async function reviewPendingFreshnessAssessment(
   context: FreshnessGenerationContext,
@@ -128,20 +143,16 @@ export async function reviewPendingFreshnessAssessment(
   usageReported?: boolean;
 }> {
   const root = context.storage.paths.repositoryRoot;
-  if (writerEventSchemaVersion(context.storage.writableEventSchemaVersion) < 5)
+  if (
+    writerEventSchemaVersion(context.storage.writableEventSchemaVersion) <
+    knowledgeMaintenanceEventSchemaVersion
+  )
     return {
       candidate,
       tokensObserved: 0,
       deferred: "freshness_assessment_reader_transition_required",
     };
-  const prior = (await readDocumentFreshnessAssessments(root)).find(
-    (record) =>
-      record.assessment.documentPath === candidate.documentPath &&
-      record.assessment.documentHash === candidate.sourceHash &&
-      candidate.dependencyWitness !== undefined &&
-      record.assessment.dependencyDigest ===
-        documentFreshnessDependencyDigest(candidate.dependencyWitness),
-  );
+  const prior = await recordedAssessment(root, candidate);
   if (
     prior !== undefined &&
     (await documentCurrent(context, candidate)) &&

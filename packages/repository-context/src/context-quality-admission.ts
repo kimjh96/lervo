@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { writerEventSchemaVersion } from "@lervo/event-contract";
+import { writerEventSchemaVersion, reportStorageEventSchemaVersion } from "@lervo/event-contract";
 import { ProjectStorageError, type ProjectStorage } from "@lervo/project-storage";
 import type { QualityEventDraft } from "./context-quality-event.js";
 import type { QualityRecordingScopeAdmission } from "./context-quality-scope.js";
@@ -48,7 +48,9 @@ export function createQualityRecordingAdmission(borrow: Borrow) {
     else if (queue.pending.length) schedule(root, queue);
   }
   function publish(storage: ProjectStorage, batch: PendingReport[]): Receipt[] {
-    if (writerEventSchemaVersion(storage.writableEventSchemaVersion) < 6)
+    if (
+      writerEventSchemaVersion(storage.writableEventSchemaVersion) < reportStorageEventSchemaVersion
+    )
       throw new ProjectStorageError("storage_writer_not_active", "The report writer is inactive.");
     const writer = storage.events.reportWriter;
     if (!writer) throw new Error("The selected report writer is unavailable.");
