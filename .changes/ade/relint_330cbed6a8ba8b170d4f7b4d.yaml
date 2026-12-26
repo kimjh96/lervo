@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_330cbed6a8ba8b170d4f7b4d"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The looks at a session's programs and the measure of a command's memory read the system's answer through the same function, with the same time limits as before."

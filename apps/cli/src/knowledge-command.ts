@@ -20,6 +20,7 @@ import {
   foregroundKnowledgeMaterializationSettlement,
 } from "./knowledge-materialization-wait.js";
 import { runKnowledgeMigration } from "./knowledge-migration-command.js";
+import { runKnowledgeDuties } from "./knowledge-duties-command.js";
 import { runKnowledgeLessonComparison } from "./knowledge-lesson-comparison-command.js";
 import { runKnowledgeRuleViolations } from "./knowledge-rule-violations-command.js";
 import {
@@ -56,7 +57,8 @@ const SELF_SETTLING_SUBCOMMANDS = new Set([
   "rules",
   "skills",
   "ack",
-  // ADR-0928: a trial's own state files.
+  // ADR-0928, ADR-0974: a trial's own state files.
+  "duties",
   "lesson-comparison",
   // A Git hook's two-second check never waits on materialization.
   "gate",
@@ -176,6 +178,7 @@ export async function runKnowledgeCommand(
     return runKnowledgeRuleReport(args.slice(2), io);
   if (subcommand === "rules") return runKnowledgeRules(args.slice(1), io);
   if (subcommand === "skills") return runKnowledgeSkills(args.slice(1), io);
+  if (subcommand === "duties") return runKnowledgeDuties(args.slice(1), io);
   if (subcommand === "lesson-comparison") return runKnowledgeLessonComparison(args.slice(1), io);
   if (subcommand === "ack") return runKnowledgeAck(args.slice(1), io);
   if (subcommand === "gate")

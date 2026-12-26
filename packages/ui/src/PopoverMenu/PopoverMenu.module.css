@@ -88,26 +88,10 @@
   background: var(--color-surface-selected);
 }
 
-/* Held down, the highlighted row takes a step of the primary text color (ADE design system,
-   "States"). */
-.item:active {
-  background: color-mix(
-    in srgb,
-    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
-    var(--color-surface-selected)
-  );
-}
-
 /* The highlighted row's fill brightens the dark glass, over which the faint words fell to 3.80:1. */
 .item[data-active] .shortcut,
 .item[data-active] .detail {
   color: var(--color-text-secondary);
-}
-
-/* Held down, the row takes another step, over which even those words fell to 3.60:1 on the cap. */
-.item:active .shortcut,
-.item:active .detail {
-  color: var(--color-text-primary);
 }
 
 .shortcut {

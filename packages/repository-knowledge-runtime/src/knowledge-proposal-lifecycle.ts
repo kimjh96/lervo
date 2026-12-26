@@ -23,6 +23,7 @@ import { storedProposalBaseRef } from "./document-proposal-base.js";
 import { knowledgeStoreEventId } from "./knowledge-store-event-identity.js";
 import { KnowledgeStoreError } from "./knowledge-store-writability.js";
 import { committedFiles, revision } from "./knowledge-store-view-git.js";
+import { isKnowledgeSetupPath, uncommittedKnowledgeSetup } from "./uncommitted-knowledge-setup.js";
 
 /** A proposal left unapplied this long raises `knowledge_proposal_aged` (delivery.md). */
 export const KNOWLEDGE_PROPOSAL_AGE_MS = 7 * 24 * 60 * 60_000;
@@ -61,16 +62,42 @@ export async function committedDocuments(
   return commit === null ? new Map() : committedFiles(checkoutRoot, commit, [...new Set(paths)]);
 }
 
+/** A proposal as the checkout it was read in stands to it. */
+export interface InspectedDocumentProposal extends TimedDocumentProposal {
+  /** The bytes the base branch holds now are the proposal's base. */
+  pending: boolean;
+  /** The hash of those bytes; null where there is no file. */
+  currentHash: string | null;
+  /** They are the working tree's: a file of a Lervo setup nobody committed (ADR-0987). */
+  uncommitted: boolean;
+}
+
+/**
+ * The uncommitted Lervo setup that proposals for `paths`, absent at `ref`, are judged against, as
+ * the view that wrote them read it. Empty when none of them can be a setup file.
+ */
+async function uncommittedSetupOf(
+  checkoutRoot: string,
+  ref: string,
+  paths: readonly string[],
+): Promise<ReadonlyMap<string, Uint8Array>> {
+  if (!paths.some(isKnowledgeSetupPath)) return new Map();
+  const commit = await revision(checkoutRoot, ref);
+  if (commit === null) return new Map();
+  return (await uncommittedKnowledgeSetup(checkoutRoot, commit)) ?? new Map();
+}
+
 /**
  * Every proposal the store holds, with whether it is pending in the checkout at `checkoutRoot`:
- * its base branch's bytes (`committedHash`) are the proposal's base.
+ * its base branch's bytes are the proposal's base. Where nobody committed the Lervo setup, a setup
+ * file's bytes are the working tree's.
  */
 export async function inspectDocumentProposals(
   storage: KnowledgeStoreStorage,
   checkoutRoot: string,
 ): Promise<{
   baseRef: string;
-  proposals: (TimedDocumentProposal & { pending: boolean; committedHash: string | null })[];
+  proposals: InspectedDocumentProposal[];
 }> {
   const ledger = readKnowledgeStore(storage);
   const proposals = await readDocumentProposals(storage, ledger);
@@ -82,17 +109,23 @@ export async function inspectDocumentProposals(
     proposals.map((proposal) => proposal.path),
     baseRef,
   );
+  const setup = await uncommittedSetupOf(
+    checkoutRoot,
+    baseRef,
+    proposals.map(({ path }) => path).filter((path) => !committed.has(path)),
+  );
   return {
     baseRef,
     proposals: proposals.map((proposal) => {
-      const bytes = committed.get(proposal.path);
-      const committedHash = bytes === undefined ? null : sha256(bytes);
+      const bytes = committed.get(proposal.path) ?? setup.get(proposal.path);
+      const currentHash = bytes === undefined ? null : sha256(bytes);
       return {
         ...proposal,
         proposalId: documentProposalEventId(proposal.itemId),
         storedAt: storedAt(ledger, proposal.itemId),
-        pending: documentProposalPending(proposal, committedHash),
-        committedHash,
+        pending: documentProposalPending(proposal, currentHash),
+        currentHash,
+        uncommitted: setup.has(proposal.path),
       };
     }),
   };

@@ -13,10 +13,12 @@
 // the line stood 15 px under tool lines but 30 px under a reply, and the dock's own space.12 then
 // left 11.81 and 12.36 px, a room the conversation has nowhere else (pli_ddb19275).
 //
-// And it runs the live end's checks (`live-end-checks.mjs`), the growing text's checks
-// (`grown-text-checks.mjs`), the list's layer checks (`list-layer-checks.mjs`), the check that a
-// view that left leaves memory too (`left-view-checks.mjs`), the check that a sent message keeps
-// the rows before it (`sent-message-checks.mjs`), the checks that a room's failed reads say why
+// It opens a conversation whose first window lands before the wait for it is named, and after
+// (`opening-checks.mjs`), and runs the live end's checks (`live-end-checks.mjs`), the growing text's
+// checks (`grown-text-checks.mjs`), the list's layer checks (`list-layer-checks.mjs`), the reading
+// checks (`reading-checks.mjs`), the check that a view that left leaves memory too
+// (`left-view-checks.mjs`), the check that a sent message keeps the rows before it
+// (`sent-message-checks.mjs`), the checks that a room's failed reads say why
 // (`failed-read-checks.mjs`), the check that a reply in a room waits for its own agent
 // (`waiting-reply-checks.mjs`), and the checks of the record of the view's moves
 // (`view-move-checks.mjs`).
@@ -32,10 +34,15 @@ import { join } from "node:path";
 import { failedReadChecks } from "./failed-read-checks.mjs";
 import { grownTextChecks } from "./grown-text-checks.mjs";
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
+import { latePlaceChecks } from "./late-place-checks.mjs";
 import { leftViewChecks } from "./left-view-checks.mjs";
 import { listLayerChecks } from "./list-layer-checks.mjs";
 import { liveEndChecks } from "./live-end-checks.mjs";
-import { settle, watchTimers } from "./page-settle.mjs";
+import { openingChecks } from "./opening-checks.mjs";
+import { MEASURING_LIMIT_MS, settle, watchTimers } from "./page-settle.mjs";
+import { readingChecks } from "./reading-checks.mjs";
+import { resizeChecks } from "./resize-checks.mjs";
+import { returnedEndChecks } from "./returned-end-checks.mjs";
 import { sentMessageChecks } from "./sent-message-checks.mjs";
 import { viewMoveChecks } from "./view-move-checks.mjs";
 import { waitingReplyChecks } from "./waiting-reply-checks.mjs";
@@ -48,12 +55,12 @@ const LOG = '[role="log"]';
 const FIELD = "textarea";
 const RESIZE_LOOP = "ResizeObserver loop completed with undelivered notifications";
 
-const show = async (page, view, theme, ending) => {
+const show = async (page, view, theme, ending, limit) => {
   await page.evaluate(
     ([shown, mode, end]) => globalThis.__mainArea.show(shown, mode, end ?? undefined),
     [view, theme, ending ?? null],
   );
-  await settle(page);
+  await settle(page, { limit });
 };
 
 /** A conversation short enough to show its end at once, and long enough to reach the dock. */
@@ -62,11 +69,7 @@ const ENDED = 40;
  * The endings the harness lays out (`Ending` in its page): a notice that is over ends two of them,
  * so the end must skip it as it skips a silent mark (Orin on #1394).
  */
-const ENDINGS = [
-  ["tools", "reply", "ended"],
-  ["waiting", "waited"],
-  ["stopping", "stopped"],
-];
+const ENDINGS = ["tools", "reply", "ended", "waiting", "waited", "stopping", "stopped"];
 /** Half a device pixel at 2x, the step the compositor places a layer on. */
 const ROOM_TOLERANCE = 0.25;
 
@@ -279,8 +282,10 @@ function assertPlacedOnItsHoldersClock(frames, scene) {
   );
 }
 
-const checks = Object.fromEntries(
-  ["light", "dark"].flatMap((theme) => [
+const checks = Object.fromEntries([
+  ...readingChecks(settle),
+  ...resizeChecks(settle),
+  ...["light", "dark"].flatMap((theme) => [
     [
       `a conversation placed as the window opens fades with the window alone, however late, in ${theme}`,
       async (page) => {
@@ -304,7 +309,7 @@ const checks = Object.fromEntries(
     [
       `a long conversation fits the window as the first view, in ${theme}`,
       async (page) => {
-        await show(page, MESSAGES, theme);
+        await show(page, MESSAGES, theme, undefined, MEASURING_LIMIT_MS);
         await assertFits(page, `first view, ${theme}`);
         await assertWorks(page, `first view, ${theme}`);
       },
@@ -313,13 +318,16 @@ const checks = Object.fromEntries(
       `a long conversation fits the window after a change of view, in ${theme}`,
       async (page) => {
         await show(page, "start", theme);
-        await show(page, MESSAGES, theme);
+        await show(page, MESSAGES, theme, undefined, MEASURING_LIMIT_MS);
         await assertFits(page, `after a change, ${theme}`);
         await assertWorks(page, `after a change, ${theme}`);
       },
     ],
+    ...openingChecks(theme, ENDED),
     ...listLayerChecks(theme, MESSAGES),
-    ...liveEndChecks(theme, (page) => show(page, ENDED, theme)),
+    ...liveEndChecks(theme, ENDED, (page) => show(page, ENDED, theme)),
+    ...latePlaceChecks(theme, (page) => show(page, ENDED, theme)),
+    ...returnedEndChecks(theme, (page) => show(page, ENDED, theme)),
     ...grownTextChecks(theme, (page) => show(page, ENDED, theme)),
     ...sentMessageChecks(theme, (page) => show(page, ENDED, theme)),
     ...failedReadChecks(theme, (page) => show(page, ENDED, theme)),
@@ -329,29 +337,24 @@ const checks = Object.fromEntries(
     [
       `the working line stands where the next item would, under tool lines, a reply, a reply whose turn ended, and a notice that is over, in ${theme}`,
       async (page) => {
-        // A conversation only grows at its end, so each ending follows the one it grows from on one
-        // page, and the first of each run opens anew: swapping one run's last item for another's is
-        // a change the core never sends, and the list follows only what was appended.
-        for (const run of ENDINGS) {
-          await show(page, "start", theme);
-          for (const ending of run) {
-            await show(page, ENDED, theme, ending);
-            const { room, rest, above } = await roomAboveLine(page);
-            assert.ok(
-              Math.abs(rest) < 1,
-              `${theme}: the list ends ${rest.toFixed(2)} px off under ${ending}`,
-            );
-            assert.equal(room, 20, `${theme}: space.20 reads ${room} px`);
-            assert.ok(
-              Math.abs(above - room) <= ROOM_TOLERANCE,
-              `${theme}: the line stands ${above.toFixed(2)} px under ${ending}, not ${room} px`,
-            );
-          }
+        // One page through every ending: the last items change as well as grow, and the end stays.
+        for (const ending of ENDINGS) {
+          await show(page, ENDED, theme, ending);
+          const { room, rest, above } = await roomAboveLine(page);
+          assert.ok(
+            Math.abs(rest) < 1,
+            `${theme}: the list ends ${rest.toFixed(2)} px off under ${ending}`,
+          );
+          assert.equal(room, 20, `${theme}: space.20 reads ${room} px`);
+          assert.ok(
+            Math.abs(above - room) <= ROOM_TOLERANCE,
+            `${theme}: the line stands ${above.toFixed(2)} px under ${ending}, not ${room} px`,
+          );
         }
       },
     ],
   ]),
-);
+]);
 
 const directory = mkdtempSync(join(tmpdir(), "lervo-main-area-"));
 let failed = 0;

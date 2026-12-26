@@ -7,11 +7,7 @@ import { flushSync } from "react-dom";
 import { useConversationStore } from "../../src/features/conversation/model/store";
 import { applyPage, applyReaderAtLiveEnd } from "../../src/features/conversation/model/window";
 
-/** Brings the page before the window; there is none until a history of agents' work is shown. */
-let bringEarlier: (() => void) | null = null;
-
-/** Asks for the page before the oldest item shown. */
-export const loadEarlier = (): void => bringEarlier?.();
+import { bringsEarlier } from "./earlier-pages";
 
 /** Tells the window where the reader stands, as the session's controller does. */
 export const standsAtLiveEnd = (live: boolean): void =>
@@ -45,7 +41,7 @@ export function showAgentsWork(count: number, pageItems: number, lateMs: number)
     }),
   );
   let reading = false;
-  bringEarlier = () => {
+  bringsEarlier(() => {
     const { window } = useConversationStore.getState();
     const oldest = window.items[0]?.itemId;
     if (reading || !window.hasEarlier || oldest === undefined) return;
@@ -57,5 +53,5 @@ export function showAgentsWork(count: number, pageItems: number, lateMs: number)
         window: applyPage(shown, page, "before", oldest),
       }));
     }, lateMs);
-  };
+  });
 }

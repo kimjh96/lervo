@@ -5,7 +5,9 @@ use lervo_session_core::ports::{Failure, FailureCode, TranscriptMark, Transcript
 use lervo_session_protocol::core_link::CoreLinkResponse;
 use serde_json::{Value, json};
 
-use crate::names::{DECODER_PEER_ORIGIN, DECODER_PEER_SENDER, MESSAGE_READ, TRANSCRIPT_RESUME};
+use crate::names::{
+    DECODER_HELD_ANSWERS, DECODER_PEER_ORIGIN, DECODER_PEER_SENDER, MESSAGE_READ, TRANSCRIPT_RESUME,
+};
 use crate::{COMMAND_DEADLINE, CoreLink, events, failures};
 
 impl CoreLink {
@@ -68,6 +70,10 @@ impl CoreLink {
             // That process also names who sent a delivered turn when it advertised so (pli_79b5ffe8).
             if self.advertised_by(generation, DECODER_PEER_SENDER) {
                 request["peerSender"] = Value::from(true);
+            }
+            // The same marks a live decoder gives, so a rebuilt index holds as many.
+            if self.advertised_by(generation, DECODER_HELD_ANSWERS) {
+                request["heldAnswers"] = Value::from(true);
             }
         }
         // A core that resumes reads is newer than one that names where a turn came from.

@@ -4,6 +4,9 @@ import type { KnowledgeFileOperation } from "./types.js";
 
 const GENERATED_RULE_PATH = /^docs\/instructions\/generated\/rule_[a-f0-9]{24}\.md$/u;
 
+/** The most rules one statement can name in `replaces`. */
+export const MAXIMUM_REPLACED_RULES = 16;
+
 /** The `paths:` frontmatter list of one generated rule; an empty list means repository scope. */
 export function generatedRuleScopePaths(content: string): string[] | null {
   const lines = content.split("\n");

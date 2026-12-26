@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-25
-Amends: [ADR-0888](0888-bound-what-tools-can-make-again-in-resting-places.md) (a pass closes finished worktrees inside places first, and decisions 6 and 8 cover both), [ADR-0703](../0703-let-nothing-of-lervos-keep-a-finished-worktree.md) (decision 9 here: each close has its own refs, record, and lock)
+Amends: [ADR-0888](0888-bound-what-tools-can-make-again-in-resting-places.md) (a pass closes finished worktrees inside places first, and decisions 6 and 8 cover both), [ADR-0703](../0703-let-nothing-of-lervos-keep-a-finished-worktree.md) (decision 9 here: each close has its own refs, record, and lock), [ADR-0222](../../../execution/orchestration/0222-isolated-agent-workspace-lifecycle.md) (finished worktrees agents made inside a Lervo place close without repository policy or an ownership marker, and a copy of each change in the default branch counts as landed)
 Related: [ADR-0868](../0868-carry-out-what-git-ignores-instead-of-sorting-it.md), [ADR-0869](../0869-close-the-places-agents-left.md) ([closing](../../../../specifications/knowledge/work-records/closing.md))
 
 ## Context

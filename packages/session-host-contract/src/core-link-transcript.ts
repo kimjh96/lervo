@@ -29,6 +29,8 @@ export const transcriptReadRequestSchema = request(
     peerOrigin: { type: "boolean" },
     /** As `decoder.open`'s `peerSender`, for the items of the page. */
     peerSender: { type: "boolean" },
+    /** As `decoder.open`'s `heldAnswers`, for the items of the read and its resume counts. */
+    heldAnswers: { type: "boolean" },
     /**
      * A session the workspace ran before, read instead of its session: the one a launch named in
      * `continues`, whose index the session host carries (ADR-0821). An older core refuses it.

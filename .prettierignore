@@ -324,8 +324,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/execution/orchestration/0209-versioned-repository-role-contracts.md
 # sha256:69d1f3b837198f4c9fa65acb3001412279c3ca2d383503532eb756e84a245269
 /docs/decisions/execution/orchestration/0212-natural-language-capability-lifecycle.md
-# sha256:99f345b46066a0faaa396580939cb7d2c55586476e9d5c74cf0ebc9a61235c61
-/docs/decisions/execution/orchestration/0222-isolated-agent-workspace-lifecycle.md
 # sha256:fb2b1c6312fe139e2accaa176ec7af3fbfd8ff4adf80fb01d6ffa02a4750821a
 /docs/decisions/execution/orchestration/0251-declare-each-managed-write-target-to-provider.md
 # sha256:877604a61e4909caade7d7b73a24dca2bee9a558ee4a08d2c427ea3a7491228d
@@ -460,8 +458,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/execution/providers/0198-managed-context-grounding-and-coverage.md
 # sha256:16c3c6c93a73a076ecf117d233916a786bf983d02b60d6f3fcb26d376b27c4fd
 /docs/decisions/execution/providers/0200-natural-language-terminal-turn-finalization.md
-# sha256:f8861ca2b0eecbe59a9e9cccd43926387337345c0c0a25c22bbe4c5b26af7af1
-/docs/decisions/execution/providers/0204-self-contained-repository-terminal-hook-runtime.md
 # sha256:ddc2324fa8d749ca0bccec2f2d276bf399dccea7be00a26d54f2294f0804203b
 /docs/decisions/execution/providers/0208-additive-terminal-observation-schema-compatibility.md
 # sha256:0d305085b37ca62c88d622017803c6080d9ea5e7f85b6b489a311b732018f03a
@@ -707,8 +703,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/operations/services/0203-read-only-repository-node-onboarding-reconciliation.md
 # sha256:1ed87a4467ca5d0c98063048ba67b3ba1b3f29e53ee69819252f12ae63ecfa97
 /docs/decisions/operations/services/0207-transactional-repository-node-apply-and-readiness.md
-# sha256:adca31728cbf90ab1b9554788951a604eb16d30a301b98b82848844a17cae3e8
-/docs/decisions/operations/services/0214-bounded-repository-upgrade-orchestration.md
 # sha256:9bc04b99d7e7e5c45173c2cce85c1ff2c8eceb284109969eb5502a297d7f7013
 /docs/decisions/operations/services/0475-judge-node-replacement-readiness-by-regression.md
 # sha256:bcb172da5c1403e82eac717aea0a82a408c49fc1f85535330b914e3e5eb1b1d9
@@ -1911,8 +1905,6 @@ apps/ade/src/i18n/generated/
 /docs/roadmap/product-outcome-convergence/host-products/execution-graphs.md
 # sha256:699e1bc2c5e20afd113ac4811f79653f2354fb3b7a0c80abe9839db49b799c19
 /docs/roadmap/product-outcome-convergence/host-products/host-boundary.md
-# sha256:b18a06049e6bbffd4dde842d5139e0161995cf76760b6febd7849d287384bee3
-/docs/roadmap/product-outcome-convergence/host-products/host-boundary/complete-interfaces.md
 # sha256:1ec6c9f5a75faa7344dbe3dad64cfc47751e655b2911c780458e54f1474b4b2f
 /docs/roadmap/product-outcome-convergence/host-products/operating-view.md
 # sha256:88f6c7db997e72b44fdfa0144be983ebf68e16555c767f42032bf49c86b593d4

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_420024ac317e10e467fb9ec8"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Lervo now records how each scroll of a conversation was shown, in numbers only and on this computer, so a stutter can be traced to its cause."

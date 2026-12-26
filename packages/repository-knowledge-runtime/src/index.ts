@@ -152,6 +152,7 @@ export {
   knowledgeStoreViewLocation,
   knowledgeStoreViewOf,
 } from "./knowledge-store-view-location.js";
+export { KNOWLEDGE_STORE_VIEW_SETUP_UNCOMMITTED } from "./knowledge-store-view-sync.js";
 export { readKnowledgeStoreViewSkips } from "./knowledge-store-view-skips.js";
 export { readUnreadIntegrationAttempts } from "./unread-integration-attempts.js";
 export {
@@ -290,13 +291,10 @@ export {
   coverCall,
   LESSON_COMPARISON_ARMS,
   LESSON_HOLD_STATES,
-  lessonTrialRuns,
-  MAXIMUM_LESSON_TRIAL_DAYS,
   withoutUnsentHold,
   withRefusedAnswer,
   type DraftRelation,
   type LessonComparisonArm,
-  type LessonComparisonTrial,
   type LessonComparisonTurn,
   type LessonHoldState,
 } from "./lesson-comparison.js";
@@ -307,9 +305,29 @@ export {
   startLessonComparisonTrial,
   updateLessonComparisonTurn,
   writeLessonComparisonTrial,
-  type LessonComparisonOutside,
-  type LessonComparisonRead,
 } from "./lesson-comparison-store.js";
+export {
+  DUTY_CHECK_ARMS,
+  placeAnswer,
+  withDuties,
+  withoutUnsentPlace,
+  type DutiesRecorded,
+  type DutyCheckArm,
+  type DutyCheckTurn,
+  type DutyEntry,
+} from "./duty-check.js";
+export { dutyCheckStore } from "./duty-check-store.js";
+export {
+  MAXIMUM_TURN_TRIAL_DAYS,
+  turnTrialRuns,
+  type TurnTrial,
+  type TurnTrialTurn,
+} from "./turn-trial.js";
+export {
+  type TurnTrialOutside,
+  type TurnTrialRead,
+  type TurnTrialStore,
+} from "./turn-trial-store.js";
 export {
   sendBackCarries,
   takeUndelivered,
@@ -503,6 +521,11 @@ export {
   type RuleSourceCheck,
 } from "./instruction-capture-rule-check.js";
 export { keepRestatedOwnerWords, restatedOwnerWords } from "./instruction-capture-rule-restated.js";
+export {
+  settleSameWordsRule,
+  type PlannedInstruction,
+  type SameWordsSettlement,
+} from "./instruction-capture-same-words.js";
 export {
   citingRuleSources,
   forgetRuleSource,
@@ -767,6 +790,7 @@ export {
   recordDocumentProposalOffered,
   settleAppliedDocumentProposal,
   type DocumentProposalDeclineReason,
+  type InspectedDocumentProposal,
   type TimedDocumentProposal,
 } from "./knowledge-proposal-lifecycle.js";
 export {

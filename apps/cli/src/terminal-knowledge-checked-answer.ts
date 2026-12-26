@@ -12,6 +12,7 @@ import type { ParsedPreToolUseInput } from "./terminal-hook-contract.js";
 import { terminalHookFailureReason, withinTerminalDeadline } from "./terminal-hook-budget.js";
 import {
   deliverTerminalKnowledge,
+  type TerminalKnowledgeAnswer,
   type TerminalKnowledgeCall,
 } from "./terminal-knowledge-delivery.js";
 import {
@@ -54,6 +55,13 @@ function observedCallOf(
   };
 }
 
+/** A refusal for something else than the call's own rules, which gives none of them. */
+const refusedWith = (text: string): TerminalKnowledgeAnswer => ({
+  decision: "deny",
+  text,
+  given: null,
+});
+
 /**
  * The part of a call's answer its deadline bounds: what the session's words were sent back for,
  * then the knowledge delivered and checked for the call. A call that gets no answer in time, or
@@ -87,10 +95,7 @@ export async function checkedKnowledgeAnswer({
     home: string;
   };
 }): Promise<{
-  answer:
-    | Awaited<ReturnType<typeof deliverTerminalKnowledge>>
-    | { decision: "deny"; text: string }
-    | null;
+  answer: TerminalKnowledgeAnswer | null;
   session: { evidenceRoot: string; agent: SessionAgent | null } | null;
 }> {
   let answering = true;
@@ -120,7 +125,7 @@ export async function checkedKnowledgeAnswer({
     // A call denied for the words before it delivers and records nothing: its rules, its gate
     // checks, and its writes come with the same call when the agent makes it next.
     const sentBack = await sendBack;
-    if (sentBack !== null) return { decision: "deny" as const, text: sentBack };
+    if (sentBack !== null) return refusedWith(sentBack);
     // ADR-0968: refused the same way for a line a commit wrote; a subagent's call is not told.
     const written =
       input.subagentId === undefined
@@ -130,7 +135,7 @@ export async function checkedKnowledgeAnswer({
             () => answering && !abandoned.aborted,
           )
         : null;
-    if (written !== null) return { decision: "deny" as const, text: written };
+    if (written !== null) return refusedWith(written);
     // ADR-0928: refused the same way, once, for the agent to compare the step with its lessons.
     compared.with = await comparisonBefore(
       input,
@@ -139,7 +144,7 @@ export async function checkedKnowledgeAnswer({
       () => answering && !abandoned.aborted,
     );
     const request = compared.with?.request ?? null;
-    if (request !== null) return { decision: "deny" as const, text: request };
+    if (request !== null) return refusedWith(request);
     return deliverTerminalKnowledge({
       evidenceRoot,
       executionRoot,

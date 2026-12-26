@@ -93,10 +93,11 @@
   line-height: var(--type-meta-line-height);
 }
 
-/* While earlier pages remain, the list's earlier end keeps the line's place. The list keeps the
-   row being read in place, so a place that opened only when the read failed opened above a
-   reader resting at that end, and they never saw the line (44 px above the view in the real
-   window; pli_f95bf0dc). Kept, the line comes into a place that reader already sees. */
+/* While the conversation goes on before the list's first row, the list keeps the line's place at
+   that end. The list keeps the row being read in place, so a place that opened only when the read
+   failed opened above a reader resting at that end, and they never saw the line (44 px above the
+   view in the real window; pli_f95bf0dc). Kept, the line comes into a place that reader already
+   sees. */
 .earlier[data-earlier] {
   min-block-size: calc(
     var(--space-24) + var(--type-meta-size) * var(--type-meta-line-height) + var(--space-20)
@@ -111,9 +112,17 @@
   padding-block-end: var(--space-20);
 }
 
+/* The rows are laid out and measured before they show, so no frame shows them on the way to the
+   list's end (`usePlacement`). */
+.list:not([data-placed]) {
+  visibility: hidden;
+}
+
 /* A conversation placed after its view arrived fades in on its own; one placed while its view
    arrives shows with it, on the view's clock alone. The reply card stays where it is (ADE motion,
-   "Switching workspaces"). The scroller fades and rises, not the list in it (`.list`). */
+   "Switching workspaces"). The scroller fades and rises, not the list in it (`.list`): a list that
+   rose also made what scrolls 4 px longer, and the view followed its end there and back
+   (pli_4b6e6082). */
 .scroller:has(> .list[data-placed="arrive"]) {
   animation: global(lervo-arrive) var(--motion-duration-enter) var(--motion-easing-fade);
 }
@@ -136,8 +145,29 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   width: 100%;
-  padding-block: var(--row-room) 0;
-  box-sizing: border-box;
+}
+
+/* The room above a row is a box in it, not the row's padding: a row that opens its space opens from
+   nothing, and padding keeps its size at any height (ADE motion, "A message arrives live"). */
+.row::before {
+  content: "";
+  block-size: var(--row-room);
+}
+
+/* A row above the view that is mounted only to be measured. It ends where the rows in view start and
+   reaches up from there, so its height moves none of them and never lengthens the list. While the
+   wheel runs, the virtualizer places a height a frame after it is laid out: in the flow, it moved
+   the rows in view for that frame (pli_e67cf4bc). */
+.row[data-aside] {
+  position: absolute;
+  inset-block-end: 100%;
+  visibility: hidden;
+}
+
+/* A row of the other place the view may stand at while a far write is on its way (`distanceScroll`).
+   It lies at its own place, over none of the rows in the flow. */
+.row[data-apart] {
+  position: absolute;
 }
 
 /* An agent's words, another session's message, which is its sender's (pli_2d319229), a question's
@@ -190,13 +220,13 @@
 
 /* A notice that goes once it is over keeps the row's room inside its line, so the room closes with
    the line (ADE motion, "Disclosure"). */
-.row[data-ends="true"][data-kind] {
-  padding-block: 0;
+.row[data-ends="true"]::before {
+  content: none;
 }
 
 /* An item that shows nothing, such as a compaction, keeps no room, wherever it follows. */
-.row[data-silent="true"][data-kind] {
-  padding-block: 0;
+.row[data-silent="true"]::before {
+  content: none;
 }
 
 /* The reply card and "Jump to latest" float over the conversation on glass (visual language,

@@ -11,6 +11,7 @@ import {
 import {
   readDeliverableKnowledgeRules,
   type DeliverableKnowledgeRules,
+  type DutyEntry,
 } from "@lervo/repository-knowledge-runtime";
 
 import type { GateMarkerReplayFailure } from "./knowledge-gate-marker-replay.js";
@@ -44,17 +45,20 @@ import { writesByHeldRules } from "./terminal-held-rules.js";
 import { appendCallWrites } from "./terminal-turn-rules-record.js";
 import type { TerminalCallRoom } from "./terminal-call-selection.js";
 import { answerCallSteps } from "./terminal-call-steps.js";
+import { firstEntryGiven } from "./terminal-given-entry.js";
 import { readShellWrites, type ShellWrites } from "./terminal-shell-writes.js";
 
 export interface TerminalKnowledgeAnswer {
   decision: "context" | "deny" | "none";
   text: string;
+  /** The text a duty check trial asks the duties of (ADR-0974); null when it gave none it asks. */
+  given: DutyEntry | null;
 }
 
 export type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 export type { TerminalDeliveryRecord } from "./terminal-knowledge-delivery-record.js";
 
-const NOTHING: TerminalKnowledgeAnswer = { decision: "none", text: "" };
+const NOTHING: TerminalKnowledgeAnswer = { decision: "none", text: "", given: null };
 
 /** What one knowledge delivery reads: the session, its calls, and the room each answer has. */
 export interface TerminalKnowledgeDeliveryInput extends TerminalCallRoom {
@@ -329,6 +333,7 @@ export async function deliverTerminalKnowledge(
     return {
       decision: denied ? "deny" : "context",
       text: texts.filter((text) => text !== "").join("\n\n"),
+      given: firstEntryGiven(chosen, rules, memory),
     };
   } catch (error) {
     if (read !== null) await keepAdjustment(input, read, error);

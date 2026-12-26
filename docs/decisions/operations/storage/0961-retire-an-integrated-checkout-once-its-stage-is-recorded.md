@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-25
-Amends: [ADR-0518](0518-retire-settled-convergence-checkouts-on-every-host.md) (a fourth reason to retire a checkout)
+Amends: [ADR-0518](0518-retire-settled-convergence-checkouts-on-every-host.md) (a fourth reason to retire a checkout), [ADR-0806](0806-retire-the-convergence-checkouts-made-in-the-store-view.md) (`integration_recorded` is a fourth reason to retire a checkout)
 Related: [ADR-0600](../../knowledge/maintenance/0600-rewind-an-obligation-whose-own-commits-were-undone.md), [ADR-0806](0806-retire-the-convergence-checkouts-made-in-the-store-view.md)
 
 ## Context
@@ -38,6 +38,7 @@ What a resumed stage needs is narrower. A stage that ended after it moved the in
   - Privacy: it holds record IDs and counts, no path and no content.
   - Meaning: no file means that no checkout stays for this reason. A file that does not read is shown as unknown, never as none. Retention writes it only when the answer changes and removes it when none stays.
 - Callers that decide who holds an integration target still need every attempt, and stop on one that does not read. They are unchanged.
+- An older release does not recognize the integration of a retired checkout: its lookup for a landed integration also asks that the workspace is still `integrated`. After a rollback, a stage that runs again with the input of such an integration finds none and goes on as if nothing had landed, so it may ask the provider and integrate again. A checkout that still stands is found as before. This is read from the code; no rollback was run.
 - The reason is written as `reasonCode` of the two workspace events ADR-0518 defined, and holds no private data.
 
 ## Verification
@@ -46,4 +47,5 @@ What a resumed stage needs is narrower. A stage that ended after it moved the in
 - A decision test covers the new reason, a stage without a record, an interrupted retirement, and a lease that is held.
 - Runtime tests run the real convergence owner on a real repository. Both checkouts of an open obligation go once the stage is recorded, the landed integration is still found, and the obligation finishes. No checkout goes when the owner ends right before the stage record, or between the ref and the live checkout, and both resume.
 - Runtime tests cut an attempt record short, and give one a state this release does not know. Only its two checkouts stay, the report names it once, the same turn finishes, and the report goes when the checkouts do. An unreadable attempt beside a readable one keeps nothing. A stage record that is not `current` keeps the checkouts.
+- Retention tests take away one condition at a time. An integrated checkout stays when its assignment did not complete, when the assignment still holds a lease, and when the attempt's state is not `integrated` although a stage record names it.
 - Not measured yet: the counts in the installed product after a release with this change.

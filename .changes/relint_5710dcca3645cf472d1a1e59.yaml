@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_5710dcca3645cf472d1a1e59"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Mark the answer a Stop hook held, so the words an agent adds after it can be told from the answer, and ask a held turn for one short closing line instead of silence."

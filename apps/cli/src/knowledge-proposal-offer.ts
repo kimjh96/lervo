@@ -22,6 +22,7 @@ import {
   recordDocumentProposalOffered,
   settleAppliedDocumentProposal,
   documentProposalOffered,
+  type InspectedDocumentProposal,
   type TimedDocumentProposal,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -32,6 +33,7 @@ import {
   mergeThreeWays,
   stagedBytes,
   stagedPaths,
+  workingBytes,
   type ThreeWayMerge,
 } from "./knowledge-proposal-git.js";
 import {
@@ -94,7 +96,7 @@ async function settleApplied(input: {
   evidenceRoot: string;
   executionRoot: string;
   baseRef: string;
-  proposals: readonly (TimedDocumentProposal & { committedHash: string | null })[];
+  proposals: readonly InspectedDocumentProposal[];
   sessionDigest: string;
   now: Date;
 }): Promise<string[]> {
@@ -106,8 +108,8 @@ async function settleApplied(input: {
         item.itemId === proposal.itemId && item.itemContentHash === proposal.itemContentHash,
     );
     const applied =
-      proposal.committedHash === proposal.contentHash ||
-      (application !== undefined && proposal.committedHash === application.appliedHash);
+      proposal.currentHash === proposal.contentHash ||
+      (application !== undefined && proposal.currentHash === application.appliedHash);
     if (!applied) continue;
     const commitSha = await lastCommitOf(input.executionRoot, proposal.path, input.baseRef);
     if (commitSha === null) continue;
@@ -131,7 +133,7 @@ async function settleApplied(input: {
 async function merged(
   storage: KnowledgeStoreStorage,
   executionRoot: string,
-  proposal: TimedDocumentProposal,
+  proposal: InspectedDocumentProposal,
 ): Promise<ThreeWayMerge> {
   const base =
     proposal.baseHash === null
@@ -142,23 +144,27 @@ async function merged(
   const theirs = await readDocumentProposalContent(storage, proposal);
   return mergeThreeWays(
     base,
-    await stagedBytes(executionRoot, proposal.path),
+    await (proposal.uncommitted ? workingBytes : stagedBytes)(executionRoot, proposal.path),
     theirs === null ? null : Buffer.from(theirs),
   );
 }
 
 interface Offer {
-  proposal: TimedDocumentProposal;
+  proposal: InspectedDocumentProposal;
   merge: ThreeWayMerge;
   /** Whether this change touches the document; an untouched one is offered because it aged. */
   touched: boolean;
 }
 
+/** What the checkout holds that a proposal is merged with. */
+const OFFERED_OVER = { staged: "what you staged", uncommitted: "the uncommitted file" } as const;
+
 function offerLine({ proposal, merge }: Offer): string {
+  const over = proposal.uncommitted ? OFFERED_OVER.uncommitted : OFFERED_OVER.staged;
   const how =
     merge.status === "clean"
-      ? `applies cleanly over what you staged: \`lervo knowledge proposal apply ${proposal.proposalId}\` writes it into the working tree`
-      : "conflicts with what you staged: apply it by hand, or decline it";
+      ? `applies cleanly over ${over}: \`lervo knowledge proposal apply ${proposal.proposalId}\` writes it into the working tree`
+      : `conflicts with ${over}: apply it by hand, or decline it`;
   return `- ${proposal.path} (${proposal.kinds.join(", ")}, stored ${proposal.storedAt}) ${how}.`;
 }
 
@@ -214,7 +220,8 @@ async function offerWithStore(input: {
       (touched.has(proposal.path) || aged.has(proposal.itemId)),
   );
   // A proposal the branch already holds, as itself or as the merge `apply` wrote, is applied there
-  // and only waits for its pull request to land, so it is not offered again.
+  // and only waits for its pull request to land, so it is not offered again. No branch holds an
+  // uncommitted setup file.
   const onBranch = await committedDocuments(
     input.executionRoot,
     candidates.map((proposal) => proposal.path),
@@ -225,13 +232,14 @@ async function offerWithStore(input: {
     const bytes = onBranch.get(proposal.path);
     const branchHash = bytes === undefined ? null : sha256(bytes);
     if (
-      branchHash === proposal.contentHash ||
-      applications.some(
-        (item) =>
-          item.itemId === proposal.itemId &&
-          item.itemContentHash === proposal.itemContentHash &&
-          item.appliedHash === branchHash,
-      )
+      !proposal.uncommitted &&
+      (branchHash === proposal.contentHash ||
+        applications.some(
+          (item) =>
+            item.itemId === proposal.itemId &&
+            item.itemContentHash === proposal.itemContentHash &&
+            item.appliedHash === branchHash,
+        ))
     )
       continue;
     if (documentProposalOffered(storage, proposal, input.sessionDigest)) continue;

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_85f0a11e6690d6317e00c4c9"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The conversation keeps following the newest message when many arrive quickly and its window is full, where it could stop and show Jump to latest with nobody scrolling. A slow scroll up leaves the newest message right away while others arrive."
