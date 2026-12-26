@@ -23,6 +23,7 @@ const MESSAGES = {
     host === hostname()
       ? HOLDER_MESSAGES.holder(processId)
       : `${HOLDER_MESSAGES.holder(processId)} on ${host}`,
+  unnamedHost: "another host",
   left: (since: Date, holder: string, path: string) =>
     `An earlier Lervo version's lock from ${since.toISOString()} is still there, held by ${holder}. ` +
     `If no Lervo process from before the last upgrade is at work, remove ${path} and try again.`,
@@ -57,7 +58,7 @@ function judge(
       new Date(since),
       processId === null
         ? HOLDER_MESSAGES.unnamedHolder
-        : MESSAGES.holder(processId, typeof host === "string" ? host : "another host"),
+        : MESSAGES.holder(processId, typeof host === "string" ? host : MESSAGES.unnamedHost),
       path,
     ),
   );

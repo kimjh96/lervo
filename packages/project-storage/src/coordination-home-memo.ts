@@ -2,7 +2,7 @@ import { lstat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 import { INITIALIZATION_LOCK } from "./coordination-initialization-lock.js";
-import { readCoordinationMarker } from "./coordination-marker.js";
+import { COORDINATION_DIRECTORY_MODE, readCoordinationMarker } from "./coordination-marker.js";
 import type { RepositoryCoordinationHome } from "./types.js";
 
 const MAXIMUM_REMEMBERED_HOMES = 64;
@@ -46,7 +46,7 @@ async function privateDirectory(path: string): Promise<boolean> {
       info.isDirectory() &&
       !info.isSymbolicLink() &&
       (process.platform === "win32" ||
-        (info.uid === process.getuid?.() && (info.mode & 0o7777) === 0o700))
+        (info.uid === process.getuid?.() && (info.mode & 0o7777) === COORDINATION_DIRECTORY_MODE))
     );
   } catch {
     return false;

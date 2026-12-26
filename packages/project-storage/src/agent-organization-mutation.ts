@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 
 import { openProjectStorage } from "./bootstrap.js";
 import { resolveRepositoryCoordinationHome } from "./coordination-home.js";
+import { COORDINATION_DIRECTORY_MODE } from "./coordination-marker.js";
 import { acquireTransitionLock, type TransitionLockFailures } from "./transition-file-lock.js";
 import { ProjectStorageError } from "./types.js";
 
@@ -30,7 +31,7 @@ export async function mutateAgentOrganization<T>(
   operation: (storage: Awaited<ReturnType<typeof openProjectStorage>>) => Promise<T>,
 ): Promise<T> {
   const home = await resolveRepositoryCoordinationHome(root);
-  await mkdir(home.locks, { recursive: true, mode: 0o700 });
+  await mkdir(home.locks, { recursive: true, mode: COORDINATION_DIRECTORY_MODE });
   const path = resolve(home.locks, ORGANIZATION_LOCK);
   const release = await acquireTransitionLock(path, new Date(), failuresOf(path));
   let storage: Awaited<ReturnType<typeof openProjectStorage>> | undefined;

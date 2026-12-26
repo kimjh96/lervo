@@ -39,6 +39,8 @@ export interface PublishedFileLock {
   waitMs: number;
 }
 
+/** The file whose kernel lock is the lock itself. It holds no data and stays. */
+const kernelName = (path: string) => `${path}.sqlite`;
 /**
  * The holder's second name of its lock file, kept as long as the file. A lock file that is the same
  * file as this one was put there by a holder of the kernel lock, so whoever has that lock now knows
@@ -173,7 +175,7 @@ export async function acquirePublishedFileLock(
   const deadline = Date.now() + lock.waitMs;
   let release: () => void;
   try {
-    release = await acquireSqliteFileLock(`${lock.path}.sqlite`, { waitMs: lock.waitMs });
+    release = await acquireSqliteFileLock(kernelName(lock.path), { waitMs: lock.waitMs });
   } catch (error) {
     if (isSqliteLockContention(error)) throw lock.busy(error);
     throw error;
