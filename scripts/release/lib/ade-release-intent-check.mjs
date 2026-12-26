@@ -18,6 +18,16 @@ const maximumComparisonCommits = 512;
 // entry, its bundler configuration, and the manifests that carry the ADE's dependencies.
 const adeBuildFiles = ["index.html", "vite.config.ts", "package.json", "Cargo.toml", "Cargo.lock"];
 const adeBuildDirectories = ["src", "public"];
+// What no build ships, also inside a directory it reads: documentation, release records, and tests.
+// A Rust module keeps its tests in a `tests.rs` or a `tests` folder beside its source.
+const unshippedPathPatterns = [
+  /^docs\//u,
+  /^\.changes\//u,
+  /\/tests?\//u,
+  /\/tests\.rs$/u,
+  /(?:^|\/)test\.[cm]?[jt]s$/u,
+  /\.test\.[cm]?[jt]sx?$/u,
+];
 
 async function git(repositoryRoot, args) {
   const result = await execFile("git", args, { cwd: repositoryRoot, maxBuffer: 1024 * 1024 });
@@ -25,14 +35,7 @@ async function git(repositoryRoot, args) {
 }
 
 function exempt(path) {
-  return (
-    path.startsWith("docs/") ||
-    path.startsWith(".changes/") ||
-    path.includes("/test/") ||
-    path.includes("/tests/") ||
-    /(?:^|\/)test\.[cm]?[jt]s$/u.test(path) ||
-    /\.test\.[cm]?[jt]sx?$/u.test(path)
-  );
+  return unshippedPathPatterns.some((pattern) => pattern.test(path));
 }
 
 async function cargoMembers(repositoryRoot) {

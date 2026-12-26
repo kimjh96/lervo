@@ -7,9 +7,7 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use super::version::{HandOver, NoAnswer, NoVersion, ask_hand_over, ask_version, version_in};
-use super::{
-    Following, MOST_ASKS, SETTLED, Successor, Watching, hand_over_format_line, stamp, version_line,
-};
+use super::{Following, MOST_ASKS, SETTLED, Successor, hand_over_format_line, version_line};
 use crate::diagnostics::Diagnostics;
 
 const OWN: &str = "0.28.0+1111111111111111";
@@ -54,57 +52,6 @@ fn following(
     let path = executable(directory);
     install(&path, &version_line(OWN));
     Successor::settling(Following::at(path), OWN.to_owned(), Duration::ZERO)
-}
-
-#[test]
-fn finds_another_file_only_once_it_has_stood_unchanged() {
-    let directory = tempfile::tempdir().unwrap();
-    let first = directory.path().join("first");
-    let second = directory.path().join("second");
-    std::fs::write(&first, "a").unwrap();
-    std::fs::write(&second, "b").unwrap();
-    let (first, second) = (stamp(&first), stamp(&second));
-    let settled = Duration::from_secs(60);
-    let start = Instant::now();
-    let mut watching = Watching {
-        known: first.clone(),
-        other: None,
-        silent: 0,
-    };
-    assert_eq!(
-        watching.observe(first.clone(), start, settled),
-        None,
-        "the known file"
-    );
-    assert_eq!(
-        watching.observe(second.clone(), start, settled),
-        None,
-        "first seen"
-    );
-    let early = start + settled - Duration::from_millis(1);
-    assert_eq!(watching.observe(second.clone(), early, settled), None);
-    assert_eq!(
-        watching.observe(second.clone(), start + settled, settled),
-        second
-    );
-    assert_eq!(
-        watching.observe(None, start + settled, settled),
-        None,
-        "gone"
-    );
-    assert_eq!(
-        watching.observe(second.clone(), start + settled * 2, settled),
-        None,
-        "counts again from when it came back"
-    );
-    let mut unstamped = Watching {
-        known: None,
-        other: None,
-        silent: 0,
-    };
-    for at in [start, start + settled * 2] {
-        assert_eq!(unstamped.observe(second.clone(), at, settled), None);
-    }
 }
 
 #[test]
@@ -297,6 +244,7 @@ fn ends_a_file_that_does_not_answer_in_time() {
 
 #[cfg(unix)]
 mod follow;
+mod watching;
 
 #[cfg(unix)]
 #[tokio::test]
