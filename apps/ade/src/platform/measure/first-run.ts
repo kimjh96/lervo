@@ -3,22 +3,28 @@
 
 import { nextPaint, waitFor, type Report } from "./page";
 
-/** The first run's choices, named by the welcome as a screen reader names them. */
-const CARD = 'main [role="group"][aria-label="Welcome to Lervo"]';
-/** What the card carries while a folder is held over the window. */
-const LIT = "[data-lit]";
+/** The first run's choices: the group the welcome names after its own title. */
+function choices(): HTMLElement | null {
+  const title = document.querySelector("main h1")?.textContent;
+  const groups = document.querySelectorAll<HTMLElement>('main [role="group"]');
+  return [...groups].find((group) => group.ariaLabel === title) ?? null;
+}
+
+/** The choices while a folder is held over the window. */
+const litChoices = () => (choices()?.dataset.lit === undefined ? null : choices());
+
 /** Longer than any of the welcome's own motions, so a capture holds the settled screen. */
 const REST_MS = 1_000;
 
 async function rested(): Promise<Report> {
   await new Promise((resolve) => setTimeout(resolve, REST_MS));
   await nextPaint();
-  return { lit: document.querySelector(CARD + LIT) !== null };
+  return { lit: litChoices() !== null };
 }
 
 /** The welcome with its choices, at rest. */
 export async function firstRun(): Promise<Report> {
-  await waitFor(() => document.querySelector(CARD));
+  await waitFor(choices);
   return rested();
 }
 
@@ -36,6 +42,6 @@ export async function firstRunLit(): Promise<Report> {
     paths: ["/Users/lervo/projects/website"],
     position: { x: 0, y: 0 },
   });
-  await waitFor(() => document.querySelector(CARD + LIT));
+  await waitFor(litChoices);
   return rested();
 }
