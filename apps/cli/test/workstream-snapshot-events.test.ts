@@ -2,7 +2,7 @@ import { expect, it, vi } from "vitest";
 import type { EventEnvelope } from "@lervo/schemas";
 import type { ListEventsOptions } from "@lervo/storage-contract";
 
-import { workstreamSnapshotEvents } from "../src/workstream-services.js";
+import { workstreamSnapshotEvents } from "../src/workstream-snapshot-history.js";
 
 it("pages workstream snapshots through the type index, never the whole history", () => {
   // 1,500 snapshots in a much longer log: the store returns only the requested type.
