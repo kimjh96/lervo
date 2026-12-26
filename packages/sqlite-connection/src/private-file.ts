@@ -1,5 +1,9 @@
 import { accessSync, constants, lstatSync, writeFileSync } from "node:fs";
 
+/** Lervo's private files are read and written by their owner only. */
+export const OWNER_ONLY_FILE_MODE = 0o600;
+const NOT_A_REGULAR_FILE = "A SQLite database path is not a regular file.";
+
 /**
  * Creates the file of a SQLite database owner-only when it is missing, before SQLite opens it; its
  * journal takes the same mode. An existing file is left alone and never opened: POSIX drops every
@@ -10,7 +14,7 @@ import { accessSync, constants, lstatSync, writeFileSync } from "node:fs";
  */
 export function createMissingSqliteFile(path: string): void {
   try {
-    writeFileSync(path, "", { flag: "wx", mode: 0o600 });
+    writeFileSync(path, "", { flag: "wx", mode: OWNER_ONLY_FILE_MODE });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
   }
@@ -22,6 +26,6 @@ export function createMissingSqliteFile(path: string): void {
  */
 export function createPrivateSqliteFile(path: string): void {
   createMissingSqliteFile(path);
-  if (!lstatSync(path).isFile()) throw new Error("A SQLite database path is not a regular file.");
+  if (!lstatSync(path).isFile()) throw new Error(NOT_A_REGULAR_FILE);
   accessSync(path, constants.R_OK | constants.W_OK);
 }

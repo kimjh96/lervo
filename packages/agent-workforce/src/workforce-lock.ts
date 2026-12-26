@@ -5,7 +5,11 @@
 import { link, lstat, readFile, rm, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 
-import { acquireSqliteFileLock, isSqliteLockContention } from "@lervo/sqlite-connection";
+import {
+  acquireSqliteFileLock,
+  isSqliteLockContention,
+  OWNER_ONLY_FILE_MODE,
+} from "@lervo/sqlite-connection";
 
 import { fail, validTime } from "./workforce-state-validation.js";
 
@@ -14,6 +18,19 @@ const KERNEL_HELD = "kernel";
 /** Any earlier version's transition ends well before this; its lock file is a leftover after it. */
 const EARLIER_LOCK_LEFT_MS = 60_000;
 const MAXIMUM_LOCK_FILE_BYTES = 4_096;
+/** The shape of the lock file, which every version so far writes and reads. */
+const LOCK_FILE_SCHEMA_VERSION = 1;
+
+/** What a person reads when the lock is not taken, each beside its fixed code. */
+const MESSAGES = {
+  busy: "Another workforce transition is in progress.",
+  unsafe: "The workforce lock file is unsafe.",
+  unnamedHolder: "a process it does not name",
+  holder: (pid: number, host: string) => `process ${pid} on ${host}`,
+  left: (since: Date, holder: string, path: string) =>
+    `An earlier Lervo version's lock from ${since.toISOString()} is still there, held by ${holder}. ` +
+    `If no Lervo process from before the last upgrade is at work, remove ${path} and try again.`,
+} as const;
 
 interface LockFile {
   /** What the file says of its writer; empty when it is empty or unreadable. */
@@ -21,8 +38,7 @@ interface LockFile {
   modifiedAt: number;
 }
 
-const busy = (cause?: unknown): never =>
-  fail("workforce_busy", "Another workforce transition is in progress.", cause);
+const busy = (cause?: unknown): never => fail("workforce_busy", MESSAGES.busy, cause);
 
 async function readLockFile(path: string): Promise<LockFile | null> {
   let text: string;
@@ -30,7 +46,7 @@ async function readLockFile(path: string): Promise<LockFile | null> {
   try {
     const info = await lstat(path);
     if (!info.isFile() || info.size > MAXIMUM_LOCK_FILE_BYTES)
-      fail("workforce_state_invalid", "The workforce lock file is unsafe.");
+      fail("workforce_state_invalid", MESSAGES.unsafe);
     modifiedAt = info.mtimeMs;
     text = await readFile(path, "utf8");
   } catch (error) {
@@ -70,9 +86,11 @@ async function clearLeftover(path: string, now: Date): Promise<void> {
     if (host !== hostname() || !processEnded(pid))
       fail(
         "workforce_lock_left",
-        `An earlier Lervo version's lock from ${new Date(since).toISOString()} is still there, ` +
-          `held by ${typeof pid === "number" ? `process ${pid} on ${String(host)}` : "a process it does not name"}. ` +
-          `If no Lervo process from before the last upgrade is at work, remove ${path} and try again.`,
+        MESSAGES.left(
+          new Date(since),
+          typeof pid === "number" ? MESSAGES.holder(pid, String(host)) : MESSAGES.unnamedHolder,
+          path,
+        ),
       );
   }
   await rm(path, { force: true });
@@ -85,8 +103,8 @@ async function publish(path: string, now: Date): Promise<void> {
   try {
     await writeFile(
       next,
-      `${JSON.stringify({ schemaVersion: 1, pid: process.pid, hostname: hostname(), createdAt: now.toISOString(), heldBy: KERNEL_HELD })}\n`,
-      { flag: "wx", mode: 0o600, flush: true },
+      `${JSON.stringify({ schemaVersion: LOCK_FILE_SCHEMA_VERSION, pid: process.pid, hostname: hostname(), createdAt: now.toISOString(), heldBy: KERNEL_HELD })}\n`,
+      { flag: "wx", mode: OWNER_ONLY_FILE_MODE, flush: true },
     );
     await link(next, path);
   } catch (error) {

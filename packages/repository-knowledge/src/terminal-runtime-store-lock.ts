@@ -1,6 +1,7 @@
 import { chmod } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
+  OWNER_ONLY_FILE_MODE,
   createPrivateSqliteFile,
   isSqliteLockContention,
   openSqliteDatabase,
@@ -12,7 +13,7 @@ export async function acquireTerminalRuntimeStoreLock(
 ): Promise<(() => Promise<void>) | null> {
   const path = resolve(store, ".materialize-lock.sqlite");
   createPrivateSqliteFile(path);
-  await chmod(path, 0o600);
+  await chmod(path, OWNER_ONLY_FILE_MODE);
   const database = openSqliteDatabase(path, { busyTimeoutMs: 0 });
   try {
     database.exec("BEGIN IMMEDIATE;");

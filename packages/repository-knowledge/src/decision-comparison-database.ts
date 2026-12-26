@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
 import {
+  OWNER_ONLY_FILE_MODE,
   createPrivateSqliteFile,
   isSqliteUnusableFile,
   openSqliteDatabase,
@@ -61,7 +62,7 @@ export interface DecisionComparisonOpening {
 /** Creates the file owner-only before SQLite opens it; its journal takes the same mode. */
 function openPrivateFile(path: string, busyTimeoutMs: number): DatabaseSync {
   createPrivateSqliteFile(path);
-  chmodSync(path, 0o600);
+  chmodSync(path, OWNER_ONLY_FILE_MODE);
   return openSqliteDatabase(path, { busyTimeoutMs });
 }
 

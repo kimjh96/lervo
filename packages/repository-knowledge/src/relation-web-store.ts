@@ -2,6 +2,7 @@ import { chmodSync, rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 
 import {
+  OWNER_ONLY_FILE_MODE,
   createPrivateSqliteFile,
   openSqliteDatabase,
   SQLITE_BUSY_TIMEOUT_MS,
@@ -40,7 +41,7 @@ function removeStore(path: string): void {
 
 function openStore(path: string): DatabaseSync {
   createPrivateSqliteFile(path);
-  chmodSync(path, 0o600);
+  chmodSync(path, OWNER_ONLY_FILE_MODE);
   return openSqliteDatabase(path, { busyTimeoutMs: SQLITE_BUSY_TIMEOUT_MS });
 }
 
