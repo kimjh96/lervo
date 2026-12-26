@@ -52,24 +52,8 @@ export type ShowLatest = () => Promise<boolean>;
  */
 const NEVER_AT_END = Number.NEGATIVE_INFINITY;
 
-/**
- * The conversation's virtualized list, in reading order from the top. The virtualizer's own chat
- * settings keep the reader's place, and the list adds no correction to them: `anchorTo: "end"`
- * keeps the row being read while earlier pages land and rows above it are measured. The live end
- * the list follows itself (`useEndInView`): the virtualizer's `followOnAppend` knows only a new last
- * row, and a room also gains rows before its last (`roomView`) and changes the last one in place
- * (pli_108b245e).
- *
- * It does not lay out from its end (`column-reverse`): the WebKit the app runs on paints such a
- * scroller one frame off by the change of its height when that changes during a scroll, and a
- * virtual list's height changes each time a row is first measured (conversation-scroll.md).
- *
- * The room above the first row, where the earlier page's failure line stands, is the list's own start
- * padding (`startRoomOf`), given in the render that lands the rows. The room under the newest row, which `dock` covers, is the list's own end padding (`useDockRoom`).
- * Held by the newest row, it passed from row to row as each arrived: both rows counted it for a
- * frame, so the view went that far past the end and came back (pli_7a1de43e).
- */
-export function useConversationList<W extends ShownWindow>(input: {
+/** What the list is given: the window it shows and what lies around it. */
+interface ListInput<W extends ShownWindow> {
   scroller: RefObject<HTMLDivElement | null>;
   window: W;
   /** The rows of sent replies that the session's copies stand in, by item ID, to the row's key. */
@@ -95,7 +79,10 @@ export function useConversationList<W extends ShownWindow>(input: {
    * (`readBack`): away from it, the window drops none of the rows they read.
    */
   onLiveEnd: (live: boolean) => void;
-}): {
+}
+
+/** What the view draws the list from. */
+interface ListView {
   /** The items the list shows, from its window's first settled row, and how many come before. */
   shown: readonly ConversationItem[];
   behind: number;
@@ -115,7 +102,26 @@ export function useConversationList<W extends ShownWindow>(input: {
   placed: "now" | "arrive" | null;
   /** Goes to the end, once `showLatest` shows the newest page where the window ends before it. */
   follow: (showLatest: ShowLatest) => void;
-} {
+}
+
+/**
+ * The conversation's virtualized list, in reading order from the top. The virtualizer's own chat
+ * settings keep the reader's place, and the list adds no correction to them: `anchorTo: "end"`
+ * keeps the row being read while earlier pages land and rows above it are measured. The live end
+ * the list follows itself (`useEndInView`): the virtualizer's `followOnAppend` knows only a new last
+ * row, and a room also gains rows before its last (`roomView`) and changes the last one in place
+ * (pli_108b245e).
+ *
+ * It does not lay out from its end (`column-reverse`): the WebKit the app runs on paints such a
+ * scroller one frame off by the change of its height when that changes during a scroll, and a
+ * virtual list's height changes each time a row is first measured (conversation-scroll.md).
+ *
+ * The room above the first row, where the earlier page's failure line stands, is the list's own start
+ * padding (`startRoomOf`), given in the render that lands the rows. The room under the newest row, which `dock` covers, is the list's own end padding (`useDockRoom`).
+ * Held by the newest row, it passed from row to row as each arrived: both rows counted it for a
+ * frame, so the view went that far past the end and came back (pli_7a1de43e).
+ */
+export function useConversationList<W extends ShownWindow>(input: ListInput<W>): ListView {
   const { scroller, window } = input;
   const [atEnd, setAtEnd] = useState(true);
   const live = atEnd && !window.hasLater;
