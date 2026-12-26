@@ -5,6 +5,8 @@ import { promisify } from "node:util";
 
 const execFile = promisify(execFileCallback);
 const ZERO_SHA = /^0+$/u;
+/** The remote that holds the default branch, unless a push names another configured one. */
+export const MAIN_REMOTE = "origin";
 
 export function gitPort(repositoryRoot) {
   const run = async (args) =>
@@ -30,7 +32,7 @@ async function defaultBranchRef(git, remote) {
 export async function refreshDefaultBranch(git, pushedTo) {
   // Git names a configured remote; a push to a URL or path is compared with `origin`'s branch.
   const remotes = ((await git.tryRun(["remote"])) ?? "").split("\n");
-  const remote = remotes.includes(pushedTo) ? pushedTo : "origin";
+  const remote = remotes.includes(pushedTo) ? pushedTo : MAIN_REMOTE;
   const tracking = await defaultBranchRef(git, remote);
   const branch = tracking.slice(`refs/remotes/${remote}/`.length);
   const fetched = await git.tryRun([

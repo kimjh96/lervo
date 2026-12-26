@@ -1,7 +1,8 @@
 # Hub removal: dependency list
 
-Status: `proposed`
+Status: `accepted`
 As of: 2026-12-02, checked against `main` at `e6b82403c`
+Landed: the Hub packages left `main` in `6649c2aad` on 2026-12-04. The text below describes the state before that.
 Decision: [ADR-0694](0694-retire-the-hub-and-work-on-one-mac.md), step 7
 
 This list says what to do with everything that depends on the Hub. It starts from the step 1 list Sena posted on [#921](https://github.com/kimjh96/lervo/pull/921#issuecomment-7338934477) and [corrected](https://github.com/kimjh96/lervo/pull/921#issuecomment-7339018775). Every code row was checked again. The Mac and WSL rows are Sena's reports, not checked here.
@@ -10,7 +11,7 @@ This list says what to do with everything that depends on the Hub. It starts fro
 
 - **9 packages are Hub only.** They are 214 files and 30,106 lines, counting every tracked file.
 - **7 more packages only serve commands that come from the Hub.** They are 86 files and 8,957 lines. Sena's list and the first scan did not mark them for removal.
-- **The hard part is not deleting. It is the Node.** Today a Node cannot start without a Hub.
+- **The hard part is the Node, not deleting.** Today a Node cannot start without a Hub.
 - **Nobody removes code yet.** Orin must accept this list, and Sena must report on #921 that the Hub is stopped.
 - **lervo still uses the Hub.** argo has left it and is `standalone`. Its first cycle ran, and ended with the same error as before the detach. The Hub may stop only after both are detached.
 - **Stopping the Hub waits for no release.** Sena detaches both projects by hand, with steps approved on #921.
@@ -109,7 +110,9 @@ ADR-0694 asks for one pull request. It is split into commits:
 
 Typecheck and tests run on **every** commit, because CI checks only the last one.
 
-**What the removal did instead (2026-12-04).** Commits 1 to 3 and commit 4 cannot each build alone. The Hub packages import exports that commits 1 to 3 delete from kept packages, such as the sync schemas, and kept packages import the Hub packages. So the pull request has four commits: kept code, whole packages, build, and documents. Typecheck and tests run on the last one. The kept-code commit changes about 7,900 lines, above the 3,000 limit, but a separate first pull request could not build either. U1 stays one revert of one pull request. If commits 1 to 3 pass 3,000 changed lines, they get their own pull request first, after Sena's report. Then ADR-0694 step 7 and U1 change too, because an undo reverts two pull requests.
+**What the removal did instead (2026-12-04).** Commits 1 to 3 and commit 4 cannot each build alone. The Hub packages import exports that commits 1 to 3 delete from kept packages, such as the sync schemas, and kept packages import the Hub packages. So the pull request has four commits: kept code, whole packages, build, and documents. Typecheck and tests run on the last one. The kept-code commit changes about 7,900 lines, above the 3,000 limit, but a separate first pull request could not build either. U1 stays one revert of one pull request.
+
+The limit's rule: if commits 1 to 3 pass 3,000 changed lines, they get their own pull request first, after Sena's report. Then ADR-0694 step 7 and U1 change too, because an undo reverts two pull requests.
 
 ## CI check
 

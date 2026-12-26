@@ -1,6 +1,6 @@
 # ADR-0811: Keep convergence while the resident only changes activity
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-09
 Amends: [ADR-0535](0535-project-core-health-with-actor-owned-attention.md) (the live resident check on a health read)
 Related: [repository health](../../../specifications/execution/operating-attention/repository-health.md), [ADR-0602](../../knowledge/maintenance/0602-wait-on-change-tokens-and-guard-idle-timers.md) (liveness from presence), pli_1b3d5e2f

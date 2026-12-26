@@ -48,6 +48,11 @@ async function repository() {
   return f;
 }
 
+/** What one capture asks Git for, in order; the root and the lock flag stand before the command. */
+const CAPTURE_COMMANDS = ["rev-parse", "ls-files", "status"];
+const gitCommand = (args: string) =>
+  args.split(" ").filter((word) => word !== "--no-optional-locks")[2];
+
 /** Puts a `git` with this shell body first on PATH; `real` is the Git it stands in front of. */
 async function gitInFront(body: (directory: string, real: string) => string) {
   const directory = await mkdtemp(resolve(tmpdir(), "lervo-front-git-"));
@@ -131,7 +136,29 @@ it("captures discovery's sources while a slow Git leaves the event loop free (AD
   const awaited = await captureConvergenceSourcesWithChangedPaths(f.root, "policy");
   expect(awaited.capture).toEqual(exact);
   expect(awaited.changedPaths).toContain("docs/specs/new.md");
-  expect(commands).toHaveLength(5);
+  expect(commands.map(gitCommand)).toEqual(CAPTURE_COMMANDS);
+});
+
+it("refuses a capture whose HEAD moved while it read its sources", async () => {
+  const f = await repository();
+  // Found before a slow Git stands in front of it.
+  const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+  const git = (...args: string[]) =>
+    execFileSync(real, ["-C", f.root, ...args], { encoding: "utf8" }).trim();
+  const head = git("rev-parse", "HEAD");
+  const capture = async (move: boolean) => {
+    const commands = await gitReleasedByThisProcess((args) => {
+      if (move && args.includes(" ls-files "))
+        git("commit", "--quiet", "--allow-empty", "--no-verify", "--message", "Moved");
+    });
+    const outcome = await captureConvergenceSourcesWithChangedPaths(f.root, "policy").then(
+      (captured) => captured.capture.head,
+      (error: unknown) => (error as { code: string }).code,
+    );
+    return { outcome, asked: commands.length };
+  };
+  expect(await capture(false)).toEqual({ outcome: head, asked: 3 });
+  expect(await capture(true)).toEqual({ outcome: "source_bytes_changed", asked: 3 });
 });
 
 it("checks and binds evidence while a slow Git leaves the event loop free (ADR-0976)", async () => {
@@ -141,7 +168,8 @@ it("checks and binds evidence while a slow Git leaves the event loop free (ADR-0
   const commands = await gitReleasedByThisProcess(() => undefined);
   expect(await observation.current("policy")).toEqual(exact);
   expect(await observation.evidence("policy")).toEqual(exact);
-  expect(commands).toHaveLength(10);
+  // Each check observes the repository afresh.
+  expect(commands.map(gitCommand)).toEqual([...CAPTURE_COMMANDS, ...CAPTURE_COMMANDS]);
 });
 
 it("refuses a decision check whose work was cancelled while it captured (ADR-0976)", async () => {
@@ -192,14 +220,14 @@ it("gives other work a turn at least every 64 captured sources (ADR-0894)", asyn
 it("captures again when a source changes after it was read (ADR-0894)", async () => {
   const f = await repository();
   const edited = "# Repository\n\nEdited while the capture ran.\n";
-  let heads = 0;
+  let closings = 0;
   await gitReleasedByThisProcess(async (args) => {
-    // The capture asks for HEAD before its sources and again after it has read them all.
-    if (args.endsWith(" rev-parse HEAD") && args.startsWith(`-C ${f.root}`) && ++heads === 2)
+    // The capture asks for the status after it has read all its sources.
+    if (args.startsWith(`-C ${f.root} --no-optional-locks status `) && ++closings === 1)
       await writeFile(resolve(f.root, "README.md"), edited);
   });
   const baseline = await cycleScopedConvergenceDiscovery(f.root, f.events, f.artifacts)();
-  expect(heads).toBeGreaterThanOrEqual(4);
+  expect(closings).toBeGreaterThanOrEqual(2);
   expect(baseline.sources.find((source) => source.path === "README.md")?.contentHash).toBe(
     sha256(edited),
   );
@@ -207,8 +235,12 @@ it("captures again when a source changes after it was read (ADR-0894)", async ()
 
 it("names a Git failure at every awaited question, as the blocking capture does (ADR-0894)", async () => {
   const f = await repository();
-  // HEAD, the listing, HEAD again, the changed paths, and the untracked ones.
-  for (const failing of [1, 2, 3, 4, 5]) {
+  // Edited again after it was staged, so the closing status leaves the comparison to a diff.
+  await writeFile(resolve(f.root, "README.md"), "# Staged\n");
+  execFileSync("git", ["-C", f.root, "add", "README.md"]);
+  await writeFile(resolve(f.root, "README.md"), "# Edited again\n");
+  // HEAD, the listing, the closing status, and the comparison with HEAD.
+  for (const failing of [1, 2, 3, 4]) {
     const { directory, restore } = await gitInFront(
       (counted, real) => `echo asked >> '${counted}/asked'
 [ "$(grep -c asked '${counted}/asked')" -eq ${failing} ] && exit 128

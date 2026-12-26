@@ -1,8 +1,8 @@
 # Hub removal: packages to remove whole
 
-Status: `proposed`
+Status: `accepted`
 As of: 2026-12-02, checked against `main` at `e6b82403c`
-Part of: [Hub removal](../hub-removal.md). It explains the decision, undo, and proof codes.
+Part of: [Hub removal](../hub-removal.md), which explains the decision, undo, and proof codes.
 
 "Callers" counts imports and `package.json` dependencies outside the packages being removed.
 
@@ -20,7 +20,7 @@ Part of: [Hub removal](../hub-removal.md). It explains the decision, undo, and p
 | `packages/hub-trace`                 | 8 / 901       | Trace page data                   | None                   | Remove                                                | None              | U1   | P1 P2    |
 | `packages/workspace-reservation-hub` | 6 / 456       | Reserves paths at the Hub         | `node-runtime`         | Remove                                                | Local path claims | U1   | P1 P2 P3 |
 
-The first scan listed 28,757 lines. It counted only `src` and `test`, and left out `package.json`, assets and config files. The totals above count every tracked file.
+The totals above count every tracked file. The first scan listed 28,757 lines because it counted only `src` and `test`, leaving out `package.json`, assets and config files.
 
 ## Command packages: remove whole
 

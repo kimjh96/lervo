@@ -1,7 +1,7 @@
 # Commit convention
 
 Status: `active`
-As of: 2026-11-29
+As of: 2026-12-26
 
 Lervo follows [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/). Every commit header uses:
 
@@ -34,6 +34,16 @@ BREAKING CHANGE: managed provider adapters must return an activation receipt.
 ```
 
 For changes in `@lervo/cli` or its packed private-package closure, the marker is evidence that CI reconciles with reviewed release intent. It requires a `major` `.changes/relint_*.yaml` record but does not create or modify that record. Before 1.0, reviewed `major` intent advances the minor version while retaining its breaking-change meaning. See [CLI version and release management](../distribution/cli-version-management.md).
+
+## Decision record numbers
+
+Take a decision record's number before writing the record. This prints its file name:
+
+```bash
+node scripts/quality/take-decision-number.mjs "Give each decision number to one record before a push"
+```
+
+The number is kept for that title in this clone, so no other branch gets it. A push that brings a new record under a number another record holds is refused ([ADR-0999](../decisions/operations/services/continuous-integration/0999-give-each-decision-number-to-one-record-before-a-push.md)).
 
 ## Verification
 
