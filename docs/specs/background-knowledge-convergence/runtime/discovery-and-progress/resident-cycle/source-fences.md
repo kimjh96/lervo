@@ -9,6 +9,15 @@ A source fence compares a complete capture of the repository with the snapshot a
 
 Both kinds are complete captures today, and both run synchronously: they stop the resident's event loop until Git and the file reads finish. Only discovery's own capture awaits ([ADR-0894](../../../../../decisions/knowledge/maintenance/cycle-observation/0894-wait-for-git-without-holding-the-other-repositories.md)). A context without a `sourceObservation` captures every time. After its own repository effect, a stage calls `noteChange()`, so a later current check observes the repository again.
 
+## No capture under the event store's write lock
+
+A capture takes as long as reading the repository, 44.6 seconds once on a loaded host. The event store has one writer at a time, and a waiting writer blocks its process for up to 5 seconds a try. So no capture runs inside a write transaction. The settlement and the opening of an obligation split their checks, two ports of the host contract in `packages/repository-knowledge/src/knowledge-convergence-contract.ts`:
+
+- `assertSettlement`, the exact fence, runs before the transaction, with no await in between. No work of the same process falls between the two. The store's lock never stopped another process from editing a source, so taking the fence under it proved nothing more. An edit made after the capture is not in the claim, which names the snapshot it compared, and the next discovery observes it.
+- The job lease and `assertSettlementAuthority` run inside the transaction. The lease is read there with the time at that moment, because a long capture can outlive it. The authority check reads the delegation, its asset manifest, the agent registry and at most one assignment, never the repository's sources.
+
+`packages/repository-knowledge/test/knowledge-convergence-owner.test.ts` holds the order, a lease that ends during the capture, and an authority that no longer stands. `packages/repository-knowledge-runtime/test/host-source-fence.test.ts` holds that the runtime host answers the two apart and that the authority takes no capture. `packages/repository-knowledge-runtime/test/source-capture-write-lock.test.ts` asks at every capture of a full convergence whether another connection can write.
+
 ## What an exact fence proves
 
 The snapshot hash binds HEAD, the policy hash, the path, content hash and kind of every captured source, and the changed-path set (`diff HEAD` names plus untracked sources). An exact fence therefore proves that source bytes, HEAD and the changed-path set equal the state's snapshot. It does not cover refs other than HEAD, the index, Git config, or ignore rules that match no current file.
@@ -32,7 +41,7 @@ These windows predate the exact and current split and stay out of its scope; [AD
 
 | Site                                                                                     | Kind    | Guards                                                    |
 | ---------------------------------------------------------------------------------------- | ------- | --------------------------------------------------------- |
-| Host settlement (`assertSettlement`)                                                     | Exact   | The durable claim, inside the event lock                  |
+| Host settlement (`assertSettlement`)                                                     | Exact   | The durable claim, right before its write transaction     |
 | Settled output commit (`settled-output-boundary.ts`), at the boundary and before staging | Exact   | The knowledge commit                                      |
 | Seal start, each private deletion, link and draft, the seal plan                         | Exact   | Private workspace writes, its commit and the seal plan    |
 | Seal application                                                                         | Exact   | The seal                                                  |
