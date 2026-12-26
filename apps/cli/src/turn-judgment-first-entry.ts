@@ -5,7 +5,7 @@ import { heldRuleIds } from "@lervo/repository-knowledge-runtime";
 
 import type { TurnJudgmentStopPorts } from "./turn-judgment-ports.js";
 import type { TurnIdentity, TurnJudgmentStopInput } from "./turn-judgment-stop.js";
-import { TURN_JUDGMENT_HANDLER_LIMIT_MS } from "./turn-judgment-time.js";
+import { UNRECORDED_NOTE_LOOK_BACK_MS } from "./turn-judgment-time.js";
 
 export interface FirstStopEntry {
   readonly first: TurnJudgmentEntry;
@@ -69,7 +69,7 @@ export async function firstStopEntry(
   )
     return unnamed;
   const notes = await ports
-    .readUnrecorded(input.evidenceRoot, now, TURN_JUDGMENT_HANDLER_LIMIT_MS * 60)
+    .readUnrecorded(input.evidenceRoot, now, UNRECORDED_NOTE_LOOK_BACK_MS)
     .catch(() => null);
   if (
     notes === null ||
