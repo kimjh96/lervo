@@ -13,4 +13,4 @@ mod recorder;
 mod scroll;
 
 pub use recorder::record_scrolls;
-pub use scroll::{Frame, Scroll, Wheel};
+pub use scroll::{Frame, Limits, Scroll, Wheel};

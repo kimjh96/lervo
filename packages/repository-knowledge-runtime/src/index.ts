@@ -916,4 +916,10 @@ export {
   type KnowledgeRuleEnforcementInput,
   type KnowledgeRuleEnforcementProfileInput,
 } from "./knowledge-rule-enforcement-write.js";
-export { checkoutChangedDocuments, readDefaultBranchFiles } from "./decision-merged-records.js";
+export { readDecisionLanding, type DecisionLanding } from "./decision-landing-change.js";
+export {
+  checkoutChangedDocuments,
+  checkoutRange,
+  readDefaultBranchFiles,
+  type CheckoutRange,
+} from "./decision-merged-records.js";
