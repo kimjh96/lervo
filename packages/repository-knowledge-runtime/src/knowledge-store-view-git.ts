@@ -6,6 +6,7 @@ import { copyFile, mkdtemp, rm, stat, utimes, writeFile } from "node:fs/promises
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 
+import { isLervoCheckoutLocal } from "@lervo/project";
 import { recordSynchronousGitProcess } from "@lervo/repository-knowledge";
 
 export class KnowledgeStoreViewGitError extends Error {
@@ -252,7 +253,9 @@ export async function viewWorkingTree(viewRoot: string): Promise<string> {
 
 /**
  * Paths whose bytes in the view's working tree differ from `base`, committed or not, untracked
- * files included. `.lervo/state` is ignored, so convergence's own state never appears.
+ * files included. One checkout's own files, such as convergence's state and the delegation copied
+ * into the view, are never a change, also where the repository's `.lervo/.gitignore` is older than
+ * one of them or missing.
  */
 export async function viewChangedPaths(viewRoot: string, base: string): Promise<string[]> {
   const tree = await viewWorkingTree(viewRoot);
@@ -265,6 +268,6 @@ export async function viewChangedPaths(viewRoot: string, base: string): Promise<
   )
     .toString("utf8")
     .split("\0")
-    .filter((path) => path !== "")
+    .filter((path) => path !== "" && !isLervoCheckoutLocal(path))
     .sort();
 }

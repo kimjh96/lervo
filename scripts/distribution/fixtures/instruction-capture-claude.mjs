@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 
-// Fixture Claude provider for ADR-0467 owner-turn capture, the ADR-0561 cross-check, and the
-// ADR-0710 held-capture review, and the ADR-0782 rule conflict check. It answers
-// the no-capability JSON contract from `instruction-capture-plan.json` beside this script, keyed by
-// the sha256 digest of the owner turn, so a test decides the semantic classification instead of a model and never
-// relies on words in the turn. It logs only digests and whether context arrived.
+// Fixture Claude provider for ADR-0467 owner-turn capture and the checks that follow it: the
+// cross-check (ADR-0561), the held-capture review (ADR-0710), the rule conflict check (ADR-0782),
+// and the same-words check (ADR-0979). It answers the no-capability JSON contract from
+// `instruction-capture-plan.json` beside this script, keyed by the sha256 digest of the owner turn,
+// so a test decides the semantic classification instead of a model and never relies on words in the
+// turn. It logs only digests and whether context arrived.
 
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
@@ -110,6 +111,35 @@ if (request.task === "owner_rule_conflict_check") {
     process.exit(1);
   }
   answer(plan ?? { schemaVersion: 1, sharedScope: false, relation: "unrelated", citations: [] });
+  process.exit(0);
+}
+// ADR-0979: `same-words-plan.json` maps a proposed rule's title to its answer, whose `nearest` names
+// a stored rule by its title; a rule it does not name is stated by none. `{ "quota": true }` and
+// `{ "fail": true }` make every check fail. The log keeps how many rules were compared.
+if (request.task === "owner_rule_same_words_check") {
+  const sameWordsPlanPath = resolve(directory, "same-words-plan.json");
+  appendFileSync(
+    logPath,
+    `${JSON.stringify({ task: request.task, storedRuleCount: request.storedRules.length, ruleIdSent: /rule_[0-9a-f]{24}/u.test(text) })}\n`,
+  );
+  const plan = existsSync(sameWordsPlanPath)
+    ? JSON.parse(readFileSync(sameWordsPlanPath, "utf8"))
+    : {};
+  if (plan.quota === true) {
+    console.error("You've hit your usage limit for this period.");
+    process.exit(1);
+  }
+  if (plan.fail === true) process.exit(3);
+  const planned = plan[request.proposedRule.title];
+  const stored = request.storedRules.find((rule) => rule.title === planned?.nearest);
+  const nearest = stored?.reference ?? null;
+  const missing = nearest === null ? [] : (planned.missing ?? []);
+  answer({
+    schemaVersion: 1,
+    nearest,
+    missing,
+    alreadyStated: planned?.alreadyStated ?? (nearest !== null && missing.length === 0),
+  });
   process.exit(0);
 }
 if (

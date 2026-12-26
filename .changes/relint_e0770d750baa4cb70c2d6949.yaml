@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e0770d750baa4cb70c2d6949"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Run knowledge upkeep in a project whose Lervo setup nobody committed, instead of stopping until someone commits it"

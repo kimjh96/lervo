@@ -6,6 +6,7 @@
 // that names it supersedes it; a superseded or retired rule is already out of force.
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
+  generatedRulePath,
   inspectDurableInstructionCatalog,
   knowledgeRuleProfileItemId,
   parseKnowledgeRuleProfile,
@@ -158,7 +159,7 @@ export async function storeInstructionPlanning(
     inactiveRuleIds: new Set(outOfForce.keys()),
     readTargetState: async (path) => outOfForce.get(generatedRuleIdOf(path) ?? "") ?? null,
     rules: [...replaceable].map(([ruleId, content]) => ({
-      path: `docs/instructions/generated/${ruleId}.md`,
+      path: generatedRulePath(ruleId),
       content,
       // The version its text became current in, so the catalog quotes the newest rules first.
       version: contentVersion(ledger, ruleId),

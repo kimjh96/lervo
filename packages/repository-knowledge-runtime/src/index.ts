@@ -152,6 +152,7 @@ export {
   knowledgeStoreViewLocation,
   knowledgeStoreViewOf,
 } from "./knowledge-store-view-location.js";
+export { KNOWLEDGE_STORE_VIEW_SETUP_UNCOMMITTED } from "./knowledge-store-view-sync.js";
 export { readKnowledgeStoreViewSkips } from "./knowledge-store-view-skips.js";
 export { readUnreadIntegrationAttempts } from "./unread-integration-attempts.js";
 export {
@@ -521,6 +522,11 @@ export {
 } from "./instruction-capture-rule-check.js";
 export { keepRestatedOwnerWords, restatedOwnerWords } from "./instruction-capture-rule-restated.js";
 export {
+  settleSameWordsRule,
+  type PlannedInstruction,
+  type SameWordsSettlement,
+} from "./instruction-capture-same-words.js";
+export {
   citingRuleSources,
   forgetRuleSource,
   LATER_WORDS_CONFLICT,
@@ -784,6 +790,7 @@ export {
   recordDocumentProposalOffered,
   settleAppliedDocumentProposal,
   type DocumentProposalDeclineReason,
+  type InspectedDocumentProposal,
   type TimedDocumentProposal,
 } from "./knowledge-proposal-lifecycle.js";
 export {

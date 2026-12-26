@@ -9,8 +9,8 @@ const ROWS = [
   { index: 1, key: "next" },
 ];
 
-/** Two mounted rows at the live end, before the list has settled there. */
-function twoRows(live = true) {
+/** Two mounted rows at the live end, before the list has settled there, and how they landed. */
+function twoRows(live = true, landed: "holds" | "stale" | null = null) {
   const texts = ["reply", "next"];
   const measureNow = vi.fn<(index: number) => void>();
   const made: ReturnType<typeof useMeasuredAbove>[] = [];
@@ -22,7 +22,7 @@ function twoRows(live = true) {
         (index) => ROWS[index]?.key ?? index,
         (index) => texts[index] ?? "",
         measureNow,
-        () => false,
+        () => landed,
       ),
     );
     return null;
@@ -104,6 +104,22 @@ describe("useMeasuredAbove", () => {
     above.committed(new Map(), [], 0);
     const mounted = above.rangeExtractor({ startIndex: 2, endIndex: 2, overscan: 0, count: 3 });
     expect(mounted).toEqual([0, 1, 2]);
+  });
+
+  it("takes the height a row landed with, and lets one that no longer holds wait", () => {
+    const range = { startIndex: 2, endIndex: 2, overscan: 0, count: 3 };
+    const frames: (() => void)[] = [];
+    vi.stubGlobal("requestAnimationFrame", (frame: () => void) => frames.push(frame));
+    const { above: holds } = twoRows(false, "holds");
+    holds.committed(new Map(), [], 2);
+    expect(holds.rangeExtractor(range)).toEqual([2]);
+    expect(frames).toHaveLength(0);
+
+    const { above: stale } = twoRows(false, "stale");
+    stale.committed(new Map(), [], 2);
+    expect(stale.rangeExtractor(range)).toEqual([2]);
+    for (const frame of frames) frame();
+    expect(stale.rangeExtractor(range)).toEqual([0, 1, 2]);
   });
 
   it("leaves a mounted row that was never measured to the browser", () => {

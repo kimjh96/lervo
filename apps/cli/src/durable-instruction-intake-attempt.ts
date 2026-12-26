@@ -9,11 +9,12 @@ import {
   sha256,
   wholeReplacedRuleTexts,
   type CitedSectionText,
+  type GroundedDurableInstruction,
 } from "@lervo/repository-knowledge";
 import {
   proposedOwnerRule,
   type ProposedOwnerRule,
-  type readStoreInstructionPlanning,
+  readStoreInstructionPlanning,
   ruleOutOfForce,
   storePlanReaders,
 } from "@lervo/repository-knowledge-runtime";
@@ -137,18 +138,20 @@ export async function groundPlanAndCheck(
       }),
     };
   if (grounding.failed) return await background(instruction.reasonIds);
-  let plan: Awaited<ReturnType<typeof createDurableInstructionPlan>>;
-  try {
-    plan = await createDurableInstructionPlan({
+  const planned = (next: GroundedDurableInstruction, rules: IntakeAttemptContext["store"]) =>
+    createDurableInstructionPlan({
       repositoryRoot: input.repositoryRoot,
       projectId: ctx.projectId,
       requestDigest: sha256(input.request),
       resolverResultDigest: grounding.resolverResultDigest,
-      instruction,
+      instruction: next,
       ...(corrects === undefined ? {} : { restates: corrects.path }),
       // A restated inactive rule plans as ready, so it is stored and reactivated, not current.
-      ...storePlanReaders(store),
+      ...storePlanReaders(rules),
     });
+  let plan: Awaited<ReturnType<typeof createDurableInstructionPlan>>;
+  try {
+    plan = await planned(instruction, store);
   } catch (error) {
     // Unusable rule text is retried in the background instead of dropping the owner's rule.
     if (!(error instanceof TypeError)) throw error;
@@ -188,7 +191,17 @@ export async function groundPlanAndCheck(
     citedSections: cited,
     services: input.services,
   });
-  if (!("reasonId" in fidelity)) return { instruction, plan, proposed, fidelity, laterRules };
+  if (!("reasonId" in fidelity))
+    return {
+      instruction,
+      plan,
+      proposed,
+      fidelity,
+      laterRules,
+      /** Plans the checked rule again, against the rules as they are now. */
+      replan: async (next: GroundedDurableInstruction) =>
+        planned(next, await readStoreInstructionPlanning(input.repositoryRoot)),
+    };
   const reasonIds = [...plan.reasonIds, fidelity.reasonId, ...(fidelity.checkReasonIds ?? [])];
   const again = restateAgain(quoted && refused === null, fidelity, {
     text: ruleText(instruction),
