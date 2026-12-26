@@ -147,3 +147,44 @@ it.each([{ liveWork: false }, { liveWork: true }])(
     expect(Math.max(...callsPerTurn)).toBe(CONVERGENCE_CALLS_PER_TURN);
   },
 );
+
+/** The lifecycle plans the newest stage record of the repository keeps parked. */
+async function parkedPlans(f: Fixture): Promise<{ path: string; reason: string }[]> {
+  const latest = f.events
+    .list({ limit: 1_000, types: ["repository.knowledge.stage.recorded"] })
+    .filter((event) => event.payload.state === "current")
+    .at(-1);
+  const hash = String(latest?.payload.resultArtifactHash).slice("sha256:".length);
+  const input = JSON.parse(
+    new TextDecoder().decode(await f.artifacts.get(`lervo-cas://sha256/${hash}`)),
+  ) as { stageData: { parkedSources?: { stage: string; path: string; reason: string }[] } };
+  return (input.stageData.parkedSources ?? [])
+    .filter((item) => item.stage === "lifecycle")
+    .map(({ path, reason }) => ({ path, reason }));
+}
+
+// From 2026-12-25 to 2026-12-26, 29 of 33 assessment turns of one repository only parked the same
+// kind of plan again: its hash changes with every commit, and the turn then gave way (pli_072e4daa).
+it(
+  "normalizes a document although a plan that rewrites the owner's README is new in every turn (ADR-1015)",
+  { timeout: 180_000 },
+  async () => {
+    const f = await repositoryWithBacklog();
+    const readme = "# Repository\n\nSee [the design](ARCHITECTURE.md).\n";
+    await writeFile(resolve(f.root, "ARCHITECTURE.md"), "# Architecture\n\nRuntime design.\n");
+    await commitPath(f.root, "ARCHITECTURE.md", "add the design");
+    await writeFile(resolve(f.root, "README.md"), readme);
+    await commitPath(f.root, "README.md", "name the design");
+
+    const callsPerTurn = await turnsUntilApplied(f, 6, {
+      convergenceCalls: CONVERGENCE_CALLS_PER_TURN,
+    });
+
+    expect(currentStages(f, "normalization_apply")).toBe(1);
+    expect(Math.max(...callsPerTurn)).toBe(CONVERGENCE_CALLS_PER_TURN);
+    expect(await parkedPlans(f)).toEqual([
+      { path: "repository_layout", reason: "user_owned_content" },
+    ]);
+    expect(await readFile(resolve(f.root, "README.md"), "utf8")).toBe(readme);
+  },
+);

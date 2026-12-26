@@ -9,7 +9,7 @@ import { lifecycleCrossCheck, lifecycleEffectNotice } from "./lifecycle-effect-n
 import { observeDocumentDeferrals } from "./document-deferral-health.js";
 import {
   applyLifecycleEffect,
-  parkUserOwnedLifecyclePlan,
+  parkedWithUserOwnedPlan,
   waitForLifecycleEffect,
 } from "./lifecycle-effect-hold.js";
 import { inspectDocumentRouteResolutionContext } from "./document-route-resolution-context.js";
@@ -52,12 +52,23 @@ import type { ConvergenceRuntimeContext } from "./stage-context.js";
 import { convergenceSourceObservation } from "./source-observation.js";
 import { newAssessmentPass } from "./assessment-scope.js";
 
+type LifecyclePrefixPlan =
+  | Awaited<ReturnType<typeof createKnowledgeInstructionBootstrapPlan>>
+  | Awaited<ReturnType<typeof createRepositoryLayoutMigrationPlan>>;
+
+/**
+ * What the prefix leaves for the assessment stage: the stage record that ends it, or the input the
+ * same stage goes on to assess, with a plan it parked on the way (ADR-1015).
+ */
+type LifecyclePrefixOutcome =
+  { recorded: KnowledgeConvergenceStageResult } | { assess: KnowledgeConvergenceInput };
+
 /** Bootstrap and layout precede any semantic or normalization stage. One exact plan per continuation. */
 export async function prepareConvergenceLifecycle(
   context: ConvergenceRuntimeContext,
   state: KnowledgeConvergenceInput,
   assertLease: () => void,
-): Promise<KnowledgeConvergenceStageResult | null> {
+): Promise<LifecyclePrefixOutcome> {
   const root = context.storage.paths.repositoryRoot;
   const bootstrap = await createKnowledgeInstructionBootstrapPlan({ repositoryRoot: root });
   const documentRouteContext = await inspectDocumentRouteResolutionContext({
@@ -89,15 +100,21 @@ export async function prepareConvergenceLifecycle(
   await observeDocumentDeferrals({ repositoryRoot: root, layout });
   const plan =
     bootstrap.status !== "not_applicable" ? bootstrap : layout.status !== "current" ? layout : null;
-  if (plan === null) return null;
+  if (plan === null) return { assess: state };
   if (plan.status === "blocked")
-    return waitingConvergenceStage({
-      artifacts: context.storage.artifacts,
-      state,
-      kind: "attention_required",
-      reason: "knowledge_lifecycle_blocked",
-      dependency: { kind: "lifecycle_plan", snapshotHash: state.snapshotHash, planId: plan.planId },
-    });
+    return {
+      recorded: await waitingConvergenceStage({
+        artifacts: context.storage.artifacts,
+        state,
+        kind: "attention_required",
+        reason: "knowledge_lifecycle_blocked",
+        dependency: {
+          kind: "lifecycle_plan",
+          snapshotHash: state.snapshotHash,
+          planId: plan.planId,
+        },
+      }),
+    };
   const paths = lifecycleChangedPaths(plan);
   // ADR-0561: a reviewed plan, whose exact path set is reviewed, may move whole documents and write
   // Lervo's outputs outside the delegation's roots; others and user-owned bytes stay inside.
@@ -112,18 +129,42 @@ export async function prepareConvergenceLifecycle(
   );
   const planHash = sha256(canonicalJson(plan));
   // ADR-0485: a parked exact plan never holds assessment; canonical work continues past it.
-  if (lifecyclePlanParked(parked, kind, planHash)) return null;
+  if (lifecyclePlanParked(parked, kind, planHash)) return { assess: state };
   const userOwned = reviewed ? userContentOutsideRoots(plan, governedRoots) : [];
+  // ADR-1015: parking calls no provider and writes no file, so it does not end the stage. A plan is
+  // new after every commit, and a stage that only parked it would never leave a turn to assess in.
   if (userOwned.length > 0)
-    return parkUserOwnedLifecyclePlan({
-      context,
-      state,
-      stage: "assessment",
-      kind,
-      planId: plan.planId,
-      planHash,
-      userOwned,
-    });
+    return {
+      assess: {
+        ...state,
+        stageData: {
+          ...state.stageData,
+          parkedSources: parkedWithUserOwnedPlan(state, {
+            kind,
+            planId: plan.planId,
+            planHash,
+            userOwned,
+          }),
+        },
+      },
+    };
+  return {
+    recorded: await applyLifecyclePrefixPlan({ context, state, assertLease, plan, kind, paths }),
+  };
+}
+
+/** Has a plan reviewed when it needs that, applies it, and records the stage it ends. */
+async function applyLifecyclePrefixPlan(input: {
+  context: ConvergenceRuntimeContext;
+  state: KnowledgeConvergenceInput;
+  assertLease: () => void;
+  plan: LifecyclePrefixPlan;
+  kind: LifecyclePlanKind;
+  paths: string[];
+}): Promise<KnowledgeConvergenceStageResult> {
+  const { context, state, assertLease, plan, kind, paths } = input;
+  const root = context.storage.paths.repositoryRoot;
+  const reviewed = plan.status === "review_required";
   let approval: Awaited<ReturnType<typeof reviewLifecyclePlan>> | null = null;
   try {
     approval = reviewed
