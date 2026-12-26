@@ -121,15 +121,18 @@ it("records its check without reading the ledger from its first event again", as
   const folds = join(await knowledgeStoreDirectoryOf(root), "ledger");
   const before = await readdir(folds);
   expect(await commitGate(entry, root)).toBe("");
-  // The gate is a bundle of its own, so it keeps a fold of its own (ADR-0969).
+  // This test folds from its modules' own files, so the bundle keeps a fold of its own (ADR-0969).
   expect(await readdir(folds)).toHaveLength(before.length + 1);
 
   await breakFirstLedgerEvent(root);
   const next = await commitGate(entry, root);
+  // Another install of the same fold rules folds on from the first one's fold (ADR-1017).
+  const nextInstall = await commitGate(await builtCli(() => true), root);
   await rm(folds, { recursive: true });
   const fromStart = await commitGate(entry, root);
-  expect({ next, fromStart }).toEqual({
+  expect({ next, nextInstall, fromStart }).toEqual({
     next: "",
+    nextInstall: "",
     fromStart: expect.stringContaining("knowledge_gate_check_failed"),
   });
 }, 60_000);
