@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f0ba0d0143c9346e7a12ceb0"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Name the `lervo knowledge duties` command in a conversation's steps."
