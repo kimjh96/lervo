@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { knowledgeStoreDirectoryOf } from "@lervo/project-storage";
-import { REPOSITORY_RULE_PART_HANDLERS } from "@lervo/repository-knowledge";
+import { REPOSITORY_RULE_PART_HANDLERS, writtenFilesLine } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { readTerminalKnowledgeSession } from "../src/terminal-knowledge-session.js";
@@ -118,6 +118,21 @@ describe("the rules for written files at the start that emptied the context (ADR
     await writeFile(resolve(root, "apps/a.ts"), "export const a = 1;\n");
     await compact(root);
     expect((await startParts(root))[1]).toContain(held(pathRule));
+  });
+
+  it("say that a look for other files failed, beside a file the session knows it wrote", async () => {
+    const root = await wrote();
+    await afterFixtureCommit();
+    await tool(root, "Bash", { command: "node scripts/generate.mjs" });
+    expect((await session(root)).unprovenWrites).toBeDefined();
+    await compact(root);
+    const seen = (await startParts(root))[1];
+    expect(seen).toContain(writtenFilesLine(["apps/a.ts"], false));
+    // Git cannot list what changed over an index it cannot read.
+    await writeFile(join(root, ".git/index"), "not an index");
+    const unseen = (await startParts(root))[1];
+    expect(unseen).toContain(held(pathRule));
+    expect(unseen).toContain(writtenFilesLine(["apps/a.ts"], true));
   });
 
   it("do not come when the turn wrote nothing, or nothing a rule covers", async () => {
