@@ -82,6 +82,12 @@ describe("a record's lock (ADR-1001)", () => {
     expect(readdirSync(locks)).toEqual([]);
   });
 
+  it("keeps an earlier version out, which creates a file of its own at the same path", async () => {
+    const release = await acquireRecordLock(path);
+    await expect(writeFile(path, "", { flag: "wx" })).rejects.toMatchObject({ code: "EEXIST" });
+    await release();
+  });
+
   it("is taken over once its holder has ended, however new it is", async () => {
     await link({ processId: endedId, createdAt: ago(0).toISOString() });
     await taken();
