@@ -156,8 +156,11 @@ interface Offer {
   touched: boolean;
 }
 
+/** What the checkout holds that a proposal is merged with. */
+const OFFERED_OVER = { staged: "what you staged", uncommitted: "the uncommitted file" } as const;
+
 function offerLine({ proposal, merge }: Offer): string {
-  const over = proposal.uncommitted ? "the uncommitted file" : "what you staged";
+  const over = proposal.uncommitted ? OFFERED_OVER.uncommitted : OFFERED_OVER.staged;
   const how =
     merge.status === "clean"
       ? `applies cleanly over ${over}: \`lervo knowledge proposal apply ${proposal.proposalId}\` writes it into the working tree`

@@ -121,7 +121,10 @@ async function commitWithSetup(checkoutRoot: string, head: string): Promise<stri
   const originHoldsSetup = await originHoldsKnowledgeSetup(checkoutRoot);
   const setup = originHoldsSetup ? null : await uncommittedKnowledgeSetup(checkoutRoot, head);
   if (setup === null) throw new KnowledgeStoreViewSetupUncommitted(head, originHoldsSetup);
-  parseRepositoryKnowledgePolicy(new TextDecoder().decode(setup.get(KNOWLEDGE_POLICY_PATH)));
+  parseRepositoryKnowledgePolicy(
+    new TextDecoder().decode(setup.get(KNOWLEDGE_POLICY_PATH)),
+    KNOWLEDGE_POLICY_PATH,
+  );
   return writeBaseCommit(checkoutRoot, head, await setupBoundToCommit(checkoutRoot, head, setup));
 }
 

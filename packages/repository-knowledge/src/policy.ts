@@ -191,7 +191,7 @@ export function validateRepositoryKnowledgePolicy(value: unknown): RepositoryKno
 /** The policy that `text` holds. `source` names it in a failure. */
 export function parseRepositoryKnowledgePolicy(
   text: string,
-  source = ".lervo/knowledge/policy.yaml",
+  source: string,
 ): RepositoryKnowledgePolicy {
   let value: unknown;
   try {
