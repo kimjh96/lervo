@@ -24,7 +24,10 @@ import { recordKnowledgeDelivery } from "../src/knowledge-store-delivery.js";
 
 // ADR-0951 and ADR-0973: how fast a pass of the check against canon asks, and which entries first.
 
-vi.mock("../src/instruction-capture-assessment.js", () => ({ runGovernedCaptureCall: vi.fn() }));
+vi.mock("../src/instruction-capture-assessment.js", async (original) => ({
+  ...(await original<typeof import("../src/instruction-capture-assessment.js")>()),
+  runGovernedCaptureCall: vi.fn(),
+}));
 const governed = vi.mocked(runGovernedCaptureCall);
 
 const roots: string[] = [];
@@ -242,6 +245,22 @@ describe("the pace of the check against canon (ADR-0973, ADR-0991)", () => {
     expect(await slow.run()).toMatchObject({ failed: 1 });
     expect(slow.waits[0]).toBe(45_000);
   });
+
+  it.each(["answered", "failed"] as const)(
+    "rests no longer than a call may run when the Mac slept during a call that %s",
+    async (end) => {
+      const storage = await project();
+      await lessons(storage, ["a", "b"]);
+      const pass = paced(storage, 8 * 60 * 60 * 1_000);
+      const answer = governed.getMockImplementation()!;
+      governed.mockImplementationOnce(async (input) => {
+        const verdict = await answer(input);
+        return end === "failed" ? { status: "failed" } : verdict;
+      });
+      expect(await pass.run()).toMatchObject({ calls: 1, ended: "time_spent" });
+      expect(pass.waits).toEqual([120_000]);
+    },
+  );
 
   it("ends a pass after five minutes, and the next goes on where it stopped", async () => {
     const storage = await project();

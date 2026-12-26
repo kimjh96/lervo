@@ -23,7 +23,7 @@ ADR-0973 chose 30 seconds from a replay that took a call to last 12 seconds. The
 
 ## Decision
 
-1. **The pace follows the answers.** After an answer the check rests as long as the answer took, and at least four seconds. No time between calls is fixed. When the Mac or the provider is slow, answers take longer and the check asks less often by itself.
+1. **The pace follows the answers.** After an answer the check rests as long as the answer took, and at least four seconds. No time between calls is fixed. When the Mac or the provider is slow, answers take longer and the check asks less often by itself. The rest is never longer than a call may run, 120 seconds: a longer time on the clock means that the Mac slept during the call, and the check goes on after waking.
 2. **A refused call is tried again after three seconds.** The least rest is longer than that, so while the check of one repository rests, the check of another that waits for the host's one gap asks at least once. Two repositories with entries due take turns.
 3. **A call that gave no answer to read is followed by at least 30 seconds**, the pace of before, so a provider that fails at once does not mark entry after entry as failed.
 
@@ -41,6 +41,7 @@ This is arithmetic from the sample, not a result. Other background calls held th
 - **More work on the owner's Mac.** The provider process of a call used under one second of processor time and at most 276 MB in three trial calls. Still one runs at a time. It ran for a quarter of the sampled time and may now run for up to about 70%.
 - **More refused calls.** A refused call reads the delegation, the model selection, and the admission table, and starts no provider. In the worst case, a pass that never finds a gap, there are 100 in a pass instead of 30.
 - **More usage events**, one for each call.
+- **Two background provider processes run at once more often.** No cycle's or turn's call waits for a check call, because the check has its own row in the admission table and other callers leave it out. A cycle's call that starts while a check call runs therefore runs beside it. In a simulated hour with the real admission rule, a review found this for 4% of the cycles' calls, against 1 to 2% before.
 - **A changed rule still asks about every settled entry, one call each.** Once all of about 3,900 entries in lervo are settled, one changed rule costs about 3,900 calls, about half a day at this pace.
 
 ## Alternatives
@@ -53,5 +54,5 @@ This is arithmetic from the sample, not a result. Other background calls held th
 
 ## Verification
 
-- `packages/repository-knowledge-runtime/test/agent-memory-canon-pace.test.ts`: the rest after a slow, a quick, and an unreadable answer, a refused call, the end of a pass, and two repositories that share one gap with answers of 1, 4.2, and 20 seconds.
+- `packages/repository-knowledge-runtime/test/agent-memory-canon-pace.test.ts`: the rest after a slow, a quick, and an unreadable answer, after a call during which the Mac slept, a refused call, the end of a pass, and two repositories that share one gap with answers of 1, 4.2, and 20 seconds.
 - On the installed build, one day in lervo and axli apart, against the table above: calls, refused calls, entries settled and due, tokens, and the share of delivered texts whose entry was checked against every rule. Before, that share was 17% in lervo and 15% in axli for deliveries of 2026-12-26 from 00:00Z to 03:00Z. Until then the effect is unknown.
