@@ -27,7 +27,10 @@ import {
 } from "./repository-layout-registry-holds.js";
 import { classifyRepositoryLayoutCandidates } from "./repository-layout-candidates.js";
 import { holdRepositoryLayoutMovesOverCapacity } from "./repository-layout-capacity.js";
-import { inspectRepositoryLayoutDestinations } from "./repository-layout-destinations.js";
+import {
+  inspectRepositoryLayoutDestinations,
+  repositoryPathExists,
+} from "./repository-layout-destinations.js";
 import { planRepositoryLayoutDocumentMoves } from "./repository-layout-document-moves.js";
 import {
   planInstructionBridgeRecordOperations,
@@ -227,6 +230,7 @@ export async function createRepositoryLayoutMigrationPlan(input: {
     executableCandidates,
     referenceChanges: rewrites.referenceChanges,
     rulesInStore: policy.knowledge?.authority === "store",
+    entrypointPresent: await repositoryPathExists(resolve(root, "AGENTS.md")),
   });
   const registryDigest = (await conceptRegistryDigest(root, storedConcepts)).digest;
   const { virtualScan, moves, lineageOperations, moveOperations } =

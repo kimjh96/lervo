@@ -56,7 +56,8 @@ function routedInstructionSurfaces(
 /**
  * Refreshes the canonical AGENTS.md instruction route block. A file that already carries the block
  * and no other change gets a managed-block operation; otherwise the refresh joins its user-file
- * reference change, so the returned map replaces the input map.
+ * reference change, so the returned map replaces the input map. An absent AGENTS.md has no block to
+ * refresh: the structural migration creates the file with its routes (ADR-0872).
  */
 export function planRepositoryInstructionRouteRefresh(input: {
   scan: RepositoryKnowledgeScan;
@@ -65,6 +66,8 @@ export function planRepositoryInstructionRouteRefresh(input: {
   referenceChanges: ReadonlyMap<string, RepositoryLayoutReferenceChange>;
   /** The policy hands the repository's knowledge to the Lervo store. */
   rulesInStore: boolean;
+  /** Something stands at the AGENTS.md path, also when the scan leaves it out. */
+  entrypointPresent: boolean;
 }): {
   referenceChanges: Map<string, RepositoryLayoutReferenceChange>;
   managedAgentRouteOperation: KnowledgeFileOperation | null;
@@ -83,12 +86,13 @@ export function planRepositoryInstructionRouteRefresh(input: {
   // A generated AGENTS.md is outside the scan; the structural compiler regenerates its routes.
   if (
     agents === undefined &&
+    input.entrypointPresent &&
     !generatedPaths.has("AGENTS.md") &&
     (routed.instructions.length > 0 || routed.skills.length > 0)
   ) {
     throw new RepositoryKnowledgeError(
       "knowledge_reconciliation_conflict",
-      "Provider instruction normalization requires a canonical AGENTS.md source.",
+      "AGENTS.md is present but is not an included instruction source, so its routes cannot be refreshed.",
     );
   }
   if (agents === undefined) return { referenceChanges, managedAgentRouteOperation };
