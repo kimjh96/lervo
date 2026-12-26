@@ -37,7 +37,7 @@ import {
   inspectConfiguredDocumentNormalization,
   inspectRepositoryKnowledgeCurrency,
   type KnowledgeLintResult,
-  KnowledgeStageLintError,
+  knowledgeStageRejected,
   lintRepositoryKnowledge,
   requireCompleteRepositoryKnowledgeCoverage,
   type KnowledgeConvergenceInput,
@@ -379,8 +379,8 @@ async function cleanLifecycleLint(
   const validation = await lintRepositoryKnowledge(root, options);
   requireCompleteRepositoryKnowledgeCoverage(validation);
   if (!validation.valid)
-    throw new KnowledgeStageLintError(
-      "Deterministic lint failed after the lifecycle plan. Its bytes were rolled back.",
+    throw knowledgeStageRejected(
+      "the lifecycle plan",
       validation.issues.filter((issue) => issue.severity === "error"),
     );
   return validation;
