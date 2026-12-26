@@ -19,6 +19,7 @@ import {
   type InstructionCaptureContext,
 } from "./instruction-capture-assessment.js";
 import {
+  KNOWLEDGE_RULE_SCOPE_HELD_LIMIT,
   readKnowledgeRuleScopeState,
   writeKnowledgeRuleScopeChanges,
   type KnowledgeRuleScopeState,
@@ -102,6 +103,8 @@ interface DueRule {
   rule: KnowledgeRuleProfile;
   /** `held`: a proposal from an earlier call waits for its check, which this cycle runs first. */
   why: NonNullable<ReturnType<typeof knowledgeRuleScopeDue>> | "held";
+  /** The search a held proposal's check needs failed in an earlier cycle (ADR-1010). */
+  searchFailed: boolean;
   /**
    * The owner's statement of this text was applied without a scope and no derivation has decided
    * it, so its calls are made outside the foreground share while it has placement calls left
@@ -164,8 +167,9 @@ const ORDER = {
  * No rule goes first by what it says: derivation judges meaning, so it cannot know which rule is
  * about language before it judges it.
  * A retry runs only when its attempt record allows: a passing failure or a scope whose proposal
- * named nothing to search for after 7 days, a judgment after 7 days and only once its inputs changed. The record keeps a retry whose result changed
- * nothing from repeating.
+ * named nothing to search for after 7 days, a judgment after 7 days and only once its inputs
+ * changed. The record keeps a retry whose result changed nothing from repeating.
+ * A held proposal whose search failed goes last, so it never keeps another rule from its turn.
  */
 async function dueRules(
   store: KnowledgeStoreStorage,
@@ -202,7 +206,7 @@ async function dueRules(
         map: repository.map,
       });
       if (why !== null && held.contentHash === rule.contentHash && held.inputsDigest === current) {
-        due.push({ rule, why: "held", placement });
+        due.push({ rule, why: "held", placement, searchFailed: held.searchFailed === true });
         continue;
       }
       delete state.held[rule.ruleId];
@@ -220,12 +224,14 @@ async function dueRules(
       })
     )
       continue;
-    due.push({ rule, why, placement });
+    due.push({ rule, why, placement, searchFailed: false });
   }
   // A text being placed goes first because the owner just stated it, not because of what it says.
   due.sort(
     (left, right) =>
-      Number(right.placement) - Number(left.placement) || ORDER[left.why] - ORDER[right.why],
+      Number(left.searchFailed) - Number(right.searchFailed) ||
+      Number(right.placement) - Number(left.placement) ||
+      ORDER[left.why] - ORDER[right.why],
   );
   return { due, dropped };
 }
@@ -285,7 +291,12 @@ export async function runKnowledgeRuleScopeCycle(
     const writes = new Map<string, KnowledgeRuleScopeWrite>();
     let searchFailure: Error | undefined;
     try {
-      for (const { rule, why, placement } of due.slice(0, RULES_PER_CYCLE)) {
+      let tried = 0;
+      for (const { rule, why, placement } of due) {
+        if (tried === RULES_PER_CYCLE) break;
+        const heldNow = Object.keys(state.held).length;
+        if (why !== "held" && heldNow >= KNOWLEDGE_RULE_SCOPE_HELD_LIMIT) continue;
+        tried += 1;
         const ask = (options.ask ?? ((each, head) => governedAsk(context, each, head)))(
           rule,
           repository.head,
@@ -303,10 +314,13 @@ export async function runKnowledgeRuleScopeCycle(
             contentHash: rule.contentHash,
             inputsDigest: step.inputsDigest,
             ...step.proposal,
+            ...(step.searchFailure === undefined ? {} : { searchFailed: true as const }),
             at: now.toISOString(),
           };
-          searchFailure = step.searchFailure;
-          break;
+          if (step.searchFailure === undefined) break;
+          // The failure is this rule's; it is reported once the other rules had their turn.
+          searchFailure ??= step.searchFailure;
+          continue;
         }
         delete state.held[rule.ruleId];
         writes.set(rule.ruleId, knowledgeRuleScopeWrite(rule, step.outcome, now));

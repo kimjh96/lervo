@@ -13,6 +13,7 @@ import {
   ownerStatedKnowledgeRuleProfile,
   sha256,
   type KnowledgeRuleProfile,
+  type KnowledgeRuleScopeReach,
   type StoredKnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
 
@@ -107,7 +108,7 @@ export type KnowledgeRuleScopePlacement =
 export interface KnowledgeRuleScopePlacementReport {
   status: KnowledgeRuleScopePlacement["status"];
   outcome?: "derived" | "unsure";
-  reach?: "every_reply" | "narrower";
+  reach?: KnowledgeRuleScopeReach;
   reasonIds?: string[];
 }
 

@@ -848,8 +848,49 @@ describe("deriving owner rule scope in the store (rule lifecycle, Deriving scope
     );
     // No check ran on a search that did not finish, and nothing was decided.
     expect(calls).toEqual(["aaa:derive"]);
-    await cycle(root, probing(calls, []));
-    expect(calls).toEqual(["aaa:derive", "aaa:check"]);
+    // The rule that was not asked yet goes first; the held one then needs only its check.
+    await cycle(root, provider(calls));
+    expect(calls).toEqual(["aaa:derive", "bbb:derive", "bbb:check", "aaa:check"]);
+  });
+
+  it("decides the other rules while one rule's search keeps failing, and asks for its proposal once (ADR-1010)", async () => {
+    const root = await stored();
+    const calls: string[] = [];
+    const failing: KnowledgeRuleScopeRepository = {
+      ...map,
+      findTexts: async () => {
+        throw new Error("git stopped");
+      },
+    };
+    const failure = "Lervo could not search the repository for a rule's scope.";
+    await expect(cycle(root, provider(calls), { repository: failing })).rejects.toThrow(failure);
+    expect(calls).toEqual(["aaa:derive", "bbb:derive", "bbb:check"]);
+    const placed = await store(root, (storage) =>
+      readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), koreanId),
+    );
+    expect(placed.scopeDerivation?.outcome).toBe("derived");
+    await expect(cycle(root, provider(calls), { repository: failing })).rejects.toThrow(failure);
+    expect(calls).toHaveLength(3);
+  });
+
+  it("stops asking for proposals once every held one waits for a search that fails (ADR-1010)", async () => {
+    const root = await storeCommandRepository(roots, craft);
+    const ids = ["a", "c", "d", "e", "f", "0"].map((digit) => `rule_${digit.repeat(24)}`);
+    await migrateRulesToStore(root, new Map(ids.map((id) => [id, craft])), stateDirectory);
+    const calls: string[] = [];
+    const failing: KnowledgeRuleScopeRepository = {
+      ...map,
+      findTexts: async () => {
+        throw new Error("git stopped");
+      },
+    };
+    for (let turn = 0; turn < 4; turn += 1)
+      await expect(cycle(root, provider(calls), { repository: failing })).rejects.toThrow();
+    expect(calls).toHaveLength(4);
+    // Once the search works, the held ones run only their check and then the rest are asked.
+    for (let turn = 0; turn < 3; turn += 1) await cycle(root, provider(calls));
+    expect(calls.filter((call) => call.endsWith(":derive"))).toHaveLength(ids.length);
+    expect(calls.filter((call) => call.endsWith(":check"))).toHaveLength(ids.length);
   });
 
   it("records who proposed a held scope and who checked it later, and unknown where a call did not say", async () => {

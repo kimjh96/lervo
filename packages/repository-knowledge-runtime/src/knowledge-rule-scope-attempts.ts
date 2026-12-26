@@ -39,6 +39,8 @@ export interface KnowledgeRuleScopeHeldProposal {
   value: unknown;
   /** Who made it; absent in one held by a version that did not record it. */
   source?: KnowledgeRuleScopeAnswerSource;
+  /** The search its check needs failed, so other rules go before it (ADR-1010). */
+  searchFailed?: true;
   at: string;
 }
 
@@ -59,8 +61,11 @@ export interface KnowledgeRuleScopeState {
   placements: Record<string, KnowledgeRuleScopePlacementCalls>;
 }
 
-/** Proposals held at once; one call per cycle leaves one waiting, so this bound is never reached. */
-const MAXIMUM_HELD = 4;
+/**
+ * Proposals held at once. Only searches that keep failing fill it, and no further proposal is asked
+ * for then, because one dropped here would be paid for again.
+ */
+export const KNOWLEDGE_RULE_SCOPE_HELD_LIMIT = 4;
 
 const identified = (value: Partial<KnowledgeRuleScopeAttempt> | undefined) =>
   HASH.test(value?.contentHash ?? "") &&
@@ -127,7 +132,7 @@ async function writeKnowledgeRuleScopeState(
       held: Object.fromEntries(
         current(state.held)
           .sort(([, left], [, right]) => (left.at < right.at ? 1 : -1))
-          .slice(0, MAXIMUM_HELD),
+          .slice(0, KNOWLEDGE_RULE_SCOPE_HELD_LIMIT),
       ),
       placements: Object.fromEntries(current(state.placements)),
     },

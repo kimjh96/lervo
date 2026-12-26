@@ -186,7 +186,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/knowledge-rule-scope-contract.ts",
-      "contentHash": "sha256:78aa5316b3ec746d4eb8717c56672573f537d0b17574d84c03b13e333dd0241e",
+      "contentHash": "sha256:1064cb438244e1ef5fa729432e1c9a6f0209e9d7ea9a91e56b96f97131071a18",
       "responsibility": "Wire contract of owner-rule scope derivation: what its two sessions are asked and how their answers are read",
       "rationale": "The instructions, the response schemas, the requests, and the parsers state one contract and change together when a field is added. The probes and their occurrences, the decision, when a derivation is due, the search, and the provider calls live in separate modules.",
       "disposition": "cohesive"

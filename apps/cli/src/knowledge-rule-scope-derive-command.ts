@@ -6,6 +6,7 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
+import { KNOWLEDGE_RULE_UNSURE_RETRY_DAYS } from "@lervo/repository-knowledge";
 import {
   deriveKnowledgeRuleScopeNow,
   knowledgeRuleScopePlacementReport,
@@ -40,7 +41,7 @@ function describe(
     case "kept":
       return placement.due === null
         ? `Owner rule ${ruleId} already has a current scope decision. Nothing changed.\n`
-        : `Owner rule ${ruleId} was derived before (${placement.due}); it is derived again only 7 days after its last attempt, and a judgment only once its inputs change. Nothing changed.\n`;
+        : `Owner rule ${ruleId} was derived before (${placement.due}); it is derived again only ${KNOWLEDGE_RULE_UNSURE_RETRY_DAYS} days after its last attempt, and a judgment only once its inputs change. Nothing changed.\n`;
     case "not_placed":
       if (placement.reason === "scope_taken_back") return SCOPE_TAKEN_BACK.duringDerivation(ruleId);
       return placement.reason === "rule_changed"

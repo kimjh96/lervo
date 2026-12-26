@@ -12,8 +12,10 @@ export interface KnowledgeRuleScopeAnswerSource {
   cliVersion: string | null;
 }
 
+const STAGES = ["derive", "check"] as const;
+
 export interface KnowledgeRuleScopeAnsweredBy extends KnowledgeRuleScopeAnswerSource {
-  stage: "derive" | "check";
+  stage: (typeof STAGES)[number];
 }
 
 /**
@@ -27,6 +29,13 @@ export const KNOWLEDGE_RULE_SCOPE_SCHEMES = {
   probeScheme: 2,
 } as const;
 
+/** The reaches a decision chooses between (ADR-0729). */
+export const KNOWLEDGE_RULE_SCOPE_REACHES = ["every_reply", "narrower"] as const;
+export type KnowledgeRuleScopeReach = (typeof KNOWLEDGE_RULE_SCOPE_REACHES)[number];
+
+const OUTCOMES = ["derived", "unsure", "withdrawn"] as const;
+const DECIDERS = ["owner", "lervo"] as const;
+
 /**
  * The record of one scope derivation, kept in the profile version it wrote, so the version is its
  * evidence. `derived`: the scope and documents the profile holds were derived and cross-checked.
@@ -37,7 +46,7 @@ export const KNOWLEDGE_RULE_SCOPE_SCHEMES = {
 export interface KnowledgeRuleScopeDerivation {
   /** The content hash of the rule text it was derived on. */
   basedOn: string;
-  outcome: "derived" | "unsure" | "withdrawn";
+  outcome: (typeof OUTCOMES)[number];
   reasonIds: string[];
   /**
    * The reaches the decision chose between: `2` for `every_reply` and `narrower` (ADR-0729).
@@ -67,7 +76,7 @@ export interface KnowledgeRuleScopeDerivation {
    */
   leftOutUnsearched?: true;
   /** The reach a `derived` decision placed the rule in; absent otherwise. */
-  reach?: "every_reply" | "narrower";
+  reach?: KnowledgeRuleScopeReach;
   /**
    * Each scope entry and document, with the words of the rule that ground it. The conversation
    * language an `every_reply` rule fixes is the target `language:<tag>`; it is evidence for the
@@ -86,12 +95,14 @@ export interface KnowledgeRuleScopeDerivation {
    * map. An unsure judgment is derived again only once it changes.
    */
   inputsDigest?: string;
-  by: "owner" | "lervo";
+  by: (typeof DECIDERS)[number];
   decidedAt: string;
 }
 
 const CONTENT_HASH = /^sha256:[a-f0-9]{64}$/u;
-const OUTCOMES = new Set(["derived", "unsure", "withdrawn"]);
+
+const oneOf = (values: readonly string[], value: unknown) =>
+  typeof value === "string" && values.includes(value);
 
 const strings = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((entry) => typeof entry === "string");
@@ -116,7 +127,7 @@ const answeredByReads = (value: unknown): value is KnowledgeRuleScopeAnsweredBy[
   value.every(
     (entry) =>
       validKnowledgeRuleScopeAnswerSource(entry) &&
-      ["derive", "check"].includes((entry as KnowledgeRuleScopeAnsweredBy).stage),
+      oneOf(STAGES, (entry as KnowledgeRuleScopeAnsweredBy).stage),
   );
 
 /** Whether a stored derivation record reads; a profile with one that does not is unreadable. */
@@ -129,11 +140,11 @@ export function validKnowledgeRuleScopeDerivation(
     derivation !== null &&
     typeof derivation.basedOn === "string" &&
     CONTENT_HASH.test(derivation.basedOn) &&
-    OUTCOMES.has(derivation.outcome as string) &&
+    oneOf(OUTCOMES, derivation.outcome) &&
     strings(derivation.reasonIds) &&
     strings(derivation.evidenceRefs) &&
     (derivation.answeredBy === undefined || answeredByReads(derivation.answeredBy)) &&
-    (derivation.by === "owner" || derivation.by === "lervo") &&
+    oneOf(DECIDERS, derivation.by) &&
     typeof derivation.decidedAt === "string" &&
     (derivation.reachScheme === undefined ||
       derivation.reachScheme === KNOWLEDGE_RULE_SCOPE_SCHEMES.reachScheme) &&
@@ -144,9 +155,7 @@ export function validKnowledgeRuleScopeDerivation(
     (derivation.probeScheme === undefined ||
       derivation.probeScheme === KNOWLEDGE_RULE_SCOPE_SCHEMES.probeScheme) &&
     (derivation.leftOutUnsearched === undefined || derivation.leftOutUnsearched === true) &&
-    (derivation.reach === undefined ||
-      derivation.reach === "every_reply" ||
-      derivation.reach === "narrower") &&
+    (derivation.reach === undefined || oneOf(KNOWLEDGE_RULE_SCOPE_REACHES, derivation.reach)) &&
     (derivation.inputsDigest === undefined ||
       (typeof derivation.inputsDigest === "string" &&
         CONTENT_HASH.test(derivation.inputsDigest))) &&

@@ -8,6 +8,10 @@ import {
   parseKnowledgeRuleScopeProbes,
   type KnowledgeRuleScopeProbeHit,
 } from "./knowledge-rule-scope-probes.js";
+import {
+  KNOWLEDGE_RULE_SCOPE_REACHES,
+  type KnowledgeRuleScopeReach,
+} from "./knowledge-rule-scope-record.js";
 
 /**
  * Rule lifecycle, "Deriving scope": where an owner rule applies, so delivery brings it before the
@@ -70,7 +74,7 @@ export const knowledgeRuleScopeResponseSchema = providerOutputSchema({
   additionalProperties: false,
   properties: {
     schemaVersion: { const: 1 },
-    reach: { type: "string", enum: ["every_reply", "narrower"] },
+    reach: { type: "string", enum: [...KNOWLEDGE_RULE_SCOPE_REACHES] },
     paths: {
       type: "array",
       maxItems: 16,
@@ -273,7 +277,7 @@ export interface KnowledgeRuleScopePath {
 }
 
 export interface KnowledgeRuleScopeProposal {
-  reach: "every_reply" | "narrower";
+  reach: KnowledgeRuleScopeReach;
   paths: KnowledgeRuleScopePath[];
   actions: { action: KnowledgeRuleAction; quote: string }[];
   documents: { path: string; quote: string }[];

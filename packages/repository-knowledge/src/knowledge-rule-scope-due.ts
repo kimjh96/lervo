@@ -9,7 +9,9 @@ import { KNOWLEDGE_RULE_SCOPE_SCHEMES } from "./knowledge-rule-scope-record.js";
  */
 
 /** A derivation that failed in passing, or could not search, is tried again after this long. */
-export const KNOWLEDGE_RULE_UNSURE_RETRY_MS = 7 * 24 * 60 * 60 * 1000;
+export const KNOWLEDGE_RULE_UNSURE_RETRY_DAYS = 7;
+export const KNOWLEDGE_RULE_UNSURE_RETRY_MS =
+  KNOWLEDGE_RULE_UNSURE_RETRY_DAYS * 24 * 60 * 60 * 1000;
 /** Unsure reasons a later attempt on the same inputs can change: a call that failed in passing. */
 export const KNOWLEDGE_RULE_SCOPE_TRANSIENT_REASONS: readonly string[] = [
   "check_unavailable",

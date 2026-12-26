@@ -36,7 +36,7 @@ export type KnowledgeRuleScopeAnswer =
 
 /** Runs one no-capability call in a fresh session, so the check never sees the proposal's. */
 export type KnowledgeRuleScopeAsk = (call: {
-  stage: "derive" | "check";
+  stage: KnowledgeRuleScopeAnsweredBy["stage"];
   systemPrompt: string;
   request: ProviderJsonRequest;
   /** The resident's call places a new owner rule text outside the foreground share (ADR-0733). */
