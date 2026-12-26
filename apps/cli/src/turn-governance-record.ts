@@ -60,6 +60,10 @@ export interface TurnGovernanceState {
   pending: PendingTurnGovernance[];
 }
 
+/** What a prompt says while the turn checks cannot be opened or moved aside. */
+export const TURN_GOVERNANCE_UNREAD =
+  "Lervo (ADR-0552): turn_governance_unread: the checks of earlier turns could not be read, so this prompt names none of them; Lervo records none until .lervo/state/turn-governance.json can be opened or moved aside.";
+
 /** The state a stored value holds, or null for one no version this code knows wrote. */
 function turnGovernanceStateOf(stored: unknown): TurnGovernanceState | null {
   const value = stored as { schemaVersion?: unknown; turns?: unknown; pending?: unknown } | null;

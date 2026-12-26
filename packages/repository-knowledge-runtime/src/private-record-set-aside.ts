@@ -10,11 +10,16 @@ const PRIVATE_STATE = ".lervo/state";
 const KNOWLEDGE_STATE = `${PRIVATE_STATE}/knowledge`;
 const PRIVATE_RECORD_SET_ASIDE_ROOT = `${KNOWLEDGE_STATE}/set-aside`;
 const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
-const NAME = /^(?<record>.+)\.(?<reason>size|json|file|shape)\.(?<at>\d{13})$/u;
 const SEPARATOR = "--";
 
 /** Over the reader's bound, not JSON, not a regular file, or JSON its reader does not know. */
-export type SetAsideReason = "size" | "json" | "file" | "shape";
+const SET_ASIDE_REASONS = ["size", "json", "file", "shape"] as const;
+export type SetAsideReason = (typeof SET_ASIDE_REASONS)[number];
+
+const NAME = new RegExp(
+  `^(?<record>.+)\\.(?<reason>${SET_ASIDE_REASONS.join("|")})\\.(?<at>\\d{13})$`,
+  "u",
+);
 
 export interface SetAsidePrivateRecord {
   /** The record, and the file it was moved to, both from the repository root. */
