@@ -23,6 +23,7 @@ import {
   type GroundedDurableInstruction,
 } from "@lervo/repository-knowledge";
 import {
+  applyDurableInstructionCandidate,
   changeKnowledgeRule,
   listKnowledgeSkills,
   readDeliverableKnowledgeRules,
@@ -51,7 +52,6 @@ import {
   convergenceWaitingStatus,
   runConvergenceByWriteRoute,
 } from "../../../packages/repository-knowledge-runtime/src/convergence-write-route.js";
-import { applyDurableInstructionByRoute } from "../../../packages/repository-knowledge-runtime/src/durable-instruction-store-apply.js";
 import { routeVerifiedFreshness } from "../../../packages/repository-knowledge-runtime/src/freshness-store-proposal.js";
 import { readDocumentProposals } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-document-proposal.js";
 import {
@@ -1061,15 +1061,16 @@ describe("an owner restating a rule the store holds (ADR-0687, rollout step 4)",
           evidenceRefs: ["evt_lastmatch01"],
         },
       });
-      expect(
-        await applyDurableInstructionByRoute({
-          storage,
-          repositoryRoot: root,
-          candidate,
-          now: new Date(),
-          scope: placed.write,
-        }),
-      ).toMatchObject({ status: "applied", scopePlaced: false, scopeTakenBack: true });
+    });
+    expect(
+      await applyDurableInstructionCandidate({
+        repositoryRoot: root,
+        candidateId: candidate.candidateId,
+        now: new Date(),
+        scope: placed.write,
+      }),
+    ).toMatchObject({ status: "applied", scopePlaced: false, scopeTakenBack: true });
+    await withStore(root, async (storage) => {
       expect(
         (await readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), candidate.ruleId))
           .scopeDerivation,
