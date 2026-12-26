@@ -291,6 +291,14 @@ describe("a decision left proposed, in the branch heads a turn pushed (ADR-0995)
     expect(await decisionStatusAtStop(root, TURN)).toBeNull();
   });
 
+  it("names nothing that the default branch held before a push of another branch", async () => {
+    const { root, git, commit } = await pushedToMain();
+    git("switch", "-qc", "next");
+    await commit("src/other.ts", "export const other = 1;\n");
+    await pushed(root, [git("rev-parse", "next"), "2026-12-26T06:05:00Z"]);
+    expect(await decisionStatusAtStop(root, TURN)).toBeNull();
+  });
+
   it("finds the default branch behind many later updates of it", async () => {
     const { root, git } = await pushedToMain();
     vi.stubEnv("GIT_COMMITTER_DATE", "2026-12-26T06:02:00Z");
