@@ -42,7 +42,8 @@ const FIELDS_BEFORE_PATH = 8;
  * A status compares HEAD with the index and the index with the working tree, never HEAD with the
  * working tree. When only one of the two differs, that is the answer. When both do, the working
  * tree may be back at HEAD; and a submodule, a merge conflict and an intent to add have their own
- * rules in a diff. Those are left to it.
+ * rules in a diff. A status also calls a file modified from its size alone, though Git would store
+ * the same bytes for it, as with CRLF under an `eol` attribute. Those are left to the diff.
  */
 export function readClosingObservation(output: string): ClosingObservation {
   const untracked: string[] = [];
@@ -59,7 +60,7 @@ export function readClosingObservation(output: string): ClosingObservation {
     else {
       const fields = entry.split(" ");
       const states = fields[1] ?? "";
-      const inOnePlace = /^(?:[MATD]\.|\.[MTD])$/u.test(states) && fields[2]?.startsWith("N");
+      const inOnePlace = /^(?:[MATD]\.|\.[TD])$/u.test(states) && fields[2]?.startsWith("N");
       if (!inOnePlace) decided = false;
       else if (!states.includes("D")) changed.push(fields.slice(FIELDS_BEFORE_PATH).join(" "));
     }

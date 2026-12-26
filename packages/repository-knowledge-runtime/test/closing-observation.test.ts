@@ -21,7 +21,10 @@ import {
   CLOSING_OBSERVATION_ARGUMENTS,
   readClosingObservation,
 } from "../src/closing-observation.js";
-import { captureConvergenceChangedPaths } from "../src/source-capture.js";
+import {
+  captureConvergenceChangedPaths,
+  captureConvergenceSources,
+} from "../src/source-capture.js";
 
 const roots: string[] = [];
 const IDENTITY = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"];
@@ -75,10 +78,21 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
+/** Commits `a.md` under an attribute, then writes bytes Git would store as the committed ones. */
+const storedTheSame =
+  (attribute: string, committed: string, written: string) =>
+  (root: string): void => {
+    writeFileSync(resolve(root, ".gitattributes"), `*.md ${attribute}\n`);
+    writeFileSync(resolve(root, "a.md"), committed);
+    git(root, "add", "-A");
+    git(root, "commit", "-qm", "attribute");
+    writeFileSync(resolve(root, "a.md"), written);
+  };
+
 /** Each state, and whether the one status decides it or leaves it to a comparison with HEAD. */
 const STATES: [string, "status" | "diff", (root: string) => void, string[]][] = [
   ["nothing changed", "status", () => undefined, []],
-  ["an edit", "status", (r) => writeFileSync(resolve(r, "a.md"), "x"), ["a.md"]],
+  ["an edit", "diff", (r) => writeFileSync(resolve(r, "a.md"), "x"), ["a.md"]],
   [
     "a staged edit of a name with a space",
     "status",
@@ -105,7 +119,7 @@ const STATES: [string, "status" | "diff", (root: string) => void, string[]][] = 
     },
     ["a.md"],
   ],
-  ["a mode change", "status", (r) => chmodSync(resolve(r, "a.md"), 0o755), ["a.md"]],
+  ["a mode change", "diff", (r) => chmodSync(resolve(r, "a.md"), 0o755), ["a.md"]],
   [
     "a file that became a link",
     "status",
@@ -154,6 +168,19 @@ const STATES: [string, "status" | "diff", (root: string) => void, string[]][] = 
     },
     ["a.md"],
   ],
+  [
+    "other line ends under an eol attribute",
+    "diff",
+    storedTheSame("text eol=lf", "one\ntwo\n", "one\r\ntwo\r\n"),
+    [],
+  ],
+  [
+    "other line ends under automatic text",
+    "diff",
+    storedTheSame("text=auto", "one\ntwo\n", "one\r\ntwo\r\n"),
+    [],
+  ],
+  ["an expanded ident", "diff", storedTheSame("ident", "$Id$\n", `$Id: ${"0".repeat(40)} $\n`), []],
   [
     "an intent to add",
     "diff",
@@ -210,6 +237,14 @@ describe("the closing observation of a source capture", () => {
     const before = index();
     expect(captureConvergenceChangedPaths(root)).toEqual([]);
     expect(index()).toBe(before);
+  });
+
+  it("keeps the snapshot when only the index learns of bytes stored the same", () => {
+    const root = repository();
+    storedTheSame("text eol=lf", "one\ntwo\n", "one\r\ntwo\r\n")(root);
+    const before = captureConvergenceSources(root, "policy").snapshotHash;
+    git(root, "add", "a.md");
+    expect(captureConvergenceSources(root, "policy").snapshotHash).toBe(before);
   });
 
   it("refuses a branch without a commit", () => {
