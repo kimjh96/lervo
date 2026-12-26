@@ -73,12 +73,6 @@ describe("a commit that changes files (ADR-0700)", () => {
     expect(await committedFilesSince(root, since)).toBe(false);
   });
 
-  it("does not count when the start of the turn is not known", async () => {
-    const { root, commit } = await repository();
-    await commit("second", "second");
-    expect(await committedFilesSince(root, 0)).toBe(false);
-  });
-
   it("says nothing, not nothing committed, when Git cannot be read (pli_16a8adf0)", async () => {
     const { root } = await repository();
     expect(await committedFilesSince(resolve(root, "missing"), soon())).toBeNull();
@@ -106,6 +100,14 @@ describe("what a turn committed, by its session's worktree (pli_16a8adf0)", () =
     expect(await turnCommits(lookup, "session-a", since)).toBe(true);
     expect(await turnCommits(lookup, "session-a", Date.now() + 2_000)).toBe(false);
     expect(looked).toEqual(["session-a", "session-a"]);
+  });
+
+  it("answers unknown, not nothing committed, when nobody saw the turn begin (pli_8fc41267)", async () => {
+    const { root, commit } = await repository();
+    await commit("second", "second");
+    expect(await turnCommits(async () => root, "session-a", null)).toEqual({
+      unknown: "start_unseen",
+    });
   });
 
   it("answers unknown when the lookup finds no worktree", async () => {

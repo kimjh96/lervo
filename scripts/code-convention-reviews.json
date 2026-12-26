@@ -32,9 +32,16 @@
     },
     {
       "path": "apps/cli/src/work-link.ts",
-      "contentHash": "sha256:cb4e1e1f3f3a0dd6554a4b6e81f9a4e69bf69a6eca1edbb6c61f0cd39bf19fa3",
+      "contentHash": "sha256:0b89c7df8acbd1c0d20cf2f3e5a13be9b1f376ac316a6db9499fbcbb54bee35c",
       "responsibility": "The core link's side of work records: what sessions do passes to the work room in one order, and the room's turns go to the app.",
-      "rationale": "One reason to change (the order between session events and the work room), one port (WorkLinkRoom), one fixture (work-link.test.ts); owner messages and passing live in work-messages.ts and work-link-pass.ts, unjudged ends in work-session-ends.ts. The queue, its counted steps, the one look with its parts and what it is for, reports passed on together, the watch, and whether calls still go out (turns.unwatch and turns.watch) share the one order, so splitting them would split that invariant.",
+      "rationale": "One reason to change (the order between session events and the work room), one port (WorkLinkRoom), one fixture (work-link.test.ts); owner messages and passing live in work-messages.ts and work-link-pass.ts, unjudged ends in work-session-ends.ts. The queue, its steps counted by kind, the one look with its parts and what it is for, the reports passed on together, the watch, and whether the process still gives calls out (turns.unwatch and turns.watch) share the one order, so splitting them would split that invariant.",
+      "disposition": "cohesive"
+    },
+    {
+      "path": "apps/cli/src/work-room.ts",
+      "contentHash": "sha256:1deb2e64ccb75dddd2ce12beba6d82195dbe962a0f58205033d031e57b2032f3",
+      "responsibility": "Ordering a conversation's arrivals into work ledger moves",
+      "rationale": "Every method puts one arrival (an owner's message, a turn's start or end, a stop, a host report, a look for due calls) through one in-order queue and one map of what each session's turn is for, so no arrival acts on a turn an earlier one has not settled. It decides nothing itself: owner acts, turn ends, held ends, cut-offs, deliveries, host reports read together, a look's parts and timing, turn-end timing, waits, words, and record reads are in their own modules.",
       "disposition": "cohesive"
     },
     {

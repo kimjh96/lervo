@@ -32,9 +32,11 @@ export interface OwnerDelegatePort {
 /**
  * Why a turn's commits could not be read (pli_16a8adf0). `no_worktree`: Lervo names no worktree for
  * the session, as for one it did not launch. `worktree_unreadable`: the lookup of its worktree
- * failed. `git_unreadable`: Git could not list the worktree's commits.
+ * failed. `git_unreadable`: Git could not list the worktree's commits. `start_unseen`: nobody saw
+ * the turn begin, so nobody can say which of the session's commits are its own (pli_8fc41267).
  */
-export type TurnCommitsUnknown = "no_worktree" | "worktree_unreadable" | "git_unreadable";
+export type TurnCommitsUnknown =
+  "no_worktree" | "worktree_unreadable" | "git_unreadable" | "start_unseen";
 
 /** Whether a turn's agent made a commit of its own that changes files, or why nobody can say. */
 export type TurnCommits =
@@ -142,9 +144,9 @@ export interface WorkRoomPorts {
   turnEndTimed?(cost: WorkTurnEndCost): void;
   /**
    * Whether the session's agent made a commit of its own that changes files in this turn, or why
-   * that could not be read.
+   * that could not be read. `sinceMs` is when the turn began, null when nobody saw that.
    */
-  changedFiles(sessionId: string, sinceMs: number): Promise<TurnCommits>;
+  changedFiles(sessionId: string, sinceMs: number | null): Promise<TurnCommits>;
   /**
    * A turn end whose commits could not be read, which rule 2 does not send up (pli_16a8adf0).
    * Absent where nothing keeps it.

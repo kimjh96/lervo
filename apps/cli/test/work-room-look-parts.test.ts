@@ -481,6 +481,7 @@ describe("what a turn's end cost (pli_8dca1c5b)", () => {
   const ended = {
     end: { kind: "normal" as const },
     background: false,
+    startedMs: null,
     text: "Done.",
     said: [],
     shown: [],

@@ -17,7 +17,7 @@ import {
 
 import type { TurnReport, WatchedSessions } from "./core-link-turn-push.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
-import { addressedBy, callWords, type TurnMessages } from "./room-turn.js";
+import { addressedBy, callWords } from "./room-turn.js";
 import { ownerLine } from "./work-call-text.js";
 import { CutOffTurns } from "./work-room-cut-off.js";
 import { saveTurnEnd, type TurnEndPart } from "./work-room-turn-end.js";
@@ -32,6 +32,7 @@ import { reportCalls, type ReportsKnown } from "./work-room-reports.js";
 import { callOf, WorkDeliveries, type DeliverySender } from "./work-room-deliveries.js";
 import { timeTurnEnd } from "./work-turn-end-cost.js";
 import type { WorkRoomPorts } from "./work-room-port-contract.js";
+import type { SessionEnd } from "./work-session.js";
 
 export { deliveryIdOf } from "./work-room-deliveries.js";
 export type { WorkRoomPorts } from "./work-room-port-contract.js";
@@ -41,11 +42,7 @@ export type { DeliverySender } from "./work-room-deliveries.js";
  * A turn's end, with every message of the turn that may name an agent (pli_6e2c6336) or ended an
  * answer (pli_f04ac257), its last words too.
  */
-export interface EndedWorkTurn extends TurnMessages {
-  readonly end: WorkTurnEnding;
-  /** A command or a subagent the turn started still runs, so the turn has not ended yet. */
-  readonly background: boolean;
-}
+export type EndedWorkTurn = SessionEnd<WorkTurnEnding>;
 
 /** One of the owner's messages: the ID it is recorded under once. */
 export interface OwnerMessage {
@@ -59,7 +56,8 @@ export interface OwnerMessage {
 interface Turn {
   readonly itemId: string;
   readonly shown: readonly { readonly itemId: string; readonly revision: number }[];
-  readonly startedMs: number;
+  /** When it began; null when no process that could say saw it. */
+  readonly startedMs: number | null;
 }
 
 /** Whether the agent read the owner's message: unknown, or never, as its transcript showed. */
@@ -128,7 +126,7 @@ export class WorkRoom {
     if (root === undefined) return;
     if (left === undefined) this.cutOffs.began(sessionId);
     const agent = partyOf(context);
-    const running = busy ? await this.turnOf(root, context, sessionId) : null;
+    const running = busy ? await this.turnOf(root, context, sessionId, null) : null;
     const move = await this.ports.move(
       root,
       (ledger) => {
@@ -217,13 +215,14 @@ export class WorkRoom {
     root: string,
     context: RoomContext,
     sessionId: string,
+    beganMs: number | null,
   ): Promise<Turn | null> {
     const known = this.turns.get(sessionId);
     if (known !== undefined) return known;
     const digest = await this.ports.sessionDigest(sessionId);
     const call = digest === null ? undefined : (await this.ports.ledger(root)).sessions.get(digest);
     // A process that did not see the turn start cannot say what it was shown: nothing is accepted.
-    return call === undefined ? null : { itemId: call.itemId, shown: [], startedMs: 0 };
+    return call === undefined ? null : { itemId: call.itemId, shown: [], startedMs: beganMs };
   }
 
   /** A turn ended: what it was for is judged. A look then finds the calls that may go out. */
@@ -273,7 +272,8 @@ export class WorkRoom {
   ): Promise<void> {
     const root = context.repositoryRoot;
     if (root === undefined) return;
-    const turn = await this.turnOf(root, context, sessionId);
+    const began = this.held.startOf(sessionId, ended);
+    const turn = await this.turnOf(root, context, sessionId, began);
     const provider = context.provider === undefined ? {} : { provider: context.provider };
     const at = { root, sessionId, agent: partyOf(context), team: context.team, turn, ...provider };
     const input = this.held.inputOf(sessionId, part);
