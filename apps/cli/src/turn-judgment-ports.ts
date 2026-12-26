@@ -4,7 +4,7 @@
 import { lstat } from "node:fs/promises";
 
 import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
-import { workRecordEventSchemaVersion } from "@lervo/event-contract";
+import { workRecordEventSchemaVersion, writerEventSchemaVersion } from "@lervo/event-contract";
 import { openProjectStorage } from "@lervo/project-storage";
 import {
   sameParty,
@@ -123,7 +123,8 @@ async function agentOpenWork(
 ): Promise<TurnPromiseWorkItem[] | null> {
   const storage = await openProjectStorage(root);
   try {
-    if ((storage.writableEventSchemaVersion ?? 1) < workRecordEventSchemaVersion) return null;
+    if (writerEventSchemaVersion(storage.writableEventSchemaVersion) < workRecordEventSchemaVersion)
+      return null;
     const ledger = readWorkLedger(storage);
     const party = {
       kind: "agent" as const,

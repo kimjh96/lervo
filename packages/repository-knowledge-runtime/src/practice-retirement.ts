@@ -13,7 +13,10 @@ import { ordinaryConvergenceSourceBytes } from "./source-file.js";
 import { practiceWriteAuthority } from "./practice-materialization.js";
 import { discoverConvergenceBaseline } from "./baseline.js";
 import type { ConvergenceRuntimeContext } from "./stage-context.js";
-import { assertConvergenceSourceCurrent, assertConvergenceSourceExact } from "./host.js";
+import {
+  assertConvergenceSourceCurrent,
+  assertConvergenceSourceExact,
+} from "./convergence-source-fence.js";
 import { sealCanonicalDrafts } from "./canonical-workspace.js";
 import { withPracticeAssignment } from "./practice-assignment.js";
 import { prepareCanonicalGitIntegration } from "./canonical-integration-candidate.js";

@@ -32,7 +32,13 @@ export class HeldEnds {
 
   /** The session's turn ended while what it started runs; it replaces an end held before. */
   hold(sessionId: string, ended: EndedWorkTurn, at: string, context: RoomContext): void {
-    this.ends.set(sessionId, { ended, at, context, waited: false });
+    const startedMs = this.startOf(sessionId, ended);
+    this.ends.set(sessionId, { ended: { ...ended, startedMs }, at, context, waited: false });
+  }
+
+  /** When the turn `ended` ends began: an end held before it is of the same turn, which goes on. */
+  startOf(sessionId: string, ended: EndedWorkTurn): number | null {
+    return (this.get(sessionId) ?? ended).startedMs;
   }
 
   /** The held ends that hold their session's calls ({@link holdsCalls}), with their sessions. */

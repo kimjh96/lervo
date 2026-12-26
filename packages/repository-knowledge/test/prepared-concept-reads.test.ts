@@ -176,9 +176,8 @@ describe("prepared concept reads (pli_6dcbd9c3)", () => {
     const after = await prepared(root);
     expect(after.results).toEqual(after.expected);
     expect(after.read.concepts).toEqual([]);
-    expect(after.read.publications).toEqual(
-      ["docs/specifications/runtime.md", ...(await generatedPublications(root))].sort(),
-    );
+    // Only the edited file is read; nothing scans the repository again (ADR-0990).
+    expect(after.read.publications).toEqual(["docs/specifications/runtime.md"]);
     // A record's key binds the stamps it was read under, so the edit moved the one record it
     // touched to a new key, and every other record kept its key.
     const keysAfter = await corpusKeys(root);
@@ -202,6 +201,25 @@ describe("prepared concept reads (pli_6dcbd9c3)", () => {
       expect(keys.has(joined[0]!) || leftShard).toBe(true);
     }
     expect(stored.length).toBeLessThanOrEqual(2);
+  });
+
+  it("reads only the edited and the added publication when a new file needs a full scan", async () => {
+    const root = await repository();
+    pastRacyWindow();
+    await prepared(root);
+    await appendFile(resolve(root, "docs/specifications/runtime.md"), "\nAmberconcept edited.\n");
+    await writeFile(resolve(root, "docs/specifications/added.md"), "# Added\n\nAmberconcept.\n");
+    pastRacyWindow();
+    const after = await prepared(root);
+    expect(after.results).toEqual(after.expected);
+    expect(after.read.concepts).toEqual([]);
+    expect(after.read.publications).toEqual(
+      [
+        "docs/specifications/added.md",
+        "docs/specifications/runtime.md",
+        ...(await generatedPublications(root)),
+      ].sort(),
+    );
   });
 
   it("reads again only the concept file an edit touched, and keeps what it read", async () => {

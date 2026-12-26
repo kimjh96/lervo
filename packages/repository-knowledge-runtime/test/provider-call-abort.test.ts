@@ -39,6 +39,12 @@ const state = {
   receipts: [],
 } as unknown as KnowledgeConvergenceInput;
 
+/** A decision check awaits its capture, so a poll can still be reading when the answer lands. */
+async function slowCurrentCheck(checks: string[]) {
+  await new Promise((resolveCheck) => setTimeout(resolveCheck, 300));
+  checks.push("current");
+}
+
 it.each([
   ["source", "source_bytes_changed"],
   ["delegation", "knowledge_authority_unavailable"],
@@ -80,7 +86,7 @@ it.each([
       signal: new AbortController().signal,
       liveWorkPending: async () => false,
       assertSourceExact: () => {},
-      assertSourceCurrent: () => {
+      assertSourceCurrent: async () => {
         if (kind === "source" && drifted) throw drift;
       },
     } as unknown as ConvergenceRuntimeContext;
@@ -156,7 +162,7 @@ it("ends the source poll, including one in flight, before the exact fence and it
     signal: new AbortController().signal,
     liveWorkPending: async () => false,
     assertSourceExact: () => checks.push("exact"),
-    assertSourceCurrent: () => checks.push("current"),
+    assertSourceCurrent: () => slowCurrentCheck(checks),
   } as unknown as ConvergenceRuntimeContext;
   const authority = {
     assignment: { assignmentId: "asn_provider_poll" },
@@ -202,7 +208,7 @@ it("returns from provider admission only after a poll in flight, before the call
     signal: new AbortController().signal,
     liveWorkPending: async () => false,
     assertSourceExact: () => checks.push("exact"),
-    assertSourceCurrent: () => checks.push("current"),
+    assertSourceCurrent: () => slowCurrentCheck(checks),
   } as unknown as ConvergenceRuntimeContext;
   const authority = {
     assertCurrent: () =>
@@ -269,7 +275,7 @@ it("abandons a convergence provider call once an upgrade waits and discards its 
     signal: new AbortController().signal,
     liveWorkPending: async () => false,
     assertSourceExact: () => {},
-    assertSourceCurrent: () => {},
+    assertSourceCurrent: async () => {},
     yieldToUpgrade: async () => upgradeWaiting,
   } as unknown as ConvergenceRuntimeContext;
   const authority = {
@@ -319,7 +325,7 @@ it("starts no provider call and spends no budget while an upgrade already waits 
     signal: new AbortController().signal,
     liveWorkPending: async () => false,
     assertSourceExact: () => {},
-    assertSourceCurrent: () => {},
+    assertSourceCurrent: async () => {},
     providerQuantum,
     yieldToUpgrade: async () => true,
   } as unknown as ConvergenceRuntimeContext;
@@ -354,7 +360,7 @@ it("refuses a call on a spent turn quantum as its own code and lets a retry run 
     signal: new AbortController().signal,
     liveWorkPending: async () => false,
     assertSourceExact: () => {},
-    assertSourceCurrent: () => {},
+    assertSourceCurrent: async () => {},
     providerQuantum,
     yieldToUpgrade: async () => false,
   } as unknown as ConvergenceRuntimeContext;

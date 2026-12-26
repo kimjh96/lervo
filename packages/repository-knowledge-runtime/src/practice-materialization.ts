@@ -19,7 +19,10 @@ import { loadPracticeCatalog } from "./practice-catalog.js";
 import { ordinaryConvergenceSourceBytes } from "./source-file.js";
 import { withPracticeAssignment } from "./practice-assignment.js";
 import { discoverConvergenceBaseline } from "./baseline.js";
-import { assertConvergenceSourceCurrent, assertConvergenceSourceExact } from "./host.js";
+import {
+  assertConvergenceSourceCurrent,
+  assertConvergenceSourceExact,
+} from "./convergence-source-fence.js";
 import type { ConvergenceRuntimeContext } from "./stage-context.js";
 import { sealCanonicalDrafts } from "./canonical-workspace.js";
 import { prepareCanonicalGitIntegration } from "./canonical-integration-candidate.js";

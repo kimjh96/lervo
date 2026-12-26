@@ -5,7 +5,7 @@ import { lstat, readdir, readFile, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { replaceFile } from "@lervo/filesystem-durability";
-import { baseDeliveryEventSchemaVersion } from "@lervo/event-contract";
+import { baseDeliveryEventSchemaVersion, writerEventSchemaVersion } from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
   terminalBaseDeliveryReasons,
@@ -115,7 +115,10 @@ export async function recordBaseDeliveries(
   if (recordable.length > 0) {
     const storage = await open();
     try {
-      if ((storage.writableEventSchemaVersion ?? 1) >= baseDeliveryEventSchemaVersion) {
+      if (
+        writerEventSchemaVersion(storage.writableEventSchemaVersion) >=
+        baseDeliveryEventSchemaVersion
+      ) {
         storage.events.transact((transaction) => {
           for (const marker of recordable) {
             const id = marker.id!;

@@ -13,6 +13,7 @@ import {
   listAssignments,
   recordConversationWorkspaceGeneration,
 } from "@lervo/agent-workforce";
+import { writerEventSchemaVersion } from "@lervo/event-contract";
 import { openProjectStorage, repositoryCoordinateDigest } from "@lervo/project-storage";
 import type { WorkspaceOwnershipMarker } from "@lervo/workspace-host";
 import { GitWorkspaceHostAdapter } from "@lervo/workspace-host-git";
@@ -43,7 +44,7 @@ const CONVERSATION_PRIORITY = 50;
 async function writerSchemaVersion(repositoryRoot: string): Promise<number> {
   const storage = await openProjectStorage(repositoryRoot);
   try {
-    return storage.writableEventSchemaVersion ?? 1;
+    return writerEventSchemaVersion(storage.writableEventSchemaVersion);
   } finally {
     await storage.close();
   }

@@ -18,7 +18,7 @@ export async function verifyConvergenceEffect(
   const sources = convergenceSourceObservation(context);
   // Verification evidence binds exact bytes, so it never reuses a validated observation.
   const observe = async () => {
-    const capture = sources.exact(policyHash);
+    const capture = await sources.evidence(policyHash);
     return {
       revision: capture.snapshotHash,
       files: new Map(capture.sources.map((source) => [source.path, source.contentHash])),

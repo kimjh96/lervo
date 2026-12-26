@@ -85,12 +85,23 @@
 }
 
 /* Why the earlier page could not be read stands above the first row, with the room between
-   messages under it, in the room the virtual list keeps there as its start padding
-   (`start-room.ts`, whose place for one line follows this rule and the line's). Its "Try again" follows the sentence on the same line, in its type. */
+   messages under it; its height is the room the rows start below, which the virtual list counts as
+   its start padding. Its "Try again" follows the sentence on the same line, in its type. */
 .earlier {
   padding-block-start: var(--space-24);
   font-size: var(--type-meta-size);
   line-height: var(--type-meta-line-height);
+}
+
+/* While the conversation goes on before the list's first row, the list keeps the line's place at
+   that end. The list keeps the row being read in place, so a place that opened only when the read
+   failed opened above a reader resting at that end, and they never saw the line (44 px above the
+   view in the real window; pli_f95bf0dc). Kept, the line comes into a place that reader already
+   sees. */
+.earlier[data-earlier] {
+  min-block-size: calc(
+    var(--space-24) + var(--type-meta-size) * var(--type-meta-line-height) + var(--space-20)
+  );
 }
 
 .earlierLine {

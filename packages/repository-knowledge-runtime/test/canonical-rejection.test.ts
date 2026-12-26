@@ -56,7 +56,7 @@ it(
       signal: new AbortController().signal,
       liveWorkPending: async () => false,
       assertSourceExact: () => {},
-      assertSourceCurrent: () => {},
+      assertSourceCurrent: async () => {},
     };
     const host = createConvergenceRuntimeHost(context);
     let legacyRationale: string | undefined;

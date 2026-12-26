@@ -1,3 +1,4 @@
+import { reportStorageEventSchemaVersion } from "@lervo/event-contract";
 import { inspectEventWriterCoordinate } from "@lervo/project";
 import { loadRepositoryKnowledgePolicy } from "@lervo/repository-knowledge";
 import { canonicalHash } from "@lervo/search";
@@ -49,7 +50,7 @@ export async function observeHostContextOutcomes(
     if (
       !input.policy &&
       (await inspectEventWriterCoordinate(input.repositoryRoot)).coordinate
-        .selectedEventSchemaVersion < 6
+        .selectedEventSchemaVersion < reportStorageEventSchemaVersion
     )
       return { ...report, status: "writer_not_active", reason: "writer_not_active" };
     const language = (await loadRepositoryKnowledgePolicy(input.repositoryRoot)).publication

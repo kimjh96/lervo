@@ -154,6 +154,7 @@ export {
 } from "./knowledge-store-view-location.js";
 export { KNOWLEDGE_STORE_VIEW_SETUP_UNCOMMITTED } from "./knowledge-store-view-sync.js";
 export { readKnowledgeStoreViewSkips } from "./knowledge-store-view-skips.js";
+export { readLeftAssignments } from "./left-assignments.js";
 export { readUnreadIntegrationAttempts } from "./unread-integration-attempts.js";
 export {
   knowledgeStoreViewInspection,

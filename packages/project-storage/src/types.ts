@@ -7,6 +7,7 @@ export type ProjectStorageErrorCode =
   | "cleanup_failed"
   | "coordination_busy"
   | "coordination_home_invalid"
+  | "coordination_lock_left"
   | "coordination_migration_conflict"
   | "coordination_state_conflict"
   | "storage_layout_invalid"

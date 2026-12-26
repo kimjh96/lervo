@@ -7,10 +7,12 @@ import { PreparationCacheStore } from "./preparation-cache-shards.js";
 import { queryPreparationBuild } from "./preparation-build.js";
 import { rankedDocuments } from "./ranked-documents.js";
 import {
+  keptPreparedCorpus,
   preparedCorpusWitness,
-  reusablePreparedCorpus,
+  type PreparedCorpus,
   type PreparedCorpusKey,
 } from "./prepared-corpus.js";
+import { patchedPreparedCorpus } from "./patched-corpus.js";
 import {
   prepareKnowledgeQueryCorpus,
   type FreshPreparedCorpus,
@@ -86,30 +88,13 @@ export class RepositoryKnowledgeQueryIndex {
       store === undefined
         ? undefined
         : { build: await queryPreparationBuild(), inputs: repositoryScanInputsDigest(scan) };
-    // One observation of the repository serves both the reuse check and a fresh scan after a miss.
-    const observations = new RepositoryScanObservations(Date.now);
-    let corpus =
-      store === undefined || key === undefined
-        ? null
-        : await reusablePreparedCorpus({
-            store,
-            key,
-            policy,
-            observations,
-            ...(evidence === undefined ? {} : { evidence }),
-            ...(signal === undefined ? {} : { signal }),
-          });
-    let fresh: FreshPreparedCorpus | null = null;
-    if (corpus === null) {
-      fresh = await prepareKnowledgeQueryCorpus({
-        scan,
-        store: store === undefined || key === undefined ? undefined : { cache: store, key },
-        observations,
-        ...(evidence === undefined ? {} : { evidence }),
-        ...(signal === undefined ? {} : { signal }),
-      });
-      corpus = fresh.corpus;
-    }
+    const { corpus, fresh } = await preparedCorpus({
+      scan,
+      store: store === undefined || key === undefined ? undefined : { cache: store, key },
+      observations: new RepositoryScanObservations(Date.now),
+      ...(evidence === undefined ? {} : { evidence }),
+      ...(signal === undefined ? {} : { signal }),
+    });
     signal?.throwIfAborted();
     const ranker = await input.ranker?.prepare(
       rankedDocuments(corpus.entries),
@@ -131,6 +116,41 @@ export class RepositoryKnowledgeQueryIndex {
   query(input: KnowledgeQueryInput): KnowledgeQueryResult {
     return evaluateKnowledgeQuery(this.data, input);
   }
+}
+
+/**
+ * The kept corpus when nothing it was read from moved, the kept corpus with the edited files read
+ * again when only they moved (ADR-0990), and otherwise one prepared from the whole repository. One
+ * observation of the repository serves the check, the patch, and the scan after a miss.
+ */
+async function preparedCorpus(
+  input: Parameters<typeof prepareKnowledgeQueryCorpus>[0],
+): Promise<{ corpus: PreparedCorpus; fresh: FreshPreparedCorpus | null }> {
+  const { store, scan, observations, evidence, signal } = input;
+  if (store !== undefined) {
+    const kept = await keptPreparedCorpus({
+      store: store.cache,
+      key: store.key,
+      policy: scan.policy,
+      observations,
+      ...(evidence === undefined ? {} : { evidence }),
+      ...(signal === undefined ? {} : { signal }),
+    });
+    if (kept !== null && "unchanged" in kept) return { corpus: kept.unchanged, fresh: null };
+    const patched =
+      kept === null
+        ? null
+        : await patchedPreparedCorpus({
+            scan,
+            store,
+            kept: kept.changed,
+            ...(evidence === undefined ? {} : { evidence }),
+            ...(signal === undefined ? {} : { signal }),
+          });
+    if (patched !== null) return { corpus: patched.corpus, fresh: patched };
+  }
+  const fresh = await prepareKnowledgeQueryCorpus(input);
+  return { corpus: fresh.corpus, fresh };
 }
 
 /**

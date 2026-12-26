@@ -402,6 +402,14 @@ describe("a push that would drop commits", () => {
 describe("a branch claim Lervo cannot decide in time", () => {
   const busy = () => Promise.reject(Object.assign(new Error("busy"), { code: "workforce_busy" }));
 
+  it("adds what to do to the notice when the failure says a retry cannot succeed", async () => {
+    const remedy = "Remove /home/scheduler.lock and try again.";
+    const claim = () =>
+      Promise.reject(Object.assign(new Error(remedy), { code: "workforce_lock_left", remedy }));
+    const answer = await bash(app.second, `git push origin HEAD:${logFormat}`, { claim });
+    expect(notice(answer)).toMatch(/\(workforce_lock_left\).* Remove \/home\/scheduler\.lock/su);
+  });
+
   it("goes ahead with a notice, records the miss, and reports at the next call", async () => {
     const answer = await bash(app.second, `git push origin HEAD:${logFormat}`, { claim: busy });
     expect(denial(answer)).toBeNull();

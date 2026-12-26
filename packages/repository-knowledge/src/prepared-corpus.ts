@@ -4,9 +4,11 @@ import { preparedKnowledgeEntry, type PreparedEntryJudgment } from "./prepared-e
 import type { PreparedKnowledgeEntry, PreparedKnowledgeQueryData } from "./query-evaluation.js";
 import { queryReadsHold, type KnowledgeReadObservation } from "./query-read-observation.js";
 import {
-  repositoryScanFingerprintHolds,
+  repositoryScanChanged,
+  repositoryScanFingerprintChanges,
   restoredRepositoryScanFingerprint,
   storedRepositoryScanFingerprint,
+  type RepositoryScanChanges,
   type RepositoryScanFingerprint,
   type StoredRepositoryScanFingerprint,
 } from "./scan-fingerprint.js";
@@ -90,12 +92,21 @@ function witnessOf(header: unknown, key: PreparedCorpusKey): PreparedCorpusWitne
   return witness as PreparedCorpusWitness;
 }
 
+/** A kept corpus of a repository where only files' bytes or the revision moved since (ADR-0990). */
+export interface ChangedKeptCorpus extends Pick<
+  PreparedCorpusWitness,
+  "corpus" | "entries" | "reads"
+> {
+  changes: RepositoryScanChanges;
+}
+
 /**
- * The corpus an earlier preparation stored, when the same code and inputs would read the same
- * repository and stored knowledge again; otherwise null. Only the witness is read before the
- * check passes, so a changed repository costs no entry reads.
+ * What an earlier preparation's corpus is worth now: the corpus itself, when the same code and
+ * inputs would read the same repository and stored knowledge again, or what moved since, when
+ * nothing but included files' bytes or the revision did; otherwise null. Only the witness is read
+ * before the check passes, so a changed repository costs no entry reads.
  */
-export async function reusablePreparedCorpus(input: {
+export async function keptPreparedCorpus(input: {
   store: PreparationCacheStore;
   key: PreparedCorpusKey;
   policy: RepositoryKnowledgePolicy;
@@ -104,20 +115,24 @@ export async function reusablePreparedCorpus(input: {
   /** The evidence window this query reads; without it the window holds nothing. */
   evidence?: SupplementalEvidenceUnits;
   signal?: AbortSignal;
-}): Promise<PreparedCorpus | null> {
+}): Promise<{ unchanged: PreparedCorpus } | { changed: ChangedKeptCorpus } | null> {
   const witness = witnessOf((await input.store.read("corpus-witness"))?.header, input.key);
   if (witness === null || !evidenceHolds(witness.evidence, input.evidence)) return null;
-  const [readsHold, scanHolds] = await Promise.all([
+  const [readsHold, changes] = await Promise.all([
     queryReadsHold(witness.reads, input.signal),
     // A stored fingerprint names no racy file, so no content hash is ever asked for.
-    repositoryScanFingerprintHolds(
+    repositoryScanFingerprintChanges(
       restoredRepositoryScanFingerprint(witness.fingerprint, input.policy),
       () => null,
       input.observations,
       input.signal,
     ),
   ]);
-  if (!readsHold || !scanHolds) return null;
+  if (!readsHold || changes === null) return null;
+  if (repositoryScanChanged(changes)) {
+    const { corpus, entries, reads } = witness;
+    return { changed: { corpus, entries, reads, changes } };
+  }
   const kept = keptConceptReads(await input.store.read("corpus"), input.key);
   const entries: PreparedKnowledgeEntry[] = [];
   for (const [key, judgment] of witness.entries) {
@@ -128,7 +143,7 @@ export async function reusablePreparedCorpus(input: {
       preparedKnowledgeEntry({ ...read.publication.text, concept: read.concept }, judgment),
     );
   }
-  return { ...witness.corpus, entries };
+  return { unchanged: { ...witness.corpus, entries } };
 }
 
 /**

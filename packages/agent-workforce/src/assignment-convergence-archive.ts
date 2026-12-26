@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import type { OutboxStore, ArtifactStore } from "@lervo/storage-contract";
 import { readAssignmentState, assignmentPath, listAssignments } from "./assignment-state.js";
 import { listWorkspaces } from "./workspace-store.js";
-import { acquireLock } from "./workforce-state-io.js";
+import { acquireLock } from "./workforce-lock.js";
 import { fail } from "./workforce-state-validation.js";
 import type { WorkforceEvent } from "./types.js";
 

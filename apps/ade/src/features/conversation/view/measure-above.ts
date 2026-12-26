@@ -12,14 +12,14 @@ type Heights = ReadonlyMap<Key, number>;
  * up, each row shorter than its estimate left a correction that WebKit cannot take while the wheel
  * runs; the virtualizer wrote their sum at the top, and pulled the rows back (pli_68ce27a5).
  *
- * Rows that come before the list's first land with their heights measured already
- * (`landed`, `usePageLanding`), so the reader's place moves once, by their true height. Such a height
- * stops holding as any other does.
+ * Away from the live end, a page lands with its rows measured already (`landedMeasured`,
+ * `usePageLanding`), so the reader's place moves once, by the page's true height.
  *
- * What lands between the list's rows is measured here: the pages of other agents in a room. At the
- * live end those rows wait, and a few are measured in each frame, the nearest to the view first.
- * Measured in one frame, 600 of them held it for about 0.4 s (pli_e67cf4bc). The rows still waiting
- * as the reader leaves the end keep that pace.
+ * At the live end what lands can be a whole window: the one a conversation opens with, or the pages
+ * of every agent in a room. Those rows wait, and a few are measured in each frame, the nearest to
+ * the view first. Measured in one frame, 600 of them held it for about 0.4 s (pli_e67cf4bc). The
+ * rows still waiting as the reader leaves the end keep that pace. A reader who wheels to the top
+ * without a pause before they are measured is still pulled back there (conversation-scroll.md).
  *
  * A height holds for what the row showed as it was measured (`shows`), which rows before it can
  * change while it is not mounted: another agent's item that lands between two rows gives the second
@@ -50,7 +50,7 @@ export function useMeasuredAbove(
   keyOf: (index: number) => Key,
   shows: (index: number) => string,
   measureNow: (index: number) => void,
-  landed: (index: number) => "holds" | "stale" | null,
+  landedMeasured: (index: number) => boolean,
 ): {
   rangeExtractor: (range: Range) => number[];
   measured: (index: number, moving: boolean) => void;
@@ -76,12 +76,11 @@ export function useMeasuredAbove(
   /** Whether the height known of a row is that of what it shows now. */
   const holds = (index: number) => {
     const key = keyOf(index);
-    if (landed(index) === "holds") return true;
+    if (landedMeasured(index)) return true;
     return known.current?.has(key) === true && shown.current.get(key) === shows(index);
   };
   /** Whether a row waits for its frame: one never measured does only at the live end. */
-  const waits = (index: number) =>
-    live || landed(index) !== null || known.current?.has(keyOf(index)) === true;
+  const waits = (index: number) => live || known.current?.has(keyOf(index)) === true;
   /** The rows as last committed, which the frame after it takes from. */
   const rows = useRef({ count, keyOf, holds });
   useEffect(

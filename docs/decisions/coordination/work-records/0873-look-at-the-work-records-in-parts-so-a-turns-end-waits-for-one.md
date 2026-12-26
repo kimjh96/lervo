@@ -2,6 +2,8 @@
 
 Status: `proposed`
 Decision date: 2026-12-22
+Amended by: [ADR-0980](looks/0980-read-only-the-repositories-where-something-may-have-moved.md) (a repository that rests has no parts)
+Amended by: [ADR-0984](../../execution/providers/resource-limits/0984-start-no-turn-while-the-computer-is-critically-short-of-memory.md) (an unreadable repository can hold others for 15 seconds at most while a turn waits for memory)
 Related: [ADR-0700](0700-call-agents-only-when-work-changes.md), [reach](../../../specifications/knowledge/work-records/reach.md), [core link](../../../specifications/execution/product-surfaces/ade-core-link.md), `pli_8dca1c5b`, `pli_d9f2fa68`
 
 ## Context

@@ -95,7 +95,13 @@ vi.mock("../src/workforce.js", () => ({
   },
 }));
 vi.mock("../src/knowledge-effect-commit.js", () => ({ commitKnowledgeEffect: calls.commit }));
-vi.mock("../src/source-capture.js", () => ({ captureConvergenceSources: () => ({ sources: [] }) }));
+vi.mock("../src/source-capture.js", () => ({
+  captureConvergenceSources: () => ({ sources: [] }),
+  captureConvergenceSourcesWithChangedPaths: async () => ({
+    capture: { sources: [] },
+    changedPaths: [],
+  }),
+}));
 vi.mock("../src/stage-receipt.js", () => ({
   completeConvergenceStage: calls.complete,
   waitingConvergenceStage: calls.waiting,
@@ -122,7 +128,7 @@ afterEach(() => {
 const context = {
   storage: { paths: { repositoryRoot: "/fixture" }, artifacts: {} },
   assertSourceExact() {},
-  assertSourceCurrent() {},
+  async assertSourceCurrent() {},
 } as unknown as ConvergenceRuntimeContext;
 const state = {
   baseline: { policyHash: HASH },

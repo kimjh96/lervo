@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_618667342632e5574ae0c5f7"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Knowledge cycles no longer stop on an AGENTS.md that Lervo generated in another checkout or that a person edited; such a file belongs to the repository and keeps its bytes."

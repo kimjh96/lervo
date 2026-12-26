@@ -11,6 +11,7 @@ import {
   TERMINAL_HOOK_TIME_BOUNDS,
   TERMINAL_HOOK_TIMES_DIRECTORY,
   terminalHookTimes,
+  type TerminalHookTimesRead,
 } from "../src/terminal-hook-times.js";
 import { TOOL_HOOK_P95_TARGET_MS } from "../src/performance-targets.js";
 
@@ -47,6 +48,7 @@ const read = (
   answered: Record<string, number[]>,
   untimed = 0,
   split: Partial<Record<"client" | "server" | "wait" | "run", Record<string, number[]>>> = {},
+  conditions: TerminalHookTimesRead["conditions"] = {},
 ) => ({
   files: 1,
   answered,
@@ -54,6 +56,7 @@ const read = (
   server: split.server ?? {},
   wait: split.wait ?? {},
   run: split.run ?? {},
+  conditions,
   untimed,
   unreadable: [],
 });
@@ -96,6 +99,7 @@ describe("a server's hook times", () => {
       server: {},
       wait: {},
       run: {},
+      conditions: {},
       untimed: 1,
       unreadable: [],
     });
@@ -119,6 +123,7 @@ describe("a server's hook times", () => {
       server: {},
       wait: {},
       run: {},
+      conditions: {},
       untimed: 1,
       unreadable: [],
     });
@@ -232,6 +237,7 @@ describe("a server's hook times", () => {
       server: {},
       wait: {},
       run: {},
+      conditions: {},
       untimed: 0,
       unreadable: [],
     });
@@ -266,6 +272,48 @@ describe("a server's hook times", () => {
     });
   });
 
+  it("counts an answer by the load and the hooks beside it at once, summed over every server's file", async () => {
+    const times = await directory();
+    const one = terminalHookTimes(times, () => NOON, 14);
+    const two = terminalHookTimes(times, () => NOON, 15);
+    one.answered("tool", 180, 40, 25, { load: "1-2", beside: "0" });
+    one.answered("tool", 300, 40, 25, { load: "1-2", beside: "2" });
+    two.answered("tool", 180, undefined, undefined, { load: "1-2", beside: "0" });
+    two.answered("tool", 90);
+    await Promise.all([one.flush(), two.flush()]);
+    expect(await readTerminalHookTimes(times, "2026-12-17")).toMatchObject({
+      answered: { tool: buckets([180, 2], [300, 1], [90, 1]) },
+      conditions: {
+        "1-2": { "0": { tool: buckets([180, 2]) }, "2": { tool: buckets([300, 1]) } },
+      },
+      unreadable: [],
+    });
+  });
+
+  it("names a file whose conditions are not counts per band and kind as unreadable", async () => {
+    const times = await directory();
+    await mkdir(times, { recursive: true });
+    const malformed = [
+      null,
+      { "1-2": 3 },
+      { "1-2": { "0": 3 } },
+      { "1-2": { "0": { tool: [1] } } },
+    ];
+    for (const [index, conditions] of malformed.entries())
+      await writeFile(
+        resolve(times, `server-${index}-1.json`),
+        JSON.stringify({
+          schemaVersion: 1,
+          bounds: TERMINAL_HOOK_TIME_BOUNDS,
+          days: { "2026-12-17": { answered: {}, untimed: 0, conditions } },
+        }),
+      );
+    expect(await readTerminalHookTimes(times, "2026-12-17")).toMatchObject({
+      files: 0,
+      unreadable: ["server-0-1.json", "server-1-1.json", "server-2-1.json", "server-3-1.json"],
+    });
+  });
+
   it("reads a file from before the split as whole times alone", async () => {
     const times = await directory();
     await mkdir(times, { recursive: true });
@@ -284,6 +332,7 @@ describe("a server's hook times", () => {
       server: {},
       wait: {},
       run: {},
+      conditions: {},
       untimed: 0,
       unreadable: [],
     });
@@ -303,6 +352,21 @@ describe("a day's report", () => {
         server: null,
         wait: null,
         run: null,
+        conditions: {
+          load: [{ band: "unknown", answered: 100, p95: { over: 90, atMost: 100 }, overTarget: 5 }],
+          beside: [
+            { band: "unknown", answered: 100, p95: { over: 90, atMost: 100 }, overTarget: 5 },
+          ],
+          both: [
+            {
+              load: "unknown",
+              band: "unknown",
+              answered: 100,
+              p95: { over: 90, atMost: 100 },
+              overTarget: 5,
+            },
+          ],
+        },
         target: { p95AtMostMs: TOOL_HOOK_P95_TARGET_MS, judgment: "met" },
       },
     ]);
@@ -348,6 +412,64 @@ describe("a day's report", () => {
     expect(
       formatHookTimesReport(hookTimesReport("2026-12-17", read({ tool: buckets([180, 40]) }))),
     ).toContain("    server's part split unknown: no answer came with the hook's run");
+  });
+
+  it("splits the tool answers by load and by hooks beside, and names those without either as unknown", () => {
+    const report = hookTimesReport(
+      "2026-12-17",
+      read(
+        { tool: buckets([100, 60], [200, 10], [300, 40]), stop: buckets([900, 40]) },
+        0,
+        {},
+        {
+          unknown: { "1": { tool: buckets([100, 5]) } },
+          "4+": { "1": { tool: buckets([100, 10], [300, 30]) } },
+          "0-1": { "0": { tool: buckets([100, 30], [200, 10]) }, "1": { tool: buckets([300, 5]) } },
+        },
+      ),
+    );
+    const tool = report.kinds.find(({ kind }) => kind === "tool")!.conditions!;
+    expect(report.kinds.find(({ kind }) => kind === "stop")!.conditions).toBeNull();
+    const counts = (bands: readonly { band: string; answered: number; overTarget: number }[]) =>
+      bands.map(({ band, answered, overTarget }) => [band, answered, overTarget]);
+    // The 200 ms answers are at the target, not over it.
+    expect(counts(tool.load)).toEqual([
+      ["0-1", 45, 5],
+      ["4+", 40, 30],
+      ["unknown", 25, 5],
+    ]);
+    expect(counts(tool.beside)).toEqual([
+      ["0", 40, 0],
+      ["1", 50, 35],
+      ["unknown", 20, 5],
+    ]);
+    expect(tool.both.map(({ load, band, answered }) => [load, band, answered])).toEqual([
+      ["0-1", "0", 40],
+      ["0-1", "1", 5],
+      ["4+", "1", 40],
+      ["unknown", "1", 5],
+      ["unknown", "unknown", 20],
+    ]);
+    const text = formatHookTimesReport(report);
+    expect(text).toContain(
+      [
+        "    by the host's load per core as the answer left:",
+        "      0-1: 45 answered; p95 290 to 300 ms; 11.1% over 200 ms (0 beside: 40, 0.0% over 200 ms; 1 beside: 5, 100.0% over 200 ms)",
+        "      4+: 40 answered; p95 290 to 300 ms; 75.0% over 200 ms (1 beside: 40, 75.0% over 200 ms)",
+        "      unknown: 25 answered; p95 290 to 300 ms; 20.0% over 200 ms; fewer than 30 answers (1 beside: 5, 0.0% over 200 ms; unknown beside: 20, 25.0% over 200 ms)",
+        "    by the most other hooks held at one moment beside it:",
+        "      0: 40 answered; p95 190 to 200 ms; 0.0% over 200 ms",
+      ].join("\n"),
+    );
+    expect(text.match(/by the host's load/gu)).toHaveLength(1);
+  });
+
+  it("says no answer is without its conditions when every one came with them", () => {
+    const tool = buckets([100, 40]);
+    const text = formatHookTimesReport(
+      hookTimesReport("2026-12-17", read({ tool }, 0, {}, { "2-3": { "0": { tool } } })),
+    );
+    expect(text.match(/^ {6}unknown: none answered$/gmu)).toHaveLength(2);
   });
 
   it("misses the tool target when the 95th answer is over it, and meets it at the target", () => {
@@ -423,6 +545,7 @@ describe("a day's report", () => {
       server: {},
       wait: {},
       run: {},
+      conditions: {},
       untimed: 0,
       unreadable: ["server-6-6.json"],
     });

@@ -50,6 +50,7 @@ const preparationCaches: PreparationCacheName[] = [
   "ranker",
   "corpus",
   "corpus-witness",
+  "scan-index",
 ];
 
 /** The projections a preparation left on disk for the next process. */

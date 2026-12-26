@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_05949aab9bbb66c45094347d"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A coordination record whose writer crashed can change again: its lock is taken over once its holder has ended, or reported with the holder and the next step."
