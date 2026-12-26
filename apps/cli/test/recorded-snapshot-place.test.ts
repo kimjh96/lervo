@@ -90,6 +90,17 @@ it("reads what was recorded since the snapshot, not the whole history", () => {
   expect(read.count).toBeLessThanOrEqual(104);
 });
 
+it("ends at the start of the workstream, whose predecessor may be another workstream's", () => {
+  const older = chain(5_000).map((event) => ({ ...event, id: "wks_b" }));
+  const start = { revision: 1, hash: "start", previous: "h5000" };
+  const { store, read } = storage([...older, start]);
+  const snapshot = { workstreamId: "wks_a", revision: 1, contentHash: "edited" };
+  expect(recordedSnapshotPlace(store, snapshot)).toBe("unrecorded");
+  expect(hasReplicatedWorkstreamOrigin(store, "wks_a")).toBe(false);
+  // Each read decodes its first page only.
+  expect(read.count).toBe(8);
+});
+
 it("finds the event that imported a workstream without reading what came before it", () => {
   const imported = (position: number) =>
     chain(5_000).map((event) =>
