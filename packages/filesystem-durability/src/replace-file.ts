@@ -1,9 +1,9 @@
-import { randomUUID } from "node:crypto";
 import { constants, readFileSync, renameSync } from "node:fs";
 import { chmod, open, rename, rm } from "node:fs/promises";
-import { basename, dirname, resolve } from "node:path";
+import { dirname } from "node:path";
 
 import { syncDirectory } from "./directory-sync.js";
+import { stagedPath } from "./staged-file.js";
 
 export interface ReplaceFileOptions {
   /** The file mode the replacement gets, whatever the process mask; owner-only by default. */
@@ -41,7 +41,7 @@ export async function replaceFile(
   options: ReplaceFileOptions = {},
 ): Promise<boolean> {
   const mode = options.mode ?? 0o600;
-  const temporary = resolve(dirname(path), `.${basename(path)}.${process.pid}.${randomUUID()}.tmp`);
+  const temporary = stagedPath(path);
   let renamed = false;
   try {
     const handle = await open(

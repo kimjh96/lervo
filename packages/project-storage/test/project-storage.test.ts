@@ -282,7 +282,7 @@ describe("project storage bootstrap", () => {
     await utimes(lock, new Date("2000-01-01T00:00:00.000Z"), new Date("2000-01-01T00:00:00.000Z"));
 
     await expect(resolveRepositoryCoordinationHome(root)).rejects.toMatchObject({
-      code: "coordination_home_invalid",
+      code: "coordination_lock_left",
     });
   });
 
