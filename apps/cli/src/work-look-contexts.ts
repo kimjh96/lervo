@@ -4,25 +4,7 @@
 // 12-19, 124 calls in 5 conversations took 6.4 to 10.5 s to load, and the 5 conversations once took
 // 0.3 to 1.2 s. A look now loads each conversation once, and the next look loads it again.
 import type { RoomContext } from "./room-delivery.js";
+import { ReadOnce } from "./work-look-once.js";
 
 /** The conversations one look loaded, by workspace. */
-export class LookContexts {
-  private readonly loaded = new Map<string, Promise<RoomContext | null>>();
-
-  constructor(private readonly load: (workspaceId: string) => Promise<RoomContext | null>) {}
-
-  /**
-   * The conversation as this look first loaded it. A load that failed is not kept: the call that
-   * asked fails, and the next call of the look loads it again, as each call did before.
-   */
-  of(workspaceId: string): Promise<RoomContext | null> {
-    const known = this.loaded.get(workspaceId);
-    if (known !== undefined) return known;
-    const loading = this.load(workspaceId);
-    this.loaded.set(workspaceId, loading);
-    loading.catch(() => {
-      if (this.loaded.get(workspaceId) === loading) this.loaded.delete(workspaceId);
-    });
-    return loading;
-  }
-}
+export class LookContexts extends ReadOnce<string, RoomContext | null> {}

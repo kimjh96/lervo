@@ -38,13 +38,13 @@ describe("the calls offered to a running turn (ADR-0700, pli_e6d6146a)", () => {
 
   it("keeps each call once per revision, apart for each session", async () => {
     const { offers: kept } = await offers();
-    expect(await kept.has(SESSION, offerOf("a"))).toBe(false);
+    expect((await kept.of(SESSION)).has(offerOf("a"))).toBe(false);
     expect(await kept.offer(SESSION, offerOf("a"))).toBe(true);
     expect(await kept.offer(SESSION, offerOf("a"))).toBe(false);
     expect(await kept.offer(SESSION, offerOf("a", 2))).toBe(true);
-    expect(await kept.has(SESSION, offerOf("a"))).toBe(true);
-    expect(await kept.has(SESSION, offerOf("a", 2))).toBe(true);
-    expect(await kept.has(OTHER, offerOf("a"))).toBe(false);
+    expect((await kept.of(SESSION)).has(offerOf("a"))).toBe(true);
+    expect((await kept.of(SESSION)).has(offerOf("a", 2))).toBe(true);
+    expect((await kept.of(OTHER)).has(offerOf("a"))).toBe(false);
   });
 
   it("keeps no more than 32 calls for a session; the rest wait for the turn's end", async () => {
@@ -93,7 +93,7 @@ describe("the calls offered to a running turn (ADR-0700, pli_e6d6146a)", () => {
     expect(
       await kept.take(SESSION, ({ itemId }) => (itemId === "a" ? "leave" : "take"), LEFT),
     ).toEqual([offerOf("b")]);
-    expect(await kept.has(SESSION, offerOf("a"))).toBe(true);
+    expect((await kept.of(SESSION)).has(offerOf("a"))).toBe(true);
     expect(await kept.take(SESSION, () => "take", LEFT)).toEqual([offerOf("a")]);
   });
 
@@ -174,7 +174,7 @@ describe("the calls offered to a running turn (ADR-0700, pli_e6d6146a)", () => {
     expect(
       await kept.take(SESSION, ({ itemId }) => (itemId === "b" ? "take" : "drop"), LEFT),
     ).toEqual([offerOf("b")]);
-    expect(await kept.has(SESSION, offerOf("a"))).toBe(false);
+    expect((await kept.of(SESSION)).has(offerOf("a"))).toBe(false);
     await kept.shown(SESSION, [offerOf("b")], now);
     expect(await kept.told(SESSION)).toEqual([
       { itemId: "b", revision: 1, shown: offerOf("b").shown, toldAt: now },
@@ -197,8 +197,8 @@ describe("the calls offered to a running turn (ADR-0700, pli_e6d6146a)", () => {
     await kept.clear(SESSION);
     await kept.shown(SESSION, [offerOf("a")], now);
     expect(await kept.told(SESSION)).toEqual([]);
-    expect(await kept.has(SESSION, offerOf("a"))).toBe(false);
-    expect(await kept.has(OTHER, offerOf("a"))).toBe(true);
+    expect((await kept.of(SESSION)).has(offerOf("a"))).toBe(false);
+    expect((await kept.of(OTHER)).has(offerOf("a"))).toBe(true);
     expect((await readdir(directory)).filter((name) => name.endsWith(".json"))).toHaveLength(1);
   });
 
@@ -210,8 +210,8 @@ describe("the calls offered to a running turn (ADR-0700, pli_e6d6146a)", () => {
     const old = (Date.parse(now) - OFFER_FILE_RETENTION_MS - 1000) / 1000;
     await utimes(resolve(directory, file!), old, old);
     await kept.offer(OTHER, offerOf("b"));
-    expect(await kept.has(SESSION, offerOf("a"))).toBe(false);
-    expect(await kept.has(OTHER, offerOf("a"))).toBe(true);
+    expect((await kept.of(SESSION)).has(offerOf("a"))).toBe(false);
+    expect((await kept.of(OTHER)).has(offerOf("a"))).toBe(true);
   });
 
   it("reads a file that does not hold offers as holding none", async () => {

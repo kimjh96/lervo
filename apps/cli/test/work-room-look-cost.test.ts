@@ -9,7 +9,15 @@ import { describe, expect, it } from "vitest";
 
 import type { RoomContext } from "../src/room-delivery.js";
 import { residentRoomPorts } from "../src/work-link-resident.js";
-import { LOOK_STEPS, type LookStep, type WorkLook, workLookLine } from "../src/work-look-cost.js";
+import {
+  CALL_PARTS,
+  type CallPart,
+  type CallsCost,
+  LOOK_STEPS,
+  type LookStep,
+  type WorkLook,
+  workLookLine,
+} from "../src/work-look-cost.js";
 import { WorkRoom, type WorkRoomPorts } from "../src/work-room.js";
 
 /**
@@ -38,6 +46,14 @@ const NONE = { running: [], unknown: [] };
 /** Each step's time: the steps named take theirs, every other step none. */
 const steps = (took: Partial<Record<LookStep, number>> = {}): Record<LookStep, number> =>
   Object.fromEntries(LOOK_STEPS.map((step) => [step, took[step] ?? 0])) as Record<LookStep, number>;
+/** What deciding `pending` calls took: the parts named take theirs, every other part none. */
+const calls = (pending = 0, took: Partial<Record<CallPart, number>> = {}): CallsCost => ({
+  pending,
+  parts: Object.fromEntries(CALL_PARTS.map((part) => [part, took[part] ?? 0])) as Record<
+    CallPart,
+    number
+  >,
+});
 
 class Host {
   readonly ledgers = new Map<string, WorkLedger>([
@@ -56,6 +72,15 @@ class Host {
   contextMs = 0;
   /** Whether Haru's turn runs, so each of Haru's calls is held back and stays due. */
   haruRuns = false;
+  /** What each read of a session or an agent asked for, in order, and what one costs. */
+  readonly reads: string[] = [];
+  readMs = 0;
+  /** How many reads of a session's digest fail before one succeeds. */
+  digestsFailing = 0;
+  private read(what: string): void {
+    this.reads.push(what);
+    this.ms += this.readMs;
+  }
   private ms = Date.parse("2026-12-18T09:00:00.000Z");
   private next = 1;
   readonly room = new WorkRoom({
@@ -85,7 +110,20 @@ class Host {
       }
       return context;
     },
-    opening: async () => null,
+    opening: async (_workspaceId, agentId) => {
+      this.read(`opening ${agentId}`);
+      return null;
+    },
+    offers: {
+      of: async (digest) => {
+        this.read(`offers ${digest}`);
+        return { has: () => true };
+      },
+      offer: async () => true,
+      told: async () => [],
+      clear: async () => undefined,
+      failed: () => undefined,
+    },
     runs: (sessionId) => this.haruRuns && sessionId === "session-haru",
     judging: () => false,
     stopUnsaved: () => false,
@@ -97,7 +135,14 @@ class Host {
     newItemId: () => id(this.next++),
     landed: async () => ({ landed: new Map(), misses: new Map() }),
     joinFailure: () => null,
-    sessionDigest: async () => null,
+    sessionDigest: async (sessionId) => {
+      this.read(`digest ${sessionId}`);
+      if (this.digestsFailing > 0) {
+        this.digestsFailing -= 1;
+        throw new Error("launch records unreadable");
+      }
+      return `digest-of-${sessionId}`;
+    },
     lookFailed: (error) => this.lookFailures.push(error),
     looked: (look) => this.looks.push(look),
     now: () => new Date(this.ms).toISOString(),
@@ -138,6 +183,7 @@ describe("what each look of the work room cost (pli_0f27aa00)", () => {
         given: 1,
         steps: steps({ read: 4 * READ_MS }),
         slowestMs: 2 * READ_MS,
+        calls: calls(1),
       },
     ]);
   });
@@ -161,6 +207,7 @@ describe("what each look of the work room cost (pli_0f27aa00)", () => {
         given: 1,
         steps: steps({ read: 3 * READ_MS, calls: 300 }),
         slowestMs: 2 * READ_MS + 300,
+        calls: calls(1, { conversations: 300 }),
       },
     ]);
   });
@@ -182,6 +229,7 @@ describe("what each look of the work room cost (pli_0f27aa00)", () => {
         given: 1,
         steps: steps({ read: 2 * READ_MS }),
         slowestMs: 2 * READ_MS,
+        calls: calls(1),
       },
     ]);
   });
@@ -203,6 +251,7 @@ describe("what each look of the work room cost (pli_0f27aa00)", () => {
         given: 0,
         steps: steps(),
         slowestMs: 0,
+        calls: calls(),
       },
     ]);
   });
@@ -216,6 +265,32 @@ describe("what each look of the work room cost (pli_0f27aa00)", () => {
     expect(host.contexts).toBe(1);
     expect(await host.room.due()).toEqual([]);
     expect(host.contexts).toBe(2);
+  });
+
+  it("reads an agent's session and its offers once however many of its calls wait, and again at the next look (pli_f3c31bcc)", async () => {
+    const host = new Host();
+    host.haruRuns = true;
+    host.readMs = 10;
+    for (let n = 0; n < 3; n += 1) host.given("/a");
+    const once = ["opening agt_haru", "digest session-haru", "offers digest-of-session-haru"];
+    expect(await host.room.due()).toEqual([]);
+    expect(host.reads).toEqual(once);
+    expect(await host.room.due()).toEqual([]);
+    expect(host.reads).toEqual([...once, ...once]);
+    expect(host.looks.map(({ calls: decided }) => decided)).toEqual([
+      calls(3, { sessions: 20, offers: 10 }),
+      calls(3, { sessions: 20, offers: 10 }),
+    ]);
+  });
+
+  it("reads a session again in the same look after a read that failed", async () => {
+    const host = new Host();
+    host.haruRuns = true;
+    host.digestsFailing = 1;
+    host.given("/a");
+    host.given("/a");
+    expect(await host.room.due()).toEqual([]);
+    expect(host.reads.filter((what) => what.startsWith("digest"))).toHaveLength(2);
   });
 
   it("loads a conversation again in the same look after a load that failed", async () => {
@@ -236,6 +311,7 @@ describe("what each look of the work room cost (pli_0f27aa00)", () => {
       () => undefined,
     );
     const read = { steps: steps({ read: 800, close_landed: 300, calls: 70 }), slowestMs: 900 };
+    const decided = calls(9, { conversations: 40, sessions: 5, offers: 6, texts: 7 });
     ports.looked!({
       tookMs: 1234,
       settleMs: 56,
@@ -244,6 +320,7 @@ describe("what each look of the work room cost (pli_0f27aa00)", () => {
       held: 1,
       given: 2,
       ...read,
+      calls: decided,
     });
     ports.looked!({
       tookMs: 9,
@@ -254,14 +331,18 @@ describe("what each look of the work room cost (pli_0f27aa00)", () => {
       given: 0,
       steps: steps(),
       slowestMs: 0,
+      calls: calls(),
     });
     const none = "read_ms=0 landed_waits_ms=0 waits_run_out_ms=0 handed_runs_ms=0 runners_ms=0";
+    const undecided =
+      "pending=0 call_conversations_ms=0 call_sessions_ms=0 call_offers_ms=0 call_texts_ms=0";
     expect(lines).toEqual([
       "work_look took_ms=1234 settle_ms=56 longest_ms=400 repositories=7 held=1 given=2 slowest_ms=900 " +
         "read_ms=800 landed_waits_ms=0 waits_run_out_ms=0 handed_runs_ms=0 runners_ms=0 " +
-        "close_landed_ms=300 delegate_ms=0 calls_ms=70",
+        "close_landed_ms=300 delegate_ms=0 calls_ms=70 pending=9 " +
+        "call_conversations_ms=40 call_sessions_ms=5 call_offers_ms=6 call_texts_ms=7",
       "work_look took_ms=9 settle_ms=failed longest_ms=9 repositories=0 held=0 given=0 slowest_ms=0 " +
-        `${none} close_landed_ms=0 delegate_ms=0 calls_ms=0`,
+        `${none} close_landed_ms=0 delegate_ms=0 calls_ms=0 ${undecided}`,
     ]);
     expect(
       workLookLine({
@@ -273,10 +354,11 @@ describe("what each look of the work room cost (pli_0f27aa00)", () => {
         given: 0,
         steps: steps(),
         slowestMs: 0,
+        calls: calls(),
       }),
     ).toBe(
       "work_look took_ms=0 settle_ms=0 longest_ms=0 repositories=0 held=0 given=0 slowest_ms=0 " +
-        `${none} close_landed_ms=0 delegate_ms=0 calls_ms=0`,
+        `${none} close_landed_ms=0 delegate_ms=0 calls_ms=0 ${undecided}`,
     );
   });
 });

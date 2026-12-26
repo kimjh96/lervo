@@ -17,7 +17,8 @@ import { CallTexts, type CallAt } from "./work-call-made.js";
 import { WorkCallTraces, type WorkOfferOutcome } from "./work-call-traces.js";
 import { DeliverySenders, type DeliverySender } from "./work-delivery-senders.js";
 import type { LookContexts } from "./work-look-contexts.js";
-import type { LookStep } from "./work-look-cost.js";
+import type { CallsMeter, LookStep } from "./work-look-cost.js";
+import { LookSessions } from "./work-look-sessions.js";
 import { closeLanded, endLandedWaits } from "./work-room-landing.js";
 import type { WorkRoomPorts } from "./work-room-port-contract.js";
 import { lastWorked } from "./work-room-records.js";
@@ -43,6 +44,13 @@ function sessionsOf(context: RoomContext, agentId: string): readonly string[] {
   const all = context.agentSessions?.get(agentId) ?? [];
   const last = context.sessions.get(agentId);
   return last === undefined ? all : [...all.filter((id) => id !== last), last];
+}
+
+/** What the calls of one repository read at a look, each once, and where their time is counted. */
+interface CallReads {
+  readonly contexts: LookContexts;
+  readonly known: LookSessions;
+  readonly meter: CallsMeter;
 }
 
 /** Runs a step of a look and counts its time. */
@@ -104,10 +112,11 @@ export class WorkDeliveries {
     root: string,
     ledger: WorkLedger,
     contexts: LookContexts,
-    time: TimeStep,
+    meter: CallsMeter,
   ): Promise<RoomDelivery[]> {
-    const delegate = await time("delegate", () => ownerDelegateOf(this.ports, root, ledger));
-    return time("calls", () => this.callsIn(root, ledger, delegate, contexts));
+    const delegate = await meter.step("delegate", () => ownerDelegateOf(this.ports, root, ledger));
+    const reads = { contexts, known: new LookSessions(this.ports), meter };
+    return meter.step("calls", () => this.callsIn(root, ledger, delegate, reads));
   }
 
   /** Of the calls pending in one repository, those that go out now, one for each agent. */
@@ -115,13 +124,14 @@ export class WorkDeliveries {
     root: string,
     ledger: WorkLedger,
     delegate: Awaited<ReturnType<typeof ownerDelegateOf>>,
-    contexts: LookContexts,
+    reads: CallReads,
   ): Promise<RoomDelivery[]> {
     const made: RoomDelivery[] = [];
     // By the agent's conversation: the call that went out to it at this look.
     const taken = new Map<string, WorkCall>();
     const now = this.ports.now();
     const pending = pendingWorkCalls(ledger, now, delegate);
+    reads.meter.pending(pending.length);
     for (const call of pending) {
       const at = { root, dueAt: callMadeAt(ledger, call) };
       const ahead = taken.get(partyKey(call.agent));
@@ -130,7 +140,7 @@ export class WorkDeliveries {
         await this.traces.note({ call, outcome: "queued", sessionId: null, behind, ...at });
         continue;
       }
-      const turn = await this.deliveryOf(root, ledger, call, contexts).catch(
+      const turn = await this.deliveryOf(root, ledger, call, reads).catch(
         async (error: unknown) => {
           await this.traces.note({ call, outcome: "failed", sessionId: null, error, ...at });
           return null;
@@ -149,17 +159,18 @@ export class WorkDeliveries {
     root: string,
     ledger: WorkLedger,
     call: WorkCall,
-    contexts: LookContexts,
+    reads: CallReads,
   ): Promise<RoomDelivery | null> {
     const traced = { root, dueAt: callMadeAt(ledger, call) };
-    const context = await contexts.of(call.agent.workspaceId);
+    const { contexts, known, meter } = reads;
+    const context = await meter.part("conversations", () => contexts.of(call.agent.workspaceId));
     if (context === null) {
       await this.traces.note({ call, outcome: "no_conversation", sessionId: null, ...traced });
       return null;
     }
     const { agentId, workspaceId } = call.agent;
     // A conversation the agent is opening holds nothing back: the call starts its first turn.
-    const opening = await this.ports.opening(workspaceId, agentId);
+    const opening = await meter.part("sessions", () => known.opening(call.agent));
     const sessions = opening === null ? sessionsOf(context, agentId) : [];
     // A turn of the agent runs: the call is offered to it, told at its next tool call (ADR-0700).
     // Before an ended turn that holds calls, which the running turn would otherwise keep waiting
@@ -167,7 +178,7 @@ export class WorkDeliveries {
     const at = { root, ledger, call, context, opening, sessions, contexts };
     const running = sessions.filter((id) => this.ports.runs(id)).at(-1);
     if (running !== undefined) {
-      const offer = await this.offer(at, running);
+      const offer = await this.offer(at, running, reads);
       await this.traces.note({ call, outcome: "running", sessionId: running, offer, ...traced });
       return null;
     }
@@ -183,10 +194,10 @@ export class WorkDeliveries {
       await this.traces.note({ call, outcome: "end_unjudged", sessionId: ending, ...traced });
       return null;
     }
-    const last = await lastWorkedWithContinued(
-      sessions,
-      context.continuedSessions ?? new Map(),
-      (sessionIds) => lastWorked(this.ports, ledger, sessionIds),
+    const last = await meter.part("sessions", () =>
+      lastWorkedWithContinued(sessions, context.continuedSessions ?? new Map(), (sessionIds) =>
+        lastWorked(known, ledger, sessionIds),
+      ),
     );
     const sessionId = last ?? sessions.at(-1) ?? null;
     // Decided before the call is said to go out: a call held here after that went unsaid (Bora, #1740).
@@ -194,7 +205,7 @@ export class WorkDeliveries {
       await this.traces.note({ call, outcome: "stop_unsaved", sessionId, ...traced });
       return null;
     }
-    const made = await this.texts.of(at);
+    const made = await meter.part("texts", () => this.texts.of(at));
     if ("writing" in made) {
       await this.traces.note({ call, outcome: "writing", sessionId: made.writing, ...traced });
       return null;
@@ -210,28 +221,28 @@ export class WorkDeliveries {
    * one its turn does not take is called after the turn ends. An offer not written is reported, and
    * the call waits for the turn to end, as it does where no hook takes offers.
    */
-  private async offer(at: CallAt, sessionId: string): Promise<WorkOfferOutcome> {
+  private async offer(
+    at: CallAt,
+    sessionId: string,
+    { known, meter }: CallReads,
+  ): Promise<WorkOfferOutcome> {
     const offers = this.ports.offers;
     if (offers === undefined) return "no_offers";
-    const digest = await this.ports.sessionDigest(sessionId);
+    const digest = await meter.part("sessions", () => known.sessionDigest(sessionId));
     if (digest === null) return "no_digest";
     // The turn knows its agent's own change, and is told of one to the record it is for beside its
     // rules (terminal-work-change.ts): their calls wait for the turn to end.
     if (knownToCalledTurn(at.ledger, at.call)) return "own_change";
     if (at.ledger.sessions.get(digest)?.itemId === at.call.itemId) return "own_record";
     try {
-      if (await offers.has(digest, at.call)) return "kept";
-      const made = await this.texts.of(at);
+      const offered = await meter.part("offers", () => known.offers(digest));
+      if (offered.has(at.call)) return "kept";
+      const made = await meter.part("texts", () => this.texts.of(at));
       if ("writing" in made) return "writing";
       const { itemId, revision } = at.call;
       const shown = made.shown.map((item) => ({ itemId: item.itemId, revision: item.revision }));
-      await offers.offer(digest, {
-        itemId,
-        revision,
-        text: made.text,
-        shown,
-        offeredAt: this.ports.now(),
-      });
+      const offer = { itemId, revision, text: made.text, shown, offeredAt: this.ports.now() };
+      await meter.part("offers", () => offers.offer(digest, offer));
       return "offered";
     } catch (error) {
       offers.failed(error);

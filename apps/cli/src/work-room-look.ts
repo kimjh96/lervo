@@ -149,9 +149,7 @@ export class RoomLook implements PartedLook {
     const ledger = await this.read(root);
     if (ledger === null) return [];
     this.timed(ledger, since);
-    return this.room.deliveries.due(root, ledger, this.contexts, (step, run) =>
-      this.cost.time(root, step, run),
-    );
+    return this.room.deliveries.due(root, ledger, this.contexts, this.cost.callsOf(root));
   }
 
   /** A repository still owed gives out nothing, but its next time may be what settles it. */
