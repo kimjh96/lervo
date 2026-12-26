@@ -52,6 +52,7 @@ import { commandModifier } from "../../src/platform/keyboard";
 import { noPageScrolls } from "../page-scrolls";
 import { showAgentsWork, standsAtLiveEnd } from "./agents-work";
 import { type Ending, itemsOf, windowOf, words } from "./conversation-items";
+import { countDrawn, takeDrawn } from "./drawn-rows";
 import { loadEarlier } from "./earlier-pages";
 import { growJoined, joinReplying, RowReads, rowsTaken, useDrawCount } from "./grown-text";
 import { awaitJoined, joinedAgents } from "./joined-agents";
@@ -313,6 +314,8 @@ const page = {
   readBack,
   readWhole,
   pagesRead,
+  countDrawn,
+  takeDrawn,
   show,
   showAgentsWork,
   showTeamRoom,

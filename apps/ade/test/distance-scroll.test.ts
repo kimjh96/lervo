@@ -257,6 +257,32 @@ it("tells the place again as it is once the write has had its frames, with no sc
   list.stop();
 });
 
+it("counts a write as the list does until the place is told again", () => {
+  // The reader wheeled back to where the write started, and a commit comes between the two frames.
+  const list = scrolledList(500);
+  list.write(2_000);
+  list.holdAt(500);
+  list.tell(500);
+  nextFrame();
+  nextFrame();
+  list.adjust(-62);
+  expect(list.place()).toBe(438);
+  list.stop();
+});
+
+it("counts a write no more after its frames when the list took the element again", () => {
+  const list = scrolledList(500);
+  list.write(2_000);
+  list.holdAt(500);
+  list.attachAgain();
+  nextFrame();
+  nextFrame();
+  nextFrame();
+  list.adjust(-62);
+  expect(list.place()).toBe(438);
+  list.stop();
+});
+
 it("tells nothing again once the place told was the element's, or the list let go of it", () => {
   const there = scrolledList(0);
   there.write(2_077);
