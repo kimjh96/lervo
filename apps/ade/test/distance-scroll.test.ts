@@ -157,9 +157,9 @@ it("counts a correction from the end the browser held a far write at", () => {
   list.endAt(1_700);
   list.holdAt(1_700);
   list.tell(1_700);
-  list.adjust(-400);
-  list.tell(1_300);
-  expect(list.heard).toEqual([1_700, 1_300]);
+  list.adjust(-410);
+  list.tell(1_290);
+  expect(list.heard).toEqual([1_700, 1_290]);
   list.stop();
 });
 
