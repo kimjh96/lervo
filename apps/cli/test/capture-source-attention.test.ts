@@ -245,11 +245,10 @@ describe("the text of an unread source", () => {
     expect(counted!.unreadRecords).toBe(3);
   });
 
-  it("is one compact line for all of them, and none for none", () => {
+  it("is one compact line that puts every code first, and none for none", () => {
     expect(captureSourceCompactLines([])).toEqual([]);
     const lines = captureSourceCompactLines([whole, some]);
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain("instruction_capture_queue_unreadable");
-    expect(lines[0]).toContain("terminal_texts_unreadable");
+    expect(lines[0]).toMatch(/^instruction_capture_queue_unreadable, terminal_texts_unreadable: /u);
   });
 });

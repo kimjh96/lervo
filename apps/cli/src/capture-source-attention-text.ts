@@ -46,7 +46,7 @@ export const captureRecordsUnreadText = (place: UnreadSourcePlace, records: numb
   `${place.code}: Lervo could not read ${records} of the records in ${placeText(place)}, so what they say is unknown; the others are shown. A record moved aside is listed under private_records_set_aside; look at any other in place.`;
 
 export const captureSourcesUnreadLine = (codes: readonly InstructionCaptureSourceCodeV1[]) =>
-  `Instruction capture could not read all of its sources, so what they hold is unknown, not none: ${codes.join(", ")}. Details: lervo application attention --json.`;
+  `${codes.join(", ")}: Lervo could not read these, so what they hold is unknown. Details: lervo application attention --json.`;
 
 export const unreadRecordsText = (records: number | null) =>
   records === null ? "all unread" : `${records} unread`;
