@@ -79,6 +79,7 @@ export async function checkPush({ repositoryRoot, remote, input, report }) {
           changedPaths: paths,
           // The worktree is the pushed commit, checked above.
           existing: (path) => existsSync(resolve(repositoryRoot, path)),
+          defaultBranch,
         }),
         report,
       )),

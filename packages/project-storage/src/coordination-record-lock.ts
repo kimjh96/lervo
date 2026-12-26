@@ -8,6 +8,14 @@ import { promisify } from "node:util";
 import { execFile } from "@lervo/bounded-process";
 import { isSqliteLockContention, withSqliteFileLock } from "@lervo/sqlite-connection";
 
+import {
+  HOLDER_MESSAGES,
+  holderProcess,
+  holderTime,
+  lockLeft,
+  parseHolder,
+  processEnded,
+} from "./lock-holder.js";
 import { ProjectStorageError } from "./types.js";
 
 const execute = promisify(execFile);
@@ -27,13 +35,8 @@ const PROCESS_START_ZONE = "UTC";
 
 /** What a person reads when the lock is not taken, each beside its fixed code. */
 const MESSAGES = {
-  unnamedHolder: "a process it does not name",
-  holder: (processId: number) => `process ${processId}`,
   busy: (holder: string) =>
     `Another repository coordination transition is in progress, held by ${holder}. Try again when it ends.`,
-  left: (since: Date, holder: string, path: string) =>
-    `A repository coordination lock from ${since.toISOString()} is still there, held by ${holder}, ` +
-    `and Lervo cannot tell whether that is still at work. If no Lervo process is, remove ${path} and try again.`,
 } as const;
 
 interface Lock {
@@ -41,19 +44,6 @@ interface Lock {
   /** When the holder's process started, or null when the lock does not say. */
   startedAt: number | null;
   createdAt: number;
-}
-
-const time = (value: unknown): number | null => {
-  const at = typeof value === "string" ? Date.parse(value) : Number.NaN;
-  return Number.isFinite(at) ? at : null;
-};
-
-function parsed(text: string): Record<string, unknown> {
-  try {
-    return (JSON.parse(text) as Record<string, unknown> | null) ?? {};
-  } catch {
-    return {};
-  }
 }
 
 /** `readlink` answers EINVAL when the link goes, or a file takes its place, while it is read. */
@@ -68,28 +58,16 @@ async function readLock(path: string): Promise<Lock | null> {
       : info.isFile() && info.size <= MAXIMUM_LOCK_BYTES
         ? await readFile(path, "utf8")
         : "";
-    const { processId, startedAt, createdAt } = parsed(text);
+    const { processId, startedAt, createdAt } = parseHolder(text);
     return {
-      processId:
-        typeof processId === "number" && Number.isSafeInteger(processId) && processId > 0
-          ? processId
-          : null,
-      startedAt: time(startedAt),
+      processId: holderProcess(processId),
+      startedAt: holderTime(startedAt),
       // A file's time has a fraction that the clock's does not, so a new file would be from later.
-      createdAt: time(createdAt) ?? Math.floor(info.mtimeMs),
+      createdAt: holderTime(createdAt) ?? Math.floor(info.mtimeMs),
     };
   } catch (error) {
     if (LET_GO_CODES.includes((error as NodeJS.ErrnoException).code)) return null;
     throw error;
-  }
-}
-
-function processEnded(processId: number): boolean {
-  try {
-    process.kill(processId, 0);
-    return false;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "ESRCH";
   }
 }
 
@@ -100,7 +78,7 @@ async function processStartedAt(processId: number): Promise<number | null> {
       env: { ...process.env, LC_ALL: "C", TZ: PROCESS_START_ZONE },
       timeout: PROCESS_START_TIMEOUT_MS,
     });
-    return time(`${stdout.trim()} ${PROCESS_START_ZONE}`);
+    return holderTime(`${stdout.trim()} ${PROCESS_START_ZONE}`);
   } catch {
     return null;
   }
@@ -114,7 +92,8 @@ async function processStartedAt(processId: number): Promise<number | null> {
 async function assertLeftBehind(path: string, lock: Lock): Promise<void> {
   const { processId, startedAt, createdAt } = lock;
   if (processId !== null && processEnded(processId)) return;
-  const holder = processId === null ? MESSAGES.unnamedHolder : MESSAGES.holder(processId);
+  const holder =
+    processId === null ? HOLDER_MESSAGES.unnamedHolder : HOLDER_MESSAGES.holder(processId);
   const age = Date.now() - createdAt;
   if (age >= 0 && age <= ORDINARY_HOLD_MS)
     throw new ProjectStorageError("coordination_busy", MESSAGES.busy(holder));
@@ -125,10 +104,7 @@ async function assertLeftBehind(path: string, lock: Lock): Promise<void> {
       throw new ProjectStorageError("coordination_busy", MESSAGES.busy(holder));
     }
   }
-  throw new ProjectStorageError(
-    "coordination_lock_left",
-    MESSAGES.left(new Date(createdAt), holder, path),
-  );
+  throw lockLeft(createdAt, holder, path);
 }
 
 /**
@@ -149,9 +125,13 @@ async function clearLeftBehind(path: string): Promise<void> {
     });
   } catch (error) {
     if (!isSqliteLockContention(error)) throw error;
-    throw new ProjectStorageError("coordination_busy", MESSAGES.busy(MESSAGES.unnamedHolder), {
-      cause: error,
-    });
+    throw new ProjectStorageError(
+      "coordination_busy",
+      MESSAGES.busy(HOLDER_MESSAGES.unnamedHolder),
+      {
+        cause: error,
+      },
+    );
   }
 }
 
@@ -178,7 +158,10 @@ export async function acquireRecordLock(path: string): Promise<() => Promise<voi
   if (!(await take(path))) {
     await clearLeftBehind(path);
     if (!(await take(path)))
-      throw new ProjectStorageError("coordination_busy", MESSAGES.busy(MESSAGES.unnamedHolder));
+      throw new ProjectStorageError(
+        "coordination_busy",
+        MESSAGES.busy(HOLDER_MESSAGES.unnamedHolder),
+      );
   }
   return () => rm(path, { force: true });
 }

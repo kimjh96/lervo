@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_4e6a8f5fa8acbdc5a4f56eb6"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Recover the coordination initialization lock and the organization lock after a crash, say who holds one that is left, and remove half-written workforce files on upgrade."
