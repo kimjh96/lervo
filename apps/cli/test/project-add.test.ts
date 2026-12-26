@@ -96,7 +96,13 @@ describe("adding a project", () => {
     // As outside a test: `lervo init` inside the command onboards, and its output is not shown.
     vi.stubEnv("NODE_ENV", "production");
     const started = "Lervo started background knowledge upkeep for every project on this host.";
-    expect(await add("first")).toContain(started);
+    const first = await add("first");
+    expect(first).toContain(started);
+    // The hooks that carry owner rules went in too, and the owner hears which files changed.
+    expect(first).toMatch(
+      /^terminal hooks: installed, not committed: .*\.claude\/settings\.json/mu,
+    );
+    expect(await isFile(join(root, "first/.codex/hooks.json"))).toBe(true);
     expect(await add("second")).not.toContain(started);
   }, 120_000);
 
@@ -126,7 +132,12 @@ describe("adding a project", () => {
     // Another registry, as when the owner adds the clone after unregistering the first checkout.
     process.env.LERVO_USER_STATE_DIRECTORY = await workspace();
     const added = await run(["project", "add", "--folder", clone, "--write"], root);
-    expect(added).toMatchObject({ code: 0, value: { lervoInitialized: false } });
+    // Lervo leaves its hooks uncommitted, so this clone came without them and gets its own.
+    expect(added).toMatchObject({
+      code: 0,
+      value: { lervoInitialized: false, terminalHooks: { status: "installed" } },
+    });
+    expect(await isFile(join(clone, ".claude/settings.json"))).toBe(true);
     expect(await readdir(join(clone, ".lervo/capabilities/packages"))).toEqual([
       expect.stringContaining("notes"),
     ]);

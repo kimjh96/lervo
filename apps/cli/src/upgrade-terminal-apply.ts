@@ -2,17 +2,14 @@
 // terminal integration stage merges, then Lervo's own Git hooks (ADR-0687, delivery, "Lervo Git
 // hooks"), which a held repository does not get. Each change is reported after the fact with its
 // undo (ADR-0561).
-import { CommandFailure } from "./command-error-output.js";
 import { effectBackupUndoCommand } from "./effect-backup.js";
-import { holdEffect, releaseHeldEffects } from "./held-effect-debt.js";
-import { applyTerminalIntegrationStage } from "./terminal-integration-stage.js";
+import { settleTerminalIntegration } from "./terminal-integration-settlement.js";
 import type { UpgradeReceipt } from "./upgrade-format.js";
 import { installKnowledgeGitHooks } from "./upgrade-knowledge-git-hooks.js";
 import type { RepositoryUpgradePlan } from "./upgrade-plan.js";
 import { inspectTerminalIntegration } from "./upgrade-stage-inspection.js";
 import type { UpgradeStageName } from "./upgrade-stage-policy.js";
 import type { UpgradeStageClock } from "./upgrade-stage-timing.js";
-import { terminalIntegrationHoldSubject } from "./upgrade-terminal-inspection.js";
 
 export async function applyTerminalStages(
   approved: RepositoryUpgradePlan,
@@ -43,16 +40,18 @@ export async function applyTerminalStages(
   if (terminalNow !== null && terminalNow.stage.disposition !== "safe_apply")
     skippedStages.push({ stage: "terminal_integration", reason: terminalNow.stage.reason });
   else if (terminalNow !== null) {
-    const terminal = terminalNow;
     await confirmExclusion("terminal_integration");
-    try {
-      const { backupId, changedPaths } = await applyTerminalIntegrationStage({
-        repositoryRoot: root,
-        prepared: terminal.prepared,
-        now: new Date(),
-      });
+    const settled = await settleTerminalIntegration({
+      repositoryRoot: root,
+      prepared: terminalNow.prepared,
+      now: new Date(),
+    });
+    // A failed verification restored its backup; the independent stages still apply.
+    if (settled.status !== "applied")
+      skippedStages.push({ stage: "terminal_integration", reason: settled.status });
+    else {
+      const { backupId, changedPaths } = settled;
       appliedStages.push("terminal_integration");
-      await releaseHeldEffects(root, "upgrade_terminal_integration");
       // ADR-0708: Lervo commits nothing on its own; whoever ran the upgrade commits the change.
       const left = `left in the working tree for you to commit: ${changedPaths.join(", ")}`;
       if (backupId !== null)
@@ -67,19 +66,6 @@ export async function applyTerminalStages(
           summary: `Refreshed the tracked hook launcher; it is ${left}.`,
           undo: "git restore -- .lervo/generated/terminal-hooks",
         });
-    } catch (error) {
-      if (!(
-        error instanceof CommandFailure && error.code === "terminal_integration_verification_failed"
-      ))
-        throw error;
-      // The backup is already restored; the independent stages still apply.
-      await holdEffect({
-        repositoryRoot: root,
-        effect: "upgrade_terminal_integration",
-        subject: terminalIntegrationHoldSubject(terminal.prepared.plan),
-        reasonCode: "verification_failed",
-      });
-      skippedStages.push({ stage: "terminal_integration", reason: "verification_failed_restored" });
     }
   }
   clock.lap("terminal_integration");
