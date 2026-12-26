@@ -163,24 +163,40 @@ export class RepositoryScanFingerprintRecorder {
   }
 }
 
-async function filesUnchanged(
+/** The files whose stamp moved, or whose racy stamp cannot vouch for the scanned bytes. */
+async function movedFiles(
   fingerprint: RepositoryScanFingerprint,
   contentHashOf: (path: string) => string | null,
   observations: RepositoryScanObservations,
   signal: AbortSignal | undefined,
-): Promise<boolean> {
+): Promise<{ path: string; file: FileStamp; stats: BigIntStats }[]> {
   // Every stamp is observed at once; libuv's thread pool bounds the calls in flight (ADR-0835).
-  const unchanged = await Promise.all(
+  const observed = await Promise.all(
     [...fingerprint.files].map(async ([path, file]) => {
       signal?.throwIfAborted();
-      const { stats } = await observations.stat(file.absolute);
-      if (fileStamp(stats) !== file.stamp) return false;
-      if (!file.racy) return true;
-      const contentHash = contentHashOf(path);
-      return contentHash !== null && sha256(await readFile(file.absolute)) === contentHash;
+      const { stats, observedAtMilliseconds } = await observations.stat(file.absolute);
+      const stamp = fileStamp(stats);
+      if (
+        stamp === file.stamp &&
+        (!file.racy || sha256(await readFile(file.absolute)) === contentHashOf(path))
+      )
+        return null;
+      const racy = fileStampRacy(stats, observedAtMilliseconds);
+      return { path, file: { absolute: file.absolute, stamp, racy }, stats };
     }),
   );
-  return unchanged.every(Boolean);
+  return observed.filter((file) => file !== null);
+}
+
+/** Files and a revision that moved since a scan, when nothing else the scan read did. */
+export interface RepositoryScanChanges {
+  /** The files whose bytes are not vouched for, each with the stat the walk took of it. */
+  files: { path: string; absolute: string; stats: BigIntStats }[];
+  /** The revisions before and now, or null when the revision has not moved. */
+  revision: { before: GitRevisionObservation; now: GitRevisionObservation } | null;
+  /** What a scan of the repository as it is now would record. */
+  fingerprint: RepositoryScanFingerprint;
+  lineages: DocumentMoveLineages;
 }
 
 /**
@@ -195,35 +211,74 @@ export async function repositoryScanFingerprintHolds(
   observations: RepositoryScanObservations,
   signal?: AbortSignal,
 ): Promise<boolean> {
+  const changes = await repositoryScanFingerprintChanges(
+    fingerprint,
+    contentHashOf,
+    observations,
+    signal,
+  );
+  return changes !== null && !repositoryScanChanged(changes);
+}
+
+export function repositoryScanChanged(changes: RepositoryScanChanges): boolean {
+  return changes.files.length > 0 || changes.revision !== null;
+}
+
+/**
+ * The files and the revision that moved since the fingerprinted scan (ADR-0990), or null when any
+ * other input moved or could not be observed: the paths a scan reads, how it orders them, and which
+ * skill packages it verifies are then no longer the ones it had.
+ */
+export async function repositoryScanFingerprintChanges(
+  fingerprint: RepositoryScanFingerprint,
+  contentHashOf: (path: string) => string | null,
+  observations: RepositoryScanObservations,
+  signal?: AbortSignal,
+): Promise<RepositoryScanChanges | null> {
   try {
     const opening = await observations.opening(fingerprint.root, {});
-    if (JSON.stringify(opening.revisionBefore) !== fingerprint.revision) return false;
+    const revision = JSON.stringify(opening.revisionBefore);
     const ignored = await opening.observeIgnoredPaths();
-    if (ignored.identity?.(fingerprint.walkable) !== fingerprint.ignored) return false;
+    if (ignored.identity?.(fingerprint.walkable) !== fingerprint.ignored) return null;
     const listings = await Promise.all(
       [...fingerprint.directories].map(async ([absolute, listing]) => {
         signal?.throwIfAborted();
         return listingDigest(await observations.listing(absolute)) === listing;
       }),
     );
-    if (!listings.every(Boolean)) return false;
+    if (!listings.every(Boolean)) return null;
     for (const absolute of fingerprint.nestedWorkingTrees)
-      if (!(await isNestedGitWorkingTree(absolute))) return false;
-    if (!(await filesUnchanged(fingerprint, contentHashOf, observations, signal))) return false;
+      if (!(await isNestedGitWorkingTree(absolute))) return null;
+    const moved = await movedFiles(fingerprint, contentHashOf, observations, signal);
     for (const [directory, contentHash] of fingerprint.skillPackages)
-      if ((await hashSkillPackage(directory)) !== contentHash) return false;
+      if ((await hashSkillPackage(directory)) !== contentHash) return null;
     const lineages = await loadDocumentMoveLineages({
       repositoryRoot: fingerprint.root,
       projectId: fingerprint.projectId,
     });
-    return (
-      lineagesDigest(lineages) === fingerprint.lineages &&
-      sha256(canonicalJson(await scanDocumentTaxonomy(fingerprint.root))) === fingerprint.taxonomy
-    );
+    if (
+      lineagesDigest(lineages) !== fingerprint.lineages ||
+      sha256(canonicalJson(await scanDocumentTaxonomy(fingerprint.root))) !== fingerprint.taxonomy
+    )
+      return null;
+    const files = new Map(fingerprint.files);
+    for (const { path, file } of moved) files.set(path, file);
+    return {
+      files: moved.map(({ path, file, stats }) => ({ path, absolute: file.absolute, stats })),
+      revision:
+        revision === fingerprint.revision
+          ? null
+          : {
+              before: JSON.parse(fingerprint.revision) as GitRevisionObservation,
+              now: opening.revisionBefore,
+            },
+      fingerprint: { ...fingerprint, revision, files },
+      lineages,
+    };
   } catch {
     // An abandoned check proves nothing about the repository, so it is not a changed one.
     if (signal?.aborted === true) throw signal.reason;
-    return false;
+    return null;
   }
 }
 

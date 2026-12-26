@@ -33,6 +33,26 @@ export function preparedEntryJudgment(
 ): PreparedEntryJudgment {
   const { concept } = publication;
   return {
+    ...judgedText(publication, context),
+    freshness: context.freshness,
+    assurance:
+      context.linkedClaims.length > 0 || concept.assurance === "human_reviewed"
+        ? "human_reviewed"
+        : "unreviewed",
+    claims: context.linkedClaims.map((claim) => claim.statement).join("\n"),
+  };
+}
+
+/** What the publication's own text decides; an edit of it changes nothing else but freshness. */
+export function judgedText(
+  publication: PublicationText & { concept: StoredConcept },
+  context: {
+    archiveScopes: ReturnType<typeof archiveScopes>;
+    titles: { language: string; fallback: string };
+  },
+): Pick<PreparedEntryJudgment, "title" | "historical"> {
+  const { concept } = publication;
+  return {
     title:
       concept.ownership === "user"
         ? documentConceptTitle(
@@ -41,11 +61,6 @@ export function preparedEntryJudgment(
             context.titles.fallback,
           )
         : concept.title,
-    freshness: context.freshness,
-    assurance:
-      context.linkedClaims.length > 0 || concept.assurance === "human_reviewed"
-        ? "human_reviewed"
-        : "unreviewed",
     historical:
       concept.ownership === "user" &&
       historicalDocumentMarker({
@@ -53,7 +68,6 @@ export function preparedEntryJudgment(
         content: publication.content,
         archiveScopes: context.archiveScopes,
       }) !== null,
-    claims: context.linkedClaims.map((claim) => claim.statement).join("\n"),
   };
 }
 

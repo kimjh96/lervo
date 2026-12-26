@@ -1,9 +1,10 @@
-import { createHash, randomUUID } from "node:crypto";
-import { type BigIntStats, constants } from "node:fs";
+import { createHash } from "node:crypto";
+import type { BigIntStats } from "node:fs";
 import { chmod, lstat, open, readFile, readdir, rename, rm } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 
 import { resolveRepositoryCoordinationHome } from "./coordination-home.js";
+import { acquireRecordLock } from "./coordination-record-lock.js";
 import { listedRecordContents } from "./coordination-records-listing.js";
 import { readSettledRecordIds, writeSettledRecordIds } from "./coordination-settled-records.js";
 import {
@@ -67,37 +68,24 @@ async function readContent(path: string): Promise<string | null> {
   return (await inspectRecordFile(path)) === null ? null : readFile(path, "utf8");
 }
 
-async function acquireLock(home: RepositoryCoordinationHome, lockName: string) {
-  const path = resolve(home.locks, `${lockName}.lock`);
-  let handle;
-  try {
-    handle = await open(
-      path,
-      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
-      0o600,
-    );
-    await handle.writeFile(
-      `${JSON.stringify({ schemaVersion: 1, processId: process.pid, createdAt: new Date().toISOString() })}\n`,
-    );
-    await handle.sync();
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST")
-      throw new ProjectStorageError(
-        "coordination_busy",
-        "Another repository coordination transition is in progress.",
-        { cause: error },
-      );
-    throw error;
-  }
-  return async () => {
-    await handle.close();
-    await rm(path, { force: true });
-  };
+/**
+ * Where the next content of the record at `path`, and the event of its transition, are written
+ * before they are visible. One name each, which only the holder of the record's lock uses, so what
+ * a crash leaves there goes with the record's next change instead of piling up.
+ */
+const stagedPaths = (path: string) => ({
+  record: resolve(dirname(path), `.${basename(path)}.tmp`),
+  event: resolve(dirname(path), `.${basename(path)}.event.tmp`),
+});
+
+async function clearStaged(path: string): Promise<void> {
+  const staged = stagedPaths(path);
+  await rm(staged.record, { force: true });
+  await rm(staged.event, { force: true });
 }
 
-/** Writes the content beside `path`, durable but not visible under it, and gives the file's path. */
-async function stage(path: string, content: string): Promise<string> {
-  const temporary = resolve(dirname(path), `.${basename(path)}.${process.pid}.${randomUUID()}.tmp`);
+/** Writes the content at `temporary`, durable but not visible under its record's name. */
+async function stage(temporary: string, content: string): Promise<void> {
   try {
     const handle = await open(temporary, "wx", 0o600);
     try {
@@ -111,7 +99,6 @@ async function stage(path: string, content: string): Promise<string> {
     await rm(temporary, { force: true });
     throw error;
   }
-  return temporary;
 }
 
 async function publish(temporary: string, path: string): Promise<void> {
@@ -121,10 +108,6 @@ async function publish(temporary: string, path: string): Promise<void> {
     await rm(temporary, { force: true });
     throw error;
   }
-}
-
-async function atomicWrite(path: string, content: string): Promise<void> {
-  await publish(await stage(path, content), path);
 }
 
 function recordOf<T>(content: string, contentHash: string): RepositoryCoordinationRecord<T> {
@@ -148,6 +131,23 @@ export class RepositoryCoordinationRecords {
     );
   }
 
+  /** Runs one change of a record while no other process changes it. */
+  private async whileHeld<T>(
+    of: { collection: RepositoryCoordinationCollection; recordId: string },
+    path: string,
+    change: () => Promise<T>,
+  ): Promise<T> {
+    const release = await acquireRecordLock(
+      resolve(this.home.locks, `${of.collection}-${of.recordId}.lock`),
+    );
+    try {
+      await clearStaged(path);
+      return await change();
+    } finally {
+      await release();
+    }
+  }
+
   async read<T>(
     collection: RepositoryCoordinationCollection,
     recordId: string,
@@ -168,8 +168,7 @@ export class RepositoryCoordinationRecords {
         "The expected repository coordination content hash is invalid.",
       );
     const path = targetPath(this.home, input.collection, input.recordId);
-    const release = await acquireLock(this.home, `${input.collection}-${input.recordId}`);
-    try {
+    return this.whileHeld(input, path, async () => {
       const current = await readContent(path);
       const currentHash = current === null ? null : digest(current);
       if (currentHash !== input.expectedContentHash)
@@ -183,21 +182,21 @@ export class RepositoryCoordinationRecords {
           "coordination_home_invalid",
           "The repository coordination record exceeds the size limit.",
         );
-      await atomicWrite(path, content);
+      const staged = stagedPaths(path);
+      await stage(staged.record, content);
+      await publish(staged.record, path);
       return { value: structuredClone(input.value), contentHash: digest(content) };
-    } finally {
-      await release();
-    }
+    });
   }
 
   /**
    * Writes a record's next state and its event. The record becomes visible last and is never put
    * back: a reader that finds a state finds a transition that happened, so a listing may keep a
    * final state for good (`listUnsettled`). A transition that fails leaves the record as it was.
-   * A process that dies between the two leaves its event and its lock file: nothing takes a dead
-   * process's lock over, so each later transition of the record answers `coordination_busy` until
-   * the file is removed. Then only a transition with the same event, byte for byte, goes on; a
-   * retry that writes a new time into its event answers `coordination_state_conflict`.
+   * A process that dies between the two leaves its event and its lock. The record's next transition
+   * takes that lock over (`acquireRecordLock`) and goes on with an event of its own. One that gives
+   * the same event ID goes on only with the same event, byte for byte, and answers
+   * `coordination_state_conflict` otherwise.
    */
   async writeTransition<T, E>(input: {
     collection: Exclude<RepositoryCoordinationCollection, "events">;
@@ -209,8 +208,7 @@ export class RepositoryCoordinationRecords {
   }): Promise<RepositoryCoordinationRecord<T>> {
     const path = targetPath(this.home, input.collection, input.recordId);
     const eventPath = targetPath(this.home, "events", input.eventId);
-    const release = await acquireLock(this.home, `${input.collection}-${input.recordId}`);
-    try {
+    return this.whileHeld(input, path, async () => {
       const [current, existingEvent] = await Promise.all([
         readContent(path),
         readContent(eventPath),
@@ -234,23 +232,23 @@ export class RepositoryCoordinationRecords {
           "coordination_home_invalid",
           "The repository coordination transition exceeds the size limit.",
         );
-      const staged = await stage(path, content);
+      const staged = stagedPaths(path);
+      await stage(staged.record, content);
       try {
-        await atomicWrite(eventPath, eventContent);
+        await stage(staged.event, eventContent);
+        await publish(staged.event, eventPath);
       } catch (error) {
-        await rm(staged, { force: true });
+        await rm(staged.record, { force: true });
         throw error;
       }
       try {
-        await publish(staged, path);
+        await publish(staged.record, path);
       } catch (error) {
         await rm(eventPath, { force: true });
         throw error;
       }
       return { value: structuredClone(input.value), contentHash: digest(content) };
-    } finally {
-      await release();
-    }
+    });
   }
 
   async remove(input: {
@@ -264,8 +262,7 @@ export class RepositoryCoordinationRecords {
         "The expected repository coordination content hash is invalid.",
       );
     const path = targetPath(this.home, input.collection, input.recordId);
-    const release = await acquireLock(this.home, `${input.collection}-${input.recordId}`);
-    try {
+    return this.whileHeld(input, path, async () => {
       const current = await readContent(path);
       if (current === null) return false;
       if (digest(current) !== input.expectedContentHash)
@@ -275,9 +272,7 @@ export class RepositoryCoordinationRecords {
         );
       await rm(path);
       return true;
-    } finally {
-      await release();
-    }
+    });
   }
 
   async list<T>(

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_51c9274ad1e205b53fc82416"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Look at the work records again within 30 seconds after a look that could not read them, so a call no longer waits for the next change."

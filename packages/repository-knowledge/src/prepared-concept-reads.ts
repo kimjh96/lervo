@@ -108,6 +108,25 @@ export function keptConceptReads(
   return kept;
 }
 
+/** A stored projection with each record replaced that `replacements` names by its key. */
+export function replacedConceptReads(
+  kept: ReadonlyMap<string, KeptConceptRead>,
+  replacements: ReadonlyMap<string, KeptConceptRead>,
+  key: ConceptReadsKey,
+): { projection: KeyedPreparationProjection; keys: ReadonlyMap<string, string> } {
+  const keys = new Map([...replacements].map(([previous, record]) => [previous, keyOf(record)]));
+  return {
+    projection: {
+      header: headerOf(key),
+      entries: [...kept].map(([entryKey, record]) => {
+        const replacement = replacements.get(entryKey);
+        return replacement === undefined ? [entryKey, record] : [keys.get(entryKey)!, replacement];
+      }),
+    },
+    keys,
+  };
+}
+
 /**
  * Reuses what earlier queries read from concept files and publications whose stamps still vouch
  * for the same bytes, and keeps what this query read for the next one (pli_6dcbd9c3). Only reads

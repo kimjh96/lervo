@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_1a06970a5ffec4b3b3bdfd4e"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A finished document rewrite is reviewed by the next knowledge obligation instead of being dropped when another document changes."
