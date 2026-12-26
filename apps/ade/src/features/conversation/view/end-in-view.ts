@@ -47,7 +47,9 @@ import { wheelTaker } from "./wheel-taker";
  *
  * It is read at each commit, not only told by the virtualizer: that answers once the end has held
  * still for two frames, so a conversation opened on a reply that grew each frame stayed hidden for
- * as long as the reply grew (pli_4b6e6082).
+ * as long as the reply grew (pli_4b6e6082). Neither settles a list that rows still to land would
+ * push down (`staysPut`): an end that held still showed the last rows of an opened window far above
+ * their place for two frames (pli_3c036421). The rows' landing goes to the end again.
  */
 export function useEndInView(input: {
   scroller: RefObject<HTMLDivElement | null>;
@@ -95,10 +97,12 @@ export function useEndInView(input: {
     const go = goes.current;
     // One that a later one replaced has settled nothing, nor has one made before any row.
     const onSettled = () => {
-      if (go === goes.current && virtualizer.options.count > 0) setSettled(true);
+      const element = virtualizer.scrollElement;
+      if (go !== goes.current || element === null || virtualizer.options.count === 0) return;
+      if (staysPut(virtualizer, element, whole)) setSettled(true);
     };
     virtualizer.scrollToEnd({ onSettled });
-  }, [virtualizer]);
+  }, [virtualizer, whole]);
   const changed = useEffectEvent(() => {
     const longer = virtualizer.getTotalSize() !== laidOut.current.length;
     if (!settled || (stood.current && longer)) goToEnd();
@@ -174,8 +178,7 @@ export function useEndInView(input: {
 
 /**
  * Whether the view shows the list's end as it is: at the end of the length the list knows now, with
- * the rows from the view's top to the last one mounted and measured, so none stands at an estimate. A
- * list shorter than the view shows it only once it is `whole`: rows still to land would push it down.
+ * the rows from the view's top to the last one mounted and measured, so none stands at an estimate.
  */
 function showsItsEnd(
   virtualizer: Virtualizer<HTMLDivElement, Element>,
@@ -186,9 +189,23 @@ function showsItsEnd(
   const first = rows[0];
   return (
     first !== undefined &&
-    ((whole && first.index === 0) || first.start <= element.scrollTop) &&
+    (first.index === 0 || first.start <= element.scrollTop) &&
+    staysPut(virtualizer, element, whole) &&
     rows.at(-1)?.index === virtualizer.options.count - 1 &&
     rows.every(({ key }) => virtualizer.itemSizeCache.has(key)) &&
     standsAtEnd(element.scrollTop, virtualizer.getTotalSize() - element.clientHeight)
   );
+}
+
+/**
+ * Whether the rows at the list's end stay where they are as more land above. A list shorter than the
+ * view stands at its top, so rows still to land push it down: only one that is `whole` stays.
+ */
+function staysPut(
+  virtualizer: Virtualizer<HTMLDivElement, Element>,
+  element: HTMLElement,
+  whole: boolean,
+): boolean {
+  const rows = virtualizer.getTotalSize() - virtualizer.options.paddingStart;
+  return whole || rows >= element.clientHeight;
 }

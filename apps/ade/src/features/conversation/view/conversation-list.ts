@@ -24,6 +24,7 @@ import { usePageLanding, type WaitingRow } from "./page-landing";
 import { estimatedRowHeight } from "./row-estimate";
 import { type RowRooms, rowRooms } from "./row-marks";
 import { firstInFlow, OVERSCAN_ROWS, type RowLies, rowLies, withRowsTold } from "./rows-to-mount";
+import { startRoomOf } from "./start-room";
 import { rowsInView, useToldPlace } from "./told-place";
 import type { useViewMoves } from "./view-moves";
 import { useViewSize } from "./view-size";
@@ -64,8 +65,8 @@ const FIRST_ROW = "first-row";
  * scroller one frame off by the change of its height when that changes during a scroll, and a
  * virtual list's height changes each time a row is first measured (conversation-scroll.md).
  *
- * `startRoom` is the room above the first row, where the earlier page's failure line stands. The
- * room under the newest row, which `dock` covers, is the list's own end padding (`useDockRoom`).
+ * The room above the first row, where the earlier page's failure line stands, is the list's own start
+ * padding (`startRoomOf`), given in the render that lands the rows. The room under the newest row, which `dock` covers, is the list's own end padding (`useDockRoom`).
  * Held by the newest row, it passed from row to row as each arrived: both rows counted it for a
  * frame, so the view went that far past the end and came back (pli_7a1de43e).
  */
@@ -76,7 +77,8 @@ export function useConversationList<W extends ShownWindow>(input: {
   over: ReadonlySet<string>;
   /** The items before which the speaker changes, whose rows name who speaks. */
   changes: ReadonlySet<string>;
-  startRoom: number;
+  /** How tall the earlier page's failure line stands above the first row. */
+  failureHeight: number;
   /** What floats over the list's end, such as the reply card. */
   dock: RefObject<HTMLElement | null>;
   /** Shows the list at once, when the view continues one already on screen. */
@@ -156,7 +158,7 @@ export function useConversationList<W extends ShownWindow>(input: {
     },
     getItemKey,
     overscan: OVERSCAN_ROWS,
-    paddingStart: input.startRoom,
+    paddingStart: startRoomOf(startsConversation, input.failureHeight),
     paddingEnd: endRoom,
     anchorTo: "end",
     scrollEndThreshold: NEVER_AT_END,

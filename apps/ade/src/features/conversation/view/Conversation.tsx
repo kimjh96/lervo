@@ -83,7 +83,7 @@ export function Conversation(props: {
     window,
     over,
     changes: room.changes,
-    startRoom: earlierHeight,
+    failureHeight: earlierHeight,
     dock,
     continues: props.continues === true,
     arriving: useContext(Arriving),
@@ -130,11 +130,7 @@ export function Conversation(props: {
           tabIndex={0}
         >
           <div className={styles.list} data-placed={placed ?? undefined}>
-            <EarlierFailureLine
-              ref={earlier}
-              startsConversation={startsConversation}
-              onRetry={props.onRetryEarlier}
-            />
+            <EarlierFailureLine ref={earlier} onRetry={props.onRetryEarlier} />
             {/* The rows around the view lie in one flow that starts where the first of them does, so
                 each keeps its place under the one before it in the frame that one changes height.
                 Rows above, mounted only to be measured, are laid aside (`.row[data-aside]`), and

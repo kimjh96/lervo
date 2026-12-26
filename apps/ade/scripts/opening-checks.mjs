@@ -14,6 +14,15 @@ const LANDS = [
   { when: "before its wait is named", afterMs: 100, named: false },
   { when: "after its wait is named", afterMs: 700, named: true },
   { when: "with rows part of a pixel taller", afterMs: 100, named: false, tallerPx: 0.6 },
+  // The rows it opens with fill the view by their estimates and lie shorter than it, so the list
+  // must wait for the rows above them, which would push it down.
+  {
+    when: "with rows far shorter than their estimates",
+    afterMs: 100,
+    named: false,
+    brings: ["readBack", 6, 0, 6, `\`\`\`json\n${"[0,1,2,3],".repeat(2000)}\n\`\`\``],
+    height: 1000,
+  },
 ];
 /**
  * Makes each row taller by part of a pixel, as some fonts do. WebKit scrolls to whole pixels, so
@@ -35,10 +44,10 @@ const belongs = (theme, place, off) => {
   return place - off;
 };
 
-/** Opens a conversation, brings its window after `afterMs`, and reads every frame. */
-const followOpening = (page, theme, messages, afterMs) =>
+/** Opens a conversation, brings its window by the call `brings` after `afterMs`, and reads every frame. */
+const followOpening = (page, theme, brings, afterMs) =>
   page.evaluate(
-    ([mode, count, lands, until]) =>
+    ([mode, [call, ...given], lands, until]) =>
       new Promise((done) => {
         const painted = (element) => {
           let opacity = 1;
@@ -84,12 +93,12 @@ const followOpening = (page, theme, messages, afterMs) =>
         };
         globalThis.__mainArea.open(mode);
         setTimeout(() => {
-          globalThis.__mainArea.deliverPage(count);
+          globalThis.__mainArea[call](...given);
           landed = performance.now();
         }, lands);
         requestAnimationFrame(read);
       }),
-    [theme, messages, afterMs, FOLLOWED_MS],
+    [theme, brings, afterMs, FOLLOWED_MS],
   );
 
 /** What a working agent brings each frame while a conversation opens. */
@@ -326,11 +335,13 @@ export const openingChecks = (theme, messages) => [
       assert.ok(off <= 1, `${theme}: the view stood ${off} px above the end`);
     },
   ]),
-  ...LANDS.map(({ when, afterMs, named, tallerPx }) => [
+  ...LANDS.map(({ when, afterMs, named, tallerPx, height, brings }) => [
     `a conversation that lands ${when} shows whole at its end, with no opening words left over it, in ${theme}`,
     async (page) => {
       if (tallerPx !== undefined) await page.addStyleTag({ content: TALLER(tallerPx) });
-      const frames = await followOpening(page, theme, messages, afterMs);
+      if (height !== undefined) await page.setViewportSize({ ...page.viewportSize(), height });
+      const lands = brings ?? ["deliverPage", messages];
+      const frames = await followOpening(page, theme, lands, afterMs);
       const before = frames.filter((frame) => !frame.landed);
       const after = frames.filter((frame) => frame.landed);
       assert.equal(
