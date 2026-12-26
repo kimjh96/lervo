@@ -335,14 +335,14 @@ export default defineConfig(
         {
           // The default writer version has one owner; a copied literal would outlive a change to it.
           selector:
-            "LogicalExpression[operator='??'][right.type='Literal']:matches([left.property.name='writableEventSchemaVersion'], [left.name='writableEventSchemaVersion'])",
+            "LogicalExpression[operator='??'][right.type='Literal']:matches([left.property.name='writableEventSchemaVersion'], [left.expression.property.name='writableEventSchemaVersion'], [left.name='writableEventSchemaVersion'])",
           message:
             "Read the default event writer version with writerEventSchemaVersion from @lervo/event-contract.",
         },
         {
           // The version a feature starts at has a name in the contract; a bare number hides which one.
           selector:
-            "BinaryExpression[left.type='CallExpression'][left.callee.name='writerEventSchemaVersion'][right.type='Literal']",
+            "BinaryExpression[operator=/^[<>]=?$/]:matches([left.type='Literal'], [right.type='Literal']):matches([left.callee.name='writerEventSchemaVersion'], [right.callee.name='writerEventSchemaVersion'], [left.property.name='selectedEventSchemaVersion'], [right.property.name='selectedEventSchemaVersion'])",
           message:
             "Compare the event writer version with the named version from @lervo/event-contract.",
         },
