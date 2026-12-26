@@ -1,6 +1,6 @@
 # ADR-0998: Read each CI run into the shadow history once
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-26
 Amends: [ADR-0565](../0565-record-what-each-ci-test-file-reads-before-reusing-its-result.md), rule 1 (which runs the history holds); [ADR-0718](0718-merge-only-up-to-date-pull-requests-and-keep-actions-api-headroom-for-releases.md), decision 2 (when the shadow loads)
 Related: [Shadow contract](../../../../foundation/ci-test-reuse-shadow.md), `pli_055859f4e64ba9c4bf9967d6`
