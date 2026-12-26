@@ -41,7 +41,7 @@ The contract is in [the words of a change](../../../../specifications/knowledge/
 - An agent writes what the called agent needs in the command. What it says only in its last message does not reach that agent.
 - A reviewer's other words of the turn no longer go with a reason, an answer, or a question. What the worker must know belongs in it.
 - A command that calls another agent and has no words for it fails once with the option's name. Agents used to the old form will meet this after the upgrade.
-- A command that dies after its words are kept and before its change is written leaves them behind. They then go out beside the words of the record's next change. A refused or failed change takes them back.
+- A command that dies after its words are kept and before its change is written leaves them behind. They then go out beside the words of the record's next change. A refused or failed change takes them back; when it cannot, it keeps its own refusal and names the records the words may stay with (pli_5a860cb9).
 - Commands of one project wait for each other while one writes. One that waited 10 seconds is refused with `work_busy` and changed nothing.
 - A call still waits while the called agent works, while another call of that agent goes first, and while the computer is critically short of memory.
 - The agent may start before the sender's turn ends, so it can read a branch the sender still changes. The sender names a commit, as a review already does.

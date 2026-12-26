@@ -132,6 +132,12 @@ export async function setup() {
       };
       return { code, ...answer };
     },
+    /** The same command for a caller that reads text, with what it is told on stderr. */
+    runText: async (agentId: string, ...args: string[]) => {
+      const session = io(root);
+      const code = await runWorkCommand(args, session.value, caller(agentId));
+      return { code, stderr: session.stderr.join("") };
+    },
   };
 }
 export type At = Awaited<ReturnType<typeof setup>>;

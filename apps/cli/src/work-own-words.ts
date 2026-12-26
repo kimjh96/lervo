@@ -39,6 +39,8 @@ const OWN_WORDS_TEXT = {
   reachedNobody: "This change called no other agent, so --message reached nobody.",
   notKept: (missed: string) =>
     `The work changed, but your message was not kept (${missed}). The called agent waits for your turn's last message instead: say it there.`,
+  leftBehind: (itemIds: readonly string[], why: string) =>
+    `Words kept for a change that was not written could not be taken back from ${itemIds.join(", ")} (${why}). A later call on that work may carry them.`,
   wordless: (called: string, orReason: boolean) =>
     `This calls ${called}, so say what they need to know with --message <text>${orReason ? ", or why it goes back with --reason <text>" : ""}: they may start with it before your turn ends. Nothing was changed.`,
   unreached: (called: string, option: string) =>
@@ -91,6 +93,8 @@ export class OwnWords implements MoveWords {
   private readonly addressed: AddressedWords | null;
   private kept: readonly string[] = [];
   private missed: readonly string[] = [];
+  /** The records that may still hold words of a change that was not written, and why. */
+  private left: { readonly itemIds: readonly string[]; readonly why: string } | null = null;
 
   constructor(
     given: OwnWordsGiven,
@@ -104,14 +108,21 @@ export class OwnWords implements MoveWords {
     this.addressed = addressedWords(given, ledger, environment);
   }
 
-  /** The line that says which words reached nobody or were not kept; empty when all were. */
+  /** The lines that say which words reached nobody, were not kept, or stayed; empty when none did. */
   note(move: Move): string {
     if (move.events.length === 0 && this.message !== undefined) return OWN_WORDS_TEXT.unsent;
-    return this.missed.filter((line) => line !== "").join("\n");
+    return [...this.missed, this.leftBehind()].filter((line) => line !== "").join("\n");
+  }
+
+  /** The line that names the records whose words could not be taken back; empty when none are left. */
+  leftBehind(): string {
+    return this.left === null ? "" : OWN_WORDS_TEXT.leftBehind(this.left.itemIds, this.left.why);
   }
 
   /** Runs before the move is written, again for a move that is decided again. */
   readonly keep: BeforeMove = async (move) => {
+    // Words left by the last try are of this command too, so they go before new ones are kept.
+    if (this.left !== null) await this.forget();
     const calling = changedRecords(move).filter(
       (record) => calledAgent(record, this.said.by) !== null,
     );
@@ -119,16 +130,26 @@ export class OwnWords implements MoveWords {
     const unreached = calling.filter(({ itemId }) => !reached.has(itemId));
     this.check(calling, unreached);
     const input = { ...this.said, move };
-    this.kept = changedRecords(move).map(({ itemId }) => itemId);
+    const told = this.message === undefined ? [] : unreached.map(({ itemId }) => itemId);
+    this.kept = [...reached, ...told];
     const addressed = (await this.addressed?.keep(input)) ?? "";
     this.missed = [addressed, await this.keepMessage(unreached, input)];
   };
 
-  /** Takes back what was kept for a move that was not written. */
+  /**
+   * Takes back what was kept for a move that was not written. It never throws, so the reason the
+   * move was not written is what the command answers; `leftBehind` says what stayed (pli_5a860cb9).
+   */
   readonly forget = async (): Promise<void> => {
     const { by, at } = this.said;
-    await forgetOwnWords(this.kept, { by, at }, workWordsDirectory(this.environment));
+    const itemIds = [...new Set([...(this.left?.itemIds ?? []), ...this.kept])];
     this.kept = [];
+    try {
+      await forgetOwnWords(itemIds, { by, at }, workWordsDirectory(this.environment));
+      this.left = null;
+    } catch (error) {
+      this.left = { itemIds, why: error instanceof Error ? error.message : String(error) };
+    }
   };
 
   /**

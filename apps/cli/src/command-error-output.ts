@@ -22,6 +22,8 @@ interface CommandErrorEnvelope {
     issues?: unknown[];
     [detail: string]: unknown;
   };
+  /** What a text caller is told on stderr beside the failure; left out when there is nothing. */
+  warnings?: readonly string[];
 }
 
 /** The code a failure carries itself, never the `command_failed` fallback. */
@@ -40,7 +42,7 @@ export function errorCode(error: unknown): string {
   return ownErrorCode(error) ?? "command_failed";
 }
 
-function commandErrorEnvelope(error: unknown): CommandErrorEnvelope {
+function commandErrorEnvelope(error: unknown, warnings: readonly string[]): CommandErrorEnvelope {
   const issues =
     error !== null && typeof error === "object" && "issues" in error && Array.isArray(error.issues)
       ? { issues: [...error.issues] }
@@ -54,6 +56,7 @@ function commandErrorEnvelope(error: unknown): CommandErrorEnvelope {
       ...issues,
       ...(error instanceof CommandFailure ? error.details : {}),
     },
+    ...(warnings.length > 0 ? { warnings } : {}),
   };
 }
 
@@ -68,10 +71,10 @@ function commandErrorEnvelope(error: unknown): CommandErrorEnvelope {
 export function writeCommandError(
   io: CliIo,
   error: unknown,
-  options: { json: boolean; prefix?: string },
+  options: { json: boolean; prefix?: string; warnings?: readonly string[] },
 ): void {
   if (options.json) {
-    io.stdout(`${JSON.stringify(commandErrorEnvelope(error), null, 2)}\n`);
+    io.stdout(`${JSON.stringify(commandErrorEnvelope(error, options.warnings ?? []), null, 2)}\n`);
     return;
   }
   const message = error instanceof Error ? error.message : String(error);

@@ -288,6 +288,7 @@ export type BeforeMove = (move: Extract<WorkMove, { ok: true }>) => Promise<void
 /** What a command says with its move: kept before it is written, and taken back when it is not. */
 export interface MoveWords {
   readonly keep: BeforeMove;
+  /** Never throws: why the move was not written is the command's answer, not why words stayed. */
   readonly forget: () => Promise<void>;
 }
 
