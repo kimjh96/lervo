@@ -17,6 +17,8 @@ const result = (change: Partial<AgentMemoryCanonResult>): AgentMemoryCanonResult
   released: 0,
   failed: 0,
   calls: 0,
+  oneRuleCalls: 0,
+  oneRuleEntries: 0,
   noGap: 0,
   due: 0,
   ended: "none_due",
