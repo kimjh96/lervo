@@ -51,6 +51,7 @@ import {
   convergenceWaitingStatus,
   runConvergenceByWriteRoute,
 } from "../../../packages/repository-knowledge-runtime/src/convergence-write-route.js";
+import { applyDurableInstructionByRoute } from "../../../packages/repository-knowledge-runtime/src/durable-instruction-store-apply.js";
 import { routeVerifiedFreshness } from "../../../packages/repository-knowledge-runtime/src/freshness-store-proposal.js";
 import { readDocumentProposals } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-document-proposal.js";
 import {
@@ -282,21 +283,26 @@ function recordRestored(storage: KnowledgeStoreStorage): void {
   });
 }
 
-async function storeCandidate(root: string, instruction: GroundedDurableInstruction) {
-  const catalog = await inspectInstructionCatalog({
-    repositoryRoot: root,
-    supplementalSources: [],
-  });
+/** The plan a statement of `instruction` is stored with; its first operation holds the rule text. */
+async function planInstruction(root: string, instruction: GroundedDurableInstruction) {
   const storage = await openProjectStorage(root);
   const projectId = storage.manifest.projectId;
   await storage.close();
-  const plan = await createDurableInstructionPlan({
+  return createDurableInstructionPlan({
     repositoryRoot: root,
     projectId,
     requestDigest: sha256(instruction.statement!),
     resolverResultDigest: `sha256:${"e".repeat(64)}`,
     instruction,
   });
+}
+
+async function storeCandidate(root: string, instruction: GroundedDurableInstruction) {
+  const catalog = await inspectInstructionCatalog({
+    repositoryRoot: root,
+    supplementalSources: [],
+  });
+  const plan = await planInstruction(root, instruction);
   return storeDurableInstructionCandidate({
     repositoryRoot: root,
     candidate: createDurableInstructionCandidate({
@@ -1012,6 +1018,60 @@ describe("an owner restating a rule the store holds (ADR-0687, rollout step 4)",
     await withStore(root, async (storage) => {
       expect(
         (await readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), outer.ruleId))
+          .scopeDerivation,
+      ).toMatchObject({ outcome: "withdrawn", by: "owner" });
+    });
+  });
+
+  it("restates a dormant rule from another statement without the scope derived before the take-back (ADR-0994)", async () => {
+    const root = await clone();
+    await migrate(root);
+    const candidate = await storeCandidate(root, statement);
+    const [rule] = (await planInstruction(root, statement)).operations;
+    if (rule === undefined || !("content" in rule) || typeof rule.content !== "string")
+      throw new Error("The statement planned no rule text.");
+    // This statement's scope is derived first; then other words of the owner store the same rule,
+    // and the owner takes its scope back before this statement is applied.
+    const placed = await placeKnowledgeRuleScopeAtWrite({
+      repositoryRoot: root,
+      ruleId: candidate.ruleId,
+      text: rule.content,
+      ask: everyReplyScope([]),
+      now: new Date(),
+    });
+    if (placed?.status !== "placed") throw new Error("The statement got no scope decision.");
+    expect(await intake(root)).toMatchObject({
+      status: "applied",
+      ruleId: candidate.ruleId,
+      scope: { status: "placed" },
+    });
+    await withStore(root, async (storage) => {
+      await withdrawKnowledgeRuleScope(storage, {
+        ruleId: candidate.ruleId,
+        restorer: { by: "owner" },
+      });
+      // Restating a dormant rule publishes a version even though its text is the same.
+      await changeKnowledgeRule(storage, {
+        ruleId: candidate.ruleId,
+        request: {
+          kind: "state",
+          toState: "dormant",
+          reason: "scope_unmatched",
+          by: "lervo",
+          evidenceRefs: ["evt_lastmatch01"],
+        },
+      });
+      expect(
+        await applyDurableInstructionByRoute({
+          storage,
+          repositoryRoot: root,
+          candidate,
+          now: new Date(),
+          scope: placed.write,
+        }),
+      ).toMatchObject({ status: "applied", scopePlaced: false, scopeTakenBack: true });
+      expect(
+        (await readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), candidate.ruleId))
           .scopeDerivation,
       ).toMatchObject({ outcome: "withdrawn", by: "owner" });
     });
