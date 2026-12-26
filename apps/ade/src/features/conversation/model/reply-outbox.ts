@@ -360,6 +360,9 @@ export class ReplyOutbox {
 /** Whether the outbox still has something to do for a reply: hear its answer, or see it land. */
 const unsettled = (reply: OutgoingReply): boolean => !(reply.landed && reply.stage === "sent");
 
+/** The code of a reply that came back unsent and without its images. */
+export const IMAGES_LOST = "reply_images_lost";
+
 /** How many of a reply's images are gone: those the app held when it ended. */
 export const lostImages = ({ images, card }: OutgoingReply): number => images - card.images.length;
 

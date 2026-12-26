@@ -22,7 +22,14 @@ import { useFileDrop } from "./file-drop";
 import type { Mentionable } from "../model/mentionables";
 import { useRoomStore } from "../model/room-store";
 import { outgoingMarks } from "../model/images";
-import { lostImages, type ReplyOutbox, replyKey, type ReturnCause } from "../model/reply-outbox";
+import { UNSURE_MESSAGE } from "../model/notices-over";
+import {
+  IMAGES_LOST,
+  lostImages,
+  type ReplyOutbox,
+  replyKey,
+  type ReturnCause,
+} from "../model/reply-outbox";
 import { useMentions } from "./mentions";
 import { ReplyButton } from "./ReplyButton";
 
@@ -206,11 +213,6 @@ export function Composer(props: ComposerProps) {
 /** What failed under the reply card: a line that opens to its code, with its ways on beside it. */
 type ReplyFailure = CommandFailure & { readonly actions?: ReactNode };
 
-/** The code of a reply nobody can tell about, as the core names one of its own. */
-const UNSURE_CODE = "work_message_unsure";
-/** The code of a reply that came back unsent and without its images. */
-const IMAGES_LOST_CODE = "reply_images_lost";
-
 /** Tells a failure from an earlier one with the same sentence. */
 const failureKey = () =>
   // As message numbers are drawn: `getRandomValues` works where `randomUUID` needs a secure origin.
@@ -229,7 +231,7 @@ function causeOf(
 ): Pick<CommandFailure, "code" | "parameters"> {
   if (cause?.kind === "failed") return refusalOf(cause.failure);
   return {
-    code: cause === null || cause.kind === "unsure" ? UNSURE_CODE : IMAGES_LOST_CODE,
+    code: cause === null || cause.kind === "unsure" ? UNSURE_MESSAGE : IMAGES_LOST,
     parameters: images > 0 ? { images } : {},
   };
 }
