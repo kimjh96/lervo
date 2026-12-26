@@ -91,6 +91,7 @@ async function measure(digestReferences: boolean, switchAt = Infinity) {
     discover: async () => baseline(projectId, !settled),
     assertCurrent: async () => {},
     assertSettlement: () => {},
+    assertSettlementAuthority: () => {},
     dependencyCurrent: async () => true,
     runStage: async (stage, input, assertLease) => {
       assertLease();
