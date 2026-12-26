@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_741af48f627360bdf2567673"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Changing the Mac's time zone no longer makes the session host lose track of the programs an agent started, or tell programs of a running command to end."

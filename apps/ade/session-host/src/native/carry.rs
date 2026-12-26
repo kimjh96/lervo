@@ -30,8 +30,12 @@ pub(crate) struct CarriedNative {
     waiting: VecDeque<(String, String)>,
     first_turn: FirstTurn,
     background: Option<CarriedBackground>,
-    /// What the provider started, as the looks found it.
+    /// What the provider started, as the looks of a program from before 2026-12-27 found it, with
+    /// start times in the host's zone. This program leaves none: such a program would take a start
+    /// in UTC for that of another process, and so a command that runs for one that ended.
     family: Option<CarriedFamily>,
+    /// What the provider started, as the looks found it, with start times in UTC.
+    family_in_utc: Option<CarriedFamily>,
 }
 
 /// The work the provider last said it runs in the background.
@@ -68,7 +72,8 @@ impl<D: StreamDecoder> Native<D> {
                 .fanout
                 .background()
                 .map(|(tasks, unconfirmed)| CarriedBackground { tasks, unconfirmed }),
-            family: self.known.carry().await,
+            family: None,
+            family_in_utc: self.known.carry().await,
         })
     }
 
@@ -76,7 +81,7 @@ impl<D: StreamDecoder> Native<D> {
     fn resume(&mut self, carried: Resumed) {
         self.waiting = carried.waiting;
         self.first_turn = carried.first_turn;
-        self.known.resume(carried.family);
+        self.known.resume(carried.family_in_utc, carried.family);
         self.fanout.change(SessionEvent::Launched);
         if carried.in_turn {
             self.set_turn(true);
@@ -99,6 +104,7 @@ struct Resumed {
     first_turn: FirstTurn,
     background: Option<CarriedBackground>,
     family: Option<CarriedFamily>,
+    family_in_utc: Option<CarriedFamily>,
 }
 
 /// A session taken up that does nothing yet: it reads nothing its provider wrote, and asks and
@@ -152,6 +158,7 @@ pub(crate) fn adopt<C: Core>(
         first_turn: carried.first_turn,
         background: carried.background,
         family: carried.family,
+        family_in_utc: carried.family_in_utc,
     });
     Ok(Adopted {
         handle: started.handle,

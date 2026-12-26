@@ -25,6 +25,8 @@ use crate::turns::Turns;
 mod beside;
 mod commands;
 mod index;
+#[cfg(unix)]
+mod resumed;
 mod standing;
 mod stopped;
 

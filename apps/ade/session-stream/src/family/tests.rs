@@ -2,6 +2,8 @@
 #![allow(clippy::unwrap_used)]
 
 mod leftovers;
+#[cfg(unix)]
+mod zones;
 
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
