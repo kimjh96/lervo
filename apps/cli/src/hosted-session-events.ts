@@ -2,7 +2,11 @@
 // registered repository's store, never in a workspace's worktree, which has no writer of its own.
 import { createHash } from "node:crypto";
 
-import { hostedSessionEventSchemaVersion, type EventDraftV10 } from "@lervo/event-contract";
+import {
+  type EventDraftV10,
+  hostedSessionEventSchemaVersion,
+  writerEventSchemaVersion,
+} from "@lervo/event-contract";
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import type { HostedConversationMode } from "@lervo/adapter-contract";
 
@@ -145,7 +149,9 @@ export function appendHostedSessionEvents(
   storage: HostedSessionEventStore,
   events: readonly HostedSessionEvent[],
 ): HostedSessionEventOutcome {
-  if ((storage.writableEventSchemaVersion ?? 1) < hostedSessionEventSchemaVersion)
+  if (
+    writerEventSchemaVersion(storage.writableEventSchemaVersion) < hostedSessionEventSchemaVersion
+  )
     return "inactive";
   for (const event of events) {
     const id = sha256(JSON.stringify([event.type, event.occurredAt, event.payload])).slice(7, 39);

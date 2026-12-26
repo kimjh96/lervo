@@ -102,7 +102,7 @@
     },
     {
       "path": "packages/event-store-sqlite/src/event-store.ts",
-      "contentHash": "sha256:442139545e84266fe19eb8bad73e32197766a6f5fd5cd1821b884f005cdee1ed",
+      "contentHash": "sha256:f90ef499ddb5697b37b6b0670c99bb4f5850d215d7663a1673c70ddcd70d0900",
       "responsibility": "SQLite event store facade implementing the EventStore and outbox contracts",
       "rationale": "One class owns opening, binding verification, transactions, appends, and the closed-state guard; every read delegates in a few lines to the event and outbox repositories, which hold the queries. The ADR-0680 history-move gate is one call into its own module, at writable open and under each transaction's write lock, where every writer already passes. Splitting the delegation out would duplicate the open-and-transaction guard each method shares.",
       "disposition": "cohesive"
@@ -200,9 +200,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/types.ts",
-      "contentHash": "sha256:9c11db4281d39b8f5170d5e961e38a54274caa159f6ff7e0179db04bcdb426a8",
+      "contentHash": "sha256:9f09e28cfa2321ac0a67797d5509c4366a19e129b81af8c0487117a00558b8c9",
       "responsibility": "Repository knowledge public contract types",
-      "rationale": "Declarative contracts for scan, source, projection, query, lint, impact, and migration: coverage, incomplete scans, retention markers (ADR-0544, ADR-0831), ranker entries' projection keys (ADR-0843), knowledge authority (ADR-0687), conversation language (ADR-0726), the scan's abort signal (ADR-0825), preparation caches (ADR-0831, ADR-0837, ADR-0839), a cached scan's unit identity (ADR-0842), unsearched documents (ADR-0906), and replaced Lervo bytes (ADR-0933). No runtime decisions or effects.",
+      "rationale": "Declarative contracts for scan, source, projection, query, lint, impact, and migration: coverage, incomplete scans, retention markers (ADR-0544, ADR-0831), ranker entries' projection keys (ADR-0843), knowledge authority (ADR-0687), conversation language (ADR-0726), the scan's abort signal (ADR-0825), preparation caches (ADR-0831, ADR-0837, ADR-0839, ADR-0990), a cached scan's unit identity (ADR-0842), unsearched documents (ADR-0906), and replaced Lervo bytes (ADR-0933). No decisions or effects.",
       "disposition": "cohesive"
     },
     {

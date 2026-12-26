@@ -7,6 +7,7 @@ import {
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -17,17 +18,19 @@ import { useDockRoom } from "./dock-room";
 import { useEndInView } from "./end-in-view";
 import { judgeHeight } from "./first-height";
 import { measureMounted, measureNow, useGrowthInFrame } from "./growth-in-frame";
+import { useKeyScroll } from "./key-scroll";
 import { type ReadersScroll, readersScroll } from "./live-end";
 import { useMeasuredAbove } from "./measure-above";
 import { useEdges } from "./page-edges";
 import { usePageLanding, type WaitingRow } from "./page-landing";
 import { estimatedRowHeight } from "./row-estimate";
 import { useRowKeys } from "./row-keys";
-import { rowRoom } from "./row-marks";
+import { type RowRooms, rowRooms } from "./row-marks";
 import { firstInFlow, OVERSCAN_ROWS, type RowLies, rowLies, withRowsTold } from "./rows-to-mount";
+import { startRoomOf } from "./start-room";
 import { rowsInView, useToldPlace } from "./told-place";
 import type { useViewMoves } from "./view-moves";
-import { useViewWidth } from "./view-width";
+import { useViewSize } from "./view-size";
 
 /** A window of the conversation's items, and whether pages lie before or after it. */
 interface ShownWindow {
@@ -50,24 +53,8 @@ export type ShowLatest = () => Promise<boolean>;
  */
 const NEVER_AT_END = Number.NEGATIVE_INFINITY;
 
-/**
- * The conversation's virtualized list, in reading order from the top. The virtualizer's own chat
- * settings keep the reader's place, and the list adds no correction to them: `anchorTo: "end"`
- * keeps the row being read while earlier pages land and rows above it are measured. The live end
- * the list follows itself (`useEndInView`): the virtualizer's `followOnAppend` knows only a new last
- * row, and a room also gains rows before its last (`roomView`) and changes the last one in place
- * (pli_108b245e).
- *
- * It does not lay out from its end (`column-reverse`): the WebKit the app runs on paints such a
- * scroller one frame off by the change of its height when that changes during a scroll, and a
- * virtual list's height changes each time a row is first measured (conversation-scroll.md).
- *
- * `startRoom` is the room above the first row, where the earlier page's failure line stands. The
- * room under the newest row, which `dock` covers, is the list's own end padding (`useDockRoom`).
- * Held by the newest row, it passed from row to row as each arrived: both rows counted it for a
- * frame, so the view went that far past the end and came back (pli_7a1de43e).
- */
-export function useConversationList<W extends ShownWindow>(input: {
+/** What the list is given: the window it shows and what lies around it. */
+interface ListInput<W extends ShownWindow> {
   scroller: RefObject<HTMLDivElement | null>;
   window: W;
   /** The rows of sent replies that the session's copies stand in, by item ID, to the row's key. */
@@ -78,7 +65,8 @@ export function useConversationList<W extends ShownWindow>(input: {
   held: HeldWords;
   /** The items before which the speaker changes, whose rows name who speaks. */
   changes: ReadonlySet<string>;
-  startRoom: number;
+  /** How tall the earlier page's failure line stands above the first row. */
+  failureHeight: number;
   /** What floats over the list's end, such as the reply card. */
   dock: RefObject<HTMLElement | null>;
   /** Shows the list at once, when the view continues one already on screen. */
@@ -94,7 +82,10 @@ export function useConversationList<W extends ShownWindow>(input: {
    * (`readBack`): away from it, the window drops none of the rows they read.
    */
   onLiveEnd: (live: boolean) => void;
-}): {
+}
+
+/** What the view draws the list from. */
+interface ListView {
   /** The items the list shows, from its window's first settled row, and how many come before. */
   shown: readonly ConversationItem[];
   behind: number;
@@ -104,6 +95,8 @@ export function useConversationList<W extends ShownWindow>(input: {
   /** The rows to mount, and where each of them lies. */
   rows: readonly ListRow[];
   lies: (index: number) => RowLies;
+  /** The marks of a row (`rowMarks`), the same while they stay. */
+  marks: RowRooms["marks"];
   /** Measures a row of the list, and one of a page that waits to land. */
   measure: (node: HTMLDivElement | null) => void;
   measureWaiting: (node: HTMLElement | null) => void;
@@ -112,13 +105,34 @@ export function useConversationList<W extends ShownWindow>(input: {
   placed: "now" | "arrive" | null;
   /** Goes to the end, once `showLatest` shows the newest page where the window ends before it. */
   follow: (showLatest: ShowLatest) => void;
-} {
+}
+
+/**
+ * The conversation's virtualized list, in reading order from the top. The virtualizer's own chat
+ * settings keep the reader's place, and the list adds no correction to them: `anchorTo: "end"`
+ * keeps the row being read while earlier pages land and rows above it are measured. The live end
+ * the list follows itself (`useEndInView`): the virtualizer's `followOnAppend` knows only a new last
+ * row, and a room also gains rows before its last (`roomView`) and changes the last one in place
+ * (pli_108b245e).
+ *
+ * It does not lay out from its end (`column-reverse`): the WebKit the app runs on paints such a
+ * scroller one frame off by the change of its height when that changes during a scroll, and a
+ * virtual list's height changes each time a row is first measured (conversation-scroll.md).
+ *
+ * The room above the first row, where the earlier page's failure line stands, is the list's own start
+ * padding (`startRoomOf`), given in the render that lands the rows. The room under the newest row, which `dock` covers, is the list's own end padding (`useDockRoom`).
+ * Held by the newest row, it passed from row to row as each arrived: both rows counted it for a
+ * frame, so the view went that far past the end and came back (pli_7a1de43e).
+ */
+export function useConversationList<W extends ShownWindow>(input: ListInput<W>): ListView {
   const { scroller, window } = input;
   const [atEnd, setAtEnd] = useState(true);
   const live = atEnd && !window.hasLater;
-  const width = useViewWidth(scroller);
-  const shows = (at: number) => `${width} ${rowRoom(window.items, at, input.over, input.changes)}`;
-  const landing = usePageLanding(window, live, input.over, shows);
+  const { width, height } = useViewSize(scroller);
+  const { items } = window;
+  const { over, held, changes } = input;
+  const rooms = useMemo(() => rowRooms(items, over, changes, width), [items, over, changes, width]);
+  const landing = usePageLanding(window, live, height, over, held, rooms.shows);
   const { behind, shown } = landing;
   const startsConversation = !window.hasEarlier && behind === 0;
   const count = shown.length;
@@ -135,9 +149,9 @@ export function useConversationList<W extends ShownWindow>(input: {
     live,
     count,
     getItemKey,
-    (index) => shows(index + behind),
+    (index) => rooms.shows(index + behind),
     (index) => measureNow(virtualizer, index),
-    (index) => landing.holds(index + behind),
+    (index) => landing.landed(index + behind),
   );
   // The interface does not use the React Compiler, so the virtualizer's unmemoizable functions
   // need no compiler support.
@@ -150,11 +164,11 @@ export function useConversationList<W extends ShownWindow>(input: {
     estimateSize: (index) => {
       const item = shown[index];
       if (item === undefined) return 0;
-      return landing.heightOf(item.itemId) ?? estimatedRowHeight(item, input.over, input.held);
+      return landing.heightOf(item.itemId) ?? estimatedRowHeight(item, over, held);
     },
     getItemKey,
     overscan: OVERSCAN_ROWS,
-    paddingStart: input.startRoom,
+    paddingStart: startRoomOf(startsConversation, input.failureHeight),
     paddingEnd: endRoom,
     anchorTo: "end",
     scrollEndThreshold: NEVER_AT_END,
@@ -170,11 +184,14 @@ export function useConversationList<W extends ShownWindow>(input: {
   });
   useToldLiveEnd(live, window.readBack === true, input.onLiveEnd);
   const follow = useJump(virtualizer, reader, window.hasLater, setAtEnd);
+  const keyed = useKeyScroll(virtualizer);
   const settled = useEndInView({
     scroller,
     virtualizer,
     reader,
+    keyed,
     reachesEnd: !window.hasLater,
+    whole: !landing.waits,
     rows: shown,
     endRoom,
     onAtEnd: setAtEnd,
@@ -188,7 +205,7 @@ export function useConversationList<W extends ShownWindow>(input: {
   });
   useLayoutEffect(() => {
     const first = virtualizer.getVirtualItemForOffset(virtualizer.scrollOffset ?? 0);
-    landing.committed(!virtualizer.isScrolling, first?.index ?? 0);
+    landing.committed(!virtualizer.isScrolling && !keyed.awaited(), first?.index ?? 0);
   });
   const placed = usePlacement(count > 0, settled, input.continues, input.arriving);
   useEdges(scroller, virtualizer, input, window, settled && !landing.waits, live);
@@ -206,6 +223,7 @@ export function useConversationList<W extends ShownWindow>(input: {
     measure,
     measureWaiting: landing.measure,
     lies: (index) => rowLies(index, range, OVERSCAN_ROWS, told),
+    marks: (index) => rooms.marks(index + behind),
     live,
     placed,
     follow,

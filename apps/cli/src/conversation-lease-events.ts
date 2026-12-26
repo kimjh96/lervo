@@ -7,6 +7,7 @@ import type {
 import {
   coordinationEventSchemaVersion,
   leaseNarrowingEventSchemaVersion,
+  writerEventSchemaVersion,
 } from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
@@ -19,7 +20,9 @@ export type ConversationLeaseEventStore = Pick<
 
 /** Whether the repository's writer selects event schema 16, the first that carries claims. */
 export function conversationLeaseEventsWritable(storage: ConversationLeaseEventStore): boolean {
-  return (storage.writableEventSchemaVersion ?? 1) >= coordinationEventSchemaVersion;
+  return (
+    writerEventSchemaVersion(storage.writableEventSchemaVersion) >= coordinationEventSchemaVersion
+  );
 }
 
 /**
@@ -58,7 +61,10 @@ export function conversationLeaseEventRecorder(
         type: event.type,
         schemaVersion: coordinationEventSchemaVersion,
       });
-    else if ((storage.writableEventSchemaVersion ?? 1) >= leaseNarrowingEventSchemaVersion)
+    else if (
+      writerEventSchemaVersion(storage.writableEventSchemaVersion) >=
+      leaseNarrowingEventSchemaVersion
+    )
       storage.events.append({
         ...draft,
         type: event.type,

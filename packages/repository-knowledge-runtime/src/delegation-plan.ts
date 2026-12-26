@@ -1,3 +1,7 @@
+import {
+  writerEventSchemaVersion,
+  knowledgeConvergenceEventSchemaVersion,
+} from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
   canonicalJson,
@@ -71,7 +75,10 @@ export async function applyConvergenceDelegationPlan(
   storage: ProjectStorage,
   plan: ConvergenceDelegationPlan,
 ): Promise<ConvergenceDelegationPlan> {
-  if ((storage.writableEventSchemaVersion ?? 1) < 4)
+  if (
+    writerEventSchemaVersion(storage.writableEventSchemaVersion) <
+    knowledgeConvergenceEventSchemaVersion
+  )
     throw new KnowledgeConvergenceRuntimeError("knowledge_reader_transition_required");
   const current = await createConvergenceDelegationPlan(storage, plan.delegation, {
     ...(plan.assetManifest === undefined

@@ -399,6 +399,12 @@ describe("conflicts that persist, and changes that are not the conversation's", 
     widening.failure = new AgentWorkforceError("workforce_busy", "busy");
     expect((await stop(first.sessionId, first.worktree))?.decision).toBe("block");
     expect(await turnCheckWaitOf(path, first.sessionId)).toBeNull();
+    // A failure that names what to do shows it where the turn is held.
+    const remedy = "Remove /home/scheduler.lock and try again.";
+    widening.failure = new AgentWorkforceError("workforce_lock_left", remedy, { remedy });
+    expect((await stop(first.sessionId, first.worktree))?.reason).toMatch(
+      /\(workforce_lock_left\).*Remove \/home\/scheduler\.lock and try again\./su,
+    );
     // A turn that ends checked drops an earlier wait.
     widening.failure = new AgentWorkforceError("workforce_busy", "busy");
     expect(await stop(first.sessionId, first.worktree, true)).toBeNull();

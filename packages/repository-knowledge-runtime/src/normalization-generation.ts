@@ -34,7 +34,8 @@ import {
 } from "./normalization-scope-gap.js";
 import type { ParkedConvergenceSource } from "./convergence-parking.js";
 import { heldPathProof } from "./convergence-path-hold.js";
-import { admitPendingNormalization, chooseNormalizationWork } from "./normalization-pending.js";
+import { chooseNormalizationTurn } from "./normalization-batch-carry.js";
+import { admitPendingNormalization } from "./normalization-pending.js";
 import { packNormalizationDocuments } from "./normalization-packing.js";
 import {
   normalizationCostKey,
@@ -53,6 +54,8 @@ export interface NormalizationBatch {
   generatedInputHash: string;
   maximumCalls: number;
   costKey?: string;
+  /** ADR-0992: how many obligations in a row took this batch over; absent on a new one. */
+  carriedTurns?: number;
 }
 
 /**
@@ -151,7 +154,7 @@ export async function generateNormalizationBatch(
     expectedHash: state.baseline.delegationHash,
     provider: context.provider,
   });
-  const work = await chooseNormalizationWork({
+  const work = await chooseNormalizationTurn({
     repositoryRoot: root,
     state,
     normalizationRoots: delegation.normalizationRoots,
@@ -235,6 +238,7 @@ export async function generateNormalizationBatch(
             parkedSources: admission.parked,
             held: work.held,
             costKey,
+            carriedTurns: work.carriedTurns,
           }),
       }),
   });
@@ -251,6 +255,7 @@ async function generate(
     parkedSources: ParkedConvergenceSource[];
     held: AssignmentPathRefusal[];
     costKey: string;
+    carriedTurns: number;
   },
 ): Promise<KnowledgeConvergenceStageResult> {
   const root = context.storage.paths.repositoryRoot;
@@ -358,6 +363,7 @@ async function generate(
     generatedInputHash: convergenceInputArtifactHash(state),
     maximumCalls: ceilings.maximumProviderCalls,
     costKey: regeneration.costKey,
+    ...(regeneration.carriedTurns > 0 ? { carriedTurns: regeneration.carriedTurns } : {}),
   };
   return completeConvergenceStage({
     sources: convergenceSourceObservation(context),

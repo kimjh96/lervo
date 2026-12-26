@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_68a4802eb883d677eaa9e175"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Scrolling a conversation takes less work: the rows already in view are no longer drawn again at each step"

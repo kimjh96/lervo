@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_9ccf0ba36f29c5a0d68d97c0"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "`lervo work list` leaves out a problem its reviewer later approved, and a review of what landed names a range only when the approved commit is in the landed head's history."

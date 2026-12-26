@@ -1,3 +1,4 @@
+import { writerEventSchemaVersion } from "@lervo/event-contract";
 import {
   canonicalJson,
   sha256,
@@ -18,7 +19,7 @@ function hex(value: string, length: number): string {
 export function assertFreshnessEventsWritable(
   storage: Pick<ProjectStorage, "writableEventSchemaVersion">,
 ): void {
-  if ((storage.writableEventSchemaVersion ?? 1) < FRESHNESS_EVENT_SCHEMA_VERSION)
+  if (writerEventSchemaVersion(storage.writableEventSchemaVersion) < FRESHNESS_EVENT_SCHEMA_VERSION)
     throw new KnowledgeConvergenceRuntimeError("freshness_event_writer_unavailable");
 }
 

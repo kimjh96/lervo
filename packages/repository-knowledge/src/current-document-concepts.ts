@@ -41,26 +41,43 @@ export function currentDocumentConcepts(input: {
   );
   const unregistered = documents
     .filter(({ source }) => !registeredPaths.has(source.path))
-    .map(({ source, conceptId }): ReadConcept => {
-      const unit = fileUnits.get(source.sourceId);
-      return {
-        file: source.path,
-        // With the path, everything below follows from the identity and the unit version.
-        stamp: `document:${conceptId}:${unit ?? ""}`,
-        value: {
-          schemaVersion: 1,
-          conceptId,
-          // The name alone; the title a hit shows is judged from the text the query reads.
-          title: documentConceptTitle({ path: source.path }, input.language, input.fallbackTitle),
-          path: source.path,
-          ownership: "user",
-          publicationStatus: "stable",
-          publicationLanguage: input.language,
-          sourceUnitVersionIds: unit === undefined ? [] : [unit],
-          assurance: "unreviewed",
-          freshness: "current",
-        },
-      };
-    });
+    .map(({ source, conceptId }) =>
+      derivedDocumentConcept({
+        path: source.path,
+        conceptId,
+        fileUnitVersionId: fileUnits.get(source.sourceId),
+        language: input.language,
+        fallbackTitle: input.fallbackTitle,
+      }),
+    );
   return [...registered, ...unregistered];
+}
+
+/** The concept a current document is searched by while no concept file registers it. */
+export function derivedDocumentConcept(input: {
+  path: string;
+  conceptId: string;
+  fileUnitVersionId: string | undefined;
+  language: string;
+  fallbackTitle: string;
+}): ReadConcept & { stamp: string; value: StoredConcept } {
+  const { path, conceptId, fileUnitVersionId: unit, language } = input;
+  return {
+    file: path,
+    // With the path, everything below follows from the identity and the unit version.
+    stamp: `document:${conceptId}:${unit ?? ""}`,
+    value: {
+      schemaVersion: 1,
+      conceptId,
+      // The name alone; the title a hit shows is judged from the text the query reads.
+      title: documentConceptTitle({ path }, language, input.fallbackTitle),
+      path,
+      ownership: "user",
+      publicationStatus: "stable",
+      publicationLanguage: language,
+      sourceUnitVersionIds: unit === undefined ? [] : [unit],
+      assurance: "unreviewed",
+      freshness: "current",
+    },
+  };
 }

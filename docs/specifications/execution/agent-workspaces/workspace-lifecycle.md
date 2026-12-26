@@ -18,32 +18,34 @@ Opaque identities separately represent project, repository instance, assignment,
 
 The Git common directory anchors the lazy owner-only coordination home for workforce state, workspace registry, integration queue, scheduler locks, cleanup journals, and canonical events. Repository snapshots exclude it. Records may retain a local absolute path and native host instance ID; public plans, events, Hub envelopes, and diagnostics expose only opaque IDs or domain-separated digests.
 
+One process at a time changes a coordination record. Its lock names its holder: a lock whose holder has ended is taken over, a live holder's is `coordination_busy`, and one Lervo cannot judge is `coordination_lock_left`, whose message names the holder, the path, and the next step ([ADR-1001](../../../decisions/operations/storage/1001-lock-a-coordination-record-with-a-link-that-names-its-holder.md)).
+
 A Lervo ownership marker contains workspace ID and generation, repository-instance ID, adapter kind and version, creation-plan ID, and path digest. Planning and cleanup reject symbolic or changed markers, mismatched Git common directories, and paths other than the exact registered worktree.
 
 The event chain is transactionally serialized with the workforce transition it proves. Sibling worktrees never append competing per-checkout chains. Node synchronization treats the repository-instance producer as its own destination coordinate; per-worktree events retain producer identity. Import and migration preserve this distinction and never merge histories by timestamp.
 
 ## Lifecycle transitions
 
-| Current | Next | Required proof | Failure meaning |
-| --- | --- | --- | --- |
-| absent | `provisioning` | Exact creation plan, assignment scope, active agent | No host effect yet |
-| `provisioning` | `ready` | Adapter result, marker, clean checkout, exact base | Uncertain effect becomes `recovery_required` |
-| `ready` | `active` | Current local lease and single writer | Rejection proves no write authority |
-| `active` | `paused` | Exact scoped checkpoint and writer freeze | Failed pause retains the writer and requires inspection |
-| `paused` | `active` | Current generation, assignment lease, marker, host, provider, and new single writer | Rejection leaves the checkout paused |
-| `active` | `sealing` | Writer freeze and current generation | Deny new writes |
-| `sealing` | `sealed` | Quiescence, clean Git state, exact result and verification artifact | Unfinished bytes remain recoverable, not completed |
-| `sealed` | `integration_pending` | Completed dependencies and immutable queue entry | No attempt yet |
-| `sealed` | `integrated` | Integrator kind, immutable seal, exact verified completed integration evidence | Worker bypass or missing evidence is rejected |
-| `integration_pending` | `integrating` | Exclusive target-generation lease and exact plan | Rejection leaves target unchanged |
-| `integrating` | `integrated` | Target result and required verification | Failure records no successful integration event |
-| `integrating` | `integration_conflict` | Cleanly aborted exact Git conflict | Worker result stays sealed |
-| `integrating` | `integration_pending` | Released target attempt, no unreleased attempt naming the source, same queue entry and sealed head | Refusal leaves the source `integrating` |
-| `integration_conflict` | `integration_pending` | New sealed generation or explicit resolution plan | Failed attempt grants no authority |
-| `integrated` | `cleanup_eligible` | Current removal predicates | Diagnostic only |
-| `cleanup_eligible` | `removing` | Exact plan and last-moment recheck | Stale plan deletes nothing |
-| `removing` | `removed` | Checkout and Git metadata absent, committed event | Uncertainty becomes `recovery_required` |
-| Any nonterminal | `recovery_required` | Bounded interruption or integrity reason | Block integration and cleanup |
+| Current                | Next                   | Required proof                                                                                     | Failure meaning                                         |
+| ---------------------- | ---------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| absent                 | `provisioning`         | Exact creation plan, assignment scope, active agent                                                | No host effect yet                                      |
+| `provisioning`         | `ready`                | Adapter result, marker, clean checkout, exact base                                                 | Uncertain effect becomes `recovery_required`            |
+| `ready`                | `active`               | Current local lease and single writer                                                              | Rejection proves no write authority                     |
+| `active`               | `paused`               | Exact scoped checkpoint and writer freeze                                                          | Failed pause retains the writer and requires inspection |
+| `paused`               | `active`               | Current generation, assignment lease, marker, host, provider, and new single writer                | Rejection leaves the checkout paused                    |
+| `active`               | `sealing`              | Writer freeze and current generation                                                               | Deny new writes                                         |
+| `sealing`              | `sealed`               | Quiescence, clean Git state, exact result and verification artifact                                | Unfinished bytes remain recoverable, not completed      |
+| `sealed`               | `integration_pending`  | Completed dependencies and immutable queue entry                                                   | No attempt yet                                          |
+| `sealed`               | `integrated`           | Integrator kind, immutable seal, exact verified completed integration evidence                     | Worker bypass or missing evidence is rejected           |
+| `integration_pending`  | `integrating`          | Exclusive target-generation lease and exact plan                                                   | Rejection leaves target unchanged                       |
+| `integrating`          | `integrated`           | Target result and required verification                                                            | Failure records no successful integration event         |
+| `integrating`          | `integration_conflict` | Cleanly aborted exact Git conflict                                                                 | Worker result stays sealed                              |
+| `integrating`          | `integration_pending`  | Released target attempt, no unreleased attempt naming the source, same queue entry and sealed head | Refusal leaves the source `integrating`                 |
+| `integration_conflict` | `integration_pending`  | New sealed generation or explicit resolution plan                                                  | Failed attempt grants no authority                      |
+| `integrated`           | `cleanup_eligible`     | Current removal predicates                                                                         | Diagnostic only                                         |
+| `cleanup_eligible`     | `removing`             | Exact plan and last-moment recheck                                                                 | Stale plan deletes nothing                              |
+| `removing`             | `removed`              | Checkout and Git metadata absent, committed event                                                  | Uncertainty becomes `recovery_required`                 |
+| Any nonterminal        | `recovery_required`    | Bounded interruption or integrity reason                                                           | Block integration and cleanup                           |
 
 `removed` is terminal; retry requires a new workspace generation or ID. Lease expiry never changes workspace state automatically. Never-used supervised checkouts follow the separate [retirement contract](cleanup.md#never-used-supervised-checkouts).
 

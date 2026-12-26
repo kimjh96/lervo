@@ -7,6 +7,7 @@ import {
   listAssignments,
   registerAgent,
 } from "@lervo/agent-workforce";
+import { writerEventSchemaVersion } from "@lervo/event-contract";
 import { canonicalJson, sha256 } from "@lervo/repository-knowledge";
 import type { InstructionCaptureContext } from "./instruction-capture-assessment.js";
 import {
@@ -30,7 +31,10 @@ export async function withPracticeAssignment<T>(input: {
   prepare?(): Promise<{ release(): Promise<void> }>;
   run(authority: ConvergenceAssignmentAuthority): Promise<T>;
 }): Promise<T> {
-  if ((input.context.storage.writableEventSchemaVersion ?? 1) < PRACTICE_EVENT_SCHEMA_VERSION)
+  if (
+    writerEventSchemaVersion(input.context.storage.writableEventSchemaVersion) <
+    PRACTICE_EVENT_SCHEMA_VERSION
+  )
     throw new Error("practice_reader_activation_pending");
   const prepared = await input.prepare?.();
   try {

@@ -11,7 +11,7 @@ import {
   WorkAdoptionError,
 } from "@lervo/repository-knowledge-runtime";
 import { type AdoptionDirectory, sha256, type WorkAgent } from "@lervo/repository-knowledge";
-import { workRecordEventSchemaVersion } from "@lervo/event-contract";
+import { workRecordEventSchemaVersion, writerEventSchemaVersion } from "@lervo/event-contract";
 
 import {
   conversationOf,
@@ -128,7 +128,9 @@ async function moveRepository(
   let storage: ProjectStorage | undefined;
   try {
     storage = await ports.open(repositoryRoot);
-    if ((storage.writableEventSchemaVersion ?? 1) < workRecordEventSchemaVersion) {
+    if (
+      writerEventSchemaVersion(storage.writableEventSchemaVersion) < workRecordEventSchemaVersion
+    ) {
       const waiting = (await read()).reduce((sum, source) => sum + size(source), 0);
       return waiting === 0 ? { moved: 0, unmoved: [] } : failed("work_records_inactive", waiting);
     }

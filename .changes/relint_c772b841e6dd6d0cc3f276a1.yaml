@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c772b841e6dd6d0cc3f276a1"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Health counts every changing turn of the last seven days instead of only the newest 500, and says how far back its turn checks reach while that is less than seven days."

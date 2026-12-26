@@ -15,6 +15,8 @@ export interface AgentMemoryCanonDue {
   key: string;
   /** The rules in force it was not judged against yet, by key; none once only a release is left. */
   missing: string[];
+  /** Its last check gave no answer. */
+  failedBefore: boolean;
 }
 
 /** Records a check that did not finish, and when it runs again: after a doubling wait. */
@@ -47,7 +49,9 @@ export function agentMemoryCanonDue(
     if (failed !== undefined && Date.parse(failed.retryAt) > now.getTime()) return [];
     const held = agentMemoryCanonHeld(stored);
     const missing = agentMemoryCanonMissing(state, key, held, inForce);
-    return missing === null || (missing.length === 0 && !held) ? [] : [{ stored, key, missing }];
+    return missing === null || (missing.length === 0 && !held)
+      ? []
+      : [{ stored, key, missing, failedBefore: failed !== undefined }];
   });
   const dormant = (item: AgentMemoryCanonDue) =>
     Number((item.stored.entry.dormant ?? null) !== null);

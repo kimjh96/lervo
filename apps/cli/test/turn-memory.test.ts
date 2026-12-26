@@ -292,11 +292,13 @@ describe("turns while the computer is short of memory", () => {
     host.ms += MEMORY_STEP_MS;
     expect((await host.look()).called).toHaveLength(3);
     expect(host.kept.at(-1)).toBeNull();
-    // It is looked for again for a while, and not for ever.
+    // For a while its turn is looked for at each memory step. Then only its records are asked for
+    // again, as after every look that could not read some (ADR-0980).
+    const next = async () => Date.parse((await host.look()).nextAt!) - host.ms;
     host.ms += 5 * 60_000;
-    expect((await host.look()).nextAt).not.toBeNull();
+    expect(await next()).toBe(MEMORY_STEP_MS);
     host.ms += 5 * 60_000;
-    expect((await host.look()).nextAt).toBeNull();
+    expect(await next()).toBe(30_000);
     host.running.clear();
     host.unread.clear();
     expect((await host.look()).called).toEqual(["agt_haru"]);
