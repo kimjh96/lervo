@@ -11,14 +11,14 @@ Several agents write decision records at the same time, each on its own branch. 
 
 Counted on 2026-12-26 over every commit reachable from a ref or a reflog of the owner's clone, for records first committed since 2026-12-22T00:00Z:
 
-- **Clashes.** 41 of 135 numbers were held by two or more different records at some time. One more number had two names because its record changed its title.
-- **Renumbering.** 37 of 139 records changed their number at least once, some of them up to four times. Each change renames the file and edits every place that cites it.
+- **Clashes.** 42 of 136 numbers were held by two or more different records at some time. One more number had two names because its record changed its title.
+- **Renumbering.** 39 of 139 records changed their number at least once, some of them up to four times. Each change renames the file and edits every place that cites it.
 - **On `main`.** No number is held by two records. People caught every clash that reached a pull request.
 - **Unknown.** Clashes noticed before a commit, and those in commits no ref or reflog holds any more.
 
 ## Decision
 
-1. **A record takes its number before it is written.** `node scripts/quality/take-decision-number.mjs "<title>"` prints the file name, such as `0999-give-each-decision-number-to-one-record-before-a-push.md`. The number is one more than the highest that `main`, a local branch, a pushed branch, or a claim holds. The same title gets the same number again.
+1. **A record takes its number before it is written.** `node scripts/quality/take-decision-number.mjs "<title>"` prints the file name, such as `0999-give-each-decision-number-to-one-record-before-a-push.md`. The number is one more than the highest that `main`, a local branch, a pushed branch, or a claim holds. A number that only a merge commit added counts, and one that a merge brought from another branch stays that branch's. The same title gets the same number again.
 2. **A claim is a Git ref.** `refs/lervo/decision-numbers/<number>` points at a blob that holds the record's name without its number. Git creates a ref only if it does not exist, so of two agents that ask at once one gets the number and the other gets the next. Every worktree of a clone sees the refs, and nothing is added to the working tree. The name in the blob is the only content, and Git neither fetches nor pushes these refs by default.
 3. **The push checks it.** The pre-push check runs `decision-number` when the branch changed a decision record that still exists. It refuses a new record with `decision_number_taken` when another record holds its number on the branch, on `main`, in a claim, or on a pushed branch, and it names the holder. A number nobody holds is claimed at that moment, so a record written without decision 1 is covered from its first push.
 4. **A record keeps its number when it moves or changes its title** on its own branch, and on a branch stacked on it.
@@ -40,7 +40,7 @@ Counted on 2026-12-26 over every commit reachable from a ref or a reflog of the 
 
 ## Verification
 
-- `scripts/quality/test/decision-number-claims.test.mjs` runs both commands in two worktrees of a scratch clone: four records that ask at once, the same title again, a number committed, renamed to, or pushed without a claim, one `main` took meanwhile, a claim whose record landed, a stacked branch, and a changed title.
+- `scripts/quality/test/decision-number-claims.test.mjs` runs both commands in two worktrees of a scratch clone: four records that ask at once, the same title again, a number committed, renamed to, or pushed without a claim, one that only a merge commit added, a merge that only brings another branch's record, one `main` took meanwhile, a claim whose record landed, a stacked branch, and a changed title.
 - `scripts/quality/test/decision-number-order.test.mjs` covers a claim lost after the reading and a failed claim, and `decision-numbers.test.mjs` covers each judgement.
 - `scripts/quality/test/pre-push-plan.test.mjs` covers when the check runs.
 - In the owner's clone on 2026-12-26, two takes with their fetch took 0.99 and 0.85 seconds.

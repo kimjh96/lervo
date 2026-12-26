@@ -29,6 +29,12 @@ async function commitRecord(cwd, name) {
   git(cwd, "commit", "--quiet", "-m", `docs: add ${name}`);
 }
 
+/** Merges `branch`, and adds the record `name` in the merge commit itself. */
+async function mergeAdding(cwd, branch, name) {
+  git(cwd, "merge", "--quiet", "--no-ff", "--no-commit", branch);
+  await commitRecord(cwd, name);
+}
+
 /** A clone whose `main` holds record 0001, and two worktrees of it on their own branches. */
 async function scratch() {
   const root = await mkdtemp(join(tmpdir(), "decision-number-"));
@@ -89,6 +95,14 @@ describe("taking a decision number", () => {
     assert.equal(await takeIn(two, "Beta"), "0004-beta.md");
   });
 
+  it("passes over a number only a merge commit added", async () => {
+    const { one, two } = await scratch();
+    await commitRecord(one, "0002-alpha.md");
+    await commitRecord(two, "0003-beta.md");
+    await mergeAdding(two, "one", "0004-gamma.md");
+    assert.equal(await takeIn(one, "Delta"), "0005-delta.md");
+  });
+
   it("gives no number when Git cannot write the claim", async () => {
     const { clone, one } = await scratch();
     const claims = join(clone, ".git", CLAIMS);
@@ -144,6 +158,28 @@ describe("checking the decision numbers a push brings", () => {
     git(one, "push", "--quiet", "origin", "one");
     await commitRecord(two, "0002-beta.md");
     assert.match(checkIn(two).stderr, /0002 is "alpha" on a pushed branch/u);
+  });
+
+  it("refuses a number only a pushed merge commit added", async () => {
+    const { clone, one, two } = await scratch();
+    git(clone, "branch", "three");
+    await commitRecord(one, "0002-alpha.md");
+    await commitRecord(two, "0003-beta.md");
+    await mergeAdding(two, "one", "0004-gamma.md");
+    git(two, "push", "--quiet", "origin", "two");
+    git(one, "switch", "--quiet", "three");
+    await commitRecord(one, "0004-delta.md");
+    assert.match(checkIn(one).stderr, /0004 is "gamma" on a pushed branch/u);
+  });
+
+  it("passes a merge that only brings another branch's record", async () => {
+    const { one, two } = await scratch();
+    await commitRecord(one, "0002-alpha.md");
+    git(one, "push", "--quiet", "origin", "one");
+    await commitRecord(two, "0003-beta.md");
+    git(two, "merge", "--quiet", "--no-ff", "--no-edit", "one");
+    assert.deepEqual(checkIn(two), { status: 0, stderr: "" });
+    assert.deepEqual(checkIn(one), { status: 0, stderr: "" });
   });
 
   it("refuses a number the default branch took after this branch started", async () => {

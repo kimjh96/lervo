@@ -45,9 +45,12 @@ export function decisionNumberGit(repositoryRoot) {
       return decisionRecords(lines(await git.run(listed)));
     },
 
-    /** The records the commits of `range` added; a renamed one under each of its names. */
+    /**
+     * The records the commits of `range` added; a renamed one under each of its names. `-c` lists
+     * what a merge commit added itself, and leaves out what it brought from a parent.
+     */
     async recordsAddedIn(range) {
-      const listed = ["--no-renames", "--diff-filter=A", "--name-only", "--format="];
+      const listed = ["-c", "--no-renames", "--diff-filter=A", "--name-only", "--format="];
       return decisionRecords(lines(await git.run(["log", ...listed, ...range, "--", DECISIONS])));
     },
 
