@@ -14,17 +14,13 @@ import { workstreamStep } from "./operating-attention-workstream-step.js";
 import { hookStep } from "./hook-attention-step.js";
 import { instructionCaptureStep } from "./instruction-capture-attention.js";
 import { ownerStep } from "./operating-attention-owner-step.js";
-import { agentMemoryStepStep } from "./agent-memory-step-attention.js";
 import { knowledgeCycleSlotStep } from "./knowledge-cycle-slot.js";
-import { knowledgeObserverStep } from "./knowledge-observer-attention.js";
 import {
   isKnowledgeStoreMoveItem,
   knowledgeStoreMoveStep,
 } from "./knowledge-store-move-attention.js";
 import { knowledgeStopUnshownStep } from "./knowledge-stop-unshown-attention.js";
-import { turnSettlementStep } from "./turn-settlement-attention.js";
-import { uncheckedTurnStep } from "./unchecked-turn-attention.js";
-import { detachedRunRecordStep } from "./detached-run-attention.js";
+import { failedStep } from "./failed-step-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
 import { launchRecordsStep } from "./launch-records-attention.js";
 import { workStep } from "./work-attention-items.js";
@@ -53,12 +49,8 @@ export function attributeOperatingAttention(
     case "workstream_blocker":
       ({ actor, recommendation, inspectCommand } = workstreamStep(item, recommendation, ATTENTION));
       break;
-    // ADR-0561: the background canonical reviewer resolves every candidate; none waits for the owner.
     case "canonicalization_review":
-      actor = "canonical reviewer";
-      waitingSince = item.createdAt;
-      recommendation = "Resolve the candidate in the next background review";
-      inspectCommand = `lervo knowledge canonicalization status ${item.candidateId} --json`;
+      ({ actor, waitingSince, recommendation, inspectCommand } = canonicalizationStep(item));
       break;
     // ADR-0561: freshness never waits for the owner; held work is Lervo debt with backoff.
     case "document_freshness_candidate":
@@ -82,11 +74,9 @@ export function attributeOperatingAttention(
     case "knowledge_observer_failed":
     case "turn_settlement_failed":
     case "detached_run_record_unreadable":
-      ({ actor, waitingSince, recommendation } = failedBackgroundStep(item));
-      break;
     case "turn_left_unchecked":
     case "unchecked_turns_unreadable":
-      ({ actor, waitingSince, recommendation } = uncheckedTurnStep(item));
+      ({ actor, waitingSince, recommendation } = failedStep(item));
       break;
     case "held_effect":
       ({ actor, waitingSince, recommendation, inspectCommand } = heldEffectStep(item));
@@ -191,32 +181,16 @@ export function attributeOperatingAttention(
   );
 }
 
-/**
- * A background step that failed, or whose failure record does not read, runs again on its own next
- * run; nothing waits on anyone.
- */
-function failedBackgroundStep(
-  item: Extract<
-    OperatingAttentionItemV1,
-    {
-      kind:
-        | "agent_memory_step_failed"
-        | "knowledge_observer_failed"
-        | "turn_settlement_failed"
-        | "detached_run_record_unreadable";
-    }
-  >,
+/** ADR-0561: the background canonical reviewer resolves every candidate; none waits for the owner. */
+function canonicalizationStep(
+  item: Extract<OperatingAttentionItemV1, { kind: "canonicalization_review" }>,
 ) {
-  switch (item.kind) {
-    case "agent_memory_step_failed":
-      return agentMemoryStepStep(item);
-    case "knowledge_observer_failed":
-      return knowledgeObserverStep(item);
-    case "turn_settlement_failed":
-      return turnSettlementStep(item);
-    case "detached_run_record_unreadable":
-      return detachedRunRecordStep(item);
-  }
+  return {
+    actor: "canonical reviewer",
+    waitingSince: item.createdAt,
+    recommendation: "Resolve the candidate in the next background review",
+    inspectCommand: `lervo knowledge canonicalization status ${item.candidateId} --json`,
+  };
 }
 
 /** What the knowledge resident works through itself; nothing waits on the owner. */
