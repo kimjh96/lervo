@@ -45,18 +45,20 @@ async function boundedRead(path: string): Promise<string | null> {
 
 /**
  * Lists applied Lervo-generated owner rules, sorted and bounded, for surfaces that must show every
- * provider the same rules. Unreadable or malformed files are skipped rather than guessed at.
+ * provider the same rules. A file that does not read or has no title is counted in `unreadCount`,
+ * never guessed at.
  */
 export async function listGeneratedDurableInstructions(
   repositoryRoot: string,
-): Promise<{ rules: GeneratedDurableInstruction[]; totalCount: number }> {
+): Promise<{ rules: GeneratedDurableInstruction[]; totalCount: number; unreadCount: number }> {
   let names: string[];
   try {
     names = (await readdir(resolve(repositoryRoot, GENERATED_DURABLE_INSTRUCTION_DIRECTORY)))
       .filter((name) => RULE_FILE.test(name))
       .sort();
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { rules: [], totalCount: 0 };
+    if ((error as NodeJS.ErrnoException).code === "ENOENT")
+      return { rules: [], totalCount: 0, unreadCount: 0 };
     throw error;
   }
   // Read together, in name order: every prompt lists these.
@@ -71,5 +73,5 @@ export async function listGeneratedDurableInstructions(
     }),
   );
   const rules = listed.filter((rule): rule is GeneratedDurableInstruction => rule !== null);
-  return { rules, totalCount: names.length };
+  return { rules, totalCount: names.length, unreadCount: listed.length - rules.length };
 }

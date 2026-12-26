@@ -26,6 +26,11 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { boundedAttentionLine } from "./attention-line.js";
+import {
+  captureSourceAttentionItems,
+  captureSourceCompactLines,
+  type UnreadCaptureSource,
+} from "./capture-source-attention.js";
 import { ownerTurnsTooLongItem } from "./long-owner-turns-attention.js";
 import {
   citedSectionDivergedItems,
@@ -73,6 +78,8 @@ export interface InstructionCaptureAttentionInput {
   capacity?: GeneratedInstructionCapacity;
   /** Rules the check found no longer state what a section they cite says (ADR-0809). */
   citedDiverged?: DivergedCitedRule[];
+  /** The sources that are there and did not read: what they hold is unknown, never none. */
+  unreadSources?: readonly UnreadCaptureSource[];
 }
 
 /** #834: a candidate the full rule folder refused is held, not merely waiting. */
@@ -297,6 +304,7 @@ export function instructionCaptureAttentionItems(
     ...(input.droppedWords == null ? [] : [droppedWordsItem(input.droppedWords)]),
     ...(input.longTurns == null ? [] : [ownerTurnsTooLongItem(input.longTurns)]),
     ...(input.unreadTurns == null ? [] : [ownerTurnsUnreadItem(input.unreadTurns)]),
+    ...captureSourceAttentionItems(input.unreadSources ?? []),
   ];
 }
 
@@ -347,7 +355,8 @@ export function instructionCaptureCompactLines(
       ),
     );
   }
-  if (includeAppliedRules && input.applied.unreadable === true)
+  lines.push(...captureSourceCompactLines(input.unreadSources ?? []));
+  if (includeAppliedRules && input.applied.unreadable === true && input.applied.inStore === true)
     lines.push(
       "Applied owner rules: the Lervo store could not be read, so none is listed here. Delivery reads the same store; `lervo knowledge rules` tries again.",
     );

@@ -40,7 +40,7 @@ export type {
 
 // One file per rule, so they are as many as the rules, which the rule folder bounds. Each holds at
 // most eight quotes or the owner's messages, which capture bounds.
-const RULE_SOURCE_ROOT = `${INSTRUCTION_CAPTURE_ROOT}/rule-sources`;
+export const RULE_SOURCE_ROOT = `${INSTRUCTION_CAPTURE_ROOT}/rule-sources`;
 // One lock for every source: a writer holds it only to read one small file and write it back.
 const RULE_SOURCE_LOCK_PATH = `${INSTRUCTION_CAPTURE_ROOT}/rule-sources.lock`;
 const RULE_ID = /^rule_[a-f0-9]{24}$/u;

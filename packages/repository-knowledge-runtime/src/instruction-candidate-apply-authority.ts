@@ -10,6 +10,9 @@ import { commitKnowledgePaths } from "./knowledge-effect-commit.js";
 
 const execute = promisify(execFile);
 
+/** Why no rule applies here while the file that names the owner host is there and does not read. */
+export const CONVERGENCE_OWNER_HOST_INVALID = "convergence_owner_host_invalid";
+
 /**
  * Who may apply a stored owner-rule candidate (ADR-0467, ADR-0561). A host without Hub coordination
  * applies as a single host does. A Hub-coordinated host applies only while its ADR-0466 fence
@@ -30,7 +33,7 @@ export async function instructionCandidateApplyAuthority(
   } catch {
     return {
       status: "owner_elsewhere",
-      reason: "convergence_owner_host_invalid",
+      reason: CONVERGENCE_OWNER_HOST_INVALID,
       holderLabel: null,
     };
   }

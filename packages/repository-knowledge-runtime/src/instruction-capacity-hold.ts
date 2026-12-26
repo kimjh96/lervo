@@ -31,7 +31,11 @@ export async function generatedInstructionCapacity(
     loadDecisionTaxonomy(repositoryRoot),
     readdir(resolve(repositoryRoot, GENERATED_DURABLE_INSTRUCTION_DIRECTORY), {
       withFileTypes: true,
-    }).catch(() => []),
+    }).catch((error: NodeJS.ErrnoException) => {
+      // No folder holds no rule; one that cannot be listed says nothing of its count.
+      if (error.code === "ENOENT") return [];
+      throw error;
+    }),
   ]);
   return {
     limit: generatedInstructionFolderLimit(taxonomy.documentPolicy.capacity),

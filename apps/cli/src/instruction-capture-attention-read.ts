@@ -4,60 +4,134 @@ import {
   listGeneratedDurableInstructions,
 } from "@lervo/repository-knowledge";
 import {
+  CONVERGENCE_OWNER_HOST_INVALID,
   divergedCitedRules,
   generatedInstructionCapacity,
   INSTRUCTION_FOLDER_FULL_CODE,
   instructionCandidateApplyAuthority,
-  readHeldCaptures,
+  heldCaptures,
+  readHeldRules,
+  readQueuedInstructionCaptures,
   readInstructionApplyFailures,
   readInstructionCaptureState,
   readLongOwnerTurns,
   readUnreadOwnerTurns,
   readUnreadTerminalTexts,
+  type InstructionApplyFailure,
 } from "@lervo/repository-knowledge-runtime";
 
+import type { CaptureSourceName, UnreadCaptureSource } from "./capture-source-attention.js";
 import type { InstructionCaptureAttentionInput } from "./instruction-capture-attention.js";
 import { readDroppedOwnerWords } from "./owner-words-held.js";
-import { storeAppliedRules } from "./store-owner-rules.js";
+import { storeAppliedRules, StoreOwnerRulesUnavailable } from "./store-owner-rules.js";
+import { failureCode } from "./work-save-failures.js";
 import { UNREAD_COUNT_UNREADABLE } from "./unread-owner-turns-attention.js";
 
+/** The sources of one report that did not read, collected while the others go on. */
+class SourceReads {
+  readonly unread: UnreadCaptureSource[] = [];
+
+  /** What the source says, or `otherwise` with the source named as unread. */
+  async read<Read, Otherwise>(
+    source: CaptureSourceName,
+    reading: () => Promise<Read>,
+    otherwise: Otherwise,
+  ): Promise<Read | Otherwise> {
+    try {
+      return await reading();
+    } catch (error) {
+      this.unread.push({ source, records: null, cause: failureCode(error) });
+      return otherwise;
+    }
+  }
+
+  /** Names a source that read but for some of its records. */
+  partly(source: CaptureSourceName, records: number): void {
+    if (records > 0) this.unread.push({ source, records, cause: null });
+  }
+}
+
 /** The applied rules: the store's under store authority, else the rule folder's. */
-async function appliedRules(root: string) {
-  const stored = await storeAppliedRules(root);
+async function appliedRules(root: string, sources: SourceReads) {
+  const none = { rules: [], totalCount: 0, unreadable: true };
+  let stored: Awaited<ReturnType<typeof storeAppliedRules>>;
+  try {
+    stored = await storeAppliedRules(root);
+  } catch (error) {
+    const cause = error instanceof StoreOwnerRulesUnavailable ? error.reason : failureCode(error);
+    sources.unread.push({ source: "ruleStore", records: null, cause });
+    return { ...none, inStore: true };
+  }
   if (stored !== null) return { ...stored, inStore: true };
-  // A folder that cannot be read lists none, as before; only the store's failure is said.
+  const listed = await sources.read(
+    "appliedRules",
+    () => listGeneratedDurableInstructions(root),
+    null,
+  );
+  if (listed === null) return { ...none, inStore: false };
+  sources.partly("appliedRules", listed.unreadCount);
+  return { rules: listed.rules, totalCount: listed.totalCount, inStore: false };
+}
+
+/** What capture holds, from each of its three sources that reads. */
+async function heldBySource(root: string, sources: SourceReads) {
+  const [state, rules, queue] = await Promise.all([
+    sources.read("state", () => readInstructionCaptureState(root), null),
+    sources.read("heldRules", () => readHeldRules(root), { rules: [], unread: [] }),
+    sources.read("queue", () => readQueuedInstructionCaptures(root), { captures: [], unread: [] }),
+  ]);
+  sources.partly("heldRules", rules.unread.length);
+  sources.partly("queue", queue.unread.length);
   return {
-    ...(await listGeneratedDurableInstructions(root).catch(() => ({ rules: [], totalCount: 0 }))),
-    inStore: false,
+    held: heldCaptures(state?.held ?? [], rules.rules, queue.captures),
+    authorityBlocked: state?.authorityBlocked ?? null,
   };
 }
 
+/** Where stored rules are applied: a host whose own file does not read applies none. */
+async function applyAuthority(
+  root: string,
+  sources: SourceReads,
+): Promise<Pick<InstructionCaptureAttentionInput, "applyElsewhere">> {
+  const authority = await instructionCandidateApplyAuthority(root);
+  if (authority.status !== "owner_elsewhere") return {};
+  if (authority.reason === CONVERGENCE_OWNER_HOST_INVALID)
+    sources.unread.push({ source: "applyHost", records: null, cause: null });
+  return { applyElsewhere: { holderLabel: authority.holderLabel } };
+}
+
 /**
- * Reads the capture surfaces; an unreadable source contributes nothing rather than failing, except
- * the count of messages left unread, which is then shown as unknown.
+ * Reads the capture surfaces. One that is there and does not read is named in `unreadSources` and
+ * hides none of the others; one that is not there holds nothing.
  */
 export async function readInstructionCaptureAttention(
   root: string,
 ): Promise<InstructionCaptureAttentionInput> {
   const now = new Date();
-  const [candidates, state, held, applied, authority, applyFailures, terminalTexts, droppedWords] =
-    await Promise.all([
-      listDurableInstructionCandidates(root).catch(() => []),
-      readInstructionCaptureState(root).catch(() => null),
-      readHeldCaptures(root).catch(() => []),
-      appliedRules(root).catch(() => ({
-        rules: [],
-        totalCount: 0,
-        inStore: true,
-        unreadable: true,
-      })),
-      instructionCandidateApplyAuthority(root).catch(() => ({ status: "single_host" as const })),
-      readInstructionApplyFailures(root),
-      readUnreadTerminalTexts(root, now).catch(() => null),
-      readDroppedOwnerWords(root, now).catch(() => null),
-    ]);
-  const citedDiverged = await divergedCitedRules(root).catch(() => []);
-  const longTurns = await readLongOwnerTurns(root, now).catch(() => null);
+  const sources = new SourceReads();
+  const [
+    candidates,
+    { held, authorityBlocked },
+    applied,
+    authority,
+    applyFailures,
+    terminalTexts,
+    droppedWords,
+  ] = await Promise.all([
+    sources.read("candidates", () => listDurableInstructionCandidates(root), []),
+    heldBySource(root, sources),
+    appliedRules(root, sources),
+    applyAuthority(root, sources),
+    sources.read(
+      "applyFailures",
+      () => readInstructionApplyFailures(root),
+      new Map<string, InstructionApplyFailure>(),
+    ),
+    sources.read("terminalTexts", () => readUnreadTerminalTexts(root, now), null),
+    sources.read("droppedWords", () => readDroppedOwnerWords(root, now), null),
+  ]);
+  const citedDiverged = await sources.read("citedRules", () => divergedCitedRules(root), []);
+  const longTurns = await sources.read("longTurns", () => readLongOwnerTurns(root, now), null);
   const unreadTurns = await readUnreadOwnerTurns(root, now).catch(
     (): typeof UNREAD_COUNT_UNREADABLE => UNREAD_COUNT_UNREADABLE,
   );
@@ -65,20 +139,19 @@ export async function readInstructionCaptureAttention(
     (failure) => failure.code === INSTRUCTION_FOLDER_FULL_CODE,
   );
   const capacity = full
-    ? await generatedInstructionCapacity(root).catch(() => undefined)
+    ? await sources.read("capacity", () => generatedInstructionCapacity(root), undefined)
     : undefined;
   return {
     candidates,
     held,
     applied,
-    ...(authority.status === "owner_elsewhere"
-      ? { applyElsewhere: { holderLabel: authority.holderLabel } }
-      : {}),
-    authorityBlocked: state?.authorityBlocked ?? null,
+    ...authority,
+    authorityBlocked,
     terminalTexts,
     droppedWords,
     longTurns,
     unreadTurns,
+    unreadSources: sources.unread,
     ...(applyFailures.size === 0 ? {} : { applyFailures }),
     ...(capacity === undefined ? {} : { capacity }),
     ...(citedDiverged.length === 0 ? {} : { citedDiverged }),

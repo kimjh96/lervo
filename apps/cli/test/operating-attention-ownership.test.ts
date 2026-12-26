@@ -337,6 +337,16 @@ describe("attention authority at consequential effects", () => {
       itemId: "unchecked_turns_unreadable",
       path: ".lervo/state/terminal-integration/unchecked-turns.json",
     },
+    instruction_capture_source_unreadable: {
+      ...base,
+      kind: "instruction_capture_source_unreadable",
+      state: "observed",
+      itemId: "instruction_capture_source_unreadable:held_owner_rules_unreadable",
+      code: "held_owner_rules_unreadable",
+      path: ".lervo/state/knowledge/instruction-capture/held-rules",
+      cause: "EACCES",
+      unreadRecords: null,
+    },
     detached_run_record_unreadable: {
       ...base,
       kind: "detached_run_record_unreadable",
@@ -852,7 +862,7 @@ describe("attention authority at consequential effects", () => {
     expect(unknown.instruction).toContain(UNREAD_COUNT_UNREADABLE);
     expect(unknown.instruction).not.toMatch(/\b\d+\b|null|undefined/u);
     expect(lineOf(unknown)).toContain(UNREAD_COUNT_UNREADABLE);
-    expect(lineOf(unknown)).not.toMatch(/null|undefined/u);
+    expect(lineOf(unknown)).not.toMatch(/\b\d+\b|null|undefined/u);
   });
 
   it.each(Object.values(items))("describes a $kind item in the report", (item) => {
@@ -904,6 +914,7 @@ describe("attention authority at consequential effects", () => {
     // ADR-0981: the session's next checked turn drops it; an agent looks at the changes until then.
     ["turn_left_unchecked", "working agent", false],
     ["unchecked_turns_unreadable", "working agent", false],
+    ["instruction_capture_source_unreadable", "working agent", false],
     // The directory may hold an agent's work, so only the owner restores or moves it.
     ["workspace_worktree_foreign", "owner", true],
     // The user's hook stays as it is; the provider hook covers that repository, so nothing waits.

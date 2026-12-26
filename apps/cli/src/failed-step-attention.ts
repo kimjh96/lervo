@@ -1,6 +1,7 @@
 import type { OperatingAttentionItemV1 } from "@lervo/application-contract";
 
 import { agentMemoryStepStep } from "./agent-memory-step-attention.js";
+import { captureSourceStep } from "./capture-source-attention.js";
 import { detachedRunRecordStep } from "./detached-run-attention.js";
 import { knowledgeObserverStep } from "./knowledge-observer-attention.js";
 import { ownerTurnStepStep } from "./owner-turn-step-attention.js";
@@ -19,7 +20,8 @@ type FailedStepItem = Extract<
       | "detached_run_record_unreadable"
       | "private_records_set_aside"
       | "turn_left_unchecked"
-      | "unchecked_turns_unreadable";
+      | "unchecked_turns_unreadable"
+      | "instruction_capture_source_unreadable";
   }
 >;
 
@@ -45,5 +47,7 @@ export function failedStep(item: FailedStepItem) {
     case "turn_left_unchecked":
     case "unchecked_turns_unreadable":
       return uncheckedTurnStep(item);
+    case "instruction_capture_source_unreadable":
+      return captureSourceStep(item);
   }
 }
