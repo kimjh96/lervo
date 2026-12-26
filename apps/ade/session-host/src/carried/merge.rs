@@ -89,17 +89,25 @@ fn append_renamed(store: &mut ConversationStore, record: &[u8]) -> Result<bool, 
 }
 
 /// Links the images in `from` into `to`, copying where a link cannot be made. An image is named by
-/// its bytes, so one already there is the same image.
+/// its bytes, so one already there is the same image, unless it was cut short: then the whole one
+/// in `from` takes its place. The one there is unlinked, never written over, because it shares its
+/// bytes with the index it came from.
 fn link_images(from: &Path, to: &Path) -> io::Result<()> {
     for entry in fs::read_dir(from)? {
         let entry = entry?;
         let name = entry.file_name();
-        let target = to.join(&name);
-        if !name.to_string_lossy().starts_with(images::PREFIX) || target.exists() {
+        if !name.to_string_lossy().starts_with(images::PREFIX) {
             continue;
         }
-        if fs::hard_link(entry.path(), &target).is_err() {
-            fs::copy(entry.path(), &target)?;
+        let (source, target) = (entry.path(), to.join(&name));
+        if target.exists() {
+            if images::whole(&target) || !images::whole(&source) {
+                continue;
+            }
+            fs::remove_file(&target)?;
+        }
+        if fs::hard_link(&source, &target).is_err() {
+            fs::copy(&source, &target)?;
         }
     }
     Ok(())

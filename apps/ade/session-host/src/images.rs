@@ -83,6 +83,15 @@ fn holds(target: &Path, bytes: &[u8]) -> bool {
     fs::read(target).is_ok_and(|kept| kept == bytes)
 }
 
+/// Whether the image file at `path` is whole: its bytes have the identity its name says.
+pub(crate) fn whole(path: &Path) -> bool {
+    let named = path.file_stem().and_then(|stem| stem.to_str());
+    let Some(id) = named.and_then(|stem| stem.strip_prefix(PREFIX)) else {
+        return false;
+    };
+    fs::read(path).is_ok_and(|bytes| identity(&bytes) == id)
+}
+
 /// Keeps each image in `directory` under its identity, which it gets once it is written whole. An
 /// image already kept is left as it is, and one cut short earlier is replaced. Answers why each
 /// image that is not kept is not, as a code for the diagnostics log; its message still goes.
