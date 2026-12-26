@@ -88,7 +88,7 @@ function noticeAfter(
  * The notices that the live conversation records after an item, where the transcript marks the item
  * instead: the session host's `turn_ended` where the agent stopped, so a rebuilt conversation keeps
  * where each turn ended and a reply sent mid-turn stays inside its turn (pli_f6518b82), and
- * `answer_held` after an answer a hook held, only with `heldAnswers` (ADR-0981). The item's resume
+ * `answer_held` after an answer a hook held, only with `heldAnswers` (ADR-0985). The item's resume
  * mark moves to the notice, so a read that resumes there does not add it twice. A cursor forgotten
  * mid-read closes the reader through it, so the reader's file does not stay open.
  */

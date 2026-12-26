@@ -154,7 +154,7 @@ describe("turns in the conversation", () => {
     expect(showsNothing(notice("n1", 1, "work_next"))).toBe(true);
   });
 
-  it("shows nothing for the mark after an answer that a hook held (ADR-0981)", () => {
+  it("shows nothing for the mark after an answer that a hook held (ADR-0985)", () => {
     expect(showsNothing(notice("n1", 1, "answer_held"))).toBe(true);
   });
 

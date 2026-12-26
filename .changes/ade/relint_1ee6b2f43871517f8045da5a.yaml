@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_1ee6b2f43871517f8045da5a"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A held control keeps its hover look instead of flickering to a darker step, and the mark, mention, and fold use the shared design system controls"

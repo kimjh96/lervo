@@ -83,7 +83,7 @@ export type HostedDecodedEvent =
   | {
       /**
        * The turn was about to end with the answer just decoded, and a hook of the provider sent
-       * the agent on. A provider that shows no hold never leads to one (ADR-0981).
+       * the agent on. A provider that shows no hold never leads to one (ADR-0985).
        */
       readonly kind: "answer_held";
       readonly createdAtMs: number;
@@ -269,7 +269,7 @@ export interface HostedTranscriptItem {
   /**
    * The answer after which a hook of the provider kept the turn open: what the agent writes from
    * here to the turn's end follows an answer already shown, as after a stream decoder's
-   * `answer_held` event (ADR-0981). A reader that cannot tell omits it.
+   * `answer_held` event (ADR-0985). A reader that cannot tell omits it.
    */
   readonly answerHeld?: true;
   /**

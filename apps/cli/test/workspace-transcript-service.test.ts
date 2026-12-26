@@ -113,7 +113,7 @@ describe("workspace transcripts in pages", () => {
     expect(read.items[2]?.createdAtMs).toBe(2);
   });
 
-  it("marks a held answer only for a host that asks, and settles the mark with it (ADR-0981)", async () => {
+  it("marks a held answer only for a host that asks, and settles the mark with it (ADR-0985)", async () => {
     const held: HostedTranscriptItem = {
       ...message("answer", 1),
       answerHeld: true,

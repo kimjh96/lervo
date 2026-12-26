@@ -5,6 +5,7 @@
 #![allow(clippy::unwrap_used)]
 #![cfg(unix)]
 
+use std::io::BufRead;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -365,10 +366,17 @@ async fn a_session_does_not_start_beside_the_unclaimed_process_it_continues() {
     // The inner shell names the session and is no child of this process, which serves the host.
     // It ends once the outer one's input closes.
     let mut outer = std::process::Command::new("/bin/sh")
-        .args(["-c", "/bin/sh -c 'read line; :' ses_left; :"])
+        .args(["-c", "/bin/sh -c 'echo runs; read line; :' ses_left; :"])
         .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
         .spawn()
         .unwrap();
+    // The process table lists it only once it runs, so an open before that would find no holder.
+    let mut said = String::new();
+    std::io::BufReader::new(outer.stdout.take().unwrap())
+        .read_line(&mut said)
+        .unwrap();
+    assert_eq!(said, "runs\n");
 
     let mut client = Client::connect(&host.layout).await;
     let refused = [client.open("req_1").await, client.open("req_2").await];

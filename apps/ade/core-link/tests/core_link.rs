@@ -277,7 +277,7 @@ async fn asks_who_sent_a_delivered_turn_only_of_a_process_that_advertised_it() {
 
 #[tokio::test]
 async fn asks_for_held_answers_only_of_a_process_that_advertised_it() {
-    // ADR-0981: any other process would end the link on the unknown field.
+    // ADR-0985: any other process would end the link on the unknown field.
     for (release, asks) in [("holds", true), ("origins", false)] {
         let reports = std::env::temp_dir().join(format!(
             "lervo-held-answers-{release}-{}.log",

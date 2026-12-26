@@ -30,7 +30,7 @@ pub(crate) const DECODER_PEER_ORIGIN: &str = "decoder.peer_origin";
 /// hears the field.
 pub(crate) const DECODER_PEER_SENDER: &str = "decoder.peer_sender";
 /// `decoder.open`'s and `transcript.read`'s `heldAnswers`, after which the core marks an answer
-/// that a provider's hook held with the `answer_held` notice (ADR-0981). No other process hears
+/// that a provider's hook held with the `answer_held` notice (ADR-0985). No other process hears
 /// the field.
 pub(crate) const DECODER_HELD_ANSWERS: &str = "decoder.held_answers";
 /// `decoder.interrupt`, which stops a native session's running turn. An older resident process

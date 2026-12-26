@@ -61,7 +61,7 @@ export async function answerStopWithoutContext(
  * ADR-0878 asked for no words after the actions, but a provider may give the model no way to end
  * without any: Claude Code asked again for visible output in 125 of 180 held turns, and every one
  * still ended with words (pli_9c3ed322). So it asks for one short line that holds nothing the owner
- * must read, and the adapter marks the answer the hold followed (`answerHeld`, ADR-0981).
+ * must read, and the adapter marks the answer the hold followed (`answerHeld`, ADR-0985).
  */
 export const HELD_MESSAGE_SHOWN =
   "Your last message is already shown and stays the answer the owner and the team read; work you hand over now carries it with the turn's other messages that name an agent with `@`. Whatever this hold is for, take the actions it names, then end with one short line that says they are done. That line stands below your answer and is not part of it: put nothing in it that the owner must read, and ask the owner what only they can decide with `lervo work ask --to owner`.";
