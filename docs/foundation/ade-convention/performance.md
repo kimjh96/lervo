@@ -1,7 +1,7 @@
 # Lervo ADE performance and resource use
 
 Status: `proposed`
-As of: 2026-11-30
+As of: 2026-12-27
 
 This part of the [Lervo ADE convention](../ade-convention.md) defines how the ADE uses each resource and how it proves it.
 
@@ -105,7 +105,8 @@ These are the ADE's budgets, including S1's initial targets. Until S1 records a 
 
 | Measure                                                               | Target                             |
 | --------------------------------------------------------------------- | ---------------------------------- |
-| Cold start to the start screen                                        | 500 ms                             |
+| Cold start to the start screen right after another start, p95         | 500 ms                             |
+| Cold start to the start screen after a minute without one, p95        | 650 ms                             |
 | Keystroke to echo, p95                                                | The next frame (25 ms at most)     |
 | UI idle memory                                                        | 150 MB                             |
 | Session host idle memory                                              | 30 MB                              |
@@ -127,7 +128,7 @@ These are the ADE's budgets, including S1's initial targets. Until S1 records a 
 
 The launch view counts toward the cold-start budget. It waits for the first lists so the start screen does not fill in after it appears, but it leaves no later than 500 ms after the window's navigation start, whether the lists have loaded or not.
 
-A cold start has a part Lervo cannot shorten. On 2026-12-25 the smallest hidden WebKit window, which loads one script and nothing of Lervo, took 178 ms from `main` to its page's navigation at the median and 280 ms at p95 (20 starts, load 13 to 23). Lervo's own window took 181 to 287 ms for the same step in 20 starts of ADE 0.27.20 at load 18 to 25, so what remains to shorten lies after the navigation: the page's script, its connection to the session host, the first lists, and the first paint.
+A cold start has a part Lervo cannot shorten. On 2026-12-25 the smallest hidden WebKit window, which loads one script and nothing of Lervo, took 178 ms from `main` to its page's navigation at the median and 280 ms at p95 (20 starts, load 13 to 23). Lervo's own window took 181 to 287 ms for the same step in 20 starts of ADE 0.27.20 at load 18 to 25, so what remains to shorten lies after the navigation: the page's script, its connection to the session host, the first lists, and the first paint. After a minute without a start, that same step took longer for both windows, which is why such a start has its own target.
 
 While a session works, the session host looks at the memory of its commands every 5 seconds ([ADR-0956](../../decisions/coordination/work-records/left-programs/0956-end-a-command-that-takes-half-of-the-computers-memory.md)). One look took about 12 ms on 2026-12-25 with 713 processes, or 0.24% of one core, however many sessions work. A terminal session never says that it rests, so it is looked at while it runs; while only terminal sessions run, a look comes every 10 seconds, or 0.12% of one core, which stays inside the budget for idle sessions.
 
@@ -146,3 +147,10 @@ On 2026-11-24 the S1.6b harness showed that three targets measured something bes
 - **Keystroke to echo.** The harness types each key right after a frame, so whenever the interface's work fits in a frame it reads one frame interval, 16.7 ms at 60 Hz, and a 16 ms target could never pass. The target is now the next frame. The harness counts an echo of 25 ms or less, one and a half intervals, as the next frame, because a missed frame reads two.
   - That check misses a slowdown that still fits in a frame, so the harness also reports the interface's work per keystroke.
   - Keystrokes come from the page, so IME composition, such as Korean input, is not measured.
+
+On 2026-12-27 the cold start target was split in two, because a start after a rest measured mostly WebKit and macOS (pli_d36f3b1d). All figures come from the installed app on the owner's Mac.
+
+- **Right after another start.** ADE 0.27.25 stayed inside 500 ms: p95 was 473 and 465 ms in two sets of 20 starts. That target stays.
+- **After a minute without a start.** The 60 starts of ADE 0.27.26 and 0.27.27 took 469 ms at the median and 628 ms at p95, 711 ms at most, at load 12 to 41. 19 of them took more than 500 ms. The p95 of each set of 20 was 630, 606, and 613 ms, so the target is 650 ms.
+- **Where the time goes.** In the last 20 starts, each took its turn with the smallest hidden WebKit window. From `main` to the page's navigation, that window took 354 ms at the median and 712 ms at p95, and Lervo's took 283 and 376 ms. Lervo's screen after the navigation took 167 ms at the median and 204 ms at p95.
+- **Limits.** The small window always went first and was never shown, so the pairs do not show that Lervo's window is the faster one. No set was measured on a quiet Mac. The harness starts the app once, so it judges against the 500 ms target; the 650 ms target needs a set of rested starts.
