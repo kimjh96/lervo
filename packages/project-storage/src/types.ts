@@ -16,13 +16,17 @@ export type ProjectStorageErrorCode =
   | "storage_busy";
 
 export class ProjectStorageError extends Error {
+  /** What stands in the way and what to do, when trying again alone cannot succeed. */
+  readonly remedy: string | undefined;
+
   constructor(
     readonly code: ProjectStorageErrorCode,
     message: string,
-    options?: ErrorOptions,
+    options?: ErrorOptions & { readonly remedy?: string },
   ) {
     super(message, options);
     this.name = "ProjectStorageError";
+    this.remedy = options?.remedy;
   }
 }
 

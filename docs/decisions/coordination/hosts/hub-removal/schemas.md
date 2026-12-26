@@ -1,6 +1,6 @@
 # Hub removal: schemas
 
-Status: `proposed`
+Status: `accepted`
 As of: 2026-12-02, checked against `main` at `e6b82403c`
 Part of: [Hub removal](../hub-removal.md). It explains the decision, undo, and proof codes.
 
@@ -18,4 +18,7 @@ Part of: [Hub removal](../hub-removal.md). It explains the decision, undo, and p
 | `event-writer-coordinate.ts` (`hub` reader kind)                                                                                                                                                                                                                          | Keep                                                                                                                                                                                                 | Saved in `.lervo/data/event-contract.json` | —    | P4    |
 | `knowledge-convergence-delegation-continued-event.ts` (a comment), `knowledge-convergence-owner-event.ts` (`mode: hub`), `workstream.ts` (`hub_replication_import`), `knowledge-store-event.ts` (`writer: hub`, `hub_unreachable`), `capability-package.ts` (`kind: hub`) | Keep                                                                                                                                                                                                 | Saved events and files                     | —    | P4    |
 
-Before a schema goes, a test or scan must show two things: no event type points at it, and no saved file on a copied 0.80.0 project is checked with it.
+Before a schema goes, a test or scan must show two things:
+
+- No event type points at it.
+- No saved file on a copied 0.80.0 project is checked with it.

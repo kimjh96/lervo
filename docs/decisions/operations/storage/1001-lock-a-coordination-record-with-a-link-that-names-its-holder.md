@@ -47,7 +47,7 @@ The same crash also left the content it was staging as `.<record>.json.<process>
 - A holder that is stopped, not ended, keeps its lock. The message names its process number.
 - A transition that ends between its event and its record leaves the event. The next transition of the record writes an event of its own, so the first one stays as an event of a change that did not happen.
 - Files staged by an earlier version keep their random names and are not removed.
-- `.initializing.lock`, `agent-organization.lock`, and the staged files under `workforce/` have defects of the same kind. `pli_6ccab304853be48f30bf1f21` holds them.
+- `.initializing.lock`, `agent-organization.lock`, and the staged files under `workforce/` had defects of the same kind. [ADR-1002](crash-leftovers/1002-recover-the-initialization-and-organization-locks-and-staged-workforce-writes.md) recovers them.
 
 ## Verification
 

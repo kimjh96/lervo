@@ -1,6 +1,6 @@
 # ADR-0897: Ask the previous CLI before an automatic rollback
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-23
 Amends: [ADR-0575](../0575-follow-published-releases-on-every-host.md) (a host failure no longer always rolls the follower's release back)
 Related: [ADR-0759](../0759-converge-the-event-writer-target-on-the-newest-schema-its-release-reads.md) (a release selects the newest event schema it reads), [ADR-0571](../0571-install-the-verified-cli-on-each-host-and-roll-back-by-activation-id.md) (the rollback), [host release follower contract](../../../distribution/host-release-follower.md), pli_60514264

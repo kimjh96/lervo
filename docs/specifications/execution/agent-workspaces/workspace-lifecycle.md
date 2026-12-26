@@ -18,6 +18,8 @@ Opaque identities separately represent project, repository instance, assignment,
 
 The Git common directory anchors the lazy owner-only coordination home for workforce state, workspace registry, integration queue, scheduler locks, cleanup journals, and canonical events. Repository snapshots exclude it. Records may retain a local absolute path and native host instance ID; public plans, events, Hub envelopes, and diagnostics expose only opaque IDs or domain-separated digests.
 
+One process at a time prepares the coordination home. The kernel holds its lock, so a crash leaves nothing that blocks the next one. An earlier version's lock file is waited for up to 15 seconds, removed when its process has ended, and otherwise reported as `coordination_lock_left` ([ADR-1002](../../../decisions/operations/storage/crash-leftovers/1002-recover-the-initialization-and-organization-locks-and-staged-workforce-writes.md)). A change of the agent organization is locked the same way, without the wait.
+
 One process at a time changes a coordination record. Its lock names its holder: a lock whose holder has ended is taken over, a live holder's is `coordination_busy`, and one Lervo cannot judge is `coordination_lock_left`, whose message names the holder, the path, and the next step ([ADR-1001](../../../decisions/operations/storage/1001-lock-a-coordination-record-with-a-link-that-names-its-holder.md)).
 
 A Lervo ownership marker contains workspace ID and generation, repository-instance ID, adapter kind and version, creation-plan ID, and path digest. Planning and cleanup reject symbolic or changed markers, mismatched Git common directories, and paths other than the exact registered worktree.

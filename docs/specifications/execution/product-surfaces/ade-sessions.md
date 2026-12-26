@@ -3,6 +3,7 @@
 Status: `proposed`
 As of: 2026-12-05
 Amended by: [ADR-0678](../../../decisions/coordination/conversations/agent-organization/0678-keep-an-open-conversations-agents-in-the-hosted-launch-records.md), [ADR-0917](../../../decisions/execution/providers/resource-limits/0917-bound-the-disk-that-carried-conversation-indexes-take.md)
+Amended by: [ADR-0730](../../../decisions/coordination/work-records/0730-let-an-agent-hand-lervo-a-wait-that-outlives-its-session.md)
 
 This specification defines the sessions of the Lervo ADE that [ADR-0613](../../../decisions/execution/applications/0613-host-provider-clis-in-a-first-party-development-environment.md) proposes: session kinds, launch options, conversation modes, hosted observations, and the commands, events, and failure meanings they use.
 

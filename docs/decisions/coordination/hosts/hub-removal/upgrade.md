@@ -1,6 +1,6 @@
 # Hub removal: upgrade from 0.80.0
 
-Status: `proposed`
+Status: `accepted`
 As of: 2026-12-02, checked against `main` at `e6b82403c`
 Part of: [Hub removal](../hub-removal.md). It explains the decision, undo, and proof codes.
 
@@ -27,7 +27,13 @@ Both parts count only together with the [edits Orin approved](https://github.com
 
 **Before argo is raised to 21:** the failures were compared and match. Still to do: hold argo, wait for running work to end, and back it up again. The raise is **not reported** yet.
 
-**A project is detached** when its verdict is `role: owner`, its publication is `configured`, or `unavailable` with its cause, and one cycle started and ran as `standalone` with no write from another host. A cycle that ends with the known error from before is recorded as failed, not as passed, and does not block. Any other error stops the work.
+**A project is detached** when all of these hold:
+
+- Its verdict is `role: owner`.
+- Its publication is `configured`, or `unavailable` with its cause.
+- One cycle started and ran as `standalone` with no write from another host.
+
+A cycle that ends with the known error from before is recorded as failed, not as passed, and does not block. Any other error stops the work.
 
 **The Hub may stop** only when lervo and argo are both detached, neither holds a lease, and a fresh check finds nothing else on the Mac that uses it. The six `nodes/prj_*` folders are part of that check.
 
@@ -108,7 +114,7 @@ Never on the real lervo or argo. Sena makes one copy of each, the way Sena did f
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | Case 1 on a copy of lervo                                     | Done by Sena with 0.80.0, without a cycle. Again with the removal release                                                                  |
 | Case 1, moving only `config.json`, or only the token          | Done by Sena: the mode stays `hub`                                                                                                         |
-| Case 2, path A, on a copy of argo                             | Done by Sena with 0.80.0, up to A6. See the table above                                                                                    |
+| Case 2, path A, on a copy of argo                             | Done by Sena with 0.80.0, up to A6. See the undo table above                                                                               |
 | Case 2, path B, on a copy of argo                             | Every step, with the Hub address answering nothing                                                                                         |
 | Both, with a person's owner file                              | Read-only, reported, file unchanged byte for byte                                                                                          |
 | Case 2 with a broken `hub` block                              | The Node starts                                                                                                                            |

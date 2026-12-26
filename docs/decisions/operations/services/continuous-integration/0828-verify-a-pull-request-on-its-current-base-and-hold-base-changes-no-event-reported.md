@@ -1,6 +1,6 @@
 # ADR-0828: Verify a pull request on its current base and hold base changes no event reported
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-18
 Amends: [ADR-0786](0786-verify-open-pull-requests-again-when-main-changes-what-they-touch.md), decision 1; [ADR-0802](0802-let-a-hold-name-its-run-and-sweep-ended-runs-instead-of-waiting-on-a-runner.md), decision 3; [Code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md), "The merge a pull request run verifies"
 Related: [ADR-0783](0783-let-a-pull-request-run-a-base-change-cancelled-give-way-to-its-hold.md), [ADR-0807](0807-keep-a-held-heads-rerun-on-its-own-selection.md), `pli_57ba1bc575cf91796f9d18cd`

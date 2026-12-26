@@ -5,6 +5,8 @@ import { resolve } from "node:path";
 
 import { ProjectStorageError, type RepositoryCoordinationHome } from "./types.js";
 
+/** Only the user who runs Lervo reads or writes the folders of the coordination home. */
+export const COORDINATION_DIRECTORY_MODE = 0o700;
 const MARKER_BYTES = 16 * 1024;
 const REPOSITORY_INSTANCE_ID = /^rpi_[a-f0-9]{24}$/u;
 
