@@ -3,7 +3,10 @@
 Status: `proposed`
 Decision date: 2026-12-26
 Amends: [ADR-0873](../0873-look-at-the-work-records-in-parts-so-a-turns-end-waits-for-one.md) (a look has two parts for each repository)
-Related: [ADR-0700](../0700-call-agents-only-when-work-changes.md), [reach](../../../../specifications/knowledge/work-records/reach.md), `pli_420f7c4c`, `pli_af90f987`
+Amends: [ADR-0700](../0700-call-agents-only-when-work-changes.md) ("the only timer": one more, while a skipped repository waits)
+Amends: [ADR-0730](../0730-let-an-agent-hand-lervo-a-wait-that-outlives-its-session.md) (which looks read `exit.json`)
+Amends: [ADR-0737](../0737-judge-work-records-by-what-they-wait-for.md) (which looks read `landing`)
+Related: [reach](../../../../specifications/knowledge/work-records/reach.md), `pli_420f7c4c`, `pli_af90f987`
 
 ## Context
 

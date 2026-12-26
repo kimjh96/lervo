@@ -3,8 +3,9 @@
 Status: `accepted`
 Decision date: 2026-12-18
 Amends: [ADR-0499](../0499-reuse-content-bound-knowledge-preparation-projections.md), [ADR-0829](0829-reuse-an-unchanged-files-reading-across-query-processes.md)
+Amends: [ADR-0498](../0498-prepare-fresh-knowledge-reads-in-order.md) ("every preparation reads current bytes": a file whose stamp matches is not read again)
+Amends: [ADR-0500](../0500-avoid-duplicate-knowledge-cache-representations.md) (a stopped preparation keeps the readings its scan finished)
 Amended by: [ADR-0833](0833-prepare-a-query-from-its-own-terms-and-reusable-sidecars.md), [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md), [ADR-0842](0842-keep-only-unit-identities-in-a-querys-source-unit-cache.md), [ADR-0843](0843-recall-a-keyed-sources-checked-projection-when-building-the-lexical-index.md), [ADR-0988](0988-search-a-stored-inverted-index.md)
-Related: [ADR-0500](../0500-avoid-duplicate-knowledge-cache-representations.md)
 
 ## Context
 

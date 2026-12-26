@@ -47,3 +47,9 @@ These windows existed before this decision and stay out of its scope:
 ## Consequences
 
 Each full convergence runs more exact captures than before, because the newly fenced writes each take one.
+
+## Follow-up: no capture under the write lock (2026-12-26)
+
+The settlement and the opening of an obligation took their exact fence inside the event store's write transaction. On the owner's Mac one such capture took 44.6 seconds in the installed 0.106.2. No event was written to that store for 41 seconds, four saves of turn ends failed with "database is locked", and one turn end was 16.2 seconds late. Over that day 470 of these captures held a store's lock for 514 seconds in all (host logs, 2026-12-25 08:49Z to 2026-12-26 08:49Z, six repositories).
+
+Both fences now run right before the transaction, with no await in between. The lease and the authority are still checked inside it. The [source fence specification](../../../specs/background-knowledge-convergence/runtime/discovery-and-progress/resident-cycle/source-fences.md) says why this proves no less. Measured from source with real captures of this repository under load 33 to 45, eight obligations a run in the order before, after, after, before: another process's longest wait to write had a median of 7,475 and 785 ms before and 13.5 and 11.9 ms after. The installed effect is not measured yet. What remains: the capture still stops its own process's event loop, and a source edited by another process while the settlement waits for the lock is observed only by the next discovery.

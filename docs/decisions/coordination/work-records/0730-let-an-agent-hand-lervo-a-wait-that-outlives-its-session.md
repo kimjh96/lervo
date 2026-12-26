@@ -3,7 +3,8 @@
 Status: `proposed`
 Decision date: 2026-12-05
 Amends: [ADR-0700](0700-call-agents-only-when-work-changes.md) ([waits](../../../specifications/knowledge/work-records/waits.md), "No agent action"), [Lervo ADE sessions](../../../specifications/execution/product-surfaces/ade-sessions.md) ("When a session rests")
-Related: [ADR-0703](0703-let-nothing-of-lervos-keep-a-finished-worktree.md) (programs Lervo runs behind a session), [turns the core starts](../../../specifications/execution/product-surfaces/ade-core-link/turns-the-core-starts.md)
+Amended by: [ADR-0980](looks/0980-read-only-the-repositories-where-something-may-have-moved.md)
+Related: [ADR-0703](0703-let-nothing-of-lervos-keep-a-finished-worktree.md), [turns the core starts](../../../specifications/execution/product-surfaces/ade-core-link/turns-the-core-starts.md)
 
 ## Context
 
@@ -73,7 +74,7 @@ The core already watches the records and arms one timer for the next time record
 
 - **A time wait** is met when the timer fires at its time.
 - **A runner's end** reaches the core as a change to the records, and the core starts the worker's turn. A stopped session is resumed, as it is for any delivered turn.
-- **A runner's end that was not written** (the store was busy, or the runner died right after `exit.json`): each look at the records reads `exit.json` for every handed run wait that holds, and writes the end.
+- **A runner's end that was not written** (the store was busy, or the runner died after `exit.json`): each look at the records reads `exit.json` for every handed run wait that holds, and writes the end.
 - **A runner that vanished.** When the runner is not alive and left no `exit.json`, the wait ends as `lost`. The core finds this at its next look at the records, and at the wait's deadline at the latest. A runner whose liveness the core cannot tell keeps its wait until the deadline. One minute past the deadline, a run wait without `exit.json` ends as `lost`.
 - **Never a guessed pass.** Only `exit.json` or the time itself makes a wait `met` (rule_71ba2fb3). `lost` and `timeout` say plainly that the end was not seen.
 
