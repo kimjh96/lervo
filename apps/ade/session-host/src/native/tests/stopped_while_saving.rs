@@ -7,20 +7,27 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use lervo_session_core::ports::{Decoded, StreamDecoder};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use lervo_session_core::ports::{Decoded, Failure, OwnerMessage, SentImage, StreamDecoder};
 use lervo_session_protocol::Identifier;
 use lervo_session_stream::family::Inputs;
 use tokio::sync::{mpsc, watch};
 
 use super::{STEP, answer, begun, running, until};
 use crate::diagnostics::Diagnostics;
+use crate::images::PREFIX;
 use crate::native::{Ask, FirstInput, Surroundings};
 use crate::rooms::{OWNER_STOPPED, Room, RoomWork};
 use crate::session::{Command, Reply, SessionHandle};
 use crate::subscriber::{Outgoing, Output};
 use crate::turns::{MessageOutcome, Turns};
 
-/// A core that takes turns back, and notes what it is asked to encode.
+/// The bytes of each image, about as many as the protocol lets one carry.
+const IMAGE_BYTES: usize = 179_000;
+
+/// A core that takes turns back, and notes what it is asked to encode. It never answers for a
+/// message with images.
 #[derive(Clone, Default)]
 struct TakesReturns(Arc<Mutex<Vec<String>>>);
 
@@ -34,6 +41,19 @@ impl StreamDecoder for TakesReturns {
     async fn send(&mut self, text: &str) -> (Vec<u8>, Vec<Decoded>) {
         self.0.lock().unwrap().push(text.to_owned());
         (format!("{text}\n").into_bytes(), Vec::new())
+    }
+
+    async fn send_message(
+        &mut self,
+        text: &str,
+        images: &[SentImage],
+        _message: &OwnerMessage,
+    ) -> Result<(Vec<u8>, Vec<Decoded>), Failure> {
+        let encoded = self.send(text).await;
+        if !images.is_empty() {
+            std::future::pending::<()>().await;
+        }
+        Ok(encoded)
     }
 
     async fn output(&mut self, _bytes: &[u8]) -> Vec<Decoded> {
@@ -130,17 +150,35 @@ impl Scene {
     }
 
     async fn says(&self, id: &str, arrived: u64) -> mpsc::UnboundedReceiver<Outgoing> {
+        self.shows(id, Vec::new(), arrived).await
+    }
+
+    async fn shows(
+        &self,
+        id: &str,
+        images: Vec<SentImage>,
+        arrived: u64,
+    ) -> mpsc::UnboundedReceiver<Outgoing> {
         let (sender, answers) = mpsc::unbounded_channel();
         let command = Command::Send {
             request: Identifier::try_from("req_1").unwrap(),
             text: format!("words of {id}"),
-            images: Vec::new(),
+            images,
             message_id: Some(id.to_owned()),
             arrived,
             reply: Reply::new(&Output::new(1, sender)),
         };
         assert!(self.handle.send(command).await);
         answers
+    }
+
+    /// Whether an image of a message is kept, or being written.
+    fn keeps_images(&self) -> bool {
+        let index = self.directory.path().join("indexes/ses_1");
+        let files = std::fs::read_dir(index).unwrap();
+        files
+            .flatten()
+            .any(|file| file.file_name().to_string_lossy().starts_with(PREFIX))
     }
 
     /// Waits until the provider has the words of `id`, and nothing else.
@@ -174,6 +212,33 @@ async fn asks_the_core_for_no_message_stopped_while_it_was_saved() {
     let sent = answer(scene.says("msg_next", next.arrived).await).await;
     assert!(sent.contains("session.sent"), "{sent}");
     scene.only_has("msg_next").await;
+}
+
+/// The session's thread writes the images, so the stop comes from another one while it does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn asks_the_core_for_no_message_stopped_while_its_images_were_kept() {
+    let scene = Scene::new();
+    let images = (1..=3).map(|byte| SentImage {
+        media_type: "image/png".to_owned(),
+        data: STANDARD.encode(vec![byte; IMAGE_BYTES]),
+    });
+    let arrived = scene.turns.arrived();
+    let stopped = scene.shows("msg_stopped", images.collect(), arrived).await;
+    let deadline = std::time::Instant::now() + STEP;
+    while !scene.keeps_images() {
+        assert!(std::time::Instant::now() < deadline, "no image is kept");
+        std::hint::spin_loop();
+    }
+    assert!(scene.turns.stop("ses_1"));
+    scene.handle.brake().unwrap().abandon();
+    // What the core was asked for before the stop is not at fault.
+    let before = scene.decoder.asked();
+    let refused = answer(stopped).await;
+    assert!(refused.contains("application_timeout"), "{refused}");
+    assert_eq!(scene.decoder.asked(), before);
+    let outcome = scene.turns.message_outcome("msg_stopped").await;
+    assert_eq!(outcome, MessageOutcome::Returned);
+    assert_eq!(scene.turns.running(), Vec::<String>::new());
 }
 
 /// Also when the owner's next words lifted the stop before the save ended.

@@ -153,9 +153,10 @@ impl<D: StreamDecoder> Native<D> {
         let brake = self.brake.clone();
         let encoded = tokio::select! {
             biased;
-            encoded = self.decoder.send_message(text, images, &message) => encoded,
             // The owner pressed Stop while the core was asked; the provider has nothing to stop.
+            // First, so a stop that came while the images were kept leaves the core unasked.
             () = brake.abandoned(since) => Err(Failure::new(FailureCode::ApplicationTimeout)),
+            encoded = self.decoder.send_message(text, images, &message) => encoded,
             _ = brake.forced() => Err(Failure::new(FailureCode::ApplicationTimeout)),
         };
         self.brake.arm(self.decoder.stop_input());

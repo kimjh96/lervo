@@ -190,12 +190,13 @@ impl<D: StreamDecoder> Native<D> {
         let brake = self.brake.clone();
         let turn = tokio::select! {
             biased;
-            turn = self.decoder.send_delivery(&text, &delivery_id) => turn,
+            // First, so the core is not asked for a turn that was given up already.
             () = brake.abandoned(since) => {
                 self.runs_after_all();
                 self.unwritten(delivery_id, OWNER_STOPPED);
                 return Written::No;
             }
+            turn = self.decoder.send_delivery(&text, &delivery_id) => turn,
             _ = brake.forced() => {
                 self.unwritten(delivery_id, OWNER_STOPPED);
                 return Written::No;
