@@ -1,10 +1,9 @@
-import { resolve } from "node:path";
-
 import { recordEffectNotice } from "@lervo/project";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 
 import { agentMemoryCanonUnchecked } from "./agent-memory-canon-state.js";
 import type { StoredAgentMemory } from "./agent-memory-store.js";
+import { AGENT_MEMORY_STATE_BYTES } from "./agent-memory-git.js";
 import { readPrivate, writePrivate } from "./instruction-capture-private-file.js";
 import { readDeliverableKnowledgeRules } from "./knowledge-store-reads.js";
 
@@ -17,7 +16,7 @@ const STATE_ROOT = ".lervo/state/knowledge/agent-memory";
 const STATE_FILE = "offers.json";
 
 export async function readAgentMemoryOffers(root: string): Promise<Record<string, string>> {
-  const state = (await readPrivate(resolve(root, STATE_ROOT, STATE_FILE))) as {
+  const state = (await readPrivate(root, STATE_ROOT, STATE_FILE, AGENT_MEMORY_STATE_BYTES)) as {
     offered?: unknown;
   } | null;
   return state?.offered !== null && typeof state?.offered === "object"
@@ -31,10 +30,18 @@ export async function writeAgentMemoryOffers(
   offered: Record<string, string>,
   current: ReadonlySet<string>,
 ): Promise<void> {
-  await writePrivate(root, STATE_ROOT, STATE_FILE, {
-    schemaVersion: 1,
-    offered: Object.fromEntries(Object.entries(offered).filter(([itemId]) => current.has(itemId))),
-  });
+  await writePrivate(
+    root,
+    STATE_ROOT,
+    STATE_FILE,
+    {
+      schemaVersion: 1,
+      offered: Object.fromEntries(
+        Object.entries(offered).filter(([itemId]) => current.has(itemId)),
+      ),
+    },
+    AGENT_MEMORY_STATE_BYTES,
+  );
 }
 
 const OFFER_AFTER_MS = 14 * 86_400_000;

@@ -309,6 +309,25 @@ export async function latestHostedLaunchOfSession(
   );
 }
 
+/** The records' file did not read, and what still reads of it names no such session. */
+const HOSTED_LAUNCHES_UNREADABLE = "hosted_launches_unreadable";
+
+/**
+ * As {@link latestHostedLaunchOfSession}, for a caller that must not take an unread record for a
+ * missing one: it throws when the session has no record in a file that does not read as a whole.
+ */
+export async function readLaunchOfSession(
+  path: string,
+  sessionId: string,
+): Promise<HostedLaunchRecord | null> {
+  const launch = await latestHostedLaunchOfSession(path, sessionId);
+  if (launch === null && (await readHostedLaunchFile(path)).status === "unreadable")
+    throw Object.assign(new Error("The hosted launch records could not be read."), {
+      code: HOSTED_LAUNCHES_UNREADABLE,
+    });
+  return launch;
+}
+
 /** The workspaces of every kept record. */
 export async function hostedWorkspaceIds(path: string): Promise<Set<string>> {
   return new Set((await readHostedLaunchRecords(path)).map((record) => record.workspaceId));

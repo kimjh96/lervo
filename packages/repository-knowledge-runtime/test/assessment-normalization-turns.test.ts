@@ -2,7 +2,12 @@
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { DocumentNormalizationAnswerRefusedError, sha256 } from "@lervo/repository-knowledge";
+import {
+  canonicalJson,
+  DocumentNormalizationAnswerRefusedError,
+  sha256,
+  stableId,
+} from "@lervo/repository-knowledge";
 import type { KnowledgeConvergenceInput } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -47,6 +52,21 @@ vi.mock("../src/workforce.js", async (load) => {
   };
 });
 
+const compilation = vi.hoisted(() => ({ failure: undefined as Error | undefined }));
+vi.mock("@lervo/repository-knowledge", async (load) => {
+  const knowledge = await load<typeof import("@lervo/repository-knowledge")>();
+  type Compile = typeof knowledge.compileConfiguredDocumentNormalizationCandidateObserved;
+  return {
+    ...knowledge,
+    compileConfiguredDocumentNormalizationCandidateObserved: async (
+      input: Parameters<Compile>[0],
+    ) => {
+      if (compilation.failure !== undefined) throw compilation.failure;
+      return knowledge.compileConfiguredDocumentNormalizationCandidateObserved(input);
+    },
+  };
+});
+
 const FIRST = "docs/specs/runtime.md";
 const SECOND = "docs/specs/z.md";
 const LAST = "src/later.ts";
@@ -55,6 +75,7 @@ const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
 beforeEach(() => {
   holds.paths = [];
   assignment.failure = undefined;
+  compilation.failure = undefined;
 });
 afterEach(async () => {
   for (const f of fixtures.splice(0)) {
@@ -119,8 +140,13 @@ async function obligation(
     signal: new AbortController().signal,
     liveWorkPending: async () => false,
     assertSourceExact: () => undefined,
-    assertSourceCurrent: () => undefined,
-    sourceObservation: { exact: () => capture, current: () => capture, noteChange: () => {} },
+    assertSourceCurrent: async () => undefined,
+    sourceObservation: {
+      exact: () => capture,
+      evidence: async () => capture,
+      current: async () => capture,
+      noteChange: () => {},
+    },
   } as unknown as ConvergenceRuntimeContext;
   return {
     state,
@@ -137,6 +163,34 @@ async function obligation(
     },
     noProviderCall: () => expect(readFile(f.log)).rejects.toMatchObject({ code: "ENOENT" }),
   };
+}
+
+/** Records the baseline event that every assignment of the obligation is bound to. */
+async function openObligation({ context, state }: Awaited<ReturnType<typeof obligation>>) {
+  const { obligationId, baseline, snapshotHash } = state;
+  const requestedAt = new Date().toISOString();
+  context.storage.events.append({
+    eventId: stableId("evt", [obligationId, "baseline"], 32),
+    projectId: baseline.projectId,
+    runId: `run_${sha256(obligationId).slice(7, 39)}`,
+    sessionId: `ses_${sha256(obligationId).slice(7, 39)}`,
+    actor: { kind: "system" },
+    schemaVersion: 4,
+    policyVersion: baseline.policyHash,
+    type: "repository.knowledge.baseline.requested",
+    occurredAt: requestedAt,
+    payload: {
+      obligationId,
+      sourceSnapshotId: stableId("ksrc", snapshotHash),
+      sourceSnapshotHash: snapshotHash,
+      policyHash: baseline.policyHash,
+      debtDigest: sha256("debt"),
+      delegationHash: baseline.delegationHash,
+      debtCounts: { canonicalization: 0, normalization: 2, lifecycle: 0, historical: 0 },
+      inputArtifactHash: (await context.storage.artifacts.put(canonicalJson(state))).contentHash,
+      requestedAt,
+    },
+  });
 }
 
 const parkedAt = (path: string, contentHash: string) => ({
@@ -250,18 +304,16 @@ it.each([
   });
 });
 
+const refusedAnswer = (state: KnowledgeConvergenceInput) =>
+  new DocumentNormalizationAnswerRefusedError("Refused.", {
+    sourcePath: FIRST,
+    sourceContentHash: state.baseline.sources[0]!.contentHash,
+  });
+
 it("goes to the next workset after a refused answer and counts the refusal", async () => {
   const settle = async (offset: number) => {
     const { context, state } = await obligation(offset);
-    const refused = Object.assign(
-      Object.create(DocumentNormalizationAnswerRefusedError.prototype) as object,
-      {
-        sourcePath: FIRST,
-        sourceContentHash: state.baseline.sources[0]!.contentHash,
-        message: "Refused.",
-      },
-    ) as DocumentNormalizationAnswerRefusedError;
-    return settleRefusedAnswer(context, state, refused);
+    return settleRefusedAnswer(context, state, refusedAnswer(state));
   };
   const between = await settle(2);
   expect(between.nextStage).toBe("assessment");
@@ -367,6 +419,44 @@ it("does not turn a cancelled run into a failed turn", async () => {
   const error = coded("knowledge_compile_failed");
   await expect((await failedReview(1, error, true)).run).rejects.toBe(error);
 });
+
+// ADR-0976: these ends write nothing but a stage receipt, so their check awaits.
+it.each([
+  [
+    "a failed turn",
+    () => coded("knowledge_compile_failed"),
+    { status: "turn_failed", failureCode: "knowledge_compile_failed" },
+  ],
+  ["a refused answer", refusedAnswer, { status: "answer_refused", path: FIRST }],
+])(
+  "ends %s after an awaited source check, and not once a source changed",
+  async (_what, failure, proof) => {
+    const end = async (changed?: Error) => {
+      const scene = await obligation(2);
+      await openObligation(scene);
+      compilation.failure = failure(scene.state);
+      let checked = false;
+      Object.assign(scene.context, {
+        assertSourceExact: () => {
+          throw new Error("An end that writes nothing blocked the event loop.");
+        },
+        assertSourceCurrent: async () => {
+          await new Promise((next) => setImmediate(next));
+          checked = true;
+          if (changed !== undefined) throw changed;
+        },
+      });
+      const result = await scene.generate();
+      expect(checked).toBe(true);
+      return { result, proof: await scene.proof(result) };
+    };
+    const ended = await end();
+    expect(ended.result).toMatchObject({ state: "current", nextStage: "assessment" });
+    expect(ended.proof).toMatchObject(proof);
+    const changed = coded("source_bytes_changed");
+    await expect(end(changed)).rejects.toBe(changed);
+  },
+);
 
 it("takes a failed document after the others, a bounded number of times", () => {
   const sources = ["a", "b"].map((name) => ({ path: name, contentHash: name, kind: "text" }));

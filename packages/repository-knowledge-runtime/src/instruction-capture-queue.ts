@@ -139,8 +139,7 @@ export async function enqueueInstructionCapture(input: {
     ...(input.messageId === undefined ? {} : { messageId: input.messageId }),
   });
   const name = `${captureId}.json`;
-  const directory = resolve(input.repositoryRoot, INSTRUCTION_CAPTURE_QUEUE_ROOT);
-  const same = await readPrivate(resolve(directory, name));
+  const same = await readPrivate(input.repositoryRoot, INSTRUCTION_CAPTURE_QUEUE_ROOT, name);
   if (validCapture(same))
     return {
       status: "already_queued",
@@ -212,7 +211,7 @@ export async function listQueuedInstructionCaptures(
   }
   const records: QueuedInstructionCapture[] = [];
   for (const name of names) {
-    const value = await readPrivate(resolve(directory, name));
+    const value = await readPrivate(repositoryRoot, INSTRUCTION_CAPTURE_QUEUE_ROOT, name);
     if (validCapture(value) && `${value.captureId}.json` === name) records.push(value);
   }
   return records.sort(

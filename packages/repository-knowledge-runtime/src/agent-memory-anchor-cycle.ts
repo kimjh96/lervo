@@ -1,5 +1,3 @@
-import { resolve } from "node:path";
-
 import type { KnowledgeStoreStorage, ProjectStorage } from "@lervo/project-storage";
 import { createAnchorChecker, type PlanLedger } from "@lervo/repository-knowledge";
 
@@ -25,7 +23,7 @@ const ANCHOR_STATE = ".lervo/state/knowledge/agent-memory";
 
 /** Whether anchors are due for a check, and marks this check when they are. */
 async function anchorsDue(root: string, now: Date): Promise<boolean> {
-  const state = (await readPrivate(resolve(root, ANCHOR_STATE, "closure.json"))) as {
+  const state = (await readPrivate(root, ANCHOR_STATE, "closure.json")) as {
     checkedAt?: unknown;
   } | null;
   const last = typeof state?.checkedAt === "string" ? Date.parse(state.checkedAt) : NaN;

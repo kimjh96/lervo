@@ -98,14 +98,18 @@ export async function recordOwnerTurn(
       await rm(resolve(root, OWNER_TURN_ROOT, name), { force: true });
   const digest = sha256(input.turn).slice("sha256:".length, "sha256:".length + 24);
   const time = String(input.now.getTime()).padStart(15, "0");
-  await writePrivate(root, OWNER_TURN_ROOT, `${time}-${digest}.json`, record);
+  await writePrivate(
+    root,
+    OWNER_TURN_ROOT,
+    `${time}-${digest}.json`,
+    record,
+    MAXIMUM_OWNER_TURN_RECORD_BYTES,
+  );
   return "kept";
 }
 
 const readOwnerTurn = async (root: string, name: string) =>
-  ownerTurn(
-    await readPrivate(resolve(root, OWNER_TURN_ROOT, name), MAXIMUM_OWNER_TURN_RECORD_BYTES),
-  );
+  ownerTurn(await readPrivate(root, OWNER_TURN_ROOT, name, MAXIMUM_OWNER_TURN_RECORD_BYTES));
 
 function ownerTurn(value: unknown): OwnerTurn | null {
   const record = value as Partial<OwnerTurn> | null;

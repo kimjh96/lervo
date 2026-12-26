@@ -31,6 +31,7 @@ import {
   type DivergedCitedRule,
 } from "./cited-section-attention.js";
 import type { DroppedOwnerWords } from "./owner-words-held.js";
+import { KNOWLEDGE_RESIDENT_ACTOR } from "./knowledge-resident-actor.js";
 
 /** Rebuildable capture state the attention projection and compact prompt read (ADR-0467). */
 export interface InstructionCaptureAttentionInput {
@@ -226,7 +227,7 @@ export function instructionCaptureStep(
     | OwnerTurnsTooLongAttentionItemV1
     | OwnerWordsDroppedAttentionItemV1,
 ) {
-  const actor = "knowledge resident";
+  const actor = KNOWLEDGE_RESIDENT_ACTOR;
   switch (item.kind) {
     case "durable_instruction_candidate":
       return {

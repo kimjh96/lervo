@@ -101,7 +101,7 @@ export async function preflightCanonicalTargets(
     "HEAD",
     diverged.map((target) => target.path),
   );
-  context.assertSourceCurrent(state);
+  await context.assertSourceCurrent(state);
   return diverged.map((target) => ({
     ref: target.ref,
     path: target.path,

@@ -15,6 +15,7 @@ import { withPrivateFileLock } from "./private-file-lock.js";
 
 import { recordedConvergenceStops, type HealthEventHistory } from "./repository-health-events.js";
 import { LONGEST_STOP_WINDOW_MS, stopReporting } from "./repository-health-longest-stop.js";
+import { KNOWLEDGE_RESIDENT_ACTOR } from "./knowledge-resident-actor.js";
 
 export const UNSHOWN_STOPS_PATH = ".lervo/state/knowledge/unshown-stops.json";
 /** Windows one file keeps; the oldest go first, and every kept one ended in the last seven days. */
@@ -242,12 +243,12 @@ export function knowledgeStopUnshownStep(
 ) {
   if (item.kind === "knowledge_stop_unshown_unreadable")
     return {
-      actor: "knowledge resident",
+      actor: KNOWLEDGE_RESIDENT_ACTOR,
       waitingSince: null,
       recommendation: `If this stays after the next health prefetch, check that ${UNSHOWN_STOPS_PATH} is a file Lervo can write`,
     };
   return {
-    actor: "knowledge resident",
+    actor: KNOWLEDGE_RESIDENT_ACTOR,
     waitingSince: item.until,
     recommendation: "Read the stop's window; Lervo resumed upkeep on its own",
   };

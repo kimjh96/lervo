@@ -83,6 +83,11 @@ export class CutOffTurns {
     if (owed.roots.size === 0) this.owed = null;
   }
 
+  /** Whether the repository still has turns to settle ({@link settle}). */
+  owes(root: string): boolean {
+    return this.owed !== null && (this.owed.roots?.has(root) ?? true);
+  }
+
   /** Settles what a repository is owed; false when it stays owed and its calls must wait for it. */
   async settle(root: string): Promise<boolean> {
     const { owed, ports } = this;

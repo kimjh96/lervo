@@ -6,17 +6,25 @@ import type { KnowledgeConvergenceInput } from "@lervo/repository-knowledge";
 
 import { discoverConvergenceBaseline } from "../src/baseline.js";
 import { createConvergenceRuntimeHost } from "../src/host.js";
-import { captureConvergenceSources } from "../src/source-capture.js";
+import {
+  captureConvergenceSources,
+  captureConvergenceSourcesWithChangedPaths,
+} from "../src/source-capture.js";
 import { fixture } from "./fixture.js";
 
 vi.mock("../src/source-capture.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/source-capture.js")>();
-  return { ...actual, captureConvergenceSources: vi.fn(actual.captureConvergenceSources) };
+  return {
+    ...actual,
+    captureConvergenceSourcesWithChangedPaths: vi.fn(
+      actual.captureConvergenceSourcesWithChangedPaths,
+    ),
+  };
 });
 
 const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
 afterEach(async () => {
-  vi.mocked(captureConvergenceSources).mockClear();
+  vi.mocked(captureConvergenceSourcesWithChangedPaths).mockClear();
   for (const f of fixtures.splice(0)) {
     await f.storage.close();
     await rm(f.directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
@@ -44,13 +52,13 @@ async function currentState() {
     signal: new AbortController().signal,
     liveWorkPending: async () => false,
     assertSourceExact: () => {},
-    assertSourceCurrent: () => {},
+    assertSourceCurrent: async () => {},
   });
-  vi.mocked(captureConvergenceSources).mockClear();
+  vi.mocked(captureConvergenceSourcesWithChangedPaths).mockClear();
   return { f, state, host };
 }
 
-const captures = () => vi.mocked(captureConvergenceSources).mock.calls.length;
+const captures = () => vi.mocked(captureConvergenceSourcesWithChangedPaths).mock.calls.length;
 
 it("reuses the pre-stage capture for the owner's immediately following currency check", async () => {
   const { state, host } = await currentState();

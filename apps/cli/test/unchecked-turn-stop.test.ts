@@ -1,0 +1,155 @@
+// ADR-0981: a `Stop` that could neither check a turn nor keep its check for later says so where the
+// repository's attention report shows it, whatever an earlier `Stop` of the turn told the agent.
+import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+import { reconcileAtStop } from "../src/conversation-turn-reconciliation.js";
+import { inspectOperatingAttention } from "../src/operating-attention-inspection.js";
+import { turnCheckWaitOf, turnCheckWaitsPath } from "../src/turn-check-waits.js";
+import {
+  keepUncheckedTurn,
+  readUncheckedTurns,
+  UNCHECKED_TURNS,
+} from "../src/unchecked-turn-record.js";
+import { claimFixture, type ClaimFixture } from "./conversation-claim-fixture.js";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+let app: ClaimFixture;
+let registry: string;
+let kept: string;
+
+beforeEach(async () => {
+  app = await claimFixture();
+  registry = resolve(app.root, "state/repositories.json");
+  kept = await readFile(registry, "utf8");
+}, 60_000);
+
+afterEach(async () => {
+  await app.cleanup();
+});
+
+/** The second conversation's `Stop`, with what it wrote to its error output. */
+async function stop(stopHookActive: boolean) {
+  const written = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+  try {
+    const reason = await reconcileAtStop({
+      provider: "claude",
+      providerSessionId: app.second.sessionId,
+      workingDirectory: app.second.worktree,
+      stopHookActive,
+      startedAt: performance.now(),
+    });
+    return { reason, errors: written.mock.calls.map(([text]) => String(text)).join("") };
+  } finally {
+    written.mockRestore();
+  }
+}
+
+/** Neither the check nor its wait can work: the registry does not read, a folder is in the way. */
+async function breakBoth() {
+  await writeFile(registry, "{");
+  await rm(turnCheckWaitsPath(), { force: true });
+  await mkdir(turnCheckWaitsPath(), { recursive: true });
+}
+
+async function shown() {
+  const report = await inspectOperatingAttention({ repositoryRoot: app.repository });
+  return report.items.filter(({ kind }) =>
+    ["turn_left_unchecked", "unchecked_turns_unreadable"].includes(kind),
+  );
+}
+
+it("shows a turn whose last check and wait both failed until the session is checked", async () => {
+  // The first Stop is checked, and another hook holds the turn, so no message names a failure.
+  expect((await stop(false)).reason).toBeNull();
+  expect(await shown()).toEqual([]);
+  await writeFile(resolve(app.second.worktree, "src/z.ts"), "export const z = 1;\n");
+  await breakBoth();
+  expect(await stop(true)).toEqual({ reason: null, errors: "" });
+  expect(await shown()).toMatchObject([
+    {
+      kind: "turn_left_unchecked",
+      path: app.second.worktree,
+      code: "repository_registry_invalid",
+      actionOwner: "agent",
+      requiresUserAction: false,
+    },
+  ]);
+  // A Stop that is still unchecked keeps it; one that is checked drops it.
+  await stop(true);
+  expect(await shown()).toHaveLength(1);
+  await writeFile(registry, kept);
+  await stop(false);
+  expect(await shown()).toEqual([]);
+}, 60_000);
+
+it("says why a checked turn could not drop the session's kept one, which stays shown", async () => {
+  await breakBoth();
+  await stop(true);
+  await writeFile(registry, kept);
+  const folder = dirname(resolve(app.repository, UNCHECKED_TURNS));
+  await chmod(folder, 0o500);
+  try {
+    const { reason, errors } = await stop(false);
+    expect(reason).toBeNull();
+    expect(errors).toContain("unchecked_turn_not_dropped (unchecked_turn_unrecorded)");
+  } finally {
+    await chmod(folder, 0o700);
+  }
+  expect(await shown()).toHaveLength(1);
+}, 60_000);
+
+it("keeps no such turn when the wait was recorded", async () => {
+  await writeFile(registry, "{");
+  await stop(true);
+  expect(await turnCheckWaitOf(turnCheckWaitsPath(), app.second.sessionId)).not.toBeNull();
+  expect(await readUncheckedTurns(app.repository, new Date())).toEqual({
+    status: "read",
+    turns: [],
+  });
+}, 60_000);
+
+it("says it in the hook's error output when the repository cannot keep it either", async () => {
+  await breakBoth();
+  await mkdir(resolve(app.repository, UNCHECKED_TURNS), { recursive: true });
+  const { reason, errors } = await stop(true);
+  expect(reason).toBeNull();
+  expect(errors).toContain("turn_left_unchecked (repository_registry_invalid)");
+  expect(errors).toContain("git status");
+}, 60_000);
+
+it("keeps one turn per session for seven days and never reads a broken record as none", async () => {
+  const at = new Date("2026-12-26T00:00:00.000Z");
+  const turn = (sessionId: string, code: string) =>
+    keepUncheckedTurn(app.second.worktree, { sessionId, code, unrecorded: "EISDIR" }, at);
+  await turn("first", "workforce_busy");
+  await turn("second", "workforce_busy");
+  await turn("first", "checkout_unreadable");
+  const read = (days: number) =>
+    readUncheckedTurns(app.repository, new Date(at.getTime() + days * DAY_MS));
+  expect(await read(6.9)).toMatchObject({
+    turns: [{ sessionId: "second" }, { sessionId: "first", code: "checkout_unreadable" }],
+  });
+  expect(await read(7)).toEqual({ status: "read", turns: [] });
+
+  const record = resolve(app.repository, UNCHECKED_TURNS);
+  await mkdir(dirname(record), { recursive: true });
+  const undated = { sessionId: "a", path: "/a", code: "b", unrecorded: "c", recordedAt: "then" };
+  for (const broken of [
+    "{",
+    JSON.stringify({ schemaVersion: 1, turns: [{ sessionId: "first" }] }),
+    JSON.stringify({ schemaVersion: 1, turns: [undated] }),
+  ]) {
+    await writeFile(record, broken);
+    expect(await shown()).toMatchObject([
+      { kind: "unchecked_turns_unreadable", path: UNCHECKED_TURNS },
+    ]);
+    // Writing over it would read the turns it holds as none.
+    await expect(turn("third", "workforce_busy")).rejects.toMatchObject({
+      code: "unchecked_turns_unreadable",
+    });
+    expect(await readFile(record, "utf8")).toBe(broken);
+  }
+}, 60_000);

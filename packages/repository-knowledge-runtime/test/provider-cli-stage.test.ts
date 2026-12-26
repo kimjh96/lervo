@@ -12,6 +12,10 @@ vi.mock("../src/delegation.js", () => ({
 }));
 vi.mock("../src/source-capture.js", () => ({
   captureConvergenceSources: () => ({ snapshotHash: "snapshot" }),
+  captureConvergenceSourcesWithChangedPaths: async () => ({
+    capture: { snapshotHash: "snapshot" },
+    changedPaths: [],
+  }),
 }));
 vi.mock("../src/materialization-transaction.js", () => ({
   materializationTransactionState: async () => "none",
@@ -26,7 +30,7 @@ it("runs and staffs the stage with the admitted fallback instead of the rejected
     storage: { paths: { repositoryRoot: "/fixture" }, events: {}, artifacts: {} },
     signal: new AbortController().signal,
     assertSourceExact: () => {},
-    assertSourceCurrent: () => {},
+    assertSourceCurrent: async () => {},
     liveWorkPending: async () => false,
   } as unknown as ConvergenceRuntimeContext;
   const selected = {

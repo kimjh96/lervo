@@ -1,3 +1,8 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import {
   assignWork,
   EMPTY_WORK_LEDGER,
@@ -5,12 +10,13 @@ import {
   type WorkAgent,
   type WorkLedger,
 } from "@lervo/repository-knowledge";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import type { RoomContext, RoomDelivery } from "../src/room-delivery.js";
 import { ownerLine } from "../src/work-call-text.js";
 import type { TurnCommits, TurnCommitsUnread } from "../src/work-room-port-contract.js";
 import { WorkRoom, type WorkRoomPorts } from "../src/work-room.js";
+import { turnCommits } from "../src/work-turn-commits.js";
 
 /**
  * pli_16a8adf0: a turn end whose commits nobody could read says so. Before, the port answered
@@ -49,10 +55,12 @@ const context = (name: Name): RoomContext => ({
 class Host {
   ledger: WorkLedger = EMPTY_WORK_LEDGER;
   commits: TurnCommits = false;
+  /** The worktree whose real commits are read, instead of `commits`. */
+  worktree: string | null = null;
   readonly unread: TurnCommitsUnread[] = [];
   private next = 1;
   private calls: RoomDelivery[] = [];
-  readonly room = new WorkRoom({
+  private readonly ports = {
     roots: async () => ["/repo"],
     ledger: async () => this.ledger,
     unreadable: () => undefined,
@@ -67,7 +75,10 @@ class Host {
     judging: () => false,
     stopUnsaved: () => false,
     handsOut: () => true,
-    changedFiles: async () => this.commits,
+    changedFiles: async (sessionId, sinceMs) =>
+      this.worktree === null
+        ? this.commits
+        : turnCommits(async () => this.worktree, sessionId, sinceMs),
     commitsUnknown: (unread) => this.unread.push(unread),
     lastMessage: async (sessionId) => `(read back) ${sessionId}`,
     mentioned: () => undefined,
@@ -77,7 +88,8 @@ class Host {
     joinFailure: () => null,
     sessionDigest: async (sessionId) => digest(sessionId),
     now: () => at,
-  } satisfies WorkRoomPorts);
+  } satisfies WorkRoomPorts;
+  room = new WorkRoom(this.ports);
 
   given(): string {
     const itemId = id(this.next++);
@@ -95,17 +107,20 @@ class Host {
     this.ledger = foldWorkLedger(move.events, this.ledger);
     return itemId;
   }
-  async turn(itemId: string): Promise<void> {
+  /** A turn from its call to its end, which with `takenOver` another process judges. */
+  async turn(itemId: string, takenOver?: { readonly startedMs: number | null }): Promise<void> {
     const calls = this.calls.length > 0 ? this.calls : await this.room.due();
     const call = calls.find(({ agentId }) => agentId === "agt_haru");
     expect(call).toBeDefined();
     await this.room.began(context("haru"), session("haru"), call!.deliveryId);
+    if (takenOver !== undefined) this.room = new WorkRoom(this.ports);
     await this.room.ended(context("haru"), session("haru"), {
       end: { kind: "normal" },
       text: "done for now",
       said: [],
       shown: [],
       background: false,
+      startedMs: takenOver?.startedMs ?? null,
     });
     this.calls = await this.room.due();
     expect(this.ledger.records.get(itemId)?.state).toBe("open");
@@ -186,5 +201,44 @@ describe("a turn end whose commits nobody could read (pli_16a8adf0)", () => {
       `- ${work} "work" (Lervo could not read what its worker committed)`,
     );
     expect(ownerLine(record, "up")).toBe(`- ${work} "work" (it stopped)`);
+  });
+});
+
+describe("a turn whose end a process that did not call it judges, by its real commits (pli_8fc41267)", () => {
+  /** A host whose worker's worktree holds one commit made just now. */
+  function committed(): Host {
+    const root = mkdtempSync(join(tmpdir(), "lervo-taken-over-"));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    const git = (...args: string[]) => execFileSync("git", ["-C", root, ...args]);
+    git("init", "-q");
+    writeFileSync(join(root, "a.ts"), "a");
+    git("add", "a.ts");
+    const author = ["-c", "user.name=T", "-c", "user.email=t@lervo.invalid"];
+    git(...author, "commit", "-q", "-m", "a");
+    const host = new Host();
+    host.worktree = root;
+    return host;
+  }
+
+  it.each([
+    ["counts a commit made since the turn began", -5_000, false],
+    ["does not count a commit from before the turn", 5_000, true],
+  ])("%s", async (_name, beganIn, again) => {
+    const host = committed();
+    const work = host.given();
+    await host.turn(work, { startedMs: Date.now() + beganIn });
+    expect(host.ledger.records.get(work)).toMatchObject({ with: agent("haru"), again });
+    expect(host.unread).toEqual([]);
+  });
+
+  it("says that it could not tell when nobody saw the turn begin, not that it brought nothing", async () => {
+    const host = committed();
+    const work = host.given();
+    await host.turn(work, { startedMs: null });
+    expect(host.ledger.records.get(work)).toMatchObject({ with: agent("haru"), again: true });
+    await host.turn(work, { startedMs: null });
+    expect(host.ledger.records.get(work)?.with).toEqual(agent("yuna"));
+    expect(host.ledger.causes.get(work)).toBe("unread");
+    expect(host.unread.map(({ reason }) => reason)).toEqual(["start_unseen", "start_unseen"]);
   });
 });

@@ -1,5 +1,3 @@
-import { resolve } from "node:path";
-
 import { recordEffectNotice } from "@lervo/project";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import type { AgentMemoryEntry } from "@lervo/repository-knowledge";
@@ -40,7 +38,9 @@ type Notice = Parameters<typeof recordEffectNotice>[1];
 
 async function readState(root: string): Promise<UnusedState> {
   const state = (await readPrivate(
-    resolve(root, AGENT_MEMORY_STATE_ROOT, STATE_FILE),
+    root,
+    AGENT_MEMORY_STATE_ROOT,
+    STATE_FILE,
     AGENT_MEMORY_STATE_BYTES,
   )) as {
     afterSeq?: unknown;
@@ -174,12 +174,18 @@ export async function scanUnusedMemory(input: {
     };
     await recordEffectNotice(input.root, told).catch(() => state.pendingNotices.push(told));
   }
-  await writePrivate(input.root, AGENT_MEMORY_STATE_ROOT, STATE_FILE, {
-    schemaVersion: 1,
-    afterSeq: state.afterSeq,
-    items: state.items,
-    pendingNotices: state.pendingNotices,
-    at,
-  });
+  await writePrivate(
+    input.root,
+    AGENT_MEMORY_STATE_ROOT,
+    STATE_FILE,
+    {
+      schemaVersion: 1,
+      afterSeq: state.afterSeq,
+      items: state.items,
+      pendingNotices: state.pendingNotices,
+      at,
+    },
+    AGENT_MEMORY_STATE_BYTES,
+  );
   return { dormant };
 }

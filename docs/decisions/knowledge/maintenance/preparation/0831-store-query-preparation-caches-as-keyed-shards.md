@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-18
 Amends: [ADR-0499](../0499-reuse-content-bound-knowledge-preparation-projections.md), [ADR-0829](0829-reuse-an-unchanged-files-reading-across-query-processes.md)
-Amended by: [ADR-0833](0833-prepare-a-query-from-its-own-terms-and-reusable-sidecars.md), [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md), [ADR-0842](0842-keep-only-unit-identities-in-a-querys-source-unit-cache.md), [ADR-0843](0843-recall-a-keyed-sources-checked-projection-when-building-the-lexical-index.md)
+Amended by: [ADR-0833](0833-prepare-a-query-from-its-own-terms-and-reusable-sidecars.md), [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md), [ADR-0842](0842-keep-only-unit-identities-in-a-querys-source-unit-cache.md), [ADR-0843](0843-recall-a-keyed-sources-checked-projection-when-building-the-lexical-index.md), [ADR-0988](0988-search-a-stored-inverted-index.md)
 Related: [ADR-0500](../0500-avoid-duplicate-knowledge-cache-representations.md)
 
 ## Context
@@ -23,7 +23,7 @@ Each projection is a header and a list of `[key, value]` entries, where the key 
 | `file-reads`       | schema version                         | path and stat stamp              | byte count, content hash, why the bytes have no text, generated entrypoint |
 | `source-units`     | schema version and extraction binding  | source identity and content hash | each unit's id, version id, and kind (ADR-0842)                            |
 | `concept-sidecars` | parser build                           | sidecar path and content hash    | decoded sidecar                                                            |
-| `ranker`           | adapter build and field analysis build | source projection key (ADR-0843) | projection hash and each field's analysis                                  |
+| `ranker`           | adapter build and index segments build | hash of its source keys          | one inverted index segment (ADR-0988)                                      |
 
 A projection whose entries did not change returns nothing to store, so an unchanged repository writes no cache.
 
