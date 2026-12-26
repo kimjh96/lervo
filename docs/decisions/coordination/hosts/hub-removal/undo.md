@@ -20,7 +20,12 @@ Sena's [list on #921](https://github.com/kimjh96/lervo/pull/921#issuecomment-733
 | flemo, shiflo, plen, digimon | WSL, until 2026-12-01. The Mac does not run them                  | Nothing on the Mac waits for them. They start on WSL last, and are checked there |
 | axli                         | WSL, until 2026-12-01. The Mac now runs it alone, as `standalone` | Does not go back. WSL's axli unit stays **disabled**                             |
 
-**The rule for format 21 and later:** a project at 21 or later does not go back until a copy test shows that the Hub from the last tag reads its format. Yuna then decides again. On 2026-12-04 the copy test showed that the Hub from v0.83.0, the last tag with Hub code, reads formats 1 to 22 ([Sena on #921](https://github.com/kimjh96/lervo/pull/921#issuecomment-7402108086)). lervo, argo and axli are all at 22. Yuna has not decided again yet. Until then it stays `standalone` on the Mac, the steps do not wait for it, and its WSL unit stays disabled. The old Node of argo never starts again, whatever is decided.
+**The rule for format 21 and later:** a project at 21 or later does not go back until a copy test shows that the Hub from the last tag reads its format. Yuna then decides again.
+
+- On 2026-12-04 the copy test showed that the Hub from v0.83.0, the last tag with Hub code, reads formats 1 to 22 ([Sena on #921](https://github.com/kimjh96/lervo/pull/921#issuecomment-7402108086)).
+- lervo, argo and axli are all at 22. Yuna has not decided again yet.
+- Until then such a project stays `standalone` on the Mac, the steps do not wait for it, and its WSL unit stays disabled.
+- The old Node of argo never starts again, whatever is decided.
 
 "Hub projects" below means lervo and argo, without those that this rule keeps on the Mac. There may be none. Then skip steps 5 and 6.
 
@@ -35,7 +40,7 @@ Old folders under `~/orca` and `~/.lervo/canary` still say `hub`. They are not r
 | 2    | Stop every Node                                                                                                                                                                                                                                                                          | No Node runs                                                                                                                                        |
 | 3    | Install the distribution built from the last tag that shipped the Hub (v0.83.0), or revert the pull request's merge. After other work lands on top, use the tag, because a revert may conflict. Never install a source build of the Hub: it lacks the interface files and does not start | The CLI and the knowledge service both run that version                                                                                             |
 | 4    | Check that all six WSL units and WSL's follower are **disabled**, not only stopped. An enabled unit starts again with WSL. Then start the Hub from its backup                                                                                                                            | All of them are disabled, and the Hub answers                                                                                                       |
-| 5    | Put back each Hub project's whole `nodes/` folder. For its removed Node, follow the rule below                                                                                                                                                                                           | The knowledge service has let go of every Hub project that has a Node                                                                               |
+| 5    | Put back each Hub project's whole `nodes/` folder. For its removed Node, follow [the rule below](#when-a-removed-node-may-come-back)                                                                                                                                                     | The knowledge service has let go of every Hub project that has a Node                                                                               |
 | 6    | In each Hub project, still held, run `lervo knowledge convergence delegation seed --json`                                                                                                                                                                                                | Each Hub project reports Hub mode                                                                                                                   |
 | 7    | Release the holds and run `lervo upgrade` in each project. This also replaces and starts the Nodes that are still registered                                                                                                                                                             | Each Hub project **holds a lease**: its verdict is `role: owner` in mode `hub`. Each Node is `ready`. Every other Mac project is still `standalone` |
 | 8    | Make the WSL checks below for flemo, shiflo, plen and digimon                                                                                                                                                                                                                            | Every check passes                                                                                                                                  |
@@ -85,7 +90,13 @@ If argo must have a Node again, it needs a new one from a release that reads its
 
 **The copy test (2026-12-04, v0.83.0, [Sena on #921](https://github.com/kimjh96/lervo/pull/921#issuecomment-7402108086)):**
 
-- **Passed:** the Hub started from a copy of the WSL Hub backup and reported `ready`. It reads formats 1 to 22. It took argo's copy to its latest event, 114 of them at format 22. lervo's 2,570 events at 21 and 6,387 at 22 passed its event check. Step 1 held. Steps 5 and 6 brought both projects back to `hub` mode. Step 7's lease granted `role: owner` to both.
-- **Not tried:** step 7's `lervo upgrade`, because the copy blocked `launchctl` so no real service was touched. Steps 2 to 4 and 8 to 10, which need the real Mac and WSL.
+- **Passed:**
+  - The Hub started from a copy of the WSL Hub backup and reported `ready`. It reads formats 1 to 22.
+  - It took argo's copy to its latest event, 114 of them at format 22.
+  - lervo's 2,570 events at 21 and 6,387 at 22 passed its event check.
+  - Step 1 held. Steps 5 and 6 brought both projects back to `hub` mode. Step 7's lease granted `role: owner` to both.
+- **Not tried:**
+  - Step 7's `lervo upgrade`, because the copy blocked `launchctl` so no real service was touched.
+  - Steps 2 to 4 and 8 to 10, which need the real Mac and WSL.
 
 Starting the four on WSL again cannot be tried on a copy of the Mac. Sena checks it on WSL in step 9.
