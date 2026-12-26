@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_be37d4a542f6b931b124e10d"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Attention names each owner-rule capture source it could not read, with its own code, as unknown instead of showing it as empty; damaged records are moved aside whole."

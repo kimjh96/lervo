@@ -34,6 +34,10 @@ async function readProjection(root: string) {
   }
 }
 
+/**
+ * Puts the event's snapshot into the checkout and returns it. It returns what it wrote instead of
+ * reading the file again: another reader may restore a newer snapshot in between.
+ */
 async function restoreRecordedWorkstream(
   storage: ProjectStorage,
   event: NonNullable<ReturnType<typeof latestWorkstreamEvent>>,
@@ -45,15 +49,14 @@ async function restoreRecordedWorkstream(
   const uri = artifactUri(payload.snapshotContentHash);
   if (!(await storage.artifacts.has(uri)))
     throw new WorkstreamProblem("workstream_snapshot_missing");
-  await restoreCurrentWorkstreamState({
+  const content = await storage.artifacts.get(uri);
+  const contentHash = payload.snapshotContentHash;
+  const snapshot = await restoreCurrentWorkstreamState({
     repositoryRoot: checkoutRoot,
-    content: await storage.artifacts.get(uri),
-    expectedHash: payload.snapshotContentHash,
+    content,
+    expectedHash: contentHash,
   });
-  const state = await readProjection(checkoutRoot);
-  if (state === null)
-    throw new Error("The recorded current workstream state could not be rebuilt.");
-  return state;
+  return { snapshot, content: Buffer.from(content).toString("utf8"), contentHash };
 }
 
 /**

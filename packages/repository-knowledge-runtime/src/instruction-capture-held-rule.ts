@@ -8,8 +8,10 @@ import { resolve } from "node:path";
 import { sha256, stableId } from "@lervo/repository-knowledge";
 
 import {
+  holdsSomething,
   INSTRUCTION_CAPTURE_ROOT,
-  readPrivate,
+  MAXIMUM_PRIVATE_RECORD_BYTES,
+  readPrivateGoingOn,
   writePrivate,
 } from "./instruction-capture-private-file.js";
 import {
@@ -18,6 +20,11 @@ import {
   type QueuedInstructionCapture,
 } from "./instruction-capture-queue.js";
 import { waitForRoomToHold } from "./instruction-capture-assessable.js";
+import {
+  boundedStatement,
+  heldText,
+  type ProposedOwnerRule,
+} from "./instruction-capture-held-rule-text.js";
 import {
   heldSince,
   readInstructionCaptureState,
@@ -28,44 +35,18 @@ import {
   reopenClosedStateCapture,
 } from "./instruction-capture-state-edits.js";
 
-const HELD_ROOT = `${INSTRUCTION_CAPTURE_ROOT}/held-rules`;
+export { proposedOwnerRule, type ProposedOwnerRule } from "./instruction-capture-held-rule-text.js";
+
+export const HELD_RULES_ROOT = `${INSTRUCTION_CAPTURE_ROOT}/held-rules`;
 const NAME = /^kcap_[a-f0-9]{24}\.json$/u;
 const MAXIMUM_HELD_RULES = 64;
 const MAXIMUM_HELD_REASONS = 16;
 /** Records of closed rules kept; past it the oldest close goes first, as the state's list does. */
 const MAXIMUM_CLOSED_RULES = 64;
-const MAXIMUM_STATEMENT_BYTES = 4 * 1024;
-const MAXIMUM_TITLE_CHARACTERS = 160;
 const DAY_MILLISECONDS = 24 * 3_600_000;
 const HELD_DAYS = 30;
 /** How long the list says a rule is about to go before it goes. */
 const LEAVING_DAYS = 7;
-
-/** The rule an agent asked for: its normalized text, or the request when none was written. */
-export interface ProposedOwnerRule {
-  title: string;
-  statement: string;
-}
-
-/** A request's first line and its text, for a rule no model has normalized. */
-export function proposedOwnerRule(request: string): ProposedOwnerRule {
-  const text = request.trim();
-  return {
-    title: text.split("\n", 1)[0]!.slice(0, MAXIMUM_TITLE_CHARACTERS),
-    statement: text,
-  };
-}
-
-/** The start of a text within a byte bound, without splitting a character. */
-function boundedHead(text: string, maximumBytes: number): string {
-  const bytes = Buffer.from(text, "utf8");
-  if (bytes.byteLength <= maximumBytes) return text;
-  let end = maximumBytes;
-  while (end > 0 && ((bytes[end] ?? 0) & 0xc0) === 0x80) end -= 1;
-  return bytes.subarray(0, end).toString("utf8");
-}
-
-const collapsed = (text: string): string => text.replace(/\s+/gu, " ").trim();
 
 function heldRule(value: unknown): HeldCapture | null {
   const item = value as Partial<HeldCapture> | null;
@@ -80,35 +61,49 @@ function heldRule(value: unknown): HeldCapture | null {
     : null;
 }
 
-/** Every held-rule file, closed ones included. */
-async function heldRuleFiles(root: string): Promise<HeldCapture[]> {
+/**
+ * Every held-rule file, closed ones included, and the names of those this version does not know.
+ * One that does not read is moved aside whole, so it never hides the others.
+ */
+async function readHeldRuleFiles(
+  root: string,
+): Promise<{ rules: HeldCapture[]; unread: string[] }> {
   let names: string[];
   try {
-    names = (await readdir(resolve(root, HELD_ROOT))).filter((name) => NAME.test(name));
+    names = (await readdir(resolve(root, HELD_RULES_ROOT))).filter((name) => NAME.test(name));
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { rules: [], unread: [] };
     throw error;
   }
-  const held: HeldCapture[] = [];
+  const rules: HeldCapture[] = [];
+  const unread: string[] = [];
   for (const name of names) {
-    const rule = heldRule(await readPrivate(root, HELD_ROOT, name));
-    if (rule !== null && `${rule.captureId}.json` === name) held.push(rule);
+    const value = await readPrivateGoingOn(
+      root,
+      HELD_RULES_ROOT,
+      name,
+      MAXIMUM_PRIVATE_RECORD_BYTES,
+      holdsSomething,
+    );
+    if (value === null) continue;
+    const rule = heldRule(value);
+    if (rule !== null && `${rule.captureId}.json` === name) rules.push(rule);
+    else unread.push(name);
   }
-  return held;
+  return { rules, unread };
 }
+
+const heldRuleFiles = async (root: string) => (await readHeldRuleFiles(root)).rules;
 
 /** The rules still held: Lervo debt. A closed one is only the record of why it is not. */
-async function heldRules(root: string): Promise<HeldCapture[]> {
-  return (await heldRuleFiles(root)).filter((rule) => rule.closed === undefined);
+export async function readHeldRules(
+  root: string,
+): Promise<{ rules: HeldCapture[]; unread: string[] }> {
+  const { rules, unread } = await readHeldRuleFiles(root);
+  return { rules: rules.filter((rule) => rule.closed === undefined), unread };
 }
 
-/** A rule as it is held: its bounded text and the item ID that text names. */
-function heldText(proposed: ProposedOwnerRule): ProposedOwnerRule & { captureId: string } {
-  const title = collapsed(proposed.title).slice(0, MAXIMUM_TITLE_CHARACTERS);
-  const statement = boundedHead(proposed.statement, MAXIMUM_STATEMENT_BYTES);
-  const captureId = stableId("kcap", { heldRule: { title, statement: collapsed(statement) } });
-  return { title, statement, captureId };
-}
+const heldRules = async (root: string) => (await readHeldRules(root)).rules;
 
 /**
  * Holds one unconfirmed rule; the same text again is the same item. `null` when 64 are held, so the
@@ -146,7 +141,7 @@ export async function holdOwnerRule(
     reasonIds: [...new Set(input.reasonIds)].sort().slice(0, MAXIMUM_HELD_REASONS),
     ...(input.restates === undefined ? {} : { restates: input.restates }),
   };
-  await writePrivate(root, HELD_ROOT, `${captureId}.json`, entry);
+  await writePrivate(root, HELD_RULES_ROOT, `${captureId}.json`, entry);
   return captureId;
 }
 
@@ -194,17 +189,17 @@ export async function pruneHeldOwnerRules(root: string, now: Date): Promise<void
       index >= MAXIMUM_CLOSED_RULES ||
       now.getTime() >= Date.parse(entry.closed!.at) + HELD_DAYS * DAY_MILLISECONDS
     )
-      await rm(resolve(root, HELD_ROOT, `${entry.captureId}.json`), { force: true });
+      await rm(resolve(root, HELD_RULES_ROOT, `${entry.captureId}.json`), { force: true });
   for (const entry of files.filter((rule) => rule.closed === undefined)) {
     const name = `${entry.captureId}.json`;
     if (entry.removeAfter !== undefined) {
       if (now.getTime() >= Date.parse(entry.removeAfter))
-        await rm(resolve(root, HELD_ROOT, name), { force: true });
+        await rm(resolve(root, HELD_RULES_ROOT, name), { force: true });
       continue;
     }
     const held = Date.parse(heldSince(entry));
     if (now.getTime() < held + (HELD_DAYS - LEAVING_DAYS) * DAY_MILLISECONDS) continue;
-    await writePrivate(root, HELD_ROOT, name, {
+    await writePrivate(root, HELD_RULES_ROOT, name, {
       ...entry,
       removeAfter: new Date(
         Math.max(
@@ -219,7 +214,7 @@ export async function pruneHeldOwnerRules(root: string, now: Date): Promise<void
 
 /** Clears the held item a stored rule answers: the one with its title and its text. */
 export async function clearHeldOwnerRule(root: string, stored: ProposedOwnerRule): Promise<void> {
-  await rm(resolve(root, HELD_ROOT, `${heldText(stored).captureId}.json`), { force: true });
+  await rm(resolve(root, HELD_RULES_ROOT, `${heldText(stored).captureId}.json`), { force: true });
 }
 
 /** The held rule a review judged, closed with its reason or marked as reviewed and left held. */
@@ -234,7 +229,7 @@ export async function recordHeldOwnerRuleReview(
   const { reviewed: _reviewed, removeAfter: _removeAfter, ...rest } = entry;
   await writePrivate(
     root,
-    HELD_ROOT,
+    HELD_RULES_ROOT,
     `${captureId}.json`,
     (review.closed === undefined
       ? { ...entry, reviewed: review.reviewed! }
@@ -298,14 +293,13 @@ const shownAsHeld = (capture: QueuedInstructionCapture): boolean =>
  * Everything capture holds and has not stored, oldest first: what cycles hold, unconfirmed rules,
  * and requests an earlier release queued without checking the owner's words.
  */
-export async function readHeldCaptures(root: string): Promise<HeldCapture[]> {
-  const [state, rules, queued] = await Promise.all([
-    readInstructionCaptureState(root),
-    heldRules(root),
-    listQueuedInstructionCaptures(root),
-  ]);
+export function heldCaptures(
+  stateHeld: readonly HeldCapture[],
+  rules: readonly HeldCapture[],
+  queued: readonly QueuedInstructionCapture[],
+): HeldCapture[] {
   return [
-    ...state.held,
+    ...stateHeld,
     ...rules,
     ...fullNotice(rules),
     ...queued.filter(shownAsHeld).map((capture): HeldCapture => ({
@@ -316,10 +310,7 @@ export async function readHeldCaptures(root: string): Promise<HeldCapture[]> {
         capture.waitsForRoom !== undefined && capture.proposedRule !== undefined
           ? capture.proposedRule.title
           : `A rule an agent submitted on ${capture.enqueuedAt.slice(0, 10)}, before owner words were checked`,
-      statement: boundedHead(
-        capture.proposedRule?.statement ?? capture.ownerTurn,
-        MAXIMUM_STATEMENT_BYTES,
-      ),
+      statement: boundedStatement(capture.proposedRule?.statement ?? capture.ownerTurn),
       subjectKey: null,
       summaryHash: capture.promptDigest,
       capturedAt: capture.enqueuedAt,
@@ -330,6 +321,16 @@ export async function readHeldCaptures(root: string): Promise<HeldCapture[]> {
       ...(capture.restates === undefined ? {} : { restates: capture.restates }),
     })),
   ].sort((left, right) => left.capturedAt.localeCompare(right.capturedAt));
+}
+
+/** `heldCaptures` as the files hold them now; one source that does not read fails the whole. */
+export async function readHeldCaptures(root: string): Promise<HeldCapture[]> {
+  const [state, rules, queued] = await Promise.all([
+    readInstructionCaptureState(root),
+    heldRules(root),
+    listQueuedInstructionCaptures(root),
+  ]);
+  return heldCaptures(state.held, rules, queued);
 }
 
 /**
@@ -347,7 +348,7 @@ export async function reopenClosedHeldCapture(
   if (entry === undefined) return reopenClosedStateCapture(root, captureId, now);
   const { closed: _closed, reviewed: _reviewed, ...rest } = entry;
   // `capturedAt` stays when the owner's words were first captured; the 30 days start again here.
-  await writePrivate(root, HELD_ROOT, `${captureId}.json`, {
+  await writePrivate(root, HELD_RULES_ROOT, `${captureId}.json`, {
     ...rest,
     reopenedAt: now.toISOString(),
   } satisfies HeldCapture);
@@ -361,7 +362,7 @@ export async function dismissHeldCapture(
   now: Date,
 ): Promise<boolean> {
   if ((await heldRules(root)).some((entry) => entry.captureId === captureId)) {
-    await rm(resolve(root, HELD_ROOT, `${captureId}.json`), { force: true });
+    await rm(resolve(root, HELD_RULES_ROOT, `${captureId}.json`), { force: true });
     await holdWaitingRules(root, now);
     return true;
   }

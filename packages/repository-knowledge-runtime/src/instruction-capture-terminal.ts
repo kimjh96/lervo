@@ -1,5 +1,6 @@
 import {
   INSTRUCTION_CAPTURE_ROOT,
+  MAXIMUM_PRIVATE_RECORD_BYTES,
   readPrivate,
   writePrivate,
 } from "./instruction-capture-private-file.js";
@@ -10,6 +11,7 @@ import {
  * their number is kept, and the owner states a rule with `lervo knowledge instruction intake`.
  */
 const FILE = "terminal-texts.json";
+export const TERMINAL_TEXTS_PATH = `${INSTRUCTION_CAPTURE_ROOT}/${FILE}`;
 /** How long the number is shown after the last one. */
 const SHOWN_MILLISECONDS = 24 * 3_600_000;
 
@@ -32,12 +34,19 @@ function valid(value: unknown): value is UnreadTerminalTexts {
   );
 }
 
+/** The number still shown, or null. A damaged file is moved aside whole first. */
 export async function readUnreadTerminalTexts(
   repositoryRoot: string,
   now: Date,
 ): Promise<UnreadTerminalTexts | null> {
-  const texts = await readPrivate(repositoryRoot, INSTRUCTION_CAPTURE_ROOT, FILE);
-  if (!valid(texts)) return null;
+  const texts = (await readPrivate(
+    repositoryRoot,
+    INSTRUCTION_CAPTURE_ROOT,
+    FILE,
+    MAXIMUM_PRIVATE_RECORD_BYTES,
+    valid,
+  )) as UnreadTerminalTexts | null;
+  if (texts === null) return null;
   return now.getTime() - Date.parse(texts.lastAt) < SHOWN_MILLISECONDS ? texts : null;
 }
 

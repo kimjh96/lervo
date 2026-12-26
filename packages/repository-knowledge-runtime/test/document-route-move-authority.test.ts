@@ -226,6 +226,32 @@ it("parks a plan that rewrites user documents outside the delegated roots (AGENT
   expect(calls.apply).toHaveBeenCalledOnce();
 });
 
+it("keeps the assessment progress of the obligation when it parks a plan on the way (ADR-1015)", async () => {
+  calls.references = ["service-0/README.md"];
+  // What the assessment stage goes on from: the capture it compares sources with, the documents it
+  // already judged, and the ones it holds back.
+  const progress = {
+    sourceCapture: { sources: [{ path: "docs/specs/judged.md", contentHash: HASH }] },
+    canonicalOffset: 1,
+    canonicalCoverage: [{ path: "docs/specs/judged.md", contentHash: HASH }],
+    canonicalHeldSources: [{ path: "docs/specs/held.md", contentHash: HASH }],
+  };
+  const outcome = await prepareConvergenceLifecycle(
+    context,
+    { ...state, stageData: progress },
+    () => {},
+  );
+  expect(outcome).toMatchObject({
+    assess: {
+      baseline: state.baseline,
+      stageData: {
+        ...progress,
+        parkedSources: [{ path: "repository_layout", reason: "user_owned_content" }],
+      },
+    },
+  });
+});
+
 it("holds a reviewed plan as debt while a user path it touches has uncommitted work", async () => {
   calls.preflight.mockResolvedValueOnce({ reason: "paths_uncommitted", paths: ["TRACE.md"] });
   expect(await prepareConvergenceLifecycle(context, state, () => {})).toMatchObject({

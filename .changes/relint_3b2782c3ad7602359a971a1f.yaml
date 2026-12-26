@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_3b2782c3ad7602359a971a1f"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Two reads at once in a checkout that is behind both restore its workstream, and a killed restore's temporary file is removed by the next write."

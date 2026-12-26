@@ -8,6 +8,7 @@ export {
 } from "./durable-instruction-candidate.js";
 export type { DurableInstructionRestatedWords } from "./durable-instruction-restated-words.js";
 export {
+  DURABLE_INSTRUCTION_CANDIDATE_ROOT,
   listDurableInstructionCandidates,
   loadDurableInstructionCandidate,
   removeDurableInstructionCandidate,
