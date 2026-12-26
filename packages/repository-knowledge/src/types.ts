@@ -217,10 +217,16 @@ export interface KnowledgeFileOperation {
   path: string;
   action: KnowledgeOperationAction;
   ownership: "lervo_generated" | "managed_blocks" | "user";
-  mediaType: "text/markdown" | "application/yaml" | "application/json" | "text/javascript";
+  mediaType:
+    "text/markdown" | "text/plain" | "application/yaml" | "application/json" | "text/javascript";
   content?: string;
   expectedCurrentHash?: string;
   desiredHash: string;
+  /**
+   * The bytes this operation replaces or deletes are a recorded Lervo generation or Lervo's own
+   * derived state. Absent when they may be someone's words (ADR-0933).
+   */
+  replacesLervoBytes?: true;
   reason?: string;
 }
 
@@ -501,6 +507,8 @@ export class RepositoryKnowledgeError extends Error {
   constructor(
     readonly code:
       | "knowledge_source_unsafe"
+      /** The policy text has no place where the authority can change alone; nothing was written. */
+      | "knowledge_policy_authority_unwritable"
       | "source_bytes_changed"
       | "knowledge_source_limit_exceeded"
       | "knowledge_evidence_source_invalid"

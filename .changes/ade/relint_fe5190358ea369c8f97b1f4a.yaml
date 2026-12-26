@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_fe5190358ea369c8f97b1f4a"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Every part of the app names the same version again, so the next release can be prepared. Nothing in the app behaves differently."

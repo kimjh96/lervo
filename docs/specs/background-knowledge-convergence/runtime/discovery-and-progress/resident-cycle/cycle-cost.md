@@ -19,19 +19,41 @@ The cost covers the fence observation and the full cycle. Publication and health
 
 An absent `freshnessPreparation` does not say that the cycle had no preparation to do. Either it was not this cycle's turn, or the cycle ended before preparation finished, for example because an upgrade abandoned its scan. When a later stage fails, the cycle returns no `result`: the log holds that failure only, and a preparation that recorded an outcome is found in its `document.freshness.cycle.completed` event.
 
+`ownerTurns.deferredCalls` counts the governed provider calls that the owner-turn steps asked for and had put off, by call stage and then by reason, such as `{ "owner_rule_scope": { "knowledge_foreground_yield": 1 } }`. The reasons are fixed codes:
+
+- `knowledge_turn_quantum_spent`: an earlier step already spent the cycle's owner-turn call.
+- `knowledge_capacity_unavailable`: the host had no free call slot.
+- `knowledge_foreground_yield`: a foreground turn was running and the share was not open to this call.
+- `knowledge_provider_paused`: the provider is paused on this host.
+- `provider_not_admitted`: the repository's background work has no admitted provider.
+- `knowledge_authority_unavailable`: the call's ceiling or admission could not be read.
+
+`{}` means no call was put off. A stage that is absent asked for no call that was put off; it does not say that the stage had nothing due, because a step can stop before it asks. The counts carry no rule, turn or repository text. A line written by a build without this field has no `deferredCalls`, and its reasons are unknown.
+
+### The check of agents' memory
+
+The check runs beside the cycles ([ADR-0973](../../../../../decisions/knowledge/store/agent-memory/0973-check-agents-memory-against-the-owner-rules-beside-the-cycles.md)), so it has a line of its own: `{ at, pid, cliVersion, repositoryRoot, memoryCheck, conditions }`, one per pass of at most five minutes that asked, settled, or failed something, or was put off. `memoryCheck` holds `calls` (provider calls that ran), `noGap`, `checked` (entries settled against every rule), `held`, `released`, `failed`, `due` (entries still due when the pass ended), `ended`, and `deferral`. `ended` is `none_due`, `time_spent`, `deferred`, or `stopped`; `deferral` is one of the reasons above when `ended` is `deferred`, else `null`. A call that waits for a gap is not a deferral: `noGap` counts the times a call was refused because another background call ran, so a pass with `calls` 0 and `ended` `time_spent` found no gap in its whole time. The line carries no path of an entry, no rule, and no text.
+
+`packages/repository-knowledge-runtime/src/instruction-capture-assessment.ts` reports each put-off call where every governed owner-turn call passes, and `packages/repository-knowledge-runtime/src/owner-turn-capture-work.ts` counts them for the cycle. The tests are `packages/repository-knowledge-runtime/test/governed-placement-call.test.ts`, `packages/repository-knowledge-runtime/test/owner-turn-capture-work.test.ts`, and, for a cited rule's judgment that meets a spent call, `packages/repository-knowledge-runtime/test/instruction-capture-cited-review.test.ts`.
+
 ## Scopes
 
 Scope names are fixed labels in code, joined by `/` and nested at most four deep:
 
 - `fingerprint`: the change fence.
-- Worker phases: `terminal_skills`, `artifact_retention`, `freshness_prepare`, `retention`, `owner_turns`, `practice`, `change_review`, `convergence` and `freshness`.
-- Within `owner_turns`: `owner_rules`, the apply of stored owner rules. It runs between capture and scope derivation, so a captured rule is due for derivation in the cycle that stores it ([ADR-0732](../../../../../decisions/knowledge/store/0732-place-an-owner-rules-scope-where-the-rule-is-written.md)), and its time counts in `owner_turns` too. Each step has its own scope: `instruction_capture`, `rule_scope`, `rule_enforcement`, `turn_judgment`, `rule_report`, `rule_repeats` and `agent_memory`. Before they had one, 1,199 of the 1,857 owner-turn CPU seconds in an 11.5 h host log named no step ([Mac host resource use](../../../../../evidence/operations/mac-host-resource-use-2026-12-08.md)).
+- `admission_wait`: the time a cycle waits for the host's [one full-cycle admission](admission.md), while other repositories' cycles or an upgrade hold it. `admission_release` is the time it takes to give the admission back. `packages/repository-knowledge-runtime/src/resident-full-cycle.ts` opens both, and `packages/repository-knowledge-runtime/test/loop.test.ts` tests them. A line written before these scopes existed holds the wait only in `wallMilliseconds`.
+- Worker phases: `terminal_skills`, `artifact_retention`, `freshness_prepare`, `retention`, `owner_turns`, `decision_comparison`, `practice`, `change_review`, `convergence`, `back_links` and `freshness`. `decision_comparison` holds both comparison lanes of a cycle ([ADR-0930](../../../../../decisions/knowledge/documents/links/0930-compare-each-new-decision-record-with-the-older-ones.md)).
+- Within `owner_turns`: `owner_rules`, the apply of stored owner rules. It runs between capture and scope derivation, so a captured rule is due for derivation in the cycle that stores it ([ADR-0732](../../../../../decisions/knowledge/store/0732-place-an-owner-rules-scope-where-the-rule-is-written.md)), and its time counts in `owner_turns` too. Each step has its own scope: `instruction_capture`, `rule_scope`, `rule_enforcement`, `turn_judgment`, `rule_report`, `rule_repeats` and `agent_memory`. `rule_report` holds no request to GitHub: the CI runs it counts are read outside the cycle ([ADR-0962](../../../../../decisions/knowledge/maintenance/admission/0962-read-the-days-ci-runs-outside-the-full-cycle.md)). Before they had one, 1,199 of the 1,857 owner-turn CPU seconds in an 11.5 h host log named no step ([Mac host resource use](../../../../../evidence/operations/mac-host-resource-use-2026-12-08.md)).
 - Within `convergence`: `discover`, `dependency`, and `<stage>.<phase>` for each host call, where the phase is `prepare`, `assert_current`, `run` or `settle`. Calls made before the owner claims a stage use `discovery` as the stage.
 - Nested work: `provider_poll` (the once-per-second check during a provider call), `capture` (one complete source capture), `scan` and `tool_ownership`.
 - Within `terminal_skills`: `catalog` (reading the installed skill catalog), `transcript` (one turn's verified transcript range), `practice_observation` and `usage_refresh` (the skill usage projection).
 - Within `artifact_retention`: `roots` (the retention roots from the event log), `files` (listing the store's objects), `classify`, `references` (reading objects for references) and `sweep`.
 
+While a cycle runs, the first two levels of the scope it is in are also the step shown for the [holder of the full-cycle admission](admission.md) ([ADR-0960](../../../../../decisions/knowledge/maintenance/admission/0960-show-who-holds-the-knowledge-cycle-slot.md)).
+
 Git processes count only in the innermost scope. Wall and CPU time are inclusive: a scope's time also contains its nested scopes.
+
+The outermost scopes of a cycle run one after another, so a repository's cycle time parts into three: `admission_wait` is waiting for other work on the host, the other outermost scopes are this cycle's own work, and `wallMilliseconds` minus all outermost scopes is time no scope names. Read the last part as unknown, never as waiting. Provider calls count as this cycle's work.
 
 ## Attribution and bounds
 

@@ -58,7 +58,7 @@ export function providerInvocationContract(options: CreateProcessProviderOptions
   return {
     provider: options.strategy.provider,
     providerCliVersion: version,
-    providerCliIdentityHash: options.identityHash ?? null,
+    providerCliAnswerHash: options.answerHash ?? null,
     model: options.model ?? "provider-default",
     disabledCapabilities: options.strategy.disabledCapabilities,
   };

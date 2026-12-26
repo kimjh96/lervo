@@ -1,5 +1,5 @@
 {
-  "about": "The pushes that merged #2011 and #2030 on 2026-12-22: `git diff --name-only`, and the changed entries of each list with their neighbours from the real files. `open` holds pull requests open at each push with the paths they changed as read later that day.",
+  "about": "The pushes that merged #2011 and #2030 on 2026-12-22: `git diff --name-only`, and the changed entries of each list with their neighbours from the real files. `open` holds pull requests open at each push with the paths they changed as read later that day. The push that merged #2446 on 2026-12-25 was added on 2026-12-26 the same way.",
   "pushes": [
     {
       "merged": 2011,
@@ -318,6 +318,159 @@
           ]
         }
       ]
+    },
+    {
+      "merged": 2446,
+      "push": {
+        "before": "9580aaf2e434bad138b62aeb8f6fc67c0bab1d01",
+        "after": "fd9726a80f7858dd221c55f8d24b52e5d5567123"
+      },
+      "changed": [
+        ".changes/relint_200637217c76d3733f04daaa.yaml",
+        "apps/cli/src/agent-memory-step-attention.ts",
+        "apps/cli/src/knowledge-host-resident-command.ts",
+        "apps/cli/src/knowledge-host-residents.ts",
+        "apps/cli/src/knowledge-worker-command.ts",
+        "apps/cli/src/resident-memory-check-line.ts",
+        "apps/cli/test/agent-memory-step-attention.test.ts",
+        "apps/cli/test/resident-memory-check-line.test.ts",
+        "docs/decisions/execution/grounding/0966-count-work-on-the-local-base-branch-as-shared.md",
+        "docs/decisions/knowledge/store/agent-memory/0925-check-every-memory-entry-against-each-owner-rule-once.md",
+        "docs/decisions/knowledge/store/agent-memory/0951-give-the-check-against-canon-calls-of-its-own-and-ask-first-about-what-reaches-agents.md",
+        "docs/decisions/knowledge/store/agent-memory/0973-check-agents-memory-against-the-owner-rules-beside-the-cycles.md",
+        "docs/specifications/execution/operating-attention/report-contract.md",
+        "docs/specifications/knowledge/knowledge-store/agent-memory-entries.md",
+        "docs/specs/background-knowledge-convergence/runtime/discovery-and-progress/execution-and-admission/admission.md",
+        "docs/specs/background-knowledge-convergence/runtime/discovery-and-progress/resident-cycle/admission.md",
+        "docs/specs/background-knowledge-convergence/runtime/discovery-and-progress/resident-cycle/cycle-cost.md",
+        "packages/application-contract/src/agent-memory-attention.ts",
+        "packages/repository-knowledge-runtime/src/agent-memory-canon.ts",
+        "packages/repository-knowledge-runtime/src/agent-memory-cycle.ts",
+        "packages/repository-knowledge-runtime/src/agent-memory-step-failures.ts",
+        "packages/repository-knowledge-runtime/src/agent-memory.ts",
+        "packages/repository-knowledge-runtime/src/foreground-share.ts",
+        "packages/repository-knowledge-runtime/src/instruction-capture-assessment.ts",
+        "packages/repository-knowledge-runtime/src/loop-options.ts",
+        "packages/repository-knowledge-runtime/src/loop.ts",
+        "packages/repository-knowledge-runtime/src/owner-turn-capture-work.ts",
+        "packages/repository-knowledge-runtime/src/provider-admission-beside.ts",
+        "packages/repository-knowledge-runtime/src/provider-admission-database.ts",
+        "packages/repository-knowledge-runtime/src/provider-admission-query.ts",
+        "packages/repository-knowledge-runtime/src/provider-admission-release.ts",
+        "packages/repository-knowledge-runtime/src/provider-admission-requests.ts",
+        "packages/repository-knowledge-runtime/src/provider-admission.ts",
+        "packages/repository-knowledge-runtime/src/resident-beside-cycles.ts",
+        "packages/repository-knowledge-runtime/src/resident-deadlines.ts",
+        "packages/repository-knowledge-runtime/src/resident-memory-canon.ts",
+        "packages/repository-knowledge-runtime/src/worker.ts",
+        "packages/repository-knowledge-runtime/test/agent-memory-canon-pace.test.ts",
+        "packages/repository-knowledge-runtime/test/agent-memory-canon-refused.test.ts",
+        "packages/repository-knowledge-runtime/test/agent-memory-canon.test.ts",
+        "packages/repository-knowledge-runtime/test/agent-memory-cycle.test.ts",
+        "packages/repository-knowledge-runtime/test/loop-ci-reading.test.ts",
+        "packages/repository-knowledge-runtime/test/loop-memory-canon.test.ts",
+        "packages/repository-knowledge-runtime/test/provider-admission-beside.test.ts",
+        "packages/repository-knowledge-runtime/test/resident-memory-canon.test.ts",
+        "packages/repository-knowledge-runtime/test/upgrade-priority-yield.test.ts",
+        "packages/repository-knowledge/test/work-record-flow.test.ts",
+        "scripts/quality/function-length-baseline.json",
+        "scripts/quality/idle-timer-allowlist.json"
+      ],
+      "open": [
+        {
+          "number": 2417,
+          "files": [
+            ".changes/ade/relint_3a2e40b444de4f0edf98730d.yaml",
+            "apps/ade/scripts/motion-registered-opacity.mjs",
+            "apps/ade/src/features/conversation/view/StatusLine.module.css",
+            "apps/ade/src/features/conversation/view/StatusLine.tsx",
+            "apps/ade/test/motion.test.ts",
+            "apps/ade/test/status-line.test.ts",
+            "docs/specifications/execution/product-surfaces/ade-design-system.md",
+            "docs/specifications/execution/product-surfaces/ade-motion.md",
+            "packages/catalog/src/entries-feedback.tsx",
+            "packages/ui/src/LineDot/LineDot.module.css",
+            "packages/ui/src/LineDot/LineDot.tsx",
+            "packages/ui/src/LineDot/index.ts",
+            "packages/ui/src/index.ts",
+            "packages/ui/test/line-dot.test.ts"
+          ]
+        },
+        {
+          "number": 2442,
+          "files": [
+            ".changes/relint_3186c28a900f28d6d95d55ec.yaml",
+            "apps/cli/src/terminal-rule-part-hook.ts",
+            "apps/cli/src/terminal-written-rules-at-start.ts",
+            "apps/cli/test/written-rules-at-start.test.ts",
+            "docs/decisions/knowledge/store/call-acts/0908-check-a-file-against-the-rules-held-when-it-was-written.md",
+            "docs/decisions/knowledge/store/call-acts/0970-print-the-rules-for-written-files-at-the-start-that-emptied-them.md",
+            "docs/specifications/knowledge/knowledge-store/delivery.md",
+            "packages/repository-knowledge/src/index.ts"
+          ]
+        },
+        {
+          "number": 2451,
+          "files": [
+            ".changes/relint_df49a8820ff6a1a2ce15273f.yaml",
+            "apps/cli/src/operating-attention-format.ts",
+            "apps/cli/src/operating-attention-inspection.ts",
+            "apps/cli/src/operating-attention-ownership.ts",
+            "apps/cli/src/operating-attention-projection.ts",
+            "apps/cli/src/private-record-attention.ts",
+            "apps/cli/test/operating-attention-ownership.test.ts",
+            "apps/cli/test/private-record-attention.test.ts",
+            "docs/decisions/coordination/work-records/0836-fold-plan-items-into-the-kept-work-ledger-fold.md",
+            "docs/specifications/execution/operating-attention/report-contract.md",
+            "docs/specifications/knowledge/knowledge-store/agent-memory-entries.md",
+            "packages/application-contract/src/index.ts",
+            "packages/application-contract/src/operating-attention.ts",
+            "packages/application-contract/src/private-record-attention.ts",
+            "packages/repository-knowledge-runtime/src/agent-memory-anchor-cycle.ts",
+            "packages/repository-knowledge-runtime/src/agent-memory-anchors.ts",
+            "packages/repository-knowledge-runtime/src/agent-memory-canon-state.ts",
+            "packages/repository-knowledge-runtime/src/agent-memory-growth.ts",
+            "packages/repository-knowledge-runtime/src/agent-memory-offers.ts",
+            "packages/repository-knowledge-runtime/src/agent-memory-paths-gone.ts",
+            "packages/repository-knowledge-runtime/src/agent-memory-pushed-heads.ts",
+            "packages/repository-knowledge-runtime/src/agent-memory-queue.ts",
+            "packages/repository-knowledge-runtime/src/agent-memory-reached.ts",
+            "packages/repository-knowledge-runtime/src/agent-memory-reverts.ts",
+            "packages/repository-knowledge-runtime/src/agent-memory-rise.ts",
+            "packages/repository-knowledge-runtime/src/agent-memory-step-failures.ts",
+            "packages/repository-knowledge-runtime/src/agent-memory-subject-origins.ts",
+            "packages/repository-knowledge-runtime/src/agent-memory-unused.ts",
+            "packages/repository-knowledge-runtime/src/index.ts",
+            "packages/repository-knowledge-runtime/src/instruction-capture-agent-turn.ts",
+            "packages/repository-knowledge-runtime/src/instruction-capture-held-rule.ts",
+            "packages/repository-knowledge-runtime/src/instruction-capture-kept-assessment.ts",
+            "packages/repository-knowledge-runtime/src/instruction-capture-long-turns.ts",
+            "packages/repository-knowledge-runtime/src/instruction-capture-owner-turn.ts",
+            "packages/repository-knowledge-runtime/src/instruction-capture-private-file.ts",
+            "packages/repository-knowledge-runtime/src/instruction-capture-queue.ts",
+            "packages/repository-knowledge-runtime/src/instruction-capture-rule-source.ts",
+            "packages/repository-knowledge-runtime/src/instruction-capture-terminal.ts",
+            "packages/repository-knowledge-runtime/src/knowledge-rule-enforcement-attempts.ts",
+            "packages/repository-knowledge-runtime/src/knowledge-rule-scope-attempts.ts",
+            "packages/repository-knowledge-runtime/src/owner-rule-restore.ts",
+            "packages/repository-knowledge-runtime/src/private-record-set-aside.ts",
+            "packages/repository-knowledge-runtime/test/agent-memory-growth.test.ts",
+            "packages/repository-knowledge-runtime/test/private-record-set-aside.test.ts",
+            "packages/repository-knowledge-runtime/test/work-record-store.test.ts",
+            "scripts/code-convention-reviews.json"
+          ]
+        }
+      ],
+      "lists": {
+        "scripts/quality/function-length-baseline.json": {
+          "before": "{\n  \"schemaVersion\": 1,\n  \"limit\": 150,\n  \"functions\": {\n    \"packages/repository-knowledge-runtime/src/lifecycle-prefix.ts:prepareConvergenceLifecycle\": 201,\n    \"packages/repository-knowledge-runtime/src/loop.ts:startAutonomousKnowledgeWorker\": 237,\n    \"packages/repository-knowledge-runtime/src/normalization-apply-stage.ts:applyNormalizationBatch\": 166,\n    \"packages/repository-knowledge-runtime/src/practice-stage.ts:runPracticeLearningCycle\": 152,\n    \"packages/repository-knowledge-runtime/src/worker.ts:runKnowledgeWorkerCycle\": 154,\n    \"packages/repository-knowledge-runtime/src/workforce.ts:withConvergenceAssignment\": 256\n  }\n}\n",
+          "after": "{\n  \"schemaVersion\": 1,\n  \"limit\": 150,\n  \"functions\": {\n    \"packages/repository-knowledge-runtime/src/lifecycle-prefix.ts:prepareConvergenceLifecycle\": 201,\n    \"packages/repository-knowledge-runtime/src/loop.ts:startAutonomousKnowledgeWorker\": 236,\n    \"packages/repository-knowledge-runtime/src/normalization-apply-stage.ts:applyNormalizationBatch\": 166,\n    \"packages/repository-knowledge-runtime/src/practice-stage.ts:runPracticeLearningCycle\": 152,\n    \"packages/repository-knowledge-runtime/src/worker.ts:runKnowledgeWorkerCycle\": 153,\n    \"packages/repository-knowledge-runtime/src/workforce.ts:withConvergenceAssignment\": 256\n  }\n}\n"
+        },
+        "scripts/quality/idle-timer-allowlist.json": {
+          "before": "{\n  \"schemaVersion\": 2,\n  \"scope\": [\n    \"apps/node-runtime/src\",\n    \"packages/repository-knowledge-runtime/src\",\n    \"packages/project-storage/src\",\n    \"packages/event-store-sqlite/src\",\n    \"apps/cli/src/knowledge-host-residents.ts\",\n    \"apps/cli/src/terminal-event-loop-stalls.ts\",\n    \"packages/conversation-control/src\",\n    \"packages/conversation-responder/src\",\n    \"packages/sync/src\"\n  ],\n  \"entries\": [\n    {\n      \"path\": \"packages/repository-knowledge-runtime/src/knowledge-worker-wakeups.ts\",\n      \"kind\": \"rearm\",\n      \"count\": 1,\n      \"reason\": \"Restarts the repository watch with exponential backoff (1 to 15 minutes) after it failed; armed only after a failure, which is visible as repository_watch_unavailable.\"\n    },\n    {\n      \"path\": \"packages/repository-knowledge-runtime/src/provider-call.ts\",\n      \"kind\": \"interval\",\n      \"count\": 1,\n      \"reason\": \"Source and authority check while a provider call runs; it ends with the call.\"\n    }\n  ]\n}\n",
+          "after": "{\n  \"schemaVersion\": 2,\n  \"scope\": [\n    \"apps/node-runtime/src\",\n    \"packages/repository-knowledge-runtime/src\",\n    \"packages/project-storage/src\",\n    \"packages/event-store-sqlite/src\",\n    \"apps/cli/src/knowledge-host-residents.ts\",\n    \"apps/cli/src/terminal-event-loop-stalls.ts\",\n    \"packages/conversation-control/src\",\n    \"packages/conversation-responder/src\",\n    \"packages/sync/src\"\n  ],\n  \"entries\": [\n    {\n      \"path\": \"packages/repository-knowledge-runtime/src/knowledge-worker-wakeups.ts\",\n      \"kind\": \"rearm\",\n      \"count\": 1,\n      \"reason\": \"Restarts the repository watch with exponential backoff (1 to 15 minutes) after it failed; armed only after a failure, which is visible as repository_watch_unavailable.\"\n    },\n    {\n      \"path\": \"packages/repository-knowledge-runtime/src/provider-admission-release.ts\",\n      \"kind\": \"rearm\",\n      \"count\": 1,\n      \"reason\": \"Retry of a failed release of one admitted provider call, from five seconds doubling to five minutes; armed only after a failure and ended by the release (ADR-0973). Nothing else drops a live process's row.\"\n    },\n    {\n      \"path\": \"packages/repository-knowledge-runtime/src/provider-call.ts\",\n      \"kind\": \"interval\",\n      \"count\": 1,\n      \"reason\": \"Source and authority check while a provider call runs; it ends with the call.\"\n    }\n  ]\n}\n"
+        }
+      }
     }
   ]
 }

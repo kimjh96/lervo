@@ -3,14 +3,14 @@
 //! leads a group of its own loses every tie to a provider that ended by itself, and only an
 //! earlier look still knows it then. Looks run off the async workers, one row at a time.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use lervo_session_core::content::ToolStatus;
 use lervo_session_core::transcript::{Content, Input};
 use lervo_session_protocol::Identifier;
-use lervo_session_stream::family::{Ended, Family, Left, Root};
+use lervo_session_stream::family::{CarriedFamily, Ended, Family, Inputs, Left, Root, Waits, Why};
 
 use crate::diagnostics::{Diagnostics, Field};
 
@@ -19,8 +19,8 @@ use crate::diagnostics::{Diagnostics, Field};
 const SETTLE: Duration = Duration::from_millis(500);
 /// How long a row of looks waits between two of them.
 const BETWEEN_LOOKS: Duration = Duration::from_millis(250);
-/// How long a provider with background work says nothing before what runs then is noted: a command
-/// of its turn may run, and the background work would hide whose its leftovers are.
+/// How long a provider says nothing before what runs then is noted: a command may run, and what
+/// else the provider keeps running would hide whose its leftovers are.
 const QUIET: Duration = Duration::from_millis(500);
 
 #[derive(Default)]
@@ -36,14 +36,16 @@ pub(super) struct Known {
     root: Option<Root>,
     session: Identifier,
     diagnostics: Diagnostics,
+    /// Tells the looks what processes read.
+    inputs: Inputs,
     /// Held while the processes are looked at, so only blocking work takes it.
     state: Arc<Mutex<State>>,
+    /// How many ends of the provider wait for `state`. No look goes before them.
+    ends: Arc<AtomicUsize>,
     /// A command ended, and no look started since.
     due: Arc<AtomicBool>,
     /// A row of looks runs.
     looking: Arc<AtomicBool>,
-    /// The provider holds background work.
-    background: Arc<AtomicBool>,
     /// The provider said something since the quiet was last waited for.
     said: Arc<AtomicBool>,
     /// The quiet is waited for.
@@ -51,15 +53,21 @@ pub(super) struct Known {
 }
 
 impl Known {
-    pub(super) fn new(root: Option<Root>, session: Identifier, diagnostics: Diagnostics) -> Self {
+    pub(super) fn new(
+        root: Option<Root>,
+        session: Identifier,
+        diagnostics: Diagnostics,
+        inputs: Inputs,
+    ) -> Self {
         Self {
             root,
             session,
             diagnostics,
+            inputs,
+            ends: Arc::default(),
             state: Arc::default(),
             due: Arc::default(),
             looking: Arc::default(),
-            background: Arc::default(),
             said: Arc::default(),
             listening: Arc::default(),
         }
@@ -75,12 +83,9 @@ impl Known {
         }
     }
 
-    /// The provider said something. Without background work, a command's leftovers are told apart
-    /// by its end alone, and nothing is noted.
+    /// The provider said something: once it is quiet, a command may run. This waits for no word of
+    /// background work, because a provider also keeps helpers running that it never tells of.
     pub(super) fn said(&self) {
-        if !self.background.load(Ordering::SeqCst) {
-            return;
-        }
         self.said.store(true, Ordering::SeqCst);
         if !self.listening.swap(true, Ordering::SeqCst) {
             tokio::spawn(self.clone().note_once_quiet());
@@ -104,18 +109,16 @@ impl Known {
             let Some(root) = &self.root else {
                 return;
             };
-            let mut state = self.state();
-            if !state.over {
-                state.family = Some(Family::during_command(root, state.family.take()));
+            if let Some(mut state) = self.state_to_look() {
+                let family = state.family.take();
+                state.family = Some(Family::during_command(root, family, &self.inputs));
             }
         });
         let _ = noted.await;
     }
 
-    /// The provider's background work changed: a command of it may have ended. It holds some now,
-    /// or none.
-    pub(super) fn background_changed(&self, some: bool) {
-        self.background.store(some, Ordering::SeqCst);
+    /// The provider's background work changed: a command of it may have ended.
+    pub(super) fn background_changed(&self) {
         self.command_ended();
     }
 
@@ -164,11 +167,10 @@ impl Known {
         let Some(root) = &self.root else {
             return false;
         };
-        let mut state = self.state();
-        if state.over {
+        let Some(mut state) = self.state_to_look() else {
             return false;
-        }
-        let (family, looked) = Family::after_command(root, state.family.take());
+        };
+        let (family, looked) = Family::after_command(root, state.family.take(), &self.inputs);
         state.family = Some(family);
         drop(state);
         let Some((left, again)) = looked else {
@@ -179,40 +181,76 @@ impl Known {
         again
     }
 
+    /// Records what one look found. The count goes first: it stays right when a full queue drops
+    /// some of the programs after it.
     fn report(&self, left: &Left) {
-        if left.ended > 0 {
-            let count = u64::try_from(left.ended).unwrap_or(u64::MAX);
+        if !left.ended.is_empty() {
+            let count = u64::try_from(left.ended.len()).unwrap_or(u64::MAX);
             self.record("session.programs_ended", &[("count", Field::Number(count))]);
         }
-        let outlived = left.outlived.iter().map(|pid| (pid, "hangup_outlived"));
-        let daemons = left.daemons.iter().map(|pid| (pid, "daemon"));
-        let unsure = left.unsure.iter().map(|pid| (pid, "command_unknown"));
-        for (pid, reason) in outlived.chain(daemons).chain(unsure) {
-            let fields = [
-                ("pid", Field::Number(u64::from(*pid))),
+        for (program, why) in &left.ended {
+            let (reason, command) = match why {
+                Why::Command(command) => ("command_ended", Some(*command)),
+                Why::Alone => ("nothing_runs", None),
+                Why::Shared => ("shares_session", None),
+                Why::Unrecorded => ("unrecorded", None),
+            };
+            let mut fields = vec![
+                ("pid", Field::Number(u64::from(program.pid))),
+                ("program", Field::Program(&program.name)),
                 ("reason", Field::Code(reason)),
             ];
+            fields.extend(command.map(|pid| ("command", Field::Number(u64::from(pid)))));
+            self.record("session.program_ended", &fields);
+        }
+        let outlived = left.outlived.iter();
+        let outlived = outlived.map(|one| (one, "hangup_outlived", None));
+        let daemons = left.daemons.iter().map(|one| (one, "daemon", None));
+        let held = left.held.iter().map(|(one, waits)| {
+            let reason = match waits {
+                Waits::Starter(_) => "starter_runs",
+                Waits::Unseen => "command_unknown",
+                Waits::Provider(_) => "provider_unknown",
+            };
+            (one, reason, waits.on())
+        });
+        for (program, reason, child) in outlived.chain(daemons).chain(held) {
+            let mut fields = vec![
+                ("pid", Field::Number(u64::from(program.pid))),
+                ("program", Field::Program(&program.name)),
+                ("reason", Field::Code(reason)),
+            ];
+            fields.extend(child.map(|pid| ("command", Field::Number(u64::from(pid)))));
             self.record("session.program_stayed", &fields);
         }
     }
 
     fn record(&self, event: &str, more: &[(&str, Field<'_>)]) {
         let mut fields = vec![("session", Field::Code(self.session.as_str()))];
-        fields.extend(more.iter().map(|(name, field)| {
-            let field = match field {
-                Field::Number(number) => Field::Number(*number),
-                Field::Code(code) => Field::Code(code),
-            };
-            (*name, field)
-        }));
+        fields.extend_from_slice(more);
         self.diagnostics.record(event, &fields);
+    }
+
+    /// What the looks found, for the next program; none before the first look.
+    pub(super) async fn carry(&self) -> Option<CarriedFamily> {
+        let known = self.clone();
+        let carried = tokio::task::spawn_blocking(move || known.state().family.as_ref()?.carry());
+        carried.await.ok().flatten()
+    }
+
+    /// Goes on from what the last program found, with a look at what changed since.
+    pub(super) fn resume(&self, carried: Option<CarriedFamily>) {
+        if let (Some(root), Some(carried)) = (&self.root, carried) {
+            self.state().family = Some(Family::carried(root, carried));
+        }
+        self.command_ended();
     }
 
     /// Asks the provider and what it started to end; nothing is looked at after that. `None`
     /// without a provider. A blocking call.
     pub(super) fn ask(&self) -> Option<Family> {
         let root = self.root.as_ref()?;
-        let mut state = self.state();
+        let mut state = self.state_to_end();
         state.over = true;
         Some(Family::ask(root, state.family.take()))
     }
@@ -221,10 +259,25 @@ impl Known {
     /// call.
     pub(super) fn end(&self) -> Option<Ended> {
         let root = self.root.as_ref()?;
-        let mut state = self.state();
+        let mut state = self.state_to_end();
         let ended = Family::find_after(root, state.family.take()).end(Instant::now());
         state.over |= ended.provider;
         Some(ended)
+    }
+
+    /// The state for a look, or `None` when the provider is over or its end waits: a look may take
+    /// seconds, and the end finds what runs by itself.
+    fn state_to_look(&self) -> Option<MutexGuard<'_, State>> {
+        let state = self.state();
+        (!state.over && self.ends.load(Ordering::SeqCst) == 0).then_some(state)
+    }
+
+    /// The state for the provider's end, which waits for no look but the one under way.
+    fn state_to_end(&self) -> MutexGuard<'_, State> {
+        self.ends.fetch_add(1, Ordering::SeqCst);
+        let state = self.state();
+        self.ends.fetch_sub(1, Ordering::SeqCst);
+        state
     }
 
     fn state(&self) -> MutexGuard<'_, State> {

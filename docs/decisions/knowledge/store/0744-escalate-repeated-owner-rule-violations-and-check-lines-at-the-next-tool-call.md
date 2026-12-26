@@ -3,7 +3,7 @@
 Status: `proposed`
 Decision date: 2026-12-06
 Amends: [ADR-0738](turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) (turn violations as weight evidence, judging a long turn before it ends, the second `Stop` of a hold that names an earlier turn), [rule lifecycle](../../../specifications/knowledge/knowledge-store/rule-lifecycle.md) (weight evidence)
-Amended by: [ADR-0852](0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (which lines the next tool call checks: every agent, not only step 2), [ADR-0854](turn-judgment/0854-send-every-confirmed-owner-rule-break-back-at-the-next-tool-call.md) (A line check at the next tool call: built for every `turn_words` owner rule, with every other judgment's breaks)
+Amended by: [ADR-0852](0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (which lines the next tool call checks: every agent, not only step 2), [ADR-0854](turn-judgment/0854-send-every-confirmed-owner-rule-break-back-at-the-next-tool-call.md) (A line check at the next tool call: built for every `turn_words` owner rule, with every other judgment's breaks), [ADR-0924](turn-judgment/0924-show-how-often-a-confirmed-violation-is-wrong-beside-its-count.md) (the prompt line of a repeat), [ADR-0955](turn-judgment/0955-ask-again-whether-a-rule-is-in-force-before-acting-on-its-break.md) (ended rules)
 Related: [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md), [owner rule turn judge replay](../../../evidence/quality/owner-rule-turn-judge-replay.md)
 
 ## Context
@@ -49,7 +49,7 @@ The second `Stop` finds its entry by the open-turn marker or, failing that, take
 Lervo counts confirmed violations per agent and rule over a rolling 24 hours, at most one per turn. It counts turn holds, line denials, denied calls, refused moves, and `problem` verdicts that name the rule, so every point of ADR-0743 feeds the same count.
 
 1. **First.** The point's own action: a hold, a denied call, a refused move, a failed check, or a `problem` verdict.
-2. **Second.** The agent's next prompt answers, in every session, carry its violations of that rule in the last day with their quotes. For a `turn_words` rule, the line check below turns on for that agent and rule.
+2. **Second.** The agent's next prompt answers, in every session, carry its violations of that rule in the last day with their quotes. A rule the owner has ended adds none, here or in step 3's item. For a `turn_words` rule, the line check below turns on for that agent and rule.
 3. **Third and later.** At the third, Lervo records each of the three as `knowledge.rule.violation_observed`, naming its evidence digest, and each later one as it comes. Three such events in 30 days raise the rule to `required`, as the [rule lifecycle](../../../specifications/knowledge/knowledge-store/rule-lifecycle.md) defines. The acknowledgement gate then holds a commit, push, merge, or claim until the session acknowledges the rule. An `owner_rule_repeated` attention item names the agent, the rule, the count, and the newest quote. It is non-blocking, `actionOwner: user` (the attention contract's name for the owner), and `requiresUserAction: false`.
 
 This amends ADR-0738, which recorded no turn violation as weight evidence. A turn violation counts only when its independent check confirmed it. The replay measured that pair at 36 of 36 named language lines correct ([replay](../../../evidence/quality/owner-rule-turn-judge-replay.md)), and all 12 language lines confirmed from 13:43 to 14:31 are English.
@@ -80,7 +80,7 @@ Only agents who already repeated a rule wait. An agent at step 1 streams as now.
 
 ### A prompt inside a turn keeps the turn's range
 
-When a new prompt's marker replaces a marker that no `Stop` closed, the new marker keeps the old marker's transcript start. The next `Stop` judges every word since the last judged one, including an interrupted turn's, which was shown and never judged. This is a fix to the ADR-0738 implementation and ships before the rest of this ADR.
+When a new prompt's marker replaces a marker that no `Stop` closed, the new marker keeps the old marker's transcript start. The next `Stop` judges every word since the last judged one, including an interrupted turn's, which was shown and never judged. This is a fix to the ADR-0738 implementation and ships before the rest of this ADR. The record starts a new turn where the session's recorded turns end, because a marker also outlives a judged turn whose Stop was never observed, and carried a judged start: 563 of 2,605 consecutive judgments overlapped in the week to 2026-12-25, 2 since 2026-12-24 (pli_8adf0486).
 
 ### The second `Stop` records the correction of every entry its hold named
 

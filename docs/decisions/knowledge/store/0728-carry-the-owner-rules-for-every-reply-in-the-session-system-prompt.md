@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-06
 Amends: [ADR-0719](0719-deliver-every-repository-wide-owner-rule-in-full-from-a-set-built-once.md) (hosted sessions, and the prompt answer)
-Amended by: [ADR-0738](turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md), [ADR-0822](0822-end-tool-answers-with-the-every-reply-rules-by-title.md)
+Amended by: [ADR-0738](turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md), [ADR-0822](0822-end-tool-answers-with-the-every-reply-rules-by-title.md), [ADR-0919](delivery-evidence/0919-answer-a-session-start-with-whole-sections-within-the-providers-limit.md) (the room guide in the block), [ADR-0941](delivery-evidence/0941-keep-what-each-subagent-received-apart-from-its-session.md) (not for subagents), [ADR-0949](delivery-evidence/0949-stop-counting-an-earlier-launchs-rules-once-another-launch-runs.md)
 Related: [ADR-0729](0729-narrow-owner-rules-to-the-actions-they-govern-and-check-the-conversation-language.md) (which rules are for every reply), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md), [Lervo ADE sessions](../../../specifications/execution/product-surfaces/ade-sessions.md), [progress line language replay](../../../evidence/quality/progress-line-language-replay.md)
 
 ## Context

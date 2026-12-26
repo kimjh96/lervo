@@ -6,6 +6,7 @@ import {
   inspectConfiguredDocumentNormalization,
   inspectRepositoryKnowledgeCurrency,
   canonicalizationCandidateHeld,
+  showPersonHeldPublicationPages,
   listCanonicalizationCandidates,
   type KnowledgeConvergenceBaseline,
 } from "@lervo/repository-knowledge";
@@ -295,6 +296,8 @@ export function cycleScopedConvergenceDiscovery(
   let last: { key: string; baseline: KnowledgeConvergenceBaseline } | null = null;
   const materialization = materializationCursor(events);
   return async () => {
+    // ADR-0927: before the fence and any plan, which a page a person replaced would block.
+    await showPersonHeldPublicationPages(root);
     let repositoryKey: string | null;
     let digest: string | undefined;
     try {

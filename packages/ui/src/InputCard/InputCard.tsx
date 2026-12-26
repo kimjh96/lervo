@@ -10,6 +10,7 @@ import {
 } from "react";
 import { motion } from "@lervo/design-tokens";
 
+import { glassStyles } from "../glass";
 import { focusFromKeyboard, watchFocusModality } from "../focus";
 import { PaperClipIcon } from "../icons";
 import styles from "./InputCard.module.css";
@@ -47,13 +48,14 @@ export function InputCard(props: {
 }) {
   const card = useLayoutMove(props.layout);
   const ring = useKeyboardRing(card, props.onFocusWithin);
+  const floating = props.surface === "floating";
   return (
     <form
       ref={card}
-      className={styles.card}
+      className={floating ? `${glassStyles.card} ${styles.card}` : styles.card}
       data-surface={props.surface}
       // Glass, which a view never fades as a whole (ADE motion, "Changing views").
-      data-glass={props.surface === "floating" ? "" : undefined}
+      data-glass={floating ? "card" : undefined}
       data-layout={props.layout}
       data-dropping={props.dropHint === undefined ? undefined : ""}
       data-keyboard-focus={ring ? "" : undefined}

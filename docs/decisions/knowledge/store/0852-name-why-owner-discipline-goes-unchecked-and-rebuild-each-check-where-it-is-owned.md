@@ -3,7 +3,7 @@
 Status: `proposed`
 Decision date: 2026-12-19
 Amends: [ADR-0744](0744-escalate-repeated-owner-rule-violations-and-check-lines-at-the-next-tool-call.md) (which lines the next tool call checks), [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md) (how a profile is accepted), [ADR-0552](../../execution/grounding/0552-check-changes-against-the-canon-that-names-them.md) (what governs a change), [ADR-0541](../../execution/grounding/0541-bind-agent-queries-to-the-turn-and-observe-path-references.md) (what a query records), [ADR-0847](../semantics/canonical-review/0847-carry-canonical-review-progress-to-the-obligation-that-supersedes-it.md) (what a successor obligation carries), [ADR-0548](../../execution/applications/0548-report-convergence-where-it-runs-and-record-when-stops-are-shown.md) (how the longest stop and its reporting are read)
-Amended by: [ADR-0874](0874-count-a-selected-source-as-read-when-a-call-showed-its-lines.md) (section 5 reads), [ADR-0858](../semantics/canonical-review/0858-integrate-an-approved-batch-and-judge-its-undecided-sources-alone.md) (canonical upkeep is measured by the canonical pass first), [ADR-0853](0853-record-what-each-rule-delivery-carried-and-for-which-call.md) (delivery records), [ADR-0885](agent-memory/0885-keep-why-a-review-sent-work-back-as-its-authors-lesson.md) (why lessons miss)
+Amended by: [ADR-0874](0874-count-a-selected-source-as-read-when-a-call-showed-its-lines.md) (section 5 reads), [ADR-0858](../semantics/canonical-review/0858-integrate-an-approved-batch-and-judge-its-undecided-sources-alone.md) (canonical upkeep is measured by the canonical pass first), [ADR-0853](0853-record-what-each-rule-delivery-carried-and-for-which-call.md) (delivery records), [ADR-0885](agent-memory/0885-keep-why-a-review-sent-work-back-as-its-authors-lesson.md) (why lessons miss), [ADR-0925](agent-memory/0925-check-every-memory-entry-against-each-owner-rule-once.md), [ADR-0930](../documents/links/0930-compare-each-new-decision-record-with-the-older-ones.md)
 Related: [ADR-0738](turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md), [ADR-0770](turn-judgment/0770-hold-a-turn-only-for-missing-actions-and-count-language-breaks.md), [ADR-0796](turn-judgment/0796-judge-only-the-stops-own-turn-and-leave-earlier-turns-to-the-resident.md), [ADR-0755](../maintenance/admission/0755-keep-a-captures-assessment-across-a-deferred-cross-check-and-alternate-the-foreground-share.md), pli_556fdc15ffb9808ba66f8822
 
 ## Context
@@ -123,7 +123,6 @@ Each step ships with its tests and release intent and is measured as below.
 - Agents' instructions get the same counts as owner rules.
 - `knowledge.query.answered` is a new event, and the governing count falls from every mention to selected canon.
 - `docs:check` refuses new unlinked documents and missing back links.
-- The rule lifecycle, knowledge delivery, the attention report contract, turn governance, and the convergence specification change with each step.
 
 ## Verification
 
@@ -134,7 +133,7 @@ Measured on this Mac over the first full UTC day after a release that carries st
 - **Knowledge use.** Every query run of the day has an outcome. Each turn shows `selected`, `loaded` (or `unknown`), `referenced`, and `missed` or `no_query`. The day's turns with an edit and a missed governing source are counted.
 - **Find.** On the fixture and the day's turns, the share whose governing canon was returned, with denominators.
 - **Canonical upkeep.** At least one obligation passes `canonical_review`, normalization stage events appear, and normalization debt is lower at the end of the day than at its start. Missing back links and unlinked documents are at most 98 and 140 and do not rise. Memory canon checks settle at least one lesson as consistent.
-- **A rule before its decision.** See [ADR-0908](call-acts/0908-check-a-file-against-the-rules-held-when-it-was-written.md).
+- **A rule before its decision.** Late breaks fall to 0. The order stays, no other was tried: 8 breaks in 5 turns, 7 committed as written; 37 pairs, 13 turns, 21 breaks unknown ([ADR-0908](call-acts/0908-check-a-file-against-the-rules-held-when-it-was-written.md)).
 - **Tests.**
   - A resident drain with an unreadable first target judges the second.
   - A profile without a point for a scope action is refused.

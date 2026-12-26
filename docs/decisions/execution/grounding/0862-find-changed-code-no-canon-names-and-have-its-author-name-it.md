@@ -3,7 +3,7 @@
 Status: `accepted`  
 Date: 2026-12-21  
 Amends: [ADR-0552](0552-check-changes-against-the-canon-that-names-them.md) (what Stop records and the next turn shows), [ADR-0669](../providers/hooks/0669-keep-turn-evidence-for-cached-base-and-stop-less-turns.md) (what settling a turn without a Stop records)  
-Amended by: [ADR-0913](0913-note-the-checkouts-a-turn-reaches-as-its-calls-run.md) (a checkout the turn only reached is judged too)  
+Amended by: [ADR-0913](0913-note-the-checkouts-a-turn-reaches-as-its-calls-run.md) (a checkout the turn only reached is judged too), [ADR-0966](0966-count-work-on-the-local-base-branch-as-shared.md) (work on the local base branch is shared)  
 Related: [ADR-0852](../../knowledge/store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) section 8 (a query prefers the canon nearest its target; this decision gets the target named), [ADR-0716](../../knowledge/documents/freshness/0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md) (freshness of documents that name a path), [Find evidence](../../../evidence/quality/knowledge-query-find-2026-12-18.md), pli_354064ecaaa10e997f77dbf3
 
 ## Context
@@ -21,6 +21,8 @@ The governing index is rebuilt only after tracked Markdown changes, so it cannot
 ### Which paths are the turn's
 
 Only a path the turn itself changed counts, by the rule terminal declarations and the freshness check use: `turnAuthoredFiles` in `apps/cli/src/terminal-turn-authored-files.ts`, read through `turnChangedPaths` in `apps/cli/src/terminal-repository-change.ts`. A path whose bytes match a commit from before the turn, such as one a branch switch or a merge of older work brought in, is not the turn's. The turn's commits, its uncommitted edits, and the conflicts it resolved are.
+
+A merge that waits for its commit, such as one with a conflict, has already put the other branch's files in the checkout, while HEAD still names the commit before it. So the commit in `MERGE_HEAD` counts as HEAD does: what it alone brought in is not the turn's. Until this was read, one turn on 2026-12-23 held 195 changed paths, and 189 of them were main's. The snapshot (`packages/orchestrator/src/repository-snapshot-git.ts`) keeps these commits as `mergeHeads`, so a turn judged later is read with the merge it ended in, not with one the next turn began.
 
 A path that one of the turn's own commits wrote stays the turn's after that commit is merged elsewhere and pulled back. HEAD is then a published commit the turn did not make, and it already holds the turn's bytes, so comparing bytes alone gave such a turn no path at all, and no record. The checkout's reflog names the commits the turn made, reverts included. Each one wrote what differs from where HEAD was before it, so amending an older commit gives only the amendment, and a merge gives only what differs from every parent.
 
@@ -62,6 +64,7 @@ Each turn record gains `codePathCount` and `namedPathCount`. The Find value sums
 ## Consequences
 
 - When Git history cannot be read, the shared rule keeps every changed path, so such a turn can still count a branch switch. A file restored on purpose to the bytes of an earlier commit, and not committed, does not count.
+- `git merge --squash` leaves no `MERGE_HEAD`, and Lervo does not read one in a reftable repository or under Git overrides such as `GIT_DIR`. Until its commit, such a merge still counts whole, as does one in an end snapshot saved before `mergeHeads`.
 - A rebase writes older commits again, so its entries alone make no path the turn's. A conflict resolved while rebasing is lost once the rebased commit was merged and pulled back in the same turn.
 - A path the turn committed on a branch it then left counts when the checkout's own bytes of that path also changed. The turn did write it, so this is the safe side.
 - The rule runs Git at each Stop that changed the repository. On this repository, 20 runs each at a load average near 20 took p50 216 ms and p95 303 ms with HEAD unmoved, and p50 274 ms and p95 360 ms with 264 paths between the two commits. The whole Stop was not timed. Reading the turn's own commits adds one Git command. Over 16 created commits, 20 alternating runs at a load average near 25 took p50 243 ms and p95 359 ms without it, and p50 298 ms and p95 338 ms with it.
@@ -81,7 +84,7 @@ Each turn record gains `codePathCount` and `namedPathCount`. The Find value sums
 ## Verification
 
 - `apps/cli/test/turn-governance.test.ts` covers paths named and unnamed by the index, the suggested documents for a middle and a top-level directory, the line, names written in the turn by an edited canonical document and a new document, a roadmap, a superseded decision old or new, and an evidence note that name nothing, a release intent no one is asked to name, an unreadable intake policy that leaves the counts absent, a Stop without the checkout, the per-turn counts and their seven-day sum, and relative link resolution.
-- `apps/cli/test/terminal-repository-change.test.ts` covers a branch switch that adds no path, a turn's commit and uncommitted file beside a merge of older work, a merge conflict the turn resolved, the turn's commit and its resolved conflict after main brought them back by a merge commit or a squash, a published revert, an amended older commit, and an older branch the turn only rebased.
+- `apps/cli/test/terminal-repository-change.test.ts` covers a branch switch that adds no path, a turn's commit and uncommitted file beside a merge of older work, a merge conflict the turn resolved, the turn's commit and its resolved conflict after main brought them back by a merge commit or a squash, a published revert, a merge that waits for its commit, alone and after the next turn commits, abandons, or begins it, an amended older commit, and an older branch the turn only rebased.
 - `apps/cli/test/terminal-turn-settlement.test.ts` covers turns ended by a next prompt and by a session start, a later file and a later commit that are not the turn's, the line the session then sees, a settled turn asked for again, and a check that fails once and is retried after its snapshots are gone. `apps/cli/test/terminal-repository-change.test.ts` also covers an ended turn judged after the next turn edited, committed, and reset. `apps/cli/test/turn-governance.test.ts` also covers a late check beside a newer one and paths asked again until canon names them.
 - `apps/cli/test/terminal-turn-knowledge-use.test.ts` covers a whole Stop in the main checkout after a branch switch: only the turn's own edit is reported.
 - `apps/cli/test/repository-health-projection.test.ts` covers the named share in the Find value and line, and its absence when no turn counted it.

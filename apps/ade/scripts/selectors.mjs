@@ -1,4 +1,4 @@
-// Reading CSS selector text for the ADE's stylesheet checks (check-pressed, check-settings,
+// Reading CSS selector text for the ADE's stylesheet checks (check-controls, check-settings,
 // check-motion): seeing only its top level, splitting a selector list or a selector only outside
 // brackets, parentheses, and quotes, naming its simple selectors and the classes of its subject, and
 // weighing it as the cascade does.
@@ -97,3 +97,11 @@ export function specificity(selector) {
     .map(weightOf)
     .reduce((sum, weight) => sum.map((count, index) => count + weight[index]), ZERO);
 }
+
+/**
+ * The classes of the elements a selector list styles: each selector's last compound, read outside
+ * brackets, parentheses, and quotes. Splitting at every comma and space let `[data-closing="x y"]`,
+ * `[data-closing="x,y"]`, and `:is(.a, .b)[data-closing]` close a glass unseen (Orin, pli_cb33fefb).
+ */
+export const subjectClasses = (selector) =>
+  splitOutside(selector, /,/u).flatMap((part) => classesOf(subjectOf(part)));

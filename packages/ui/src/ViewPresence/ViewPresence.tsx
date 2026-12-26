@@ -1,6 +1,13 @@
 import { Component, createRef, type ReactNode } from "react";
 
-import { Arriving, motionsOf, restartLeaving, valuesOnScreen } from "../motion";
+import {
+  Arriving,
+  leaveFrom,
+  motionsOf,
+  pseudoOf,
+  restartLeaving,
+  valuesOnScreen,
+} from "../motion";
 import styles from "./ViewPresence.module.css";
 
 /** Where a glass surface sits in the window, by the edges it hangs from: its sides and its bottom. */
@@ -20,8 +27,13 @@ interface Ghost {
   readonly scrolls: readonly (readonly [number, number, number])[];
   readonly glass: readonly (readonly [number, Place])[];
   /** The values on screen of what the view's motion still moved, by tree order. */
-  readonly moving: ReadonlyMap<number, Readonly<Record<string, string>>>;
+  readonly moving: Moving;
+  /** The same of the layers a floating surface draws under what it holds, by pseudo-element. */
+  readonly movingUnder: ReadonlyMap<string, Moving>;
 }
+
+/** Values by CSS name, by the place in tree order of the element that shows them. */
+type Moving = ReadonlyMap<number, Readonly<Record<string, string>>>;
 
 /** What marks a glass surface, which a view never fades (ADE motion, "Changing views"). */
 const GLASS = "[data-glass]";
@@ -94,19 +106,26 @@ function keepControls(original: Node, copy: Node): void {
  * The values on screen of what a view's motion still moves, by each element's place in tree order:
  * a part still fading in, a glass surface still opening. A copy that left keeps them as its own,
  * so a view cut off as it arrived leaves from where it was instead of flashing whole, and one that
- * had not shown yet leaves unseen (ADE motion, rules 1 and 3).
+ * had not shown yet leaves unseen (ADE motion, rules 1 and 3). `under` holds those of the layers
+ * an element draws under what it holds, a floating surface's glass and its cap, each by its
+ * pseudo-element's name, since they take no value inline and move the same properties.
  */
-function movingValues(elements: readonly Element[]): Map<number, Record<string, string>> {
-  const values = new Map<number, Record<string, string>>();
-  elements.forEach((element, index) => {
-    for (const animation of motionsOf(element)) {
-      const effect = animation.effect;
-      if (!(effect instanceof KeyframeEffect) || effect.target !== element) continue;
-      if (effect.getComputedTiming().iterations === Infinity) continue;
-      values.set(index, { ...values.get(index), ...valuesOnScreen(animation) });
-    }
-  });
-  return values;
+function movingValues(layer: Element, elements: readonly Element[]) {
+  const places = new Map(elements.map((element, index) => [element, index]));
+  const own = new Map<number, Record<string, string>>();
+  const under = new Map<string, Map<number, Record<string, string>>>();
+  for (const animation of motionsOf(layer, { subtree: true })) {
+    const effect = animation.effect;
+    if (!(effect instanceof KeyframeEffect) || effect.target === null) continue;
+    if (effect.getComputedTiming().iterations === Infinity) continue;
+    const index = places.get(effect.target);
+    if (index === undefined) continue;
+    const pseudo = pseudoOf(animation);
+    const values = pseudo === null ? own : (under.get(pseudo) ?? new Map());
+    if (pseudo !== null) under.set(pseudo, values);
+    values.set(index, { ...values.get(index), ...valuesOnScreen(animation) });
+  }
+  return { own, under };
 }
 
 /**
@@ -128,7 +147,7 @@ function copyOf(layer: HTMLElement): Ghost {
   const scrolls: (readonly [number, number, number])[] = [];
   const glass: (readonly [number, Place])[] = [];
   const all = elementsOf(layer);
-  const moving = movingValues(all);
+  const moving = movingValues(layer, all);
   all.forEach((element, index) => {
     if (element.scrollTop !== 0 || element.scrollLeft !== 0)
       scrolls.push([index, element.scrollTop, element.scrollLeft]);
@@ -145,14 +164,11 @@ function copyOf(layer: HTMLElement): Ghost {
     return copy;
   });
   nextGhost += 1;
-  return { id: nextGhost, nodes, scrolls, glass, moving };
+  return { id: nextGhost, nodes, scrolls, glass, moving: moving.own, movingUnder: moving.under };
 }
 
 /** Writes the values on screen that `movingValues` read as each element's own. */
-function holdValues(
-  elements: readonly Element[],
-  moving: ReadonlyMap<number, Readonly<Record<string, string>>>,
-): void {
+function holdValues(elements: readonly Element[], moving: Moving): void {
   for (const [index, values] of moving) {
     const element = elements[index];
     if (element instanceof HTMLElement)
@@ -225,7 +241,15 @@ function place(
         ),
       );
   layer.setAttribute("data-leaving", "");
-  afterMotion(motionsOf(layer, { subtree: true }), left);
+  const leaving = motionsOf(layer, { subtree: true });
+  for (const animation of leaving) {
+    const target = (animation.effect as KeyframeEffect | null)?.target ?? null;
+    const pseudo = pseudoOf(animation);
+    if (target === null || pseudo === null) continue;
+    const values = ghost.movingUnder.get(pseudo)?.get(elements.indexOf(target));
+    if (values !== undefined) leaveFrom(animation, values);
+  }
+  afterMotion(leaving, left);
 }
 
 interface Props {

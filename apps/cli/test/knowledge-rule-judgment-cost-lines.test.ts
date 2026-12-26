@@ -21,6 +21,7 @@ describe("judgmentCostLines", () => {
               bySource: {
                 line_check: { calls: 3, unknown: 1, tokens },
                 turn_end: { calls: 1, unknown: 1, tokens: none },
+                written_check: { calls: 2, unknown: 0, tokens },
               },
               turns: [
                 {
@@ -41,7 +42,7 @@ describe("judgmentCostLines", () => {
     ).toEqual([
       "Judgment calls and tokens (ADR-0875), by agent:",
       "  2 lines of the recorded calls did not read.",
-      "  agt_juno · line checks 3 calls, input 100 (cached 40), output 5, tokens of 1 unknown · turn ends 1 calls, tokens unknown · in no recorded turn 1 calls · turns whose calls are unknown 2 · all tokens input 100 (cached 40), output 5 in 2 sessions, 1 sessions unknown, 1 records partial",
+      "  agt_juno · line checks 3 calls, input 100 (cached 40), output 5, tokens of 1 unknown · turn ends 1 calls, tokens unknown · commits' written text 2 calls, input 100 (cached 40), output 5 · in no recorded turn 1 calls · turns whose calls are unknown 2 · all tokens input 100 (cached 40), output 5 in 2 sessions, 1 sessions unknown, 1 records partial",
       "    turn ended 2026-12-22T10:00:00.000Z · 3 calls, input 100 (cached 40), output 5, tokens of 2 unknown",
     ]);
   });

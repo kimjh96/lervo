@@ -1,149 +1,117 @@
-// Who said each sentence of an owner rule. Each sentence is labelled by where it is found: in a
-// message the owner sent, in the agent reply the owner answered, or neither, when it is an agent's
-// wording that the independent check agreed with. The owner's sentences behind a rule stay on this
+// Keeps who said each sentence of an owner rule. The owner's sentences behind a rule stay on this
 // Mac while the rule lives, in a private, Git-ignored file; events, rule files, and exports never
 // carry them. A rule with no such file has no confirmed source on this Mac.
 import { readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import {
-  GENERATED_DURABLE_INSTRUCTION_DIRECTORY,
-  ownerSaid,
-  ownerSentences,
-} from "@lervo/repository-knowledge";
+import { GENERATED_DURABLE_INSTRUCTION_DIRECTORY } from "@lervo/repository-knowledge";
+import { withSqliteFileLock } from "@lervo/sqlite-connection";
 
 import {
   INSTRUCTION_CAPTURE_ROOT,
   readPrivate,
   writePrivate,
 } from "./instruction-capture-private-file.js";
+import {
+  fitsPrivateRecord,
+  withinRecordBound,
+  withRuleCheck,
+  type RuleSourceCheck,
+} from "./instruction-capture-rule-check.js";
+import {
+  correctedRuleSourceOf,
+  newestSaidAt,
+  ruleSourceOf,
+  type CorrectedRuleSourceRecord,
+  type RuleSource,
+  type RuleSourceCitedSection,
+  type RuleSourceRecord,
+} from "./instruction-capture-rule-source-record.js";
+
+export { newestSaidAt };
+export type {
+  RuleSentenceLabel,
+  RuleSource,
+  RuleSourceCitedSection,
+  RuleSourceMessage,
+  RuleSourceTurn,
+} from "./instruction-capture-rule-source-record.js";
 
 // One file per rule, so they are as many as the rules, which the rule folder bounds. Each holds at
 // most eight quotes or the owner's messages, which capture bounds.
 const RULE_SOURCE_ROOT = `${INSTRUCTION_CAPTURE_ROOT}/rule-sources`;
+// One lock for every source: a writer holds it only to read one small file and write it back.
+const RULE_SOURCE_LOCK_PATH = `${INSTRUCTION_CAPTURE_ROOT}/rule-sources.lock`;
 const RULE_ID = /^rule_[a-f0-9]{24}$/u;
 /** The check's reason when a rule contradicts one the owner stated after its words. */
 export const LATER_WORDS_CONFLICT = "later_owner_words_conflict";
 
-/**
- * `owner_words`: the sentence is in a message the owner sent in the app. `confirmed_at_terminal`:
- * it is in a request a person confirmed at a terminal, which may be text they pasted, so it is not
- * named the owner's words. `owner_saw_proposal`: it is in the agent reply the owner answered in the
- * app, so the owner saw it. `checked_wording`: none of these; an agent worded it, and the
- * independent check agreed that the owner's words say it.
- */
-export type RuleSentenceLabel =
-  "owner_words" | "confirmed_at_terminal" | "owner_saw_proposal" | "checked_wording";
-
-/** A message of the owner's that a rule came from. */
-export interface RuleSourceMessage {
-  /** Sent in the app, or a request a person confirmed at a terminal. */
-  via: "app" | "terminal";
-  /** The app's number for it; null at a terminal, or when the message is no longer kept. */
-  messageId: string | null;
-  /** When the owner said it, as the core kept it; null when that is no longer known. */
-  saidAt: string | null;
+function withSourceLock<T>(root: string, update: () => Promise<T>): Promise<T> {
+  return withSqliteFileLock(resolve(root, RULE_SOURCE_LOCK_PATH), update);
 }
 
 /**
- * ADR-0809: a canonical document section the rule takes content from. The repository document is
- * canonical, so only its coordinates and the hash of the text the rule was last judged on are kept.
+ * The only way a source is written. `change` gets the source as it is now, null when there is none,
+ * and gives the one to keep, or null to write nothing. Intakes, the resident, and background capture
+ * run in different processes, so the read and the write are one step under one lock: a change made
+ * from an older read would put back what another writer replaced. It must not call another writer.
+ *
+ * A source past the read bound reads as none, and the next statement of the rule would replace the
+ * owner's words. So a change that does not fit beside them is not made, and the source stays.
  */
-export interface RuleSourceCitedSection {
-  path: string;
-  heading: string;
-  /** sha256 of the section text the rule last agreed with. */
-  contentHash: string;
-  /**
-   * Set when the section changed and the rule no longer agrees with the owner's words and the
-   * sections together, or the section is gone: the text it was judged on (`null` when gone), when,
-   * and the check's reasons. Cleared when a later judgment agrees.
-   */
-  diverged?: { contentHash: string | null; at: string; reasonIds: string[] };
-}
-
-export interface RuleSource {
-  schemaVersion: 1;
-  ruleId: string;
-  recordedAt: string;
-  messages: RuleSourceMessage[];
-  sentences: { text: string; label: RuleSentenceLabel; message: number | null }[];
-  /** The owner's words behind the rule, as quoted, or the message when none were quoted. */
-  ownerWords: string[];
-  /** ADR-0809: sections the owner's words point to; absent when the rule cites none. */
-  citedSections?: RuleSourceCitedSection[];
-  /**
-   * When the last judgment of the changed sections gave no valid answer, so the rule waits before
-   * it is asked again and other due rules get the cycle's calls. Cleared by a judgment.
-   */
-  citedJudgmentFailedAt?: string;
-}
-
-/** A message of the owner's a rule was checked against, with the reply it answered. */
-export interface RuleSourceTurn extends RuleSourceMessage {
-  turn: string;
-  precedingAgentTurn: string | null;
-}
-
-function label(
-  sentence: string,
-  turns: readonly RuleSourceTurn[],
-): { label: RuleSentenceLabel; message: number | null } {
-  const said = turns.findIndex((turn) => ownerSaid(turn.turn, sentence));
-  if (said >= 0)
-    return {
-      label: turns[said]!.via === "terminal" ? "confirmed_at_terminal" : "owner_words",
-      message: said,
-    };
-  const proposed = turns.findIndex(
-    (turn) =>
-      // In the app the owner sees the reply before answering it.
-      turn.via === "app" &&
-      turn.precedingAgentTurn !== null &&
-      ownerSaid(turn.precedingAgentTurn, sentence),
-  );
-  if (proposed >= 0) return { label: "owner_saw_proposal", message: proposed };
-  return { label: "checked_wording", message: null };
-}
-
-/** Labels each sentence of a rule's statement and exceptions by who said it, and keeps that. */
-export async function recordRuleSource(
+export async function updateRuleSource(
   root: string,
-  input: {
-    ruleId: string;
-    statement: string;
-    exceptions: readonly string[];
-    turns: readonly RuleSourceTurn[];
-    /** The sentences an agent quoted from the owner; none when the rule came from a message. */
-    quotes: readonly string[];
-    /** ADR-0809: the canonical sections the rule was checked against. */
-    citedSections?: ReadonlyArray<{ path: string; heading: string; contentHash: string }>;
-    now: Date;
-  },
+  ruleId: string,
+  change: (current: RuleSource | null) => RuleSource | null,
 ): Promise<void> {
-  if (!RULE_ID.test(input.ruleId) || input.turns.length === 0) return;
-  const sentences = [input.statement, ...input.exceptions]
-    .flatMap(ownerSentences)
-    .map((text) => ({ text, ...label(text, input.turns) }));
-  const words = input.quotes.length > 0 ? input.quotes : input.turns.map((turn) => turn.turn);
-  const record: RuleSource = {
-    schemaVersion: 1,
-    ruleId: input.ruleId,
-    recordedAt: input.now.toISOString(),
-    messages: input.turns.map(({ via, messageId, saidAt }) => ({ via, messageId, saidAt })),
-    sentences,
-    ownerWords: [...words],
-    ...(input.citedSections === undefined || input.citedSections.length === 0
-      ? {}
-      : {
-          citedSections: input.citedSections.map(({ path, heading, contentHash }) => ({
-            path,
-            heading,
-            contentHash,
-          })),
-        }),
-  };
-  await writePrivate(root, RULE_SOURCE_ROOT, `${input.ruleId}.json`, record);
+  if (!RULE_ID.test(ruleId)) return;
+  await withSourceLock(root, async () => {
+    const current = await readRuleSource(root, ruleId);
+    const changed = change(current);
+    if (changed === null) return;
+    const next = withinRecordBound(changed);
+    if (current !== null && !fitsPrivateRecord(next)) return;
+    await writePrivate(root, RULE_SOURCE_ROOT, `${ruleId}.json`, next);
+  });
+}
+
+/** The source with only how the check judged the rule: it already holds these words, or newer ones. */
+export function withCheckAlone(source: RuleSource, check: RuleSourceCheck): RuleSource {
+  return { ...source, checks: withRuleCheck(source.checks, check) };
+}
+
+/**
+ * Keeps the source of a rule whose text was just stored. The rule can come in force and be stated
+ * again before this runs. The rule ID names the text, so a source already here is one of the same
+ * text: words said later stay the newest, and a check of the same words stays beside this one. Words
+ * of no known time are not known to be later, so they replace none whose time is known.
+ */
+function keepRegistered(root: string, record: RuleSource, check: RuleSourceCheck): Promise<void> {
+  return updateRuleSource(root, record.ruleId, (current) => {
+    const known = current === null ? null : newestSaidAt(current.messages);
+    const said = newestSaidAt(record.messages);
+    if (current === null) return record;
+    if (known === said) return { ...record, checks: withRuleCheck(current.checks, check) };
+    if (known === null || (said !== null && known < said)) return record;
+    const sections = current.citedSections ?? record.citedSections;
+    return withCheckAlone(
+      { ...current, ...(sections === undefined ? {} : { citedSections: sections }) },
+      check,
+    );
+  });
+}
+
+/** Keeps who said each sentence of a rule whose text was just stored. */
+export async function recordRuleSource(root: string, input: RuleSourceRecord): Promise<void> {
+  if (input.turns.length > 0) await keepRegistered(root, ruleSourceOf(input), input.check);
+}
+
+/** Keeps the source of a rule that corrects another, whose text was just stored. */
+export async function recordCorrectedRuleSource(
+  root: string,
+  input: CorrectedRuleSourceRecord,
+): Promise<void> {
+  await keepRegistered(root, correctedRuleSourceOf(input), input.check);
 }
 
 function valid(value: unknown): value is RuleSource {
@@ -157,7 +125,8 @@ function valid(value: unknown): value is RuleSource {
     Array.isArray(record.messages) &&
     Array.isArray(record.sentences) &&
     Array.isArray(record.ownerWords) &&
-    (record.citedSections === undefined || Array.isArray(record.citedSections))
+    (record.citedSections === undefined || Array.isArray(record.citedSections)) &&
+    (record.checks === undefined || Array.isArray(record.checks))
   );
 }
 
@@ -166,15 +135,26 @@ export async function writeRuleSourceCitations(
   root: string,
   source: RuleSource,
   citedSections: readonly RuleSourceCitedSection[],
-  /** Set when this judgment failed; any other write clears it. */
-  judgmentFailedAt?: string,
+  judgment: {
+    /** Set when this judgment failed; any other write clears it. */
+    failedAt?: string | undefined;
+    /** ADR-0959: what the check answered, when it did. */
+    check?: RuleSourceCheck;
+  } = {},
 ): Promise<void> {
-  if (!RULE_ID.test(source.ruleId)) return;
-  const { citedJudgmentFailedAt: _failed, ...kept } = source;
-  await writePrivate(root, RULE_SOURCE_ROOT, `${source.ruleId}.json`, {
-    ...kept,
-    citedSections: [...citedSections],
-    ...(judgmentFailedAt === undefined ? {} : { citedJudgmentFailedAt: judgmentFailedAt }),
+  await updateRuleSource(root, source.ruleId, (current) => {
+    // The rule was retired while its sections were judged, and its source is not kept again.
+    if (current === null) return null;
+    // The owner can state the rule again while its sections are judged; those words stay.
+    const { citedJudgmentFailedAt: _failed, ...kept } = current;
+    return {
+      ...kept,
+      citedSections: [...citedSections],
+      ...(judgment.failedAt === undefined ? {} : { citedJudgmentFailedAt: judgment.failedAt }),
+      ...(judgment.check === undefined
+        ? {}
+        : { checks: withRuleCheck(kept.checks, judgment.check) }),
+    };
   });
 }
 
@@ -207,7 +187,9 @@ export async function readRuleSource(root: string, ruleId: string): Promise<Rule
 /** Forgets who said a rule once it is retired; Git history keeps the rule itself. */
 export async function forgetRuleSource(root: string, ruleId: string): Promise<void> {
   if (!RULE_ID.test(ruleId)) return;
-  await rm(resolve(root, RULE_SOURCE_ROOT, `${ruleId}.json`), { force: true });
+  await withSourceLock(root, () =>
+    rm(resolve(root, RULE_SOURCE_ROOT, `${ruleId}.json`), { force: true }),
+  );
 }
 
 /**
@@ -248,11 +230,4 @@ export async function rulePathsSaidAfter(root: string, saidAt: string | null): P
   const ruleIds = names.flatMap((name) => /^(rule_[a-f0-9]{24})\.json$/u.exec(name)?.[1] ?? []);
   const later = await rulesSaidLater(root, ruleIds, saidAt);
   return later.map((ruleId) => `${GENERATED_DURABLE_INSTRUCTION_DIRECTORY}/${ruleId}.md`);
-}
-
-/** When the newest of these messages was said; null when any one's time is no longer known. */
-export function newestSaidAt(messages: readonly { saidAt: string | null }[]): string | null {
-  const times = messages.map((message) => message.saidAt);
-  if (times.length === 0 || times.some((time) => time === null)) return null;
-  return (times as string[]).sort().at(-1)!;
 }

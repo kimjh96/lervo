@@ -12,6 +12,7 @@ import { openProjectStorage, openReadOnlyProjectStorage } from "@lervo/project-s
 import {
   defaultWorkstreamFreshnessPolicy,
   listCanonicalizationCandidates,
+  listKeptSaves,
   loadRepositoryKnowledgePolicy,
   workstreamFreshnessPolicy,
 } from "@lervo/repository-knowledge";
@@ -25,21 +26,26 @@ import { readKnowledgeObserverFailures } from "./knowledge-observer-failures.js"
 import { terminalTurnSettlementFailures } from "./terminal-turn-settlement-failures.js";
 import { readAgentMemoryUnattributed } from "./memory-session-agent.js";
 import { readCheckSlotSnapshot } from "./check-slot-attention.js";
+import { readKnowledgeCycleSlot } from "./knowledge-cycle-slot.js";
 import { readInstructionCaptureAttention } from "./instruction-capture-attention-read.js";
 import { readKnowledgeConvergenceAttention } from "./knowledge-convergence-attention.js";
 import { readUnshownStopAttention } from "./knowledge-stop-unshown-attention.js";
-import { createOperatingAttentionReport } from "./operating-attention-projection.js";
+import {
+  createOperatingAttentionReport,
+  type OperatingAttentionReportInput,
+} from "./operating-attention-projection.js";
 import { readRepositoryReplicaDivergence } from "./repository-replica-divergence-source.js";
 import { inspectTerminalLifecycle } from "./terminal-lifecycle-inspection.js";
 import { observeWorkstreamFreshness } from "./workstream-repository-head.js";
 import { verifiedCurrentWorkstream } from "./workstream-services.js";
 import { readHealthWorkstream } from "./repository-health-workstream.js";
 import { captureTerminalRepositorySnapshot } from "./terminal-repository-snapshot.js";
-import { readTerminalKnowledgeLifecycleCacheEntry } from "./terminal-knowledge-lifecycle-cache.js";
+import { readRecordedKnowledgeLifecycle } from "./terminal-knowledge-lifecycle-cache.js";
 import { readRepositoryHealth } from "./repository-health-reader.js";
 import { readCasRetentionAttention } from "./cas-retention-attention.js";
 import { readKnowledgeStoreFoldAttention } from "./knowledge-store-fold-attention.js";
 import { readKnowledgeStoreViewAttention } from "./knowledge-store-view-attention.js";
+import { readUnreadIntegrationAttention } from "./unread-integration-attention.js";
 import { readWakeChannelAttention } from "./wake-channel-attention.js";
 import { observeCliResidents } from "./cli-resident-inspection.js";
 import { readWorkAttention } from "./work-attention.js";
@@ -67,46 +73,56 @@ export type InspectOperatingAttention = (
   input: InspectOperatingAttentionInput,
 ) => Promise<OperatingAttentionReportV1>;
 
-/** The knowledge lifecycle's issues: cached, inspected now, or unavailable when neither reads. */
-function readLifecycleAttention(
+type LifecycleAttention = OperatingAttentionReportInput["knowledgeLifecycle"];
+
+function recordedCoverage(recorded: { current: boolean; at: Date }) {
+  return recorded.current
+    ? { coverage: "cached" as const }
+    : { coverage: "earlier" as const, recordedAt: recorded.at };
+}
+
+/**
+ * The knowledge lifecycle's issues as last recorded (ADR-0923). A background read takes only that
+ * record; the command inspects when none was ever recorded. Unavailable when neither reads.
+ */
+async function readLifecycleAttention(
   input: InspectOperatingAttentionInput,
   repositoryRevision: string,
   checkoutRoot: string,
-) {
-  return (
-    input.cachedSourcesOnly
-      ? readTerminalKnowledgeLifecycleCacheEntry({
-          root: input.repositoryRoot,
-          repositoryRevision,
-          supplementalSources: "as_recorded",
-        }).then((cached) => {
-          if (cached === null) throw new Error("Lifecycle cache unavailable.");
-          return { issues: cached.issues, knowledgeAdvisories: cached.advisories };
-        })
-      : // ADR-0776: the lifecycle recorded for this revision, without the event log traversal.
-        inspectTerminalLifecycle(
-          input.repositoryRoot,
-          undefined,
-          undefined,
-          checkoutRoot,
-          undefined,
-          "as_recorded",
-        )
-  ).then(
-    (inspection) => ({
-      coverage:
-        input.cachedSourcesOnly ||
-        ("knowledgeRecorded" in inspection && inspection.knowledgeRecorded)
-          ? ("cached" as const)
-          : ("complete" as const),
+): Promise<LifecycleAttention> {
+  try {
+    if (input.cachedSourcesOnly) {
+      const recorded = await readRecordedKnowledgeLifecycle({
+        root: input.repositoryRoot,
+        repositoryRevision,
+      });
+      if (recorded === null) return { coverage: "unavailable", issues: [] };
+      return {
+        ...recordedCoverage({ current: recorded.current, at: recorded.recordedAt }),
+        issues: [...recorded.issues, ...recorded.advisories],
+      };
+    }
+    const inspection = await inspectTerminalLifecycle(
+      input.repositoryRoot,
+      undefined,
+      undefined,
+      checkoutRoot,
+      undefined,
+      "as_recorded",
+    );
+    return {
+      ...(inspection.knowledgeRecorded === undefined
+        ? { coverage: "complete" as const }
+        : recordedCoverage(inspection.knowledgeRecorded)),
       issues: [
         ...inspection.issues,
         ...(inspection.knowledgeAdvisories ?? []),
-        ...("serviceAdvisories" in inspection ? (inspection.serviceAdvisories ?? []) : []),
+        ...(inspection.serviceAdvisories ?? []),
       ],
-    }),
-    () => ({ coverage: "unavailable" as const, issues: [] }),
-  );
+    };
+  } catch {
+    return { coverage: "unavailable", issues: [] };
+  }
 }
 
 /** What attention reads of how owner rules were kept: each reply, each turn, and each denial. */
@@ -141,6 +157,20 @@ async function readBackgroundStepAttention(repositoryRoot: string) {
   };
 }
 
+/** The issues of the steps that keep the stores small, quick to read, and complete. */
+async function readStoreUpkeepIssues(repositoryRoot: string, observedAt: Date) {
+  const issues = await Promise.all([
+    // ADR-0658: a retention pass that cannot finish lets the CAS grow without bound.
+    readCasRetentionAttention(repositoryRoot, observedAt),
+    // ADR-0687: what convergence harvest could not carry to the store.
+    readKnowledgeStoreViewAttention(repositoryRoot),
+    // pli_6fd8ab2c: a store fold that is not kept, so every new process folds it all.
+    readKnowledgeStoreFoldAttention(repositoryRoot),
+    readUnreadIntegrationAttention(repositoryRoot),
+  ]);
+  return issues.flat();
+}
+
 export const inspectOperatingAttention: InspectOperatingAttention = async (input) => {
   const storage = await (input.cachedSourcesOnly ? openReadOnlyProjectStorage : openProjectStorage)(
     input.repositoryRoot,
@@ -159,8 +189,9 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       convergence,
       heldEffects,
       wakeChannel,
-      casRetention,
+      storeUpkeep,
       gitIndexLock,
+      keptSaves,
       cliResidents,
       foreignWorktrees,
       skippedGitHooks,
@@ -193,12 +224,9 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readKnowledgeConvergenceAttention(input.repositoryRoot).catch(() => null),
       readHeldEffectsWithRepositoryHold(input.repositoryRoot),
       readWakeChannelAttention(input.repositoryRoot, storage.events),
-      Promise.all([
-        readCasRetentionAttention(input.repositoryRoot, observedAt),
-        readKnowledgeStoreViewAttention(input.repositoryRoot),
-        readKnowledgeStoreFoldAttention(input.repositoryRoot),
-      ]).then((issues) => issues.flat()),
+      readStoreUpkeepIssues(input.repositoryRoot, observedAt),
       readStaleGitIndexLock(input.repositoryRoot),
+      listKeptSaves(input.repositoryRoot).catch(() => null),
       observeCliResidents(),
       readForeignWorktrees(input.repositoryRoot, storage.manifest.projectId),
       readSkippedKnowledgeGitHooks(input.repositoryRoot),
@@ -253,10 +281,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
                 ...lifecycle.issues,
                 ...(replica.status === "invalid" ? [replica.issue] : []),
                 ...wakeChannel,
-                // ADR-0658: a retention pass that cannot finish lets the CAS grow without bound.
-                // ADR-0687: what convergence harvest could not carry to the store.
-                // pli_6fd8ab2c: a store fold that is not kept, so every new process folds it all.
-                ...casRetention,
+                ...storeUpkeep,
               ],
             },
       repositoryReplicaDivergence: replica.status === "observed" ? replica.divergence : null,
@@ -266,6 +291,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       heldEffects,
       knowledgeProposals,
       staleGitIndexLock: gitIndexLock,
+      keptSaves,
       ...work,
       foreignWorktrees,
       skippedGitHooks,
@@ -280,6 +306,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       unshownStops,
       cliResidents,
       checkSlots: readCheckSlotSnapshot(observedAt),
+      knowledgeCycleSlot: await readKnowledgeCycleSlot(observedAt),
       observedAt,
       ...(health === undefined ? {} : { health }),
     });

@@ -7,12 +7,14 @@ use std::sync::atomic::AtomicU32;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use lervo_session_protocol::codec::MessageCodec;
+use lervo_session_stream::family::Inputs;
 use lervo_session_transport::handshake::HostIdentity;
 use lervo_session_transport::token::Token;
 
 use crate::carried_limit::CarriedIndexes;
 use crate::claims::Claims;
 use crate::diagnostics::Diagnostics;
+use crate::native::{Ask, Surroundings};
 use crate::registry::Registry;
 use crate::rooms::{Room, RoomWork};
 use crate::turns::Turns;
@@ -45,6 +47,8 @@ pub(crate) struct Host<C> {
     /// Keeps a carry and the pass that bounds what carries left from changing one index at once.
     pub(crate) carried: Arc<CarriedIndexes>,
     pub(crate) next_channel: AtomicU32,
+    /// What this host asks of every native session before the next program takes over.
+    pub(crate) ask: tokio::sync::watch::Sender<Ask>,
     /// Where native sessions send the turns their mentions set off (Lervo ADE rooms), and the
     /// turns of this host.
     pub(crate) room: Room,
@@ -75,6 +79,7 @@ impl<C: Core> Host<C> {
             lifecycle: tokio::sync::Mutex::new(()),
             carried: Arc::default(),
             next_channel: AtomicU32::new(1),
+            ask: tokio::sync::watch::Sender::new(Ask::GoOn),
             room: Room {
                 work,
                 turns: Arc::new(kept.turns),
@@ -90,6 +95,16 @@ impl<C: Core> Host<C> {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take()
+    }
+
+    /// What every native session reaches of this host.
+    pub(crate) fn surroundings(&self) -> Surroundings {
+        Surroundings {
+            watchers: self.watch.clone(),
+            room: self.room.clone(),
+            ask: self.ask.subscribe(),
+            inputs: Inputs::default(),
+        }
     }
 
     /// The registry, for a quick lookup or insert. Never hold it across an await.

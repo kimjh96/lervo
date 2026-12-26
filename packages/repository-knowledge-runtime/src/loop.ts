@@ -9,7 +9,7 @@ import { residentFullCycle } from "./resident-full-cycle.js";
 import { residentActivity } from "./resident-activity.js";
 import { residentFingerprint } from "./resident-fingerprint.js";
 import { residentLocalWakeAt } from "./resident-local-wake.js";
-import { startResidentRetention } from "./resident-retention.js";
+import { besideCyclesDeadlines, startResidentWorkBesideCycles } from "./resident-beside-cycles.js";
 import { residentWakeOffset } from "./resident-wake-offset.js";
 import {
   readResidentCycleState,
@@ -91,8 +91,7 @@ export function startAutonomousKnowledgeWorker(
       continuity: () => void continuityTurns.run(),
       // During a cycle only the age bound applies; the cycle's own offer follows its changes.
       projection: () => void offerProjection({ ageOnly: trigger.running() !== null }),
-      // ADR-0660: a retention-only slice; it never runs the worker or any provider stage.
-      retention: () => void retention.run(),
+      ...besideCyclesDeadlines(() => beside),
     },
     (name) => input.onFailure(new Error(`The resident's ${name} deadline came back in the past.`)),
   );
@@ -212,25 +211,15 @@ export function startAutonomousKnowledgeWorker(
       step.moved();
       if (!signal.aborted) input.onFailure(error);
       report("attention", "knowledge_resident_cycle_failed");
-      // ADR-0595: a cycle that keeps failing backs off like an idle one instead of retrying at the
-      // base cadence; a wakeup or a successful cycle resets the streak.
       failureStreak = Math.min(failureStreak + 1, 64);
-      at =
-        Date.now() +
-        residentReconcileDelay({
-          idleStreak: failureStreak,
-          now: Date.now(),
-          earliestAvailableAt: null,
-          baseMilliseconds: base,
-          ceilingMilliseconds: ceiling,
-        });
+      at = nextAfterFailures(failureStreak, { base, ceiling });
       await health.settled();
       await refreshProjection();
     } finally {
       step.end();
     }
     if (!signal.aborted) deadlines.set("reconcile", at);
-    if (!signal.aborted) void retention.afterCycle();
+    beside.afterCycle();
     // A continuity turn that met this cycle's own lock runs once the cycle has fully ended.
     setImmediate(() => continuityTurns.afterCycle());
   };
@@ -244,10 +233,12 @@ export function startAutonomousKnowledgeWorker(
     },
   });
   const cycle = trigger.cycle;
-  const retention = startResidentRetention(input, {
+  const beside = startResidentWorkBesideCycles(input, {
     signal,
+    held: repositoryHeld,
     cycleRunning: () => trigger.running() !== null,
-    arm: (at) => void (signal.aborted || deadlines.set("retention", at)),
+    setDeadline: (name, at) => deadlines.set(name, at),
+    wake: trigger.schedule,
   });
   const ownsQueue = () => verdict === null || verdict.role === "owner";
   const wakes = wireResidentWakes({
@@ -298,12 +289,28 @@ export function startAutonomousKnowledgeWorker(
     trigger.stop();
     await wakes.stop();
     await trigger.running();
-    await retention.settled();
+    await beside.settled();
     await projection.running();
     await continuityTurns.settled();
     deadlines.stop();
     await health.stop();
   };
+}
+
+/**
+ * ADR-0595: a cycle that keeps failing backs off like an idle one instead of retrying at the base
+ * cadence; a wakeup or a successful cycle resets the streak.
+ */
+function nextAfterFailures(failures: number, cadence: { base: number; ceiling: number }): number {
+  const now = Date.now();
+  const delay = residentReconcileDelay({
+    idleStreak: failures,
+    now,
+    earliestAvailableAt: null,
+    baseMilliseconds: cadence.base,
+    ceilingMilliseconds: cadence.ceiling,
+  });
+  return now + delay;
 }
 
 /** ADR-0704: the owner keeps the checkout's base branch at its remote copy after each cycle. */

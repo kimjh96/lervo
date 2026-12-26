@@ -122,6 +122,71 @@ describe("what a Claude Code tool call writes", () => {
     ]);
   });
 
+  it("leaves a relative path after a cd it cannot read unknown (pli_710381cb)", () => {
+    const unknown = { toolClass: "shell", targets: [], detection: "undetected" };
+    for (const cd of [
+      "cd ~/x",
+      'cd "$D"',
+      "cd `pwd`/x",
+      "cd",
+      "cd -",
+      "cd -P sub",
+      "cd sub other",
+      "cd none-*",
+      "cd ~/x && cd sub",
+    ])
+      for (const write of ["cat > plan.md", "rm -r src", "sed -i '' s/a/b/ src/*.ts", "ls"])
+        expect(bash(`${cd} && ${write}`), `${cd} && ${write}`).toEqual(unknown);
+  });
+
+  it("still claims an absolute path after a cd it cannot read, and follows the next one it can", () => {
+    expect(bash("cd ~/x && cat a > /work/repo/plan.md && touch b")).toEqual({
+      toolClass: "shell",
+      targets: [{ path: "/work/repo/plan.md", kind: "file" }],
+      detection: "undetected",
+    });
+    expect(files("touch a && cd $D && touch b && cd /work/repo/sub && touch c")).toEqual([
+      "/work/repo/a",
+      "/work/repo/sub/c",
+    ]);
+  });
+
+  it("keeps a cd inside its subshell, and follows one after a reserved word", () => {
+    const at = (...names: string[]) => names.map((name) => `/work/repo/${name}`);
+    for (const [command, expected] of [
+      ["(cd ~/x && touch a)", []],
+      ["(cd ~/x && touch a); touch b", at("b")],
+      ["(cd sub && touch a) && touch b", at("sub/a", "b")],
+      ["(cd sub); (ls; touch b)", at("b")],
+      ["(cd sub && (cd deep && touch a) && touch b); touch c", at("sub/deep/a", "sub/b", "c")],
+      ["((cd sub; touch a); touch b)", at("sub/a", "b")],
+      ["(cd sub && ls > in) > out", at("sub/in", "out")],
+      ["(\n  cd sub\n  touch a\n)\ntouch b", at("sub/a", "b")],
+      ["(\n  cd sub\n  touch a\n) > out", at("sub/a", "out")],
+      ["(cd sub && cat > a <<'EOF'\ntext )\nEOF\n)\ntouch b", at("sub/a", "b")],
+      ["cd sub && (cd ~/x; ls) && touch b", at("sub/b")],
+      ["{ cd ~/x; touch a; }; touch b", []],
+      ["if cd sub; then touch x; fi; touch a", at("sub/x", "sub/a")],
+      ["({ cd ~/x; touch a; }); touch b", at("b")],
+      ["({ cd sub; touch a; }); touch b", at("sub/a", "b")],
+      ["(if cd ~/x; then touch a; fi); touch b", at("b")],
+      ["(touch a); for x in 1; do rm b; done", at("a", "b")],
+      ["echo '(cd sub' && touch a", at("a")],
+    ] as const)
+      expect(files(command), command).toEqual(expected);
+  });
+
+  it("follows a cd whose glob matches one folder", () => {
+    const root = mkdtempSync(resolve(tmpdir(), "lervo-claims-cd-"));
+    try {
+      mkdirSync(resolve(root, "package-one"));
+      const intent = claudeWriteIntent("Bash", { command: "cd package-* && touch a" }, root);
+      expect(intent?.targets.map(({ path }) => path)).toEqual([resolve(root, "package-one/a")]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("claims the files a glob in the last segment matches, not their folder (pli_6441dba0)", () => {
     const root = mkdtempSync(resolve(tmpdir(), "lervo-glob-claims-"));
     try {

@@ -1,34 +1,3 @@
-/* A backed name: today's mention pill, pressable. Its fill deepens from 14% to 24% under the
-   pointer and while its popover is open (Mira's mockup, pli_9c40afe0). */
-.backed {
-  padding-inline: var(--space-4);
-  border-radius: var(--radius-sm);
-  color: var(--color-text-link);
-  font-weight: var(--font-weight-medium);
-  background: color-mix(
-    in srgb,
-    var(--color-accent) calc(var(--opacity-tint-mention) * 100%),
-    transparent
-  );
-  box-decoration-break: clone;
-  cursor: pointer;
-  transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
-}
-
-.backed:hover,
-.backed[aria-expanded="true"] {
-  background: color-mix(
-    in srgb,
-    var(--color-accent) calc(var(--opacity-tint-mention-active) * 100%),
-    transparent
-  );
-}
-
-.backed:focus-visible {
-  outline: var(--focus-ring-width) solid var(--color-accent);
-  outline-offset: var(--focus-ring-offset);
-}
-
 /* The popover (`Popover` in `@lervo/ui`): the work's card at the popover's width, or one line as narrow as
    its words. */
 .popover,

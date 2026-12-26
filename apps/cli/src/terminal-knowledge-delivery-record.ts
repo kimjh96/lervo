@@ -2,7 +2,6 @@
 // `knowledge.delivery.recorded` event, the rule texts a later change shows, and the delivery the
 // observer later checks against the transcript. A delivery the hook no longer answers with records
 // nothing, since it never reaches the model.
-import { lstat } from "node:fs/promises";
 
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
@@ -20,7 +19,10 @@ import {
 
 import { retainDeliveredRuleTexts } from "./terminal-knowledge-enforcement.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
-import { leaveForObservation } from "./terminal-knowledge-observation-wait.js";
+import {
+  leaveForObservation,
+  transcriptLengthBefore,
+} from "./terminal-knowledge-observation-wait.js";
 import type { PendingKnowledgeObservation } from "./terminal-knowledge-pending-observations.js";
 import type { TerminalKnowledgeSession } from "./terminal-knowledge-session.js";
 import type { memoryForTrigger, readSessionMemory } from "./terminal-memory-delivery.js";
@@ -43,6 +45,8 @@ export type TerminalDeliveryRecord = Pick<
   session: TerminalKnowledgeSession;
   /** Loaded memory with each entry's content hash, observed in the transcript as rules are. */
   observedMemory?: NonNullable<PendingKnowledgeObservation["memory"]>;
+  /** The rules for every reply its answer ends with in full, which no rule list of it names. */
+  endingRules?: NonNullable<PendingKnowledgeObservation["endingRules"]>;
   /** Where the transcript stood when the text was given, when an earlier hook gave it. */
   transcriptOffset?: number;
   /**
@@ -77,6 +81,8 @@ export function knowledgeDeliveryRecorder(
     evidenceRoot: string;
     provider: TerminalIntegrationProvider;
     providerSessionId: string;
+    /** The subagent whose context the text goes to, when it is not the session's own. */
+    subagentId?: string;
     occasion: string;
     agentId: string | null;
     now: Date;
@@ -95,13 +101,10 @@ export function knowledgeDeliveryRecorder(
       ? null
       : (input.observedCall ?? { toolUseId: null, transcriptPath: input.transcriptPath });
   const givenOffset =
-    given === null
-      ? Promise.resolve(0)
-      : lstat(given.transcriptPath).then(
-          (stats) => stats.size,
-          () => 0,
-        );
-  return async ({ session, observedMemory = [], transcriptOffset: at, observe, ...delivery }) => {
+    given === null ? Promise.resolve(0) : transcriptLengthBefore(given.transcriptPath);
+  return async (recorded) => {
+    const { session, observedMemory = [], endingRules = [], ...rest } = recorded;
+    const { transcriptOffset: at, observe, ...delivery } = rest;
     const { contextStartedAt } = session;
     const selected =
       delivery.selectedRuleIds.length + (delivery.memory?.selectedMemoryIds.length ?? 0) > 0;
@@ -121,6 +124,7 @@ export function knowledgeDeliveryRecorder(
         {
           provider: input.provider,
           providerSessionId: input.providerSessionId,
+          ...(input.subagentId === undefined ? {} : { subagentId: input.subagentId }),
           transcriptPath,
         },
         {
@@ -132,6 +136,7 @@ export function knowledgeDeliveryRecorder(
           rules: rules.rules
             .filter((rule) => delivery.loadedRuleIds.includes(rule.ruleId))
             .map((rule) => ({ ruleId: rule.ruleId, contentHash: rule.contentHash })),
+          ...(endingRules.length === 0 ? {} : { endingRules }),
           ...(observedMemory.length === 0 ? {} : { memory: observedMemory }),
         },
         input.now,
@@ -142,7 +147,11 @@ export function knowledgeDeliveryRecorder(
       {
         ...delivery,
         ...(memorySelection === undefined ? {} : { memorySelection }),
-        ...(contextStartedAt === undefined ? {} : { contextStartedAt }),
+        // The record names no subagent, and its reader takes the latest start for the session's own
+        // context, so a subagent's start is left out (ADR-0941).
+        ...(contextStartedAt === undefined || input.subagentId !== undefined
+          ? {}
+          : { contextStartedAt }),
         sessionDigest: sha256(input.providerSessionId),
         agentId: input.agentId,
         adapter: input.provider,

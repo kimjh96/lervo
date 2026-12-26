@@ -107,7 +107,7 @@ export function documentFreshnessEntryQueued(
  * actionable suspicion. A commit gate leaves its entries open for the turn end to settle; when no
  * turn end does, as when a turn never reaches `Stop`, such an entry must not hide one either.
  */
-function decides(
+export function documentFreshnessEntryDecides(
   set: DocumentFreshnessSuspicionSetV1,
   document: DocumentFreshnessSuspectDocument,
 ): boolean {
@@ -162,7 +162,7 @@ export function queuedDocumentFreshnessSuspicions(
   now: Date,
 ): QueuedDocumentFreshnessSuspicion[] {
   const queued = newestPerDocument(sets, (set, document) => {
-    if (!decides(set, document)) return undefined;
+    if (!documentFreshnessEntryDecides(set, document)) return undefined;
     if (!documentFreshnessEntryQueued(set, document, now)) return null;
     return {
       suspicionSetId: set.suspicionSetId,

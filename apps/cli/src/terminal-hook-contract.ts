@@ -66,6 +66,8 @@ export interface ParsedSessionStartInput {
   event: "SessionStart";
   providerSessionId: string;
   source: "startup" | "resume" | "clear" | "compact";
+  /** The subagent the start runs inside, whose context is not the session's (ADR-0941). */
+  subagentId?: string;
   /** The provider transcript, whose size marks where this start's base block will appear. */
   transcriptPath?: string;
 }
@@ -78,6 +80,8 @@ export interface ParsedPreCompactInput {
   event: "PreCompact";
   providerSessionId: string;
   trigger: "manual" | "auto";
+  /** The subagent whose context is compacted, when it is not the session's own (ADR-0941). */
+  subagentId?: string;
   transcriptPath?: string;
 }
 
@@ -155,8 +159,11 @@ export interface TerminalLifecycleInspection {
   issues: Array<{ code: string; command: string; detail?: string }>;
   /** Agent-owned document drift attention (ADR-0464); excluded from `status`. */
   knowledgeAdvisories?: Array<{ code: string; command: string; detail?: string }>;
-  /** The knowledge lifecycle is the one recorded for this revision, not inspected now (ADR-0776). */
-  knowledgeRecorded?: true;
+  /**
+   * The knowledge lifecycle was recorded earlier, not inspected now (ADR-0923). `current` tells
+   * whether it describes this revision.
+   */
+  knowledgeRecorded?: { current: boolean; at: Date };
   /** Host service attention, such as an unreachable user manager (ADR-0573); excluded from `status`. */
   serviceAdvisories?: Array<{ code: string; command: string; detail?: string }>;
   activation: TerminalActivationReceipt[];

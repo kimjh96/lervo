@@ -22,7 +22,8 @@ import { useEdges } from "./page-edges";
 import { usePageLanding, type WaitingRow } from "./page-landing";
 import { estimatedRowHeight } from "./row-estimate";
 import { rowRoom } from "./row-marks";
-import { firstInFlow, OVERSCAN_ROWS } from "./rows-to-mount";
+import { firstInFlow, OVERSCAN_ROWS, type RowLies, rowLies, withRowsTold } from "./rows-to-mount";
+import { rowsInView, useToldPlace } from "./told-place";
 import type { useViewMoves } from "./view-moves";
 import { useViewWidth } from "./view-width";
 
@@ -97,9 +98,9 @@ export function useConversationList<W extends ShownWindow>(input: {
   /** Whether the first of them is the conversation's first. */
   startsConversation: boolean;
   virtualizer: Virtualizer<HTMLDivElement, Element>;
-  /** The rows to mount, and the index the rows in view flow from; those before are measured aside. */
+  /** The rows to mount, and where each of them lies. */
   rows: readonly ListRow[];
-  flowFrom: number;
+  lies: (index: number) => RowLies;
   /** Measures a row of the list, and one of a page that waits to land. */
   measure: (node: HTMLDivElement | null) => void;
   measureWaiting: (node: HTMLElement | null) => void;
@@ -128,8 +129,9 @@ export function useConversationList<W extends ShownWindow>(input: {
   );
   const endRoom = useDockRoom(input.dock, live);
   const [reader] = useState(readersScroll);
+  const [toldPlace, doubt] = useToldPlace();
   const [scroll] = useState(() => {
-    const options = distanceScroll();
+    const options = distanceScroll(doubt);
     return { ...options, scrollToFn: reader.writes(input.writes(options.scrollToFn)) };
   });
   const growth = useGrowthInFrame(live);
@@ -146,7 +148,8 @@ export function useConversationList<W extends ShownWindow>(input: {
   // eslint-disable-next-line react-hooks/incompatible-library
   const virtualizer = useVirtualizer<HTMLDivElement, Element>({
     count,
-    rangeExtractor: above.rangeExtractor,
+    rangeExtractor: (range): number[] =>
+      withRowsTold(above.rangeExtractor(range), rowsInView(virtualizer, toldPlace)),
     getScrollElement: () => scroller.current,
     estimateSize: (index) => {
       const item = shown[index];
@@ -169,11 +172,7 @@ export function useConversationList<W extends ShownWindow>(input: {
       return growth.measureElement(element, entry, list);
     },
   });
-  const standsAt = useEffectEvent((atLive: boolean) => input.onLiveEnd(atLive));
-  const readBack = window.readBack === true;
-  useEffect(() => {
-    if (live === readBack) standsAt(live);
-  }, [live, readBack]);
+  useToldLiveEnd(live, window.readBack === true, input.onLiveEnd);
   const follow = useJump(virtualizer, reader, window.hasLater, setAtEnd);
   const settled = useEndInView({
     scroller,
@@ -184,18 +183,20 @@ export function useConversationList<W extends ShownWindow>(input: {
     endRoom,
     onAtEnd: setAtEnd,
   });
-  const flowFrom = firstInFlow(virtualizer.range, OVERSCAN_ROWS);
+  const mounted = virtualizer.getVirtualItems();
+  const { range } = virtualizer;
+  const told = rowsInView(virtualizer, toldPlace);
   useLayoutEffect(() => {
     const heights = settled ? virtualizer.itemSizeCache : null;
-    above.committed(heights, virtualizer.getVirtualItems(), flowFrom);
+    above.committed(heights, mounted, firstInFlow(range, OVERSCAN_ROWS));
   });
   useLayoutEffect(() => {
     const first = virtualizer.getVirtualItemForOffset(virtualizer.scrollOffset ?? 0);
     landing.committed(!virtualizer.isScrolling, first?.index ?? 0);
   });
   const placed = usePlacement(count > 0, settled, input.continues, input.arriving);
-  useEdges(scroller, virtualizer, input, window, settled && !landing.waits);
-  const rows = [...landing.rows, ...virtualizer.getVirtualItems()];
+  useEdges(scroller, virtualizer, input, window, settled && !landing.waits, live);
+  const rows = [...landing.rows, ...mounted];
   const measure = useCallback(
     (node: HTMLDivElement | null) => measureMounted(virtualizer, node),
     [virtualizer],
@@ -208,11 +209,19 @@ export function useConversationList<W extends ShownWindow>(input: {
     rows,
     measure,
     measureWaiting: landing.measure,
-    flowFrom,
+    lies: (index) => rowLies(index, range, OVERSCAN_ROWS, told),
     live,
     placed,
     follow,
   };
+}
+
+/** Tells whether the reader stands at the live end, while the window knows it otherwise (`readBack`). */
+function useToldLiveEnd(live: boolean, readBack: boolean, onLiveEnd: (live: boolean) => void) {
+  const standsAt = useEffectEvent(onLiveEnd);
+  useEffect(() => {
+    if (live === readBack) standsAt(live);
+  }, [live, readBack]);
 }
 
 /**

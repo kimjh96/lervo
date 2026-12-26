@@ -8,7 +8,7 @@ This roadmap delivers [ADR-0613](../decisions/execution/applications/0613-host-p
 ## How increments land
 
 - Each increment lands as its own pull request and leaves `main` releasable.
-- An increment is done when its completion check passes on the owner's Mac and in the ADE workflow on Linux CI. WSL shares the Linux build and runtime, so the Linux run stands for it.
+- An increment is done when its completion check passes on the owner's Mac and in the ADE jobs of Code quality on Linux CI. WSL shares the Linux build and runtime, so the Linux run stands for it.
 - An increment that changes WSL-specific behavior, such as the WSLg window or the transport between a Windows interface and a WSL session host, also passes its check in WSL, with the owner's permission for that run.
 - Continuous integration for the ADE runs on Linux only, filtered to the ADE paths and the protocol schema. Desktop bundles for macOS and Windows build at release.
 
@@ -103,7 +103,7 @@ On 2026-11-23 the owner ran the app and found that it did not look like the appr
 - **Behavior found on the real window.** The conversation opened above its newest item, because programmatic scrolling counted as the user scrolling up. It now follows the live end until a wheel, key, or scroll-bar drag moves up by any amount, and only reaching the bottom returns to it. It keeps the item being read in place when pages load above it, and loads later pages after the window was trimmed. The owner then found that a small scroll up snapped back to the bottom and that a long reply jumped to the top; a reproduction in headless WebKit with the real component confirmed both before the fix and passes after it. Switching a workspace's mode now shows the mode the session host confirms at once, instead of waiting for the reloaded list. React's development double start opened two shell connections that ended each other in a loop; the client now connects once and ignores a replaced connection's end. Sends and keystrokes now reach the shell in order: the shell handles each call as its own task, so order was not guaranteed. Typing at 2 ms intervals did not reorder without the change, so this is a guarantee, not a reproduced fault.
 - **Name.** The executable is named `Lervo`, so the menu bar and the Dock show Lervo even outside an application bundle.
 
-`cargo run --release -p lervo-session-host --example interface -- serve <dir>` serves a scripted core with four workspaces, one with a seeded conversation of 100,000 items, and the shell reaches it with `LERVO_SESSION_HOST_DIR=<dir>`. S1.5e used it for every screenshot, and S1.6b uses it for the webview scenarios.
+`cargo run --release -p lervo-session-host --example interface -- serve <dir>` serves a scripted core with four workspaces, one with a seeded conversation of 100,000 items, and the shell reaches it with `LERVO_SESSION_HOST_DIR=<dir>`. S1.5e used it for every screenshot, and S1.6b uses it for the webview scenarios. Served `with-team` after the directory, the core also lists two agents and three roles, so the reply card's `@` offers names and the hire menu opens; without it, the core is the one the measurements compare against.
 
 ### Convention check after S1.5e
 
@@ -444,7 +444,7 @@ A newer app still met the session host that an older one started, because the se
 
 ### Installing only a checked tag build
 
-On 2026-12-08 ADE 0.26.2 reached `/Applications` as a bundle built by hand in a development worktree. Its interface was not the tag's build, and no real-app check ran, because the ADE had no install step. `pnpm --filter @lervo/ade install:app ade-v<version>` is that step now: it builds the tag in a clean worktree, runs the real-app check there, and replaces the installed app by rename only after the check passed and the signed bundle carries the tag's version. The replaced app and a record naming the tag's commit stay in the release directory ([fleet release deployment](../distribution/fleet-release-deployment.md), "The ADE app on this Mac"). A test shows that a failed check bundles, copies, and renames nothing.
+On 2026-12-08 ADE 0.26.2 reached `/Applications` as a bundle built by hand in a development worktree. Its interface was not the tag's build, and no real-app check ran, because the ADE had no install step. `pnpm --filter @lervo/ade install:app ade-v<version>` is that step now: it builds the tag in a clean worktree, runs the real-app check there, and replaces the installed app by rename only after the check passed and the signed bundle carries the tag's version. The replaced app and a record naming the tag's commit stay in the release directory, and the apps earlier installs replaced are removed ([fleet release deployment](../distribution/fleet-release-deployment.md), "The ADE app on this Mac"). A test shows that a failed check bundles, copies, and renames nothing.
 
 ### Restarting into a newer installed app
 

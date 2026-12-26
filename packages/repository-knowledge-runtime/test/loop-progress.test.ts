@@ -1,7 +1,9 @@
 import type { ProjectStorage } from "@lervo/project-storage";
+import { withProcessCostScope } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { ConvergenceContinuity } from "../src/convergence-continuity.js";
+import { CONVERGENCE_CALLS_PER_TURN } from "../src/convergence-turn-calls.js";
 import { acquireFullCycleAdmission } from "../src/full-cycle-admission.js";
 import { startAutonomousKnowledgeWorker } from "../src/loop.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
@@ -41,7 +43,7 @@ vi.mock("../src/resident-cycle-state.js", () => ({
   writeResidentCycleState: vi.fn(async () => undefined),
 }));
 vi.mock("../src/retention-only-slice.js", () => ({
-  runRetentionOnlySlice: vi.fn(async () => ({ kind: "off_base" as const })),
+  runRetentionOnlySlice: vi.fn(async () => ({ kind: "held" as const })),
 }));
 vi.mock("../src/held-presence.js", async (original) => ({
   ...(await original<typeof import("../src/held-presence.js")>()),
@@ -89,6 +91,22 @@ function resident(continuity?: ConvergenceContinuity) {
 }
 
 const done = { status: "busy" } as const;
+
+it("gives a turn one shared call and convergence the calls of a whole batch (ADR-0978)", async () => {
+  vi.mocked(runAutonomousKnowledgeWorker).mockResolvedValue(done);
+  const { stop } = resident();
+  try {
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(runAutonomousKnowledgeWorker).toHaveBeenCalledWith(
+      expect.objectContaining({
+        maximumProviderCallsPerTurn: 1,
+        maximumConvergenceCallsPerTurn: CONVERGENCE_CALLS_PER_TURN,
+      }),
+    );
+  } finally {
+    await stop();
+  }
+});
 
 it("moves with a long cycle's boundaries, stands still between them, and moves once it ended", async () => {
   let boundary!: () => void;
@@ -168,6 +186,30 @@ it("stands still with a continuity turn that is stuck outside a cycle", async ()
     expect(still.at(-1)).toBeGreaterThan(3 * MINUTE);
   } finally {
     release();
+    await stop();
+  }
+});
+
+// ADR-0960: the slot's reader learns the step from the holder itself.
+it("records the step its admitted cycle is in while the cycle runs", async () => {
+  const recordStep = vi.fn(async () => undefined);
+  vi.mocked(acquireFullCycleAdmission).mockResolvedValueOnce({
+    release: async () => undefined,
+    recordStep,
+  } as unknown as Awaited<ReturnType<typeof acquireFullCycleAdmission>>);
+  let finish!: () => void;
+  vi.mocked(runAutonomousKnowledgeWorker).mockImplementation(() =>
+    withProcessCostScope(
+      "owner_turns",
+      () => new Promise((resolve) => (finish = () => resolve(done))),
+    ),
+  );
+  const { stop } = resident();
+  try {
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(recordStep.mock.calls).toEqual([[{ name: "owner_turns", since: expect.any(Number) }]]);
+  } finally {
+    finish();
     await stop();
   }
 });

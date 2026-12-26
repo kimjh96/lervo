@@ -1,5 +1,9 @@
+import { withProcessCostScope } from "@lervo/repository-knowledge";
+
 import type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
+import { CONVERGENCE_CALLS_PER_TURN } from "./convergence-turn-calls.js";
 import { acquireFullCycleAdmission } from "./full-cycle-admission.js";
+import { recordingFullCycleSteps } from "./full-cycle-step.js";
 import type { AutonomousKnowledgeWorkerInput } from "./loop-options.js";
 import type { ResidentActivity } from "./resident-activity.js";
 import type { residentHealthWriter } from "./resident-health-writer.js";
@@ -8,7 +12,8 @@ import { runAutonomousKnowledgeWorker } from "./worker.js";
 
 /**
  * A resident's full cycle under the host's one full-cycle admission. It reports the resident as
- * busy while it waits and running once admitted, and tells `step` which of the two it does.
+ * busy while it waits and running once admitted, and tells `step` which of the two it does. The
+ * wait and the release are cost scopes of their own, so a cycle's report parts waiting from work.
  */
 export function residentFullCycle(
   input: AutonomousKnowledgeWorkerInput,
@@ -30,34 +35,42 @@ export function residentFullCycle(
       const observed = resident.verdict();
       owned = new AbortController();
       const signal = AbortSignal.any([resident.signal, owned.signal]);
-      const admission = await activity.admission(() =>
-        acquireFullCycleAdmission({
-          repositoryRoot: input.storage.paths.repositoryRoot,
-          signal,
-          ...(input.admissionDirectory === undefined
-            ? {}
-            : { directory: input.admissionDirectory }),
-          onWait: () => {
-            step.waiting();
-            health.report("busy", "knowledge_cycle_admission_wait");
-          },
-        }),
+      const admission = await withProcessCostScope("admission_wait", () =>
+        activity.admission(() =>
+          acquireFullCycleAdmission({
+            repositoryRoot: input.storage.paths.repositoryRoot,
+            signal,
+            ...(input.admissionDirectory === undefined
+              ? {}
+              : { directory: input.admissionDirectory }),
+            onWait: () => {
+              step.waiting();
+              health.report("busy", "knowledge_cycle_admission_wait");
+            },
+          }),
+        ),
       );
       try {
         step.moved();
         if (health.state() !== "running") health.report("running", null);
-        return await runAutonomousKnowledgeWorker({
-          ...input,
-          maximumProviderCallsPerTurn: 1,
-          shouldYield: () => admission.contended(),
-          yieldToUpgrade: () => admission.preempted(),
-          onBoundary: step.moved,
-          signal,
-          ...(observed === null ? {} : { owner: async () => observed }),
-        });
+        return await recordingFullCycleSteps(
+          admission,
+          () =>
+            runAutonomousKnowledgeWorker({
+              ...input,
+              maximumProviderCallsPerTurn: 1,
+              maximumConvergenceCallsPerTurn: CONVERGENCE_CALLS_PER_TURN,
+              shouldYield: () => admission.contended(),
+              yieldToUpgrade: () => admission.preempted(),
+              onBoundary: step.moved,
+              signal,
+              ...(observed === null ? {} : { owner: async () => observed }),
+            }),
+          { now: Date.now },
+        );
       } finally {
         owned = null;
-        await admission.release();
+        await withProcessCostScope("admission_release", () => admission.release());
       }
     },
   };

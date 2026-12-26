@@ -1,5 +1,6 @@
 import { appendFile } from "node:fs/promises";
 
+import { adeVerdictInputs } from "./lib/ci-ade-scope.mjs";
 import {
   awaitBaseChangeHold,
   cancelledBeforeVerdict,
@@ -31,6 +32,11 @@ async function request(path) {
 
 const jobs = JSON.parse(process.env.CI_JOBS);
 const plan = jobs.plan.outputs;
+const { legacy: adeUnverifiable, ...adeInputs } = adeVerdictInputs(jobs);
+if (adeUnverifiable)
+  console.error(
+    "::error::This run started before Code quality verified the ADE (ADR-0800), and its change reaches the ADE. Push to the pull request to verify it on the current definition.",
+  );
 let status = aggregateCiVerification({
   coverage: plan.coverage,
   plan: jobs.plan.result,
@@ -39,6 +45,8 @@ let status = aggregateCiVerification({
   tests: jobs.test.result,
   distribution: jobs.distribution.result,
   distributionRequired: plan.distribution === "true",
+  // A plan that asks for no ADE verdict the run can check fails it (ADR-0800).
+  ...adeInputs,
   // Only a `main` push run has a gate (ADR-0741); elsewhere the jobs are absent or skipped. A
   // cancel request that failed leaves the tests skipped and the run failed, never passed.
   superseded:

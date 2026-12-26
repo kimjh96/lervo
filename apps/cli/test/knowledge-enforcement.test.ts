@@ -16,7 +16,7 @@ import {
 } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
-import { openKnowledgeStoreStorage } from "@lervo/project-storage";
+import { knowledgeStoreDirectoryOf, openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
 import {
   acknowledgeKnowledge,
@@ -1310,6 +1310,22 @@ describe("a Git hook's gate that finishes after the hook stopped waiting (ADR-08
     ).toBe(1);
     expect(output.stderr.join("")).toContain("--claim names a file whose name is a check ID.");
     expect(await checks(root)).toEqual([]);
+  });
+
+  it("names the error of a check that failed before it decided", async () => {
+    const root = await repository(29);
+    expect(await checks(root)).toEqual([]);
+    await writeFile(resolve(await knowledgeStoreDirectoryOf(root), "events.sqlite"), "no store");
+    const output = io(root);
+    expect(
+      await runKnowledgeGate(["--action", "commit", "--root", root], output.value, {}, now),
+    ).toBe(0);
+    expect(output.stderr.join("")).toMatch(
+      /^Lervo could not check the owner rules for this commit \(knowledge_gate_check_failed, \w+(:\w+)?\); the commit runs unchecked\.$/mu,
+    );
+    expect(await readFile(resolve(root, ".git/lervo/failed-open"), "utf8")).toBe(
+      "commit git_hook 2026-12-01T09:00:00Z check_failed\n",
+    );
   });
 });
 

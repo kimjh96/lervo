@@ -15,7 +15,7 @@
 // It lives outside `src`, as the catalog does, and reaches the conversation's internals on
 // purpose: the app's own bundle never includes it.
 import type { ConversationItem } from "@lervo/session-host-contract";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { createIntl, RawIntlProvider } from "react-intl";
@@ -32,31 +32,40 @@ import "@lervo/ui/motion.css";
 import frame from "../../src/app/Frame.module.css";
 import { FrameBox } from "../../src/app/FrameBox";
 import { MainView } from "../../src/app/MainView";
-import { appendLive } from "../../src/features/conversation/model/live-append";
 import { useRoomStore } from "../../src/features/conversation/model/room-store";
-import { type ReadPage, readLatest } from "../../src/features/conversation/model/history-reads";
 import {
   holdConversationStore,
   useConversationStore,
 } from "../../src/features/conversation/model/store";
-import {
-  applyDelta,
-  applyReaderAtLiveEnd,
-  PAGE_ITEMS,
-} from "../../src/features/conversation/model/window";
+import { PAGE_ITEMS } from "../../src/features/conversation/model/window";
+import type { ConversationSource } from "../../src/features/conversation/model/source";
 import { Conversation } from "../../src/features/conversation/view/Conversation";
 import { ConversationPane } from "../../src/features/conversation/view/ConversationPane";
 import pane from "../../src/features/conversation/view/ConversationPane.module.css";
 import { StatusLine } from "../../src/features/conversation/view/StatusLine";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
-import { AdaptersProvider } from "../../src/ports/context";
+import { type Adapters, AdaptersProvider } from "../../src/ports/context";
+import type { ViewMove } from "../../src/ports/view-moves";
 import { commandModifier } from "../../src/platform/keyboard";
 
-import { type Ending, endingOf, itemsOf, read, words } from "./conversation-items";
-import { awaitJoined, join, joinPages } from "./joined-agents";
-import { loadEarlier, pagesRead, readBack, readWhole } from "./read-back";
-import { ADAPTERS, asked, forgetAsked, SOURCE, takeMoves } from "./stand-ins";
+import { noPageScrolls } from "../page-scrolls";
+import { showAgentsWork, standsAtLiveEnd } from "./agents-work";
+import { type Ending, itemsOf, windowOf, words } from "./conversation-items";
+import { loadEarlier } from "./earlier-pages";
+import { growJoined, joinReplying, RowReads, rowsTaken, useDrawCount } from "./grown-text";
+import { awaitJoined, joinedAgents } from "./joined-agents";
+import { indexHolds, liveArrivals, readIndex, useSends } from "./live-arrivals";
+import { failOpen, OpenFailurePlace } from "./pane-failure";
+import { pagesRead, readBack, readWhole } from "./read-back";
+import { jumpToLatest, readRoomToItsEnd, showTeamRoom } from "./team-room";
+import {
+  followRoomAnew,
+  leadAnswers,
+  setStatuses,
+  showWaitingReply,
+  useShownQueuedSince,
+} from "./waiting-reply";
 
 /** The words the harness shows; a harness has no catalog of its own. */
 const TITLE = "Fix the flaky test";
@@ -97,48 +106,40 @@ function ReplyCard() {
 
 const nothing = () => undefined;
 
-/** Tells the window where the reader stands, as the session's controller does. */
-const standsAtLiveEnd = (live: boolean) =>
-  useConversationStore.setState(({ window }) => ({ window: applyReaderAtLiveEnd(window, live) }));
-
-/** Every item of the conversation shown, as the session host's index keeps them. */
-let index: readonly ConversationItem[] = [];
-
-/** Answers the newest page of `index`, the one page a jump reads. */
-const readIndex: ReadPage = () =>
-  Promise.resolve({
-    kind: "conversation.page",
-    requestId: "req_harness",
-    sessionId: "ses_harness",
-    items: index.slice(-PAGE_ITEMS),
-    hasEarlier: index.length > PAGE_ITEMS,
-    hasLater: false,
-  });
+/** The page's own hold of the store, through which its newest page is read. */
 const held = holdConversationStore();
 
-/** Counts a message the person sent, as the reply card does; the conversation goes to its end. */
-let countSend: () => void = nothing;
-/** What comes right after the conversation asked to go to its end, before it has gone there. */
-let sentLands: () => void = nothing;
+/** Answers every use of it with itself, and does nothing. */
+const quiet: unknown = new Proxy(() => "", {
+  get: (_target, key) => (key === "then" ? undefined : quiet),
+  apply: () => "",
+});
+
+/** The moves the conversation recorded, for a driver to read. */
+const moves: ViewMove[] = [];
+/** Adapters that do nothing but keep those moves, and keep no scroll. */
+const ADAPTERS = new Proxy(
+  {
+    viewMoves: { record: (move) => void moves.push(move) },
+    pageScrolls: noPageScrolls,
+  } satisfies Partial<Adapters> as object,
+  { get: (known, key) => (Reflect.get(known, key) as unknown) ?? quiet },
+) as Adapters;
 
 /**
  * A workspace's view: its header, and under it the conversation with the reply card, and the
  * working line above the card while an agent works.
  */
 function Workspace(props: { working: boolean }) {
-  const [sends, setSends] = useState(0);
-  useEffect(() => {
-    countSend = () => setSends((count) => count + 1);
-  }, []);
-  // An effect here runs after the conversation's own of the same count.
-  useEffect(() => {
-    sentLands();
-    sentLands = nothing;
-  }, [sends]);
+  const sends = useSends();
+  const queuedSince = useShownQueuedSince();
+  useDrawCount();
   return (
     <MainView background="native">
       <PaneHeader title={TITLE} />
       <div className={pane.pane}>
+        <RowReads />
+        <OpenFailurePlace />
         <ToolLinesProvider conversation={CONVERSATION}>
           <Conversation
             onLoadEarlier={loadEarlier}
@@ -146,7 +147,8 @@ function Workspace(props: { working: boolean }) {
             onLoadLater={nothing}
             onLiveEnd={standsAtLiveEnd}
             sends={sends}
-            onJumpToLatest={() => readLatest(readIndex, held)}
+            onJumpToLatest={() => jumpToLatest(readIndex, held)}
+            queuedSince={queuedSince}
             dock={() => (
               <>
                 {props.working ? (
@@ -163,6 +165,20 @@ function Workspace(props: { working: boolean }) {
     </MainView>
   );
 }
+
+/** How often the pane has asked for the page before the one it opened with. */
+let earlierAsked = 0;
+
+/** A source that only counts the earlier pages asked of it. */
+const SOURCE = new Proxy({} as ConversationSource, {
+  get: (_target, key) =>
+    key === "loadEarlier"
+      ? () => {
+          earlierAsked += 1;
+          return Promise.resolve();
+        }
+      : quiet,
+});
 
 /** A workspace's view in the app's own pane, as a conversation opens in it. */
 function Opening() {
@@ -193,13 +209,6 @@ startMotionsOnTheirFrame(document);
 const root = createRoot(document.getElementById("root")!);
 document.documentElement.dataset.material = "opaque";
 
-/** The window of a conversation of `messages` items, ending with `ending` when given. */
-const windowOf = (messages: number, ending?: Ending) => ({
-  items: [...itemsOf(messages), ...(ending === undefined ? [] : endingOf(ending, messages))],
-  hasEarlier: false,
-  hasLater: false,
-});
-
 /**
  * Shows the start screen, or a conversation of `messages` items, in `theme`, as choosing a
  * workspace in the sidebar would: a change of view crosses as the app's does. With `ending`, the
@@ -215,7 +224,7 @@ function show(
 ): void {
   document.documentElement.dataset.theme = theme;
   useRoomStore.setState({ leadAgentId: null, members: {}, opening: new Set() });
-  index = view === "start" ? [] : windowOf(view, ending).items;
+  indexHolds(view === "start" ? [] : windowOf(view, ending).items);
   if (view !== "start")
     useConversationStore.setState({
       sessionId: `ses_${view}`,
@@ -250,7 +259,7 @@ function render(view: string, content: ReactNode): void {
  */
 function open(theme: "light" | "dark", joined = 0): void {
   document.documentElement.dataset.theme = theme;
-  forgetAsked();
+  earlierAsked = 0;
   awaitJoined(joined);
   useConversationStore.setState({ sessionId: null, window: windowOf(0), arrived: new Set() });
   render("opening", <Opening />);
@@ -290,74 +299,39 @@ function deliverPage(messages: number): void {
   );
 }
 
-/** What arrives at the live end: a tool line, a whole reply, a message, or a reply still growing. */
-export type Arrival = "tool" | "reply" | "message" | "growing";
-
-/** Appends one item to the conversation, as the session host's live append does. */
-function arrive(kind: Arrival, at: number): void {
-  const base = { itemId: `live_${at}`, createdAtMs: at };
-  const item: ConversationItem =
-    kind === "tool"
-      ? { ...base, kind: "tool_activity", state: "complete", tool: read(at) }
-      : kind === "message"
-        ? { ...base, kind: "user_message", state: "complete", text: words(at) }
-        : {
-            ...base,
-            kind: "agent_message",
-            state: kind === "growing" ? "streaming" : "complete",
-            text: words(at),
-          };
-  index = [...index, item];
-  const { window, arrived } = useConversationStore.getState();
-  const next = appendLive(window, arrived, [item]);
-  useConversationStore.setState({ window: next.window, arrived: next.arrived });
-}
-
-/**
- * Sends a message the person wrote. It arrives once the jump has gone to the end and just before
- * the list hears of that scroll, which the document hears first.
- */
-function send(at: number): void {
-  document.addEventListener("scroll", () => arrive("message", at), { capture: true, once: true });
-  countSend();
-}
-
-/** Sends a message that arrives between the jump's start and the commit that goes to the end. */
-function sendAtOnce(at: number): void {
-  sentLands = () => arrive("message", at);
-  countSend();
-}
-
-/** Adds a sentence to the growing reply that arrived `at`, as a delta of the session host does. */
-function grow(at: number): void {
-  const itemId = `live_${at}`;
-  useConversationStore.setState(({ window, grownAt }) => ({
-    window: applyDelta(window, itemId, words(at)),
-    grownAt: { ...grownAt, [itemId]: performance.now() },
-  }));
-}
-
 /** Holds the conversation's first `messages` items, with later ones left to load when `hasLater`. */
 function hold(messages: number, hasLater: boolean): void {
   useConversationStore.setState({ window: { ...windowOf(messages), hasLater } });
 }
+
+const asked = () => earlierAsked;
+
+/** The moves recorded since the last call. */
+const takeMoves = (): ViewMove[] => moves.splice(0);
 
 const page = {
   readBack,
   readWhole,
   pagesRead,
   show,
+  showAgentsWork,
+  showTeamRoom,
+  readRoomToItsEnd,
+  failOpen,
+  showWaitingReply,
+  setStatuses,
+  followRoomAnew,
+  leadAnswers,
   open,
   asked,
   deliver,
   deliverPage,
   repeatGrowing,
-  arrive,
-  send,
-  sendAtOnce,
-  grow,
-  join,
-  joinPages,
+  ...liveArrivals,
+  ...joinedAgents,
+  joinReplying,
+  growJoined,
+  rowsTaken,
   hold,
   takeMoves,
   commandModifier,

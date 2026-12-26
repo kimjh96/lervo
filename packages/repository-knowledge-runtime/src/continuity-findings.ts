@@ -295,7 +295,7 @@ function residentHostDetail(host: ResidentHostObservation | null): string | null
 /**
  * Pure: findings only a local reader can observe, added to the resident's persisted findings.
  * `expected` is true when this checkout should have a resident: it holds a delegation or the
- * host has an active continuity policy. A held resident (ADR-0470) reports its cause instead of
+ * host has an active continuity policy, and the owner has not revoked that policy. A held resident (ADR-0470) reports its cause instead of
  * an absent resident, and a checkout the host resident serves but has not reconciled yet is only
  * pending, so the advice never asks for a resident that already runs.
  */

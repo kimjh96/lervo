@@ -95,11 +95,49 @@ describe("the conversation view's moves no reader made", () => {
     const moves = movesOf(
       { atMs: 0, shift: 40, gapMs: 16 },
       { atMs: 50, shift: -40, gapMs: 50 },
+      { atMs: 66 },
+      { atMs: 384, gapMs: 318 },
       { atMs: 400, shift: 5 },
     );
     expect(moves).toHaveLength(2);
     expect(moves[0]).toMatchObject({ frames: 2, moved: 0, largest: 40, spanMs: 50, gapMs: 50 });
     expect(moves[1]).toMatchObject({ frames: 1, moved: 5 });
+  });
+
+  it.each([
+    ["the next frame", { atMs: 666, shift: -40, gapMs: 666 }],
+    ["the next frame, past the longest move", { atMs: 1400, shift: -40, gapMs: 1400 }],
+    ["a frame after one that stood", { atMs: 16 }, { atMs: 300, shift: -40, gapMs: 284 }],
+    ["a frame after a late one that stood", { atMs: 300, gapMs: 300 }, { atMs: 316, shift: -40 }],
+  ])("keeps a move whole when a late frame parts it: %s", (_, ...later) => {
+    const moves = movesOf({ atMs: 0, shift: 40 }, ...later);
+    expect(moves).toHaveLength(1);
+    expect(moves[0]).toMatchObject({ frames: 2, moved: 0, largest: 40 });
+  });
+
+  it("joins what follows a stop of frames, as in a hidden window, and tells the stop by its gap", () => {
+    // No frame shows whether the view stood while the window was hidden, so both are one move.
+    const moves = movesOf(
+      { atMs: 0, shift: 40 },
+      { atMs: 100, gapMs: 100 },
+      { atMs: 60_100, shift: 22, gapMs: 60_000 },
+      { atMs: 60_116, shift: 5 },
+    );
+    expect(moves).toHaveLength(2);
+    expect(moves[0]).toMatchObject({ frames: 2, moved: 62, spanMs: 60_100, gapMs: 60_000 });
+    expect(moves[1]).toMatchObject({ frames: 1, moved: 5 });
+  });
+
+  it("counts a wait before the first frame in the gap, which joined nothing", () => {
+    const [move] = movesOf({ atMs: 60_000, shift: 40, gapMs: 60_000 }, { atMs: 60_016, shift: 5 });
+    expect(move).toMatchObject({ frames: 2, moved: 45, spanMs: 16, gapMs: 60_000 });
+  });
+
+  it("ends a move once the view was seen standing, or the move grew too long", () => {
+    const stood = [{ atMs: 16 }, { atMs: 160, gapMs: 144 }, { atMs: 176 }];
+    expect(movesOf({ shift: 40 }, ...stood, { atMs: 192, shift: -40 })).toHaveLength(2);
+    const long = Array.from({ length: 80 }, (_, index) => ({ atMs: index * 16, shift: 5 }));
+    expect(movesOf(...long).map(({ frames }) => frames)).toEqual([64, 16]);
   });
 
   it("records a move under the time of day it began, whatever the page's clock says", () => {

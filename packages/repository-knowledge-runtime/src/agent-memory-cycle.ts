@@ -1,7 +1,6 @@
 import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
 
 import { checkAgentMemoryAnchors } from "./agent-memory-anchor-cycle.js";
-import { checkAgentMemoryAgainstCanon } from "./agent-memory-canon.js";
 import { createAgentMemoryEvidenceCheck } from "./agent-memory-evidence.js";
 import { failedChecksUnread, keepFailedChecks } from "./agent-memory-failed-checks.js";
 import { readReachedItems, settleTurnEffects } from "./agent-memory-effects.js";
@@ -36,9 +35,6 @@ export type AgentMemoryCycleResult =
        */
       readFromStart: number;
       expired: number;
-      /** Entries a check against the owner rules held back or released this cycle. */
-      heldAgainstCanon: number;
-      releasedByCanon: number;
       /** Lessons from checks that failed on pushed commits (ADR-0896), and commits given up unread. */
       failedChecks: number;
       pushedHeadsGivenUp: number;
@@ -71,8 +67,6 @@ export async function runAgentMemoryCycle(
       unreadable: 0,
       readFromStart: 0,
       expired,
-      heldAgainstCanon: 0,
-      releasedByCanon: 0,
       failedChecks: 0,
       pushedHeadsGivenUp: 0,
       pushedHeadsWithoutForge: 0,
@@ -109,9 +103,6 @@ export async function runAgentMemoryCycle(
       }
       await removeAgentMemoryTurn(root, turn.contextEventId);
     }
-    const canon = await checkAgentMemoryAgainstCanon(context, store);
-    result.heldAgainstCanon = canon.held;
-    result.releasedByCanon = canon.released;
     await checkAgentMemoryAnchors({
       root,
       store,
@@ -154,8 +145,7 @@ export async function runAgentMemoryCycle(
       result.failedChecks + result.pushedHeadsGivenUp + result.pushedHeadsWithoutForge === 0 &&
       result.rose === 0 &&
       result.subjectOrigins === 0 &&
-      result.subjectOriginsFailure === null &&
-      result.heldAgainstCanon + result.releasedByCanon === 0;
+      result.subjectOriginsFailure === null;
     return idle ? { status: "idle" } : { status: "completed", ...result };
   } finally {
     await store.close();

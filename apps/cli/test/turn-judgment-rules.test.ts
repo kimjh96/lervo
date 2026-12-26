@@ -8,12 +8,13 @@ import {
 } from "@lervo/repository-knowledge";
 import { turnJudgmentScope } from "@lervo/repository-knowledge-runtime";
 
-import { languageRules } from "../src/turn-judgment-hold.js";
+import { neverHeld } from "../src/turn-judgment-hold.js";
 import {
   countedOnlyRuleIds,
   rulesSelectedBy,
   turnJudgmentRules,
   turnJudgmentSubjects,
+  turnWordsRules,
   type TurnJudgmentRulePorts,
 } from "../src/turn-judgment-rules.js";
 
@@ -203,6 +204,29 @@ describe("the rules the judge reads (ADR-0743)", () => {
     expect(written?.selected.map((rule) => rule.ruleId)).toContain("rule_scoped");
   });
 
+  it("gives a line check each turn_words rule, whatever other point or narrower scope it has", async () => {
+    // As rule_6521, which has both points: a line check runs beside a call, so no turn_words rule
+    // waits for the turn's end (ADR-0852, section 4).
+    const narrower: TurnJudgmentRulePorts = {
+      ...ports([], ["rule_scoped", "rule_c0f3"]),
+      enforcement: async () =>
+        new Map([
+          ...(await ports([]).enforcement(input))!,
+          ["rule_c0f3", enforced("review", "turn_words")],
+        ]),
+    };
+    const chosen = await turnWordsRules(input, narrower);
+    expect(chosen?.map((rule) => rule.ruleId).sort()).toEqual([
+      "rule_4506",
+      "rule_c0f3",
+      "rule_c57d",
+    ]);
+  });
+
+  it("gives a line check no rules when the narrower ones cannot be read", async () => {
+    expect(await turnWordsRules(input, { ...ports([]), named: async () => null })).toBeNull();
+  });
+
   it("sends every selected rule when the profiles cannot be read", async () => {
     const chosen = await turnJudgmentRules(input, {
       ...ports([]),
@@ -259,9 +283,9 @@ describe("the rules whose breaks are counted only (ADR-0770)", () => {
         enforcement: async () => null,
       },
     );
-    const countedOnly = languageRules(chosen!.byId);
+    const countedOnly = neverHeld(chosen!.byId);
     const at = { turn: { key: "t", part: "turn" as const }, path: null };
-    expect(countedOnly({ ruleId: "rule_c57d" }, at)).toBe(true);
-    expect(countedOnly({ ruleId: "rule_f6e5" }, at)).toBe(false);
+    expect(countedOnly({ ruleId: "rule_c57d", kind: "message" }, at)).toBe(true);
+    expect(countedOnly({ ruleId: "rule_f6e5", kind: "message" }, at)).toBe(false);
   });
 });

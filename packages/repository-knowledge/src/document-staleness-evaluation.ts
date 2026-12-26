@@ -10,6 +10,7 @@ import type { DocumentStalenessGitPort } from "./document-staleness-git.js";
 import { sha256, stableId } from "./integrity.js";
 import {
   documentFreshnessAssessmentMatches,
+  documentFreshnessDependencyLookups,
   type DocumentFreshnessAssessmentV1,
 } from "./document-freshness-assessment.js";
 
@@ -228,8 +229,8 @@ export async function evaluateRepositoryDocumentStaleness(
     };
   });
   const lookups = new Set<string>();
-  for (const assessment of input.assessments ?? [])
-    for (const object of assessment.dependency.objects) lookups.add(`${head}:${object.path}`);
+  for (const { dependency } of input.assessments ?? [])
+    for (const lookup of documentFreshnessDependencyLookups(dependency, head)) lookups.add(lookup);
   for (const plan of plans) {
     if (plan.verified === null || plan.candidates.length === 0) continue;
     for (const path of [plan.path, ...plan.candidates]) {

@@ -4,7 +4,12 @@
 //! The adapter moves bytes only. Decoding the stream into conversation items belongs to the
 //! provider adapters in the Lervo core, so this crate never branches on a provider.
 
+mod collect;
 pub mod family;
+mod handed;
+mod lent;
+#[cfg(unix)]
+mod replace;
 
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -13,6 +18,12 @@ use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::Mutex;
+
+pub use collect::collect;
+pub use handed::HandedProcess;
+pub use lent::LentFile;
+#[cfg(unix)]
+pub use replace::replace_program;
 
 const READ_BYTES: usize = 64 * 1024;
 
@@ -67,9 +78,16 @@ impl StreamInput {
     }
 }
 
+/// The process itself: started by this program, or by the one it replaced.
+enum Running {
+    Started(Child),
+    #[cfg(unix)]
+    Adopted(handed::Adopted),
+}
+
 /// A running provider process.
 pub struct StreamProcess {
-    child: Child,
+    running: Running,
     run: String,
     stdin: StreamInput,
     stdout: ChildStdout,
@@ -111,7 +129,7 @@ impl StreamProcess {
         let stdin = StreamInput(Arc::new(Mutex::new(child.stdin.take())));
         let stdout = child.stdout.take().ok_or(StreamError::InputClosed)?;
         Ok(Self {
-            child,
+            running: Running::Started(child),
             run: command.run.clone(),
             stdin,
             stdout,
@@ -132,7 +150,11 @@ impl StreamProcess {
 
     /// The process's number, while it was not waited for.
     pub fn id(&self) -> Option<u32> {
-        self.child.id()
+        match &self.running {
+            Running::Started(child) => child.id(),
+            #[cfg(unix)]
+            Running::Adopted(child) => child.id(),
+        }
     }
 
     /// The process as the root of what it starts, while it was not waited for.
@@ -155,7 +177,7 @@ impl StreamProcess {
     /// provider's session-end hook. Elsewhere, or once it has exited, it ends the process at once.
     pub fn terminate(&mut self) -> Result<(), StreamError> {
         #[cfg(unix)]
-        if let Some(id) = self.child.id() {
+        if let Some(id) = self.id() {
             let pid = i32::try_from(id)
                 .map_err(|_| StreamError::Io(std::io::Error::other("process id out of range")))?;
             return nix::sys::signal::kill(
@@ -164,22 +186,37 @@ impl StreamProcess {
             )
             .map_err(|errno| StreamError::Io(std::io::Error::from(errno)));
         }
-        self.child.start_kill()?;
-        Ok(())
+        self.start_kill()
     }
 
     /// Stops the process.
     pub async fn kill(&mut self) -> Result<(), StreamError> {
-        self.child.kill().await?;
+        self.start_kill()?;
+        self.wait().await?;
+        Ok(())
+    }
+
+    fn start_kill(&mut self) -> Result<(), StreamError> {
+        match &mut self.running {
+            Running::Started(child) => child.start_kill()?,
+            #[cfg(unix)]
+            Running::Adopted(child) => child.start_kill()?,
+        }
         Ok(())
     }
 
     /// Waits for the process to end.
     pub async fn wait(&mut self) -> Result<Exit, StreamError> {
-        let status = self.child.wait().await?;
-        Ok(Exit {
-            success: status.success(),
-            code: status.code(),
-        })
+        match &mut self.running {
+            Running::Started(child) => {
+                let status = child.wait().await?;
+                Ok(Exit {
+                    success: status.success(),
+                    code: status.code(),
+                })
+            }
+            #[cfg(unix)]
+            Running::Adopted(child) => Ok(child.wait().await?),
+        }
     }
 }

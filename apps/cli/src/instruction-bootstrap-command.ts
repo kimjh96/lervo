@@ -7,7 +7,7 @@ import {
   type RepositoryKnowledgeScan,
   type RepositorySupplementalSource,
 } from "@lervo/repository-knowledge";
-import { lifecycleChangedPaths } from "@lervo/repository-knowledge-runtime";
+import { lifecyclePlannedWrites } from "@lervo/repository-knowledge-runtime";
 import { openProjectStorage } from "@lervo/project-storage";
 
 import { applyCrossCheckedEffect, crossCheckedEffectLines } from "./cross-checked-effect.js";
@@ -69,7 +69,7 @@ export async function runInstructionBootstrapStage(input: {
       repositoryRoot: input.repositoryRoot,
       ...(input.provider === undefined ? {} : { provider: input.provider }),
       plan,
-      paths: lifecycleChangedPaths(plan),
+      writes: lifecyclePlannedWrites(plan),
       notice: {
         effect: "instruction_bootstrap",
         planId: plan.planId,

@@ -1,12 +1,21 @@
 import type { ProjectStorage } from "@lervo/project-storage";
+import { createNoCapabilityProviderJsonRunner } from "@lervo/repository-knowledge-compiler";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { admittedBackgroundContext } from "../src/background-provider.js";
+import { knowledgeReviewCallCeiling } from "../src/change-review-host.js";
 import { runGovernedCaptureCall } from "../src/instruction-capture-assessment.js";
+import { acquireKnowledgeProviderAdmission } from "../src/provider-admission.js";
 
 const admission = vi.hoisted(() => ({ purposes: [] as unknown[] }));
 vi.mock("../src/background-provider.js", () => ({
   admittedBackgroundContext: vi.fn(async (context: unknown) => context),
   backgroundProviderOptions: vi.fn(() => ({})),
+}));
+// No provider runs here: a test that is admitted says how preparing the runner ends.
+vi.mock("@lervo/repository-knowledge-compiler", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@lervo/repository-knowledge-compiler")>()),
+  createNoCapabilityProviderJsonRunner: vi.fn(),
 }));
 vi.mock("../src/change-review-host.js", () => ({ knowledgeReviewCallCeiling: vi.fn() }));
 vi.mock("../src/provider-admission.js", () => ({
@@ -32,9 +41,9 @@ const call = (placement: boolean | "turn_rejudge") => ({
   turnEventPrefix: "krsc",
   stage: "owner_rule_scope",
   ...(placement === true
-    ? { placement: true }
+    ? { purpose: "owner_rule_placement" as const }
     : placement === "turn_rejudge"
-      ? { turnRejudge: true }
+      ? { purpose: "owner_rule_turn_rejudge" as const }
       : {}),
 });
 
@@ -57,7 +66,7 @@ describe("a governed placement call (ADR-0733)", () => {
     // Capture spent the cycle's one call: an ordinary call stops before admission.
     expect(await run(0, false)).toEqual({
       status: "deferred",
-      reason: "knowledge_capacity_unavailable",
+      reason: "knowledge_turn_quantum_spent",
     });
     expect(admission.purposes).toEqual([]);
     // A placement call goes on to admission, with its purpose.
@@ -79,5 +88,92 @@ describe("a turn rejudgment call (ADR-0745)", () => {
   it("is not held by a spent cycle quantum, and asks admission as a turn rejudgment", async () => {
     await run(0, "turn_rejudge");
     expect(admission.purposes).toEqual(["owner_rule_turn_rejudge"]);
+  });
+});
+
+describe("a governed call that was put off", () => {
+  const refuse = (code: string) => Object.assign(new Error(code), { code });
+  const noted = async (remaining = 1) => {
+    const noteDeferredCall = vi.fn();
+    const answer = await runGovernedCaptureCall({
+      context: { ...context(remaining), noteDeferredCall },
+      call: call(false),
+      systemPrompt: "",
+      catalogEntries: [],
+      sourceRevision: "0".repeat(40),
+      request: async () => ({}) as never,
+    });
+    return { answer, notes: noteDeferredCall.mock.calls };
+  };
+
+  it("tells the cycle its stage and each reason apart", async () => {
+    const expected = (reason: string) => ({
+      answer: { status: "deferred", reason },
+      notes: [["owner_rule_scope", reason]],
+    });
+    expect(await noted(0)).toEqual(expected("knowledge_turn_quantum_spent"));
+    expect(await noted()).toEqual(expected("knowledge_capacity_unavailable"));
+    for (const code of ["knowledge_foreground_yield", "knowledge_provider_paused"]) {
+      vi.mocked(acquireKnowledgeProviderAdmission).mockRejectedValueOnce(refuse(code));
+      expect(await noted()).toEqual(expected(code));
+    }
+    vi.mocked(admittedBackgroundContext).mockRejectedValueOnce(refuse("provider_not_admitted"));
+    expect(await noted()).toEqual(expected("provider_not_admitted"));
+    vi.mocked(knowledgeReviewCallCeiling).mockRejectedValueOnce(new Error("no delegation"));
+    expect(await noted()).toEqual(expected("knowledge_authority_unavailable"));
+  });
+
+  /** An ordinary call that was admitted, with what it spent and how it gave its admission back. */
+  const admitted = async (request: () => Promise<never>) => {
+    const release = vi.fn(async () => {});
+    vi.mocked(acquireKnowledgeProviderAdmission).mockResolvedValueOnce({
+      observationHash: "sha256:0",
+      release,
+    } as never);
+    const noteDeferredCall = vi.fn();
+    const governed = { ...context(1), noteDeferredCall };
+    const answer = await runGovernedCaptureCall({
+      context: governed,
+      call: call(false),
+      systemPrompt: "",
+      catalogEntries: [],
+      sourceRevision: "0".repeat(40),
+      request,
+    }).catch(() => undefined);
+    return {
+      answer,
+      notes: noteDeferredCall.mock.calls,
+      remaining: governed.providerQuantum.remaining,
+      released: release.mock.calls,
+    };
+  };
+
+  it("tells the cycle nothing when the call ran and failed", async () => {
+    vi.mocked(createNoCapabilityProviderJsonRunner).mockResolvedValueOnce({
+      provider: "claude",
+      resolve: async () => ({}),
+    });
+    const request = vi.fn(async () => {
+      throw new Error("the request could not be built");
+    });
+    const { notes, remaining, released } = await admitted(request);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(notes).toEqual([]);
+    expect(remaining).toBe(0);
+    expect(released).toEqual([[undefined]]);
+  });
+
+  it("spends nothing when the provider could not be prepared, and says so (pli_f35f98e8)", async () => {
+    vi.mocked(createNoCapabilityProviderJsonRunner).mockRejectedValueOnce(
+      new Error("The provider compiler executable version could not be determined."),
+    );
+    const request = vi.fn(async () => ({}) as never);
+    expect(await admitted(request)).toEqual({
+      answer: { status: "deferred", reason: "provider_not_admitted" },
+      notes: [["owner_rule_scope", "provider_not_admitted"]],
+      remaining: 1,
+      released: [[{ unused: true }]],
+    });
+    expect(request).not.toHaveBeenCalled();
   });
 });

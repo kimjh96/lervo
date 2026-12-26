@@ -47,10 +47,7 @@ import {
   planRepositoryLayoutReferenceRewrites,
   repositoryLayoutReferenceUpdates,
 } from "./repository-layout-references.js";
-import {
-  planRepositoryLayoutPublicationIgnore,
-  planRepositoryLayoutReferenceUpdates,
-} from "./repository-layout-user-updates.js";
+import { planRepositoryLayoutReferenceUpdates } from "./repository-layout-user-updates.js";
 import { loadStoredConcepts } from "./store-reader.js";
 import {
   type KnowledgeFileOperation,
@@ -96,8 +93,8 @@ async function loadRepositoryLayoutInputs(root: string, input: RepositoryLayoutP
 }
 
 /**
- * Registry upgrades and the structural recompilation of the post-migration scan. A plan with
- * nothing to write, or one that only adds the publication ignore rule, skips recompilation.
+ * Registry upgrades and the structural recompilation of the post-migration scan. A plan that
+ * changes no scanned source and no registry skips recompilation.
  */
 async function planStructuralRefresh(input: {
   root: string;
@@ -107,7 +104,6 @@ async function planStructuralRefresh(input: {
   taxonomy: DecisionTaxonomy;
   moves: RepositoryLayoutMove[];
   userUpdates: RepositoryLayoutUserUpdate[];
-  publicationIgnoreOperationCount: number;
   heldConcepts: ReadonlyArray<HeldConceptRegistryItem>;
 }): Promise<{
   normalizationOwnershipOperations: KnowledgeFileOperation[];
@@ -125,11 +121,10 @@ async function planStructuralRefresh(input: {
     placedPaths: new Set(input.moves.map((move) => move.toPath)),
   });
   const structural =
-    input.publicationIgnoreOperationCount > 0 ||
-    (input.moves.length === 0 &&
-      input.userUpdates.length === 0 &&
-      normalizationOwnershipOperations.length === 0 &&
-      taxonomyUpgradeOperation.length === 0)
+    input.moves.length === 0 &&
+    input.userUpdates.length === 0 &&
+    normalizationOwnershipOperations.length === 0 &&
+    taxonomyUpgradeOperation.length === 0
       ? null
       : await createKnowledgeMigrationPlanForScan({
           repositoryRoot: input.root,
@@ -243,17 +238,11 @@ export async function createRepositoryLayoutMigrationPlan(input: {
       referenceChanges,
       managedAgentRouteOperation,
     });
-  const { referenceOperations, referenceUserUpdates } = planRepositoryLayoutReferenceUpdates({
+  const { referenceOperations, userUpdates } = planRepositoryLayoutReferenceUpdates({
     projectId: scan.projectId,
     referenceChanges,
     documentMoveCount: moves.length,
   });
-  const publicationIgnore = await planRepositoryLayoutPublicationIgnore({
-    root,
-    projectId: scan.projectId,
-    publicationRoot: policy.publicationRoot,
-  });
-  const userUpdates = [...referenceUserUpdates, ...publicationIgnore.userUpdates];
   const {
     normalizationOwnershipOperations,
     normalizationOwnershipHeld,
@@ -267,7 +256,6 @@ export async function createRepositoryLayoutMigrationPlan(input: {
     taxonomy,
     moves,
     userUpdates,
-    publicationIgnoreOperationCount: publicationIgnore.operations.length,
     heldConcepts,
   });
   // The recompile leaves each held concept file alone (ADR-0713).
@@ -291,7 +279,6 @@ export async function createRepositoryLayoutMigrationPlan(input: {
     ...taxonomyUpgradeOperation,
     ...normalizationOwnershipOperations,
     ...structuralOperations,
-    ...publicationIgnore.operations,
     ...(managedAgentRouteOperation === null ? [] : [managedAgentRouteOperation]),
     ...referenceOperations,
     ...bridgeOperations,

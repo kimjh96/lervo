@@ -3,9 +3,9 @@ import { assertKnowledgeConvergenceInput } from "./knowledge-convergence-input.j
 import {
   convergenceRetryLimit,
   convergenceStageFailureRecord,
-  KNOWLEDGE_TURN_QUANTUM_SPENT,
   MAXIMUM_CONVERGENCE_STAGE_ATTEMPTS,
   normalizedConvergenceFailure,
+  settledConvergenceFailureState,
 } from "./knowledge-convergence-failure.js";
 import type { KnowledgeConvergenceStage } from "@lervo/schemas";
 import type { ArtifactStore, OutboxStore } from "@lervo/storage-contract";
@@ -33,17 +33,6 @@ import {
   queuedConvergenceStage,
   settleKnowledgeConvergenceStage,
 } from "./knowledge-convergence-settlement.js";
-
-/** Failures that wait for authority, admission, or a path holder; none proves the stage wrong. */
-const WAITING_AUTHORITY_CODES = new Set([
-  "knowledge_authority_unavailable",
-  "knowledge_provider_paused",
-  "provider_not_admitted",
-  "knowledge_capacity_unavailable",
-  "knowledge_foreground_yield",
-  KNOWLEDGE_TURN_QUANTUM_SPENT,
-  "assignment_path_conflict",
-]);
 
 async function resumeDependencies(
   input: OwnerInput,
@@ -296,20 +285,9 @@ function failedStageResult(
   const exhausted = attempts >= MAXIMUM_CONVERGENCE_STAGE_ATTEMPTS;
   return {
     state:
-      code === "source_bytes_changed" && !exhausted
-        ? "stale"
-        : [
-              "knowledge_effect_uncertain",
-              "host_effect_uncertain",
-              "knowledge_recovery_required",
-              "knowledge_recovery_busy",
-              "knowledge_recovery_invalid",
-              "knowledge_rollback_failed",
-            ].includes(code)
-          ? "recovery_required"
-          : WAITING_AUTHORITY_CODES.has(code)
-            ? "waiting_authority"
-            : "attention_required",
+      code === "source_bytes_changed" && exhausted
+        ? "attention_required"
+        : settledConvergenceFailureState(code),
     input,
     assignmentId: null,
     leaseGeneration: null,

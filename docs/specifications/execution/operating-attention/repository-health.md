@@ -114,6 +114,12 @@ There is no event, history directory or append-only collection.
   changed-HEAD or stale evaluation preserves a valid cycle summary, and vice
   versa. The aggregate is partial when one portion is unknown and wholly unknown
   only when both are unknown. A cycle never supplies an evaluated denominator.
+  Under store authority the stage runs in the knowledge store view, so health reads
+  both there, names the view's files as sources, and judges the evaluation by the
+  view's HEAD (`apps/cli/src/repository-health-freshness-source.ts`). When the
+  checkout's HEAD moved after the view's last sync, the evaluation is of an older
+  revision and is unknown with `freshness_view_behind_head`; the cycle's own counts
+  stay, with their time.
   Since [ADR-0887](../../../decisions/knowledge/documents/freshness/0887-compare-trees-in-the-resident-check.md),
   `stale` is the cycle's findings, equal to `cycleStale`; `verificationDue` counts the
   documents, records included, whose last verification no longer covers HEAD.
@@ -127,7 +133,8 @@ There is no event, history directory or append-only collection.
   check that could not finish, a range of the resident left unchecked at any age
   (`residentUnchecked`), a range of the resident dropped for capacity
   (`droppedResident`, null when an older store did not say whose misses it
-  dropped), or another change left unchecked within the last day
+  dropped) until a check from the view's covered HEAD covers it
+  ([ADR-0932](../../../decisions/knowledge/documents/freshness/0932-check-a-lost-resident-range-from-the-covered-head.md)), or another change left unchecked within the last day
   (`lastUncheckedAt`). An unknown value counts as a gap; `unchecked` and
   `dropped` are null when their stores exist but could not be read
   (`apps/cli/src/repository-health-freshness.ts` decides the gap). Older misses of a gate
@@ -172,7 +179,8 @@ checked); see lervo knowledge convergence status.`
   until a whole page is older than the window, so the 250,000-event scan bound follows the window,
   not the store's age; overflow or failed reads are unknown ([ADR-0804](../../../decisions/execution/grounding/0804-bound-health-history-by-stages-and-the-activity-window.md)). It establishes recorded last injection, seven-day
   reference/preparation counts, and terminal turns with selected documents and
-  path citations. Either managed injection with references or terminal selection
+  path citations, with the turns whose last message was unavailable counted
+  apart as unknown. Either managed injection with references or terminal selection
   with citations proves Find ([ADR-0550](../../../decisions/execution/grounding/0550-measure-find-on-terminal-turns-and-replay-past-changes.md)).
   The last replay over past changes adds recall and precision. The governance
   check adds, over seven days of turns that changed a canon-named path, how many
@@ -212,11 +220,19 @@ classification. Credential notices sort first. Exact review commands and
 
 Healthy output is empty. Each gap is one `Lervo health:` line naming its actor or
 recovery condition. Unknown and partial measures share one collapsed unknown
-line. The first line carries projection age. Raw event counter dumps stay in
+line that names each reason once; too little room leaves only the measure names. The first line carries projection age. Raw event counter dumps stay in
 JSON. Lervo debt is one line with its count, oldest age, most frequent reason, and
 the three oldest sources; details stay in `lervo application attention --json`.
 A missing credential adds one notice line naming the first recommendation and
 its inspect command.
+
+When a verification command caused a convergence stop, `failureOutput` holds the end
+of what the command printed. That stop comes before the debt line, because someone
+has to fix the command, and one line per stream follows it
+([ADR-0921](../../../decisions/knowledge/maintenance/cycle-observation/0921-show-what-a-failed-verification-command-printed.md)).
+The lines say when the command printed nothing or when a stream could not be read.
+`apps/cli/src/repository-health-projection.ts` puts the output in the projection, and
+`apps/cli/src/repository-health-format.ts` shortens it to the room left in the section.
 
 Currently read workstream approvals replace the cached workstream debt source.
 A missing, stale or changed-revision health file cannot hide a currently
@@ -230,4 +246,5 @@ are prepared bytes, never proof of delivery, acknowledgement or resolution.
 
 The private projection and generation state exclude prompt bodies, provider
 output, document contents, credentials, absolute host paths and platform-specific
-coordinates. Both are rebuildable state, never canonical authority.
+coordinates. The one exception is `failureOutput`: a command's own message can name
+a path. Both are rebuildable state, never canonical authority.

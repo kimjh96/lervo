@@ -47,7 +47,8 @@ export interface SessionBlockRecord {
 export function sessionBlockMeasure(block: SessionBlock, at: Date): SessionBlockMeasure {
   return {
     at: at.toISOString(),
-    characters: block.text.length,
+    // The room guide is Lervo's own fixed text, which no owner rule or instruction can shorten.
+    characters: block.text.length - block.guideCharacters,
     threshold: SESSION_BLOCK_NOTICE_CHARACTERS,
     rules: block.rules.length,
     instructions: block.instructions,

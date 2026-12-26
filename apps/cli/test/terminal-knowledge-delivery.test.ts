@@ -21,6 +21,7 @@ import {
   repository,
   required,
   sessionStart,
+  sideCheckout,
   tool,
 } from "./knowledge-delivery-fixture.js";
 
@@ -175,7 +176,7 @@ describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
       await putBack();
     }
     expect(start).toMatch(
-      /Lervo could not deliver knowledge at this start \([a-z_]+\)\. Read the owner rules now with `lervo knowledge rules`\./u,
+      /Lervo could not deliver knowledge at this start \([a-z_]+\)\. Read the owner rules now with `lervo knowledge rules` and `lervo knowledge rules show <rule-id>`\./u,
     );
     expect((await read()).hookSpecificOutput?.additionalContext).toContain("Split CLI modules");
   });
@@ -290,6 +291,41 @@ describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
     const next = (await tool(root, "Bash", { command: "git status" })).hookSpecificOutput;
     expect(next?.permissionDecision).not.toBe("deny");
     expect(next?.additionalContext).toContain("apps/n.ts");
+    expect(next?.additionalContext).toContain("Split CLI modules by responsibility.");
+  });
+
+  it("holds a commit in another checkout of the project for that checkout's files (ADR-0936)", async () => {
+    const root = await repository(23);
+    const side = await sideCheckout(root);
+    await sessionStart(root, "startup");
+    const run = async (command: string) =>
+      (await tool(root, "Bash", { command })).hookSpecificOutput;
+    // The commit's own rule first, with nothing changed there yet.
+    for (const _ of [1, 2]) await run(`git -C ${side} commit -m 'feat: x'`);
+    await writeFile(resolve(side, "apps/s.ts"), "export const s = 1;\n");
+    const held = await run(`cd ${side} && git commit -m 'feat: x'`);
+    expect(held?.permissionDecision).toBe("deny");
+    expect(held?.permissionDecisionReason).toContain("Split CLI modules by responsibility.");
+    expect((await run(`cd ${side} && git commit -m 'feat: x'`))?.permissionDecision).not.toBe(
+      "deny",
+    );
+  });
+
+  it("brings the rules for a commit elsewhere beside one in a directory that is gone (Orin, pli_142bc23e)", async () => {
+    const root = await repository(23);
+    const side = await sideCheckout(root);
+    await sessionStart(root, "startup");
+    const run = async (command: string) =>
+      (await tool(root, "Bash", { command })).hookSpecificOutput;
+    // The commit's own rule first.
+    for (const _ of [1, 2]) await run(`git -C ${side} commit -m 'feat: x'`);
+    await afterFixtureCommit();
+    // One command commits in both, so the next call looks in both.
+    const both = `cd ${side} && node gen.js && git commit -am 'feat: x' && git -C ${side}-gone commit -m 'feat: x'`;
+    expect((await run(both))?.permissionDecision).not.toBe("deny");
+    await commitFile(side, "apps/s.ts", "export const s = 1;\n");
+    const next = await run("ls");
+    expect(next?.permissionDecision).not.toBe("deny");
     expect(next?.additionalContext).toContain("Split CLI modules by responsibility.");
   });
 

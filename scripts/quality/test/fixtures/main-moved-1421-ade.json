@@ -1,0 +1,90 @@
+{
+  "pullRequest": {
+    "number": 1421,
+    "head": "db3d7abf01b62afacab5a18c6130d5f503a81d20",
+    "files": [
+      ".changes/ade/relint_5c356e0343464198c6fefa4a.yaml",
+      "apps/ade/harness/motion/scenes.tsx",
+      "apps/ade/scripts/motion-rules-row-scenes.mjs",
+      "apps/ade/scripts/motion-rules-scenes.mjs",
+      "apps/ade/scripts/motion-rules.mjs",
+      "apps/ade/src/features/agents/view/AgentList.module.css",
+      "apps/ade/src/features/agents/view/AgentList.tsx",
+      "apps/ade/src/features/agents/view/AgentProfile.module.css",
+      "apps/ade/src/features/agents/view/AgentProfile.tsx",
+      "apps/ade/src/features/agents/view/MarkStack.module.css",
+      "apps/ade/src/features/agents/view/MarkStack.tsx",
+      "apps/ade/src/features/conversation/view/AgentList.module.css",
+      "apps/ade/src/features/conversation/view/AgentList.tsx",
+      "apps/ade/src/features/conversation/view/ArrivingRow.tsx",
+      "apps/ade/src/features/conversation/view/Conversation.module.css",
+      "apps/ade/src/features/conversation/view/Conversation.tsx",
+      "apps/ade/src/features/projects/view/ProjectList.tsx",
+      "apps/ade/src/features/projects/view/ProjectSwitcher.module.css",
+      "apps/ade/src/features/workspaces/view/WorkspaceList.module.css",
+      "apps/ade/src/features/workspaces/view/WorkspaceList.tsx",
+      "apps/ade/test/row-signs-motion.test.ts",
+      "docs/specifications/execution/product-surfaces/ade-motion.md",
+      "packages/catalog/src/Catalog.module.css",
+      "packages/catalog/src/MovingRowsDemo.tsx",
+      "packages/ui/src/AttachmentTray/AttachmentTray.module.css",
+      "packages/ui/src/motion/index.ts",
+      "packages/ui/src/motion/item-fade.ts",
+      "packages/ui/src/motion/leaving.ts",
+      "packages/ui/src/motion/space.ts",
+      "packages/ui/test/item-fade.test.ts"
+    ]
+  },
+  "pushes": [
+    {
+      "pullRequest": 1464,
+      "before": "456c4046b214df14d545da2e13159f9d5017bc66",
+      "after": "e7723f7301ce984d1b5f64091f7565e64f5f5fcd",
+      "changed": [
+        ".changes/ade/relint_8751f6f1cc31a48037770172.yaml",
+        "apps/ade/harness/image-viewer/index.html",
+        "apps/ade/harness/image-viewer/main.tsx",
+        "apps/ade/package.json",
+        "apps/ade/scripts/check-elevation.mjs",
+        "apps/ade/scripts/check-image-viewer.mjs",
+        "apps/ade/scripts/check-motion.mjs",
+        "apps/ade/scripts/check-pressed.mjs",
+        "apps/ade/scripts/reply-card-checks.mjs",
+        "apps/ade/test/elevation.test.ts",
+        "apps/ade/test/motion.test.ts",
+        "apps/ade/test/named-files.test.ts",
+        "docs/specifications/execution/product-surfaces/ade-motion.md",
+        "packages/catalog/src/entries-sheets.tsx",
+        "packages/ui/src/ImageViewer/ImageViewer.module.css",
+        "packages/ui/src/ImageViewer/ImageViewer.tsx",
+        "packages/ui/src/Overlay/Overlay.module.css",
+        "packages/ui/src/Overlay/Overlay.tsx",
+        "packages/ui/src/Overlay/index.ts",
+        "packages/ui/src/PopoverMenu/PopoverMenu.module.css",
+        "packages/ui/src/PopoverMenu/PopoverMenu.tsx",
+        "packages/ui/src/Sheet/Sheet.module.css",
+        "packages/ui/src/Sheet/Sheet.tsx"
+      ]
+    },
+    {
+      "pullRequest": 1541,
+      "before": "534bb33ddb4a1918333e0da9b656f10dcd089e16",
+      "after": "4e15bb3e3574f41fa87d96b9986488845cb1ef02",
+      "changed": [
+        ".changes/ade/relint_7cbd723f07db44c096acaa35.yaml",
+        "apps/ade/harness/layout/arrivals.tsx",
+        "apps/ade/harness/layout/main.tsx",
+        "apps/ade/scripts/check-layout.mjs",
+        "apps/ade/scripts/layout-arrivals.mjs",
+        "apps/ade/src/features/conversation/model/controller.ts",
+        "apps/ade/src/features/conversation/model/room-members.ts",
+        "apps/ade/src/features/workspaces/model/arrivals.ts",
+        "apps/ade/src/features/workspaces/model/controller.ts",
+        "apps/ade/src/features/workspaces/model/index.ts",
+        "apps/ade/test/arrivals.test.ts",
+        "apps/ade/test/workspaces.test.ts",
+        "docs/specifications/execution/product-surfaces/ade-motion.md"
+      ]
+    }
+  ]
+}

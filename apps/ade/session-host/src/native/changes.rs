@@ -2,7 +2,7 @@
 
 use lervo_session_core::paging::item_id;
 use lervo_session_core::ports::StreamDecoder;
-use lervo_session_core::transcript::{Change, coalesce};
+use lervo_session_core::transcript::{Change, Content, coalesce};
 use lervo_session_protocol::codec::encode;
 
 use super::Native;
@@ -15,6 +15,13 @@ impl<D: StreamDecoder> Native<D> {
         for change in coalesce(std::mem::take(pending)) {
             self.change(change);
         }
+    }
+
+    /// Shows an item of the session host's own, which the provider did not say, without cutting a
+    /// text that streams.
+    pub(super) fn show_beside(&mut self, content: Content, created_at_ms: u64) {
+        let mut changes = self.transcript.add_beside(content, created_at_ms);
+        self.flush(&mut changes);
     }
 
     fn change(&mut self, change: Change) {

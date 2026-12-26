@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-21
 Amends: [ADR-0479](0479-park-rejected-semantic-candidates-and-settle-opaque-assets-by-the-delegation-suite.md) (the normalization review the stage parses), [ADR-0486](0486-regenerate-stale-semantic-candidates-and-reuse-repository-observation.md) (stale candidates)
+Amended by: [ADR-0958](normalization/0958-take-turns-between-canonical-assessment-and-normalization.md) (a stale chain past its bound stops only after the last assessment)
 Related: [ADR-0600](../maintenance/0600-rewind-an-obligation-whose-own-commits-were-undone.md) (rewinds)
 
 ## Context

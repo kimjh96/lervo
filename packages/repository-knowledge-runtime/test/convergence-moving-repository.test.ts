@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 
 import { afterEach, expect, it } from "vitest";
 
+import { CONVERGENCE_CALLS_PER_TURN } from "../src/convergence-turn-calls.js";
 import { convergenceDelegationPlanHash } from "../src/delegation.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
 import { fixture } from "./fixture.js";
@@ -37,13 +38,83 @@ async function delegateBatchesOf(root: string, maximumDocuments: number): Promis
   );
 }
 
+async function commitPath(root: string, path: string, message: string): Promise<void> {
+  const author = ["-c", "user.name=Test", "-c", "user.email=test@lervo.invalid"];
+  await execute("git", ["-C", root, "add", path]);
+  await execute("git", ["-C", root, ...author, "commit", "-m", message, "--", path]);
+}
+
 /** Teammates' work reaches the repository as commits, so the document only waits to be normalized. */
 async function commitDocument(root: string, name: string): Promise<void> {
   const path = `docs/specs/${name}.md`;
   await writeFile(resolve(root, path), `# Topic\n\nThe requirement ${name} stays local.\n`);
-  const author = ["-c", "user.name=Test", "-c", "user.email=test@lervo.invalid"];
-  await execute("git", ["-C", root, "add", path]);
-  await execute("git", ["-C", root, ...author, "commit", "-m", `add ${name}`, "--", path]);
+  await commitPath(root, path, `add ${name}`);
+}
+
+/**
+ * The first turn's lifecycle work changes AGENTS.md in the view. The owner takes that proposal:
+ * a change left uncommitted would be assessed again before every normalization turn (ADR-0901).
+ */
+async function takeInstructionProposal(root: string): Promise<void> {
+  const { stdout } = await execute("git", ["-C", root, "diff", "--name-only", "HEAD"]);
+  if (stdout.split("\n").includes("AGENTS.md"))
+    await commitPath(root, "AGENTS.md", "take the instruction proposal");
+}
+
+type Fixture = Awaited<ReturnType<typeof fixture>>;
+
+/** A repository whose waiting documents fill one batch, so what arrives later waits behind it. */
+async function repositoryWithBacklog(): Promise<Fixture> {
+  const f = await fixture(true);
+  fixtures.push(f);
+  await delegateBatchesOf(f.root, MAXIMUM_BATCH_DOCUMENTS);
+  for (let index = 1; index < MAXIMUM_BATCH_DOCUMENTS; index++)
+    await commitDocument(f.root, `backlog-${index}`);
+  return f;
+}
+
+/** The provider calls the fixture's executable answered so far. */
+async function answeredCalls(f: Fixture): Promise<number> {
+  const log = await readFile(f.log, "utf8").catch(() => "");
+  return log.trim().split("\n").filter(Boolean).length;
+}
+
+function currentStages(f: Fixture, stage: string): number {
+  return f.events
+    .list({ limit: 1_000, types: ["repository.knowledge.stage.recorded"] })
+    .filter((event) => event.payload.stage === stage && event.payload.state === "current").length;
+}
+
+/**
+ * Runs turns until a batch is applied, at most `turns`. A document is committed before each, and
+ * another repository always waits. Returns the calls each turn made.
+ */
+async function turnsUntilApplied(
+  f: Fixture,
+  turns: number,
+  resident: { convergenceCalls?: number; liveWork?: boolean } = {},
+): Promise<number[]> {
+  const callsPerTurn: number[] = [];
+  for (let turn = 0; turn < turns && currentStages(f, "normalization_apply") === 0; turn++) {
+    await takeInstructionProposal(f.root);
+    await commitDocument(f.root, `z-added-${turn}`);
+    const before = await answeredCalls(f);
+    await runAutonomousKnowledgeWorker({
+      storage: f.storage,
+      workerId: `moving-${turn}`,
+      provider: "claude",
+      executable: f.executable,
+      admissionDirectory: f.admissionDirectory,
+      maximumProviderCallsPerTurn: 1,
+      ...(resident.convergenceCalls === undefined
+        ? {}
+        : { maximumConvergenceCallsPerTurn: resident.convergenceCalls }),
+      liveWorkPending: async () => resident.liveWork ?? false,
+      shouldYield: async () => true,
+    });
+    callsPerTurn.push((await answeredCalls(f)) - before);
+  }
+  return callsPerTurn;
 }
 
 // From 2026-11-28 to 2026-12-23 no document was normalized: the repository changed between any two
@@ -52,43 +123,27 @@ it(
   "normalizes a document although the repository changes before every turn and another one waits (ADR-0901)",
   { timeout: 180_000 },
   async () => {
-    const f = await fixture(true);
-    fixtures.push(f);
-    await delegateBatchesOf(f.root, MAXIMUM_BATCH_DOCUMENTS);
-    // The backlog fills the first batch, so what arrives later waits behind it as it does for a
-    // repository with hundreds of documents.
-    for (let index = 1; index < MAXIMUM_BATCH_DOCUMENTS; index++)
-      await commitDocument(f.root, `backlog-${index}`);
-    const requests = async () =>
-      (await readFile(f.log, "utf8").catch(() => ""))
-        .trim()
-        .split("\n")
-        .filter(Boolean)
-        .map((line) => JSON.parse(line).request as { task?: string; envelope?: unknown });
-    const applied = () =>
-      f.events
-        .list({ limit: 1_000, types: ["repository.knowledge.stage.recorded"] })
-        .filter(
-          (event) =>
-            event.payload.stage === "normalization_apply" && event.payload.state === "current",
-        ).length;
-    const callsPerTurn: number[] = [];
-    for (let turn = 0; turn < 6 && applied() === 0; turn++) {
-      await commitDocument(f.root, `z-added-${turn}`);
-      const before = (await requests()).length;
-      await runAutonomousKnowledgeWorker({
-        storage: f.storage,
-        workerId: `moving-${turn}`,
-        provider: "claude",
-        executable: f.executable,
-        admissionDirectory: f.admissionDirectory,
-        maximumProviderCallsPerTurn: 1,
-        liveWorkPending: async () => false,
-        shouldYield: async () => true,
-      });
-      callsPerTurn.push((await requests()).length - before);
-    }
-    expect(applied()).toBe(1);
+    const f = await repositoryWithBacklog();
+    const callsPerTurn = await turnsUntilApplied(f, 6);
+    expect(currentStages(f, "normalization_apply")).toBe(1);
     expect(Math.max(...callsPerTurn)).toBe(1);
+  },
+);
+
+// With one call a turn, each batch of three took three cycles of a host that ran 48 cycles of the
+// repository a day, so the debt stood still (pli_518bab04).
+it.each([{ liveWork: false }, { liveWork: true }])(
+  "generates, reviews and applies a whole batch in one turn with the resident's calls (ADR-0978, live work: $liveWork)",
+  { timeout: 180_000 },
+  async ({ liveWork }) => {
+    const f = await repositoryWithBacklog();
+    const callsPerTurn = await turnsUntilApplied(f, 6, {
+      convergenceCalls: CONVERGENCE_CALLS_PER_TURN,
+      liveWork,
+    });
+    expect(currentStages(f, "normalization_apply")).toBe(1);
+    expect(currentStages(f, "normalization_generation")).toBe(1);
+    expect(callsPerTurn.at(-1)).toBe(CONVERGENCE_CALLS_PER_TURN);
+    expect(Math.max(...callsPerTurn)).toBe(CONVERGENCE_CALLS_PER_TURN);
   },
 );

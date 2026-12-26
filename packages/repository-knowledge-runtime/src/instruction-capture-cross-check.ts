@@ -5,7 +5,9 @@ import {
   replacedRuleTexts,
   wholeReplacedRuleTexts,
   type CitedSectionText,
+  type DurableInstructionCrossCheckRequest,
   type GroundedDurableInstruction,
+  type RuleComparison,
 } from "@lervo/repository-knowledge";
 
 import {
@@ -13,13 +15,22 @@ import {
   type InstructionCaptureAssessmentCall,
   type InstructionCaptureContext,
 } from "./instruction-capture-assessment.js";
+import { captureEarlierTurns } from "./instruction-capture-earlier-turns.js";
 import { exchangeOf } from "./instruction-capture-exchange.js";
 import type { QueuedInstructionCapture } from "./instruction-capture-queue.js";
 
 export const INSTRUCTION_CROSS_CHECK_STAGE = "instruction_cross_check";
 
 export type CapturedInstructionCrossCheck =
-  | { status: "agree" | "disagree"; reasonIds: string[]; tokens: number }
+  | {
+      status: "agree" | "disagree";
+      reasonIds: string[];
+      /** ADR-0959: what the check compared to reach it. */
+      comparison?: RuleComparison;
+      tokens: number;
+      /** The later rules whose text the check was given. */
+      laterRules: Array<{ path: string }>;
+    }
   | Extract<InstructionCaptureAssessmentCall, { status: "deferred" | "failed" }>;
 
 function exchangeOwnerText(capture: QueuedInstructionCapture): { ownerText: string } {
@@ -69,6 +80,7 @@ export async function crossCheckCapturedInstruction(input: {
   const laterRules = replacedRuleTexts(input.laterPaths ?? [], texts).filter(
     (rule) => rule.text !== null,
   );
+  let request: DurableInstructionCrossCheckRequest | null = null;
   const call = await runGovernedCaptureCall({
     context: input.context,
     call: {
@@ -77,27 +89,36 @@ export async function crossCheckCapturedInstruction(input: {
       turnEventPrefix: "kchk",
       stage: INSTRUCTION_CROSS_CHECK_STAGE,
       // ADR-0755: the rule settles in the cycle that assessed it, not a share later.
-      crossCheck: true,
+      purpose: "owner_rule_cross_check",
     },
     systemPrompt: durableInstructionCrossCheckInstruction,
     catalogEntries: input.catalogEntries,
     sourceRevision: input.sourceRevision,
-    request: async () =>
-      durableInstructionCrossCheckRequest({
+    request: async () => {
+      request = durableInstructionCrossCheckRequest({
         // ADR-0702: the owner's words of the whole exchange, so its later words win here too.
         ...exchangeOwnerText(input.capture),
         precedingAgentTurn: input.capture.precedingAgentTurn,
+        // ADR-0954: the same earlier messages the writer read, so a limit it named is not refused.
+        earlierTurns: await captureEarlierTurns(
+          input.context.storage.paths.repositoryRoot,
+          input.capture,
+          input.context.now(),
+        ),
         instruction: input.instruction,
         replaces,
         laterRules,
         ...(input.citedSections === undefined ? {} : { citedSections: input.citedSections }),
         ...(input.restates === undefined ? {} : { restates: input.restates }),
-      }),
+      });
+      return request;
+    },
   });
   if (call.status !== "assessed") return call;
+  if (request === null) return { status: "failed" };
   let verdict: ReturnType<typeof parseDurableInstructionCrossCheckResponse>;
   try {
-    verdict = parseDurableInstructionCrossCheckResponse(call.value);
+    verdict = parseDurableInstructionCrossCheckResponse(call.value, request);
   } catch {
     return { status: "failed" };
   }
@@ -105,6 +126,8 @@ export async function crossCheckCapturedInstruction(input: {
     // The whole turn was sent, so there is nothing left out that could be unclear.
     status: verdict.verdict === "agree" ? "agree" : "disagree",
     reasonIds: verdict.reasonIds,
+    ...(verdict.comparison === undefined ? {} : { comparison: verdict.comparison }),
     tokens: call.usage?.totalTokens ?? 0,
+    laterRules: laterRules.map(({ path }) => ({ path })),
   };
 }

@@ -18,7 +18,7 @@ use lervo_session_core::status::SessionEvent;
 use lervo_session_core::transcript::{Content, Input, NoticeValue};
 use lervo_session_host::login_path::LoginPath;
 use lervo_session_host::paths::Layout;
-use lervo_session_host::serve::{ServeError, run, run_following};
+use lervo_session_host::serve::{Begin, ServeError, Start, run, run_following};
 use lervo_session_protocol::codec::{MessageCodec, encode};
 use lervo_session_protocol::{
     ClientMessage, ConversationItem, HostMessage, SessionStatusMessageStatus,
@@ -661,6 +661,7 @@ impl Core for FakeCore {
         &self,
         workspace_id: &str,
         _mode: Option<ConversationMode>,
+        _: Vec<String>,
     ) -> Result<Launch, Failure> {
         if workspace_id == "wks_switch" {
             let mode = _mode.unwrap_or(ConversationMode::Cli);
@@ -1368,8 +1369,11 @@ async fn serving_with(layout: &Layout, login_path: LoginPath) -> (oneshot::Sende
                 &layout,
                 FakeCore::default(),
                 identity(),
-                None,
-                login_path,
+                Start {
+                    following: None,
+                    login_path,
+                    begin: Begin::Anew,
+                },
                 async {
                     let _ = stopped.await;
                 },
@@ -1402,8 +1406,11 @@ async fn only_the_session_host_holding_the_lock_marks_whether_it_has_the_login_p
         &layout,
         FakeCore::default(),
         identity(),
-        None,
-        LoginPath::Given,
+        Start {
+            following: None,
+            login_path: LoginPath::Given,
+            begin: Begin::Anew,
+        },
         async {},
     )
     .await;
@@ -1421,8 +1428,11 @@ async fn only_the_session_host_holding_the_lock_marks_whether_it_has_the_login_p
         &layout,
         FakeCore::default(),
         identity(),
-        None,
-        LoginPath::Missing,
+        Start {
+            following: None,
+            login_path: LoginPath::Missing,
+            begin: Begin::Anew,
+        },
         async {},
     )
     .await;

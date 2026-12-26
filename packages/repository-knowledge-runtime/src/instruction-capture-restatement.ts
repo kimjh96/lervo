@@ -16,7 +16,7 @@ import {
 } from "./instruction-capture-queue.js";
 import {
   readRuleSource,
-  writeRuleSourceCitations,
+  updateRuleSource,
   type RuleSource,
   type RuleSourceTurn,
 } from "./instruction-capture-rule-source.js";
@@ -30,6 +30,8 @@ export const RESTATEMENT_HOLD_REASONS = [
   "restatement_unchanged",
   /** The restated rule would stay beside the old one, such as one of another scope. */
   "restated_rule_not_replaced",
+  /** The restated rule is one that was ended, which only new words of the owner's bring back. */
+  "restates_inactive_rule",
   /** A section the words point to cannot be read now. */
   "cited_section_unreadable",
 ] as const;
@@ -87,37 +89,36 @@ export const RESTATEMENT_REASON_PREFIX = "restatement_";
 const RESTATEMENT_SETTLED_OUTCOMES: readonly string[] = ["instruction_candidate", "covered"];
 
 /**
- * Leaves on the rule a restatement restates why it settled without being stored, so its divergence
+ * Leaves on the rule a restatement restates why it settled without being stored or applied, so its divergence
  * no longer reads as the resident's to restate. Nothing is written for a stored restatement or when
  * no section of the rule is shown as diverged now.
  */
 export async function markRestatementHeld(
   root: string,
-  capture: QueuedInstructionCapture,
+  capture: Pick<QueuedInstructionCapture, "restates">,
   input: { outcome: string; reasonId: string | null },
 ): Promise<void> {
   if (capture.restates === undefined || RESTATEMENT_SETTLED_OUTCOMES.includes(input.outcome))
     return;
-  const source = await readRuleSource(root, capture.restates);
-  const sections = source?.citedSections ?? [];
-  if (source === null || !sections.some((section) => section.diverged !== undefined)) return;
   const marker = `${RESTATEMENT_REASON_PREFIX}held_${input.reasonId ?? input.outcome}`;
-  await writeRuleSourceCitations(
-    root,
-    source,
-    sections.map((section) =>
-      section.diverged === undefined
-        ? section
-        : {
-            ...section,
-            diverged: {
-              ...section.diverged,
-              reasonIds: [...new Set([...section.diverged.reasonIds, marker])],
+  await updateRuleSource(root, capture.restates, (source) => {
+    const sections = source?.citedSections ?? [];
+    if (source === null || !sections.some((section) => section.diverged !== undefined)) return null;
+    return {
+      ...source,
+      citedSections: sections.map((section) =>
+        section.diverged === undefined
+          ? section
+          : {
+              ...section,
+              diverged: {
+                ...section.diverged,
+                reasonIds: [...new Set([...section.diverged.reasonIds, marker])],
+              },
             },
-          },
-    ),
-    source.citedJudgmentFailedAt,
-  );
+      ),
+    };
+  });
 }
 
 /** The rule a restatement replaces, with the source its words came from. */

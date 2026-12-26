@@ -15,7 +15,12 @@ import { hookStep } from "./hook-attention-step.js";
 import { instructionCaptureStep } from "./instruction-capture-attention.js";
 import { ownerStep } from "./operating-attention-owner-step.js";
 import { agentMemoryStepStep } from "./agent-memory-step-attention.js";
+import { knowledgeCycleSlotStep } from "./knowledge-cycle-slot.js";
 import { knowledgeObserverStep } from "./knowledge-observer-attention.js";
+import {
+  isKnowledgeStoreMoveItem,
+  knowledgeStoreMoveStep,
+} from "./knowledge-store-move-attention.js";
 import { knowledgeStopUnshownStep } from "./knowledge-stop-unshown-attention.js";
 import { turnSettlementStep } from "./turn-settlement-attention.js";
 import { detachedRunRecordStep } from "./detached-run-attention.js";
@@ -58,10 +63,6 @@ export function attributeOperatingAttention(
     case "document_freshness_candidate":
     case "document_freshness_blocked":
       ({ actor, waitingSince, recommendation, inspectCommand } = documentFreshnessStep(item));
-      break;
-    case "document_freshness_applied":
-      actor = "resident freshness cycle";
-      inspectCommand = "lervo knowledge freshness status";
       break;
     // ADR-0561: instruction capture never waits for the owner; each item is Lervo debt.
     case "durable_instruction_candidate":
@@ -123,6 +124,7 @@ export function attributeOperatingAttention(
       ({ actor, waitingSince, recommendation } = structuralConceptStep(item));
       break;
     case "git_index_lock_stale":
+    case "knowledge_save_kept":
     case "agent_memory_unattributed":
     case "workspace_worktree_foreign":
     case "cli_resident_stale":
@@ -131,6 +133,9 @@ export function attributeOperatingAttention(
     case "session_block_unchecked":
       ({ actor, consequence, waitingSince, recommendation, inspectCommand } = ownerStep(item));
       break;
+    case "document_freshness_applied":
+    case "knowledge_cycle_slot":
+    case "knowledge_cycle_slot_unreadable":
     case "knowledge_stop_unshown":
     case "knowledge_stop_unshown_unreadable":
     case "knowledge_convergence_continuity":
@@ -215,6 +220,9 @@ function knowledgeResidentStep(
     OperatingAttentionItemV1,
     {
       kind:
+        | "document_freshness_applied"
+        | "knowledge_cycle_slot"
+        | "knowledge_cycle_slot_unreadable"
         | "knowledge_stop_unshown"
         | "knowledge_stop_unshown_unreadable"
         | "knowledge_convergence_continuity"
@@ -223,12 +231,24 @@ function knowledgeResidentStep(
   >,
 ) {
   switch (item.kind) {
+    case "document_freshness_applied":
+      return {
+        actor: "resident freshness cycle",
+        waitingSince: null,
+        recommendation: "Recover within the existing delegation",
+        inspectCommand: "lervo knowledge freshness status",
+      };
+    case "knowledge_cycle_slot":
+    case "knowledge_cycle_slot_unreadable":
+      return knowledgeCycleSlotStep(item);
     // ADR-0852 decision 7: a stop found after it ended.
     case "knowledge_stop_unshown":
     case "knowledge_stop_unshown_unreadable":
       return { ...knowledgeStopUnshownStep(item), inspectCommand: ATTENTION };
     // ADR-0561: continuity renews within the installed policy limits; held continuity is debt.
     case "knowledge_convergence_continuity":
+      // ADR-0708: this wait ends only with the move, which the resident never makes.
+      if (isKnowledgeStoreMoveItem(item)) return knowledgeStoreMoveStep();
       return {
         actor: "knowledge resident",
         waitingSince: item.observedAt,

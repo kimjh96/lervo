@@ -23,7 +23,7 @@ import styles from "./Conversation.module.css";
 import { NoticesOver } from "./notices-over-context";
 import { Questions, type QuestionsView } from "./questions-context";
 import { ConversationItemView } from "./renderers";
-import { queuedReplies } from "../model/turns";
+import { NOTHING_QUEUED, queuedReplies, type QueuedSince } from "../model/turns";
 import { MentionJudgmentProvider } from "./mention-judgment";
 import { SpeakerLine } from "./SpeakerLine";
 import { BackedMention } from "./BackedMention";
@@ -37,23 +37,27 @@ import { ArrivingRow } from "./ArrivingRow";
 import { EarlierFailureLine } from "./EarlierFailureLine";
 import { LatestFailureCard } from "./LatestFailureCard";
 import { useBoxHeight } from "./box-height";
+import type { RowLies } from "./rows-to-mount";
 import { useOver } from "./shown-rows";
 import { useViewMoves } from "./view-moves";
+import { useLeadRows, useMemberRows } from "./window-rows";
 
 /** The lanes of a conversation that shows none of its rows yet. */
-const NO_LANES = {};
+const NO_LANES: ReturnType<typeof useMemberRows> = [];
 
 /**
  * A conversation with joined agents as one timeline of their sessions (Lervo ADE rooms). One that
  * still opens has no rows until each session it opens with is read.
  */
 function useTimeline(opening: boolean) {
-  const lead = useConversationStore((store) => (opening ? emptyWindow : store.window));
+  const leadRows = useLeadRows();
+  const memberRows = useMemberRows();
+  const lead = opening ? emptyWindow : leadRows;
+  const members = opening ? NO_LANES : memberRows;
   const leadAgentId = useRoomStore((store) => store.leadAgentId);
-  const members = useRoomStore((store) => (opening ? NO_LANES : store.members));
   const listed = useAgentStore(useShallow((store) => store.agents.map((agent) => agent.agentId)));
   const view = useMemo(() => {
-    const view = roomView(lead, leadAgentId, Object.values(members));
+    const view = roomView(lead, leadAgentId, members);
     // Each agent message's mentions as the core judged them; a lead's item has no speaker of its
     // own when no agent joined.
     const senderOf = (itemId: string) => view.speakers.get(itemId) ?? leadAgentId;
@@ -104,8 +108,9 @@ function ConversationRow(props: {
   item: ConversationItem;
   /** The row's index in the virtual list. */
   at: number;
-  /** Whether the row is mounted only to be measured, out of the flow of those in view. */
-  aside: boolean;
+  /** Where the row lies, and how far it stands from where the flow of those in view starts. */
+  lies: RowLies;
+  fromFlow: number;
   measure: (node: HTMLDivElement | null) => void;
   marks: RowMarks | undefined;
   arrived: boolean;
@@ -124,9 +129,11 @@ function ConversationRow(props: {
       data-index={props.at}
       {...props.marks}
       className={styles.row}
-      data-aside={props.aside || undefined}
+      data-aside={props.lies === "aside" || undefined}
+      data-apart={props.lies === "apart" || undefined}
+      style={props.lies === "apart" ? { insetBlockStart: props.fromFlow } : undefined}
       arrived={props.arrived}
-      opens={props.live && !props.aside}
+      opens={props.live && props.lies === "flow"}
     >
       <RowItem item={props.item} over={props.over} room={props.room} history={props.history} />
       <Presence className={styles.queued} enterOnMount={false}>
@@ -206,8 +213,8 @@ export function Conversation(props: {
    * the conversation, so it scrolls with it instead of floating over it.
    */
   lead?: ReactNode;
-  /** When a reply was sent while the agent worked; such replies say they wait until it answers. */
-  queuedSince?: number | null | undefined;
+  /** Since when each agent's replies wait; such replies say they wait until it answers. */
+  queuedSince?: QueuedSince | undefined;
   /** Counts the messages the person sent; each returns the view to the end, where it lands. */
   sends?: number | undefined;
 }) {
@@ -239,16 +246,13 @@ export function Conversation(props: {
     onLoadLater: () => props.onLoadLater(),
     onLiveEnd: (atLive) => props.onLiveEnd(atLive),
   });
-  const { shown, behind, startsConversation, virtualizer, rows, flowFrom, live, placed, follow } =
-    list;
+  const { shown, behind, startsConversation, virtualizer, rows, lies, live, placed, follow } = list;
+  const flowStart = rows.find(({ index }) => lies(index) === "flow")?.start ?? 0;
   const history = [shown[0]?.itemId, ...room.listed].join(" ");
   useLayoutEffect(() => rowsShown(shown), [rowsShown, shown]);
-  // A reply sent while the agent worked says it waits until the agent's next item arrives.
-  const queuedSince = props.queuedSince ?? null;
-  const queued = useMemo(
-    () => queuedReplies(window.items, queuedSince),
-    [window.items, queuedSince],
-  );
+  // A reply sent while the agent worked says it waits until that agent's next item arrives.
+  const queuedSince = props.queuedSince ?? NOTHING_QUEUED;
+  const queued = useMemo(() => queuedReplies(room, queuedSince), [room, queuedSince]);
   const jump = useJumpToLatest(scroller, props.sends ?? 0, props.onJumpToLatest, follow);
   const questions = useQuestionsView(room, !window.hasLater, (itemId) => {
     const index = shown.findIndex((item) => item.itemId === itemId);
@@ -271,19 +275,15 @@ export function Conversation(props: {
           <div className={styles.list} data-placed={placed ?? undefined}>
             <EarlierFailureLine
               ref={earlier}
-              window={window}
               startsConversation={startsConversation}
               onRetry={props.onRetryEarlier}
             />
             {/* The rows around the view lie in one flow that starts where the first of them does, so
                 each keeps its place under the one before it in the frame that one changes height.
-                Rows above, mounted only to be measured, are laid aside (`.row[data-aside]`). They
+                Rows above, mounted only to be measured, are laid aside (`.row[data-aside]`), and
+                those of the other place the view may stand at, apart (`.row[data-apart]`). They
                 are placed by layout, never by a transform, which kept memory (`.list`). */}
-            <div
-              ref={flow}
-              className={styles.rows}
-              style={{ insetBlockStart: rows.find(({ index }) => index >= flowFrom)?.start ?? 0 }}
-            >
+            <div ref={flow} className={styles.rows} style={{ insetBlockStart: flowStart }}>
               <ListPaces value={paces}>
                 {rows.map((row) => {
                   const item = window.items[row.index + behind];
@@ -293,7 +293,8 @@ export function Conversation(props: {
                       key={row.key}
                       item={item}
                       at={row.index}
-                      aside={row.index < flowFrom}
+                      lies={lies(row.index)}
+                      fromFlow={(row.start ?? 0) - flowStart}
                       measure={row.index < 0 ? list.measureWaiting : list.measure}
                       marks={rowMarks(window.items, row.index + behind, over)}
                       arrived={arrived.has(item.itemId) || roomArrived.has(item.itemId)}
@@ -319,16 +320,18 @@ export function Conversation(props: {
           </div>
         </div>
         <div ref={dock} className={styles.dock} data-live={live ? "true" : undefined}>
-          <Presence arrival="rise" className={styles.jump}>
-            {live ? null : (
-              <div className={styles.jumpStack}>
-                <LatestFailureCard window={room.window} />
+          {/* Each glass is its own `Presence`'s child: one inside a wrapper that rose would fade by
+              its opacity, and WebKit draws no blur on it then (ADE motion, principle 13). */}
+          <div className={styles.jump}>
+            <LatestFailureCard live={live} />
+            <Presence arrival="rise">
+              {live ? null : (
                 <FloatingButton onClick={jump}>
                   <FormattedMessage id="conversation.jumpToLatest" />
                 </FloatingButton>
-              </div>
-            )}
-          </Presence>
+              )}
+            </Presence>
+          </div>
           {props.dock(live)}
         </div>
       </div>

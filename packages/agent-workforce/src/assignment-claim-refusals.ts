@@ -15,7 +15,7 @@ import { state } from "./workforce-state-io.js";
  */
 export async function readAssignmentClaimRefusals(input: {
   repositoryRoot: string;
-  assignment: WorkforceAssignment;
+  assignment: Pick<WorkforceAssignment, "assignmentId" | "accessMode" | "expectedPaths">;
   /** Every assignment, as the caller read them. */
   assignments: readonly WorkforceAssignment[];
   now: Date;

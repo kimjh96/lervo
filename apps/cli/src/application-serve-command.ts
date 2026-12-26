@@ -17,6 +17,7 @@ import { openWorkspace } from "./workspace-open-service.js";
 import { WorkspaceTranscripts } from "./workspace-transcript-service.js";
 import { recordHostedTurnUsage } from "./hosted-turn-usage-events.js";
 import { reconcileExitedSession } from "./conversation-turn-reconciliation.js";
+import { recordOutgrownCommand } from "./hosted-outgrown-command.js";
 import { recordHostedSessionExit } from "./hosted-session-exit.js";
 import { readLeftWorktrees } from "./hosted-workspace-left-worktrees.js";
 import { retireHostedWorkspace } from "./hosted-workspace-retire.js";
@@ -81,7 +82,7 @@ export const coreLinkHandlers: CoreLinkHandlers = {
   roomAnswers,
   readWork,
   readAttention: readOwnerAttention,
-  openWorkspace: (workspaceId, mode, carried) => openWorkspace(workspaceId, mode, carried),
+  openWorkspace,
   createDecoder: createHostedStreamDecoder,
   readTranscript: (workspaceId, read) => transcripts.read(workspaceId, read),
   retireWorkspace: (workspaceId, options) =>
@@ -97,6 +98,7 @@ export const coreLinkHandlers: CoreLinkHandlers = {
       await reconcileExitedSession(sessionId);
     }
   },
+  recordOutgrownCommand: (sessionId, command) => recordOutgrownCommand(sessionId, command),
   recordTurnUsage: (sessionId, accounting, usage) =>
     recordHostedTurnUsage(sessionId, accounting, usage),
 };
@@ -128,7 +130,7 @@ export async function serveCoreLinkOverStandardStreams(): Promise<number> {
         try {
           return await coreLinkHandlers.recordSessionExit(sessionId, exitCode);
         } finally {
-          // A place comes to rest when its session ends, and at no other time (ADR-0888).
+          // A place in use can come to rest only once its session ends (ADR-0888).
           restingOutput.sessionEnded();
         }
       },

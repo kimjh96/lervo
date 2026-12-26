@@ -51,8 +51,8 @@ const ORIGINAL = agents(MANAGED_BEFORE, PROSE_BEFORE);
 
 /**
  * `AGENTS.md` with a Lervo-managed `statement` hunk inside a `lervo_v1` block and a user-owned
- * `factual_reference` hunk in prose. The reviewer judges both, but Lervo applies only the managed
- * hunk; the prose hunk stays a suggestion (ADR-0561, AGENTS.md invariant 5).
+ * `factual_reference` hunk in prose. The reviewer judges both, and both apply in the convergence
+ * view, where they become a document proposal (ADR-0687).
  */
 async function setup(crossCheck: Partial<FreshnessPlanEntry> = {}) {
   const f = await freshnessFixture();
@@ -92,7 +92,7 @@ const minutes = (count: number) => new Date(testNow() + count * 60_000);
 
 describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
   it(
-    "applies the agreed Lervo-managed hunk, keeps the user-owned hunk a suggestion, and commits the notice",
+    "applies the agreed managed and user-owned hunks in the view and records the notice",
     { timeout: 120_000 },
     async () => {
       const f = await setup();
@@ -116,22 +116,22 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
         crossCheckRequired: true,
       });
       expect(candidate).toMatchObject({
-        state: "partially_applied",
+        state: "applied",
         crossCheck: "agreement",
         authorityRequired: "none",
-        appliedHunkIds: [managed!.hunkId],
-        pendingHunkIds: [prose!.hunkId],
+        appliedHunkIds: [managed!.hunkId, prose!.hunkId],
+        pendingHunkIds: [],
         crossCheckReview: { status: "settled", outcome: "agreement", reviewerProvider: "claude" },
       });
       expect(candidate!.crossCheckReview!.verdicts.map((verdict) => verdict.verdict)).toEqual([
         "agree",
         "agree",
       ]);
-      expect(await f.read("AGENTS.md")).toBe(agents(MANAGED_AFTER, PROSE_BEFORE));
+      expect(await f.read("AGENTS.md")).toBe(agents(MANAGED_AFTER, PROSE_AFTER));
       expect(f.eventsOf("document.freshness.candidate.applied")[0]?.payload).toMatchObject({
         approvalSource: "lervo_managed",
-        appliedHunkCount: 1,
-        pendingHunkCount: 1,
+        appliedHunkCount: 2,
+        pendingHunkCount: 0,
       });
       // ADR-0561 notice fields travel with the commit, so every host reads the same notice.
       const log = await f.git(["log", "-1", "--format=%B"]);
@@ -206,7 +206,7 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
         (candidate) => candidate.candidateId !== rejected!.candidateId,
       );
       expect(next).toMatchObject({
-        state: "partially_applied",
+        state: "applied",
         crossCheck: "agreement",
         predecessorCandidateId: rejected!.candidateId,
       });
@@ -305,11 +305,11 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
         expect(candidate!.crossCheckUnansweredTokens).toBe(candidate!.tokensObserved - 1_500);
         expect(all).toHaveLength(1);
         expect(retried).toMatchObject({
-          state: "partially_applied",
+          state: "applied",
           crossCheck: "agreement",
           crossCheckReview: { retries: 1 },
         });
-        expect(await f.read("AGENTS.md")).toBe(agents(MANAGED_AFTER, PROSE_BEFORE));
+        expect(await f.read("AGENTS.md")).toBe(agents(MANAGED_AFTER, PROSE_AFTER));
         expect(f.eventsOf("document.freshness.candidate.verified")).toHaveLength(2);
         const { tokensUsed } = (
           await inspectDocumentFreshnessStatus(f.root, new Date(testNow() + 62 * 60_000))
@@ -359,9 +359,9 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
 
       await f.cycle(new Date(nextDay.getTime() + 60_000));
       expect(await listFreshnessCandidates(f.root)).toMatchObject([
-        { state: "partially_applied", crossCheck: "agreement", crossCheckReview: { retries: 1 } },
+        { state: "applied", crossCheck: "agreement", crossCheckReview: { retries: 1 } },
       ]);
-      expect(await f.read("AGENTS.md")).toBe(agents(MANAGED_AFTER, PROSE_BEFORE));
+      expect(await f.read("AGENTS.md")).toBe(agents(MANAGED_AFTER, PROSE_AFTER));
     },
   );
 
@@ -502,14 +502,14 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
       const [settled] = await listFreshnessCandidates(f.root);
       expect(settled).toMatchObject({
         candidateId: pending!.candidateId,
-        state: "partially_applied",
+        state: "applied",
         crossCheck: "agreement",
       });
       expect((await f.providerCalls()).map((call) => call.task)).toEqual([
         "document_freshness_candidate",
         "document_freshness_cross_check",
       ]);
-      expect(await f.read("AGENTS.md")).toBe(agents(MANAGED_AFTER, PROSE_BEFORE));
+      expect(await f.read("AGENTS.md")).toBe(agents(MANAGED_AFTER, PROSE_AFTER));
     },
   );
 });

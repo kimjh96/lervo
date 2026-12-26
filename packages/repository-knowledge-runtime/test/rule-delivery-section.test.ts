@@ -16,6 +16,7 @@ const delivery = (fields: Partial<RuleDelivery>): RuleDelivery => ({
   decision: "context",
   selectedRules: 0,
   loadedRuleIds: [],
+  droppedRuleIds: [],
   ruleForms: [],
   callKinds: ["read"],
   contextStartedAt: null,

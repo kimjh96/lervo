@@ -1,8 +1,9 @@
-<!-- lervo-release package="@lervo/cli" version="0.105.10" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.106.1" schema="1" -->
 
 ## What's changed
 
-- A turn that edits another worktree and comes back now has that change counted and its documents checked, or the reason it could not be told is kept.
-- Background knowledge cleanup no longer rolls back every batch that rewrites AGENTS.md: the instruction bridge record is updated in the same change
-- Document freshness applies cross-checked edits in the knowledge store view while convergence work is queued, including edits to user-owned documents.
-- Tell agents that a program a finished command left running ends with it, and how to keep one running
+- Check agents' memory against the owner rules beside the knowledge cycles, one call every 30 seconds, so the check keeps pace with what agents write
+- Judge each line of a session once when a turn's Stop was never observed, and refuse a --learned-path that nothing is at.
+- Keep a lesson's path in the form delivery matches, and refuse the whole repository or a place outside it
+- Read the owner rules and their state in groups of sixteen files instead of one by one, so each tool hook does about half the file operations
+- Tell a written break on any branch that holds its commit, and keep the first 64 breaks when a judgment names more

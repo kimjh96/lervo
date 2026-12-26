@@ -15,6 +15,8 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { questionEndedText, type QuestionEnded } from "./work-answer-words.js";
+import { problemStandingText, type ProblemStanding } from "./work-problem-reason.js";
+import { ownerAskedText, questionAskedText, type QuestionAsked } from "./work-question-words.js";
 import { handedWaitHint } from "./work-wait-text.js";
 
 export interface OwnWork {
@@ -102,13 +104,32 @@ export function ownWork(ledger: WorkLedger, agent: WorkAgent, ownerDelegate = fa
 
 /**
  * What the agent does with a record that is its move. A record whose question another agent just
- * ended says that answer, with its words (pli_d1c21572).
+ * ended says that answer, with its words (pli_d1c21572), and a question to answer says what it asks
+ * (pli_eb6c143a).
  */
-export function moveHint(record: WorkRecord, answers: readonly QuestionEnded[] = []): string {
+export function moveHint(
+  record: WorkRecord,
+  answers: readonly QuestionEnded[] = [],
+  questions: readonly QuestionAsked[] = [],
+  problems: readonly ProblemStanding[] = [],
+): string {
+  const hint = plainMoveHint(record, answers, questions);
+  const problem = problems.find(({ itemId }) => itemId === record.itemId);
+  return problem === undefined ? hint : `${hint}; ${problemStandingText(problem)}`;
+}
+
+function plainMoveHint(
+  record: WorkRecord,
+  answers: readonly QuestionEnded[],
+  questions: readonly QuestionAsked[],
+): string {
   if (record.result !== null) return "a result to take or send back";
   const answer = answers.find(({ itemId }) => itemId === record.itemId);
   if (answer !== undefined) return questionEndedText(answer);
-  if (record.question) return "a question to answer";
+  if (record.question) {
+    const asked = questions.find(({ itemId }) => itemId === record.itemId);
+    return asked === undefined ? "a question to answer" : questionAskedText(asked);
+  }
   return sameParty(record.with, record.worker) ? "yours to do" : "stopped, yours to decide";
 }
 
@@ -126,9 +147,12 @@ export function waitHint(
   return record.result === null ? "waits for work under it" : "its result is under review";
 }
 
-/** Why a record waits for the owner. */
-export function ownerHint(record: WorkRecord): string {
+/** Why a record waits for the owner, with what it asks when `questions` holds it. */
+export function ownerHint(record: WorkRecord, questions: readonly QuestionAsked[] = []): string {
   if (record.stopped !== null) return "the owner stopped it";
-  if (record.question) return "it asks the owner";
+  if (record.question) {
+    const asked = questions.find(({ itemId }) => itemId === record.itemId);
+    return asked === undefined ? "it asks the owner" : ownerAskedText(asked);
+  }
   return record.result === null ? "it stopped" : "its result is with the owner";
 }

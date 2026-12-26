@@ -52,6 +52,15 @@ const FAR_WHEEL_PX = 1200;
  */
 const FAST_READING = [6, 60, 1.5, "Done."];
 const FAST_PX = 2400;
+/**
+ * A reader who scrolls on at a hard flick's pace, through pages there as soon as the list asks: the
+ * history's pages, and how many the list opens with. The list asks from far enough that every row of
+ * a page is measured before the reader meets it, so it lands once. Counted in frames on both sides,
+ * so a slow machine measures as many rows on the way as a fast one.
+ */
+const STEADY_READING = [6, 0, 1.5];
+const STEADY_PX = 120;
+const LANDINGS_A_PAGE = 1;
 /** The most of the view's top that shows no row there, in px: the room over the first row, 86. */
 const ROOM_MOST = 100;
 /** The pages of the full window the end is reached from by key, and the agents that join it. */
@@ -103,15 +112,16 @@ const landsAtRest = (settle) => [
   },
 ];
 
-/** Scrolls up in every frame, and follows the view at the top until the first page is there or none comes. */
-const readFast = (page) =>
+/** Scrolls up by `px` in every frame, and follows the view at the top until the first page is there or none comes. */
+const readOn = (page, px) =>
   page.evaluate(
     ([rows, px, room, stalled]) =>
       new Promise((resolve) => {
         const view = document.querySelector('[role="log"]');
-        const seen = { whole: false, frames: 0, empty: [] };
+        const seen = { whole: false, frames: 0, empty: [], landings: 0 };
         let shown = false;
         let length = 0;
+        let place = view.scrollTop;
         let since = performance.now();
         const frame = () => {
           const top = view.getBoundingClientRect().top;
@@ -125,7 +135,9 @@ const readFast = (page) =>
           if (first <= room) shown = true;
           else if (shown && view.scrollTop === 0) seen.empty.push(Math.round(first));
           seen.frames += 1;
-          if (view.scrollHeight !== length) since = performance.now();
+          if (view.scrollHeight !== length || view.scrollTop !== place) since = performance.now();
+          place = view.scrollTop;
+          if (length > 0 && view.scrollHeight > length) seen.landings += 1;
           length = view.scrollHeight;
           seen.whole = globalThis.__mainArea.readWhole() && view.scrollTop === 0;
           if (seen.whole || performance.now() - since > stalled) return resolve(seen);
@@ -134,11 +146,11 @@ const readFast = (page) =>
         };
         requestAnimationFrame(frame);
       }),
-    [ROWS, FAST_PX, ROOM_MOST, STALLED_MS],
+    [ROWS, px, ROOM_MOST, STALLED_MS],
   );
 
 /**
- * A page lands in parts near the top, and the last can be shorter than such a frame's scroll. The
+ * A page can land in parts near the top, and the last can be shorter than such a frame's scroll. The
  * list then stood at the place it had written while the view stood at the top, asked for no page,
  * and heard of no scroll again: 13 of 40 real wheels stopped there (pli_e6211574).
  */
@@ -150,13 +162,37 @@ const readsToStart = (settle) => [
     await page.evaluate((history) => globalThis.__mainArea.readBack(...history), FAST_READING);
     await settle(page);
     await measured(page);
-    const { whole, frames, empty } = await readFast(page);
+    const { whole, frames, empty } = await readOn(page, FAST_PX);
     const { asked, come } = await page.evaluate(() => globalThis.__mainArea.pagesRead());
     assert.ok(whole, `the reader stopped at the top after ${come} of ${asked} pages asked for`);
     assert.equal(
       empty.length,
       0,
       `${empty.length} of ${frames} frames showed no row in the top ${empty.join(", ")} px`,
+    );
+  },
+];
+
+/**
+ * Each landing lays the view out anew, which takes the app's window two frames, and holds a reader who
+ * scrolls on at the top until it is there. Landed eight rows at a time, 5 pages did so 243 times here,
+ * and 10 times landed whole (pli_10ab89d2): twice a page, since the list asked from 3 views away and
+ * the reader met each page half measured (pli_00f45035).
+ */
+const landsWhole = (settle) => [
+  "a page lands once for a reader who scrolls on at the top",
+  async (page) => {
+    await page.evaluate((shown) => globalThis.__mainArea.show(shown, "light"), SHOWN_FIRST);
+    await settle(page);
+    await page.evaluate((history) => globalThis.__mainArea.readBack(...history), STEADY_READING);
+    await settle(page);
+    await measured(page);
+    const { whole, landings } = await readOn(page, STEADY_PX);
+    const { come } = await page.evaluate(() => globalThis.__mainArea.pagesRead());
+    assert.ok(whole, `the reader stopped at the top after ${come} pages`);
+    assert.ok(
+      landings <= come * LANDINGS_A_PAGE,
+      `${come} pages landed in ${landings} parts, not ${LANDINGS_A_PAGE} each`,
     );
   },
 ];
@@ -307,6 +343,7 @@ export function readingChecks(settle) {
     ...readings,
     landsAtRest(settle),
     readsToStart(settle),
+    landsWhole(settle),
     goesFar(settle),
     ...goesToEndByKey(settle),
   ];

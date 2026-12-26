@@ -19,6 +19,8 @@ export const knowledgeUsage = `  lervo knowledge refresh [--root <path>] [--rebu
   lervo knowledge freshness acknowledge <candidate-id> [--root <path>] [--json]
   lervo knowledge freshness suspects [--root <path>] [--json]
   lervo knowledge freshness confirm <path> [--root <path>] [--json]
+  lervo knowledge decisions [--root <path>] [--json]
+  lervo knowledge decisions keep <new-record> <older-record> --reason <text> [--root <path>] [--json]
   lervo knowledge instruction intake --provider <codex|claude> (--from <json-path>|--stdin) [--root <path>] [--json]
   lervo knowledge instruction status [<candidate-id>] [--root <path>] [--json]
   lervo knowledge instruction retire <rule-id> [--provider codex|claude --owner-words <sentence>...] [--root <path>] [--json]
@@ -32,6 +34,9 @@ export const knowledgeUsage = `  lervo knowledge refresh [--root <path>] [--rebu
   lervo knowledge rules violations [--agent <agent-id>] [--since <ISO time | 6h | 2d>] [--root <path>] [--json]
   lervo knowledge rules enforcement [set <rule-id> (--point <point>[=<check>]... [--no-mechanism <point>...] | --none <permission|policy|no_mechanism>) [--drop-denial] [--evidence <evt_…|sha256:…>...]] [--root <path>] [--json]
   lervo knowledge rules report [--day <YYYY-MM-DD>] [--root <path>] [--json]
+  lervo knowledge lesson-comparison (start --days <1-14> | stop | report) [--root <path>] [--json]
+  lervo knowledge duties (start --days <1-14> | stop | report) [--root <path>] [--json]
+  lervo knowledge duties (<rule-id> | <memory-id>) [--root <path>] (the duties on standard input)
   lervo knowledge skills [show <name>] [--root <path>] [--json]
   lervo knowledge ack --version <n> [--applied <rule-id>...] [--session <provider-session-id>] [--agent <agent-id>] [--root <path>] [--json]
   lervo knowledge proposal (list | apply <proposal-id> | decline <proposal-id> --reason <out_of_scope|incorrect|superseded>) [--root <path>] [--json]

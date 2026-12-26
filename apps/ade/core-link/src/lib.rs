@@ -10,6 +10,7 @@
 mod advertised;
 mod calls;
 mod changes;
+mod command_outgrew;
 mod decoder;
 mod events;
 mod exit;
@@ -23,6 +24,7 @@ mod program;
 mod queued;
 mod reviving;
 mod session_exit;
+mod session_report;
 mod sinks;
 mod transcript;
 mod turns;
@@ -33,8 +35,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lervo_session_core::ports::{
-    CallSink, ChangeSink, CommandOutcome, ConversationMode, Core, CoreErrors, CoreReport,
-    CoreReports, Failure, FailureCode, Launch, RunningTurns, StopHeard, TranscriptPage, TurnReport,
+    CallSink, CarriedDecoder, ChangeSink, CommandOutcome, CommandOutgrew, ConversationMode, Core,
+    CoreErrors, CoreReport, CoreReports, Failure, FailureCode, Launch, RunningTurns, StopHeard,
+    TranscriptPage, TurnReport,
 };
 use lervo_session_core::signals::BackgroundCounts;
 use lervo_session_protocol::codec::CodecError;
@@ -222,12 +225,22 @@ impl Core for CoreLink {
         )
     }
 
+    fn carried_decoder(&self, carried: CarriedDecoder) -> Option<LinkDecoder> {
+        let number = self.next_decoder.fetch_add(1, Ordering::Relaxed);
+        Some(LinkDecoder::carried(
+            self.clone(),
+            format!("dec_{number}"),
+            carried,
+        ))
+    }
+
     async fn open(
         &self,
         workspace_id: &str,
         mode: Option<ConversationMode>,
+        claimed: Vec<String>,
     ) -> Result<Launch, Failure> {
-        self.open_workspace(workspace_id, mode).await
+        self.open_workspace(workspace_id, mode, claimed).await
     }
 
     /// Sends a base command to any resident process and any other command only to the process
@@ -325,6 +338,10 @@ impl Core for CoreLink {
         self.start_again();
     }
 
+    fn processes(&self) -> Vec<u32> {
+        self.link.processes()
+    }
+
     async fn report_turn(&self, report: &TurnReport) -> bool {
         self.send_turn_report(report).await
     }
@@ -360,6 +377,10 @@ impl Core for CoreLink {
     ) {
         self.report_session_exit(session_id, exit_code, decoder_id, background)
             .await;
+    }
+
+    async fn command_outgrew(&self, outgrew: &CommandOutgrew) {
+        self.report_command_outgrew(outgrew).await;
     }
 
     async fn transcript(

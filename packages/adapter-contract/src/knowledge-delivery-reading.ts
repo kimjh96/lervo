@@ -140,6 +140,12 @@ export interface KnowledgeDeliveryReading {
    * has nothing to say about. What another program the call runs does is not read (ADR-0808).
    */
   toolCalls(toolName: string, input: unknown, workingDirectory: string): KnowledgeToolCall[];
+  /**
+   * Whether the call changes a Lervo work record (ADR-0928), read from its direct statements. The
+   * comparison with the agent's lessons covers such a call beside the consequential actions; it
+   * selects no rule.
+   */
+  recordsWork(toolName: string, input: unknown): boolean;
   /** One tool call of a turn as the turn judgment reads it (ADR-0808). */
   turnCall(toolName: string, input: unknown): KnowledgeTurnCall;
   /**
@@ -165,6 +171,17 @@ export interface KnowledgeDeliveryReading {
    */
   modelContexts?(transcriptLines: readonly string[]): string[];
   /**
+   * Those of `modelContexts` that a hook gave for a prompt (ADR-0931). Absent for a provider whose
+   * transcript does not tell: what ends a prompt's answer is then never observed.
+   */
+  promptContexts?(transcriptLines: readonly string[]): string[];
+  /**
+   * Whether `transcriptLines` record something the session's own model wrote, not a subagent's. It
+   * follows every context the model was given for the prompts it answers, so those prompts are
+   * settled once it shows (ADR-0931). Absent for a provider whose transcript does not tell.
+   */
+  modelReplied?(transcriptLines: readonly string[]): boolean;
+  /**
    * The tool use IDs of the calls whose result `transcriptLines` record, a held or failed call's as
    * well. What a pre-tool hook gave the model for a call is recorded no later than that call's
    * result, so a delivery made for the call is settled once the result shows (ADR-0900). Absent for
@@ -172,8 +189,15 @@ export interface KnowledgeDeliveryReading {
    */
   answeredCalls?(transcriptLines: readonly string[]): string[];
   /**
+   * The model message each call in `transcriptLines` was drafted in, by tool use ID. Calls of one
+   * message were all drafted before the first of them was answered (ADR-0928). A call whose line
+   * is not there yet is left out. Absent for a provider whose transcript does not tell.
+   */
+  callMessages?(transcriptLines: readonly string[]): ReadonlyMap<string, string>;
+  /**
    * The transcript that records the calls of the session's subagent `subagentId`, beside the
-   * session's own at `transcriptPath`; null when the two do not name one. Absent for a provider
+   * session's own at `transcriptPath`, or that path itself when it already is the subagent's;
+   * null when the two do not name one. Absent for a provider
    * that records a subagent's calls in the session's transcript, or nowhere Lervo can read.
    */
   subagentTranscript?(transcriptPath: string, subagentId: string): string | null;

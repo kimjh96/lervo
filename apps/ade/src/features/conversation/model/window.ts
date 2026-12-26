@@ -39,6 +39,14 @@ export interface ConversationWindow {
    */
   readonly arrivedLater?: string;
   /**
+   * The whole text of each item streamed text grew, by item ID. It stands beside `items`, which
+   * stay the same while an agent writes, so what is worked out from the rows (their order, their
+   * speakers, the list's layout) waits for a row to arrive or change, whatever the window holds
+   * (pli_06976a54). Items that arrive take it into the rows (`settled`), so it never outlives the
+   * item it grew.
+   */
+  readonly grown?: Readonly<Record<string, string>>;
+  /**
    * Whether a window that reached the live end is being attached to again, until its newest page is
    * read. The session went on meanwhile, and an attach repeats only the item still growing, so a new
    * item is not known to follow the last one here. It is not joined: it is kept as `arrivedLater`,
@@ -63,6 +71,20 @@ function replaceKnown(
     else next[position] = item;
   }
   return { items: next, fresh };
+}
+
+/**
+ * The window with its streamed text in the items it grew. Every step that changes the rows starts
+ * from it, and so does whoever keeps the window past the reply that grew.
+ */
+export function settled(window: ConversationWindow): ConversationWindow {
+  const { grown, ...rows } = window;
+  if (grown === undefined) return window;
+  const items = rows.items.map((item) => {
+    const text = grown[item.itemId];
+    return text === undefined || !("text" in item) ? item : { ...item, text };
+  });
+  return { ...rows, items };
 }
 
 type Page = { items: readonly ConversationItem[]; hasEarlier: boolean; hasLater: boolean };
@@ -102,9 +124,10 @@ export function applyPage(
     });
   const edge = side === "before" ? window.items[0] : window.items.at(-1);
   if (edge?.itemId !== anchor) return window;
-  const { items, fresh } = replaceKnown(window.items, page.items);
-  if (side === "after") return trim(afterPage(window, [...items, ...fresh], page));
-  return beforePage(window, [...fresh, ...items], page);
+  const rows = settled(window);
+  const { items, fresh } = replaceKnown(rows.items, page.items);
+  if (side === "after") return trim(afterPage(rows, [...items, ...fresh], page));
+  return beforePage(rows, [...fresh, ...items], page);
 }
 
 /**
@@ -168,9 +191,10 @@ export function applyAttachFailed(window: ConversationWindow): ConversationWindo
 export function applyLatest(window: ConversationWindow, page: Page): ConversationWindow {
   const last = window.items.at(-1);
   if (last === undefined) return applyPage(window, page, "latest");
-  const { items } = replaceKnown(window.items, page.items);
-  if (window.hasLater && window.attaching !== true) return { ...window, items };
-  const { attaching: _read, arrivedLater, ...rest } = window;
+  const rows = settled(window);
+  const { items } = replaceKnown(rows.items, page.items);
+  if (rows.hasLater && rows.attaching !== true) return { ...rows, items };
+  const { attaching: _read, arrivedLater, ...rest } = rows;
   const waiting =
     arrivedLater !== undefined && !page.items.some((item) => item.itemId === arrivedLater);
   const joined = page.items.findIndex((item) => item.itemId === last.itemId);
@@ -178,7 +202,7 @@ export function applyLatest(window: ConversationWindow, page: Page): Conversatio
     return {
       ...rest,
       items,
-      hasLater: window.hasLater || waiting || page.items.length > 0,
+      hasLater: rows.hasLater || waiting || page.items.length > 0,
       ...(arrivedLater === undefined ? {} : { arrivedLater }),
     };
   const after = page.items.slice(joined + 1).map(shownItem);
@@ -195,8 +219,9 @@ export function applyAppended(
   window: ConversationWindow,
   incoming: readonly ConversationItem[],
 ): ConversationWindow {
-  const { items, fresh } = replaceKnown(window.items, incoming);
-  return atLiveEnd(window, items, fresh);
+  const rows = settled(window);
+  const { items, fresh } = replaceKnown(rows.items, incoming);
+  return atLiveEnd(rows, items, fresh);
 }
 
 /**
@@ -239,18 +264,24 @@ function atLiveEnd(
   return { ...window, items: joined, hasLater: true, arrivedLater: newest.itemId };
 }
 
-/** Applies streamed text to the item it extends, if the window holds it. */
+/**
+ * Applies streamed text to the item it extends, if the window holds it. The items stay as they
+ * are; the text grows beside them (`grown`).
+ */
 export function applyDelta(
   window: ConversationWindow,
   itemId: string,
   text: string,
 ): ConversationWindow {
-  const position = window.items.findIndex((item) => item.itemId === itemId);
-  const item = window.items[position];
-  if (item === undefined || !("text" in item)) return window;
-  const items = [...window.items];
-  items[position] = { ...item, text: item.text + text };
-  return { ...window, items };
+  const before = window.grown?.[itemId] ?? textOf(window, itemId);
+  if (before === undefined) return window;
+  return { ...window, grown: { ...window.grown, [itemId]: before + text } };
+}
+
+/** The text of an item the window holds; a reply that grows stands at or near its end. */
+function textOf(window: ConversationWindow, itemId: string): string | undefined {
+  const item = window.items.findLast((held) => held.itemId === itemId);
+  return item !== undefined && "text" in item ? item.text : undefined;
 }
 
 /**

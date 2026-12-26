@@ -1,6 +1,7 @@
 // The other agents of the harness's conversation: whose pages it waits for, and what they bring.
-import type { ConversationItem } from "@lervo/session-host-contract";
+import type { AgentSummary, ConversationItem } from "@lervo/session-host-contract";
 
+import { useAgentStore } from "../../src/features/agents/model";
 import { useRoomStore } from "../../src/features/conversation/model/room-store";
 import { PAGE_ITEMS } from "../../src/features/conversation/model/window";
 
@@ -10,6 +11,19 @@ import { itemsOf, words } from "./conversation-items";
 const LEAD = "agt_lead";
 /** Another agent of the conversation, whose session the room shows with the lead's. */
 const MEMBER = { agentId: "agt_member", sessionId: "ses_member" };
+/** The project's agents, by whose names the conversation tells its speakers apart. */
+const AGENTS: AgentSummary[] = [
+  [LEAD, "Ada"],
+  [MEMBER.agentId, "Ben"],
+].map(([agentId = "", displayName = ""]) => ({
+  agentId,
+  displayName,
+  roleId: "core-engineer",
+  roleName: "Core Engineer",
+  status: "active",
+  origin: "team",
+  revision: 1,
+}));
 /** The session of the agent that joined `at`. */
 const memberSession = (at: number) => `${MEMBER.sessionId}_${at}`;
 
@@ -19,11 +33,17 @@ export function awaitJoined(agents: number): void {
   useRoomStore.setState({ leadAgentId: LEAD, members: {}, opening });
 }
 
+/** Lists the project's agents, so a row names its speaker where the speaker changes. */
+function nameAgents(): void {
+  useRoomStore.setState({ leadAgentId: LEAD });
+  useAgentStore.setState({ agents: AGENTS });
+}
+
 /**
  * Brings a reply another agent of the conversation wrote `at`, which may be before the rows already
  * there: `roomView` orders every session's items by when they were made.
  */
-export function join(at: number): void {
+function join(at: number): void {
   const reply: ConversationItem = {
     kind: "agent_message",
     itemId: `item_${at}`,
@@ -39,7 +59,7 @@ export function join(at: number): void {
  * Brings a page of each of `agents` other agents at once, their items between those already there.
  * The lead's items then name their speaker where it changes, as in a room.
  */
-export function joinPages(agents: number): void {
+function joinPages(agents: number): void {
   const members = Array.from({ length: agents }, (_, at) => {
     const sessionId = memberSession(at);
     const items = itemsOf(PAGE_ITEMS).map((item) => ({ ...item, itemId: `${at}_${item.itemId}` }));
@@ -52,3 +72,6 @@ export function joinPages(agents: number): void {
     opening: new Set(),
   });
 }
+
+/** What a driver does with the conversation's other agents. */
+export const joinedAgents = { join, joinPages, nameAgents };

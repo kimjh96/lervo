@@ -13,6 +13,8 @@ export interface NoCapabilityJsonStrategyFixtures {
   completed(result: Record<string, unknown>): string;
   /** A run that returned `result` after a tool or capability event. */
   usedTool(result: Record<string, unknown>): string;
+  /** The model IDs `completed` names, sorted; empty for a provider whose output names none. */
+  completedModelIds: string[];
   nativeFailureEvent: Record<string, unknown>;
   successEvent: Record<string, unknown>;
 }
@@ -53,6 +55,8 @@ export function describeNoCapabilityJsonStrategyContract(
       const output = strategy.parseRun(fixtures.completed({ decision: "typed", tags: ["typed"] }));
       expect(output.result).toEqual({ decision: "typed", tags: ["typed"] });
       expect(output.usage).not.toBeNull();
+      // A provider that names no model says so with an empty list, never with a guess.
+      expect(output.observedModelIds).toEqual(fixtures.completedModelIds);
       expect(output.usage!.totalTokens).toBe(
         output.usage!.inputTokens + output.usage!.outputTokens,
       );

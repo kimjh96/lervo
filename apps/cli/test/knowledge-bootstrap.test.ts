@@ -1,4 +1,5 @@
-import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { access, appendFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -83,6 +84,26 @@ describe("fresh-checkout knowledge bootstrap", () => {
     expect(
       await terminalKnowledgeBootstrapNotice({ root, hookRuntime: undefined, now: new Date() }),
     ).toContain("Ask the owner to review and apply `lervo migrate knowledge`");
+  }, 60_000);
+
+  it("leaves a generated page that a person edited, and names the command that keeps a copy", async () => {
+    const root = await freshCloneOfMigratedRepository();
+    execFileSync("git", ["init", "--quiet", root]);
+    expect(await runKnowledgeBootstrap({ root })).toMatchObject({ status: "built" });
+    const page = resolve(root, "docs/knowledge/index.md");
+    await appendFile(page, "\nA note that a person wrote.\n");
+    const edited = await readFile(page, "utf8");
+    // The record of what Lervo generated is gone, so the next prompt builds again.
+    await rm(resolve(root, ".lervo/state/knowledge"), { recursive: true, force: true });
+
+    const state = await runKnowledgeBootstrap({ root });
+
+    expect(await readFile(page, "utf8")).toBe(edited);
+    expect(state).toMatchObject({ status: "deferred", reason: "unrecorded_bytes_in_plan" });
+    expect(await repositoryKnowledgeBuilt(root)).toBe(false);
+    expect(
+      await terminalKnowledgeBootstrapNotice({ root, hookRuntime: undefined, now: new Date() }),
+    ).toContain("keeps a copy of what it replaces and names the undo");
   }, 60_000);
 
   it("starts one detached build and reports it until the build window ends", async () => {

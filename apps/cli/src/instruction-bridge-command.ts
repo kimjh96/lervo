@@ -8,11 +8,11 @@ import {
   serializableKnowledgeInstructionBridgePlan,
   type KnowledgeInstructionBridgePlan,
 } from "@lervo/repository-knowledge";
-import { lifecycleChangedPaths } from "@lervo/repository-knowledge-runtime";
+import { lifecyclePlannedWrites } from "@lervo/repository-knowledge-runtime";
 import { openProjectStorage } from "@lervo/project-storage";
 
 import { applyCrossCheckedEffect, crossCheckedEffectLines } from "./cross-checked-effect.js";
-import { applyGeneratedEffect } from "./generated-effect.js";
+import { applyGeneratedEffect, generatedEffectLine } from "./generated-effect.js";
 import { collectLocalKnowledgeSources } from "./knowledge-sources.js";
 import {
   instructionBridgeKnowledgeLintCodes,
@@ -22,11 +22,61 @@ import type { CrossCheckPlan } from "./plan-cross-check.js";
 import type { CliIo } from "./types.js";
 
 function formatBridgePlan(plan: KnowledgeInstructionBridgePlan): string {
+  if (plan.target.classification === "git_ignored")
+    return plan.status === "current"
+      ? `Git ignores ${plan.target.path}, so this repository keeps no Claude instruction bridge. Nothing was written.\n`
+      : `Git ignores ${plan.target.path}, so its Claude instruction bridge record cannot hold for another checkout. A plan to remove the record was created; ${plan.target.path} stays as it is.\nplan: ${plan.planId}\nrecord: ${plan.bridgeRecordPath}\nUse --apply ${plan.planId} to apply.\n`;
   if (plan.status === "current")
     return `The Claude instruction bridge matches the current profile.\nprofile: ${plan.profile.profileId}\ncanonical: ${plan.canonical.path} · ${plan.canonical.contentHash}\ntarget: ${plan.target.path} · ${plan.target.afterHash}\n`;
   if (plan.status === "ready")
     return `The Claude instruction bridge target is current; a derived record/navigation update plan was created.\nplan: ${plan.planId}\nprofile: ${plan.profile.profileId}\nUse --apply ${plan.planId} to apply.\n`;
   return `Claude instruction bridge plan created.\nplan: ${plan.planId}\nprofile: ${plan.profile.profileId}\ncanonical: ${plan.canonical.path} · ${plan.canonical.contentHash}\ntarget: ${plan.target.action} ${plan.target.path} · ${plan.target.beforeHash ?? "absent"} → ${plan.target.afterHash}\nInstructions, bridge records, concepts, and navigation have not been changed. Apply with --apply ${plan.planId}; an independent cross-check reviews it first.\n`;
+}
+
+/** Applies the plan as the effect its status calls for, with the notice either kind ends in. */
+async function applyBridgeEffect<T>(input: {
+  repositoryRoot: string;
+  provider?: "codex" | "claude";
+  crossCheckPlan: CrossCheckPlan;
+  plan: KnowledgeInstructionBridgePlan;
+  apply(): Promise<T>;
+}): Promise<{ receipt: T; lines: string[]; notice: object }> {
+  const { repositoryRoot, plan, apply } = input;
+  if (plan.status === "review_required") {
+    const { receipt, report } = await applyCrossCheckedEffect({
+      crossCheckPlan: input.crossCheckPlan,
+      repositoryRoot,
+      ...(input.provider === undefined ? {} : { provider: input.provider }),
+      plan,
+      writes: lifecyclePlannedWrites(plan),
+      notice: {
+        effect: "instruction_bridge",
+        planId: plan.planId,
+        reason: "reconciled the Claude instruction bridge with AGENTS.md",
+      },
+      apply,
+    });
+    return { receipt, lines: crossCheckedEffectLines(report), notice: report };
+  }
+  // ADR-0708: a generated-only bridge refresh stays in the working tree as well.
+  const generated = await applyGeneratedEffect({
+    repositoryRoot,
+    plan,
+    notice: {
+      effect: "instruction_bridge",
+      planId: plan.planId,
+      reason:
+        plan.target.classification === "git_ignored"
+          ? `removed the Claude instruction bridge record, because Git ignores ${plan.target.path}`
+          : "refreshed the Claude instruction bridge binding",
+    },
+    apply,
+  });
+  return {
+    receipt: generated.receipt,
+    lines: [generatedEffectLine(generated)],
+    notice: { effect: generated.effect, undo: generated.undo },
+  };
 }
 
 /**
@@ -127,6 +177,7 @@ export async function runInstructionBridge(input: {
               resultArtifactHash: null,
               createdCount: plan.operations.filter((item) => item.action === "create").length,
               updatedCount: plan.operations.filter((item) => item.action === "update").length,
+              deletedCount: plan.operations.filter((item) => item.action === "delete").length,
               unchangedCount: plan.operations.filter((item) => item.action === "unchanged").length,
               beforeRegistryDigest: plan.registryDigest,
               afterRegistryDigest: plan.afterRegistryDigest,
@@ -137,41 +188,11 @@ export async function runInstructionBridge(input: {
           });
         },
       });
-    const { receipt, report } =
-      plan.status === "review_required"
-        ? await applyCrossCheckedEffect({
-            crossCheckPlan: input.crossCheckPlan,
-            repositoryRoot,
-            ...(input.provider === undefined ? {} : { provider: input.provider }),
-            plan,
-            paths: lifecycleChangedPaths(plan),
-            notice: {
-              effect: "instruction_bridge",
-              planId: plan.planId,
-              reason: "reconciled the Claude instruction bridge with AGENTS.md",
-            },
-            apply,
-          })
-        : {
-            // ADR-0708: a generated-only bridge refresh stays in the working tree as well.
-            receipt: (
-              await applyGeneratedEffect({
-                repositoryRoot,
-                paths: lifecycleChangedPaths(plan),
-                notice: {
-                  effect: "instruction_bridge",
-                  planId: plan.planId,
-                  reason: "refreshed the Claude instruction bridge binding",
-                },
-                apply,
-              })
-            ).receipt,
-            report: null,
-          };
+    const { receipt, lines, notice } = await applyBridgeEffect({ ...input, plan, apply });
     io.stdout(
       input.json
-        ? `${JSON.stringify(report === null ? receipt : { ...receipt, notice: report }, null, 2)}\n`
-        : `Applied the Claude instruction bridge and updated knowledge navigation.\nplan: ${receipt.planId}\nprofile: ${receipt.profileId}\ncanonical digest: ${receipt.canonicalPathDigest}\ntarget digest: ${receipt.targetPathDigest}\n${report === null ? "" : `${crossCheckedEffectLines(report).join("\n")}\n`}`,
+        ? `${JSON.stringify({ ...receipt, notice }, null, 2)}\n`
+        : `${plan.target.classification === "git_ignored" ? "Removed the Claude instruction bridge record" : "Applied the Claude instruction bridge"} and updated knowledge navigation.\nplan: ${receipt.planId}\nprofile: ${receipt.profileId}\ncanonical digest: ${receipt.canonicalPathDigest}\ntarget digest: ${receipt.targetPathDigest}\n${lines.join("\n")}\n`,
     );
   } finally {
     await storage.close();

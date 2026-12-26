@@ -68,14 +68,7 @@ export function classifyResidentCycle(result: WorkerResult, now: number): Reside
   // ADR-0595: a held repository did nothing, so it backs off like an idle one instead of
   // spinning at the base cadence; the hold is in the fingerprint, so a release wakes it.
   if (result.status === "busy")
-    return result.reason === "repository_owner_hold"
-      ? "held"
-      : // ADR-0610: off the base branch it waits, so it backs off; a checkout switch wakes it.
-        // ADR-0704: so does a base branch that holds the owner's commits, until they are pushed.
-        result.reason === "repository_not_on_base" ||
-          result.reason === "repository_base_has_other_commits"
-        ? "waiting"
-        : "processed";
+    return result.reason === "repository_owner_hold" ? "held" : "processed";
   if (result.outcomes.length > 0) return "processed";
   if (
     result.freshness?.status === "completed" &&

@@ -5,6 +5,7 @@ import type {
 } from "@lervo/adapter-contract";
 import type { ResourceAccountingDescriptor } from "@lervo/schemas";
 
+import type { OutgrownCommand } from "./outgrown-commands.js";
 import type { OwnerWords } from "./owner-words.js";
 import type { NoticeShown, WorkLink, WorkNotice } from "./work-link.js";
 import type { NoticeKeeping } from "./work-notices-kept.js";
@@ -35,11 +36,15 @@ export interface CoreLinkHandlers {
   listWorkspaces(): Promise<{ workspaces: WorkspaceSummary[] }>;
   listRepositories(): Promise<{ repositories: RepositorySummary[] }>;
   listProviders(): Promise<{ providers: HostedProviderSummary[]; defaultProvider: string }>;
-  /** `carried`: the session host carries the conversation to a session that continues another. */
+  /**
+   * `carried`: the session host carries the conversation to a session that continues another.
+   * `claimedSessionDigests`: the sessions other session hosts claim, which count as running.
+   */
   openWorkspace(
     workspaceId: string,
     mode: "native" | "cli" | undefined,
     carried: boolean,
+    claimedSessionDigests: readonly string[] | undefined,
   ): Promise<WorkspaceOpenResult>;
   createDecoder(provider: string): HostedStreamDecoder;
   /** A page of the transcript of the workspace's session, or of `read.sessionId`, one it ran before. */
@@ -101,6 +106,11 @@ export interface CoreLinkHandlers {
   watchListChanges?(report: (change: ListChange) => void): ListChangeWatch;
   /** Records a hosted session's process exit unless its own hook recorded the end. */
   recordSessionExit(sessionId: string, exitCode: number | null): Promise<{ status: string }>;
+  /** Keeps, for its agent, a command the session host ended because of its memory (ADR-0956). */
+  recordOutgrownCommand(
+    sessionId: string,
+    command: Omit<OutgrownCommand, "reportedAt">,
+  ): Promise<{ status: string }>;
   /**
    * What the core adds to a decoded or transcript item before the session host receives it, such
    * as the Lervo command a shell call ran.

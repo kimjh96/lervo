@@ -5,6 +5,7 @@ import {
   runInstructionCaptureCycle,
   type InstructionCaptureCycleResult,
 } from "./instruction-capture-stage.js";
+import type { GovernedCallDeferral } from "./instruction-capture-assessment.js";
 import type { AgentMemoryCycleResult, runAgentMemoryCycle } from "./agent-memory-cycle.js";
 import { runAgentMemoryStep } from "./agent-memory-step-failures.js";
 import {
@@ -20,13 +21,12 @@ import { judgmentCostSection } from "./judgment-cost-section.js";
 import { readRuleDeliveries } from "./rule-delivery-reads.js";
 import { ruleDeliverySection } from "./rule-delivery-section.js";
 import { readActionCheckRecords } from "./owner-rule-action-check-reads.js";
-import { ghOwnerRuleCiForge, recordOwnerRuleCiResults } from "./owner-rule-ci-results.js";
+import { recordOwnerRuleCiResults } from "./owner-rule-ci-results.js";
+import { readOwnerRuleDayReport, readReportedRules } from "./owner-rule-day-report.js";
 import {
-  readOwnerRuleDayReport,
-  readReportedRules,
   runOwnerRuleDayReportCycle,
   type OwnerRuleDayReportCycleResult,
-} from "./owner-rule-day-report.js";
+} from "./owner-rule-day-report-cycle.js";
 import {
   runOwnerRuleDenialEffectCycle,
   type OwnerRuleDenialEffectCycleResult,
@@ -35,6 +35,8 @@ import {
   runOwnerRuleRepeatCycle,
   type OwnerRuleRepeatCycleResult,
 } from "./owner-rule-repeat-cycle.js";
+import { ruleSendBackSection } from "./owner-rule-send-back-section.js";
+import { readSendBackRecords } from "./owner-rule-send-back-store.js";
 import {
   drainOwnerRuleTurnRejudges,
   type OwnerRuleTurnRejudgeDrainResult,
@@ -64,7 +66,14 @@ export interface OwnerTurnCaptureWorkResult {
   ruleRepeats: OwnerRuleRepeatCycleResult | { status: "unavailable" | "not_rule_writer" };
   /** ADR-0761: what settled agent turns did that a denial in force should have refused. */
   denialEffects: OwnerRuleDenialEffectCycleResult | { status: "unavailable" };
+  /**
+   * The provider calls this cycle's steps asked for and had put off, counted by stage and reason;
+   * empty when none was. A stage that made no call and is absent here asked for none.
+   */
+  deferredCalls: DeferredCalls;
 }
+
+type DeferredCalls = Record<string, Partial<Record<GovernedCallDeferral, number>>>;
 
 /**
  * Runs one step in its own process cost scope under `owner_turns`, so a host log names the step
@@ -98,6 +107,7 @@ export async function runOwnerTurnCaptureWork(input: {
    */
   applyOwnerStatedInstructions?: (() => Promise<unknown>) | undefined;
 }): Promise<OwnerTurnCaptureWorkResult> {
+  const deferredCalls: DeferredCalls = {};
   const context = {
     storage: input.storage,
     provider: input.provider,
@@ -108,6 +118,10 @@ export async function runOwnerTurnCaptureWork(input: {
     signal: input.signal,
     liveWorkPending: input.liveWorkPending,
     ...(input.providerQuantum === undefined ? {} : { providerQuantum: input.providerQuantum }),
+    noteDeferredCall(stage: string, reason: GovernedCallDeferral) {
+      const reasons = (deferredCalls[stage] ??= {});
+      reasons[reason] = (reasons[reason] ?? 0) + 1;
+    },
     now: () => new Date(),
   };
   const instructionCapture = await step("instruction_capture", () =>
@@ -132,21 +146,22 @@ export async function runOwnerTurnCaptureWork(input: {
   const turnJudgment = await step("turn_judgment", () => drainOwnerRuleTurnRejudges(context)).catch(
     (): OwnerTurnCaptureWorkResult["turnJudgment"] => ({ status: "unavailable" }),
   );
-  // ADR-0743: no provider call, so it runs whether or not a turn runs. The day's CI jobs are read
-  // through `gh` once, when the day's report is written.
+  // ADR-0743: no provider call, so it runs whether or not a turn runs. The day's CI jobs come from
+  // the runs the resident read outside the cycle (ADR-0962); until then the report waits.
   const ruleReport = await step("rule_report", () => {
     const root = input.storage.paths.repositoryRoot;
+    const now = context.now();
     return runOwnerRuleDayReportCycle({
       root,
-      now: context.now(),
+      now,
       rules: () => readReportedRules(root),
       ci: (day, rules) =>
         recordOwnerRuleCiResults({
           root,
           day,
+          now,
           rules,
           ciChecks: () => readKnowledgeRuleCiChecks(root),
-          forge: ghOwnerRuleCiForge(root),
         }),
       actionChecks: (window) => readActionCheckRecords(root, window),
       judgmentCost: (day, entries) =>
@@ -163,6 +178,8 @@ export async function runOwnerTurnCaptureWork(input: {
           earlierReport: (earlier) => readOwnerRuleDayReport(root, earlier),
           scan: (window) => readRuleDeliveries(root, window),
         }),
+      sendBacks: (day, entries) =>
+        ruleSendBackSection({ day, entries, read: (since) => readSendBackRecords(root, since) }),
     });
   }).catch((): OwnerTurnCaptureWorkResult["ruleReport"] => ({ status: "unavailable" }));
   // ADR-0744: no provider call; it writes rule profiles, so only the host that applies the rules.
@@ -194,14 +211,14 @@ export async function runOwnerTurnCaptureWork(input: {
     ruleReport,
     ruleRepeats,
     denialEffects,
+    deferredCalls,
   };
 }
 
 /**
  * One agent memory cycle. ADR-0542: transcript reading is the resident's, so the hook bundle never
  * loads the cycle's module. A cycle that throws, from its import or from a part outside its own
- * steps (opening the store, reading or settling a queued turn, or checking entries against the
- * owner rules), is kept as the `cycle` step until a cycle runs through (owner rule rule_71ba2fb3).
+ * steps (opening the store, reading or settling a queued turn), is kept as the `cycle` step until a cycle runs through (owner rule rule_71ba2fb3).
  * Only a storage with no repository root, which has nowhere to keep it, throws to the caller.
  */
 async function runAgentMemoryUpkeep(

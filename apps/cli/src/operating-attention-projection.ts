@@ -38,6 +38,7 @@ import {
 import { heldEffectAttentionItems, type HeldEffect } from "./held-effect-debt.js";
 import { knowledgeProposalAttentionItems } from "./knowledge-proposal-attention.js";
 import { gitIndexLockAttentionItems } from "./git-index-lock-attention.js";
+import { keptSaveAttentionItems, type KeptSaves } from "./kept-save-attention.js";
 import { agentMemoryStepAttentionItems } from "./agent-memory-step-attention.js";
 import { knowledgeObserverAttentionItems } from "./knowledge-observer-attention.js";
 import { turnSettlementAttentionItems } from "./turn-settlement-attention.js";
@@ -58,6 +59,10 @@ import {
   type ForeignWorktree,
 } from "./workspace-worktree-attention.js";
 import { checkSlotAttentionItems } from "./check-slot-attention.js";
+import {
+  type KnowledgeCycleSlot,
+  knowledgeCycleSlotAttentionItems,
+} from "./knowledge-cycle-slot.js";
 import { cliResidentAttentionItems } from "./cli-resident-attention.js";
 import { conversationCleanupAttentionItems } from "./conversation-cleanup-attention.js";
 import type { ReportReading } from "./conversation-cleanup-report.js";
@@ -131,6 +136,17 @@ function lifecycleAttentionItems(lifecycle: {
   }));
 }
 
+/** ADR-0923: items recorded for an earlier revision say so, with when they were recorded. */
+function earlierLifecycleLimitation(
+  lifecycle: OperatingAttentionReportInput["knowledgeLifecycle"],
+): string[] {
+  if (lifecycle.coverage !== "earlier") return [];
+  const at = lifecycle.recordedAt?.toISOString() ?? "an unknown time";
+  return [
+    `The knowledge lifecycle items were recorded at ${at} for an earlier repository state. Lervo records them again in the background; \`lervo knowledge lint\` checks the present files now.`,
+  ];
+}
+
 /** The sources one operating attention report projects; each optional source adds its items. */
 export interface OperatingAttentionReportInput extends WorkAttention {
   projectId: string;
@@ -144,6 +160,8 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   knowledgeLifecycle: {
     coverage: OperatingAttentionReportV1["coverage"]["knowledgeLifecycle"];
     issues: TerminalLifecycleInspection["issues"];
+    /** When an `earlier` lifecycle was recorded (ADR-0923). */
+    recordedAt?: Date;
   };
   /** The open divergence the local replica receipt projects, when replication is configured. */
   repositoryReplicaDivergence?: RepositoryReplicaOpenDivergence | null;
@@ -159,6 +177,8 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   knowledgeProposals?: Parameters<typeof knowledgeProposalAttentionItems>[0];
   /** A Git index lock no Git command holds; every Lervo commit fails until the owner removes it. */
   staleGitIndexLock?: StaleGitIndexLock | null;
+  /** Older saves Lervo kept beside a newer one; null when unreadable. */
+  keptSaves?: KeptSaves | null;
   /** Hosted workspaces whose worktree path holds what the repository does not list. */
   foreignWorktrees?: readonly ForeignWorktree[] | null;
   /** ADR-0687: Git hook paths where Lervo installed nothing, leaving the user's arrangement. */
@@ -204,6 +224,8 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   cliResidents?: CliResidentObservation | null;
   /** ADR-0717: the host check slots; null when this host never used them or they do not read. */
   checkSlots?: CheckSlotSnapshot | null;
+  /** ADR-0960: who holds the host's knowledge cycle slot, and who waits for it. */
+  knowledgeCycleSlot?: KnowledgeCycleSlot | null;
   workstreamCoverage?: OperatingAttentionReportV1["coverage"]["workstream"];
   health?: OperatingAttentionReportV1["health"];
   observedAt: Date;
@@ -244,6 +266,7 @@ export function createOperatingAttentionReport(
         ...heldEffectAttentionItems(input.heldEffects ?? []),
         ...knowledgeProposalAttentionItems(input.knowledgeProposals),
         ...gitIndexLockAttentionItems(input.staleGitIndexLock),
+        ...keptSaveAttentionItems(input.keptSaves),
         ...foreignWorktreeAttentionItems(input.foreignWorktrees),
         ...skippedGitHookAttentionItems(input.skippedGitHooks),
         ...structuralConceptAttentionItems(input.structuralConceptsNearBound),
@@ -267,6 +290,7 @@ export function createOperatingAttentionReport(
         ...(input.unshownStops ?? []),
         ...cliResidentAttentionItems(input.cliResidents),
         ...checkSlotAttentionItems(input.checkSlots, input.observedAt),
+        ...knowledgeCycleSlotAttentionItems(input.knowledgeCycleSlot),
         ...workAttentionItems(input),
       ].map((item) => [item.itemId, attributeOperatingAttention(item, input.observedAt)]),
     ).values(),
@@ -306,6 +330,7 @@ export function createOperatingAttentionReport(
       items.length === 0 &&
       input.canonicalization.coverage === "complete" &&
       input.knowledgeLifecycle.coverage !== "unavailable" &&
+      input.knowledgeLifecycle.coverage !== "earlier" &&
       (input.health === undefined ||
         Object.values(input.health.measures).every(
           (measure) => measure.status === "within_target" && measure.coverage === "complete",
@@ -337,6 +362,7 @@ export function createOperatingAttentionReport(
       "This report is a read-only projection and grants no review, approval, write, provider, or external-effect authority.",
       "A prepared attention item does not prove that a provider or user received, understood, acknowledged, or acted on it.",
       "Unavailable source coverage is unknown, not current or empty.",
+      ...earlierLifecycleLimitation(input.knowledgeLifecycle),
     ],
     ...(input.health === undefined ? {} : { health: input.health }),
   };

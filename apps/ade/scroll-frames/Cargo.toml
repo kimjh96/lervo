@@ -1,6 +1,5 @@
 [package]
 name = "lervo-scroll-frames"
-version.workspace = true
 description = "Reads what a scroll showed, frame by frame, inside the app that shows it."
 edition.workspace = true
 rust-version.workspace = true

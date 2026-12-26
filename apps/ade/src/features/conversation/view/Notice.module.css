@@ -30,20 +30,6 @@
   --notice-tint: var(--opacity-tint-notice-active);
 }
 
-/* Held down, the deeper tint takes a step of the primary text color (ADE design system, "States");
-   the flush button inside draws nothing itself. */
-.notice:has(> button:active) {
-  background: color-mix(
-    in srgb,
-    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
-    color-mix(
-      in srgb,
-      var(--notice-color) calc(var(--opacity-tint-notice-active) * 100%),
-      transparent
-    )
-  );
-}
-
 .line {
   display: flex;
   align-items: flex-start;

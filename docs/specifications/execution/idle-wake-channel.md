@@ -1,7 +1,7 @@
 # Idle wakeups and the event-store wake channel
 
 Status: `active`
-As of: 2026-12-03
+As of: 2026-12-25
 
 Since [ADR-0694](../../decisions/coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md) no Hub change wait exists: a resident clears any `hub_knowledge_changes_unavailable`, `hub_runtime_changes_unavailable` or `hub_upgrade_required` record an earlier release left, and every wake below is local.
 
@@ -60,6 +60,7 @@ Nothing runs on a cadence. A timer is armed only for a known moment (a due time,
 - **An idle replica peer stream.** Prevented: a quiet stream writes nothing and arms no timer. SSH keepalives end a dead link, and that EOF is the only failure; a stopped peer process that keeps the link open does no harm while nothing is pending, and the next transfer's command deadline reports it once work arrives. → `repository-replica-ssh-subscription.test.ts`, `repository-replica-watch.test.ts`.
 - **A held Node resident waiting for activation.** Recovered when the writer coordinate changes. → `knowledge-worker-admission.test.ts`.
 - **A CLI host checkout held on an outdated writer.** Recovered on the signal that clears its blocker: the writer coordinate, the runtime pointer and the fleet registry are watched; only a blocker a remote reader must clear (a Node or Hub on an earlier release) is retried, from 30 minutes doubling to 8 hours. → `knowledge-host-activation-retry.test.ts`, `knowledge-host-residents.test.ts`.
+- **A resident whose every wait is a signal** (all checkouts held, or none registered). Prevented from ending: signal listeners, file watches, presence connections and retry timers do not hold a Node process, so the command's wait for SIGINT or SIGTERM holds it with a referenced message port, which never wakes it. Without the hold the process ends with exit code 13. → `knowledge-host-resident-process.test.ts` (the resident as its own process).
 
 ## Liveness on demand (step 3)
 

@@ -9,6 +9,7 @@ import { writeCommandError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
 import { callerOfWork } from "./work-caller.js";
 import {
+  askedWordsOf,
   checkWorkArguments,
   nextStepsOf,
   parseWorkArguments,
@@ -36,7 +37,9 @@ import { checkLessonOfMove } from "./work-lesson-first.js";
 import { nextAnswer } from "./work-next-steps.js";
 import { ownWork } from "./work-own-records.js";
 import { delegateToList } from "./work-owner-delegate.js";
+import { problemsOf } from "./work-problem-reason.js";
 import { keepBesideMove } from "./work-beside-move.js";
+import { keepQuestionWords, questionsOf } from "./work-question-words.js";
 import { reasonOfReturn } from "./work-return-reason.js";
 import {
   judgeWorkRoleChecks,
@@ -48,6 +51,7 @@ import { pendingRulePoints } from "./work-rule-point-results.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import { answerWait, isWaitRefused, type StartRunner } from "./work-wait.js";
 import { runWaitEndProcess } from "./work-wait-end.js";
+import { workWordsDirectory } from "./work-words-store.js";
 
 /** `lervo work` (ADR-0700): what the calling agent does to work records. Text says the rest. */
 export async function runWorkCommand(
@@ -80,6 +84,7 @@ export async function runWorkCommand(
         item: action === "next" ? undefined : item,
         next: nextStepsOf(action!, positionals, values),
         now: new Date(),
+        environment,
         executedBy: await caller.executedBy(),
         misses: new Map(),
         rulePoints: pendingRulePoints(),
@@ -127,15 +132,20 @@ export async function runWorkCommand(
         answering === null ? null : reasonOfReturn(before!, answering, caller.agent, values);
       // Its words are kept before the move is written, so no reader sees the answer without them.
       const at = context.now.toISOString();
-      let unanswered = "";
-      const keepAnswer: BeforeMove | undefined =
-        answer === null
+      // pli_eb6c143a: so are a question's.
+      const asked = action === "ask" ? askedWordsOf(values) : null;
+      let unkept = "";
+      const keepWords: BeforeMove | undefined =
+        answer === null && asked === null
           ? undefined
           : async (planned) => {
               const input = { move: planned, by: caller.agent, at };
-              unanswered = await keepAnswerWords(answer, input, environment);
+              unkept =
+                asked === null
+                  ? await keepAnswerWords(answer, input, environment)
+                  : await keepQuestionWords(asked, input, readWorkLedger(storage), environment);
             };
-      const move = await change(context, action as MoveAction, keepAnswer);
+      const move = await change(context, action as MoveAction, keepWords);
       if (!move.ok) throw refusalFailure(move, context.misses);
       if (action === "next") {
         io.stdout(nextAnswer(json, context.next ?? [], readWorkLedger(storage), warnings));
@@ -157,7 +167,7 @@ export async function runWorkCommand(
         environment,
       );
       const roleChecks = await judgedRoleChecks(action!, move, ledger, record, roots.evidenceRoot);
-      const notes = [...beside, unanswered].filter((line) => line !== "");
+      const notes = [...beside, unkept].filter((line) => line !== "");
       if (json) warnings.push(...notes);
       // A note that fails is made up by the next change; the change itself is written.
       await noteFinishedConversations(storage.manifest.projectId, ledger, environment).catch(
@@ -192,9 +202,12 @@ export async function runWorkCommand(
   }
 }
 
-/** The caller's own work, with the answers it was given; `warnings` is null for a text caller. */
+/**
+ * The caller's own work, with the answers it was given, what it is asked, and the problems standing on
+ * it; `warnings` is null for a text caller.
+ */
 async function answerList(
-  { storage, repositoryRoot, caller }: Context,
+  { storage, repositoryRoot, caller, environment }: Context,
   warn: (line: string) => void,
   warnings: readonly string[] | null,
 ): Promise<string> {
@@ -202,10 +215,14 @@ async function answerList(
   const delegate = await delegateToList(repositoryRoot, caller.agent.agentId, warn);
   const own = ownWork(ledger, caller.agent, delegate);
   // pli_d1c21572: an answer to the agent's question is read with the record it answered.
-  const answers = await answersOf(ledger, own.move);
+  // All are read where this command keeps them: its environment's host, not the process's.
+  const words = workWordsDirectory(environment);
+  const answers = await answersOf(ledger, own.move, words);
+  const questions = await questionsOf(ledger, [...own.move, ...own.ownerHeld], words);
+  const problems = await problemsOf(ledger, own.move, caller.agent, words);
   return warnings === null
-    ? ownWorkText(own, caller.agent, answers)
-    : answerJson({ ...own, answers }, warnings);
+    ? ownWorkText(own, caller.agent, answers, questions, problems)
+    : answerJson({ ...own, answers, questions, problems }, warnings);
 }
 
 /** ADR-0851: runs the installed CLI for the work, and exits as the run did. */

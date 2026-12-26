@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -94,6 +94,35 @@ function context(storage: ProjectStorage) {
   };
 }
 
+/** A pass whose waits between calls end at once. */
+const check = (storage: ProjectStorage) =>
+  checkAgentMemoryAgainstCanon(context(storage), storage, async () => undefined);
+
+const one = (verdict: string, ruleIds: string[]) => ({ schemaVersion: 1, verdict, ruleIds });
+
+interface Sent {
+  untrustedEntry: { kind: string; subject: string };
+  rules: { ruleId: string; text: string }[];
+}
+/** What call `index` asked. */
+async function sent(index: number): Promise<Sent> {
+  const input = governed.mock.calls[index]?.[0];
+  if (input === undefined) throw new Error(`no call ${index}`);
+  return (await input.request()) as unknown as Sent;
+}
+
+const subject = async (index: number) => (await sent(index)).untrustedEntry.subject;
+
+/** Answers every call by its entry's subject, with the rules it breaks. */
+function judge(ruleIdsOf: (subject: string) => string[]) {
+  governed.mockImplementation(async (input) => {
+    const { untrustedEntry } = (await input.request()) as unknown as Sent;
+    const ruleIds = ruleIdsOf(untrustedEntry.subject);
+    const value = one(ruleIds.length === 0 ? "consistent" : "contradicts", ruleIds);
+    return { status: "assessed", provider: "claude", value, usage: null };
+  });
+}
+
 function answer(value: unknown) {
   governed.mockResolvedValue(
     value === "deferred"
@@ -109,15 +138,15 @@ describe("agent memory against canon (ADR-0693)", () => {
       entry: decision,
       checkEvidence: async () => ({ verdict: "verified" }),
     });
-    answer({ schemaVersion: 1, verdict: "contradicts", ruleIds: [ruleId] });
-    expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
+    answer(one("contradicts", [ruleId]));
+    expect(await check(storage)).toMatchObject({
       checked: 1,
       held: 1,
     });
     const [held] = (await readAgentMemory(storage, agentId)).entries;
     expect(held?.entry.heldAgainstCanon).toMatchObject({ ruleIds: [ruleId] });
     // The held version itself is not checked again against the same rule set.
-    expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
+    expect(await check(storage)).toMatchObject({
       checked: 0,
     });
     expect(governed).toHaveBeenCalledTimes(1);
@@ -150,12 +179,12 @@ describe("agent memory against canon (ADR-0693)", () => {
       checkEvidence: async () => ({ verdict: "verified" }),
     });
     answer("deferred");
-    expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
+    expect(await check(storage)).toMatchObject({
       checked: 0,
-      deferred: true,
+      ended: "deferred",
     });
-    answer({ schemaVersion: 1, verdict: "consistent", ruleIds: [] });
-    expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
+    answer(one("consistent", []));
+    expect(await check(storage)).toMatchObject({
       checked: 1,
       held: 0,
     });
@@ -193,32 +222,29 @@ async function unsettled(storage: ProjectStorage) {
 describe("agent memory against canon, when a check cannot settle (ADR-0693)", () => {
   it("records a failed check, backs it off, and lets the next entry be checked", async () => {
     const storage = await project();
-    for (const subject of ["merge/a", "merge/b", "merge/c"])
-      await recordAgentMemory(storage, {
-        entry: { ...decision, subject },
-        checkEvidence: verified,
-      });
+    const record = (subject: string) =>
+      recordAgentMemory(storage, { entry: { ...decision, subject }, checkEvidence: verified });
+    await record("merge/a");
+    await record("merge/b");
     expect([...(await unsettled(storage)).values()]).toEqual([
-      "not_checked_yet",
       "not_checked_yet",
       "not_checked_yet",
     ]);
     governed.mockResolvedValue({ status: "failed" } as never);
-    expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
+    expect(await check(storage)).toMatchObject({
       checked: 0,
       failed: 2,
     });
-    expect([...(await unsettled(storage)).values()].sort()).toEqual([
-      "check_failed",
-      "check_failed",
-      "not_checked_yet",
-    ]);
-    // The two that failed wait their retry; the third is checked now instead of starving.
-    answer({ schemaVersion: 1, verdict: "consistent", ruleIds: [] });
-    expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
+    expect(governed).toHaveBeenCalledTimes(2);
+    expect([...(await unsettled(storage)).values()]).toEqual(["check_failed", "check_failed"]);
+    // The two that failed wait their retry; a third is checked now instead of starving.
+    await record("merge/c");
+    judge(() => []);
+    expect(await check(storage)).toMatchObject({
       checked: 1,
       failed: 0,
     });
+    expect(await subject(2)).toBe("merge/c");
     expect(governed).toHaveBeenCalledTimes(3);
   });
 
@@ -231,11 +257,11 @@ describe("agent memory against canon, when a check cannot settle (ADR-0693)", ()
       return {
         status: "assessed",
         provider: "claude",
-        value: { schemaVersion: 1, verdict: "contradicts", ruleIds: [ruleId] },
+        value: one("contradicts", [ruleId]),
         usage: null,
       } as never;
     });
-    expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
+    expect(await check(storage)).toMatchObject({
       // Superseded, so not counted as checked: the newer version is checked on its own.
       checked: 0,
       held: 0,
@@ -248,8 +274,8 @@ describe("agent memory against canon, when a check cannot settle (ADR-0693)", ()
   it("keeps a hold when the agent records the same text again", async () => {
     const storage = await project();
     await recordAgentMemory(storage, { entry: decision, checkEvidence: verified });
-    answer({ schemaVersion: 1, verdict: "contradicts", ruleIds: [ruleId] });
-    await checkAgentMemoryAgainstCanon(context(storage), storage);
+    answer(one("contradicts", [ruleId]));
+    await check(storage);
     expect(
       await recordAgentMemory(storage, {
         entry: { ...decision, recordedAt: "2026-12-01T13:00:00.000Z" },
@@ -271,12 +297,15 @@ describe("agent memory against canon, when a check cannot settle (ADR-0693)", ()
       `# A long rule\n\n${"Keep every line short. ".repeat(1_200)}\n`,
     );
     await recordAgentMemory(storage, { entry: decision, checkEvidence: verified });
-    answer({ schemaVersion: 1, verdict: "consistent", ruleIds: [] });
-    expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
+    answer(one("consistent", []));
+    expect(await check(storage)).toMatchObject({
       checked: 0,
-      failed: 1,
+      failed: 0,
     });
     expect([...(await unsettled(storage)).values()]).toEqual(["rules_over_cap"]);
+    // The rules that fit were answered, so they are not asked again every cycle.
+    await check(storage);
+    expect(governed).toHaveBeenCalledTimes(1);
   });
 
   it("checks a rule set past the cap in parts, and settles only when every part agrees (ADR-0852)", async () => {
@@ -293,16 +322,16 @@ describe("agent memory against canon, when a check cannot settle (ADR-0693)", ()
       .mockResolvedValueOnce({
         status: "assessed",
         provider: "claude",
-        value: { schemaVersion: 1, verdict: "consistent", ruleIds: [] },
+        value: one("consistent", []),
         usage: null,
       })
       .mockResolvedValueOnce({
         status: "assessed",
         provider: "claude",
-        value: { schemaVersion: 1, verdict: "contradicts", ruleIds: [second] },
+        value: one("contradicts", [second]),
         usage: null,
       });
-    expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
+    expect(await check(storage)).toMatchObject({
       checked: 1,
       held: 1,
       failed: 0,
@@ -332,8 +361,8 @@ describe("agent memory against canon, when a check cannot settle (ADR-0693)", ()
         `# Rule ${id}\n\n${"Keep every line short. ".repeat(600)}\n`,
       );
     await recordAgentMemory(storage, { entry: decision, checkEvidence: verified });
-    answer({ schemaVersion: 1, verdict: "consistent", ruleIds: [] });
-    expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
+    answer(one("consistent", []));
+    expect(await check(storage)).toMatchObject({
       checked: 1,
       held: 0,
       failed: 0,
@@ -356,29 +385,23 @@ describe("agent memory against canon, when a check cannot settle (ADR-0693)", ()
   const consistent = {
     status: "assessed" as const,
     provider: "claude" as const,
-    value: { schemaVersion: 1, verdict: "consistent", ruleIds: [] },
+    value: one("consistent", []),
     usage: null,
   };
   const deferred = { status: "deferred" as const, reason: "knowledge_provider_paused" as const };
 
-  async function sentRules(index: number): Promise<string[]> {
-    const input = governed.mock.calls[index]?.[0];
-    if (input === undefined) throw new Error(`no call ${index}`);
-    return ((await input.request()) as unknown as { rules: { ruleId: string }[] }).rules.map(
-      (rule) => rule.ruleId,
-    );
-  }
+  const sentRules = async (index: number) => (await sent(index)).rules.map((rule) => rule.ruleId);
 
   it("resumes a check deferred on a later part there, without asking the answered parts again (ADR-0852)", async () => {
     const storage = await project();
     const second = await twoParts(storage);
     governed.mockResolvedValueOnce(consistent).mockResolvedValueOnce(deferred);
-    expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
+    expect(await check(storage)).toMatchObject({
       checked: 0,
-      deferred: true,
+      ended: "deferred",
     });
     governed.mockResolvedValue(consistent);
-    expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
+    expect(await check(storage)).toMatchObject({
       checked: 1,
       failed: 0,
     });
@@ -388,34 +411,6 @@ describe("agent memory against canon, when a check cannot settle (ADR-0693)", ()
     expect(governed.mock.calls[2]?.[0].call.captureId).toBe(
       governed.mock.calls[1]?.[0].call.captureId,
     );
-    const state = resolve(
-      storage.paths.repositoryRoot,
-      ".lervo/state/knowledge/agent-memory/canon-checks.json",
-    );
-    const kept = JSON.parse(await readFile(state, "utf8")) as { answered: object };
-    expect(kept.answered).toEqual({});
-  });
-
-  it("starts a deferred check over when the rules are split differently (ADR-0852)", async () => {
-    const storage = await project();
-    await twoParts(storage);
-    governed.mockResolvedValueOnce(consistent).mockResolvedValueOnce(deferred);
-    await checkAgentMemoryAgainstCanon(context(storage), storage);
-    const state = resolve(
-      storage.paths.repositoryRoot,
-      ".lervo/state/knowledge/agent-memory/canon-checks.json",
-    );
-    const kept = JSON.parse(await readFile(state, "utf8")) as {
-      answered: Record<string, { partsDigest: string; parts: number }>;
-    };
-    const entries = Object.values(kept.answered);
-    expect(entries).toEqual([{ partsDigest: expect.any(String), parts: 1 }]);
-    for (const entry of entries) entry.partsDigest = "another split";
-    await writeFile(state, JSON.stringify(kept));
-    governed.mockResolvedValue(consistent);
-    await checkAgentMemoryAgainstCanon(context(storage), storage);
-    expect(governed).toHaveBeenCalledTimes(4);
-    expect(await sentRules(2)).toEqual([ruleId]);
   });
 
   it("refuses a part's answer that names a rule from another part (ADR-0852)", async () => {
@@ -423,9 +418,9 @@ describe("agent memory against canon, when a check cannot settle (ADR-0693)", ()
     await twoParts(storage);
     governed.mockResolvedValueOnce(consistent).mockResolvedValueOnce({
       ...consistent,
-      value: { schemaVersion: 1, verdict: "contradicts", ruleIds: [ruleId] },
+      value: one("contradicts", [ruleId]),
     });
-    expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
+    expect(await check(storage)).toMatchObject({
       checked: 0,
       held: 0,
       failed: 1,
@@ -445,8 +440,8 @@ describe("agent memory against canon, when a check cannot settle (ADR-0693)", ()
     await writeFile(state, "{ not json");
     // A record that exists but does not read is never taken for an empty one.
     expect([...(await unsettled(storage)).values()]).toEqual(["state_unreadable"]);
-    answer({ schemaVersion: 1, verdict: "consistent", ruleIds: [] });
-    expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
+    answer(one("consistent", []));
+    expect(await check(storage)).toMatchObject({
       checked: 1,
     });
     expect([...(await unsettled(storage)).values()]).toEqual([]);
@@ -455,20 +450,20 @@ describe("agent memory against canon, when a check cannot settle (ADR-0693)", ()
       entry: { ...decision, text: "Merge with a merge commit, always." },
       checkEvidence: verified,
     });
-    await checkAgentMemoryAgainstCanon(context(storage), storage);
-    const kept = JSON.parse(await readFile(state, "utf8")) as { checked: Record<string, string> };
-    expect(Object.keys(kept.checked)).toHaveLength(1);
+    await check(storage);
+    const kept = JSON.parse(await readFile(state, "utf8")) as { judged: object };
+    expect(Object.keys(kept.judged)).toHaveLength(1);
   });
 
-  it("settles nothing, and prunes nothing, while an owner rule cannot be read", async () => {
+  it("settles nothing, and drops an earlier text, while an owner rule cannot be read", async () => {
     const storage = await project();
     const root = storage.paths.repositoryRoot;
     await recordAgentMemory(storage, { entry: decision, checkEvidence: verified });
-    answer({ schemaVersion: 1, verdict: "consistent", ruleIds: [] });
-    await checkAgentMemoryAgainstCanon(context(storage), storage);
+    answer(one("consistent", []));
+    await check(storage);
     const state = resolve(root, ".lervo/state/knowledge/agent-memory/canon-checks.json");
     const keys = async () =>
-      Object.keys((JSON.parse(await readFile(state, "utf8")) as { checked: object }).checked);
+      Object.keys((JSON.parse(await readFile(state, "utf8")) as { judged: object }).judged);
     const [earlier] = await keys();
     // The agent records new text, so the earlier text's key is no longer current.
     await recordAgentMemory(storage, {
@@ -480,20 +475,249 @@ describe("agent memory against canon, when a check cannot settle (ADR-0693)", ()
       resolve(root, `docs/instructions/generated/rule_${"3".repeat(24)}.md`),
       "no title here\n",
     );
-    answer({ schemaVersion: 1, verdict: "consistent", ruleIds: [] });
-    expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
+    answer(one("consistent", []));
+    expect(await check(storage)).toMatchObject({
       checked: 0,
-      failed: 1,
+      failed: 0,
     });
     expect([...(await unsettled(storage)).values()]).toEqual(["rules_unreadable"]);
-    // Nothing is pruned while a rule cannot be read: the earlier key is still there.
+    // The entries read well, so the earlier text's key goes as in any other cycle.
     expect(earlier).toBeDefined();
-    expect(await keys()).toContain(earlier);
+    expect(await keys()).toHaveLength(1);
+    expect(await keys()).not.toContain(earlier);
   });
 });
 
-// pli_4f49fe22 (Orin, R6-R8): the record of checks stays readable across the parts change, and a
-// malformed resume point is never taken for one.
+describe("what the check against canon asks (ADR-0693)", () => {
+  const second = `rule_${"2".repeat(24)}`;
+  const writeRule = (storage: ProjectStorage, id: string, text: string) =>
+    writeFile(
+      resolve(storage.paths.repositoryRoot, `docs/instructions/generated/${id}.md`),
+      `# Rule ${id}\n\n${text}\n`,
+    );
+  const record = (storage: ProjectStorage, entry: Partial<AgentMemoryEntry>) =>
+    recordAgentMemory(storage, { entry: { ...decision, ...entry }, checkEvidence: verified });
+
+  it("checks an entry of every kind, and marks each until it is checked", async () => {
+    const storage = await project();
+    const kinds = ["result", "decision", "feedback"] as const;
+    const evidence = [{ kind: "commit" as const, sha: "a".repeat(40) }];
+    for (const kind of kinds)
+      await record(storage, {
+        kind,
+        subject: `merge/${kind}`,
+        source: { ...decision.source, evidence },
+      });
+    expect([...(await unsettled(storage)).values()]).toEqual(kinds.map(() => "not_checked_yet"));
+    judge((subject) => (subject === "merge/result" ? [ruleId] : []));
+    expect(await check(storage)).toMatchObject({
+      checked: 3,
+      held: 1,
+    });
+    // Each entry is asked about alone.
+    expect(governed).toHaveBeenCalledTimes(3);
+    const held = (await readAgentMemory(storage, agentId)).entries.filter(
+      (stored) => (stored.entry.heldAgainstCanon ?? null) !== null,
+    );
+    expect(held.map((stored) => stored.entry.kind)).toEqual(["result"]);
+    expect([...(await unsettled(storage)).values()]).toEqual([]);
+  });
+
+  it("asks only about the rule that changed", async () => {
+    const storage = await project();
+    await writeRule(storage, second, "Name the branch after the work.");
+    await record(storage, {});
+    judge(() => []);
+    await check(storage);
+    expect((await sent(0)).rules.map((rule) => rule.ruleId)).toEqual([ruleId, second]);
+    await writeRule(storage, second, "Name the branch after its agent.");
+    expect([...(await unsettled(storage)).values()]).toEqual(["not_checked_yet"]);
+    expect(await check(storage)).toMatchObject({
+      checked: 1,
+    });
+    expect((await sent(1)).rules).toMatchObject([
+      { ruleId: second, text: expect.stringContaining("after its agent") },
+    ]);
+    expect(governed).toHaveBeenCalledTimes(2);
+    expect([...(await unsettled(storage)).values()]).toEqual([]);
+  });
+
+  it("releases an entry without a call once the rule that held it is gone", async () => {
+    const storage = await project();
+    await record(storage, {});
+    // Every other rule was agreed with first, so only the hold is left when its rule goes.
+    judge(() => []);
+    await check(storage);
+    await writeRule(storage, second, "Never merge with a merge commit.");
+    judge(() => [second]);
+    expect(await check(storage)).toMatchObject({
+      held: 1,
+    });
+    await rm(resolve(storage.paths.repositoryRoot, `docs/instructions/generated/${second}.md`));
+    expect(await check(storage)).toMatchObject({
+      checked: 1,
+      released: 1,
+    });
+    expect(governed).toHaveBeenCalledTimes(2);
+    expect(
+      (await readAgentMemory(storage, agentId)).entries[0]?.entry.heldAgainstCanon ?? null,
+    ).toBeNull();
+  });
+
+  const holds = async (storage: ProjectStorage) =>
+    (await readAgentMemory(storage, agentId)).entries.map(
+      (stored) => stored.entry.heldAgainstCanon?.ruleIds ?? null,
+    );
+
+  it("asks again, marked until then, once the rule that held an entry comes back", async () => {
+    const storage = await project();
+    await record(storage, {});
+    judge(() => []);
+    await check(storage);
+    await writeRule(storage, second, "Never merge with a merge commit.");
+    judge(() => [second]);
+    await check(storage);
+    await rm(resolve(storage.paths.repositoryRoot, `docs/instructions/generated/${second}.md`));
+    await check(storage);
+    expect(await holds(storage)).toEqual([null]);
+    await writeRule(storage, second, "Never merge with a merge commit.");
+    answer("deferred");
+    await check(storage);
+    expect([...(await unsettled(storage)).values()]).toEqual(["not_checked_yet"]);
+    judge(() => [second]);
+    expect(await check(storage)).toMatchObject({
+      held: 1,
+    });
+    expect(await holds(storage)).toEqual([[second]]);
+  });
+
+  it("holds entries again, and keeps what agreed, after a cycle that read no rule", async () => {
+    const storage = await project();
+    for (const name of ["a", "b", "c"]) await record(storage, { subject: `merge/${name}` });
+    judge((name) => (name === "merge/a" ? [] : [ruleId]));
+    await check(storage);
+    const folder = resolve(storage.paths.repositoryRoot, "docs/instructions/generated");
+    await rename(folder, `${folder}.away`);
+    await check(storage);
+    expect(await holds(storage)).toEqual([null, null, null]);
+    await rename(`${folder}.away`, folder);
+    expect(await check(storage)).toMatchObject({
+      held: 2,
+    });
+    // The entry that agreed is not asked about again.
+    expect(governed).toHaveBeenCalledTimes(5);
+    expect([...(await unsettled(storage)).values()]).toEqual([]);
+  });
+
+  it.each(["during", "after"])(
+    "asks again when the agent wrote the same text back %s the check",
+    async (when) => {
+      const storage = await project();
+      await record(storage, {});
+      const rewrite = async () => {
+        await record(storage, { text: "Something else.", recordedAt: "2026-12-01T12:30:00.000Z" });
+        await record(storage, { recordedAt: "2026-12-01T12:31:00.000Z" });
+      };
+      judge(() => [ruleId]);
+      if (when === "during")
+        governed.mockImplementationOnce(async () => {
+          await rewrite();
+          const value = one("contradicts", [ruleId]);
+          return { status: "assessed", provider: "claude", value, usage: null };
+        });
+      await check(storage);
+      if (when === "after") await rewrite();
+      expect(await holds(storage)).toEqual([null]);
+      expect([...(await unsettled(storage)).values()]).toEqual(["not_checked_yet"]);
+      await check(storage);
+      expect(await holds(storage)).toEqual([[ruleId]]);
+    },
+  );
+
+  it("records only rules in force, once for entries judged against the same ones", async () => {
+    const storage = await project();
+    const root = storage.paths.repositoryRoot;
+    await record(storage, { subject: "merge/a" });
+    judge(() => []);
+    await check(storage);
+    await writeRule(storage, second, "Name the branch after the work.");
+    await record(storage, { subject: "merge/b" });
+    // Only one of the two is brought up to date before the added rule changes.
+    governed.mockImplementationOnce(async () => ({
+      status: "assessed",
+      provider: "claude",
+      value: one("consistent", []),
+      usage: null,
+    }));
+    governed.mockResolvedValueOnce({ status: "deferred", reason: "knowledge_provider_paused" });
+    await check(storage);
+    expect(Object.keys((await readAgentMemoryCanonState(root)).sets)).toHaveLength(2);
+    await writeRule(storage, second, "Name the branch after its agent.");
+    answer("deferred");
+    await check(storage);
+    const state = await readAgentMemoryCanonState(root);
+    expect(Object.values(state.sets)).toHaveLength(1);
+    expect(state.rules?.keys).toEqual(expect.arrayContaining(Object.values(state.sets)[0]!));
+  });
+
+  it("stays bounded, and keeps an unreadable rule's judgment, while another rule changes 1,000 times", async () => {
+    const storage = await project();
+    const root = storage.paths.repositoryRoot;
+    const unread = `rule_${"3".repeat(24)}`;
+    const text = "Write the summary in the pull request.";
+    await writeRule(storage, second, "Name the branch after the work.");
+    await writeRule(storage, unread, text);
+    await record(storage, {});
+    judge(() => []);
+    await check(storage);
+    // A rule file with no title line does not read as a rule.
+    await writeFile(resolve(root, `docs/instructions/generated/${unread}.md`), "no title here\n");
+    const kept = async () => Object.values((await readAgentMemoryCanonState(root)).sets);
+    for (let change = 0; change < 1000; change += 1) {
+      await writeRule(storage, second, `Name the branch after work ${change}.`);
+      await check(storage);
+      // Two rules in force that read, and the last text of the one that does not.
+      expect((await kept()).map((keys) => keys.length)).toEqual([3]);
+    }
+    expect([...(await unsettled(storage)).values()]).toEqual(["rules_unreadable"]);
+    await writeRule(storage, unread, text);
+    governed.mockClear();
+    await check(storage);
+    expect(governed).not.toHaveBeenCalled();
+    expect([...(await unsettled(storage)).values()]).toEqual([]);
+  }, 60_000);
+
+  it("asks the newest entry first, and a dormant one last", async () => {
+    const storage = await project();
+    const at = (hour: number) => `2026-12-01T0${hour}:00:00.000Z`;
+    await record(storage, {
+      subject: "merge/asleep",
+      recordedAt: at(9),
+      dormant: { reason: "unused", sessions: 5, at: at(9) },
+    });
+    await record(storage, { subject: "merge/older", recordedAt: at(7) });
+    await record(storage, { subject: "merge/newer", recordedAt: at(8) });
+    judge(() => []);
+    await check(storage);
+    expect(await Promise.all([0, 1, 2].map(subject))).toEqual([
+      "merge/newer",
+      "merge/older",
+      "merge/asleep",
+    ]);
+  });
+
+  it("marks nothing unchecked when no owner rule is in force", async () => {
+    const storage = await project();
+    await rm(resolve(storage.paths.repositoryRoot, `docs/instructions/generated/${ruleId}.md`));
+    await record(storage, {});
+    await check(storage);
+    expect(governed).not.toHaveBeenCalled();
+    expect((await unsettled(storage)).size).toBe(0);
+  });
+});
+
+// pli_4f49fe22 (Orin, R6-R8): a record of checks an older Lervo wrote stays readable, and a
+// malformed one is never taken for an empty one.
 describe("the record of checks against canon", () => {
   async function recorded(value: unknown) {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-canon-state-"));
@@ -503,24 +727,38 @@ describe("the record of checks against canon", () => {
     await writeFile(resolve(directory, "canon-checks.json"), JSON.stringify(value));
     return readAgentMemoryCanonState(root);
   }
-  const before = { schemaVersion: 2, checked: { a: "consistent" }, failed: {} };
-  const resumed = { partsDigest: "split", parts: 1 };
+  const nothing = { judged: {}, failed: {}, sets: {}, rules: null };
+  const current = {
+    schemaVersion: 3,
+    judged: { a: { with: "s" } },
+    failed: {},
+    sets: { s: ["r"] },
+    rules: { digest: "d", keys: ["r"], gap: null },
+  };
 
-  it("reads a record written before parts resumed, with nothing answered", async () => {
-    expect(await recorded(before)).toEqual({ checked: before.checked, failed: {}, answered: {} });
-    expect(await recorded({ ...before, answered: { a: resumed } })).not.toHaveProperty(
-      "unreadable",
-    );
+  it("reads a record by whole rule sets as nothing judged yet", async () => {
+    for (const schemaVersion of [1, 2])
+      expect(await recorded({ schemaVersion, checked: { a: "consistent" }, failed: {} })).toEqual(
+        nothing,
+      );
   });
 
-  it("reads a record with a malformed resume point as unreadable", async () => {
-    for (const answered of [
-      null,
-      { a: { partsDigest: "split", parts: 0 } },
-      { a: { partsDigest: "split", parts: 1.5 } },
-      { a: { parts: 1 } },
-      { a: null },
+  it("reads its own record, and a malformed or newer one as unreadable", async () => {
+    const { schemaVersion: _version, ...state } = current;
+    // One written before the last read keys were kept still reads.
+    expect(await recorded(current)).toEqual(state);
+    const rules = { ...current.rules, lastRead: { rule_a: "r" } };
+    expect(await recorded({ ...current, rules })).toEqual({ ...state, rules });
+    for (const wrong of [
+      { schemaVersion: 4 },
+      { judged: { a: { with: "missing" } } },
+      { judged: { a: null } },
+      { judged: { a: { with: "s", against: [1] } } },
+      { sets: { s: "r" } },
+      { failed: { a: { attempts: 1.5, retryAt: "2026-12-01T12:00:00.000Z" } } },
+      { rules: { digest: "d", keys: ["r"], gap: "other" } },
+      { rules: { digest: "d", keys: ["r"], gap: null, lastRead: { rule_a: 1 } } },
     ])
-      expect(await recorded({ ...before, answered })).toMatchObject({ unreadable: true });
+      expect(await recorded({ ...current, ...wrong })).toMatchObject({ unreadable: true });
   });
 });

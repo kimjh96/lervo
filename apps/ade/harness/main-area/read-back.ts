@@ -6,14 +6,10 @@ import { useConversationStore } from "../../src/features/conversation/model/stor
 import { PAGE_ITEMS } from "../../src/features/conversation/model/window";
 
 import { historyOf } from "./conversation-items";
+import { bringsEarlier } from "./earlier-pages";
 
-/** Brings the page before the oldest item shown; there is none until a history is read back. */
-let bringEarlier: (() => void) | null = null;
 /** How many pages the list asked for since the history was read back, and how many have come. */
 let pages = { asked: 0, come: 0 };
-
-/** Asks for the page before the oldest item shown. */
-export const loadEarlier = () => bringEarlier?.();
 
 /**
  * Puts the newest `loaded` pages of `length` pages of history in the conversation shown, each earlier
@@ -31,7 +27,7 @@ export function readBack(length: number, lateMs: number, loaded = 1, closing?: s
       window: { items: history.slice(first), hasEarlier: first > 0, hasLater: false },
     }),
   );
-  bringEarlier = () => {
+  bringsEarlier(() => {
     if (reading || first === 0) return;
     reading = true;
     pages = { ...pages, asked: pages.asked + 1 };
@@ -48,7 +44,7 @@ export function readBack(length: number, lateMs: number, loaded = 1, closing?: s
         },
       }));
     }, lateMs);
-  };
+  });
 }
 
 /** The pages the list asked for since the history was read back, and those that have come. */

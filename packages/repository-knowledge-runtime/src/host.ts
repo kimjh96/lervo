@@ -9,6 +9,7 @@ import {
   canonicalJson,
   assertNoKnowledgeMaterializationTransaction,
   reevaluatedConvergenceFailure,
+  settledConvergenceFailureState,
   type KnowledgeConvergenceHost,
   type KnowledgeConvergenceInput,
   type KnowledgeConvergenceStageResult,
@@ -34,6 +35,7 @@ import { carriedConvergenceProgress } from "./convergence-progress-carry.js";
 import { reviewCanonicalBaseline } from "./canonical-review.js";
 import { integrateCanonicalBaseline } from "./canonical-integration-stage.js";
 import { generateNormalizationBatch } from "./normalization-generation.js";
+import { normalizationBatchPaths, normalizationTurn } from "./normalization-failed-turn.js";
 import { reviewNormalizationBatch } from "./normalization-review-stage.js";
 import { applyNormalizationBatch } from "./normalization-apply-stage.js";
 import { prepareConvergenceLifecycle } from "./lifecycle-prefix.js";
@@ -101,15 +103,6 @@ function assertObservedSource(
   assertCanonicalReviewContextCurrent(context.storage.paths.repositoryRoot, bindings);
 }
 
-const UNCERTAIN_EFFECT_CODES: ReadonlySet<string> = new Set([
-  "knowledge_effect_uncertain",
-  "host_effect_uncertain",
-  "knowledge_recovery_required",
-  "knowledge_recovery_busy",
-  "knowledge_recovery_invalid",
-  "knowledge_rollback_failed",
-]);
-
 /** ADR-0825: the host's upgrade preemption also abandons a discovery's repository read. */
 function hostConvergenceDiscovery(context: ConvergenceRuntimeContext) {
   const { paths, events, artifacts } = context.storage;
@@ -158,7 +151,10 @@ async function convergenceDependencyCurrent(
     return false;
   // ADR-0485: a stall settled by earlier evaluation logic is reevaluated once by this logic.
   // Uncertain effects keep their own inspection; requeueing them could repeat a write.
-  if (settledUnderEarlierContract(dependency) && !UNCERTAIN_EFFECT_CODES.has(dependency.code ?? ""))
+  if (
+    settledUnderEarlierContract(dependency) &&
+    settledConvergenceFailureState(dependency.code ?? "") !== "recovery_required"
+  )
     return false;
   if (dependency.kind === "canonical_target_preimage") {
     const authority = await loadConvergenceDelegation(root);
@@ -348,6 +344,7 @@ export function createConvergenceRuntimeHost(
           const committed = await commitSettledOutputsAtBoundary(context, state, stage);
           if (committed !== null) return committed;
         }
+        const turn = { context: stageContext, state, assertLease };
         switch (stage) {
           case "assessment":
             return (
@@ -359,9 +356,15 @@ export function createConvergenceRuntimeHost(
           case "canonical_integration":
             return await integrateCanonicalBaseline(stageContext, state, assertLease);
           case "normalization_generation":
-            return await generateNormalizationBatch(stageContext, state, assertLease);
+            return await normalizationTurn({
+              ...{ ...turn, stage, paths: [] },
+              run: () => generateNormalizationBatch(stageContext, state, assertLease),
+            });
           case "normalization_review":
-            return await reviewNormalizationBatch(stageContext, state, assertLease);
+            return await normalizationTurn({
+              ...{ ...turn, stage, paths: normalizationBatchPaths(state) },
+              run: () => reviewNormalizationBatch(stageContext, state, assertLease),
+            });
           case "normalization_apply":
             return await applyNormalizationBatch(stageContext, state, assertLease);
           case "lifecycle_verification":

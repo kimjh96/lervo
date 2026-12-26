@@ -201,6 +201,8 @@ export function projectHealthLervoDebt(input: HealthProjectionSources): Measure 
     report.coverage.workstream !== "unavailable" &&
     report.coverage.canonicalization === "complete" &&
     report.coverage.knowledgeLifecycle !== "unavailable" &&
+    // ADR-0923: issues recorded for an earlier revision are shown, never counted as the whole.
+    report.coverage.knowledgeLifecycle !== "earlier" &&
     report.coverage.documentFreshness !== "unavailable" &&
     report.coverage.instructionCapture !== "unavailable" &&
     report.coverage.knowledgeConvergence !== "unavailable";

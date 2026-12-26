@@ -31,29 +31,35 @@ function validResult(value: NativeCasResult | undefined, operation: NativeCasOpe
   }
 }
 
-/** A result of undefined selects ordinary I/O only when native work was not admitted. */
+/** The most operations one native group accepts: `LERVO_CAS_GROUP_LIMIT` in `native/cas-io.h`. */
+const GROUP_OPERATIONS = 16;
+/** Groups at work at once: one per default thread of the pool. It bounds native result memory. */
+const GROUPS_IN_FLIGHT = 4;
+
+/**
+ * Operations past one group wait for the next, so a large read stays one job per group.
+ * A result of undefined selects ordinary I/O only when native work was not admitted.
+ */
 export function createNativeCasBatch(native: NativeCas) {
-  let pending = 0;
-  let queued: Pending[] = [];
-  const dispatch = () => {
-    const group = queued;
-    queued = [];
+  const queued: Pending[] = [];
+  let groupsInFlight = 0;
+  let scheduled = false;
+  const run = (group: Pending[]) => {
     const fail = (error: unknown) => {
-      pending -= group.length;
       for (const item of group) item.reject(error);
     };
     let work: Promise<NativeCasResult[]>;
     try {
       work = native.batch(group.map((item) => item.operation));
     } catch (error) {
-      if ((error as NodeJS.ErrnoException | null)?.code === "native_cas_capacity") {
-        pending -= group.length;
+      if ((error as NodeJS.ErrnoException | null)?.code === "native_cas_capacity")
         for (const item of group) item.resolve(undefined);
-      } else fail(error);
+      else fail(error);
       return;
     }
-    void Promise.resolve(work).then((results) => {
-      try {
+    groupsInFlight++;
+    void Promise.resolve(work)
+      .then((results) => {
         if (
           !Array.isArray(results) ||
           results.length !== group.length ||
@@ -63,17 +69,20 @@ export function createNativeCasBatch(native: NativeCas) {
             code: "native_cas_invalid_result",
           });
         }
-      } catch (error) {
-        fail(error);
-        return;
-      }
-      pending -= group.length;
-      for (const [index, item] of group.entries()) item.resolve(results[index]!);
-    }, fail);
+        for (const [index, item] of group.entries()) item.resolve(results[index]!);
+      })
+      .catch(fail)
+      .finally(() => {
+        groupsInFlight--;
+        dispatch();
+      });
+  };
+  const dispatch = () => {
+    while (queued.length > 0 && groupsInFlight < GROUPS_IN_FLIGHT)
+      run(queued.splice(0, GROUP_OPERATIONS));
   };
   return (operation: NativeCasOperation): Promise<NativeCasResult | undefined> => {
     if (
-      pending >= 16 ||
       operation.some(
         (path) => !path.startsWith("/") || path.includes("\0") || Buffer.byteLength(path) >= 4096,
       )
@@ -81,10 +90,14 @@ export function createNativeCasBatch(native: NativeCas) {
       return Promise.resolve(undefined);
     const snapshot: NativeCasOperation =
       operation.length === 1 ? [operation[0]] : [operation[0], operation[1], operation[2]];
-    pending++;
     return new Promise((resolve, reject) => {
       queued.push({ operation: snapshot, resolve, reject });
-      if (queued.length === 1) setImmediate(dispatch);
+      if (scheduled) return;
+      scheduled = true;
+      setImmediate(() => {
+        scheduled = false;
+        dispatch();
+      });
     });
   };
 }

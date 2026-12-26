@@ -8,8 +8,8 @@ use std::future::Future;
 use std::path::PathBuf;
 
 pub use crate::deliveries::{
-    CallSink, ConversationNotice, CoreCall, DeliveredTurn, RUNNING_SESSIONS, RoomDelivery, Running,
-    RunningTurns, StopHeard, TurnOutcome, TurnReport,
+    CLAIMED_SESSIONS, CallSink, ConversationNotice, CoreCall, DeliveredTurn, RUNNING_SESSIONS,
+    RoomDelivery, Running, RunningTurns, StopHeard, TurnOutcome, TurnReport,
 };
 use crate::signals::{BackgroundCounts, BackgroundTask, TurnActivity};
 use crate::status::SessionEvent;
@@ -18,8 +18,8 @@ use serde_json::{Map, Value};
 
 mod decoder;
 mod reports;
-pub use decoder::{OwnerMessage, StreamDecoder};
-pub use reports::{CoreErrors, CoreReport, CoreReports};
+pub use decoder::{CarriedDecoder, OwnerMessage, StreamDecoder};
+pub use reports::{CommandOutgrew, CoreErrors, CoreReport, CoreReports};
 
 /// How the user sees a session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -213,12 +213,20 @@ pub trait Core: Send + Sync + 'static {
     /// The decoder for the provider of `launch`.
     fn decoder(&self, launch: &Launch) -> Self::Decoder;
 
+    /// The decoder that goes on where one of the program this one replaced stopped, or none when
+    /// this core cannot carry decoders.
+    fn carried_decoder(&self, _carried: CarriedDecoder) -> Option<Self::Decoder> {
+        None
+    }
+
     /// Prepares the agent session of an existing workspace (`session.open`), in `mode` when the
-    /// interface asks for one and otherwise in the workspace's last mode.
+    /// interface asks for one and otherwise in the workspace's last mode. `claimed` names the
+    /// sessions other session hosts claim (`CLAIMED_SESSIONS`).
     fn open(
         &self,
         workspace_id: &str,
         mode: Option<ConversationMode>,
+        claimed: Vec<String>,
     ) -> impl Future<Output = Result<Launch, Failure>> + Send;
 
     /// Runs an application command such as `workspace.start` (`application.command`).
@@ -259,6 +267,13 @@ pub trait Core: Send + Sync + 'static {
         async {}
     }
 
+    /// Reports that the session host ended a command of a hosted session because of the memory it
+    /// took (`session.command_outgrew`), so the core can tell its agent why. A core that does not
+    /// take the report ignores it.
+    fn command_outgrew(&self, _outgrew: &CommandOutgrew) -> impl Future<Output = ()> + Send {
+        async {}
+    }
+
     /// Moves new work to the executable installed now, when a CLI upgrade changed it, and
     /// answers whether the core still takes new work on an outdated one, because the installed
     /// one could not start, so the interface can offer a restart. A core that runs no such
@@ -287,6 +302,12 @@ pub trait Core: Send + Sync + 'static {
     /// Reaches the core without a request to make, so work it holds starts again after a restart
     /// even while no window is open.
     fn wake(&self) {}
+
+    /// The core's own running processes. They end by themselves once this program is replaced in
+    /// place, and the next one collects them.
+    fn processes(&self) -> Vec<u32> {
+        Vec::new()
+    }
 
     /// Reports what became of a delivered turn, or of a message of the owner's. False when the
     /// core did not take the report, so it is made again once the core watches. The first poll
@@ -335,6 +356,7 @@ impl Core for Disconnected {
         &self,
         _workspace_id: &str,
         _mode: Option<ConversationMode>,
+        _claimed: Vec<String>,
     ) -> Result<Launch, Failure> {
         Err(Failure::new(FailureCode::ApplicationUnavailable))
     }

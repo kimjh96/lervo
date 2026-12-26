@@ -11,17 +11,21 @@ use lervo_session_core::signals::{BackgroundKind, BackgroundTask};
 use lervo_session_core::status::SessionEvent;
 use lervo_session_core::transcript::{Content, Input};
 use lervo_session_protocol::Identifier;
-use tokio::sync::mpsc;
+use lervo_session_stream::family::Inputs;
+use tokio::sync::{mpsc, watch};
 
-use super::{FirstInput, IndexPlace, prepare};
+use super::prepare::Prepared;
+use super::{Ask, FirstInput, IndexPlace, Surroundings, prepare};
 use crate::diagnostics::Diagnostics;
 use crate::rooms::Room;
 use crate::session::{Command, Reply, SessionHandle};
 use crate::subscriber::{Outgoing, Output};
 use crate::turns::Turns;
 
+mod beside;
 mod commands;
 mod index;
+mod standing;
 mod stopped;
 
 /// How long a step of the provider may take to show in the session.
@@ -144,7 +148,7 @@ async fn frees_the_session_once_its_turn_finished() {
     assert!(!handle.is_gone(), "the provider still runs");
 }
 
-/// Starts the session `ses_1` of `launch`, whose first instruction is from `first`.
+/// Starts the session of `launch`, whose first instruction is from `first`.
 fn started<D: StreamDecoder>(
     directory: &Path,
     launch: &Launch,
@@ -171,19 +175,85 @@ fn recorded<D: StreamDecoder>(
     first: FirstInput,
     diagnostics: Diagnostics,
 ) -> SessionHandle {
+    let ask = watch::channel(Ask::GoOn).1;
+    asked(directory, launch, decoder, turns, first, diagnostics, ask)
+}
+
+/// Starts the session as `recorded` does, whose looks ask `inputs`.
+#[cfg(target_os = "macos")]
+fn looked_at(
+    directory: &Path,
+    launch: &Launch,
+    turns: &Arc<Turns>,
+    diagnostics: Diagnostics,
+    inputs: Inputs,
+) -> SessionHandle {
+    let ask = watch::channel(Ask::GoOn).1;
+    let around = around(turns, ask, inputs);
+    begun(
+        directory,
+        launch,
+        Lines::default(),
+        around,
+        FirstInput::Other,
+        diagnostics,
+    )
+}
+
+/// Starts the session as `recorded` does, which hears on `ask` what the session host asks.
+fn asked<D: StreamDecoder>(
+    directory: &Path,
+    launch: &Launch,
+    decoder: D,
+    turns: &Arc<Turns>,
+    first: FirstInput,
+    diagnostics: Diagnostics,
+    ask: watch::Receiver<Ask>,
+) -> SessionHandle {
+    let around = around(turns, ask, Inputs::default());
+    begun(directory, launch, decoder, around, first, diagnostics)
+}
+
+fn begun<D: StreamDecoder>(
+    directory: &Path,
+    launch: &Launch,
+    decoder: D,
+    around: Surroundings,
+    first: FirstInput,
+    diagnostics: Diagnostics,
+) -> SessionHandle {
+    let prepared = prepared(directory, launch, decoder, diagnostics);
+    prepared.start(around, Box::new(|_, _, _| {}), first)
+}
+
+/// The session of `launch` with its provider running, before its actor runs.
+fn prepared<D: StreamDecoder>(
+    directory: &Path,
+    launch: &Launch,
+    decoder: D,
+    diagnostics: Diagnostics,
+) -> Prepared<D> {
     let place = IndexPlace {
         root: directory.join("indexes"),
         in_use: Vec::new(),
         diagnostics,
     };
-    let session = Identifier::try_from("ses_1").unwrap();
-    let prepared = prepare(launch, session, 1, decoder, &place, None).unwrap();
+    let session = Identifier::try_from(launch.session_id.as_str()).unwrap();
+    prepare(launch, session, 1, decoder, &place, None).unwrap()
+}
+
+fn around(turns: &Arc<Turns>, ask: watch::Receiver<Ask>, inputs: Inputs) -> Surroundings {
     let (work, _delivered) = mpsc::unbounded_channel();
     let room = Room {
         work,
         turns: Arc::clone(turns),
     };
-    prepared.start(crate::watch::spawn(), Box::new(|_, _, _| {}), room, first)
+    Surroundings {
+        watchers: crate::watch::spawn(),
+        room,
+        ask,
+        inputs,
+    }
 }
 
 /// Gives the session the owner's `text`, which kept `arrived` when it arrived, and answers where

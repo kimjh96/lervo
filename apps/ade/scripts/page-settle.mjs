@@ -3,6 +3,7 @@
 // unsettled on a loaded runner: 800 ms let a view still rise into place, 3 px low (#1451, CI run
 // 48008348747). Settling is therefore counted in what the page still has to do, never in time.
 /* global document, requestAnimationFrame -- handed to the page */
+import assert from "node:assert/strict";
 
 /** Frames in a row with nothing left to do, the frames a list takes to place itself at its end. */
 export const QUIET_FRAMES = 10;
@@ -10,6 +11,8 @@ export const QUIET_FRAMES = 10;
 const SETTLE_LIMIT_MS = 10_000;
 /** The same for a page whose list has thousands of rows to measure, a few in each frame. */
 export const MEASURING_LIMIT_MS = 40_000;
+/** The latest a page may plan to take a thing that leaves off: past every motion and its fallback. */
+const LEAVING_WITHIN_MS = 1500;
 
 /**
  * Counts the page's timers from its first script on, so `settle` sees a change the page set to
@@ -40,11 +43,12 @@ export function watchTimers(page) {
 }
 
 /**
- * Waits until no animation with an end still runs and no timer is due within the limit, for
+ * Waits until no animation with an end still runs and no timer is due within `within`, for
  * `QUIET_FRAMES` frames in a row. A breath or a sweep, which never ends, does not count, nor does
- * a timer set past `SETTLE_LIMIT_MS`. A page that still has work after `limit` fails, naming it.
+ * a timer or an animation's end set past `within`. A page that still has work after `limit` fails,
+ * naming it.
  */
-export async function settle(page, limit = SETTLE_LIMIT_MS) {
+export async function settle(page, { limit = SETTLE_LIMIT_MS, within = SETTLE_LIMIT_MS } = {}) {
   const left = await page.evaluate(
     ([quietFrames, limit, within]) =>
       new Promise((resolve, reject) => {
@@ -60,7 +64,8 @@ export async function settle(page, limit = SETTLE_LIMIT_MS) {
             .filter(
               (animation) =>
                 animation.playState === "running" &&
-                animation.effect?.getComputedTiming().endTime !== Infinity,
+                animation.effect?.getComputedTiming().endTime - (animation.currentTime ?? 0) <=
+                  within,
             )
             .map(
               (animation) =>
@@ -78,8 +83,21 @@ export async function settle(page, limit = SETTLE_LIMIT_MS) {
         };
         requestAnimationFrame(frame);
       }),
-    [QUIET_FRAMES, limit, SETTLE_LIMIT_MS],
+    [QUIET_FRAMES, limit, within],
   );
   if (left.length > 0)
     throw new Error(`the page has not settled after ${limit} ms: ${left.join(", ")}`);
+}
+
+/**
+ * Asserts that nothing `selector` matches is left once the page has settled after `how`. A leaving
+ * takes its element off the page in the frame that ends it, so a page that draws slowly keeps the
+ * element longer without holding on to it: a limit of 1.5 s of real time failed a refusal that
+ * left by itself as soon as the page drew again (pli_111c8df7). What the page itself puts off past
+ * `LEAVING_WITHIN_MS`, by a timer or a longer motion, is not waited for, so an element that leaves
+ * late fails as one that never leaves does.
+ */
+export async function goneOnceSettled(page, selector, how) {
+  await settle(page, { within: LEAVING_WITHIN_MS });
+  assert.equal(await page.locator(selector).count(), 0, `${selector} stayed after ${how}`);
 }

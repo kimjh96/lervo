@@ -75,6 +75,9 @@ export const lervoCommandMessages: Readonly<Record<LervoCommandId, MessageDescri
   "knowledge convergence provider-probe": {
     id: "lervo.command.knowledge.convergence.provider_probe",
   },
+  "knowledge decisions": { id: "lervo.command.knowledge.decisions" },
+  "knowledge decisions keep": { id: "lervo.command.knowledge.decisions.keep" },
+  "knowledge duties": { id: "lervo.command.knowledge.duties" },
   "knowledge freshness acknowledge": { id: "lervo.command.knowledge.freshness.acknowledge" },
   "knowledge freshness confirm": { id: "lervo.command.knowledge.freshness.confirm" },
   "knowledge freshness revert": { id: "lervo.command.knowledge.freshness.revert" },
@@ -89,6 +92,7 @@ export const lervoCommandMessages: Readonly<Record<LervoCommandId, MessageDescri
   "knowledge instruction retire": { id: "lervo.command.knowledge.instruction.retire" },
   "knowledge instruction status": { id: "lervo.command.knowledge.instruction.status" },
   "knowledge instruction withdraw": { id: "lervo.command.knowledge.instruction.withdraw" },
+  "knowledge lesson-comparison": { id: "lervo.command.knowledge.lessonComparison" },
   "knowledge lint": { id: "lervo.command.knowledge.lint" },
   "knowledge materialize": { id: "lervo.command.knowledge.materialize" },
   "knowledge normalize": { id: "lervo.command.knowledge.normalize" },

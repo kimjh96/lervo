@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_3d5feb1b857da70aa1ec2430"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Stop reporting a backup that another Lervo command released during the shrinking pass as a backup that failed to shrink; a backup that is still in place and fails keeps its code in the notice."

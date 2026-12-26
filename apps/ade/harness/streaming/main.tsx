@@ -15,7 +15,7 @@ import { startMotionsOnTheirFrame } from "@lervo/ui";
 import "@lervo/ui/motion.css";
 import { DeltaBuffer } from "../../src/features/conversation/model/deltas";
 import { useConversationStore } from "../../src/features/conversation/model/store";
-import { applyAppended, applyDelta } from "../../src/features/conversation/model/window";
+import { applyAppended, applyDelta, settled } from "../../src/features/conversation/model/window";
 import { Conversation } from "../../src/features/conversation/view/Conversation";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
 import { defaultLocale, messagesFor } from "../../src/i18n/catalog";
@@ -92,8 +92,8 @@ function show(texts: readonly string[]): string[] {
 function complete(): void {
   deltas.release();
   const window = useConversationStore.getState().window;
-  const done = window.items
-    .filter((item) => item.state === "streaming")
+  const done = settled(window)
+    .items.filter((item) => item.state === "streaming")
     .map((item) => ({ ...item, state: "complete" as const }));
   useConversationStore.setState({ window: applyAppended(window, done), grownAt: {} });
 }

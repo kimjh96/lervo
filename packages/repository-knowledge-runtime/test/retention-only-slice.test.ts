@@ -73,7 +73,7 @@ it(
 );
 
 it(
-  "never queues for the admission, never runs off the base branch or beside live work",
+  "never queues for the admission, never runs beside live work, and runs on any branch",
   { timeout: 60_000 },
   async () => {
     const f = await fixture(true);
@@ -95,6 +95,7 @@ it(
     // The returned turn left the host's pause where it was, so the next attempt runs at once.
     expect(await slice(f)).toMatchObject({ kind: "slice", slice: { outcome: "ran" } });
     await execute("git", ["-C", f.root, "checkout", "-q", "-b", "feature"]);
-    expect(await slice(f)).toEqual({ kind: "off_base" });
+    // It writes no repository byte, so an owner on a feature branch does not stop it.
+    expect(await slice(f)).toMatchObject({ kind: "not_due" });
   },
 );

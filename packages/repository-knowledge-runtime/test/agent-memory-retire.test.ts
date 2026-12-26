@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
@@ -14,12 +14,13 @@ import {
 } from "@lervo/project";
 import type { ProjectStorage } from "@lervo/project-storage";
 import { knowledgeRuleSetDigest, type AgentMemoryEntry } from "@lervo/repository-knowledge";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { scanGonePaths } from "../src/agent-memory-paths-gone.js";
 import { readAgentMemory, recordAgentMemory } from "../src/agent-memory-store.js";
 import { findSupersededMemory, supersedeAgentMemory } from "../src/agent-memory-supersede.js";
-import { scanUnusedMemory } from "../src/agent-memory-unused.js";
+import { readMemoryUse, scanUnusedMemory } from "../src/agent-memory-unused.js";
+import { MAXIMUM_PRIVATE_RECORD_BYTES } from "../src/instruction-capture-private-file.js";
 import { acknowledgeKnowledge } from "../src/knowledge-acknowledgement.js";
 import { recordKnowledgeDelivery } from "../src/knowledge-store-delivery.js";
 
@@ -82,6 +83,31 @@ async function bySubject(storage: ProjectStorage) {
     ]),
   );
 }
+
+/** Gives `itemId`'s text to the session `index`. */
+const deliver = (storage: ProjectStorage, index: number, itemId: string, at: string) =>
+  recordKnowledgeDelivery(
+    storage,
+    {
+      sessionDigest: session(index),
+      agentId,
+      adapter: "claude",
+      turnDigest: session(999),
+      version: 1,
+      trigger: "tool_call",
+      decision: "context",
+      selectedRuleIds: [],
+      loadedRuleIds: [],
+      omittedRules: [],
+      outputCharacters: 10,
+      memory: {
+        selectedMemoryIds: [itemId],
+        loadedMemory: [{ itemId, form: "text", anchors: "none" }],
+        omittedMemory: [],
+      },
+    },
+    new Date(at),
+  );
 
 describe("entries at rest on evidence (ADR-0726 decision 4)", () => {
   it("rests an entry whose every path the base branch deleted, never one only a branch holds, and wakes it when they return", async () => {
@@ -146,37 +172,14 @@ describe("entries at rest on evidence (ADR-0726 decision 4)", () => {
       entry: lesson("used", ["b/"]),
       checkEvidence: verified,
     });
-    const deliver = (index: number, itemId: string, at: string) =>
-      recordKnowledgeDelivery(
-        storage,
-        {
-          sessionDigest: session(index),
-          agentId,
-          adapter: "claude",
-          turnDigest: session(999),
-          version: 1,
-          trigger: "tool_call",
-          decision: "context",
-          selectedRuleIds: [],
-          loadedRuleIds: [],
-          omittedRules: [],
-          outputCharacters: 10,
-          memory: {
-            selectedMemoryIds: [itemId],
-            loadedMemory: [{ itemId, form: "text", anchors: "none" }],
-            omittedMemory: [],
-          },
-        },
-        new Date(at),
-      );
     // Before the current version: never counted.
     for (let index = 1; index <= 10; index += 1)
-      deliver(index, unused.itemId, "2026-11-30T10:00:00.000Z");
+      deliver(storage, index, unused.itemId, "2026-11-30T10:00:00.000Z");
     const now = new Date("2026-12-06T10:00:00.000Z");
     expect(await scanUnusedMemory({ store: storage, root, now })).toEqual({ dormant: 0 });
     for (let index = 11; index <= 19; index += 1) {
-      deliver(index, unused.itemId, "2026-12-02T10:00:00.000Z");
-      deliver(index, used.itemId, "2026-12-02T10:00:00.000Z");
+      deliver(storage, index, unused.itemId, "2026-12-02T10:00:00.000Z");
+      deliver(storage, index, used.itemId, "2026-12-02T10:00:00.000Z");
     }
     await acknowledgeKnowledge(storage, {
       sessionDigest: session(12),
@@ -190,12 +193,46 @@ describe("entries at rest on evidence (ADR-0726 decision 4)", () => {
     });
     // Nine sessions so far; the count carries over to the next scan.
     expect(await scanUnusedMemory({ store: storage, root, now })).toEqual({ dormant: 0 });
-    deliver(20, unused.itemId, "2026-12-03T10:00:00.000Z");
-    deliver(20, used.itemId, "2026-12-03T10:00:00.000Z");
+    deliver(storage, 20, unused.itemId, "2026-12-03T10:00:00.000Z");
+    deliver(storage, 20, used.itemId, "2026-12-03T10:00:00.000Z");
     expect(await scanUnusedMemory({ store: storage, root, now })).toEqual({ dormant: 1 });
     const after = await bySubject(storage);
     expect(after.get("unused")!.entry.dormant).toMatchObject({ reason: "unused", sessions: 10 });
     expect(after.get("used")!.entry.dormant ?? null).toBeNull();
+  });
+
+  it("goes on from a count larger than a private record's default bound (ADR-0951)", async () => {
+    const storage = await project();
+    const root = storage.paths.repositoryRoot;
+    const { itemId } = await recordAgentMemory(storage, {
+      entry: lesson("counted", ["a/"]),
+      checkEvidence: verified,
+    });
+    const now = new Date("2026-12-06T10:00:00.000Z");
+    deliver(storage, 1, itemId, "2026-12-02T10:00:00.000Z");
+    await scanUnusedMemory({ store: storage, root, now });
+    const path = resolve(root, ".lervo/state/knowledge/agent-memory/unused.json");
+    const kept = JSON.parse(await readFile(path, "utf8")) as { afterSeq: number; items: object };
+    const others = Array.from({ length: 1_000 }, (_, index) => [
+      `memory_${index.toString(16).padStart(24, "0")}`,
+      { since: now.toISOString(), sessions: ["0123456789abcdef"], acknowledged: false },
+    ]);
+    const mine = { since: "2026-12-01T10:00:00.000Z", sessions: ["seen"], acknowledged: false };
+    const items = { ...Object.fromEntries(others), [itemId]: mine };
+    await writeFile(path, JSON.stringify({ ...kept, items }));
+    expect((await stat(path)).size).toBeGreaterThan(MAXIMUM_PRIVATE_RECORD_BYTES);
+    // What agents did with an entry is read from the same record.
+    expect((await readMemoryUse(root))(itemId)).toEqual({ sessions: 1, acknowledged: false });
+    const listed = vi.spyOn(storage.events, "list");
+    await scanUnusedMemory({ store: storage, root, now });
+    // The store reads its own versions through the same port, with more event types.
+    const count = ["knowledge.delivery.recorded", "knowledge.delivery.acknowledged"].join();
+    const starts = listed.mock.calls.flatMap(([query]) =>
+      query?.types?.join() === count ? [query.afterSeq] : [],
+    );
+    expect(kept.afterSeq).toBeGreaterThan(0);
+    expect(starts).toEqual([kept.afterSeq]);
+    expect(JSON.parse(await readFile(path, "utf8"))).toMatchObject({ items: { [itemId]: mine } });
   });
 
   it("supersedes only the agent's own live entry on another subject", async () => {

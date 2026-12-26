@@ -44,6 +44,19 @@ export interface StoredKnowledgeRuleProfile extends KnowledgeRuleLifecycle {
   mergedFrom?: string[];
 }
 
+/** Who gave one answer of a scope derivation; what the provider did not tell is null or empty. */
+export interface KnowledgeRuleScopeAnswerSource {
+  provider: string | null;
+  /** The model IDs the call's run named; empty when it named none. */
+  models: string[];
+  /** The provider CLI's own version text. */
+  cliVersion: string | null;
+}
+
+export interface KnowledgeRuleScopeAnsweredBy extends KnowledgeRuleScopeAnswerSource {
+  stage: "derive" | "check";
+}
+
 /**
  * The record of one scope derivation, kept in the profile version it wrote, so the version is its
  * evidence. `derived`: the scope and documents the profile holds were derived and cross-checked.
@@ -83,6 +96,11 @@ export interface KnowledgeRuleScopeDerivation {
   /** sha256 digests of the derivation's and the cross-check's responses, or the restore's evidence. */
   evidenceRefs: string[];
   /**
+   * Who gave each response in `evidenceRefs`, in the same order; empty when no response decided it.
+   * Absent in a restore and in a decision made before this was recorded, so who answered is unknown.
+   */
+  answeredBy?: KnowledgeRuleScopeAnsweredBy[];
+  /**
    * The digest of what the derivation read: the rule's text, both instructions, and the repository
    * map. An unsure judgment is derived again only once it changes.
    */
@@ -99,6 +117,29 @@ const OUTCOMES = new Set(["derived", "unsure", "withdrawn"]);
 const strings = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((entry) => typeof entry === "string");
 
+const textOrNull = (value: unknown) => value === null || typeof value === "string";
+
+export function validKnowledgeRuleScopeAnswerSource(
+  value: unknown,
+): value is KnowledgeRuleScopeAnswerSource {
+  const source = value as Partial<KnowledgeRuleScopeAnswerSource> | null;
+  return (
+    typeof source === "object" &&
+    source !== null &&
+    textOrNull(source.provider) &&
+    strings(source.models) &&
+    textOrNull(source.cliVersion)
+  );
+}
+
+const answeredByReads = (value: unknown): value is KnowledgeRuleScopeAnsweredBy[] =>
+  Array.isArray(value) &&
+  value.every(
+    (entry) =>
+      validKnowledgeRuleScopeAnswerSource(entry) &&
+      ["derive", "check"].includes((entry as KnowledgeRuleScopeAnsweredBy).stage),
+  );
+
 function derivationReads(value: unknown): value is KnowledgeRuleScopeDerivation {
   const derivation = value as Partial<KnowledgeRuleScopeDerivation> | null;
   return (
@@ -109,6 +150,7 @@ function derivationReads(value: unknown): value is KnowledgeRuleScopeDerivation 
     OUTCOMES.has(derivation.outcome as string) &&
     strings(derivation.reasonIds) &&
     strings(derivation.evidenceRefs) &&
+    (derivation.answeredBy === undefined || answeredByReads(derivation.answeredBy)) &&
     (derivation.by === "owner" || derivation.by === "lervo") &&
     typeof derivation.decidedAt === "string" &&
     (derivation.reachScheme === undefined || derivation.reachScheme === 2) &&

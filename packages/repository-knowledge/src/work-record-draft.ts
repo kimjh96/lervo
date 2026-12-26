@@ -12,7 +12,7 @@ import {
 } from "./work-record.js";
 import type { HoldingWord } from "./work-record-approval.js";
 import { oneStepUp, waitingFor, openRecords } from "./work-record-links.js";
-import { openReviews, shownWithParent } from "./work-record-shown.js";
+import { openReviews, shownResults, shownWithParent } from "./work-record-shown.js";
 
 /**
  * ADR-0700: how one move is put together. Every change of it is decided on the ledger as the
@@ -82,7 +82,7 @@ export class WorkDraft {
 
   constructor(
     private current: WorkLedger,
-    private readonly by: WorkParty,
+    readonly by: WorkParty,
   ) {}
 
   get ledger(): WorkLedger {
@@ -170,6 +170,22 @@ function callReviewed(draft: WorkDraft, reviewed: WorkRecord, problem: boolean):
 }
 
 /**
+ * pli_320abd04: the worker's own move readied the record while the program or landing it handed
+ * Lervo to watch is still to come (ADR-0730). The worker knows its own move, and that wait's end
+ * calls it, so the move makes no call. A result under the record that is still to be shown rides on
+ * the call, so it is made. A time wait does not count: the worker chose a time to look at work
+ * that may now go on sooner. Of the calls of 2026-12-17 to 12-24, the worker moved the record within
+ * 30 minutes after 0 of 36 under a run or landed wait, and after 3 of 8 under a time wait.
+ */
+function awaitsOwnWatch(draft: WorkDraft, record: WorkRecord): boolean {
+  const wait = draft.ledger.waits.get(record.itemId);
+  if (wait === undefined || wait.ended !== null) return false;
+  if (wait.on !== "run" && wait.on !== "landed") return false;
+  if (!sameParty(wait.agent, record.worker) || !sameParty(draft.by, record.worker)) return false;
+  return shownResults(draft.ledger, record).length === 0;
+}
+
+/**
  * Work ended or brought a result: whoever waits for it is called when nothing else is open under
  * them, or at once for a problem. The record whose own turn is running is not called.
  */
@@ -198,7 +214,7 @@ export function callWaiting(
     if (problem && isParent && !own)
       draft.change(item.itemId, "problem", { ...fresh, urgent: true }, true);
     else if (!own && waitingFor(draft.ledger, item).length === 0)
-      draft.change(item.itemId, "ready", { ...fresh, again: false }, true);
+      draft.change(item.itemId, "ready", { ...fresh, again: false }, !awaitsOwnWatch(draft, item));
     else if (brought && (item.again || item.askedOf.length > 0 || item.handedBy.length > 0))
       draft.change(item.itemId, "ready", fresh);
   }

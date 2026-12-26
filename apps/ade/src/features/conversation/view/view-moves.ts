@@ -132,7 +132,6 @@ class ViewWatch {
 
   /** Starts watching; the returned function records what was under way and stops. */
   start(scroller: HTMLElement, flow: HTMLElement): () => void {
-    const painted = new MessageChannel();
     let stopped = false;
     this.moves = new ViewMoves();
     this.openedAt = performance.now();
@@ -140,17 +139,17 @@ class ViewWatch {
       if (!stopped && limits !== null) this.scroll = new PageScrollRun(limits);
     });
     // Asked from inside a frame, reads that frame: its layout is done once it painted, which the
-    // task after it finds.
-    let asked = false;
-    const afterPaint = () => {
-      if (asked) return;
-      asked = true;
-      this.frameAt = performance.now();
-      painted.port2.postMessage(null);
-    };
-    painted.port1.onmessage = () => {
-      asked = false;
+    // task after it finds. A timer brings that task, because a message for every frame raised the
+    // page's peak memory by about 35 MB in WebKit.
+    let asked: ReturnType<typeof setTimeout> | undefined;
+    const readPainted = () => {
+      asked = undefined;
       if (!stopped && this.read(scroller, flow)) requestAnimationFrame(afterPaint);
+    };
+    const afterPaint = () => {
+      if (asked !== undefined) return;
+      this.frameAt = performance.now();
+      asked = setTimeout(readPainted, 0);
     };
     const begin = () => {
       if (this.reading) return false;
@@ -190,11 +189,11 @@ class ViewWatch {
     this.wake();
     return () => {
       stopped = true;
+      clearTimeout(asked);
       this.reading = false;
       this.wake = () => undefined;
       listening.abort();
       resized.disconnect();
-      painted.port1.close();
       this.keep(this.moves.end());
       this.keepScroll(this.scroll?.end());
       this.scroll = null;

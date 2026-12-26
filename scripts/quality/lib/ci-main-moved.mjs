@@ -2,6 +2,7 @@
 // open pull request (ADR-0786). `main` is not strict, so a pass on an older base admits the merge;
 // these decisions hold the required check on the heads a change on `main` can turn red and verify
 // them again on the new `main`, without a push to the head.
+import { adeInput } from "./ci-ade-scope.mjs";
 
 /** The check `main` requires, which a hold reopens on the pull request head. */
 export const REQUIRED_CHECK = "CI verification (lervo-ci-v1)";
@@ -59,13 +60,16 @@ export function everyPullRequestReason({ changed, listed = new Map() }) {
 /**
  * The open pull requests whose merge with the new `main` can differ from the merge they were
  * verified on: each that shares a changed path with the push, each that changed a path whose list
- * entry the push changed (`listed`, a file or a folder above it), or every one for the reasons of
- * `everyPullRequestReason`. A pull request whose own paths are unknown (`files` null) is always
- * included.
+ * entry the push changed (`listed`, a file or a folder above it), each that changes an ADE input
+ * when the push changed one too, or every one for the reasons of `everyPullRequestReason`. The ADE's
+ * checks and WebKit suites read the whole ADE, so a check that `main` adds or changes there can fail
+ * a pull request that shares no file with it (#1421 after #1464 and #1541, ADR-0800). A pull request
+ * whose own paths are unknown (`files` null) is always included.
  */
 export function affectedPullRequests({ changed, listed = new Map(), pullRequests }) {
   const reason = everyPullRequestReason({ changed, listed });
   const touched = new Set(changed ?? []);
+  const adeChanged = (changed ?? []).some(adeInput);
   const named = [...new Set([...listed.values()].flat())];
   const affected = [];
   for (const pullRequest of pullRequests) {
@@ -79,6 +83,8 @@ export function affectedPullRequests({ changed, listed = new Map(), pullRequests
       if (overlap.length > 0) affected.push({ ...pullRequest, reason: "same_path", overlap });
       else if (entries.length > 0)
         affected.push({ ...pullRequest, reason: "listed_path", overlap: entries });
+      else if (adeChanged && pullRequest.files.some(adeInput))
+        affected.push({ ...pullRequest, reason: "ade_input" });
     }
   }
   return affected;
@@ -257,6 +263,11 @@ export function newestOpenHold(holds) {
     .sort((left, right) => Date.parse(right.started_at) - Date.parse(left.started_at))[0];
 }
 
+/** When the latest attempt of `run` started, in milliseconds; NaN when GitHub gave no time. */
+export function attemptStartedAt(run) {
+  return Date.parse(run.run_started_at ?? run.created_at);
+}
+
 /**
  * What the sweep does for a head with `holds` and `run`, the run its newest open hold names. A run
  * that ends with a hold open settled nothing for it, so the sweep reruns it, but only when the hold
@@ -270,7 +281,7 @@ export function sweepDecision({ holds, run, headSha }) {
   if (!run || run.head_sha !== headSha) return "no_run";
   if (run.status !== "completed") return "running";
   if (headSuperseded(run)) return "superseded";
-  const attempt = Date.parse(run.run_started_at ?? run.created_at);
+  const attempt = attemptStartedAt(run);
   const opened = Date.parse(newest.started_at);
   if (!Number.isFinite(attempt) || !Number.isFinite(opened)) return "stays";
   return opened >= attempt ? "rerun" : "stays";

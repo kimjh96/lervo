@@ -22,6 +22,7 @@ import {
 import { projectHealthLervoDebt, type HealthNodeDebt } from "./repository-health-lervo-debt.js";
 import { residentStateStopped, unknownHealthMeasure } from "./repository-health-measure.js";
 import type { LinkWebSummary } from "./link-web-projection.js";
+import type { HealthFreshnessSource } from "./repository-health-freshness-source.js";
 import { convergenceRecovery } from "./repository-health-recovery.js";
 import type { TurnGovernanceSummary } from "./turn-governance.js";
 
@@ -32,6 +33,11 @@ const EVENTS = ".lervo/data/events.sqlite";
 export interface HealthProjectionSources {
   now: Date;
   repositoryRevision: string;
+  /**
+   * Where the freshness state was read. Absent means the checkout, which has no view to be behind.
+   */
+  freshnessSource?: Pick<HealthFreshnessSource, "directory" | "viewBehind">;
+  /** HEAD of the root the freshness state was read from. */
   headRevision: string | null;
   resident: Awaited<ReturnType<typeof inspectKnowledgeResidentHealth>> | null;
   /** `scannedAt` is when a full cycle last looked at the repository; absent means `observedAt`. */
@@ -192,6 +198,9 @@ function convergence(
       owner: "resident",
       recovery,
       residentState: resident.state,
+      ...(status.verificationFailure?.output === undefined
+        ? {}
+        : { failureOutput: status.verificationFailure.output }),
     },
     maintenance.observedAt,
     CONVERGENCE_MAXIMUM_AGE_MS,
@@ -299,7 +308,8 @@ function find(input: HealthProjectionSources): RepositoryHealthProjectionV1["mea
     terminalPreparedCount: window.filter((e) => e.type === "terminal.context.prepared").length,
     turnCount: turns.length,
     selectedTurnCount: turns.filter((turn) => turn.selectedCount > 0).length,
-    pathMentionCount: turns.reduce((sum, turn) => sum + turn.pathMentionCount, 0),
+    pathMentionCount: turns.reduce((sum, turn) => sum + (turn.pathMentionCount ?? 0), 0),
+    pathMentionUnknownTurnCount: turns.filter((turn) => turn.pathMentionCount === null).length,
     replay: input.findReplay ?? null,
     ...(input.governance == null ? {} : input.governance),
   };

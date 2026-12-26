@@ -13,6 +13,7 @@ import {
   MAXIMUM_OWNER_TURN_RECORD_BYTES,
   MAXIMUM_OWNER_TURNS,
   OWNER_TURN_RETENTION_MILLISECONDS,
+  ownerQuoteRefusal,
   recordOwnerTurn,
 } from "../src/instruction-capture-owner-turn.js";
 
@@ -61,6 +62,24 @@ describe("the owner's recent turns", () => {
     expect(await findOwnerTurns(root, ["첫 문장이에요."], at(2))).toHaveLength(1);
     // `@types` names no team agent, so it is part of what the owner said.
     expect(await findOwnerTurns(root, ["패키지는 지워."], at(2))).toBeNull();
+  });
+
+  it("says a quote was cut short only when every quote it misses was (pli_c1eaebe1)", async () => {
+    const root = await repository();
+    for (const [index, turn] of ["Never push on Friday.", "Use Korean."].entries())
+      await recordOwnerTurn(root, { turn, precedingAgentTurn: null, now: at(index) });
+    const refusal = async (quotes: string[], now = at(9)) => {
+      expect(await findOwnerTurns(root, quotes, now)).toBeNull();
+      return ownerQuoteRefusal(root, quotes, now);
+    };
+    expect(await refusal(["push on Friday."])).toBe("owner_words_partial");
+    expect(await refusal(["push on Friday.", "Use Korean."])).toBe("owner_words_partial");
+    expect(await refusal(["push on Friday.", "Use English."])).toBe("owner_words_not_found");
+    expect(await refusal(["Use English."])).toBe("owner_words_not_found");
+    expect(await refusal([])).toBe("owner_words_not_found");
+    // A turn no longer kept is not known to hold any part.
+    const later = at(OWNER_TURN_RETENTION_MILLISECONDS + 9);
+    expect(await refusal(["push on Friday."], later)).toBe("owner_words_not_found");
   });
 
   it("answers a quote with the newest turn that holds it", async () => {

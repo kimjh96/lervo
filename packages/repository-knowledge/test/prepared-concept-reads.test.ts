@@ -115,7 +115,10 @@ async function prepared(root: string) {
 /** Publications the walk leaves out are read by every preparation; they are not kept. */
 async function generatedPublications(root: string): Promise<string[]> {
   const directory = resolve(root, "docs/knowledge");
-  return (await readdir(directory)).map((name) => `docs/knowledge/${name}`).sort();
+  return (await readdir(directory))
+    .filter((name) => name.endsWith(".md"))
+    .map((name) => `docs/knowledge/${name}`)
+    .sort();
 }
 
 /** The keys each stored corpus shard file holds, by file name. */

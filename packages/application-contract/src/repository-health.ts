@@ -53,6 +53,11 @@ export interface RepositoryHealthProjectionV1 {
       since: string | null;
       owner: string;
       recovery: string;
+      /**
+       * ADR-0921: the end of what the failed verification command printed on each stream. Empty when
+       * it printed nothing; null when it could not be read. Absent when no such command stopped it.
+       */
+      failureOutput?: { stderr: string | null; stdout: string | null };
       residentState: string | null;
     }>;
     longestStop: RepositoryHealthMeasureV1<{
@@ -152,6 +157,8 @@ export interface RepositoryHealthProjectionV1 {
       turnCount?: number;
       selectedTurnCount?: number;
       pathMentionCount?: number;
+      /** Turns whose last message was unavailable, so `pathMentionCount` leaves them out. */
+      pathMentionUnknownTurnCount?: number;
       /**
        * ADR-0852 section 5 seven-day turns that changed a path canon names, those that ran no
        * query, and those whose query runs are unknown.

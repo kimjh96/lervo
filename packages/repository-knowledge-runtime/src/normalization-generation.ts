@@ -1,12 +1,18 @@
+import type { AssignmentPathRefusal } from "@lervo/agent-workforce";
+
+import {
+  assessmentRemains,
+  NORMALIZATION_TURN_SKIP,
+  skipNormalizationTurn,
+} from "./assessment-normalization-turns.js";
 import { admittedBackgroundContext, backgroundProviderOptions } from "./background-provider.js";
 import { assertConvergenceDelegation } from "./delegation.js";
-import type { captureConvergenceSources } from "./source-capture.js";
 import {
   canonicalJson,
   sha256,
   compileConfiguredDocumentNormalizationCandidateObserved,
+  DocumentNormalizationAnswerRefusedError,
   convergenceInputArtifactHash,
-  inspectConfiguredDocumentNormalization,
   markDocumentNormalizationCallRefused,
   storeDocumentNormalizationCandidate,
   type DocumentNormalizationReviewFeedback,
@@ -26,13 +32,9 @@ import {
   NORMALIZATION_OUTSIDE_DELEGATION,
   normalizationScopeGap,
 } from "./normalization-scope-gap.js";
-import {
-  carriedParkedSources,
-  mergeParkedSources,
-  obligationParkedSources,
-  type ParkedConvergenceSource,
-} from "./convergence-parking.js";
-import { admitNormalizationDocuments, normalizationRejections } from "./normalization-rejection.js";
+import type { ParkedConvergenceSource } from "./convergence-parking.js";
+import { heldPathProof } from "./convergence-path-hold.js";
+import { admitPendingNormalization, chooseNormalizationWork } from "./normalization-pending.js";
 import { packNormalizationDocuments } from "./normalization-packing.js";
 import {
   normalizationCostKey,
@@ -41,6 +43,8 @@ import {
 import { convergenceSourceObservation } from "./source-observation.js";
 import { isUpgradePreemption } from "./upgrade-preemption.js";
 import { normalizationMayRewrite } from "./normalization-protected-paths.js";
+import { documentsOfFailedTurns, normalizationTurn } from "./normalization-failed-turn.js";
+import { settleRefusedAnswer } from "./normalization-answer-settlement.js";
 
 export interface NormalizationBatch {
   candidateId: string;
@@ -71,7 +75,7 @@ function normalizationDocumentLimit(state: KnowledgeConvergenceInput, ceiling: n
  * The identity of one generation's call budget. Each regeneration attempt is its own bounded
  * batch; a first generation keeps its identity. ADR-0604: so is a regeneration after a stale
  * candidate, which the apply stage bounds, so a lifecycle move never spends the calls the batch
- * had left for its review.
+ * had left for its review. ADR-0958: and so is a batch that comes back after a failed turn.
  */
 export function normalizationGenerationBatchId(
   state: KnowledgeConvergenceInput,
@@ -79,6 +83,11 @@ export function normalizationGenerationBatchId(
   attempts: readonly (readonly [string, number])[],
 ): string {
   const stale = state.stageData.normalizationStaleCandidateId;
+  const failedTurns = documentsOfFailedTurns(state);
+  const failed = paths.flatMap((path) => {
+    const earlier = failedTurns.get(path);
+    return earlier === undefined ? [] : [[path, earlier.attempts] as const];
+  });
   return sha256(
     canonicalJson([
       state.obligationId,
@@ -86,6 +95,7 @@ export function normalizationGenerationBatchId(
       state.snapshotHash,
       ...(attempts.length ? [attempts] : []),
       ...(typeof stale === "string" ? [{ stale }] : []),
+      ...(failed.length ? [{ failed }] : []),
     ]),
   );
 }
@@ -96,27 +106,30 @@ export async function generateNormalizationBatch(
   assertLease: () => void,
 ): Promise<KnowledgeConvergenceStageResult> {
   const root = context.storage.paths.repositoryRoot;
-  const inspection = await inspectConfiguredDocumentNormalization({ repositoryRoot: root });
-  const sources = new Map(
-    (
-      (state.stageData.sourceCapture as ReturnType<typeof captureConvergenceSources> | undefined)
-        ?.sources ?? state.baseline.sources
-    ).map((source) => [source.path, source.contentHash]),
+  const { inspection, admission, unassessed, putOff } = await admitPendingNormalization(
+    context,
+    state,
   );
-  const admission = admitNormalizationDocuments(
-    // ADR-0594: a protected skill path never holds the pipeline, like a parked document.
-    inspection.pendingDocuments.filter(normalizationMayRewrite),
-    sources,
-    normalizationRejections(state),
-    mergeParkedSources(
-      await carriedParkedSources(context.storage, state),
-      obligationParkedSources(state),
-    ),
-  );
-  const available = admission.fresh.length
-    ? admission.fresh
-    : [...admission.regenerate.keys()].toSorted();
-  if (!available.length)
+  // ADR-0958: while assessments remain, a turn without a batch goes to the next workset.
+  const skipTurn = (reason: string, proof: Record<string, unknown> = {}) =>
+    skipNormalizationTurn({
+      context,
+      state,
+      parkedSources: admission.parked,
+      reason,
+      proof: { ...proof, unassessedDocuments: unassessed, failedTurnDocuments: putOff },
+    });
+  const waitOrTakeTurns = (reason: string, dependency: unknown) =>
+    assessmentRemains(state)
+      ? skipTurn(reason, { dependency })
+      : waitingConvergenceStage({
+          artifacts: context.storage.artifacts,
+          state,
+          reason,
+          dependency,
+        });
+  if (!admission.fresh.length && !admission.regenerate.size) {
+    if (assessmentRemains(state)) return skipTurn(NORMALIZATION_TURN_SKIP.noDocumentReady);
     // ADR-0479: parked documents never hold the pipeline; later stages still run.
     return completeConvergenceStage({
       sources: convergenceSourceObservation(context),
@@ -131,34 +144,26 @@ export async function generateNormalizationBatch(
         parkedSources: admission.parked.map(({ path, contentHash }) => ({ path, contentHash })),
       },
     });
-  // Rotate lexicographically after the last family, so rejected families cannot monopolize a cycle.
-  const cursor =
-    typeof state.stageData.normalizationCursor === "string"
-      ? state.stageData.normalizationCursor
-      : "";
-  const sorted = available.toSorted();
-  const rotated = [
-    ...sorted.filter((path) => path > cursor),
-    ...sorted.filter((path) => path <= cursor),
-  ];
+  }
   const delegation = await assertConvergenceDelegation({
     repositoryRoot: root,
     projectId: state.baseline.projectId,
     expectedHash: state.baseline.delegationHash,
     provider: context.provider,
   });
-  const scoped = rotated.filter(
-    (path) =>
-      pathWithinConvergenceRoots(path, delegation.normalizationRoots) &&
-      normalizationMayRewrite(path),
-  );
-  if (!scoped.length)
-    return waitingConvergenceStage({
-      artifacts: context.storage.artifacts,
-      state,
-      reason: NORMALIZATION_OUTSIDE_DELEGATION,
-      dependency: normalizationScopeGap(state, sorted),
-    });
+  const work = await chooseNormalizationWork({
+    repositoryRoot: root,
+    state,
+    normalizationRoots: delegation.normalizationRoots,
+    ...admission,
+  });
+  if (!work.paths.length)
+    return waitOrTakeTurns(
+      NORMALIZATION_OUTSIDE_DELEGATION,
+      normalizationScopeGap(state, work.admitted),
+    );
+  if (!work.free && assessmentRemains(state))
+    return skipTurn(NORMALIZATION_TURN_SKIP.documentsHeld, { heldPaths: heldPathProof(work.held) });
   const admittedContext = await admittedBackgroundContext(context);
   const compiler = await createProcessDocumentNormalizationCompiler({
     ...backgroundProviderOptions(admittedContext),
@@ -166,8 +171,8 @@ export async function generateNormalizationBatch(
   });
   const sizes = new Map<string, number>();
   const packed = packNormalizationDocuments({
-    paths: scoped,
-    maximumDocuments: admission.fresh.length ? delegation.resourceCeilings.maximumDocuments : 1,
+    paths: work.paths,
+    maximumDocuments: work.regenerating ? 1 : delegation.resourceCeilings.maximumDocuments,
     maximumBytes: delegation.resourceCeilings.maximumSourceBytes,
     size: (path) => {
       const size = convergenceSourceBytes(root, path).byteLength;
@@ -184,28 +189,12 @@ export async function generateNormalizationBatch(
     await normalizationLearnedLimit(root, costKey, delegation.resourceCeilings.maximumDocuments),
   );
   // A regeneration carries one document's reasons, so its review isolates that document.
-  const selected = packed.slice(0, admission.fresh.length ? documentLimit : 1);
-  if (!selected.length)
-    return waitingConvergenceStage({
-      artifacts: context.storage.artifacts,
-      state,
-      reason: "knowledge_authority_unavailable",
-      dependency: {
-        kind: "normalization_scope",
-        snapshotHash: state.snapshotHash,
-        delegationHash: state.baseline.delegationHash,
-      },
-    });
-  if (delegation.resourceCeilings.maximumProviderCalls < 2)
-    return waitingConvergenceStage({
-      artifacts: context.storage.artifacts,
-      state,
-      reason: "knowledge_authority_unavailable",
-      dependency: {
-        kind: "normalization_scope",
-        snapshotHash: state.snapshotHash,
-        delegationHash: state.baseline.delegationHash,
-      },
+  const selected = packed.slice(0, work.regenerating ? 1 : documentLimit);
+  if (!selected.length || delegation.resourceCeilings.maximumProviderCalls < 2)
+    return waitOrTakeTurns("knowledge_authority_unavailable", {
+      kind: "normalization_scope",
+      snapshotHash: state.snapshotHash,
+      delegationHash: state.baseline.delegationHash,
     });
   const bounded = await selectNormalizationBatchWithinCallBudget({
     repositoryRoot: root,
@@ -215,30 +204,38 @@ export async function generateNormalizationBatch(
     maximumProviderCalls: delegation.resourceCeilings.maximumProviderCalls,
   });
   if (bounded.length === 0)
-    return waitingConvergenceStage({
-      artifacts: context.storage.artifacts,
-      state,
-      reason: "knowledge_authority_unavailable",
-      dependency: normalizationScopeGap(state, selected),
-    });
-  return withConvergenceAssignment({
-    storage: context.storage,
-    provider: admittedContext.provider,
-    stage: "normalization_generation",
-    role: "generator",
+    return waitOrTakeTurns(
+      "knowledge_authority_unavailable",
+      normalizationScopeGap(state, selected),
+    );
+  return normalizationTurn({
+    context,
     state,
+    stage: "normalization_generation",
     paths: bounded,
+    parkedSources: admission.parked,
     assertLease,
-    run: (authority) =>
-      generate(admittedContext, state, bounded, authority, compiler, {
-        feedback: new Map(
-          bounded.flatMap((path) => {
-            const feedback = admission.regenerate.get(path);
-            return feedback === undefined ? [] : [[path, feedback] as const];
+    run: () =>
+      withConvergenceAssignment({
+        storage: context.storage,
+        provider: admittedContext.provider,
+        stage: "normalization_generation",
+        role: "generator",
+        state,
+        paths: bounded,
+        assertLease,
+        run: (authority) =>
+          generate(admittedContext, state, bounded, authority, compiler, {
+            feedback: new Map(
+              bounded.flatMap((path) => {
+                const feedback = admission.regenerate.get(path);
+                return feedback === undefined ? [] : [[path, feedback] as const];
+              }),
+            ),
+            parkedSources: admission.parked,
+            held: work.held,
+            costKey,
           }),
-        ),
-        parkedSources: admission.parked,
-        costKey,
       }),
   });
 }
@@ -252,6 +249,7 @@ async function generate(
   regeneration: {
     feedback: ReadonlyMap<string, DocumentNormalizationReviewFeedback>;
     parkedSources: ParkedConvergenceSource[];
+    held: AssignmentPathRefusal[];
     costKey: string;
   },
 ): Promise<KnowledgeConvergenceStageResult> {
@@ -341,7 +339,10 @@ async function generate(
   } catch (error) {
     // Whatever a concurrent shard reported after the abandonment, the stage defers for the upgrade.
     if (preemption.signal.aborted && !context.signal.aborted) throw preemption.signal.reason;
-    throw error;
+    if (!(error instanceof DocumentNormalizationAnswerRefusedError)) throw error;
+    await authority.assertCurrent();
+    context.assertSourceExact(state);
+    return settleRefusedAnswer(context, state, error);
   }
   await authority.assertCurrent();
   context.assertSourceExact(state);
@@ -368,6 +369,7 @@ async function generate(
     proof: {
       batch,
       regenerationAttempts: attempts,
+      ...(regeneration.held.length ? { heldPaths: heldPathProof(regeneration.held) } : {}),
       resourceObservation: compilation.resourceObservation,
       generatorAgentId: authority.agent.agentId,
       assignmentId: authority.assignment.assignmentId,

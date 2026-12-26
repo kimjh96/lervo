@@ -54,6 +54,11 @@ describe("structural publication regeneration", () => {
         reason: "regenerate_edited_generated_publication",
       }),
     );
+    // ADR-0933: only the edited page is not known as Lervo's own bytes.
+    const updates = refresh.operations.filter((operation) => operation.action === "update");
+    expect(
+      updates.filter((item) => item.replacesLervoBytes !== true).map((item) => item.path),
+    ).toEqual([page]);
     await applyKnowledgeMigrationPlan(refresh, new Date("2026-10-01T00:01:00Z"), () => undefined);
     expect(await readFile(resolve(root, page), "utf8")).toBe(generated);
     expect(
@@ -61,6 +66,20 @@ describe("structural publication regeneration", () => {
         (issue) => issue.code === "generated_output_modified",
       ),
     ).toEqual([]);
+  });
+
+  it("says that a recorded page it replaces or deletes holds Lervo's own bytes", async () => {
+    const root = await materializedRepository();
+    await writeFile(resolve(root, "docs/adr/0001-decision.md"), "# Renamed decision\n\nText.\n");
+    const refresh = await createKnowledgeMigrationPlan({ repositoryRoot: root, mode: "refresh" });
+    const changed = refresh.operations.filter((operation) => operation.action !== "unchanged");
+    const pages = changed.filter((operation) => operation.path.startsWith("docs/knowledge/"));
+    expect(pages.map((operation) => operation.action)).toContain("update");
+    for (const operation of changed)
+      expect([operation.path, operation.replacesLervoBytes]).toEqual([
+        operation.path,
+        operation.action === "create" ? undefined : true,
+      ]);
   });
 
   it("keeps a page without the generated header user-owned, even with --rebuild", async () => {

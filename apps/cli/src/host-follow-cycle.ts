@@ -128,7 +128,8 @@ async function install(
   state = { ...state, installFailures: null };
   if (installed.status === "current")
     return { state: { ...state, inFlight: null }, step: { outcome: "current", tag } };
-  return settleInFlight(dependencies, state, await readActiveCli(layout));
+  const settled = await settleInFlight(dependencies, state, await readActiveCli(layout));
+  return { ...settled, step: { ...settled.step, ledgerFolds: installed.ledgerFolds } };
 }
 
 /**
@@ -155,6 +156,7 @@ export async function runFollowCycle(
       pass: null,
       handover: step.outcome === "handover",
       precededBy: null,
+      ledgerFolds: null,
       ...step,
       consecutiveSourceFailures: state.consecutiveSourceFailures,
       backoff: Math.max(state.consecutiveSourceFailures, state.installFailures?.count ?? 0),

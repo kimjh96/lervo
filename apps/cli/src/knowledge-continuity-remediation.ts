@@ -95,7 +95,7 @@ export function continuityRemediation(finding: ContinuityFinding): string {
     case "policy_invalid":
       return `${DEBT}: the host continuity policy file fails its contract, so delegations on this host renew only once a valid policy is installed or adopted.`;
     case "policy_revoked":
-      return "The owner revoked the host continuity policy; delegations lapse at their expiry.";
+      return "The owner revoked the host continuity policy, so the host resident maintains no project's knowledge on this host. An installed policy starts it again.";
     case "policy_horizon_near":
       return "The host continuity policy horizon ends soon. The resident rolls it forward within the same limits on its next reconciliation.";
     case "owner_host_standalone":
@@ -149,7 +149,7 @@ export function continuityRemediation(finding: ContinuityFinding): string {
       if (finding.detail === "review_context_limit_exceeded")
         return "Background knowledge review stopped because its required context exceeds 1 MiB: the AGENTS.md chain and the applicable owner rules (`lervo knowledge rules`), plus the contracts the reviewed sources link to. Shorten the largest of them; the resident retries when they change.";
       return finding.detail === "knowledge_sources_parked"
-        ? "Background knowledge finished everything except parked sources. lervo knowledge convergence status --json lists them: edit a parked source to readmit it; a target_diverged source is also readmitted when its integration-target bytes change."
+        ? "Background knowledge finished everything except parked sources. lervo knowledge convergence status --json lists them: edit a parked source to readmit it. A target_diverged source is also readmitted when its integration-target bytes change. A verification_failed source names the command that failed; it and an answer_refused source, whose rewrites Lervo's own checks refused, are also readmitted when Lervo's convergence logic changes."
         : "Background knowledge convergence on this host stopped for this cause. lervo knowledge convergence status --json names the stage; the resident retries once the cause changes.";
   }
 }

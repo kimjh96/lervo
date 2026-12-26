@@ -11,6 +11,7 @@ import {
 } from "react";
 
 import { endOf, type ReadersScroll, standsAtEnd } from "./live-end";
+import { wheelTaker } from "./wheel-taker";
 
 /**
  * Keeps the live end in view: a view that stands there goes to the end of whatever changes its
@@ -21,7 +22,9 @@ import { endOf, type ReadersScroll, standsAtEnd } from "./live-end";
  * rests on whole pixels and a line has a fraction of one, so a reply that grew a line at a time fell
  * behind by each fraction until the view no longer stood at the end (pli_d0c17226).
  *
- * It is judged by where the element stood just before the change, against the list laid out then.
+ * It is judged by where the element stood just before the change, against the list laid out then,
+ * read past a place told from before the list last moved the view (`placeOf`), and with what the
+ * list's own corrections took it up (`placeKept`).
  * The page that brings the live end lands below a reader who had come to the end of the pages
  * loaded, and leaves them where they read. A scroll moves the element before its event is heard, so
  * judged by the last event, a reply that grew each frame took every scroll up back to the end.
@@ -59,6 +62,7 @@ export function useEndInView(input: {
 }): boolean {
   const { scroller, virtualizer, reader, reachesEnd, rows, endRoom, onAtEnd } = input;
   const [settled, setSettled] = useState(false);
+  const [taker] = useState(wheelTaker);
   const length = virtualizer.getTotalSize();
   /**
    * The list as last laid out: the length that commit gave it, not one that rows measured since
@@ -72,13 +76,13 @@ export function useEndInView(input: {
   const stood = useRef(true);
   const rests = useCallback(
     (element: HTMLElement) =>
-      standsAtEnd(element.scrollTop, Math.min(laidOut.current.end, endOf(element))),
-    [],
+      standsAtEnd(reader.placeKept(element), Math.min(laidOut.current.end, endOf(element))),
+    [reader],
   );
   const follows = useCallback(
     (element: HTMLElement) => {
       if (!rests(element) || (virtualizer.isScrolling && reader.wentUp(element))) return false;
-      reader.standsAt(element.scrollTop);
+      reader.standsAt(reader.placeOf(element));
       return true;
     },
     [rests, virtualizer, reader],
@@ -104,13 +108,28 @@ export function useEndInView(input: {
     const element = scroller.current;
     if (element === null || !settled) return;
     const scrolled = () => {
+      reader.heard(element);
       if (stood.current && reader.wentUp(element)) virtualizer.cancelScroll();
       onAtEnd(rests(element));
     };
+    const wheeled = (event: WheelEvent) => {
+      reader.wheeled(element, event, () => taker.isLists(event, element));
+      if (stood.current && reader.wentUp(element)) virtualizer.cancelScroll();
+    };
+    // A block's scroll does not bubble, so it is heard on its way down.
+    const blockScrolled = ({ target }: Event) => {
+      if (target instanceof Element && target !== element) taker.scrolled(target);
+    };
     onAtEnd(rests(element));
+    element.addEventListener("wheel", wheeled, { passive: true });
     element.addEventListener("scroll", scrolled, { passive: true });
-    return () => element.removeEventListener("scroll", scrolled);
-  }, [scroller, virtualizer, reader, rests, onAtEnd, settled]);
+    element.addEventListener("scroll", blockScrolled, { capture: true, passive: true });
+    return () => {
+      element.removeEventListener("wheel", wheeled);
+      element.removeEventListener("scroll", scrolled);
+      element.removeEventListener("scroll", blockScrolled, { capture: true });
+    };
+  }, [scroller, virtualizer, reader, taker, rests, onAtEnd, settled]);
   useEffect(() => {
     const element = scroller.current;
     if (element === null) return;
@@ -136,7 +155,7 @@ export function useEndInView(input: {
     const element = scroller.current;
     if (element === null) return;
     const end = element.scrollHeight - heard.current;
-    const behind = stood.current && !standsAtEnd(element.scrollTop, end);
+    const behind = stood.current && !standsAtEnd(reader.placeOf(element), end);
     laidOut.current = {
       length,
       end: behind ? Math.min(laidOut.current.end, end) : end,

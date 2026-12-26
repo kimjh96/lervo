@@ -2,12 +2,18 @@ import type {
   OperatingAttentionItemV1,
   OperatingAttentionReportV1,
 } from "@lervo/application-contract";
+import { OWNER_RULE_JUDGMENT_ERROR_SUMMARY } from "@lervo/repository-knowledge";
 
 import { capContextBytes, MAXIMUM_TERMINAL_ATTENTION_BYTES } from "./terminal-context-budget.js";
 import { formatRepositoryHealth } from "./repository-health-format.js";
 import { sessionBlockSummary } from "./session-block-attention.js";
+import {
+  ownerRuleSendBackSummary,
+  uncountedSendBackSummary,
+} from "./owner-rule-send-back-summary.js";
 import { ownerRuleUnenforcedSummary } from "./owner-rule-enforcement-attention.js";
 import { denialEffectSummary } from "./denial-effect-attention.js";
+import { knowledgeCycleSlotSummary } from "./knowledge-cycle-slot.js";
 import { launchRecordsRestoreText } from "./launch-records-attention.js";
 import { ownerTurnsTooLongDescription } from "./long-owner-turns-attention.js";
 
@@ -54,6 +60,8 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.reasonCode} · ${item.count} unfinished · since ${item.since}`,
   git_index_lock_stale: (item) =>
     `${item.path} · empty · ${Math.floor(item.ageSeconds / 60)} minutes old · since ${item.since}`,
+  knowledge_save_kept: (item) =>
+    `${item.savedPath} · older save at ${item.path} · since ${item.since}`,
   agent_memory_unattributed: (item) =>
     `${item.reason} · ${item.captures} not captured · ${item.deliveries} not delivered · from ${item.firstAt} · ${item.recoveredAt === null ? `latest ${item.since}` : `recovered ${item.recoveredAt}`}`,
   agent_memory_step_failed: (item) =>
@@ -80,10 +88,10 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
   conversation_language_mismatch: (item) =>
     `${item.reason} · policy ${item.policyLanguage ?? "none"} · ${item.rules.length === 0 ? "no placed rule fixes a language" : item.rules.map((rule) => `${rule.ruleId} ${rule.language}`).join(", ")}`,
   owner_rule_violated: (item) =>
-    `${item.agentId ?? "no agent"} · ${item.ruleId} · ${item.count} in the last day · newest ${item.newestAt} · ${item.counted === true ? "counted, not held" : `sent back ${item.sentBack}, put right ${item.putRight}${item.correctionUnchecked === 0 ? "" : `, ${item.correctionUnchecked} not judged`}`}`,
+    `${item.agentId ?? "no agent"} · ${item.ruleId} · ${item.count} in the last day · newest ${item.newestAt} · ${ownerRuleSendBackSummary(item)} · ${OWNER_RULE_JUDGMENT_ERROR_SUMMARY}`,
   turn_judgments_unreadable: (item) => `${item.path} · ${item.reason}`,
   owner_rule_repeated: (item) =>
-    `${item.agentId} · ${item.ruleId} · ${item.count} turns in the last day · since ${item.firstAt} · newest ${item.newestAt}`,
+    `${item.agentId} · ${item.ruleId} · ${item.count} turns in the last day · since ${item.firstAt} · newest ${item.newestAt} · ${OWNER_RULE_JUDGMENT_ERROR_SUMMARY}`,
   rule_compliance_unchecked: (item) =>
     `${item.unchecked} unchecked${
       Object.keys(item.reasons).length === 0
@@ -97,7 +105,7 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
         : ` · ${item.correctionsUnchecked} sent back, correction not judged (${item.corrections
             .map((correction) => `${correction.agentId ?? "no agent"} ${correction.reason}`)
             .join(", ")})`
-    }${item.oldestUncheckedAt === null ? "" : ` · oldest unchecked ${item.oldestUncheckedAt}`} · since ${item.oldestAt}`,
+    }${uncountedSendBackSummary(item)}${item.oldestUncheckedAt === null ? "" : ` · oldest unchecked ${item.oldestUncheckedAt}`} · since ${item.oldestAt}`,
   owner_rule_unenforced: ownerRuleUnenforcedSummary,
   owner_rule_denial_missed: denialEffectSummary,
   denial_effects_unaudited: denialEffectSummary,
@@ -107,6 +115,8 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.count} refused · ${[...item.agentIds, ...(item.unattributed === 0 ? [] : [`${item.unattributed} unattributed`])].join(", ")} · since ${item.firstAt}`,
   heavy_check_queue: (item) =>
     `${item.holding} of ${item.cap} held · ${item.waiting} waiting · last hour ${item.lastHourWaited} waited, longest ${Math.round(item.lastHourLongestWaitMs / 1000)}s, ${item.lastHourGaveUp} gave up · since ${item.since}`,
+  knowledge_cycle_slot: knowledgeCycleSlotSummary,
+  knowledge_cycle_slot_unreadable: (item) => `${item.code} · holder unknown`,
   cli_resident_stale: (item) =>
     `${item.resident} · pid ${item.processId} · runs ${item.runningVersion} · installed ${item.installedVersion} · ${Math.floor(item.ageSeconds / 60)} minutes old · since ${item.since}`,
   knowledge_convergence_owner: (item) =>
@@ -116,6 +126,9 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
   conversations_cleaned: (item) =>
     [
       ...(item.count === 0 ? [] : [`${item.count} closed`]),
+      ...(item.insideWorktrees === undefined
+        ? []
+        : [`${item.insideWorktrees} worktrees inside places closed`]),
       ...(item.prunedBranches === undefined ? [] : [`${item.prunedBranches} branches deleted`]),
       `since ${item.since}`,
       ...(item.titles.length === 0 ? [] : [item.titles.join(", ")]),
@@ -130,7 +143,7 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
           .map((file) => `${launchRecordsRestoreText(file)} · ${file.path} · ${file.setAsideAt}`)
           .join(" · "),
   work_for_owner: (item) =>
-    `${item.reason}${item.code === null ? "" : ` ${item.code}`} · ${item.title} · ${item.agentId} in ${item.workspaceId} · since ${item.since}`,
+    `${item.reason}${item.code === null ? "" : ` ${item.code}`} · ${item.title}${askedOf(item.question)} · ${item.agentId} in ${item.workspaceId} · since ${item.since}`,
   work_records_unmoved: (item) =>
     `${item.code}${item.waiting === null ? "" : ` · ${item.waiting} waiting`} · since ${item.since}`,
   work_records_unavailable: (item) => `${item.path} · ${item.reason} ${item.code}`,
@@ -149,6 +162,13 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
   knowledge_convergence_continuity: (item) =>
     `${item.severity} · ${item.findingCode}${item.detail === null ? "" : ` · ${item.detail}`}`,
 };
+
+/** What a question asks, on the item's one line; unknown is said, never left out. */
+function askedOf(question: AttentionOf<"work_for_owner">["question"]): string {
+  if (question === null) return "";
+  if (question.words === null) return " · asks: unknown, its words were not kept on this host";
+  return ` · asks: ${question.words.trim().replaceAll(/\s+/gu, " ")}`;
+}
 
 function describe<K extends AttentionKind>(item: AttentionOf<K>): string {
   return (DESCRIBE[item.kind] as (value: AttentionOf<K>) => string)(item);

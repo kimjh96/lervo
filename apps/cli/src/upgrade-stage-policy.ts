@@ -13,17 +13,19 @@ export type UpgradeStageName =
   | "node"
   | "event_writer"
   | "knowledge_store"
+  | "knowledge_upkeep"
   | "host_service"
   | "replica_service"
   | "event_writer_backup_retention"
   | "runtime_retention";
 
 /**
- * ADR-0561 hold scope: host stages change only this host's user services and the Node runtimes
- * nothing uses, never a repository's files, its Node service, or the runtime that Node runs, so a
+ * ADR-0561 hold scope: host stages change only this host's knowledge policy, its user services,
+ * and the Node runtimes nothing uses, never a repository's files, its Node service, or the runtime that Node runs, so a
  * repository hold does not hold them. Every other stage is a repository stage.
  */
 export const hostUpgradeStages: readonly UpgradeStageName[] = [
+  "knowledge_upkeep",
   "host_service",
   "replica_service",
   "runtime_retention",
@@ -73,7 +75,9 @@ export const upgradeStageDependencies: Readonly<
   ],
   // ADR-0687: the store writes event schema 20, so the step plans only on an activated writer.
   knowledge_store: [{ stage: "event_writer", requires: "applied_first" }],
-  host_service: [],
+  knowledge_upkeep: [],
+  // ADR-0939: a policy adopted in this run enrolls projects first; the apply inspects again.
+  host_service: [{ stage: "knowledge_upkeep", requires: "ordered_after" }],
   // ADR-0483: an activated Node runtime moves `current` itself; this stage repairs the pointer
   // and refreshes the replica service after every other stage.
   replica_service: [{ stage: "node", requires: "applied_first" }],
@@ -89,6 +93,7 @@ export const upgradeStageApplyOrder: readonly UpgradeStageName[] = [
   "node",
   "event_writer",
   "knowledge_store",
+  "knowledge_upkeep",
   "host_service",
   "replica_service",
   "event_writer_backup_retention",

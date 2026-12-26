@@ -29,9 +29,9 @@ describe("pageStep", () => {
     expect(pageStep({ ...page(4), ...TOP })).toEqual({ kind: "land", from: 8 });
   });
 
-  it("lands no more rows than leave eight above the view, those that mount past its edge", () => {
-    expect(pageStep({ ...page(10), ...TOP })).toEqual({ kind: "land", from: 4 });
-    expect(pageStep({ ...page(10), ...TOP, above: 5 })).toEqual({ kind: "land", from: 9 });
+  it("lands every measured row at once while fewer than eight are above the view", () => {
+    expect(pageStep({ ...page(10), ...TOP })).toEqual({ kind: "land", from: 2 });
+    expect(pageStep({ ...page(9), ...TOP, above: 7 })).toEqual({ kind: "land", from: 3 });
     expect(pageStep({ ...page(10), ...TOP, above: 8 })).toEqual({ kind: "wait" });
     expect(pageStep({ ...page(9), ...TOP, above: 8 })).toEqual({ kind: "measure", rows: [2] });
   });

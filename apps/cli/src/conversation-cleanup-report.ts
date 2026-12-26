@@ -2,7 +2,6 @@
 // `conversation-cleanup.json` beside `hosted-launches.json`: each closed conversation for 30 days
 // with what brings it back, and those kept with the reason. It holds titles, paths, and branches,
 // never message text, and no event carries it.
-import { access } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
@@ -20,6 +19,7 @@ import {
   type RemovedWorktree,
 } from "./conversation-cleanup-report-shape.js";
 import { withPrivateFileLock } from "./private-file-lock.js";
+import { stands, worktreeMadeAt } from "./worktree-standing.js";
 
 export type {
   ConversationCleanupReport,
@@ -68,20 +68,27 @@ export const carriedDirectories = ({ earlierFiles = [], lervoFiles }: RemovedWor
 /**
  * The command that brings a removed worktree back, at its path: on its branch while that holds the
  * commit it had, and else on that commit. The files carried out of it come back with it, the latest
- * over what an earlier close left.
+ * over what an earlier close left. A close that died while Git removed the worktree can leave it
+ * listed with its folder gone, which `git worktree add` refuses, so that listing goes first. Only
+ * then: Git would remove a clean worktree that stands.
  */
 export function restoreCommand(worktree: RemovedWorktree): string {
   const git = `git -C ${quote(worktree.repositoryRoot)}`;
   const path = quote(worktree.path);
   const head = quote(worktree.headRef);
+  const unlisted = `[ -e ${path} ] || ${git} worktree remove ${path} 2>/dev/null; `;
   const detached = `${git} worktree add --detach ${path} ${head}`;
   const files = carriedDirectories(worktree)
     .map((directory) => ` && cp -Rp ${quote(`${directory}/.`)} ${quote(`${worktree.path}/`)}`)
     .join("");
-  if (worktree.branch === null) return `${detached}${files}`;
+  if (worktree.branch === null) return `${unlisted}${detached}${files}`;
   const branch = quote(`refs/heads/${worktree.branch}`);
-  return `${git} merge-base --is-ancestor ${head} ${branch} 2>/dev/null && ${git} worktree add ${path} ${quote(worktree.branch)} || ${detached}${files}`;
+  return `${unlisted}${git} merge-base --is-ancestor ${head} ${branch} 2>/dev/null && ${git} worktree add ${path} ${quote(worktree.branch)} || ${detached}${files}`;
 }
+
+/** The commands for all of them, the last closed first: one inside another closed before it. */
+const restoreCommands = (worktrees: readonly RemovedWorktree[]) =>
+  worktrees.toReversed().map(restoreCommand);
 
 /** Rewrites the report under its file lock. One that cannot be read is never written over. */
 async function update(
@@ -101,34 +108,39 @@ async function update(
   });
 }
 
-/** Whether something is at the path; what cannot be looked at counts as there. */
-const stands = (path: string) =>
-  access(path).then(
-    () => true,
-    (error: NodeJS.ErrnoException) => error.code !== "ENOENT",
-  );
+/**
+ * Whether the worktree the record speaks of still stands, because its close died before it went.
+ * Without the time it was made, one at its path counts as that one, and so does what cannot be read.
+ */
+const standsStill = ({ path, madeAt }: RemovedWorktree) =>
+  madeAt === undefined
+    ? stands(path)
+    : worktreeMadeAt(path).then(
+        (now) => now === madeAt,
+        () => true,
+      );
 
-/** The entry without the worktree at `path`, or nothing when it had no other. */
-function withoutWorktree(entry: RemovedEntry, workspaceId: string, path: string): RemovedEntry[] {
-  if (entry.workspaceId !== workspaceId) return [entry];
-  const worktrees = entry.worktrees.filter((item) => item.path !== path);
+/** The entry without the worktrees `gone` picks, or nothing when it had no other. */
+function withoutWorktrees(
+  entry: RemovedEntry,
+  gone: (worktree: RemovedWorktree) => boolean,
+): RemovedEntry[] {
+  const worktrees = entry.worktrees.filter((item) => !gone(item));
+  if (worktrees.length === entry.worktrees.length) return [entry];
   return worktrees.length === 0
     ? []
-    : [{ ...entry, worktrees, restore: worktrees.map(restoreCommand) }];
+    : [{ ...entry, worktrees, restore: restoreCommands(worktrees) }];
 }
 
-/** Every directory the report names for files carried out of the worktree, oldest first. */
-const directoriesOf = (report: ConversationCleanupReport, workspaceId: string, path: string) => [
-  ...new Set([
-    ...report.removed
-      .filter((entry) => entry.workspaceId === workspaceId)
-      .flatMap((entry) => entry.worktrees.filter((item) => item.path === path))
-      .flatMap(carriedDirectories),
-    ...(report.leftFiles ?? [])
-      .filter((entry) => entry.workspaceId === workspaceId && entry.path === path)
-      .flatMap((entry) => entry.directories),
-  ]),
-];
+/** The directories of files left out of the worktree at the path, oldest first. */
+const leftDirectories = (
+  { leftFiles = [] }: ConversationCleanupReport,
+  workspaceId: string,
+  path: string,
+) =>
+  leftFiles
+    .filter((entry) => entry.workspaceId === workspaceId && entry.path === path)
+    .flatMap((entry) => entry.directories);
 
 /** The report's left files with the worktree's replaced by `directories`. */
 function leftFilesWith(
@@ -141,6 +153,9 @@ function leftFilesWith(
   const now = directories.length === 0 ? [] : [{ workspaceId, path, directories, since }];
   return leftFiles.length + now.length === 0 ? {} : { leftFiles: [...others, ...now] };
 }
+
+/** The record of a worktree without its files, which others hold now. */
+const inGitOnly = ({ lervoFiles: _, earlierFiles: __, ...inGit }: RemovedWorktree) => inGit;
 
 /**
  * The report without the entries past their 30 days; `dropped` gets their worktrees, whose refs and
@@ -161,12 +176,12 @@ async function withoutPast(
     if (removed.includes(entry)) continue;
     const { workspaceId } = entry;
     for (const worktree of entry.worktrees) {
-      const { lervoFiles: _, earlierFiles: __, ...inGit } = worktree;
       const { path } = worktree;
-      const files = carriedDirectories(worktree).length > 0 && (await stands(path));
-      dropped.push(files ? inGit : worktree);
+      const carried = carriedDirectories(worktree);
+      const files = carried.length > 0 && (await standsStill(worktree));
+      dropped.push(files ? inGitOnly(worktree) : worktree);
       if (!files) continue;
-      const directories = directoriesOf(report, workspaceId, path);
+      const directories = [...leftDirectories(next, workspaceId, path), ...carried];
       const left = { workspaceId, path, directories, since: now.toISOString() };
       next = { ...next, ...leftFilesWith(next, left) };
     }
@@ -175,8 +190,31 @@ async function withoutPast(
 }
 
 /**
- * Adds a worktree that is about to be removed to its conversation's entry, with what earlier closes
- * of it left. `dropped` gets the worktrees past their days, never this one.
+ * Whether the latest entry goes on with this close, which it does for no second worktree at one
+ * path: only one of the two can come back there. One for worktrees inside a place takes those of
+ * the same day the owner has not seen yet, so none grows for as long as its place is worked in.
+ */
+function goesOn(
+  last: RemovedEntry,
+  closed: Closed,
+  path: string,
+  { acknowledgedAt }: ConversationCleanupReport,
+  since: string,
+): boolean {
+  if (last.workspaceId !== closed.workspaceId || last.insidePlace !== closed.insidePlace)
+    return false;
+  if (last.worktrees.some((item) => item.path === path)) return false;
+  if (closed.insidePlace === undefined) return true;
+  const day = (time: string) => time.slice(0, "2026-12-25".length);
+  const unseen = acknowledgedAt === null || last.removedAt > acknowledgedAt;
+  return unseen && day(last.removedAt) === day(since);
+}
+
+/**
+ * Adds a worktree that is about to be removed to its conversation's entry. An earlier close of it
+ * that died gives its files to this one, and `dropped` gets its refs: the worktree itself still holds
+ * their commits. A close that ended, of another worktree at the same path, stays as it is. `dropped`
+ * also gets the worktrees past their days, never this one.
  */
 export async function recordClosing(
   path: string,
@@ -187,23 +225,33 @@ export async function recordClosing(
   const dropped: RemovedWorktree[] = [];
   const written = await update(path, async (report) => {
     const { workspaceId } = closed;
-    const { path: place } = worktree;
-    const earlierFiles = directoriesOf(report, workspaceId, place);
-    const removed = report.removed.flatMap((entry) => withoutWorktree(entry, workspaceId, place));
+    const { path: place, madeAt } = worktree;
+    const died = (item: RemovedWorktree) =>
+      item.path === place && item.madeAt !== undefined && item.madeAt === madeAt;
+    const ofIt = report.removed.filter((entry) => entry.workspaceId === workspaceId);
+    const unfinished = ofIt.flatMap((entry) => entry.worktrees.filter(died));
+    dropped.push(...unfinished.map(inGitOnly));
+    const removed = report.removed.flatMap((entry) =>
+      ofIt.includes(entry) ? withoutWorktrees(entry, died) : [entry],
+    );
     const present = await withoutPast({ ...report, removed }, now, dropped);
+    const earlierFiles = [
+      ...leftDirectories(present, workspaceId, place),
+      ...unfinished.flatMap(carriedDirectories),
+    ];
     const stays = present.removed;
     const last = stays.at(-1);
-    const open = last?.workspaceId === workspaceId ? last : null;
+    const since = now.toISOString();
+    const open = last !== undefined && goesOn(last, closed, place, present, since) ? last : null;
     const worktrees = [
       ...(open?.worktrees ?? []),
       { ...worktree, ...(earlierFiles.length === 0 ? {} : { earlierFiles }) },
     ];
-    const since = now.toISOString();
     const entry = {
       ...closed,
       removedAt: since,
       worktrees,
-      restore: worktrees.map(restoreCommand),
+      restore: restoreCommands(worktrees),
     };
     return {
       ...present,
@@ -215,24 +263,28 @@ export async function recordClosing(
 }
 
 /**
- * Takes a worktree back off the record, because it was not removed. Files carried out of it stay
- * recorded, except in `returned`, which holds none any more.
+ * Takes one close back off the record, because its worktree was not removed. Files carried out of
+ * it stay recorded, except in `returned`, which holds none any more.
  */
 export function recordNotClosed(
   path: string,
-  { workspaceId, worktree }: { workspaceId: string; worktree: string },
+  workspaceId: string,
+  closed: RemovedWorktree,
   returned: string | undefined,
   now: Date,
 ): Promise<"written" | "unreadable"> {
   return update(path, (report) => {
-    const directories = directoriesOf(report, workspaceId, worktree).filter(
-      (directory) => directory !== returned,
-    );
-    const left = { workspaceId, path: worktree, directories, since: now.toISOString() };
+    const isIt = ({ headRef }: RemovedWorktree) => headRef === closed.headRef;
+    const recorded = report.removed.flatMap((entry) => entry.worktrees).find(isIt) ?? closed;
+    const directories = [
+      ...leftDirectories(report, workspaceId, closed.path),
+      ...carriedDirectories(recorded),
+    ].filter((directory) => directory !== returned);
+    const left = { workspaceId, path: closed.path, directories, since: now.toISOString() };
     return {
       ...report,
       ...leftFilesWith(report, left),
-      removed: report.removed.flatMap((entry) => withoutWorktree(entry, workspaceId, worktree)),
+      removed: report.removed.flatMap((entry) => withoutWorktrees(entry, isIt)),
     };
   });
 }

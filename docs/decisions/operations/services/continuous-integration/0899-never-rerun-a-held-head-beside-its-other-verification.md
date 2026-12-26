@@ -2,6 +2,7 @@
 
 Status: `proposed`
 Decision date: 2026-12-23
+Amended by: [ADR-0971](0971-rerun-a-few-held-heads-at-a-time.md) (decisions 1 and 2: a hold asks for no rerun and no longer reads the head's other runs)
 Amends: [ADR-0786](0786-verify-open-pull-requests-again-when-main-changes-what-they-touch.md), decision 1; [ADR-0802](0802-let-a-hold-name-its-run-and-sweep-ended-runs-instead-of-waiting-on-a-runner.md), decision 3; [Code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md), "The merge a pull request run verifies"
 Related: [ADR-0783](0783-let-a-pull-request-run-a-base-change-cancelled-give-way-to-its-hold.md), [ADR-0828](0828-verify-a-pull-request-on-its-current-base-and-hold-base-changes-no-event-reported.md), `pli_692576103b97d3bb1e172864`
 
@@ -39,4 +40,5 @@ Two workflows can verify one pull request head: `code-quality.yml`, and `code-qu
 - With a budget that ends after each possible number of calls, every affected head is either held or named once the affected heads are known.
 - The hold step's process exits with 1 when a head could not be read.
 - Without the read in `holdOne`, the first test fails; without it in the sweep, the second does.
-- Not shown yet: a push to `main` that meets a running base-change run on GitHub. The work record holds that observation.
+- Observed once on GitHub, on 2026-12-25, with probe pull request #2322 (head f3709f9c2). Its base changed to `main` right after push fdbf683b7, which touched a path it changes. The push's hold run 51691170074 found Code quality run 51677098604 ended and base-change run 51691179427 active. The hold opened with the outcome `sweep` and asked for no rerun, and the sweep in the same run left the head `running`. The base-change run passed on its first attempt, and the Code quality run was still at attempt 1 when it ended.
+- Not shown on GitHub: the reverse case, where the Code quality run is active and the base-change run has ended, and a sweep that reruns the named run after a cancelled one. The tests cover both.

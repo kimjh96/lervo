@@ -6,6 +6,7 @@ import {
   type CitedSectionText,
   type DurableInstructionCatalogInspection,
   type DurableInstructionPlan,
+  type DurableInstructionRestatedWords,
   type GroundedDurableInstruction,
   type InstructionCaptureAssessment,
 } from "@lervo/repository-knowledge";
@@ -13,6 +14,7 @@ import type { InstructionCaptureContext } from "./instruction-capture-assessment
 import { appendInstructionCaptureEvent } from "./instruction-capture-events.js";
 import type { CapturedHeldCheck } from "./instruction-capture-held-check.js";
 import type { QueuedInstructionCapture } from "./instruction-capture-queue.js";
+import type { RuleSourceCheck } from "./instruction-capture-rule-check.js";
 import { recordRuleSource, type RuleSourceTurn } from "./instruction-capture-rule-source.js";
 
 /** Records the ADR-0457 conversation event for a candidate that came from a managed conversation. */
@@ -57,9 +59,15 @@ export async function storeCheckedInstruction(input: {
   instruction: GroundedDurableInstruction;
   /** ADR-0782: the decision on each rule the plan holds, or null when there was none to make. */
   checked: Extract<CapturedHeldCheck, { status: "checked" }> | null;
+  /** ADR-0959: how the check judged the text it agreed with. */
+  check: RuleSourceCheck;
   turns: RuleSourceTurn[];
   sections: CitedSectionText[];
   quotes: string[];
+  /** The path of the rule this one restates (ADR-0809); the apply replaces it whatever its title. */
+  restates?: string;
+  /** With `restates`: when its words were said, and the later rules the check compared (ADR-0938). */
+  restatedWords?: DurableInstructionRestatedWords;
 }): Promise<"instruction_candidate"> {
   const { assessment, capture, catalog, plan, instruction, checked, turns, sections } = input;
   const root = input.context.storage.paths.repositoryRoot;
@@ -78,6 +86,8 @@ export async function storeCheckedInstruction(input: {
       checkedSupersedes: checked?.supersedes ?? [],
       // Why each other held rule stays; the apply records it in the rule's version (ADR-0782).
       checkedKept: checked?.kept ?? [],
+      ...(input.restates === undefined ? {} : { restates: input.restates }),
+      ...(input.restatedWords === undefined ? {} : { restatedWords: input.restatedWords }),
     }),
   });
   await recordRuleSource(root, {
@@ -89,6 +99,7 @@ export async function storeCheckedInstruction(input: {
     quotes: input.quotes,
     // The sections as the cross-check agreed with them, so a later change is judged again.
     citedSections: sections,
+    check: input.check,
     now: input.now,
   });
   const occurredAt = input.now.toISOString();

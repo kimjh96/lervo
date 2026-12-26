@@ -89,7 +89,6 @@ async function canonView(
   const unchecked =
     ruleSetDigest === null ? null : await agentMemoryCanonUnchecked(root, current, ruleSetDigest);
   const note = (stored: { itemId: string; entry: AgentMemoryEntry }): string => {
-    if (stored.entry.kind !== "decision" && stored.entry.kind !== "feedback") return "";
     const why = unchecked === null ? "rules_unreadable" : unchecked.get(stored.itemId);
     return why === undefined ? "" : ` (unchecked against owner rules: ${why})`;
   };

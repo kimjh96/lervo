@@ -9,7 +9,12 @@ import type {
   KnowledgeToolCall,
   KnowledgeTurnCall,
 } from "@lervo/adapter-contract";
-import { braceWords, namedPath, shellStatementCalls } from "@lervo/adapter-contract/shell";
+import {
+  braceWords,
+  namedPath,
+  shellRecordsWork,
+  shellStatementCalls,
+} from "@lervo/adapter-contract/shell";
 
 import { claudeWriteIntent } from "./hosted-claims.js";
 import { claudeShellRewrite } from "./shell-rewrite.js";
@@ -83,6 +88,12 @@ export function claudeKnowledgeToolCalls(
   return [];
 }
 
+/** Whether a Claude Code `Bash` command changes a Lervo work record (ADR-0928). */
+function claudeRecordsWork(toolName: string, input: unknown): boolean {
+  const command = toolName === "Bash" ? stringField(input, "command") : null;
+  return command !== null && shellRecordsWork(command);
+}
+
 /** The tool fields that name a file or directory a Claude Code tool reads or writes. */
 const PATH_FIELDS = ["file_path", "path", "notebook_path"] as const;
 /** The field of a tool's input that holds a glob it matches from its `path`. */
@@ -146,12 +157,24 @@ export function claudeTurnCall(toolName: string, input: unknown): KnowledgeTurnC
  * not JSON, or any other record, contributes nothing.
  */
 export function claudeModelContexts(transcriptLines: readonly string[]): string[] {
-  const contexts: string[] = [];
+  return hookContexts(transcriptLines).map(({ text }) => text);
+}
+
+/** The contexts Claude Code's `UserPromptSubmit` hooks added, among those the model received. */
+export function claudePromptContexts(transcriptLines: readonly string[]): string[] {
+  return hookContexts(transcriptLines)
+    .filter(({ hookEvent }) => hookEvent === "UserPromptSubmit")
+    .map(({ text }) => text);
+}
+
+/** Each text a hook gave the model, and the event the record names for it, if any. */
+function hookContexts(transcriptLines: readonly string[]): { hookEvent: unknown; text: string }[] {
+  const contexts: { hookEvent: unknown; text: string }[] = [];
   for (const line of transcriptLines) {
     if (!line.includes('"hook_additional_context"') && !line.includes('"toolDenialKind"')) continue;
     let record: {
       type?: unknown;
-      attachment?: { type?: unknown; content?: unknown };
+      attachment?: { type?: unknown; hookEvent?: unknown; content?: unknown };
       toolDenialKind?: unknown;
       message?: { content?: unknown };
     } | null;
@@ -161,15 +184,15 @@ export function claudeModelContexts(transcriptLines: readonly string[]): string[
       continue;
     }
     if (record?.type === "user" && typeof record.toolDenialKind === "string") {
-      contexts.push(...heldCallReasons(record.message?.content));
+      for (const text of heldCallReasons(record.message?.content))
+        contexts.push({ hookEvent: "PreToolUse", text });
       continue;
     }
     if (record?.type !== "attachment" || record.attachment?.type !== "hook_additional_context")
       continue;
-    const content = record.attachment.content;
-    if (typeof content === "string") contexts.push(content);
-    else if (Array.isArray(content))
-      for (const part of content) if (typeof part === "string") contexts.push(part);
+    const { content, hookEvent } = record.attachment;
+    for (const text of Array.isArray(content) ? (content as unknown[]) : [content])
+      if (typeof text === "string") contexts.push({ hookEvent, text });
   }
   return contexts;
 }
@@ -189,6 +212,19 @@ function heldCallReasons(content: unknown): string[] {
         ? [part.content.replace(HELD_CALL_RESULT, "")]
         : [],
   );
+}
+
+/** Whether Claude Code recorded an `assistant` message of the session itself. */
+export function claudeModelReplied(transcriptLines: readonly string[]): boolean {
+  return transcriptLines.some((line) => {
+    if (!line.includes('"assistant"')) return false;
+    try {
+      const record = JSON.parse(line) as { type?: unknown; isSidechain?: unknown } | null;
+      return record?.type === "assistant" && record.isSidechain !== true;
+    } catch {
+      return false;
+    }
+  });
 }
 
 /** The calls Claude Code recorded a result for: each `tool_result` a `user` record holds. */
@@ -211,6 +247,26 @@ export function claudeAnsweredCalls(transcriptLines: readonly string[]): string[
   });
 }
 
+/** The message of each call Claude Code recorded: every block of one message carries its ID. */
+export function claudeCallMessages(transcriptLines: readonly string[]): Map<string, string> {
+  const messages = new Map<string, string>();
+  for (const line of transcriptLines) {
+    if (!line.includes('"tool_use"')) continue;
+    let record: { type?: unknown; message?: { id?: unknown; content?: unknown } } | null;
+    try {
+      record = JSON.parse(line) as typeof record;
+    } catch {
+      continue;
+    }
+    const message = record?.type === "assistant" ? record.message : null;
+    if (typeof message?.id !== "string" || !Array.isArray(message.content)) continue;
+    for (const part of message.content as ({ type?: unknown; id?: unknown } | null)[])
+      if (part?.type === "tool_use" && typeof part.id === "string")
+        messages.set(part.id, message.id);
+  }
+  return messages;
+}
+
 /** Claude Code's knowledge reading, for the terminal hook runtime. */
 export const claudeKnowledge: KnowledgeDeliveryReading = {
   contextCharacterLimit: CLAUDE_CONTEXT_CHARACTER_LIMIT,
@@ -218,13 +274,17 @@ export const claudeKnowledge: KnowledgeDeliveryReading = {
   // A resume keeps the transcript, so the model still holds what it was given.
   contextResetSources: ["startup", "clear", "compact"],
   toolCalls: claudeKnowledgeToolCalls,
+  recordsWork: claudeRecordsWork,
   turnCall: claudeTurnCall,
   // `Read` shows the file's text, or the range it asked for; `Grep` and `Glob` show names, counts,
   // or matching lines.
   textShown: (call) => call.toolName === "Read" && call.ran && call.error === false,
   namedPaths: claudeNamedPaths,
   modelContexts: claudeModelContexts,
+  promptContexts: claudePromptContexts,
+  modelReplied: claudeModelReplied,
   answeredCalls: claudeAnsweredCalls,
+  callMessages: claudeCallMessages,
   subagentTranscript: claudeSubagentTranscript,
   turnMessages: claudeTurnMessages,
   lineTime: claudeLineTime,

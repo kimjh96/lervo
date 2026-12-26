@@ -4,13 +4,13 @@ import {
   type ReactNode,
   type RefObject,
   useEffect,
-  useMemo,
   useRef,
 } from "react";
 import { createPortal } from "react-dom";
 
 import { useDismiss } from "./dismiss";
 import { useFocusReturn } from "../focus";
+import { glassStyles } from "../glass";
 import { useOpenerAway } from "../placement";
 import styles from "./Popover.module.css";
 import { type PopoverHang, usePopoverPlace } from "./popover-place";
@@ -41,13 +41,15 @@ export function usePopover(open: boolean, how?: PopoverHang): PopoverHandle {
  * It hangs on its side of the opener inside the window, placed before its first frame, and rises
  * from 0.98 at the edge it hangs from as its glass rises from nothing and what it holds fades in;
  * it leaves by its glass where it was, the same motion played forward (ADE motion, principle
- * 13). Escape or a press outside the opener and the popover calls `onDismiss`. When the opener is
+ * 13). Escape or a press outside the opener and the popover calls `onDismiss`, and Escape with the
+ * focus inside gives it back to the opener (`useDismiss`). When the opener is
  * no longer there to hang from, because a scroll moved it, it went inert, or it left the page, the
  * popover calls `onAway` (`useOpenerAway`), so the list over the working line closes as the line
  * fades while the person reads back. A `focusable` popover, such as one holding a link, takes the
  * focus as it opens and gives it back to its opener as it closes (`useFocusReturn`).
  *
- * `className` sets only what the popover holds, its padding, width, and type; the surface's
+ * `className` sets only what the popover holds, its padding, width, and type. A list that scrolls is
+ * an element inside it, since the glass reaches past the surface and would scroll too. The surface's
  * material is this component's alone (`scripts/check-surfaces.mjs`).
  */
 export function Popover(props: {
@@ -69,8 +71,7 @@ export function Popover(props: {
 }) {
   const { popover, opener } = props;
   const { open, at, place, surface } = popover;
-  const places = useMemo(() => [opener, surface], [opener, surface]);
-  useDismiss(places, open, props.onDismiss);
+  useDismiss(opener, surface, open, props.onDismiss);
   useOpenerAway(() => opener.current, open, props.onAway);
   // The portal comes with the first opening and stays, so the popover fades out where it was.
   if (at === null) return null;
@@ -85,7 +86,9 @@ export function Popover(props: {
             id={props.id}
             role={props.role}
             aria-label={props.label}
-            className={[styles.surface, props.className].filter(Boolean).join(" ")}
+            className={[glassStyles.menu, styles.surface, props.className]
+              .filter(Boolean)
+              .join(" ")}
             onPointerEnter={props.onPointerEnter}
             onPointerLeave={props.onPointerLeave}
             onBlur={props.onBlur}
@@ -119,5 +122,5 @@ function Surface(
   useEffect(() => {
     if (focusable) surface.current?.focus();
   }, [focusable, surface]);
-  return <div ref={surface} tabIndex={focusable ? -1 : undefined} {...rest} />;
+  return <div ref={surface} data-glass="menu" tabIndex={focusable ? -1 : undefined} {...rest} />;
 }

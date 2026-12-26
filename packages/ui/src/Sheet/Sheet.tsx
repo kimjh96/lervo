@@ -2,6 +2,7 @@ import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { createPortal } from "react-dom";
 
 import { useFocusReturn } from "../focus";
+import { glassStyles } from "../glass";
 import { OverlayBackdrop, overlayStyles } from "../Overlay";
 import styles from "./Sheet.module.css";
 
@@ -83,7 +84,8 @@ export function Sheet(props: {
         aria-modal="true"
         aria-labelledby={props.labelledBy}
         tabIndex={-1}
-        className={`${styles.sheet} ${overlayStyles.glass}`}
+        className={`${glassStyles.window} ${styles.sheet} ${overlayStyles.glass}`}
+        data-glass="window"
       >
         <div className={`${styles.content} ${overlayStyles.content}`}>{props.children(close)}</div>
       </div>

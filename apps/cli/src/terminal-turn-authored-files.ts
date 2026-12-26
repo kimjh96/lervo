@@ -1,47 +1,14 @@
-import { promisify } from "node:util";
-
-import { execFile } from "@lervo/bounded-process";
+import { gitMergeHeadsFromFiles } from "@lervo/orchestrator";
 import {
-  stopPastDeadline,
   WorkDeadlineExceededError,
   type DocumentFreshnessTurnChange,
 } from "@lervo/repository-knowledge";
 
-import { gitTimeLimit, pathsDifferingFromCommit } from "./terminal-commit-file-hashes.js";
+import { pathsDifferingFromCommit } from "./terminal-commit-file-hashes.js";
+import { refSteps, turnGit, type RefStep } from "./terminal-turn-git.js";
+import { unsharedCommits, type TakenCommit } from "./terminal-turn-shared-commits.js";
 
-const run = promisify(execFile);
 const MAXIMUM_TIPS = 16;
-
-/**
- * Runs one Git command in `root`. Past `deadlineAt` (`performance.now()`), it starts none, stops one
- * still running, and throws `WorkDeadlineExceededError`, so no Git step of a bounded turn end, a hung
- * one included, outlives the bound.
- */
-export async function turnGit(
-  root: string,
-  args: string[],
-  deadlineAt: number | undefined,
-  stdin?: string,
-): Promise<string> {
-  stopPastDeadline(deadlineAt);
-  const running = run("git", ["-C", root, ...args], {
-    maxBuffer: 32 * 1024 * 1024,
-    ...gitTimeLimit(deadlineAt),
-  });
-  if (stdin !== undefined) {
-    // A Git that exits before reading its input fails the command itself, which `running` reports.
-    running.child.stdin?.on("error", () => undefined);
-    running.child.stdin?.end(stdin);
-  }
-  try {
-    return (await running).stdout;
-  } catch (error) {
-    // Only the time limit kills it; Git's own failure carries its exit code instead.
-    if ((error as { killed?: boolean }).killed === true)
-      throw new WorkDeadlineExceededError({ cause: error });
-    throw error;
-  }
-}
 
 const nulList = (output: string) => output.split("\0").filter((path) => path !== "");
 
@@ -71,6 +38,8 @@ function movesHead(entry: string): boolean {
 export interface TurnEnd {
   /** The commit the checkout was on when the turn ended; null when the end recorded none. */
   head: string | null;
+  /** The commits a merge that still waited for its own commit was bringing in. */
+  mergeHeads: readonly string[];
   at: Date;
 }
 
@@ -83,33 +52,55 @@ export interface CreatedCommit {
   hash: string;
   previous: string | null;
   subject: string;
-}
-
-/** One step of HEAD in this checkout's reflog; the time is in the reflog's whole seconds. */
-interface HeadStep {
-  hash: string;
-  time: number;
-  subject: string;
-}
-
-/** HEAD's steps in this checkout, newest first. */
-async function headSteps(root: string, deadlineAt: number | undefined): Promise<HeadStep[]> {
-  const output = await turnGit(
-    root,
-    ["reflog", "show", "--date=unix", "--format=%H%x00%gd%x00%gs", "HEAD"],
-    deadlineAt,
-  );
-  return output.split("\n").map((line) => {
-    const [hash = "", selector = "", subject = ""] = line.split("\0");
-    return { hash, time: Number(/@\{(\d+)\}$/u.exec(selector)?.[1]), subject };
-  });
+  /**
+   * The branch HEAD left at its first checkout after the commit, null when it was detached; absent
+   * when no checkout followed, so HEAD is still where the commit was made.
+   */
+  leftBranch?: string | null;
 }
 
 const createsCommit = (subject: string) => CREATING_ENTRY.test(subject) && !movesHead(subject);
+// A checkout or a rebase's start puts HEAD on work without taking it into the turn's own branch.
+const VISITING_ENTRY = /^(?:checkout:|rebase[^:]*\(start\):)/u;
 
 /**
- * The turn's created commits from HEAD's reflog, which keeps the host's own time of each step, even
- * when a rebase keeps author dates as commit dates. Null means the reflog cannot be read, and the
+ * HEAD's steps in this checkout, newest first. The reflog keeps the host's own time of each step,
+ * even when a rebase keeps author dates as commit dates. Null means it cannot be read.
+ */
+async function headSteps(root: string, deadlineAt: number | undefined): Promise<RefStep[] | null> {
+  try {
+    return await refSteps(root, "HEAD", deadlineAt);
+  } catch (error) {
+    if (error instanceof WorkDeadlineExceededError) throw error;
+    return null;
+  }
+}
+
+/** Git names what a checkout left: the branch, or the commit of a detached HEAD. */
+const LEAVING_ENTRY = /^checkout: moving from (\S+) to /u;
+const COMMIT_NAME = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
+
+function createdIn(steps: readonly RefStep[], started: number, ended: number): CreatedCommit[] {
+  let leftBranch: string | null | undefined;
+  return steps.flatMap(({ hash, time, subject }, index) => {
+    const left = LEAVING_ENTRY.exec(subject)?.[1];
+    if (left !== undefined) leftBranch = COMMIT_NAME.test(left) ? null : left;
+    if (!hash || !Number.isFinite(time) || time < started || time > ended) return [];
+    if (!createsCommit(subject)) return [];
+    // Newest first, so the next entry is where HEAD was before this one.
+    const previous = steps[index + 1]?.hash || null;
+    return [{ hash, previous, subject, ...(leftBranch === undefined ? {} : { leftBranch }) }];
+  });
+}
+
+/** The commits the checkout was brought to since the turn began. */
+const takenIn = (steps: readonly RefStep[], started: number): TakenCommit[] =>
+  steps.filter(
+    ({ hash, time, subject }) => hash !== "" && time >= started && !VISITING_ENTRY.test(subject),
+  );
+
+/**
+ * The turn's created commits from HEAD's reflog. Null means the reflog cannot be read, and the
  * commit dates of unpublished commits decide alone.
  */
 export async function createdCommits(
@@ -118,18 +109,8 @@ export async function createdCommits(
   deadlineAt: number | undefined,
   ended = Number.POSITIVE_INFINITY,
 ): Promise<CreatedCommit[] | null> {
-  try {
-    const steps = await headSteps(root, deadlineAt);
-    return steps.flatMap(({ hash, time, subject }, index) => {
-      if (!hash || !Number.isFinite(time) || time < started || time > ended) return [];
-      if (!createsCommit(subject)) return [];
-      // Newest first, so the next entry is where HEAD was before this one.
-      return [{ hash, previous: steps[index + 1]?.hash || null, subject }];
-    });
-  } catch (error) {
-    if (error instanceof WorkDeadlineExceededError) throw error;
-    return null;
-  }
+  const steps = await headSteps(root, deadlineAt);
+  return steps && createdIn(steps, started, ended);
 }
 
 /**
@@ -142,7 +123,7 @@ export async function headBeforeTurn(
   deadlineAt: number | undefined,
 ): Promise<string | null> {
   const started = Math.floor(turnStartedAt.getTime() / 1000);
-  const steps = (await headSteps(root, deadlineAt)).filter(
+  const steps = (await refSteps(root, "HEAD", deadlineAt)).filter(
     ({ hash, time }) => hash !== "" && Number.isFinite(time),
   );
   const before = steps.find(({ time }) => time < started);
@@ -173,21 +154,24 @@ export function commitStarts(
 }
 
 /**
- * The paths the turn's own commits wrote. They stay the turn's after those commits are merged
- * elsewhere and pulled back, when HEAD is a published commit that already holds their bytes. A
- * commit wrote what differs from where HEAD was before it, so an amended older commit gives only
- * the amendment; a merge wrote only what differs from every parent, such as a resolved conflict.
+ * The paths the turn's commits wrote: those it created and those it took from elsewhere. They stay
+ * the turn's after those commits are merged elsewhere and pulled back, when HEAD is a shared commit
+ * that already holds their bytes. A commit wrote what differs from where HEAD was before it, so an
+ * amended older commit gives only the amendment; a merge wrote only what differs from every parent,
+ * such as a resolved conflict.
  */
 async function committedPaths(
   root: string,
   created: readonly CreatedCommit[],
+  taken: readonly string[],
   deadlineAt: number | undefined,
 ): Promise<string[]> {
-  const steps = created
+  const written = created
     .filter((commit) => !REPLAYING_ENTRY.test(commit.subject))
     .map(({ hash, previous, subject }) =>
       previous === null || MERGING_ENTRY.test(subject) ? hash : `${hash} ${previous}`,
     );
+  const steps = [...written, ...taken];
   if (steps.length === 0) return [];
   return nulList(
     await turnGit(
@@ -199,53 +183,73 @@ async function committedPaths(
   );
 }
 
+/** What the checkout builds on, told apart by whose it is. */
+interface TurnHistory {
+  /** The commits that are not the turn's and that its work, or the checkout itself, stands on. */
+  tips: string[];
+  /** The turn's commits that were made elsewhere, such as on a subagent's branch it merged. */
+  taken: string[];
+}
+
 /**
- * The commits that already existed when the turn began and that the checkout now builds on: the
- * prepared head, the checked-out commit when the turn made none, and every older parent of a
- * commit the turn made, such as the branch it switched to or the base it merged.
+ * Reads whose work the checkout builds on. The tips are the prepared head, the checked-out commit
+ * when it is not the turn's, and every parent of a commit of the turn that is not, such as the
+ * branch it switched to or the base it merged. A merge that still waits for its commit, as while its
+ * conflicts are resolved, has already written the files of the commits it brings in, but only
+ * `MERGE_HEAD` names them, so they are read as its parents would be.
  */
-async function preTurnTips(
+async function turnHistory(
   root: string,
   preparedHead: string,
   started: number,
-  created: ReadonlySet<string> | null,
+  steps: readonly RefStep[],
   deadlineAt: number | undefined,
-  endHead: string | null,
-): Promise<string[]> {
-  const head = endHead ?? (await turnGit(root, ["rev-parse", "HEAD"], deadlineAt)).trim();
+  end: TurnEnd | undefined,
+): Promise<TurnHistory> {
+  const ended = endSecond(end);
+  const created = new Set(createdIn(steps, started, ended).map(({ hash }) => hash));
+  const head = end?.head ?? (await turnGit(root, ["rev-parse", "HEAD"], deadlineAt)).trim();
+  const merging = end?.mergeHeads ?? (await gitMergeHeadsFromFiles(root)) ?? [];
+  const heads = [head, ...merging];
   const listing = await turnGit(
     root,
-    ["rev-list", "--format=%H %ct %P", "--no-commit-header", head, "--not", preparedHead],
+    ["rev-list", "--format=%H %ct %P", "--no-commit-header", ...heads, "--not", preparedHead],
     deadlineAt,
-  );
-  // Commits no remote holds yet. Another agent's work merged to main during the turn is on
-  // `origin/main`; a branch made elsewhere during the turn, such as a subagent's, is not.
-  const unpublished = new Set(
-    (await turnGit(root, ["rev-list", head, "--not", preparedHead, "--remotes"], deadlineAt))
-      .split("\n")
-      .filter((hash) => hash !== ""),
   );
   const commits = listing
     .split("\n")
     .filter((line) => line !== "")
     .map((line) => {
-      const [hash, time, ...parents] = line.split(" ");
-      // A commit is the turn's when this checkout's reflog created it, or when it is dated after
-      // the turn began and no remote holds it yet (pli_a833ba95). A late date alone is not enough:
-      // other agents' work merged to main during the turn carries one too, and binding it made
-      // the declaration list files the turn never wrote. Unpublished late work made elsewhere,
-      // such as a subagent's branch the turn merged, stays bound: binding too little is not safe.
-      const late = Number(time) >= started && unpublished.has(hash!);
-      const made = created?.has(hash!) === true || late;
-      return { hash: hash!, made, parents };
+      const [hash = "", time, ...parents] = line.split(" ");
+      const own = created.has(hash);
+      return { hash, own, late: !own && Number(time) >= started, parents };
     });
+  // A commit is the turn's when this checkout's reflog created it, or when it is dated after the
+  // turn began and nothing shared holds it (pli_a833ba95). A late date alone is not enough: other
+  // agents' work merged to main during the turn carries one too, and binding it made the
+  // declaration list files the turn never wrote. Unshared late work made elsewhere, such as a
+  // subagent's branch the turn merged, stays bound: binding too little is not safe.
+  const unshared = commits.some((commit) => commit.late)
+    ? await unsharedCommits({
+        root,
+        heads,
+        preparedHead,
+        taken: takenIn(steps, started),
+        started,
+        ended,
+        deadlineAt,
+      })
+    : new Set<string>();
+  const taken = commits
+    .filter(({ hash, late }) => late && unshared.has(hash))
+    .map(({ hash }) => hash);
+  const madeHere = new Set([...commits.filter(({ own }) => own).map(({ hash }) => hash), ...taken]);
   const tips = new Set([preparedHead]);
-  const madeHere = new Set(commits.filter((commit) => commit.made).map((commit) => commit.hash));
-  if (!madeHere.has(head)) tips.add(head);
+  for (const tip of heads) if (!madeHere.has(tip)) tips.add(tip);
   for (const commit of commits)
-    if (commit.made)
+    if (madeHere.has(commit.hash))
       for (const parent of commit.parents) if (!madeHere.has(parent)) tips.add(parent);
-  return [...tips].slice(0, MAXIMUM_TIPS);
+  return { tips: [...tips].slice(0, MAXIMUM_TIPS), taken };
 }
 
 /** The live checkout's paths whose bytes differ from `tip`, with every untracked path. */
@@ -312,16 +316,17 @@ export async function turnAuthoredFiles(input: {
         : [];
     authored = new Set(changed);
     const started = Math.floor(input.turnStartedAt.getTime() / 1000);
-    const created = await createdCommits(input.root, started, input.deadlineAt, endSecond(end));
-    const committed = new Set(await committedPaths(input.root, created ?? [], input.deadlineAt));
-    const tips = await preTurnTips(
+    const steps = (await headSteps(input.root, input.deadlineAt)) ?? [];
+    const created = createdIn(steps, started, endSecond(end));
+    const { tips, taken } = await turnHistory(
       input.root,
       preparedHead,
       started,
-      created && new Set(created.map((commit) => commit.hash)),
+      steps,
       input.deadlineAt,
-      end?.head ?? null,
+      end,
     );
+    const committed = new Set(await committedPaths(input.root, created, taken, input.deadlineAt));
     for (const tip of tips) {
       const differs =
         end === undefined

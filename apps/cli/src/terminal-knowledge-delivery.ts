@@ -11,6 +11,7 @@ import {
 import {
   readDeliverableKnowledgeRules,
   type DeliverableKnowledgeRules,
+  type DutyEntry,
 } from "@lervo/repository-knowledge-runtime";
 
 import type { GateMarkerReplayFailure } from "./knowledge-gate-marker-replay.js";
@@ -28,14 +29,14 @@ import { measured, type MemorySelectionMeter } from "./terminal-memory-meter.js"
 import { trigger, type TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 import { toolAnswerRecorder, type TerminalToolAnswer } from "./terminal-answer-rule-forms.js";
 import { sessionWorkPaths } from "./session-work-paths.js";
-import { recordCarriedRuleParts } from "./terminal-carried-rule-parts.js";
-import { applyLaunchCarriedRules } from "./terminal-launch-carried-rules.js";
+import { applyCarriedRules } from "./terminal-carried-rules.js";
 import {
   knowledgeDeliveryRecorder,
   type ObservedKnowledgeCall,
 } from "./terminal-knowledge-delivery-record.js";
 
 import {
+  knowledgeSubagentKey,
   readTerminalKnowledgeSession,
   writeTerminalKnowledgeSession,
   type TerminalKnowledgeSession,
@@ -44,17 +45,20 @@ import { writesByHeldRules } from "./terminal-held-rules.js";
 import { appendCallWrites } from "./terminal-turn-rules-record.js";
 import type { TerminalCallRoom } from "./terminal-call-selection.js";
 import { answerCallSteps } from "./terminal-call-steps.js";
+import { firstEntryGiven } from "./terminal-given-entry.js";
 import { readShellWrites, type ShellWrites } from "./terminal-shell-writes.js";
 
 export interface TerminalKnowledgeAnswer {
   decision: "context" | "deny" | "none";
   text: string;
+  /** The text a duty check trial asks the duties of (ADR-0974); null when it gave none it asks. */
+  given: DutyEntry | null;
 }
 
 export type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 export type { TerminalDeliveryRecord } from "./terminal-knowledge-delivery-record.js";
 
-const NOTHING: TerminalKnowledgeAnswer = { decision: "none", text: "" };
+const NOTHING: TerminalKnowledgeAnswer = { decision: "none", text: "", given: null };
 
 /** What one knowledge delivery reads: the session, its calls, and the room each answer has. */
 export interface TerminalKnowledgeDeliveryInput extends TerminalCallRoom {
@@ -62,6 +66,11 @@ export interface TerminalKnowledgeDeliveryInput extends TerminalCallRoom {
   executionRoot: string;
   provider: TerminalIntegrationProvider;
   providerSessionId: string;
+  /**
+   * The subagent whose context the answer goes to, when it is not the session's own: that context
+   * holds only what was delivered to it, so its state is apart from the session's (ADR-0941).
+   */
+  subagentId?: string;
   calls: readonly TerminalKnowledgeCall[];
   /** Names the turn or tool call in the record; only its digest is kept. */
   occasion: string;
@@ -104,16 +113,19 @@ export interface TerminalKnowledgeDeliveryInput extends TerminalCallRoom {
 
 /**
  * The agent's own memory for the calls (ADR-0693), read under the meter; null for a session
- * without an agent's memory or a failed read, which delivers rules alone. A prompt carries none
- * here (its recall is `deliverPromptMemory`), so calls that are all prompts read none.
+ * without an agent's memory, calls that select none, or a failed read, which delivers rules alone.
+ * A prompt carries none here (its recall is `deliverPromptMemory`), so calls that are all prompts
+ * read none. A session start ranks every entry; any other call reads only what its steps select.
  */
 async function callsMemory(
   input: TerminalKnowledgeDeliveryInput,
   storage: KnowledgeStoreStorage,
   delivered: TerminalKnowledgeSession["delivered"],
+  steps: ShellWrites["steps"],
   meter: MemorySelectionMeter | undefined,
 ): Promise<SessionMemory | null> {
   if (input.calls.every((call) => call.kind === "prompt")) return null;
+  const starts = input.calls.some((call) => call.kind === "session_start");
   return measured(meter, () =>
     readSessionMemory({
       storage,
@@ -121,9 +133,9 @@ async function callsMemory(
       executionRoot: input.executionRoot,
       agentId: input.agentId,
       delivered,
-      ...(input.calls.some((call) => call.kind === "session_start")
+      ...(starts
         ? { workPaths: sessionWorkPaths }
-        : {}),
+        : { triggers: steps.flatMap(({ memory }) => (memory === null ? [] : [memory])) }),
       deadlineMs: input.deadlineMs,
       now: input.now,
     }).catch(() => null),
@@ -152,6 +164,38 @@ async function shellWrites(
   };
 }
 
+/** The room the calls have once the notice of rules that no longer apply takes its own. */
+function roomBeside(
+  input: TerminalKnowledgeDeliveryInput,
+  notice: string | null,
+): TerminalKnowledgeDeliveryInput {
+  if (input.textCharacterLimit === undefined || notice === null) return input;
+  const left = Math.max(0, input.textCharacterLimit - notice.length - "\n\n".length);
+  return {
+    ...input,
+    characterLimit: Math.min(input.characterLimit, left),
+    textCharacterLimit: left,
+  };
+}
+
+/** Keeps the state of the context the answer goes to. */
+const keepSession = (
+  input: TerminalKnowledgeDeliveryInput,
+  session: TerminalKnowledgeSession,
+): Promise<void> =>
+  step("session_write", () =>
+    writeTerminalKnowledgeSession(
+      input.evidenceRoot,
+      input.provider,
+      input.providerSessionId,
+      session,
+      subagentKeyOf(input),
+    ),
+  );
+
+const subagentKeyOf = ({ subagentId }: TerminalKnowledgeDeliveryInput): string | null =>
+  subagentId === undefined ? null : knowledgeSubagentKey(subagentId);
+
 /** The session's state without the ending it last recorded, so the next one is recorded again. */
 function withoutRecordedEnding(session: TerminalKnowledgeSession): TerminalKnowledgeSession {
   const { everyReplyRecorded, ...rest } = session;
@@ -179,7 +223,12 @@ export async function deliverTerminalKnowledge(
     // Each awaited step runs in a named scope, so a context server that exits while one still
     // runs can say which (resident-context-socket.md).
     const stored = await step("session_read", () =>
-      readTerminalKnowledgeSession(input.evidenceRoot, input.provider, input.providerSessionId),
+      readTerminalKnowledgeSession(
+        input.evidenceRoot,
+        input.provider,
+        input.providerSessionId,
+        subagentKeyOf(input),
+      ),
     );
     const adjusted = input.session?.(stored) ?? stored;
     read = { stored, adjusted };
@@ -209,21 +258,8 @@ export async function deliverTerminalKnowledge(
       input.toolAnswer,
       input.calls,
     );
-    if (!starts)
-      session = await step("carried_rules", () =>
-        recordCarriedRuleParts({ ...input, rules, session, record }),
-      );
-    // ADR-0728: the rules the launch put in the system prompt, and those that no longer apply.
-    const launched = await step("launch_rules", () =>
-      applyLaunchCarriedRules({
-        ...input,
-        environment: input.environment ?? process.env,
-        rules,
-        session,
-        storage: opened,
-        record,
-      }),
-    );
+    const carried = { storage: opened, rules, session, starts, record };
+    const launched = await applyCarriedRules(input, carried);
     session = launched.session;
     const texts: string[] = [];
     let denied = false;
@@ -250,12 +286,15 @@ export async function deliverTerminalKnowledge(
     const versionLine = knowledgeVersionLine(rules);
     const memory = denied
       ? null
-      : await step("memory", () => callsMemory(input, opened, session.delivered, meter));
+      : await step("memory", () =>
+          callsMemory(input, opened, session.delivered, shell.steps, meter),
+        );
     // A held action's reason is the whole answer: the session reads the change, acknowledges, and
     // repeats the call, which then brings the action's rules and memory.
+    const room = roomBeside(input, launched.notice);
     const answered = denied
       ? null
-      : answerCallSteps({ room: input, rules, memory, meter, versionLine, shell, session, texts });
+      : answerCallSteps({ room, rules, memory, meter, versionLine, shell, session, texts });
     if (answered !== null) ({ session, denied } = answered);
     const chosen = answered?.chosen ?? [];
     for (const { call, delivery } of chosen)
@@ -272,7 +311,7 @@ export async function deliverTerminalKnowledge(
         appendCallWrites(input, {
           ...rules,
           triggers: denied ? [] : calls,
-          delivered: adjusted.delivered,
+          delivered: launched.session.delivered,
           found: writesByHeldRules(shell.found, adjusted),
           uncheckedCommit: shell.uncheckedCommit && !denied,
         }),
@@ -283,15 +322,7 @@ export async function deliverTerminalKnowledge(
     if (replayTold !== null) session = replayTold.session;
     // Past the deadline only the adjustment stays, such as an emptied set after a compaction.
     const kept = answering() ? session : adjusted;
-    if (JSON.stringify(kept) !== JSON.stringify(stored))
-      await step("session_write", () =>
-        writeTerminalKnowledgeSession(
-          input.evidenceRoot,
-          input.provider,
-          input.providerSessionId,
-          kept,
-        ),
-      );
+    if (JSON.stringify(kept) !== JSON.stringify(stored)) await keepSession(input, kept);
     // Told after the call's own rules, unless the call is held, whose reason is the whole answer.
     if (replayTold !== null) texts.push(replayTold.notice);
     if (launched.notice !== null && !denied && answering()) {
@@ -302,6 +333,7 @@ export async function deliverTerminalKnowledge(
     return {
       decision: denied ? "deny" : "context",
       text: texts.filter((text) => text !== "").join("\n\n"),
+      given: firstEntryGiven(chosen, rules, memory),
     };
   } catch (error) {
     if (read !== null) await keepAdjustment(input, read, error);
@@ -325,14 +357,7 @@ async function keepAdjustment(
 ): Promise<void> {
   if (JSON.stringify(read.adjusted) === JSON.stringify(read.stored)) return;
   try {
-    await step("session_write", () =>
-      writeTerminalKnowledgeSession(
-        input.evidenceRoot,
-        input.provider,
-        input.providerSessionId,
-        read.adjusted,
-      ),
-    );
+    await keepSession(input, read.adjusted);
   } catch (writeFailure) {
     throw new AggregateError(
       [failure, writeFailure],

@@ -1,7 +1,12 @@
 // The text lines `lervo knowledge query` prints for its hits, and their reading back. The ADE
 // shows what an agent's search found from these lines (ADE session-host protocol, "Tool detail"),
 // so the format and its reader live together and a test holds them to each other.
-import type { InteractiveKnowledgeEvidence } from "@lervo/repository-context";
+import {
+  evidencePassageLines,
+  type EvidenceOmission,
+  type InteractiveKnowledgeEvidence,
+  type QualityPassage,
+} from "@lervo/repository-context";
 import type {
   KnowledgeFreshness,
   KnowledgeQueryHit,
@@ -19,11 +24,19 @@ export function knowledgeQueryHeadline(count: number): string {
   return `Repository knowledge recommendations (${count}; not evidence of loaded, injected, or used)`;
 }
 
-/** One hit's line: its score, title, path, and freshness. */
+/** Longer than the headings documents have, so only one no reader needs whole is cut. */
+const TITLE_CHARACTERS_SHOWN = 200;
+
+/** One hit's line: its score, title, path, and freshness. A longer title is cut, and shows it. */
 export function knowledgeQueryHitLine(
   hit: Pick<KnowledgeQueryHit, "score" | "title" | "path" | "freshness">,
 ): string {
-  return `  ${hit.score.toString().padStart(2)}  ${hit.title} · ${hit.path} · ${hit.freshness}`;
+  const title = [...hit.title];
+  const shown =
+    title.length > TITLE_CHARACTERS_SHOWN
+      ? `${title.slice(0, TITLE_CHARACTERS_SHOWN).join("")}…`
+      : hit.title;
+  return `  ${hit.score.toString().padStart(2)}  ${shown} · ${hit.path} · ${hit.freshness}`;
 }
 
 const UNAFFECTED = "repository files and owner rules are unaffected";
@@ -74,24 +87,86 @@ function unstoredPreparationCacheLine(unstored: UnstoredPreparationCache): strin
   return `${unstored.code}: Lervo could not store the ${unstored.cache} preparation cache: ${cause}. The next query prepares it again.`;
 }
 
-/** The lines a query that prepared its recommendations starts with: count, coverage, and hits. */
+const OMITTED_PATHS_SHOWN = 5;
+const OMISSION_CAUSES: Record<EvidenceOmission["reason"], string> = {
+  evidence_over_budget:
+    "the best passage of each, with its headings, exceeds the bytes left for exact text",
+  evidence_source_too_large: "the file is over the bound for a document read whole",
+  evidence_observation_bound: "the preparation already holds as many sources or sections as it can",
+  evidence_instruction_source: "the document is an instruction source of this query",
+  evidence_rank_limit: "no passage of theirs is among the best for this query",
+  evidence_not_ranked: "one search cannot hold their passages with those of the others",
+  evidence_not_prepared: "context preparation did not finish; the Context quality line says why",
+};
+
+/** One line per reason recommended documents have no exact text: its code, how many, and which. */
+function omittedEvidenceLines(omissions: readonly EvidenceOmission[]): string[] {
+  return [...new Set(omissions.map(({ reason }) => reason))].map((reason) => {
+    const omitted = omissions.filter((omission) => omission.reason === reason);
+    const shown = omitted
+      .slice(0, OMITTED_PATHS_SHOWN)
+      .map((omission) =>
+        "bytes" in omission
+          ? `${omission.path} (${omission.bytes} bytes, limit ${omission.maximumBytes})`
+          : omission.path,
+      );
+    const more = omitted.length - shown.length;
+    return `${reason}: exact text is not shown for ${omitted.length} recommended ${omitted.length === 1 ? "document" : "documents"}, because ${OMISSION_CAUSES[reason]}: ${shown.join(", ")}${more > 0 ? `, and ${more} more` : ""}.`;
+  });
+}
+
+const OMITTED_WORDS_SHOWN = 10;
+
+/** The words of the request the bounded search did not take: its code, how many, and which. */
+function omittedWordsLines(words: readonly string[]): string[] {
+  if (words.length === 0) return [];
+  const more = words.length - OMITTED_WORDS_SHOWN;
+  return [
+    `query_over_search_bound: ${words.length} ${words.length === 1 ? "word" : "words"} of this query ${words.length === 1 ? "was" : "were"} not searched, because one search is bounded: ${words.slice(0, OMITTED_WORDS_SHOWN).join(" ")}${more > 0 ? `, and ${more} more` : ""}. A current document that one file name in the query identifies is still listed first; ask about the rest in a shorter query.`,
+  ];
+}
+
+/**
+ * The passages, each under its document and headings. They are parts of longer documents, so the
+ * first line says what they leave out and what to do before relying on one.
+ */
+function passageLines(passages: readonly QualityPassage[], documents: number): string[] {
+  if (passages.length === 0) return [];
+  const shown = new Set(passages.map(({ path }) => path)).size;
+  return [
+    `The passages that match the query best, from ${shown} of ${documents} recommended ${documents === 1 ? "document" : "documents"}. The rest of each document is not shown, and a condition, an exception, or a later decision may stand there: open the document before you answer, decide, or write by it.`,
+    ...passages.flatMap(evidencePassageLines),
+  ];
+}
+
+/**
+ * The lines a query that prepared its recommendations starts with. The documents and their best
+ * passages come first, since a reader often takes only the first lines; what the search did not
+ * cover follows them.
+ */
 export function knowledgeQueryResultLines(
   result: KnowledgeQueryResult,
   knowledgeBuild: "built" | "not_built",
   evidence: InteractiveKnowledgeEvidence,
+  passages: readonly QualityPassage[],
+  omittedPassages: readonly EvidenceOmission[],
+  omittedWords: readonly string[],
 ): string[] {
   return [
     knowledgeQueryHeadline(result.hits.length),
     ...knowledgeQueryCoverageNotes(knowledgeBuild, evidence),
+    ...result.hits.map(knowledgeQueryHitLine),
+    ...passageLines(passages, result.hits.length),
     `Scan coverage: ${result.coverage}; skipped for budget: ${result.skippedForBudget.count} sources, ${result.skippedForBudget.bytes} bytes${result.skippedForBudget.classes.length ? `; classes: ${result.skippedForBudget.classes.join(", ")}` : ""}.`,
     ...(result.retention.observedOnly.count === 0
       ? []
       : [
           `Find gap (repository scanner): ${result.retention.observedOnly.count} observed-only sources, ${result.retention.observedOnly.bytes} bytes (${result.retention.observedOnly.classes.join(", ")}) are hashed and change-tracked but not searched by symbol or section.`,
         ]),
+    ...omittedWordsLines(omittedWords),
     ...result.unsearchedDocuments.map(unsearchedDocumentsLine),
     ...result.unstoredPreparationCaches.map(unstoredPreparationCacheLine),
-    ...result.hits.map(knowledgeQueryHitLine),
+    ...omittedEvidenceLines(omittedPassages),
   ];
 }
 

@@ -2726,6 +2726,24 @@
       "value": "Tested the provider for knowledge upkeep"
     }
   ],
+  "lervo.command.knowledge.decisions": [
+    {
+      "type": 0,
+      "value": "Checked decision differences"
+    }
+  ],
+  "lervo.command.knowledge.decisions.keep": [
+    {
+      "type": 0,
+      "value": "Kept two decisions as they are"
+    }
+  ],
+  "lervo.command.knowledge.duties": [
+    {
+      "type": 0,
+      "value": "Went through what a rule or lesson asks"
+    }
+  ],
   "lervo.command.knowledge.freshness.acknowledge": [
     {
       "type": 0,
@@ -2802,6 +2820,12 @@
     {
       "type": 0,
       "value": "Withdrew an owner rule candidate"
+    }
+  ],
+  "lervo.command.knowledge.lessonComparison": [
+    {
+      "type": 0,
+      "value": "Worked on the lesson comparison trial"
     }
   ],
   "lervo.command.knowledge.lint": [
@@ -3556,6 +3580,90 @@
       "value": "Updated the workstream"
     }
   ],
+  "notice.command_outgrew_memory": [
+    {
+      "type": 0,
+      "value": "Lervo ended a command that took too much memory ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": "). "
+    },
+    {
+      "type": 1,
+      "value": "program"
+    },
+    {
+      "type": 0,
+      "value": " and what it started held "
+    },
+    {
+      "type": 1,
+      "value": "held"
+    },
+    {
+      "type": 0,
+      "value": " GB, and one command may take "
+    },
+    {
+      "type": 1,
+      "value": "limit"
+    },
+    {
+      "type": 0,
+      "value": " GB on this computer. Lervo stopped nothing else."
+    }
+  ],
+  "notice.command_outgrew_memory.left": [
+    {
+      "type": 0,
+      "value": "Lervo ended a command that took too much memory, but some of it may still run ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": "). "
+    },
+    {
+      "type": 1,
+      "value": "program"
+    },
+    {
+      "type": 0,
+      "value": " and what it started held "
+    },
+    {
+      "type": 1,
+      "value": "held"
+    },
+    {
+      "type": 0,
+      "value": " GB, and one command may take "
+    },
+    {
+      "type": 1,
+      "value": "limit"
+    },
+    {
+      "type": 0,
+      "value": " GB on this computer. If the computer stays slow, quit "
+    },
+    {
+      "type": 1,
+      "value": "program"
+    },
+    {
+      "type": 0,
+      "value": " in Activity Monitor."
+    }
+  ],
   "notice.conversation_item_invalid": [
     {
       "type": 0,
@@ -3874,6 +3982,38 @@
     {
       "type": 0,
       "value": "Lervo could not record that this turn ended, and no code says why. Work that waits for it may not start. If nothing starts, write to the agent."
+    }
+  ],
+  "notice.work_waits_for_memory": [
+    {
+      "type": 0,
+      "value": "This agent's next turn waits for memory on this Mac. It starts by itself."
+    }
+  ],
+  "notice.work_waits_for_memory.behind_others": [
+    {
+      "type": 0,
+      "value": "Turns that waited for memory on this Mac start one at a time. This agent's next turn starts by itself after the ones ahead of it."
+    }
+  ],
+  "notice.work_waits_for_memory.critical": [
+    {
+      "type": 0,
+      "value": "This Mac is very low on memory, so this agent's next turn waits. It starts by itself once memory is free again."
+    }
+  ],
+  "notice.work_waits_for_memory.level_unread": [
+    {
+      "type": 0,
+      "value": "Lervo could not read how much memory this Mac has left ("
+    },
+    {
+      "type": 1,
+      "value": "reason"
+    },
+    {
+      "type": 0,
+      "value": "), so turns start one at a time. This agent's next turn starts by itself."
     }
   ],
   "notice.workspace_base.base_unresolved": [

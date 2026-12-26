@@ -7,6 +7,8 @@
   --glass-backdrop-blur: 30px;
   --glass-overlay-blur: 12px;
   --glass-overlay-saturate: 1.6;
+  --glass-overlay-reach: 3;
+  --glass-overlay-cap-blend: lighten;
   --color-surface-opaque: #F4F5F8;
   --color-surface-sidebar: rgba(255,255,255,0.35);
   --color-surface-input: rgba(255,255,255,0.80);
@@ -16,6 +18,7 @@
   --color-surface-workspace: rgba(255,255,255,0.35);
   --color-surface-floating: rgba(255,255,255,0.62);
   --color-surface-floating-card: rgba(255,255,255,0.56);
+  --color-surface-floating-cap: #E8EAEE;
   --color-surface-hover: rgba(255,255,255,0.51);
   --color-surface-hover-filled: rgba(20,30,50,0.04);
   --color-surface-selected-filled: rgba(20,30,50,0.07);
@@ -137,9 +140,7 @@
   --opacity-tint-notice-failure: 0.08;
   --opacity-tint-notice-active: 0.14;
   --opacity-tint-hover: 0.08;
-  --opacity-tint-pressed: 0.1;
   --filter-image-hover: 1.08;
-  --filter-image-pressed: 0.9;
   --focus-ring-width: 2px;
   --focus-ring-offset: 2px;
   --focus-ring-inset: -2px;
@@ -162,6 +163,7 @@
   --shadow-floating-card: 0 1px 2px rgba(40,52,80,0.06), 0 8px 28px rgba(40,52,80,0.11);
   --shadow-raised: 0 8px 24px rgba(40,52,80,0.08);
   --shadow-selected: 0 1px 2px rgba(20,30,50,0.08);
+  --stack-glass: -1;
   --stack-dock: 1;
   --stack-overlay: 2;
   --stack-dialog: 3;
@@ -194,6 +196,7 @@
     --glass-backdrop-blur: 28px;
     --glass-overlay-blur: 12px;
     --glass-overlay-saturate: 1.5;
+    --glass-overlay-cap-blend: darken;
     --color-surface-opaque: #1A1C23;
     --color-surface-sidebar: rgba(255,255,255,0.03);
     --color-surface-input: rgba(255,255,255,0.05);
@@ -203,6 +206,7 @@
     --color-surface-workspace: rgba(255,255,255,0);
     --color-surface-floating: rgba(30,32,40,0.62);
     --color-surface-floating-card: rgba(46,49,60,0.54);
+    --color-surface-floating-cap: #383A41;
     --color-surface-hover: rgba(255,255,255,0.048);
     --color-surface-hover-filled: rgba(255,255,255,0.048);
     --color-surface-selected-filled: rgba(255,255,255,0.08);
@@ -244,6 +248,7 @@
   --glass-backdrop-blur: 28px;
   --glass-overlay-blur: 12px;
   --glass-overlay-saturate: 1.5;
+  --glass-overlay-cap-blend: darken;
   --color-surface-opaque: #1A1C23;
   --color-surface-sidebar: rgba(255,255,255,0.03);
   --color-surface-input: rgba(255,255,255,0.05);
@@ -253,6 +258,7 @@
   --color-surface-workspace: rgba(255,255,255,0);
   --color-surface-floating: rgba(30,32,40,0.62);
   --color-surface-floating-card: rgba(46,49,60,0.54);
+  --color-surface-floating-cap: #383A41;
   --color-surface-hover: rgba(255,255,255,0.048);
   --color-surface-hover-filled: rgba(255,255,255,0.048);
   --color-surface-selected-filled: rgba(255,255,255,0.08);

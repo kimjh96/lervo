@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import {
@@ -29,6 +29,11 @@ import { runEventContractCommand } from "../src/event-contract-command.js";
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import type { CliIo } from "../src/types.js";
 import { NOTHING_SEEN, readSeenMemory } from "../src/agent-memory-seen.js";
+import {
+  EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+  knowledgeSubagentKey,
+  writeTerminalKnowledgeSession,
+} from "../src/terminal-knowledge-session.js";
 import { keepLearned } from "../src/work-learned.js";
 
 // The check of an entry --supersedes names, wrapped so a test can write between it and the rest.
@@ -218,6 +223,30 @@ describe("lervo agent memory record (ADR-0693)", () => {
         // The agent named the subject, so no checkout's backfill reads it as Lervo's (#1381).
         subjectFrom: "agent",
       },
+    });
+  });
+
+  it("keeps --path in the form delivery matches, and refuses one no delivery is at (pli_027a1516)", async () => {
+    const { root } = await repository();
+    const record = async (path: string) => {
+      const output = io(root);
+      const args = ["record", "--kind", "decision", "--subject", "x", "--text", "y"];
+      const code = await runAgentMemoryCommand(
+        [...args, "--path", path],
+        output.value,
+        environment,
+      );
+      return { code, stderr: output.stderr.join("") };
+    };
+    for (const path of [".", ".."]) {
+      const refused = await record(path);
+      expect(refused.code).not.toBe(0);
+      expect(refused.stderr).toContain(`--path ${path} is`);
+    }
+    expect((await stored(root)).version).toBe(0);
+    expect(await record("./packages//new/")).toMatchObject({ code: 0 });
+    expect((await stored(root)).memory[0]).toMatchObject({
+      entry: { scope: { paths: ["packages/new/"] } },
     });
   });
 
@@ -636,9 +665,63 @@ describe("an entry that reverses another (ADR-0726 decision 4)", () => {
   });
 });
 
+describe("a write in a session with subagents (ADR-0941)", () => {
+  /** Another session keeps a text, then `given` holds it when this session writes the subject. */
+  async function rewritten(given: "session" | "subagent" | "neither") {
+    const { root } = await repository();
+    const other = { ...environment, CLAUDE_CODE_SESSION_ID: `1${sessionOf(agentId).slice(1)}` };
+    await launchSession(agentId, {
+      provider: "claude",
+      id: other.CLAUDE_CODE_SESSION_ID,
+      conversation: `wsp_${"d".repeat(24)}`,
+    });
+    const record = async (text: string, env: Record<string, string>) => {
+      const out = io(root);
+      const args = ["record", "--kind", "decision", "--subject", "store/reader", "--text", text];
+      expect(await runAgentMemoryCommand(args, out.value, env), out.stderr.join("")).toBe(0);
+    };
+    await record("Fold unknown kinds.", other);
+    const [first] = (await stored(root)).memory;
+    const holding = { [first!.itemId]: first!.contentHash };
+    for (const context of ["session", "subagent"] as const)
+      await writeTerminalKnowledgeSession(
+        root,
+        "claude",
+        environment.CLAUDE_CODE_SESSION_ID!,
+        { ...EMPTY_TERMINAL_KNOWLEDGE_SESSION, delivered: context === given ? holding : {} },
+        context === "session" ? null : knowledgeSubagentKey("sub-1"),
+      );
+    await record("Refuse unknown kinds.", environment);
+    return (await stored(root)).memory.map(({ entry }) => [
+      entry.text,
+      (entry.unmerged ?? []).map((text) => text.text),
+    ]);
+  }
+
+  it.each(["session", "subagent"] as const)(
+    "replaces the text its %s's context was given",
+    async (given) => {
+      expect(await rewritten(given)).toEqual([["Refuse unknown kinds.", []]]);
+    },
+  );
+
+  it("keeps both texts when no context of the session was given the first", async () => {
+    expect(await rewritten("neither")).toEqual([
+      ["Refuse unknown kinds.", ["Fold unknown kinds."]],
+    ]);
+  });
+});
+
+/** The file the lessons below are about: a path nothing is at is refused (pli_86f36fb3). */
+async function lessonFile(root: string): Promise<void> {
+  await mkdir(join(root, "apps/cli/src"), { recursive: true });
+  await writeFile(join(root, "apps/cli/src/work-words-store.ts"), "");
+}
+
 describe("a lesson kept with a work command (ADR-0726 decision 1)", () => {
   it("starts a subject from its paths, keeps a text the session has not seen beside its own, and replaces only its own text of one it has", async () => {
     const { root } = await repository();
+    await lessonFile(root);
     const storage = await openKnowledgeStoreStorage(root, { home: stateDirectory });
     try {
       const base = {
@@ -680,7 +763,7 @@ describe("a lesson kept with a work command (ADR-0726 decision 1)", () => {
       const byPaths = await keepLearned({
         ...base,
         text: second,
-        seen: { shown: {}, delivered: { [kept!.itemId]: kept!.contentHash } },
+        seen: { shown: {}, delivered: [{ [kept!.itemId]: kept!.contentHash }] },
       });
       expect(byPaths.line).toContain(
         'your lesson "apps/cli/src" is on the same files (apps/cli/src/work-words-store.ts)',
@@ -708,7 +791,7 @@ describe("a lesson kept with a work command (ADR-0726 decision 1)", () => {
       // The first session writes again from the version that shows both. Its lesson replaces only
       // that session's own text, though the version's own is the other session's: that text stays
       // beside, and the reply says how to write them as one (#1243's real run; Bora, #1370).
-      const seen = { shown: { [both[0]!.itemId]: both[0]!.contentHash }, delivered: {} };
+      const seen = { shown: { [both[0]!.itemId]: both[0]!.contentHash }, delivered: [] };
       const third = "Bound each state file by bytes before it is written, never after.";
       const lesson = await keepLearned({ ...base, text: third, subject: "apps/cli/src", seen });
       expect(lesson.line).toContain(`- yours: ${third}`);
@@ -739,6 +822,7 @@ describe("a lesson kept with a work command (ADR-0726 decision 1)", () => {
 
   it("never writes over a dormant lesson on the subject, nor over one another session just made (Orin, #1240)", async () => {
     const { root } = await repository();
+    await lessonFile(root);
     const storage = await openKnowledgeStoreStorage(root, { home: stateDirectory });
     try {
       const entry = {

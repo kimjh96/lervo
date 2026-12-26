@@ -2222,7 +2222,7 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
 name = "lervo-ade"
-version = "0.27.18"
+version = "0.27.25"
 dependencies = [
  "block2",
  "fd-lock",
@@ -2249,14 +2249,14 @@ dependencies = [
 
 [[package]]
 name = "lervo-bounded-log"
-version = "0.27.18"
+version = "0.0.0"
 dependencies = [
  "tempfile",
 ]
 
 [[package]]
 name = "lervo-core-link"
-version = "0.27.18"
+version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
  "lervo-session-core",
@@ -2268,7 +2268,7 @@ dependencies = [
 
 [[package]]
 name = "lervo-scroll-frames"
-version = "0.27.18"
+version = "0.0.0"
 dependencies = [
  "block2",
  "libc",
@@ -2282,15 +2282,16 @@ dependencies = [
 
 [[package]]
 name = "lervo-session-core"
-version = "0.27.18"
+version = "0.0.0"
 dependencies = [
+ "serde",
  "serde_json",
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "lervo-session-host"
-version = "0.27.18"
+version = "0.27.25"
 dependencies = [
  "base64 0.22.1",
  "fd-lock",
@@ -2302,6 +2303,7 @@ dependencies = [
  "lervo-session-store",
  "lervo-session-stream",
  "lervo-session-transport",
+ "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
@@ -2311,7 +2313,7 @@ dependencies = [
 
 [[package]]
 name = "lervo-session-protocol"
-version = "0.27.18"
+version = "0.0.0"
 dependencies = [
  "jsonschema",
  "prettyplease",
@@ -2327,7 +2329,7 @@ dependencies = [
 
 [[package]]
 name = "lervo-session-pty"
-version = "0.27.18"
+version = "0.0.0"
 dependencies = [
  "portable-pty",
  "thiserror 2.0.21",
@@ -2336,7 +2338,7 @@ dependencies = [
 
 [[package]]
 name = "lervo-session-store"
-version = "0.27.18"
+version = "0.0.0"
 dependencies = [
  "flate2",
  "lervo-session-core",
@@ -2346,17 +2348,20 @@ dependencies = [
 
 [[package]]
 name = "lervo-session-stream"
-version = "0.27.18"
+version = "0.0.0"
 dependencies = [
  "nix",
+ "serde",
+ "serde_json",
  "sysinfo",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
 ]
 
 [[package]]
 name = "lervo-session-transport"
-version = "0.27.18"
+version = "0.0.0"
 dependencies = [
  "dirs",
  "getrandom 0.4.3",
@@ -2369,7 +2374,7 @@ dependencies = [
 
 [[package]]
 name = "lervo-webview-occlusion"
-version = "0.27.18"
+version = "0.0.0"
 dependencies = [
  "objc2",
  "objc2-app-kit",

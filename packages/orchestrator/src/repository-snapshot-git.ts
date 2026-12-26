@@ -104,6 +104,36 @@ export async function gitHeadFromFiles(root: string): Promise<string | undefined
   return undefined;
 }
 
+/**
+ * The commits a merge in progress is bringing in, read from the checkout's `MERGE_HEAD` file: empty
+ * when no merge waits for its commit, undefined when the files do not say.
+ */
+export async function gitMergeHeadsFromFiles(root: string): Promise<string[] | undefined> {
+  const found = await headFromFiles(root);
+  if (found === undefined) return undefined;
+  const waiting = await readSmall(resolve(found.gitDirectory, "MERGE_HEAD"));
+  if (waiting === undefined) return [];
+  const heads = (waiting ?? "").split("\n").filter((line) => line !== "");
+  return heads.length > 0 && heads.every((head) => COMMIT.test(head)) ? heads : undefined;
+}
+
+/**
+ * What a snapshot records of Git: the commit each file was seen at, and the commits a merge that
+ * waits for its commit is bringing in. Each is absent when there is none or Git's files do not say.
+ */
+export async function snapshotCoordinates(
+  root: string,
+  files: Readonly<Record<string, string>>,
+  head: string | undefined,
+): Promise<{ commits?: Record<string, string>; mergeHeads?: string[] }> {
+  if (head === undefined) return {};
+  const mergeHeads = (await gitMergeHeadsFromFiles(root)) ?? [];
+  return {
+    commits: Object.fromEntries(Object.keys(files).map((path) => [path, head])),
+    ...(mergeHeads.length === 0 ? {} : { mergeHeads }),
+  };
+}
+
 /** Git's own limits on the HEAD read, which prints one commit. */
 const HEAD_LIMIT_MS = 5_000;
 const HEAD_LIMIT_BYTES = 4096;

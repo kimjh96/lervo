@@ -1,11 +1,9 @@
 // ADR-0702: the owner's messages in one work record are assessed together, so a correction said
 // within minutes wins before anything is stored. The replay is the exchange of 2026-12-03 about
 // the color of an unsent mention, which made two wrong rules when each message was read alone.
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { promisify } from "node:util";
 
 import {
   derivedMap,
@@ -27,6 +25,7 @@ import {
   listQueuedInstructionCaptures,
   type QueuedInstructionCapture,
 } from "../src/instruction-capture-queue.js";
+import { recordOwnerTurn } from "../src/instruction-capture-owner-turn.js";
 import { runInstructionCaptureCycle } from "../src/instruction-capture-stage.js";
 import {
   MAXIMUM_CAPTURE_TOKENS_PER_DAY,
@@ -34,6 +33,7 @@ import {
   writeInstructionCaptureState,
 } from "../src/instruction-capture-state.js";
 import { fixture } from "./fixture.js";
+import { installInstructionCaptureProvider } from "./instruction-capture-provider.js";
 
 let ledger: WorkLedger = EMPTY_WORK_LEDGER;
 vi.mock("../src/work-record-store.js", async (load) => ({
@@ -41,7 +41,6 @@ vi.mock("../src/work-record-store.js", async (load) => ({
   readWorkLedger: () => ledger,
 }));
 
-const execute = promisify(execFile);
 const digest = (value: string) => `sha256:${createHash("sha256").update(value).digest("hex")}`;
 const RECORD = `pli_${"c".repeat(24)}`;
 const at = (time: string) => new Date(`2026-12-03T${time}Z`);
@@ -119,16 +118,7 @@ async function replay(exchange: ReadonlyArray<readonly [string, string, string]>
   const base = await fixture(true, false, false, 0, 4);
   opened.push(base);
   const providerDirectory = resolve(base.directory, "capture-provider");
-  await mkdir(providerDirectory, { recursive: true });
-  const executable = resolve(providerDirectory, "claude");
-  await copyFile(
-    resolve(
-      import.meta.dirname,
-      "../../../scripts/distribution/fixtures/instruction-capture-claude.mjs",
-    ),
-    executable,
-  );
-  await execute("chmod", ["0700", executable]);
+  const executable = await installInstructionCaptureProvider(providerDirectory);
   // Read alone, the warning and the amber message each state a rule; the correction states none.
   await writeFile(
     resolve(providerDirectory, "instruction-capture-plan.json"),
@@ -164,6 +154,7 @@ async function replay(exchange: ReadonlyArray<readonly [string, string, string]>
             task: string;
             ownerTurnDigest: string;
             earlierOwnerTurnDigests?: string[];
+            earlierTurnDigests?: string[];
           },
       );
   const cycle = (now: Date) =>
@@ -241,6 +232,65 @@ describe("an open record whose owner keeps writing", () => {
         .flatMap((call) => [...(call.earlierOwnerTurnDigests ?? []), call.ownerTurnDigest]);
       expect(read).toEqual(twenty.map(([, ownerTurn]) => digest(ownerTurn)));
       expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
+    },
+  );
+});
+
+describe("what the owner said before the messages of a record (ADR-0954)", () => {
+  const YUNA = `agt_${"1".repeat(24)}`;
+  const NARI = `agt_${"2".repeat(24)}`;
+  const BEFORE = [
+    ["04:20:00", "The invoice total jumps when it loads.", YUNA],
+    ["04:21:00", "The seat map is slow.", NARI],
+    ["04:22:00", "Show me the invoice again.", YUNA],
+  ] as const;
+
+  /** Keeps `BEFORE` and then the exchange itself, as the app does when the owner sends each. */
+  async function keepTurns(root: string, addressed: boolean) {
+    const sent = [
+      ...BEFORE.map(([time, turn, agent], index) => ({ time, turn, agent, id: index + 50 })),
+      ...EXCHANGE.map(([time, turn], index) => ({ time, turn, agent: YUNA, id: index })),
+    ];
+    for (const { time, turn, agent, id } of sent)
+      await recordOwnerTurn(root, {
+        turn,
+        precedingAgentTurn: null,
+        messageId: messageId(id),
+        ...(addressed ? { addressedAgentId: agent } : {}),
+        now: at(time),
+      });
+  }
+
+  it(
+    "gives the writer and the check the same agent's earlier messages, and none of the exchange",
+    { timeout: 120_000 },
+    async () => {
+      // The third message states the rule, so the exchange that ends with it reaches the check.
+      const f = await replay(EXCHANGE.slice(0, 3));
+      await keepTurns(f.root, true);
+      ledger = recordLedger("done", 3);
+      await f.cycle(at("04:43:00"));
+      const calls = await f.calls();
+      expect(calls.map((call) => call.task)).toEqual([
+        "instruction_capture_assessment",
+        "durable_instruction_cross_check",
+      ]);
+      const invoice = [digest(BEFORE[0][1]), digest(BEFORE[2][1])];
+      expect(calls.map((call) => call.earlierTurnDigests)).toEqual([invoice, invoice]);
+    },
+  );
+
+  it(
+    "gives none when the kept messages do not say which agent they went to",
+    { timeout: 120_000 },
+    async () => {
+      const f = await replay(EXCHANGE.slice(0, 3));
+      await keepTurns(f.root, false);
+      ledger = recordLedger("done", 3);
+      await f.cycle(at("04:43:00"));
+      const calls = await f.calls();
+      expect(calls).toHaveLength(2);
+      expect(calls.map((call) => call.earlierTurnDigests)).toEqual([[], []]);
     },
   );
 });

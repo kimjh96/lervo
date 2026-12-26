@@ -18,6 +18,11 @@ interface RoomStore {
    */
   readonly arrived: ReadonlySet<string>;
   /**
+   * When the joined agents' newest streamed text reached the page, by room ID, so its pace counts
+   * from its arrival and not from the frame that showed it.
+   */
+  readonly grownAt: Readonly<Record<string, number>>;
+  /**
    * The sessions of the agents that had joined when the conversation opened and whose first read
    * has not ended; the conversation shows once none is left (`stillOpens`).
    */
@@ -30,5 +35,6 @@ export const useRoomStore = create<RoomStore>(() => ({
   members: {},
   unrouted: null,
   arrived: new Set(),
+  grownAt: {},
   opening: new Set(),
 }));

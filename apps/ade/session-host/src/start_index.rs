@@ -16,9 +16,9 @@ const NO_CACHE: usize = 0;
 
 impl<C: Core> Host<C> {
     /// Carries the index of the session `session` continues to it before either mode starts, so
-    /// the lane's conversation follows it (ADR-0821). The launch that starts the session names
-    /// that one, `named`, and the session host keeps it until the carry is done, so every later
-    /// start of the session carries it. The earlier index is first brought up to that session's
+    /// the lane's conversation follows it (ADR-0821). `continues` is that session, which the
+    /// session host keeps until the carry is done, so every later start of the session carries
+    /// it. The earlier index is first brought up to that session's
     /// own transcript, which holds the turns of its CLI conversation the index never did. Nothing
     /// is carried while the earlier session still runs here; a failure is recorded and does not
     /// stop the start. Either way, the next start of the session carries it.
@@ -26,10 +26,7 @@ impl<C: Core> Host<C> {
     /// A carry the session before never finished comes first, since that session rotated to this
     /// one and never starts again. When its earlier session left no index to carry, nothing can
     /// carry it later, so it is recorded as `earlier_index_missing` and dropped.
-    pub(crate) async fn carry(&self, session: &Identifier, workspace: &str, named: Option<String>) {
-        let Some(continues) = self.continues(session, named).await else {
-            return;
-        };
+    pub(crate) async fn carry(&self, session: &Identifier, workspace: &str, continues: String) {
         let Some(links) = self.chain(session, continues).await else {
             return;
         };
@@ -174,15 +171,21 @@ impl<C: Core> Host<C> {
         }
     }
 
-    fn runs(&self, session: &Identifier) -> bool {
+    /// Whether this session host runs a process of `session`.
+    pub(crate) fn runs(&self, session: &Identifier) -> bool {
         self.registry()
             .sessions
             .get(session)
             .is_some_and(|handle| handle.is_running())
     }
 
-    /// The session `session` has yet to carry, kept from the launch that named it.
-    async fn continues(&self, session: &Identifier, named: Option<String>) -> Option<String> {
+    /// The session `session` has yet to carry, kept from the launch that named it: `named`, or
+    /// what an earlier launch named, one that was refused included.
+    pub(crate) async fn continues(
+        &self,
+        session: &Identifier,
+        named: Option<String>,
+    ) -> Option<String> {
         if named
             .as_deref()
             .is_some_and(|named| messages::identifier(named).is_none())

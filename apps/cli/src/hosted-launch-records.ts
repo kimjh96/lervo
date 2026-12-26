@@ -17,6 +17,7 @@ import { restoredRecords, restoreOf, type ReplacedFile } from "./hosted-launch-r
 import { retainRecords } from "./hosted-launch-retention.js";
 import { unreadFile } from "./hosted-launch-set-aside.js";
 import { withPrivateFileLock } from "./private-file-lock.js";
+import type { ContinuedSessions } from "./session-lineage.js";
 import type { HostedWorkspaceBase } from "./workspace-base.js";
 
 export type { HostedWorkspaceBase };
@@ -90,11 +91,32 @@ export async function readHostedLaunchFile(
  * whole are the ones that still do, so its conversations stay listed before a write replaces it.
  */
 export async function readHostedLaunchRecords(path: string): Promise<HostedLaunchRecord[]> {
-  const file = await readHostedLaunchFile(path);
+  return withoutContinued(await wellFormedRecords(path));
+}
+
+/**
+ * The sessions other sessions continue (ADR-0821), which {@link readHostedLaunchRecords} leaves
+ * out. A choice by who worked last needs them, because their work is their successor's. Where two
+ * sessions continue one, the record written last names the successor.
+ */
+export async function readContinuedSessions(path: string): Promise<ContinuedSessions> {
+  const records = await wellFormedRecords(path);
+  const marked = records.flatMap(({ sessionId, continuedBy }) =>
+    continuedBy === undefined ? [] : [[sessionId, continuedBy] as const],
+  );
+  const naming = records.flatMap(({ sessionId, continues }) =>
+    continues === undefined ? [] : [[continues, sessionId] as const],
+  );
+  return new Map([...marked, ...naming]);
+}
+
+/** Every well-formed record, a continued session's too. */
+async function wellFormedRecords(path: string): Promise<HostedLaunchRecord[]> {
+  const file = await readHostedLaunchFile(path, "kept");
   if (file.status === "read") return file.entries.filter(isHostedLaunchRecord);
   if (file.status === "absent") return [];
   const unread = await unreadFile(path).catch(() => null);
-  return unread === null ? [] : withoutContinued(restoredRecords(unread.text));
+  return unread === null ? [] : restoredRecords(unread.text);
 }
 
 /** The newest record of any session of `agentId`, or null when it has none. */

@@ -3,7 +3,7 @@
 - Status: accepted
 - Decision date: 2026-08-24
 - Performance amendment: 2026-08-25
-- Amended by: [ADR-0457](../documents/0457-degrade-knowledge-intake-per-file-and-consolidate-documents.md), [ADR-0473](../documents/0473-publish-knowledge-within-its-write-scope-and-never-rewrite-a-tool-generated-document.md), [ADR-0912](entrypoints/0912-rebind-the-instruction-bridge-in-the-change-that-rewrites-its-entrypoint.md)
+- Amended by: [ADR-0457](../documents/0457-degrade-knowledge-intake-per-file-and-consolidate-documents.md), [ADR-0473](../documents/0473-publish-knowledge-within-its-write-scope-and-never-rewrite-a-tool-generated-document.md), [ADR-0912](entrypoints/0912-rebind-the-instruction-bridge-in-the-change-that-rewrites-its-entrypoint.md), [ADR-0918](../../execution/providers/admission/0918-reuse-an-answer-whichever-path-found-its-author.md) (the descriptor leaves out the lookup `PATH`), [ADR-0952](../semantics/normalization/0952-go-on-past-a-document-whose-answers-the-contract-refuses.md) (an answer the contract refuses is recorded with its reason and generation goes on)
 
 ## Context
 

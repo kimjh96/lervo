@@ -5,6 +5,8 @@ import {
   applyTerminalIntegrationPlan,
   createTerminalIntegrationPlan,
   inspectTerminalIntegration,
+  newerSavesSentence,
+  withNewerSaves,
   type TerminalIntegrationPlan,
   type TerminalRuntimeAsset,
   type TerminalIntegrationReceipt,
@@ -15,11 +17,11 @@ import { CommandFailure } from "./command-error-output.js";
 import {
   effectBackupKeptUntil,
   effectBackupUndoCommand,
-  restoreEffectBackup,
   sealEffectBackup,
   takeEffectBackup,
   type EffectBackup,
 } from "./effect-backup.js";
+import { undoFailedEffect } from "./effect-backup-undo.js";
 import { noticeEffect } from "./effect-notice.js";
 import { TERMINAL_HOOK_STUB } from "./terminal-hook-stub.js";
 import { rememberTerminalWorkerEntry } from "./terminal-worker-entry.js";
@@ -102,7 +104,7 @@ const verifyTerminalIntegration: TerminalIntegrationVerifier = async (repository
 /**
  * Applies an exact terminal integration plan and records its canonical event (ADR-0561). Provider
  * hook files are backed up first; after the apply the integration must inspect as current, or the
- * backup is restored and the apply fails. Nothing waits for an owner approval, and nothing is
+ * files are put back and the apply fails; a save made meanwhile stays. Nothing waits for an owner approval, and nothing is
  * committed: the change stays in the working tree for whoever ran the command (ADR-0708).
  */
 export async function applyTerminalIntegrationStage(input: {
@@ -114,9 +116,11 @@ export async function applyTerminalIntegrationStage(input: {
   failureInjector?: Parameters<typeof applyTerminalIntegrationPlan>[0]["failureInjector"];
 }): Promise<TerminalIntegrationApplication> {
   const { plan, runtimeContent, runtimeAssets } = input.prepared;
-  const hookPaths = plan.targets
-    .filter((target) => target.action === "create" || target.action === "update")
-    .map((target) => resolve(plan.repositoryRoot, target.path));
+  const hookWrites = new Map(
+    plan.targets
+      .filter((target) => target.action === "create" || target.action === "update")
+      .map((target) => [resolve(plan.repositoryRoot, target.path), target.afterHash]),
+  );
   const storage = await openProjectStorage(input.repositoryRoot);
   try {
     if (latestTerminalIntegrationApplicationEventId(storage) !== plan.priorApplicationEventId)
@@ -131,24 +135,20 @@ export async function applyTerminalIntegrationStage(input: {
     )
       throw new Error("The same terminal integration plan was already applied.");
     const backup: EffectBackup | null =
-      hookPaths.length === 0
+      hookWrites.size === 0
         ? null
         : await takeEffectBackup({
             repositoryRoot: input.repositoryRoot,
             effect: "terminal_integration",
             reason: `Terminal integration plan ${plan.planId} updates the provider hook files.`,
-            files: hookPaths,
+            files: [...hookWrites.keys()],
+            writes: hookWrites,
             now: input.now,
           });
     const identity = randomUUID().replaceAll("-", "");
     // ADR-0561: an apply that throws part-way leaves no merged hook file behind.
-    const restoreBackup = async () => {
-      if (backup !== null)
-        await restoreEffectBackup({
-          repositoryRoot: input.repositoryRoot,
-          backupId: backup.backupId,
-        });
-    };
+    const undo = async () =>
+      backup === null ? [] : undoFailedEffect(input.repositoryRoot, backup);
     const receipt = await applyTerminalIntegrationPlan({
       plan,
       runtimeContent,
@@ -181,18 +181,17 @@ export async function applyTerminalIntegrationStage(input: {
         });
       },
     }).catch(async (error: unknown) => {
-      await restoreBackup();
-      throw error;
+      throw withNewerSaves(error, await undo());
     });
     const problem = await (input.verify ?? verifyTerminalIntegration)(input.repositoryRoot);
     if (problem !== null) {
-      await restoreBackup();
+      const newer = await undo();
       throw new CommandFailure(
         "terminal_integration_verification_failed",
         `The applied terminal integration did not verify: ${problem}. ${
           backup === null
             ? "No provider hook file was changed."
-            : "The provider hook files were restored from their backup."
+            : `The provider hook files were restored from their backup.${newerSavesSentence(newer)}`
         }`,
         { planId: plan.planId },
       );

@@ -101,9 +101,44 @@ describe("lervo upgrade --knowledge-store after an apply interrupted past its im
 
     // Run again, the step has nothing left to do.
     const again = await upgrade(root, options);
-    expect(again.stage).toMatchObject({ disposition: "current", reason: "store_authority" });
+    expect(again.stage).toMatchObject({
+      disposition: "current",
+      reason: "knowledge_store_cleanup_proposed",
+    });
     expect(again.receipt.appliedStages).toEqual([]);
     expect(forge.pulls).toHaveLength(1);
+  });
+
+  it("verifies a move stopped after `applied` in a routine upgrade, and proposes no cleanup", async () => {
+    const root = await repository();
+    const forge = new FakeForge();
+    forge.failCreate = true;
+    const first = await inspectKnowledgeStoreStage(root, true, { forge });
+    await expect(
+      applyKnowledgeStoreStep(
+        { repositoryRoot: root, stages: { knowledgeStore: first } as never },
+        run(),
+        { forge },
+      ),
+    ).rejects.toThrow("interrupted before the cleanup pull request");
+    const resumed = await inspectKnowledgeStoreStage(root, false, { forge });
+    expect(resumed).toMatchObject({
+      disposition: "safe_apply",
+      reason: "knowledge_store_migration_resume",
+    });
+    const receipt = run();
+    await applyKnowledgeStoreStep(
+      { repositoryRoot: root, stages: { knowledgeStore: resumed } as never },
+      receipt,
+      { forge },
+    );
+    expect(receipt.appliedStages).toEqual(["knowledge_store"]);
+    expect((await phases(root, first.planId!)).phases).toEqual(["planned", "applied", "verified"]);
+    expect(forge.pulls).toEqual([]);
+    expect(await inspectKnowledgeStoreStage(root, false, { forge })).toMatchObject({
+      disposition: "current",
+      reason: "knowledge_store_cleanup_pending",
+    });
   });
 
   it("applies the posted plan when the store moved on after it was planned", async () => {

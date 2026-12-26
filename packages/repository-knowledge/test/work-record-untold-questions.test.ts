@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import { returnWork } from "../src/work-record-answers.js";
+import { askWork } from "../src/work-record-moves.js";
 import { askOwner, untoldQuestions } from "../src/work-record-questions.js";
 import { foldWorkLedger, type WorkLedgerEvent } from "../src/work-record.js";
 import { agent, at, juno, Room, yuna } from "./work-record-fixture.js";
@@ -82,6 +83,18 @@ describe("the questions a call tells", () => {
     event("called", revision);
     expect(untold()).toContain(next);
   });
+});
+
+it("remembers the revision of a record's last ask, through its answer and the next change", () => {
+  const { room, work, ask } = working();
+  expect(room.ledger.askedRevision.get(work)).toBeUndefined();
+  expect(room.apply(askWork(room.ledger, { itemId: work, by: juno })).ok).toBe(true);
+  const { revision } = room.record(work);
+  expect(room.ledger.askedRevision.get(work)).toBe(revision);
+  expect(room.apply(returnWork(room.ledger, { itemId: work, by: yuna })).ok).toBe(true);
+  expect(room.ledger.askedRevision.get(work)).toBe(revision);
+  const question = ask("A or B?");
+  expect(room.ledger.askedRevision.get(question)).toBe(room.record(question).revision);
 });
 
 it("remembers the last change that was not Lervo moving the record from a party that is gone", () => {

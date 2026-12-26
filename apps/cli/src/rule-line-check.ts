@@ -1,6 +1,6 @@
 // ADR-0854 (the build of ADR-0852 §4): a tool call's line check. It claims the session's words
 // written since its last check, with the work records written meanwhile (ADR-0877), judges them
-// against every owner rule about the turn's words, and records what it confirmed broken in the
+// against every owner rule about the turn's words and the agent's own instructions, and records what it confirmed broken in the
 // session's send-back record, from which a later tool call is denied once with the rule and words. The hook never waits for it: its reads run in the
 // hook's slot, its judgment is parked, so the call runs while the check is made.
 import { lstat } from "node:fs/promises";
@@ -8,6 +8,7 @@ import { lstat } from "node:fs/promises";
 import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
 import { sha256 } from "@lervo/repository-knowledge";
 import {
+  agentInstructionSubjects,
   claimLineCheck,
   finishLineCheck,
   judgedWords,
@@ -24,6 +25,7 @@ import { lineWordsSince, type LineWords } from "./rule-line-words.js";
 import { lookUpSessionAgent, type SessionAgentLookup } from "./session-agent.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import { parkedTurnJudgment } from "./turn-judgment-parking.js";
+import type { AgentInstructionsPort } from "./turn-judgment-instructions.js";
 import { turnWordsRules, type TurnJudgmentRule } from "./turn-judgment-rules.js";
 import { sessionWrittenRecords } from "./turn-written-records.js";
 
@@ -43,13 +45,15 @@ export interface RuleLineCheckInput {
 
 export interface RuleLineCheckPorts {
   openAsk: OpenTurnJudgmentAsk;
+  /** The agent's own instructions in force, judged beside the rules (ADR-0852, section 3). */
+  instructions: AgentInstructionsPort;
   /** The owner rules about the turn's words; null when they cannot be read. */
   rules(input: {
     evidenceRoot: string;
     executionRoot: string;
     now: Date;
   }): Promise<TurnJudgmentRule[] | null>;
-  /** The session's agent, whose work records are judged with its words. */
+  /** The session's agent, whose work records and instructions are judged with its words. */
   agent(provider: "claude" | "codex", providerSessionId: string): Promise<SessionAgentLookup>;
   /** The records the agent wrote in a stretch (ADR-0877); a store that cannot be read rejects. */
   writtenRecords: typeof sessionWrittenRecords;
@@ -77,9 +81,9 @@ async function writtenIn(
   input: RuleLineCheckInput,
   ports: RuleLineCheckPorts,
   words: LineWords,
+  found: SessionAgentLookup,
 ): Promise<TurnWrittenRecord[] | null> {
   try {
-    const found = await ports.agent(input.provider, input.providerSessionId);
     if (found.status === "unreadable") return null;
     if (found.status === "none" || found.agent.conversationId === null) return [];
     return await ports.writtenRecords({
@@ -109,7 +113,10 @@ async function judged(
   const read = words.end - words.start;
   const messages = input.reading.turnMessages?.call(input.reading, words.lines) ?? [];
   const spoke = messages.some((entry) => entry.kind === "text" && entry.text.trim() !== "");
-  const records = await writtenIn(input, ports, words);
+  const agent = await ports
+    .agent(input.provider, input.providerSessionId)
+    .catch(() => ({ status: "unreadable" as const }));
+  const records = await writtenIn(input, ports, words, agent);
   // A stretch with no message and no record of the agent breaks no rule about its words: no call
   // is made. One whose records could not be read is not known to be such a stretch.
   if (!spoke && (records === null || records.length === 0))
@@ -118,8 +125,16 @@ async function judged(
       judgment: null,
       rules: [],
     };
-  const rules = await ports.rules({ ...input, now: ports.now() });
-  if (rules === null) return { unchecked: words.skipped + read, judgment: null, rules: [] };
+  // An agent that could not be read left the records unread too, so the stretch counts unchecked;
+  // what its words broke of the owner rules still counts.
+  const agentId = agent.status === "agent" ? agent.agent.agentId : null;
+  const [owner, own] = await Promise.all([
+    ports.rules({ ...input, now: ports.now() }),
+    ports.instructions(input.executionRoot, agentId).catch(() => null),
+  ]);
+  if (owner === null || own === null)
+    return { unchecked: words.skipped + read, judgment: null, rules: [] };
+  const rules = [...owner, ...own];
   if (rules.length === 0) return { unchecked: words.skipped, judgment: null, rules };
   const evidence = {
     ...turnJudgmentEvidence({
@@ -224,9 +239,10 @@ export async function checkRuleLine(
 }
 
 /** What a check reads of its checkout's store and of the session's agent. */
-type StorePort = "rules" | "agent" | "writtenRecords";
+type StorePort = "rules" | "instructions" | "agent" | "writtenRecords";
 const storePorts: Pick<RuleLineCheckPorts, StorePort> = {
   rules: turnWordsRules,
+  instructions: agentInstructionSubjects,
   agent: (provider, providerSessionId) => lookUpSessionAgent(provider, providerSessionId),
   writtenRecords: sessionWrittenRecords,
 };

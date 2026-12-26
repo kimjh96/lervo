@@ -217,19 +217,25 @@ export function reportsAnswerEnds(
 }
 
 /**
- * A decoder whose provider repeats each message it receives, which proves that the message reached
- * it. A provider that repeats nothing does not implement it, and proves nothing.
+ * A decoder whose provider shows when it takes up work: a message it was given, or a turn it begins
+ * by itself. A message given while a turn runs may join that turn or start the next one, so only
+ * this tells whether a turn's end is also the end of what was given meanwhile. A provider that
+ * shows nothing of it does not implement this.
  */
-export interface HostedReceiptReporting {
-  /** The texts of the messages the provider repeated since the last call, oldest first. */
-  takeReceived(): readonly string[];
+export interface HostedUptakeReporting {
+  /**
+   * Where the provider took up work since the last call, oldest first: each number counts the turns
+   * that ended since that call before it, so it stands before the end with that index in
+   * {@link HostedTurnEndReporting.takeTurnEnds}. Both are taken together.
+   */
+  takeUptakes(): readonly number[];
 }
 
-/** Whether `decoder`'s provider repeats the messages it receives. */
-export function reportsReceipts(
+/** Whether `decoder`'s provider shows when it takes up work. */
+export function reportsUptakes(
   decoder: HostedStreamDecoder,
-): decoder is HostedStreamDecoder & HostedReceiptReporting {
-  return typeof (decoder as Partial<HostedReceiptReporting>).takeReceived === "function";
+): decoder is HostedStreamDecoder & HostedUptakeReporting {
+  return typeof (decoder as Partial<HostedUptakeReporting>).takeUptakes === "function";
 }
 
 /** A hosted-session adapter whose provider supports the native conversation. */
@@ -328,6 +334,14 @@ export interface HostedSessionRecords {
     readonly sessionId: string;
     readonly workingDirectory: string;
   }): Promise<number | null>;
+  /**
+   * Whether the provider keeps anything {@link removeSessionRecord} would remove. That may be more
+   * than the record a resume continues, and what it keeps beside that record may outlast it.
+   */
+  keepsSessionRecord(session: {
+    readonly sessionId: string;
+    readonly workingDirectory: string;
+  }): Promise<boolean>;
   /** Removes the provider's record of the session; a record already gone is no failure. */
   removeSessionRecord(session: {
     readonly sessionId: string;
@@ -342,6 +356,7 @@ export function hasSessionRecords(
   const records = adapter as Partial<HostedSessionRecords>;
   return (
     typeof records.sessionRecordBytes === "function" &&
+    typeof records.keepsSessionRecord === "function" &&
     typeof records.removeSessionRecord === "function"
   );
 }

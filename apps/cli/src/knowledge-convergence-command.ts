@@ -6,6 +6,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 import type { CliIo } from "./types.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
+import { readKnowledgeCycleSlot } from "./knowledge-cycle-slot.js";
 import { runKnowledgeConvergenceDelegationCommand } from "./knowledge-convergence-delegation-command.js";
 import { runKnowledgeConvergenceOwnerCommand } from "./knowledge-convergence-owner-command.js";
 import { runKnowledgeConvergenceDoctorCommand } from "./knowledge-convergence-doctor-command.js";
@@ -35,7 +36,11 @@ export async function runKnowledgeConvergenceCommand(
     if (args[0] === "status") {
       const paths = resolveProjectPaths(evidenceRoot);
       const manifest = await loadProjectManifest(paths.repositoryRoot);
-      const status = await readAutonomousKnowledgeStatus({ paths, manifest });
+      const status = {
+        ...(await readAutonomousKnowledgeStatus({ paths, manifest })),
+        // ADR-0960: this repository may be waiting for another one's cycle.
+        hostCycleSlot: await readKnowledgeCycleSlot(new Date()),
+      };
       io.stdout(`${JSON.stringify(status, null, args.includes("--json") ? 2 : undefined)}\n`);
       return 0;
     }

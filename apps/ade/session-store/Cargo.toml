@@ -1,6 +1,5 @@
 [package]
 name = "lervo-session-store"
-version.workspace = true
 description = "The ADE conversation index: append-only segment files of encoded conversation items."
 edition.workspace = true
 rust-version.workspace = true

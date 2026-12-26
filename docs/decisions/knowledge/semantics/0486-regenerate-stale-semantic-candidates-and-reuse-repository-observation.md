@@ -10,6 +10,7 @@ Amended by: [ADR-0597](../maintenance/0597-keep-idle-and-non-owner-residents-off
 Amended by: [ADR-0894](../maintenance/cycle-observation/0894-wait-for-git-without-holding-the-other-repositories.md) (discovery awaits its capture)
 Amended by: [ADR-0604](0604-share-one-review-contract-per-candidate-and-cache-only-accepted-answers.md)
 Amended by: [ADR-0715](../repository/source-intake/0715-keep-the-repository-observation-across-resident-cycles.md) (the repository observation outlives its cycle, for at most 30 minutes)
+Amended by: [ADR-0958](normalization/0958-take-turns-between-canonical-assessment-and-normalization.md) (while assessments remain, a failed normalization review ends only its turn)
 
 ## Context
 

@@ -13,6 +13,7 @@ import {
   emptyWindow,
   MAX_WINDOW_ITEMS,
   PAGE_ITEMS,
+  settled,
 } from "../src/features/conversation/model/window";
 
 function agent(
@@ -362,7 +363,7 @@ describe("the conversation window", () => {
       "latest",
     );
     window = applyDelta(window, "i1", "lo");
-    expect(window.items[0]).toMatchObject({ text: "Hello", state: "streaming" });
+    expect(settled(window).items[0]).toMatchObject({ text: "Hello", state: "streaming" });
     window = applyAppended(window, [agent(1, "Hello", "complete"), agent(2)]);
     expect(window.items.map((item) => [item.itemId, item.state])).toEqual([
       ["i1", "complete"],
@@ -371,6 +372,44 @@ describe("the conversation window", () => {
     const reading = { ...window, hasLater: true };
     expect(applyAppended(reading, [agent(3)]).items).toHaveLength(2);
     expect(applyDelta(window, "i9", "lost")).toBe(window);
+  });
+
+  it("keeps its rows as they are while a reply grows, however many it holds", () => {
+    const before = applyPage(
+      emptyWindow,
+      {
+        items: [...range(1, 100), agent(100, "Hel", "streaming")],
+        hasEarlier: true,
+        hasLater: false,
+      },
+      "latest",
+    );
+    const after = applyDelta(applyDelta(before, "i64", "l"), "i64", "o");
+    expect(after.items).toBe(before.items);
+    expect(settled(after).items.at(-1)).toMatchObject({ text: "Hello" });
+  });
+
+  it("takes a reply's text into its row with each item that arrives, and grows it from there", () => {
+    const start = applyPage(
+      emptyWindow,
+      { items: [agent(1), agent(2, "Hel", "streaming")], hasEarlier: true, hasLater: false },
+      "latest",
+    );
+    const grown = applyDelta(start, "i2", "l");
+    const page = { hasEarlier: false, hasLater: false };
+    const steps = [
+      applyPage(grown, { ...page, items: [agent(0)] }, "before", "i1"),
+      applyLatest(grown, { ...page, items: [agent(1)] }),
+      applyAppended(grown, [agent(3)]),
+    ];
+    for (const window of steps) {
+      expect(window.items.find((item) => item.itemId === "i2")).toMatchObject({ text: "Hell" });
+      const next = settled(applyDelta(window, "i2", "o"));
+      expect(next.items.find((item) => item.itemId === "i2")).toMatchObject({ text: "Hello" });
+    }
+    // The whole reply replaces what grew.
+    const whole = applyAppended(grown, [agent(2, "Hello!")]);
+    expect(settled(whole).items.at(-1)).toMatchObject({ text: "Hello!", state: "complete" });
   });
 });
 

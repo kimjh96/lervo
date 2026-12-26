@@ -74,8 +74,10 @@ export function holdSummary(pullRequest, after) {
     listed_path: () =>
       `\`main\` at ${after} changed what a check's list says about paths this pull request changes:\n\n${paths()}`,
     shared_input: () => `\`main\` at ${after} changed a file every verification reads.`,
+    ade_input: () =>
+      `This pull request and \`main\` at ${after} both changed the ADE, whose checks read all of it.`,
     changes_unknown: () => `What \`main\` at ${after} changed could not be read.`,
     files_unknown: () => "What this pull request changes could not be read.",
   }[pullRequest.reason]();
-  return `${why}\n\nCode quality verifies this head again on the new \`main\` (ADR-0786).`;
+  return `${why}\n\nCode quality verifies this head again on the new \`main\` (ADR-0786). A few held heads run at a time; to verify this one now, run its Code quality again (ADR-0971).`;
 }

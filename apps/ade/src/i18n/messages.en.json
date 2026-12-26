@@ -1147,6 +1147,18 @@
     "defaultMessage": "Tested the provider for knowledge upkeep",
     "description": "What Lervo did when the agent ran `lervo knowledge convergence provider-probe`, as a quiet line in the conversation."
   },
+  "lervo.command.knowledge.decisions": {
+    "defaultMessage": "Checked decision differences",
+    "description": "What Lervo did when the agent ran `lervo knowledge decisions`, as a quiet line in the conversation."
+  },
+  "lervo.command.knowledge.decisions.keep": {
+    "defaultMessage": "Kept two decisions as they are",
+    "description": "What Lervo did when the agent ran `lervo knowledge decisions keep`, as a quiet line in the conversation."
+  },
+  "lervo.command.knowledge.duties": {
+    "defaultMessage": "Went through what a rule or lesson asks",
+    "description": "What Lervo did when the agent ran `lervo knowledge duties`, which keeps what the agent wrote about each duty of one owner rule or lesson, or starts, stops, or reports the trial that asks for it, as a quiet line in the conversation."
+  },
   "lervo.command.knowledge.freshness.acknowledge": {
     "defaultMessage": "Acknowledged a freshness review",
     "description": "What Lervo did when the agent ran `lervo knowledge freshness acknowledge`, as a quiet line in the conversation."
@@ -1194,6 +1206,10 @@
   "lervo.command.knowledge.instruction.withdraw": {
     "defaultMessage": "Withdrew an owner rule candidate",
     "description": "What Lervo did when the agent ran `lervo knowledge instruction withdraw`, as a quiet line in the conversation."
+  },
+  "lervo.command.knowledge.lessonComparison": {
+    "defaultMessage": "Worked on the lesson comparison trial",
+    "description": "What Lervo did when the agent ran `lervo knowledge lesson-comparison`, which starts, stops, or reports a trial that has agents compare a step with their lessons first, as a quiet line in the conversation."
   },
   "lervo.command.knowledge.lint": {
     "defaultMessage": "Checked the repository's knowledge",
@@ -1623,6 +1639,14 @@
     "defaultMessage": "Updated the workstream",
     "description": "What Lervo did when the agent ran `lervo workstream update`, as a quiet line in the conversation."
   },
+  "notice.command_outgrew_memory": {
+    "defaultMessage": "Lervo ended a command that took too much memory ({code}). {program} and what it started held {held} GB, and one command may take {limit} GB on this computer. Lervo stopped nothing else.",
+    "description": "A Lervo notice beside a command's failed line: the command took more than half of the computer's memory, so Lervo ended it and everything it had started. {program} is the file name of its largest program, such as python3; {held} and {limit} are sizes with one decimal; {code} is the fixed code."
+  },
+  "notice.command_outgrew_memory.left": {
+    "defaultMessage": "Lervo ended a command that took too much memory, but some of it may still run ({code}). {program} and what it started held {held} GB, and one command may take {limit} GB on this computer. If the computer stays slow, quit {program} in Activity Monitor.",
+    "description": "The same as notice.command_outgrew_memory, when some of the command's programs were still there after Lervo killed them. Activity Monitor is the macOS app of that name."
+  },
   "notice.conversation_item_invalid": {
     "defaultMessage": "A message from the agent could not be shown.",
     "description": "The adapter produced an item outside the protocol's limits."
@@ -1746,6 +1770,22 @@
   "notice.work_turn_unrecorded.uncoded": {
     "defaultMessage": "Lervo could not record that this turn ended, and no code says why. Work that waits for it may not start. If nothing starts, write to the agent.",
     "description": "The same as notice.work_turn_unrecorded, from a core whose failure carried no code, or a core from before the code was sent."
+  },
+  "notice.work_waits_for_memory": {
+    "defaultMessage": "This agent's next turn waits for memory on this Mac. It starts by itself.",
+    "description": "The agent has work, and its next turn waits for the computer's memory, for a reason this version of the app does not know. A turn is one run of the agent. The line leaves when a turn runs."
+  },
+  "notice.work_waits_for_memory.behind_others": {
+    "defaultMessage": "Turns that waited for memory on this Mac start one at a time. This agent's next turn starts by itself after the ones ahead of it.",
+    "description": "The same as notice.work_waits_for_memory, when the computer has memory again and other agents' turns that waited longer start first."
+  },
+  "notice.work_waits_for_memory.critical": {
+    "defaultMessage": "This Mac is very low on memory, so this agent's next turn waits. It starts by itself once memory is free again.",
+    "description": "The same as notice.work_waits_for_memory, when macOS says that the computer is critically short of memory. Turns that already run go on."
+  },
+  "notice.work_waits_for_memory.level_unread": {
+    "defaultMessage": "Lervo could not read how much memory this Mac has left ({reason}), so turns start one at a time. This agent's next turn starts by itself.",
+    "description": "The same as notice.work_waits_for_memory, when Lervo could not read how short of memory the computer is. {reason} is the fixed code, level_unread."
   },
   "notice.workspace_base.base_unresolved": {
     "defaultMessage": "This work started from the checked-out commit, because the repository names no default branch.",
@@ -2543,6 +2583,10 @@
     "defaultMessage": "A Git lock blocks commits",
     "description": "Sidebar footer notice, with a caret: an old, empty Git index lock file blocks commits in the project's repository. When it doesn't fit beside +N and the caret, it wraps onto a second line; never an ellipsis."
   },
+  "connection.notice.attention.knowledge_save_kept": {
+    "defaultMessage": "Lervo kept an older save",
+    "description": "Sidebar footer notice, with a caret: a file was saved twice while Lervo was writing it, and Lervo kept the older save in another place. When it doesn't fit beside +N and the caret, it wraps onto a second line; never an ellipsis."
+  },
   "connection.notice.attention.agent_memory_unattributed": {
     "defaultMessage": "Lervo could not save agent memory",
     "description": "Sidebar footer notice, with a caret: Lervo could not read its launch records, so it saves and recalls no agent memory. When it doesn't fit beside +N and the caret, it wraps onto a second line; never an ellipsis."
@@ -2592,8 +2636,12 @@
     "description": "Sidebar footer notice, with a caret: a problem only a person can solve that this version of the application has no sentence for. When it doesn't fit beside +N and the caret, it wraps onto a second line; never an ellipsis."
   },
   "connection.notice.attention.git_index_lock_stale.detail": {
-    "defaultMessage": "Lervo sees no Git command running, but another program may use the lock. Close every editor, container, and computer that uses this repository, then delete <mono>{path}</mono> ({code}).",
+    "defaultMessage": "Lervo sees no program using the lock, but one it cannot see may. Close every editor, container, and computer that uses this repository, then delete <mono>{path}</mono> ({code}).",
     "description": "The opened detail of a sidebar footer notice: the next step. path is the lock file. <mono> wraps a path, a program, or a command in the mono face; code names the problem."
+  },
+  "connection.notice.attention.knowledge_save_kept.detail": {
+    "defaultMessage": "<mono>{name}</mono> was saved twice while Lervo was writing it, and the newer save is in place. Compare it with <mono>{path}</mono>, keep what you need, then delete the older file ({code}).",
+    "description": "The opened detail of a sidebar footer notice: the next step. name is the file that was saved twice; path is the file that holds the older save. <mono> wraps a path, a program, or a command in the mono face; code names the problem."
   },
   "connection.notice.attention.agent_memory_unattributed.detail": {
     "defaultMessage": "If your account cannot open <mono>{path}</mono>, make it readable. If it is damaged, start a conversation: Lervo keeps the damaged file and goes on from what still reads ({code}).",

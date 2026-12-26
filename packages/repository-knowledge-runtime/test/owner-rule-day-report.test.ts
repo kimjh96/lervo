@@ -2,7 +2,10 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import type { KnowledgeRuleEnforcement } from "@lervo/repository-knowledge";
+import {
+  agentInstructionSubject,
+  type KnowledgeRuleEnforcement,
+} from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -11,9 +14,9 @@ import {
   ownerRuleDayReportPath,
   ownerRuleReportDay,
   readOwnerRuleDayReport,
-  runOwnerRuleDayReportCycle,
   type ReportedRule,
 } from "../src/owner-rule-day-report.js";
+import { runOwnerRuleDayReportCycle } from "../src/owner-rule-day-report-cycle.js";
 import {
   recordOwnerRulePointResult,
   type OwnerRulePointResult,
@@ -439,6 +442,102 @@ describe("the daily owner rule report (ADR-0743)", () => {
     expect(of(undefined)).not.toHaveProperty("ci");
   });
 
+  it("counts each agent's own instructions per agent, apart from the owner rules (ADR-0852)", () => {
+    const own = (agentId: string, instructionId: string) =>
+      agentInstructionSubject({
+        agentId,
+        displayName: agentId,
+        instructionId,
+        kind: "habit",
+        text: "Keep it.",
+      }).ruleId;
+    const [first, second, others] = [
+      own("agt_noel", "ain_1"),
+      own("agt_noel", "ain_2"),
+      own("agt_juno", "ain_3"),
+    ];
+    type Value = TurnJudgmentEntry["rules"][number]["result"];
+    const turn = (hour: number, agentId: string | null, given: [string, Value][]) => ({
+      ...entry(
+        `t${hour}`,
+        `2026-12-06T${String(hour).padStart(2, "0")}:00:00.000Z`,
+        given.map(([ruleId, value]) => result(ruleId, value)),
+      ),
+      agentId,
+    });
+    const report = ownerRuleDayReport({
+      day: "2026-12-06",
+      entries: [
+        // One turn that broke two instructions is one broken turn.
+        turn(1, "agt_noel", [
+          [first, "violated"],
+          [second, "violated"],
+        ]),
+        turn(2, "agt_noel", [
+          [first, "violated"],
+          [second, "kept"],
+        ]),
+        turn(3, "agt_noel", [
+          [first, "cleared"],
+          [second, "not_judgeable"],
+          ["rule_language", "violated"],
+        ]),
+        // A turn that gave the judge no instruction is not among the turns given them.
+        turn(4, "agt_noel", [["rule_language", "violated"]]),
+        turn(5, "agt_juno", [[others, "kept"]]),
+        ...[6, 7, 8, 9].map((hour) => turn(hour, null, [["rule_language", "kept"]])),
+        // Whose turn this was could not be read, which is not a turn of no agent.
+        { ...turn(10, null, []), status: "unchecked", reason: "agent_unreadable" },
+      ],
+      rules,
+      unreadable: [],
+      pointResults: { results: [], skipped: 0 },
+      now,
+    });
+    const none = {
+      given: 0,
+      checked: 0,
+      kept: 0,
+      violated: 0,
+      cleared: 0,
+      not_judgeable: 0,
+      unchecked: 0,
+    };
+    expect(report.instructions).toEqual({
+      agents: [
+        {
+          agentId: "agt_juno",
+          turns: 1,
+          brokenTurns: 0,
+          instructions: [
+            { instructionId: "ain_3", turnJudge: { ...none, given: 1, checked: 1, kept: 1 } },
+          ],
+        },
+        {
+          agentId: "agt_noel",
+          turns: 3,
+          brokenTurns: 2,
+          instructions: [
+            {
+              instructionId: "ain_1",
+              turnJudge: { ...none, given: 3, checked: 3, violated: 2, cleared: 1 },
+            },
+            {
+              instructionId: "ain_2",
+              turnJudge: { ...none, given: 3, checked: 2, kept: 1, violated: 1, not_judgeable: 1 },
+            },
+          ],
+        },
+      ],
+      turnsWithoutAgent: 4,
+    });
+    expect(report.rules.filter((row) => row.ruleId.startsWith("agent_instruction"))).toEqual([]);
+    expect(report.rules.find((row) => row.ruleId === "rule_language")?.turnJudge).toMatchObject({
+      kept: 4,
+      violated: 2,
+    });
+  });
+
   it("reads the previous UTC day by default and refuses a day that is not a date", () => {
     expect(ownerRuleReportDay(undefined, now)).toBe("2026-12-06");
     expect(ownerRuleReportDay("2026-11-30", now)).toBe("2026-11-30");
@@ -549,15 +648,13 @@ describe("the daily owner rule report (ADR-0743)", () => {
       day: "2026-12-06",
       pruned: 0,
     });
-    // Scanned before the CI read, so the report's read time bounds when the scan ran (Bora).
-    expect(actionChecks.mock.invocationCallOrder[0]).toBeLessThan(ci.mock.invocationCallOrder[0]!);
+    // The CI results come first: a cycle that waits for them has scanned nothing (ADR-0962).
+    expect(ci.mock.invocationCallOrder[0]).toBeLessThan(actionChecks.mock.invocationCallOrder[0]!);
     expect(actionChecks).toHaveBeenCalledWith({
       from: "2026-12-05T23:50:00.000Z",
       to: "2026-12-07T00:10:00.000Z",
       afterSeq: 0,
     });
-    // The usage scan bounds a later one the same way (ADR-0875).
-    expect(judgmentCost.mock.invocationCallOrder[0]).toBeLessThan(ci.mock.invocationCallOrder[0]!);
     expect(judgmentCost).toHaveBeenCalledWith("2026-12-06", [
       expect.objectContaining({ turnKey: "t1" }),
     ]);
@@ -608,6 +705,27 @@ describe("the daily owner rule report (ADR-0743)", () => {
     });
   });
 
+  it("scans and writes nothing while the day's CI runs are still being read (ADR-0962)", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-rule-report-"));
+    roots.push(root);
+    await writeTurnJudgments(root, [], { now, waitMs: 1000 });
+    const actionChecks = vi.fn();
+    const judgmentCost = vi.fn();
+    expect(
+      await runOwnerRuleDayReportCycle({
+        root,
+        now,
+        rules: async () => ({ rules, unreadable: [] }),
+        ci: async () => ({ status: "waiting" }),
+        actionChecks,
+        judgmentCost,
+      }),
+    ).toEqual({ status: "waiting_for_ci", day: "2026-12-06" });
+    expect(actionChecks).not.toHaveBeenCalled();
+    expect(judgmentCost).not.toHaveBeenCalled();
+    expect(await readOwnerRuleDayReport(root, "2026-12-06")).toBeNull();
+  });
+
   it("writes the report with the ci counts unread when the CI read throws", async () => {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-rule-report-"));
     roots.push(root);
@@ -621,7 +739,10 @@ describe("the daily owner rule report (ADR-0743)", () => {
       },
     });
     const written = await readOwnerRuleDayReport(root, "2026-12-06");
-    expect(written?.ci).toEqual({ status: "unreadable", reason: "the CI read failed" });
+    expect(written?.ci).toEqual({
+      status: "unreadable",
+      reason: "ci_read_failed: the CI read failed",
+    });
     expect(written?.rules.find((row) => row.ruleId === "rule_ci")?.points?.[0]).toMatchObject({
       kept: null,
       violated: null,

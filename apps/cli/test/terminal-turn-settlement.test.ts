@@ -87,14 +87,23 @@ async function setStoreAside(root: string) {
   const database = resolve(root, ".lervo/data/events.sqlite");
   // The WAL holds the newest events until a checkpoint, so it is kept with the database (Bora).
   const files = ["", "-wal", "-shm"].map((suffix) => `${database}${suffix}`);
-  const present = (await Promise.all(files.map(exists))).map((found, index) =>
-    found ? files[index]! : null,
-  );
-  for (const file of present) if (file !== null) await rename(file, `${file}.kept`);
+  // The hook this process ran can still hold the store after its answer. When it closes the store,
+  // SQLite writes the WAL into the database and removes both side files, so one may go at any time.
+  const moved: string[] = [];
+  for (const file of files) {
+    const kept = await rename(file, `${file}.kept`).then(
+      () => true,
+      (error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT" || file === database) throw error;
+        return false;
+      },
+    );
+    if (kept) moved.push(file);
+  }
   await writeFile(database, "not a database, so the store cannot be opened\n".repeat(200));
   return async () => {
     for (const file of files) await rm(file, { force: true });
-    for (const file of present) if (file !== null) await rename(`${file}.kept`, file);
+    for (const file of moved) await rename(`${file}.kept`, file);
   };
 }
 
@@ -731,33 +740,44 @@ describe("the governance check of a turn that ended without a Stop (ADR-0862)", 
     60_000,
   );
 
-  it("does not count what the next turn committed on a file a pull brought in", async () => {
-    const root = await repository(12);
-    const git = (args: string[], at?: Date) =>
-      promisify(execFile)("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
-        cwd: root,
-        env: {
-          ...process.env,
-          ...(at === undefined ? {} : { GIT_COMMITTER_DATE: at.toISOString() }),
-        },
-      });
-    await git(["checkout", "-qb", "upstream"]);
-    await writeFile(resolve(root, "login.ts"), "export const maximum = 128;\n");
-    await git(["commit", "-qam", "upstream", "--no-verify"], new Date(Date.now() - 3_600_000));
-    await git(["checkout", "-q", "main"]);
-    await nameNothing(root);
-    await prompt(root, "turn-1");
-    await git(["merge", "-q", "--ff-only", "upstream"]);
-    await writeFile(resolve(root, "own.ts"), "export const own = 1;\n");
-    await prompt(root, "turn-2", "Go on.");
-    await writeFile(resolve(root, "login.ts"), "export const maximum = 256;\n");
-    await git(["commit", "-qam", "next", "--no-verify"], new Date(Date.now() + 30_000));
-    await nameNothing(root);
+  it.each([
+    { how: "a pull", merge: ["merge", "-q", "--ff-only", "upstream"] },
+    { how: "a merge still waiting", merge: ["merge", "-q", "--no-commit", "--no-ff", "upstream"] },
+  ])(
+    "does not count what the next turn committed on a file $how brought in",
+    async (brought) => {
+      const root = await repository(12);
+      const git = (args: string[], at?: Date) =>
+        promisify(execFile)(
+          "git",
+          ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
+          {
+            cwd: root,
+            env: {
+              ...process.env,
+              ...(at === undefined ? {} : { GIT_COMMITTER_DATE: at.toISOString() }),
+            },
+          },
+        );
+      await git(["checkout", "-qb", "upstream"]);
+      await writeFile(resolve(root, "login.ts"), "export const maximum = 128;\n");
+      await git(["commit", "-qam", "upstream", "--no-verify"], new Date(Date.now() - 3_600_000));
+      await git(["checkout", "-q", "main"]);
+      await nameNothing(root);
+      await prompt(root, "turn-1");
+      await git(brought.merge);
+      await writeFile(resolve(root, "own.ts"), "export const own = 1;\n");
+      await prompt(root, "turn-2", "Go on.");
+      await writeFile(resolve(root, "login.ts"), "export const maximum = 256;\n");
+      await git(["commit", "-qam", "next", "--no-verify"], new Date(Date.now() + 30_000));
+      await nameNothing(root);
 
-    expect(await settleTerminalTurns(root, () => new Date(Date.now() + 60_000))).toBe(1);
-    expect((await readTurnGovernance(root))?.pending).toMatchObject([{ unnamed: ["own.ts"] }]);
-    expect((await readTurnGovernance(root))?.turns).toMatchObject([{ changedCount: 1 }]);
-  }, 60_000);
+      expect(await settleTerminalTurns(root, () => new Date(Date.now() + 60_000))).toBe(1);
+      expect((await readTurnGovernance(root))?.pending).toMatchObject([{ unnamed: ["own.ts"] }]);
+      expect((await readTurnGovernance(root))?.turns).toMatchObject([{ changedCount: 1 }]);
+    },
+    60_000,
+  );
 
   it("keeps and reads the owed check of a turn that changed hundreds of files", async () => {
     const root = await repository(12);

@@ -18,8 +18,7 @@ export interface WaitingRow {
  *
  * So a page that comes while the reader is away from the live end waits. Its rows are measured a few
  * a frame, laid aside, and it lands once they are and the scroll rests. A reader who comes near the
- * top first gets the rows measured by then, the nearest ones, a few at a time (`pageStep`); the rest
- * wait on. No row lands unmeasured: the whole page did there, and the frame that measured its 166 and
+ * top first gets every row measured by then, the nearest ones, at once (`pageStep`); the rest wait on. No row lands unmeasured: the whole page did there, and the frame that measured its 166 and
  * 256 rows took 65 and 103 ms (pli_efba0c62). At the live end a page lands at once: the view holds
  * the end, and the list paces the measuring itself (`useMeasuredAbove`).
  *

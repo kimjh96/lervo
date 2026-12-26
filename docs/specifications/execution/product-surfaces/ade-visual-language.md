@@ -18,18 +18,24 @@ Values here supersede the mockup values where they differ. The glass follows the
 - **In-app overlays.** Short-lived overlays, such as the command palette and menus, may use the same CSS `backdrop-filter` over app content.
 - **Fallbacks.** When the OS asks for reduced transparency or increased contrast, or when the device is in a low-power mode, every glass surface switches to its opaque token.
 
-| Token                 | Dark                  | Light                 |
-| --------------------- | --------------------- | --------------------- |
-| `glass.tint.color`    | `#14161D`             | `#FAFBFD`             |
-| `glass.tint.opacity`  | `0.75`                | `0.60`                |
-| `glass.overlay.blur`  | `12px`, saturate 150% | `12px`, saturate 160% |
-| `glass.backdrop.blur` | `28px`, saturate 150% | `30px`, saturate 160% |
-| `glass.veil.dialog`   | `0.35`                | `0.35`                |
-| `glass.veil.image`    | `0.55`                | `0.55`                |
+| Token                    | Dark                  | Light                 |
+| ------------------------ | --------------------- | --------------------- |
+| `glass.tint.color`       | `#14161D`             | `#FAFBFD`             |
+| `glass.tint.opacity`     | `0.75`                | `0.60`                |
+| `glass.overlay.blur`     | `12px`, saturate 150% | `12px`, saturate 160% |
+| `glass.overlay.reach`    | `3`                   | `3`                   |
+| `glass.overlay.capBlend` | `darken`              | `lighten`             |
+| `glass.backdrop.blur`    | `28px`, saturate 150% | `30px`, saturate 160% |
+| `glass.veil.dialog`      | `0.35`                | `0.35`                |
+| `glass.veil.image`       | `0.55`                | `0.55`                |
 
 The veils set how strongly `glass.tint.color` covers the blurred window behind a dialog and behind the image viewer.
 
 The two blurs do different work. `glass.backdrop.blur` makes the window behind a dialog or the image viewer recede, so it is large. `glass.overlay.blur` sits under a floating glass surface, such as a menu, "Jump to latest", or the reply card, and stays small enough that the lines behind the surface keep their shape. Under a 30 px blur, a line of text, about 24 px tall, averaged into one flat fill, so a menu's body read as an opaque sheet; only its rim, where WebKit's blur has less behind it to average, showed what was behind (owner, 2026-12-06; pli_c16d5b46).
+
+Every floating surface takes its backdrop from `glass.overlay.reach` blur radii past each edge and is cut back to its shape. WebKit blurs only what lies behind the element itself and stretches the row at its edge outward, so on the surface's own box a line of text that the edge crossed was smeared into it, brighter than the same line inside it.
+
+A cap, `color.surface.floatingCap`, lies over the glass and under what the surface holds. `glass.overlay.capBlend` lets through nothing brighter than the cap in dark mode (`#383A41`) and nothing darker in light mode (`#E8EAEE`). The cap is about the tone that bright text behind the glass already comes to, so lines of regular text keep their shape, and a bright image behind a surface is held to that tone instead of taking the words under 4.5:1. An image brighter than the cap everywhere shows as that one tone in dark mode, and so do dense lines of semibold text behind a card, whose fill is the lightest: measured in the real app, the mean of the three channels ran from 57 to 59 across a card over regular text, where it had run from 57 to 61 without the cap, and stayed at 59 over semibold text.
 
 ## Reduced transparency
 
@@ -45,6 +51,8 @@ When the platform asks for reduced transparency, these tokens change in both mod
 | `color.surface.floating`     | `color.surface.opaque` |
 | `color.surface.floatingCard` | `color.surface.opaque` |
 
+The cap over the glass keeps its value: the opaque surface is darker than the cap in dark mode and lighter in light mode, so the cap changes nothing there.
+
 ## Color
 
 Each token is semantic. Components use tokens, never raw values.
@@ -57,6 +65,7 @@ Each token is semantic. Components use tokens, never raw values.
 | `color.surface.floating`       | `rgba(30,32,40,0.62)`     | `rgba(255,255,255,0.62)` | Menus, popovers, dialogs, and controls over the conversation                       |
 | `color.surface.startCard`      | `rgba(255,255,255,0.05)`  | `rgba(255,255,255,0.56)` | The start screen's instruction card on the window, with no edge                    |
 | `color.surface.floatingCard`   | `rgba(46,49,60,0.54)`     | `rgba(255,255,255,0.56)` | The floating input card and the question card docked above it, with no edge        |
+| `color.surface.floatingCap`    | `#383A41`                 | `#E8EAEE`                | The tone nothing behind a floating surface passes, whatever image lies there       |
 | `color.surface.selected`       | `rgba(255,255,255,0.08)`  | `rgba(255,255,255,0.85)` | The selected workspace                                                             |
 | `color.surface.hover`          | `rgba(255,255,255,0.048)` | `rgba(255,255,255,0.51)` | A row under the pointer on the window or the sidebar                               |
 | `color.surface.hoverFilled`    | `rgba(255,255,255,0.048)` | `rgba(20,30,50,0.04)`    | A row or control under the pointer on a filled surface, such as an input or a card |
@@ -80,7 +89,7 @@ Each token is semantic. Components use tokens, never raw values.
 | `color.diff.added`             | `#8FD3B6`                 | `#1A7F5A`                | Added lines                                                                        |
 | `color.diff.removed`           | `#F29A8E`                 | `#B42318`                | Removed lines                                                                      |
 
-The floating card's fill was 0.80 in dark mode and 0.86 in light mode from 2026-12-05. The owner found it dense, a white slab over the window, and chose 0.54 and 0.56, under which the 30 px blur leaves the conversation behind as a soft texture and typed text reads clearly (owner, 2026-12-06; mockup ade-owner-feedback-0606, item 1). The first values were judged in a capture browser that draws no backdrop blur.
+The floating card's fill was 0.80 in dark mode and 0.86 in light mode from 2026-12-05. The owner found it dense, a white slab over the window, and chose 0.54 and 0.56 (owner, 2026-12-06; mockup ade-owner-feedback-0606, item 1). They were chosen under a 30 px blur, which became 12 px the same day. "Contrast evidence" has what text keeps on the card under the present blur.
 
 Finished work has no status color. Every status, whether a dot, a ring, or a working title, has a text equivalent for assistive technology.
 
@@ -101,6 +110,30 @@ Ratios use the WCAG 2 relative-luminance formula. On 2026-11-23 the shell ran on
 `color.status.info` is a calm blue a step toward cyan and less saturated than the accent (hue 204 against 224, saturation 0.42 against 0.67), so an information notice never reads as pressable as send and links do; its icon reads at 4.5:1 or more on its own 9% tint (owner, 2026-12-06; mockup ade-tool-lines). Measured on the opaque surface, the icons read on their tints at 4.50 (information), 4.45 (warning), and 5.30 (failure) in light mode and at 6.9 or more in dark mode, and at 4.15 or more under the pointer's 14% tint; the secondary sentence reads at 6.2 or more on every tint.
 
 The worst backgrounds are the black backdrop in light mode and the white backdrop in dark mode. Three light colors and the dark tertiary text are slightly darker or lighter than S1.5a's values so that they pass there; the dark tint is stronger than the light one for the same reason. S1.5a's tint of `0.88` had passed a blended estimate but hid the glass that the owner approved.
+
+**Floating cards over the conversation.** On 2026-12-25 the real app showed the reply card and a failure card over lines of dense, semibold Korean text in the primary color, which replaced the conversation's own. The lines stood at 8 places, 3 px apart, so an edge of the card crossed one at some of them. Each ratio is the lowest over the 8 places, in one run in each mode before and two now, for the token's color against the brightest glass (dark) or the darkest (light) inside the failure card. Before is the card whose glass blurred only its own box; past the edge is the card whose glass reached beyond it, not yet capped.
+
+| Token                  | Dark before | Dark, past the edge | Light before | Light, past the edge | Threshold     |
+| ---------------------- | ----------- | ------------------- | ------------ | -------------------- | ------------- |
+| `color.text.primary`   | 6.16        | 9.36                | 11.37        | 14.98                | 4.5 (text)    |
+| `color.text.secondary` | 3.67        | 5.58                | 5.61         | 7.40                 | 4.5 (text)    |
+| `color.text.tertiary`  | 3.06        | 4.65                | 5.10         | 6.72                 | 4.5 (text)    |
+| `color.status.failed`  | 3.33        | 5.06                | 4.34         | 5.72                 | 4.5 (text)    |
+| `color.accent`         | 2.84        | 4.31                | 3.47         | 4.57                 | 3.0 (graphic) |
+
+On the line of the reply card's placeholder, the tertiary color now reads at 4.64 in dark mode and 6.42 in light mode. The accent colors no text on a floating card. While files are dragged over the window, the card's tint brightens the dark glass, over which the tertiary color reads at 4.25, so the placeholder takes the secondary color, at 5.09, until they leave.
+
+**Every floating surface, over text and images.** On 2026-12-25 the real app, 1280 px wide, showed one surface of each kind, wearing the app's own glass, over lines of dense text, a white image, a black image, and a drawn picture of many tones, in one run in each mode. Before is the build where only the cards' glass reached past the edge and nothing was capped (`ed0478909`); after is every surface on the shared, capped glass (`5335626e9`). Each ratio is the lowest of the text colors (`color.text.primary`, `secondary`, `tertiary`, `link`, and `color.status.failed`) against the worst place inside the surface, which is the tertiary color in dark mode and the failure color in light mode. Before, the link color was not read. Over an image, the ratio is the lowest over the images.
+
+| Surface         | Dark, text: before | after | Dark, image: before | after | Light, text: before | after | Light, image: before | after |
+| --------------- | ------------------ | ----- | ------------------- | ----- | ------------------- | ----- | -------------------- | ----- |
+| Floating button | 4.64               | 5.88  | 1.97                | 4.87  | 4.79                | 5.47  | 2.45                 | 5.46  |
+| Menu            | 4.43               | 5.88  | 1.97                | 4.87  | 4.65                | 5.47  | 2.45                 | 5.46  |
+| Popover         | 4.49               | 5.88  | 1.97                | 4.87  | 4.66                | 5.47  | 2.45                 | 5.46  |
+| Floating card   | 4.92               | 4.94  | 1.38                | 4.87  | 5.35                | 5.46  | 2.03                 | 5.46  |
+| Sheet           | 6.37               | 6.39  | 3.13                | 4.87  | 5.87                | 5.71  | 3.58                 | 5.46  |
+
+A popover wears the menu's glass, so the two share their numbers after. The accent reads at 4.51 or more in dark mode and 4.36 or more in light mode; it colors marks there, which need 3.0. `packages/design-tokens/test/floating-contrast.test.ts` computes each color against the cap and fails when a color falls under its threshold. It also computes a menu's chosen row, where the faint words take the secondary color, 4.56 in dark mode, and the floating button's words under the pointer, 4.66 in dark mode in the secondary color. A held row or button keeps that fill, so it needs no number of its own. These two are computed over the cap and not measured on the screen.
 
 ## Typography
 
@@ -127,33 +160,31 @@ The worst backgrounds are the black backdrop in light mode and the white backdro
 
 ## Sizes, states, and focus
 
-| Token                                         | Value           | Use                                                                                                                                       |
-| --------------------------------------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `size.control.sm` / `md` / `lg`               | 24 / 28 / 34 px | Segments, chips, and icon buttons in input cards                                                                                          |
-| `size.dot.default` / `attention`              | 6 / 7 px        | The working line's dot; the needs-you dot                                                                                                 |
-| `size.ring.width` / `gap`                     | 1.5 / 3 px      | The status ring around an agent's mark, and how far it sits outside the mark                                                              |
-| `size.icon.sm` / `md` / `lg`                  | 12 / 14 / 16 px | Icons beside captions, in rows, and in buttons                                                                                            |
-| `size.target.marker`                          | 20 px           | A quiet round target inside a line of text, such as a speaker line's origin marker; its hit area widens to `size.target.min`              |
-| `size.logo.launch`                            | 96 px           | The mark in the launch view, two pixels per grid unit, so its edges stay sharp at every scale                                             |
-| `size.logo.welcome`                           | 72 px           | The mark above the first run's welcome, one and a half pixels per grid unit                                                               |
-| `opacity.disabled`                            | 0.45            | A control that cannot act now                                                                                                             |
-| `opacity.tint.mention` / `mentionActive`      | 0.14 / 0.24     | A mention's accent fill, at rest and under the pointer or while open                                                                      |
-| `opacity.tint.unsent` / `unsentActive`        | 0.10 / 0.15     | A mention not sent, in the failure color: the most that keeps its text at 4.5:1 on the darkest backdrop in both modes (owner, 2026-12-03) |
-| `opacity.tint.dropping`                       | 0.05            | The accent over an input card while files are dragged over it                                                                             |
-| `opacity.tint.selection`                      | 0.30            | The accent behind selected text in a field that draws its own text                                                                        |
-| `opacity.tint.shimmer`                        | 0.10            | The primary text color in the band that sweeps a preparing image                                                                          |
-| `opacity.tint.notice` / `noticeFailure`       | 0.09 / 0.08     | A notice's fill in its severity's color: information and warnings, and failures                                                           |
-| `opacity.tint.noticeActive`                   | 0.14            | A notice's fill under the pointer, when pressing it opens what it says more about                                                         |
-| `filter.imageHover`                           | 1.08            | How much brighter an image in a message shows under the pointer                                                                           |
-| `opacity.tint.hover`                          | 0.08            | The primary text color a control with its own fill, such as the accent or the floating glass, mixes into that fill under the pointer      |
-| `opacity.tint.pressed`                        | 0.10            | The primary text color any control mixes into its fill under the pointer while it is held down                                            |
-| `filter.imagePressed`                         | 0.90            | How much darker an image that opens on a press shows while it is held down                                                                |
-| `layout.overlayMaxHeight`                     | 50vh            | The most a list opened over the conversation takes of the window's height before it scrolls                                               |
-| `focus.ring.width` / `offset` / `inset`       | 2 / 2 / −2 px   | Focus rings outside a control, or inside a row or segment                                                                                 |
-| `border.width.strong`                         | 2 px            | The question bar                                                                                                                          |
-| `font.weight.regular` / `medium` / `semibold` | 400 / 500 / 600 | The only weights                                                                                                                          |
-| `layout.startMaxWidth`                        | 640 px          | The start screen column                                                                                                                   |
-| `layout.bubbleMaxWidth`                       | 80%             | The user's message bubbles                                                                                                                |
+| Token                                         | Value           | Use                                                                                                                                                            |
+| --------------------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `size.control.sm` / `md` / `lg`               | 24 / 28 / 34 px | Segments, chips, and icon buttons in input cards                                                                                                               |
+| `size.dot.default` / `attention`              | 6 / 7 px        | The working line's dot; the needs-you dot                                                                                                                      |
+| `size.ring.width` / `gap`                     | 1.5 / 3 px      | The status ring around an agent's mark, and how far it sits outside the mark                                                                                   |
+| `size.icon.sm` / `md` / `lg`                  | 12 / 14 / 16 px | Icons beside captions, in rows, and in buttons                                                                                                                 |
+| `size.target.marker`                          | 20 px           | A quiet round target inside a line of text, such as a speaker line's origin marker; its hit area widens to `size.target.min`                                   |
+| `size.logo.launch`                            | 96 px           | The mark in the launch view, two pixels per grid unit, so its edges stay sharp at every scale                                                                  |
+| `size.logo.welcome`                           | 72 px           | The mark above the first run's welcome, one and a half pixels per grid unit                                                                                    |
+| `opacity.disabled`                            | 0.45            | A control that cannot act now                                                                                                                                  |
+| `opacity.tint.mention` / `mentionActive`      | 0.14 / 0.24     | A mention's accent fill, at rest and under the pointer or while open                                                                                           |
+| `opacity.tint.unsent` / `unsentActive`        | 0.10 / 0.15     | A mention not sent, in the failure color: the most that keeps its text at 4.5:1 on the darkest backdrop in both modes (owner, 2026-12-03)                      |
+| `opacity.tint.dropping`                       | 0.05            | The accent over an input card while files are dragged over it                                                                                                  |
+| `opacity.tint.selection`                      | 0.30            | The accent behind selected text in a field that draws its own text                                                                                             |
+| `opacity.tint.shimmer`                        | 0.10            | The primary text color in the band that sweeps a preparing image                                                                                               |
+| `opacity.tint.notice` / `noticeFailure`       | 0.09 / 0.08     | A notice's fill in its severity's color: information and warnings, and failures                                                                                |
+| `opacity.tint.noticeActive`                   | 0.14            | A notice's fill under the pointer, when pressing it opens what it says more about                                                                              |
+| `filter.imageHover`                           | 1.08            | How much brighter an image in a message shows under the pointer                                                                                                |
+| `opacity.tint.hover`                          | 0.08            | The primary text color a control with its own fill, such as the accent or the floating glass, mixes into that fill under the pointer and while it is held down |
+| `layout.overlayMaxHeight`                     | 50vh            | The most a list opened over the conversation takes of the window's height before it scrolls                                                                    |
+| `focus.ring.width` / `offset` / `inset`       | 2 / 2 / −2 px   | Focus rings outside a control, or inside a row or segment                                                                                                      |
+| `border.width.strong`                         | 2 px            | The question bar                                                                                                                                               |
+| `font.weight.regular` / `medium` / `semibold` | 400 / 500 / 600 | The only weights                                                                                                                                               |
+| `layout.startMaxWidth`                        | 640 px          | The start screen column                                                                                                                                        |
+| `layout.bubbleMaxWidth`                       | 80%             | The user's message bubbles                                                                                                                                     |
 
 The palette (`palette.*`) holds the solid colors that the semantic color tokens alias. It is a primitive tier: components never read it, and the stylesheet does not expose it.
 

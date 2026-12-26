@@ -5,7 +5,7 @@ As of: 2026-09-01
 
 ## Boundary
 
-Natural-language execution begins at the current provider adapter. Only that adapter may transiently access the raw request and bounded prior turns. It returns an exact-key `RequestGroundingV1` proposal. Core execution never receives raw prompt text, routing keyword lists, aliases, or synonyms.
+Natural-language execution begins at the current provider adapter. Only that adapter may transiently access the raw request and bounded prior turns (at most 12, `packages/request-grounding/src/resolver.ts`). It returns an exact-key `RequestGroundingV1` proposal. Core execution never receives raw prompt text, routing keyword lists, aliases, or synonyms.
 
 The deterministic resolver validates:
 

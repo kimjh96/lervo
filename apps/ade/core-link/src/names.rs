@@ -10,6 +10,9 @@ pub(crate) const BASE_COMMANDS: [&str; 3] =
 /// The session host's exit report, a core-link request that a resident process advertises in
 /// `workspace.list` beside its application commands.
 pub(crate) const SESSION_EXITED: &str = "session.exited";
+/// The session host's report that it ended a command because of the memory it took, a core-link
+/// request that a resident process advertises.
+pub(crate) const SESSION_COMMAND_OUTGREW: &str = "session.command_outgrew";
 /// `session.exited`'s `decoderId`, which a resident process advertises beside `session.exited`.
 /// It names the decoder of the run that ended; no other process hears the field.
 pub(crate) const SESSION_DECODER: &str = "session.decoder";
@@ -54,6 +57,9 @@ pub(crate) const SESSION_STOPPED: &str = "session.stopped";
 /// `turns.ended`, with which the process that sends turns hears that a turn it was told of in
 /// `turns.watch` ended on a process it replaced. No other process hears it.
 pub(crate) const TURNS_ENDED: &str = "turns.ended";
+/// `turns.ended`'s `unread`: no process read the turn's end, so the one that sends turns judges
+/// also a turn it gave the session itself. No other process hears the field.
+pub(crate) const TURNS_UNREAD: &str = "turns.unread";
 /// `turns.unwatch`, with which a process asked for its turns before hears that another one is
 /// asked now: it stops looking and gives no turn, not even with a decoded answer. No other
 /// process hears it.
@@ -81,3 +87,6 @@ pub(crate) const ROOM_RUNNING: &str = "room.running";
 /// A core that advertises it reads `core.open`'s and `room.join`'s `carriesContinues` and may then
 /// start a session that continues another (ADR-0821). No other core hears the argument.
 pub(crate) const SESSION_CONTINUES: &str = "session.continues";
+/// A core that advertises it reads `core.open`'s and `room.join`'s `claimedSessionDigests` and
+/// counts those sessions as running. No other core hears the argument.
+pub(crate) const SESSION_CLAIMED: &str = "session.claimed";

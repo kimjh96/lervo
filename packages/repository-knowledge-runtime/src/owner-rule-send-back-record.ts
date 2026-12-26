@@ -39,6 +39,11 @@ export interface RuleSendBack {
   /** When a tool call was denied for it, and the transcript's size then. */
   deliveredAt?: string;
   deliveredOffset?: number;
+  /**
+   * When a delivery found that the owner had ended its rule (ADR-0955), so no call is denied for
+   * it. A Lervo from before this field may still deliver it after; then it counts as delivered.
+   */
+  endedAt?: string;
   outcome: RuleSendBackOutcome;
   settledAt?: string;
 }
@@ -132,7 +137,8 @@ function samePlaces(item: RuleSendBack, violation: FoundBreak, where: FoundWhere
  * either place is not known, it is the same turn part; words of no known place and no turn are
  * carried by nothing, so a break may be told twice, never not at all. A `Stop` holds what no
  * send-back carries: one not yet delivered reaches the agent only at its next tool call, which
- * comes after the turn ends, so it never stands in for the hold of a later break.
+ * comes after the turn ends, so it never stands in for the hold of a later break. One whose rule
+ * the owner ended still carries its own break, which is told no more.
  */
 export function sendBackCarries(
   item: RuleSendBack,
@@ -152,6 +158,10 @@ export function sendBackCarries(
   return turn !== undefined && item.turn?.key === turn.key && item.turn.part === turn.part;
 }
 
+/** Whether a later call may still be denied for `item`: none was, and its rule is not ended. */
+const awaitsDelivery = (item: RuleSendBack): boolean =>
+  item.deliveredAt === undefined && item.endedAt === undefined;
+
 /**
  * Whether recording `violation` adds nothing to `item`: `item` carries it, or `item` is not
  * delivered yet and the break is in the same transcript, so its delivery tells the agent of every
@@ -162,12 +172,13 @@ function sendBackCovers(item: RuleSendBack, violation: FoundBreak, where: FoundW
   if (sendBackCarries(item, violation, where)) return true;
   return (
     item.ruleId === violation.ruleId &&
-    item.deliveredOffset === undefined &&
+    awaitsDelivery(item) &&
     samePlaces(item, violation, where) === true
   );
 }
 
-const quoted = (text: string) => {
+/** A rule's text as a send-back carries it: on one line, and cut to a bound. */
+export const sendBackRuleText = (text: string) => {
   const flat = text.replace(/\s+/gu, " ").trim();
   return flat.length <= SEND_BACK_RULE_CHARACTERS
     ? flat
@@ -235,7 +246,7 @@ export function withJudgedWords(
       id: sendBackId(judged, violation),
       source: judged.source,
       ruleId: violation.ruleId,
-      rule: quoted(rule),
+      rule: sendBackRuleText(rule),
       quote: violation.quote,
       ...(violation.at === undefined ? {} : { at: violation.at }),
       path: judged.path,
@@ -253,31 +264,38 @@ export function withJudgedWords(
 }
 
 /**
- * The oldest undelivered send-backs, at most {@link SEND_BACKS_PER_DENIAL}, marked delivered at
- * `now` and at the transcript size `offset`, with the record that marks them.
+ * The oldest undelivered send-backs of rules the owner has not `ended`, at most
+ * {@link SEND_BACKS_PER_DENIAL}, marked delivered at `now` and at the transcript size `offset`,
+ * with the record that marks them. Every undelivered one of an ended rule is marked ended in the
+ * same record, so it takes no place from another; `record` comes back as it was when nothing is.
  */
 export function takeUndelivered(
   record: RuleSendBackRecord,
   now: Date,
   offset: number,
+  ended: (ruleId: string) => boolean,
 ): { record: RuleSendBackRecord; taken: RuleSendBack[] } {
+  const undelivered = record.sendBacks.filter(awaitsDelivery);
+  if (undelivered.length === 0) return { record, taken: [] };
+  const over = new Set(undelivered.filter((item) => ended(item.ruleId)).map((item) => item.id));
   const ids = new Set(
-    record.sendBacks
-      .filter((item) => item.deliveredAt === undefined)
+    undelivered
+      .filter((item) => !over.has(item.id))
       .slice(0, SEND_BACKS_PER_DENIAL)
       .map((item) => item.id),
   );
-  if (ids.size === 0) return { record, taken: [] };
-  const deliveredAt = now.toISOString();
-  const sendBacks = record.sendBacks.map((item) =>
-    ids.has(item.id) ? { ...item, deliveredAt, deliveredOffset: offset } : item,
-  );
+  const at = now.toISOString();
+  const sendBacks = record.sendBacks.map((item) => {
+    if (over.has(item.id)) return { ...item, endedAt: at };
+    return ids.has(item.id) ? { ...item, deliveredAt: at, deliveredOffset: offset } : item;
+  });
   return {
-    record: { ...record, sendBacks, updatedAt: deliveredAt },
+    record: { ...record, sendBacks, updatedAt: at },
     taken: sendBacks.filter((item) => ids.has(item.id)),
   };
 }
 
-/** Whether the session has a send-back no call was denied for yet. */
-export const hasUndelivered = (record: RuleSendBackRecord | null): boolean =>
-  record?.sendBacks.some((item) => item.deliveredAt === undefined) === true;
+/** The rules of the send-backs a later call may still be denied for; empty for no record. */
+export const undeliveredRuleIds = (record: RuleSendBackRecord | null): string[] => [
+  ...new Set((record?.sendBacks ?? []).filter(awaitsDelivery).map((item) => item.ruleId)),
+];

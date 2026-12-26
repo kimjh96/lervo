@@ -8,7 +8,10 @@ import {
   type KnowledgeQueryResult,
 } from "@lervo/repository-knowledge";
 import {
-  contextSizedHits,
+  selectEvidenceCandidates,
+  type EvidenceOmission,
+  type InteractiveKnowledgeEvidence,
+  type QualityPassage,
   collectInteractiveKnowledgeSources,
   withRetrievalPreparationBudget,
   type RepositoryQualityInput,
@@ -32,11 +35,18 @@ import {
   knowledgeQueryResultLines,
   knowledgeQueryUnpreparedLine,
 } from "./knowledge-query-output.js";
+import { appliedRuleLines } from "./knowledge-query-applied-rules.js";
 import { knowledgeQueryRetrieval } from "./knowledge-query-retrieval.js";
 import { recordKnowledgeQueryTurnSelection } from "./knowledge-query-turn-selection.js";
 import { governingPreference, repositoryPathsNamedIn } from "./governing-preference.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
-import { ruleFolderRetired, storeOwnerRules } from "./store-owner-rules.js";
+import { storeOwnerRules } from "./store-owner-rules.js";
+
+/**
+ * Room for the passages an answer shows, each counted as it is shown. With the hits and the notes
+ * the answer stays below the 30,000 characters after which a provider keeps only an answer's start.
+ */
+const PASSAGES_MAXIMUM_BYTES = 20 * 1024;
 
 /** Exit code of a query that ran but could not prepare its recommendations. */
 const RECOMMENDATIONS_NOT_PREPARED_EXIT = 3;
@@ -64,14 +74,6 @@ function queryAppliedInstructions(
   });
 }
 
-/** Where to read the full rules: the store's reader once the rule folder is gone. */
-async function appliedRulesHint(repositoryRoot: string): Promise<string> {
-  const where = (await ruleFolderRetired(repositoryRoot))
-    ? "with `lervo knowledge rules show <rule-id>`"
-    : "in docs/instructions/generated/";
-  return `Inspect applicable full rules ${where}; use --path for known targets. Keep conditions and exceptions intact.`;
-}
-
 /** The context-quality preparation bound to the recommendations the query found. */
 function queryQualityInput(input: {
   repositoryRoot: string;
@@ -97,13 +99,45 @@ function queryQualityInput(input: {
       retrievalLanguages: ["en"],
     },
     instructionMaximumBytes: APPLIED_OWNER_RULES_MAXIMUM_BYTES,
-    evidenceMaximumBytes: 12 * 1024,
+    evidenceMaximumBytes: PASSAGES_MAXIMUM_BYTES,
     retrieval: "completed",
-    candidates: contextSizedHits(input.result.hits).slice(0, 5),
+    candidates: selectEvidenceCandidates(input.result.hits).candidates,
     sourceSnapshotId: input.result.sourceSnapshotId,
     retrievalBuildId: input.result.ranking?.adapterBuildId ?? "",
     projectedQueries: [input.projectedQuery],
   };
+}
+
+/** Every recommended document the answer gives no exact text for, and why. */
+function omittedEvidence(
+  result: KnowledgeQueryResult,
+  quality: { omittedPassages: EvidenceOmission[] },
+): EvidenceOmission[] {
+  return [...quality.omittedPassages, ...selectEvidenceCandidates(result.hits).omitted];
+}
+
+/** What the text answer starts with: the recommendations, or why there are none. */
+function recommendationLines(
+  retrieval: Awaited<ReturnType<typeof knowledgeQueryRetrieval>>,
+  knowledgeBuild: "built" | "not_built",
+  evidence: InteractiveKnowledgeEvidence,
+  passages: readonly QualityPassage[],
+  omittedPassages: readonly EvidenceOmission[],
+  omittedWords: readonly string[],
+): string[] {
+  return retrieval.status === "completed"
+    ? knowledgeQueryResultLines(
+        retrieval.result,
+        knowledgeBuild,
+        evidence,
+        passages,
+        omittedPassages,
+        omittedWords,
+      )
+    : [
+        knowledgeQueryUnpreparedLine(retrieval),
+        ...knowledgeQueryCoverageNotes(knowledgeBuild, evidence),
+      ];
 }
 
 /** The query's arguments; a refusal here is a usage error, answered with the command's usage. */
@@ -198,6 +232,7 @@ export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<numb
           supplementalSources,
           ranker: productDefaultRepositoryKnowledgeRanker,
           canon,
+          request: [query, ...(parsed.values.path ?? [])].join("\n"),
           signal,
         }),
       ),
@@ -231,6 +266,7 @@ export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<numb
             roots.executionRoot,
           );
     const quality = observed?.preparation ?? null;
+    const omittedPassages = result && quality && omittedEvidence(result, quality);
     const verification = observed?.value.verification ?? null;
     const instructions =
       quality?.instructions ??
@@ -245,19 +281,16 @@ export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<numb
     await recordRun(retrievalOutcome(retrieval));
     io.stdout(
       parsed.values.json
-        ? `${JSON.stringify({ ...result, retrieval: result === null ? retrieval : { status: "completed" }, knowledgeBuild, evidence, query, projection, instructions, quality: quality?.result ?? null, passages: quality?.passages ?? null, recording: quality?.recording ?? null, verification, verificationRecording: observed?.value.verificationRecording ?? null }, null, 2)}\n`
+        ? `${JSON.stringify({ ...result, retrieval: result === null ? retrieval : { status: "completed" }, knowledgeBuild, evidence, query, projection, instructions, quality: quality?.result ?? null, passages: quality?.passages ?? null, omittedPassages, recording: quality?.recording ?? null, verification, verificationRecording: observed?.value.verificationRecording ?? null }, null, 2)}\n`
         : [
-            ...(retrieval.status === "completed"
-              ? knowledgeQueryResultLines(retrieval.result, knowledgeBuild, evidence)
-              : [
-                  knowledgeQueryUnpreparedLine(retrieval),
-                  ...knowledgeQueryCoverageNotes(knowledgeBuild, evidence),
-                ]),
-            `Applied owner instructions: ${instructions.report.status}; ${instructions.report.preparedCount} complete clauses prepared; ${instructions.report.omittedCount ?? "unknown"} omitted; provider delivery unobserved.`,
-            ...(instructions.report.status === "complete"
-              ? []
-              : [await appliedRulesHint(repositoryRoot)]),
-            ...(instructions.context ? [instructions.context] : []),
+            ...recommendationLines(
+              retrieval,
+              knowledgeBuild,
+              evidence,
+              quality?.passages ?? [],
+              omittedPassages ?? [],
+              projection.omittedWords,
+            ),
             ...(quality === null
               ? []
               : [
@@ -272,10 +305,11 @@ export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<numb
                     "Artifact verification: not run; the recommendations it is verified against were not prepared.",
                   ]
                 : []),
-            ...(quality?.passages ?? []).map(
-              (passage) =>
-                `Exact evidence (${passage.path}; ${passage.contentHash}):\n${passage.content}`,
-            ),
+            ...(await appliedRuleLines({
+              repositoryRoot,
+              instructions,
+              inOpenTurn: turn !== null,
+            })),
             "",
           ].join("\n"),
     );

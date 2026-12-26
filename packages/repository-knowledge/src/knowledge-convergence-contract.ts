@@ -151,6 +151,12 @@ export interface KnowledgeConvergenceStatus {
     status: string;
     exitCode: number | null;
     durationMs: number | null;
+    /**
+     * ADR-0921: the redacted end of what the command printed on each stream, for owner-local
+     * status only. Empty when it printed nothing there; null when the output could not be read.
+     * Absent in an observation an earlier Lervo wrote.
+     */
+    output?: { stderr: string | null; stdout: string | null };
   };
   /**
    * Present only for `knowledge_lint_failed`: the findings that stopped the stage, each with the
@@ -170,11 +176,18 @@ export interface KnowledgeConvergenceStatus {
       /** `owner_decision` appears only in state parked before ADR-0561; it is Lervo debt too. */
       reason:
         | "review_rejected"
+        | "verification_failed"
+        | "answer_refused"
         | "owner_decision"
         | "target_diverged"
         | "layout_capacity_exceeded"
         | "user_owned_content";
       attempts: number;
+      /**
+       * Present only for `verification_failed` (ADR-0920): the command of the repository's own
+       * verification that failed, or null when its private result could not be read.
+       */
+      failedCommand?: { suiteId: string; commandId: string } | null;
     }[];
   };
   lastVerifiedCurrency: { obligationId: string; snapshotHash: string; resolvedAt: string } | null;

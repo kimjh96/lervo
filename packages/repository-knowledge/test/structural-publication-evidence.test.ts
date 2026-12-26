@@ -4,7 +4,10 @@ import { resolve } from "node:path";
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  applyKnowledgeMigrationPlan,
+  createKnowledgeMigrationPlan,
   createKnowledgeMigrationPlanForScan,
+  RepositoryKnowledgeQueryIndex,
   scanRepositoryKnowledge,
   type KnowledgeMigrationPlan,
   type RepositorySupplementalSource,
@@ -103,5 +106,77 @@ describe("structural publication evidence boundary", () => {
     });
     const changed = await createKnowledgeMigrationPlanForScan({ repositoryRoot: root, scan });
     expect(publications(changed)).not.toEqual(publications(plans[0]!));
+  });
+
+  it.each([
+    ["within the limits", {}],
+    ["over the file count", { maxFiles: 24 }],
+    ["over the retained text", { maxTotalBytes: 16_384 }],
+  ])("plans the same bytes with and without host evidence %s", async (_name, limits) => {
+    const root = await fixture();
+    const supplementalSources = Array.from({ length: 30 }, (_, index) =>
+      evidence(index % 2 === 0 ? "execution_event" : "verification_result", `fixture${index}`),
+    ).map((source) => ({ ...source, content: `${JSON.stringify({ text: "e".repeat(800) })}\n` }));
+    const policy = {
+      ...defaultRepositoryKnowledgePolicy,
+      limits: { ...defaultRepositoryKnowledgePolicy.limits, ...limits },
+    };
+    const scan = (sources: RepositorySupplementalSource[]) =>
+      scanRepositoryKnowledge({
+        repositoryRoot: root,
+        projectId,
+        policy,
+        supplementalSources: sources,
+      });
+    const bare = await scan([]);
+    const windowed = await scan(supplementalSources);
+    expect(windowed.snapshotId).not.toBe(bare.snapshotId);
+    expect(windowed.skippedForBudget.count > bare.skippedForBudget.count).toBe(
+      Object.keys(limits).length > 0,
+    );
+
+    const plan = await createKnowledgeMigrationPlanForScan({ repositoryRoot: root, scan: bare });
+
+    expect(
+      await createKnowledgeMigrationPlanForScan({ repositoryRoot: root, scan: windowed }),
+    ).toEqual(plan);
+  });
+
+  it("leaves nothing to rewrite between a plan with host evidence and one without, and finds the same", async () => {
+    const root = await fixture();
+    const supplementalSources = [
+      evidence("execution_event", "fixture"),
+      evidence("verification_result", "fixture"),
+    ];
+    const answers = async () => {
+      const index = await RepositoryKnowledgeQueryIndex.prepare({
+        repositoryRoot: root,
+        preparationCache: "disabled",
+        supplementalSources,
+      });
+      return ["portable source", "stable repository", "fixture evidence"].map(
+        (query) => index.query({ query }).hits,
+      );
+    };
+    const changes = (plan: KnowledgeMigrationPlan) =>
+      plan.operations.filter((operation) => operation.action !== "unchanged");
+    const at = new Date("2026-12-24T00:00:00Z");
+    await applyKnowledgeMigrationPlan(
+      await createKnowledgeMigrationPlan({ repositoryRoot: root, supplementalSources }),
+      at,
+      () => undefined,
+      { supplementalSources },
+    );
+    const afterCommand = await answers();
+    expect(afterCommand[0]).not.toHaveLength(0);
+
+    const background = await createKnowledgeMigrationPlan({ repositoryRoot: root });
+
+    expect(changes(background)).toEqual([]);
+    await applyKnowledgeMigrationPlan(background, at, () => undefined);
+    expect(await answers()).toEqual(afterCommand);
+    expect(
+      changes(await createKnowledgeMigrationPlan({ repositoryRoot: root, supplementalSources })),
+    ).toEqual([]);
   });
 });

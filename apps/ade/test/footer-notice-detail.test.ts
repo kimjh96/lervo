@@ -130,7 +130,13 @@ describe("a problem only a person can solve", () => {
   it("says what is wrong, the next step, and the code", () => {
     expect(said({ code: "git_index_lock_stale", path: "/work/.git/index.lock" })).toEqual([
       "A Git lock blocks commits",
-      "Lervo sees no Git command running, but another program may use the lock. Close every editor, container, and computer that uses this repository, then delete /work/.git/index.lock (git_index_lock_stale).",
+      "Lervo sees no program using the lock, but one it cannot see may. Close every editor, container, and computer that uses this repository, then delete /work/.git/index.lock (git_index_lock_stale).",
+    ]);
+    expect(
+      said({ code: "knowledge_save_kept", name: "docs/guide.md", path: "kept/docs/guide.md" }),
+    ).toEqual([
+      "Lervo kept an older save",
+      "docs/guide.md was saved twice while Lervo was writing it, and the newer save is in place. Compare it with kept/docs/guide.md, keep what you need, then delete the older file (knowledge_save_kept).",
     ]);
     // The records' permissions or their content can be why they do not read.
     expect(said({ code: "agent_memory_unattributed", path: "/s/launches.json" })[1]).toBe(

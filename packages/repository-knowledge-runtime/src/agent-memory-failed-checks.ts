@@ -1,6 +1,7 @@
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   AGENT_MEMORY_LIST_LIMIT,
+  checksSettled,
   failedCheckLessons,
   failedChecks,
   lessonPaths,
@@ -107,7 +108,7 @@ function lessonFiles(
   return lessonPaths(about.length > AGENT_MEMORY_LIST_LIMIT && named.length > 0 ? named : about);
 }
 
-/** Reads one head's checks. Answers the lessons written, or null while they still run. */
+/** Reads one head's checks. Answers the lessons written, or null while a run can still change them. */
 async function settleHead(
   input: FailedChecksInput,
   head: PushedHead,
@@ -117,7 +118,7 @@ async function settleHead(
   const { root, store, forge, checkEvidence, now } = input;
   const late = now.getTime() - Date.parse(head.pushedAt) >= LATEST_MS;
   const runs = await forge.checks(head.commit);
-  if (!late && runs.some(({ outcome }) => outcome === null)) return null;
+  if (!late && !checksSettled(runs)) return null;
   const failed = failedChecks(runs);
   if (failed.length === 0) return 0;
   const changed = await changedFiles(root, head.commit, base);

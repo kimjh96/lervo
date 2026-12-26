@@ -11,11 +11,13 @@ import { readCallForDenials } from "@lervo/repository-knowledge-runtime";
 
 import type { ParsedPreToolUseInput } from "./terminal-hook-contract.js";
 import type { CliIo } from "./types.js";
+import { dutyCheckAfterAnswer } from "./duty-check-delivery.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-delivery.js";
 import { checkedKnowledgeAnswer } from "./terminal-knowledge-checked-answer.js";
 import { noteReachedCheckouts } from "./terminal-turn-reached-checkouts.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
+import { decisionContextBeforeAction } from "./decision-comparison-checkout.js";
 import { freshnessContextBeforeCommit } from "./knowledge-freshness-gate.js";
 import { proposalContextBeforeTool } from "./terminal-proposal-gate.js";
 import {
@@ -27,10 +29,12 @@ import type { SessionAgent } from "./session-agent.js";
 import { workChangeBeforeTool, type WorkChangeLines } from "./terminal-work-change.js";
 import { answerWithHeavyCheck, contextRoom, heavyCheckHookRewrite } from "./heavy-check-hook.js";
 import { knowledgeReading } from "./terminal-knowledge-reading.js";
+import { outgrownCommandLines } from "./terminal-outgrown-command.js";
 
 import { endedWithEveryReplyRules, everyReplyEndingAt } from "./terminal-every-reply-rules.js";
 import { startRuleLineCheck } from "./rule-line-check.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
+import { startWrittenCheck } from "./written-check.js";
 
 /** How long a knowledge hook may take before it answers with nothing. */
 export const KNOWLEDGE_HOOK_BUDGET_MS = 3000;
@@ -63,14 +67,18 @@ export async function answerKnowledgeHook(
   else {
     io.answer(answer);
     // ADR-0854: a served call's line check starts once the call is answered; the hook never waits
-    // for its judgment, which the context server keeps parked.
-    if (openAsk !== undefined) lineCheckAfterAnswer(input, provider, io.cwd, openAsk);
+    // for its judgment, which the context server keeps parked. The check of what the checkout's new
+    // commits wrote starts the same way (ADR-0968).
+    if (openAsk !== undefined) checksAfterAnswer(input, provider, io.cwd, openAsk);
   }
   await shown();
 }
 
-/** Starts the line check of the session's new words, when the call is the session agent's own. */
-function lineCheckAfterAnswer(
+/**
+ * Starts the line check of the session's new words, and the check of the checkout's new commits, when
+ * the call is the session agent's own.
+ */
+function checksAfterAnswer(
   input: ParsedPreToolUseInput,
   provider: TerminalIntegrationProvider,
   cwd: string,
@@ -78,10 +86,12 @@ function lineCheckAfterAnswer(
 ): void {
   const reading = knowledgeReading(provider);
   const { transcriptPath, subagentId, providerSessionId } = input;
-  if (reading?.turnMessages === undefined || transcriptPath === undefined) return;
   if (subagentId !== undefined) return;
+  const roots = resolveTerminalRoots(input.workingDirectory ?? cwd);
+  void startWrittenCheck(roots, { provider, providerSessionId }, openAsk);
+  if (reading?.turnMessages === undefined || transcriptPath === undefined) return;
   void startRuleLineCheck(
-    resolveTerminalRoots(input.workingDirectory ?? cwd),
+    roots,
     { provider, providerSessionId, transcriptPath, reading },
     { openAsk, now: () => new Date(), clock: () => performance.now() },
   );
@@ -152,7 +162,22 @@ async function knowledgeHookAnswer(
     ending,
     call: { calls, classified, namedPaths, home },
   });
-  if (answer?.decision === "deny") return deny(answer.text);
+  // ADR-0974: after the delivery, so what it asks about was given; a refused call's next step is
+  // the same call, sent again.
+  const duties = await dutyCheckAfterAnswer(input, provider, {
+    answer,
+    session,
+    now,
+    room: async (text) =>
+      contextRoom(
+        reading.contextCharacterLimit,
+        answer?.decision === "deny" ? { kind: "none" } : rewrite,
+        [text],
+        (await ending)?.text ?? null,
+      ),
+  });
+  if (answer?.decision === "deny")
+    return deny(duties === null ? answer.text : `${answer.text}\n\n${duties}`);
   // Before the call runs, so whatever it changes in another checkout comes after its note.
   await noteReachedCheckouts({
     provider,
@@ -170,27 +195,46 @@ async function knowledgeHookAnswer(
     calls: classified ? calls : "unclassified",
     now,
   });
-  const freshness = await freshnessContextBeforeCommit({ workingDirectory, calls, now });
+  const [freshness, decisions] = await Promise.all([
+    freshnessContextBeforeCommit({ workingDirectory, calls, now }),
+    decisionContextBeforeAction({ workingDirectory, calls, now }),
+  ]);
   const present = (texts: readonly (string | null | undefined)[]) =>
     texts.filter((text): text is string => typeof text === "string" && text !== "");
   const knowledge = answer?.decision === "context" ? answer.text : null;
   const endingText = (await ending)?.text ?? null;
-  // pli_88758379: the work lines take only the room the provider's limit leaves, so a call they
-  // tell is never one the provider cut to a preview.
-  const room = contextRoom(
-    reading.contextCharacterLimit,
-    rewrite,
-    present([knowledge, proposals.text, freshness]),
-    endingText,
+  // pli_88758379: these lines take only the room the provider's limit leaves, so what they tell is
+  // never something the provider cut to a preview.
+  const roomBeside = (outgrown: string | null) =>
+    contextRoom(
+      reading.contextCharacterLimit,
+      rewrite,
+      present([knowledge, duties, outgrown, proposals.text, freshness, decisions]),
+      endingText,
+    );
+  const outgrown = await outgrownCommandLines(
+    { ...input, provider },
+    environment,
+    roomBeside(null),
   );
+  const room = roomBeside(outgrown?.text ?? null);
   const work = await workChangeWithin(session, provider, input, now, room);
-  const context = present([knowledge, proposals.text, work?.text, freshness]);
+  const context = present([
+    knowledge,
+    duties,
+    outgrown?.text,
+    proposals.text,
+    work?.text,
+    freshness,
+    decisions,
+  ]);
   const answerText = answerWithHeavyCheck(reading, input.toolInput, rewrite, context, endingText);
   return context.length === 0
     ? only(answerText)
     : {
         answer: answerText,
         shown: async () => {
+          await outgrown?.shown();
           await proposals.shown();
           await work?.shown();
         },

@@ -13,11 +13,10 @@ export type PageStep =
  * The rows next to the list are measured first, so what is measured can always land without the
  * rows before it. No row lands unmeasured, however near the reader is (pli_efba0c62).
  *
- * Near the top, rows land until the view has as many above it as mount past its edge, and no more
- * until it has fewer. A reader who wheels on is back at the top before the list knows, and the list
- * holds what it lands while the wheel runs, so the view can stand at the old place or the new one.
- * With no more rows than that between the two, the rows at both are mounted; with more, the view
- * had none for those frames (pli_e6211574).
+ * Near the top, every row measured by then lands at once. A landing lays every row in view out anew,
+ * and the frame that does takes two: in the release shell 1,345 of 1,380 took more than 25 ms. The
+ * wheel goes on meanwhile, so what it has uncovered can show a frame before it is painted. Landed
+ * eight rows at a time, a page stopped a reader who wheeled on about ten times (pli_10ab89d2).
  */
 export function pageStep(page: {
   readonly start: number;
@@ -31,8 +30,7 @@ export function pageStep(page: {
   let from = behind;
   while (from > start && heightOf(from - 1) !== undefined) from -= 1;
   if (from === start && page.rests) return { kind: "land", from };
-  const part = Math.max(from, behind - Math.max(0, OVERSCAN_ROWS - page.above));
-  if (part < behind) return { kind: "land", from: part };
+  if (from < behind && page.above < OVERSCAN_ROWS) return { kind: "land", from };
   if (from === start) return { kind: "wait" };
   const rows: number[] = [];
   for (let at = from - 1; at >= start && rows.length < ROWS_A_FRAME; at -= 1)

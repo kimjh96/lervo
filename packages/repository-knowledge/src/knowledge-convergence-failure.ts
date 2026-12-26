@@ -132,6 +132,36 @@ export function convergenceRetryLimit(code: string): number | null {
   return null;
 }
 
+/** Failures that wait for authority, admission, or a path holder; none proves the stage wrong. */
+const WAITING_AUTHORITY_CODES = new Set([
+  "knowledge_authority_unavailable",
+  "knowledge_provider_paused",
+  "provider_not_admitted",
+  "knowledge_capacity_unavailable",
+  "knowledge_foreground_yield",
+  KNOWLEDGE_TURN_QUANTUM_SPENT,
+  "assignment_path_conflict",
+]);
+
+/** Failure codes whose effect may be unfinished: only a recovery may go on from them. */
+const RECOVERY_CODES: ReadonlySet<string> = new Set([
+  "knowledge_effect_uncertain",
+  "host_effect_uncertain",
+  "knowledge_recovery_required",
+  "knowledge_recovery_busy",
+  "knowledge_recovery_invalid",
+  "knowledge_rollback_failed",
+]);
+
+/** What a stage that is not retried settles as: what its failure code says it waits for. */
+export function settledConvergenceFailureState(
+  code: string,
+): "stale" | "recovery_required" | "waiting_authority" | "attention_required" {
+  if (code === "source_bytes_changed") return "stale";
+  if (RECOVERY_CODES.has(code)) return "recovery_required";
+  return WAITING_AUTHORITY_CODES.has(code) ? "waiting_authority" : "attention_required";
+}
+
 export function normalizedConvergenceFailure(error: unknown): string {
   const code = (error as { code?: unknown } | null)?.code;
   if (code === "cancelled") return "knowledge_cancelled";
@@ -190,6 +220,7 @@ export function normalizedConvergenceFailure(error: unknown): string {
     // ADR-0604: stale normalization regeneration did not converge; attention, never retried.
     "normalization_candidate_stale_repeated",
     "knowledge_source_unsafe",
+    "knowledge_policy_authority_unwritable",
     "knowledge_unit_extraction_failed",
     "knowledge_rollback_failed",
     "knowledge_apply_failed",

@@ -45,7 +45,12 @@ impl Core for Unreached {
         Disconnected
     }
 
-    async fn open(&self, _: &str, _: Option<ConversationMode>) -> Result<Launch, Failure> {
+    async fn open(
+        &self,
+        _: &str,
+        _: Option<ConversationMode>,
+        _: Vec<String>,
+    ) -> Result<Launch, Failure> {
         Err(Failure::new(FailureCode::ApplicationUnavailable))
     }
 
@@ -147,6 +152,7 @@ async fn follow_settles_by_its_checks_however_long_the_core_answered() {
     let follow = tokio::spawn(crate::resident::follow(
         Arc::downgrade(&host),
         Some(successor),
+        None,
     ));
     assert_eq!(handed.await.unwrap(), path);
     let waited = started.elapsed();
@@ -169,6 +175,7 @@ async fn follow_counts_a_file_installed_while_the_core_answers_from_when_it_was_
     let follow = tokio::spawn(crate::resident::follow(
         Arc::downgrade(&host),
         Some(successor),
+        None,
     ));
     let into_the_answer = Duration::from_secs(40);
     tokio::time::sleep(into_the_answer).await;
@@ -197,6 +204,7 @@ async fn follow_looks_again_once_the_file_has_stood_rather_than_at_the_next_inte
     let follow = tokio::spawn(crate::resident::follow(
         Arc::downgrade(&host),
         Some(successor),
+        None,
     ));
     assert_eq!(handed.await.unwrap(), path);
     let waited = started.elapsed();

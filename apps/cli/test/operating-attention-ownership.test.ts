@@ -209,6 +209,15 @@ describe("attention authority at consequential effects", () => {
       ageSeconds: 3600,
       since: healthNow.toISOString(),
     },
+    knowledge_save_kept: {
+      ...base,
+      kind: "knowledge_save_kept",
+      state: "action_required",
+      itemId: "knowledge_save_kept:.lervo/state/knowledge/kept-save-abc123/docs/guide.md",
+      path: ".lervo/state/knowledge/kept-save-abc123/docs/guide.md",
+      savedPath: "docs/guide.md",
+      since: healthNow.toISOString(),
+    },
     work_records_unmoved: {
       ...base,
       kind: "work_records_unmoved",
@@ -357,9 +366,21 @@ describe("attention authority at consequential effects", () => {
       firstAt: healthNow.toISOString(),
       newestAt: healthNow.toISOString(),
       newestQuote: "Now the diffs.",
-      sentBack: 1,
+      sentBack: 3,
+      heldUnnamed: 0,
       putRight: 1,
+      brokenAgain: 1,
+      notKnown: 1,
       correctionUnchecked: 0,
+      atNextCall: {
+        sentBack: 2,
+        putRight: 0,
+        brokenAgain: 1,
+        notKnown: 1,
+        undelivered: 4,
+        ruleEnded: 0,
+        foundOnlyByLineCheck: 5,
+      },
     },
     rule_compliance_unchecked: {
       ...base,
@@ -374,6 +395,9 @@ describe("attention authority at consequential effects", () => {
       reasons: { budget: 1 },
       correctionsUnchecked: 0,
       corrections: [],
+      sendBacksUnattributed: 0,
+      sendBackRecordsUnreadable: 0,
+      sendBacksMayBeCut: false,
       oldestAt: healthNow.toISOString(),
       oldestUncheckedAt: healthNow.toISOString(),
     },
@@ -534,6 +558,7 @@ describe("attention authority at consequential effects", () => {
       title: "Fix the stop",
       reason: "question",
       code: null,
+      question: { words: "Stop it now,\nor after the release?" },
       agentId: "agt_juno",
       workspaceId: "wsp_room",
       since: healthNow.toISOString(),
@@ -584,6 +609,26 @@ describe("attention authority at consequential effects", () => {
       lastHourLongestWaitMs: 60_000,
       lastHourGaveUp: 1,
       since: healthNow.toISOString(),
+    },
+    knowledge_cycle_slot: {
+      ...base,
+      kind: "knowledge_cycle_slot",
+      state: "informational",
+      itemId: "knowledge_cycle_slot",
+      repository: "holder",
+      registryUnreadable: null,
+      heldSince: healthNow.toISOString(),
+      step: "owner_turns/rule_report",
+      stepSince: healthNow.toISOString(),
+      waiting: 2,
+      waitingSince: healthNow.toISOString(),
+    },
+    knowledge_cycle_slot_unreadable: {
+      ...base,
+      kind: "knowledge_cycle_slot_unreadable",
+      state: "observed",
+      itemId: "knowledge_cycle_slot_unreadable",
+      code: "ERR_SQLITE_ERROR",
     },
     knowledge_convergence_owner: {
       ...base,
@@ -686,8 +731,9 @@ describe("attention authority at consequential effects", () => {
     },
   } satisfies Record<OperatingAttentionItemV1["kind"], OperatingAttentionItemV1>;
 
-  it.each(Object.values(items))("describes a $kind item in the report", (item) => {
-    const report = formatOperatingAttention({
+  /** The report's line for its only item. */
+  const lineOf = (item: OperatingAttentionItemV1) =>
+    formatOperatingAttention({
       schemaVersion: 1,
       kind: "operating_attention.report",
       projectId: "prj_test",
@@ -709,8 +755,22 @@ describe("attention authority at consequential effects", () => {
       },
       items: [item],
       limitations: [],
-    });
-    const line = report.split("\n").find((each) => each.startsWith(`  ${item.kind} `));
+    })
+      .split("\n")
+      .find((each) => each.startsWith(`  ${item.kind} `));
+
+  it("says what a question asks on its line, and when that is unknown (pli_eb6c143a)", () => {
+    const asks = (question: { words: string | null } | null) =>
+      lineOf({ ...items.work_for_owner, question });
+    expect(asks({ words: "Stop it now,\nor after the release?" })).toContain(
+      " · asks: Stop it now, or after the release? · ",
+    );
+    expect(asks({ words: null })).toContain(" · asks: unknown, its words were not kept");
+    expect(asks(null)).not.toContain("asks:");
+  });
+
+  it.each(Object.values(items))("describes a $kind item in the report", (item) => {
+    const line = lineOf(item);
     expect(line).toMatch(/ · owner [^·]+ · \S/u);
     expect(line).not.toContain("undefined");
     // ADR-0852: the turn the resident has waited longest to judge shows in the line.
@@ -736,6 +796,8 @@ describe("attention authority at consequential effects", () => {
     ["held_effect", "capability installer", false],
     // Lervo never deletes a lock in the owner's repository, so removing it is the owner's step.
     ["git_index_lock_stale", "owner", true],
+    // Only the person knows which of their two texts they need.
+    ["knowledge_save_kept", "owner", true],
     // Each start of the core moves what has not moved yet.
     ["work_records_unmoved", "room resident", false],
     // No agent is known, so only the owner can look at the launch records.
@@ -779,6 +841,9 @@ describe("attention authority at consequential effects", () => {
     ["cli_resident_stale", "owner", true],
     // ADR-0717: the slots order heavy checks themselves, so nothing waits on anyone.
     ["heavy_check_queue", "host check slots", false],
+    // ADR-0960: the slot passes between residents on its own.
+    ["knowledge_cycle_slot", "knowledge resident", false],
+    ["knowledge_cycle_slot_unreadable", "knowledge resident", false],
     ["knowledge_convergence_owner", "knowledge resident", false],
     ["knowledge_publication", "knowledge resident", false],
     ["knowledge_convergence_continuity", "knowledge resident", false],
@@ -886,6 +951,23 @@ describe("attention authority at consequential effects", () => {
       attribution: {
         recommendation: expect.stringMatching(
           /^Mention the 3 deleted branches in the turn report/u,
+        ),
+      },
+    });
+  });
+
+  it("names the worktrees closed inside places beside the deleted branches", () => {
+    const both = {
+      ...items.conversations_cleaned,
+      count: 0,
+      titles: [],
+      insideWorktrees: 4,
+      prunedBranches: 3,
+    } as OperatingAttentionItemV1;
+    expect(attributeOperatingAttention(both, healthNow)).toMatchObject({
+      attribution: {
+        recommendation: expect.stringMatching(
+          /^Mention the 4 closed worktrees inside places and 3 deleted branches in/u,
         ),
       },
     });

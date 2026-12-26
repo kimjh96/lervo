@@ -1,7 +1,7 @@
 // Which motions a leaving waits for (ADE motion, principle 13 and "A control's state").
 import { describe, expect, it } from "vitest";
 
-import { fadesOf, LAYER } from "../src/motion/leaving";
+import { fadesOf, LAYER, leaveFrom, pseudoOf } from "../src/motion/leaving";
 
 /** A node as `fadesOf` walks it: whether it marks a Presence layer, and its parent. */
 class FakeNode {
@@ -53,5 +53,46 @@ describe("the fades a leaving waits for", () => {
     const loop = motionOn(layer, { animationName: "lervo-working" }, Infinity);
     const inner = motionOn(nested, { animationName: "lervo-leave" });
     expect(fadesIn(layer, [own, loop, inner])).toEqual([own]);
+  });
+});
+
+describe("a leaving that starts from what was on screen", () => {
+  /** A glass layer's closing: its first keyframe is what it shows, its last one is nothing. */
+  const closing = (pseudoElement: string | null) => {
+    let frames: Record<string, unknown>[] = [
+      { offset: 0, easing: "ease", backdropFilter: "blur(12px)", backgroundColor: "white" },
+      { offset: 1, easing: "linear", backdropFilter: "blur(0)", backgroundColor: "transparent" },
+    ];
+    const effect = {
+      pseudoElement,
+      getKeyframes: () => frames,
+      setKeyframes: (next: Record<string, unknown>[]) => {
+        frames = next;
+      },
+    };
+    return { animation: { effect } as unknown as Animation, frames: () => frames };
+  };
+
+  it("takes the values as its first keyframe, and keeps its timing and its end", () => {
+    const glass = closing("::before");
+    leaveFrom(glass.animation, { "backdrop-filter": "blur(5px)" });
+    expect(glass.frames()).toEqual([
+      { offset: 0, easing: "ease", backdropFilter: "blur(5px)", backgroundColor: "white" },
+      { offset: 1, easing: "linear", backdropFilter: "blur(0)", backgroundColor: "transparent" },
+    ]);
+  });
+
+  it("takes a property the build wrote under its prefixed name too", () => {
+    const glass = closing("::before");
+    const effect = glass.animation.effect as KeyframeEffect;
+    effect.setKeyframes([{ webkitBackdropFilter: "blur(12px)" }, { webkitBackdropFilter: "none" }]);
+    leaveFrom(glass.animation, { "-webkit-backdrop-filter": "blur(5px)" });
+    expect(glass.frames()[0]).toEqual({ webkitBackdropFilter: "blur(5px)" });
+  });
+
+  it("tells a layer an element draws under what it holds from the element itself", () => {
+    expect(pseudoOf(closing("::before").animation)).toBe("::before");
+    expect(pseudoOf(closing(null).animation)).toBeNull();
+    expect(pseudoOf({ effect: null } as unknown as Animation)).toBeNull();
   });
 });

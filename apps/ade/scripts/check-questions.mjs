@@ -18,7 +18,9 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import { assertGlass } from "./glass-on-page.mjs";
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
+import { settle, watchTimers } from "./page-settle.mjs";
 import { replyCardChecks } from "./reply-card-checks.mjs";
 
 const at = process.argv.indexOf("--shots");
@@ -37,8 +39,6 @@ const ACTION = `${ROW_BUTTONS}:not([data-variant="quiet"])`;
 const accented = async (page) =>
   (await card(page).locator(ACTION).getAttribute("data-variant")) === "primary";
 const RESIZE_LOOP = "ResizeObserver loop completed with undelivered notifications";
-
-const settle = (page) => page.waitForTimeout(800);
 
 const show = async (page, scene, theme) => {
   await page.evaluate(([shown, mode]) => globalThis.__questions.show(shown, mode), [scene, theme]);
@@ -119,6 +119,7 @@ const checks = Object.fromEntries(
             before.lines.some((line) => line.includes("1 question · Answer below")),
           `${theme}: the conversation keeps no line where each agent asked: ${before.lines}`,
         );
+        await assertGlass(page, `a question card, ${theme}`, ["card", "card"]);
         await answerYuna(page, theme);
         await shoot(page, `B-${theme}`);
         // The row's buttons share one least width (ADE craft rules, 5; Orin, pli_5164fc3d).
@@ -374,6 +375,7 @@ try {
         if (!String(error).includes(RESIZE_LOOP)) errors.push(String(error));
       });
       try {
+        await watchTimers(page);
         await openServed(page, site);
         await page.waitForFunction(() => globalThis.__questions !== undefined);
         await check(page);

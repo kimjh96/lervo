@@ -1,5 +1,14 @@
 // The catalog's entries for how the interface shows status, waiting, and change.
-import { DisclosureCaret, Mark, StatusDot, StatusRing, Waiting, WorkingLine } from "@lervo/ui";
+import {
+  DisclosureCaret,
+  FoldMark,
+  LineDot,
+  Mark,
+  StatusDot,
+  StatusRing,
+  Waiting,
+  WorkingLine,
+} from "@lervo/ui";
 
 import type { Entry } from "./entries";
 import { PresenceDemo, RisePresenceDemo, ViewPresenceDemo } from "./demos-presence";
@@ -37,6 +46,19 @@ export const feedbackEntries: readonly Entry[] = [
           </StatusRing>
         ),
       },
+    ],
+  },
+  {
+    module: "LineDot",
+    name: "Line dot",
+    purpose:
+      "The dot that starts a status line: blue and breathing while work runs, amber and still while something waits on the person, faint and still while only background work runs.",
+    use: ["The start of a line whose words say the same state"],
+    avoid: ["A state no words beside it say", "A row that needs the person: use Needs-you dot"],
+    variants: [
+      { name: "Working", render: () => <LineDot tone="working" /> },
+      { name: "Needs you", render: () => <LineDot tone="attention" /> },
+      { name: "Background", render: () => <LineDot tone="background" /> },
     ],
   },
   {
@@ -79,6 +101,21 @@ export const feedbackEntries: readonly Entry[] = [
         render: () => <DisclosureCaret open={false} turn="down-up" />,
       },
       { name: "Open, pointing up", render: () => <DisclosureCaret open turn="down-up" /> },
+    ],
+  },
+  {
+    module: "FoldMark",
+    name: "Fold mark",
+    purpose:
+      "The fold at the end of a row whose children it shows or hides, for the pointer only: the row is the control, and its arrow keys fold it.",
+    use: ["A conversation's fold in the sidebar, at the end of its row"],
+    avoid: [
+      "A line that opens its own details, which is a line button with a disclosure caret",
+      "A fold that is the only way to show the children, since it takes no tab stop",
+    ],
+    variants: [
+      { name: "Folded", render: () => <FoldMark open={false} onToggle={() => undefined} /> },
+      { name: "Unfolded", render: () => <FoldMark open onToggle={() => undefined} /> },
     ],
   },
   {

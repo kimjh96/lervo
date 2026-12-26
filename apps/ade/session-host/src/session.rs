@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lervo_session_core::sequence::SequenceCounter;
-use lervo_session_core::signals::{BackgroundCounts, Signals};
+use lervo_session_core::signals::{BackgroundCounts, BackgroundTask, Signals};
 
 use crate::signals::BackgroundHold;
 use lervo_session_core::status::{SessionEvent, SessionStatus};
@@ -15,7 +15,7 @@ use lervo_session_protocol::{HostMessage, Identifier};
 use tokio::sync::{mpsc, watch};
 
 use crate::messages;
-use crate::native::Brake;
+use crate::native::{Brake, Stood};
 use crate::subscriber::{Subscriber, encoded};
 use lervo_session_core::ports::ConversationMode;
 
@@ -56,8 +56,12 @@ pub(crate) struct SessionHandle {
     commands: mpsc::Sender<Command>,
     /// Where the provider process is; the actor alone writes it.
     run: watch::Receiver<Run>,
+    /// The provider's first process, when the system numbered it.
+    provider: Option<u32>,
     /// The way a stop takes to a native session's provider.
     brake: Option<Brake>,
+    /// Where a native session stands before the next program takes over; a terminal has none.
+    standing: Option<watch::Receiver<Stood>>,
 }
 
 impl SessionHandle {
@@ -73,9 +77,28 @@ impl SessionHandle {
             channel,
             commands,
             run,
+            provider: None,
             brake: None,
+            standing: None,
         };
         (handle, receiver, run_sender)
+    }
+
+    /// The handle of a session whose provider's first process is `provider`.
+    pub(crate) fn with_provider(mut self, provider: Option<u32>) -> Self {
+        self.provider = provider;
+        self
+    }
+
+    /// The provider's first process while the session runs with work (`Run::Occupied`).
+    pub(crate) fn working_provider(&self) -> Option<u32> {
+        self.provider.filter(|_| self.is_occupied())
+    }
+
+    /// Waits until the session runs with work, or until its actor exited.
+    pub(crate) async fn occupied(&self) {
+        let mut run = self.run.clone();
+        let _ = run.wait_for(|run| *run == Run::Occupied).await;
     }
 
     /// The handle of a session whose provider a stop reaches through `brake`.
@@ -87,6 +110,22 @@ impl SessionHandle {
     /// The way a stop takes to a native session's provider.
     pub(crate) fn brake(&self) -> Option<Brake> {
         self.brake.clone()
+    }
+
+    /// The handle of a session that says through `standing` whether another program can take it.
+    pub(crate) fn with_standing(mut self, standing: watch::Receiver<Stood>) -> Self {
+        self.standing = Some(standing);
+        self
+    }
+
+    /// Where the session stands before the next program takes over; none for a terminal.
+    pub(crate) fn standing(&self) -> Option<watch::Receiver<Stood>> {
+        self.standing.clone()
+    }
+
+    /// Whether no command waits for the actor.
+    pub(crate) fn is_unasked(&self) -> bool {
+        self.commands.capacity() == self.commands.max_capacity()
     }
 
     /// Sends a command. Returns `false` once the actor is gone.
@@ -235,6 +274,12 @@ impl Fanout {
     /// The background work's counts for the exit report; none when it was never reported.
     pub(crate) fn background_counts(&self) -> Option<BackgroundCounts> {
         self.signals.exit_counts()
+    }
+
+    /// The background work the provider last reported, and whether that is unconfirmed.
+    pub(crate) fn background(&self) -> Option<(Vec<BackgroundTask>, bool)> {
+        let (tasks, unconfirmed) = self.signals.shown_background()?;
+        Some((tasks.to_vec(), unconfirmed))
     }
 
     fn report_status(&mut self) {

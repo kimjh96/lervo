@@ -7,7 +7,7 @@
  */
 import type { FromSchema } from "json-schema-to-ts";
 
-import { applicationCommandNames } from "./application-results.js";
+import { applicationCommandNames, baseApplicationCommandNames } from "./application-results.js";
 import { providerIdSchema } from "./application-workspace-results.js";
 import { codeSchema, identifierSchema } from "./primitives.js";
 import { watchedListNames } from "./lists-changed.js";
@@ -47,6 +47,9 @@ export const coreCommandRequestSchema = request(
   ["command", "arguments"],
 );
 
+/** The most sessions a request names in `runningSessionIds` or in `claimedSessionDigests`. */
+export const MAXIMUM_NAMED_SESSIONS = 256;
+
 export const coreOpenRequestSchema = request(
   "CoreOpenRequest",
   "core.open",
@@ -59,6 +62,17 @@ export const coreOpenRequestSchema = request(
      * argument. A session host sends it only to a core that advertises `session.continues`.
      */
     carriesContinues: { type: "boolean" },
+    /**
+     * The sessions other session hosts of the user claim, each by the SHA-256 of its ID as its
+     * claim file is named. The core counts them as running: it starts no session in their place
+     * and removes no record of them. `room.join` takes the same argument. A session host sends it
+     * only to a core that advertises `session.claimed`.
+     */
+    claimedSessionDigests: {
+      type: "array",
+      maxItems: MAXIMUM_NAMED_SESSIONS,
+      items: { type: "string", pattern: "^[0-9a-f]{64}$" },
+    },
   },
   ["workspaceId"],
 );
@@ -171,6 +185,28 @@ export const sessionExitedRequestSchema = request(
 );
 
 /**
+ * The session host's report that it ended a command of a hosted session because the command took
+ * more memory than one may (ADR-0956). The core keeps it until the session's agent reads why. The
+ * session host sends it only to a core whose `workspace.list` advertises
+ * `session.command_outgrew`.
+ */
+export const sessionCommandOutgrewRequestSchema = request(
+  "SessionCommandOutgrewRequest",
+  "session.command_outgrew",
+  {
+    sessionId: identifierSchema,
+    /** The file name of the program that held the most of it. */
+    program: { type: "string", minLength: 1, maxLength: 255 },
+    /** What the command took with everything it started, and what one command may take. */
+    bytes: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+    limitBytes: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+    /** False when some of its processes still ran after they were killed. */
+    ended: { type: "boolean" },
+  },
+  ["sessionId", "program", "bytes", "limitBytes", "ended"],
+);
+
+/**
  * Asks the core to report, from now on, each list of the interface that changes outside this
  * link: a `core.changed` message per change, with no `id`. The session host sends it only to a
  * core whose `workspace.list` advertises `changes.watch`, once per resident process, so a core
@@ -190,7 +226,7 @@ export const changesWatchRequestSchema = request("ChangesWatchRequest", "changes
  * `decoder.stop_input` names `decoder.open`'s `stopInput`, and `decoder.in_turn` its `inTurn`.
  * `session.continues` names `core.open`'s
  * and `room.join`'s `carriesContinues`, without which the core never starts a session that
- * continues another (ADR-0821).
+ * continues another (ADR-0821). `session.claimed` names their `claimedSessionDigests`.
  * `decoder.message_id` names `decoder.send`'s `messageId`, `decoder.pressed_at` names its
  * `pressedAtMs`, and `core.notices` names `turns.watch`'s `notices`: a core that knows message
  * numbers may still end the link on these two fields, so each has its own name. `core.work_next`
@@ -198,12 +234,14 @@ export const changesWatchRequestSchema = request("ChangesWatchRequest", "changes
  * `work.read` takes and answers null for `fromAgentId` and `toAgentId`, the person, and never for
  * Lervo, which `work_next` names `lervo` (pli_ea026e37): an older core answers `work: null` to such
  * a request, which an interface would show as a failure.
+ * `turns.unread` names `turns.ended`'s `unread`.
  * `room.interrupted` names no request: a core that advertises it closes a
  * delivered turn that shows no end as interrupted and routes nothing the turn said, so a session
  * host may close a decoder when its session's process ends.
  */
 export const advertisedCoreRequestNames = [
   "session.exited",
+  "session.command_outgrew",
   "session.decoder",
   "decoder.session",
   "decoder.interrupt",
@@ -216,6 +254,7 @@ export const advertisedCoreRequestNames = [
   "turns.watch",
   "session.stopped",
   "turns.ended",
+  "turns.unread",
   "turns.unwatch",
   "room.running",
   "room.interrupted",
@@ -231,14 +270,28 @@ export const advertisedCoreRequestNames = [
   "decoder.peer_sender",
   "work.read_people",
   "session.continues",
+  "session.claimed",
   "transcript.resume",
 ] as const;
+
+/**
+ * What a core names in `workspace.list`'s `commands`: every application command and core-link
+ * request a session host sends only to a core that names it. The base commands are not among them,
+ * since every session host sends those unasked and the names have a bound.
+ */
+export const advertisedNames: readonly string[] = [
+  ...applicationCommandNames.filter(
+    (name) => !(baseApplicationCommandNames as readonly string[]).includes(name),
+  ),
+  ...advertisedCoreRequestNames,
+];
 
 export const coreLinkRequestSchemas = [
   coreCommandRequestSchema,
   coreOpenRequestSchema,
   transcriptReadRequestSchema,
   sessionExitedRequestSchema,
+  sessionCommandOutgrewRequestSchema,
   changesWatchRequestSchema,
   turnsWatchRequestSchema,
   turnsReportRequestSchema,

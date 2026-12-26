@@ -10,10 +10,15 @@
 // before it acted, so a notice printed after the deadline, such as the documents a commit makes
 // suspect, reaches Git only when it is in time; the store keeps those documents' suspicion set.
 import { dirname, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
 
+import { repositorySnapshotGitHead } from "@lervo/orchestrator";
+
 import type { KnowledgeGateAction } from "./knowledge-action-gate.js";
-import { freshnessNoticeAtCommit } from "./knowledge-freshness-gate.js";
+import { requestDecisionComparisons } from "./decision-comparison-checkout.js";
+import { freshnessNoticeAtCommit, type CommitPathScope } from "./knowledge-freshness-gate.js";
+import { failedOpenReplayKind } from "./knowledge-failed-open-marker.js";
 import { gateMarkerReplayNotice } from "./knowledge-gate-marker-replay.js";
 import { keptCheckNotice } from "./knowledge-unrecorded-check.js";
 import { checkKnowledgeAction, recordFailedOpenCheck } from "./knowledge-gate-check.js";
@@ -25,6 +30,12 @@ import {
   type CheckDecision,
 } from "./knowledge-late-check.js";
 import { heldOwnerRuleDeletion } from "./knowledge-rule-deletion-gate.js";
+import {
+  millisecondsUntil,
+  readStagedChanges,
+  type StagedChange,
+} from "./knowledge-staged-changes.js";
+import { resolveTerminalRoots, type TerminalRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
 /** The exit status that holds the action; every other status lets it run. */
@@ -43,16 +54,20 @@ const ACTIONS = new Set<KnowledgeGateAction>(["commit", "push"]);
 export const GATE_WORK_UNTIL_MS = GATE_SECONDS * 1_000 - 500;
 
 /**
- * `until` bounds the freshness check on the `performance.now()` clock; the CLI passes
- * `GATE_WORK_UNTIL_MS`. Without it the check keeps only its own bound from when it starts.
+ * How long the rule check may wait for Git before it is ended as hung. Far past the hook's wait,
+ * never near it: a Git that is only slow must still answer, because the late result is the one
+ * record that names a rule change that ran (ADR-0855).
  */
-export async function runKnowledgeGate(
-  args: string[],
-  io: CliIo,
-  environment: NodeJS.ProcessEnv = process.env,
-  now: Date = new Date(),
-  until?: number,
-): Promise<number> {
+const RULE_CHECK_GIT_HANG_MS = 30_000;
+
+interface GateArguments {
+  readonly action: KnowledgeGateAction;
+  readonly claim?: string | undefined;
+  readonly root?: string | undefined;
+}
+
+/** What the hook asked for, or null once the misuse is on stderr. */
+function gateArguments(args: string[], io: CliIo): GateArguments | null {
   let parsed;
   try {
     parsed = parseArgs({
@@ -67,15 +82,31 @@ export async function runKnowledgeGate(
     });
   } catch (error) {
     io.stderr(`${(error as Error).message}\n${knowledgeGateUsage}\n`);
-    return 1;
+    return null;
   }
   const action = parsed.values.action as KnowledgeGateAction | undefined;
   if (action === undefined || !ACTIONS.has(action)) {
     io.stderr(`--action is commit or push.\n${knowledgeGateUsage}\n`);
-    return 1;
+    return null;
   }
-  const claimPath =
-    parsed.values.claim === undefined ? undefined : resolve(io.cwd, parsed.values.claim);
+  return { action, claim: parsed.values.claim, root: parsed.values.root };
+}
+
+/**
+ * `until` bounds the freshness check on the `performance.now()` clock; the CLI passes
+ * `GATE_WORK_UNTIL_MS`. Without it the check keeps only its own bound from when it starts.
+ */
+export async function runKnowledgeGate(
+  args: string[],
+  io: CliIo,
+  environment: NodeJS.ProcessEnv = process.env,
+  now: Date = new Date(),
+  until?: number,
+): Promise<number> {
+  const called = gateArguments(args, io);
+  if (called === null) return 1;
+  const { action } = called;
+  const claimPath = called.claim === undefined ? undefined : resolve(io.cwd, called.claim);
   // A held reason is written before the claim names `held`, so the hook that reads it can show it.
   const claim =
     claimPath === undefined
@@ -85,29 +116,71 @@ export async function runKnowledgeGate(
     io.stderr(`--claim names a file whose name is a check ID.\n${knowledgeGateUsage}\n`);
     return 1;
   }
-  const workingDirectory = resolve(io.cwd, parsed.values.root ?? ".");
+  const workingDirectory = resolve(io.cwd, called.root ?? ".");
   if (claimPath !== undefined)
     await removeStaleCheckClaims(dirname(claimPath), now).catch((error: unknown) =>
       io.stderr(
         `Lervo could not remove old check claims (knowledge_check_claims_unremoved, ${(error as Error).name}); the next gate tries again.\n`,
       ),
     );
+  // The document check's list, started beside the first work that waits on Git. A list nobody
+  // awaits, such as that of a commit the rule check holds, fails no check. This Git ends with the
+  // document check's limit: a list that comes later is of no use to it.
+  const gitUntil = until ?? performance.now() + GATE_WORK_UNTIL_MS;
+  const staged =
+    action === "commit"
+      ? readStagedChanges(workingDirectory, environment, millisecondsUntil(gitUntil))
+      : undefined;
+  staged?.catch(() => undefined);
+  // Where the commit starts, which a miss names so the turn end can make up for it. Read now, since
+  // a gate past the hook's wait would find HEAD on the commit it is to check.
+  const start = action === "commit" ? commitStart(workingDirectory, gitUntil, claim) : undefined;
+  let roots: TerminalRoots | undefined;
   // ADR-0716: every commit that runs is checked once for the documents it makes suspect, also one
   // whose decision came late: past the hook's wait the check records its own miss.
   let documentsChecked = false;
   const checkDocuments = async (): Promise<void> => {
     if (action !== "commit" || documentsChecked) return;
     documentsChecked = true;
-    const notice = await freshnessNoticeAtCommit({ workingDirectory, now, until });
+    // Both checks read the one list; each keeps its own limit on the wait.
+    const listPaths = async (_root: string, _scope: CommitPathScope, timeoutMs: number) =>
+      stagedPathsWithin(staged!, timeoutMs);
+    const notice = await freshnessNoticeAtCommit({
+      workingDirectory,
+      now,
+      until,
+      roots,
+      listPaths,
+      startRevision: async (timeoutMs) => (await within(start!, timeoutMs)) ?? undefined,
+    });
     if (notice !== null) io.stderr(`${notice}\n`);
+    // ADR-0930: the commit's decision records are compared with older ones by the resident.
+    const unasked = await requestDecisionComparisons({
+      workingDirectory,
+      scope: "staged",
+      now,
+      until,
+      listPaths,
+    });
+    if (unasked !== null) io.stderr(`${unasked}\n`);
   };
   try {
+    // Started beside the rule check and awaited after it: a rule change is held also where the
+    // roots cannot be resolved.
+    const resolving = resolveTerminalRoots(workingDirectory);
+    resolving.catch(() => undefined);
     if (action === "commit") {
-      const deletion = await heldOwnerRuleDeletion(workingDirectory, environment);
+      const deletion = await heldOwnerRuleDeletion(
+        workingDirectory,
+        environment,
+        performance.now() + RULE_CHECK_GIT_HANG_MS,
+      );
       if (deletion !== null) return await holdOrRecordLate(deletion, claim);
     }
+    roots = await resolving;
     const checked = await checkKnowledgeAction({
       workingDirectory,
+      roots,
       action,
       enforcementPoint: "git_hook",
       environment,
@@ -133,6 +206,11 @@ export async function runKnowledgeGate(
       );
       if (published === "held") return GATE_HELD_EXIT;
     } else {
+      // Said before the claim settles, because the hook shows what the gate wrote by then. The
+      // record keeps only the cause, so the error's name is told here or nowhere.
+      io.stderr(
+        `Lervo could not check the owner rules for this ${action} (knowledge_gate_check_failed, ${failedOpenReplayKind(error)}); the ${action} runs unchecked.\n`,
+      );
       // Whoever owns the result, the check finished without deciding; under the hook's check ID
       // a reader counts it as failed, not as never finished.
       await owner(claim);
@@ -162,6 +240,49 @@ export async function runKnowledgeGate(
       lateOutcome: "held",
     });
     return 0;
+  }
+}
+
+/** The staged paths, or a failure once `timeoutMs` passes, so the check records why it stopped. */
+async function stagedPathsWithin(
+  staged: Promise<readonly StagedChange[]>,
+  timeoutMs: number,
+): Promise<string[]> {
+  const changes = await within(staged, timeoutMs);
+  if (changes === null) throw new Error("Git did not list the staged paths in time.");
+  return changes.map(({ path }) => path);
+}
+
+/** What `reading` answers, or null once `timeoutMs` passes; with 0, only what it answered before. */
+async function within<T>(reading: Promise<T>, timeoutMs: number): Promise<T | null> {
+  const settled = new AbortController();
+  try {
+    return await Promise.race([
+      reading,
+      delay(timeoutMs, null, { signal: settled.signal }).catch(() => null),
+    ]);
+  } finally {
+    settled.abort();
+  }
+}
+
+/**
+ * The commit HEAD is on before this commit is made, or null when that is not known: a miss without
+ * a start is kept, while a wrong one could clear a miss nobody made up for. A hook with a claim
+ * takes it before it lets the commit run undecided, so HEAD read while the claim was open is the
+ * start however slow the host is; without a claim, only a read done by `until` counts.
+ */
+async function commitStart(
+  workingDirectory: string,
+  until: number,
+  claim: CheckClaim | undefined,
+): Promise<string | null> {
+  try {
+    const head = await repositorySnapshotGitHead(workingDirectory, until);
+    const before = claim === undefined ? performance.now() <= until : await claim.open();
+    return before ? (head ?? null) : null;
+  } catch {
+    return null;
   }
 }
 

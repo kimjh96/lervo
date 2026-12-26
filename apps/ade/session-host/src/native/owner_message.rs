@@ -277,7 +277,7 @@ impl<D: StreamDecoder> Native<D> {
     pub(super) fn show_not_given(&mut self, text: String) {
         self.apply(vec![Decoded::Conversation(Input::Item {
             content: Content::UserMessage { text, images: None },
-            created_at_ms: super::now_ms(),
+            created_at_ms: crate::clock::now_ms(),
         })]);
         self.notice(MESSAGE_NOT_GIVEN);
     }

@@ -11,9 +11,9 @@ import { afterEach, expect, it } from "vitest";
 import { CONVERGENCE_DELEGATION_PATH } from "../src/delegation-contract.js";
 import { assertConvergenceDelegation, loadConvergenceDelegation } from "../src/delegation.js";
 import { knowledgeStoreViewLocation } from "../src/knowledge-store-view-location.js";
-import { fixture } from "./fixture.js";
+import { checkoutFixture } from "./fixture.js";
 
-type Fixture = Awaited<ReturnType<typeof fixture>>;
+type Fixture = Awaited<ReturnType<typeof checkoutFixture>>;
 const SUITE_PATH = ".lervo/verifications/knowledge.fixture.yaml";
 
 const cleanups: (() => Promise<void>)[] = [];
@@ -22,7 +22,7 @@ afterEach(async () => {
 });
 
 async function delegatedRepository(): Promise<Fixture> {
-  const f = await fixture(true);
+  const f = await checkoutFixture(true);
   cleanups.push(async () => {
     await f.storage.close();
     await rm(f.directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });

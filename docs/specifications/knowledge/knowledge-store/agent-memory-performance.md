@@ -1,7 +1,7 @@
 # Agent memory performance
 
 Status: `proposed`
-As of: 2026-12-22
+As of: 2026-12-26
 
 This page holds the measures, baselines, and targets that decide whether [ADR-0726](../../../decisions/knowledge/store/0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) worked. The baselines come from the owner's Mac on 2026-12-05.
 
@@ -226,6 +226,21 @@ The wall times moved with the host's load across runs, so they do not isolate th
 | 5,000          | 37.7, 105.6 ms      | 0.8, 1.2 ms        |
 | 20,000         | 273.5, 706.6 ms     | 3.0, 7.6 ms        |
 
+**State of entries a call does not select (pli_34cf6939).** On the installed 0.105.20, 6,326 timed tool hooks on 2026-12-25 took 13.4 ms at p50 and 38.6 ms at p95 wall. `readSessionMemory` read the agent's role, opened the project's store for the plan ledger, and hashed each entry for its check against canon, for every entry that reaches the agent, before the call chose among them. On the owner's store that was 459 of 3,703 entries for Haru. 131 of them had a plan anchor, so every call opened the project's store, and none of those 131 had a scope a tool call can match.
+
+A tool call now asks first which entries it selects, by scope and by what the session was given, and reads the rest of the state for those alone. A call that selects none stops there. The role is read only when a selected entry is a role's lesson, and the project's store is opened only when a selected entry has a plan anchor. A session start still reads the state of every entry, because it ranks them all. The sorted list of entries is also kept while the store's ledger has not moved. The same calls selected the same text before and after. Measured on the owner's store on 2026-12-26 at load 25 to 29, with 40 warm calls after 5 in each run and the two versions alternated three times:
+
+| Measure, 40 warm calls       | Before (three runs) | After (three runs) |
+| ---------------------------- | ------------------- | ------------------ |
+| Selects none, wall p50       | 12.3, 16.8, 16.9 ms | 3.1, 2.6, 2.8 ms   |
+| Selects none, wall p95       | 21.4, 36.9, 35.2 ms | 4.0, 3.6, 4.6 ms   |
+| Selects none, CPU p95        | 15.5, 16.7, 16.0 ms | 4.0, 3.9, 3.8 ms   |
+| Selects 16 entries, wall p50 | 16.8, 18.0, 18.2 ms | 4.9, 4.6, 4.1 ms   |
+| Selects 16 entries, wall p95 | 29.4, 33.1, 59.9 ms | 6.3, 9.2, 5.9 ms   |
+| Selects 16 entries, CPU p95  | 15.2, 15.8, 16.3 ms | 5.5, 5.4, 5.0 ms   |
+
+This is one agent and one store, and a call still compares its paths with every entry's scope, so that step grows with the entries kept. The first read of a fresh process is not changed. The installed product's p95 decides the target, and it is not measured yet.
+
 **Lessons kept beside an earlier text.** At the CI rate, 53 of 1,099 lessons were kept beside an earlier text of the same subject, and the agent's next record merged each of them. In every one, the session's work read none of the paths in the earlier text's scope, so no hook gave it that text, while the lesson's subject, named from the work's directory, was the same. The store keeps both rather than replace a text the session never saw (ADR-0726 decision 5), so this is the intended behavior (pli_6e248d61). The test asserts that a session never got the text of a lesson it kept beside, and that its work read none of that text's paths.
 
 The run found three defects, fixed with it:
@@ -277,7 +292,7 @@ Importing the CLI's packages, 314 to 415 ms, costs a fresh process far more than
 
 Lervo's Git hooks run `lervo knowledge gate` in a new process at every commit and push, under a 2-second watchdog. Past it, the hook lets the action run and records `failed_open` (pli_6867c925). On a loaded host the gate often ran past it. A profile of that process put about 30% of its time in compiling the CLI, 24% in folding the ledger from its first event, and 23% in loading every event validator. Three changes address the first two and a defect found while measuring them:
 
-- **A kept fold.** When a read folds more than 256 events past the last kept fold, the store writes the fold to `ledger/fold.json` in its directory (`knowledge-store-fold-file.ts`). The file holds the fold, the sequence and hash of its last event, and the identity of the code that made it. A new process starts from that fold and folds only later events. Before using it, the process reads the fold's last event from the store and compares its hash, as it does for a fold kept in memory. Each event's hash chains every earlier one, so a store with another history, a shorter one, or a restored copy fails the comparison and is folded from the start. ADR-0602 proves each event at use. The process that made the fold proved the events in it, and this process proves the event that anchors it again. The code identity is the path, size, inode, and modification time of the modules whose rules make a fold, so another release or build never reads a fold it did not make; its first read after an install folds from the start and keeps a new file. The file is a rebuildable projection: a process ignores it when it is unreadable, malformed, or written by other code, and a failed write changes nothing. A refused write is noted in `ledger-fold-unkept.json` in the store's directory, with its reason, the fold's bytes or the file system's code, and the event the fold had read to; a kept fold removes the note. Until then every new process folds the store's whole ledger again, so the operating attention report names it as the knowledge lifecycle issue `knowledge_store_fold_<reason>`, or `knowledge_store_fold_unknown` when the note does not read (`knowledge-store-fold-attention.ts`, pli_6fd8ab2c).
+- **A kept fold.** When a read folds more than 256 events past the last kept fold, the store writes the fold to `ledger/fold-<code>.json` in its directory (`knowledge-store-fold-file.ts`), one file for each code identity ([ADR-0969](../../../decisions/knowledge/store/ledger/0969-keep-each-codes-knowledge-ledger-fold-in-its-own-file.md)). The file holds the fold, the sequence and hash of its last event, and the identity of the code that made it. A new process starts from that fold and folds only later events. Before using it, the process reads the fold's last event from the store and compares its hash, as it does for a fold kept in memory. Each event's hash chains every earlier one, so a store with another history, a shorter one, or a restored copy fails the comparison and is folded from the start. ADR-0602 proves each event at use. The process that made the fold proved the events in it, and this process proves the event that anchors it again. The code identity is the path, size, inode, and modification time of the modules whose rules make a fold, so another release or build never reads a fold it did not make; its first read after an install folds from the start and keeps a new file. A process that keeps its fold removes the folds other codes last wrote 24 hours or more before. The file is a rebuildable projection: a process ignores it when it is unreadable, malformed, or written by other code, and a failed write changes nothing. A refused write is noted in `ledger-fold-unkept.json` in the store's directory, with its reason, the fold's bytes or the file system's code, and the event the fold had read to; a kept fold removes the note. Until then every new process folds the store's whole ledger again, so the operating attention report names it as the knowledge lifecycle issue `knowledge_store_fold_<reason>`, or `knowledge_store_fold_unknown` when the note does not read (`knowledge-store-fold-attention.ts`, pli_6fd8ab2c).
 - **A compile cache.** The CLI's entry enables Node's module compile cache before it loads the rest, so a new process reuses V8's compiled code. V8 rejects a cache entry whose source differs, and `NODE_DISABLE_COMPILE_CACHE=1` turns the cache off.
 - **Staged paths with less than a second left.** The commit's freshness check (ADR-0716) lists the staged paths with `git`, within the time left before the gate's own bound. That time comes from `performance.now()`, so it is almost never a whole number of milliseconds, and `execFile` refuses a timeout that is not one. Whenever less than a second was left, which is whenever the gate spent more than half a second before the check, the listing failed before `git` started, and the commit was recorded as `staged_paths_unavailable`. The time left is now rounded down before it reaches `git`.
 
@@ -319,6 +334,19 @@ Measured on 2026-12-23 on a copy of the owner's stored web (about 17,200 edges a
 | Eight checks at once, left unchecked     | 40           | 8                  | 0                 |
 
 In the first ten checks of each condition, reading the web took 65 to 94 ms before and 9 to 23 ms after one at a time, and 156 to 216 ms before and 13 to 95 ms after with eight at once. An earlier run of the same comparison, at a load average that rose from 30 to 37, was slower on both sides: with eight checks at once, 35 of 40 were left unchecked before and 4 of 40 after. So a busy enough host can still run a check out of time. Each such miss now names the step that ran out, and the turn's end or the resident check covers it later ([change-time checks](../document-freshness/change-time-checks.md)). The turn-end check's own refresh still reads the whole web.
+
+On 2026-12-25, with those changes installed, 70 document checks at about 219 commits still ended as `deadline_exceeded` in 14.5 hours, 67 of them with no time left at their start. The fifth cause was the kept fold itself.
+
+- **One fold file for every bundle.** The CLI, the Git hook gate, and the terminal hook runtime are bundles with different code identities, and all kept their fold in `ledger/fold.json`. Each replaced the others' fold, so a gate that found another's fold read the whole store again. Each code now keeps its own file ([ADR-0969](../../../decisions/knowledge/store/ledger/0969-keep-each-codes-knowledge-ledger-fold-in-its-own-file.md)).
+
+Measured on 2026-12-25 on a copy of the owner's store on the owner's Mac. Two copies of the CLI build, so two code identities, ran the commit gate in turn. The build with the change and the build of the same commit without it alternated, at a load average of 12 to 20 on 10 cores:
+
+| `lervo knowledge gate --action commit`       | Runs of each | Before                   | After                |
+| -------------------------------------------- | ------------ | ------------------------ | -------------------- |
+| Wall time of the process, median / p95 / max | 44           | 1,009 / 1,880 / 2,150 ms | 298 / 553 / 1,100 ms |
+| CPU time of the process, median              | 44           | 782 ms                   | 332 ms               |
+
+These runs carried no hook claim. In the comparison every gate before the change met another code's fold. How often that happens in daily work, and so how many of the 67 it explains, is unknown until a day in an installed release is counted.
 
 ## Two live sessions of one agent
 

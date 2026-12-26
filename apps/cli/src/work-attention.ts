@@ -30,6 +30,7 @@ import type {
   WorkAttention,
 } from "./work-attention-items.js";
 import { type DefaultBranchReading, onDefaultBranch } from "./work-landed.js";
+import { questionsOf, type QuestionAsked } from "./work-question-words.js";
 import { readWorkMoveState, workMoveAttentionItems, workMoveStatePath } from "./work-move-state.js";
 
 function codeOf(error: unknown): string {
@@ -131,6 +132,7 @@ export async function readWorkAttention(
     roots.map(({ repositoryRoot }) => unavailableWork(repositoryRoot)),
   );
   let work: readonly OwnerWork[] = [];
+  let questions: readonly QuestionAsked[] = [];
   try {
     const ledger = readWorkLedger(storage);
     const closed = await closedConversations(ledger, launchesPath).catch(() => new Set<string>());
@@ -138,12 +140,17 @@ export async function readWorkAttention(
     // stale approved result is shown rather than hidden.
     const held = (await onMain(repositoryRoot, staleResultCommits(ledger, now))).held;
     work = ownersWork(ledger, now.toISOString(), closed, held);
+    questions = await questionsOf(
+      ledger,
+      work.map(({ record }) => record),
+    );
   } catch {
     // The repository itself is listed as unreadable.
   }
   const unmoved = await readWorkMoveState(movePath).catch(() => null);
   return {
     work,
+    questions,
     workRecordsUnmoved: workMoveAttentionItems(unmoved, repositoryRoot),
     unavailableWorkRecords: found
       .map(({ records }) => records)

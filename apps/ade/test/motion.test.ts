@@ -13,6 +13,7 @@ import {
 // @ts-expect-error The registered opacity check is a plain build script without type declarations.
 import {
   mainThreadOpacityViolations,
+  unlayeredBreathViolations,
   opacityParts,
 } from "../scripts/motion-registered-opacity.mjs";
 // @ts-expect-error The frame cut is a plain build script without type declarations.
@@ -124,11 +125,7 @@ describe("the motion check", () => {
     // The status line's dot changes state while it breathes, as the ring does (ADE motion,
     // "Performance").
     expect(
-      mainThreadOpacityViolations(
-        dot,
-        "apps/ade/src/features/conversation/view/StatusLine.module.css",
-        parts,
-      ),
+      mainThreadOpacityViolations(dot, "packages/ui/src/LineDot/LineDot.module.css", parts),
     ).toEqual([]);
     // CSS reads property and function names in any case, so the check does too (Bora on #1428).
     for (const written of [
@@ -337,6 +334,22 @@ describe("the motion check", () => {
     ]);
   });
 
+  it("keeps a mark that breathes by a registered number on a layer of its own", async () => {
+    // Without one, a sidebar's ring repainted the window's tiles on every frame (pli_6e4f7888).
+    const files = [
+      "packages/ui/src/StatusRing/StatusRing.module.css",
+      "packages/ui/src/LineDot/LineDot.module.css",
+    ];
+    for (const file of files) {
+      const css = await readFile(new URL(`../../../${file}`, import.meta.url), "utf8");
+      expect(unlayeredBreathViolations(css, file)).toEqual([]);
+      const flat = css.replace("  will-change: opacity;\n", "");
+      expect(unlayeredBreathViolations(flat, file)).toEqual([
+        expect.stringContaining("breathes by a registered number without a layer of its own"),
+      ]);
+    }
+  });
+
   it("reads a stylesheet's rules as CSS resolves them, nested, escaped, namespaced, or named by a string", () => {
     // Each of these closed a glass by its opacity unseen while the check matched text (Orin, pli_cb33fefb).
     const glass = "backdrop-filter: blur(var(--glass-overlay-blur));";
@@ -411,6 +424,63 @@ describe("the motion check", () => {
       'x.css: .l[data-closing="a] b"] closes a glass surface by its opacity',
       "x.css: .m[data-closing='a] b'] closes a glass surface by its opacity",
       'x.css: .k[data-open="x,y"] opens a glass surface by something other than its glass',
+    ]);
+  });
+
+  it("opens each part of a floating surface by the motion that closes it, and all three together", () => {
+    const run = (name: string) =>
+      `animation: global(${name}) var(--motion-duration-enter) var(--motion-easing-fade);`;
+    const closing = (parts: [string, string][]) =>
+      parts.map(([part, name]) => `.menu[data-closing]${part} { ${run(name)} }`).join("\n");
+    expect(
+      motionViolations(
+        closing([
+          ["", "lervo-lift-close"],
+          ["::before", "lervo-glass-close"],
+          ["::after", "lervo-cap-close"],
+        ]),
+        "x.css",
+      ),
+    ).toEqual([
+      "x.css: glass closes by lervo-glass-close but never opens by lervo-glass-open",
+      "x.css: glass closes by lervo-lift-close but never opens by lervo-lift-open",
+      "x.css: glass closes by lervo-cap-close but never opens by lervo-cap-open",
+    ]);
+    expect(
+      motionViolations(
+        `.menu { ${run("lervo-lift-open")} }\n.menu::before { ${run("lervo-glass-open")} }`,
+        "x.css",
+      ),
+    ).toEqual(["x.css: lervo-glass-open moves without lervo-cap-open, so the surface comes apart"]);
+  });
+
+  it("moves a surface's shadow and a cap's tint apart from the blur only in the shared motion", () => {
+    const lift = "@keyframes lervo-lift-open { from { box-shadow: none; } }";
+    const cap = "@keyframes lervo-cap-open { from { background-color: transparent; } }";
+    const swapped = "@keyframes lervo-cap-open { from { box-shadow: none; } }";
+    expect(motionViolations(`${lift}\n${cap}`, SHARED_MOTION)).toEqual([]);
+    expect(motionViolations(lift, "x.css")).toEqual([
+      "x.css: @keyframes lervo-lift-open animates box-shadow",
+    ]);
+    expect(motionViolations(swapped, SHARED_MOTION)).toEqual([
+      `${SHARED_MOTION}: @keyframes lervo-cap-open animates box-shadow`,
+    ]);
+  });
+
+  it("holds an element that wears the shared glass to the glass its own stylesheet does not show", () => {
+    const over = "var(--motion-duration-enter) var(--motion-easing-fade)";
+    const css = `
+      .sheet { animation: global(lervo-appear) ${over}; }
+      .sheet[data-closing] { animation: global(lervo-leave) ${over} forwards; }
+      .sheet::before { animation: global(lervo-lift-open) ${over}; }
+      .sheet .label { animation: global(lervo-appear) ${over}; }
+    `;
+    expect(motionViolations(css, "x.css")).toEqual([]);
+    expect(motionViolations(css, "x.css", new Set(), new Set(["sheet"]))).toEqual([
+      "x.css: .sheet fades in an element with a backdrop blur",
+      "x.css: .sheet[data-closing] closes a glass surface by its opacity",
+      "x.css: .sheet opens floating glass by something other than lervo-lift-open",
+      "x.css: .sheet::before opens floating glass by something other than lervo-glass-open",
     ]);
   });
 

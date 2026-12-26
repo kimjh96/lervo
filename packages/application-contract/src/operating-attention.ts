@@ -31,6 +31,10 @@ import type {
 } from "./owner-rule-denial-effect-attention.js";
 import type { HeavyCheckQueueAttentionItemV1 } from "./heavy-check-attention.js";
 import type {
+  KnowledgeCycleSlotAttentionItemV1,
+  KnowledgeCycleSlotUnreadableAttentionItemV1,
+} from "./knowledge-cycle-slot-attention.js";
+import type {
   ConversationCleanupDegradedAttentionItemV1,
   ConversationsCleanedAttentionItemV1,
   ConversationsUnrecoverableAttentionItemV1,
@@ -362,6 +366,22 @@ export interface GitIndexLockStaleAttentionItemV1 extends OperatingAttentionItem
 }
 
 /**
+ * A person's save that Lervo kept beside a newer one: the file was saved twice while Lervo was
+ * writing it. Only the person knows which text they need, so the item stays until they delete the
+ * kept file. One item per kept file.
+ */
+export interface KnowledgeSaveKeptAttentionItemV1 extends OperatingAttentionItemBaseV1 {
+  kind: "knowledge_save_kept";
+  state: "action_required";
+  /** The kept file, relative to the repository root. */
+  path: string;
+  /** The file it was saved to, relative to the repository root. */
+  savedPath: string;
+  /** When Lervo kept it. */
+  since: string;
+}
+
+/**
  * A directory that stands where a hosted conversation's worktree was made, and that the
  * repository does not list as a worktree (Lervo ADE rooms, "A session's worktree"). Turns and
  * joins that need the worktree fail with `workspace_worktree_foreign` while it stands, and Lervo
@@ -501,6 +521,7 @@ export type OperatingAttentionItemV1 =
   | OwnerWordsDroppedAttentionItemV1
   | HeldEffectAttentionItemV1
   | GitIndexLockStaleAttentionItemV1
+  | KnowledgeSaveKeptAttentionItemV1
   | KnowledgeProposalAgedAttentionItemV1
   | KnowledgeProposalUncheckedAttentionItemV1
   | KnowledgeLinksProposedAttentionItemV1
@@ -530,6 +551,8 @@ export type OperatingAttentionItemV1 =
   | StructuralConceptNearBoundAttentionItemV1
   | CliResidentStaleAttentionItemV1
   | HeavyCheckQueueAttentionItemV1
+  | KnowledgeCycleSlotAttentionItemV1
+  | KnowledgeCycleSlotUnreadableAttentionItemV1
   | KnowledgeConvergenceOwnerAttentionItemV1
   | KnowledgePublicationAttentionItemV1
   | KnowledgeConvergenceContinuityAttentionItemV1
@@ -553,7 +576,11 @@ export interface OperatingAttentionReportV1 {
   coverage: {
     workstream: "current" | "missing" | "unavailable";
     canonicalization: "complete" | "unavailable";
-    knowledgeLifecycle: "complete" | "cached" | "unavailable";
+    /**
+     * `complete` was inspected in this call, `cached` was recorded for this exact revision, and
+     * `earlier` was recorded for an earlier one (ADR-0923); a limitation then says when.
+     */
+    knowledgeLifecycle: "complete" | "cached" | "earlier" | "unavailable";
     documentFreshness?: "complete" | "unavailable";
     instructionCapture?: "complete" | "unavailable";
     knowledgeConvergence?: "complete" | "unavailable";
