@@ -30,6 +30,9 @@ poll="${WAIT_RELEASE_POLL_SECONDS:-30}"
 last="starting"
 # The file that holds the CLI version.
 cli_manifest="apps/cli/package.json"
+# The workflow that prepares and tags a CLI release: its name, and the command that starts it.
+release_preparation_name="CLI release preparation"
+release_preparation_start="gh workflow run release-preparation.yml --ref main"
 reruns=0
 failures=0
 failure=""
@@ -209,7 +212,7 @@ pin_instruction() {
   # main never waits for its tag and a head behind main still merges as the bytes its runs verified
   # (ADR-0767, ADR-0788).
   case $3 in
-    cli) echo "tag it before it merges, once its review approves head $2: gh workflow run release-preparation.yml --ref main -f pull_request=$1 -f head=$2, then wait-release.sh tag <the version in its $cli_manifest>, then gh pr merge $1 --merge --match-head-commit $2";;
+    cli) echo "tag it before it merges, once its review approves head $2: $release_preparation_start -f pull_request=$1 -f head=$2, then wait-release.sh tag <the version in its $cli_manifest>, then gh pr merge $1 --merge --match-head-commit $2";;
     *) echo "tag it before it merges, once its review approves head $2: gh workflow run ade-release.yml --ref main -f pull_request=$1 -f head=$2, wait for that run to pass and tag ade-v<the version in its apps/ade/package.json>, then gh pr merge $1 --merge --match-head-commit $2";;
   esac
 }
@@ -280,7 +283,7 @@ main_released() {
   git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null 2>"$round_errors.stderr"; code=$?
   case $code in
     0) return 0;;
-    2) last="$last; waiting for v$version, the release on $base, before a merge; if that release is abandoned, rerun release preparation (gh workflow run release-preparation.yml) or decide to merge from the GitHub interface";;
+    2) last="$last; waiting for v$version, the release on $base, before a merge; if that release is abandoned, rerun release preparation ($release_preparation_start) or decide to merge from the GitHub interface";;
     *) unavailable git_unavailable "$code" "$round_errors.stderr"; last="$last; v$version on origin unknown";;
   esac
   return 3

@@ -2749,8 +2749,6 @@ apps/ade/src/i18n/generated/
 /docs/specs/repository-knowledge-lifecycle-convergence.md
 # sha256:730bd0f103ebc66a35e24a36672b2f8a41f4e9122d4cd8ad595cbacaf1f248a1
 /docs/specs/repository-knowledge-lifecycle-convergence/branch-and-stage-convergence.md
-# sha256:7d7e3af478eb78af8745f97ad2eb43e46687df202ebe08e4f1aa32d7f18a5f51
-/docs/specs/repository-knowledge-lifecycle-convergence/branch-and-stage-convergence/canonical-sources-and-projections.md
 # sha256:5f39482ce2d22a66be3dd65432cc4840894fa047f01654b91e88d2f4890ce6ed
 /docs/specs/repository-knowledge-lifecycle-convergence/rewrite-ownership.md
 # sha256:2f20ff9fa883808a9eb4ef1b387b4f23a9337c59a9ac0e7447d1c765ad63f248

@@ -36,7 +36,7 @@ release_pr_round() {
       [ -n "$unread" ] && last="$last; jobs of run(s)$unread could not be read"
     fi
   else
-    prep=$(gh_query run list --workflow "CLI release preparation" --limit 1 --json status,conclusion --jq '.[0]|"\(.status)/\(.conclusion)"') \
+    prep=$(gh_query run list --workflow "$release_preparation_name" --limit 1 --json status,conclusion --jq '.[0]|"\(.status)/\(.conclusion)"') \
       || return
     last="no release PR yet; preparation $prep"
     case "$prep" in completed/failure|completed/cancelled) finish "preparation failed: $prep" 1;; esac

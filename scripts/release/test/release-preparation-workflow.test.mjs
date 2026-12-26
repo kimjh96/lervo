@@ -156,17 +156,19 @@ describe("CLI release preparation workflow", () => {
 
 it("names a pinned run by the pull request and head its wait looks for (ADR-1003)", async () => {
   const workflow = await readWorkflow();
-  const reader = await readFile(
-    resolve(
-      import.meta.dirname,
-      "../../../.agents/skills/deploy-lervo-release/scripts/wait-release-tag-request.sh",
-    ),
-    "utf8",
+  const scripts = resolve(
+    import.meta.dirname,
+    "../../../.agents/skills/deploy-lervo-release/scripts",
   );
-  const title = /^tag_request_title="(?<title>[^"]+)"$/mu.exec(reader)?.groups?.title;
+  const wait = await readFile(resolve(scripts, "wait-release.sh"), "utf8");
+  const reader = await readFile(resolve(scripts, "wait-release-tag-request.sh"), "utf8");
+  const name = /^release_preparation_name="(?<name>[^"]+)"$/mu.exec(wait)?.groups?.name;
+  const pinned = /^tag_request_title="\$release_preparation_name(?<pinned>[^"]+)"$/mu.exec(reader)
+    ?.groups?.pinned;
+  assert.equal(workflow.name, name);
   assert.equal(
     workflow["run-name"],
-    `${workflow.name}\${{ inputs.pull_request && format('${title.slice(workflow.name.length)}{0} at {1}', inputs.pull_request, inputs.head) || '' }}`,
+    `${name}\${{ inputs.pull_request && format('${pinned}{0} at {1}', inputs.pull_request, inputs.head) || '' }}`,
   );
 });
 
