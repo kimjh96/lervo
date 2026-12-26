@@ -12,8 +12,11 @@ const PRIVATE_RECORD_SET_ASIDE_ROOT = `${KNOWLEDGE_STATE}/set-aside`;
 const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const SEPARATOR = "--";
 
-/** Over the reader's bound, not JSON, not a regular file, or JSON its reader does not know. */
-const SET_ASIDE_REASONS = ["size", "json", "file", "shape"] as const;
+/**
+ * Over the reader's bound, not JSON, not a regular file, JSON its reader does not know, or a file
+ * no permission opens.
+ */
+const SET_ASIDE_REASONS = ["size", "json", "file", "shape", "access"] as const;
 export type SetAsideReason = (typeof SET_ASIDE_REASONS)[number];
 
 const NAME = new RegExp(

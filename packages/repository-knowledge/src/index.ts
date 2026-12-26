@@ -66,6 +66,7 @@ export * from "./document-route-classification-contract.js";
 export * from "./review-references.js";
 export * from "./document-route-classification-store.js";
 export * from "./document-route-classification-violations.js";
+export type { DocumentRouteStateFiles } from "./document-route-state-files.js";
 export { documentRouteDeferralResolution } from "./document-route-resolution.js";
 export type {
   DocumentRouteDeferralResolution,

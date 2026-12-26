@@ -19,7 +19,7 @@ import {
 import {
   readAgentMemoryStepFailures,
   readOwnerTurnStepFailures,
-  readSetAsidePrivateRecords,
+  inspectSetAsidePrivateRecords,
 } from "@lervo/repository-knowledge-runtime";
 
 import { readDocumentFreshnessAttention } from "./document-freshness-attention.js";
@@ -152,7 +152,7 @@ async function readBackgroundStepAttention(repositoryRoot: string, observedAt: D
   ] = await Promise.all([
     readAgentMemoryUnattributed(repositoryRoot).catch(() => null),
     readAgentMemoryStepFailures(repositoryRoot).catch(() => null),
-    readSetAsidePrivateRecords(repositoryRoot, observedAt).catch(() => null),
+    inspectSetAsidePrivateRecords(repositoryRoot, observedAt).catch(() => null),
     readKnowledgeObserverFailures(repositoryRoot).catch(() => null),
     terminalTurnSettlementFailures.read(repositoryRoot).catch(() => null),
     readOwnerTurnStepFailures(repositoryRoot).catch(() => null),

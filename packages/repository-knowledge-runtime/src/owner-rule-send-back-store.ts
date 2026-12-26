@@ -1,9 +1,9 @@
 // ADR-0854: where each provider session's send-back record is kept. Host-private state beside the
 // turn judgments, one small file per session, every change made under one short lock, and pruned
 // to a bound, so a long-lived host never grows it and a tool call reads only its own session.
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { chmod, lstat, mkdir, open, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { withSqliteFileLock } from "@lervo/sqlite-connection";
@@ -14,6 +14,7 @@ import {
   type RuleSendBackRecord,
 } from "./owner-rule-send-back-record.js";
 import { TURN_JUDGMENT_STATE_ROOT } from "./owner-rule-turn-judgments.js";
+import { replacePrivateFile } from "./private-file-replace.js";
 
 const DIRECTORY = `${TURN_JUDGMENT_STATE_ROOT}/send-backs`;
 const LOCK = `${TURN_JUDGMENT_STATE_ROOT}/send-backs.lock`;
@@ -168,18 +169,6 @@ function writtenText(record: RuleSendBackRecord): string {
   return text;
 }
 
-async function writeRecordFile(directory: string, name: string, text: string): Promise<void> {
-  const temporary = resolve(directory, `.send-back-${randomUUID()}.tmp`);
-  try {
-    await writeFile(temporary, text, { mode: 0o600, flag: "wx" });
-    await chmod(temporary, 0o600);
-    await rename(temporary, resolve(directory, name));
-  } catch (error) {
-    await rm(temporary, { force: true });
-    throw error;
-  }
-}
-
 /** Removes the least recently changed records past the bound, never `keep`. */
 async function prune(directory: string, keep: string): Promise<void> {
   const names = (await readdir(directory)).filter((name) => FILE.test(name) && name !== keep);
@@ -215,7 +204,7 @@ export async function updateSendBackRecord<T>(
       const current = await readRecordFile(resolve(directory, name));
       const { record, result } = change(current);
       if (record !== null) {
-        await writeRecordFile(directory, name, writtenText(record));
+        await replacePrivateFile(root, DIRECTORY, name, writtenText(record));
         if (current === null) await prune(directory, name);
       }
       return result;

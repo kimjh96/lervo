@@ -90,8 +90,9 @@ export async function reviewUnlessUsagePaused(
 
 /**
  * ADR-0604: when a provider's paused freshness reviews resume, as a wake time for the resident, or
- * null. Read synchronously from the cycle state, as the source fingerprint is; an unreadable state
- * has no pause to wake for.
+ * null. Read synchronously from the cycle state, as the source fingerprint is, and it writes
+ * nothing. An unreadable state has no pause to wake for: the next cycle keeps it aside and names
+ * it, and the pause it held is over with it.
  */
 export function freshnessUsagePauseEndsAt(root: string, now: number): number | null {
   try {
