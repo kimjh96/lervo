@@ -124,14 +124,7 @@ export function useConversationList<W extends ShownWindow>(input: {
   const { behind, shown } = landing;
   const startsConversation = !window.hasEarlier && behind === 0;
   const count = shown.length;
-  // The conversation's first item keeps one key, so the session's copy of the first message
-  // replaces the stand-in of work just sent in place instead of mounting its row again.
-  const getItemKey = useCallback(
-    (index: number) => {
-      return index === 0 && startsConversation ? FIRST_ROW : (shown[index]?.itemId ?? index);
-    },
-    [shown, startsConversation],
-  );
+  const getItemKey = useRowKeys(shown, startsConversation);
   const endRoom = useDockRoom(input.dock, live);
   const [reader] = useState(readersScroll);
   const [toldPlace, doubt] = useToldPlace();
@@ -220,6 +213,18 @@ export function useConversationList<W extends ShownWindow>(input: {
     placed,
     follow,
   };
+}
+
+/**
+ * Each row's key. The conversation's first item keeps one key, so the session's copy of the first
+ * message replaces the stand-in of work just sent in place instead of mounting its row again.
+ */
+function useRowKeys(shown: readonly ConversationItem[], startsConversation: boolean) {
+  return useCallback(
+    (index: number) =>
+      index === 0 && startsConversation ? FIRST_ROW : (shown[index]?.itemId ?? index),
+    [shown, startsConversation],
+  );
 }
 
 /** Tells whether the reader stands at the live end, while the window knows it otherwise (`readBack`). */
