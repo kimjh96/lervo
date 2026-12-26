@@ -1,6 +1,6 @@
 import type { Virtualizer } from "@tanstack/react-virtual";
 
-import { afterFrames, FRAMES_TO_ARRIVE, REST_PX } from "./scroll-thread";
+import { afterFrames, FRAMES_TOLD, REST_PX } from "./scroll-thread";
 
 type ScrollWrite = Virtualizer<HTMLDivElement, Element>["options"]["scrollToFn"];
 
@@ -62,13 +62,6 @@ export interface ReadersScroll {
 
 /** A scroll rests on whole pixels, so the least a reader scrolls is one. */
 const LEAST_SCROLL_PX = 1;
-
-/**
- * How long a place the list moved the view from can still be told, since the view left it or a
- * scroll last told it: the frames a write takes to arrive, and as many again until the thread's next
- * word. The page reads the old place until that word: four frames in a real window on a busy Mac.
- */
-const FRAMES_TOLD = 2 * FRAMES_TO_ARRIVE;
 
 /**
  * After the list moved the view, the thread that scrolls can tell the place from before once more

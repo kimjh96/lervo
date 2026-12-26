@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 
+import type { KeyScroll } from "./key-scroll";
 import { endOf, type ReadersScroll, standsAtEnd } from "./live-end";
 import { turnOfKey } from "./turn-of-key";
 import { wheelTaker } from "./wheel-taker";
@@ -57,6 +58,8 @@ export function useEndInView(input: {
   virtualizer: Virtualizer<HTMLDivElement, Element>;
   /** What the reader scrolled, apart from what the list wrote. */
   reader: ReadersScroll;
+  /** What scroll a key asked for that none has told yet. */
+  keyed: KeyScroll;
   /** Whether the window's last row is the conversation's. */
   reachesEnd: boolean;
   /** Whether no row waits to land above the list's first (`usePageLanding`). */
@@ -65,7 +68,7 @@ export function useEndInView(input: {
   endRoom: number;
   onAtEnd: (atEnd: boolean) => void;
 }): boolean {
-  const { scroller, virtualizer, reader, reachesEnd, whole, rows, endRoom, onAtEnd } = input;
+  const { scroller, virtualizer, reader, keyed, reachesEnd, whole, rows, endRoom, onAtEnd } = input;
   const [settled, setSettled] = useState(false);
   const [taker] = useState(wheelTaker);
   const length = virtualizer.getTotalSize();
@@ -86,11 +89,12 @@ export function useEndInView(input: {
   );
   const follows = useCallback(
     (element: HTMLElement) => {
-      if (!rests(element) || (virtualizer.isScrolling && reader.wentUp(element))) return false;
+      const scrolls = virtualizer.isScrolling || keyed.awaited();
+      if (!rests(element) || (scrolls && reader.wentUp(element))) return false;
       reader.standsAt(reader.placeOf(element));
       return true;
     },
-    [rests, virtualizer, reader],
+    [rests, virtualizer, reader, keyed],
   );
   const goes = useRef(0);
   const goToEnd = useCallback(() => {
@@ -126,6 +130,7 @@ export function useEndInView(input: {
     const pressed = (event: KeyboardEvent) => {
       const turn = turnOfKey(event, element);
       if (turn === null) return;
+      keyed.asks(element, turn.deltaY);
       reader.turns(element, turn, () => true);
       if (stood.current && reader.wentUp(element)) virtualizer.cancelScroll();
     };
@@ -146,7 +151,7 @@ export function useEndInView(input: {
       element.removeEventListener("scroll", scrolled);
       element.removeEventListener("scroll", blockScrolled, { capture: true });
     };
-  }, [scroller, virtualizer, reader, taker, rests, onAtEnd, settled]);
+  }, [scroller, virtualizer, reader, keyed, taker, rests, onAtEnd, settled]);
   useEffect(() => {
     const element = scroller.current;
     if (element === null) return;

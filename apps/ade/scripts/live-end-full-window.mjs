@@ -102,7 +102,7 @@ const arriveTogether = (page, { kinds, times, heldMs }) =>
   );
 
 /** Whether the view still follows its live end, and how far above that end it stands. */
-const endOf = (page) =>
+export const endOf = (page) =>
   page.locator('[role="log"]').evaluate((log) => ({
     follows: log.dataset.live !== undefined,
     above: log.scrollHeight - log.clientHeight - log.scrollTop,

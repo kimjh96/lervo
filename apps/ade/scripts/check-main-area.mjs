@@ -29,6 +29,7 @@ import { failedReadChecks } from "./failed-read-checks.mjs";
 import { firstRowChecks } from "./first-row-checks.mjs";
 import { grownTextChecks } from "./grown-text-checks.mjs";
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
+import { keyScrollChecks } from "./key-scroll-checks.mjs";
 import { latePlaceChecks } from "./late-place-checks.mjs";
 import { leftViewChecks } from "./left-view-checks.mjs";
 import { listLayerChecks } from "./list-layer-checks.mjs";
@@ -323,6 +324,7 @@ const checks = Object.fromEntries([
     ...openingChecks(theme, ENDED),
     ...listLayerChecks(theme, MESSAGES),
     ...liveEndChecks(theme, ENDED, (page) => show(page, ENDED, theme)),
+    ...keyScrollChecks(theme),
     ...latePlaceChecks(theme, (page) => show(page, ENDED, theme)),
     ...returnedEndChecks(theme, (page) => show(page, ENDED, theme)),
     ...grownTextChecks(theme, (page) => show(page, ENDED, theme)),
