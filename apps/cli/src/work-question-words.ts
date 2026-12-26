@@ -43,6 +43,16 @@ export async function givesNewWords(
   return wordsOn(open, asked, kept) !== kept;
 }
 
+/** The changes that ask, each on the record a question's words go with. */
+const askedChanges = (move: MoveWordsInput["move"]) =>
+  move.events.flatMap((event) =>
+    event.type === "plan.work.changed" && event.payload.cause === "asked" ? [event] : [],
+  );
+
+/** The records a question goes with: each the move asks about. */
+export const askedRecords = (move: MoveWordsInput["move"]): string[] =>
+  askedChanges(move).map((event) => event.payload.record.itemId);
+
 /**
  * Keeps the question with the record the move asks about; `lervo work ask` runs it before the move
  * is written. A miss never undoes the question: it comes back as the line that tells the asker what
@@ -54,12 +64,8 @@ export async function keepQuestionWords(
   ledger: WorkLedger,
   environment: NodeJS.ProcessEnv = process.env,
 ): Promise<string> {
-  const events = move.events.filter(
-    (event) => event.type === "plan.work.changed" && event.payload.cause === "asked",
-  );
   const misses: string[] = [];
-  for (const event of events) {
-    if (event.type !== "plan.work.changed") continue;
+  for (const event of askedChanges(move)) {
     const { record } = event.payload;
     const before = ledger.records.get(record.itemId);
     const open =

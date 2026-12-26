@@ -46,6 +46,11 @@ export interface WorkExchange {
    */
   readonly question?: true;
   /**
+   * The words of `--message` for this record (pli_50ee5baf): what the change says to the agent it
+   * calls, kept with the move that called it, so the call never waits for the turn that made it.
+   */
+  readonly message?: true;
+  /**
    * The conversation the words were written in, when it closed and its open work went on above
    * (ADR-0879): its title, and the branch its agent worked on. The words are then the only copy
    * Lervo reads, since a session's transcript cannot be read once its worktree is gone.
@@ -61,6 +66,10 @@ function wordsPath(directory: string, itemId: string): string | null {
   return /^pli_[0-9a-f]{24}$/u.test(itemId) ? resolve(directory, `${itemId}.json`) : null;
 }
 
+/** Whether the words came with the command that made the change, and not from its turn's end. */
+export const isOwnWords = ({ reason, answer, question, message }: WorkExchange): boolean =>
+  reason === true || answer === true || question === true || message === true;
+
 function exchangesOf(value: unknown): WorkExchange[] {
   const entries = (value as { exchanges?: unknown } | null)?.exchanges;
   if (!Array.isArray(entries)) return [];
@@ -75,13 +84,14 @@ function exchangesOf(value: unknown): WorkExchange[] {
   );
 }
 
-/** The same exchange kept again: one agent, one revision, and a reason, an answer, a question, or a turn's words. */
+/** The same exchange kept again: one agent, one revision, and one kind of own words, or a turn's words. */
 const sameExchange = (one: WorkExchange, other: WorkExchange): boolean =>
   one.revision === other.revision &&
   one.by.agentId === other.by.agentId &&
   one.reason === other.reason &&
   one.answer === other.answer &&
-  one.question === other.question;
+  one.question === other.question &&
+  one.message === other.message;
 
 /** A record's file as it is written, the one form whose size a write measures. */
 export function wordsFile(itemId: string, exchanges: readonly WorkExchange[]): string {
@@ -142,6 +152,27 @@ export async function keepWorkWords(
     while (Buffer.byteLength(content) > WORDS_FILE_BYTES && dropOldest(exchanges))
       content = wordsFile(itemId, exchanges);
     await writePrivateTextFile(path, content);
+  }
+}
+
+/**
+ * Takes back the own words `by` kept with these records at `at`, when the move they were kept for
+ * was not written after all, or was decided again.
+ */
+export async function forgetOwnWords(
+  itemIds: Iterable<string>,
+  { by, at }: Pick<WorkExchange, "by" | "at">,
+  directory: string = workWordsDirectory(),
+): Promise<void> {
+  for (const itemId of new Set(itemIds)) {
+    const path = wordsPath(directory, itemId);
+    if (path === null) continue;
+    const all = await readWorkWords(itemId, directory);
+    const left = all.filter(
+      (exchange) =>
+        !isOwnWords(exchange) || exchange.at !== at || exchange.by.agentId !== by.agentId,
+    );
+    if (left.length < all.length) await writePrivateTextFile(path, wordsFile(itemId, left));
   }
 }
 

@@ -16,6 +16,7 @@ import { StepTimes } from "../src/work-step-times.js";
 import { TURN_END_STEPS } from "../src/work-turn-end-cost.js";
 import {
   EXCHANGE_CHARACTERS,
+  forgetOwnWords,
   KEPT_EXCHANGES,
   keepWorkWords,
   persistWorkWords,
@@ -67,6 +68,17 @@ describe("the words exchanged on a piece of work (ADR-0726 decision 1)", () => {
     // A name that is not a work record's is never a path.
     await keepWorkWords(["../escape"], () => exchange(1, "x"), at);
     expect(await readWorkWords("../escape", at)).toEqual([]);
+  });
+
+  it("takes back only the words of the agent whose change was not written", async () => {
+    const at = await directory();
+    const own = { ...exchange(1, "from Bora"), message: true as const };
+    const other = { ...own, by: { ...own.by, agentId: "agt_orin" }, text: "from Orin" };
+    await keepWorkWords([item], () => own, at);
+    // Another agent's command kept its words in the same millisecond.
+    await keepWorkWords([item], () => other, at);
+    await forgetOwnWords([item], own, at);
+    expect((await readWorkWords(item, at)).map(({ text }) => text)).toEqual(["from Orin"]);
   });
 
   it("never lets later words push out the newest question, which may still be open", async () => {

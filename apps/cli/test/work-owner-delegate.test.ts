@@ -50,6 +50,7 @@ import {
   sessionStateDirectory,
   useSessionFixture,
 } from "./agent-session-fixture.js";
+import { withLearned } from "./work-learned-fixture.js";
 
 useSessionFixture();
 
@@ -266,7 +267,7 @@ describe("lervo work for the owner (ADR-0765)", () => {
   it("sends it back to its worker for the owner, and says so in JSON", async () => {
     const at = await room();
     const itemId = await at.stoppedAtTop();
-    const sent = await at.run(at.yuna, "return", itemId, "--json");
+    const sent = await at.run(at.yuna, ...withLearned(["return", itemId, "--json"]));
     expect(sent.code).toBe(0);
     const answer = JSON.parse(sent.stdout);
     expect(answer).toMatchObject({ action: "return", changed: true, forOwner: true });

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_309f520b51f33785f61bd8af"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "An agent at rest starts work handed to it at once, with the words given in --message, instead of waiting for the sender's turn to end."

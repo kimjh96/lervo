@@ -56,6 +56,16 @@ export function answerOfReturn(
   return text;
 }
 
+/** The records an answer goes with: the question it ends, and each record its move changes. */
+export const answerRecords = (move: MoveWordsInput["move"]): string[] => [
+  ...new Set([
+    move.itemId,
+    ...move.events.flatMap((event) =>
+      event.type === "plan.work.changed" ? [event.payload.record.itemId] : [],
+    ),
+  ]),
+];
+
 /**
  * Keeps the answer with each record the move changes: the question it ends, and the record that
  * becomes the asker's move; `lervo work return` runs it before the move is written. A miss never
@@ -68,11 +78,12 @@ export async function keepAnswerWords(
   environment: NodeJS.ProcessEnv = process.env,
 ): Promise<string> {
   if (answer === null || input.move.events.length === 0) return "";
-  const changed = input.move.events.flatMap((event) =>
-    event.type === "plan.work.changed" ? [event.payload.record.itemId] : [],
+  const missed = await keepMoveWords(
+    answerRecords(input.move),
+    input,
+    { kind: "answer", text: answer },
+    environment,
   );
-  const records = [...new Set([input.move.itemId, ...changed])];
-  const missed = await keepMoveWords(records, input, { kind: "answer", text: answer }, environment);
   return missed === null
     ? ""
     : `The answer was written, but its words were not kept for the asker (${missed}). Tell them with an @mention: ${answer}`;

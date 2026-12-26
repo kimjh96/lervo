@@ -544,19 +544,20 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
       });
       expect(kept).toBe("");
     }
-    const words = "#1383 has a new head; I review it when it comes back.";
-    const turns = await host.end("orin", words);
+    // pli_50ee5baf: each verdict came with its reason, so the calls go while Orin's turn runs.
+    const turns = await host.room.due();
     expect(of(turns).sort()).toEqual(["juno", "noel"]);
     for (const turn of turns) {
       const name = turn.agentId.slice(4) as "juno" | "noel";
       const other = name === "juno" ? "noel" : "juno";
-      // The turn's words reach the call as its words, and its one problem is the verdict's reason.
-      expect(turn.text).toContain(words);
+      expect(turn.text).toContain("What they say about this work is below.");
       expect(turn.text.split("Problem found by").length - 1).toBe(1);
       expect(turn.text).toContain(`[Lervo room] Problem found by Orin:\n${reasons[name]}`);
       expect(turn.text).not.toContain(reasons[other]);
     }
     await host.deliver(turns);
+    // The turn's last words are about neither: they start nobody, and reach neither worker later.
+    expect(await host.end("orin", "I read the release notes too.")).toEqual([]);
     // Delivered once: Juno fixes and sends the review back, and Orin's approval reaches Juno on
     // the same record; that call carries no reason, for its last call carried it (Orin, #1412, D1).
     host.apply(
@@ -582,6 +583,7 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
     expect(callOf(approved[0]!.deliveryId)!.itemId).toBe(works.juno);
     expect(approved[0]!.text).not.toContain("Problem found by");
     expect(approved[0]!.text).not.toContain(reasons.juno);
+    expect(approved[0]!.text).not.toContain("I read the release notes too.");
   });
 
   // pli_d1c21572: an answer's words go with the record it answered, apart from the turn's words.

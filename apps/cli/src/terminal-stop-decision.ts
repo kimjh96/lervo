@@ -55,8 +55,8 @@ export async function answerStopWithoutContext(
 
 /**
  * Said once at the end of every `Stop` block (ADR-0770): a hook holds a turn only after its last
- * message is shown, so no hold of any kind asks for it written again. Work handed over now carries
- * it, named or not, as the provider reports the answer it ended (`callWords` in room-turn.ts).
+ * message is shown, so no hold of any kind asks for it written again. Work handed over now
+ * carries its command's own `--message`, not that answer (pli_50ee5baf).
  * Until pli_f04ac257 each record check told the agent to end with the same message, and until
  * ADR-0770 a broken rule asked for the message written again, so the conversation showed it twice.
  * ADR-0878 asked for no words after the actions, but a provider may give the model no way to end
@@ -65,7 +65,7 @@ export async function answerStopWithoutContext(
  * must read, and the adapter marks the answer the hold followed (`answerHeld`, ADR-0985).
  */
 export const HELD_MESSAGE_SHOWN =
-  "Your last message is already shown and stays the answer the owner and the team read; work you hand over now carries it with the turn's other messages that name an agent with `@`. Whatever this hold is for, take the actions it names, then end with one short line that says they are done. That line stands below your answer and is not part of it: put nothing in it that the owner must read, and ask the owner what only they can decide with `lervo work ask --to owner`.";
+  "Your last message is already shown and stays the answer the owner and the team read; work you hand over now does not carry it, so say what the called agent needs in the command's own `--message`. Whatever this hold is for, take the actions it names, then end with one short line that says they are done. That line stands below your answer and is not part of it: put nothing in it that the owner must read, and ask the owner what only they can decide with `lervo work ask --to owner`.";
 
 /**
  * The one rule of a `Stop` block (ADR-0770): the reasons of the turn-end checks that keep the turn

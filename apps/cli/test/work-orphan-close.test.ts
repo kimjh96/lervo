@@ -27,6 +27,7 @@ import {
   sessionOf,
   useSessionFixture,
 } from "./agent-session-fixture.js";
+import { withLearned } from "./work-learned-fixture.js";
 
 useSessionFixture();
 
@@ -82,7 +83,7 @@ async function room() {
     );
   const run = async (agentId: string, ...args: string[]) => {
     const session = io(root);
-    const code = await runWorkCommand(args, session.value, caller(agentId));
+    const code = await runWorkCommand(withLearned(args), session.value, caller(agentId));
     return { code, stdout: session.stdout.join(""), stderr: session.stderr.join("") };
   };
   return { juno, orin, yuna, haru, git, move, ledger, gone, run };

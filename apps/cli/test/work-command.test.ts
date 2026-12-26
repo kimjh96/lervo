@@ -603,7 +603,7 @@ describe("lervo work (ADR-0700)", () => {
     expect(sentBack).toContain(ROOT);
     const directory = workWordsDirectory(caller(at.orin));
     for (const itemId of new Set([review.record!.itemId, ...sentBack]))
-      expect(await readWorkWords(itemId, directory)).toEqual([
+      expect((await readWorkWords(itemId, directory)).filter(({ reason }) => reason)).toEqual([
         {
           revision: ledger.records.get(itemId)!.revision,
           cause: "problem",
@@ -621,7 +621,11 @@ describe("lervo work (ADR-0700)", () => {
       text: "#1383 has a new head; I review it when it comes back.",
     });
     const kept = await readWorkWords(review.record!.itemId, directory);
-    expect(kept.map(({ text, reason: given }) => [text, given])).toEqual([
+    expect(
+      kept
+        .filter(({ message }) => message !== true)
+        .map(({ text, reason: given }) => [text, given]),
+    ).toEqual([
       [reason, true],
       ["#1383 has a new head; I review it when it comes back.", undefined],
     ]);
@@ -1100,9 +1104,10 @@ describe("lervo work (ADR-0700)", () => {
       const reason = `${file}:1 drops the last line; keep it.`;
       const back = await at.run(at.juno, "return", record.itemId, "--reason", reason);
       expect(back.code, back.text).toBe(0);
-      expect(await readWorkWords(record.itemId, workWordsDirectory(caller(at.juno)))).toMatchObject(
-        [{ revision: back.record!.revision, by: { agentId: at.juno }, text: reason, reason: true }],
-      );
+      const kept = await readWorkWords(record.itemId, workWordsDirectory(caller(at.juno)));
+      expect(kept.filter((exchange) => exchange.reason)).toMatchObject([
+        { revision: back.record!.revision, by: { agentId: at.juno }, text: reason, reason: true },
+      ]);
       expect(await memory(at.root, at.orin)).toMatchObject([
         {
           kind: "feedback",
@@ -2148,7 +2153,7 @@ describe("lervo work (ADR-0700)", () => {
     const older = await repository(21);
     const inactive = io(older.root);
     const args = ["assign", "--to", older.orin, "--title", "t", "--done-when", "d", "--json"];
-    expect(await runWorkCommand(args, inactive.value, caller(older.juno))).toBe(1);
+    expect(await runWorkCommand(withLearned(args), inactive.value, caller(older.juno))).toBe(1);
     expect(JSON.parse(inactive.stdout.join(""))).toMatchObject({
       error: { code: "work_inactive" },
     });
