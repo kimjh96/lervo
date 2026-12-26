@@ -551,7 +551,6 @@ apps/ade/src/i18n/generated/
 # sha256:8104b917bc3ed802075870ce1e6ac1c0b19a1ba61a6791468c85d2f65bd38b28
 /docs/decisions/knowledge/documents/0474-name-normalization-documents-outside-the-delegation.md
 # sha256:554a43561f3e1b65e8ba9277f58571a6dae441cd6f794b30483c018970679777
-/docs/decisions/knowledge/documents/0476-route-legacy-documents-semantically-and-never-migrate-application-content.md
 # sha256:133b62cd28130dd2e30405c755d4708c47bb8ba9dbb802df6140cd73494f2bb1
 /docs/decisions/knowledge/maintenance/0495-separate-fast-maintenance-status-from-expensive-verification.md
 # sha256:8c1a7b6769560cd6de750cdf2c6850df6935cdb05d5bc29137f3bcbb9fab6fd7
@@ -571,27 +570,19 @@ apps/ade/src/i18n/generated/
 # sha256:2f43189c5a9410e6ee0e59c4f07c237d0feba6b32f8bb92336d47d74faaca85f
 /docs/decisions/knowledge/repository/0179-bounded-parser-grade-css-symbol-units.md
 # sha256:126e8e6b1f32c7b32e062b1d3ec8391b7348b894715c3605d2d857ac58434e65
-/docs/decisions/knowledge/repository/0188-command-driven-repository-layout-migration.md
 # sha256:80f1f50c17546ed09acc9b08bd816278e82aebc640b1b3f1e81a3a3dca510bd6
 /docs/decisions/knowledge/repository/0189-typed-repository-agent-surface-inventory.md
 # sha256:94ecc7c5cc1085d3f053e3da3e9450d9a360f11abef83591f20d535ad52bf50d
 /docs/decisions/knowledge/repository/0190-language-aware-bounded-repository-publication.md
 # sha256:1959f5187c4a5276c5129d62bc656ce98a9fe47687a7de68eed197606d205742
-/docs/decisions/knowledge/repository/0191-bounded-hierarchical-repository-layout.md
 # sha256:052e43545271557e62a16791199a9c576475078298328ca61311bc426842186a
 /docs/decisions/knowledge/repository/0192-repository-scoped-decision-taxonomy.md
-# sha256:a51b28ce1851700931e52d60cff856065aa1f26cb292621fb3b7d862f708c5fd
-/docs/decisions/knowledge/repository/0193-semantic-repository-and-agent-surface-migration.md
 # sha256:8f5e0b0bf4c997e1f59c46f67d1a26204040acfdb87bb5de382d08024e6d2ed0
 /docs/decisions/knowledge/repository/0199-structured-workstream-continuation-state.md
 # sha256:73e288bc48ada7bfebd14c625b23d97ff014a4ad41ac8a5d5060451d8a3d616d
 /docs/decisions/knowledge/repository/0218-content-bound-provider-entrypoint-bootstrap.md
 # sha256:146b37691bed940dcbe5897e22423829541f7aab05a8aca97cc54545bf852a7e
 /docs/decisions/knowledge/repository/0220-evidence-bound-development-pattern-promotion.md
-# sha256:9dd420eb9a47c76e24a339234cc0d1681bf1f57764fa43af44eecaa5f89f3f65
-/docs/decisions/knowledge/repository/0242-refine-search-rollout-decision-route.md
-# sha256:a42073f7f253e9541d021e8b3fc815562af16b3ea1d08cc1074d3ecbd4d326eb
-/docs/decisions/knowledge/repository/0275-refine-provider-shadow-decision-route.md
 # sha256:adad93331280393f009b2e442e013a92dde88dee1d22c59dca3d8460e0acef67
 /docs/decisions/knowledge/repository/0403-expand-execution-event-source-capacity.md
 # sha256:9b3ecbb28462185ce7f21ab16d3944b09db2ebd6206838c3165d2c867624ccf0
@@ -717,8 +708,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/operations/services/0492-install-and-verify-node-runtime-dependency-closures.md
 # sha256:4e58e920658904cb1e1baebf488034b412dc098b7419569439fcfe6f359f883b
 /docs/decisions/operations/storage/0003-local-event-store-and-cas.md
-# sha256:e08dff2d0ccbdcab9fdb043018cfa514dcc174381e3d0de9d435f464f98daeaf
-/docs/decisions/operations/storage/0004-project-storage-bootstrap.md
 # sha256:6abb8107428a6a85a11920567ceda357cf9dc6c00324abe0a1d9661da86e5224
 /docs/decisions/operations/storage/0213-deletable-derived-state-boundary.md
 # sha256:fcb5660ea52ab743953b4d6db679a38165faaf1e947c4f3f6d88e32a3d0f821f

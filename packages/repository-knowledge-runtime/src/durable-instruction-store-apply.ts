@@ -22,6 +22,7 @@ import {
 } from "./durable-instruction-restatement-stop.js";
 import { writeOwnerKnowledgeRule } from "./knowledge-owner-writes.js";
 import { markKnowledgeRuleTextForPlacement } from "./knowledge-rule-scope-attempts.js";
+import { runOwnerTurnStep, type OwnerRuleApplyReport } from "./owner-turn-step-failures.js";
 import type { KnowledgeRuleScopeWrite } from "./knowledge-rule-scope-write.js";
 import {
   generatedRuleIdOf,
@@ -54,8 +55,12 @@ export interface StoredDurableInstruction {
   heldReplacementKept: KnowledgeRuleHeldKept[];
   /** Whether the version carried the scope intake derived, which holds only for the same text. */
   scopePlaced: boolean;
+  /** The scope was left out because it was taken back while intake derived it. */
+  scopeTakenBack: boolean;
   /** Whether the version carried the enforcement profile intake derived for the same text. */
   enforcementPlaced: boolean;
+  /** Why the outcome of the rule's placement mark could not be kept; absent when it was. */
+  placementMarkUnkept?: string;
 }
 
 /**
@@ -132,15 +137,24 @@ export async function applyDurableInstructionByRoute(input: {
   });
   const contentHash = sha256(new TextEncoder().encode(rule.content));
   const scopePlaced =
-    input.scope?.derivation.basedOn === contentHash && decision.outcome === "publish";
+    input.scope?.derivation.basedOn === contentHash &&
+    decision.outcome === "publish" &&
+    !decision.scopeTakenBack;
   // ADR-0733: a statement applied without its scope is placed outside the foreground share.
-  // The rule is in force either way: a mark that could not be written leaves it to the share.
+  // The rule is in force either way: a mark that could not be written leaves it to the share, and
+  // the attention report names the failure until a later mark is written.
+  const mark: OwnerRuleApplyReport = {};
   if (decision.outcome === "publish" && !scopePlaced)
-    await markKnowledgeRuleTextForPlacement(
-      input.repositoryRoot,
-      candidate.ruleId,
-      contentHash,
-    ).catch(() => undefined);
+    await runOwnerTurnStep({
+      root: () => input.repositoryRoot,
+      step: "placement_mark",
+      now: input.now,
+      run: () =>
+        markKnowledgeRuleTextForPlacement(input.repositoryRoot, candidate.ruleId, contentHash),
+      unkept: (why) => {
+        mark.placementMarkUnkept = why;
+      },
+    });
   const checked = new Set(decision.checkedSupersededRuleIds);
   const isChecked = (path: string) => checked.has(generatedRuleIdOf(path) ?? "");
   return {
@@ -150,7 +164,9 @@ export async function applyDurableInstructionByRoute(input: {
     heldReplacementPaths: plan.heldReplacementPaths.filter((path) => !isChecked(path)),
     heldReplacementKept: decision.heldKept,
     scopePlaced,
+    scopeTakenBack: decision.scopeTakenBack,
     enforcementPlaced: decision.enforcementCarried,
+    ...mark,
   };
 }
 
@@ -198,6 +214,10 @@ export async function applyCandidateByRoute(
     appliedAt: input.now.toISOString(),
     commitHash: null,
     scopePlaced: stored.scopePlaced,
+    scopeTakenBack: stored.scopeTakenBack,
     enforcementPlaced: stored.enforcementPlaced,
+    ...(stored.placementMarkUnkept === undefined
+      ? {}
+      : { placementMarkUnkept: stored.placementMarkUnkept }),
   };
 }

@@ -34,6 +34,7 @@ it("passes every host call through unchanged and attributes it to the claimed st
     },
     assertCurrent: async (input) => work("current", input),
     assertSettlement: (input) => work("settle", input),
+    assertSettlementAuthority: (input) => work("authority", input),
     prepareStage: async (stage, input) => {
       work("prepare", stage, input);
       return null;
@@ -55,6 +56,7 @@ it("passes every host call through unchanged and attributes it to the claimed st
     await scoped.host.assertCurrent(state);
     expect(await scoped.host.runStage("canonical_review", state, lease)).toBe(result);
     scoped.host.assertSettlement(state);
+    scoped.host.assertSettlementAuthority(state);
     expect(await scoped.host.dependencyCurrent("sha256:x")).toBe(true);
     expect(calls).toEqual([
       ["discover"],
@@ -64,6 +66,7 @@ it("passes every host call through unchanged and attributes it to the claimed st
       ["current", state],
       ["run", "canonical_review", state, lease],
       ["settle", state],
+      ["authority", state],
       ["dependency", "sha256:x"],
     ]);
     const scopes = Object.fromEntries(
@@ -80,6 +83,7 @@ it("passes every host call through unchanged and attributes it to the claimed st
       "canonical_review.assert_current": { "rev-parse": 1 },
       "canonical_review.run": { "rev-parse": 1 },
       "canonical_review.settle": { "rev-parse": 1 },
+      "canonical_review.settle_authority": { "rev-parse": 1 },
       dependency: { "rev-parse": 1 },
     });
   } finally {

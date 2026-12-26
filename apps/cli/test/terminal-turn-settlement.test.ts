@@ -35,7 +35,8 @@ import {
   terminalTurnSettlementFailures,
 } from "../src/terminal-turn-settlement-failures.js";
 import { withPrivateFileLock } from "../src/private-file-lock.js";
-import { readTurnGovernance, writeGoverningIndex } from "../src/turn-governance.js";
+import { writeGoverningIndex } from "../src/turn-governance.js";
+import { readTurnGovernance } from "../src/turn-governance-record.js";
 import { inspectOperatingAttention } from "../src/operating-attention-inspection.js";
 import {
   terminalCachedBaseDirectory,
@@ -561,6 +562,18 @@ describe("turns that end without a Stop hook", () => {
 
 describe("the governance check of a turn that ended without a Stop (ADR-0862)", () => {
   const governance = ".lervo/state/turn-governance.json";
+  const setAside = ".lervo/state/knowledge/set-aside";
+  /** A directory where the record belongs, and a file where it would be moved aside to. */
+  const blockGovernance = async (root: string) => {
+    await rm(resolve(root, governance), { force: true });
+    await mkdir(resolve(root, governance));
+    await mkdir(dirname(resolve(root, setAside)), { recursive: true });
+    await writeFile(resolve(root, setAside), "");
+  };
+  const unblockGovernance = async (root: string) => {
+    await rm(resolve(root, governance), { recursive: true });
+    await rm(resolve(root, setAside));
+  };
   /** No canonical document names login.ts. */
   const nameNothing = (root: string) =>
     writeGoverningIndex(root, { documents: ["AGENTS.md"], entries: {}, truncated: [] });
@@ -632,15 +645,13 @@ describe("the governance check of a turn that ended without a Stop (ADR-0862)", 
     await writeFile(resolve(root, "login.ts"), "export const maximum = 1024;\n");
     await prompt(root, "turn-2", "Go on.");
     await nameNothing(root);
-    // A directory where the record belongs: it can be neither read nor replaced.
-    await rm(resolve(root, governance), { force: true });
-    await mkdir(resolve(root, governance));
+    await blockGovernance(root);
     await settleTerminalTurns(root);
     expect(await events(root, ["terminal.turn.observed"])).toHaveLength(1);
     expect(await listTerminalTurnSettlements(root)).toMatchObject([{ attempts: 1 }]);
     expect(await keptFailures(root)).toMatchObject([{ step: "request" }]);
 
-    await rm(resolve(root, governance), { recursive: true });
+    await unblockGovernance(root);
     await settleTerminalTurns(root);
     expect((await readTurnGovernance(root))?.turns).toMatchObject([
       { changedCount: 1, codePathCount: 1, namedPathCount: 0 },
@@ -657,10 +668,9 @@ describe("the governance check of a turn that ended without a Stop (ADR-0862)", 
     await writeFile(resolve(root, "login.ts"), "export const maximum = 1024;\n");
     await prompt(root, "turn-2", "Go on.");
     await nameNothing(root);
-    await rm(resolve(root, governance), { force: true });
-    await mkdir(resolve(root, governance));
+    await blockGovernance(root);
     await settleTerminalTurns(root);
-    await rm(resolve(root, governance), { recursive: true });
+    await unblockGovernance(root);
     const snapshots = resolve(root, ".lervo/state/terminal-integration/prepared-snapshots");
     const names = (await readdir(snapshots)).filter((name) => name.endsWith(".json"));
     expect(names.length).toBeGreaterThan(0);

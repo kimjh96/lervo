@@ -84,7 +84,7 @@ it("reviews a lifecycle plan with its own paths, not every repository source", a
     signal: new AbortController().signal,
     liveWorkPending: async () => false,
     assertSourceExact() {},
-    assertSourceCurrent() {},
+    async assertSourceCurrent() {},
   };
   const approval = await reviewLifecyclePlan(
     context,
@@ -129,7 +129,7 @@ it("binds a stale multi-megabyte generated projection by hash instead of disclos
     signal: new AbortController().signal,
     liveWorkPending: async () => false,
     assertSourceExact() {},
-    assertSourceCurrent() {},
+    async assertSourceCurrent() {},
   };
   const plan = {
     planId: "klayout_generated",

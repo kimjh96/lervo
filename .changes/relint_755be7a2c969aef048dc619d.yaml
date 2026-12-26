@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_755be7a2c969aef048dc619d"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Name decisions left proposed when one command commits and pushes to the default branch."

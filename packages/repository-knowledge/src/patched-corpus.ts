@@ -198,7 +198,7 @@ async function replacedSources(
     if (fileStamp(read) !== fileStamp(stats) || reading.content === null) return null;
     const source = repositoryFileSource(
       walked.unread,
-      repositoryFileVerdict(path, reading),
+      repositoryFileVerdict(reading),
       reading.content,
     );
     if (!ordinaryText(source)) return null;

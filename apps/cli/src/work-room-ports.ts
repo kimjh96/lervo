@@ -34,7 +34,7 @@ import { readOriginWords } from "./work-origin-words.js";
 import { OwnerDelegates } from "./work-room-owner-delegate.js";
 import { DefaultBranchAnswers } from "./work-default-branch-answers.js";
 import { LandedJudgments } from "./work-landed-judgments.js";
-import { landedBy, type LandedKept, onDefaultBranch } from "./work-landed.js";
+import { landedBy, landedFollows, type LandedKept, onDefaultBranch } from "./work-landed.js";
 import { sessionPushes } from "./work-pushed-marker.js";
 import { worktreeOfRecord } from "./workspace-worktree.js";
 import { WorkOffers } from "./work-turn-offers.js";
@@ -176,13 +176,14 @@ export function workRoomPorts(
     handedRuns: (root) => runners.live(root),
     stopRunner: (root, files) => runners.stop(root, files),
     offers: {
-      has: (digest, call) => offers.has(digest, call),
+      of: (digest) => offers.of(digest),
       offer: (digest, offer) => offers.offer(digest, offer),
       told: (digest) => offers.told(digest),
       clear: (digest) => offers.clear(digest),
       failed: offerFailed,
     },
     changedFiles: (sessionId, sinceMs) => turnCommits(worktreeOf, sessionId, sinceMs),
+    landedFollows,
     landed: (root, commits, approved) => landedBy(root, commits, approved, landedJudgments),
     onMain: (root, commits) => onDefaultBranch(root, commits, mainAnswers),
     pushed: (sessionId) => sessionPushes(worktreeOf, sessionId),

@@ -23,8 +23,9 @@ import {
 import type { PreparedTerminalPromptContext } from "./terminal-prompt-context.js";
 import { terminalProviderSessionDigest } from "./terminal-event-coordinates.js";
 import { readRepositoryHealth } from "./repository-health-reader.js";
-import { formatLearnedNotice } from "./learned-notice-format.js";
-import { pendingTurnGovernance, readTurnGovernance } from "./turn-governance.js";
+import { formatLearnedNotice, LEARNED_NOTICE_CURSOR_UNREAD } from "./learned-notice-format.js";
+import { pendingTurnGovernance } from "./turn-governance.js";
+import { readTurnGovernance, TURN_GOVERNANCE_UNREAD } from "./turn-governance-record.js";
 import {
   readLearnedNotice,
   readLearnedNoticeCursor,
@@ -85,6 +86,15 @@ function optionalTurnLines(
     ...(learned === null ? [] : [learned.line]),
     ...work,
   ];
+}
+
+/**
+ * A line of a kept record, and what delivering it marks as shown there; null for one that only
+ * says the record could not be opened, so nothing is written over it.
+ */
+interface RecordLine<Shown> {
+  readonly line: string;
+  readonly shows: Shown | null;
 }
 
 /** What a prompt's compact context is prepared from. */
@@ -264,8 +274,8 @@ export async function prepareCompactTerminalPromptContext(
     ...preparedRepositoryCoordinates(repositorySnapshot),
     workstream,
     attention,
-    ...(learned === null ? {} : { learnedNotice: learned }),
-    ...(governance === null ? {} : { governance }),
+    ...(learned === null || learned.shows === null ? {} : { learnedNotice: learned.shows }),
+    ...(governance === null || governance.shows === null ? {} : { governance: governance.shows }),
     grounding: abstainedGrounding(requestDigest, query.queryProjection.receipt),
     durableInstruction: { ...IGNORED_DURABLE_INSTRUCTION, reasonIds: [...RETRIEVAL_ONLY] },
     selection:
@@ -320,17 +330,23 @@ async function sessionTurnLines(
   return { stillSuspect, repeats: repeatLines };
 }
 
-/** ADR-0552: this provider session's unshown check, or none for a context no session asked for. */
+/**
+ * ADR-0552: this provider session's unshown check, or that the checks could not be read; none for a
+ * context no session asked for.
+ */
 function sessionTurnGovernance(
   input: CompactTerminalPromptInput,
-): Promise<ReturnType<typeof pendingTurnGovernance>> {
+): Promise<RecordLine<NonNullable<ReturnType<typeof pendingTurnGovernance>>> | null> {
   const session = input.providerSessionId;
   return session === undefined
     ? Promise.resolve(null)
     : readTurnGovernance(input.root).then(
-        (state) =>
-          pendingTurnGovernance(state, terminalProviderSessionDigest(input.provider, session)),
-        () => null,
+        (state) => {
+          const digest = terminalProviderSessionDigest(input.provider, session);
+          const check = pendingTurnGovernance(state, digest);
+          return check === null ? null : { line: check.line, shows: check };
+        },
+        () => ({ line: TURN_GOVERNANCE_UNREAD, shows: null }),
       );
 }
 
@@ -350,16 +366,19 @@ function freshnessDelta(
       });
 }
 
-/** ADR-0549: the prepared notice, unless an owner turn was already shown everything it covers. */
+/**
+ * ADR-0549: the prepared notice, unless an owner turn was already shown everything it covers. While
+ * the cursor of what was shown cannot be opened, the turn is told so instead: showing the notice
+ * would write a cursor over the one that is there.
+ */
 async function pendingLearnedNotice(
   root: string,
-): Promise<(LearnedNoticeShown & { line: string }) | null> {
-  const [notice, cursor] = await Promise.all([
-    readLearnedNotice(root),
-    readLearnedNoticeCursor(root),
-  ]);
+): Promise<RecordLine<LearnedNoticeShown & { line: string }> | null> {
+  const notice = await readLearnedNotice(root);
   if (notice === null) return null;
+  const cursor = await readLearnedNoticeCursor(root).catch(() => undefined);
+  if (cursor === undefined) return { line: LEARNED_NOTICE_CURSOR_UNREAD, shows: null };
   const shown = unshownLearnedNotice(notice, cursor);
   const line = shown === null ? null : formatLearnedNotice(notice);
-  return shown === null || line === null ? null : { ...shown, line };
+  return shown === null || line === null ? null : { line, shows: { ...shown, line } };
 }

@@ -154,6 +154,7 @@ export {
 } from "./knowledge-store-view-location.js";
 export { KNOWLEDGE_STORE_VIEW_SETUP_UNCOMMITTED } from "./knowledge-store-view-sync.js";
 export { readKnowledgeStoreViewSkips } from "./knowledge-store-view-skips.js";
+export { readLeftAssignments } from "./left-assignments.js";
 export { readUnreadIntegrationAttempts } from "./unread-integration-attempts.js";
 export {
   knowledgeStoreViewInspection,
@@ -607,6 +608,17 @@ export {
   type InstructionCandidateApplyResult,
 } from "./durable-instruction-auto-apply.js";
 export {
+  DETACHED_RUN_FAILURE_CODE_LENGTH,
+  DetachedRunFailures,
+  detachedRunFailureCode,
+  type DetachedRunFailure,
+  type DetachedRunReading,
+} from "./detached-run-failures.js";
+export {
+  readOwnerTurnStepFailures,
+  type OwnerTurnStepFailure,
+} from "./owner-turn-step-failures.js";
+export {
   readInstructionApplyFailures,
   type InstructionApplyFailure,
 } from "./instruction-apply-failures.js";
@@ -779,6 +791,12 @@ export {
   writePrivateTextFile,
 } from "./private-state-file.js";
 export * from "./agent-memory.js";
+export {
+  readPrivate as readPrivateRecord,
+  writePrivate as writePrivateRecord,
+} from "./instruction-capture-private-file.js";
+export { type SetAsidePrivateRecord } from "./private-record-set-aside.js";
+export { inspectSetAsidePrivateRecords } from "./private-record-set-aside-inspection.js";
 export { DocumentProposalBaseUnresolved } from "./document-proposal-base.js";
 export {
   agedDocumentProposals,
@@ -898,4 +916,12 @@ export {
   type KnowledgeRuleEnforcementInput,
   type KnowledgeRuleEnforcementProfileInput,
 } from "./knowledge-rule-enforcement-write.js";
-export { checkoutChangedDocuments, readDefaultBranchFiles } from "./decision-merged-records.js";
+export { readDecisionLanding, type DecisionLanding } from "./decision-landing-change.js";
+export {
+  checkoutChangedDocuments,
+  checkoutRange,
+  checkoutRangeBefore,
+  defaultBranchHeads,
+  readDefaultBranchFiles,
+  type CheckoutRange,
+} from "./decision-merged-records.js";

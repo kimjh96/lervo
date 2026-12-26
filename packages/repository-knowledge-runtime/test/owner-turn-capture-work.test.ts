@@ -1,15 +1,20 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 
+import { lervoRelativePaths } from "@lervo/project";
 import type { ProjectStorage } from "@lervo/project-storage";
 import { observeProcessCost, withProcessCostScope } from "@lervo/repository-knowledge";
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { runAgentMemoryCycle } from "../src/agent-memory-cycle.js";
 import { readAgentMemoryStepFailures } from "../src/agent-memory-step-failures.js";
+import { runInstructionCaptureCycle } from "../src/instruction-capture-stage.js";
+import type { KnowledgeRuleEnforcementCycleResult } from "../src/knowledge-rule-enforcement-cycle.js";
 import { runKnowledgeRuleScopeCycle } from "../src/knowledge-rule-scope-cycle.js";
+import { readOwnerTurnStepFailures } from "../src/owner-turn-step-failures.js";
 import { runOwnerTurnCaptureWork } from "../src/owner-turn-capture-work.js";
+import { isUpgradePreemption } from "../src/upgrade-preemption.js";
 
 /**
  * Runs a step's own work inside a `<step>.work` scope, so a test sees which scope the work ran in:
@@ -19,10 +24,18 @@ function marked<A extends unknown[], R>(
   step: string,
   run: (...args: A) => Promise<R>,
 ): (...args: A) => Promise<R> {
-  return (...args) => withProcessCostScope(`${step}.work`, () => run(...args));
+  return (...args) => {
+    started.push(step);
+    return withProcessCostScope(`${step}.work`, () => run(...args));
+  };
 }
 
+/** The steps whose own work started, in order. */
+const started: string[] = [];
+
 const order: string[] = [];
+/** What the next enforcement cycles end with; null runs the real one. */
+const enforcement: { next: KnowledgeRuleEnforcementCycleResult | null } = { next: null };
 vi.mock("../src/instruction-capture-stage.js", () => ({
   runInstructionCaptureCycle: vi.fn(
     marked("instruction_capture", async () => {
@@ -39,6 +52,16 @@ vi.mock("../src/knowledge-rule-scope-cycle.js", () => ({
     }),
   ),
 }));
+vi.mock("../src/instruction-capture-agent-turn.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/instruction-capture-agent-turn.js")>();
+  const pruneExpiredAgentTurns = marked("agent_turn_cleanup", actual.pruneExpiredAgentTurns);
+  return { ...actual, pruneExpiredAgentTurns };
+});
+vi.mock("../src/private-file-replace.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/private-file-replace.js")>();
+  const pruneLeftPrivateWrites = marked("private_write_cleanup", actual.pruneLeftPrivateWrites);
+  return { ...actual, pruneLeftPrivateWrites };
+});
 vi.mock("../src/agent-memory-cycle.js", () => ({
   runAgentMemoryCycle: vi.fn(
     marked("agent_memory", async () => {
@@ -54,7 +77,8 @@ vi.mock("../src/knowledge-rule-enforcement-cycle.js", async (importOriginal) => 
     ...actual,
     runKnowledgeRuleEnforcementCycle: marked(
       "rule_enforcement",
-      actual.runKnowledgeRuleEnforcementCycle,
+      async (...args: Parameters<typeof actual.runKnowledgeRuleEnforcementCycle>) =>
+        enforcement.next ?? actual.runKnowledgeRuleEnforcementCycle(...args),
     ),
   };
 });
@@ -109,9 +133,36 @@ describe("owner-turn work of a resident cycle (ADR-0732)", () => {
     expect(order).toEqual(["capture", "apply", "scope", "memory"]);
   });
 
+  const parts = [
+    ["instruction_capture", "agent_turn_cleanup", "private_write_cleanup"],
+    ["apply_rules"],
+    ["rule_scope"],
+    ["rule_enforcement"],
+    ["turn_judgment"],
+    ["rule_report"],
+    ["rule_repeats"],
+    ["denial_effects"],
+  ];
+  it.each(parts.map((part, at) => [part.at(-1)!, parts.slice(0, at + 1).flat()] as const))(
+    "starts no part after %s once the cycle gives way (ADR-0982)",
+    async (last, ran) => {
+      started.length = 0;
+      const work = runOwnerTurnCaptureWork({
+        ...input,
+        applyOwnerStatedInstructions: async () => void started.push("apply_rules"),
+        mustYield: async () => started.at(-1) === last,
+      });
+      await expect(work).rejects.toSatisfy(isUpgradePreemption);
+      expect(started).toEqual(ran);
+    },
+  );
+
   it("runs each step's own work in its own cost scope, so a host log names the step that spent the CPU", async () => {
     const steps = [
       "instruction_capture",
+      "agent_turn_cleanup",
+      "private_write_cleanup",
+      "owner_rules",
       "rule_scope",
       "rule_enforcement",
       "turn_judgment",
@@ -122,7 +173,8 @@ describe("owner-turn work of a resident cycle (ADR-0732)", () => {
     ];
     const observer = observeProcessCost();
     try {
-      await runOwnerTurnCaptureWork({ ...input, applyOwnerStatedInstructions: async () => {} });
+      const apply = marked("owner_rules", async () => {});
+      await runOwnerTurnCaptureWork({ ...input, applyOwnerStatedInstructions: apply });
       const scopes = Object.keys(observer.snapshot().scopes);
       expect(scopes.filter((name) => !name.includes("/")).sort()).toEqual([...steps].sort());
       // Each step's work ran directly inside the scope named for it, and in no other.
@@ -185,6 +237,164 @@ describe("owner-turn work of a resident cycle (ADR-0732)", () => {
     expect(work.ruleEnforcement).toEqual({ status: "unavailable" });
     expect(work.agentMemory).toEqual({ status: "unavailable" });
   });
+
+  it("keeps a step that throws, runs the steps after it, and clears it once it succeeds", async () => {
+    const failing = await mkdtemp(resolve(tmpdir(), "lervo-owner-turn-failing-"));
+    onTestFinished(() => rm(failing, { recursive: true, force: true }));
+    const cycle = {
+      ...input,
+      storage: { paths: { repositoryRoot: failing } } as ProjectStorage,
+    };
+    const kept = async () => {
+      const reading = await readOwnerTurnStepFailures(failing);
+      if (reading.status !== "read") throw new Error("the record does not read");
+      return reading.failures;
+    };
+    const refuse = async () => {
+      throw new Error("candidate refused");
+    };
+    vi.mocked(runInstructionCaptureCycle).mockRejectedValueOnce(new Error("no queue"));
+    vi.mocked(runKnowledgeRuleScopeCycle)
+      .mockRejectedValueOnce(new Error("record too large"))
+      .mockRejectedValueOnce(new Error("record still too large"));
+    await runOwnerTurnCaptureWork({ ...cycle, applyOwnerStatedInstructions: refuse });
+    order.length = 0;
+    const work = await runOwnerTurnCaptureWork(cycle);
+    expect(work.ruleScope).toEqual({ status: "unavailable" });
+    expect(order).toEqual(["capture", "memory"]);
+    const failures = await kept();
+    expect(failures).toContainEqual(
+      expect.objectContaining({ step: "rule_scope", code: "record still too large", failures: 2 }),
+    );
+    // This cycle ran no apply, so the refused one stays; capture succeeded, so it is gone.
+    expect(failures).toContainEqual(
+      expect.objectContaining({ step: "apply_rules", code: "candidate refused", failures: 1 }),
+    );
+    expect(failures.map(({ step }) => step)).not.toContain("instruction_capture");
+    await runOwnerTurnCaptureWork({ ...cycle, applyOwnerStatedInstructions: async () => {} });
+    expect((await kept()).map(({ step }) => step)).not.toContain("rule_scope");
+    expect((await kept()).map(({ step }) => step)).not.toContain("apply_rules");
+  });
+
+  it("goes on and says why for each cleanup that finds a link where it looks", async () => {
+    const [linked, outside] = await Promise.all(
+      ["linked", "outside"].map((name) => mkdtemp(resolve(tmpdir(), `lervo-cleanup-${name}-`))),
+    );
+    onTestFinished(async () => {
+      for (const each of [linked!, outside!]) await rm(each, { recursive: true, force: true });
+    });
+    await mkdir(resolve(linked!, lervoRelativePaths.knowledgeState), { recursive: true });
+    await mkdir(resolve(linked!, lervoRelativePaths.knowledgeState, "instruction-capture"));
+    for (const link of ["writing", "instruction-capture/agent-turns"])
+      await symlink(outside!, resolve(linked!, lervoRelativePaths.knowledgeState, link));
+    order.length = 0;
+    await runOwnerTurnCaptureWork({
+      ...input,
+      storage: { paths: { repositoryRoot: linked! } } as ProjectStorage,
+    });
+    expect(order).toEqual(["capture", "scope", "memory"]);
+    const reading = await readOwnerTurnStepFailures(linked!);
+    for (const step of ["agent_turn_cleanup", "private_write_cleanup"])
+      expect(reading).toMatchObject({
+        status: "read",
+        failures: expect.arrayContaining([
+          expect.objectContaining({
+            step,
+            code: expect.stringContaining("private_state_directory_invalid"),
+          }),
+        ]),
+      });
+  });
+
+  it("says in its result which outcomes could not be kept, and still runs every step", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-owner-turn-unkept-"));
+    onTestFinished(() => rm(root, { recursive: true, force: true }));
+    const cycle = { ...input, storage: { paths: { repositoryRoot: root } } as ProjectStorage };
+    expect((await runOwnerTurnCaptureWork(cycle)).unkeptOutcomes).toEqual({});
+    // A file where the records' folder goes: they do not read, and none can be written.
+    const records = resolve(root, lervoRelativePaths.knowledgeState);
+    await rm(records, { recursive: true, force: true });
+    await mkdir(dirname(records), { recursive: true });
+    await writeFile(records, "");
+    vi.mocked(runKnowledgeRuleScopeCycle).mockRejectedValueOnce(new Error("record too large"));
+    // A memory step that runs inside the cycle tells its outcome through the same result.
+    vi.mocked(runAgentMemoryCycle).mockImplementationOnce(async (_context, { unkept }) => {
+      unkept("growth", "EACCES (step succeeded)");
+      throw new Error("turn unreadable");
+    });
+    order.length = 0;
+    const work = await runOwnerTurnCaptureWork({
+      ...cycle,
+      applyOwnerStatedInstructions: async () => ({ placementMarkUnkept: "EISDIR (step gone)" }),
+    });
+    expect(order).toEqual(["capture"]);
+    expect(await readOwnerTurnStepFailures(root)).toMatchObject({ status: "unreadable" });
+    expect(work.unkeptOutcomes).toMatchObject({
+      placement_mark: "EISDIR (step gone)",
+      rule_scope: expect.stringMatching(/\(step record too large\)$/u),
+      instruction_capture: expect.stringMatching(/\(step succeeded\)$/u),
+      "agent_memory.cycle": expect.stringMatching(/\(step turn unreadable\)$/u),
+      "agent_memory.growth": "EACCES (step succeeded)",
+    });
+    // Giving way ends the work without a result, so it tells each as it happens.
+    const told: Record<string, string> = {};
+    const yielding = runOwnerTurnCaptureWork({
+      ...cycle,
+      mustYield: async () => true,
+      onUnkept: (step, why) => void (told[step] = why),
+    });
+    await expect(yielding).rejects.toSatisfy(isUpgradePreemption);
+    expect(told).toEqual({
+      instruction_capture: expect.stringMatching(/\(step succeeded\)$/u),
+      agent_turn_cleanup: expect.any(String),
+      private_write_cleanup: expect.any(String),
+    });
+  });
+
+  it("keeps nothing of a step that ended because the cycle was told to stop", async () => {
+    const stopped = await mkdtemp(resolve(tmpdir(), "lervo-owner-turn-stopped-"));
+    try {
+      const stop = new AbortController();
+      vi.mocked(runKnowledgeRuleScopeCycle).mockImplementationOnce(async () => {
+        stop.abort();
+        throw new Error("aborted");
+      });
+      await runOwnerTurnCaptureWork({
+        ...input,
+        storage: { paths: { repositoryRoot: stopped } } as ProjectStorage,
+        signal: stop.signal,
+      });
+      const reading = await readOwnerTurnStepFailures(stopped);
+      expect(reading.status === "read" && reading.failures.map(({ step }) => step)).not.toContain(
+        "rule_scope",
+      );
+      expect(reading.status).toBe("read");
+    } finally {
+      await rm(stopped, { recursive: true, force: true });
+    }
+  });
+
+  it.each(["attempt_unrecorded", "checks_unreadable"] as const)(
+    "keeps an enforcement cycle that ended with %s as its step",
+    async (reason) => {
+      const failing = await mkdtemp(resolve(tmpdir(), "lervo-owner-turn-enforcement-"));
+      try {
+        enforcement.next = { status: "not_placed", ruleId: `rule_${"0".repeat(24)}`, reason };
+        await runOwnerTurnCaptureWork({
+          ...input,
+          storage: { paths: { repositoryRoot: failing } } as ProjectStorage,
+          applyOwnerStatedInstructions: async () => {},
+        });
+        const reading = await readOwnerTurnStepFailures(failing);
+        expect(reading.status === "read" ? reading.failures : reading).toContainEqual(
+          expect.objectContaining({ step: "rule_enforcement", code: reason, failures: 1 }),
+        );
+      } finally {
+        enforcement.next = null;
+        await rm(failing, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("keeps a memory cycle that throws as its step, and clears it once a cycle runs through", async () => {
     // Opening the store or reading a queued turn throws outside the cycle's own steps

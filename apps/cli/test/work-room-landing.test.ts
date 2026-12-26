@@ -14,7 +14,7 @@ import { moveWork, readWorkLedger, recordWorkCalled } from "@lervo/repository-kn
 import { describe, expect, it } from "vitest";
 
 import { runWorkCommand } from "../src/work-command.js";
-import { landedBy, onDefaultBranch } from "../src/work-landed.js";
+import { landedBy, landedFollows, onDefaultBranch } from "../src/work-landed.js";
 import { closeLanded } from "../src/work-room-landing.js";
 import {
   caller,
@@ -44,7 +44,7 @@ const now = () => new Date().toISOString();
  * child of the result f4b5c5bb0, and a look gave Orin a review of 13126c77b..f4b5c5bb0. Here the
  * owner's message is Juno's work, Orin's review approves `approved`, the child of Juno's `result`.
  */
-async function approvedChild(landing: "child" | "result alone") {
+async function approvedChild(landing: "child" | "result alone" | "after the approved") {
   const { root, juno, orin } = await repository(22);
   const store = async <T>(read: (storage: ProjectStorage) => T): Promise<T> => {
     const storage = await openProjectStorage(root);
@@ -122,11 +122,12 @@ async function approvedChild(landing: "child" | "result alone") {
   const result = await commit("the result");
   if (landing === "result alone") await land();
   const approved = await commit("the result, fixed");
+  const past = landing === "after the approved" ? await commit("past the approval") : result;
   await turn(juno, review);
   await run(juno, "done", review.itemId, "--approve", "--commit", approved);
   await turn(orin, work);
-  await run(orin, "done", work.itemId, "--commit", result);
-  if (landing === "child") await land();
+  await run(orin, "done", work.itemId, "--commit", past);
+  if (landing !== "result alone") await land();
   const look = async (): Promise<WorkLedger> =>
     closeLanded(
       {
@@ -134,6 +135,7 @@ async function approvedChild(landing: "child" | "result alone") {
         move: (_root, decide) => store((storage) => moveWork(storage, decide, { now: now() })),
         onMain: onDefaultBranch,
         landed: landedBy,
+        landedFollows,
         now,
       },
       root,
@@ -147,7 +149,7 @@ async function approvedChild(landing: "child" | "result alone") {
     const args = ["done", work.itemId, "--json"];
     return { code: await runWorkCommand(args, session.value, caller(juno)), session };
   };
-  return { look, reviewsOf, take, work, review, juno };
+  return { look, reviewsOf, take, work, review, juno, approved, past };
 }
 
 describe("a result whose approved child landed (pli_7b9dc1e7)", () => {
@@ -161,11 +163,24 @@ describe("a result whose approved child landed (pli_7b9dc1e7)", () => {
   });
 
   it("gives the reviewer a review when the result landed without the approved child", async () => {
-    const { look, reviewsOf, take, work, review, juno } = await approvedChild("result alone");
+    const landed = await approvedChild("result alone");
+    const { look, reviewsOf, take, work, review, juno, approved, past } = landed;
     const after = await look();
     const started = reviewsOf(after).filter(({ itemId }) => itemId !== review.itemId);
-    expect(started).toMatchObject([{ worker: party(juno), state: "open" }]);
+    // pli_c1c632c0: the approved commit is not in what landed, so the review names no range.
+    const title = `Review ${past.slice(0, 9)}, which landed for ${work.itemId} without the commit you approved`;
+    expect(started).toMatchObject([{ worker: party(juno), state: "open", title }]);
+    expect(started[0]!.doneWhen).toContain(`${approved}, which is not in its history`);
     expect(after.records.get(work.itemId)).toMatchObject({ state: "open" });
     expect((await take()).code).not.toBe(0);
+  });
+
+  it("names the range when the landed commit has the approved one in its history", async () => {
+    const { look, reviewsOf, work, review, approved, past } =
+      await approvedChild("after the approved");
+    const started = reviewsOf(await look()).filter(({ itemId }) => itemId !== review.itemId);
+    expect(started.map(({ title }) => title)).toEqual([
+      `Review ${approved.slice(0, 9)}..${past.slice(0, 9)}, which landed for ${work.itemId} past your approval`,
+    ]);
   });
 });

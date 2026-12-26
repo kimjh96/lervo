@@ -4,13 +4,18 @@
 // answers keep failing from spending two provider calls every cycle. It also holds a proposal
 // whose check was held back, so the proposal's call is not spent again, and when a rule's call was
 // last held back, so a rule whose calls keep waiting goes behind the others instead of before them.
+import { lervoRelativePaths } from "@lervo/project";
 import { resolve } from "node:path";
 
 import { withSqliteFileLock } from "@lervo/sqlite-connection";
 
-import { readPrivate, writePrivate } from "./instruction-capture-private-file.js";
+import {
+  MAXIMUM_PER_ITEM_RECORD_BYTES,
+  readPrivate,
+  writePrivate,
+} from "./instruction-capture-private-file.js";
 
-const STATE_ROOT = ".lervo/state/knowledge";
+const STATE_ROOT = lervoRelativePaths.knowledgeState;
 const STATE_FILE = "rule-enforcement-attempts.json";
 const LOCK_PATH = `${STATE_ROOT}/${STATE_FILE}.lock`;
 const HASH = /^sha256:[a-f0-9]{64}$/u;
@@ -57,7 +62,12 @@ function entries<T>(record: unknown, keep: (item: Partial<T>) => boolean): Recor
 export async function readKnowledgeRuleEnforcementState(
   root: string,
 ): Promise<KnowledgeRuleEnforcementState> {
-  const value = (await readPrivate(resolve(root, STATE_ROOT, STATE_FILE))) as {
+  const value = (await readPrivate(
+    root,
+    STATE_ROOT,
+    STATE_FILE,
+    MAXIMUM_PER_ITEM_RECORD_BYTES,
+  )) as {
     schemaVersion?: unknown;
     attempts?: unknown;
     held?: unknown;
@@ -101,11 +111,17 @@ export async function writeKnowledgeRuleEnforcementEntry(
     set(latest.waited, entry.waited);
     const current = <T>(record: Record<string, T>) =>
       Object.fromEntries(Object.entries(record).filter(([id]) => ruleIds.has(id)));
-    await writePrivate(root, STATE_ROOT, STATE_FILE, {
-      schemaVersion: 1,
-      attempts: current(latest.attempts),
-      held: current(latest.held),
-      waited: current(latest.waited),
-    });
+    await writePrivate(
+      root,
+      STATE_ROOT,
+      STATE_FILE,
+      {
+        schemaVersion: 1,
+        attempts: current(latest.attempts),
+        held: current(latest.held),
+        waited: current(latest.waited),
+      },
+      MAXIMUM_PER_ITEM_RECORD_BYTES,
+    );
   });
 }

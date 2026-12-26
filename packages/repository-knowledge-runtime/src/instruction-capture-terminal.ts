@@ -1,5 +1,3 @@
-import { resolve } from "node:path";
-
 import {
   INSTRUCTION_CAPTURE_ROOT,
   readPrivate,
@@ -38,7 +36,7 @@ export async function readUnreadTerminalTexts(
   repositoryRoot: string,
   now: Date,
 ): Promise<UnreadTerminalTexts | null> {
-  const texts = await readPrivate(resolve(repositoryRoot, INSTRUCTION_CAPTURE_ROOT, FILE));
+  const texts = await readPrivate(repositoryRoot, INSTRUCTION_CAPTURE_ROOT, FILE);
   if (!valid(texts)) return null;
   return now.getTime() - Date.parse(texts.lastAt) < SHOWN_MILLISECONDS ? texts : null;
 }

@@ -29,8 +29,11 @@ function uriForDigest(hash: string): string {
 }
 
 async function ensureRealDirectory(path: string): Promise<void> {
-  await mkdir(path, { recursive: true });
-  const stats = await lstat(path);
+  const stats = await lstat(path).catch(async (error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+    await mkdir(path, { recursive: true });
+    return lstat(path);
+  });
   if (!stats.isDirectory() || stats.isSymbolicLink()) {
     throw new CasError("unsafe_path", `${path} must be a real directory.`);
   }

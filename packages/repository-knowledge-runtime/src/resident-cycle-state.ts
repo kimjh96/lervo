@@ -1,7 +1,7 @@
-import { chmod, lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
-import { randomUUID } from "node:crypto";
+import { lstat, readFile } from "node:fs/promises";
+import { posix, resolve } from "node:path";
 
+import { replacePrivateFile } from "./private-file-replace.js";
 import { RESIDENT_FAILURE_CODE } from "./resident-cycle-failure.js";
 
 export const RESIDENT_CYCLE_STATE_PATH = ".lervo/state/knowledge/resident-cycle.json";
@@ -87,23 +87,10 @@ export async function writeResidentCycleState(
 ): Promise<void> {
   const content = `${JSON.stringify(state)}\n`;
   if (Buffer.byteLength(content) > 4_096) throw new Error("Resident cycle state exceeds 4 KiB.");
-  let directory = resolve(root);
-  for (const part of [".lervo", "state", "knowledge"]) {
-    directory = resolve(directory, part);
-    await mkdir(directory, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== "EEXIST") throw error;
-    });
-    const stat = await lstat(directory);
-    if (!stat.isDirectory() || stat.isSymbolicLink())
-      throw new Error("Resident cycle state directory is invalid.");
-  }
-  const temporary = resolve(directory, `.resident-cycle-${randomUUID()}.tmp`);
-  try {
-    await writeFile(temporary, content, { mode: 0o600, flag: "wx" });
-    await chmod(temporary, 0o600);
-    await rename(temporary, resolve(root, RESIDENT_CYCLE_STATE_PATH));
-  } catch (error) {
-    await rm(temporary, { force: true });
-    throw error;
-  }
+  await replacePrivateFile(
+    root,
+    posix.dirname(RESIDENT_CYCLE_STATE_PATH),
+    posix.basename(RESIDENT_CYCLE_STATE_PATH),
+    content,
+  );
 }

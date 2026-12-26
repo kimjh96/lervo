@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // @ts-expect-error The comparison is a plain Node script without type declarations.
-import { differences, revisionAliases } from "../scripts/compare-catalog.mjs";
+import { differences, requireOwnIds, revisionAliases } from "../scripts/compare-catalog.mjs";
 
 const shots = (entries: Record<string, string>) =>
   new Map(Object.entries(entries).map(([key, bytes]) => [key, Buffer.from(bytes)]));
@@ -26,6 +26,12 @@ describe("the catalog comparison", () => {
       gone: [],
       added: [],
     });
+  });
+
+  it("knows a section by its own id and refuses one without it or with another's", () => {
+    expect(() => requireOwnIds(["Button", "Sheet"])).not.toThrow();
+    expect(() => requireOwnIds(["Button", null])).toThrow("section 2 has no id");
+    expect(() => requireOwnIds(["Button", "Sheet", "Button"])).toThrow("the id Button");
   });
 
   it("points a revision at its own design system packages, export by export", () => {

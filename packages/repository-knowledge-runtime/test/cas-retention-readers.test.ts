@@ -166,7 +166,7 @@ it("preserves historical normalization lineage, parked carry/status and settled-
       signal: new AbortController().signal,
       liveWorkPending: async () => false,
       assertSourceExact: () => {},
-      assertSourceCurrent: () => {},
+      assertSourceCurrent: async () => {},
     };
     expect(await hasCanonicalNormalizationLineage(context, state, "docs/a.md", before, after)).toBe(
       true,

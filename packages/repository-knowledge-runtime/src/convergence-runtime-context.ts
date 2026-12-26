@@ -3,7 +3,10 @@
 // context carries the session's source observation, because it observes the checkout's files.
 import type { ProjectStorage } from "@lervo/project-storage";
 
-import { assertConvergenceSourceCurrent, assertConvergenceSourceExact } from "./host.js";
+import {
+  assertConvergenceSourceCurrent,
+  assertConvergenceSourceExact,
+} from "./convergence-source-fence.js";
 import type { ConvergenceRuntimeContext } from "./stage-context.js";
 
 /**

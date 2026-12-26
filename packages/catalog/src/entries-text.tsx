@@ -5,8 +5,11 @@ import {
   ChevronDownIcon,
   InlineAlert,
   LineButton,
+  LineCover,
   LineIconButton,
   Mention,
+  MetaLine,
+  MetaWords,
   MiddleTruncate,
   TextButton,
 } from "@lervo/ui";
@@ -42,6 +45,63 @@ export const textEntries: readonly Entry[] = [
         ),
       },
     ],
+  },
+  {
+    module: "MetaLine",
+    name: "Meta line",
+    purpose:
+      "A line of meta text beside the content it tells about, its words in one of two tones.",
+    use: [
+      "Quiet: finished work and separators, which ask nothing of the person",
+      "Attention: what waits on the person",
+    ],
+    avoid: ["Text from the person or an agent", "A failure, which an Inline alert shows"],
+    variants: [
+      {
+        name: "Quiet",
+        render: () => (
+          <MetaLine>
+            <MetaWords tone="quiet">3 questions answered</MetaWords>
+          </MetaLine>
+        ),
+      },
+      {
+        name: "Attention",
+        render: () => (
+          <MetaLine>
+            <MetaWords tone="attention">Yuna needs you</MetaWords>
+            <MetaWords tone="quiet">, 2 tasks in the background</MetaWords>
+          </MetaLine>
+        ),
+      },
+    ],
+  },
+  {
+    module: "LineCover",
+    name: "Line cover",
+    purpose:
+      "The press of a line whose parts keep their places whether or not it opens: it lies over the line and shows only the keyboard's ring.",
+    use: ["A status line that opens a list and moves its own words"],
+    avoid: ["A line that can hold its words in the button, which is a Line button"],
+    variants: [false, true].map((expanded) => ({
+      name: expanded ? "Open" : "Closed",
+      render: () => (
+        <MetaLine>
+          <div
+            id={`line-cover-${String(expanded)}`}
+            style={{ position: "relative", padding: "var(--space-4) var(--space-8)" }}
+          >
+            Juno and Orin are working
+            <LineCover
+              label="Juno and Orin are working. Show who"
+              expanded={expanded}
+              controls={`line-cover-${String(expanded)}`}
+              onClick={() => undefined}
+            />
+          </div>
+        </MetaLine>
+      ),
+    })),
   },
   {
     module: "MiddleTruncate",

@@ -314,11 +314,17 @@ export async function writeAgentMemoryCanonState(
     rules.size === 0
       ? { judged: keep(state.judged), sets: state.sets }
       : withRules(keep(state.judged), state.sets, rules);
-  await writePrivate(root, STATE_ROOT, STATE_FILE, {
-    schemaVersion: STATE_SCHEMA_VERSION,
-    judged,
-    failed: keep(state.failed),
-    sets,
-    rules: state.rules,
-  });
+  await writePrivate(
+    root,
+    STATE_ROOT,
+    STATE_FILE,
+    {
+      schemaVersion: STATE_SCHEMA_VERSION,
+      judged,
+      failed: keep(state.failed),
+      sets,
+      rules: state.rules,
+    },
+    STATE_BYTES,
+  );
 }

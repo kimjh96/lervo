@@ -17,7 +17,7 @@ import {
 
 import type { TurnReport, WatchedSessions } from "./core-link-turn-push.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
-import { addressedBy, callWords, type TurnMessages } from "./room-turn.js";
+import { addressedBy, callWords } from "./room-turn.js";
 import { ownerLine } from "./work-call-text.js";
 import { CutOffTurns } from "./work-room-cut-off.js";
 import { saveTurnEnd, type TurnEndPart } from "./work-room-turn-end.js";
@@ -25,12 +25,14 @@ import { HeldEnds } from "./work-room-held-ends.js";
 import { endWatchedWaits } from "./work-room-waits.js";
 import { TurnWords } from "./work-room-words.js";
 import { persistWorkWords } from "./work-words-store.js";
-import { type PartedLook, RoomLook } from "./work-room-look.js";
+import { type PartedLook, RoomLooks } from "./work-room-look.js";
+import type { LookCause } from "./work-room-resting.js";
 import { lastWorked, recordedSenders } from "./work-room-records.js";
 import { reportCalls, type ReportsKnown } from "./work-room-reports.js";
 import { callOf, WorkDeliveries, type DeliverySender } from "./work-room-deliveries.js";
 import { timeTurnEnd } from "./work-turn-end-cost.js";
 import type { WorkRoomPorts } from "./work-room-port-contract.js";
+import type { SessionEnd } from "./work-session.js";
 
 export { deliveryIdOf } from "./work-room-deliveries.js";
 export type { WorkRoomPorts } from "./work-room-port-contract.js";
@@ -40,11 +42,7 @@ export type { DeliverySender } from "./work-room-deliveries.js";
  * A turn's end, with every message of the turn that may name an agent (pli_6e2c6336) or ended an
  * answer (pli_f04ac257), its last words too.
  */
-export interface EndedWorkTurn extends TurnMessages {
-  readonly end: WorkTurnEnding;
-  /** A command or a subagent the turn started still runs, so the turn has not ended yet. */
-  readonly background: boolean;
-}
+export type EndedWorkTurn = SessionEnd<WorkTurnEnding>;
 
 /** One of the owner's messages: the ID it is recorded under once. */
 export interface OwnerMessage {
@@ -58,7 +56,8 @@ export interface OwnerMessage {
 interface Turn {
   readonly itemId: string;
   readonly shown: readonly { readonly itemId: string; readonly revision: number }[];
-  readonly startedMs: number;
+  /** When it began; null when no process that could say saw it. */
+  readonly startedMs: number | null;
 }
 
 /** Whether the agent read the owner's message: unknown, or never, as its transcript showed. */
@@ -80,12 +79,17 @@ export class WorkRoom {
 
   private readonly deliveries: WorkDeliveries;
   private readonly cutOffs: CutOffTurns;
+  private readonly looks: RoomLooks;
 
   constructor(private readonly ports: WorkRoomPorts) {
     this.cutOffs = new CutOffTurns(ports);
     this.deliveries = new WorkDeliveries(ports, this.words, (sessionId) =>
       this.held.holdsCalls(sessionId),
     );
+    const { deliveries, cutOffs, held } = this;
+    const judge = (context: RoomContext, id: string, ended: EndedWorkTurn) =>
+      this.judge(context, id, ended, "held");
+    this.looks = new RoomLooks({ ports, deliveries, cutOffs, held, judge });
   }
 
   /** Runs `work` before anything that arrives from now on, which then waits for it in order. */
@@ -122,7 +126,7 @@ export class WorkRoom {
     if (root === undefined) return;
     if (left === undefined) this.cutOffs.began(sessionId);
     const agent = partyOf(context);
-    const running = busy ? await this.turnOf(root, context, sessionId) : null;
+    const running = busy ? await this.turnOf(root, context, sessionId, null) : null;
     const move = await this.ports.move(
       root,
       (ledger) => {
@@ -211,13 +215,14 @@ export class WorkRoom {
     root: string,
     context: RoomContext,
     sessionId: string,
+    beganMs: number | null,
   ): Promise<Turn | null> {
     const known = this.turns.get(sessionId);
     if (known !== undefined) return known;
     const digest = await this.ports.sessionDigest(sessionId);
     const call = digest === null ? undefined : (await this.ports.ledger(root)).sessions.get(digest);
     // A process that did not see the turn start cannot say what it was shown: nothing is accepted.
-    return call === undefined ? null : { itemId: call.itemId, shown: [], startedMs: 0 };
+    return call === undefined ? null : { itemId: call.itemId, shown: [], startedMs: beganMs };
   }
 
   /** A turn ended: what it was for is judged. A look then finds the calls that may go out. */
@@ -267,7 +272,8 @@ export class WorkRoom {
   ): Promise<void> {
     const root = context.repositoryRoot;
     if (root === undefined) return;
-    const turn = await this.turnOf(root, context, sessionId);
+    const began = this.held.startOf(sessionId, ended);
+    const turn = await this.turnOf(root, context, sessionId, began);
     const provider = context.provider === undefined ? {} : { provider: context.provider };
     const at = { root, sessionId, agent: partyOf(context), team: context.team, turn, ...provider };
     const input = this.held.inputOf(sessionId, part);
@@ -368,33 +374,14 @@ export class WorkRoom {
     });
   }
 
-  /** A look at every repository's records, each of its parts handled in order ({@link RoomLook}). */
-  look(): PartedLook {
-    const look = this.newLook();
+  /** A look at the repositories' records, each of its parts handled in order ({@link RoomLooks}). */
+  look(cause: LookCause): PartedLook {
+    const look = this.looks.begin(cause);
     return { next: () => this.inOrder(() => look.next()) };
   }
 
   /** Every call that may go out now, one for each agent's conversation: a whole look at once. */
   due(): Promise<RoomDelivery[]> {
-    return this.inOrder(async () => {
-      const look = this.newLook();
-      const due: RoomDelivery[] = [];
-      for (;;) {
-        const { calls, over } = await look.next();
-        due.push(...calls);
-        if (over !== null) return due;
-      }
-    });
-  }
-
-  private newLook(): RoomLook {
-    const { ports, deliveries, cutOffs, held } = this;
-    return new RoomLook({
-      ports,
-      deliveries,
-      cutOffs,
-      held,
-      judge: (context, id, ended) => this.judge(context, id, ended, "held"),
-    });
+    return this.inOrder(() => this.looks.whole());
   }
 }

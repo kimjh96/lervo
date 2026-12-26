@@ -1,6 +1,7 @@
 import type { DetachedRunRecordUnreadableAttentionItemV1 } from "@lervo/application-contract";
 
-import type { DetachedRunFailure, DetachedRunReading } from "./detached-run-failures.js";
+import type { DetachedRunFailure, DetachedRunReading } from "@lervo/repository-knowledge-runtime";
+import { KNOWLEDGE_RESIDENT_ACTOR } from "./knowledge-resident-actor.js";
 
 type Worker = DetachedRunRecordUnreadableAttentionItemV1["worker"];
 
@@ -10,6 +11,10 @@ const WORKER: Record<Worker, { actor: string; nextRun: string }> = {
   turn_settlement: {
     actor: "turn settlement worker",
     nextRun: "the next prompt, session start, or Stop while a turn waits",
+  },
+  owner_turn_work: {
+    actor: KNOWLEDGE_RESIDENT_ACTOR,
+    nextRun: "the next cycle",
   },
 };
 

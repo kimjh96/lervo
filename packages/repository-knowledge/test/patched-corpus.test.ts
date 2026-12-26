@@ -35,6 +35,7 @@ import * as scanner from "../src/scanner.js";
 import { createDocumentMoveLineage } from "../src/source-lineage.js";
 import * as storeReader from "../src/store-reader.js";
 import type { StoredClaim } from "../src/store-reader.js";
+import { structuralManifestPath } from "../src/structural-projection.js";
 import type { PreparationCacheName } from "../src/types.js";
 
 const run = promisify(execFile);
@@ -342,15 +343,6 @@ describe("patched corpus (ADR-0990)", () => {
         writeFile(resolve(root, runtime), Buffer.from([0x23, 0x00, 0xff, 0xfe, 0x00])),
     },
     {
-      change: "a file that Lervo now generates",
-      apply: (root: string) =>
-        edit(
-          root,
-          "README.md",
-          (text) => `<!-- lervo:generated repository-entrypoint-v1 -->\n${text}`,
-        ),
-    },
-    {
       change: "a lost scan index",
       apply: async (root: string) => {
         await appendFile(resolve(root, runtime), "\nOchrepatch.\n");
@@ -407,6 +399,30 @@ describe("patched corpus (ADR-0990)", () => {
     const { results, scans, expected } = await prepared(root);
     expect(scans).toBe(0);
     expect(results).toEqual(expected);
+  });
+
+  it("scans when an edit makes a recorded entrypoint the repository's, and back (ADR-0975)", async () => {
+    const root = await repository();
+    const recorded = await readFile(resolve(root, "README.md"), "utf8");
+    await edit(root, structuralManifestPath, (text) => {
+      const manifest = JSON.parse(text) as { outputs: { path: string; contentHash: string }[] };
+      const output = { path: "README.md", contentHash: sha256(Buffer.from(recorded)) };
+      return JSON.stringify({ ...manifest, outputs: [...manifest.outputs, output] });
+    });
+    expect((await generatedKnowledgePaths(root)).has("README.md")).toBe(true);
+    pastRacyWindow();
+    await prepared(root);
+    for (const { text, generated } of [
+      { text: `${recorded}\nOchrepatch by hand.\n`, generated: false },
+      { text: recorded, generated: true },
+    ]) {
+      await put(root, "README.md", text);
+      pastRacyWindow();
+      expect((await generatedKnowledgePaths(root)).has("README.md")).toBe(generated);
+      const after = await prepared(root);
+      expect(after.scans).toBe(1);
+      expect(after.results).toEqual(after.expected);
+    }
   });
 
   it("scans once a file that was not text becomes text", async () => {

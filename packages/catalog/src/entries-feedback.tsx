@@ -6,6 +6,7 @@ import {
   Mark,
   StatusDot,
   StatusRing,
+  TextButton,
   Waiting,
   WorkingLine,
 } from "@lervo/ui";
@@ -20,7 +21,17 @@ export const feedbackEntries: readonly Entry[] = [
     purpose: "A row that needs the person, with a text equivalent. It stays still.",
     use: ["A conversation or project waiting for the person; nothing else shows a dot"],
     avoid: ["Work in progress: use Status ring", "Decoration"],
-    variants: [{ name: "Needs you", render: () => <StatusDot label="Needs you" /> }],
+    variants: [
+      { name: "Needs you", render: () => <StatusDot label="Needs you" /> },
+      {
+        name: "Beside words that say it",
+        render: () => (
+          <TextButton tone="quiet" onClick={() => undefined}>
+            <StatusDot label={null} />3 questions · Answer below
+          </TextButton>
+        ),
+      },
+    ],
   },
   {
     module: "StatusRing",

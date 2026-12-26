@@ -1,13 +1,4 @@
-import type { PageFrame, PageScroll, PageWheel } from "../../../ports";
-
-/** The most frames and wheel events one scroll holds; the shell takes no more. */
-const MOST = 2048;
-
-/**
- * How long after the last wheel event a scroll is over, as in the shell's own record of it
- * (`apps/ade/scroll-frames/src/scroll.rs`), so that both hold the same flicks.
- */
-const REST_MS = 400;
+import type { PageFrame, PageScroll, PageWheel, ScrollLimits } from "../../../ports";
 
 type At<T> = Omit<T, "atMs"> & { readonly at: number };
 
@@ -16,12 +7,17 @@ type At<T> = Omit<T, "atMs"> & { readonly at: number };
  * grows meanwhile keeps no scroll open.
  */
 export class PageScrollRun {
+  private readonly limits: ScrollLimits;
   private wheels: PageWheel[] = [];
   private frames: PageFrame[] = [];
   private began: number | null = null;
   private lastWheel = 0;
   private startedAtMs = 0;
   private uncounted = 0;
+
+  constructor(limits: ScrollLimits) {
+    this.limits = limits;
+  }
 
   /** Takes a wheel event; the first begins the scroll. `clockMs` is the time of day at `at`. */
   wheel({ at, ...wheel }: At<PageWheel>, clockMs: number): void {
@@ -45,7 +41,7 @@ export class PageScrollRun {
   frame({ at, ...frame }: At<PageFrame>): PageScroll | null {
     if (this.began === null) return null;
     this.add(this.frames, { atMs: at - this.began, ...frame });
-    return at - this.lastWheel < REST_MS ? null : this.end();
+    return at - this.lastWheel < this.limits.restMs ? null : this.end();
   }
 
   /** Ends the scroll, and returns it when one was under way. */
@@ -60,7 +56,7 @@ export class PageScrollRun {
   }
 
   private add<T>(kept: T[], one: T): void {
-    if (kept.length < MOST) kept.push(one);
+    if (kept.length < this.limits.most) kept.push(one);
     else this.uncounted += 1;
   }
 }

@@ -9,6 +9,7 @@ import {
   defaultRepositoryRegistryPath,
   listRegisteredRepositories,
 } from "@lervo/repository-registry";
+import { KNOWLEDGE_RESIDENT_ACTOR } from "./knowledge-resident-actor.js";
 
 /** The slot as a person reads it: the holder by name, and times as ISO instants. */
 export type KnowledgeCycleSlot =
@@ -25,6 +26,8 @@ export type KnowledgeCycleSlot =
       stepSince: string | null;
       waiting: number;
       waitingSince: string | null;
+      /** ADR-0982: something waits though the holder's cycle has reached its bound. */
+      pastBound: boolean;
     };
 
 const iso = (milliseconds: number) => new Date(milliseconds).toISOString();
@@ -66,6 +69,7 @@ export async function readKnowledgeCycleSlot(
     stepSince: holder.step === null ? null : iso(holder.step.since),
     waiting: reading.waiting,
     waitingSince: reading.waitingSince === null ? null : iso(reading.waitingSince),
+    pastBound: reading.pastBound,
   };
 }
 
@@ -112,6 +116,7 @@ export function knowledgeCycleSlotAttentionItems(
       stepSince: slot.stepSince,
       waiting: slot.waiting,
       waitingSince: slot.waitingSince,
+      pastBound: slot.pastBound,
       instruction:
         "Knowledge upkeep on this host runs for one repository at a time, and others wait for their turn. Nothing is needed; each goes on when the slot is free.",
     },
@@ -127,13 +132,14 @@ export function knowledgeCycleSlotSummary(item: KnowledgeCycleSlotAttentionItemV
     (item.registryUnreadable === null
       ? "a repository this host does not name"
       : `a repository Lervo could not name (${item.registryUnreadable})`);
-  return `${holder} holds it since ${item.heldSince} · ${step} · ${item.waiting} waiting since ${item.waitingSince}`;
+  const bound = item.pastBound ? ", past its bound" : "";
+  return `${holder} holds it since ${item.heldSince}${bound} · ${step} · ${item.waiting} waiting since ${item.waitingSince}`;
 }
 
 /** The slot passes between residents on its own, so nothing waits on a person. */
 export function knowledgeCycleSlotStep(item: SlotItem) {
   return {
-    actor: "knowledge resident",
+    actor: KNOWLEDGE_RESIDENT_ACTOR,
     waitingSince: item.kind === "knowledge_cycle_slot" ? item.waitingSince : null,
     recommendation: "None: the slot passes to the next repository when its holder is done",
     inspectCommand: "lervo knowledge convergence status --json",

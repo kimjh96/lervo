@@ -209,7 +209,7 @@ export async function inspectRetainedCanonicalIntegration(
     integratedWorkspaceIds: attempt.sources.map((item) => item.workspaceId),
     recordedAt: attempt.updatedAt,
   };
-  context.assertSourceCurrent(state);
+  await context.assertSourceCurrent(state);
   return {
     sealedInput,
     plan,

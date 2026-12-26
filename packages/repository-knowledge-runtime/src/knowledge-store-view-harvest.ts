@@ -73,10 +73,10 @@ async function viewBytes(
   return stats.isFile() ? readFile(join(viewRoot, path)) : "unsupported";
 }
 
-/** The bytes each freshness candidate in the view last applied, by document path. */
+/** The bytes each freshness candidate in the view last applied, by document path; one that does not read is kept aside. */
 async function freshnessApplied(viewRoot: string): Promise<Map<string, string>> {
   const applied = new Map<string, string>();
-  for (const candidate of await listFreshnessCandidates(viewRoot).catch(() => []))
+  for (const candidate of await listFreshnessCandidates(viewRoot, "set_aside"))
     if (candidate.appliedHash !== null) applied.set(candidate.documentPath, candidate.appliedHash);
   return applied;
 }

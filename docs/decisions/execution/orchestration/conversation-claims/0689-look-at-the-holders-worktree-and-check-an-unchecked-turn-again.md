@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-30
 Amends: [ADR-0679](../0679-hold-only-uncommitted-changes-and-narrow-the-lease-at-a-turns-end.md) (what an uncommitted change holds, and what its refusal says), [Lervo ADE coordination](../../../../specifications/execution/product-surfaces/ade-coordination.md) ("Conflicts", "The message", "Reconciliation")
+Amended by: [ADR-0981](0981-never-take-a-turn-lervo-could-not-check-as-checked.md) (a failed lookup, a failed settlement, and a late step leave the turn unchecked too)
 Related: [#811](https://github.com/kimjh96/lervo/issues/811), [#819](https://github.com/kimjh96/lervo/issues/819), [ADR-0652](../../providers/hooks/0652-refuse-a-write-lervo-could-not-check.md)
 
 ## Context

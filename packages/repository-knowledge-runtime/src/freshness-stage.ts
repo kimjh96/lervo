@@ -53,6 +53,9 @@ export type DocumentFreshnessCycleResult =
       deferred: string | null;
     };
 
+/** The candidates, for the stage that writes them: one that does not read is moved aside whole. */
+const stageCandidates = (root: string) => listFreshnessCandidates(root, "set_aside");
+
 /**
  * The ADR-0463 freshness stage of the knowledge resident. It runs only when its fence changed or a
  * backoff elapsed, admits findings by priority and budget, generates and verifies candidates
@@ -81,10 +84,10 @@ export async function runDocumentFreshnessCycle(input: {
     return { status: "unavailable" };
   const now = context.now();
   const day = freshnessBudgetDay(now);
-  const state: FreshnessCycleState = await readFreshnessCycleState(root);
+  const state: FreshnessCycleState = await readFreshnessCycleState(root, "set_aside");
   if (state.budget.day !== day) state.budget = { day, tokensUsed: 0, attempts: 0, verified: 0 };
-  const holds = await listFreshnessHolds(root);
-  let candidates = await listFreshnessCandidates(root);
+  const holds = await listFreshnessHolds(root, "set_aside");
+  let candidates = await stageCandidates(root);
   const key = await stageFence(root, { policy, day, holds, candidates });
   // ADR-0580: a pending no-change assessment reopens the stage only when today's budget can pay
   // for its review. Otherwise every cycle would observe again, append the same cycle event, and
@@ -110,7 +113,7 @@ export async function runDocumentFreshnessCycle(input: {
   // ADR-0604: an ended pause was due this once; written now, since some exits below write nothing.
   if (expireUsagePause(state, now)) await writeFreshnessCycleState(root, state);
   await pruneFreshnessState(root, now);
-  candidates = await recoverFreshnessCandidates(context, await listFreshnessCandidates(root));
+  candidates = await recoverFreshnessCandidates(context, await stageCandidates(root));
   candidates = await supersedeMovedCandidates(context, candidates);
   const crossCheckDay = freshnessCrossCheckDay(state.budget, policy, now);
   candidates = await rearmFreshnessCrossChecks(context, candidates, crossCheckDay);
@@ -143,7 +146,7 @@ export async function runDocumentFreshnessCycle(input: {
     state.budget.tokensUsed += review.tokensObserved;
     if (review.candidate.state === "verified") state.budget.verified += 1;
     const cycleId = stableId("kfcy", [pendingAssessment.candidateId, now.toISOString()]);
-    const finalCandidates = await listFreshnessCandidates(root);
+    const finalCandidates = await stageCandidates(root);
     state.summary.awaitingReviewCount = finalCandidates.filter(documentFreshnessHeld).length;
     state.debt = nextFreshnessDebt(state, finalCandidates, now);
     state.summary.debt = freshnessDebtSummary(state.debt);
@@ -194,7 +197,7 @@ export async function runDocumentFreshnessCycle(input: {
       deferred: review.deferred,
     };
   }
-  candidates = await listFreshnessCandidates(root);
+  candidates = await stageCandidates(root);
   const observation = await observeFreshnessUnlessUpgradeWaits(context, root, now);
   if (observation?.status !== "observed") return { status: "unavailable" };
   const ownershipOf = await documentFreshnessOwnershipResolver(root);
@@ -242,7 +245,7 @@ export async function runDocumentFreshnessCycle(input: {
   const appliedCount = findingWork.appliedCount + crossChecks.appliedCount;
   const tokensObserved = findingWork.tokensObserved + crossChecks.tokensObserved;
   const findingsDigest = documentFreshnessFindingsDigest(observation.findings);
-  const finalCandidates = await listFreshnessCandidates(root);
+  const finalCandidates = await stageCandidates(root);
   const zeroSuccessHold = nextFreshnessZeroSuccessHold(state, now);
   const debt = nextFreshnessDebt(state, finalCandidates, now, observation);
   const blocked = zeroSuccessHold !== null;
@@ -316,7 +319,7 @@ export async function runDocumentFreshnessCycle(input: {
       ? await stageFence(root, {
           policy,
           day,
-          holds: await listFreshnessHolds(root),
+          holds: await listFreshnessHolds(root, "set_aside"),
           candidates: finalCandidates,
         })
       : null;

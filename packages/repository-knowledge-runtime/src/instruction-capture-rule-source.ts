@@ -212,7 +212,7 @@ export function ruleSourcesFrom(
 /** What this Mac keeps of who said a rule; null when it keeps nothing. */
 export async function readRuleSource(root: string, ruleId: string): Promise<RuleSource | null> {
   if (!RULE_ID.test(ruleId)) return null;
-  const record = await readPrivate(resolve(root, RULE_SOURCE_ROOT, `${ruleId}.json`));
+  const record = await readPrivate(root, RULE_SOURCE_ROOT, `${ruleId}.json`);
   return valid(record) && record.ruleId === ruleId ? record : null;
 }
 
