@@ -2,6 +2,10 @@ import type { OperatingAttentionItemV1 } from "@lervo/application-contract";
 import { describe, expect, it } from "vitest";
 import { formatOperatingAttention } from "../src/operating-attention-format.js";
 import { attributeOperatingAttention } from "../src/operating-attention-ownership.js";
+import {
+  ownerTurnsUnreadItem,
+  UNREAD_COUNT_UNREADABLE,
+} from "../src/unread-owner-turns-attention.js";
 import { healthNow } from "./repository-health-fixture.js";
 
 const base = {
@@ -837,6 +841,18 @@ describe("attention authority at consequential effects", () => {
     );
     expect(asks({ words: null })).toContain(" · asks: unknown, its words were not kept");
     expect(asks(null)).not.toContain("asks:");
+  });
+
+  it("says how many of the owner's messages went unread, and when that is unknown", () => {
+    const since = "2026-12-03T00:00:00.000Z";
+    const counted = ownerTurnsUnreadItem({ count: 2, since, lastAt: since });
+    expect(counted.instruction).toContain("Lervo did not read 2 of your messages for rules");
+    expect(lineOf(counted)).toContain(` · 2 not read for rules · since ${since}`);
+    const unknown = ownerTurnsUnreadItem(UNREAD_COUNT_UNREADABLE);
+    expect(unknown.instruction).toContain("so the number is unknown");
+    expect(lineOf(unknown)).toContain(
+      " · unknown number not read for rules · unread_owner_turns_unreadable",
+    );
   });
 
   it.each(Object.values(items))("describes a $kind item in the report", (item) => {
