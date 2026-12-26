@@ -1,6 +1,6 @@
 import type { Virtualizer } from "@tanstack/react-virtual";
 
-import { afterFrames, FRAMES_TO_ARRIVE, REST_PX } from "./scroll-thread";
+import { afterFrames, FRAMES_TOLD, REST_PX } from "./scroll-thread";
 
 type ScrollWrite = Virtualizer<HTMLDivElement, Element>["options"]["scrollToFn"];
 
@@ -30,16 +30,19 @@ export interface ReadersScroll {
   /** Notes that a scroll told where the view stands. */
   readonly heard: (element: HTMLElement) => void;
   /**
-   * Notes a wheel. The reader goes up with one that turns up, and back down with one that turns
-   * down, when `scrollsList` says it is the list's. That is asked only of a wheel that tells what
-   * the place does not.
+   * Notes a wheel, or a key that scrolls. The reader goes up with one that turns up, and back down
+   * with one that turns down, when `scrollsList` says it is the list's. That is asked only of one
+   * that tells what the place does not.
    */
-  readonly wheeled: (
+  readonly turns: (
     element: HTMLElement,
-    wheel: Pick<WheelEvent, "deltaX" | "deltaY">,
+    turn: Pick<WheelEvent, "deltaX" | "deltaY">,
     scrollsList: () => boolean,
   ) => void;
-  /** Where the view stands, read past a place told from before the list last moved it. */
+  /**
+   * Where the view stands, read past a place told from before the list last moved it, and past the
+   * end of a list that became shorter than where a reader stood.
+   */
   readonly placeOf: (element: HTMLElement) => number;
   /**
    * Where the view would stand had the list's own corrections not taken it up, which is what tells
@@ -48,17 +51,17 @@ export interface ReadersScroll {
   readonly placeKept: (element: HTMLElement) => number;
   /** Whether the reader has scrolled up since. A list that became shorter took the view up itself. */
   readonly wentUp: (element: HTMLElement) => boolean;
+  /** Notes that the list was laid out, and the `end` its view had to stand at then. */
+  readonly laidOut: (element: HTMLElement, end: number) => void;
+  /**
+   * The end the view last had to stand at: the one last laid out, or a nearer one the list has
+   * written a view at its end to since.
+   */
+  readonly dueEnd: () => number;
 }
 
 /** A scroll rests on whole pixels, so the least a reader scrolls is one. */
 const LEAST_SCROLL_PX = 1;
-
-/**
- * How long a place the list moved the view from can still be told, since the view left it or a
- * scroll last told it: the frames a write takes to arrive, and as many again until the thread's next
- * word. The page reads the old place until that word: four frames in a real window on a busy Mac.
- */
-const FRAMES_TOLD = 2 * FRAMES_TO_ARRIVE;
 
 /**
  * After the list moved the view, the thread that scrolls can tell the place from before once more
@@ -82,8 +85,12 @@ const FRAMES_TOLD = 2 * FRAMES_TO_ARRIVE;
  * A wheel back down takes back one that no scroll has shown. Kept past it, the reader's return to
  * the end still read as a scroll up, and the next row left them behind.
  *
- * Without a wheel they leave the end with their next scroll, or once those
- * frames have passed. Any other scroll up is theirs from its first pixel.
+ * A key that scrolls the list says the same (`turnOfKey`). The browser moves the view by it over
+ * several frames, and each write of the list ends that: Page Up at the end of a list that took an
+ * item every 110 ms moved the view by none on a busy Mac (pli_e3331271).
+ *
+ * Without either they leave the end with their next scroll, or once those frames have passed. Any
+ * other scroll up is theirs from its first pixel.
  *
  * The list also takes the view off the end itself. As rows above are measured, it corrects the
  * scroll by what each became, and the browser cuts off the part of a correction that goes past the
@@ -91,6 +98,21 @@ const FRAMES_TOLD = 2 * FRAMES_TO_ARRIVE;
  * stood 7 px above its end that way and stopped following with nobody scrolling (pli_65fad472). So
  * what corrections took the view up is kept, until the reader scrolls up or the list goes to a
  * place it was asked for.
+ *
+ * A list that becomes shorter takes a reader up to its new end too, and there the place alone says
+ * they stand at the end. A long window lets go of its oldest rows once its reader is back at the
+ * live end, but the virtualizer holds that back while the wheel runs. A reader who had wheeled up
+ * again by then stood past the new end for as long as it took the list to write their place, was
+ * counted as standing there, and was thrown down to it: 4,800 px (pli_a8d06c73). So until a scroll
+ * or a write tells their place in the shorter list, they stand as far above its end as they last
+ * stood above the longer one's. That holds only for a reader who had scrolled up: what corrections
+ * took the view up is no reader's distance, and read as one it ended the following with nobody
+ * scrolling.
+ *
+ * A list can become shorter and longer again before the following is judged. The view then stands
+ * at the shorter list's end, where the list or the browser took it, so that is the end it is judged
+ * against and the place it stood at. Judged against the longer list from before, it read as above
+ * its end, or as scrolled up, with nobody scrolling (pli_dc29302e).
  */
 export function readersScroll(): ReadersScroll {
   /** Where the view stands by the list's own writes. */
@@ -101,6 +123,13 @@ export function readersScroll(): ReadersScroll {
   let turned = false;
   /** Where it stood before, each until no thread can tell it any more. */
   let left: readonly { place: number }[] = [];
+  /**
+   * Where the view stood when a place was last told or written, the list's end then, and whether the
+   * reader had scrolled up to there.
+   */
+  let known = { place: 0, end: 0, up: false };
+  /** The end the view last had to stand at. */
+  let due = 0;
   /** Counts the frames in which `place` can be told from now on. */
   const keep = (place: number) => {
     const each = { place };
@@ -116,11 +145,24 @@ export function readersScroll(): ReadersScroll {
   };
   const leftAt = (told: number) => left.find(({ place }) => Math.abs(told - place) < REST_PX);
   const standing = (element: HTMLElement) => Math.min(put, endOf(element));
-  const placeOf = (element: HTMLElement) => {
+  /** The place told, read past one from before the list last moved the view. */
+  const arrivedAt = (element: HTMLElement) => {
     const told = element.scrollTop;
     return leftAt(told) === undefined ? told : standing(element);
   };
-  const showsUp = (element: HTMLElement) => standing(element) - placeOf(element) >= LEAST_SCROLL_PX;
+  const liesUp = (element: HTMLElement, place: number) =>
+    standing(element) - place >= LEAST_SCROLL_PX;
+  const knows = (element: HTMLElement) => {
+    const place = arrivedAt(element);
+    known = { place, end: endOf(element), up: turned || liesUp(element, place) };
+  };
+  const placeOf = (element: HTMLElement) => {
+    const end = endOf(element);
+    // Only a shorter list's end lies above a place the reader had scrolled up to.
+    const cutOff = known.up && known.place > end && element.scrollTop >= end;
+    return cutOff ? end - (known.end - known.place) : arrivedAt(element);
+  };
+  const showsUp = (element: HTMLElement) => liesUp(element, placeOf(element));
   const wentUp = (element: HTMLElement) => turned || showsUp(element);
   return {
     writes: (write) => (offset, options, list) => {
@@ -136,6 +178,8 @@ export function readersScroll(): ReadersScroll {
       const moved = element.scrollTop - before;
       raised = corrects ? Math.max(0, raised - moved) : 0;
       puts(stood + moved);
+      knows(element);
+      if (!known.up) due = Math.min(due, known.end);
     },
     standsAt: (top) => {
       turned = false;
@@ -144,10 +188,11 @@ export function readersScroll(): ReadersScroll {
     heard: (element) => {
       const late = leftAt(element.scrollTop);
       if (late !== undefined) keep(late.place);
+      knows(element);
       if (wentUp(element)) raised = 0;
       if (showsUp(element)) turned = false;
     },
-    wheeled: (element, { deltaX, deltaY }, scrollsList) => {
+    turns: (element, { deltaX, deltaY }, scrollsList) => {
       if (deltaY > 0 && turned && scrollsList()) turned = false;
       if (deltaY >= 0) return;
       if (element.scrollTop <= 0 || (left.length === 0 && wentUp(element))) return;
@@ -158,5 +203,11 @@ export function readersScroll(): ReadersScroll {
     placeOf,
     placeKept: (element) => placeOf(element) + (wentUp(element) ? 0 : raised),
     wentUp,
+    laidOut: (element, end) => {
+      // No scroll or write tells that the browser held the view at a shorter list's end.
+      if (!wentUp(element)) puts(standing(element));
+      due = end;
+    },
+    dueEnd: () => due,
   };
 }

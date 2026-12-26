@@ -4,18 +4,24 @@
 import assert from "node:assert/strict";
 
 import { FOLLOWED_MS, ROWS } from "./live-end-arrivals.mjs";
+import { MEASURING_LIMIT_MS, settle } from "./page-settle.mjs";
 
 /** A conversation longer than the window keeps (`MAX_WINDOW_ITEMS`), so what is read back fills it. */
 const FULL = 900;
 const PAGES_UP_PX = 600;
 const PAGES_UP = 12;
+/** The least the reader stands above the end before the message is sent, in px. */
+const READS_ABOVE_PX = 3_000;
 
 /**
  * Reads several pages up a full window, then sends a message by `call` of the harness's page.
- * Answers whether it shows above the dock, and how far above the end the view rests.
+ * Answers whether it shows above the dock, and how far above the end the view rests. The window has
+ * every row before the reader wheels: one still waiting to be measured is not in the list yet, and
+ * on a slow runner all the wheels came before it and ended at the list's top, 2,743 px up.
  */
 const sendFromAbove = async (page, theme, call) => {
   await page.evaluate(([items, shown]) => globalThis.__mainArea.show(items, shown), [FULL, theme]);
+  await settle(page, { limit: MEASURING_LIMIT_MS });
   const list = page.locator('[role="log"]');
   const { x, y, width, height } = await list.boundingBox();
   await page.mouse.move(x + width / 2, y + height / 2);
@@ -51,7 +57,7 @@ export const sendChecks = (theme) =>
     `a message sent from several pages up a full window, arriving ${when}, shows at the end, in ${theme}`,
     async (page) => {
       const { read, rest, shows } = await sendFromAbove(page, theme, call);
-      assert.ok(read > 3_000, `${theme}: the reader stood ${read} px above the end`);
+      assert.ok(read > READS_ABOVE_PX, `${theme}: the reader stood ${read} px above the end`);
       assert.ok(shows, `${theme}: the sent message is out of view, ${rest} px above the end`);
       assert.ok(rest < 1, `${theme}: the view rests ${rest} px above the end`);
     },
