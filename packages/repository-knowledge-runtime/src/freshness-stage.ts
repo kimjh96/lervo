@@ -81,10 +81,10 @@ export async function runDocumentFreshnessCycle(input: {
     return { status: "unavailable" };
   const now = context.now();
   const day = freshnessBudgetDay(now);
-  const state: FreshnessCycleState = await readFreshnessCycleState(root);
+  const state: FreshnessCycleState = await readFreshnessCycleState(root, "set_aside");
   if (state.budget.day !== day) state.budget = { day, tokensUsed: 0, attempts: 0, verified: 0 };
-  const holds = await listFreshnessHolds(root);
-  let candidates = await listFreshnessCandidates(root);
+  const holds = await listFreshnessHolds(root, "set_aside");
+  let candidates = await listFreshnessCandidates(root, "set_aside");
   const key = await stageFence(root, { policy, day, holds, candidates });
   // ADR-0580: a pending no-change assessment reopens the stage only when today's budget can pay
   // for its review. Otherwise every cycle would observe again, append the same cycle event, and

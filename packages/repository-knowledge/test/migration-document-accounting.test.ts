@@ -15,6 +15,7 @@ import {
   REPOSITORY_LAYOUT_REVERTS_PATH,
   sha256,
 } from "../src/index.js";
+import { documentRouteStateFiles } from "./document-route-state-files-fixture.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -92,7 +93,7 @@ it("accounts for every candidate once across moved, retained, and deferred outco
     })),
   };
   await recordDocumentRouteClassifications({
-    repositoryRoot: root,
+    files: documentRouteStateFiles(root),
     records: createDocumentRouteClassificationRecords({
       request,
       requestDigest,

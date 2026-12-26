@@ -15,6 +15,7 @@ import {
 import {
   applyCommittedKnowledgeEffect,
   applyKnowledgeStoreMigration,
+  inspectSetAsidePrivateRecords,
   knowledgeEffectPreflight,
   planKnowledgeStoreMigration,
   readKnowledgeContent,
@@ -531,6 +532,24 @@ describe("convergence under store authority", () => {
         }),
       ),
     ).toEqual({ status: "held", reason: "knowledge_writer_upgrade_pending" });
+  });
+
+  it("names private records kept aside in the view, by their absolute paths", async () => {
+    const root = await moved();
+    const { viewRoot } = await sync(root);
+    const at = Date.now() - 1_000;
+    const file = `freshness-cycle.json.json.${at}`;
+    await write(viewRoot, `.lervo/state/knowledge/set-aside/${file}`, "{broken");
+    await write(root, `.lervo/state/knowledge/set-aside/growth.json.size.${at - 1}`, "x");
+    expect(await inspectSetAsidePrivateRecords(root, new Date())).toEqual([
+      expect.objectContaining({ path: ".lervo/state/knowledge/growth.json", reason: "size" }),
+      {
+        path: join(viewRoot, ".lervo/state/knowledge/freshness-cycle.json"),
+        keptAt: join(viewRoot, ".lervo/state/knowledge/set-aside", file),
+        reason: "json",
+        at: new Date(at).toISOString(),
+      },
+    ]);
   });
 
   it("keeps freshness and convergence changes to one document, in either order", async () => {

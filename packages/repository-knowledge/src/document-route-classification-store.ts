@@ -1,6 +1,5 @@
-import { randomUUID } from "node:crypto";
-import { lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { lstat, readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 
 import {
   DOCUMENT_ROUTE_CLASSIFICATION_CONTRACT,
@@ -10,17 +9,19 @@ import {
   type DocumentRouteSubject,
   type DocumentRouteVerdict,
 } from "./document-route-classification-contract.js";
+import type { DocumentRouteStateFiles } from "./document-route-state-files.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 
 /**
  * Host-private semantic classification evidence (ADR-0476). It is never canonical: the reviewed
- * move it enables is recorded in source lineage and the materialization event, and a lost record
- * only returns its document to the deferred state.
+ * move it enables is recorded in source lineage and the materialization event. A lost record
+ * returns its document to the deferred state, and the verdict is paid for again.
  */
 export const documentRouteClassificationStatePath =
   ".lervo/state/knowledge/document-route-classifications.json";
 const MAXIMUM_RECORDS = 4096;
-const MAXIMUM_STATE_BYTES = 16 * 1024 * 1024;
+/** Reader and writer alike: 4,096 records of about 1 KiB and a rationale of 1,024 characters. */
+const MAXIMUM_STATE_BYTES = 32 * 1024 * 1024;
 
 export interface DocumentRouteClassificationRecord {
   schemaVersion: 1;
@@ -95,7 +96,20 @@ function validRecord(value: unknown): value is DocumentRouteClassificationRecord
   );
 }
 
-/** Unreadable or malformed evidence yields no record, so a document defers instead of routing. */
+function knownState(value: unknown): value is { records: unknown[] } {
+  const state = value as { schemaVersion?: unknown; records?: unknown } | null;
+  return state?.schemaVersion === 1 && Array.isArray(state.records);
+}
+
+function recordsOf(state: { records: unknown[] }) {
+  // An entry of another contract is no evidence under this one, so leaving it out loses nothing.
+  return new Map(state.records.filter(validRecord).map((item) => [item.classificationId, item]));
+}
+
+/**
+ * For planning, which writes nothing: unreadable evidence yields no record, so a document defers
+ * instead of routing. The classifier's next batch keeps such a file aside and names it.
+ */
 export async function loadDocumentRouteClassifications(
   repositoryRoot: string,
 ): Promise<Map<string, DocumentRouteClassificationRecord>> {
@@ -103,9 +117,8 @@ export async function loadDocumentRouteClassifications(
   try {
     const stats = await lstat(path);
     if (!stats.isFile() || stats.size > MAXIMUM_STATE_BYTES) return new Map();
-    const value = JSON.parse(await readFile(path, "utf8")) as { records?: unknown };
-    const records = Array.isArray(value.records) ? value.records.filter(validRecord) : [];
-    return new Map(records.map((record) => [record.classificationId, record]));
+    const value = JSON.parse(await readFile(path, "utf8")) as unknown;
+    return knownState(value) ? recordsOf(value) : new Map();
   } catch {
     return new Map();
   }
@@ -155,15 +168,30 @@ export function createDocumentRouteClassificationRecords(input: {
 }
 
 /**
+ * The verdicts a batch will be added to. The classifier reads them before it pays for a batch, so
+ * a file that cannot be read or kept stops the batch while it is still free.
+ */
+export async function readDocumentRouteClassificationsToKeep(
+  files: DocumentRouteStateFiles,
+): Promise<Map<string, DocumentRouteClassificationRecord>> {
+  const state = await files.read(
+    documentRouteClassificationStatePath,
+    MAXIMUM_STATE_BYTES,
+    knownState,
+  );
+  return state === null ? new Map() : recordsOf(state as { records: unknown[] });
+}
+
+/**
  * Adds new records and keeps only those still bound to a live document, so the state stays
  * bounded by the repository's current deferred documents rather than by classification history.
  */
 export async function recordDocumentRouteClassifications(input: {
-  repositoryRoot: string;
+  files: DocumentRouteStateFiles;
   records: readonly DocumentRouteClassificationRecord[];
   liveClassificationIds: ReadonlySet<string>;
 }): Promise<void> {
-  const current = await loadDocumentRouteClassifications(input.repositoryRoot);
+  const current = await readDocumentRouteClassificationsToKeep(input.files);
   for (const record of input.records) current.set(record.classificationId, record);
   const kept = [...current.values()]
     .filter(
@@ -174,15 +202,8 @@ export async function recordDocumentRouteClassifications(input: {
     .sort((left, right) => right.classifiedAt.localeCompare(left.classifiedAt))
     .slice(0, MAXIMUM_RECORDS)
     .sort((left, right) => left.classificationId.localeCompare(right.classificationId));
-  const path = resolve(input.repositoryRoot, documentRouteClassificationStatePath);
-  const temporary = `${path}.${randomUUID()}.tmp`;
-  await mkdir(dirname(path), { recursive: true });
-  try {
-    await writeFile(temporary, `${JSON.stringify({ schemaVersion: 1, records: kept })}\n`, {
-      flag: "wx",
-    });
-    await rename(temporary, path);
-  } finally {
-    await rm(temporary, { force: true });
-  }
+  await input.files.replace(documentRouteClassificationStatePath, MAXIMUM_STATE_BYTES, {
+    schemaVersion: 1,
+    records: kept,
+  });
 }

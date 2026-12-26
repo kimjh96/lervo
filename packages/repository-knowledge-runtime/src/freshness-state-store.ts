@@ -1,6 +1,5 @@
-import { randomUUID } from "node:crypto";
-import { chmod, lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { readdir, rm } from "node:fs/promises";
+import { posix, resolve } from "node:path";
 
 import {
   documentFreshnessCandidateIdPattern,
@@ -12,17 +11,25 @@ import {
 } from "@lervo/repository-knowledge";
 
 import type { FreshnessPageAnswers } from "./freshness-candidate-request.js";
+import {
+  inspectPrivate,
+  MAXIMUM_PER_ITEM_RECORD_BYTES,
+  readPrivateGoingOn,
+  writePrivate,
+} from "./instruction-capture-private-file.js";
+import type { SetAsideReason } from "./private-record-set-aside.js";
 
 /**
  * Rebuildable freshness state under `.lervo/state/knowledge/` (ADR-0463): candidates sharded by
  * identifier, holds by finding, and one cycle file. Events plus the repository can rebuild every
- * record; nothing here is canonical and nothing is tracked.
+ * record; nothing here is canonical and nothing is tracked. Rebuilding costs provider calls, and
+ * the day's budget and the backoffs are told by these records alone, so one that does not read is
+ * kept aside instead of being replaced (pli_da04f0ef).
  */
 export const FRESHNESS_CANDIDATE_ROOT = ".lervo/state/knowledge/freshness-candidates";
 export const FRESHNESS_HOLD_ROOT = ".lervo/state/knowledge/freshness-holds";
 export const FRESHNESS_CYCLE_PATH = ".lervo/state/knowledge/freshness-cycle.json";
 
-const MAXIMUM_RECORD_BYTES = 512 * 1024;
 const MAXIMUM_CANDIDATES = 512;
 const MAXIMUM_HOLDS = 512;
 const TERMINAL_RETENTION_MILLISECONDS = 30 * 86_400_000;
@@ -101,42 +108,61 @@ export function emptyFreshnessCycleState(): FreshnessCycleState {
   };
 }
 
-async function ensureDirectory(root: string, relative: string): Promise<string> {
-  let directory = resolve(root);
-  for (const part of relative.split("/")) {
-    directory = resolve(directory, part);
-    await mkdir(directory, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== "EEXIST") throw error;
-    });
-    const stat = await lstat(directory);
-    if (!stat.isDirectory() || stat.isSymbolicLink())
-      throw new Error("Document freshness state directory is invalid.");
+/** A record a reader that only shows it could not read; the next cycle moves it aside whole. */
+class FreshnessStateUnreadableError extends Error {
+  readonly code = "freshness_state_unreadable";
+  constructor(path: string, reason: SetAsideReason) {
+    super(
+      `freshness_state_unreadable: ${path} is there and did not read (${reason}). The next freshness cycle keeps it aside whole and starts again without it; lervo application attention then names it.`,
+    );
+    this.name = "FreshnessStateUnreadableError";
   }
-  return directory;
 }
 
-async function writeAtomically(root: string, relative: string, value: unknown): Promise<void> {
-  const parts = relative.split("/");
-  const directory = await ensureDirectory(root, parts.slice(0, -1).join("/"));
-  const temporary = resolve(directory, `.freshness-${randomUUID()}.tmp`);
-  try {
-    await writeFile(temporary, `${JSON.stringify(value)}\n`, { mode: 0o600, flag: "wx" });
-    await chmod(temporary, 0o600);
-    await rename(temporary, resolve(root, relative));
-  } catch (error) {
-    await rm(temporary, { force: true });
+/**
+ * What reading does with a record that is there and does not read. The stage, which writes the
+ * state, moves it aside before anything can replace it; every other reader moves nothing.
+ */
+type FreshnessReading = "set_aside" | "inspect";
+
+function place(path: string): { directory: string; name: string } {
+  return { directory: posix.dirname(path), name: posix.basename(path) };
+}
+
+async function readRecord(
+  root: string,
+  path: string,
+  knows: (value: unknown) => boolean,
+  reading: FreshnessReading,
+): Promise<unknown> {
+  const { directory, name } = place(path);
+  if (reading === "set_aside")
+    return readPrivateGoingOn(root, directory, name, MAXIMUM_PER_ITEM_RECORD_BYTES, knows);
+  const seen = await inspectPrivate(root, directory, name, MAXIMUM_PER_ITEM_RECORD_BYTES, knows);
+  if (seen.state === "unreadable") throw new FreshnessStateUnreadableError(path, seen.reason);
+  return seen.state === "absent" ? null : seen.value;
+}
+
+/** One of many records: `inspect` leaves out one that does not read, which the stage then names. */
+async function readListed(...record: Parameters<typeof readRecord>): Promise<unknown> {
+  return readRecord(...record).catch((error: unknown) => {
+    if (error instanceof FreshnessStateUnreadableError) return null;
     throw error;
-  }
+  });
 }
 
-async function readRecord<T>(path: string): Promise<T | null> {
-  try {
-    const stat = await lstat(path);
-    if (!stat.isFile() || stat.size > MAXIMUM_RECORD_BYTES) return null;
-    return JSON.parse(await readFile(path, "utf8")) as T;
-  } catch {
-    return null;
-  }
+async function writeRecord(root: string, path: string, value: unknown): Promise<void> {
+  const { directory, name } = place(path);
+  await writePrivate(root, directory, name, value, MAXIMUM_PER_ITEM_RECORD_BYTES);
+}
+
+/** The names in one state directory; none when it is absent. */
+async function namesIn(root: string, directory: string, named: RegExp): Promise<string[]> {
+  const names = await readdir(resolve(root, directory)).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  });
+  return names.filter((name) => named.test(name)).sort();
 }
 
 function candidatePath(candidateId: string): string {
@@ -158,44 +184,51 @@ function validCandidate(value: unknown): value is DocumentFreshnessCandidateV1 {
   );
 }
 
+const isCandidate = (candidateId: string) => (value: unknown) =>
+  validCandidate(value) && value.candidateId === candidateId;
+
+/** One candidate for a reader that shows it; null when absent, and it throws when unreadable. */
 export async function readFreshnessCandidate(
   root: string,
   candidateId: string,
 ): Promise<DocumentFreshnessCandidateV1 | null> {
   if (!documentFreshnessCandidateIdPattern.test(candidateId)) return null;
-  const value = await readRecord<unknown>(resolve(root, candidatePath(candidateId)));
-  return validCandidate(value) && value.candidateId === candidateId ? value : null;
+  return (await readRecord(
+    root,
+    candidatePath(candidateId),
+    isCandidate(candidateId),
+    "inspect",
+  )) as DocumentFreshnessCandidateV1 | null;
 }
 
 export async function writeFreshnessCandidate(
   root: string,
   candidate: DocumentFreshnessCandidateV1,
 ): Promise<void> {
-  await writeAtomically(root, candidatePath(candidate.candidateId), candidate);
+  const path = candidatePath(candidate.candidateId);
+  // One that does not read is kept aside first, never written over.
+  await readRecord(root, path, isCandidate(candidate.candidateId), "set_aside");
+  await writeRecord(root, path, candidate);
 }
 
-/** Every readable candidate, newest update first; unreadable records are skipped, not repaired. */
+/** Every readable candidate, newest update first. */
 export async function listFreshnessCandidates(
   root: string,
+  reading: FreshnessReading = "inspect",
 ): Promise<DocumentFreshnessCandidateV1[]> {
-  const base = resolve(root, FRESHNESS_CANDIDATE_ROOT);
-  let shards: string[];
-  try {
-    shards = (await readdir(base)).filter((name) => /^[a-f0-9]{2}$/u.test(name)).sort();
-  } catch {
-    return [];
-  }
   const candidates: DocumentFreshnessCandidateV1[] = [];
-  for (const shard of shards) {
-    let names: string[];
-    try {
-      names = (await readdir(resolve(base, shard))).filter((name) => name.endsWith(".json")).sort();
-    } catch {
-      continue;
-    }
-    for (const name of names) {
-      const value = await readRecord<unknown>(resolve(base, shard, name));
-      if (validCandidate(value) && `${value.candidateId}.json` === name) candidates.push(value);
+  for (const shard of await namesIn(root, FRESHNESS_CANDIDATE_ROOT, /^[a-f0-9]{2}$/u)) {
+    const directory = `${FRESHNESS_CANDIDATE_ROOT}/${shard}`;
+    for (const name of await namesIn(root, directory, /\.json$/u)) {
+      const candidateId = name.slice(0, -".json".length);
+      if (!documentFreshnessCandidateIdPattern.test(candidateId)) continue;
+      const value = await readListed(
+        root,
+        `${directory}/${name}`,
+        isCandidate(candidateId),
+        reading,
+      );
+      if (value !== null) candidates.push(value as DocumentFreshnessCandidateV1);
     }
   }
   return candidates.sort((left, right) =>
@@ -209,41 +242,58 @@ function holdPath(findingDigest: string): string {
   return `${FRESHNESS_HOLD_ROOT}/${findingDigest.slice("sha256:".length, "sha256:".length + 32)}.json`;
 }
 
+function validHold(value: unknown): value is DocumentFreshnessHold {
+  const hold = value as Partial<DocumentFreshnessHold> | null;
+  return (
+    hold?.schemaVersion === 1 &&
+    typeof hold.findingDigest === "string" &&
+    typeof hold.documentPath === "string" &&
+    typeof hold.until === "string" &&
+    Number.isFinite(Date.parse(hold.until))
+  );
+}
+
 export async function writeFreshnessHold(root: string, hold: DocumentFreshnessHold): Promise<void> {
-  await writeAtomically(root, holdPath(hold.findingDigest), hold);
+  const path = holdPath(hold.findingDigest);
+  // One that does not read is kept aside first, never written over.
+  await readRecord(root, path, validHold, "set_aside");
+  await writeRecord(root, path, hold);
 }
 
 export async function removeFreshnessHold(root: string, findingDigest: string): Promise<void> {
   await rm(resolve(root, holdPath(findingDigest)), { force: true });
 }
 
-export async function listFreshnessHolds(root: string): Promise<DocumentFreshnessHold[]> {
-  const base = resolve(root, FRESHNESS_HOLD_ROOT);
-  let names: string[];
-  try {
-    names = (await readdir(base)).filter((name) => /^[a-f0-9]{32}\.json$/u.test(name)).sort();
-  } catch {
-    return [];
-  }
+export async function listFreshnessHolds(
+  root: string,
+  reading: FreshnessReading = "inspect",
+): Promise<DocumentFreshnessHold[]> {
   const holds: DocumentFreshnessHold[] = [];
-  for (const name of names) {
-    const value = await readRecord<DocumentFreshnessHold>(resolve(base, name));
-    if (
-      value?.schemaVersion === 1 &&
-      typeof value.findingDigest === "string" &&
-      typeof value.documentPath === "string" &&
-      Number.isFinite(Date.parse(value.until))
-    )
-      holds.push(value);
+  for (const name of await namesIn(root, FRESHNESS_HOLD_ROOT, /^[a-f0-9]{32}\.json$/u)) {
+    const value = await readListed(root, `${FRESHNESS_HOLD_ROOT}/${name}`, validHold, reading);
+    if (value !== null) holds.push(value as DocumentFreshnessHold);
   }
   return holds;
 }
 
-export async function readFreshnessCycleState(root: string): Promise<FreshnessCycleState> {
-  const value = await readRecord<Partial<FreshnessCycleState>>(resolve(root, FRESHNESS_CYCLE_PATH));
+function validCycleState(value: unknown): value is Partial<FreshnessCycleState> {
+  const state = value as Partial<FreshnessCycleState> | null;
+  return state?.schemaVersion === 1 && typeof state.budget === "object" && state.budget !== null;
+}
+
+/** The cycle's state; the empty one when there is none, or once one that did not read is aside. */
+export async function readFreshnessCycleState(
+  root: string,
+  reading: FreshnessReading = "inspect",
+): Promise<FreshnessCycleState> {
+  const value = (await readRecord(
+    root,
+    FRESHNESS_CYCLE_PATH,
+    validCycleState,
+    reading,
+  )) as Partial<FreshnessCycleState> | null;
   const empty = emptyFreshnessCycleState();
-  if (value?.schemaVersion !== 1 || typeof value.budget !== "object" || value.budget === null)
-    return empty;
+  if (value === null) return empty;
   return {
     ...empty,
     ...value,
@@ -256,7 +306,7 @@ export async function writeFreshnessCycleState(
   root: string,
   state: FreshnessCycleState,
 ): Promise<void> {
-  await writeAtomically(root, FRESHNESS_CYCLE_PATH, state);
+  await writeRecord(root, FRESHNESS_CYCLE_PATH, state);
 }
 
 /**
@@ -280,9 +330,4 @@ export async function pruneFreshnessState(root: string, now: Date): Promise<void
   for (const [index, hold] of holds.entries())
     if (Date.parse(hold.until) <= now.getTime() || index >= MAXIMUM_HOLDS)
       await rm(resolve(root, holdPath(hold.findingDigest)), { force: true });
-}
-
-/** The fence input ADR-0461 adds: the last recorded findings digest, or null. */
-export async function readFreshnessFindingsDigest(root: string): Promise<string | null> {
-  return (await readFreshnessCycleState(root)).findingsDigest;
 }

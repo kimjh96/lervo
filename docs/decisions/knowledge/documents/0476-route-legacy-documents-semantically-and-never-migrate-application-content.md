@@ -65,7 +65,7 @@ CLI 0.20.0 and earlier require `titleTerms` and reject rewritten layouts. Every 
 
 A plan is a pure function of scanned bytes, the layout, and recorded classifications. Each semantic move records `classificationId`, `recordDigest`, the provider, `requestDigest`, `responseDigest`, and the observation artifact hash. The materialization receipt records each destination digest with its basis and record digest. Records bind exact bytes and the route-set digest; edited content or changed routes return a document to `pending`.
 
-Records live in host-private `.lervo/state/knowledge/document-route-classifications.json`, bounded to 4,096 records and pruned to those a current plan relies on or awaits. They are evidence, not canonical state. Each host's resident may classify; enabled moves are published like other lifecycle changes. With Hub coordination, the single convergence owner from [ADR-0466](../../coordination/sync/0466-coordinate-cross-host-knowledge-convergence-with-a-hub-owner-lease.md) still applies, so Mac and WSL behave the same way.
+Records live in host-private `.lervo/state/knowledge/document-route-classifications.json`, bounded to 4,096 records and pruned to those a current plan relies on or awaits. They are evidence, not canonical state. A file that does not read is kept aside whole before the next batch is paid for, never replaced as if it were empty. Each host's resident may classify; enabled moves are published like other lifecycle changes. With Hub coordination, the single convergence owner from [ADR-0466](../../coordination/sync/0466-coordinate-cross-host-knowledge-convergence-with-a-hub-owner-lease.md) still applies, so Mac and WSL behave the same way.
 
 ## Failure and privacy
 
