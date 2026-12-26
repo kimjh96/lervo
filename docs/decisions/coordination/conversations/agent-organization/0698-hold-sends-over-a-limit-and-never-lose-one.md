@@ -1,13 +1,13 @@
 # ADR-0698: Hold sends over a limit, and never lose one
 
-Status: `proposed`
+Status: `superseded` by [ADR-0700](../../work-records/0700-call-agents-only-when-work-changes.md) (work between conversations is a record, so no send is limited)
 Decision date: 2026-12-02
 Amends: [ADR-0657](0657-let-an-agent-hand-work-to-a-teammates-own-conversation.md) (the hourly limit and the pending send), [ADR-0670](0670-let-a-lead-send-work-between-its-own-conversations.md) (the loop limit)
 Follows: ADR-0697 in pull request 943 (hold, never drop), which is not in `main` yet. This change does not depend on it.
 
 ## Context
 
-`lervo workspace send` gives work to another conversation. On 2026-12-02 its loop limit refused work that the main conversation sent to its sub-conversations. The limit counts three sends in a row, in any direction. So three sends from a parent to its children count as a loop, even when no child has sent anything back.
+`lervo workspace send` gives work to another conversation. On 2026-12-02 its loop limit refused work that the main conversation sent to its sub-conversations. The limit counts three sends in a row, in any direction, so three sends from a parent to its children count as a loop even when no child has sent anything back.
 
 A send can be lost or stopped in these ways today:
 
@@ -34,9 +34,14 @@ A send can be lost or stopped in these ways today:
 
 - A new directory, `room-sends/`, replaces `room-sends.json`. Each message has its own file with its text and what is needed to deliver it. `index.json` holds only metadata.
 - The message file is written before the index. After a send is received, the index entry is removed before the file.
-- A crash can leave a message file without an index entry. When the core starts, it adds such a message to the index as queued, so the sender who saw the command fail may see it arrive. A crash can also leave a file of a message that was received; the index keeps the last 1,024 received IDs, so that file is removed.
-- A file is set aside only when its content is wrong. When a read fails, as with a permission or a busy disk, nothing changes and Lervo tries again; a command that meets it fails, so its sender knows. An index with wrong content is renamed and kept, attention shows it, and a new one is built from the message files. A message file with wrong content is kept under another name, attention shows it, and the others go on. If the index cannot be renamed, nothing is overwritten and the command fails with `conversation_sends_unreadable`.
-- Nothing is merged into a count, and nothing is deleted for its age. One sender keeps at most 256 messages or 64 MiB, and the host 1,024 messages or 256 MiB, measured as bytes on disk. Past that a sender has run away, and the command fails with `conversation_send_not_stored`, so the sender knows at once and no one else is stopped. Attention shows the store from half of either bound.
+- A crash can leave a message file without an index entry. When the core starts, it adds such a message to the index as queued, so the sender who saw the command fail may see it arrive.
+- A crash can also leave a file of a message that was received. The index keeps the last 1,024 received IDs, so that file is removed.
+- A file is set aside only when its content is wrong:
+  - When a read fails, as with a permission or a busy disk, nothing changes and Lervo tries again. A command that meets it fails, so its sender knows.
+  - An index with wrong content is renamed and kept, attention shows it, and a new one is built from the message files. If the index cannot be renamed, nothing is overwritten and the command fails with `conversation_sends_unreadable`.
+  - A message file with wrong content is kept under another name, attention shows it, and the others go on.
+- Nothing is merged into a count, and nothing is deleted for its age.
+- One sender keeps at most 256 messages or 64 MiB, and the host 1,024 messages or 256 MiB, measured as bytes on disk. Past that a sender has run away, and the command fails with `conversation_send_not_stored`, so the sender knows at once and no one else is stopped. Attention shows the store from half of either bound.
 
 ### Keep until the provider has it
 
@@ -73,14 +78,21 @@ A send can be lost or stopped in these ways today:
 
 - The text is written to `.lervo/state/room-sends/<sendId>.md` in the recipient's worktree. The delivery names that path, relative to the worktree, and tells the agent to read it before it acts.
 - Before each offer, the core looks in the worktree of the recipient it has now. It writes the file again when it is missing or differs. When that check fails, as when Git takes over 5 seconds, that message is not offered, and other senders' messages go.
-- The text is split when a file can never stand there: Git says that it does not ignore the path, or a directory on the way is a link. A message that no answer carried is also split when its recipient has no worktree, or when the check has failed for an hour; nothing can arrive twice then. A message that was carried as a file waits for a check that fails, and for a missing worktree. It is split once the worktree has been missing for an hour, counted from when it went missing, and can then arrive twice. Each part is its own delivery, in order, marked "Part 2 of 5. Wait for the last part before you act." A split send is removed only after its last part was received.
+- The text is split when a file can never stand there: Git says that it does not ignore the path, or a directory on the way is a link.
+- A message that no answer carried is also split when its recipient has no worktree, or when the check has failed for an hour. Nothing can arrive twice then.
+- A message that was carried as a file waits for a check that fails, and for a missing worktree. It is split once the worktree has been missing for an hour, counted from when it went missing, and can then arrive twice.
+- Each part of a split is its own delivery, in order, marked "Part 2 of 5. Wait for the last part before you act." A split send is removed only after its last part was received.
 - The file stays for 7 days after the message was received. It is also removed with the worktree.
 - Every delivery is measured whole, with Lervo's own lines, before it is offered.
 
 ### When a send goes out
 
 - **Not held:** when the sender's turn ends. When that end was not seen, an hour after it was recorded, but never while the sender's turn runs.
-- **`hour`:** at most 24 turns of work go out for one sender in an hour. A place is taken when a delivery is saved, one for each sender in it, and each part of a split message takes one. A delivery that no answer carried gives its places back. With too few places free, the sender's work waits, also work that a loop's end lets go, and no other sender's does. A send is held when the sender's free places are all spoken for by work that has no delivery yet. A sender's new send never goes ahead of its own older `hour` sends.
+- **`hour`:** at most 24 turns of work go out for one sender in an hour.
+  - A place is taken when a delivery is saved, one for each sender in it, and each part of a split message takes one. A delivery that no answer carried gives its places back.
+  - With too few places free, the sender's work waits, also work that a loop's end lets go, and no other sender's does.
+  - A send is held when the sender's free places are all spoken for by work that has no delivery yet.
+  - A sender's new send never goes ahead of its own older `hour` sends.
 - **`loop`:** when the owner speaks in, or another agent sends into, one of the two conversations, or after one hour. A newer send of the same sender to the same recipient joins the hold. Its sends to other conversations are not affected.
 
 ### What counts as a loop

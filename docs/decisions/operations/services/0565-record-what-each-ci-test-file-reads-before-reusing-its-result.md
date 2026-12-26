@@ -1,6 +1,6 @@
 # ADR-0565: Record what each CI test file reads before reusing its result
 
-Status: `proposed` (Stages 1 and 2, observation and shadow comparison, are accepted; reuse is not enabled)
+Status: `proposed` (Stages 1 and 2 are in place and reuse is not enabled; the 14-day shadow comparison with zero false reuses is not finished)
 Decision date: 2026-11-14
 Amended by: [ADR-0691](../../execution/verification/0691-salvage-partial-test-ledgers-from-cancelled-shards.md) (partial ledgers, main trust), [ADR-0774](continuous-integration/0774-run-the-code-quality-tests-in-six-shards.md) (a trusted run passed every shard of its own matrix)
 Amended by: [ADR-0779](continuous-integration/0779-place-test-shards-by-the-times-recent-main-runs-measured.md)
