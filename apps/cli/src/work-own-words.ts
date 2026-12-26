@@ -24,9 +24,16 @@ interface OwnWordsGiven {
 
 type Move = Parameters<BeforeMove>[0];
 
-/** The same work assigned again is the record already open, so no call goes out for it. */
-const MESSAGE_UNSENT =
-  "This work was already open as it is, so nothing changed and --message was not sent.";
+/** What a command says about its own words; each text is defined here once. */
+const OWN_WORDS_TEXT = {
+  /** The same work assigned again is the record already open, so no call goes out for it. */
+  unsent: "This work was already open as it is, so nothing changed and --message was not sent.",
+  reachedNobody: "This change called no other agent, so --message reached nobody.",
+  notKept: (missed: string) =>
+    `The work changed, but your message was not kept (${missed}). The called agent waits for your turn's last message instead: say it there.`,
+  wordless: (agentId: string | null, itemId: string, orReason: boolean) =>
+    `This calls ${agentId} on ${itemId}, so say what they need to know with --message <text>${orReason ? ", or why it goes back with --reason <text>" : ""}: they may start with it before your turn ends. Nothing was changed.`,
+};
 
 const changedRecords = (move: Move): WorkRecord[] =>
   move.events.flatMap((event) =>
@@ -52,7 +59,7 @@ function refuseWordless(action: string, input: MoveWordsInput): void {
   const [record] = callingRecords(input);
   if (record === undefined) return;
   throw new WorkUsageError(
-    `This calls ${calledAgent(record, input.by)} on ${record.itemId}, so say what they need to know with --message <text>${action === "return" ? ", or why it goes back with --reason <text>" : ""}: they may start with it before your turn ends. Nothing was changed.`,
+    OWN_WORDS_TEXT.wordless(calledAgent(record, input.by), record.itemId, action === "return"),
   );
 }
 
@@ -64,12 +71,9 @@ async function keepMessage(
 ): Promise<string> {
   const text = messageTextOf(message);
   const itemIds = callingRecords(input).map(({ itemId }) => itemId);
-  if (itemIds.length === 0)
-    return "This change called no other agent, so --message reached nobody.";
+  if (itemIds.length === 0) return OWN_WORDS_TEXT.reachedNobody;
   const missed = await keepMoveWords(itemIds, input, { kind: "message", text }, environment);
-  return missed === null
-    ? ""
-    : `The work changed, but your message was not kept (${missed}). The called agent waits for your turn's last message instead: say it there.`;
+  return missed === null ? "" : OWN_WORDS_TEXT.notKept(missed);
 }
 
 /** Keeps a command's own words with the move it plans, and takes them back when none is written. */
@@ -88,7 +92,7 @@ export class OwnWords {
 
   /** The line that says which words reached nobody or were not kept; empty when all were. */
   note(move: Move): string {
-    if (move.events.length === 0 && this.given.message !== undefined) return MESSAGE_UNSENT;
+    if (move.events.length === 0 && this.given.message !== undefined) return OWN_WORDS_TEXT.unsent;
     return this.missed;
   }
 
