@@ -1,4 +1,5 @@
-import { state, retryConcurrent, acquireLock } from "./workforce-state-io.js";
+import { acquireLock } from "./workforce-lock.js";
+import { state, retryConcurrent } from "./workforce-state-io.js";
 import { resolve } from "node:path";
 
 export function withAssignmentRoutineLock<T>(input: {

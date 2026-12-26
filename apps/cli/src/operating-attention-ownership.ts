@@ -15,18 +15,13 @@ import { heldEffectStep } from "./held-effect-attention-step.js";
 import { hookStep } from "./hook-attention-step.js";
 import { instructionCaptureStep } from "./instruction-capture-attention.js";
 import { ownerStep } from "./operating-attention-owner-step.js";
-import { agentMemoryStepStep } from "./agent-memory-step-attention.js";
 import { knowledgeCycleSlotStep } from "./knowledge-cycle-slot.js";
-import { knowledgeObserverStep } from "./knowledge-observer-attention.js";
 import {
   isKnowledgeStoreMoveItem,
   knowledgeStoreMoveStep,
 } from "./knowledge-store-move-attention.js";
 import { knowledgeStopUnshownStep } from "./knowledge-stop-unshown-attention.js";
-import { turnSettlementStep } from "./turn-settlement-attention.js";
-import { ownerTurnStepStep } from "./owner-turn-step-attention.js";
-import { detachedRunRecordStep } from "./detached-run-attention.js";
-import { privateRecordStep } from "./private-record-attention.js";
+import { failedStep } from "./failed-step-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
 import { launchRecordsStep } from "./launch-records-attention.js";
 import { workStep } from "./work-attention-items.js";
@@ -80,7 +75,9 @@ export function attributeOperatingAttention(
     case "owner_turn_step_failed":
     case "detached_run_record_unreadable":
     case "private_records_set_aside":
-      ({ actor, waitingSince, recommendation } = failedBackgroundStep(item));
+    case "turn_left_unchecked":
+    case "unchecked_turns_unreadable":
+      ({ actor, waitingSince, recommendation } = failedStep(item));
       break;
     case "held_effect":
       ({ actor, waitingSince, recommendation, inspectCommand } = heldEffectStep(item));
@@ -169,6 +166,7 @@ export function attributeOperatingAttention(
     case "work_for_owner":
     case "work_records_unavailable":
     case "work_records_unmoved":
+    case "turns_wait_for_memory":
     case "work_ledger_fold_unkept":
       ({ actor, consequence, waitingSince, recommendation, inspectCommand } = workStep(item));
       break;
@@ -184,40 +182,6 @@ export function attributeOperatingAttention(
     { actor, consequence, recommendation, inspectCommand, waitingSince },
     now,
   );
-}
-
-/**
- * A background step that failed, or whose failure record does not read, runs again on its own next
- * run; nothing waits on anyone.
- */
-function failedBackgroundStep(
-  item: Extract<
-    OperatingAttentionItemV1,
-    {
-      kind:
-        | "agent_memory_step_failed"
-        | "knowledge_observer_failed"
-        | "turn_settlement_failed"
-        | "owner_turn_step_failed"
-        | "detached_run_record_unreadable"
-        | "private_records_set_aside";
-    }
-  >,
-) {
-  switch (item.kind) {
-    case "agent_memory_step_failed":
-      return agentMemoryStepStep(item);
-    case "knowledge_observer_failed":
-      return knowledgeObserverStep(item);
-    case "turn_settlement_failed":
-      return turnSettlementStep(item);
-    case "owner_turn_step_failed":
-      return ownerTurnStepStep(item);
-    case "detached_run_record_unreadable":
-      return detachedRunRecordStep(item);
-    case "private_records_set_aside":
-      return privateRecordStep(item);
-  }
 }
 
 /** What the knowledge resident and its reviewer work through themselves; nothing waits on the owner. */

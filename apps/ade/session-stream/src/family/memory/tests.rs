@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use super::super::commands::reaches;
 use super::super::signal;
-use super::super::table::{Mark, Process, Table, parse, processes, processes_with_resident};
+use super::super::table::{Mark, Process, Table, parse, processes, processes_with_resident, table};
 use super::{Judgement, Large, MemoryWatch, Outgrown, commands, seen, under, without_background};
 
 const MEGABYTE: u64 = 1024 * 1024;
@@ -332,8 +332,50 @@ fn kills_what_ignores_the_request_with_what_it_starts_meanwhile_and_spares_lervo
     let command = provider.holding(60 * MEGABYTE);
     let before = session(command);
     let outgrown = outgrown(&mut MemoryWatch::new(40 * MEGABYTE), provider.id());
+    let asked = Instant::now();
     assert!(outgrown.end(Duration::from_secs(1)));
+    assert!(asked.elapsed() >= Duration::from_secs(1));
     let left = session(command);
     assert_eq!((before.len(), left.len()), (2, 1));
     assert!(before.contains(&left[0]) && left[0] != command);
+}
+
+/// A command that holds about 60 MB and ends when it is asked to.
+const ENDS_WHEN_ASKED: &str = "held = b'x' * 60_000_000\ntime.sleep(60)";
+
+#[test]
+fn waits_for_a_command_that_ends_when_asked_no_longer_than_it_runs() {
+    let provider = python(ENDS_WHEN_ASKED);
+    let outgrown = outgrown(&mut MemoryWatch::new(40 * MEGABYTE), provider.id());
+    let asked = Instant::now();
+    assert!(outgrown.end(Duration::from_secs(20)));
+    assert!(asked.elapsed() < Duration::from_secs(10));
+    assert_eq!(children(provider.id()), 0);
+}
+
+#[test]
+fn takes_no_command_for_ended_while_nobody_reads_the_processes() {
+    static LOOKS: AtomicUsize = AtomicUsize::new(0);
+    let provider = python(ENDS_WHEN_ASKED);
+    let mut outgrown = outgrown(&mut MemoryWatch::new(40 * MEGABYTE), provider.id());
+    outgrown.table = || match LOOKS.fetch_add(1, Ordering::Relaxed) {
+        0 => None,
+        _ => table(),
+    };
+    assert!(outgrown.end(Duration::from_secs(20)));
+    assert!(LOOKS.load(Ordering::Relaxed) > 1);
+}
+
+#[test]
+fn says_that_a_command_may_still_run_when_nobody_reads_the_processes_in_time() {
+    let provider = python(
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\nheld = b'x' * 60_000_000\ntime.sleep(60)",
+    );
+    let mut outgrown = outgrown(&mut MemoryWatch::new(40 * MEGABYTE), provider.id());
+    outgrown.table = || None;
+    let grace = Duration::from_millis(300);
+    let asked = Instant::now();
+    assert!(!outgrown.end(grace));
+    assert!(asked.elapsed() >= grace);
+    assert_eq!(children(provider.id()), 1);
 }

@@ -4,7 +4,10 @@
 // digest of its purpose, never the sentence, beside the `agent_query` selections of ADR-0541.
 import { randomUUID } from "node:crypto";
 
-import { knowledgeUseObservedEventSchemaVersion } from "@lervo/event-contract";
+import {
+  knowledgeUseObservedEventSchemaVersion,
+  writerEventSchemaVersion,
+} from "@lervo/event-contract";
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
 
@@ -67,7 +70,10 @@ export async function recordKnowledgeQueryAnswered(input: {
   try {
     const storage = await openProjectStorage(input.root);
     try {
-      if ((storage.writableEventSchemaVersion ?? 1) < knowledgeUseObservedEventSchemaVersion)
+      if (
+        writerEventSchemaVersion(storage.writableEventSchemaVersion) <
+        knowledgeUseObservedEventSchemaVersion
+      )
         return { status: "below_writer" };
       const payload = {
         providerSessionDigest: input.turn?.providerSessionDigest ?? null,
@@ -118,7 +124,10 @@ export function turnQueryRuns(
   storage: Pick<ProjectStorage, "events" | "writableEventSchemaVersion">,
   context: { eventId: string; runId: string; seq: number },
 ): TurnQueryRuns {
-  if ((storage.writableEventSchemaVersion ?? 1) < knowledgeUseObservedEventSchemaVersion)
+  if (
+    writerEventSchemaVersion(storage.writableEventSchemaVersion) <
+    knowledgeUseObservedEventSchemaVersion
+  )
     return "unknown";
   const runs = storage.events.list({
     runId: context.runId,

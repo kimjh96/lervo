@@ -1085,6 +1085,9 @@ importers:
       '@lervo/core':
         specifier: workspace:*
         version: link:../core
+      '@lervo/event-contract':
+        specifier: workspace:*
+        version: link:../event-contract
       '@lervo/project':
         specifier: workspace:*
         version: link:../project
@@ -1221,9 +1224,6 @@ importers:
       '@lervo/execution-contract':
         specifier: workspace:*
         version: link:../execution-contract
-      '@lervo/filesystem-durability':
-        specifier: workspace:*
-        version: link:../filesystem-durability
       '@lervo/node-work-admission':
         specifier: workspace:*
         version: link:../node-work-admission

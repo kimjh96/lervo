@@ -28,6 +28,8 @@ import { documentProposalBaseRef } from "./document-proposal-base.js";
 const execute = promisify(execFile);
 const GIT_TIMEOUT_MS = 20_000;
 const MAXIMUM_OUTPUT_BYTES = 64 * 1024 * 1024;
+/** How many of a branch's newest updates are read before its whole log is. */
+const NEWEST_UPDATES = 50;
 
 async function git(root: string, args: string[], timeout = GIT_TIMEOUT_MS): Promise<string> {
   const { stdout } = await execute("git", args, {
@@ -66,9 +68,96 @@ async function defaultBranchRef(root: string): Promise<string> {
   return copies.length === 1 ? copies[0]! : local;
 }
 
+/** The commit of that branch. */
 async function defaultBranchCommit(root: string): Promise<string> {
   const ref = await defaultBranchRef(root);
   return (await git(root, ["rev-parse", "--verify", `${ref}^{commit}`])).trim();
+}
+
+/** The default branch's commit and the checkout's own, by which a branch can be compared later. */
+export interface CheckoutRange {
+  base: string;
+  head: string;
+}
+
+export async function checkoutRange(checkout: string): Promise<CheckoutRange> {
+  const ref = await defaultBranchRef(checkout);
+  const named = await git(checkout, ["rev-parse", `${ref}^{commit}`, "HEAD^{commit}"]);
+  const [base, head] = named.trim().split("\n") as [string, string];
+  return { base, head };
+}
+
+/** The updates of `ref`'s copy here, newest first, by Git's own log of it. */
+async function branchUpdates(checkout: string, ref: string, limit: readonly string[]) {
+  const args = ["log", "-g", "--date=unix", "--format=%H %gd", ...limit, ref, "--"];
+  return (await git(checkout, args)).split("\n").flatMap((line) => {
+    const [, commit, updated] = /^([0-9a-f]+) .*@\{(\d+)\}$/u.exec(line) ?? [];
+    return commit === undefined ? [] : [{ commit, at: Number(updated) }];
+  });
+}
+
+/** What `ref` held before the oldest of its `count` updates; null when that update created it. */
+async function beforeEveryUpdate(checkout: string, ref: string, count: number) {
+  // Git reads `@{0}` of an empty log as the branch itself.
+  if (count === 0) return null;
+  try {
+    return (await git(checkout, ["rev-parse", "--verify", `${ref}@{${count}}^{commit}`])).trim();
+  } catch (error) {
+    // Git's own refusal; a Git that did not run at all is no answer.
+    if ((error as { code?: unknown }).code === 128) return null;
+    throw error;
+  }
+}
+
+/**
+ * Where the default branch stood before an action that began at `at` put `head` on it: before the
+ * update that moved the branch to `head`, else before the first update since `at`. The log's times
+ * and `at` are compared in whole seconds. Null when the log does not say.
+ */
+async function defaultBranchBefore(checkout: string, ref: string, at: Date, head: string) {
+  const began = Math.floor(at.getTime() / 1_000);
+  const earlier = (updates: readonly { at: number }[]) =>
+    updates.findIndex((update) => update.at < began);
+  let updates = await branchUpdates(checkout, ref, [`--max-count=${NEWEST_UPDATES}`]);
+  if (earlier(updates) === -1) updates = await branchUpdates(checkout, ref, []);
+  const since = earlier(updates) === -1 ? updates : updates.slice(0, earlier(updates));
+  const landing = since.findLastIndex(({ commit }) => commit === head);
+  const before = updates[landing === -1 ? since.length : landing + 1];
+  return before?.commit ?? beforeEveryUpdate(checkout, ref, updates.length);
+}
+
+/**
+ * The commits of `heads` that the default branch holds. Each of the others is still compared with
+ * the default branch as it is.
+ */
+export async function defaultBranchHeads(
+  checkout: string,
+  heads: readonly string[],
+): Promise<string[]> {
+  if (heads.length === 0) return [];
+  const ref = await defaultBranchRef(checkout);
+  const outside = new Set((await git(checkout, ["rev-list", ...heads, "--not", ref])).split("\n"));
+  return heads.filter((head) => !outside.has(head));
+}
+
+/**
+ * The same two commits after a push or a merge that began at `at`. Once it reached the default
+ * branch, that branch holds `head` and the two no longer differ, so `head` is compared with where
+ * the branch stood before. It throws when Git kept no trace of that.
+ */
+export async function checkoutRangeBefore(
+  checkout: string,
+  at: Date,
+  head = "HEAD",
+): Promise<CheckoutRange> {
+  const ref = await defaultBranchRef(checkout);
+  const named = await git(checkout, ["rev-parse", `${ref}^{commit}`, `${head}^{commit}`]);
+  const [now, commit] = named.trim().split("\n") as [string, string];
+  const held = await git(checkout, ["for-each-ref", `--contains=${commit}`, ref]);
+  if (held === "") return { base: now, head: commit };
+  const before = await defaultBranchBefore(checkout, ref, at, commit);
+  if (before !== null) return { base: before, head: commit };
+  throw new Error(`Git's log of ${ref} does not say where it stood at ${at.toISOString()}.`);
 }
 
 /** The blob of every document in `revision` the relation web reads; links are not documents. */
@@ -211,6 +300,23 @@ export async function readDefaultBranchFiles(
 }
 
 /**
+ * The commit where `HEAD` left the default branch. Where the two merged each other there is more
+ * than one, and `git diff --merge-base` refuses to choose; this takes the one Git names first.
+ */
+async function checkoutStartCommit(checkout: string, timeoutMs: number): Promise<string> {
+  const deadline = performance.now() + timeoutMs;
+  const base = await defaultBranchCommit(checkout);
+  const left = Math.max(1, Math.floor(deadline - performance.now()));
+  try {
+    return (await git(checkout, ["merge-base", base, "HEAD"], left)).trim();
+  } catch (error) {
+    // Git exits 1 without a word when there is none.
+    if ((error as { code?: unknown }).code !== 1) throw error;
+    throw new Error("The checkout shares no commit with the default branch.", { cause: error });
+  }
+}
+
+/**
  * The documents a checkout holds that the default branch did not have when they parted, with the
  * blob of each: what its commits added or changed, and for `staged` its staged changes too.
  */
@@ -220,9 +326,9 @@ export async function checkoutChangedDocuments(
   timeoutMs = GIT_TIMEOUT_MS,
 ): Promise<{ path: string; blob: string }[]> {
   const deadline = performance.now() + timeoutMs;
-  const base = await defaultBranchCommit(checkout);
+  const base = await checkoutStartCommit(checkout, timeoutMs);
   const left = Math.max(1, Math.floor(deadline - performance.now()));
-  const args = ["diff", "--raw", "--no-abbrev", "--no-renames", "-z", "--merge-base"];
+  const args = ["diff", "--raw", "--no-abbrev", "--no-renames", "-z"];
   const compared = upTo === "staged" ? ["--cached", base] : [base, "HEAD"];
   const fields = (await git(checkout, [...args, ...compared, "--"], left)).split("\0");
   const documents: { path: string; blob: string }[] = [];

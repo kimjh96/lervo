@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-23
 Amends: [ADR-0461](../../../operations/services/0461-drive-resident-runtime-service-work-from-changes-not-timers.md) (how the change fence runs Git), [ADR-0486](../../semantics/0486-regenerate-stale-semantic-candidates-and-reuse-repository-observation.md) (how discovery captures its sources)
+Amended by: [ADR-0976](0976-await-the-checks-that-guard-no-write.md) (current fences and verification evidence await too)
 Related: [ADR-0566](../../../operations/services/0566-fence-every-durable-convergence-write-exactly.md) (the fences that stay synchronous), [ADR-0597](../0597-keep-idle-and-non-owner-residents-off-the-repository.md) (the non-owner fence, which starts no Git)
 
 ## Context

@@ -3,7 +3,9 @@
 Status: `accepted`
 Decision date: 2026-12-18
 Amends: [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md)
-Related: [ADR-0499](../0499-reuse-content-bound-knowledge-preparation-projections.md), [ADR-0500](../0500-avoid-duplicate-knowledge-cache-representations.md), [ADR-0461](../../../operations/services/0461-drive-resident-runtime-service-work-from-changes-not-timers.md)
+Amends: [ADR-0499](../0499-reuse-content-bound-knowledge-preparation-projections.md) (a sidecar with unknown fields is stored when it is plain data)
+Amended by: [ADR-0988](0988-search-a-stored-inverted-index.md)
+Related: [ADR-0500](../0500-avoid-duplicate-knowledge-cache-representations.md), [ADR-0461](../../../operations/services/0461-drive-resident-runtime-service-work-from-changes-not-timers.md)
 
 ## Context
 
@@ -62,7 +64,7 @@ The corpus follow-up has one aim: a query whose sources did not change reuses th
 
 ## Verification
 
-- `packages/search-adapter-lexical-v2/test/term-postings.test.ts` shows that a term's postings are the weighted sum of its frequencies over sources, in source order; that exact and identifier frequencies stay separate; that an absent term gives an empty list and a known term the same list each time; that across 56 terms, 50 of them absent, the frequencies read stay within twice the corpus entries plus one pass over the fields, with the same postings a single-term read gives; that one term reads one frequency per field while that costs less than a full build; and that a term no source holds is not kept, so asking for it again reads the fields again.
+- `packages/search-adapter-lexical-v2/test/term-postings.test.ts`, which ADR-0988 removed with the code it tested, showed that a term's postings are the weighted sum of its frequencies over sources, in source order; that exact and identifier frequencies stay separate; that an absent term gives an empty list and a known term the same list each time; that across 56 terms, 50 of them absent, the frequencies read stay within twice the corpus entries plus one pass over the fields, with the same postings a single-term read gives; that one term reads one frequency per field while that costs less than a full build; and that a term no source holds is not kept, so asking for it again reads the fields again.
 - `packages/search-adapter-lexical-v2/test/indexer.test.ts` shows that the legacy branch finds a query term inside an upper-case word, which holds only on normalized text.
 - `packages/repository-knowledge/test/query-evaluation.test.ts` shows that with a ranker a hit names only the query terms its title, path, or text holds, and that two queries read the text of the returned entry once and of an entry not returned never.
 - `packages/repository-knowledge/test/store-reader.test.ts` shows that a sidecar with plain fields the reader does not name is stored and then reused; that a sidecar with an alias cycle, a YAML 1.1 timestamp, or a number that is not finite is not stored and causes no write; that a sidecar which names one value twice through an alias is stored; and that a caller changing a decoded value does not change the stored one.

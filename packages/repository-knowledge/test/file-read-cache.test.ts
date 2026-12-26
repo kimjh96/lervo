@@ -288,8 +288,9 @@ describe("file readings reused across processes", () => {
         entries: snapshot.entries.map(([key, stored]) => [key.split("\0")[0], stored]),
       },
       value(0, ([byteCount, , ...rest]) => [byteCount, "sha256:short", ...rest]),
-      value(0, ([byteCount, contentHash]) => [byteCount, contentHash, "binary_content", true]),
-      value(0, (stored) => stored.slice(0, 3)),
+      value(0, ([byteCount, contentHash]) => [byteCount, contentHash, "unknown_reason"]),
+      value(0, (stored) => stored.slice(0, 2)),
+      value(0, (stored) => [...stored, false]),
       "garbage",
     ] as unknown as KeyedPreparationProjection[];
     for (const loaded of malformed) {

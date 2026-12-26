@@ -31,10 +31,14 @@ const MAXIMUM_BYTES = 64 * 1024;
 
 const SESSION_FILE = /^[a-f0-9]{32}\.json$/u;
 const SUBAGENT_FILE = /^([a-f0-9]{32})-([a-f0-9]{32})\.json$/u;
-/** States kept of each kind, so many short subagents never take a session's own state away. */
+/**
+ * States kept of each kind, so many short subagents never take a session's own state away. Past
+ * `maximum` the oldest go until `rest` are left, so the files' ages are read once in many new
+ * sessions, not at every one.
+ */
 const KEPT_FILES = [
-  { names: SESSION_FILE, maximum: 256 },
-  { names: SUBAGENT_FILE, maximum: 256 },
+  { names: SESSION_FILE, maximum: 256, rest: 192 },
+  { names: SUBAGENT_FILE, maximum: 256, rest: 192 },
 ] as const;
 
 /** The 32 hex digits that name one provider session's host-private files. */
@@ -69,19 +73,36 @@ export async function knowledgeDeliveryStateDirectory(
   root: string,
   create: boolean,
 ): Promise<string | null> {
-  let directory = root;
-  for (const segment of SEGMENTS) {
-    directory = resolve(directory, segment);
-    if (create)
-      await mkdir(directory, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
+  const levels = SEGMENTS.map((_, index) => resolve(root, ...SEGMENTS.slice(0, index + 1)));
+  // Every delivery asks several times, and the levels are there from the first one on.
+  const present = await Promise.all(levels.map(isOwnDirectory));
+  if (present.includes(false)) {
+    if (!create) return null;
+    for (const level of levels) {
+      await mkdir(level, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
         if (error.code !== "EEXIST") throw error;
       });
-    const stats = await lstat(directory).catch(() => null);
-    if (stats === null) return null;
-    if (!stats.isDirectory() || stats.isSymbolicLink())
-      throw new Error("Unsafe knowledge delivery state directory.");
+      if (!(await isOwnDirectory(level))) return null;
+    }
   }
-  return directory;
+  return levels.at(-1)!;
+}
+
+/** Whether `path` is a directory of its own; false only when nothing is there. */
+async function isOwnDirectory(path: string): Promise<boolean> {
+  const stats = await lstat(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return null;
+    // A level above is no directory.
+    if (error.code === "ENOTDIR") throw unsafeDirectory();
+    throw error;
+  });
+  if (stats === null) return false;
+  if (!stats.isDirectory() || stats.isSymbolicLink()) throw unsafeDirectory();
+  return true;
+}
+
+function unsafeDirectory(): Error {
+  return new Error("Unsafe knowledge delivery state directory.");
 }
 
 /**
@@ -124,7 +145,7 @@ export async function subagentKnowledgeKeys(
 
 async function prune(directory: string, keep: string): Promise<void> {
   const all = await readdir(directory);
-  for (const { names: kind, maximum } of KEPT_FILES) {
+  for (const { names: kind, maximum, rest } of KEPT_FILES) {
     const names = all.filter((name) => kind.test(name));
     if (names.length <= maximum) continue;
     const dated = await Promise.all(
@@ -138,7 +159,7 @@ async function prune(directory: string, keep: string): Promise<void> {
         Number(left.name === keep) - Number(right.name === keep) ||
         left.modifiedAt - right.modifiedAt,
     );
-    for (const entry of dated.slice(0, dated.length - maximum))
+    for (const entry of dated.slice(0, dated.length - rest))
       await rm(resolve(directory, entry.name), { force: true });
   }
 }

@@ -260,7 +260,10 @@ async function applyHere(
       heldReplacementPaths: applied.heldReplacementPaths,
       heldReplacementKept: heldAfterApply(stored.heldReplacementKept, applied),
       commitHash: applied.commitHash,
-      scope: intakeScopeReport(placement, applied.scopePlaced ?? false),
+      scope: intakeScopeReport(
+        placement,
+        applied.scopeTakenBack === true ? "scope_taken_back" : (applied.scopePlaced ?? false),
+      ),
       enforcement: intakeEnforcementReport(enforcement, applied.enforcementPlaced ?? false),
       ...(applied.placementMarkUnkept === undefined
         ? {}

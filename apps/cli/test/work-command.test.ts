@@ -822,6 +822,75 @@ describe("lervo work (ADR-0700)", () => {
     });
   });
 
+  // pli_d1b5974c: Juno never answers the parent itself, so a problem Orin later approved stayed on
+  // its list as if it still stood.
+  it("leaves out a problem its reviewer later approved, also when its reason was lost", async () => {
+    const at = await setup();
+    await at.owner(at.juno);
+    const ask = ["--title", "Write it", "--done-when", "It is written"];
+    const own = await at.run(at.juno, "assign", "--to", at.juno, ...ask);
+    const review = (title: string) =>
+      at.run(
+        at.juno,
+        "assign",
+        "--to",
+        at.orin,
+        ...["--title", title, "--done-when", "A verdict", "--parent", ROOT],
+        ...["--reviews", own.record!.itemId],
+      );
+    await at.turn(at.orin, (await review("Review it")).record!);
+    expect((await at.run(at.orin, "done", "--problem", "REASON-A: first defect")).code).toBe(0);
+    const listed = async () =>
+      ((await at.run(at.juno, "list")).problems as { itemId: string; lost: unknown[] }[]).flatMap(
+        ({ itemId, lost }) => (itemId === ROOT ? [lost.length] : []),
+      );
+    const words = resolve(workWordsDirectory(caller(at.juno)), `${ROOT}.json`);
+    const lose = async (): Promise<number[]> => {
+      const kept = await readFile(words);
+      await rm(words);
+      const lost = await listed();
+      await writeFile(words, kept);
+      return lost;
+    };
+    const again = (await review("Review the fix")).record!.itemId;
+    const made = await at.committed("the fix");
+    expect([await listed(), await lose()]).toEqual([[0], [1]]);
+    const approved = await at.run(at.orin, "done", again, "--approve", "--commit", made);
+    expect(approved.code, approved.text).toBe(0);
+    expect([await listed(), await lose()]).toEqual([[], []]);
+  });
+
+  // Nari, pli_d1b5974c: with two reviews open, the older one approved a commit from before the
+  // problem, and the problem left the list while the closing gate still held the work.
+  it("keeps a problem on newer work listed when a review still open approves an older commit", async () => {
+    const at = await setup();
+    await at.owner(at.juno);
+    const ask = ["--title", "Write it", "--done-when", "It is written"];
+    const own = await at.run(at.juno, "assign", "--to", at.juno, ...ask);
+    const review = async (title: string) => {
+      const about = ["--title", title, "--done-when", "A verdict", "--parent", ROOT];
+      const reviews = ["--reviews", own.record!.itemId];
+      return (await at.run(at.juno, "assign", "--to", at.orin, ...about, ...reviews)).record!
+        .itemId;
+    };
+    const verdict = async (itemId: string, commit: string, ...said: string[]) => {
+      const answer = await at.run(at.orin, "done", itemId, ...said, "--commit", commit);
+      expect(answer.code, answer.text).toBe(0);
+    };
+    const listed = async () =>
+      ((await at.run(at.juno, "list")).problems as { itemId: string }[]).some(
+        ({ itemId }) => itemId === ROOT,
+      );
+    const [older, newer] = [await review("Review it"), await review("Review the change")];
+    const old = await at.committed("the first");
+    const found = await at.committed("the change");
+    await verdict(newer, found, "--problem", "REASON-A: first defect");
+    await verdict(older, old, "--approve");
+    expect(await listed()).toBe(true);
+    await verdict(await review("Review the fix"), await at.committed("the fix"), "--approve");
+    expect(await listed()).toBe(false);
+  });
+
   // A reviewer's problem calls the requester's record, never its own, so a record holding the
   // caller's problem reaches it only by a later hand-over or question, among three or more agents.
   it("never says the caller's own problem was lost", async () => {
@@ -840,8 +909,9 @@ describe("lervo work (ADR-0700)", () => {
         ],
       ]),
     };
-    const record = { itemId: ROOT } as WorkRecord;
-    expect(await problemsOf(ledger, [record], juno, directory)).toEqual([
+    const record = { itemId: ROOT, after: [], reviews: null } as unknown as WorkRecord;
+    const neverAsked = () => Promise.reject(new Error("Git was asked"));
+    expect(await problemsOf(ledger, [record], juno, neverAsked, directory)).toEqual([
       { itemId: ROOT, reasons: [], lost: [orin] },
     ]);
   });

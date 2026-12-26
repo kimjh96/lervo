@@ -47,10 +47,10 @@ let status = aggregateCiVerification({
   distributionRequired: plan.distribution === "true",
   // A plan that asks for no ADE verdict the run can check fails it (ADR-0800).
   ...adeInputs,
-  // Only a `main` push run has a gate (ADR-0741); elsewhere the jobs are absent or skipped. A
+  // Only a `main` push run's build job can supersede the run (ADR-0741, ADR-0983). A
   // cancel request that failed leaves the tests skipped and the run failed, never passed.
   superseded:
-    jobs.gate?.outputs?.superseded === "true" &&
+    jobs["release-artifacts"].outputs?.superseded === "true" &&
     ["success", "cancelled"].includes(jobs.supersede?.result),
 });
 let supersededBy = status === "superseded" ? "main_head" : null;

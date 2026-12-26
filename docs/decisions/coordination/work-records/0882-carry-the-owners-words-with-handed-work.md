@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-22
-Amends: [work records](../../../specifications/knowledge/work-records.md) ("The owner's words a call carries"), [instruction capture runtime](../../../specifications/knowledge/instruction-capture/runtime.md) (`owner-turns`), [event envelope compatibility](../../../specifications/execution/events-and-privacy/event-envelope-compatibility.md) (schema 30)
+Amends: [work records](../../../specifications/knowledge/work-records.md) ("The owner's words a call carries"), [instruction capture runtime](../../../specifications/knowledge/instruction-capture/runtime.md) (`owner-turns`), [event envelope compatibility](../../../specifications/execution/events-and-privacy/event-envelope-compatibility.md) (schema 30), [ADR-0467](../../knowledge/documents/0467-capture-owner-turns-semantically-in-the-knowledge-resident.md) (the owner's words also rest in `owner-turns`, for seven days)
 Amended by: [ADR-0993](owner-words/0993-name-the-owners-message-when-giving-work.md) (new work names its message; no origin is said to be unknown)
 Related: [ADR-0700](0700-call-agents-only-when-work-changes.md), pli_0ebaa290d75be299cc1387d2, pli_8a8d77a186051189d5b4e00e, pli_fa274b1acd68b95338bd29a9
 

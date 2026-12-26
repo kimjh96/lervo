@@ -21,7 +21,11 @@ import { claimFixture, type ClaimFixture } from "./conversation-claim-fixture.js
 const stages = vi.hoisted(() => ({ extra: [] as WorkforceAssignment[], rows: [] as unknown[] }));
 vi.mock("@lervo/repository-knowledge", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@lervo/repository-knowledge")>()),
-  replayKnowledgeConvergence: () => stages.rows,
+  // Like the real read: the open obligation of one baseline, or null once it ended.
+  replayOpenKnowledgeConvergenceObligation: (_events: unknown, baselineEventId: string) =>
+    (stages.rows as ReturnType<typeof obligation>[]).find(
+      (row) => row.baseline.eventId === baselineEventId && row.outcome === null,
+    ) ?? null,
 }));
 vi.mock("@lervo/agent-workforce", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@lervo/agent-workforce")>();
@@ -58,7 +62,11 @@ function waitingStage(paths: string[], createdAt: Date): WorkforceAssignment {
     expectedPaths: paths,
     lease: null,
     dependencyIds: [],
-    convergence: { obligationId: "kob_held", stage: "normalization_apply" },
+    convergence: {
+      obligationId: "kob_held",
+      baselineEventId: "evt_held",
+      stage: "normalization_apply",
+    },
     createdAt: createdAt.toISOString(),
     updatedAt: createdAt.toISOString(),
   } as unknown as WorkforceAssignment;
@@ -67,14 +75,14 @@ function waitingStage(paths: string[], createdAt: Date): WorkforceAssignment {
 /** An obligation whose latest stage record is `state` for `failureCode`, settled at `at`. */
 function obligation(
   at: Date,
-  options: { state?: string; failureCode?: string | null; outcome?: boolean } = {},
+  options: { stage?: string; state?: string; failureCode?: string | null; outcome?: boolean } = {},
 ) {
   return {
-    baseline: { payload: { obligationId: "kob_held" } },
+    baseline: { eventId: "evt_held", payload: { obligationId: "kob_held" } },
     latest: {
       payload: {
         obligationId: "kob_held",
-        stage: "normalization_apply",
+        stage: options.stage ?? "normalization_apply",
         state: options.state ?? "waiting_authority",
         failureCode:
           options.failureCode === undefined ? "assignment_path_conflict" : options.failureCode,
@@ -149,7 +157,8 @@ describe("a convergence stage a conversation holds", () => {
     // A superseded or archived obligation, or one no longer waiting on a claim, holds nothing.
     for (const row of [
       obligation(old, { outcome: true }),
-      obligation(old, { state: "queued", failureCode: null }),
+      obligation(old, { stage: "assessment" }),
+      obligation(old, { state: "queued" }),
       obligation(old, { failureCode: "knowledge_provider_paused" }),
     ]) {
       stages.rows = [row];

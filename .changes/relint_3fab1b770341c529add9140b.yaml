@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_3fab1b770341c529add9140b"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Read a repository's sources before taking the event store's write lock, so other writers no longer wait for that reading"

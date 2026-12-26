@@ -34,7 +34,7 @@ import {
   type WritingSession,
 } from "./claim-contract.js";
 import { decideClaim } from "./claim-decision.js";
-import { deferralCode, unverifiedClaim } from "./claim-deferral.js";
+import { deferredBy, unverifiedClaim } from "./claim-deferral.js";
 import { type NewClaimLogEntry, recordClaimLogEntry } from "./claim-log.js";
 import type { ParsedPreToolUseInput } from "./terminal-hook-contract.js";
 import { abandonTerminalWork, type TerminalWorkName } from "./terminal-abandoned-work.js";
@@ -255,10 +255,7 @@ export async function answerPreToolUse<Session extends WritingSession>(input: {
   };
   const deferred: ClaimDecision = { decision: "defer", code: CLAIM_DEFERRED };
   let timer: NodeJS.Timeout | undefined;
-  deciding = decide().catch((error: unknown): ClaimDecision => ({
-    decision: "defer",
-    code: deferralCode(error),
-  }));
+  deciding = decide().catch(deferredBy);
   const decided = await Promise.race([
     deciding,
     new Promise<ClaimDecision>((resolve) => {
@@ -360,5 +357,5 @@ export function unverifiedClaimAnswer(provider: string, cause: string): string {
   const answering = claimReading(provider);
   return answering === null
     ? HOOK_NO_ANSWER
-    : answering.claimAnswer(hookDecision(unverifiedClaim(cause, [])));
+    : answering.claimAnswer(hookDecision(unverifiedClaim({ code: cause }, [])));
 }

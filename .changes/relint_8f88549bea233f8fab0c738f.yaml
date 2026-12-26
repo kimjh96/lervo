@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_8f88549bea233f8fab0c738f"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Read each session, room start, and offered call once per look at the work records, and log what deciding the calls waited for"

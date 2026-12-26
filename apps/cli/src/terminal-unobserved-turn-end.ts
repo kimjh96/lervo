@@ -4,6 +4,7 @@
 import {
   turnKnowledgeLinkEventSchemaVersion,
   unobservedTurnEventSchemaVersion,
+  writerEventSchemaVersion,
 } from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
@@ -81,7 +82,7 @@ export function appendUnobservedTerminalTurnEnd(
     typeof payload.providerTurnDigest === "string" ? payload.providerTurnDigest : null;
   const knowledgeLink = writableTurnKnowledgeLink(
     input.knowledgeLink,
-    storage.writableEventSchemaVersion ?? 1,
+    writerEventSchemaVersion(storage.writableEventSchemaVersion),
   );
   const field = (name: string) => payload[name] ?? null;
   const draft = terminalEventDraft({

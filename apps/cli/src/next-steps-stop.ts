@@ -5,7 +5,7 @@
 // end, as the hand-over check does, and the missing name stays countable in the ledger. A step
 // named by a record another agent holds, when nothing the turn changed reached that agent, gave
 // it nothing new, and is held the same way (pli_42fc216b).
-import { workRecordEventSchemaVersion } from "@lervo/event-contract";
+import { workRecordEventSchemaVersion, writerEventSchemaVersion } from "@lervo/event-contract";
 import { openProjectStorage } from "@lervo/project-storage";
 import {
   sha256,
@@ -31,7 +31,8 @@ export const defaultNextStepsPorts: NextStepsPorts = {
   ledger: async (root) => {
     const storage = await openProjectStorage(root);
     try {
-      return (storage.writableEventSchemaVersion ?? 1) < workRecordEventSchemaVersion
+      return writerEventSchemaVersion(storage.writableEventSchemaVersion) <
+        workRecordEventSchemaVersion
         ? null
         : readWorkLedger(storage);
     } finally {

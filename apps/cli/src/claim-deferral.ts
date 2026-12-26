@@ -37,29 +37,62 @@ export function guardBeforeLock(input: {
 const SQLITE_BUSY_CODES = new Set([5, 6]);
 
 /**
- * A failure's code as a deferral carries it, such as `workforce_busy`, or `claim_deferred`. A
- * store another writer held past the claim's short wait is `workforce_busy` too.
+ * A failure's code as a deferral carries it, such as `workforce_busy`, or `unnamed` when it has
+ * none of its own. A store another writer held past the claim's short wait is `workforce_busy` too.
  */
-export function deferralCode(error: unknown): string {
+export function deferralCode(error: unknown, unnamed: string = CLAIM_DEFERRED): string {
   const failure = error as { code?: unknown; errcode?: unknown } | null;
   if (typeof failure?.errcode === "number" && SQLITE_BUSY_CODES.has(failure.errcode & 0xff))
     return "workforce_busy";
   const code = failure?.code;
-  return typeof code === "string" && /^[a-z][a-z0-9_]{0,63}$/u.test(code) ? code : CLAIM_DEFERRED;
+  return typeof code === "string" && /^[a-z][a-z0-9_]{0,63}$/u.test(code) ? code : unnamed;
 }
+
+/** Why Lervo could not decide or check. */
+export interface DeferralCause {
+  readonly code: string;
+  /** What stands in the way and what to do, when trying again alone cannot succeed. */
+  readonly remedy?: string;
+}
+
+/** A failure as a deferral carries it: its code and the remedy the error itself names. */
+export function deferralCause(error: unknown): DeferralCause {
+  const remedy = (error as { remedy?: unknown } | null)?.remedy;
+  return { code: deferralCode(error), ...(typeof remedy === "string" ? { remedy } : {}) };
+}
+
+/** The deferral of a claim that failed with `error`. */
+export function deferredBy(error: unknown): Extract<ClaimDecision, { decision: "defer" }> {
+  return { decision: "defer", ...deferralCause(error) };
+}
+
+/** What a refusal of an unverified write says. */
+const UNVERIFIED_TEXT = {
+  /** The check ran out of time or met a busy store, so a retry may succeed. */
+  notInTime: "Lervo stopped this write because it could not check in time whether",
+  /** The check failed for a cause that trying again alone cannot lift. */
+  notChecked: "Lervo stopped this write because it could not check whether",
+  free: "free of other conversations' work",
+  nothingWritten: "Nothing was written.",
+  tryAgain:
+    "Try the same write again. If Lervo keeps stopping it, continue with other paths and tell " +
+    "the owner which paths Lervo could not check.",
+  unnamedPaths: "the paths this write changes are",
+} as const;
 
 /** How many paths an unverified refusal's message names before it counts the rest. */
 const NAMED_PATHS = 3;
 
 /**
- * The refusal of a write whose claim could not be decided, with `cause`, such as `workforce_busy`
- * or `claim_deferred` for a deadline, in its message. It names no holder: none was found.
+ * The refusal of a write whose claim could not be decided, with its cause's code, such as
+ * `workforce_busy` or `claim_deferred` for a deadline, in its message, and the cause's own remedy
+ * when it has one. It names no holder of the paths: none was found.
  */
 export function unverifiedClaim(
-  cause: string,
+  cause: DeferralCause,
   paths: readonly string[],
   /** What the message says Lervo could not check, when the call writes a branch and no path. */
-  unnamed = "the paths this write changes are",
+  unnamed: string = UNVERIFIED_TEXT.unnamedPaths,
 ): Extract<ClaimDecision, { decision: "deny" }> {
   const named = paths.slice(0, NAMED_PATHS).map((path) => `\`${path}\``);
   const rest = paths.length - named.length;
@@ -72,10 +105,12 @@ export function unverifiedClaim(
     code: CLAIM_UNVERIFIED,
     paths: [...paths],
     holder: null,
-    message:
-      `Lervo stopped this write because it could not check in time whether ${subject} free of ` +
-      `other conversations' work (${cause}). Nothing was written. Try the same write again. If ` +
-      `Lervo keeps stopping it, continue with other paths and tell the owner which paths Lervo ` +
-      `could not check.`,
+    message: [
+      cause.remedy === undefined ? UNVERIFIED_TEXT.notInTime : UNVERIFIED_TEXT.notChecked,
+      subject,
+      `${UNVERIFIED_TEXT.free} (${cause.code}).`,
+      UNVERIFIED_TEXT.nothingWritten,
+      cause.remedy ?? UNVERIFIED_TEXT.tryAgain,
+    ].join(" "),
   };
 }

@@ -13,9 +13,10 @@ import {
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import {
   defaultRepositoryRegistryPath,
-  resolveRegisteredRepository,
+  listRegisteredRepositories,
 } from "@lervo/repository-registry";
 
+import { claimCheckoutRoots } from "./claim-checkout-roots.js";
 import { checkoutPathDigests } from "./checkout-path-digests.js";
 import { coordinationGateOpen } from "./coordination-gate.js";
 import {
@@ -24,11 +25,7 @@ import {
   type HostedLaunchRecord,
 } from "./hosted-launch-records.js";
 import { terminalWriterSessionId } from "./terminal-workspace-boundary.js";
-import {
-  defaultTerminalRootsPorts,
-  resolveTerminalRoots,
-  type TerminalRoots,
-} from "./terminal-roots.js";
+import type { TerminalRoots } from "./terminal-roots.js";
 import type { WritingSession } from "./claim-contract.js";
 
 /** A conversation whose coordination is active, as one session's write claims for it. */
@@ -51,13 +48,19 @@ export interface ClaimingConversation extends WritingSession {
   readonly writerSessionId: string | null;
 }
 
-/** What finding the conversation reads; each is replaced in tests. */
+/**
+ * What finding the conversation reads; each is replaced in tests. Null says that what was looked for
+ * is not there. A read that failed throws, so no caller takes it for a session without a
+ * conversation (ADR-0981).
+ */
 export interface ClaimingConversationPorts {
   /** Whether the coordination gate is open for the repository (`coordinationGateOpen`). */
   coordinationEnabled(repositoryRoot: string): Promise<boolean>;
   launchOfSession(providerSessionId: string): Promise<HostedLaunchRecord | null>;
+  /** Null when this host registers no such project. */
   registeredRoot(projectId: string): Promise<string | null>;
-  terminalRoots(workingDirectory: string): Promise<TerminalRoots>;
+  /** Null when no Lervo project contains the directory. */
+  terminalRoots(workingDirectory: string): Promise<TerminalRoots | null>;
   workspaces(repositoryRoot: string): Promise<AgentWorkspace[]>;
 }
 
@@ -65,17 +68,12 @@ export const defaultClaimingConversationPorts: ClaimingConversationPorts = {
   coordinationEnabled: (repositoryRoot) => coordinationGateOpen(repositoryRoot, process.env),
   launchOfSession: (providerSessionId) =>
     latestHostedLaunchOfSession(hostedLaunchRecordsPath(), providerSessionId),
-  registeredRoot: (projectId) =>
-    resolveRegisteredRepository({ registryPath: defaultRepositoryRegistryPath(), projectId }).then(
-      (registration) => registration.repositoryRoot,
-      () => null,
-    ),
-  // Finding the conversation reads the checkout's records itself, so root resolution need not.
-  terminalRoots: (workingDirectory) =>
-    resolveTerminalRoots(workingDirectory, {
-      ...defaultTerminalRootsPorts,
-      workerCheckout: () => Promise.resolve(false),
-    }),
+  // Only where the project is, so a manifest that changed since registration does not matter here.
+  registeredRoot: async (projectId) =>
+    (await listRegisteredRepositories(defaultRepositoryRegistryPath())).find(
+      (registration) => registration.projectId === projectId,
+    )?.repositoryRoot ?? null,
+  terminalRoots: claimCheckoutRoots,
   workspaces: (repositoryRoot) => listWorkspaces(repositoryRoot),
 };
 
@@ -107,7 +105,8 @@ async function claiming(
  * session is a joined agent's, which reads, or a hosted launch without an agent; the repository's
  * coordination gate is closed; or no conversation workspace record speaks for it, as below schema
  * 16. A session without a launch record finds the conversation from its checkout, and a main
- * checkout has none, so it spawns no Git and stays cheap on every write tool call.
+ * checkout has none, so it spawns no Git and stays cheap on every write tool call. It throws when
+ * a read failed, which leaves unknown whether the session has a conversation.
  */
 export async function findClaimingConversation(
   input: {
@@ -134,7 +133,11 @@ export async function findClaimingConversation(
     });
   }
   const roots = await ports.terminalRoots(input.workingDirectory);
-  if (roots.reason !== "linked_worktree" || !(await ports.coordinationEnabled(roots.evidenceRoot)))
+  if (
+    roots === null ||
+    roots.reason !== "linked_worktree" ||
+    !(await ports.coordinationEnabled(roots.evidenceRoot))
+  )
     return null;
   const workspace = newestCheckoutWorkspace(
     await ports.workspaces(roots.evidenceRoot),

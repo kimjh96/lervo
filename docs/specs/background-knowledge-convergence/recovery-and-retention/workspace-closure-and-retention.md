@@ -17,9 +17,17 @@ Retirement fences the record as `recovery_required` with reason `convergence_ret
 
 ## Compaction and archival
 
+Each cycle first cancels, with reason `requested`, at most sixteen unfinished stage assignments whose obligation recorded its terminal event. No turn runs a stage of an ended obligation, so nothing else would finish them. An assignment that holds a live lease stays until the lease ends. `packages/repository-knowledge-runtime/src/workforce-retention.ts` does this and the archival below.
+
 At 256 assignment projections, compaction preserves the latest 128 and every active, unresolved, dependent, or remaining workspace consumer. At most sixteen canonically terminal convergence assignments are archived per cycle.
 
 Under the coordination lock, exact original file bytes enter private CAS and the canonical archive event is appended before projection removal. Append failure retains the projection; crash replay reuses the same event coordinate.
+
+An assignment that the workforce refuses to cancel or archive, such as while another process holds the coordination lock, stays as it is for the next cycle, and the rest of the cycle goes on. A held lock ends both steps for that cycle, because every transition takes the same lock. `packages/repository-knowledge-runtime/src/left-assignments.ts` records what was left in `.lervo/state/knowledge/left-assignments.json`, and attention shows it as `stage_assignment_left`:
+
+- Fields: `schemaVersion`, `assignments` (the first 20, each an assignment ID with the failure code), and `total`.
+- Privacy: it holds IDs, codes, and a count, no path and no content.
+- Meaning: no file means that the last cycle left nothing. A file that does not read is shown as unknown, never as none. An assignment that was not tried because the lock was held is not counted.
 
 Ordinary assignments, unresolved identities, canonical events, and private proof remain intact. Existing hard capacity limits stop unresolved growth.
 

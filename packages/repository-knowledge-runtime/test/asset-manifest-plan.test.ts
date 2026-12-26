@@ -73,7 +73,7 @@ it("atomically applies all 277 asset declarations without expanding the grant, a
     signal: new AbortController().signal,
     liveWorkPending: async () => false,
     assertSourceExact() {},
-    assertSourceCurrent() {},
+    async assertSourceCurrent() {},
   };
   const delegation = (await loadConvergenceDelegation(f.root))!.delegation;
   expect(classifyConvergenceAssets(f.root, state, delegation)).toEqual({

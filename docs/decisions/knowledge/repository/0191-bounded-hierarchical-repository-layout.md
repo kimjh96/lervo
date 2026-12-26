@@ -1,6 +1,7 @@
 # ADR-0191: Bounded hierarchical repository layout
 
 Status: `accepted`
+Amended by: [ADR-0476](../documents/0476-route-legacy-documents-semantically-and-never-migrate-application-content.md) (an ungrouped flat ADR gives a lint warning and is not rejected)
 
 As of: 2026-08-23
 

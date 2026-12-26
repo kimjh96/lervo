@@ -6,6 +6,7 @@
 import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { writerEventSchemaVersion } from "@lervo/event-contract";
 import { loadDocumentRegistry } from "@lervo/project";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
@@ -73,10 +74,10 @@ async function viewBytes(
   return stats.isFile() ? readFile(join(viewRoot, path)) : "unsupported";
 }
 
-/** The bytes each freshness candidate in the view last applied, by document path. */
+/** The bytes each freshness candidate in the view last applied, by document path; one that does not read is kept aside. */
 async function freshnessApplied(viewRoot: string): Promise<Map<string, string>> {
   const applied = new Map<string, string>();
-  for (const candidate of await listFreshnessCandidates(viewRoot).catch(() => []))
+  for (const candidate of await listFreshnessCandidates(viewRoot, "set_aside"))
     if (candidate.appliedHash !== null) applied.set(candidate.documentPath, candidate.appliedHash);
   return applied;
 }
@@ -157,7 +158,10 @@ export async function planKnowledgeStoreViewHarvest(input: {
     ...registration.reboundRecords,
   ]);
   if (paths.size === 0) return none("unchanged");
-  if ((storage.writableEventSchemaVersion ?? 1) < KNOWLEDGE_STORE_VIEW_WRITER_SCHEMA)
+  if (
+    writerEventSchemaVersion(storage.writableEventSchemaVersion) <
+    KNOWLEDGE_STORE_VIEW_WRITER_SCHEMA
+  )
     return none("held");
   const changed = new Map<string, Uint8Array | null>();
   const skipped: {

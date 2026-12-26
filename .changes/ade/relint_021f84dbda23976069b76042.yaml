@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_021f84dbda23976069b76042"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A swipe along wide code that also rises a little no longer stops the conversation from following its newest rows."

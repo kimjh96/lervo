@@ -159,6 +159,7 @@ export {
 } from "./knowledge-store-view-location.js";
 export { KNOWLEDGE_STORE_VIEW_SETUP_UNCOMMITTED } from "./knowledge-store-view-sync.js";
 export { readKnowledgeStoreViewSkips } from "./knowledge-store-view-skips.js";
+export { readLeftAssignments } from "./left-assignments.js";
 export { readUnreadIntegrationAttempts } from "./unread-integration-attempts.js";
 export {
   knowledgeStoreViewInspection,
@@ -799,10 +800,8 @@ export {
   readPrivate as readPrivateRecord,
   writePrivate as writePrivateRecord,
 } from "./instruction-capture-private-file.js";
-export {
-  readSetAsidePrivateRecords,
-  type SetAsidePrivateRecord,
-} from "./private-record-set-aside.js";
+export { type SetAsidePrivateRecord } from "./private-record-set-aside.js";
+export { inspectSetAsidePrivateRecords } from "./private-record-set-aside-inspection.js";
 export { DocumentProposalBaseUnresolved } from "./document-proposal-base.js";
 export {
   agedDocumentProposals,
@@ -922,4 +921,12 @@ export {
   type KnowledgeRuleEnforcementInput,
   type KnowledgeRuleEnforcementProfileInput,
 } from "./knowledge-rule-enforcement-write.js";
-export { checkoutChangedDocuments, readDefaultBranchFiles } from "./decision-merged-records.js";
+export { readDecisionLanding, type DecisionLanding } from "./decision-landing-change.js";
+export {
+  checkoutChangedDocuments,
+  checkoutRange,
+  checkoutRangeBefore,
+  defaultBranchHeads,
+  readDefaultBranchFiles,
+  type CheckoutRange,
+} from "./decision-merged-records.js";

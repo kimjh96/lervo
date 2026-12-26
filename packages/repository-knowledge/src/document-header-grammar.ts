@@ -6,7 +6,7 @@ import { extractDocumentReferences } from "./document-references.js";
  * a list marker or indentation, with one key:
  *
  * - `Status:` whose first token is the lifecycle status. A value of `superseded by <targets>`
- *   declares an incoming `supersedes` relation.
+ *   declares an incoming `supersedes` relation. A parenthetical after the token is its note.
  * - `Supersedes` (outgoing `supersedes`; targets after `in the named part:` are `supersedes_part`),
  *   `Supersedes in part` (outgoing `supersedes_part`), `Superseded by` and `Superseded in part by`
  *   (incoming), `Amends` (outgoing `amends`), `Amended by` (incoming), `Part of` (`part_of`), and
@@ -56,6 +56,8 @@ const adrPattern = /\bADR-(\d{3,5})\b/gu;
 const parentheticalPattern = /\([^()]*\)/gu;
 const namedPartPattern = /;?\s*in the named part:\s*/iu;
 const statusTokenPattern = /^[`"'*_\s]*([A-Za-z][A-Za-z_-]*)[`"'*_]*(.*)$/u;
+/** Greedy, so a note may hold a Markdown link or its own parentheses. */
+const statusNotePattern = /^\s*\((.*)\)/u;
 const historicalStatusPattern = /^(?:superseded|historical|archived)(?![a-z])/u;
 
 interface KeyRule {
@@ -180,13 +182,27 @@ function statusValue(rest: string): { status: string; remainder: string } | null
     : { status, remainder: match[2]! };
 }
 
-/** The lowercase first token of the header `Status:` line, or null. */
-export function documentHeaderStatus(content: string): string | null {
+/** The value of the first header `Status:` line, or null without one. */
+function headerStatusValue(content: string): ReturnType<typeof statusValue> {
   for (const { text } of documentHeaderLines(content)) {
     const match = keyPattern.exec(text);
-    if (match?.[1] === "Status") return statusValue(match[2]!)?.status ?? null;
+    if (match?.[1] === "Status") return statusValue(match[2]!);
   }
   return null;
+}
+
+/** The lowercase first token of the header `Status:` line, or null. */
+export function documentHeaderStatus(content: string): string | null {
+  return headerStatusValue(content)?.status ?? null;
+}
+
+/**
+ * ADR-0995: the parenthetical directly after that token, or null without one. On a `proposed`
+ * record it says what is missing before the record can be accepted.
+ */
+export function documentHeaderStatusNote(content: string): string | null {
+  const note = statusNotePattern.exec(headerStatusValue(content)?.remainder ?? "")?.[1]?.trim();
+  return note === undefined || note === "" ? null : note;
 }
 
 /** A status of `superseded`, `historical`, or `archived`, including suffixed forms. */

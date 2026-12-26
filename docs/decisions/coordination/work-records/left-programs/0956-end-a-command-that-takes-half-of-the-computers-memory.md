@@ -61,6 +61,13 @@ The load average was never below 16, so no time is given for a Mac at rest. The 
 
 At first a look measured the commands one after another, and none was ended before all had been measured. In a review on 2026-12-25 (Orin), a command of 90 MB was over its limit of 40 MB and grew by 30 MB a second. It still ran at 376 and 377 MB when the look returned after 10 seconds, because `footprint` did not answer for the command beside it. Since each command is measured by itself, a command of the same growth with a limit of 80 MB was judged at 90 MB and ended 3.34 to 3.48 seconds after its start in 5 of 5 runs, while the one beside it stayed unanswered for 10 seconds (load average 32, in the worktree). That time holds about 2 seconds of growing and the second between SIGTERM and SIGKILL.
 
+At first the session host slept the whole second after SIGTERM, also when the command was gone at once. The line was written after that second, and in the installed ADE 0.27.26, with a scratch core that answered at once and a limit of 300 MB, the next reply had begun by then in 2 of 2 runs: the line stood below it, away from the failed line. Now the wait ends when the command is gone. From the moment the command was gone to the line, measured on 2026-12-26 in the worktree with a command of 60 MB, both versions in turn, at a load average of 19 to 26:
+
+| Program         | Runs of each | Before                          | Now                       |
+| --------------- | ------------ | ------------------------------- | ------------------------- |
+| Ends on SIGTERM | 12           | 1,029–1,059 ms, median 1,037 ms | 28–190 ms, median 98 ms   |
+| Ignores SIGTERM | 4            | 140–158 ms, median 142 ms       | 132–151 ms, median 139 ms |
+
 ## Consequences
 
 - A command is measured by one `footprint` at a time, and several commands may be measured at once. A command is measured only from a sixteenth of the computer's memory, so there are few of them.
@@ -72,6 +79,7 @@ At first a look measured the commands one after another, and none was ended befo
 - A build that holds more than 1.5 GB pays about 10% of one core for being watched. A slower pace would let a command that grows by 1 GB a second pass the limit by more.
 - The installed limit on this Mac is 12 GB, and no test crosses it there, because that would starve the Mac. There is no setting that lowers it for a test. The times above come from the same code in a worktree with a lower limit.
 - Work that truly needs more than half of the memory cannot run as an agent's command. The note says so, and the agent splits the work.
+- A reply that begins within those tenths of a second still comes before the line.
 - Several commands that each stay under the bound can still fill the memory together. Holding new turns back while the computer is short is a separate piece of work (pli_e350d104).
 - The provider's own processes are not bounded. A tool server is a child of the provider like any command, so one that outgrows the bound ends whole, and its tools are gone until the provider starts it again.
 - A program that left both its parents and its command's kernel session belongs to no command, and is not bounded. ADR-0911 and ADR-0703 deal with it when its command or its session ends. Lervo's own background programs are spared by their mark.

@@ -53,7 +53,7 @@ For deterministic correctness, execute all cases on every relevant change. For p
 
 ## Performance architecture
 
-Keep source-unit and field-analysis reuse from ADR-0499/0500. Every reused projection must bind current authorized source bytes and producer/runtime/profile coordinates. Stable exact preparation may serve many queries, but task-derived policy and authorization are revalidated per request. Caches never replace current evidence at a consequential boundary.
+Keep source-unit reuse from ADR-0499/0500 and the stored index of ADR-0988. Every reused projection must bind current authorized source bytes and producer/runtime/profile coordinates. Stable exact preparation may serve many queries, but task-derived policy and authorization are revalidated per request. Caches never replace current evidence at a consequential boundary.
 
 Measure source observation, applicability, projection, candidate retrieval, section loading, packing, delivery, verification, transport, and provider generation separately. Include process bootstrap and queue time in end-to-end timing. Compare the common core on the same resource class across surfaces; compare warm and cold lifecycles separately. Network or provider generation time cannot justify weaker relevance, and cold terminal startup cannot be hidden inside a warm service benchmark.
 

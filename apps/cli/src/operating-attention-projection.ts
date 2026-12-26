@@ -47,6 +47,8 @@ import { privateRecordAttentionItems } from "./private-record-attention.js";
 import { knowledgeObserverAttentionItems } from "./knowledge-observer-attention.js";
 import { turnSettlementAttentionItems } from "./turn-settlement-attention.js";
 import { ownerTurnStepAttentionItems } from "./owner-turn-step-attention.js";
+import { uncheckedTurnAttentionItems } from "./unchecked-turn-attention.js";
+import type { UncheckedTurnsReading } from "./unchecked-turn-record.js";
 import type { TerminalTurnSettlementFailure } from "./terminal-turn-settlement-failures.js";
 import type { KnowledgeObserverFailure } from "./knowledge-observer-failures.js";
 import { agentMemoryUnattributedAttentionItems } from "./agent-memory-unattributed-attention.js";
@@ -220,6 +222,8 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   turnSettlementFailures?: DetachedRunReading<TerminalTurnSettlementFailure["step"]> | null;
   /** pli_3f687473: owner-turn steps whose latest run failed, or an unreadable record. */
   ownerTurnStepFailures?: DetachedRunReading<OwnerTurnStepFailure["step"]> | null;
+  /** ADR-0981: turns that ended unchecked with no later check kept, or an unreadable record. */
+  uncheckedTurns?: UncheckedTurnsReading | null;
   /** ADR-0700: the report of closed conversations; null when it could not be inspected. */
   conversationCleanup?: ReportReading | null;
   /** ADR-0869: launch-record files kept unread, oldest first; null when they could not be listed. */
@@ -291,6 +295,7 @@ export function createOperatingAttentionReport(
         ...knowledgeObserverAttentionItems(input.knowledgeObserverFailures, input.observedAt),
         ...turnSettlementAttentionItems(input.turnSettlementFailures, input.observedAt),
         ...ownerTurnStepAttentionItems(input.ownerTurnStepFailures, input.observedAt),
+        ...uncheckedTurnAttentionItems(input.uncheckedTurns),
         ...conversationCleanupAttentionItems(
           input.conversationCleanup,
           input.projectId,

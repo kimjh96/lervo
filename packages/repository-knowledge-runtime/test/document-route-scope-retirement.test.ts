@@ -13,6 +13,7 @@ import {
 import { ConvergenceContinuity } from "../src/convergence-continuity.js";
 import { ConvergenceOwnership } from "../src/convergence-owner.js";
 import { readConvergenceContinuityState } from "../src/continuity-state.js";
+import { openDocumentRouteStateFiles } from "../src/document-route-state-files.js";
 import { fixture } from "./fixture.js";
 const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
 afterEach(async () => {
@@ -60,7 +61,7 @@ it("asks no scope change for classified outside-root moves and retires a recorde
     })),
   };
   await recordDocumentRouteClassifications({
-    repositoryRoot: f.root,
+    files: await openDocumentRouteStateFiles(f.root),
     records: createDocumentRouteClassificationRecords({
       request,
       requestDigest,

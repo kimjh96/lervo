@@ -23,7 +23,7 @@ vi.mock("@lervo/verification", () => ({
 }));
 vi.mock("../src/source-observation.js", () => ({
   convergenceSourceObservation: () => ({
-    exact: () => ({ snapshotHash: "r".repeat(64), sources: [] }),
+    evidence: async () => ({ snapshotHash: "r".repeat(64), sources: [] }),
   }),
 }));
 vi.mock("../src/verification-source-changes.js", () => ({

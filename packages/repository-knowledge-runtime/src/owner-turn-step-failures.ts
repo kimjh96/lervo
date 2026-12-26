@@ -12,13 +12,16 @@ import {
 } from "./detached-run-failures.js";
 
 /**
- * The steps in the order a cycle runs them. `agent_turn_cleanup` and `private_write_cleanup`
- * remove private files whose time has passed; no other step waits for them. `apply_rules` applies the stored owner rules, and
- * `placement_mark` is the mark that a rule applied without a scope is placed outside the foreground
- * share (ADR-0733); the resident and `lervo knowledge instruction intake` both leave it. Agent
- * memory keeps its own record, one failure per part of its upkeep.
+ * The steps in the order a cycle runs them. `terminal_skills` reads the skills of the turns that
+ * ended, on every host, before the owner check and the owner-turn work. `agent_turn_cleanup` and
+ * `private_write_cleanup` remove private files whose time has passed; no other step waits for them.
+ * `apply_rules` applies the stored owner rules, and `placement_mark` is the mark that a rule applied
+ * without a scope is placed outside the foreground share (ADR-0733); the resident and
+ * `lervo knowledge instruction intake` both leave it. Agent memory keeps its own record, one failure
+ * per part of its upkeep.
  */
 export const OWNER_TURN_STEPS = [
+  "terminal_skills",
   "instruction_capture",
   "agent_turn_cleanup",
   "private_write_cleanup",
@@ -55,16 +58,16 @@ export const readOwnerTurnStepFailures = (root: string) => failures.read(root);
 /**
  * Runs one step and keeps how it ended. It fails when it throws, or when `failed` names a failure
  * in what it returned. A step that threw returns `undefined`, so the steps after it still run. A
- * throw of a run that was told to stop is no failure of the step, and keeps nothing. An outcome that
- * cannot be written does not end the step's work: `unkept` gets why, with the outcome it was, so the
- * caller says it where it reports what it did.
+ * throw that `stopped` takes for the end of a run told to stop is no failure of the step, and keeps
+ * nothing. An outcome that cannot be written does not end the step's work: `unkept` gets why, with
+ * the outcome it was, so the caller says it where it reports what it did.
  */
 export async function runOwnerTurnStep<T>(input: {
   /** Read inside the run: a storage without a repository root has nowhere to keep an outcome. */
   readonly root: () => string;
   readonly step: OwnerTurnStep;
   readonly now: Date;
-  readonly signal?: AbortSignal | undefined;
+  readonly stopped?: ((error: unknown) => boolean) | undefined;
   readonly run: () => Promise<T>;
   readonly failed?: ((value: T) => string | null) | undefined;
   readonly unkept: (why: string) => void;
@@ -80,7 +83,7 @@ export async function runOwnerTurnStep<T>(input: {
   try {
     value = await input.run();
   } catch (error) {
-    if (input.signal?.aborted !== true) await keep(detachedRunFailureCode(error));
+    if (input.stopped?.(error) !== true) await keep(detachedRunFailureCode(error));
     return undefined;
   }
   await keep(input.failed?.(value) ?? null);

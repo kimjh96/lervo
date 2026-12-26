@@ -1,18 +1,12 @@
 import { loadProjectManifest } from "@lervo/project";
 import { resolveRepositoryCoordinationHome } from "@lervo/project-storage";
-import { mkdir, lstat, readFile, open, rm } from "node:fs/promises";
+import { mkdir, lstat, readFile, rm } from "node:fs/promises";
 
 import { replaceFile } from "@lervo/filesystem-durability";
 import { resolve } from "node:path";
-import {
-  MAXIMUM_STATE_BYTES,
-  fail,
-  validTime,
-  STALE_LOCK_MS,
-} from "./workforce-state-validation.js";
+import { MAXIMUM_STATE_BYTES, fail } from "./workforce-state-validation.js";
+import { acquireLock } from "./workforce-lock.js";
 import { AgentWorkforceError, type WorkforceEvent, type WorkforceEventRecorder } from "./types.js";
-import { constants } from "node:fs";
-import { hostname } from "node:os";
 
 export async function state(root: string, options: { readOnly?: boolean } = {}) {
   const manifest = await loadProjectManifest(root);
@@ -38,59 +32,6 @@ export async function readBounded(path: string): Promise<string | null> {
     if (error instanceof AgentWorkforceError) throw error;
     fail("workforce_state_invalid", "A workforce state file could not be read.", error);
   }
-}
-
-export async function acquireLock(path: string, now: Date): Promise<() => Promise<void>> {
-  const create = async () => {
-    const handle = await open(
-      path,
-      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
-      0o600,
-    );
-    await handle.writeFile(
-      `${JSON.stringify({ schemaVersion: 1, pid: process.pid, hostname: hostname(), createdAt: now.toISOString() })}\n`,
-    );
-    await handle.sync();
-    return handle;
-  };
-  let handle;
-  try {
-    handle = await create();
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    try {
-      const lock = JSON.parse((await readBounded(path)) ?? "null") as {
-        pid?: unknown;
-        hostname?: unknown;
-        createdAt?: unknown;
-      } | null;
-      const age =
-        lock !== null && validTime(lock.createdAt) ? now.getTime() - Date.parse(lock.createdAt) : 0;
-      let alive = true;
-      if (
-        lock?.hostname === hostname() &&
-        typeof lock.pid === "number" &&
-        Number.isSafeInteger(lock.pid)
-      ) {
-        try {
-          process.kill(lock.pid, 0);
-        } catch (processError) {
-          alive = (processError as NodeJS.ErrnoException).code !== "ESRCH";
-        }
-      }
-      if (age > STALE_LOCK_MS && !alive) {
-        await rm(path);
-        handle = await create();
-      } else fail("workforce_busy", "Another workforce transition is in progress.");
-    } catch (lockError) {
-      if (lockError instanceof AgentWorkforceError) throw lockError;
-      fail("workforce_busy", "The workforce lock cannot be recovered safely.", lockError);
-    }
-  }
-  return async () => {
-    await handle!.close();
-    await rm(path, { force: true });
-  };
 }
 
 /**

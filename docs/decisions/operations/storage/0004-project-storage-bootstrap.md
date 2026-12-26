@@ -25,7 +25,7 @@ Composition cannot reside in `@lervo/project`: coupling project configuration to
 1. Canonicalize the supplied repository root.
 2. Read `.lervo/project.yaml` and validate it against the current schema.
 3. Verify that `.lervo`, `.lervo/data`, `.lervo/state`, and existing `data/cas`, `data/cas/sha256`, and `data/cas/.tmp` entries are real directories; reject symbolic links.
-4. Relocate exact legacy durable entries from `.lervo/state` to `.lervo/data` under ADR-0213.
+4. Relocate exact legacy durable entries from `.lervo/state` to `.lervo/data` under ADR-0213. One listing of `.lervo/state` tells whether any is there; only when one is does the relocation run, and step 3 is then repeated.
 5. Open the event and outbox store with the manifest project ID at `.lervo/data/events.sqlite`.
 6. Open the artifact store at `.lervo/data/cas`.
 
@@ -39,10 +39,10 @@ The caller cannot separately provide a project ID or backend path; manifest iden
 - If both opening and cleanup fail, report `cleanup_failed` with both causes; do not report successful cleanup.
 - A normal handle's `close` reuses one Promise and closes each backend only once.
 
-| Code | Meaning and disposition |
-| --- | --- |
+| Code                     | Meaning and disposition                                                                                                                                                                     |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `storage_layout_invalid` | A managed path is missing, is not a real directory, or is a symbolic link. Do not open backends. Upstream, treat this as `contract_validation_failed`; correct the path and validate again. |
-| `cleanup_failed` | A later opening step and cleanup both failed after a partial open. Stop startup and require manual diagnosis; do not assume resources are closed. |
+| `cleanup_failed`         | A later opening step and cleanup both failed after a partial open. Stop startup and require manual diagnosis; do not assume resources are closed.                                           |
 
 Existing `not_initialized`, manifest contract errors, event-store `project_mismatch`, and CAS errors retain their meanings. This decision adds no event type or persistent state. Error messages contain only managed paths and machine codes, never raw prompts, document bodies, credentials, or provider payloads.
 

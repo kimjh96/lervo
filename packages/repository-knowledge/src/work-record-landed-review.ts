@@ -9,7 +9,7 @@
 import { canonicalJson, sha256 } from "./integrity.js";
 import type { HoldingWord, WorkLanded } from "./work-record-approval.js";
 import { FRESH, type WorkDraft } from "./work-record-draft.js";
-import type { WorkAgent, WorkRecord } from "./work-record.js";
+import type { WorkAgent, WorkLedger, WorkRecord } from "./work-record.js";
 
 /** One review per record, landed commit, and reviewer, so a later look never starts it again. */
 export function landedReviewId(itemId: string, commit: string, reviewer: string): string {
@@ -21,12 +21,31 @@ export function landedReviewerAskId(itemId: string, commit: string): string {
   return `pli_${sha256(canonicalJson({ landedReviewer: itemId, commit })).slice(7, 31)}`;
 }
 
-/** What the review asks: the range after the approved commit, or the landed head alone. */
+/** An approved commit and the head that landed past it, which a review may name as one range. */
+export interface LandedRange {
+  readonly approved: string;
+  readonly head: string;
+}
+
+/**
+ * Whether Git says each range's head has its approved commit in its history, by
+ * {@link landedRangeKey}. A range Git gave no answer for is not in it, and no review says either.
+ */
+export type LandedFollows = ReadonlyMap<string, boolean>;
+
+export const landedRangeKey = ({ approved, head }: LandedRange): string => `${approved}..${head}`;
+
+/**
+ * What the review asks: the range after the approved commit when the landed head has it in its
+ * history, or the landed head alone. A head without it, such as a branch written again, is no
+ * range, and a review that called it one said something Git does not (pli_c1c632c0).
+ */
 function asked(
   record: WorkRecord,
   word: HoldingWord,
   commit: string,
   head: string,
+  follows: LandedFollows,
 ): { readonly title: string; readonly doneWhen: string } {
   const landedWith = head === commit ? "" : ` with ${commit}`;
   const from = word.holds === "other" ? word.commit : null;
@@ -35,9 +54,22 @@ function asked(
       title: `Review ${head.slice(0, 9)}, which landed for ${record.itemId} before you approved it`,
       doneWhen: `A verdict on ${head}: it landed${landedWith} while your word did not approve it`,
     };
+  const follow = follows.get(landedRangeKey({ approved: from, head }));
+  const landedFor = `Review ${head.slice(0, 9)}, which landed for ${record.itemId}`;
+  const verdict = `A verdict on ${head}: it landed${landedWith}, and your approval named ${from}`;
+  if (follow === undefined)
+    return {
+      title: `${landedFor} and is not the commit you approved`,
+      doneWhen: `${verdict}; Git did not say whether that is in its history`,
+    };
+  if (!follow)
+    return {
+      title: `${landedFor} without the commit you approved`,
+      doneWhen: `${verdict}, which is not in its history`,
+    };
   return {
     title: `Review ${from.slice(0, 9)}..${head.slice(0, 9)}, which landed for ${record.itemId} past your approval`,
-    doneWhen: `A verdict on ${head}: it landed${landedWith}, and your approval named ${from}`,
+    doneWhen: verdict,
   };
 }
 
@@ -47,6 +79,37 @@ const reviewable = (holding: readonly HoldingWord[]) =>
     (word): word is HoldingWord & { readonly by: WorkAgent } =>
       (word.holds === "other" || word.holds === "problem") && word.by.kind === "agent",
   );
+
+/** The head a landed commit brought: a merge commit lands the head it merged in. */
+const landedHead = (commit: string, landed: WorkLanded): string =>
+  landed.get(commit)?.[0] ?? commit;
+
+/** The words another review of what landed answers and that have none yet; none beside an open one. */
+function wordsToAsk(
+  ledger: WorkLedger,
+  record: WorkRecord,
+  commit: string,
+  holding: readonly HoldingWord[],
+) {
+  if (record.worker.kind !== "agent" || holding.some(({ holds }) => holds === "open")) return [];
+  return reviewable(holding).filter(
+    ({ by }) => !ledger.records.has(landedReviewId(record.itemId, commit, by.agentId)),
+  );
+}
+
+/** The ranges the reviews {@link reviewWhatLanded} is about to start would name, for Git to judge. */
+export function rangesToAsk(
+  ledger: WorkLedger,
+  record: WorkRecord,
+  commit: string,
+  holding: readonly HoldingWord[],
+  landed: WorkLanded,
+): LandedRange[] {
+  const head = landedHead(commit, landed);
+  return wordsToAsk(ledger, record, commit, holding).flatMap((word) =>
+    word.holds === "other" && word.commit !== null ? [{ approved: word.commit, head }] : [],
+  );
+}
 
 /**
  * Gives each reviewer whose word holds the landed result a review of what landed, once. Nothing is
@@ -61,28 +124,25 @@ export function reviewWhatLanded(
   record: WorkRecord,
   commit: string,
   holding: readonly HoldingWord[],
-  landed: WorkLanded,
-  now: string,
+  look: { readonly landed: WorkLanded; readonly follows: LandedFollows; readonly now: string },
 ): string[] {
+  const { now } = look;
   const worker = record.worker;
   if (worker.kind !== "agent" || holding.some(({ holds }) => holds === "open")) return [];
-  // A merge commit lands the head it merged in; that head is what the reviewer reads.
-  const head = landed.get(commit)?.[0] ?? commit;
-  const reviewers = reviewable(holding);
-  if (reviewers.length === 0)
+  const head = landedHead(commit, look.landed);
+  if (reviewable(holding).length === 0)
     return askForReviewer(draft, record, worker, landedReviewerAskId(record.itemId, commit), {
       title: `Find another reviewer for ${head.slice(0, 9)}, which landed for ${record.itemId} unapproved`,
       doneWhen: `Another reviewer's verdict on ${head}: no word that holds it can be asked again`,
       createdAt: now,
     });
   const started: string[] = [];
-  for (const word of reviewers) {
+  for (const word of wordsToAsk(draft.ledger, record, commit, holding)) {
     const reviewer = word.by;
     const itemId = landedReviewId(record.itemId, commit, reviewer.agentId);
-    if (draft.ledger.records.has(itemId)) continue;
     draft.create({
       itemId,
-      ...asked(record, word, commit, head),
+      ...asked(record, word, commit, head, look.follows),
       requester: worker,
       worker: reviewer,
       with: reviewer,
