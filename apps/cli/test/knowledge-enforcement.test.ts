@@ -1308,7 +1308,9 @@ describe("a Git hook's gate that finishes after the hook stopped waiting (ADR-08
         now,
       ),
     ).toBe(1);
-    expect(output.stderr.join("")).toContain("--claim names a file whose name is a check ID.");
+    expect(output.stderr.join("")).toMatch(
+      /^knowledge_gate_claim_invalid: --claim names a file whose name is a check ID\./u,
+    );
     expect(await checks(root)).toEqual([]);
   });
 

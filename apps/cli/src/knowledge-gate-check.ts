@@ -24,6 +24,7 @@ import {
 } from "./knowledge-action-gate.js";
 import { leaveFailedOpenMarker } from "./knowledge-failed-open-marker.js";
 import { replayGateMarkers, type GateMarkerReplayFailure } from "./knowledge-gate-marker-replay.js";
+import type { KnowledgeGateTimes } from "./knowledge-gate-times.js";
 import type { CheckClaim, CheckDecision } from "./knowledge-late-check.js";
 import { knowledgeCommandIdentity } from "./knowledge-session-identity.js";
 import { recordOrKeepCheck } from "./knowledge-unrecorded-check.js";
@@ -81,6 +82,8 @@ export async function checkKnowledgeAction(input: {
    * waiting. It must not reject.
    */
   beforeRecord?: () => Promise<void>;
+  /** Where a Git hook's gate marks the stages it reaches. */
+  times?: KnowledgeGateTimes | undefined;
 }): Promise<KnowledgeGateCheck> {
   // Settled once, as soon as the check decides and before it records or writes, so the hook acts on
   // the decision at its deadline and a check never records twice. Every path settles, so a claim
@@ -90,6 +93,7 @@ export async function checkKnowledgeAction(input: {
   const { evidenceRoot, executionRoot } =
     input.roots ?? (await resolveTerminalRoots(input.workingDirectory));
   const storage = await openKnowledgeStoreStorage(evidenceRoot);
+  input.times?.reached("store_opened");
   try {
     if (!knowledgeStoreWritable(storage)) {
       await lateCheck(ALLOWED);
@@ -129,6 +133,7 @@ export async function checkKnowledgeAction(input: {
       executionRoot,
       identity === null ? undefined : sha256(identity.providerSessionId),
     );
+    input.times?.reached("rules_read");
     const stored =
       identity === null
         ? EMPTY_TERMINAL_KNOWLEDGE_SESSION
