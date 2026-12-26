@@ -136,8 +136,8 @@ export async function runKnowledgeDecisions(
       );
       return 0;
     }
-    // ADR-0990: the branch checks that pushes and merges here went on without, made again now.
-    const statusChecks = await retriedStatusChecks(executionRoot, "all");
+    // ADR-0994: the branch checks that pushes and merges here went on without, made again now.
+    const statusChecks = await retriedStatusChecks(executionRoot);
     if (statusChecks !== null && !json) io.stdout(`${statusChecks}\n`);
     if (store === null) {
       io.stdout(

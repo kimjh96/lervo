@@ -7,6 +7,7 @@ import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
+  decisionStatusAtStop,
   decisionStatusBeforeAction,
   retriedStatusChecks,
 } from "../src/decision-status-checkout.js";
@@ -49,8 +50,8 @@ const before = (root: string, command: string) =>
   });
 
 /** The checks a push or a merge went on without, as the checkout keeps them. */
-const kept = (root: string) =>
-  readdir(resolve(root, ".git/lervo/decision-status-unfinished")).catch(() => []);
+const markersOf = (root: string) => resolve(root, ".git/lervo/decision-status-unfinished");
+const kept = (root: string) => readdir(markersOf(root)).catch(() => []);
 
 /** Puts a `git` first on the path that runs `script`; the returned function takes it away. */
 async function withGit(root: string, script: string): Promise<() => void> {
@@ -67,7 +68,7 @@ async function withGit(root: string, script: string): Promise<() => void> {
 const partFromMain = (git: (...args: string[]) => string) =>
   git("branch", "-f", "main", git("commit-tree", "HEAD^{tree}", "-m", "chore: apart"));
 
-describe("a decision left proposed, before a push or a merge (ADR-0990)", () => {
+describe("a decision left proposed, before a push or a merge (ADR-0994)", () => {
   it.each(["git push origin HEAD:work", "gh pr merge 1 --merge"])(
     "names the record and the code before %s",
     async (command) => {
@@ -132,7 +133,7 @@ describe("a decision left proposed, before a push or a merge (ADR-0990)", () => 
     const block = await stopBlockReason(null, root, "claude", stop, null, { cwd: root });
     expect(block).toContain(`- ${RECORD}: src/wait.ts cites`);
     expect(await kept(root)).toEqual([]);
-    expect(await retriedStatusChecks(root, "untold")).toBeNull();
+    expect(await decisionStatusAtStop(root, null)).toBeNull();
   });
 
   it("holds one Stop once for a check that fails again, and leaves it to the command", async () => {
@@ -140,8 +141,8 @@ describe("a decision left proposed, before a push or a merge (ADR-0990)", () => 
     await withGit(root, "exit 7");
     await before(root, "git push");
     expect(await kept(root)).toEqual(["unknown.json"]);
-    expect(await retriedStatusChecks(root, "untold")).toMatch(/^\[decision_status_unreadable\]/u);
-    expect(await retriedStatusChecks(root, "untold")).toBeNull();
+    expect(await decisionStatusAtStop(root, null)).toMatch(/^\[decision_status_unreadable\]/u);
+    expect(await decisionStatusAtStop(root, null)).toBeNull();
     expect(await kept(root)).toEqual(["unknown.json"]);
     vi.unstubAllEnvs();
     const said: string[] = [];
@@ -164,7 +165,7 @@ describe("a decision left proposed, before a push or a merge (ADR-0990)", () => 
 
   it("keeps the newest 20 checks, and names the one that made room", async () => {
     const { root, git } = await checkout();
-    const markers = resolve(root, ".git/lervo/decision-status-unfinished");
+    const markers = markersOf(root);
     await mkdir(markers, { recursive: true });
     for (let step = 0; step < 20; step += 1) {
       const head = String(step).padStart(40, "0");
@@ -184,9 +185,97 @@ describe("a decision left proposed, before a push or a merge (ADR-0990)", () => 
     expect(names).toContain(`${git("rev-parse", "HEAD")}.json`);
   });
 
+  it("reads the records of the pushed commit, not of the branch the checkout is on", async () => {
+    const { root, git } = await checkout();
+    const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+    const restore = await withGit(root, `case "$*" in *diff*) exit 7;; esac\nexec ${real} "$@"`);
+    await before(root, "git push");
+    restore();
+    git("switch", "-q", "-c", "older");
+    git("rm", "-q", RECORD);
+    git("commit", "-qm", "chore: leave the record out");
+    expect(await decisionStatusAtStop(root, null)).toContain(`- ${RECORD}: src/wait.ts cites it.`);
+    expect(await kept(root)).toEqual([]);
+  });
+
+  it.each([
+    ["an empty file", ""],
+    ["other JSON", '{"at":"2026-12-26T06:00:00.000Z"}'],
+  ])("says once that %s holds no check, and still makes the others", async (_, content) => {
+    const { root } = await checkout();
+    const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+    const restore = await withGit(root, `case "$*" in *diff*) exit 7;; esac\nexec ${real} "$@"`);
+    await before(root, "git push");
+    restore();
+    const broken = resolve(markersOf(root), `${"a".repeat(40)}.json`);
+    await writeFile(broken, content);
+    const words = await decisionStatusAtStop(root, null);
+    expect(words).toContain(`[decision_status_unreadable] ${broken}: `);
+    expect(words).toContain(`- ${RECORD}: src/wait.ts cites it.`);
+    expect(await kept(root)).toEqual([]);
+    expect(await decisionStatusAtStop(root, null)).toBeNull();
+  });
+
+  it("keeps nothing and holds no Stop in a Lervo project without Git", async () => {
+    const root = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-decision-status-nogit-")));
+    onTestFinished(() => rm(root, { recursive: true, force: true }));
+    await applyInitPlan(await createInitPlan({ root, projectId: "prj_withoutgit" }));
+    expect(await decisionStatusAtStop(root, NOW)).toBeNull();
+    expect(await retriedStatusChecks(root)).toBeNull();
+    const words = await before(root, "git push");
+    expect(words).toMatch(/^\[decision_status_unreadable\]/u);
+    // Nothing is kept there, so no later check may be promised.
+    expect(words).not.toContain("lervo knowledge decisions");
+    expect(words).not.toContain("checks it again");
+  });
+
   it("checks nothing outside a Lervo repository", async () => {
     const root = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-decision-status-none-")));
     onTestFinished(() => rm(root, { recursive: true, force: true }));
     expect(await before(root, "git push")).toBeNull();
+  });
+});
+
+describe("a decision left proposed, in the branch heads a turn pushed (ADR-0994)", () => {
+  const TURN = new Date("2026-12-26T06:00:00.400Z");
+
+  /** The lines Lervo's `pre-push` hook leaves for the pushes of a checkout. */
+  async function pushed(root: string, ...lines: readonly [commit: string, at: string][]) {
+    await mkdir(resolve(root, ".git/lervo"), { recursive: true });
+    const text = lines.map(([commit, at]) => `${commit} refs/heads/work ${at} origin\n`).join("");
+    await writeFile(resolve(root, ".git/lervo/pushed"), text);
+  }
+
+  it("names what a push of another branch carries, in the turn that pushed it", async () => {
+    const { root, git } = await checkout();
+    git("switch", "-q", "main");
+    expect(await before(root, "git push origin work")).toBeNull();
+    await pushed(root, [git("rev-parse", "work"), "2026-12-26T06:00:00Z"]);
+    expect(await decisionStatusAtStop(root, TURN)).toContain(`- ${RECORD}: src/wait.ts cites it.`);
+    // The turn's end still finds the marker, and a later turn is not held for it.
+    expect(await readdir(resolve(root, ".git/lervo"))).toContain("pushed");
+    expect(await decisionStatusAtStop(root, new Date("2026-12-26T07:00:00.000Z"))).toBeNull();
+  });
+
+  it("checks only the newest head of a branch", async () => {
+    const { root, git, commit } = await checkout();
+    const first = git("rev-parse", "HEAD");
+    await commit(RECORD, text("`accepted`"));
+    await pushed(
+      root,
+      [first, "2026-12-26T06:01:00Z"],
+      [git("rev-parse", "HEAD"), "2026-12-26T06:02:00Z"],
+    );
+    expect(await decisionStatusAtStop(root, TURN)).toBeNull();
+  });
+
+  it("holds one Stop once when the pushed head cannot be compared, and keeps it", async () => {
+    const { root, git } = await checkout();
+    const head = git("rev-parse", "HEAD");
+    partFromMain(git);
+    await pushed(root, [head, "2026-12-26T06:01:00Z"]);
+    expect(await decisionStatusAtStop(root, TURN)).toMatch(/^\[decision_status_unreadable\]/u);
+    expect(await kept(root)).toEqual([`${head}.json`]);
+    expect(await decisionStatusAtStop(root, TURN)).toBeNull();
   });
 });

@@ -34,7 +34,7 @@ async function branch() {
   return { root, git, commit, read };
 }
 
-describe("what a branch adds beyond the default branch (ADR-0990)", () => {
+describe("what a branch adds beyond the default branch (ADR-0994)", () => {
   it("reads the record that an added code line cites, though the branch leaves it as it is", async () => {
     const { commit, read } = await branch();
     await commit({ "src/wait.ts": "// ADR-0001: waits.\nexport const wait = 1;\n" });
@@ -95,7 +95,10 @@ describe("what a branch adds beyond the default branch (ADR-0990)", () => {
     const { root, git, commit } = await branch();
     await commit({ "src/wait.ts": "// ADR-0001: waits.\n" });
     const noted = await checkoutRange(root);
+    // That branch no longer has the record.
     git("switch", "-q", "main");
+    git("rm", "-q", RECORD);
+    await commit({ "src/other.ts": "export const other = 1;\n" });
     const { change, records } = await readDecisionLanding(root, noted, TIMEOUT_MS);
     expect([...change.cited]).toEqual([["0001", "src/wait.ts"]]);
     expect(records.map(({ path }) => path)).toEqual([RECORD]);

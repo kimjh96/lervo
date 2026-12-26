@@ -36,7 +36,8 @@ vi.mock("../src/terminal-instruction-capture.js", () => ({
 vi.mock("../src/terminal-stage-persistence.js", () => ({
   recordTerminalStageObservation: ports.record,
 }));
-vi.mock("../src/terminal-repository-root.js", () => ({
+vi.mock("../src/terminal-repository-root.js", async (original) => ({
+  ...(await original<typeof import("../src/terminal-repository-root.js")>()),
   resolveTerminalRepositoryRoot: async () => "/repository",
 }));
 vi.mock("../src/terminal-workspace-lifecycle.js", async (original) => ({

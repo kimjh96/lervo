@@ -1,4 +1,4 @@
-// ADR-0990: what a checkout's commits add beyond the default branch, and the decision records that
+// ADR-0994: what a checkout's commits add beyond the default branch, and the decision records that
 // change can implement. The cost follows the change: Git compares the two, and only the records the
 // change edits or cites are read.
 import { execFile } from "@lervo/bounded-process";
@@ -27,6 +27,9 @@ export interface DecisionLanding {
   /** The records the change edits or cites, as the branch's commit holds them. */
   records: DecisionRecordIdentity[];
 }
+
+/** What stands before the first dash of a file's name, where a decision record has its number. */
+const numberInName = (path: string) => path.slice(path.lastIndexOf("/") + 1).split("-", 1)[0]!;
 
 function landingChange(diff: string): DecisionLandingChange {
   const paths = new Set<string>();
@@ -79,14 +82,13 @@ export async function readDecisionLanding(
     ]),
   );
   if (change.code.size === 0) return { change, records: [] };
-  const numbers = [...change.cited.keys()];
+  // The records are the ones `head` holds. The checkout may be on another branch by now.
   const listed =
-    numbers.length === 0
-      ? ""
-      : await git(["ls-files", "-z", "--", ...numbers.map((number) => `:(glob)**/${number}-*`)]);
-  const candidates = new Set(
-    [...change.paths, ...listed.split("\0")].filter(relationWebReadsDocument),
-  );
+    change.cited.size === 0
+      ? []
+      : (await git(["ls-tree", "-r", "-z", "--name-only", "--full-tree", head])).split("\0");
+  const cited = listed.filter((path) => change.cited.has(numberInName(path)));
+  const candidates = new Set([...change.paths, ...cited].filter(relationWebReadsDocument));
   const contents = await readRevisionFiles(checkout, head, [...candidates]);
   const records = [...contents]
     .map(([path, content]) => ({ path, adr: documentAdr(path, content), content }))

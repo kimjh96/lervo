@@ -23,7 +23,7 @@ const change = (paths: string[], cited: [string, string][] = []): DecisionLandin
   cited: new Map(cited),
 });
 
-describe("what a Status line says is missing (ADR-0990)", () => {
+describe("what a Status line says is missing (ADR-0994)", () => {
   it.each([
     ["`proposed` (step 2 is not built)", "step 2 is not built"],
     ["proposed (step 2 (the reader) is not built)", "step 2 (the reader) is not built"],
@@ -40,7 +40,7 @@ describe("what a Status line says is missing (ADR-0990)", () => {
   });
 });
 
-describe("decision records left proposed (ADR-0990)", () => {
+describe("decision records left proposed (ADR-0994)", () => {
   it("names a proposed record that an added code line cites", () => {
     expect(
       decisionsLeftProposed([record(text("`proposed`"))], change([CODE], [["0001", CODE]])),
