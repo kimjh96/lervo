@@ -7,6 +7,7 @@ import { repositoryInstructionPaths } from "./document-layout.js";
 import { createKnowledgeInstructionBridgePlan } from "./instruction-bridge.js";
 import { repositoryInstructionRouteBlock, routeBlockSpacedLike } from "./instruction-routes.js";
 import { sha256 } from "./integrity.js";
+import { INSTRUCTION_ENTRYPOINT_PATH } from "./recorded-entrypoints.js";
 import type { RepositoryLayoutCandidate } from "./repository-layout-candidates.js";
 import { repositoryPathExists } from "./repository-layout-destinations.js";
 import type { RepositoryLayoutReferenceChange } from "./repository-layout-references.js";
@@ -17,6 +18,9 @@ import {
   type RepositoryKnowledgeScanOptions,
   type RepositorySource,
 } from "./types.js";
+
+/** Why a present entrypoint stops the plan, and what lets it continue. */
+const ENTRYPOINT_NOT_INCLUDED = `${INSTRUCTION_ENTRYPOINT_PATH} is present, but Lervo does not read it as an instruction source, so its routes cannot be refreshed. Make it a regular file that Git does not ignore.`;
 
 function routedInstructionSurfaces(
   scan: RepositoryKnowledgeScan,
@@ -78,7 +82,7 @@ export function planRepositoryInstructionRouteRefresh(input: {
   let managedAgentRouteOperation: KnowledgeFileOperation | null = null;
   const agents = scan.sources.find(
     (source): source is RepositorySource & { content: string; contentHash: string } =>
-      source.path === "AGENTS.md" &&
+      source.path === INSTRUCTION_ENTRYPOINT_PATH &&
       source.status === "included" &&
       source.content !== undefined &&
       source.contentHash !== null,
@@ -87,12 +91,12 @@ export function planRepositoryInstructionRouteRefresh(input: {
   if (
     agents === undefined &&
     input.entrypointPresent &&
-    !generatedPaths.has("AGENTS.md") &&
+    !generatedPaths.has(INSTRUCTION_ENTRYPOINT_PATH) &&
     (routed.instructions.length > 0 || routed.skills.length > 0)
   ) {
     throw new RepositoryKnowledgeError(
       "knowledge_reconciliation_conflict",
-      "AGENTS.md is present but is not an included instruction source, so its routes cannot be refreshed.",
+      ENTRYPOINT_NOT_INCLUDED,
     );
   }
   if (agents === undefined) return { referenceChanges, managedAgentRouteOperation };
@@ -106,7 +110,7 @@ export function planRepositoryInstructionRouteRefresh(input: {
   });
   const blockPattern =
     /<!-- lervo:begin block=repository_instruction_routes schema=\d+ -->[\s\S]*?<!-- lervo:end block=repository_instruction_routes -->\n?/gu;
-  const existing = referenceChanges.get("AGENTS.md");
+  const existing = referenceChanges.get(INSTRUCTION_ENTRYPOINT_PATH);
   const baseContent = existing?.content ?? agents.content;
   const existingBlocks = baseContent.match(blockPattern) ?? [];
   let replacedBlock = false;
@@ -121,7 +125,7 @@ export function planRepositoryInstructionRouteRefresh(input: {
   if (combined !== agents.content) {
     if (existing === undefined && (agents.content.match(blockPattern)?.length ?? 0) > 0) {
       managedAgentRouteOperation = {
-        path: "AGENTS.md",
+        path: INSTRUCTION_ENTRYPOINT_PATH,
         action: "update",
         ownership: "managed_blocks",
         mediaType: "text/markdown",
@@ -131,7 +135,7 @@ export function planRepositoryInstructionRouteRefresh(input: {
         reason: "refresh_instruction_registry_bootstrap",
       };
     } else {
-      referenceChanges.set("AGENTS.md", {
+      referenceChanges.set(INSTRUCTION_ENTRYPOINT_PATH, {
         source: agents,
         content: combined,
         count: (existing?.count ?? 0) + 1,
@@ -154,7 +158,7 @@ export async function planInstructionBridgeRecordOperations(input: {
   const { root, referenceChanges, managedAgentRouteOperation } = input;
   const bridgeOperations: KnowledgeFileOperation[] = [];
   const canonicalInstructionChange =
-    referenceChanges.get("AGENTS.md") ??
+    referenceChanges.get(INSTRUCTION_ENTRYPOINT_PATH) ??
     (managedAgentRouteOperation?.content === undefined
       ? undefined
       : { content: managedAgentRouteOperation.content });

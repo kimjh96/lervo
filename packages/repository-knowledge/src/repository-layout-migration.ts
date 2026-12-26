@@ -27,6 +27,7 @@ import {
 } from "./repository-layout-registry-holds.js";
 import { classifyRepositoryLayoutCandidates } from "./repository-layout-candidates.js";
 import { holdRepositoryLayoutMovesOverCapacity } from "./repository-layout-capacity.js";
+import { INSTRUCTION_ENTRYPOINT_PATH } from "./recorded-entrypoints.js";
 import {
   inspectRepositoryLayoutDestinations,
   repositoryPathExists,
@@ -230,7 +231,7 @@ export async function createRepositoryLayoutMigrationPlan(input: {
     executableCandidates,
     referenceChanges: rewrites.referenceChanges,
     rulesInStore: policy.knowledge?.authority === "store",
-    entrypointPresent: await repositoryPathExists(resolve(root, "AGENTS.md")),
+    entrypointPresent: await repositoryPathExists(resolve(root, INSTRUCTION_ENTRYPOINT_PATH)),
   });
   const registryDigest = (await conceptRegistryDigest(root, storedConcepts)).digest;
   const { virtualScan, moves, lineageOperations, moveOperations } =
