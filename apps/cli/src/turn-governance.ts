@@ -1,5 +1,3 @@
-import { resolve } from "node:path";
-
 import {
   knowledgeIntakeDisposition,
   loadKnowledgeIntakePolicy,
@@ -7,83 +5,73 @@ import {
   type GoverningIndex,
 } from "@lervo/repository-knowledge";
 
-import { withPrivateFileLock } from "./private-file-lock.js";
 import { codePathsNamedByEditedCanon } from "./turn-governance-edited-canon.js";
 import {
-  PRIVATE_STATE_DIRECTORY,
-  readPrivateStateJson,
-  writePrivateStateJson,
+  PrivateViewTooLargeError,
+  readPrivateStateView,
+  writePrivateStateView,
 } from "./private-state-file.js";
-import type { CheckoutChange, TurnChanges, UntoldCheckout } from "./terminal-turn-changes.js";
+import type { CheckoutChange, TurnChanges } from "./terminal-turn-changes.js";
 import type { TurnFileSteps } from "./terminal-turn-reads.js";
 import type { TurnQueryRuns } from "./knowledge-query-answered.js";
+import { updateTurnGovernance, type TurnGovernanceState } from "./turn-governance-record.js";
+import { countTurn, TURN_GOVERNANCE_WINDOW_MS } from "./turn-governance-tally.js";
 import { turnGovernanceVerdict } from "./turn-governance-verdict.js";
 
 const INDEX = "governing-index.json";
-const STATE = "turn-governance.json";
-const WINDOW_MS = 7 * 86_400_000;
-const MAXIMUM_TURNS = 500;
+/** Bounds both the index's reader and its writer. */
+const MAXIMUM_INDEX_BYTES = 4 * 1024 * 1024;
 const MAXIMUM_SHOWN_DOCUMENTS = 5;
 const MAXIMUM_SHOWN_CHANGES = 3;
 /** Provider sessions whose unshown check is kept; the oldest go first. */
 const MAXIMUM_PENDING_SESSIONS = 64;
 
+/** What stands in the index's place when the index is over its bound. */
+interface GoverningIndexTooLarge {
+  schemaVersion: 1;
+  tooLarge: { bytes: number; maximumBytes: number };
+}
+
 /**
- * One repository-changing turn: the changed paths canon names, the selected canon that governs them,
- * what it missed, and whether it queried (ADR-0852, section 5). A record without `namedCount` was
- * written by the ADR-0552 check, which counted every naming document as governing; it is kept until
- * it ages out but no longer counted.
+ * Keeps the index, or says how large it is when it is over its bound. The note then takes the
+ * index's place, so the one before it, which no longer matches the documents, is not read as
+ * current. Any other failure throws.
  */
-export interface TurnGovernanceRecord {
-  /** The prepared context event of the turn; a retried Stop for it records nothing new. */
-  turnKey?: string;
-  at: string;
-  changedCount: number;
-  namedCount?: number;
-  governingCount: number;
-  /** Sources proven missed; null when none is and some read is unknown, never 0. */
-  missedCount: number | null;
-  query?: TurnQueryRuns;
-  /** ADR-0862: changed code paths, and those a canonical document names; absent before it. */
-  codePathCount?: number;
-  namedPathCount?: number;
-  /** Why the turn's changes in some of its checkouts are in none of these counts. */
-  untold?: UntoldCheckout["reason"][];
+export async function writeGoverningIndex(
+  root: string,
+  index: GoverningIndex,
+): Promise<{ tooLargeBytes: number | null }> {
+  try {
+    await writePrivateStateView(root, INDEX, { schemaVersion: 1, ...index }, MAXIMUM_INDEX_BYTES);
+    return { tooLargeBytes: null };
+  } catch (error) {
+    if (!(error instanceof PrivateViewTooLargeError)) throw error;
+    const note: GoverningIndexTooLarge = {
+      schemaVersion: 1,
+      tooLarge: { bytes: error.bytes, maximumBytes: MAXIMUM_INDEX_BYTES },
+    };
+    await writePrivateStateView(root, INDEX, note, MAXIMUM_INDEX_BYTES);
+    return { tooLargeBytes: error.bytes };
+  }
 }
 
-/** A provider session's newest check, until one of that session's later owner turns shows it. */
-interface PendingTurnGovernance {
-  /** The digest of the turn's provider session (ADR-0669); only that session is shown it. */
-  session: string;
-  turnKey: string;
-  at: string;
-  /** `no_query` names a turn that changed canon-named paths without a query; absent means `missed`. */
-  kind?: "missed" | "no_query";
-  changed: string[];
-  missed: string[];
-  /** ADR-0862: changed code paths no canonical document names, and where to name them. */
-  unnamed?: string[];
-  nameIn?: string[];
-  shownAt: string | null;
+/**
+ * Whether the last write left its answer: the index, or the note that it is over this bound. The
+ * same documents would give the same answer, so neither is made again until they change.
+ */
+export async function governingIndexSettled(root: string): Promise<boolean> {
+  if ((await readGoverningIndex(root)) !== null) return true;
+  const value = (await readPrivateStateView(
+    root,
+    INDEX,
+    MAXIMUM_INDEX_BYTES,
+  )) as Partial<GoverningIndexTooLarge> | null;
+  return value?.schemaVersion === 1 && value.tooLarge?.maximumBytes === MAXIMUM_INDEX_BYTES;
 }
 
-export interface TurnGovernanceState {
-  schemaVersion: 3;
-  turns: TurnGovernanceRecord[];
-  /** One entry per provider session at most, so one session's turn never shows or clears another's. */
-  pending: PendingTurnGovernance[];
-}
-
-export async function writeGoverningIndex(root: string, index: GoverningIndex): Promise<void> {
-  await writePrivateStateJson(root, INDEX, { schemaVersion: 1, ...index });
-}
-
-export async function governingIndexPresent(root: string): Promise<boolean> {
-  return (await readGoverningIndex(root)) !== null;
-}
-
+/** The index, or null when there is none to judge by: absent, not readable, or over its bound. */
 export async function readGoverningIndex(root: string): Promise<GoverningIndex | null> {
-  const value = (await readPrivateStateJson(root, INDEX, 4 * 1024 * 1024)) as
+  const value = (await readPrivateStateView(root, INDEX, MAXIMUM_INDEX_BYTES)) as
     (GoverningIndex & { schemaVersion?: unknown }) | null;
   return value?.schemaVersion === 1 &&
     Array.isArray(value.documents) &&
@@ -91,21 +79,6 @@ export async function readGoverningIndex(root: string): Promise<GoverningIndex |
     typeof value.entries === "object"
     ? value
     : null;
-}
-
-export async function readTurnGovernance(root: string): Promise<TurnGovernanceState | null> {
-  const value = (await readPrivateStateJson(root, STATE, 256 * 1024)) as {
-    schemaVersion?: unknown;
-    turns?: unknown;
-    pending?: unknown;
-  } | null;
-  if (value === null || !Array.isArray(value.turns)) return null;
-  const turns = value.turns as TurnGovernanceRecord[];
-  // Version 2 differs only in what its turns counted, and each turn says which check wrote it.
-  if ((value.schemaVersion === 3 || value.schemaVersion === 2) && Array.isArray(value.pending))
-    return { schemaVersion: 3, turns, pending: value.pending as PendingTurnGovernance[] };
-  // Version 1 kept one pending check without its session, so no session can claim it.
-  return value.schemaVersion === 1 ? { schemaVersion: 3, turns, pending: [] } : null;
 }
 
 /**
@@ -203,23 +176,20 @@ export async function recordTurnGovernance(input: {
   await updateTurnGovernance(input.root, async (previous) => {
     // A retried Stop may have lost its turn selection, so only the first record of a turn counts.
     if (previous?.turns.some((turn) => turn.turnKey === input.turnKey)) return null;
-    const start = Date.parse(input.at) - WINDOW_MS;
-    const turns = [
-      ...(previous?.turns ?? []).filter((turn) => Date.parse(turn.at) >= start),
-      {
-        turnKey: input.turnKey,
-        at: input.at,
-        changedCount: changedPaths.length,
-        namedCount: verdict.namedChanges.length,
-        governingCount: verdict.governing.length,
-        missedCount: verdict.missed === null ? null : verdict.missed.length,
-        query: verdict.query,
-        ...(reviewable === null
-          ? {}
-          : { codePathCount: codePaths.length, namedPathCount: codePaths.length - unnamed.length }),
-        ...(untold.length === 0 ? {} : { untold: untold.map((entry) => entry.reason) }),
-      },
-    ].slice(-MAXIMUM_TURNS);
+    const counts = countTurn(previous, {
+      turnKey: input.turnKey,
+      at: input.at,
+      changedCount: changedPaths.length,
+      namedCount: verdict.namedChanges.length,
+      governingCount: verdict.governing.length,
+      missedCount: verdict.missed === null ? null : verdict.missed.length,
+      query: verdict.query,
+      ...(reviewable === null
+        ? {}
+        : { codePathCount: codePaths.length, namedPathCount: codePaths.length - unnamed.length }),
+      ...(untold.length === 0 ? {} : { untold: untold.map((entry) => entry.reason) }),
+    });
+    const start = Date.parse(input.at) - TURN_GOVERNANCE_WINDOW_MS;
     // A session's newer turn replaces its own check, even when it missed nothing; other sessions'
     // unshown checks stay until their own next prompt or until they age out. A turn settled after a
     // later turn of its session was checked leaves that newer check.
@@ -262,25 +232,7 @@ export async function recordTurnGovernance(input: {
     ]
       .sort((left, right) => Date.parse(left.at) - Date.parse(right.at))
       .slice(-MAXIMUM_PENDING_SESSIONS);
-    return { schemaVersion: 3, turns, pending };
-  });
-}
-
-/**
- * Reads, changes, and writes the state as one writer: each session's Stop and each prompt that
- * showed a check write the whole file, so without the lock two that overlap lose one of their
- * changes, such as another session's check or a shown mark (Orin, #1834). `change` returns null
- * to write nothing.
- */
-async function updateTurnGovernance(
-  root: string,
-  change: (
-    state: TurnGovernanceState | null,
-  ) => TurnGovernanceState | null | Promise<TurnGovernanceState | null>,
-): Promise<void> {
-  await withPrivateFileLock(resolve(root, PRIVATE_STATE_DIRECTORY, STATE), async () => {
-    const next = await change(await readTurnGovernance(root));
-    if (next !== null) await writePrivateStateJson(root, STATE, next);
+    return { schemaVersion: 3, ...counts, pending };
   });
 }
 
@@ -330,60 +282,4 @@ export async function markTurnGovernanceShown(
       ),
     };
   });
-}
-
-/** The seven-day counts of the check (ADR-0852, section 5), each with its unknowns apart. */
-export interface TurnGovernanceSummary {
-  /** Turns that changed a path canon names. */
-  namedTurnCount: number;
-  /** Of those, turns that ran no knowledge query, and turns whose query runs are unknown. */
-  noQueryTurnCount: number;
-  queryUnknownTurnCount: number;
-  /** Turns whose changes selected canon governs and whose reads were observed, and those that missed it. */
-  governedTurnCount: number;
-  missedTurnCount: number;
-  /** Turns whose changes selected canon governs but whose reads are unknown. */
-  missedUnknownTurnCount: number;
-  /**
-   * ADR-0862: the changed code paths of the turns that counted them, and those canon names; a path
-   * changed in two turns counts twice. Without such a turn both stay absent, never zero.
-   */
-  codePathCount?: number;
-  namedPathCount?: number;
-  /** Turns with a checkout whose changes could not be told; absent when there is none. */
-  untoldTurnCount?: number;
-}
-
-/** Counts only turns this check recorded; the ADR-0552 check's records count nothing. */
-export function turnGovernanceSummary(
-  state: TurnGovernanceState | null,
-  now: Date,
-): TurnGovernanceSummary | null {
-  if (state === null) return null;
-  const start = now.getTime() - WINDOW_MS;
-  const turns = state.turns.filter(
-    (turn) => Date.parse(turn.at) >= start && Date.parse(turn.at) <= now.getTime(),
-  );
-  const named = turns.filter((turn) => (turn.namedCount ?? 0) > 0);
-  const counted = turns.filter(
-    (turn) => turn.codePathCount !== undefined && turn.namedPathCount !== undefined,
-  );
-  const untold = turns.filter((turn) => (turn.untold ?? []).length > 0);
-  const governed = named.filter((turn) => turn.governingCount > 0);
-  const observed = governed.filter((turn) => turn.missedCount !== null);
-  return {
-    namedTurnCount: named.length,
-    noQueryTurnCount: named.filter((turn) => turn.query === "none").length,
-    queryUnknownTurnCount: named.filter((turn) => turn.query === "unknown").length,
-    governedTurnCount: observed.length,
-    missedTurnCount: observed.filter((turn) => (turn.missedCount ?? 0) > 0).length,
-    missedUnknownTurnCount: governed.length - observed.length,
-    ...(counted.length === 0
-      ? {}
-      : {
-          codePathCount: counted.reduce((sum, turn) => sum + turn.codePathCount!, 0),
-          namedPathCount: counted.reduce((sum, turn) => sum + turn.namedPathCount!, 0),
-        }),
-    ...(untold.length === 0 ? {} : { untoldTurnCount: untold.length }),
-  };
 }

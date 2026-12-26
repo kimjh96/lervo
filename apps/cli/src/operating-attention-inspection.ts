@@ -16,7 +16,11 @@ import {
   loadRepositoryKnowledgePolicy,
   workstreamFreshnessPolicy,
 } from "@lervo/repository-knowledge";
-import { readAgentMemoryStepFailures } from "@lervo/repository-knowledge-runtime";
+import {
+  readAgentMemoryStepFailures,
+  readOwnerTurnStepFailures,
+  inspectSetAsidePrivateRecords,
+} from "@lervo/repository-knowledge-runtime";
 
 import { readDocumentFreshnessAttention } from "./document-freshness-attention.js";
 import { readHeldEffectsWithRepositoryHold } from "./held-effect-debt.js";
@@ -24,6 +28,7 @@ import { readStaleGitIndexLock } from "./git-index-lock-attention.js";
 import { readKnowledgeProposalAttention } from "./knowledge-proposal-attention.js";
 import { readKnowledgeObserverFailures } from "./knowledge-observer-failures.js";
 import { terminalTurnSettlementFailures } from "./terminal-turn-settlement-failures.js";
+import { readUncheckedTurns } from "./unchecked-turn-record.js";
 import { readAgentMemoryUnattributed } from "./memory-session-agent.js";
 import { readCheckSlotSnapshot } from "./check-slot-attention.js";
 import { readKnowledgeCycleSlot } from "./knowledge-cycle-slot.js";
@@ -136,24 +141,33 @@ async function readOwnerRuleAttention(repositoryRoot: string, observedAt: Date) 
   return { everyReply, ownerRuleTurns, ownerRuleUnenforced, denialEffects };
 }
 
-/** What attention reads of the background steps that keep a record of their own failures. */
-async function readBackgroundStepAttention(repositoryRoot: string) {
+/** What attention reads of the steps nobody watches, which keep a record of their own failures. */
+async function readBackgroundStepAttention(repositoryRoot: string, observedAt: Date) {
   const [
     agentMemoryUnattributed,
     agentMemoryStepFailures,
+    setAsidePrivateRecords,
     knowledgeObserverFailures,
     turnSettlementFailures,
+    ownerTurnStepFailures,
+    uncheckedTurns,
   ] = await Promise.all([
     readAgentMemoryUnattributed(repositoryRoot).catch(() => null),
     readAgentMemoryStepFailures(repositoryRoot).catch(() => null),
+    inspectSetAsidePrivateRecords(repositoryRoot, observedAt).catch(() => null),
     readKnowledgeObserverFailures(repositoryRoot).catch(() => null),
     terminalTurnSettlementFailures.read(repositoryRoot).catch(() => null),
+    readOwnerTurnStepFailures(repositoryRoot).catch(() => null),
+    readUncheckedTurns(repositoryRoot, observedAt),
   ]);
   return {
     agentMemoryUnattributed,
     agentMemoryStepFailures,
+    setAsidePrivateRecords,
     knowledgeObserverFailures,
     turnSettlementFailures,
+    ownerTurnStepFailures,
+    uncheckedTurns,
   };
 }
 
@@ -235,7 +249,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readRepositoryRuleSetMisses(input.repositoryRoot, observedAt).catch(() => null),
       readSessionBlockRecord(input.repositoryRoot).catch(() => null),
       readOwnerRuleAttention(input.repositoryRoot, observedAt),
-      readBackgroundStepAttention(input.repositoryRoot),
+      readBackgroundStepAttention(input.repositoryRoot, observedAt),
       presentCleanupReport(conversationCleanupReportPath()).catch(() => null),
       unseenSetAsideReports(hostedLaunchRecordsPath()).catch(() => null),
       readKnowledgeProposalAttention(input.repositoryRoot, checkoutRoot, observedAt).catch(

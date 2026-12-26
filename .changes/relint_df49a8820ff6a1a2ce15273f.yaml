@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_df49a8820ff6a1a2ce15273f"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Keep a private knowledge record that does not read aside, and name it, instead of starting over it"

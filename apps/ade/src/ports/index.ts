@@ -36,5 +36,5 @@ export {
   RequestFailure,
   type SessionHost,
 } from "./session-host";
-export type { PageFrame, PageScroll, PageScrollLog, PageWheel } from "./page-scrolls";
+export type { PageFrame, PageScroll, PageScrollLog, PageWheel, ScrollLimits } from "./page-scrolls";
 export type { LastInput, ViewMove, ViewMoveLog } from "./view-moves";

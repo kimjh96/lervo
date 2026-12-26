@@ -35,6 +35,11 @@ async function moveLegacyEntry(source: string, target: string): Promise<void> {
   await rename(source, target);
 }
 
+async function moveLegacyDatabase(source: string, target: string): Promise<void> {
+  for (const suffix of DATABASE_SUFFIXES)
+    await moveLegacyEntry(`${source}${suffix}`, `${target}${suffix}`);
+}
+
 async function containsFile(root: string): Promise<boolean> {
   for (const entry of await readdir(root, { withFileTypes: true })) {
     if (entry.isSymbolicLink()) {
@@ -102,29 +107,37 @@ async function reconcileEmptyEventStoreCopy(
   }
 }
 
+const DATABASE_SUFFIXES = ["", "-wal", "-shm"] as const;
+const LEGACY_EVENT_DATABASE = "events.sqlite";
+const LEGACY_DIRECTORIES = ["cas", "workforce"] as const;
+const LEGACY_DATABASES = ["policy.sqlite", "remote-command-replay.sqlite"] as const;
+/** Every name in the state tree that durable records had before the data boundary. */
+const LEGACY_ENTRIES: ReadonlySet<string> = new Set([
+  ...LEGACY_DIRECTORIES,
+  ...[LEGACY_EVENT_DATABASE, ...LEGACY_DATABASES].flatMap((name) =>
+    DATABASE_SUFFIXES.map((suffix) => `${name}${suffix}`),
+  ),
+]);
+
 /**
- * Moves pre-data-boundary durable records out of the deletable state tree.
- * Each rename is atomic and the sequence is restartable after interruption.
+ * Moves pre-data-boundary durable records out of the deletable state tree, and says whether it
+ * found any. Each rename is atomic and the sequence is restartable after interruption. Every
+ * opening of the storage asks, so one listing of the state tree answers when nothing is left.
  */
 export async function migrateLegacyDurableState(
   paths: LervoProjectPaths,
   projectId: string,
-): Promise<void> {
+): Promise<boolean> {
+  if (!(await readdir(paths.state)).some((name) => LEGACY_ENTRIES.has(name))) return false;
   await mkdir(paths.data, { recursive: true, mode: 0o700 });
-  const legacyDatabase = resolve(paths.state, "events.sqlite");
+  const legacyDatabase = resolve(paths.state, LEGACY_EVENT_DATABASE);
   await reconcileEmptyEventStoreCopy(legacyDatabase, paths.eventDatabase, projectId);
-  await reconcileEmptyDirectoryCopy(resolve(paths.state, "cas"), paths.cas);
-  await reconcileEmptyDirectoryCopy(resolve(paths.state, "workforce"), paths.workforce);
-  await moveLegacyEntry(legacyDatabase, paths.eventDatabase);
-  await moveLegacyEntry(`${legacyDatabase}-wal`, `${paths.eventDatabase}-wal`);
-  await moveLegacyEntry(`${legacyDatabase}-shm`, `${paths.eventDatabase}-shm`);
-  await moveLegacyEntry(resolve(paths.state, "cas"), paths.cas);
-  await moveLegacyEntry(resolve(paths.state, "workforce"), paths.workforce);
-  for (const databaseName of ["policy.sqlite", "remote-command-replay.sqlite"]) {
-    const legacyPath = resolve(paths.state, databaseName);
-    const durablePath = resolve(paths.data, databaseName);
-    await moveLegacyEntry(legacyPath, durablePath);
-    await moveLegacyEntry(`${legacyPath}-wal`, `${durablePath}-wal`);
-    await moveLegacyEntry(`${legacyPath}-shm`, `${durablePath}-shm`);
-  }
+  for (const name of LEGACY_DIRECTORIES)
+    await reconcileEmptyDirectoryCopy(resolve(paths.state, name), paths[name]);
+  await moveLegacyDatabase(legacyDatabase, paths.eventDatabase);
+  for (const name of LEGACY_DIRECTORIES)
+    await moveLegacyEntry(resolve(paths.state, name), paths[name]);
+  for (const name of LEGACY_DATABASES)
+    await moveLegacyDatabase(resolve(paths.state, name), resolve(paths.data, name));
+  return true;
 }

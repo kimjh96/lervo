@@ -1,5 +1,3 @@
-import { resolve } from "node:path";
-
 import { AGENT_MEMORY_STATE_ROOT } from "./agent-memory-git.js";
 import { readPrivate, writePrivate } from "./instruction-capture-private-file.js";
 
@@ -41,6 +39,12 @@ export interface AgentMemoryStepFailure {
 const STEPS_FILE = "steps.json";
 const CODE_LENGTH = 200;
 
+const reasonOf = (error: unknown): string =>
+  error instanceof Error ? error.message || error.name : String(error);
+
+/** Told of a step whose outcome its record could not keep, and why. */
+export type AgentMemoryStepUnkept = (step: AgentMemoryStep, why: string) => void;
+
 const isStep = (value: string): value is AgentMemoryStep =>
   (AGENT_MEMORY_STEPS as readonly string[]).includes(value);
 
@@ -48,7 +52,7 @@ const isStep = (value: string): value is AgentMemoryStep =>
 export async function readAgentMemoryStepFailures(
   root: string,
 ): Promise<readonly AgentMemoryStepFailure[]> {
-  const read = (await readPrivate(resolve(root, AGENT_MEMORY_STATE_ROOT, STEPS_FILE))) as {
+  const read = (await readPrivate(root, AGENT_MEMORY_STATE_ROOT, STEPS_FILE)) as {
     steps?: unknown;
   } | null;
   const steps = read?.steps;
@@ -114,7 +118,8 @@ async function keep(
  * Runs one step. A step fails when it throws, or when `failed` names a failure in what it
  * returned; either is kept until the step succeeds, and the step's own schedule runs it again.
  * Nothing it throws reaches the caller, so the steps after it still run: a step that threw returns
- * `undefined`. A record that cannot be written is tried again by the step's next run.
+ * `undefined`. An outcome that cannot be written shows nowhere else, so `unkept` gets why, with the
+ * outcome it was, and the caller says it where it reports what it did.
  */
 export async function runAgentMemoryStep<T>(input: {
   readonly root: string;
@@ -122,6 +127,7 @@ export async function runAgentMemoryStep<T>(input: {
   readonly now: Date;
   readonly run: () => Promise<T>;
   readonly failed?: ((value: T) => string | null) | undefined;
+  readonly unkept: AgentMemoryStepUnkept;
 }): Promise<T | undefined> {
   let value: T | undefined;
   let code: string | null;
@@ -129,8 +135,15 @@ export async function runAgentMemoryStep<T>(input: {
     value = await input.run();
     code = input.failed?.(value) ?? null;
   } catch (error) {
-    code = error instanceof Error ? error.message || error.name : String(error);
+    code = reasonOf(error);
   }
-  await keep(input.root, input.step, code, input.now).catch(() => undefined);
+  try {
+    await keep(input.root, input.step, code, input.now);
+  } catch (error) {
+    input.unkept(
+      input.step,
+      `${reasonOf(error).slice(0, CODE_LENGTH)} (step ${code?.slice(0, CODE_LENGTH) ?? "succeeded"})`,
+    );
+  }
   return value;
 }

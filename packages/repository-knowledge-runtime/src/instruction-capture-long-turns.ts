@@ -1,5 +1,3 @@
-import { resolve } from "node:path";
-
 import {
   INSTRUCTION_CAPTURE_ROOT,
   readPrivate,
@@ -51,7 +49,7 @@ export async function readLongOwnerTurns(
   repositoryRoot: string,
   now: Date,
 ): Promise<LongOwnerTurns | null> {
-  const stored = (await readPrivate(resolve(repositoryRoot, INSTRUCTION_CAPTURE_ROOT, FILE))) as {
+  const stored = (await readPrivate(repositoryRoot, INSTRUCTION_CAPTURE_ROOT, FILE)) as {
     unkept?: unknown;
     unassessed?: unknown;
   } | null;

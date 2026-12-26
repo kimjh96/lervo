@@ -162,7 +162,7 @@ interface ScanState {
 }
 
 async function readState(root: string): Promise<ScanState> {
-  const state = (await readPrivate(resolve(root, AGENT_MEMORY_STATE_ROOT, STATE_FILE))) as {
+  const state = (await readPrivate(root, AGENT_MEMORY_STATE_ROOT, STATE_FILE)) as {
     scanned?: unknown;
     pendingNotices?: unknown;
   } | null;

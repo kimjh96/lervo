@@ -3,7 +3,7 @@
 // not take or a store it could not open left the turns unrecorded with no sign why. Each part of a
 // run now keeps its latest failure here until that part next succeeds, and the attention report
 // shows it as `turn_settlement_failed`.
-import { DetachedRunFailures, type DetachedRunFailure } from "./detached-run-failures.js";
+import { DetachedRunFailures, type DetachedRunFailure } from "@lervo/repository-knowledge-runtime";
 
 /**
  * - `worker`: the run as a whole: its lease, the request list, the store, and the writer schema;

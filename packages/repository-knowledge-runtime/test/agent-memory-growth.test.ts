@@ -1,6 +1,6 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 
 import { FileSystemCas } from "@lervo/cas";
 import { SQLiteEventStore } from "@lervo/event-store-sqlite";
@@ -26,7 +26,11 @@ import {
 } from "../src/agent-memory-growth-weeks.js";
 import { checkMemoryGrowth, growthReason } from "../src/agent-memory-growth.js";
 import { recordAgentMemory } from "../src/agent-memory-store.js";
-import { writePrivate } from "../src/instruction-capture-private-file.js";
+import {
+  MAXIMUM_PRIVATE_RECORD_BYTES,
+  writePrivate,
+} from "../src/instruction-capture-private-file.js";
+import { readSetAsidePrivateRecords } from "../src/private-record-set-aside.js";
 import { readWorkLedger } from "../src/work-record-store.js";
 
 // The after-the-fact notice, counted: work that cannot be opened is said there.
@@ -338,6 +342,49 @@ describe("memory that keeps growing opens work (ADR-0726 decision 4)", () => {
       entries: 1,
       bytes: size,
     }));
+
+  it("keeps every agent's history in a growth.json over 64 KB (pli_3f687473)", async () => {
+    const storage = await project();
+    const root = storage.paths.repositoryRoot;
+    const others = Array.from(
+      { length: 400 },
+      (_, at) => `agt_${at.toString(16).padStart(24, "0")}`,
+    );
+    const held = sized([200_000, 400_000, 600_000, 800_000, 1_000_000], "2026-09-14");
+    const path = resolve(root, AGENT_MEMORY_STATE_ROOT, "growth.json");
+    await mkdir(dirname(path), { recursive: true });
+    const text = JSON.stringify({
+      schemaVersion: 1,
+      agents: Object.fromEntries(others.map((other) => [other, held])),
+      peaks: Object.fromEntries(others.map((other) => [other, 900_000])),
+      told: {},
+      reports: {},
+      unsent: {},
+    });
+    expect(text.length).toBeGreaterThan(MAXIMUM_PRIVATE_RECORD_BYTES);
+    await writeFile(path, text);
+    await checkMemoryGrowth({ root, store: storage, now: lastWeek });
+    const state = await growthState(root);
+    expect(Object.keys(state.peaks)).toHaveLength(others.length);
+    for (const other of others) expect(state.peaks[other]).toBeGreaterThanOrEqual(900_000);
+    expect(await readSetAsidePrivateRecords(root, new Date())).toEqual([]);
+  });
+
+  it("keeps a growth.json that is not JSON aside, whole, instead of writing over it", async () => {
+    const storage = await project();
+    const root = storage.paths.repositoryRoot;
+    const path = resolve(root, AGENT_MEMORY_STATE_ROOT, "growth.json");
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, '{"schemaVersion":1,"agents":{');
+    await checkMemoryGrowth({ root, store: storage, now: lastWeek });
+    const records = await readSetAsidePrivateRecords(root, new Date());
+    expect(records).toEqual([
+      expect.objectContaining({ path: `${AGENT_MEMORY_STATE_ROOT}/growth.json`, reason: "json" }),
+    ]);
+    expect(await readFile(resolve(root, records[0]!.keptAt), "utf8")).toBe(
+      '{"schemaVersion":1,"agents":{',
+    );
+  });
 
   it("keeps an agent's weeks and peak through a week with no live memory (Orin, S4)", async () => {
     const storage = await project();

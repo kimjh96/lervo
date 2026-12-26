@@ -1,10 +1,8 @@
-import { resolve } from "node:path";
-
 import { EFFECT_NOTICE_REASON_LENGTH, readEffectNotices, recordEffectNotice } from "@lervo/project";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import { serializeAgentMemoryEntry, type AgentMemoryEntry } from "@lervo/repository-knowledge";
 
-import { AGENT_MEMORY_STATE_ROOT } from "./agent-memory-git.js";
+import { AGENT_MEMORY_STATE_BYTES, AGENT_MEMORY_STATE_ROOT } from "./agent-memory-git.js";
 import {
   GROWING_WEEKS,
   grewEveryWeek,
@@ -187,7 +185,12 @@ function readHistories(
 }
 
 async function readState(root: string): Promise<GrowthState> {
-  const state = (await readPrivate(resolve(root, AGENT_MEMORY_STATE_ROOT, STATE_FILE))) as {
+  const state = (await readPrivate(
+    root,
+    AGENT_MEMORY_STATE_ROOT,
+    STATE_FILE,
+    AGENT_MEMORY_STATE_BYTES,
+  )) as {
     agents?: unknown;
     peaks?: unknown;
     told?: unknown;
@@ -246,7 +249,7 @@ export async function checkMemoryGrowth(input: {
     );
     const { weeks } = history;
     // Kept weeks that all held nothing say no more than the peak, so an agent gone from memory
-    // leaves one number, and `growth.json` stays within the private file bound.
+    // leaves one number, and `growth.json` grows with the agents, not with the weeks.
     if (weeks.some((kept) => kept.bytes > 0)) agents[agentId] = weeks;
     if (history.peak > 0) peaks[agentId] = history.peak;
     if (entries.length > 0 && state.reports[agentId] !== undefined)
@@ -288,16 +291,22 @@ export async function checkMemoryGrowth(input: {
       ...judged,
       growing: judged.growing.filter((agentId) => told[agentId] === week),
     });
-  await writePrivate(input.root, AGENT_MEMORY_STATE_ROOT, STATE_FILE, {
-    schemaVersion: 1,
-    agents,
-    peaks,
-    told,
-    reports,
-    unsent,
-    work: result.work,
-    at: input.now.toISOString(),
-  });
+  await writePrivate(
+    input.root,
+    AGENT_MEMORY_STATE_ROOT,
+    STATE_FILE,
+    {
+      schemaVersion: 1,
+      agents,
+      peaks,
+      told,
+      reports,
+      unsent,
+      work: result.work,
+      at: input.now.toISOString(),
+    },
+    AGENT_MEMORY_STATE_BYTES,
+  );
   return result;
 }
 

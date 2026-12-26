@@ -4,13 +4,13 @@ import {
   durableInstructionCatalogDigest,
   storeDurableInstructionCandidate,
   type DurableInstructionCandidateInspection,
+  type DurableInstructionPlan,
   type GroundedDurableInstruction,
 } from "@lervo/repository-knowledge";
 import {
   clearHeldOwnerRule,
   requestKnowledgeResidentCycle,
   instructionCandidateApplyAuthority,
-  keepRestatedOwnerWords,
   readStoreInstructionPlanning,
   recordCorrectedRuleSource,
   recordRuleSource,
@@ -21,7 +21,8 @@ import {
 
 import { applyDurableInstructionCandidate } from "./durable-instruction-apply.js";
 import { ownerSaidAt } from "./durable-instruction-fidelity.js";
-import { checkIntakeHeldReplacements, heldAfterApply } from "./durable-instruction-held-check.js";
+import { heldAfterApply } from "./durable-instruction-held-check.js";
+import { settleCurrentRule } from "./durable-instruction-intake-current.js";
 import {
   groundPlanAndCheck,
   type DurableInstructionIntakeInput,
@@ -29,6 +30,7 @@ import {
 } from "./durable-instruction-intake-attempt.js";
 import {
   EMPTY_INTAKE_RESULT,
+  PLACEMENT_MARK_UNKEPT_REASON,
   type DurableInstructionIntakeResult,
 } from "./durable-instruction-intake-outcomes.js";
 import { inspectInstructionCatalog } from "./instruction-catalog.js";
@@ -37,6 +39,7 @@ import {
   intakeEnforcementReport,
   placeIntakeRuleEnforcement,
 } from "./durable-instruction-enforcement.js";
+import { checkHeldUntilSettled, intakeSameWordsLook } from "./durable-instruction-same-words.js";
 import { intakeScopeReport, placeIntakeRuleScope } from "./durable-instruction-scope.js";
 import { verifiedCurrentWorkstream } from "./workstream-services.js";
 
@@ -95,43 +98,18 @@ export async function intakeDurableInstruction(
     if ("refused" in step) step = await groundPlanAndCheck(context, step.refused);
     if ("result" in step) return step.result;
     if ("refused" in step) throw new Error("A restated owner rule is checked at most twice.");
-    const { instruction, plan, proposed, fidelity, laterRules } = step;
+    const { proposed, fidelity, laterRules } = step;
     const { corrects } = input.owner;
-    stored = {
-      ...EMPTY_INTAKE_RESULT,
-      status: "stored",
-      planId: plan.planId,
-      reasonIds: plan.reasonIds,
-      ruleId: plan.ruleId,
-      targetPath: plan.targetPath,
-      replacedPaths: plan.replacedPaths,
-      heldReplacementPaths: plan.heldReplacementPaths,
-      fidelity: fidelity.fidelity,
-    };
-    if (plan.status === "current") {
-      // ADR-0938: the owner said it again, and later words win by when they were said.
-      if (plan.ruleId !== null)
-        await keepRestatedOwnerWords(input.repositoryRoot, {
-          ruleId: plan.ruleId,
-          statement: instruction.statement ?? "",
-          exceptions: instruction.exceptions,
-          turns: input.owner.turns,
-          quotes: input.owner.quotes,
-          check: ruleSourceCheck("stated_again", fidelity.verdict, input.now),
-          now: input.now,
-        });
-      await clearHeldOwnerRule(input.repositoryRoot, proposed);
-      // A rule already current runs no check: each held rule takes the reason the store recorded
-      // when this text was stated (ADR-0782), else `check_not_run`.
-      const recorded = (plan.ruleId === null ? undefined : store?.heldKept.get(plan.ruleId)) ?? [];
-      return {
-        ...stored,
-        status: "current",
-        heldReplacementKept: heldAfterApply(recorded, {
-          heldReplacementPaths: plan.heldReplacementPaths,
-        }),
-      };
-    }
+    if (step.plan.status === "current")
+      return await settleCurrentRule(input, {
+        ...step,
+        verdict: fidelity.verdict,
+        store,
+        stored: storedResult(step.plan, fidelity.fidelity),
+      });
+    const look = intakeSameWordsLook(input, step);
+    const looked = await look({ instruction: step.instruction, plan: step.plan });
+    if ("result" in looked) return looked.result;
     // ADR-0732: derived before the candidate is stored, so its calls never run while the candidate
     // waits in the apply queue, and only where this command applies the rule itself.
     appliesHere =
@@ -140,7 +118,7 @@ export async function intakeDurableInstruction(
       applies: appliesHere,
       repositoryRoot: input.repositoryRoot,
       provider: input.provider,
-      plan,
+      plan: looked.planned.plan,
       now: input.now,
       ask: input.services.askKnowledgeRuleScope,
     });
@@ -151,18 +129,16 @@ export async function intakeDurableInstruction(
       ...(placement?.status === "placed" ? { actions: placement.write.scope.actions } : {}),
       repositoryRoot: input.repositoryRoot,
       provider: input.provider,
-      plan,
+      plan: looked.planned.plan,
       now: input.now,
       ask: input.services.askKnowledgeRuleScope,
     });
     // ADR-0782: each held rule is judged with this one; the candidate carries what supersedes it.
-    const held = await checkIntakeHeldReplacements({
-      provider: input.provider,
-      plan,
-      readRule: store?.readRule ?? null,
-      ask: input.services.askKnowledgeRuleScope,
-    });
-    stored = { ...stored, heldReplacementKept: held.kept };
+    const settled = await checkHeldUntilSettled(input, looked.planned, look);
+    if ("result" in settled) return settled.result;
+    const { held } = settled;
+    const { instruction, plan } = settled.planned;
+    stored = { ...storedResult(plan, fidelity.fidelity), heldReplacementKept: held.kept };
     candidate = await storeDurableInstructionCandidate({
       repositoryRoot: input.repositoryRoot,
       candidate: createDurableInstructionCandidate({
@@ -205,6 +181,24 @@ export async function intakeDurableInstruction(
       };
   await requestKnowledgeResidentCycle(input.repositoryRoot);
   return result;
+}
+
+/** What intake reports of a rule it stores as `plan` has it. */
+function storedResult(
+  plan: DurableInstructionPlan,
+  fidelity: DurableInstructionIntakeResult["fidelity"],
+): DurableInstructionIntakeResult {
+  return {
+    ...EMPTY_INTAKE_RESULT,
+    status: "stored",
+    planId: plan.planId,
+    reasonIds: plan.reasonIds,
+    ruleId: plan.ruleId,
+    targetPath: plan.targetPath,
+    replacedPaths: plan.replacedPaths,
+    heldReplacementPaths: plan.heldReplacementPaths,
+    fidelity,
+  };
 }
 
 /** Keeps who said the stored rule: the words given now, or those of the rule it corrects. */
@@ -268,6 +262,9 @@ async function applyHere(
       commitHash: applied.commitHash,
       scope: intakeScopeReport(placement, applied.scopePlaced ?? false),
       enforcement: intakeEnforcementReport(enforcement, applied.enforcementPlaced ?? false),
+      ...(applied.placementMarkUnkept === undefined
+        ? {}
+        : { reasonIds: [...stored.reasonIds, PLACEMENT_MARK_UNKEPT_REASON] }),
     };
   } catch {
     // The stored candidate stays; the resident's next cycle applies it and derives its scope.

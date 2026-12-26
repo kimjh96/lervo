@@ -24,7 +24,7 @@ import {
   writeFreshnessCycleState,
 } from "../src/freshness-state-store.js";
 import { freshnessFixture, type FreshnessFixture } from "./freshness-fixture.js";
-import { testNow } from "./utc-day-clock.js";
+import { minutesAhead, testNow } from "./utc-day-clock.js";
 
 const fixtures: FreshnessFixture[] = [];
 afterEach(async () => {
@@ -321,7 +321,7 @@ describe("freshness request bound", () => {
       // ADR-0790 this finding was deferred with freshness_request_over_budget in every cycle.
       await largeDocument(f, { opening: "The flag equals 1.", changedValues: 330 });
       await f.cycle();
-      await f.cycle(new Date(testNow() + 60 * 60_000));
+      await f.cycle(minutesAhead(60));
 
       expect(await recoveries(f)).toEqual([]);
       const calls = await candidateCalls(f);
@@ -424,7 +424,7 @@ describe("freshness request bound", () => {
       });
       await f.cycle();
       // The independent review runs in a later cycle.
-      await f.cycle(new Date(testNow() + 60 * 60_000));
+      await f.cycle(minutesAhead(60));
 
       expect(await recoveries(f)).toEqual([]);
       const calls = await candidateCalls(f);
@@ -594,7 +594,7 @@ describe("freshness request bound", () => {
       });
       await pagedChanges(f);
       await f.cycle();
-      await f.cycle(new Date(testNow() + 60 * 60_000));
+      await f.cycle(minutesAhead(60));
 
       const calls = await candidateCalls(f);
       expect(calls.length).toBeGreaterThanOrEqual(2);

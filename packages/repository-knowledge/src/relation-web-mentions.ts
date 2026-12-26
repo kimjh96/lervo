@@ -27,6 +27,11 @@ const packagePattern = /(?<![A-Za-z0-9_.-])@lervo\/([a-z0-9][a-z0-9-]*)/gu;
 const commandPattern = /(?<![A-Za-z0-9_./@-])lervo((?: [a-z][a-z0-9-]*)+)/gu;
 const adrPattern = /\bADR-(\d{3,5})\b/gu;
 
+/** The ADR numbers a text cites, each in four digits. */
+export function citedDecisionNumbers(text: string): string[] {
+  return [...text.matchAll(adrPattern)].map((match) => match[1]!.padStart(4, "0"));
+}
+
 function commandWords(match: string): string {
   return ["lervo", ...match.trim().split(" ").slice(0, MAXIMUM_COMMAND_WORDS)].join(" ");
 }
@@ -45,8 +50,8 @@ export function extractRelationMentions(content: string): RelationMention[] {
     for (const match of text.matchAll(commandPattern))
       add({ kind: "command", name: commandWords(match[1]!), line, strong: code });
     if (code) return;
-    for (const match of text.replace(linkPattern, " ").matchAll(adrPattern))
-      add({ kind: "adr", name: match[1]!.padStart(4, "0"), line, strong: false });
+    for (const name of citedDecisionNumbers(text.replace(linkPattern, " ")))
+      add({ kind: "adr", name, line, strong: false });
   };
   let fence: string | null = null;
   const lines = content.split(/\r?\n/u);

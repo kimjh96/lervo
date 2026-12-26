@@ -589,6 +589,42 @@ describe("project storage bootstrap", () => {
     }
   });
 
+  it.each([
+    "workforce",
+    "events.sqlite-wal",
+    "policy.sqlite-shm",
+    "remote-command-replay.sqlite",
+    "remote-command-replay.sqlite-wal",
+  ])("moves %s when an interrupted relocation left only it behind", async (name) => {
+    const root = await initializedRepository();
+    const state = resolve(root, ".lervo/state");
+    const data = resolve(root, ".lervo/data");
+    const kept = name === "workforce" ? "workforce/kept.json" : name;
+    await mkdir(name === "workforce" ? resolve(state, name) : state, { recursive: true });
+    await writeFile(resolve(state, kept), `legacy ${name}\n`);
+
+    const open = createProjectStorageOpener({
+      openEventStore: () => Promise.reject(new Error("opened after the relocation")),
+      openArtifactStore: vi.fn(),
+    });
+    await expect(open(root)).rejects.toThrow("opened after the relocation");
+
+    expect(await readFile(resolve(data, kept), "utf8")).toBe(`legacy ${name}\n`);
+    await expect(lstat(resolve(state, name))).rejects.toThrow();
+  });
+
+  it("refuses a relocated CAS whose object path is a link before opening the event database", async () => {
+    const root = await initializedRepository();
+    const outside = await temporaryRepository();
+    await mkdir(resolve(root, ".lervo/state/cas"), { recursive: true });
+    await symlink(outside, resolve(root, ".lervo/state/cas/sha256"));
+    const openEventStore = vi.fn(() => Promise.reject(new Error("opened the event database")));
+
+    const open = createProjectStorageOpener({ openEventStore, openArtifactStore: vi.fn() });
+    await expect(open(root)).rejects.toMatchObject({ code: "storage_layout_invalid" });
+    expect(openEventStore).not.toHaveBeenCalled();
+  });
+
   it("refuses conflicting durable and legacy copies", async () => {
     const root = await initializedRepository();
     await Promise.all([

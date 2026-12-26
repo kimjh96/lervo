@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_f184c9d414656ac71207e281"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A question's options and the first run's ways to add a project use the shared controls and fill under the pointer"

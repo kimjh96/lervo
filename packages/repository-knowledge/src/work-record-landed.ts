@@ -2,10 +2,15 @@
 // branch. A result the owner holds closes; one an agent holds calls that agent once, which judges
 // the record's done-when itself. One its reviews do not approve gives each reviewer whose word holds
 // it a review of what landed (pli_78809554). The core reads Git; this decides from what it read.
-import { LERVO, sameParty, type WorkLedger } from "./work-record.js";
+import { LERVO, sameParty, type WorkLedger, type WorkRecord } from "./work-record.js";
 import { unapprovedWords, type WorkLanded } from "./work-record-approval.js";
 import { callWaiting, WorkDraft, type WorkMove } from "./work-record-draft.js";
-import { reviewWhatLanded } from "./work-record-landed-review.js";
+import {
+  type LandedFollows,
+  type LandedRange,
+  rangesToAsk,
+  reviewWhatLanded,
+} from "./work-record-landed-review.js";
 import { pushedLandingCommits, pushesLanded } from "./work-record-pushed.js";
 import { openRecords } from "./work-record-links.js";
 
@@ -22,11 +27,34 @@ export function landingCommits(ledger: WorkLedger): string[] {
 export interface LandingLook {
   /** What merge commits given as results land, for approvals. */
   readonly landed?: WorkLanded;
+  /** Which landed heads have the commit a reviewer approved in their history, of {@link landedRanges}. */
+  readonly follows?: LandedFollows;
   /** The time a review this look starts is created at. */
   readonly now: string;
 }
 
 const NOTHING_LANDED: WorkLanded = new Map();
+const NOTHING_ASKED: LandedFollows = new Map();
+
+/** The commit of a result the look judges: given, on the default branch, and not stopped. */
+function landedCommit(record: WorkRecord, onMain: ReadonlySet<string>): string | null {
+  const commit = record.result?.commit;
+  return commit != null && onMain.has(commit) && record.stopped === null ? commit : null;
+}
+
+/** The ranges the reviews this look starts would name; none once each review is started. */
+export function landedRanges(
+  ledger: WorkLedger,
+  onMain: ReadonlySet<string>,
+  landed: WorkLanded = NOTHING_LANDED,
+): LandedRange[] {
+  return openRecords(ledger).flatMap((record) => {
+    const commit = landedCommit(record, onMain);
+    if (commit === null) return [];
+    const holding = unapprovedWords(ledger, record, commit, landed);
+    return rangesToAsk(ledger, record, commit, holding, landed);
+  });
+}
 
 /**
  * Closes each result the owner holds whose commit Git says the default branch holds and whose
@@ -42,15 +70,15 @@ export function resultsLanded(
   look: LandingLook,
 ): Extract<WorkMove, { readonly ok: true }> {
   const landed = look.landed ?? NOTHING_LANDED;
+  const asked = { landed, follows: look.follows ?? NOTHING_ASKED, now: look.now };
   const draft = new WorkDraft(ledger, LERVO);
   const ended: string[] = [];
   for (const record of openRecords(ledger)) {
-    const commit = record.result?.commit;
-    if (commit == null || !onMain.has(commit)) continue;
-    if (record.stopped !== null) continue;
+    const commit = landedCommit(record, onMain);
+    if (commit === null) continue;
     const holding = unapprovedWords(draft.ledger, record, commit, landed);
     if (holding.length > 0) {
-      ended.push(...reviewWhatLanded(draft, record, commit, holding, landed, look.now));
+      ended.push(...reviewWhatLanded(draft, record, commit, holding, asked));
       continue;
     }
     if (record.with.kind === "owner") {

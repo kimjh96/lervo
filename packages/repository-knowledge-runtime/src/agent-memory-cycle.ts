@@ -6,7 +6,7 @@ import { failedChecksUnread, keepFailedChecks } from "./agent-memory-failed-chec
 import { readReachedItems, settleTurnEffects } from "./agent-memory-effects.js";
 import { listAgentMemoryTurns, removeAgentMemoryTurn } from "./agent-memory-queue.js";
 import { riseAgentMemory } from "./agent-memory-rise.js";
-import { runAgentMemoryStep } from "./agent-memory-step-failures.js";
+import { runAgentMemoryStep, type AgentMemoryStepUnkept } from "./agent-memory-step-failures.js";
 import { backfillSubjectOrigins } from "./agent-memory-subject-origins.js";
 import { readAgentMemoryTurn } from "./agent-memory-turn.js";
 import { ghCheckForge, type CheckForge } from "./check-forge.js";
@@ -53,7 +53,9 @@ export async function runAgentMemoryCycle(
   options: {
     openStore?: (root: string) => Promise<KnowledgeStoreStorage>;
     forge?: CheckForge;
-  } = {},
+    /** Told of each step whose outcome could not be kept. */
+    unkept: AgentMemoryStepUnkept;
+  },
 ): Promise<AgentMemoryCycleResult> {
   const root = context.storage.paths.repositoryRoot;
   const store = await (options.openStore ?? openKnowledgeStoreStorage)(root);
@@ -79,6 +81,7 @@ export async function runAgentMemoryCycle(
     // A failure is kept as the `origins` step until the backfill finishes (rule_71ba2fb3).
     const origins = await runAgentMemoryStep({
       root,
+      unkept: options.unkept,
       step: "origins",
       now,
       run: () =>
@@ -109,9 +112,11 @@ export async function runAgentMemoryCycle(
       storage: context.storage,
       readPlanLedger: readLedger,
       now,
+      unkept: options.unkept,
     });
     const checks = await runAgentMemoryStep({
       root,
+      unkept: options.unkept,
       step: "failed_checks",
       now,
       run: () =>
@@ -134,6 +139,7 @@ export async function runAgentMemoryCycle(
     // A failed rise is kept like the anchor steps' failures and runs again when next due.
     const rise = await runAgentMemoryStep({
       root,
+      unkept: options.unkept,
       step: "rise",
       now,
       run: () => riseAgentMemory(context, store),

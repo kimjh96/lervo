@@ -68,11 +68,26 @@ async function buildRevision(ref, directory) {
   }
 }
 
-/** Leaves only the outermost section that holds this one on the page. */
-function showAlone(section) {
-  for (const other of document.querySelectorAll("section")) {
-    if (other.parentElement.closest("section")) continue;
-    other.style.display = other.contains(section) ? "" : "none";
+/**
+ * The catalog's own sections. A section a shown component draws inside one is part of its shot,
+ * not another section.
+ */
+const SECTIONS = "section:not(section section)";
+
+/** Leaves only this one of the catalog's sections on the page. */
+function showAlone(section, sections) {
+  for (const other of document.querySelectorAll(sections))
+    other.style.display = other === section ? "" : "none";
+}
+
+/**
+ * Refuses sections the comparison could not tell apart. A section is known by its own id, never by
+ * its place on the page, which moves when another section is added.
+ */
+export function requireOwnIds(ids) {
+  for (const [index, id] of ids.entries()) {
+    if (!id) throw new Error(`the catalog's section ${index + 1} has no id to compare it by`);
+    if (ids.indexOf(id) !== index) throw new Error(`two catalog sections have the id ${id}`);
   }
 }
 
@@ -86,11 +101,12 @@ async function shoot(browser, directory) {
   try {
     for (const mode of ["light", "dark"]) {
       const page = await openCatalog(browser, site, mode, VIEWPORT);
-      for (const [index, section] of (await page.$$("section")).entries()) {
-        await section.evaluate(showAlone);
-        const id = (await section.getAttribute("id")) ?? `section-${index}`;
-        const key = shots.has(`${mode}/${id}`) ? `${mode}/${id}-${index}` : `${mode}/${id}`;
-        shots.set(key, await section.screenshot({ animations: "disabled" }));
+      const sections = await page.$$(SECTIONS);
+      const ids = await Promise.all(sections.map((section) => section.getAttribute("id")));
+      requireOwnIds(ids);
+      for (const [index, section] of sections.entries()) {
+        await section.evaluate(showAlone, SECTIONS);
+        shots.set(`${mode}/${ids[index]}`, await section.screenshot({ animations: "disabled" }));
       }
       await page.close();
     }

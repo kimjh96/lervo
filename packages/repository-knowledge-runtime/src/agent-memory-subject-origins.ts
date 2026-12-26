@@ -1,5 +1,3 @@
-import { resolve } from "node:path";
-
 import { recordEffectNotice } from "@lervo/project";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
@@ -103,7 +101,9 @@ export async function backfillSubjectOrigins(input: {
   now: Date;
 }): Promise<SubjectOriginBackfill> {
   const state = (await readPrivate(
-    resolve(input.root, AGENT_MEMORY_STATE_ROOT, STATE_FILE),
+    input.root,
+    AGENT_MEMORY_STATE_ROOT,
+    STATE_FILE,
   )) as BackfillState | null;
   if (typeof state?.doneAt === "string") {
     if ((state.unsent ?? null) !== null)
