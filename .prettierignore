@@ -2033,8 +2033,6 @@ apps/ade/src/i18n/generated/
 # sha256:1a4a2751281e7a44f526cddca83a6dd77dbe9d86202db4e6ddc55136e86097ff
 /docs/specifications/execution/agent-workspaces/integration.md
 # sha256:00f511273abf204f8aca9f3af11b9a4ebd1d158f71efeaba53a7ab077e427a7a
-/docs/specifications/execution/agent-workspaces/workspace-lifecycle.md
-# sha256:e63e58f564797d8b745850c1bed8bbca0fe2882975e85c2975a7648df1dda866
 /docs/specifications/execution/assignment-interactions.md
 # sha256:1f05b5d3d02f1598fc0a0be5a4ecdc502d509d06fdbd68fda9adf4498b3370d5
 /docs/specifications/execution/authority-and-repository.md
