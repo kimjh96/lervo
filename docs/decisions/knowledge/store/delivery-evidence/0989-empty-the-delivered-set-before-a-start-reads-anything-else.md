@@ -2,8 +2,8 @@
 
 Status: `accepted`
 Decision date: 2026-12-26
-Amends: [ADR-0941](0941-keep-what-each-subagent-received-apart-from-its-session.md) (when a start keeps the emptied set), [ADR-0886](../call-acts/0886-bring-the-rules-for-editing-at-proven-writes-and-before-the-commit.md) (which commands are read as a commit), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md#once-per-session)
-Related: [ADR-0908](../call-acts/0908-check-a-file-against-the-rules-held-when-it-was-written.md), [ADR-0936](../call-acts/0936-look-at-the-checkout-a-commit-runs-in.md), [ADR-0928](../agent-memory/0928-try-holding-a-step-once-to-read-it-against-the-agents-lessons.md)
+Amends: [ADR-0941](0941-keep-what-each-subagent-received-apart-from-its-session.md) (when a start keeps the emptied set), [ADR-0886](../call-acts/0886-bring-the-rules-for-editing-at-proven-writes-and-before-the-commit.md) (which commands are read as a commit), [ADR-0936](../call-acts/0936-look-at-the-checkout-a-commit-runs-in.md) (a commit after a `cd` in a subshell is looked at in that directory), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md#once-per-session)
+Related: [ADR-0908](../call-acts/0908-check-a-file-against-the-rules-held-when-it-was-written.md), [ADR-0928](../agent-memory/0928-try-holding-a-step-once-to-read-it-against-the-agents-lessons.md)
 
 ## Context
 
