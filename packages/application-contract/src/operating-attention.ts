@@ -30,6 +30,7 @@ import type {
 } from "./owner-rule-turn-attention.js";
 import type { CitedSectionDivergedAttentionItemV1 } from "./cited-section-attention.js";
 import type { OwnerTurnsTooLongAttentionItemV1 } from "./long-owner-turns-attention.js";
+import type { OwnerTurnsUnreadAttentionItemV1 } from "./unread-owner-turns-attention.js";
 import type { OwnerRuleUnenforcedAttentionItemV1 } from "./owner-rule-enforcement-attention.js";
 import type {
   DenialEffectsUnauditedAttentionItemV1,
@@ -54,6 +55,7 @@ import type {
   WorkForOwnerAttentionItemV1,
   WorkLedgerFoldUnkeptAttentionItemV1,
   WorkRecordsUnavailableAttentionItemV1,
+  TurnsWaitForMemoryAttentionItemV1,
   WorkRecordsUnmovedAttentionItemV1,
 } from "./work-attention.js";
 
@@ -524,6 +526,7 @@ export type OperatingAttentionItemV1 =
   | InstructionCaptureBlockedAttentionItemV1
   | TerminalTextsUnreadAttentionItemV1
   | OwnerTurnsTooLongAttentionItemV1
+  | OwnerTurnsUnreadAttentionItemV1
   | OwnerWordsDroppedAttentionItemV1
   | HeldEffectAttentionItemV1
   | GitIndexLockStaleAttentionItemV1
@@ -532,6 +535,7 @@ export type OperatingAttentionItemV1 =
   | KnowledgeProposalUncheckedAttentionItemV1
   | KnowledgeLinksProposedAttentionItemV1
   | WorkRecordsUnmovedAttentionItemV1
+  | TurnsWaitForMemoryAttentionItemV1
   | WorkLedgerFoldUnkeptAttentionItemV1
   | AgentMemoryUnattributedAttentionItemV1
   | AgentMemoryStepFailedAttentionItemV1

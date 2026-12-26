@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_bb09e17975d61795996ce82f"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Keep following the conversation when many messages arrive at once while the Mac is busy"

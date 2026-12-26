@@ -47,7 +47,8 @@ export function knowledgeRuleScopeStale(
  * - `retry_on_inputs`: unsure on judgment; derived again only once its inputs change.
  *
  * A derived scope whose files remain, a narrower one made under the old reaches, and a taken-back
- * one are not derived again.
+ * one are not derived again. Only `lervo knowledge rules derive` decides a scope Lervo took back
+ * again (ADR-0994).
  */
 export function knowledgeRuleScopeDue(
   rule: KnowledgeRuleProfile,

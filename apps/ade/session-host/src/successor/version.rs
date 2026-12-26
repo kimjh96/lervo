@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
-/// How long the installed file has to print its version.
+/// How long the installed file has for each answer before it is ended.
 pub(super) const ASK_DEADLINE: Duration = Duration::from_secs(5);
 /// How often a file that is asked its version is looked at until it exits.
 const ASK_POLL: Duration = Duration::from_millis(20);

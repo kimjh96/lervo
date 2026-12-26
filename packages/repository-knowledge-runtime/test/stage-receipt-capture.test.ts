@@ -48,7 +48,12 @@ function state(stageData: Record<string, unknown>): KnowledgeConvergenceInput {
 
 const complete = (input: KnowledgeConvergenceInput, capture: ConvergenceSourceCapture) =>
   completeConvergenceStage({
-    sources: { exact: () => capture, current: () => capture, noteChange: () => {} },
+    sources: {
+      exact: () => capture,
+      evidence: async () => capture,
+      current: async () => capture,
+      noteChange: () => {},
+    },
     artifacts,
     state: input,
     stage: "assessment",

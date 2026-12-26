@@ -151,14 +151,11 @@ export async function waitForAdmission(input: {
       const attempt = await tryAcquireOrWait(connection, { ...input, now });
       if (attempt?.admitted === true) return now;
       if (!waited) input.onWait?.();
-      // An upgrade asks each holder it waits behind to stop at its next stage boundary
-      // (ADR-0574), once per holder, also when lock contention hid the holder at first.
+      // Every waiter tells each holder it waits behind, once per holder, also when lock contention
+      // hid the holder at first. The holder decides: it stops for an upgrade at its next stage
+      // boundary (ADR-0574), and for a repository once its hold is past its bound (ADR-0982).
       const holder = attempt?.holder?.presence ?? null;
-      if (
-        holder !== null &&
-        holder !== wokenHolder &&
-        input.since < now - PRIORITY_ADVANCE_MILLISECONDS / 2
-      ) {
+      if (holder !== null && holder !== wokenHolder) {
         wokenHolder = holder;
         await wakeProcessPresence(holder);
       }

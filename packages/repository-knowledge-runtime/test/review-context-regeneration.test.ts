@@ -48,7 +48,7 @@ async function waitingReview(contextPath: string) {
     signal: new AbortController().signal,
     liveWorkPending: async () => false,
     assertSourceExact: () => {},
-    assertSourceCurrent: () => {},
+    assertSourceCurrent: async () => {},
   });
   return { f, state, host };
 }

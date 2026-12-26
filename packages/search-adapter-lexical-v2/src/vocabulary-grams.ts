@@ -22,6 +22,8 @@ export function vocabularyGrams(vocabulary: ReadonlySet<string>): VocabularyGram
   return { terms, gramCounts };
 }
 
+/** The similarity of two equal terms. */
+export const SIMILARITY_BASIS_POINTS = 10_000;
 const MINIMUM_FUZZY_SIMILARITY_BASIS_POINTS = 6_000;
 const MAXIMUM_FUZZY_ALIASES_PER_TERM = 8;
 
@@ -47,7 +49,8 @@ export function fuzzyAliases(
       .map(([term, overlap]) => ({
         term,
         similarity: Math.floor(
-          (2 * overlap * 10_000) / (queryGrams.length + grams.gramCounts.get(term)!),
+          (2 * overlap * SIMILARITY_BASIS_POINTS) /
+            (queryGrams.length + grams.gramCounts.get(term)!),
         ),
       }))
       .filter(

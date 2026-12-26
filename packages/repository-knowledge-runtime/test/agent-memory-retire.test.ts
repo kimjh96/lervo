@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
@@ -13,9 +13,15 @@ import {
   resolveProjectPaths,
 } from "@lervo/project";
 import type { ProjectStorage } from "@lervo/project-storage";
-import { knowledgeRuleSetDigest, type AgentMemoryEntry } from "@lervo/repository-knowledge";
+import {
+  knowledgeRuleSetDigest,
+  observeProcessCost,
+  type AgentMemoryEntry,
+} from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { AGENT_MEMORY_STATE_ROOT } from "../src/agent-memory-git.js";
+import { heldPathReader, keptNeverHeld } from "../src/agent-memory-held-paths.js";
 import { scanGonePaths } from "../src/agent-memory-paths-gone.js";
 import { readAgentMemory, recordAgentMemory } from "../src/agent-memory-store.js";
 import { findSupersededMemory, supersedeAgentMemory } from "../src/agent-memory-supersede.js";
@@ -161,6 +167,210 @@ describe("entries at rest on evidence (ADR-0726 decision 4)", () => {
     expect((await bySubject(storage)).get("old")!.entry.dormant ?? null).toBeNull();
   });
 
+  it("asks only the commits since the last scan for paths the base branch never held", async () => {
+    const storage = await project();
+    const root = storage.paths.repositoryRoot;
+    const commit = async (message: string, ...change: string[]) => {
+      const identity = ["-c", "user.name=T", "-c", "user.email=t@lervo.invalid"];
+      if (change.length > 0) await execute("git", ["-C", root, ...change]);
+      await execute("git", [
+        ...["-C", root, ...identity, "commit", "-q", "--allow-empty", "-m", message],
+      ]);
+    };
+    await execute("git", ["-C", root, "init", "-q", "-b", "main"]);
+    await commit("start");
+    for (const name of ["a", "b", "c"])
+      await recordAgentMemory(storage, {
+        entry: lesson(name, [`fresh/${name}.ts`]),
+        checkEvidence: verified,
+      });
+    const now = new Date("2026-12-06T10:00:00.000Z");
+    /** What one scan found, and the `git log` processes it started. */
+    const scan = async () => {
+      const observer = observeProcessCost();
+      try {
+        const { dormant } = await scanGonePaths({ store: storage, root, now });
+        const scopes = Object.values(observer.snapshot().scopes);
+        return {
+          dormant,
+          logs: scopes.reduce((sum, scope) => sum + (scope.gitProcesses.log ?? 0), 0),
+        };
+      } finally {
+        observer.close();
+      }
+    };
+    expect(await scan()).toEqual({ dormant: 0, logs: 3 });
+    await commit("elsewhere");
+    expect(await scan()).toEqual({ dormant: 0, logs: 1 });
+    // One path came and went between two scans: it is gone, and the other two still never were.
+    await mkdir(resolve(root, "fresh"));
+    await writeFile(resolve(root, "fresh/a.ts"), "a\n");
+    await commit("add", "add", "fresh/a.ts");
+    await commit("drop", "rm", "-q", "fresh/a.ts");
+    expect(await scan()).toEqual({ dormant: 1, logs: 4 });
+    await commit("elsewhere again");
+    expect(await scan()).toEqual({ dormant: 0, logs: 1 });
+    // A tip Git no longer knows answers nothing, so each path is asked in full.
+    const path = resolve(root, AGENT_MEMORY_STATE_ROOT, "paths-gone.json");
+    const kept = JSON.parse(await readFile(path, "utf8")) as { neverHeld: { paths: string[] } };
+    expect(kept.neverHeld.paths).toEqual(["fresh/b.ts", "fresh/c.ts"]);
+    const unknownTip = { ...kept.neverHeld, tip: "f".repeat(40) };
+    await writeFile(path, JSON.stringify({ ...kept, neverHeld: unknownTip }));
+    await commit("elsewhere a third time");
+    expect(await scan()).toEqual({ dormant: 0, logs: 3 });
+  });
+
+  it("keeps what it found of more paths than a default record holds", async () => {
+    const storage = await project();
+    const root = storage.paths.repositoryRoot;
+    const commit = (message: string) =>
+      execute("git", [
+        ...["-C", root, "-c", "user.name=T", "-c", "user.email=t@lervo.invalid"],
+        ...["commit", "-q", "--allow-empty", "-m", message],
+      ]);
+    await execute("git", ["-C", root, "init", "-q", "-b", "main"]);
+    await commit("start");
+    // Paths near 1,000 characters pass the bound with few entries, each of which costs one read.
+    const folder = Array.from({ length: 10 }, () => "deep".repeat(24)).join("/");
+    const paths = Array.from({ length: 72 }, (_, at) => `${folder}/${at}.ts`);
+    for (const [at, path] of paths.entries())
+      await recordAgentMemory(storage, {
+        entry: lesson(`long-${at}`, [path]),
+        checkEvidence: verified,
+      });
+    const scan = async () => {
+      const observer = observeProcessCost();
+      try {
+        const now = new Date("2026-12-06T10:00:00.000Z");
+        const { status } = await scanGonePaths({ store: storage, root, now });
+        const scopes = Object.values(observer.snapshot().scopes);
+        return {
+          status,
+          logs: scopes.reduce((sum, scope) => sum + (scope.gitProcesses.log ?? 0), 0),
+        };
+      } finally {
+        observer.close();
+      }
+    };
+    expect(await scan()).toEqual({ status: "scanned", logs: paths.length });
+    const file = resolve(root, AGENT_MEMORY_STATE_ROOT, "paths-gone.json");
+    expect((await stat(file)).size).toBeGreaterThan(MAXIMUM_PRIVATE_RECORD_BYTES);
+    expect(await scan()).toEqual({ status: "unchanged", logs: 0 });
+    await commit("elsewhere");
+    expect(await scan()).toEqual({ status: "scanned", logs: 1 });
+  });
+
+  it("finds a path that came and went on a merged branch, whichever scan asks first", async () => {
+    const now = new Date("2026-12-06T10:00:00.000Z");
+    for (const scanBefore of [true, false]) {
+      const storage = await project();
+      const root = storage.paths.repositoryRoot;
+      const git = (...args: string[]) =>
+        execute("git", [
+          ...["-C", root, "-c", "user.name=T", "-c", "user.email=t@lervo.invalid"],
+          ...args,
+        ]);
+      const empty = (message: string) => git("commit", "-q", "--allow-empty", "-m", message);
+      await git("init", "-q", "-b", "main");
+      await writeFile(resolve(root, "kept.ts"), "k\n");
+      await git("add", "kept.ts");
+      await git("commit", "-q", "-m", "start");
+      await recordAgentMemory(storage, {
+        entry: lesson("side", ["side.ts"]),
+        checkEvidence: verified,
+      });
+      if (scanBefore)
+        expect(await scanGonePaths({ store: storage, root, now })).toMatchObject({ dormant: 0 });
+      await git("switch", "-q", "-c", "side");
+      await writeFile(resolve(root, "side.ts"), "s\n");
+      await git("add", "side.ts");
+      await git("commit", "-q", "-m", "add");
+      await git("rm", "-q", "side.ts");
+      await git("commit", "-q", "-m", "drop");
+      await git("switch", "-q", "main");
+      await empty("elsewhere");
+      await git("merge", "-q", "--no-ff", "-m", "merge side", "side");
+      expect(await scanGonePaths({ store: storage, root, now })).toMatchObject({ dormant: 1 });
+      // The other merge order, main into the side and then main forward to it, changes nothing.
+      await git("switch", "-q", "side");
+      await empty("on");
+      await git("merge", "-q", "-m", "merge main", "main");
+      await git("switch", "-q", "main");
+      await git("merge", "-q", "--ff-only", "side");
+      expect(await scanGonePaths({ store: storage, root, now })).toMatchObject({
+        status: "scanned",
+        dormant: 0,
+        woken: 0,
+      });
+      expect((await bySubject(storage)).get("side")!.entry.dormant?.reason).toBe("paths_gone");
+    }
+  });
+
+  it("goes on past a path outside the repository, and past a kept answer of another shape", async () => {
+    const storage = await project();
+    const root = storage.paths.repositoryRoot;
+    const identity = ["-c", "user.name=T", "-c", "user.email=t@lervo.invalid"];
+    const commit = (message: string) =>
+      execute("git", ["-C", root, ...identity, "commit", "-q", "--allow-empty", "-m", message]);
+    await execute("git", ["-C", root, "init", "-q", "-b", "main"]);
+    await commit("start");
+    for (const [name, path] of [
+      ["outside", "../x"],
+      ["fresh", "fresh.ts"],
+    ] as const)
+      await recordAgentMemory(storage, { entry: lesson(name, [path]), checkEvidence: verified });
+    const now = new Date("2026-12-06T10:00:00.000Z");
+    const scan = async () => (await scanGonePaths({ store: storage, root, now })).status;
+    expect([await scan(), await scan()]).toEqual(["scanned", "unchanged"]);
+    const file = resolve(root, AGENT_MEMORY_STATE_ROOT, "paths-gone.json");
+    const kept = JSON.parse(await readFile(file, "utf8")) as { neverHeld: object };
+    expect(kept.neverHeld).toMatchObject({ paths: ["fresh.ts"] });
+    await writeFile(
+      file,
+      JSON.stringify({ ...kept, neverHeld: { ...kept.neverHeld, paths: ["fresh.ts", 1] } }),
+    );
+    await commit("elsewhere");
+    expect([await scan(), await scan()]).toEqual(["scanned", "unchanged"]);
+    expect((await bySubject(storage)).get("outside")!.entry.dormant ?? null).toBeNull();
+    // One entry of another shape drops the kept answer, and a tip Git does not know is no answer.
+    expect(keptNeverHeld({ tip: "a", paths: ["fresh.ts"] })).not.toBeNull();
+    expect(keptNeverHeld({ tip: "a", paths: ["fresh.ts", 1] })).toBeNull();
+    expect(await heldPathReader(root, "0".repeat(40), null).heldOnce("fresh.ts")).toBeNull();
+  });
+
+  it("says a path's history could not be read, and reads the same tip again", async () => {
+    const storage = await project();
+    const root = storage.paths.repositoryRoot;
+    const git = (...args: string[]) =>
+      execute("git", [
+        ...["-C", root, "-c", "user.name=T", "-c", "user.email=t@lervo.invalid"],
+        ...args,
+      ]);
+    await git("init", "-q", "-b", "main");
+    await writeFile(resolve(root, "gone.ts"), "g\n");
+    await git("add", "gone.ts");
+    await git("commit", "-q", "-m", "start");
+    const first = (await git("rev-parse", "HEAD")).stdout.trim();
+    await git("rm", "-q", "gone.ts");
+    await git("commit", "-q", "--allow-empty", "-m", "drop");
+    await recordAgentMemory(storage, {
+      entry: lesson("gone", ["gone.ts"]),
+      checkEvidence: verified,
+    });
+    const now = new Date("2026-12-06T10:00:00.000Z");
+    // The tip and its tree read, but not the commit before it.
+    const object = resolve(root, ".git/objects", first.slice(0, 2), first.slice(2));
+    await rename(object, `${object}.away`);
+    const failed = { status: "git_failed", dormant: 0 };
+    expect(await scanGonePaths({ store: storage, root, now })).toMatchObject(failed);
+    expect(await scanGonePaths({ store: storage, root, now })).toMatchObject(failed);
+    await rename(`${object}.away`, object);
+    expect(await scanGonePaths({ store: storage, root, now })).toMatchObject({
+      status: "scanned",
+      dormant: 1,
+    });
+  });
+
   it("rests an entry whose text reached 10 sessions with no acknowledgement, counting from its current version", async () => {
     const storage = await project();
     const root = storage.paths.repositoryRoot;
@@ -211,7 +421,7 @@ describe("entries at rest on evidence (ADR-0726 decision 4)", () => {
     const now = new Date("2026-12-06T10:00:00.000Z");
     deliver(storage, 1, itemId, "2026-12-02T10:00:00.000Z");
     await scanUnusedMemory({ store: storage, root, now });
-    const path = resolve(root, ".lervo/state/knowledge/agent-memory/unused.json");
+    const path = resolve(root, AGENT_MEMORY_STATE_ROOT, "unused.json");
     const kept = JSON.parse(await readFile(path, "utf8")) as { afterSeq: number; items: object };
     const others = Array.from({ length: 1_000 }, (_, index) => [
       `memory_${index.toString(16).padStart(24, "0")}`,

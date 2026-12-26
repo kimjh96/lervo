@@ -5,7 +5,6 @@ import { extname, resolve } from "node:path";
 import { sha256 } from "./integrity.js";
 import {
   binaryExtensions,
-  generatedEntrypoint,
   opaqueSkillResourceFields,
   repositorySourceClassificationForPath,
 } from "./repository-source-classification.js";
@@ -98,19 +97,13 @@ export interface RepositoryFileVerdict {
   byteCount: number;
   contentHash: string;
   notText: RepositoryFileReading["notText"];
-  /** Whether the text marks a Lervo-generated entrypoint, which no scan includes. */
-  generatedEntrypoint: boolean;
 }
 
-export function repositoryFileVerdict(
-  path: string,
-  reading: RepositoryFileReading,
-): RepositoryFileVerdict {
+export function repositoryFileVerdict(reading: RepositoryFileReading): RepositoryFileVerdict {
   return {
     byteCount: reading.byteCount,
     contentHash: reading.contentHash,
     notText: reading.notText,
-    generatedEntrypoint: reading.content !== null && generatedEntrypoint(path, reading.content),
   };
 }
 
@@ -122,7 +115,7 @@ export function repositoryFileSource(
   source: RepositorySource,
   verdict: RepositoryFileVerdict,
   content?: string,
-): RepositorySource | null {
+): RepositorySource {
   const unsupported = (reason: string): RepositorySource => {
     const opaqueFields = opaqueSkillResourceFields(source.path);
     if ("agentArtifact" in opaqueFields)
@@ -139,7 +132,6 @@ export function repositoryFileSource(
   };
   if (binaryExtensions.has(extname(source.path).toLowerCase())) return unsupported("binary_file");
   if (verdict.notText !== null) return unsupported(verdict.notText);
-  if (verdict.generatedEntrypoint) return null;
   const { reason: _reason, ...metadata } = source;
   return {
     ...metadata,
@@ -155,13 +147,9 @@ export function repositoryFileSource(
 export async function readRepositoryFileSource(
   absolute: string,
   source: RepositorySource,
-): Promise<RepositorySource | null> {
+): Promise<RepositorySource> {
   const { reading } = await readRepositoryFile(absolute, source);
-  return repositoryFileSource(
-    source,
-    repositoryFileVerdict(source.path, reading),
-    reading.content ?? undefined,
-  );
+  return repositoryFileSource(source, repositoryFileVerdict(reading), reading.content ?? undefined);
 }
 
 /**

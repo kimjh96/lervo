@@ -48,7 +48,7 @@ Waiting for a store another process holds counts toward these limits. A message 
 
 A check that takes longer says `decision_status_timeout`, and one that fails says `decision_status_unreadable` with the reason. The message says that the answer is unknown, and `apps/cli/src/decision-status-unfinished.ts` keeps the check with the commits it is about. The turn's first `Stop` in that checkout makes it again within 5 seconds and shows what it finds. If it fails again, it holds that `Stop` once, and `lervo knowledge decisions` shows it and tries it again until it finishes. A kept file that holds no check is reported once with its path and removed.
 
-The same `Stop` checks the newest head of each branch that the turn pushed, as Lervo's `pre-push` hook noted it. This covers a command that commits and pushes at once, and a push that names another branch. The record lists what it does not cover.
+The same `Stop` checks the newest head of each branch that the turn pushed, as Lervo's `pre-push` hook noted it. This covers a command that commits and pushes at once, and a push that names another branch. A head that the default branch already holds is compared with where that branch stood before it took the head, so a push to the default branch itself is covered too. An earlier head of the same turn is checked as well when the default branch has taken it. The record lists what it does not cover.
 
 ## Commands
 

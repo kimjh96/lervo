@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { afterEach, expect, it } from "vitest";
 import { knowledgeConvergenceStages } from "@lervo/schemas";
@@ -17,6 +18,9 @@ import {
   type KnowledgeConvergenceHost,
   type KnowledgeConvergenceInput,
 } from "../src/knowledge-convergence-contract.js";
+
+/** SQLite's result code for a lock another connection holds. */
+const SQLITE_BUSY = 5;
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -81,6 +85,7 @@ async function fixture() {
       if (input.snapshotHash !== snapshotHash)
         throw Object.assign(new Error("drift"), { code: "source_bytes_changed" });
     },
+    assertSettlementAuthority: () => undefined,
     dependencyCurrent: async () => true,
     runStage: async (stage, input, assertLease) => {
       assertLease();
@@ -193,6 +198,73 @@ it("retains a stage lease across a 31-minute repository verification", async () 
             event.payload.state === "current",
         ),
     ).toBe(true);
+  } finally {
+    f.events.close();
+  }
+});
+
+/** Whether another process could write to the fixture's store now, asked without waiting. */
+function anotherWriterGetsIn(): boolean {
+  const other = new DatabaseSync(resolve(roots.at(-1)!, "events.sqlite"));
+  try {
+    other.exec("BEGIN IMMEDIATE; ROLLBACK;");
+    return true;
+  } catch (error) {
+    if ((error as { errcode?: number }).errcode !== SQLITE_BUSY) throw error;
+    return false;
+  } finally {
+    other.close();
+  }
+}
+
+it("compares the repository's bytes before it takes the write lock, and the authority under it", async () => {
+  const f = await fixture();
+  const compared: boolean[] = [];
+  const authorized: boolean[] = [];
+  f.host.assertSettlement = () => void compared.push(anotherWriterGetsIn());
+  f.host.assertSettlementAuthority = () => void authorized.push(anotherWriterGetsIn());
+  try {
+    await f.cycle();
+    // The obligation's opening, and the settlement of its first stage.
+    expect(compared).toEqual([true, true]);
+    expect(authorized).toEqual([false, false]);
+  } finally {
+    f.events.close();
+  }
+});
+
+it("settles nothing when the lease ends while the repository's bytes are compared", async () => {
+  const f = await fixture();
+  let clock = Date.parse("2026-12-26T04:45:00.000Z");
+  const compare = f.host.assertSettlement;
+  f.host.assertSettlement = (input) => {
+    compare(input);
+    if (f.calls.length > 0) clock += 61 * 60_000;
+  };
+  try {
+    await expect(f.cycle(1, 4, () => new Date(clock))).rejects.toThrow(
+      "job lease generation is no longer current",
+    );
+    expect(f.calls).toEqual(["assessment"]);
+    expect(f.events.list({ limit: 100 }).map((event) => event.type)).toEqual([
+      "repository.knowledge.baseline.requested",
+    ]);
+  } finally {
+    f.events.close();
+  }
+});
+
+it("settles nothing when the authority no longer stands under the write lock", async () => {
+  const f = await fixture();
+  f.host.assertSettlementAuthority = () => {
+    if (f.calls.length > 0)
+      throw Object.assign(new Error("revoked"), { code: "knowledge_authority_unavailable" });
+  };
+  try {
+    await expect(f.cycle()).rejects.toThrow("revoked");
+    expect(f.events.list({ limit: 100 }).map((event) => event.type)).toEqual([
+      "repository.knowledge.baseline.requested",
+    ]);
   } finally {
     f.events.close();
   }

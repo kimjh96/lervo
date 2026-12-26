@@ -86,6 +86,7 @@ async function waitOutsideDelegation(storage: ProjectStorage) {
       discover: async () => baseline,
       assertCurrent: async () => undefined,
       assertSettlement: () => undefined,
+      assertSettlementAuthority: () => undefined,
       dependencyCurrent: async () => true,
       runStage: async (_stage, input) =>
         waitingConvergenceStage({

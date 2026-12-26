@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Decision date: 2026-08-25
-- Amended by: [ADR-0643](0643-record-which-agents-are-lervos-own.md) (agents record whether they are the team's or Lervo's own), [ADR-0647](0647-choose-each-agents-model-and-effort-by-its-role.md) (team agents record the model and effort their role chose)
+- Amended by: [ADR-0643](0643-record-which-agents-are-lervos-own.md) (agents record whether they are the team's or Lervo's own), [ADR-0647](0647-choose-each-agents-model-and-effort-by-its-role.md) (team agents record the model and effort their role chose), [ADR-0986](../../operations/storage/0986-hold-a-file-lock-through-one-handle-and-the-workforce-lock-in-the-kernel.md) (the kernel holds the scheduler lock, and a lock left behind is recovered or reported)
 
 ## Context
 

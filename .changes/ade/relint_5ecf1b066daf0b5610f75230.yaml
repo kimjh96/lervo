@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_5ecf1b066daf0b5610f75230"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Let Page Up and the other scrolling keys leave the end of a conversation while new items arrive"

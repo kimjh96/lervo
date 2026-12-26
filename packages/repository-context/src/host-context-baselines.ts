@@ -1,3 +1,4 @@
+import { reportStorageEventSchemaVersion } from "@lervo/event-contract";
 import { readRepositoryFile } from "@lervo/context";
 import { inspectEventWriterCoordinate } from "@lervo/project";
 
@@ -13,7 +14,7 @@ export async function captureHostOutcomeBaselines(
     try {
       if (
         (await inspectEventWriterCoordinate(repositoryRoot)).coordinate.selectedEventSchemaVersion <
-        6
+        reportStorageEventSchemaVersion
       )
         return baselines;
     } catch {

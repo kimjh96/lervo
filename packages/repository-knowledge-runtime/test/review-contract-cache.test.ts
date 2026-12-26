@@ -74,7 +74,7 @@ async function cached(accept: (value: unknown) => unknown, answer: unknown): Pro
       },
       provider: "codex",
       signal: new AbortController().signal,
-      assertSourceCurrent: () => undefined,
+      assertSourceCurrent: async () => undefined,
       assertSourceExact: () => undefined,
     },
     state: {

@@ -53,12 +53,14 @@ function landingChange(diff: string): DecisionLandingChange {
 /**
  * Reads the change `head` would bring to the default branch at `base`, within `timeoutMs`. Where the
  * two merged each other there is more than one commit they parted at; `base...head` takes the one
- * Git names first.
+ * Git names first. The records are read from `recordsAt`, a later commit when one may have settled
+ * them since.
  */
 export async function readDecisionLanding(
   checkout: string,
   { base, head }: CheckoutRange,
   timeoutMs: number,
+  recordsAt = head,
 ): Promise<DecisionLanding> {
   const deadline = performance.now() + timeoutMs;
   const git = async (args: string[]) => {
@@ -82,14 +84,14 @@ export async function readDecisionLanding(
     ]),
   );
   if (change.code.size === 0) return { change, records: [] };
-  // The records are the ones `head` holds. The checkout may be on another branch by now.
+  // The records are the ones that commit holds. The checkout may be on another branch by now.
   const listed =
     change.cited.size === 0
       ? []
-      : (await git(["ls-tree", "-r", "-z", "--name-only", "--full-tree", head])).split("\0");
+      : (await git(["ls-tree", "-r", "-z", "--name-only", "--full-tree", recordsAt])).split("\0");
   const cited = listed.filter((path) => change.cited.has(numberInName(path)));
   const candidates = new Set([...change.paths, ...cited].filter(relationWebReadsDocument));
-  const contents = await readRevisionFiles(checkout, head, [...candidates]);
+  const contents = await readRevisionFiles(checkout, recordsAt, [...candidates]);
   const records = [...contents]
     .map(([path, content]) => ({ path, adr: documentAdr(path, content), content }))
     .filter(({ adr }) => adr !== null);

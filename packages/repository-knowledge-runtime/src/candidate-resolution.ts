@@ -182,7 +182,7 @@ export async function resolveConvergenceCandidates(
           (item) => item.candidateId === decision.candidateId,
         );
         await authority.assertCurrent();
-        // No other await separates this fence from the transition.
+        // The transition lists the candidates again, and refuses one whose hash changed since review.
         context.assertSourceExact(state);
         // A crashed application can already have written exactly this review; never repeat its transition.
         if (

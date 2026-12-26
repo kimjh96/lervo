@@ -66,7 +66,7 @@ export async function integrateCanonicalWorkspace(
     operations,
   });
   await authority.assertCurrent();
-  // No other await separates this fence from the first write.
+  // The apply plans before it writes, and checks each target's hash again right before that.
   context.assertSourceExact(state);
   await applyDurableKnowledgeOperations({
     repositoryRoot: root,

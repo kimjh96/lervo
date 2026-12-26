@@ -28,6 +28,11 @@ interface Kept extends WorkOffer {
   readonly toldAt: string | null;
 }
 
+/** The calls a session was offered, taken or not, as its file was read. */
+export interface OfferedCalls {
+  has(call: Pick<WorkOffer, "itemId" | "revision">): boolean;
+}
+
 /** What a hook does with one offer: tells it, leaves it for a later hook, or drops it. */
 export type OfferTake = "take" | "leave" | "drop";
 
@@ -98,11 +103,11 @@ async function removeStale(directory: string, nowMs: number): Promise<void> {
 export class WorkOffers {
   constructor(private readonly directory: string = workOffersDirectory()) {}
 
-  /** Whether the call was offered to the session already, taken or not. */
-  async has(digest: string, call: Pick<WorkOffer, "itemId" | "revision">): Promise<boolean> {
+  /** The calls the session was offered already, taken or not. */
+  async of(digest: string): Promise<OfferedCalls> {
     const path = fileOf(this.directory, digest);
-    if (!(await exists(path))) return false;
-    return (await readKept(path)).some((kept) => keyOf(kept) === keyOf(call));
+    const keys = new Set((await exists(path)) ? (await readKept(path)).map(keyOf) : []);
+    return { has: (call) => keys.has(keyOf(call)) };
   }
 
   /** Offers the call to the session's running turn, once; false when it was not kept. */

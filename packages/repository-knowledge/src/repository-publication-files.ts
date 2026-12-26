@@ -3,6 +3,7 @@ import { lstat, open, readFile } from "node:fs/promises";
 import { relative, resolve, sep } from "node:path";
 
 import { listKnowledgeArtifactPaths } from "./artifact-paths.js";
+import { repositoryOwnedEntrypoints } from "./recorded-entrypoints.js";
 import { legacyStructuralManifestPath, structuralManifestPath } from "./structural-projection.js";
 
 /** Whether a repository path lies inside the Git-ignored, rebuildable publication root. */
@@ -12,7 +13,7 @@ export function isWithinPublicationRoot(path: string, publicationRoot: string): 
 }
 
 export async function generatedKnowledgePaths(root: string): Promise<Set<string>> {
-  const result = new Set<string>();
+  const recordedHashes = new Map<string, Set<string>>();
   const groups = [
     [structuralManifestPath, legacyStructuralManifestPath],
     await listKnowledgeArtifactPaths({
@@ -26,15 +27,21 @@ export async function generatedKnowledgePaths(root: string): Promise<Set<string>
     for (const path of paths) {
       try {
         const value = JSON.parse(await readFile(resolve(root, path), "utf8")) as {
-          outputs?: Array<{ path?: unknown }>;
+          outputs?: Array<{ path?: unknown; contentHash?: unknown }>;
         };
-        for (const output of value.outputs ?? [])
-          if (typeof output.path === "string") result.add(output.path);
+        for (const output of value.outputs ?? []) {
+          if (typeof output.path !== "string") continue;
+          const hashes = recordedHashes.get(output.path) ?? new Set<string>();
+          if (typeof output.contentHash === "string") hashes.add(output.contentHash);
+          recordedHashes.set(output.path, hashes);
+        }
       } catch {
         // lint reports malformed manifests separately.
       }
     }
   }
+  const result = new Set(recordedHashes.keys());
+  for (const path of await repositoryOwnedEntrypoints(root, recordedHashes)) result.delete(path);
   return result;
 }
 

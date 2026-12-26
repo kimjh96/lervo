@@ -382,7 +382,7 @@ it(
     const { drafts } = (input.stageData.canonicalBatch as CanonicalBatch).assessment;
     // The live checkout moved on from this input when the stage landed; only the records matter here.
     const retained = await inspectRetainedCanonicalIntegration(
-      { ...context, assertSourceCurrent: () => undefined },
+      { ...context, assertSourceCurrent: async () => undefined },
       input,
       drafts,
     );

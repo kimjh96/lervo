@@ -9,7 +9,7 @@ import { appendLive } from "../../src/features/conversation/model/live-append";
 import { useConversationStore } from "../../src/features/conversation/model/store";
 import { applyDelta, PAGE_ITEMS } from "../../src/features/conversation/model/window";
 
-import { read, words } from "./conversation-items";
+import { ran, read, words } from "./conversation-items";
 
 /** Every item of the conversation shown, as the session host's index keeps them. */
 let index: readonly ConversationItem[] = [];
@@ -51,15 +51,20 @@ export function useSends(): number {
   return sends;
 }
 
-/** What arrives at the live end: a tool line, a whole reply, a message, or a reply still growing. */
-type Arrival = "tool" | "reply" | "message" | "growing";
+/** What arrives at the live end: a tool line, one that opens to its command, a whole reply, a message, or a reply still growing. */
+type Arrival = "tool" | "command" | "reply" | "message" | "growing";
 
 /** Appends one item to the conversation, as the session host's live append does. */
 function arrive(kind: Arrival, at: number): void {
   const base = { itemId: `live_${at}`, createdAtMs: at };
   const item: ConversationItem =
-    kind === "tool"
-      ? { ...base, kind: "tool_activity", state: "complete", tool: read(at) }
+    kind === "tool" || kind === "command"
+      ? {
+          ...base,
+          kind: "tool_activity",
+          state: "complete",
+          tool: kind === "tool" ? read(at) : ran(at),
+        }
       : kind === "message"
         ? { ...base, kind: "user_message", state: "complete", text: words(at) }
         : {

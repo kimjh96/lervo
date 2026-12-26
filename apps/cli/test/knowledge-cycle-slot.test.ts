@@ -26,6 +26,7 @@ const held = {
   stepSince: "2026-12-25T01:00:00.000Z",
   waiting: 7,
   waitingSince: "2026-12-25T00:38:00.000Z",
+  pastBound: false,
 } as const;
 
 describe("the knowledge cycle slot (ADR-0960)", () => {
@@ -105,6 +106,7 @@ describe("the knowledge cycle slot (ADR-0960)", () => {
         stepSince: held.stepSince,
         waiting: 7,
         waitingSince: held.waitingSince,
+        pastBound: false,
       },
     ]);
   });
@@ -119,6 +121,14 @@ describe("the knowledge cycle slot (ADR-0960)", () => {
       knowledgeCycleSlotSummary({ ...item, repository: null, step: null, stepSince: null }),
     ).toBe(
       "a repository this host does not name holds it since 2026-12-25T00:37:16.000Z · step unknown · 7 waiting since 2026-12-25T00:38:00.000Z",
+    );
+  });
+
+  it("says that a hold is past its bound (ADR-0982)", () => {
+    const [item] = knowledgeCycleSlotAttentionItems({ ...held, pastBound: true });
+    if (item?.kind !== "knowledge_cycle_slot") throw new Error("no item");
+    expect(knowledgeCycleSlotSummary(item)).toMatch(
+      /^holder holds it since 2026-12-25T00:37:16\.000Z, past its bound · /u,
     );
   });
 

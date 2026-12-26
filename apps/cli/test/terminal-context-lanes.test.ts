@@ -117,6 +117,29 @@ it("runs no lane until a hook overflows, then starts one lane at a time", () => 
   ]);
 });
 
+it("names the lanes that hold a hook, and says so of each it hands one, already counted as held", () => {
+  const { start, started } = fakeLanes();
+  const taken: [number, number[]][] = [];
+  const lanes: ReturnType<typeof startTerminalContextLanes> = startTerminalContextLanes({
+    start,
+    onTaken: (lane) => taken.push([lane, lanes.held()]),
+  });
+  hand(lanes);
+  ready(started[0]!);
+  hand(lanes);
+  hand(lanes);
+  // Lane 3 still loads, so it holds nothing, and a hook that was not handed on took no lane.
+  expect(lanes.held()).toEqual([2]);
+  ready(started[1]!);
+  hand(lanes);
+  expect(taken).toEqual([
+    [2, [2]],
+    [3, [2, 3]],
+  ]);
+  started[0]!.emit("message", { type: "idle" });
+  expect(lanes.held()).toEqual([3]);
+});
+
 it("stops a lane once it went unused, and starts it again on the next overflow", async () => {
   vi.useFakeTimers();
   const { start, started } = fakeLanes();

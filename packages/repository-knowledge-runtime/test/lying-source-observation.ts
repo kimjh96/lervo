@@ -56,16 +56,19 @@ export function lyingSourceObservation(
     last.set(policyHash, captured);
     return captured;
   };
+  const exact = (policyHash: string) => {
+    hooks.onObservation?.("exact", trace);
+    const site = observationSite();
+    hooks.beforeExact?.(site, trace);
+    trace.exactSites.push(site);
+    return capture(policyHash);
+  };
   return {
     trace,
-    exact(policyHash) {
-      hooks.onObservation?.("exact", trace);
-      const site = observationSite();
-      hooks.beforeExact?.(site, trace);
-      trace.exactSites.push(site);
-      return capture(policyHash);
-    },
-    current(policyHash) {
+    exact,
+    // Evidence binds a complete capture too, so the sweep edits before it as before a fence.
+    evidence: async (policyHash) => exact(policyHash),
+    async current(policyHash) {
       hooks.onObservation?.("current", trace);
       const site = observationSite();
       if (!trace.currentSites.includes(site)) trace.currentSites.push(site);

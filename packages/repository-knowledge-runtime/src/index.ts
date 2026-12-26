@@ -154,6 +154,7 @@ export {
 } from "./knowledge-store-view-location.js";
 export { KNOWLEDGE_STORE_VIEW_SETUP_UNCOMMITTED } from "./knowledge-store-view-sync.js";
 export { readKnowledgeStoreViewSkips } from "./knowledge-store-view-skips.js";
+export { readLeftAssignments } from "./left-assignments.js";
 export { readUnreadIntegrationAttempts } from "./unread-integration-attempts.js";
 export {
   knowledgeStoreViewInspection,
@@ -559,7 +560,12 @@ export {
   listQueuedInstructionCaptures,
   type InstructionCaptureEnqueueResult,
 } from "./instruction-capture-queue.js";
-export { listAssessableInstructionCaptures } from "./instruction-capture-assessable.js";
+export { assessableInstructionCaptureWaits } from "./instruction-capture-assessable.js";
+export {
+  readUnreadOwnerTurns,
+  UNREAD_OWNER_TURNS_PATH,
+  type UnreadOwnerTurns,
+} from "./instruction-capture-unread-turns.js";
 export {
   readInstructionCaptureState,
   type HeldCapture,
@@ -919,6 +925,8 @@ export { readDecisionLanding, type DecisionLanding } from "./decision-landing-ch
 export {
   checkoutChangedDocuments,
   checkoutRange,
+  checkoutRangeBefore,
+  defaultBranchHeads,
   readDefaultBranchFiles,
   type CheckoutRange,
 } from "./decision-merged-records.js";

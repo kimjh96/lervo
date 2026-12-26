@@ -64,6 +64,7 @@ export function attributeOperatingAttention(
     case "terminal_texts_unread":
     case "owner_words_dropped":
     case "owner_turns_too_long":
+    case "owner_turns_unread":
       ({ actor, waitingSince, recommendation, inspectCommand } = instructionCaptureStep(item));
       break;
     case "heavy_check_queue":
@@ -166,6 +167,7 @@ export function attributeOperatingAttention(
     case "work_for_owner":
     case "work_records_unavailable":
     case "work_records_unmoved":
+    case "turns_wait_for_memory":
     case "work_ledger_fold_unkept":
       ({ actor, consequence, waitingSince, recommendation, inspectCommand } = workStep(item));
       break;

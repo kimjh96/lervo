@@ -78,7 +78,8 @@ const run = (f: Awaited<ReturnType<typeof heldJobs>>, role: ConvergenceOwnerVerd
     owner: verdict(role),
     captureOwnerTurns: async () => ({ instructionCapture: { status: "idle" } }) as never,
     observePractice: async () => undefined,
-    upgradeWaiting: async () => false,
+    mustYield: async () => false,
+    yieldReason: () => "knowledge_cycle_yielded_to_upgrade",
   });
 
 it(

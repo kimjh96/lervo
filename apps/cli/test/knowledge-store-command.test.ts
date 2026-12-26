@@ -776,6 +776,7 @@ describe("the rule lifecycle in the store (ADR-0687, rule lifecycle)", () => {
         outcome: "already_applied",
         version,
         enforcementCarried: false,
+        scopeTakenBack: false,
         checkedSupersededRuleIds: [],
         heldKept: [],
       });

@@ -45,8 +45,8 @@ export async function setup(records: Record<string, string>) {
     f,
     root: f.storage.paths.repositoryRoot,
     later: (milliseconds: number) => (now = new Date(now.getTime() + milliseconds)),
-    turn: (lane: DecisionComparisonLane = "backlog", upgradeWaiting = async () => false) =>
-      runDecisionComparisonStep({ context, lane, upgradeWaiting }),
+    turn: (lane: DecisionComparisonLane = "backlog", mustYield = async () => false) =>
+      runDecisionComparisonStep({ context, lane, mustYield }),
     backLinks: () =>
       runBackLinkStep({
         storage: f.storage,

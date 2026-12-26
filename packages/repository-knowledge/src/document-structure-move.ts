@@ -21,9 +21,9 @@ import { authorizeCurrentRepositoryDocumentLayout } from "./document-layout-enfo
 import { isWithinPublicationRoot } from "./repository-publication-files.js";
 import {
   createKnowledgeMigrationPlanForScan,
-  recordedGeneratedKnowledgePaths,
   scanCompleteConfiguredRepositoryKnowledge,
 } from "./compiler.js";
+import { recordedGeneratedKnowledgePaths } from "./recorded-generations.js";
 import {
   relocateRepositoryKnowledgeScanSource,
   repositoryPathCanRemainIncluded,

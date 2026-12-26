@@ -17,7 +17,8 @@ import { readFailureLine } from "./work-save-failures.js";
  * last words go with it.
  * `failed`: its look threw, and the error is said with it; the call is looked at again at the next
  * look, and the calls after it are looked at in this one. `stop_unsaved`: the owner's stop of the
- * agent could not be saved, and nothing starts for it until the owner writes.
+ * agent could not be saved, and nothing starts for it until the owner writes. `memory`: this computer
+ * is critically short of memory, or was, and turns start one after another (turn-memory-gate.ts).
  */
 export type WorkCallHold =
   | "no_conversation"
@@ -26,6 +27,7 @@ export type WorkCallHold =
   | "held_end"
   | "end_unjudged"
   | "stop_unsaved"
+  | "memory"
   | "writing"
   | "failed";
 

@@ -270,6 +270,7 @@ Rollback the workflow graph to the prior full verification configuration if admi
 
 - [ ] The guard reads a cancelled push run on `main` as superseded, not as a verdict, and searches the superseded commits below a red head with probe runs on `lervo/main-guard/probe-<sha12>`, each step claimed by a leased marker write (Sena). Done when PR #1315 merges and two hand probe runs, one woken by its probe and one on a commit before the change, are recorded on `pli_0acad109`.
 - [ ] Shards wait for a gate job that a newer `main` push supersedes, the receipt records `superseded`, and release preparation and admission refuse a superseded head with `release_tests_superseded` (Sena). Done when its pull request merges after the search runs on `main`.
+- [ ] One `main` run keeps testing while merges continue, and the build job decides instead of a gate job ([ADR-0983](../../decisions/operations/services/continuous-integration/0983-keep-one-main-run-testing-while-merges-continue.md), Sena). Done when the time from a merge with CLI release intent to the first candidate that holds it is shorter than on 2026-12-25, measured with the same script, and reported on `pli_b93b362fd2ac36558b8df84a`.
 - [ ] The measurement day is reported on `pli_0acad109` (Sena). Done when the report compares queue and wall time with the 2026-12-06 baseline.
 
 ### Six test shards (2026-12-08)

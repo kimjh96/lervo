@@ -33,6 +33,7 @@ import {
 import {
   knowledgeRuleScopeWrite,
   recordKnowledgeRuleScopes,
+  type KnowledgeRuleScopeDropReason,
   type KnowledgeRuleScopeWrite,
 } from "./knowledge-rule-scope-write.js";
 import {
@@ -89,9 +90,11 @@ export function knowledgeRuleScopeRunsNow(input: {
  * has a current decision, or its retry is not due yet. `not_placed`: no decision is stored, and
  * the resident derives the rule. Its reason is `no_answer` when a provider call gave none,
  * `rule_changed` when the rule's text changed or the rule left the store while it was derived,
- * and `not_applied` when intake could not store the rule with its decision.
+ * `scope_taken_back` when its scope was taken back while it was derived, which stands, and
+ * `not_applied` when intake could not store the rule with its decision.
  */
-export type KnowledgeRuleScopeNotPlacedReason = "no_answer" | "rule_changed" | "not_applied";
+export type KnowledgeRuleScopeNotPlacedReason =
+  "no_answer" | KnowledgeRuleScopeDropReason | "not_applied";
 
 export type KnowledgeRuleScopePlacement =
   | { status: "placed"; write: KnowledgeRuleScopeWrite }
@@ -191,10 +194,24 @@ export async function placeKnowledgeRuleScopeAtWrite(input: {
 }
 
 /**
+ * The profile as one no derivation has decided, when Lervo itself took its scope back. A scope the
+ * owner took back stays the owner's decision, so it is due for no derivation until the text changes.
+ */
+function withoutScopeLervoTookBack(
+  profile: StoredKnowledgeRuleProfile,
+): StoredKnowledgeRuleProfile {
+  const { scopeDerivation, ...undecided } = profile;
+  return scopeDerivation?.outcome === "withdrawn" && scopeDerivation.by === "lervo"
+    ? undecided
+    : profile;
+}
+
+/**
  * `lervo knowledge rules derive <rule-id>`: derives a stored rule now, as the resident's next
  * cycle would, and publishes the decision. A rule the resident would not derive now is left as it
- * is. The attempt is recorded where the resident keeps its own, so its cycle does not repeat it,
- * and a proposal the resident held for the rule is dropped for this newer judgment.
+ * is, except one whose scope Lervo took back: this command is how it is decided again (ADR-0994).
+ * The attempt is recorded where the resident keeps its own, so its cycle does not repeat it, and a
+ * proposal the resident held for the rule is dropped for this newer judgment.
  */
 export async function deriveKnowledgeRuleScopeNow(input: {
   repositoryRoot: string;
@@ -228,7 +245,8 @@ export async function deriveKnowledgeRuleScopeNow(input: {
       profile: await readKnowledgeRuleProfile(storage, ledger, input.ruleId),
     };
   });
-  const { rule, profile } = read;
+  const { rule } = read;
+  const profile = withoutScopeLervoTookBack(read.profile);
   if (rule.scopeStated === true) return { placement: { status: "stated" }, version: null };
   const repository = await (input.readRepository ?? readKnowledgeRuleScopeRepository)(
     input.repositoryRoot,
@@ -250,11 +268,16 @@ export async function deriveKnowledgeRuleScopeNow(input: {
   const placement = await place({ rule, repository, ask: input.ask, now: input.now });
   if (placement.status !== "placed") return { placement, version: null };
   const written = await withKnowledgeStoreAt(input.repositoryRoot, (storage) =>
-    recordKnowledgeRuleScopes(storage, [placement.write], input.now),
+    recordKnowledgeRuleScopes(
+      storage,
+      [{ ...placement.write, madeOver: read.profile.scopeDerivation }],
+      input.now,
+    ),
   );
-  // A decision for a text the rule no longer has was never stored, so it is no attempt either.
-  if (written.dropped.includes(rule.ruleId))
-    return { placement: { status: "not_placed", reason: "rule_changed" }, version: null };
+  // A decision the store left out was never stored, so it is no attempt either.
+  const left = written.dropped.find((each) => each.ruleId === rule.ruleId);
+  if (left !== undefined)
+    return { placement: { status: "not_placed", reason: left.reason }, version: null };
   // Only this rule's own entries change; whatever the resident wrote meanwhile stays.
   const changed = structuredClone(state);
   delete changed.held[rule.ruleId];

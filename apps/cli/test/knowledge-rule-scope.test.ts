@@ -21,6 +21,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { runKnowledgeRules } from "../src/knowledge-store-command.js";
+import { formatRuleScope } from "../src/knowledge-store-format.js";
 import {
   migrateRulesToStore,
   STORE_COMMAND_RULE_ID,
@@ -274,6 +275,17 @@ describe("deriving owner rule scope in the store (rule lifecycle, Deriving scope
     );
     expect(profile.scope.paths).toEqual([]);
     expect(profile.scopeDerivation).toMatchObject({ outcome: "withdrawn", by: "lervo" });
+    const shown = storeCommandIo(root);
+    expect(await runKnowledgeRules(["show", craftId], shown.value)).toBe(0);
+    expect(shown.stdout.join("")).toContain(
+      `Decide it again with lervo knowledge rules derive ${craftId} --provider <codex|claude>.`,
+    );
+    expect(
+      formatRuleScope(craftId, {
+        ...profile,
+        scopeDerivation: { ...profile.scopeDerivation!, by: "owner" },
+      }),
+    ).toContain("the owner took a derived scope back; this text is not derived again.");
     expect(await cycle(root, provider([]))).toEqual({ status: "idle" });
   });
 

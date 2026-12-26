@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_ccb26ad9446288f3c12c32bd"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Decide in one place that a record of unchecked turns that does not read is shown as unknown"

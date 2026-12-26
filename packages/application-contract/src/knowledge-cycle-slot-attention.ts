@@ -19,6 +19,8 @@ export interface KnowledgeCycleSlotAttentionItemV1 extends OperatingAttentionIte
   stepSince: string | null;
   waiting: number;
   waitingSince: string;
+  /** ADR-0982: the holder's cycle has reached its bound and is in work that has to end first. */
+  pastBound: boolean;
 }
 
 /** ADR-0960: the slot's database did not answer, so who holds the slot is unknown, not nobody. */

@@ -4,14 +4,21 @@ import { tmpdir } from "node:os";
 import { delimiter, resolve } from "node:path";
 
 import { afterEach, expect, it, vi } from "vitest";
-import { measureProcessCost, sha256 } from "@lervo/repository-knowledge";
+import {
+  measureProcessCost,
+  sha256,
+  type KnowledgeConvergenceInput,
+} from "@lervo/repository-knowledge";
 
 import { cycleScopedConvergenceDiscovery } from "../src/baseline.js";
+import { assertConvergenceSourceCurrent } from "../src/convergence-source-fence.js";
 import { residentFingerprint } from "../src/resident-fingerprint.js";
 import {
   captureConvergenceSources,
   captureConvergenceSourcesWithChangedPaths,
 } from "../src/source-capture.js";
+import { exactConvergenceSourceObservation } from "../src/source-observation.js";
+import type { ConvergenceRuntimeContext } from "../src/stage-context.js";
 import { fixture } from "./fixture.js";
 
 /** How many sources the captures under test have opened, counted at the file boundary. */
@@ -125,6 +132,35 @@ it("captures discovery's sources while a slow Git leaves the event loop free (AD
   expect(awaited.capture).toEqual(exact);
   expect(awaited.changedPaths).toContain("docs/specs/new.md");
   expect(commands).toHaveLength(5);
+});
+
+it("checks and binds evidence while a slow Git leaves the event loop free (ADR-0976)", async () => {
+  const f = await repository();
+  const observation = exactConvergenceSourceObservation(f.root);
+  const exact = observation.exact("policy");
+  const commands = await gitReleasedByThisProcess(() => undefined);
+  expect(await observation.current("policy")).toEqual(exact);
+  expect(await observation.evidence("policy")).toEqual(exact);
+  expect(commands).toHaveLength(10);
+});
+
+it("refuses a decision check whose work was cancelled while it captured (ADR-0976)", async () => {
+  const f = await repository();
+  const snapshotHash = captureConvergenceSources(f.root, "policy").snapshotHash;
+  const state = {
+    baseline: { policyHash: "policy" },
+    snapshotHash,
+    stageData: {},
+  } as unknown as KnowledgeConvergenceInput;
+  const check = (signal: AbortSignal) =>
+    assertConvergenceSourceCurrent(
+      { storage: f.storage, signal } as unknown as ConvergenceRuntimeContext,
+      state,
+    );
+  await check(new AbortController().signal);
+  const cancelled = new AbortController();
+  await gitReleasedByThisProcess(() => cancelled.abort());
+  await expect(check(cancelled.signal)).rejects.toMatchObject({ code: "knowledge_cancelled" });
 });
 
 it("gives other work a turn at least every 64 captured sources (ADR-0894)", async () => {

@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-08-26
 
-Amended by: [ADR-0533](../../knowledge/repository/canonicalization/patterns/0533-remove-the-development-pattern-pipeline.md) (pattern-specific intake and command behavior is retired; shared contracts remain), [ADR-0964](../../coordination/work-records/workspace-folders/0964-close-the-worktrees-agents-made-inside-their-places.md) (finished worktrees agents made inside a Lervo place close without repository policy or an ownership marker, and a copy of each change in the default branch counts as landed)
+Amended by: [ADR-0533](../../knowledge/repository/canonicalization/patterns/0533-remove-the-development-pattern-pipeline.md) (pattern-specific intake and command behavior is retired; shared contracts remain), [ADR-0964](../../coordination/work-records/workspace-folders/0964-close-the-worktrees-agents-made-inside-their-places.md) (finished worktrees agents made inside a Lervo place close without repository policy or an ownership marker, and a copy of each change in the default branch counts as landed), [ADR-1002](../../operations/storage/crash-leftovers/1002-recover-the-initialization-and-organization-locks-and-staged-workforce-writes.md) (when an initialization lock is recovered)
 
 ## Context
 
@@ -29,7 +29,7 @@ Per-checkout `.lervo/data/workforce` cannot coordinate sibling worktrees. For ea
 
 Existing single-checkout workforce state is imported only through an exact, conflict-detecting transaction. Two non-empty authorities, an unsafe common directory, symbolic links, unknown ownership, or mismatched repository identity fail closed. Per-worktree execution artifacts may remain under that checkout's `.lervo/data`; artifacts needed after removal must be copied to the coordination home or content-addressed storage before sealing.
 
-Initialization uses an owner-only process lock. Recovery requires both bounded expiry and positive confirmation that the recorded owner process no longer exists. A live owner, recent lock, unsafe filesystem object, or malformed lock content blocks initialization and fails closed. Thus a process crash cannot permanently disable coordination or weaken concurrent-owner protection.
+Initialization uses an owner-only process lock. The kernel holds it, and recovery of an earlier version's lock file requires confirmation that the recorded owner process no longer exists (ADR-1002). A live owner, unsafe filesystem object, or malformed lock content blocks initialization and fails closed. Thus a process crash cannot permanently disable coordination or weaken concurrent-owner protection.
 
 This boundary coordinates one repository instance, not separate clones. Cross-clone coordination requires explicitly enabled Hub policy.
 

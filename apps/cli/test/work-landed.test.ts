@@ -301,6 +301,47 @@ describe("whether a landed head has the approved commit in its history (pli_c1c6
       ]),
     );
   });
+
+  // pli_9cb455fb: the approved commit, fetched on its own, lies past the shallow boundary.
+  it("leaves out a no in a shallow clone, where the walk stops at the boundary", async () => {
+    const approved = await commitIn(root, "approved");
+    await commitIn(root, "between");
+    const parent = await commitIn(root, "parent");
+    const head = await commitIn(root, "head");
+    const shallow = resolve(base, "shallow");
+    await execute("git", ["clone", "-q", "--depth", "2", `file://${root}`, shallow]);
+    await gitIn(shallow, "fetch", "-q", "--depth", "1", "origin", approved);
+    const past = { approved, head };
+    const inside = { approved: parent, head };
+    const kept = new Map([[`${parent}..${head}`, true]]);
+    expect(await landedFollows(shallow, [past, inside])).toEqual(kept);
+    // The whole history has the commit the shallow walk did not reach.
+    await gitIn(shallow, "fetch", "-q", "--unshallow", "origin");
+    expect(await landedFollows(shallow, [past])).toEqual(new Map([[`${approved}..${head}`, true]]));
+  });
+
+  it("leaves out a no when Git does not say whether the history is whole", async () => {
+    const first = await gitIn(root, "rev-parse", "HEAD");
+    const work = await commitIn(own, "a\nb\nc\nd\n");
+    failOnce.next = (args) => args[0] === "rev-parse";
+    expect(await landedFollows(root, [{ approved: work, head: first }])).toEqual(new Map());
+    expect(failOnce.next).toBeNull();
+  });
+
+  it("asks whether the history is whole once, and only after a no", async () => {
+    const first = await gitIn(root, "rev-parse", "HEAD");
+    const work = await commitIn(own, "a\nb\nc\nd\n");
+    const more = await commitIn(own, "a\nb\nc\nd\ne\n");
+    asked.length = 0;
+    await landedFollows(root, [{ approved: first, head: work }]);
+    expect(asked).toEqual(["merge-base"]);
+    asked.length = 0;
+    await landedFollows(root, [
+      { approved: work, head: first },
+      { approved: more, head: first },
+    ]);
+    expect(asked).toEqual(["merge-base", "merge-base", "rev-parse"]);
+  });
 });
 
 describe("the default branch's answers kept while its tips stay (pli_48ffcee4)", () => {

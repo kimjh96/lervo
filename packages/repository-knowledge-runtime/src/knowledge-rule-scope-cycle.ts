@@ -55,7 +55,7 @@ export type KnowledgeRuleScopeCycleResult =
       unsure: number;
       /** Decisions that changed nothing the profile held, so no version carried them. */
       unchanged: number;
-      /** Decisions the store left out because their rule changed or left it; derived again. */
+      /** Decisions the store left out: their rule changed or left it, or its scope was taken back. */
       dropped: number;
       /** Rules left for a later cycle: a call was deferred or failed, or the cycle was full. */
       waiting: number;

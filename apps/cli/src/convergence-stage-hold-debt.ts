@@ -14,10 +14,7 @@ import {
   inspectRepositoryCoordinationHome,
   openReadOnlyProjectStorage,
 } from "@lervo/project-storage";
-import {
-  replayKnowledgeConvergence,
-  type KnowledgeConvergenceProjection,
-} from "@lervo/repository-knowledge";
+import { replayOpenKnowledgeConvergenceObligation } from "@lervo/repository-knowledge";
 
 import { coordinationGateOpen } from "./coordination-gate.js";
 
@@ -26,48 +23,47 @@ export const CONVERGENCE_STAGE_HELD_DEBT_MS = 24 * 60 * 60_000;
 /** The most held stages one report names. */
 const MAXIMUM_ITEMS = 8;
 
-/** When each held stage's hold began, keyed by `holdKey`. */
-type ConvergenceHoldStarts = ReadonlyMap<string, string>;
-
-function holdKey(obligationId: string, stage: string): string {
-  return `${obligationId}\0${stage}`;
+/** A queued convergence writer with the stage it was created for. */
+type StageWriter = WorkforceAssignment & {
+  convergence: NonNullable<WorkforceAssignment["convergence"]>;
+};
+/** A writer whose stage has waited more than a day, and when that wait began. */
+interface HeldStage {
+  assignment: StageWriter;
+  since: string;
 }
 
 /**
- * When each open obligation's stage began waiting on a refused claim: the settled time of its
- * latest stage record when that record is `waiting_authority` for `assignment_path_conflict`. An
- * obligation that has an outcome, superseded or archived, holds nothing.
+ * The writers whose stage has waited more than a day on a refused claim. The wait began when the
+ * obligation's latest stage record settled as `waiting_authority` for `assignment_path_conflict`.
+ * An obligation that ended, superseded or archived, holds nothing. Only the events of the
+ * writers' own obligations are read, never the whole convergence history.
  */
-function convergenceHoldStarts(
-  rows: readonly KnowledgeConvergenceProjection[],
-): ConvergenceHoldStarts {
-  const starts = new Map<string, string>();
-  for (const row of rows) {
-    const latest = row.latest?.payload;
-    if (
-      row.outcome !== null ||
-      latest === undefined ||
-      latest.state !== "waiting_authority" ||
-      latest.failureCode !== "assignment_path_conflict"
-    )
-      continue;
-    starts.set(holdKey(row.baseline.payload.obligationId, latest.stage), latest.occurredAt);
-  }
-  return starts;
-}
-
-/** The hold starts the repository's canonical convergence events record. */
-async function readConvergenceHoldStarts(repositoryRoot: string): Promise<ConvergenceHoldStarts> {
+async function readHeldStages(
+  repositoryRoot: string,
+  writers: readonly StageWriter[],
+  now: Date,
+): Promise<HeldStage[]> {
   const storage = await openReadOnlyProjectStorage(repositoryRoot);
   try {
-    return convergenceHoldStarts(replayKnowledgeConvergence(storage.events));
+    return writers.flatMap((assignment) => {
+      const { baselineEventId, stage } = assignment.convergence;
+      const latest = replayOpenKnowledgeConvergenceObligation(storage.events, baselineEventId)
+        ?.latest?.payload;
+      return latest?.stage === stage &&
+        latest.state === "waiting_authority" &&
+        latest.failureCode === "assignment_path_conflict" &&
+        now.getTime() - Date.parse(latest.occurredAt) > CONVERGENCE_STAGE_HELD_DEBT_MS
+        ? [{ assignment, since: latest.occurredAt }]
+        : [];
+    });
   } finally {
     await storage.close();
   }
 }
 
 /** A convergence writer whose claim could not be made yet: unfinished and unleased. */
-function waitingStage(assignment: WorkforceAssignment, now: Date): boolean {
+function waitingStage(assignment: WorkforceAssignment, now: Date): assignment is StageWriter {
   return (
     assignment.convergence != null &&
     assignment.accessMode !== "read_only" &&
@@ -75,20 +71,6 @@ function waitingStage(assignment: WorkforceAssignment, now: Date): boolean {
     // Its hold began after it was created, so a younger one cannot have waited a day.
     now.getTime() - Date.parse(assignment.createdAt) > CONVERGENCE_STAGE_HELD_DEBT_MS
   );
-}
-
-/** When the stage's current hold began, if it has waited more than a day; otherwise null. */
-function heldSince(
-  assignment: WorkforceAssignment,
-  starts: ConvergenceHoldStarts,
-  now: Date,
-): string | null {
-  const convergence = assignment.convergence;
-  if (convergence == null) return null;
-  const since = starts.get(holdKey(convergence.obligationId, convergence.stage));
-  return since !== undefined && now.getTime() - Date.parse(since) > CONVERGENCE_STAGE_HELD_DEBT_MS
-    ? since
-    : null;
 }
 
 /** The conversation whose lease or change refuses the stage's claim now, or null. */
@@ -117,13 +99,13 @@ async function holderConversation(
 }
 
 function item(
-  assignment: WorkforceAssignment,
+  assignment: StageWriter,
   conversationId: string,
   since: string,
   now: Date,
 ): KnowledgeConvergenceContinuityAttentionItemV1 {
   const hours = Math.floor((now.getTime() - Date.parse(since)) / 3_600_000);
-  const stage = assignment.convergence?.stage ?? "unknown";
+  const { stage } = assignment.convergence;
   return {
     schemaVersion: 1,
     kind: "knowledge_convergence_continuity",
@@ -153,13 +135,9 @@ export async function readConvergenceStageHoldDebt(
   if (!(await coordinationGateOpen(repositoryRoot, environment))) return [];
   if ((await inspectRepositoryCoordinationHome(repositoryRoot)) === null) return [];
   const assignments = await listAssignments(repositoryRoot, { readOnly: true });
-  const candidates = assignments.filter((assignment) => waitingStage(assignment, now));
-  if (candidates.length === 0) return [];
-  const starts = await readConvergenceHoldStarts(repositoryRoot);
-  const waiting = candidates.flatMap((assignment) => {
-    const since = heldSince(assignment, starts, now);
-    return since === null ? [] : [{ assignment, since }];
-  });
+  const writers = assignments.filter((assignment) => waitingStage(assignment, now));
+  if (writers.length === 0) return [];
+  const waiting = await readHeldStages(repositoryRoot, writers, now);
   if (waiting.length === 0) return [];
   const leaseOwners = conversationLeaseHolderWorkspaceIds(await listWorkspaces(repositoryRoot));
   const items: KnowledgeConvergenceContinuityAttentionItemV1[] = [];

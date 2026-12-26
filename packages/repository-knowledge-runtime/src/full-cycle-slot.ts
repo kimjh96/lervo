@@ -1,7 +1,11 @@
 import { lstat } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { fullCycleAdmissionDirectory, fullCycleRepositoryHash } from "./full-cycle-admission.js";
+import {
+  fullCycleAdmissionDirectory,
+  fullCycleRepositoryHash,
+  type FullCycleAdmissionPriority,
+} from "./full-cycle-admission.js";
 import {
   HOLDER,
   rowAlive,
@@ -9,6 +13,7 @@ import {
   WAITERS,
 } from "./full-cycle-admission-queue.js";
 import { database, DATABASE_NAME, type FullCycleStep } from "./full-cycle-admission-store.js";
+import { FULL_CYCLE_HOLD_BOUND_MILLISECONDS } from "./full-cycle-hold-bound.js";
 import { PRIORITY_ADVANCE_MILLISECONDS } from "./full-cycle-admission-wait.js";
 import { sqliteRow, sqliteRows } from "./sqlite-row.js";
 
@@ -35,8 +40,16 @@ export type FullCycleSlotReading =
       /** Live waiters, and when the first of them started to wait. */
       waiting: number;
       waitingSince: number | null;
+      /**
+       * ADR-0982: something waits though a cycle's hold has reached its bound, so the cycle is in
+       * work that has to end first. An upgrade has no such bound.
+       */
+      pastBound: boolean;
     }
   | { status: "unreadable"; code: string };
+
+/** The step an upgrade's admission records for itself (ADR-0960). */
+const UPGRADE_STEP: FullCycleAdmissionPriority = "upgrade";
 
 /** An upgrade registers its turn a year back; this is when it really started to wait. */
 function waitStart(since: number, now: number): number {
@@ -89,6 +102,7 @@ export async function readFullCycleSlot(input: {
       ))
         if (await rowAlive(row)) waits.push(waitStart(Number(row.since), input.now));
       const repositoryHash = String(holder.repository_hash);
+      const heldSince = Number(holder.acquired_at);
       return {
         status: "held",
         holder: {
@@ -97,11 +111,15 @@ export async function readFullCycleSlot(input: {
               (root) => fullCycleRepositoryHash(root) === repositoryHash,
             ) ?? null,
           repositoryHash,
-          heldSince: Number(holder.acquired_at),
+          heldSince,
           step: step === undefined ? null : { name: String(step.step), since: Number(step.since) },
         },
         waiting: waits.length,
         waitingSince: waits.length === 0 ? null : Math.min(...waits),
+        pastBound:
+          waits.length > 0 &&
+          step?.step !== UPGRADE_STEP &&
+          input.now - heldSince >= FULL_CYCLE_HOLD_BOUND_MILLISECONDS,
       };
     } finally {
       db.close();

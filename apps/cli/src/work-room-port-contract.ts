@@ -12,6 +12,7 @@ import type {
 
 import type { JoinFailure } from "./room-join-failures.js";
 import type { RoomContext } from "./room-delivery.js";
+import type { TurnMemoryPort } from "./turn-memory-gate.js";
 import type { WorkCallTrace } from "./work-call-traces.js";
 import type { WorkLook } from "./work-look-cost.js";
 import type { WorkTurnEndCost } from "./work-turn-end-cost.js";
@@ -34,9 +35,11 @@ export interface OwnerDelegatePort {
 /**
  * Why a turn's commits could not be read (pli_16a8adf0). `no_worktree`: Lervo names no worktree for
  * the session, as for one it did not launch. `worktree_unreadable`: the lookup of its worktree
- * failed. `git_unreadable`: Git could not list the worktree's commits.
+ * failed. `git_unreadable`: Git could not list the worktree's commits. `start_unseen`: nobody saw
+ * the turn begin, so nobody can say which of the session's commits are its own (pli_8fc41267).
  */
-export type TurnCommitsUnknown = "no_worktree" | "worktree_unreadable" | "git_unreadable";
+export type TurnCommitsUnknown =
+  "no_worktree" | "worktree_unreadable" | "git_unreadable" | "start_unseen";
 
 /** Whether a turn's agent made a commit of its own that changes files, or why nobody can say. */
 export type TurnCommits =
@@ -58,7 +61,7 @@ export interface TurnCommitsUnread {
 }
 
 /** The calls offered to running turns, which their next tool call tells (ADR-0700). */
-export interface WorkOfferPort extends Pick<WorkOffers, "has" | "offer" | "told" | "clear"> {
+export interface WorkOfferPort extends Pick<WorkOffers, "of" | "offer" | "told" | "clear"> {
   /** An offer could not be written, read, or removed; its call waits for the turn to end. */
   failed(error: unknown): void;
 }
@@ -73,6 +76,11 @@ export interface WorkRoomPorts {
   /** Asks the runner of a wait nobody waits for to end its program; what that did. */
   stopRunner?(root: string, files: HandedRunFiles): Promise<HandedRunnerStop>;
   ledger(root: string): Promise<WorkLedger>;
+  /**
+   * Where a repository's work events stand: a number that changes with each of them, or null when
+   * that is not known, so every look reads the repository (ADR-0980). Absent where nothing watches.
+   */
+  recordsHead?(root: string): number | null;
   /**
    * Who the records the owner holds call (ADR-0768). Absent where no agents are read, so nobody is
    * called.
@@ -116,6 +124,11 @@ export interface WorkRoomPorts {
    */
   offers?: WorkOfferPort;
   /**
+   * How short of memory this computer is, and what waits for it (pli_e350d104). Absent where Lervo
+   * reads no such level, so turns start whatever the memory is.
+   */
+  memory?: TurnMemoryPort;
+  /**
    * What became of a call at a look: it went out, or why it did not, each outcome of its revision
    * once (pli_14bd4574). Absent where nothing keeps them.
    */
@@ -139,9 +152,9 @@ export interface WorkRoomPorts {
   turnEndTimed?(cost: WorkTurnEndCost): void;
   /**
    * Whether the session's agent made a commit of its own that changes files in this turn, or why
-   * that could not be read.
+   * that could not be read. `sinceMs` is when the turn began, null when nobody saw that.
    */
-  changedFiles(sessionId: string, sinceMs: number): Promise<TurnCommits>;
+  changedFiles(sessionId: string, sinceMs: number | null): Promise<TurnCommits>;
   /**
    * A turn end whose commits could not be read, which rule 2 does not send up (pli_16a8adf0).
    * Absent where nothing keeps it.

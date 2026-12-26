@@ -232,10 +232,10 @@ export async function verifyConvergenceLifecycle(
   }
   // The pair proves currency and lint read one stable snapshot; the asset settlement below fences.
   const sources = convergenceSourceObservation(context);
-  const before = sources.current(state.baseline.policyHash);
+  const before = await sources.current(state.baseline.policyHash);
   const currency = await inspectRepositoryKnowledgeCurrency(root);
   const lint = await lintRepositoryKnowledge(root);
-  const after = sources.current(state.baseline.policyHash);
+  const after = await sources.current(state.baseline.policyHash);
   const expectedSources = convergenceAssessmentSources(state);
   const offset = canonicalCursor(state);
   if (before.snapshotHash !== after.snapshotHash)

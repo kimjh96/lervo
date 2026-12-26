@@ -3,7 +3,7 @@ import {
   LEXICAL_V2_ADAPTER_BUILD_ID,
   LEXICAL_V2_SEARCH_ENGINE,
   LexicalV2SearchIndex,
-  LexicalV2FieldAnalysisCache,
+  LexicalV2IndexSegments,
 } from "@lervo/search-adapter-lexical-v2";
 import { SEARCH_MAX_RESULTS, searchSourcesWithinCorpus } from "@lervo/search";
 
@@ -12,13 +12,13 @@ import { searchSourceParts } from "./search-source-parts.js";
 export const productDefaultRepositoryKnowledgeRanker: RepositoryKnowledgeQueryRanker = {
   prepare(entries, reuse) {
     const previous = reuse?.previousProjection;
-    const header = previous?.header as { adapterBuildId?: unknown; fields?: unknown } | undefined;
-    const fields =
+    const header = previous?.header as { adapterBuildId?: unknown; segments?: unknown } | undefined;
+    const segments =
       reuse === undefined
         ? undefined
-        : new LexicalV2FieldAnalysisCache(
+        : new LexicalV2IndexSegments(
             header?.adapterBuildId === LEXICAL_V2_ADAPTER_BUILD_ID
-              ? { header: header.fields, entries: previous?.entries }
+              ? { header: header.segments, entries: previous?.entries }
               : null,
           );
     const documents = entries.map((entry) => ({
@@ -36,11 +36,8 @@ export const productDefaultRepositoryKnowledgeRanker: RepositoryKnowledgeQueryRa
         parts.map((part) => [part.sourceId, conceptId] as const),
       ),
     );
-    const index = new LexicalV2SearchIndex(
-      sources,
-      fields === undefined ? {} : { fieldCache: fields },
-    );
-    const projection = fields?.snapshot();
+    const index = new LexicalV2SearchIndex(sources, segments === undefined ? {} : { segments });
+    const projection = segments?.snapshot();
     return {
       engine: LEXICAL_V2_SEARCH_ENGINE,
       adapterBuildId: LEXICAL_V2_ADAPTER_BUILD_ID,
@@ -49,7 +46,7 @@ export const productDefaultRepositoryKnowledgeRanker: RepositoryKnowledgeQueryRa
         ? {}
         : {
             preparationProjection: {
-              header: { adapterBuildId: LEXICAL_V2_ADAPTER_BUILD_ID, fields: projection.header },
+              header: { adapterBuildId: LEXICAL_V2_ADAPTER_BUILD_ID, segments: projection.header },
               entries: projection.entries,
             },
           }),

@@ -1,5 +1,7 @@
+import { writerEventSchemaVersion } from "@lervo/event-contract";
 import { openDeploymentSupervision } from "./deployment-supervision.js";
 import { startDeploymentKnowledgeLoop } from "./deployment-knowledge.js";
+import { closeAfterFailedOpen } from "./deployment-failed-open.js";
 import { nodeReaderIdentity } from "./deployment-identity.js";
 import { startSupervisionResultBranchLoop } from "./supervision-result-branch.js";
 import type { NodeSupervisionService } from "./supervision-startup.js";
@@ -81,7 +83,9 @@ export async function openNodeRuntime(
     store = await SQLiteEventStore.open({
       path: paths.eventDatabase,
       projectId: manifest.projectId,
-      writableEventSchemaVersion: preparedStorage.writableEventSchemaVersion ?? 1,
+      writableEventSchemaVersion: writerEventSchemaVersion(
+        preparedStorage.writableEventSchemaVersion,
+      ),
     });
     const artifacts = await FileSystemCas.open(paths.cas);
     await health.initialize();
@@ -103,7 +107,9 @@ export async function openNodeRuntime(
                 paths,
                 events: opened,
                 artifacts,
-                writableEventSchemaVersion: preparedStorage.writableEventSchemaVersion ?? 1,
+                writableEventSchemaVersion: writerEventSchemaVersion(
+                  preparedStorage.writableEventSchemaVersion,
+                ),
                 close: async () => undefined,
               },
               store: opened,
@@ -157,22 +163,7 @@ export async function openNodeRuntime(
     operationDrain.stop();
     deferredWork.close();
     openedHealth?.close();
-    const cleanupErrors: unknown[] = [];
-    try {
-      await supervision?.close();
-    } catch (cleanupError) {
-      cleanupErrors.push(cleanupError);
-    }
-    try {
-      workAdmission?.close();
-    } catch (cleanupError) {
-      cleanupErrors.push(cleanupError);
-    }
-    try {
-      store?.close();
-    } catch (cleanupError) {
-      cleanupErrors.push(cleanupError);
-    }
+    const cleanupErrors = await closeAfterFailedOpen([supervision, workAdmission, store]);
     if (cleanupErrors.length > 0) {
       throw new NodeRuntimeError(
         "startup_failed",

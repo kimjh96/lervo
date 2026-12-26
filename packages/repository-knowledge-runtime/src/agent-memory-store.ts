@@ -1,4 +1,4 @@
-import { workRecordEventSchemaVersion } from "@lervo/event-contract";
+import { workRecordEventSchemaVersion, writerEventSchemaVersion } from "@lervo/event-contract";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   agentMemoryEntryProblem,
@@ -140,7 +140,9 @@ function sameEntry(stored: AgentMemoryEntry, entry: AgentMemoryEntry, keepsHold:
 
 /** From here every process refuses to write a commitment (ADR-0700, "Moving old records"). */
 function workRecordsWritten(storage: KnowledgeStoreStorage): boolean {
-  return (storage.writableEventSchemaVersion ?? 1) >= workRecordEventSchemaVersion;
+  return (
+    writerEventSchemaVersion(storage.writableEventSchemaVersion) >= workRecordEventSchemaVersion
+  );
 }
 
 /** What Lervo read out of a turn never ends a commitment: that is the agent's own word. */

@@ -6,7 +6,7 @@ import styles from "./LineIconButton.module.css";
  * One quiet icon at the end of a line of meta text that opens what it points to, such as where a
  * message from elsewhere came from (ADE design patterns, "Messages from elsewhere"). It sits in a
  * round target in the tertiary text color, which takes the quiet fill under the pointer and while
- * what it opens is open, `expanded`, and steps it on a press. The line keeps its height, and its
+ * what it opens is open, `expanded`; a press keeps that fill. The line keeps its height, and its
  * hit area still reaches the smallest target. The place that holds it hangs what it opens from
  * `ref` and names it with `controls`.
  */

@@ -129,6 +129,7 @@ class Host {
       said: text.includes("@") ? [text] : [],
       shown: [],
       background: this.background.has(session(name)),
+      startedMs: null,
     });
     return this.room.due();
   }

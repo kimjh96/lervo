@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_8844c87165828fc43a7b2570"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Keep the freshness cycle's records, the terminal skill queue and the document classifier's verdicts whole when they do not read, show why, and list the ones kept in the knowledge store view."

@@ -345,7 +345,7 @@ describe("the pre-tool hook's line of changed work", () => {
     expect(bySubagent).not.toContain(CALL);
     expect(bySubagent).not.toContain(work);
     expect(await offers.told(session)).toEqual([]);
-    expect(await offers.has(session, sideCall)).toBe(true);
+    expect((await offers.of(session)).has(sideCall)).toBe(true);
     const own = await toolCall();
     expect(own).toContain(CALL);
     expect(own).toContain(`${work} \\"Merge the branch\\"`);
@@ -360,7 +360,7 @@ describe("the pre-tool hook's line of changed work", () => {
     await change(checkout, (ledger) => dropWork(ledger, { itemId: side, by: yuna, aside: true }));
     expect(await toolCall()).not.toContain(CALL);
     expect(await offers.told(session)).toEqual([]);
-    expect(await offers.has(session, sideCall)).toBe(false);
+    expect((await offers.of(session)).has(sideCall)).toBe(false);
   });
 
   it("takes no call past the hook's deadline; the next tool call takes it", async () => {
@@ -470,7 +470,7 @@ describe("the pre-tool hook's line of changed work", () => {
     const offers = await offerSide();
     const fits = HEAD.length + 2 + CALL.length;
     expect(await linesWithin(checkout, fits - 1)).toBeNull();
-    expect(await offers.has(session, sideCall)).toBe(true);
+    expect((await offers.of(session)).has(sideCall)).toBe(true);
     const lines = await linesWithin(checkout, fits);
     expect(lines?.text).toBe(`${HEAD}\n\n${CALL}`);
     await lines!.shown();
@@ -489,7 +489,7 @@ describe("the pre-tool hook's line of changed work", () => {
     expect(lines?.text).not.toContain(CALL);
     await lines!.shown();
     expect(await offers.told(session)).toEqual([]);
-    expect(await offers.has(session, sideCall)).toBe(true);
+    expect((await offers.of(session)).has(sideCall)).toBe(true);
   });
 
   // Orin on #1714 (pli_c433965c): the room was counted with the other records' list whole, but the
@@ -512,7 +512,7 @@ describe("the pre-tool hook's line of changed work", () => {
     expect(lines!.text.length).toBeLessThanOrEqual(characters);
     await lines!.shown();
     expect(await offers.told(session)).toEqual([]);
-    expect(await offers.has(session, sideCall)).toBe(true);
+    expect((await offers.of(session)).has(sideCall)).toBe(true);
   });
 
   it("leaves a call longer than the provider's limit for after the turn, and tells the rest", async () => {
@@ -531,7 +531,7 @@ describe("the pre-tool hook's line of changed work", () => {
     expect(told).not.toContain("END-OF-CALL");
     expect(told).toContain(CALL);
     expect(await offers.told(session)).toEqual([{ ...sideCall, toldAt: now }]);
-    expect(await offers.has(session, long)).toBe(true);
+    expect((await offers.of(session)).has(long)).toBe(true);
     expect(await toolCall()).not.toContain("END-OF-CALL");
   });
 

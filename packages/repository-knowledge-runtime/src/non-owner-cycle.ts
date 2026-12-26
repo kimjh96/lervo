@@ -14,10 +14,11 @@ import type { ProjectStorage } from "@lervo/project-storage";
 import { repositoryKnowledgeJobAdmission } from "./convergence-owner-fence.js";
 import { AGENT_MEMORY_QUEUE } from "./agent-memory-queue.js";
 import type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
-import { listAssessableInstructionCaptures } from "./instruction-capture-assessable.js";
+import { assessableInstructionCaptureWaits } from "./instruction-capture-assessable.js";
 import { recordMaintenanceObservation } from "./maintenance-observation.js";
 import type { OwnerTurnCaptureWorkResult } from "./owner-turn-capture-work.js";
 import { readPracticeState } from "./practice-store.js";
+import type { KnowledgeCycleYieldReason } from "./worker-cycle-contract.js";
 import {
   compactConvergenceWorkspaces,
   hasConvergenceWorkspaceRetention,
@@ -54,12 +55,17 @@ const ACTIVE_PRACTICE_CANDIDATE_STATES = new Set([
 
 /**
  * Whether this host has queued owner turns or practice work of its own (ADR-0467): unassessed
- * work, an active candidate, or a generated skill whose daily usage is assessed here.
+ * work, an active candidate, or a generated skill whose daily usage is assessed here. A queue that
+ * cannot be read counts as waiting: the step that drains it then runs and keeps why it failed.
  */
 export async function nonOwnerCapturePending(root: string): Promise<boolean> {
-  if ((await listAssessableInstructionCaptures(root).catch(() => [])).length > 0) return true;
+  if (await assessableInstructionCaptureWaits(root).catch(() => true)) return true;
   // ADR-0693: an agent's settled turn waits for its memory capture.
-  if ((await readdir(resolve(root, AGENT_MEMORY_QUEUE)).catch(() => [])).length > 0) return true;
+  const memoryWaits = await readdir(resolve(root, AGENT_MEMORY_QUEUE)).then(
+    (names) => names.length > 0,
+    (error: NodeJS.ErrnoException) => error.code !== "ENOENT",
+  );
+  if (memoryWaits) return true;
   const practice = await readPracticeState(root);
   return (
     practice.works.length > 0 ||
@@ -69,7 +75,7 @@ export async function nonOwnerCapturePending(root: string): Promise<boolean> {
 }
 
 export type NonOwnerCycleResult =
-  | { status: "busy"; reason: "knowledge_cycle_yielded_to_upgrade" }
+  | { status: "busy"; reason: KnowledgeCycleYieldReason }
   | {
       status: "waiting_owner";
       owner: ConvergenceOwnerVerdict;
@@ -89,11 +95,12 @@ export async function runNonOwnerCycle(input: {
   owner: ConvergenceOwnerVerdict;
   captureOwnerTurns: () => Promise<OwnerTurnCaptureWorkResult>;
   observePractice: () => Promise<void>;
-  upgradeWaiting: () => Promise<boolean>;
+  mustYield: () => Promise<boolean>;
+  yieldReason: () => KnowledgeCycleYieldReason;
 }): Promise<NonOwnerCycleResult> {
-  const yielded = { status: "busy", reason: "knowledge_cycle_yielded_to_upgrade" } as const;
+  const yielded = () => ({ status: "busy", reason: input.yieldReason() }) as const;
   const root = input.storage.paths.repositoryRoot;
-  if (await input.upgradeWaiting()) return yielded;
+  if (await input.mustYield()) return yielded();
   const work = (await nonOwnerCapturePending(root))
     ? async () => {
         const captured = await input.captureOwnerTurns();
@@ -102,7 +109,7 @@ export async function runNonOwnerCycle(input: {
       }
     : null;
   const ownerTurns = work === null ? null : await withRepositoryKnowledgeWorkerLock(root, work);
-  if (await input.upgradeWaiting()) return yielded;
+  if (await input.mustYield()) return yielded();
   // ADR-0605: the admission rule that keeps jobs off this host settles the ones it still holds.
   const admission = repositoryKnowledgeJobAdmission(input.owner);
   if (

@@ -11,26 +11,23 @@ import {
 import type { KeyedPreparationProjection, RepositorySource } from "./types.js";
 
 /** Changes whenever a verdict's fields or their meaning change, so older entries never load. */
-const FILE_READ_CACHE_SCHEMA_VERSION = 2;
+const FILE_READ_CACHE_SCHEMA_VERSION = 3;
 
 type FileVerdictValue = [
   byteCount: number,
   contentHash: string,
   notText: RepositoryFileVerdict["notText"],
-  generatedEntrypoint: boolean,
 ];
 
 function validValue(value: unknown): value is FileVerdictValue {
-  if (!Array.isArray(value) || value.length !== 4) return false;
-  const [byteCount, contentHash, notText, generated] = value as unknown[];
+  if (!Array.isArray(value) || value.length !== 3) return false;
+  const [byteCount, contentHash, notText] = value as unknown[];
   return (
     Number.isSafeInteger(byteCount) &&
     (byteCount as number) >= 0 &&
     typeof contentHash === "string" &&
     /^sha256:[a-f0-9]{64}$/u.test(contentHash) &&
-    (notText === null || notText === "binary_content" || notText === "invalid_utf8") &&
-    typeof generated === "boolean" &&
-    !(generated && notText !== null)
+    (notText === null || notText === "binary_content" || notText === "invalid_utf8")
   );
 }
 
@@ -103,7 +100,7 @@ export class RepositoryFileReadCache {
     absolute: string,
     walked: BigIntStats,
     source: RepositorySource,
-  ): Promise<RepositorySource | null> {
+  ): Promise<RepositorySource> {
     const key = entryKey(source.path, fileStamp(walked));
     const cached = this.previous.get(key);
     if (cached !== undefined && cached[0] === source.byteCount) {
@@ -114,18 +111,16 @@ export class RepositoryFileReadCache {
         byteCount: cached[0],
         contentHash: cached[1],
         notText: cached[2],
-        generatedEntrypoint: cached[3],
       });
     }
     const { reading, stats } = await readRepositoryFile(absolute, source);
     this.statistics.read++;
-    const verdict = repositoryFileVerdict(source.path, reading);
+    const verdict = repositoryFileVerdict(reading);
     if (!fileStampRacy(stats, this.now())) {
       this.current.set(entryKey(source.path, fileStamp(stats)), [
         verdict.byteCount,
         verdict.contentHash,
         verdict.notText,
-        verdict.generatedEntrypoint,
       ]);
       this.changed = true;
       this.learned = true;

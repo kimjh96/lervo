@@ -18,7 +18,7 @@ export interface ScanRetentionCandidate {
   byteCount: number;
   priority: RepositoryScanPriorityClass;
   /** One validating read. Its text stays in memory only when the budget retains the source. */
-  read: () => Promise<RepositorySource | null>;
+  read: () => Promise<RepositorySource>;
   supplemental?: RepositorySupplementalSource;
 }
 
@@ -72,7 +72,6 @@ export async function admitRetainedContent(input: {
   for (const candidate of ordered) {
     const retain = retainedBytes + candidate.byteCount <= input.maxTotalBytes;
     const source = await candidate.read();
-    if (source === null) continue;
     // An opaque resource keeps no text, so it neither spends the retained-content budget nor
     // becomes observed-only. A deferred source spends it as if its text were held.
     if (!textSource(source) || retain) {

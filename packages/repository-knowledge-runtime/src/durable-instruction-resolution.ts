@@ -34,6 +34,8 @@ export interface AppliedDurableInstruction {
   commitHash: string | null;
   /** Whether the store version carried the scope intake derived for the rule's text. */
   scopePlaced?: boolean;
+  /** Whether that scope was left out because it was taken back while it was derived. */
+  scopeTakenBack?: boolean;
   /** Whether the store version carried the enforcement profile intake derived for the text. */
   enforcementPlaced?: boolean;
   /** Why the outcome of the rule's placement mark could not be kept; absent when it was. */

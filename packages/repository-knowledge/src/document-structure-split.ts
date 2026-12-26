@@ -5,9 +5,9 @@ import { parse } from "yaml";
 
 import {
   createKnowledgeMigrationPlanForScan,
-  recordedGeneratedKnowledgePaths,
   scanCompleteConfiguredRepositoryKnowledge,
 } from "./compiler.js";
+import { recordedGeneratedKnowledgePaths } from "./recorded-generations.js";
 import {
   applyDurableKnowledgeOperations,
   type DurableKnowledgeUserFileOperation,

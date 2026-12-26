@@ -71,6 +71,41 @@ export interface TerminalContextLanes {
 }
 
 /**
+ * Reads a connection's request line, once: `line` gets it with the bytes that came after it, and
+ * `tooLarge` runs instead when it passes the bound. A connection that sends no whole line in time
+ * is closed. The accepted request's own reader takes every later byte.
+ */
+function readRequestLine(
+  socket: Socket,
+  read: { line: (line: Buffer, rest: Buffer) => void; tooLarge: () => void },
+): void {
+  let buffered: Buffer | null = Buffer.alloc(0);
+  const timer = setTimeout(() => socket.destroy(), REQUEST_READ_MILLISECONDS);
+  socket.on("error", () => undefined);
+  socket.on("close", () => clearTimeout(timer));
+  const take = (chunk: Buffer) => {
+    if (buffered === null) return;
+    buffered = Buffer.concat([buffered, chunk]);
+    const end = buffered.indexOf(0x0a);
+    if (end === -1) {
+      if (buffered.length > MAXIMUM_LINE_BYTES) {
+        clearTimeout(timer);
+        buffered = null;
+        read.tooLarge();
+      }
+      return;
+    }
+    clearTimeout(timer);
+    const whole = buffered;
+    buffered = null;
+    socket.off("data", take);
+    if (end > MAXIMUM_LINE_BYTES) return read.tooLarge();
+    read.line(whole.subarray(0, end), whole.subarray(end + 1));
+  };
+  socket.on("data", take);
+}
+
+/**
  * Listens on `socketPath`, checks each request, and serves one request at a time itself. With
  * `lanes`, a request that arrives while the server holds one goes to a free lane instead of being
  * declined.
@@ -82,6 +117,8 @@ export function startTerminalContextServer(
     environment: NodeJS.ProcessEnv;
     lanes?: TerminalContextLanes;
     onBusyDecline?: TerminalContextBusyDeclineListener;
+    /** The server itself, not a lane, took a hook, and counts as busy. */
+    onTaken?: () => void;
   } & TerminalContextRunner,
 ): TerminalContextServer {
   let bound: { dev: number; ino: number } | null = null;
@@ -129,6 +166,7 @@ export function startTerminalContextServer(
       return declineBusy(socket, request.kind);
     }
     busy = true;
+    input.onTaken?.();
     acceptedConnections.add(socket);
     serving = serveAcceptedTerminalContext(socket, request, rest, input, () => {
       busy = false;
@@ -138,37 +176,18 @@ export function startTerminalContextServer(
   }
 
   function serve(socket: Socket) {
-    let buffered: Buffer | null = Buffer.alloc(0);
-    const readTimer = setTimeout(() => socket.destroy(), REQUEST_READ_MILLISECONDS);
-    socket.on("error", () => undefined);
-    socket.on("close", () => clearTimeout(readTimer));
-    const read = (chunk: Buffer) => {
-      if (buffered === null) return;
-      buffered = Buffer.concat([buffered, chunk]);
-      const end = buffered.indexOf(0x0a);
-      if (end === -1) {
-        if (buffered.length > MAXIMUM_LINE_BYTES) {
-          clearTimeout(readTimer);
-          buffered = null;
-          decline(socket, "request_too_large");
-        }
-        return;
-      }
-      clearTimeout(readTimer);
-      const line = buffered;
-      buffered = null;
-      // The accepted request's own reader takes every later byte.
-      socket.off("data", read);
-      if (end > MAXIMUM_LINE_BYTES) return decline(socket, "request_too_large");
-      const parsed = parseTerminalContextRequest(line.subarray(0, end).toString("utf8"));
-      if (parsed === null) return decline(socket, "invalid_request");
-      if (parsed.runtime !== input.runtimeHash) return decline(socket, "runtime_mismatch");
-      const theirs = effectiveTerminalContextEnvironment(parsed.environment);
-      if (TERMINAL_CONTEXT_ENVIRONMENT.some((name) => theirs[name] !== own[name]))
-        return decline(socket, "environment_mismatch");
-      accept(socket, parsed, line.subarray(end + 1));
-    };
-    socket.on("data", read);
+    readRequestLine(socket, {
+      tooLarge: () => decline(socket, "request_too_large"),
+      line(line, rest) {
+        const parsed = parseTerminalContextRequest(line.toString("utf8"));
+        if (parsed === null) return decline(socket, "invalid_request");
+        if (parsed.runtime !== input.runtimeHash) return decline(socket, "runtime_mismatch");
+        const theirs = effectiveTerminalContextEnvironment(parsed.environment);
+        if (TERMINAL_CONTEXT_ENVIRONMENT.some((name) => theirs[name] !== own[name]))
+          return decline(socket, "environment_mismatch");
+        accept(socket, parsed, rest);
+      },
+    });
   }
 
   const owned = (path: string) => {

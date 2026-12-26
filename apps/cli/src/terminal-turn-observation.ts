@@ -6,6 +6,7 @@ import {
   appliedInstructionsEventSchemaVersion,
   convergenceStopShownEventSchemaVersion,
   turnEndingEventSchemaVersion,
+  writerEventSchemaVersion,
 } from "@lervo/event-contract";
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import {
@@ -164,7 +165,7 @@ export async function recordPreparedTerminalContext(input: {
     const versioned = versionedPreparedPayload(
       input.context,
       payload,
-      storage.writableEventSchemaVersion ?? 1,
+      writerEventSchemaVersion(storage.writableEventSchemaVersion),
     );
     const draft = terminalEventDraft({
       ...(input.eventId === undefined ? {} : { eventId: input.eventId }),
@@ -199,7 +200,8 @@ export async function recordPreparedTerminalContext(input: {
     // when the owner interrupted it. This prompt's snapshot settles it, before its marker goes,
     // unless a cached-base prompt ended it first, which took no snapshot (ADR-0669).
     if (
-      (storage.writableEventSchemaVersion ?? 1) >= turnEndingEventSchemaVersion &&
+      writerEventSchemaVersion(storage.writableEventSchemaVersion) >=
+        turnEndingEventSchemaVersion &&
       !(await settledAtCachedPrompt(input, storage))
     )
       await requestOpenTerminalTurnSettlement({

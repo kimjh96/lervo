@@ -15,7 +15,10 @@ export function workerCycleBoundaries(input: KnowledgeWorkerCycleInput) {
     };
   return {
     at,
-    /** ADR-0574: an upgrade waits for the host's full-cycle admission. */
-    upgradeWaiting: at(async () => (await input.yieldToUpgrade?.()) ?? false),
+    /**
+     * The cycle ends before its next step: an upgrade waits for the host's full-cycle admission
+     * (ADR-0574), or another repository does and this cycle's share of it is spent (ADR-0982).
+     */
+    mustYield: at(async () => (await (input.mustYield ?? input.yieldToUpgrade)?.()) ?? false),
   };
 }

@@ -2,6 +2,7 @@
 // lines the decision records already imply (ADR-0631), so it makes no judgment and spends no model
 // call. Inside the freshness cycle it ran only when convergence was parked and the cycle's fence
 // had moved, after a whole-repository observation; the missing lines then stayed missing for weeks.
+import { writerEventSchemaVersion } from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
   documentFreshnessPolicy,
@@ -54,7 +55,7 @@ export async function runBackLinkStep(input: {
   convergence: Pick<KnowledgeConvergenceStatus, "state">;
 }): Promise<BackLinkStepResult> {
   const { storage } = input;
-  if ((storage.writableEventSchemaVersion ?? 1) < FRESHNESS_EVENT_SCHEMA_VERSION)
+  if (writerEventSchemaVersion(storage.writableEventSchemaVersion) < FRESHNESS_EVENT_SCHEMA_VERSION)
     return { status: "unavailable", code: "event_schema_below_freshness" };
   const route = await readKnowledgeOwnerWriteRoute(storage.paths.repositoryRoot).catch(() => null);
   let target = storage;

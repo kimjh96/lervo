@@ -227,6 +227,17 @@ describe("attention authority at consequential effects", () => {
       waiting: 2,
       since: healthNow.toISOString(),
     },
+    turns_wait_for_memory: {
+      ...base,
+      kind: "turns_wait_for_memory",
+      state: "lervo_debt",
+      itemId: "turns_wait_for_memory",
+      reason: "critical",
+      level: "critical",
+      since: healthNow.toISOString(),
+      readAt: healthNow.toISOString(),
+      turns: [],
+    },
     agent_memory_unattributed: {
       ...base,
       kind: "agent_memory_unattributed",
@@ -586,6 +597,18 @@ describe("attention authority at consequential effects", () => {
       count: 3,
       since: healthNow.toISOString(),
     },
+    owner_turns_unread: {
+      schemaVersion: 1,
+      kind: "owner_turns_unread",
+      itemId: "owner_turns_unread",
+      state: "informational",
+      count: 2,
+      since: "2026-12-03T00:00:00.000Z",
+      actionOwner: "host resident",
+      requiresUserAction: false,
+      blocking: false,
+      instruction: "Lervo did not read 2 of your messages for rules.",
+    },
     owner_turns_too_long: {
       ...base,
       kind: "owner_turns_too_long",
@@ -668,6 +691,7 @@ describe("attention authority at consequential effects", () => {
       stepSince: healthNow.toISOString(),
       waiting: 2,
       waitingSince: healthNow.toISOString(),
+      pastBound: false,
     },
     knowledge_cycle_slot_unreadable: {
       ...base,
@@ -846,6 +870,8 @@ describe("attention authority at consequential effects", () => {
     ["knowledge_save_kept", "owner", true],
     // Each start of the core moves what has not moved yet.
     ["work_records_unmoved", "room resident", false],
+    // pli_e350d104: the core starts these turns itself once the computer has memory for them.
+    ["turns_wait_for_memory", "room resident", false],
     // No agent is known, so only the owner can look at the launch records.
     ["agent_memory_unattributed", "owner", true],
     // The resident runs a failed memory step again when it is next due; nobody waits on it.
@@ -911,6 +937,7 @@ describe("attention authority at consequential effects", () => {
     ["terminal_texts_unread", "knowledge resident", false],
     ["owner_words_dropped", "knowledge resident", false],
     ["owner_turns_too_long", "knowledge resident", false],
+    ["owner_turns_unread", "knowledge resident", false],
     ["work_for_owner", "owner", true],
     // Lervo upgrades a repository itself.
     ["work_records_unavailable", "room resident", false],

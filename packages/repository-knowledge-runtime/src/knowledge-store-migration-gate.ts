@@ -2,6 +2,7 @@
 // "Apply"). Each is a reviewed constant that the pull request making it true turns on, so a release
 // never carries an apply whose preconditions are still open. Apply and the `lervo upgrade` stage
 // both ask here, in the same order, and refuse with the first condition still open.
+import { writerEventSchemaVersion } from "@lervo/event-contract";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 
 /**
@@ -64,7 +65,7 @@ export function knowledgeStoreMigrationGate(
       message:
         "Lervo does not yet offer stored document proposals at the commit gate (pli_17d6f7f9); under store authority they would only pile up, so the migration waits for the release that offers them.",
     };
-  const writer = storage.writableEventSchemaVersion ?? 1;
+  const writer = writerEventSchemaVersion(storage.writableEventSchemaVersion);
   if (writer < KNOWLEDGE_STORE_MIGRATION_WRITER_SCHEMA)
     return {
       code: "knowledge_store_writer_pending",

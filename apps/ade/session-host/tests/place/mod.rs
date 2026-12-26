@@ -12,6 +12,7 @@ impl Place {
         let place = Self(tempfile::tempdir().unwrap());
         let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/cutting-core.sh");
         copy_program(&core, &place.file("lervo"));
+        started_before(&place.file("lervo"));
         place
     }
 
@@ -39,6 +40,7 @@ impl Place {
     /// Starts the session host `program` with a core that behaves as `mode`. No window ever connects. The
     /// shared claims stay in this directory, so the test touches nothing of the user's.
     pub fn start(&self, program: &Path, mode: &str) -> Host {
+        started_before(program);
         std::fs::write(self.file("mode"), mode).unwrap();
         Command::new(program)
             .args(["serve", "--state-dir"])
@@ -53,6 +55,20 @@ impl Place {
             .map(Host)
             .unwrap()
     }
+}
+
+/// Starts the new file `program` once and waits for its end, however long that takes. macOS checks
+/// a new file for malware at its first start, one file after the other for the whole computer: 1.3 s
+/// for a session host, and over 10 s behind the new programs of others. Without this, a test would
+/// wait in that line within the bound of its first wait. The core ends as its input is empty.
+pub fn started_before(program: &Path) {
+    let mut first = Command::new(program);
+    let ended = first
+        .arg("--version")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(ended.status.success(), "{ended:?}");
 }
 
 /// Copies the program `from` to `to` through `cp`, so this process never holds the copy open for

@@ -3,16 +3,32 @@
 import {
   MAIN_MOVED_HOLD_TITLE,
   REQUIRED_CHECK,
+  gaveWaySummary,
+  gaveWayText,
   holdText,
   mainMovedHolds,
 } from "./ci-main-moved.mjs";
 
-/** The holds on `headSha`, every attempt included. */
-export async function holdsOf(api, repository, headSha) {
+/**
+ * The holds on `headSha`, every attempt included, and whether the required check ever `passed`
+ * there, on any `main`.
+ */
+export async function requiredChecksOf(api, repository, headSha) {
   const { check_runs: checkRuns } = await api(
     `repos/${repository}/commits/${headSha}/check-runs?check_name=${encodeURIComponent(REQUIRED_CHECK)}&filter=all&per_page=100`,
   );
-  return mainMovedHolds(checkRuns);
+  return {
+    holds: mainMovedHolds(checkRuns),
+    passed: (checkRuns ?? []).some(
+      ({ name, status, conclusion }) =>
+        name === REQUIRED_CHECK && status === "completed" && conclusion === "success",
+    ),
+  };
+}
+
+/** The holds on `headSha`, every attempt included. */
+export async function holdsOf(api, repository, headSha) {
+  return (await requiredChecksOf(api, repository, headSha)).holds;
 }
 
 /**
@@ -47,6 +63,20 @@ export async function completeHold(api, repository, hold, { conclusion, runUrl, 
       conclusion,
       ...(runUrl ? { details_url: runUrl } : {}),
       output: { title: MAIN_MOVED_HOLD_TITLE, summary },
+    },
+  });
+}
+
+/** Names in the open `hold` the `attempt` the sweep is about to cancel for it (ADR-0997). */
+export async function nameGivenWay(api, repository, hold, attempt) {
+  await api(`repos/${repository}/check-runs/${hold.id}`, {
+    method: "PATCH",
+    body: {
+      output: {
+        title: MAIN_MOVED_HOLD_TITLE,
+        summary: gaveWaySummary(hold, attempt),
+        text: gaveWayText(hold, attempt),
+      },
     },
   });
 }

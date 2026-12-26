@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 
+import { withAuthorHistoryReuse } from "./document-author-history.js";
 import { canonicalJson } from "./integrity.js";
 import { withProcessCostScope } from "./process-cost-observation.js";
 import {
@@ -47,11 +48,13 @@ const scopes = new AsyncLocalStorage<ScanReuseScope>();
  * ADR-0706: a timer or promise created inside `run` keeps its async context, and so this scope,
  * after `run` settles. The scope is therefore closed and emptied when `run` settles, so a
  * long-lived process never holds a finished run's scans.
+ *
+ * The run also reads one commit's author history of the same paths once.
  */
 export async function withRepositoryKnowledgeScanReuse<T>(run: () => Promise<T>): Promise<T> {
   const scope: ScanReuseScope = { open: true, scans: new Map() };
   try {
-    return await scopes.run(scope, run);
+    return await scopes.run(scope, () => withAuthorHistoryReuse(run));
   } finally {
     scope.open = false;
     scope.scans.clear();

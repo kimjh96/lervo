@@ -10,6 +10,7 @@ import {
 import type { KnowledgeConvergenceStage } from "@lervo/schemas";
 import type { ArtifactStore } from "@lervo/storage-contract";
 
+import type { ConvergenceSourceCapture } from "./source-capture.js";
 import type { ConvergenceSourceObservation } from "./source-observation.js";
 import { convergenceEvaluationContract } from "./evaluation-contract.js";
 
@@ -21,7 +22,7 @@ import { convergenceEvaluationContract } from "./evaluation-contract.js";
  */
 function withSourceCapture(
   stageData: Record<string, unknown>,
-  capture: ReturnType<ConvergenceSourceObservation["current"]>,
+  capture: ConvergenceSourceCapture,
   baseline: KnowledgeConvergenceInput["baseline"],
 ): Record<string, unknown> {
   const { sourceCapture: _earlier, ...rest } = stageData;
@@ -47,7 +48,7 @@ export async function completeConvergenceStage(input: {
   /** This stage's own commit of settled outputs, verified as a child of the observed HEAD. */
   committedHead?: { before: string; after: string };
 }): Promise<KnowledgeConvergenceStageResult> {
-  const capture = input.sources.current(input.state.baseline.policyHash);
+  const capture = await input.sources.current(input.state.baseline.policyHash);
   assertConvergenceEffectSources(input.state, capture, input.approvedEffects, input.committedHead);
   const proof = await input.artifacts.put(
     canonicalJson({

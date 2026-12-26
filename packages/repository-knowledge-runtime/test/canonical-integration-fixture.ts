@@ -25,8 +25,8 @@ import { reviewCanonicalBaseline, type CanonicalBatch } from "../src/canonical-r
 import {
   assertConvergenceSourceCurrent,
   assertConvergenceSourceExact,
-  createConvergenceRuntimeHost,
-} from "../src/host.js";
+} from "../src/convergence-source-fence.js";
+import { createConvergenceRuntimeHost } from "../src/host.js";
 import { convergenceSourceObservation } from "../src/source-observation.js";
 import { completeConvergenceStage } from "../src/stage-receipt.js";
 import type { ConvergenceRuntimeContext } from "../src/stage-context.js";

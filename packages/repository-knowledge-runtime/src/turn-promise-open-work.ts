@@ -5,7 +5,7 @@
 // A turn's entry names its agent but not its conversation, so every record the agent holds or gave
 // out, in any conversation, is read. Records opened since the turn ended are read too: they can only
 // cover a promise that has a record now.
-import { workRecordEventSchemaVersion } from "@lervo/event-contract";
+import { workRecordEventSchemaVersion, writerEventSchemaVersion } from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
   changedSince,
@@ -90,7 +90,8 @@ export function agentOpenWorkRecords(
   agentId: string,
   endedAt: string,
 ): OwnerRuleTurnEvidence["openWork"] | null {
-  if ((storage.writableEventSchemaVersion ?? 1) < workRecordEventSchemaVersion) return null;
+  if (writerEventSchemaVersion(storage.writableEventSchemaVersion) < workRecordEventSchemaVersion)
+    return null;
   const ledger = readWorkLedger(storage);
   const open = openRecords(ledger).flatMap((record) =>
     agentsRecord(record, agentId) ? [item(record, holder(record, agentId))] : [],

@@ -3,7 +3,6 @@ import {
   captureConvergenceSettlementAuthority,
   assertConvergenceSettlementAuthority,
 } from "./settlement-fence.js";
-import { assertCanonicalReviewContextCurrent } from "@lervo/repository-context";
 import {
   sha256,
   canonicalJson,
@@ -24,16 +23,16 @@ const RESOLUTION_WAITS = new Set([
   "knowledge_foreground_yield",
 ]);
 import { convergencePathConflictHolds } from "./convergence-path-hold.js";
-import type { ConvergenceSourceCapture } from "./source-capture.js";
 import {
-  convergenceSourceObservation,
-  type ConvergenceSourceObservation,
-} from "./source-observation.js";
+  assertConvergenceSourceCurrent,
+  assertConvergenceSourceExact,
+} from "./convergence-source-fence.js";
 import { assertConvergenceDelegation, loadConvergenceDelegation } from "./delegation.js";
 import { assessCanonicalBaseline } from "./canonical-assessment.js";
 import { carriedConvergenceProgress } from "./convergence-progress-carry.js";
 import { reviewCanonicalBaseline } from "./canonical-review.js";
 import { integrateCanonicalBaseline } from "./canonical-integration-stage.js";
+import { giveTurnToCarriedNormalization } from "./normalization-batch-carry.js";
 import { generateNormalizationBatch } from "./normalization-generation.js";
 import { normalizationBatchPaths, normalizationTurn } from "./normalization-failed-turn.js";
 import { reviewNormalizationBatch } from "./normalization-review-stage.js";
@@ -60,48 +59,6 @@ import {
   commitSettledOutputsAtBoundary,
   settledOutputBoundary,
 } from "./settled-output-boundary.js";
-
-/** Effect fence: a complete capture taken now. */
-export function assertConvergenceSourceExact(
-  context: ConvergenceRuntimeContext,
-  state: KnowledgeConvergenceInput,
-): void {
-  assertObservedSource(context, state, (sources) => sources.exact(state.baseline.policyHash));
-}
-
-/** Decision check: a validated observation may answer; the next exact fence guards the effect. */
-export function assertConvergenceSourceCurrent(
-  context: ConvergenceRuntimeContext,
-  state: KnowledgeConvergenceInput,
-): void {
-  assertObservedSource(context, state, (sources) => sources.current(state.baseline.policyHash));
-}
-
-function assertObservedSource(
-  context: ConvergenceRuntimeContext,
-  state: KnowledgeConvergenceInput,
-  observe: (sources: ConvergenceSourceObservation) => ConvergenceSourceCapture,
-): void {
-  if (context.signal.aborted) throw new KnowledgeConvergenceRuntimeError("knowledge_cancelled");
-  const observed = observe(convergenceSourceObservation(context));
-  if (observed.snapshotHash !== state.snapshotHash)
-    throw new KnowledgeConvergenceRuntimeError("source_bytes_changed");
-  const bindings = [
-    ...((
-      state.stageData.candidateReview as
-        { context?: { path: string; contentHash: string }[] } | undefined
-    )?.context ?? []),
-    ...((
-      state.stageData.normalizationReview as
-        { context?: { path: string; contentHash: string }[] } | undefined
-    )?.context ?? []),
-    ...((
-      state.stageData.canonicalBatch as
-        { context?: { path: string; contentHash: string }[] } | undefined
-    )?.context ?? []),
-  ];
-  assertCanonicalReviewContextCurrent(context.storage.paths.repositoryRoot, bindings);
-}
 
 /** ADR-0825: the host's upgrade preemption also abandons a discovery's repository read. */
 function hostConvergenceDiscovery(context: ConvergenceRuntimeContext) {
@@ -265,10 +222,10 @@ export function createConvergenceRuntimeHost(
   // verification survives only while nothing but promise continuations has run; any I/O turn
   // clears it first, so no effect or wait can fall between the reused capture and its use.
   let prepared: KnowledgeConvergenceInput | null = null;
-  const sourceUnlessJustPrepared = (state: KnowledgeConvergenceInput) => {
+  const sourceUnlessJustPrepared = async (state: KnowledgeConvergenceInput) => {
     const reuse = prepared === state;
     prepared = null;
-    if (!reuse) current(state);
+    if (!reuse) await current(state);
   };
   const discover = hostConvergenceDiscovery(context);
   return {
@@ -276,13 +233,11 @@ export function createConvergenceRuntimeHost(
     carriedStageData: (predecessor, baseline) =>
       carriedConvergenceProgress(root, predecessor, baseline),
     evaluationContract: convergenceEvaluationContract(),
-    // Settlement guards the durable claim inside the event lock, so it alone stays exact here.
-    assertSettlement: (state) => {
-      exact(state);
-      assertConvergenceSettlementAuthority(context, state);
-    },
+    // Settlement guards the durable claim, so it alone stays exact here.
+    assertSettlement: (state) => exact(state),
+    assertSettlementAuthority: (state) => assertConvergenceSettlementAuthority(context, state),
     assertCurrent: async (state) => {
-      sourceUnlessJustPrepared(state);
+      await sourceUnlessJustPrepared(state);
       if (state.baseline.delegationHash !== null && state.receipts.length > 0)
         await assertConvergenceDelegation({
           repositoryRoot: root,
@@ -291,13 +246,13 @@ export function createConvergenceRuntimeHost(
           provider: context.provider,
         });
       await captureConvergenceSettlementAuthority(context, state);
-      current(state);
+      await current(state);
     },
     // ADR-0490: the owner's pre-stage currency check would reject a stale review context before
     // `runStage` could regenerate it, so a stale review is regenerated here first.
     prepareStage: async (stage, state) => {
       try {
-        current(state);
+        await current(state);
         prepared = state;
         setImmediate(() => {
           if (prepared === state) prepared = null;
@@ -325,7 +280,7 @@ export function createConvergenceRuntimeHost(
       });
       assertLease();
       try {
-        current(state);
+        await current(state);
       } catch (error) {
         const regenerated = staleReviewContext(error)
           ? await regenerateStaleReview(context, state, stage)
@@ -349,6 +304,7 @@ export function createConvergenceRuntimeHost(
           case "assessment":
             return (
               (await prepareConvergenceLifecycle(stageContext, state, assertLease)) ??
+              (await giveTurnToCarriedNormalization(stageContext, state)) ??
               (await assessCanonicalBaseline(stageContext, state, assertLease))
             );
           case "canonical_review":

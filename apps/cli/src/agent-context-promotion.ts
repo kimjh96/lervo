@@ -13,14 +13,12 @@ import {
   readAgentContextEventSource,
 } from "@lervo/agent-organization";
 import { listAgents, type WorkforceAgent } from "@lervo/agent-workforce";
-import { coordinationEventSchemaVersion } from "@lervo/event-contract";
-import type { ProjectStorage } from "@lervo/project-storage";
+import { coordinationEventSchemaVersion, writerEventSchemaVersion } from "@lervo/event-contract";
+import { mutateAgentOrganization, type ProjectStorage } from "@lervo/project-storage";
 import type {
   AgentContextHandoffRecordedEventPayload,
   AgentContextPromotedEventPayload,
 } from "@lervo/schemas";
-
-import { mutateAgentOrganization } from "./agent-organization-mutation.js";
 
 export interface AgentContextPromotion {
   readonly agentId: string;
@@ -95,7 +93,7 @@ export function appendContextEvent(
     policyVersion: organizationIdentityHash({ contract: "agent-context", version: 1 }),
     payload,
   };
-  const writable = storage.writableEventSchemaVersion ?? 1;
+  const writable = writerEventSchemaVersion(storage.writableEventSchemaVersion);
   const note = "memoryKind" in payload && payload.memoryKind === "conversation_note";
   if (note && writable < coordinationEventSchemaVersion)
     throw new Error("A conversation note needs event schema 16.");

@@ -34,7 +34,8 @@ import {
   type ConversationClaimMode,
 } from "./conversation-lease-widening-plan.js";
 import type { WorkforceAssignment } from "./types.js";
-import { acquireLock, atomicWrite, workforceStateFits } from "./workforce-state-io.js";
+import { acquireLock } from "./workforce-lock.js";
+import { atomicWrite, workforceStateFits } from "./workforce-state-io.js";
 import { fail, validAssignment } from "./workforce-state-validation.js";
 
 /** A conversation lease runs 10 minutes from its last claim or renewal. */

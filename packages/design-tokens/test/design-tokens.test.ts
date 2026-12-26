@@ -86,6 +86,30 @@ describe("design tokens", () => {
     expect(missing).toEqual([]);
   });
 
+  it("writes an empty shadow as a shadow, never as none, which breaks a list of shadows", async () => {
+    const words: string[] = [];
+    const visit = (group: Record<string, unknown>, path: string[]) => {
+      for (const [key, value] of Object.entries(group)) {
+        if (key.startsWith("$") || value === null || typeof value !== "object") continue;
+        const token = value as {
+          $type?: string;
+          $value?: unknown;
+          $extensions?: Record<string, Record<string, unknown>>;
+        };
+        if (token.$type === "shadow") {
+          const values = [
+            token.$value,
+            ...Object.values(token.$extensions?.["dev.lervo.modes"] ?? {}),
+          ];
+          if (values.some((shadow) => /\bnone\b/u.test(String(shadow))))
+            words.push([...path, key].join("."));
+        } else visit(value as Record<string, unknown>, [...path, key]);
+      }
+    };
+    visit(JSON.parse(await read(TOKEN_FILE)) as Record<string, unknown>, []);
+    expect(words).toEqual([]);
+  });
+
   it("lets every OS setting override win over the OS dark block", async () => {
     // The dark block is `:root:not([data-theme="light"])`; a bare `:root` override loses to it,
     // which left increased contrast and reduced transparency without effect in dark mode.

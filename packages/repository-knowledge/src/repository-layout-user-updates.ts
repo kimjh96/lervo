@@ -1,5 +1,6 @@
 import type { DurableKnowledgeUserFileOperation } from "./durable-apply.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
+import { INSTRUCTION_ENTRYPOINT_PATH } from "./recorded-entrypoints.js";
 import type { RepositoryLayoutUserUpdate } from "./repository-layout-plan.js";
 import type { RepositoryLayoutReferenceChange } from "./repository-layout-references.js";
 import type { RepositorySource } from "./types.js";
@@ -63,7 +64,7 @@ export function planRepositoryLayoutReferenceUpdates(input: {
             beforeHash: operation.expectedCurrentHash!,
             afterHash: operation.desiredHash,
             reason:
-              operation.path === "AGENTS.md"
+              operation.path === INSTRUCTION_ENTRYPOINT_PATH
                 ? ("refresh_instruction_routes" as const)
                 : ("normalize_agent_surface_references" as const),
           };

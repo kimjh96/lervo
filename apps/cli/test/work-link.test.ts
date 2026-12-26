@@ -69,6 +69,8 @@ function link(
   } = {},
 ) {
   const did: string[] = [];
+  /** What each look was asked for, in order. */
+  const causes: string[] = [];
   /** How many reports each step passed to the room. */
   const reportSteps: number[] = [];
   let failing = options.failing ?? 0;
@@ -83,6 +85,8 @@ function link(
   const failures: string[] = [];
   const turnMessages: (readonly string[])[] = [];
   const turnAnswers: (readonly string[])[] = [];
+  /** When each ended turn began, as its end carried it. */
+  const turnStarts: (number | null)[] = [];
   let due = options.due ?? [];
   // As the room does, it asks the link whether an agent's stop waits to be saved (Bora, #1740).
   // As the room does, it gives nothing out once this process no longer hands calls out (pli_3c8d04bb).
@@ -117,7 +121,8 @@ function link(
       }
     },
     began: async (_c, sessionId, deliveryId) => void did.push(`began ${sessionId} ${deliveryId}`),
-    ended: async (_c, sessionId, { end, text, said: messages, shown, background }) => {
+    ended: async (_c, sessionId, { end, text, said: messages, shown, background, startedMs }) => {
+      turnStarts.push(startedMs);
       turnMessages.push(messages);
       turnAnswers.push(shown);
       const saving = firstSaved;
@@ -156,7 +161,8 @@ function link(
       });
     },
     due: looked,
-    look: () => {
+    look: (cause) => {
+      causes.push(cause);
       let left = options.parts ?? 1;
       return {
         next: async () => {
@@ -211,12 +217,14 @@ function link(
   return {
     made,
     did,
+    causes,
     reportSteps,
     notices,
     noticesShown,
     failures,
     turnMessages,
     turnAnswers,
+    turnStarts,
     timers,
     end,
     change: () => records(),
@@ -244,6 +252,22 @@ describe("a session's turns and the work room (ADR-0700)", () => {
     expect(did).toEqual(["ended juno normal last done"]);
     await end("juno", [{ kind: "limited", until: null }], [finished]);
     expect(did.at(-1)).toBe("ended juno limited - done");
+  });
+
+  it("passes on when a turn began, or that this process did not see it begin (pli_8fc41267)", async () => {
+    const { made, end, turnStarts, setNow } = link();
+    const began = Date.parse("2026-12-02T10:00:00.000Z");
+    made.sent("juno", CALL, false);
+    setNow("2026-12-02T10:01:00.000Z");
+    made.sent("juno", undefined, true);
+    await end("juno", [{ kind: "normal" }], [finished]);
+    made.sent("noel", CALL, false);
+    made.exited("noel");
+    made.watch(() => undefined, { running: ["haru", "mira"], unknown: [] });
+    await end("haru", [{ kind: "normal" }], [finished]);
+    made.exited("mira");
+    await made.settled();
+    expect(turnStarts).toEqual([began, began + 60_000, null, null]);
   });
 
   // Bora on #1167: once a turn end's answer goes at its bound, the session's next output may come
@@ -714,6 +738,64 @@ describe("turns the core starts by itself (ADR-0700)", () => {
     await ended;
     await made.settled();
     expect(did).toEqual(["ended juno normal done done", "due"]);
+  });
+
+  // pli_420f7c4c: a look for the records alone reads only the repositories where they moved.
+  it("says whether the records asked for a look or anything else did (ADR-0980)", async () => {
+    let free = () => {};
+    let freed = Promise.resolve();
+    const { made, causes, change, end, timers } = link({
+      looking: () => freed,
+      resetAt: "2026-12-02T13:00:00.000Z",
+    });
+    made.watch(() => undefined, NONE);
+    await made.settled();
+    expect(causes).toEqual(["sessions"]);
+    change();
+    await made.settled();
+    timers.at(-1)!.run();
+    await made.settled();
+    await end("juno", [{ kind: "normal" }], [said("done"), finished]);
+    await made.settled();
+    expect(causes).toEqual(["sessions", "records", "records", "sessions"]);
+    // A change behind a turn's end joins its look, which stays the look for the end too.
+    causes.length = 0;
+    freed = new Promise<void>((settle) => (free = settle));
+    change();
+    while (causes.length === 0) await new Promise((settle) => setImmediate(settle));
+    const ended = end("juno", [{ kind: "normal" }], [said("again"), finished]);
+    change();
+    free();
+    await ended;
+    change();
+    await made.settled();
+    expect(causes.slice(0, 2)).toEqual(["records", "sessions"]);
+    change();
+    await made.settled();
+    expect(causes.at(-1)).toBe("records");
+  });
+
+  it("keeps a look asked for by a turn's end when the records change before it begins (ADR-0980)", async () => {
+    let free = () => {};
+    let freed = Promise.resolve();
+    const { made, did, causes, change, end } = link({ parts: 2, looking: () => freed });
+    made.watch(() => undefined, NONE);
+    await made.settled();
+    causes.length = 0;
+    freed = new Promise<void>((settle) => (free = settle));
+    change();
+    const first = did.length;
+    while (did.length === first) await new Promise((settle) => setImmediate(settle));
+    // The end runs between the two parts of that look; the second part then holds the next look.
+    const ended = end("juno", [{ kind: "normal" }], [said("done"), finished]);
+    const between = free;
+    freed = new Promise<void>((settle) => (free = settle));
+    between();
+    await ended;
+    change();
+    free();
+    await made.settled();
+    expect(causes).toEqual(["records", "sessions"]);
   });
 
   // pli_d9f2fa68: on 0.103.0, 18 of 25 turn ends late in 4.2 hours had steps ahead, 19 of those 33

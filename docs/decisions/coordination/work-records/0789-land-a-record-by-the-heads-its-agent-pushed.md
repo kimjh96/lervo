@@ -2,10 +2,10 @@
 
 Status: `accepted`
 Decision date: 2026-12-08
-Amends: [ADR-0737](0737-judge-work-records-by-what-they-wait-for.md) (section 4, landing)
+Amends: [ADR-0737](0737-judge-work-records-by-what-they-wait-for.md) (section 4, landing), [ADR-0700](0700-call-agents-only-when-work-changes.md) (a merged result calls its worker, learned from Git)
 Supersedes: [ADR-0748](0748-hold-a-turn-that-merged-while-its-record-has-no-result-commit.md)
 Amended by: [ADR-0795](0795-keep-only-pushes-that-reached-the-remote-and-call-each-landing-once.md) (sections 1, 2, and 3, and the refused-push limit)
-Related: [ADR-0788](../../operations/services/continuous-integration/0788-tag-the-ade-release-before-it-merges-and-drop-the-merge-command-hooks.md) (decision 4), [ADR-0700](0700-call-agents-only-when-work-changes.md) (Lervo calls no forge), [ADR-0687](../../knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md) (Lervo's Git hooks), [what a record waits for](../../../specifications/knowledge/work-records/observed-waits.md), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md#lervo-git-hooks), `pli_74f5686d`, `pli_90a4ef55`
+Related: [ADR-0788](../../operations/services/continuous-integration/0788-tag-the-ade-release-before-it-merges-and-drop-the-merge-command-hooks.md) (decision 4), [ADR-0687](../../knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md) (Lervo's Git hooks), [what a record waits for](../../../specifications/knowledge/work-records/observed-waits.md), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md#lervo-git-hooks), `pli_74f5686d`, `pli_90a4ef55`
 
 ## Context
 

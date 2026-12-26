@@ -211,7 +211,7 @@ async function runLane(
   run: DecisionComparisonRun,
   lane: DecisionComparisonLane,
   decisions: Iterable<DueDecision>,
-  upgradeWaiting: () => Promise<boolean>,
+  mustYield: () => Promise<boolean>,
 ): Promise<DecisionComparisonStepResult> {
   const { store, context } = run;
   const limits = LANES[lane];
@@ -223,7 +223,7 @@ async function runLane(
       const retryAt = store.comparison(decision.hash)?.retryAt ?? null;
       const now = context.now();
       if (result.deferred || (retryAt !== null && Date.parse(retryAt) > now.getTime())) break;
-      if (await upgradeWaiting()) return { status: "yielded" };
+      if (await mustYield()) return { status: "yielded" };
       const day = now.toISOString().slice(0, 10);
       if (result.calls >= limits.callsPerCycle || store.callsOn(day, lane) >= limits.callsPerDay) {
         result.deferred = true;
@@ -247,7 +247,7 @@ async function runLane(
 interface DecisionComparisonStepInput {
   context: InstructionCaptureContext;
   lane: DecisionComparisonLane;
-  upgradeWaiting: () => Promise<boolean>;
+  mustYield: () => Promise<boolean>;
 }
 
 /**
@@ -266,7 +266,7 @@ export async function runDecisionComparisonStep(
 async function compareLane(
   input: DecisionComparisonStepInput,
 ): Promise<DecisionComparisonStepResult> {
-  const { context, lane, upgradeWaiting } = input;
+  const { context, lane, mustYield } = input;
   const root = context.storage.paths.repositoryRoot;
   if (lane === "requested" && !hasRequests(root, context.now()))
     return { status: "completed", calls: 0, failed: 0, open: 0, deferred: false };
@@ -293,7 +293,7 @@ async function compareLane(
       { context, store, web: merged.web, hashes, base, read },
       lane,
       decisions,
-      upgradeWaiting,
+      mustYield,
     );
   } finally {
     store.close();

@@ -115,16 +115,23 @@ function waitedFor(ledger: WorkLedger, { itemId, sinceMs }: HandedRunFiles, now:
  * Stops each runner whose program nobody waits for any more (Bora, #1225): its wait ended, its
  * record left the worker, a new wait replaced it, or it was never written. It runs at each look at
  * the records, as the run waits are read, and polls nothing. A runner that cannot be told alive by
- * its number and start time is never signalled.
+ * its number and start time is never signalled. Answers whether one may still run, so that the next
+ * look has to ask again.
  */
 export async function stopUnwaitedRunners(
   ports: Pick<WorkRoomPorts, "now" | "handedRuns" | "stopRunner">,
   root: string,
   ledger: WorkLedger,
-): Promise<void> {
+): Promise<boolean> {
   const runs = await (ports.handedRuns ?? listHandedRuns)(root);
   const now = Date.parse(ports.now());
   const stop = ports.stopRunner ?? stopHandedRunner;
-  for (const files of runs)
-    if (!waitedFor(ledger, files, now)) await stop(root, files).catch(() => "not_signalled");
+  let left = false;
+  for (const files of runs) {
+    const stopped = waitedFor(ledger, files, now)
+      ? null
+      : await stop(root, files).catch(() => "not_signalled" as const);
+    left ||= stopped !== "ended";
+  }
+  return left;
 }

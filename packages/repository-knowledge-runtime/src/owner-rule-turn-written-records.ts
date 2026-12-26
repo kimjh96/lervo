@@ -3,7 +3,7 @@
 // it: the work ledger says what was written, by whom, and when, and the transcript's own times say
 // which stretch that was and where in it.
 import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
-import { workRecordEventSchemaVersion } from "@lervo/event-contract";
+import { workRecordEventSchemaVersion, writerEventSchemaVersion } from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
   changedSince,
@@ -72,7 +72,8 @@ export async function agentWrittenRecords(
   writer: WorkAgent,
   span: WrittenRecordsSpan,
 ): Promise<WrittenWorkRecord[]> {
-  if ((storage.writableEventSchemaVersion ?? 1) < workRecordEventSchemaVersion) return [];
+  if (writerEventSchemaVersion(storage.writableEventSchemaVersion) < workRecordEventSchemaVersion)
+    return [];
   const ledger = await readWorkLedgerWithin(storage, performance.now() + WRITTEN_RECORDS_READ_MS);
   if (ledger === null) throw new Error("The work ledger was not read to its end in time.");
   return workRecordsWritten(ledger, writer, span);

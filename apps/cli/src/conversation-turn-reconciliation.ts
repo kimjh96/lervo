@@ -9,7 +9,7 @@ import {
   findClaimingConversation,
   type ClaimingConversationPorts,
 } from "./claim-conversation.js";
-import { deferralCode } from "./claim-deferral.js";
+import { deferralCause, deferralCode, type DeferralCause } from "./claim-deferral.js";
 import { recordedRefusalsOf, turnRefusals } from "./claim-turn-refusals.js";
 import { readPendingClaims, settleReconciledClaims } from "./conversation-claim-settlement.js";
 import {
@@ -158,14 +158,14 @@ export async function reconcileConversationTurn(
         reconciliation.status === "skipped" ? null : (reconciliation.uncommittedPaths ?? null),
     });
   const unverified = async (
-    code: string,
+    cause: DeferralCause,
     reconciliation: ConversationReconciliation,
   ): Promise<TurnReconciliation> => {
-    const recorded = input.final ? await waitOnLervo(code, reconciliation) : {};
+    const recorded = input.final ? await waitOnLervo(cause.code, reconciliation) : {};
     return {
-      blockReason: input.final ? null : unverifiedReconciliationMessage(code),
+      blockReason: input.final ? null : unverifiedReconciliationMessage(cause),
       reconciliation,
-      unverified: code,
+      unverified: cause.code,
       ...recorded,
     };
   };
@@ -200,7 +200,7 @@ export async function reconcileConversationTurn(
     });
     if (reconciliation.status === "deferred") {
       if (leftTurnUnchecked(reconciliation) && !deferredUntilResumed(reconciliation))
-        return await unverified(reconciliation.code, reconciliation);
+        return await unverified(reconciliation, reconciliation);
       // Nothing is unchecked, or only resuming the agent lets the check run, so blocking asks the
       // agent for nothing it can do and no second `Stop` follows. The lease was not narrowed, and
       // the changes may be unchecked, so this `Stop` leaves the wait with its code and paths.
@@ -228,8 +228,8 @@ export async function reconcileConversationTurn(
       reconciliation,
     };
   } catch (error) {
-    const code = deferralCode(error);
-    return unverified(code, { status: "deferred", code });
+    const cause = deferralCause(error);
+    return unverified(cause, { status: "deferred", ...cause });
   }
 }
 
@@ -247,7 +247,7 @@ async function settle(
   now: Date,
 ): Promise<{
   readonly blocking: readonly ReconciliationConflict[];
-  readonly failure: string | null;
+  readonly failure: DeferralCause | null;
 }> {
   try {
     const settled = await steps.write(() =>
@@ -262,7 +262,7 @@ async function settle(
     );
     return { blocking: input.resident === true ? conflicts : settled.newConflicts, failure: null };
   } catch (error) {
-    return { blocking: conflicts, failure: deferralCode(error) };
+    return { blocking: conflicts, failure: deferralCause(error) };
   }
 }
 
@@ -294,17 +294,17 @@ async function reconcileHostedSession(
       ports: { ...ports, launchOfSession: () => Promise.resolve(launch) },
     });
   } catch (error) {
-    const code = deferralCode(error);
+    const cause = deferralCause(error);
     const recorded = await recordUncheckedTurn(run, {
       sessionId: providerSessionId,
       workspaceId: "",
-      code,
+      code: cause.code,
       uncommittedPaths: null,
     });
     return {
-      blockReason: run.final ? null : unverifiedReconciliationMessage(code),
-      reconciliation: { status: "deferred", code },
-      unverified: code,
+      blockReason: run.final ? null : unverifiedReconciliationMessage(cause),
+      reconciliation: { status: "deferred", ...cause },
+      unverified: cause.code,
       ...recorded,
     };
   }

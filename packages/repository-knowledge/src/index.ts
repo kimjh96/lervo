@@ -33,7 +33,20 @@ export * from "./agent-memory-ref.js";
 export * from "./agent-memory-delivery.js";
 export * from "./agent-memory-corrections.js";
 export * from "./agent-memory-targets.js";
-export * from "./agent-memory-canon-contract.js";
+export {
+  agentMemoryCanonInstruction,
+  agentMemoryCanonRequest,
+  agentMemoryCanonRuleParts,
+  parseAgentMemoryCanonResponse,
+  type AgentMemoryCanonRule,
+  type AgentMemoryCanonVerdict,
+} from "./agent-memory-canon-contract.js";
+export {
+  AGENT_MEMORY_CANON_ENTRIES,
+  agentMemoryCanonOneRuleInstruction,
+  agentMemoryCanonOneRuleRequest,
+  parseAgentMemoryCanonOneRuleResponse,
+} from "./agent-memory-canon-one-rule.js";
 export * from "./agent-memory-rise-contract.js";
 export * from "./agent-artifact-summary.js";
 export * from "./apply.js";
@@ -90,10 +103,8 @@ export * from "./document-normalization-record-source.js";
 export * from "./document-format-ownership.js";
 export { documentNormalizationRecordsForSources } from "./document-normalization-record-retirement.js";
 export type { DocumentToolOwnershipEvidence } from "./document-tool-ownership.js";
-export {
-  LERVO_KNOWLEDGE_COMMIT_EMAIL,
-  observeToolGeneratedDocuments,
-} from "./document-tool-ownership-observation.js";
+export { LERVO_KNOWLEDGE_COMMIT_EMAIL } from "./document-author-history.js";
+export { observeToolGeneratedDocuments } from "./document-tool-ownership-observation.js";
 export * from "./document-normalization-procedure.js";
 export * from "./document-rewriter-adapters.js";
 export * from "./document-structure-delete.js";
@@ -357,6 +368,7 @@ export {
 } from "./knowledge-convergence-failure.js";
 export {
   replayKnowledgeConvergence,
+  replayOpenKnowledgeConvergenceObligation,
   resumeKnowledgeConvergenceReplay,
   type KnowledgeConvergenceProjection,
   type KnowledgeConvergenceReplay,
@@ -384,7 +396,7 @@ export * from "./knowledge-memory-change.js";
 export * from "./knowledge-delivery-scope.js";
 export { KNOWLEDGE_NAMED_DELIVERY } from "./knowledge-delivery-candidates.js";
 export * from "./knowledge-delivery-selection.js";
-export { repositoryRuleTooLongLine } from "./knowledge-delivery-lines.js";
+export { repositoryRuleTooLongLine, writtenFilesLine } from "./knowledge-delivery-lines.js";
 export * from "./knowledge-repository-rule-set.js";
 export * from "./knowledge-every-reply-rules.js";
 export * from "./knowledge-rule-conflict.js";

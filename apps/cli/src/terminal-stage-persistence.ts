@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import {
   hookDeliveryEventSchemaVersion,
   stopStageCatalogEventSchemaVersion,
+  stageObservationEventSchemaVersion,
 } from "@lervo/event-contract";
 import { inspectEventWriterCoordinate } from "@lervo/project";
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
@@ -47,7 +48,9 @@ function stageEventSchemaVersion(
   payload: ExecutionStagesObservedEventPayload,
 ): 2 | typeof hookDeliveryEventSchemaVersion | typeof stopStageCatalogEventSchemaVersion {
   if (payload.stageCatalogVersion === 3) return stopStageCatalogEventSchemaVersion;
-  return payload.delivery === undefined ? 2 : hookDeliveryEventSchemaVersion;
+  return payload.delivery === undefined
+    ? stageObservationEventSchemaVersion
+    : hookDeliveryEventSchemaVersion;
 }
 
 async function persistTerminalStageObservation(
@@ -58,7 +61,7 @@ async function persistTerminalStageObservation(
     input.storage?.writableEventSchemaVersion ??
     (await inspectEventWriterCoordinate(input.root)).coordinate.selectedEventSchemaVersion;
   // Stage observations are version-2 events, which every later writer also accepts.
-  if (writerVersion < 2) return null;
+  if (writerVersion < stageObservationEventSchemaVersion) return null;
   const finalized = input.timing.finalize(input.observationId, input.hookEvent, input.outcome);
   if (finalized === null) return null;
   // A `Stop`'s own stages are a schema-25 catalog; an older writer records them as catalog 2.

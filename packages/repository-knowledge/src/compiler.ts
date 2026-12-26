@@ -5,7 +5,7 @@ import { posix, relative, resolve, sep } from "node:path";
 import { loadProjectManifest } from "@lervo/project";
 import { stringify } from "yaml";
 
-import { listKnowledgeArtifactPaths, shardedKnowledgeArtifactPath } from "./artifact-paths.js";
+import { shardedKnowledgeArtifactPath } from "./artifact-paths.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import { analyzeRepositoryKnowledgeImpact } from "./impact.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
@@ -47,16 +47,17 @@ import { repositoryInstructionRouteBlock } from "./instruction-routes.js";
 import { summarizeIncrementalReconciliation } from "./incremental-reconciliation.js";
 import { loadDocumentLayoutContract } from "./document-layout-contract.js";
 import { publicationIgnoreOutput } from "./projection-ignore.js";
+import {
+  recordedGenerations,
+  type GeneratedOutputRecord,
+  type GenerationManifest,
+} from "./recorded-generations.js";
 import { scanUnitsBySource } from "./scan-unit-index.js";
 import { scanWithoutEvidence } from "./scan-without-evidence.js";
 import {
   isRebuildableStructuralProjectionPath,
-  legacyStructuralBundleDirectory,
-  legacyStructuralConceptDirectory,
-  legacyStructuralManifestDirectory,
   structuralBundleDirectory,
   structuralConceptDirectory,
-  structuralManifestDirectory,
   structuralManifestPath,
   structuralProjectionLayoutVersion,
 } from "./structural-projection.js";
@@ -64,24 +65,6 @@ import {
   isRegeneratableStructuralPublication,
   structuralPublicationHeader,
 } from "./structural-publication-ownership.js";
-
-interface GeneratedOutputRecord {
-  path: string;
-  contentHash: string;
-}
-
-interface GenerationManifest {
-  schemaVersion: 1 | 2;
-  generationId: string;
-  projectId: string;
-  sourceSnapshotId: string;
-  compiler: {
-    id: "lervo.structural";
-    version: "1" | "2";
-    capability: "bounded_read_only_no_tools";
-  };
-  outputs: GeneratedOutputRecord[];
-}
 
 interface DesiredOutput extends GeneratedOutputRecord {
   mediaType: KnowledgeFileOperation["mediaType"];
@@ -404,139 +387,6 @@ function categoryPublications(input: {
     })),
     ...pages.map(({ path, content }) => ({ path, mediaType: "text/markdown" as const, content })),
   ];
-}
-
-async function previousGenerated(root: string): Promise<{
-  paths: Set<string>;
-  structuralPaths: Set<string>;
-  hashes: Map<string, Set<string>>;
-  structuralManifestPaths: Set<string>;
-  /** Each output the current structural manifest records, with the hash it records. */
-  currentStructuralOutputs: Map<string, string>;
-}> {
-  const paths = new Set<string>();
-  const structuralPaths = new Set<string>();
-  const hashes = new Map<string, Set<string>>();
-  const structuralManifestPaths = new Set<string>();
-  const currentStructuralOutputs = new Map<string, string>();
-  for (const relativeDirectory of [
-    legacyStructuralManifestDirectory,
-    structuralManifestDirectory,
-    ".lervo/generated/semantic-manifests",
-  ]) {
-    const manifestFiles = await listKnowledgeArtifactPaths({
-      root,
-      directory: relativeDirectory,
-      extension: "json",
-      maximumFiles: 20_000,
-    });
-    for (const manifestPath of manifestFiles) {
-      try {
-        const manifestBytes = await readFile(resolve(root, manifestPath));
-        const value = JSON.parse(manifestBytes.toString("utf8")) as Partial<GenerationManifest> & {
-          kind?: unknown;
-        };
-        if (
-          (value.schemaVersion !== 1 && value.schemaVersion !== 2) ||
-          typeof value.generationId !== "string" ||
-          typeof value.projectId !== "string" ||
-          typeof value.sourceSnapshotId !== "string" ||
-          !Array.isArray(value.outputs) ||
-          !value.outputs.every(
-            (output) => typeof output?.path === "string" && typeof output.contentHash === "string",
-          )
-        )
-          continue;
-        if (
-          (relativeDirectory === legacyStructuralManifestDirectory ||
-            relativeDirectory === structuralManifestDirectory) &&
-          (value.compiler?.id !== "lervo.structural" ||
-            !["1", "2"].includes(value.compiler.version) ||
-            value.compiler.capability !== "bounded_read_only_no_tools")
-        )
-          continue;
-        if (
-          relativeDirectory === ".lervo/generated/semantic-manifests" &&
-          value.kind !== "semantic"
-        )
-          continue;
-        if (
-          relativeDirectory === legacyStructuralManifestDirectory ||
-          relativeDirectory === structuralManifestDirectory
-        ) {
-          structuralManifestPaths.add(manifestPath);
-          const manifestHashes = hashes.get(manifestPath) ?? new Set<string>();
-          manifestHashes.add(sha256(manifestBytes));
-          hashes.set(manifestPath, manifestHashes);
-        }
-        for (const output of value.outputs) {
-          if (typeof output?.path !== "string" || typeof output.contentHash !== "string") continue;
-          const outputPath = posix.normalize(output.path);
-          if (manifestPath === structuralManifestPath)
-            currentStructuralOutputs.set(outputPath, output.contentHash);
-          const recordedPaths = new Set([outputPath, canonicalGeneratedArtifactPath(outputPath)]);
-          for (const recordedPath of recordedPaths) {
-            paths.add(recordedPath);
-            if (
-              relativeDirectory === legacyStructuralManifestDirectory ||
-              relativeDirectory === structuralManifestDirectory
-            )
-              structuralPaths.add(recordedPath);
-            const values = hashes.get(recordedPath) ?? new Set<string>();
-            values.add(output.contentHash);
-            hashes.set(recordedPath, values);
-          }
-        }
-      } catch {
-        // Invalid old manifests are diagnosed by lint; they never grant write ownership.
-      }
-    }
-  }
-  return { paths, structuralPaths, hashes, structuralManifestPaths, currentStructuralOutputs };
-}
-
-const generatedArtifactRegistries = [
-  { directory: legacyStructuralBundleDirectory, extension: "yaml" as const },
-  { directory: legacyStructuralConceptDirectory, extension: "yaml" as const },
-  { directory: structuralBundleDirectory, extension: "yaml" as const },
-  { directory: structuralConceptDirectory, extension: "yaml" as const },
-  { directory: ".lervo/knowledge/claims", extension: "yaml" as const },
-  { directory: ".lervo/knowledge/relations", extension: "yaml" as const },
-  { directory: ".lervo/knowledge/source-lineage", extension: "yaml" as const },
-  { directory: ".lervo/knowledge/instruction-bridges", extension: "yaml" as const },
-  { directory: ".lervo/generated/semantic-manifests", extension: "json" as const },
-] as const;
-
-function canonicalGeneratedArtifactPath(path: string): string {
-  for (const registry of generatedArtifactRegistries) {
-    const prefix = `${registry.directory}/`;
-    const suffix = `.${registry.extension}`;
-    if (!path.startsWith(prefix)) continue;
-    const name = path.slice(prefix.length);
-    if (name.includes("/") || !name.endsWith(suffix)) return path;
-    const id = name.slice(0, -suffix.length);
-    try {
-      return shardedKnowledgeArtifactPath(registry.directory, id, registry.extension);
-    } catch {
-      return path;
-    }
-  }
-  return path;
-}
-
-export async function recordedGeneratedKnowledgePaths(
-  repositoryRoot: string,
-): Promise<ReadonlySet<string>> {
-  return (await previousGenerated(resolve(repositoryRoot))).paths;
-}
-
-export async function matchesRecordedStructuralGeneration(
-  repositoryRoot: string,
-  path: string,
-  contentHash: string,
-): Promise<boolean> {
-  const previous = await previousGenerated(resolve(repositoryRoot));
-  return previous.structuralPaths.has(path) && previous.hashes.get(path)?.has(contentHash) === true;
 }
 
 function sourceFileUnit(
@@ -988,7 +838,7 @@ export async function createKnowledgeMigrationPlan(input: {
 /** Deletes the generated files and manifests of an earlier plan that this one no longer writes. */
 async function staleGeneratedOperations(
   root: string,
-  previous: Awaited<ReturnType<typeof previousGenerated>>,
+  previous: Awaited<ReturnType<typeof recordedGenerations>>,
   desiredPaths: ReadonlySet<string>,
 ): Promise<KnowledgeFileOperation[]> {
   const stale = [
@@ -1006,7 +856,7 @@ async function buildKnowledgeMigrationPlan(input: {
   manifest: Awaited<ReturnType<typeof loadProjectManifest>>;
   policy: Awaited<ReturnType<typeof loadRepositoryKnowledgePolicy>>;
   scan: RepositoryKnowledgeScan;
-  previous: Awaited<ReturnType<typeof previousGenerated>>;
+  previous: Awaited<ReturnType<typeof recordedGenerations>>;
   mode: "migrate" | "refresh";
   repairMode: KnowledgeMigrationPlan["repairMode"];
   reconciliationMode: KnowledgeMigrationPlan["reconciliation"]["strategy"];
@@ -1151,7 +1001,7 @@ export async function createKnowledgeMigrationPlanForScan(input: {
   const [manifest, policy, previous] = await Promise.all([
     loadProjectManifest(root),
     loadRepositoryKnowledgePolicy(root),
-    previousGenerated(root),
+    recordedGenerations(root),
   ]);
   if (manifest.projectId !== input.scan.projectId || policy.policyId !== input.scan.policyId) {
     throw new RepositoryKnowledgeError(
@@ -1182,7 +1032,7 @@ async function configuredRepositoryKnowledgeScan(
   manifest: Awaited<ReturnType<typeof loadProjectManifest>>;
   policy: Awaited<ReturnType<typeof loadRepositoryKnowledgePolicy>>;
   scan: RepositoryKnowledgeScan;
-  previous: Awaited<ReturnType<typeof previousGenerated>>;
+  previous: Awaited<ReturnType<typeof recordedGenerations>>;
 }> {
   const root = resolve(repositoryRoot);
   await assertNoKnowledgeMaterializationTransaction({
@@ -1193,7 +1043,7 @@ async function configuredRepositoryKnowledgeScan(
   });
   const manifest = await loadProjectManifest(root);
   const policy = await loadRepositoryKnowledgePolicy(root);
-  const previous = await previousGenerated(root);
+  const previous = await recordedGenerations(root);
   const scan =
     options.preparedScan ??
     (await scanRepositoryKnowledge({

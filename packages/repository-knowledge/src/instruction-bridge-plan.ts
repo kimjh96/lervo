@@ -6,7 +6,7 @@ import { lstat, open } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { shardedKnowledgeArtifactPath } from "./artifact-paths.js";
-import { matchesRecordedStructuralGeneration } from "./compiler.js";
+import { matchesRecordedStructuralGeneration } from "./recorded-generations.js";
 import { conceptRegistryDigests } from "./concept-registry-holds.js";
 import type { DurableKnowledgeUserFileOperation } from "./durable-apply.js";
 import {

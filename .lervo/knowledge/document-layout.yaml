@@ -173,6 +173,10 @@ routes:
     path: coordination/work-records/send-backs
     priority: 86
     description: "What happens to a result that does not hold: whom it goes back to, how often, and when it goes one step up."
+  - id: coordination.work-records.looks
+    path: coordination/work-records/looks
+    priority: 86
+    description: "How Lervo looks at the work records for what is due: which repositories a look reads, when it reads one again, and what it costs."
   - id: coordination.work-records.left-programs
     path: coordination/work-records/left-programs
     priority: 86
@@ -245,6 +249,10 @@ routes:
     path: operations/services
     priority: 61
     description: "Scope carried from the legacy title terms: runtime service; readiness; preflight."
+  - id: operations.storage.crash-leftovers
+    path: operations/storage/crash-leftovers
+    priority: 61
+    description: "What a crash leaves in Lervo's own storage, such as lock files and half-written files: how it is recognized, recovered, or reported."
   - id: operations.storage
     path: operations/storage
     priority: 60

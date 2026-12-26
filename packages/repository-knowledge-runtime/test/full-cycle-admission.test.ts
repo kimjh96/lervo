@@ -219,6 +219,33 @@ it("wakes the holder for an upgrade that lock contention kept from seeing it at 
   }
 }, 30_000);
 
+it("a repository that starts to wait tells the holder once, and is no upgrade (ADR-0982)", async () => {
+  const admission = await directory();
+  const signal = new AbortController().signal;
+  const held = await acquireFullCycleAdmission({
+    repositoryRoot: "/repo/a",
+    signal,
+    directory: admission,
+  });
+  let wakes = 0;
+  const unsubscribe = onHeldAdmissionSignal(() => (wakes += 1));
+  try {
+    const waiter = acquireFullCycleAdmission({
+      repositoryRoot: "/repo/b",
+      signal,
+      directory: admission,
+    });
+    await vi.waitFor(() => expect(wakes).toBe(1), { timeout: 5_000 });
+    expect(await held.contended()).toBe(true);
+    expect(await held.preempted()).toBe(false);
+    await held.release();
+    await (await waiter).release();
+    expect(wakes).toBe(1);
+  } finally {
+    unsubscribe();
+  }
+});
+
 it("keeps its heartbeat fresh while an earlier release's waiter queues behind it (ADR-0602)", async () => {
   const admission = await directory();
   const signal = new AbortController().signal;

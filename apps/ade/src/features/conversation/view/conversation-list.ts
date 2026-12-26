@@ -17,6 +17,7 @@ import { useDockRoom } from "./dock-room";
 import { useEndInView } from "./end-in-view";
 import { judgeHeight } from "./first-height";
 import { measureMounted, measureNow, useGrowthInFrame } from "./growth-in-frame";
+import { useKeyScroll } from "./key-scroll";
 import { type ReadersScroll, readersScroll } from "./live-end";
 import { useMeasuredAbove } from "./measure-above";
 import { useEdges } from "./page-edges";
@@ -174,10 +175,12 @@ export function useConversationList<W extends ShownWindow>(input: {
   });
   useToldLiveEnd(live, window.readBack === true, input.onLiveEnd);
   const follow = useJump(virtualizer, reader, window.hasLater, setAtEnd);
+  const keyed = useKeyScroll(virtualizer);
   const settled = useEndInView({
     scroller,
     virtualizer,
     reader,
+    keyed,
     reachesEnd: !window.hasLater,
     whole: !landing.waits,
     rows: shown,
@@ -193,7 +196,7 @@ export function useConversationList<W extends ShownWindow>(input: {
   });
   useLayoutEffect(() => {
     const first = virtualizer.getVirtualItemForOffset(virtualizer.scrollOffset ?? 0);
-    landing.committed(!virtualizer.isScrolling, first?.index ?? 0);
+    landing.committed(!virtualizer.isScrolling && !keyed.awaited(), first?.index ?? 0);
   });
   const placed = usePlacement(count > 0, settled, input.continues, input.arriving);
   useEdges(scroller, virtualizer, input, window, settled && !landing.waits, live);

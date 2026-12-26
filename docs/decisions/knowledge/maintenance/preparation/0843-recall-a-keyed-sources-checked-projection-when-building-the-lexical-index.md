@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-19
 Amends: [ADR-0499](../0499-reuse-content-bound-knowledge-preparation-projections.md), [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md)
+Amended by: [ADR-0988](0988-search-a-stored-inverted-index.md)
 Related: [ADR-0837](0837-reuse-a-querys-prepared-corpus-while-what-it-read-holds.md), [ADR-0840](0840-read-the-evidence-window-apart-from-a-querys-scan.md), [ADR-0842](0842-keep-only-unit-identities-in-a-querys-source-unit-cache.md)
 
 ## Context

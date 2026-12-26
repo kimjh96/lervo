@@ -18,6 +18,18 @@ export const LOOK_STEPS = [
 ] as const;
 export type LookStep = (typeof LOOK_STEPS)[number];
 
+/** What deciding the calls waits for, inside the `calls` step (pli_f3c31bcc). */
+export const CALL_PARTS = ["conversations", "sessions", "offers", "texts"] as const;
+export type CallPart = (typeof CALL_PARTS)[number];
+
+/** What deciding the pending calls took, inside the time of the `calls` step. */
+export interface CallsCost {
+  /** The calls pending in the repositories read: what the step's time may grow with. */
+  readonly pending: number;
+  /** Each part's time; what the step did besides them is the rest of its time. */
+  readonly parts: Readonly<Record<CallPart, number>>;
+}
+
 /** What one look of the room read, and how long it took by the clock the room is given. */
 export interface WorkLook {
   /** The time its parts worked, never the time between them, whether it gave out calls or failed. */
@@ -31,6 +43,8 @@ export interface WorkLook {
   readonly longestMs: number;
   /** The repositories whose records the look read. */
   readonly repositories: number;
+  /** The repositories it did not read, because they rested (ADR-0980). */
+  readonly resting: number;
   /** The repositories it gave nothing for, because their cut-off turns were not settled yet. */
   readonly held: number;
   /** The calls it gave out. */
@@ -39,11 +53,26 @@ export interface WorkLook {
   readonly steps: Readonly<Record<LookStep, number>>;
   /** The time of the steps of the repository whose steps took longest. */
   readonly slowestMs: number;
+  /** What its `calls` step waited for. */
+  readonly calls: CallsCost;
+}
+
+/** Where a repository's calls put what they cost. */
+export interface CallsMeter {
+  /** Runs one step in the repository and counts its time. */
+  step<T>(step: LookStep, run: () => Promise<T>): Promise<T>;
+  /** Runs one part of the `calls` step and counts its time. */
+  part<T>(part: CallPart, run: () => Promise<T>): Promise<T>;
+  /** Counts the calls pending in the repository. */
+  pending(count: number): void;
 }
 
 /** Times one look by the room's clock, part by part. */
 export class LookCost {
   private readonly steps: StepTimes<LookStep>;
+  /** Apart from the steps: a part's time is in its step's already. */
+  private readonly callParts: StepTimes<CallPart>;
+  private pendingCalls = 0;
   private readonly byRepository = new Map<string, number>();
   private tookMs = 0;
   private longestMs = 0;
@@ -51,6 +80,7 @@ export class LookCost {
 
   constructor(private readonly now: () => string) {
     this.steps = new StepTimes(LOOK_STEPS, now);
+    this.callParts = new StepTimes(CALL_PARTS, now);
   }
 
   /** Runs one part of the look and counts its time. */
@@ -89,10 +119,22 @@ export class LookCost {
     }
   }
 
-  read(): Pick<WorkLook, "tookMs" | "settleMs" | "longestMs" | "steps" | "slowestMs"> {
+  /** The meter of the calls of one repository. */
+  callsOf(root: string): CallsMeter {
+    return {
+      step: (step, run) => this.time(root, step, run),
+      part: (part, run) => this.callParts.time(part, run),
+      pending: (count) => {
+        this.pendingCalls += count;
+      },
+    };
+  }
+
+  read(): Pick<WorkLook, "tookMs" | "settleMs" | "longestMs" | "steps" | "slowestMs" | "calls"> {
     const { tookMs, settleMs, longestMs } = this;
     const slowestMs = Math.max(0, ...this.byRepository.values());
-    return { tookMs, settleMs, longestMs, steps: this.steps.read(), slowestMs };
+    const calls = { pending: this.pendingCalls, parts: this.callParts.read() };
+    return { tookMs, settleMs, longestMs, steps: this.steps.read(), slowestMs, calls };
   }
 
   private at(): number {
@@ -102,15 +144,29 @@ export class LookCost {
 
 /** The resident log's line for one look: counts and times only, never a path or a record. */
 export function workLookLine(look: WorkLook): string {
-  const { tookMs, settleMs, longestMs, repositories, held, given, steps, slowestMs } = look;
+  const {
+    tookMs,
+    settleMs,
+    longestMs,
+    repositories,
+    resting,
+    held,
+    given,
+    steps,
+    slowestMs,
+    calls,
+  } = look;
   return [
     `work_look took_ms=${tookMs}`,
     `settle_ms=${settleMs ?? "failed"}`,
     `longest_ms=${longestMs}`,
     `repositories=${repositories}`,
+    `resting=${resting}`,
     `held=${held}`,
     `given=${given}`,
     `slowest_ms=${slowestMs}`,
     ...LOOK_STEPS.map((step) => `${step}_ms=${steps[step]}`),
+    `pending=${calls.pending}`,
+    ...CALL_PARTS.map((part) => `call_${part}_ms=${calls.parts[part]}`),
   ].join(" ");
 }

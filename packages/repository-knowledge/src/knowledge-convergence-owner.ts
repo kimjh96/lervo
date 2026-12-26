@@ -1,3 +1,4 @@
+import { knowledgeConvergenceEventSchemaVersion } from "@lervo/event-contract";
 import { convergenceStatus } from "./knowledge-convergence-status.js";
 import { assertKnowledgeConvergenceInput } from "./knowledge-convergence-input.js";
 import {
@@ -129,7 +130,7 @@ export async function processKnowledgeConvergence(
     (input.maximumStages ?? 8) > 8
   )
     throw new Error("The convergence stage budget is invalid.");
-  if (input.writableEventSchemaVersion < 4)
+  if (input.writableEventSchemaVersion < knowledgeConvergenceEventSchemaVersion)
     return convergenceStatus(
       input,
       await input.host.discover(),
@@ -247,8 +248,8 @@ export async function processKnowledgeConvergence(
     }
     const stored = await putConvergenceInput(input.artifacts, result.input);
     assertLease();
-    // The settlement transaction asserts this settlement after taking its lock, right before the
-    // append; an earlier observation here would guard no effect of its own.
+    // The settlement takes its own exact capture right before its write lock; an earlier
+    // observation here would guard no effect of its own.
     settleKnowledgeConvergenceStage({
       events: input.events,
       delivery,
@@ -257,10 +258,10 @@ export async function processKnowledgeConvergence(
       stage,
       result,
       resultArtifactHash: stored.contentHash,
-      now: now(),
+      now,
       // ADR-0820: a wait for admission proves nothing about the stage, so it spends no attempt.
       attempts: result.state === "waiting_authority" ? attempts - 1 : attempts,
-      assertSettlement: () => input.host.assertSettlement(result.input),
+      host: input.host,
     });
   }
   // Without a delivery or a durable append, the opening observation still describes this cycle.
@@ -360,7 +361,9 @@ export function inspectKnowledgeConvergenceStatus(input: {
     input,
     input.baseline,
     input.now ?? new Date(),
-    input.writableEventSchemaVersion < 4 ? "reader_transition_required" : "ready",
+    input.writableEventSchemaVersion < knowledgeConvergenceEventSchemaVersion
+      ? "reader_transition_required"
+      : "ready",
     input.rows,
   );
 }

@@ -1,3 +1,4 @@
+import { writerEventSchemaVersion } from "@lervo/event-contract";
 import { reviewUnlessUsagePaused, expireUsagePause } from "./freshness-usage-pause.js";
 import {
   admitDocumentFreshnessFindings,
@@ -80,7 +81,7 @@ export async function runDocumentFreshnessCycle(input: {
     ),
   };
   if (!policy.enabled) return { status: "disabled" };
-  if ((storage.writableEventSchemaVersion ?? 1) < FRESHNESS_EVENT_SCHEMA_VERSION)
+  if (writerEventSchemaVersion(storage.writableEventSchemaVersion) < FRESHNESS_EVENT_SCHEMA_VERSION)
     return { status: "unavailable" };
   const now = context.now();
   const day = freshnessBudgetDay(now);

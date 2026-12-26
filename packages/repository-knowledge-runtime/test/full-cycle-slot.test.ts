@@ -70,6 +70,36 @@ it("names the holder, its recorded step and who waits, and is free after the rel
   await vi.waitFor(async () => expect(await read(directory)).toEqual({ status: "free" }));
 });
 
+it.each([
+  ["resident", true],
+  ["upgrade", false],
+] as const)("says whether a %s's hold is past its bound (ADR-0982)", async (priority, bounded) => {
+  const directory = await host();
+  const minutes = (count: number) => Date.now() + count * 60_000;
+  const held = await acquireFullCycleAdmission({
+    repositoryRoot: "/repo/a",
+    signal: never,
+    directory,
+    priority,
+    leaseMilliseconds: 120 * 60_000,
+  });
+  expect(await read(directory, minutes(30))).toMatchObject({ waiting: 0, pastBound: false });
+  const leave = new AbortController();
+  await new Promise<void>((resolveWait) => {
+    void acquireFullCycleAdmission({
+      repositoryRoot: "/repo/b",
+      signal: leave.signal,
+      directory,
+      onWait: resolveWait,
+    }).catch(() => undefined);
+  });
+  await vi.waitFor(async () => expect(await read(directory)).toMatchObject({ waiting: 1 }));
+  expect(await read(directory, minutes(19))).toMatchObject({ waiting: 1, pastBound: false });
+  expect(await read(directory, minutes(21))).toMatchObject({ waiting: 1, pastBound: bounded });
+  leave.abort();
+  await held.release();
+});
+
 it("never shows a former holder's step, and keeps a root it cannot name as unknown", async () => {
   const directory = await host();
   const first = await acquireFullCycleAdmission({

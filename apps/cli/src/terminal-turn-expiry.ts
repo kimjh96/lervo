@@ -2,7 +2,7 @@
 // prompt of any session in the repository records each turn open past six hours as expired, with
 // its change unobserved, and removes its marker. It never fires before the deadline, so it never
 // settles another session's turn that could still end on its own.
-import { unobservedTurnEventSchemaVersion } from "@lervo/event-contract";
+import { unobservedTurnEventSchemaVersion, writerEventSchemaVersion } from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 
 import {
@@ -24,7 +24,9 @@ export async function expireAbandonedTerminalTurns(
 ): Promise<number> {
   const expired = await expiredOpenTerminalTurns(root, now);
   if (expired.length === 0) return 0;
-  const recordable = (storage.writableEventSchemaVersion ?? 1) >= unobservedTurnEventSchemaVersion;
+  const recordable =
+    writerEventSchemaVersion(storage.writableEventSchemaVersion) >=
+    unobservedTurnEventSchemaVersion;
   let recorded = 0;
   for (const marker of expired) {
     if (recordable)
