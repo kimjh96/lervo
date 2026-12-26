@@ -1,6 +1,6 @@
 # ADR-0725: Test what a pull request affects, guard main, and merge a release only up to date
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-05
 Superseded in part by: [ADR-0788](0788-tag-the-ade-release-before-it-merges-and-drop-the-merge-command-hooks.md) (decision 3)
 Amends: [ADR-0704](0704-check-a-push-on-the-host-first-integrate-on-github-main-and-run-the-full-suite-once-per-tree.md) (step 3: pull requests run affected tests; every merge needs the verification check), [ADR-0712](0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md) (decision 4 runs on a failed main check; decision 5 gains the release merge window), [ADR-0718](0718-merge-only-up-to-date-pull-requests-and-keep-actions-api-headroom-for-releases.md) (decision 1: `strict` stays off), [ADR-0690](../../../release/packaging/0690-run-full-tests-on-pull-requests-that-carry-release-intent.md) (main's full suite covers pending intent)
