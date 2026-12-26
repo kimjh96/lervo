@@ -21,7 +21,7 @@ export interface TurnLeftUncheckedAttentionItemV1 extends OperatingAttentionItem
 
 /**
  * The record of such turns exists and does not read: which turns ended unchecked is unknown, never
- * none. The next such turn replaces the record.
+ * none. Lervo never writes over the record, so the item stays until the record is removed.
  */
 export interface UncheckedTurnsUnreadableAttentionItemV1 extends OperatingAttentionItemBaseV1 {
   kind: "unchecked_turns_unreadable";

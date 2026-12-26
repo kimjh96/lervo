@@ -49,6 +49,7 @@ import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 import type { ViewMove } from "../../src/ports/view-moves";
 import { commandModifier } from "../../src/platform/keyboard";
 
+import { noPageScrolls } from "../page-scrolls";
 import { showAgentsWork, standsAtLiveEnd } from "./agents-work";
 import { type Ending, itemsOf, windowOf, words } from "./conversation-items";
 import { loadEarlier } from "./earlier-pages";
@@ -116,9 +117,12 @@ const quiet: unknown = new Proxy(() => "", {
 
 /** The moves the conversation recorded, for a driver to read. */
 const moves: ViewMove[] = [];
-/** Adapters that do nothing but keep those moves. */
+/** Adapters that do nothing but keep those moves, and keep no scroll. */
 const ADAPTERS = new Proxy(
-  { viewMoves: { record: (move) => void moves.push(move) } } satisfies Partial<Adapters> as object,
+  {
+    viewMoves: { record: (move) => void moves.push(move) },
+    pageScrolls: noPageScrolls,
+  } satisfies Partial<Adapters> as object,
   { get: (known, key) => (Reflect.get(known, key) as unknown) ?? quiet },
 ) as Adapters;
 

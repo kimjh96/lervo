@@ -28,6 +28,7 @@ import { ConversationPane } from "../../src/features/conversation/view/Conversat
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 import { pictured, readImage } from "./message-images";
+import { noPageScrolls } from "../page-scrolls";
 import { FILES, IMAGES, replyCard } from "./reply-card";
 import { AGENTS, asked, lanesOf, NOW, owner, said, type Scene, YUNA } from "./scenes";
 
@@ -62,16 +63,18 @@ const quiet: unknown = new Proxy(() => "", {
   apply: () => "",
 });
 
-const ADAPTERS = new Proxy({} as Adapters, {
-  get: (_target, key) =>
-    key === "files"
-      ? FILES
-      : key === "images"
-        ? IMAGES
-        : key === "drafts"
-          ? replyCard.drafts()
-          : quiet,
-});
+const KNOWN = {
+  files: FILES,
+  images: IMAGES,
+  pageScrolls: noPageScrolls,
+  /** Asked at each read, since a scene may start the card with other drafts. */
+  get drafts() {
+    return replyCard.drafts();
+  },
+};
+const ADAPTERS = new Proxy(KNOWN as object, {
+  get: (known, key) => (Reflect.get(known, key) as unknown) ?? quiet,
+}) as Adapters;
 
 /** The answers the card sent, for the driver to read. */
 const sent: { itemId: string; answers: Readonly<Record<string, string>> }[] = [];
