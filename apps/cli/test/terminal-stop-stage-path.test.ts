@@ -73,11 +73,14 @@ it("records the same Stop as catalog 2 below writer schema 25", async () => {
 }, 60_000);
 
 it("records the governance stage as failed when its record cannot be kept", async () => {
-  // A directory where the record's file belongs: the check can neither read nor write it.
+  // A directory where the record belongs, and a file where one that does not read is kept: the check
+  // can neither read it, move it aside, nor write it.
   const { stop } = await promptAndStop(25, async (root) => {
     await writeGoverningIndex(root, { documents: ["AGENTS.md"], entries: {}, truncated: [] });
     await writeFile(resolve(root, "login.ts"), "export const maximum = 128;\n");
     await mkdir(resolve(root, ".lervo/state/turn-governance.json"), { recursive: true });
+    await mkdir(resolve(root, ".lervo/state/knowledge"), { recursive: true });
+    await writeFile(resolve(root, ".lervo/state/knowledge/set-aside"), "not a folder");
   });
   const failed = stop.payload.stages.filter((item) => item.outcome !== "completed");
   expect(failed.map((item) => [item.stageId, item.outcome])).toEqual([
