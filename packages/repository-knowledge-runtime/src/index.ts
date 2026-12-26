@@ -792,6 +792,10 @@ export {
 } from "./private-state-file.js";
 export * from "./agent-memory.js";
 export {
+  readPrivate as readPrivateRecord,
+  writePrivate as writePrivateRecord,
+} from "./instruction-capture-private-file.js";
+export {
   readSetAsidePrivateRecords,
   type SetAsidePrivateRecord,
 } from "./private-record-set-aside.js";

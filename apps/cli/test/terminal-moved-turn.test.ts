@@ -2,14 +2,15 @@
 // settlement count, through the real hooks (pli_e009d231).
 import { execFileSync } from "node:child_process";
 import { mkdir, rm, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
 import { runCli } from "../src/main.js";
 import { listTerminalTurnSettlements } from "../src/terminal-turn-settlement.js";
 import { settleTerminalTurns } from "../src/terminal-turn-settlement-worker.js";
-import { readTurnGovernance, writeGoverningIndex } from "../src/turn-governance.js";
+import { writeGoverningIndex } from "../src/turn-governance.js";
+import { readTurnGovernance } from "../src/turn-governance-record.js";
 import {
   removeTerminalHookRepositories,
   terminalEvents as events,
@@ -225,10 +226,14 @@ describe("the settlement of a moved turn no Stop closed", () => {
     await edit(main, "login.ts");
     await prompt(side, "turn-2");
     await nameNothing(main);
-    // A directory where the record belongs: it can be neither read nor replaced.
+    // A directory where the record belongs, and a file where it would be moved aside to: it can be
+    // neither read nor replaced.
     const governance = resolve(main, ".lervo/state/turn-governance.json");
+    const setAside = resolve(main, ".lervo/state/knowledge/set-aside");
     await rm(governance, { force: true });
     await mkdir(governance);
+    await mkdir(dirname(setAside), { recursive: true });
+    await writeFile(setAside, "");
     await settleTerminalTurns(main);
     expect(await listTerminalTurnSettlements(main)).toMatchObject([
       {
@@ -241,6 +246,7 @@ describe("the settlement of a moved turn no Stop closed", () => {
       },
     ]);
     await rm(governance, { recursive: true });
+    await rm(setAside);
     await settleTerminalTurns(main);
     expect((await readTurnGovernance(main))?.turns).toMatchObject([
       { changedCount: 1, untold: ["next_turn_started"] },

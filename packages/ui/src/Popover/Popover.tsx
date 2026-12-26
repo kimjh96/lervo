@@ -49,7 +49,7 @@ export function usePopover(open: boolean, how?: PopoverHang): PopoverHandle {
  * focus as it opens and gives it back to its opener as it closes (`useFocusReturn`).
  *
  * `className` sets only what the popover holds, its padding, width, and type. A list that scrolls is
- * an element inside it, since the glass reaches past the surface and would scroll too. The surface's
+ * a `PopoverScroll` inside it, since the glass reaches past the surface and would scroll too. The surface's
  * material is this component's alone (`scripts/check-surfaces.mjs`).
  */
 export function Popover(props: {

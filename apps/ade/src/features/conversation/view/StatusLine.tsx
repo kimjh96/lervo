@@ -1,7 +1,16 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { motion, sizes } from "@lervo/design-tokens";
-import { LineDot, Popover, Presence, usePopover, useScrollFocus } from "@lervo/ui";
+import {
+  LineCover,
+  LineDot,
+  MetaLine,
+  MetaWords,
+  Popover,
+  PopoverScroll,
+  Presence,
+  usePopover,
+} from "@lervo/ui";
 
 import type { BackgroundLine } from "../model/background-line";
 import {
@@ -100,15 +109,13 @@ function Line(props: {
   // The list closes once the line says no more than it shows, so it never opens again unasked.
   if (open && !content.opens) setOpen(false);
   const named = props.agents.filter((agent) => agent.name !== null);
-  // A long list joins the focus order, so the keys scroll it.
-  const scrolls = useScrollFocus<HTMLDivElement>();
   // The list hangs from the whole line and rises from it.
   const toggle = () => {
     if (line.current !== null) list.hang(line.current, line.current);
     setOpen((was) => !was);
   };
   return (
-    <div ref={line} className={styles.line}>
+    <MetaLine ref={line} className={styles.line}>
       {/* The dot comes and goes with the line alone; the announcement says who is on it. */}
       <span className={styles.who}>
         <LineDot tone={tone} />
@@ -128,13 +135,11 @@ function Line(props: {
       </div>
       {/* motion: Fixed parts */}
       {content.opens ? (
-        <button
+        <LineCover
           ref={press}
-          type="button"
-          className={styles.press}
-          aria-expanded={open}
-          aria-controls={listId}
-          aria-label={intl.formatMessage(
+          expanded={open}
+          controls={listId}
+          label={intl.formatMessage(
             { id: "conversation.status.open" },
             { sentence: (content.forms[0] ?? []).map((part) => part.text).join(", ") },
           )}
@@ -152,12 +157,12 @@ function Line(props: {
         id={listId}
         className={styles.opened}
       >
-        <div ref={scrolls} className={styles.lists}>
+        <PopoverScroll>
           <Presence>{named.length === 0 ? null : <AgentList agents={props.agents} />}</Presence>
           <Presence>{background === null ? null : <BackgroundList line={background} />}</Presence>
-        </div>
+        </PopoverScroll>
       </Popover>
-    </div>
+    </MetaLine>
   );
 }
 
@@ -171,7 +176,9 @@ function Sentence(props: { form: readonly SentencePart[] }) {
           {/* motion: Fixed parts */}
           {at === 0 ? null : (
             <span className={styles.comma}>
-              {intl.formatMessage({ id: "conversation.status.comma" })}
+              <MetaWords tone="quiet">
+                {intl.formatMessage({ id: "conversation.status.comma" })}
+              </MetaWords>
             </span>
           )}
           <ClauseWords kind={part.kind}>{part.text}</ClauseWords>

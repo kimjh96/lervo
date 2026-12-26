@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Date: 2026-08-25
-Amends: [ADR-0204](../../execution/providers/0204-self-contained-repository-terminal-hook-runtime.md) (as amended by ADR-0561, the upgrade applies provider hook changes without an owner approval)
+Amends: [ADR-0204](../../execution/providers/0204-self-contained-repository-terminal-hook-runtime.md) (as amended by ADR-0561, the upgrade applies provider hook changes without an owner approval), [ADR-0193](../../knowledge/repository/0193-semantic-repository-and-agent-surface-migration.md) (as amended by ADR-0561, the upgrade applies its semantic migration without an owner approval)
 
 Amended by:
 
