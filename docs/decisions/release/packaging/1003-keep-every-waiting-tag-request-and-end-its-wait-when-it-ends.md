@@ -32,4 +32,5 @@ Related: [CLI version and release management](../../../distribution/cli-version-
 ## Verification
 
 - `scripts/release/test/deploy-release-wait.test.mjs` covers a request that was cancelled, failed, waits, passed, was sent again, belongs to another version, or cannot be read. `release-preparation-workflow.test.mjs` holds the run's name to the one the wait looks for, and both workflow tests hold the queue.
+- On GitHub, 2026-12-26: two throwaway groups each got three runs in one push. The group with `queue: max` kept two runs pending behind the first, with none cancelled 87 seconds after the push. The group without it cancelled one of its two waiting runs 9 seconds after the push. The four runs left were then cancelled by hand, so the two kept runs were not seen starting.
 - Not shown yet: a real tag request that waits beside newer runs and keeps its place, which needs this change on `main`.
