@@ -277,6 +277,8 @@ export * from "./decision-comparison-older-records.js";
 export * from "./decision-comparison-report.js";
 export * from "./decision-comparison-store.js";
 export * from "./decision-record-text.js";
+export * from "./decision-status-notice.js";
+export { citedDecisionNumbers } from "./relation-web-mentions.js";
 export {
   reverseHeaderCandidate,
   reverseHeaderFindingDigest,
