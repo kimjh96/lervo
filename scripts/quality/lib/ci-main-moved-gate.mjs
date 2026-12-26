@@ -1,8 +1,9 @@
 // The commit status that keeps a held head from merging (ADR-1000). A hold is a check run, and
-// GitHub counts a check run only while its suite is the newest of its workflow on the commit: once
-// that workflow runs there again, an open hold no longer refuses the merge. A commit status belongs
-// to no suite. GitHub requires a status and a check run of the same name to pass together, so a
-// `pending` status refuses the merge until something here writes another state.
+// GitHub counts only the newest check run of a name in the newest suite of a workflow on the commit:
+// once that workflow runs there again, as a new run or as a rerun, an open hold no longer refuses the
+// merge. A commit status belongs to no suite. GitHub requires a status and a check run of the same
+// name to pass together, so a `pending` status refuses the merge until something here writes another
+// state.
 //
 // The holds stay the record. The status follows them, so a head no hold ever named has none.
 import { BudgetSpentError, GitHubCallError, retryTransient } from "./ci-github-rest.mjs";

@@ -92,7 +92,7 @@ describe("the status a head's check runs owe (ADR-1000)", () => {
     ["no hold ever", [check(1, 1, "success")], undefined],
     ["an open hold", [check(1, 1, "success"), hold(2, 2)], "pending"],
     ["an open base-change hold", [check(1, 1, "success"), baseHold(2, 2)], "pending"],
-    // The case GitHub admitted: Code quality ran again, so the hold's suite is not the newest.
+    // The case GitHub admitted: Code quality ran again, so the hold is not the check run it counts.
     ["an open hold under a newer pass", [hold(1, 1), check(2, 2, "success")], "pending"],
     ["a settled hold and a newer pass", [hold(1, 1, "success"), check(2, 2, "success")], "success"],
     ["a hold that passed last", [check(1, 1, "failure"), hold(2, 2, "success")], "success"],

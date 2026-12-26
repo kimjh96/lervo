@@ -10,9 +10,9 @@ Related: [ADR-0725](../continuous-integration/0725-test-what-a-pull-request-affe
 ADR-0786 holds a head by opening a check run with the required name. It assumed that the newest check run of a name decides the merge. It does not.
 
 - **What happened.** Between the merge of #2462 (2026-12-25T21:23:29Z) and 2026-12-26T09:10Z, 42 pull requests merged into `main`. 11 of them had an open hold on their head at that moment, and GitHub accepted the merge.
-- **Why.** GitHub evaluates only the latest check suite of each workflow for a required check. A check run that a job creates joins a suite of the workflow on that commit, and the job cannot choose which one. When that workflow runs on the commit again, a newer suite exists and the hold in the older one stops counting. The pass of the newer run then admits the merge, whatever the hold says.
-- **How sure that is.** GitHub's documentation states both parts. The 20 merged heads whose check suites could be compared all fit it. A deliberate test on #2532 has shown so far that a hold in the latest suite blocks the merge.
-- **What a commit status does.** It belongs to a commit and a name, not to a suite. GitHub documents that a check and a commit status of the same required name must both pass.
+- **Why.** GitHub evaluates only the latest check suite of each workflow for a required check, and in it the latest check run of a name. A check run that a job creates joins a suite of a workflow on that commit, and the job cannot choose which one. The hold stops counting once that workflow runs on the commit again. A new run brings a newer suite; a rerun keeps the suite and puts newer check runs in it. A pass then admits the merge, whatever the hold says.
+- **How sure that is.** GitHub's documentation states that only the latest suite of a workflow counts. The 20 merged heads whose check suites could be compared all fit the rule. A deliberate test on #2532 showed the rerun: a hold blocked the merge, a rerun in the same suite passed beside it, and GitHub called the pull request clean with the hold still open.
+- **What a commit status does.** It belongs to a commit and a name, not to a suite. GitHub documents that a check and a commit status of the same required name must both pass. On #2532 a `pending` status beside that newer pass made GitHub refuse the merge with HTTP 405, "Required status check "CI verification (lervo-ci-v1)" is pending", and a `success` status made it clean again.
 
 ## Decision
 
@@ -30,7 +30,7 @@ Two alternatives were not taken. Opening the hold again after each new run would
 
 ## Consequences
 
-- **A held head cannot merge on an older pass.** This rests on GitHub's documented rule and on tests with a double. The last part of the test on #2532 checks it on GitHub.
+- **A held head cannot merge on an older pass.** This rests on GitHub's documented rule, on the refused merge of #2532, and on tests with a double.
 - **A missed status blocks, never admits.** When a verdict is not written, the head stays blocked until the next sweep, at most about 15 minutes later when GitHub starts the schedule on time.
 - **The time before a hold lands stays open.** A push's hold job waits for a runner first, and until it writes, the old pass admits the merge. This decision does not shorten that.
 - **More calls.** A hold and a verdict each cost one more write, a pass one more read, and a sweep one list query for each 100 open pull requests or fewer. The first sweep after this lands also writes a status for each head already held.
@@ -43,4 +43,5 @@ Two alternatives were not taken. Opening the hold again after each new run would
 
 - `scripts/quality/test/ci-main-moved-gate.test.mjs` covers what each set of check runs owes, a hold that opens while a pass is written, a refused write, and the sweep's reconciliation. `ci-main-moved.test.mjs`, `ci-main-moved-give-way.test.mjs`, and `code-quality-workflow.test.mjs` cover the callers, the base-change workflow, and a dispatched run's status.
 - 42 conditions, values, and permissions were each changed in turn, and the tests failed every time.
-- Not shown yet: a refused merge of a held head after this change lands.
+- On #2532 on 2026-12-26 a workflow made for the test wrote the hold and the statuses, and GitHub refused the merge while the status was `pending`.
+- Not shown yet: a `pending` status that this change itself writes on a held pull request, which needs it on `main`.
