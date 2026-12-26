@@ -12,6 +12,7 @@ import {
   useState,
 } from "react";
 
+import type { HeldWords } from "../model/held-words";
 import { distanceScroll } from "./distance-scroll";
 import { useDockRoom } from "./dock-room";
 import { useEndInView } from "./end-in-view";
@@ -60,6 +61,8 @@ interface ListInput<W extends ShownWindow> {
   sentRows: ReadonlyMap<string, string>;
   /** The items whose rows show nothing, now or once they are over. */
   over: ReadonlySet<string>;
+  /** The words that fold under a held answer. */
+  held: HeldWords;
   /** The items before which the speaker changes, whose rows name who speaks. */
   changes: ReadonlySet<string>;
   /** How tall the earlier page's failure line stands above the first row. */
@@ -127,9 +130,9 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
   const live = atEnd && !window.hasLater;
   const { width, height } = useViewSize(scroller);
   const { items } = window;
-  const { over, changes } = input;
+  const { over, held, changes } = input;
   const rooms = useMemo(() => rowRooms(items, over, changes, width), [items, over, changes, width]);
-  const landing = usePageLanding(window, live, height, over, rooms.shows);
+  const landing = usePageLanding(window, live, height, over, held, rooms.shows);
   const { behind, shown } = landing;
   const startsConversation = !window.hasEarlier && behind === 0;
   const count = shown.length;
@@ -161,7 +164,7 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
     estimateSize: (index) => {
       const item = shown[index];
       if (item === undefined) return 0;
-      return landing.heightOf(item.itemId) ?? estimatedRowHeight(item, over);
+      return landing.heightOf(item.itemId) ?? estimatedRowHeight(item, over, held);
     },
     getItemKey,
     overscan: OVERSCAN_ROWS,

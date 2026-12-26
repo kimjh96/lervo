@@ -1,19 +1,11 @@
-import {
-  type ReactNode,
-  useCallback,
-  useContext,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Arriving } from "@lervo/ui";
 
-import { questionThreads } from "../model/question-fates";
-import type { RoomView } from "../model/room";
-import { useRoomStore } from "../model/room-store";
+import { withFolded } from "../model/held-words";
 import styles from "./Conversation.module.css";
-import { Questions, type QuestionsView } from "./questions-context";
+import { HeldWordsProvider, useHeldWords } from "./held-words-context";
+import { Questions } from "./questions-context";
+import { useQuestionsView } from "./questions-view";
 import type { ReplyOutbox } from "../model/reply-outbox";
 import { NOTHING_QUEUED, type QueuedSince } from "../model/turns";
 import { useConversationList } from "./conversation-list";
@@ -86,12 +78,16 @@ export function Conversation(props: {
   const earlier = useRef<HTMLDivElement>(null);
   const earlierHeight = useBoxHeight(earlier);
   const over = useOver(window.items);
+  const held = useHeldWords(window.items);
+  // The rows that show nothing while the lines are closed.
+  const silent = useMemo(() => withFolded(over, held), [over, held]);
   const { writes, rowsShown } = useViewMoves(scroller, flow);
   const list = useConversationList({
     scroller,
     window,
     sentRows,
-    over,
+    over: silent,
+    held,
     changes: room.changes,
     failureHeight: earlierHeight,
     dock,
@@ -145,31 +141,33 @@ export function Conversation(props: {
                 are placed by layout, never by a transform, which kept memory (`.list`). */}
             <div ref={flow} className={styles.rows} style={{ insetBlockStart: flowStart }}>
               <ListPaces value={paces}>
-                {rows.map((row) => {
-                  const item = window.items[row.index + behind];
-                  if (item === undefined) return null;
-                  const at = lies(row.index);
-                  const leads = row.index === 0 && startsConversation;
-                  return (
-                    <ConversationRow
-                      key={row.key}
-                      item={item}
-                      at={row.index}
-                      lies={at}
-                      fromFlow={at === "apart" ? (row.start ?? 0) - flowStart : undefined}
-                      measure={row.index < 0 ? list.measureWaiting : list.measure}
-                      marks={marks(row.index)}
-                      arrived={arrives(item.itemId)}
-                      live={live}
-                      room={room}
-                      over={over}
-                      history={history}
-                      queued={queued.has(item.itemId)}
-                      leads={leads}
-                      lead={leads ? props.lead : undefined}
-                    />
-                  );
-                })}
+                <HeldWordsProvider value={held}>
+                  {rows.map((row) => {
+                    const item = window.items[row.index + behind];
+                    if (item === undefined) return null;
+                    const at = lies(row.index);
+                    const leads = row.index === 0 && startsConversation;
+                    return (
+                      <ConversationRow
+                        key={row.key}
+                        item={item}
+                        at={row.index}
+                        lies={at}
+                        fromFlow={at === "apart" ? (row.start ?? 0) - flowStart : undefined}
+                        measure={row.index < 0 ? list.measureWaiting : list.measure}
+                        marks={marks(row.index)}
+                        arrived={arrives(item.itemId)}
+                        live={live}
+                        room={room}
+                        over={over}
+                        history={history}
+                        queued={queued.has(item.itemId)}
+                        leads={leads}
+                        lead={leads ? props.lead : undefined}
+                      />
+                    );
+                  })}
+                </HeldWordsProvider>
               </ListPaces>
             </div>
             {/* The list is as long as this mark is far down. A box that tall, given a new height at
@@ -184,51 +182,5 @@ export function Conversation(props: {
         <ConversationDock ref={dock} live={live} onJump={jump} dock={props.dock} />
       </div>
     </Questions>
-  );
-}
-
-/**
- * The questions as the rows and the card share them. The card shows the question the owner chose,
- * by its line or its asker's tab, while it waits, and otherwise the first one asked.
- */
-function useQuestionsView(
-  room: Pick<RoomView, "lanes" | "copies" | "speakers">,
-  reachesEnd: boolean,
-  scrollTo: (itemId: string) => void,
-): QuestionsView {
-  const { speakers } = room;
-  // What became of each question with choices, and which still wait for the person (Lervo ADE
-  // sessions, "Questions").
-  const threads = useMemo(
-    () => questionThreads(room.lanes, reachesEnd, room.copies),
-    [room.lanes, room.copies, reachesEnd],
-  );
-  const leadAgentId = useRoomStore((store) => store.leadAgentId);
-  const [chosen, setChosen] = useState<string | null>(null);
-  const [focus, setFocus] = useState<QuestionsView["focus"]>({ seq: 0, to: "options" });
-  // `reveal` stays one function while the rows it scrolls change.
-  const scrolls = useRef(scrollTo);
-  useLayoutEffect(() => {
-    scrolls.current = scrollTo;
-  });
-  const reveal = useCallback((itemId: string) => scrolls.current(itemId), []);
-  const show = useCallback((itemId: string, to: QuestionsView["focus"]["to"]) => {
-    setChosen(itemId);
-    setFocus((last) => ({ seq: last.seq + 1, to }));
-  }, []);
-  const { waiting } = threads;
-  const shown = waiting.some((question) => question.itemId === chosen)
-    ? chosen
-    : (waiting[0]?.itemId ?? null);
-  return useMemo(
-    () => ({
-      threads,
-      askerOf: (itemId: string) => speakers.get(itemId) ?? leadAgentId,
-      shown,
-      show,
-      reveal,
-      focus,
-    }),
-    [threads, speakers, leadAgentId, shown, show, reveal, focus],
   );
 }

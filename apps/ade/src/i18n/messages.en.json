@@ -675,6 +675,10 @@
     "defaultMessage": "{name} withdrew the {count, plural, one {question} other {questions}}",
     "description": "Where an agent asked questions with choices that it went on from without an answer; {name} is the agent's name."
   },
+  "conversation.afterAnswer": {
+    "defaultMessage": "{count, plural, one {# message after the answer} other {# messages after the answer}}",
+    "description": "A quiet line under an agent's answer. The agent sent this many more messages in the same turn, usually to say that a step is recorded; pressing the line opens them."
+  },
   "conversation.queued": {
     "defaultMessage": "Queued · the agent reads it at its next step",
     "description": "Under a reply sent while the agent worked: the agent reads it between steps of its running turn; it fades when the agent's next item arrives."
