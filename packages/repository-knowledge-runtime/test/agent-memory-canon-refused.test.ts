@@ -21,7 +21,10 @@ import { runGovernedCaptureCall } from "../src/instruction-capture-assessment.js
 import { readDeliverableKnowledgeRules } from "../src/knowledge-store-reads.js";
 
 // ADR-0693 "Against canon": a verdict whose hold could not be written settles nothing.
-vi.mock("../src/instruction-capture-assessment.js", () => ({ runGovernedCaptureCall: vi.fn() }));
+vi.mock("../src/instruction-capture-assessment.js", async (original) => ({
+  ...(await original<typeof import("../src/instruction-capture-assessment.js")>()),
+  runGovernedCaptureCall: vi.fn(),
+}));
 /** Which write of a check the store refuses: the one that sets a hold, or the one that ends it. */
 const refusing = vi.hoisted(() => ({ write: "hold" as "hold" | "release" }));
 vi.mock("../src/agent-memory-store.js", async (importOriginal) => {
