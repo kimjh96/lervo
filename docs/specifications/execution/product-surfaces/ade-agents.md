@@ -139,6 +139,7 @@ The agent's room block carries them under "The owner's instructions for you, in 
 | `role_not_found`            | The role is neither built in nor a repository role of the project.          |
 | `agent_name_conflict`       | Another agent of the project already has that name, compared ignoring case. |
 | `workforce_busy`            | The registry stayed locked by another writer after the core's retries.      |
+| `workforce_lock_left`       | An earlier Lervo version left the registry locked; `message` says the cure. |
 | `agent_mark_invalid`        | The image's format, signature, size, or dimensions are outside the bound.   |
 | `role_built_in`             | The role is one of Lervo's templates, which a project never changes.        |
 | `role_exists`               | Another role already has that ID.                                           |

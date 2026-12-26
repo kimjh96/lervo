@@ -304,6 +304,7 @@ export class AgentWorkforceError extends Error {
       | "workspace_invalid"
       | "workspace_transition_conflict"
       | "workforce_busy"
+      | "workforce_lock_left"
       | "workforce_state_invalid"
       | "workforce_write_failed",
     message: string,

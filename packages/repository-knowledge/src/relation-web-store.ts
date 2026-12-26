@@ -1,7 +1,11 @@
-import { constants, chmodSync, closeSync, openSync, rmSync } from "node:fs";
+import { chmodSync, rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 
-import { openSqliteDatabase, SQLITE_BUSY_TIMEOUT_MS } from "@lervo/sqlite-connection";
+import {
+  createPrivateSqliteFile,
+  openSqliteDatabase,
+  SQLITE_BUSY_TIMEOUT_MS,
+} from "@lervo/sqlite-connection";
 
 import type {
   DocumentLifecycleEntry,
@@ -35,12 +39,7 @@ function removeStore(path: string): void {
 }
 
 function openStore(path: string): DatabaseSync {
-  const descriptor = openSync(
-    path,
-    constants.O_CREAT | constants.O_RDWR | (constants.O_NOFOLLOW ?? 0),
-    0o600,
-  );
-  closeSync(descriptor);
+  createPrivateSqliteFile(path);
   chmodSync(path, 0o600);
   return openSqliteDatabase(path, { busyTimeoutMs: SQLITE_BUSY_TIMEOUT_MS });
 }

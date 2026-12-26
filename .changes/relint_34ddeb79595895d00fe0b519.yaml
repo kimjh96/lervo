@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_34ddeb79595895d00fe0b519"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Recover a workforce lock a crash left, report one that cannot be judged with its next step, and keep a file lock its holder has when the same process asks again."

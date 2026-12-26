@@ -1,5 +1,5 @@
-import { spawn } from "node:child_process";
-import { chmodSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { chmodSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
@@ -8,6 +8,8 @@ import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  acquireSqliteFileLock,
+  createPrivateSqliteFile,
   isSqliteLockContention,
   isSqliteUnusableFile,
   openSqliteDatabase,
@@ -118,5 +120,49 @@ describe("SQLite connection opening", () => {
     database.close();
     for (const busyTimeoutMs of [-1, 1.5, 60_001, Number.NaN])
       expect(() => openSqliteDatabase(path, { busyTimeoutMs })).toThrow(RangeError);
+  });
+});
+
+describe("a file lock", () => {
+  /** What another process gets when it asks for the lock now. */
+  const elsewhere = (path: string) =>
+    spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+         const database = new DatabaseSync(${JSON.stringify(path)});
+         try { database.exec("BEGIN IMMEDIATE"); console.log("taken"); }
+         catch (error) { console.log(error.errcode); }`,
+      ],
+      { encoding: "utf8" },
+    ).stdout.trim();
+
+  it("stays held for other processes after a second caller in the holder's process", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-file-lock-"));
+    roots.push(root);
+    const path = resolve(root, "state.lock");
+    const release = await acquireSqliteFileLock(path);
+    expect(elsewhere(path)).toBe("5");
+    const refused = await acquireSqliteFileLock(path, { waitMs: 0 }).catch(
+      (error: unknown) => error,
+    );
+    expect(isSqliteLockContention(refused)).toBe(true);
+    expect(elsewhere(path)).toBe("5");
+    release();
+    expect(elsewhere(path)).toBe("taken");
+  });
+
+  it("creates its file owner-only and refuses a path that is not a regular file", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-file-lock-"));
+    roots.push(root);
+    const path = resolve(root, "state.lock");
+    createPrivateSqliteFile(path);
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    symlinkSync(path, resolve(root, "link.lock"));
+    expect(() => createPrivateSqliteFile(resolve(root, "link.lock"))).toThrow("not a regular file");
+    chmodSync(path, 0o400);
+    expect(() => createPrivateSqliteFile(path)).toThrow("EACCES");
   });
 });

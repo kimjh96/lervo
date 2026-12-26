@@ -1,8 +1,11 @@
-import { constants } from "node:fs";
-import { lstat, mkdir, open } from "node:fs/promises";
+import { lstat, mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { isSqliteLockContention, openSqliteDatabase } from "@lervo/sqlite-connection";
+import {
+  createMissingSqliteFile,
+  isSqliteLockContention,
+  openSqliteDatabase,
+} from "@lervo/sqlite-connection";
 
 import { resolveProjectPaths } from "@lervo/project";
 
@@ -56,16 +59,7 @@ async function databasePath(repositoryRoot: string): Promise<string> {
   await mkdir(paths.data, { recursive: true, mode: 0o700 });
   await requireSafeDirectory(paths.data);
   const path = resolve(paths.data, DATABASE_NAME);
-  try {
-    const handle = await open(
-      path,
-      constants.O_CREAT | constants.O_EXCL | constants.O_RDWR | (constants.O_NOFOLLOW ?? 0),
-      0o600,
-    );
-    await handle.close();
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-  }
+  createMissingSqliteFile(path);
   const stat = await lstat(path);
   if (
     !stat.isFile() ||
