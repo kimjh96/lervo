@@ -10,18 +10,25 @@ const WRITING_ROOT = ".lervo/state/knowledge/writing";
 /** Far longer than any write takes, so a file still being written is never removed. */
 const LEFT_BEHIND_MS = 24 * 60 * 60 * 1000;
 
-async function ensureDirectory(root: string, relative: string): Promise<string> {
-  let directory = resolve(root);
-  for (const part of relative.split("/")) {
-    directory = resolve(directory, part);
-    await mkdir(directory, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== "EEXIST") throw error;
-    });
-    const observed = await lstat(directory);
-    if (!observed.isDirectory() || observed.isSymbolicLink())
-      throw new Error(`private_state_directory_invalid: ${relative} is not a directory of its own`);
+/** Makes each directory under the root and checks every part of their paths once. */
+async function ensureDirectories(root: string, relatives: readonly string[]): Promise<void> {
+  const checked = new Set<string>();
+  for (const relative of relatives) {
+    let directory = resolve(root);
+    for (const part of relative.split("/")) {
+      directory = resolve(directory, part);
+      if (checked.has(directory)) continue;
+      await mkdir(directory, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "EEXIST") throw error;
+      });
+      const observed = await lstat(directory);
+      if (!observed.isDirectory() || observed.isSymbolicLink())
+        throw new Error(
+          `private_state_directory_invalid: ${relative} is not a directory of its own`,
+        );
+      checked.add(directory);
+    }
   }
-  return directory;
 }
 
 /**
@@ -35,12 +42,12 @@ export async function replacePrivateFile(
   name: string,
   text: string,
 ): Promise<void> {
-  const target = resolve(await ensureDirectory(root, directory), name);
-  const temporary = resolve(await ensureDirectory(root, WRITING_ROOT), `${randomUUID()}.tmp`);
+  await ensureDirectories(root, [directory, WRITING_ROOT]);
+  const temporary = resolve(root, WRITING_ROOT, `${randomUUID()}.tmp`);
   try {
     await writeFile(temporary, text, { mode: 0o600, flag: "wx" });
     await chmod(temporary, 0o600);
-    await rename(temporary, target);
+    await rename(temporary, resolve(root, directory, name));
   } catch (error) {
     await rm(temporary, { force: true });
     throw error;

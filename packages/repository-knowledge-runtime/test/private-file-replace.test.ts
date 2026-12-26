@@ -1,4 +1,14 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -43,6 +53,17 @@ describe("replacing a private file", () => {
       replacePrivateFile(root, ".lervo/state/held", "record.json", "one"),
     ).rejects.toThrow();
     expect(await readdir(resolve(root, WRITING))).toEqual([]);
+  });
+
+  it.each([".lervo/state/held", WRITING])("follows no symbolic link at %s", async (linked) => {
+    const root = await repository();
+    const outside = await repository();
+    await mkdir(resolve(root, linked, ".."), { recursive: true });
+    await symlink(outside, resolve(root, linked));
+    await expect(
+      replacePrivateFile(root, ".lervo/state/held", "record.json", "one"),
+    ).rejects.toThrow("private_state_directory_invalid");
+    expect(await readdir(outside)).toEqual([]);
   });
 
   it("removes what a killed write left a day ago in the capture cycle's cleanup", async () => {
