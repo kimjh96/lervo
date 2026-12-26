@@ -138,7 +138,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/conversations/0388-realtime-conversation-effects-and-lifecycle.md
 # sha256:40202a543a9fd2bb1f21925d1825018583525030ddaa6fde1207b7a8b6f79ef3
 /docs/decisions/coordination/conversations/0389-single-managed-conversation-turn.md
-# sha256:590ec7e19cc20e703e91289232110b098980522b4abcf230fac1fe91bc6898bf
+# sha256:05d333596a2c229ccc4d99d2a66ef8262b20ab74ab60fec770346a08f0b7ecac
 /docs/decisions/coordination/conversations/0390-project-reviewed-agent-context-and-headless-organization-control.md
 # sha256:a7cdbea5ccd36585dde1d6b8fab7ed7a85825eb84b624420f7a4055ef1a39062
 /docs/decisions/coordination/conversations/0391-deterministic-multi-agent-turn-ownership.md
@@ -156,7 +156,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/conversations/0415-natural-deliberation-and-consistent-failure-evidence.md
 # sha256:ee31156d11db089566107965aefedac4798debea5bd19665f0a3b6a099a2d80d
 /docs/decisions/coordination/conversations/0419-preserve-human-focus-and-real-agent-authorship.md
-# sha256:da8f19cba66533745d7c8d9d234739a7124917550528c6b0d057deb16627803d
+# sha256:7902fc417031b735c70f40a4dda8298e52de436d8504049db2d6dd5c3455d387
 /docs/decisions/coordination/conversations/agent-organization/0411-governed-agent-memory-and-autonomous-participation.md
 # sha256:01eef458d0fe1372fe9fd6ebf946c6fbe5891c681157bb3b5f0335f6803142e5
 /docs/decisions/coordination/conversations/agent-organization/0412-expand-the-owner-proxy-ceo-through-installed-capabilities.md
@@ -569,7 +569,7 @@ apps/ade/src/i18n/generated/
 # sha256:1959f5187c4a5276c5129d62bc656ce98a9fe47687a7de68eed197606d205742
 # sha256:052e43545271557e62a16791199a9c576475078298328ca61311bc426842186a
 /docs/decisions/knowledge/repository/0192-repository-scoped-decision-taxonomy.md
-# sha256:8f5e0b0bf4c997e1f59c46f67d1a26204040acfdb87bb5de382d08024e6d2ed0
+# sha256:62a28e82cac82a920e111e72dfabf4a9cf3f2a3f95efaf9c2b8bb66aed758933
 /docs/decisions/knowledge/repository/0199-structured-workstream-continuation-state.md
 # sha256:73e288bc48ada7bfebd14c625b23d97ff014a4ad41ac8a5d5060451d8a3d616d
 /docs/decisions/knowledge/repository/0218-content-bound-provider-entrypoint-bootstrap.md
