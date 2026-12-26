@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { recordEffectNotice } from "@lervo/project";
+import { readSetAsidePrivateRecords } from "@lervo/repository-knowledge-runtime";
 import { describe, expect, it } from "vitest";
 
 import { formatLearnedNotice } from "../src/learned-notice-format.js";
@@ -460,5 +461,45 @@ describe("learned notice", () => {
     });
     await writeFile(join(root, ".lervo/state/learned-notice.json"), '{"schemaVersion":2}');
     expect(await readLearnedNotice(root)).toBeNull();
+  });
+
+  it.each([
+    ["size", "x".repeat(5000)],
+    ["json", '{"schemaVersion":1,'],
+    ["shape", '{"schemaVersion":2,"shownThrough":"later"}'],
+  ])("keeps a cursor that does not read by %s, and names it", async (reason, text) => {
+    const root = await mkdtemp(join(tmpdir(), "lervo-learned-cursor-"));
+    await mkdir(join(root, ".lervo/state"), { recursive: true });
+    await writeFile(join(root, ".lervo/state/learned-notice-cursor.json"), text);
+    expect(await readLearnedNoticeCursor(root)).toBeNull();
+    await writeLearnedNoticeCursor(
+      root,
+      { throughCommit: "b".repeat(40) },
+      new Date().toISOString(),
+    );
+    const records = await readSetAsidePrivateRecords(root, new Date());
+    expect(records).toEqual([
+      expect.objectContaining({ path: ".lervo/state/learned-notice-cursor.json", reason }),
+    ]);
+    expect(await readFile(join(root, records[0]!.keptAt), "utf8")).toBe(text);
+    expect(await readLearnedNoticeCursor(root)).toMatchObject({ shownThrough: "b".repeat(40) });
+  });
+
+  it("refuses a view over its reader's bound, and keeps the one before it", async () => {
+    const root = await mkdtemp(join(tmpdir(), "lervo-learned-bound-"));
+    const notice = {
+      schemaVersion: 1 as const,
+      observedAt: new Date().toISOString(),
+      throughCommit: "b".repeat(40),
+      counts: { owner_rule: 1, skill: 0, canonical: 0, freshness: 0, effect: 0, updated: 0 },
+      entries: [{ kind: "owner_rule" as const, path: "docs/r.md", title: null, links: [] }],
+    };
+    await writeLearnedNotice(root, notice);
+    const over = {
+      ...notice,
+      entries: [{ ...notice.entries[0]!, path: `docs/${"r".repeat(64 * 1024)}.md` }],
+    };
+    await expect(writeLearnedNotice(root, over)).rejects.toThrow("private_view_too_large");
+    expect(await readLearnedNotice(root)).toEqual(notice);
   });
 });

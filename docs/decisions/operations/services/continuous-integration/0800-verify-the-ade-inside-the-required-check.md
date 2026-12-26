@@ -1,6 +1,6 @@
 # ADR-0800: Verify the ADE inside the required check
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-09
 Amends: [ADR-0786](0786-verify-open-pull-requests-again-when-main-changes-what-they-touch.md), decision 1; [Code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md); [ADE convention](../../../../foundation/ade-convention.md), "Repository gates"; [ADR-0742](../../../execution/applications/0742-move-the-ade-design-system-into-design-tokens-and-ui-packages.md) (the ADE checks run in Code quality on the plan's `ade` output, not on the `paths` filter of `ade.yml`); [ADR-0760](../../../execution/applications/0760-move-the-design-system-catalog-into-its-own-package.md) (the catalog's check and accessibility pass run in Code quality, not on the `paths` filter of `ade.yml`); [ADR-0712](0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md) (`ade.yml` and its concurrency group are gone; the ADE checks run in Code quality's)
 Related: [ADR-0613](../../../execution/applications/0613-host-provider-clis-in-a-first-party-development-environment.md), [ADR-0615](../../../release/packaging/0615-version-the-ade-apart-from-the-cli.md), [ADR-0725](0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md), [ADR-0743](../../../knowledge/store/0743-give-every-owner-rule-an-enforcement-point.md), `pli_d6cd11979f4ae8f590f512f1`

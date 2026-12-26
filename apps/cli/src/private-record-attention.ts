@@ -4,7 +4,7 @@ import type { SetAsidePrivateRecord } from "@lervo/repository-knowledge-runtime"
 /** The item names this many of the newest records; `count` says how many there are. */
 const NAMED = 5;
 
-/** One item for the private knowledge records kept aside because they did not read. */
+/** One item for the private records kept aside because they did not read. */
 export function privateRecordAttentionItems(
   records: readonly SetAsidePrivateRecord[] | null | undefined,
   observedAt: Date,
@@ -26,7 +26,7 @@ export function privateRecordAttentionItems(
       requiresUserAction: false,
       blocking: false,
       instruction:
-        `${records.length === 1 ? "One private knowledge record" : `${records.length} private knowledge records`} ` +
+        `${records.length === 1 ? "One private record" : `${records.length} private records`} ` +
         `did not read and ${records.length === 1 ? "was" : "were"} kept aside, newest first: ` +
         `${named.map((record) => `${record.path} (${record.reason}) at ${record.keptAt}`).join("; ")}. ` +
         `What each told is missing until it is restored; its module started again without it. ` +

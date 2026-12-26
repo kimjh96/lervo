@@ -12,6 +12,8 @@ export interface OwnerTurnStepFailedAttentionItemV1 extends OperatingAttentionIt
   state: "observed";
   step:
     | "instruction_capture"
+    | "agent_turn_cleanup"
+    | "private_write_cleanup"
     | "apply_rules"
     | "placement_mark"
     | "rule_scope"

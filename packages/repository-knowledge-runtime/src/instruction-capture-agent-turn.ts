@@ -1,4 +1,4 @@
-import { readdir, rm, stat } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { MAXIMUM_CAPTURED_AGENT_TURN_BYTES, sha256 } from "@lervo/repository-knowledge";
@@ -9,11 +9,14 @@ import {
   readPrivate,
   writePrivate,
 } from "./instruction-capture-private-file.js";
+import { listPrivateFiles, removeExpiredPrivateFiles, UUID_PATTERN } from "./private-directory.js";
 
 const AGENT_TURN_ROOT = `${INSTRUCTION_CAPTURE_ROOT}/agent-turns`;
 const MAXIMUM_AGENT_TURN_SLOTS = 16;
 const AGENT_TURN_RETENTION_MILLISECONDS = 6 * 3_600_000;
 const SESSION_KEY = /^[a-f0-9]{24}$/u;
+/** A slot, or what a killed process of a release that wrote its slots in place left beside them. */
+const SLOT_FILE = new RegExp(`^(?:[a-f0-9]{24}\\.json|\\.capture-${UUID_PATTERN}\\.tmp)$`, "u");
 
 function sessionKey(provider: "codex" | "claude", providerSessionId: string): string {
   return sha256(`${provider}\0${providerSessionId}`).slice("sha256:".length, "sha256:".length + 24);
@@ -33,30 +36,16 @@ export async function recordPrecedingAgentTurn(input: {
 }): Promise<void> {
   const key = sessionKey(input.provider, input.providerSessionId);
   const directory = resolve(input.repositoryRoot, AGENT_TURN_ROOT);
+  const slots = await listPrivateFiles(input.repositoryRoot, AGENT_TURN_ROOT, SLOT_FILE);
   if (input.agentTurn === null || input.agentTurn.trim() === "") {
     await rm(resolve(directory, `${key}.json`), { force: true });
     return;
   }
-  let names: string[] = [];
-  try {
-    names = (await readdir(directory)).filter((name) => name !== `${key}.json`).sort();
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-  }
-  if (names.length >= MAXIMUM_AGENT_TURN_SLOTS) {
-    const aged = await Promise.all(
-      names.map(async (name) => ({
-        name,
-        modified: await stat(resolve(directory, name)).then(
-          (observed) => observed.mtimeMs,
-          () => 0,
-        ),
-      })),
-    );
-    aged.sort((left, right) => left.modified - right.modified);
-    for (const entry of aged.slice(0, names.length - MAXIMUM_AGENT_TURN_SLOTS + 1))
-      await rm(resolve(directory, entry.name), { force: true });
-  }
+  const others = slots
+    .filter(({ name }) => name !== `${key}.json`)
+    .sort((left, right) => left.modifiedAt - right.modifiedAt);
+  for (const { name } of others.slice(0, Math.max(0, others.length - MAXIMUM_AGENT_TURN_SLOTS + 1)))
+    await rm(resolve(directory, name), { force: true });
   await writePrivate(input.repositoryRoot, AGENT_TURN_ROOT, `${key}.json`, {
     schemaVersion: 1,
     text: boundedUtf8Tail(input.agentTurn, MAXIMUM_CAPTURED_AGENT_TURN_BYTES),
@@ -87,27 +76,19 @@ export async function readPrecedingAgentTurn(input: {
   return value.text;
 }
 
-/** Removes agent-turn slots older than their retention, or unreadable ones. */
+/**
+ * Removes agent-turn slots older than their retention, or with no time in them. One that fails
+ * does not keep the others; the error after them counts each.
+ */
 export async function pruneExpiredAgentTurns(repositoryRoot: string, now: Date): Promise<void> {
-  const slots = resolve(repositoryRoot, AGENT_TURN_ROOT);
   const recordedAtOf = async (name: string): Promise<number> => {
-    // A slot still being written, or left so by a stopped process, has another name and only a time.
-    if (!name.endsWith(".json"))
-      return stat(resolve(slots, name)).then(
-        ({ mtimeMs }) => mtimeMs,
-        () => NaN,
-      );
     const value = (await readPrivate(repositoryRoot, AGENT_TURN_ROOT, name)) as {
       recordedAt?: unknown;
     } | null;
     return typeof value?.recordedAt === "string" ? Date.parse(value.recordedAt) : NaN;
   };
-  try {
-    for (const name of await readdir(slots)) {
-      if (!(now.getTime() - (await recordedAtOf(name)) < AGENT_TURN_RETENTION_MILLISECONDS))
-        await rm(resolve(slots, name), { force: true });
-    }
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-  }
+  await removeExpiredPrivateFiles(repositoryRoot, AGENT_TURN_ROOT, SLOT_FILE, async (slot) => {
+    const at = slot.name.endsWith(".json") ? await recordedAtOf(slot.name) : slot.modifiedAt;
+    return !(now.getTime() - at < AGENT_TURN_RETENTION_MILLISECONDS);
+  });
 }
