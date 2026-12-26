@@ -1,3 +1,4 @@
+import { writerEventSchemaVersion } from "@lervo/event-contract";
 import { parseInstructionCaptureAssessment, stableId } from "@lervo/repository-knowledge";
 import { holdSettledRule, pruneHeldOwnerRules } from "./instruction-capture-held-rule.js";
 import { settleInstructionCapture } from "./instruction-capture-settlement.js";
@@ -218,7 +219,10 @@ async function writeSettledPlanItems(
  */
 async function renewQueueIfStoreOutdated(context: InstructionCaptureContext): Promise<boolean> {
   const storage = context.storage;
-  if ((storage.writableEventSchemaVersion ?? 1) >= INSTRUCTION_CAPTURE_EVENT_SCHEMA_VERSION)
+  if (
+    writerEventSchemaVersion(storage.writableEventSchemaVersion) >=
+    INSTRUCTION_CAPTURE_EVENT_SCHEMA_VERSION
+  )
     return false;
   const now = context.now();
   for (const capture of await listQueuedInstructionCaptures(storage.paths.repositoryRoot))

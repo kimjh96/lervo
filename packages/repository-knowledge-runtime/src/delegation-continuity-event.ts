@@ -1,3 +1,4 @@
+import { writerEventSchemaVersion } from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import { canonicalJson, sha256 } from "@lervo/repository-knowledge";
 
@@ -32,7 +33,8 @@ export function recordDelegationContinuation(
   storage: Pick<ProjectStorage, "events" | "manifest" | "writableEventSchemaVersion">,
   continuation: DelegationContinuation,
 ): boolean {
-  if ((storage.writableEventSchemaVersion ?? 1) < EVENT_SCHEMA_VERSION) return false;
+  if (writerEventSchemaVersion(storage.writableEventSchemaVersion) < EVENT_SCHEMA_VERSION)
+    return false;
   const scope = hex(`lervo.convergence-continuity\0${continuation.repositoryIdentityHash}`, 24);
   const eventId = `evt_${hex(
     `knowledge.convergence.delegation.continued\0${canonicalJson({ planHash: continuation.planHash })}`,

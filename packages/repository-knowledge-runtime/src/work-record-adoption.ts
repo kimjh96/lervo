@@ -2,7 +2,11 @@
 // other stores, so one transaction cannot cover them: everything new is written in one transaction
 // of the event store, and the sources are then read again until what was moved is what is there. A
 // stop at any point is continued by running it again. Nothing old is changed or deleted.
-import { workRecordEventSchemaVersion, type EventDraftV22 } from "@lervo/event-contract";
+import {
+  type EventDraftV22,
+  workRecordEventSchemaVersion,
+  writerEventSchemaVersion,
+} from "@lervo/event-contract";
 import type { KnowledgeStoreStorage, ProjectStorage } from "@lervo/project-storage";
 import {
   adoptionCounts,
@@ -217,7 +221,7 @@ export async function moveOldRecords(
     readonly now: string;
   },
 ): Promise<AdoptedRecords> {
-  if ((storage.writableEventSchemaVersion ?? 1) < workRecordEventSchemaVersion)
+  if (writerEventSchemaVersion(storage.writableEventSchemaVersion) < workRecordEventSchemaVersion)
     throw new WorkRecordsInactiveError();
   const total: AdoptionCounts = { commitments: 0, guesses: 0, owedAnswers: 0, unreadable: 0 };
   let sources = await input.read();

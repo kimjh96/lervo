@@ -1,3 +1,4 @@
+import { writerEventSchemaVersion, agentActivityEventSchemaVersion } from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import { roleProfileHash, type ResolvedRoleContract } from "@lervo/roles";
 import { stableId } from "@lervo/repository-knowledge";
@@ -12,7 +13,11 @@ export function recordManagedRoleProfileActivation(input: {
   activatedAt: string;
   createEventId: () => string;
 }): boolean {
-  if ((input.storage.writableEventSchemaVersion ?? 1) < 2) return false;
+  if (
+    writerEventSchemaVersion(input.storage.writableEventSchemaVersion) <
+    agentActivityEventSchemaVersion
+  )
+    return false;
 
   const roleProfileContentHash = roleProfileHash(input.roleContract.definition.profile);
   input.storage.events.append({

@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 import type { EventDraftV9 } from "@lervo/event-contract";
+import { writerEventSchemaVersion } from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
   MAXIMUM_PLAN_TITLE_LENGTH,
@@ -50,7 +51,9 @@ function append(
   type: Extract<EventDraftV9["type"], `plan.${string}`>,
   payload: Record<string, unknown>,
 ): string {
-  if ((storage.writableEventSchemaVersion ?? 1) < PLAN_LEDGER_EVENT_SCHEMA_VERSION)
+  if (
+    writerEventSchemaVersion(storage.writableEventSchemaVersion) < PLAN_LEDGER_EVENT_SCHEMA_VERSION
+  )
     throw new PlanLedgerError(
       "plan_ledger_inactive",
       "The plan ledger writes schema 9 events, which this repository activates once every reader supports them (`lervo upgrade`).",

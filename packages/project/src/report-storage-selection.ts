@@ -1,4 +1,4 @@
-import { canonicalJson } from "@lervo/event-contract";
+import { canonicalJson, reportStorageEventSchemaVersion } from "@lervo/event-contract";
 import { loadProjectManifest } from "./config.js";
 import { inspectEventWriterCoordinate } from "./event-writer-coordinate-store.js";
 import { ensureEventWriterDataDirectory } from "./event-writer-activation-transaction-io.js";
@@ -18,6 +18,8 @@ import {
   readReportStorageFile,
   reportStoragePaths,
 } from "./report-storage-files.js";
+
+const reportActivationWriterTooOldMessage = `Report activation requires the current writer coordinate at version ${reportStorageEventSchemaVersion} or later.`;
 
 export { ReportStorageError } from "./report-storage-contract.js";
 export type {
@@ -68,13 +70,10 @@ export async function planReportStorageActivation(input: {
   if (
     writer.projectId !== evidence.projectId ||
     writer.contentHash !== evidence.writerCoordinateHash ||
-    writer.coordinate.selectedEventSchemaVersion < 6 ||
+    writer.coordinate.selectedEventSchemaVersion < reportStorageEventSchemaVersion ||
     writer.coordinate.activationEvidence === null
   )
-    throw new ReportStorageError(
-      "report_storage_stale",
-      "Report activation requires the current writer coordinate at version 6 or later.",
-    );
+    throw new ReportStorageError("report_storage_stale", reportActivationWriterTooOldMessage);
   const expected = writer.coordinate.activationEvidence.readers.map(
     ({ readerId, peerIdentityHash }) => ({ readerId, peerIdentityHash }),
   );

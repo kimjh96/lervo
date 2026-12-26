@@ -6,7 +6,30 @@ export const readableEventSchemaVersions = [
 export type EventSchemaVersion = (typeof readableEventSchemaVersions)[number];
 /** A version a repository can activate as its writer; version 1 needs no activation. */
 export type ActivatableEventSchemaVersion = Exclude<EventSchemaVersion, 1>;
+/** The version a writer uses until its repository activates a later one. */
 export const writableEventSchemaVersion = 1 as const;
+/** The version a writer uses: the one its repository selected, or the default where none is named. */
+export function writerEventSchemaVersion<Version extends number>(
+  selected: Version | undefined,
+): Version | typeof writableEventSchemaVersion {
+  return selected ?? writableEventSchemaVersion;
+}
+/** The writer version that records an agent's liveness, role profile, and organization changes. */
+export const agentActivityEventSchemaVersion = 2 as const;
+/** The writer version that records how long each stage of a turn took (`execution.stages.observed`). */
+export const stageObservationEventSchemaVersion = 2 as const;
+/** The writer version that records supervision mandates and a reserved managed execution. */
+export const supervisionEventSchemaVersion = 3 as const;
+/** The writer version that records what a turn or a managed run changed in the repository. */
+export const repositoryChangeEventSchemaVersion = 3 as const;
+/** The writer version that records knowledge convergence, which does not run below it. */
+export const knowledgeConvergenceEventSchemaVersion = 4 as const;
+/** The writer version that records a repository replica that diverged or was reconciled. */
+export const repositoryReplicaEventSchemaVersion = 4 as const;
+/** The writer version that records knowledge maintenance, such as a freshness assessment. */
+export const knowledgeMaintenanceEventSchemaVersion = 5 as const;
+/** The writer version that report storage, and the context quality reports in it, need. */
+export const reportStorageEventSchemaVersion = 6 as const;
 /** The writer version that carries the ADE's hosted session events (ADR-0613). */
 export const hostedSessionEventSchemaVersion = 10 as const;
 /** The writer version whose `resource.usage.recorded` may carry a hosted session (ADR-0632). */
