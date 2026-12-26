@@ -30,6 +30,9 @@ const ADE_RELEASE_INPUT =
   /^(?:\.changes\/ade\/|apps\/ade\/(?:.*\/)?(?:package\.json|Cargo\.toml|Cargo\.lock|tauri\.conf\.json)$)/u;
 const isAdeReleaseInput = (path) => ADE_RELEASE_INPUT.test(path) || ADE_RELEASE_CHECKER.test(path);
 
+/** The decision records; a changed one that is still there may be new and need its number checked. */
+const DECISION_RECORD = /^docs\/decisions\/.*\.md$/u;
+
 const LINTED = /\.(?:[cm]?js|[cm]?ts|jsx|tsx)$/u;
 // No ESLint cache: it reuses a file's result while that file and the config are unchanged, but the
 // typed ADR-0608 rule reads the types of every file it imports, so a cached verdict can outlive
@@ -59,9 +62,10 @@ export function isBranchPush(ref) {
 
 /**
  * The checks for one pushed branch whose change since `base` is `changedPaths`, each a command
- * with an id. `existing` says whether a changed path is still a file in the worktree.
+ * with an id. `existing` says whether a changed path is still a file in the worktree, and
+ * `defaultBranch` names the remote and its default branch as a remote-tracking ref.
  */
-export function planPrePushChecks({ base, head, changedPaths, existing }) {
+export function planPrePushChecks({ base, head, changedPaths, existing, defaultBranch }) {
   const whole = changedPaths.some(isLintInput);
   const linted = changedPaths.filter((path) => LINTED.test(path) && existing(path));
   const onlyMarkdown =
@@ -97,6 +101,16 @@ export function planPrePushChecks({ base, head, changedPaths, existing }) {
     checks.push({
       id: "ade-release",
       command: ["node", "scripts/release/commands/check-ade-release.mjs"],
+    });
+  if (changedPaths.some((path) => DECISION_RECORD.test(path) && existing(path)))
+    checks.push({
+      id: "decision-number",
+      command: [
+        "node",
+        "scripts/quality/check-decision-numbers.mjs",
+        ...["--base", base, "--head", head],
+        ...["--remote", defaultBranch.remote, "--default-branch", defaultBranch.tracking],
+      ],
     });
   checks.push(
     { id: "docs", command: ["pnpm", "run", "--silent", "docs:check"] },
