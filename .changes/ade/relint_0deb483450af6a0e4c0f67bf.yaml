@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_0deb483450af6a0e4c0f67bf"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Reading up fast through a long conversation keeps its pace and its place where an earlier page loads."

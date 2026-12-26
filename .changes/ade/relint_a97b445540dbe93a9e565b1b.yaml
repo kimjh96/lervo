@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a97b445540dbe93a9e565b1b"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Reading up after the window changed its width no longer moves the rows back: each row is measured again at the new width."

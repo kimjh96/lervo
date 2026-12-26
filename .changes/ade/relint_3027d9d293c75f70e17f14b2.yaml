@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_3027d9d293c75f70e17f14b2"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Reading up to the top of a long conversation no longer draws a long frame as earlier messages arrive, and the rows no longer move up there."
