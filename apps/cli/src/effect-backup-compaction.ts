@@ -1,4 +1,4 @@
-import { readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { CommandFailure, errorCode } from "./command-error-output.js";
@@ -133,6 +133,16 @@ async function compactBackup(
   return true;
 }
 
+/** Whether a backup's folder is no longer there; any other answer counts as still in place. */
+async function isGone(directory: string): Promise<boolean> {
+  try {
+    await lstat(directory);
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT";
+  }
+}
+
 /** One pass over the sealed backups, which reads each manifest while it holds the lock. */
 async function compactSealedBackups(repositoryRoot: string): Promise<UncompactedBackup[]> {
   const root = backupsRoot(repositoryRoot);
@@ -141,11 +151,15 @@ async function compactSealedBackups(repositoryRoot: string): Promise<Uncompacted
   const findWritten = writtenContent(root, sealed);
   let compacted = 0;
   for (const manifest of sealed) {
+    const directory = resolve(root, manifest.backupId);
     try {
-      await removeUnnamedCopies(resolve(root, manifest.backupId), manifest.entries);
+      await removeUnnamedCopies(directory, manifest.entries);
       if (compacted === MAXIMUM_COMPACTED_BACKUPS) continue;
       if (await compactBackup(repositoryRoot, manifest, findWritten)) compacted += 1;
     } catch (error) {
+      // Another command may release a backup after this pass listed it. A release moves the whole
+      // folder at once, so nothing is left to shrink or to report.
+      if (await isGone(directory)) continue;
       failures.push({ backupId: manifest.backupId, code: errorCode(error) });
     }
   }

@@ -379,7 +379,12 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
           sources: ["1", "2"].map((digit) => `memory_${digit.repeat(24)}`),
         },
       });
-      const read = async (path: string, delivered: Record<string, string> = {}) => {
+      await record({
+        agentId: other,
+        subject: "infra/deploy",
+        scope: { paths: ["infra/"], actions: [] },
+      });
+      const read = async (paths: string | string[], delivered: Record<string, string> = {}) => {
         vi.mocked(openProjectStorage).mockClear();
         vi.mocked(readAgentRoleId).mockClear();
         vi.mocked(readKnowledgeRuleSetDigest).mockClear();
@@ -389,7 +394,7 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
           executionRoot: root,
           agentId,
           delivered,
-          triggers: [{ kind: "read", paths: [path] }],
+          triggers: [paths].flat().map((path) => ({ kind: "read", paths: [path] })),
           deadlineMs: performance.now() + 10_000,
           now: new Date(),
         });
@@ -421,6 +426,17 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
       expect(await read("tools/a.ts")).toMatchObject({
         subjects: ["tools/role"],
         opened: [0, 1, 1],
+      });
+      // A later step of the same command selects too, not the first alone (pli_1035c1a5).
+      expect(await read(["src/a.ts", "apps/a.ts"])).toMatchObject({ subjects: ["apps/layout"] });
+      // Another agent's own entry reaches this one only once a handoff gave it to the session.
+      expect(await read("infra/a.ts")).toMatchObject({ subjects: null });
+      const theirs = (await readAgentMemory(storage, other)).entries.find(
+        (stored) => stored.entry.subject === "infra/deploy",
+      )!;
+      const handoff = { [theirs.itemId]: `subject:${theirs.contentHash}` };
+      expect(await read("infra/a.ts", handoff)).toMatchObject({
+        subjects: ["infra/deploy"],
       });
     } finally {
       await storage.close();

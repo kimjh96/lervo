@@ -32,15 +32,15 @@ export function Colors() {
   );
 }
 
-/** A fill that takes a step of the primary text color by `opacity.tint.<tint>`, as controls do. */
-const step = (tint: "hover" | "pressed", fill: string) =>
-  `color-mix(in srgb, var(--color-text-primary) calc(var(--opacity-tint-${tint}) * 100%), ${fill})`;
+/** A fill that takes a step of the primary text color by `opacity.tint.hover`, as controls do. */
+const step = (fill: string) =>
+  `color-mix(in srgb, var(--color-text-primary) calc(var(--opacity-tint-hover) * 100%), ${fill})`;
 
 /**
- * Each kind of control fill at rest, under the pointer, and held down, by the rule the components
- * follow (ADE design system, "States"): a quiet control takes the hover surface of what it sits
- * on, a control with its own fill takes `opacity.tint.hover`, and pressing any of them takes
- * `opacity.tint.pressed` over its fill under the pointer.
+ * Each kind of control fill at rest and under the pointer, by the rule the components follow (ADE
+ * design system, "States"): a quiet control takes the hover surface of what it sits on, and a
+ * control with its own fill takes `opacity.tint.hover`. Held down, any of them keeps its hover
+ * fill, so a press never changes a color.
  */
 const STATES = [
   {
@@ -61,12 +61,12 @@ const STATES = [
   {
     name: "Accent",
     rest: "var(--color-accent)",
-    hover: step("hover", "var(--color-accent)"),
+    hover: step("var(--color-accent)"),
   },
   {
     name: "Floating glass",
     rest: "var(--color-surface-floating)",
-    hover: step("hover", "var(--color-surface-floating)"),
+    hover: step("var(--color-surface-floating)"),
   },
 ] as const;
 
@@ -80,8 +80,7 @@ export function States() {
             {(
               [
                 ["rest", row.rest],
-                ["hover", row.hover],
-                ["pressed", step("pressed", row.hover)],
+                ["hover and held", row.hover],
               ] as const
             ).map(([state, fill]) => (
               <figure key={state} className={styles.swatch}>

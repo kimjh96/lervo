@@ -2,9 +2,10 @@
 #![allow(clippy::unwrap_used)]
 
 use std::process::Command;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-use super::{MEASURE_DEADLINE, parse_footprint, parse_share, told_within};
+use super::super::super::told::told_until;
+use super::{MEASURE_DEADLINE, parse_footprint, parse_share};
 
 #[test]
 fn reads_the_summary_of_several_processes_and_the_line_of_one() {
@@ -26,16 +27,8 @@ fn shell(script: &str) -> Command {
 #[test]
 fn waits_for_a_measure_as_slow_as_the_slowest_seen_on_a_busy_mac() {
     let mut measure = shell("sleep 5.04; echo 'Summary Footprint: 300 B'");
-    let told = told_within(&mut measure, MEASURE_DEADLINE).unwrap();
+    let told = told_until(&mut measure, Instant::now() + MEASURE_DEADLINE).unwrap();
     assert_eq!(parse_footprint(&told), Some(300));
-}
-
-#[test]
-fn stops_waiting_for_a_measure_that_does_not_end() {
-    let started = Instant::now();
-    let mut measure = shell("exec sleep 60");
-    assert_eq!(told_within(&mut measure, Duration::from_millis(100)), None);
-    assert!(started.elapsed() < Duration::from_secs(30));
 }
 
 #[test]

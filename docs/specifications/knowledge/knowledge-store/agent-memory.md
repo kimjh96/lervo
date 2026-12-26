@@ -1,7 +1,7 @@
 # Agent memory
 
 Status: `proposed`
-As of: 2026-12-24
+As of: 2026-12-26
 
 This page records where agent memory and learning stood in late 2026 and what Lervo sets out to do better. [ADR-0693](../../../decisions/knowledge/store/0693-keep-agent-memory-as-merged-entries-in-the-knowledge-store.md) is the decision that follows from it. The owner asked on 2026-12-01 for a step beyond Hermes, not a copy of it. Hermes is one reference point among several.
 
@@ -52,7 +52,7 @@ Two further choices follow from Lervo's invariants rather than from the referenc
 [ADR-0928](../../../decisions/knowledge/store/agent-memory/0928-try-holding-a-step-once-to-read-it-against-the-agents-lessons.md) tries one step more than delivery: a covered call is refused once, so the agent reads it against its lessons before it runs. It is off unless a trial runs.
 
 - **Policy:** `packages/repository-knowledge-runtime/src/lesson-comparison.ts` decides the arm of a turn and whether a call is held. `apps/cli/src/lesson-comparison-delivery.ts` asks it from the pre-tool hook. `apps/cli/src/lesson-comparison-drafts.ts` reads from the transcript whether two calls were drafted in one message.
-- **State:** `packages/repository-knowledge-runtime/src/lesson-comparison-store.ts` keeps it in `.lervo/state/knowledge/lesson-comparison/`. `trial.json` holds `id`, `startedAt`, and `endsAt`. Each trial has a directory with one file for each turn, and `outside.json`, which counts the calls in no arm: `unnamedTurn` and `trialFull`.
+- **State:** `packages/repository-knowledge-runtime/src/lesson-comparison-store.ts`, through the `turn-trial-store.ts` it shares with the trial below, keeps it in `.lervo/state/knowledge/lesson-comparison/`. `trial.json` holds `id`, `startedAt`, and `endsAt`. Each trial has a directory with one file for each turn, and `outside.json`, which counts the calls in no arm: `unnamedTurn` and `trialFull`.
 - **A turn** keeps its context event as `key`, `trialId`, `arm`, `openedAt`, `provider`, the digest of its `session`, `agentId`, `transcriptPath`, `lessons` (how many it held in full), `firstCall`, the count of its `calls`, its `holds`, and `pastLimit`.
 - **A hold** keeps the refused `draft` (`toolUseId`, `at`, `digest`), its `kinds`, the `answer` that ran in its place, the digests of answers another check `refused`, and one `state`:
   - `waiting`: no call has answered it.
@@ -62,6 +62,17 @@ Two further choices follow from Lervo's invariants rather than from the referenc
 - **Privacy:** the state is private to the host. It holds the digest of a call, never its text or a lesson's text.
 - **Bounds:** 12 holds for each turn and 16,384 turns for each trial. No turn is dropped. Starting a trial removes the turns of earlier trials that have not changed for 90 days.
 - **Failure:** a file that does not read holds no call and is not written over. `lervo knowledge lesson-comparison report` counts it as unreadable. The report never says whether a turn broke a lesson.
+
+## Recording a text's duties before the next step (trial)
+
+[ADR-0974](../../../decisions/knowledge/store/agent-memory/0974-try-having-an-agent-record-a-texts-duties-before-its-next-step.md) tries another step. When a tool call's answer gives an agent a rule or a lesson in full, the answer also asks it to record each duty of that text, with its evidence, before its next step. It refuses no call. It is off unless a trial runs, and it can run beside the trial above.
+
+- **Policy:** `packages/repository-knowledge-runtime/src/duty-check.ts` decides the arm of a turn and which answers are places. `apps/cli/src/terminal-given-entry.ts` names the text an answer gave, and `apps/cli/src/duty-check-delivery.ts` adds the request to it.
+- **State:** `packages/repository-knowledge-runtime/src/duty-check-store.ts` keeps it in `.lervo/state/knowledge/duty-check/`, laid out like the lesson trial's, with a lock of its own.
+- **A turn** keeps its context event as `key`, `trialId`, `arm` (`ask` or `control`), `openedAt`, `provider`, the digest of its `session`, `agentId`, `transcriptPath`, its `places`, and two counts of answers it did not name: `pastLimit`, past its 4 places, and `noRoom`, when the provider's limit left the request no room.
+- **A place** keeps the `entry` (`kind`, `id`, `title`, and `contentHash`), the `toolUseId` of the call it answered, `at`, the `decision` (`context` or `deny`), and the `duties` the agent wrote with their time, or null.
+- **Privacy:** the state is private to the host. It holds the agent's own words about the duties, at most 16 KiB for each place, and never the text of the rule or lesson.
+- **Failure:** the answer goes out without the request when the state does not read or 300 ms have passed. `lervo knowledge duties report` counts files that do not read. It never says whether a turn broke a text.
 
 ## Hosts
 
