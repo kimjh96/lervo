@@ -1,6 +1,6 @@
 // A full window of the main area harness that keeps taking items: it stays at its live end
-// with nobody scrolling, and a reader who wheels up slowly leaves it. A reader whose wheel
-// goes back down before any scroll showed it is still followed.
+// with nobody scrolling, and a reader who wheels up slowly or presses Page Up leaves it. A
+// reader whose wheel goes back down before any scroll showed it is still followed.
 /* global document, requestAnimationFrame, WheelEvent -- handed to the page */
 import assert from "node:assert/strict";
 
@@ -14,6 +14,10 @@ const KINDS = ["tool", "reply", "tool", "message"];
 const HELD_MS = 25;
 /** Less than a held frame, so some frames bring one item and some two. */
 const ARRIVES_MS = 20;
+/** A seed no other item takes. */
+const LINE_SEED = 69_000;
+/** Enough that the list is following them, and few enough that the line before them still shows. */
+const ARRIVED_BEFORE = 5;
 /** What arrives with nobody scrolling: enough to fill the window and drop as many rows again. */
 const QUIET_ARRIVALS = 160;
 /** One pixel each, as slow as a wheel turns. */
@@ -98,7 +102,7 @@ const arriveTogether = (page, { kinds, times, heldMs }) =>
   );
 
 /** Whether the view still follows its live end, and how far above that end it stands. */
-const endOf = (page) =>
+export const endOf = (page) =>
   page.locator('[role="log"]').evaluate((log) => ({
     follows: log.dataset.live !== undefined,
     above: log.scrollHeight - log.clientHeight - log.scrollTop,
@@ -126,6 +130,37 @@ const wheelAsRowOpens = (page, kind, seed, wheels) =>
 const openWith = async (page, items, theme) => {
   await page.evaluate(([count, shown]) => globalThis.__mainArea.show(count, shown), [items, theme]);
   await page.waitForTimeout(FOLLOWED_MS);
+};
+
+/**
+ * Opens a tool line at the live end by Shift and Space, once items arrive after it and while it
+ * still shows, and tells whether it opened. The line takes the key, so the browser would scroll
+ * nothing by a real one either.
+ */
+const openLineAsItemsArrive = async (page) => {
+  await page.evaluate((at) => globalThis.__mainArea.arrive("command", at), LINE_SEED);
+  await page.waitForTimeout(FOLLOWED_MS);
+  await startArrivals(page, Infinity);
+  return page.evaluate(
+    (arrivedBefore) =>
+      new Promise((resolve) => {
+        const line = [...document.querySelectorAll('[role="log"] [role="button"]')].at(-1);
+        const press = () => {
+          if (globalThis.__arrivals.count < arrivedBefore) return requestAnimationFrame(press);
+          line.dispatchEvent(
+            new globalThis.KeyboardEvent("keydown", {
+              key: " ",
+              shiftKey: true,
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+          requestAnimationFrame(() => resolve(line.getAttribute("aria-expanded")));
+        };
+        press();
+      }),
+    ARRIVED_BEFORE,
+  );
 };
 
 /** Each check by its name. */
@@ -173,6 +208,38 @@ export const fullWindowChecks = (theme) => [
       const { above } = await endOf(page);
       assert.ok(!follows, `${theme}: the view still followed after ${SLOW_WHEELS} wheels up`);
       assert.ok(above >= 1, `${theme}: the view was taken back to the end`);
+    },
+  ],
+  [
+    `a reader who presses Page Up leaves a full window that keeps taking items, in ${theme}`,
+    async (page) => {
+      await openWith(page, NEARLY_FULL, theme);
+      await page.locator('[role="log"]').evaluate((log) => log.focus({ preventScroll: true }));
+      await startArrivals(page, Infinity);
+      await page.waitForTimeout(FOLLOWED_MS);
+      await page.keyboard.press("PageUp");
+      await page.waitForTimeout(FOLLOWED_MS);
+      // Read while items still arrive, as each of them writes the scroll.
+      const { follows, above } = await endOf(page);
+      await page.evaluate(() => {
+        globalThis.__arrivals.going = false;
+      });
+      assert.ok(!follows, `${theme}: the view still followed after Page Up`);
+      assert.ok(above >= 1, `${theme}: the view was held at the end`);
+    },
+  ],
+  [
+    `a reader who opens a tool line with Shift and Space is still followed as items keep arriving, in ${theme}`,
+    async (page) => {
+      await openWith(page, NEARLY_FULL, theme);
+      const opened = await openLineAsItemsArrive(page);
+      await page.waitForTimeout(FOLLOWED_MS);
+      const { follows } = await endOf(page);
+      await page.evaluate(() => {
+        globalThis.__arrivals.going = false;
+      });
+      assert.equal(opened, "true", `${theme}: Shift and Space opened no tool line`);
+      assert.ok(follows, `${theme}: the view stopped following as the line opened`);
     },
   ],
   [
