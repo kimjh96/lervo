@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f6c3bc9ab211b34de02a1014"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "In a shallow clone, the request to review what landed says Git gave no answer instead of saying the approved commit is not in its history"

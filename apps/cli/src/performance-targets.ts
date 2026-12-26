@@ -4,3 +4,5 @@
 
 /** The time a Lervo hook adds to one agent tool call, from the hook's start to its answer. */
 export const TOOL_HOOK_P95_TARGET_MS = 200;
+/** The one hook kind that target judges. */
+export const TOOL_HOOK_KIND = "tool";

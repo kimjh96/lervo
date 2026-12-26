@@ -19,21 +19,34 @@ export async function within(root: string, older: string, newer: string): Promis
 
 /**
  * Whether each landed head has the commit its reviewer approved in its history (pli_c1c632c0), for
- * the review of what landed to name. A pair Git gave no answer for is left out, never guessed.
+ * the review of what landed to name. A pair Git gave no answer for is left out, never guessed. So
+ * is a "no" in a shallow clone: Git walks only up to the boundary there, and the approved commit may
+ * lie past it (pli_9cb455fb). A "yes" stands in any clone.
  */
 export async function landedFollows(
   root: string,
   ranges: readonly LandedRange[],
 ): Promise<LandedFollows> {
   const follows = new Map<string, boolean>();
+  const without: LandedRange[] = [];
   for (const range of ranges) {
     const { approved, head } = range;
     const answer =
       COMMIT_ID.test(approved) && COMMIT_ID.test(head) ? await within(root, approved, head) : null;
-    if (answer !== null) follows.set(landedRangeKey(range), answer);
+    if (answer === true) follows.set(landedRangeKey(range), true);
+    else if (answer === false) without.push(range);
   }
+  if (without.length > 0 && (await wholeHistory(root)))
+    for (const range of without) follows.set(landedRangeKey(range), false);
   return follows;
 }
+
+/** Whether Git says the repository holds its whole history; no answer counts as not whole. */
+const wholeHistory = (root: string): Promise<boolean> =>
+  runGit(root, ["rev-parse", "--is-shallow-repository"]).then(
+    (answer) => answer === "false",
+    () => false,
+  );
 
 /** The remote's copy of the default branch as last fetched; nothing here fetches it. */
 export const DEFAULT_TRACKING_REF = "refs/remotes/origin/main";

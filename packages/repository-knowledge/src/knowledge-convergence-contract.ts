@@ -89,7 +89,13 @@ export interface KnowledgeConvergenceHost {
   ): Promise<KnowledgeConvergenceStageResult>;
   /** Checks the exact private input after asynchronous work and immediately before settlement. */
   assertCurrent(input: KnowledgeConvergenceInput): Promise<void>;
+  /**
+   * Compares the repository's exact bytes with this input. It can take as long as reading the whole
+   * repository, so the owner calls it right before a write transaction and never inside one.
+   */
   assertSettlement(input: KnowledgeConvergenceInput): void;
+  /** Checks that the input's authority still stands. It runs inside the write transaction. */
+  assertSettlementAuthority(input: KnowledgeConvergenceInput): void;
   /** A stopped dependency resumes only after its coordinate changes. */
   dependencyCurrent(hash: string): Promise<boolean>;
   /**

@@ -12,13 +12,21 @@ All three are complete captures today. Evidence and current captures await their
 
 ## Why an exact fence blocks
 
-An exact fence stops the resident's event loop until Git and the file reads finish. Every exact site in the table below belongs to one of three groups.
+An exact fence stops the resident's event loop until Git and the file reads finish. Every exact site in the table below belongs to one of two groups.
 
-- **Settlement cannot await.** The host's `assertSettlement` runs inside the synchronous SQLite transaction that appends the settlement, for discovery and for every stage. The transaction must end in the same call.
-- **The next step writes, or starts the effect that writes.** This is every site outside the other two groups: a private workspace, a ref, an artifact, an event or a candidate. An awaited capture would let other work of this process run between its first file read and that step, so the time in which an edit goes unseen would grow with the work of every other repository. Some of these effects read or prepare before their first write. Seal start is followed by a fence before each private write, a synchronization, absorption or restoring ref write by its own fence and a compare-and-swap, and the boundary fence of the settled-output commit by the staging fence. Integration completion has no fence next to its ref write: it reads the plan, the attempt and the candidate after its fence, and only the compare-and-swap follows (see the known races below).
+- **The next step writes, or starts the effect that writes.** This is every site outside the other group: a private workspace, a ref, an artifact, an event or a candidate. Settlement is one of them: its transaction opens right after the capture, as the next section describes. An awaited capture would let other work of this process run between its first file read and that step, so the time in which an edit goes unseen would grow with the work of every other repository. Some of these effects read or prepare before their first write. Seal start is followed by a fence before each private write, a synchronization, absorption or restoring ref write by its own fence and a compare-and-swap, and the boundary fence of the settled-output commit by the staging fence. Integration completion has no fence next to its ref write: it reads the plan, the attempt and the candidate after its fence, and only the compare-and-swap follows (see the known races below).
 - **The apply plans before it writes.** Six sites change the working tree through a durable apply: normalization apply, the lifecycle prefix and ordered lifecycle applies, the canonical root apply, and the root applies of practice materialization and retirement. The apply reads files and plans after the fence, so the event loop turns and other work runs before the first write. The fence does not guard that interval. The apply compares each target's hash with the planned one before it stages and again before it publishes, and refuses when an edit changed it. An edit to another source, or a moved HEAD, in that interval is found only after the write, by the stage receipt and settlement. Blocking saves only the capture's own share of the interval here; ADR-0976 says why these sites are unchanged.
 
 A blocking capture does not stop writers in other processes at any site.
+
+## No capture under the event store's write lock
+
+A capture takes as long as reading the repository, 44.6 seconds once on a loaded host. The event store has one writer at a time, and a waiting writer blocks its process for up to 5 seconds a try. So no capture runs inside a write transaction. The settlement and the opening of an obligation split their checks, two ports of the host contract in `packages/repository-knowledge/src/knowledge-convergence-contract.ts`:
+
+- `assertSettlement`, the exact fence, runs before the transaction, with no await in between. No work of the same process falls between the two. The store's lock never stopped another process from editing a source, so taking the fence under it proved nothing more. An edit made after the capture is not in the claim, which names the snapshot it compared, and the next discovery observes it.
+- The job lease and `assertSettlementAuthority` run inside the transaction. The lease is read there with the time at that moment, because a long capture can outlive it. The authority check reads the delegation, its asset manifest, the agent registry and at most one assignment, never the repository's sources.
+
+`packages/repository-knowledge/test/knowledge-convergence-owner.test.ts` holds the order, a lease that ends during the capture, and an authority that no longer stands. `packages/repository-knowledge-runtime/test/host-source-fence.test.ts` holds that the runtime host answers the two apart and that the authority takes no capture. `packages/repository-knowledge-runtime/test/source-capture-write-lock.test.ts` asks at every capture of a full convergence whether another connection can write.
 
 ## What an exact fence proves
 
@@ -44,7 +52,7 @@ These windows predate the exact and current split and stay out of its scope. [AD
 
 | Site                                                                                     | Kind     | Guards                                                                              |
 | ---------------------------------------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------- |
-| Host settlement (`assertSettlement`)                                                     | Exact    | The durable claim, inside the event lock                                            |
+| Host settlement (`assertSettlement`)                                                     | Exact    | The durable claim, right before its write transaction                               |
 | Settled output commit (`settled-output-boundary.ts`), at the boundary and before staging | Exact    | The knowledge commit                                                                |
 | Seal start, each private deletion, link and draft, the seal plan                         | Exact    | Private workspace writes, its commit and the seal plan                              |
 | Seal application                                                                         | Exact    | The seal                                                                            |

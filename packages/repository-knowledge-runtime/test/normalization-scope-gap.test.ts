@@ -148,6 +148,7 @@ it("adds the excluded roots to the waiting status from the exact stored dependen
       discover: async () => baseline,
       assertCurrent: async () => undefined,
       assertSettlement: () => undefined,
+      assertSettlementAuthority: () => undefined,
       dependencyCurrent: async () => true,
       runStage: async (_stage, input) =>
         waitingConvergenceStage({
