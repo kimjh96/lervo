@@ -105,9 +105,9 @@ const SMALL_UNKEPT = { imageId: "c".repeat(64), width: 40, height: 24 };
 const UNREAD = { imageId: "d".repeat(64), width: 1568, height: 980 };
 const FAILURES = {
   [UNREAD.imageId]: { code: "request_timeout" },
-  [UNKEPT.imageId]: { code: "image_not_kept", reason: "StorageFull" },
+  [UNKEPT.imageId]: { code: "image_not_found", reason: "StorageFull" },
   [NEVER_SENT.imageId]: { code: "image_not_found" },
-  [SMALL_UNKEPT.imageId]: { code: "image_not_kept", reason: "PermissionDenied" },
+  [SMALL_UNKEPT.imageId]: { code: "image_not_found", reason: "PermissionDenied" },
 };
 
 /** What each message shows for its images, once every read has been refused. */

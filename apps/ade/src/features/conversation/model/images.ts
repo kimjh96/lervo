@@ -1,14 +1,12 @@
-import {
-  IMAGE_NOT_FOUND,
-  IMAGE_NOT_KEPT,
-  type ImageMark,
-  type SentImage,
-} from "@lervo/session-host-contract";
+import { IMAGE_NOT_FOUND, type ImageMark, type SentImage } from "@lervo/session-host-contract";
 
 import { failureCode, gotNoAnswer, type PreparedImage, RequestFailure } from "../../../ports";
 
-/** The reason of an image not kept whose failure names none. */
-const UNKNOWN_REASON = "unknown";
+/**
+ * The code shown for an image that was sent and could not be saved. The session host answers it as
+ * an image not found that has a reason, which every window since image reading began accepts.
+ */
+const IMAGE_NOT_KEPT = "image_not_kept";
 
 /** Why an image does not show: the failure's code, and the system's reason when it names one. */
 export interface ImageReadFailure {
@@ -22,10 +20,9 @@ export interface ImageReadFailure {
  */
 export function imageReadFailure(failure: unknown): ImageReadFailure | null {
   const code = failureCode(failure);
-  if (code === IMAGE_NOT_FOUND) return null;
   const reason = failure instanceof RequestFailure ? failure.parameters.reason : undefined;
-  if (typeof reason === "string") return { code, reason };
-  return code === IMAGE_NOT_KEPT ? { code, reason: UNKNOWN_REASON } : { code };
+  if (typeof reason !== "string") return code === IMAGE_NOT_FOUND ? null : { code };
+  return { code: code === IMAGE_NOT_FOUND ? IMAGE_NOT_KEPT : code, reason };
 }
 
 /** Whether the image was sent and could not be saved. */

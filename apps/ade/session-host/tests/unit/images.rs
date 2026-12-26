@@ -195,3 +195,35 @@ fn still_tells_an_unkept_image_whose_note_was_cut_short() {
         assert_eq!(read(directory.path(), &id), unkept);
     }
 }
+
+#[test]
+fn gives_back_the_room_of_an_image_that_could_not_get_its_name() {
+    let directory = tempfile::tempdir().unwrap();
+    let (image, id) = sent();
+    // Written whole under the staged name, but a directory stands where it would go.
+    std::fs::create_dir(path(directory.path(), &id, "png")).unwrap();
+    let unkept = keep(directory.path(), std::slice::from_ref(&image));
+    assert_eq!(unkept, [noted("IsADirectory")]);
+    assert!(!directory.path().join(STAGED).exists());
+}
+
+#[test]
+fn finds_an_image_kept_while_its_note_was_looked_for() {
+    let directory = tempfile::tempdir().unwrap();
+    let (image, id) = sent();
+    let note = path(directory.path(), &id, NOTE);
+    // A pipe for a note holds the read there, past its first look for the image.
+    let made = std::process::Command::new("mkfifo").arg(&note).status();
+    assert!(made.unwrap().success());
+    let whole = Held::Kept("image/png", image.data.clone());
+    std::thread::scope(|scope| {
+        let reading = scope.spawn(|| read(directory.path(), &id));
+        let mut held = std::fs::OpenOptions::new().write(true).open(&note).unwrap();
+        assert!(keep(directory.path(), std::slice::from_ref(&image)).is_empty());
+        assert!(!note.exists());
+        // What is no text is no note, as when the note is gone.
+        std::io::Write::write_all(&mut held, &[0xff]).unwrap();
+        drop(held);
+        assert_eq!(reading.join().unwrap(), whole);
+    });
+}

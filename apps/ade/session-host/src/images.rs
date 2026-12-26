@@ -225,25 +225,36 @@ fn write(directory: &Path, id: &str, media_type: &str, bytes: &[u8]) -> Result<(
         })
 }
 
-/// What `directory` holds of the image `id`, or `unnoted` remembers of it. `id` is the protocol's 64 hex digits, so it never
-/// leaves the directory.
+/// What `directory` holds of the image `id`, or `unnoted` remembers of it. `id` is the protocol's 64
+/// hex digits, so it never leaves the directory.
 pub(crate) fn read(directory: &Path, id: &str, unnoted: &Unnoted) -> Held {
     if id.len() != 64 || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Held::Unknown;
     }
-    let kept = FORMATS.iter().find_map(|(media, extension)| {
+    kept(directory, id)
+        .or_else(|| unkept(directory, id, unnoted))
+        // An image kept between the two looks took its note away with it.
+        .or_else(|| kept(directory, id))
+        .unwrap_or(Held::Unknown)
+}
+
+/// The image `id`, when `directory` keeps it.
+fn kept(directory: &Path, id: &str) -> Option<Held> {
+    FORMATS.iter().find_map(|(media, extension)| {
         fs::read(path(directory, id, extension))
             .ok()
             .map(|bytes| Held::Kept(media, STANDARD.encode(bytes)))
-    });
-    kept.unwrap_or_else(|| {
-        let note = path(directory, id, NOTE);
-        fs::read_to_string(&note)
-            .ok()
-            .map(|noted| reason_in(&noted))
-            .or_else(|| unnoted.reason(&note))
-            .map_or(Held::Unknown, Held::Unkept)
     })
+}
+
+/// Why the image `id` is not kept, when its note or `unnoted` says so.
+fn unkept(directory: &Path, id: &str, unnoted: &Unnoted) -> Option<Held> {
+    let note = path(directory, id, NOTE);
+    fs::read_to_string(&note)
+        .ok()
+        .map(|noted| reason_in(&noted))
+        .or_else(|| unnoted.reason(&note))
+        .map(Held::Unkept)
 }
 
 /// The reason a note holds, as a code.

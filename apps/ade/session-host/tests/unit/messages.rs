@@ -9,6 +9,8 @@ fn answered(held: Held) -> Value {
     serde_json::to_value(image_data(&request, &session, &"a".repeat(64), held)).unwrap()
 }
 
+/// The code is the one a window from before the reason knows: a window ends its connection on a code
+/// it does not know, and a session host follows an install while such a window is still open.
 #[test]
 fn answers_an_unkept_image_apart_from_one_never_given() {
     assert_eq!(
@@ -23,7 +25,7 @@ fn answers_an_unkept_image_apart_from_one_never_given() {
             "parameters": parameters,
         })
     };
-    let unkept = failed("image_not_kept", json!({ "reason": "StorageFull" }));
+    let unkept = failed("image_not_found", json!({ "reason": "StorageFull" }));
     assert_eq!(answered(Held::Unkept("StorageFull".to_owned())), unkept);
     let unknown = failed("image_not_found", json!({}));
     assert_eq!(answered(Held::Unknown), unknown);

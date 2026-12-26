@@ -187,8 +187,9 @@ pub fn failure_reason(message: &HostMessage) -> Option<String> {
     parameters.get("reason")?.as_str().map(str::to_owned)
 }
 
-/// The answer to an `image.read`: the image's bytes, `image_not_kept` with the reason when it was
-/// given and could not be kept, or `image_not_found`.
+/// The answer to an `image.read`: the image's bytes, or `image_not_found`, with the reason when the
+/// image was given and could not be kept. A code of its own would end the connection of a window from
+/// before it: a takeover in place leaves such a window open.
 pub fn image_data(
     request: &Identifier,
     session: &Identifier,
@@ -207,7 +208,7 @@ pub fn image_data(
         .unwrap_or_else(|_| failed(request, RequestFailedMessageCode::ImageNotFound)),
         Held::Unkept(reason) => failed_with(
             request,
-            RequestFailedMessageCode::ImageNotKept,
+            RequestFailedMessageCode::ImageNotFound,
             &[("reason", Some(&reason))],
         ),
         Held::Unknown => failed(request, RequestFailedMessageCode::ImageNotFound),

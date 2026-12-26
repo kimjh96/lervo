@@ -1,7 +1,7 @@
 {
   "kind": "request.failed",
   "requestId": "req_1",
-  "code": "image_not_kept",
+  "code": "image_not_found",
   "parameters": {
     "reason": "StorageFull"
   }

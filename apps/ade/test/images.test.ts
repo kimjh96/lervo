@@ -96,9 +96,8 @@ describe("images in a message", () => {
     const reason = "StorageFull";
     const failureOf = (code: string, parameters = {}) =>
       imageReadFailure(new RequestFailure(code, parameters));
-    expect(failureOf("image_not_kept", { reason })).toEqual({ code: "image_not_kept", reason });
-    expect(failureOf("image_not_kept")).toEqual({ code: "image_not_kept", reason: "unknown" });
-    expect(failureOf("image_not_found", { reason })).toBeNull();
+    expect(failureOf("image_not_found", { reason })).toEqual({ code: "image_not_kept", reason });
+    expect(failureOf("image_not_found")).toBeNull();
     expect(failureOf("request_timeout")).toEqual({ code: "request_timeout" });
     expect(imageReadFailure(new Error("image_not_found"))).toEqual({
       code: "session_host_unavailable",
