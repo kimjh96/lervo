@@ -1,5 +1,8 @@
 import { CURRENT_WORKSTREAM_PATH } from "@lervo/repository-knowledge";
 
+/** What every problem below means for the turn; it stands between the code and its own sentence. */
+export const WORKSTREAM_UNVERIFIED = "Lervo could not verify this checkout's workstream.";
+
 const RESTORE_STEP = `Read ${CURRENT_WORKSTREAM_PATH}, keep what you need from it, and remove it; the next read restores the newest recorded workstream.`;
 
 /**

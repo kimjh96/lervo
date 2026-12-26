@@ -1,21 +1,33 @@
 import { expect, it } from "vitest";
 
-import { recordedSnapshotPlace } from "../src/workstream-snapshot-history.js";
+import {
+  hasReplicatedWorkstreamOrigin,
+  recordedSnapshotPlace,
+} from "../src/workstream-snapshot-history.js";
 
-type Recorded = { id?: string; revision: number; hash: string; previous: string | null };
+type Recorded = {
+  id?: string;
+  revision: number;
+  hash: string;
+  previous: string | null;
+  kind?: string;
+};
 
 /** A store of snapshot events, oldest first, that counts the events its readers decode. */
 function storage(recorded: Recorded[]) {
-  const events = recorded.map(({ id = "wks_a", revision, hash, previous }, index) => ({
-    seq: index + 1,
-    type: "workstream.snapshot.recorded",
-    payload: {
-      workstreamId: id,
-      revision,
-      snapshotContentHash: hash,
-      previousSnapshotContentHash: previous,
-    },
-  }));
+  const events = recorded.map(
+    ({ id = "wks_a", revision, hash, previous, kind = "update" }, index) => ({
+      seq: index + 1,
+      type: "workstream.snapshot.recorded",
+      payload: {
+        workstreamId: id,
+        revision,
+        snapshotContentHash: hash,
+        previousSnapshotContentHash: previous,
+        changeKind: kind,
+      },
+    }),
+  );
   const read = { count: 0 };
   return {
     read,
@@ -76,4 +88,16 @@ it("reads what was recorded since the snapshot, not the whole history", () => {
   const snapshot = { workstreamId: "wks_a", revision: 4_990, contentHash: "edited" };
   expect(recordedSnapshotPlace(store, snapshot)).toBe("unrecorded");
   expect(read.count).toBeLessThanOrEqual(104);
+});
+
+it("finds the event that imported a workstream without reading what came before it", () => {
+  const imported = (position: number) =>
+    chain(5_000).map((event) =>
+      event.revision === position ? { ...event, kind: "hub_replication_import" } : event,
+    );
+  const { store, read } = storage(imported(4_990));
+  expect(hasReplicatedWorkstreamOrigin(store, "wks_a")).toBe(true);
+  expect(read.count).toBeLessThanOrEqual(104);
+  expect(hasReplicatedWorkstreamOrigin(store, "wks_b")).toBe(false);
+  expect(hasReplicatedWorkstreamOrigin(storage(chain(3)).store, "wks_a")).toBe(false);
 });

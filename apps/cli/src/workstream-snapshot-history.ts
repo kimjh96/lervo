@@ -2,6 +2,14 @@ import type { ProjectStorage } from "@lervo/project-storage";
 
 const WORKSTREAM_SNAPSHOT_TYPES = ["workstream.snapshot.recorded"] as const;
 
+/** Events one page of the oldest-first read decodes. */
+const HISTORY_PAGE_SIZE = 1000;
+/**
+ * Events one page of the newest-first read decodes. The match is almost always the newest event, so
+ * the first page is small.
+ */
+const NEWEST_PAGE_SIZE = { first: 4, next: 100 } as const;
+
 type EventReader = Pick<ProjectStorage, "events">;
 type WorkstreamSnapshotEvent = ReturnType<ProjectStorage["events"]["list"]>[number];
 
@@ -13,13 +21,17 @@ type WorkstreamSnapshotEvent = ReturnType<ProjectStorage["events"]["list"]>[numb
 export function* workstreamSnapshotEvents(storage: EventReader) {
   let afterSeq = 0;
   while (true) {
-    const events = storage.events.list({ afterSeq, limit: 1000, types: WORKSTREAM_SNAPSHOT_TYPES });
+    const events = storage.events.list({
+      afterSeq,
+      limit: HISTORY_PAGE_SIZE,
+      types: WORKSTREAM_SNAPSHOT_TYPES,
+    });
     for (const event of events) {
       afterSeq = event.seq;
       // The store applies `types`; the check keeps a store that ignores it from answering wrongly.
       if (event.type === WORKSTREAM_SNAPSHOT_TYPES[0]) yield event;
     }
-    if (events.length < 1000) return;
+    if (events.length < HISTORY_PAGE_SIZE) return;
   }
 }
 
@@ -36,10 +48,8 @@ function* newestWorkstreamEvents(
     yield* [...workstreamSnapshotEvents(storage)].filter(matches).reverse();
     return;
   }
-  // Every returned event is decoded and checked against its neighbours, and the match is almost
-  // always the newest, so the first page is small.
   let beforeSeq: number | undefined;
-  for (let limit = 4; ; limit = 100) {
+  for (let limit: number = NEWEST_PAGE_SIZE.first; ; limit = NEWEST_PAGE_SIZE.next) {
     const page = newestFirst({
       types: WORKSTREAM_SNAPSHOT_TYPES,
       limit,
@@ -85,11 +95,12 @@ export function recordedSnapshotPlace(
   return "unrecorded";
 }
 
+/**
+ * Whether a saved event imported the workstream, whose origin artifact then never came with it.
+ * Only a workstream whose origin artifact is missing asks, and the read stops at the import.
+ */
 export function hasReplicatedWorkstreamOrigin(storage: EventReader, workstreamId: string): boolean {
-  for (const event of workstreamSnapshotEvents(storage)) {
-    const payload = event.payload as Record<string, unknown>;
-    if (payload.workstreamId === workstreamId && payload.changeKind === "hub_replication_import")
-      return true;
-  }
+  for (const event of newestWorkstreamEvents(storage, workstreamId))
+    if (event.payload.changeKind === "hub_replication_import") return true;
   return false;
 }
