@@ -715,6 +715,28 @@ describe("the conversation controller", () => {
     controller.close();
   });
 
+  // The rows of the last visit showed until the newest page replaced them, which moved what was
+  // read by up to 3,092 px in the owner's log (pli_36f9d5bb).
+  it("shows its newest page first, never the rows of the last visit before it", async () => {
+    const host = await scriptedHost();
+    const recent = new RecentWindows();
+    recent.remember("ses_new", { items: [item(0, "Seen")], hasEarlier: false, hasLater: false });
+    const shown: string[][] = [];
+    const stop = useConversationStore.subscribe(({ sessionId, window }) => {
+      if (sessionId === "ses_new") shown.push(window.items.map((entry) => entry.itemId));
+    });
+    const controller = new ConversationController(
+      host.client,
+      { pagesNameSequence: () => false, workspaceId: "wsp_1", sessionId: "ses_new" },
+      () => undefined,
+      recent,
+    );
+    await controller.open();
+    expect(shown[0]).toEqual(["i1", "i2"]);
+    stop();
+    controller.close();
+  });
+
   // A session that did not run showed the rows its index saved, and failing to start it read
   // "could not open this conversation" over them (pli_1e55e429).
   it("names a resume that failed over the rows a stopped session saved", async () => {
@@ -867,5 +889,55 @@ describe("the conversation controller", () => {
     // Sends reach the shell in order, one after another.
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(host.sent.at(-1)).toEqual({ kind: "session.detach", sessionId: "ses_new" });
+  });
+
+  // The attach repeats the reply that was still growing before the newest page loads. It counted as
+  // a live arrival, so its row rose inside the view that was fading in (pli_7a1de43e).
+  it("shows a reply that grew before the conversation opened without its entrance", async () => {
+    for (const recent of [false, true]) {
+      const host = await scriptedHost({ attachAnswers: true });
+      const windows = new RecentWindows();
+      if (recent)
+        windows.remember("ses_new", {
+          ...useConversationStore.getInitialState().window,
+          items: [item(1, "Earlier")],
+        });
+      const arrived: string[] = [];
+      const stop = useConversationStore.subscribe((state) => arrived.push(...state.arrived));
+      const controller = new ConversationController(
+        host.client,
+        { workspaceId: "wsp_1", sessionId: "ses_new", pagesNameSequence: () => true },
+        () => undefined,
+        windows,
+      );
+      await controller.open();
+      expect(useConversationStore.getState().window.items.map((entry) => entry.itemId)).toEqual([
+        "i1",
+        "i2",
+      ]);
+      expect(arrived).not.toContain("i2");
+      // What the session says once the conversation shows still arrives.
+      host.emit({
+        kind: "conversation.appended",
+        sessionId: "ses_new",
+        sequence: 3,
+        items: [item(3, "Done.")],
+      });
+      expect([...useConversationStore.getState().arrived]).toEqual(["i3"]);
+      stop();
+      controller.close();
+    }
+  });
+
+  it("lets the reply to a first message arrive, which its sender watches from the start", async () => {
+    const host = await scriptedHost({ attachAnswers: true });
+    const controller = new ConversationController(
+      host.client,
+      { workspaceId: "wsp_1", sessionId: "ses_new", firstMessage: "Earlier" },
+      () => undefined,
+    );
+    await controller.open();
+    expect([...useConversationStore.getState().arrived]).toEqual(["i2"]);
+    controller.close();
   });
 });

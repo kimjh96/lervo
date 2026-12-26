@@ -10,7 +10,6 @@ import {
   type InstructionCaptureSurface,
 } from "@lervo/repository-knowledge";
 
-import { pruneExpiredAgentTurns } from "./instruction-capture-agent-turn.js";
 import { countLongOwnerTurn } from "./instruction-capture-long-turns.js";
 import { recordOwnerTurn } from "./instruction-capture-owner-turn.js";
 import {
@@ -139,8 +138,7 @@ export async function enqueueInstructionCapture(input: {
     ...(input.messageId === undefined ? {} : { messageId: input.messageId }),
   });
   const name = `${captureId}.json`;
-  const directory = resolve(input.repositoryRoot, INSTRUCTION_CAPTURE_QUEUE_ROOT);
-  const same = await readPrivate(resolve(directory, name));
+  const same = await readPrivate(input.repositoryRoot, INSTRUCTION_CAPTURE_QUEUE_ROOT, name);
   if (validCapture(same))
     return {
       status: "already_queued",
@@ -212,7 +210,7 @@ export async function listQueuedInstructionCaptures(
   }
   const records: QueuedInstructionCapture[] = [];
   for (const name of names) {
-    const value = await readPrivate(resolve(directory, name));
+    const value = await readPrivate(repositoryRoot, INSTRUCTION_CAPTURE_QUEUE_ROOT, name);
     if (validCapture(value) && `${value.captureId}.json` === name) records.push(value);
   }
   return records.sort(
@@ -309,7 +307,7 @@ export async function renewQueuedInstructionCapture(
   });
 }
 
-/** Removes expired records and reports how many expired unassessed. */
+/** Removes expired records; reports how many expired unassessed. */
 export async function pruneInstructionCaptureQueue(
   repositoryRoot: string,
   now: Date,
@@ -320,6 +318,5 @@ export async function pruneInstructionCaptureQueue(
     await removeQueuedInstructionCapture(repositoryRoot, capture.captureId);
     expired += 1;
   }
-  await pruneExpiredAgentTurns(repositoryRoot, now);
   return expired;
 }

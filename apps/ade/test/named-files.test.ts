@@ -50,7 +50,6 @@ describe("a file an ADE check names", () => {
 
   it("fails the control check when a control it lets pass is gone", async () => {
     expect(await checkControls(await emptyRoot())).toEqual([
-      gone("packages/ui/src/AttachmentTray/AttachmentTray.module.css", "control"),
       gone("packages/ui/src/FileChip/FileChip.module.css", "control"),
       gone("packages/ui/src/SegmentedControl/SegmentedControl.module.css", "control"),
       gone("packages/ui/src/TextButton/TextButton.module.css", "control"),
@@ -78,7 +77,7 @@ describe("a file an ADE check names", () => {
   it("fails the surface check when a stylesheet it names is gone", async () => {
     expect(await checkSurfaces(await emptyRoot())).toEqual([
       gone("apps/ade/src/app/launch.css", "surface"),
-      gone("apps/ade/src/features/conversation/view/QuestionCard.module.css", "surface"),
+      gone("packages/ui/src/OptionList/OptionList.module.css", "surface"),
     ]);
   });
 

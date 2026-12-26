@@ -1,23 +1,26 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
 import { itemsOver } from "../model/items-over";
 import { showsNothing } from "../model/shown-items";
 
 /**
- * Where the items a window shows begin. A row takes its marks from the kind of the nearest item before
+ * Where the items a window shows begin. A row takes its room from the kind of the nearest item before
  * it that shows, and its speaker line from who spoke last before it (`rowMarks`, `roomView`). So a
  * window with earlier history shows from just after its first item that settles both: every kind but a
- * notice has a speaker. What comes before is kept only as context. The rows shown then do not change
- * when the page before them lands; they did, and their words moved while the list held their tops in
- * place (2026-11-28). Only a notice still folds when that page holds an earlier one about the same
- * (`noticesOver`).
+ * notice has a speaker. What comes before is kept only as context, so what the page before them
+ * brings leaves the rows shown as they are; it changed them once, and their words moved while the list
+ * held their tops in place (2026-11-28).
  *
- * What arrives after that item does not move this start, but for a later copy that repeats it
- * (`repeatedMessages`): it shows nothing then, so the next item settles the start. The start was the
- * owner's first message after the first item, so a message sent into a window of agents' work alone
- * took every row before it out of the list. They stayed out for as long as the window had earlier
- * history and no older message of the owner's (pli_bca061c1).
+ * One row can still change there: a notice about a stop, or about work that went quiet, hides once the
+ * page shows what it was about, and the row after it takes its room from what is then before it
+ * (pli_b53d1081).
+ *
+ * What arrives after that item does not move this start. It was the owner's first message after the
+ * first item, so a message sent into a window of agents' work alone took every row before it out of
+ * the list, and the message went 657 px down as the next page landed (pli_6fb7a417). It still moves in
+ * a window of notices alone, which has no such item until one arrives, and in one whose first reply a
+ * later one repeats, since the first then shows nothing.
  *
  * A window with later history shows every item it holds: what the later page changes in its rows lands
  * below the reader, and the list keeps the reader's rows across the heights that change there
@@ -33,20 +36,6 @@ export function firstSettledRow(
     (item) => item.kind !== "lervo_notice" && !showsNothing(item, over),
   );
   return settles === -1 || settles === items.length - 1 ? 1 : settles + 1;
-}
-
-/** The items a window shows (`firstSettledRow`), and how many come before them. */
-export function useShownItems(
-  window: { readonly items: readonly ConversationItem[]; readonly hasEarlier: boolean },
-  over: ReadonlySet<string>,
-) {
-  const { items, hasEarlier } = window;
-  const behind = useMemo(
-    () => firstSettledRow({ items, hasEarlier }, over),
-    [items, hasEarlier, over],
-  );
-  const shown = useMemo(() => items.slice(behind), [items, behind]);
-  return { behind, shown };
 }
 
 /**

@@ -1,0 +1,13 @@
+/* A line in the meta type. Its place, height, and wrapping are its holder's. */
+.line {
+  font-size: var(--type-meta-size);
+  line-height: var(--type-meta-line-height);
+}
+
+.words[data-tone="quiet"] {
+  color: var(--color-text-tertiary);
+}
+
+.words[data-tone="attention"] {
+  color: var(--color-status-needs-you);
+}

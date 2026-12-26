@@ -84,24 +84,6 @@
   color: var(--color-text-primary);
 }
 
-/* Held down, the close button, which has no fill, takes the step of the primary text color on its
-   own, and an arrow over its quiet fill (ADE design system, "States"). */
-.close:active {
-  background: color-mix(
-    in srgb,
-    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
-    transparent
-  );
-}
-
-.arrow:active {
-  background: color-mix(
-    in srgb,
-    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
-    var(--color-surface-hover-filled)
-  );
-}
-
 .close:focus-visible,
 .arrow:focus-visible {
   outline: var(--focus-ring-width) solid var(--color-accent);

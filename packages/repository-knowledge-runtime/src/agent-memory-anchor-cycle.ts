@@ -1,5 +1,3 @@
-import { resolve } from "node:path";
-
 import type { KnowledgeStoreStorage, ProjectStorage } from "@lervo/project-storage";
 import { createAnchorChecker, type PlanLedger } from "@lervo/repository-knowledge";
 
@@ -10,7 +8,11 @@ import { scanUnusedMemory } from "./agent-memory-unused.js";
 import { checkMemoryGrowth } from "./agent-memory-growth.js";
 import { moveGrowthWork } from "./agent-memory-growth-work.js";
 import { readAgentMemory } from "./agent-memory-store.js";
-import { runAgentMemoryStep, type AgentMemoryStep } from "./agent-memory-step-failures.js";
+import {
+  runAgentMemoryStep,
+  type AgentMemoryStep,
+  type AgentMemoryStepUnkept,
+} from "./agent-memory-step-failures.js";
 import { createAnchorProbes } from "./anchor-probes.js";
 import { readPrivate, writePrivate } from "./instruction-capture-private-file.js";
 
@@ -25,7 +27,7 @@ const ANCHOR_STATE = ".lervo/state/knowledge/agent-memory";
 
 /** Whether anchors are due for a check, and marks this check when they are. */
 async function anchorsDue(root: string, now: Date): Promise<boolean> {
-  const state = (await readPrivate(resolve(root, ANCHOR_STATE, "closure.json"))) as {
+  const state = (await readPrivate(root, ANCHOR_STATE, "closure.json")) as {
     checkedAt?: unknown;
   } | null;
   const last = typeof state?.checkedAt === "string" ? Date.parse(state.checkedAt) : NaN;
@@ -42,6 +44,7 @@ export async function checkAgentMemoryAnchors(input: {
   storage: ProjectStorage;
   readPlanLedger: () => PlanLedger;
   now: Date;
+  unkept: AgentMemoryStepUnkept;
 }): Promise<void> {
   if (!(await anchorsDue(input.root, input.now))) return;
   const { root, store, now } = input;
@@ -51,7 +54,7 @@ export async function checkAgentMemoryAnchors(input: {
     name: AgentMemoryStep,
     run: () => Promise<T>,
     failed?: (value: T) => string | null,
-  ) => runAgentMemoryStep({ root, step: name, now, run, failed });
+  ) => runAgentMemoryStep({ root, step: name, now, run, failed, unkept: input.unkept });
   const scanFailed = ({ status }: { status: string }) =>
     status === "failed" || status === "git_failed" ? status : null;
   // ADR-0693 decision 5: results the base branch reverted go to rest, and wake when restored.

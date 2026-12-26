@@ -419,30 +419,8 @@ export default defineConfig(
     // shrinks: a view leaves it in the change that moves its last control.
     name: "lervo/ade-controls-pending",
     files: [
-      // A name pressed to rename it in place, which then turns into a NameField.
-      "apps/ade/src/features/agents/view/AgentProfile.tsx",
-      "apps/ade/src/features/workspace-header/view/ConversationTitle.tsx",
-      // A select field with a visible label.
-      "apps/ade/src/features/agents/view/RoleFields.tsx",
-      // A pressable mark that opens a popover.
-      "apps/ade/src/features/agents/view/ProfileMark.tsx",
-      "apps/ade/src/features/conversation/view/OriginMarker.tsx",
-      // An inline mention in running text that opens a popover.
-      "apps/ade/src/features/conversation/view/BackedMention.tsx",
-      "apps/ade/src/features/conversation/view/UnsentMention.tsx",
-      // An image thumbnail button, shared with the attachment tray.
-      "apps/ade/src/features/conversation/view/MessageImages.tsx",
-      // A question's option rows.
-      "apps/ade/src/features/conversation/view/QuestionOptions.tsx",
-      // The disclosure row (pli_a62f7f35).
-      "apps/ade/src/features/conversation/view/StatusLine.tsx",
+      // The disclosure row (pli_87b5af03).
       "apps/ade/src/features/conversation/view/ToolLine.tsx",
-      // A location chooser that opens the system folder panel.
-      "apps/ade/src/features/projects/view/AddProjectSheet.tsx",
-      // A choice card.
-      "apps/ade/src/features/start/view/FirstRunWelcome.tsx",
-      // A fold mark inside a row's button, for the pointer only; the keys fold from the row.
-      "apps/ade/src/features/workspaces/view/Fold.tsx",
     ],
     rules: { "lervo-design-system/no-raw-control": "off" },
   },

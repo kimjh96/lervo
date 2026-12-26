@@ -118,12 +118,15 @@ export async function readDocumentProposals(
   return proposals.sort((left, right) => left.itemId.localeCompare(right.itemId));
 }
 
-/** A proposal is pending in a checkout while the checkout's committed bytes are its base. */
+/**
+ * A proposal is pending in a checkout while the bytes there are its base: the committed ones, or the
+ * working tree's for a Lervo setup nobody committed (ADR-0987).
+ */
 export function documentProposalPending(
   proposal: Pick<DocumentProposal, "baseHash">,
-  committedHash: string | null,
+  currentHash: string | null,
 ): boolean {
-  return proposal.baseHash === committedHash;
+  return proposal.baseHash === currentHash;
 }
 
 /** The bytes a proposal names, read from the store's CAS; `null` for a deletion. */

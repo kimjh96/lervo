@@ -6,6 +6,10 @@ import type {
 
 const MAXIMUM_LINE_BYTES = 480;
 
+/** What a prompt says while the cursor of what was shown cannot be opened or moved aside. */
+export const LEARNED_NOTICE_CURSOR_UNREAD =
+  "Lervo (ADR-0549): learned_notice_cursor_unread: how far the learned notice was shown could not be read, so the notice waits until .lervo/state/learned-notice-cursor.json can be opened or moved aside.";
+
 function singleLine(value: string): string {
   return value.replace(/[\r\n\u0000-\u001f\u007f]/gu, " ");
 }

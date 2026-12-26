@@ -3,9 +3,8 @@
 // merges only the writer's own entries, and writes it back; a reader sees each entry as time has
 // settled it (`owner-rule-turn-judgment-entry.ts`). It keeps the newest 7 days, at most 4,000
 // judgments, and only as many of the newest as a reader reads: at most 16 MiB as written.
-import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { chmod, lstat, mkdir, open, rename, rm, writeFile } from "node:fs/promises";
+import { open } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { withSqliteFileLock } from "@lervo/sqlite-connection";
@@ -17,6 +16,7 @@ import {
   unsettled,
 } from "./owner-rule-turn-judgment-entry.js";
 import { withUnjudgedStretch } from "./owner-rule-turn-stretch.js";
+import { replacePrivateFile } from "./private-file-replace.js";
 
 // The entry's contract moved to its own module; callers keep importing it from here.
 export {
@@ -161,31 +161,6 @@ function writtenRecord(entries: readonly TurnJudgmentEntry[]): {
   return { entries: written, text: `${JSON.stringify({ schemaVersion: 1, entries: written })}\n` };
 }
 
-async function writeRecord(root: string, text: string): Promise<void> {
-  let directory = resolve(root);
-  for (const part of TURN_JUDGMENT_STATE_ROOT.split("/")) {
-    directory = resolve(directory, part);
-    await mkdir(directory, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== "EEXIST") throw error;
-    });
-    const observed = await lstat(directory);
-    if (!observed.isDirectory() || observed.isSymbolicLink())
-      throw new Error("The turn judgment state directory is invalid.");
-  }
-  const temporary = resolve(directory, `.turn-judgments-${randomUUID()}.tmp`);
-  try {
-    await writeFile(temporary, text, {
-      mode: 0o600,
-      flag: "wx",
-    });
-    await chmod(temporary, 0o600);
-    await rename(temporary, resolve(directory, STATE_FILE));
-  } catch (error) {
-    await rm(temporary, { force: true });
-    throw error;
-  }
-}
-
 /**
  * Writes `own`, one writer's entries, under the record's lock onto what it holds now: each
  * replaces the entry with its turn key, and every other entry stays as another writer left it.
@@ -255,7 +230,7 @@ export async function writeTurnJudgments(
       const taken = new Set(written.map((entry) => entry.turnKey));
       const latest = current.filter((entry) => !taken.has(entry.turnKey));
       const record = writtenRecord(kept([...latest, ...written], options.now));
-      await writeRecord(root, record.text);
+      await replacePrivateFile(root, TURN_JUDGMENT_STATE_ROOT, STATE_FILE, record.text);
       const stored = new Set(record.entries.map((entry) => entry.turnKey));
       return written.map((entry) => entry.turnKey).filter((turnKey) => stored.has(turnKey));
     },

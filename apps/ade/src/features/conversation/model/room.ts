@@ -132,6 +132,25 @@ export function roomView(
 }
 
 /**
+ * The changes of speaker that show a speaker line: those whose agent the project's list names, and
+ * peer messages, which name their sender themselves. The list can arrive after the conversation;
+ * until it does, the other changes have no name to show. The rows and what their heights hold for
+ * (`rowRoom`) both take the lines from here.
+ */
+export function namedChanges(
+  view: Pick<RoomView, "window" | "speakers" | "changes">,
+  listed: readonly string[],
+): ReadonlySet<string> {
+  const names = new Set(listed);
+  const named = new Set<string>();
+  for (const { itemId, kind } of view.window.items) {
+    if (!view.changes.has(itemId)) continue;
+    if (kind === "peer_message" || names.has(view.speakers.get(itemId) ?? "")) named.add(itemId);
+  }
+  return named;
+}
+
+/**
  * Who says each item, and the items before which the speaker changes. A message from another
  * session always opens its sender's speaker line, with no card and no "From" (owner, 2026-12-06;
  * mockup ade-owner-feedback-0606, items 2 and 3): the line ends with the origin marker of a message

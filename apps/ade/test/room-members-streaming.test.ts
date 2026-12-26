@@ -37,11 +37,11 @@ async function joined() {
   const room = new RoomMembers(
     client,
     "agt_lead",
-    true,
+    () => true,
     () => true,
     (run) => frames.push(run),
   );
-  for (const sessionId of SESSIONS) room.follow({ agentId: `agt_${sessionId}`, sessionId });
+  room.follow(SESSIONS.map((sessionId) => ({ agentId: `agt_${sessionId}`, sessionId })));
   await vi.waitFor(() => expect(shown()).toEqual(["He", "He", "He"]));
   let sequence = 1;
   return {

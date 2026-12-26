@@ -11,6 +11,7 @@ import { ownerRuleTurnStep } from "./turn-judgment-attention.js";
 import { ownerRuleUnenforcedStep } from "./owner-rule-enforcement-attention.js";
 import { denialEffectStep } from "./denial-effect-attention.js";
 import { workstreamStep } from "./operating-attention-workstream-step.js";
+import { heldEffectStep } from "./held-effect-attention-step.js";
 import { hookStep } from "./hook-attention-step.js";
 import { instructionCaptureStep } from "./instruction-capture-attention.js";
 import { ownerStep } from "./operating-attention-owner-step.js";
@@ -24,6 +25,7 @@ import { failedStep } from "./failed-step-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
 import { launchRecordsStep } from "./launch-records-attention.js";
 import { workStep } from "./work-attention-items.js";
+import { KNOWLEDGE_RESIDENT_ACTOR } from "./knowledge-resident-actor.js";
 
 const ATTENTION = "lervo application attention --json";
 /** Kinds the owner reads without being asked to act: `actionOwner` is the user, and nothing waits. */
@@ -49,9 +51,6 @@ export function attributeOperatingAttention(
     case "workstream_blocker":
       ({ actor, recommendation, inspectCommand } = workstreamStep(item, recommendation, ATTENTION));
       break;
-    case "canonicalization_review":
-      ({ actor, waitingSince, recommendation, inspectCommand } = canonicalizationStep(item));
-      break;
     // ADR-0561: freshness never waits for the owner; held work is Lervo debt with backoff.
     case "document_freshness_candidate":
     case "document_freshness_blocked":
@@ -73,7 +72,9 @@ export function attributeOperatingAttention(
     case "agent_memory_step_failed":
     case "knowledge_observer_failed":
     case "turn_settlement_failed":
+    case "owner_turn_step_failed":
     case "detached_run_record_unreadable":
+    case "private_records_set_aside":
     case "turn_left_unchecked":
     case "unchecked_turns_unreadable":
       ({ actor, waitingSince, recommendation } = failedStep(item));
@@ -128,6 +129,7 @@ export function attributeOperatingAttention(
     case "session_block_unchecked":
       ({ actor, consequence, waitingSince, recommendation, inspectCommand } = ownerStep(item));
       break;
+    case "canonicalization_review":
     case "document_freshness_applied":
     case "knowledge_cycle_slot":
     case "knowledge_cycle_slot_unreadable":
@@ -181,24 +183,13 @@ export function attributeOperatingAttention(
   );
 }
 
-/** ADR-0561: the background canonical reviewer resolves every candidate; none waits for the owner. */
-function canonicalizationStep(
-  item: Extract<OperatingAttentionItemV1, { kind: "canonicalization_review" }>,
-) {
-  return {
-    actor: "canonical reviewer",
-    waitingSince: item.createdAt,
-    recommendation: "Resolve the candidate in the next background review",
-    inspectCommand: `lervo knowledge canonicalization status ${item.candidateId} --json`,
-  };
-}
-
-/** What the knowledge resident works through itself; nothing waits on the owner. */
+/** What the knowledge resident and its reviewer work through themselves; nothing waits on the owner. */
 function knowledgeResidentStep(
   item: Extract<
     OperatingAttentionItemV1,
     {
       kind:
+        | "canonicalization_review"
         | "document_freshness_applied"
         | "knowledge_cycle_slot"
         | "knowledge_cycle_slot_unreadable"
@@ -210,6 +201,14 @@ function knowledgeResidentStep(
   >,
 ) {
   switch (item.kind) {
+    // ADR-0561: the background canonical reviewer resolves every candidate; none waits for the owner.
+    case "canonicalization_review":
+      return {
+        actor: "canonical reviewer",
+        waitingSince: item.createdAt,
+        recommendation: "Resolve the candidate in the next background review",
+        inspectCommand: `lervo knowledge canonicalization status ${item.candidateId} --json`,
+      };
     case "document_freshness_applied":
       return {
         actor: "resident freshness cycle",
@@ -229,7 +228,7 @@ function knowledgeResidentStep(
       // ADR-0708: this wait ends only with the move, which the resident never makes.
       if (isKnowledgeStoreMoveItem(item)) return knowledgeStoreMoveStep();
       return {
-        actor: "knowledge resident",
+        actor: KNOWLEDGE_RESIDENT_ACTOR,
         waitingSince: item.observedAt,
         recommendation: "Restore continuity within the installed policy limits",
         inspectCommand: "lervo knowledge convergence doctor --json",
@@ -238,7 +237,7 @@ function knowledgeResidentStep(
     // ADR-0704 local base items, which the resident works through itself.
     case "knowledge_publication":
       return {
-        actor: "knowledge resident",
+        actor: KNOWLEDGE_RESIDENT_ACTOR,
         waitingSince: item.firstObservedAt,
         recommendation: "Recover within the existing delegation",
         inspectCommand: "lervo knowledge convergence owner status",
@@ -301,39 +300,6 @@ function waitedMilliseconds(waitingSince: string | null, now: Date): number | nu
   return Math.max(0, now.getTime() - since);
 }
 
-type HeldEffectItem = Extract<OperatingAttentionItemV1, { kind: "held_effect" }>;
-
-const HELD_EFFECT_ACTOR: Readonly<Record<HeldEffectItem["effect"], string>> = {
-  upgrade_knowledge: "repository upgrade",
-  upgrade_terminal_integration: "repository upgrade",
-  capability_install: "capability installer",
-  repository_hold: "repository upgrade",
-  provider_transcript_removal: "hosted session launch",
-};
-
-const HELD_EFFECT_INSPECT: Readonly<Record<HeldEffectItem["effect"], string>> = {
-  upgrade_knowledge: "lervo upgrade",
-  upgrade_terminal_integration: "lervo upgrade",
-  capability_install: "lervo capability list",
-  repository_hold: "lervo upgrade",
-  provider_transcript_removal: ATTENTION,
-};
-
-/** ADR-0561: a held foreground effect is Lervo debt retried by the next run, never owner work. */
-function heldEffectStep(item: HeldEffectItem) {
-  return {
-    actor: HELD_EFFECT_ACTOR[item.effect],
-    waitingSince: item.since,
-    recommendation:
-      item.reasonCode === "owner_hold" || item.reasonCode === "owner_restored"
-        ? "Held by the owner; lervo repository release --root <repository> releases it"
-        : item.effect === "provider_transcript_removal"
-          ? `Retry removing ${item.subject} at the agent's next launch after its session rests`
-          : `Retry ${item.subject} once its plan or provider changes`,
-    inspectCommand: HELD_EFFECT_INSPECT[item.effect],
-  };
-}
-
 /** A concept nearing the registry's bound: Lervo still writes and reads it; nothing waits. */
 function structuralConceptStep(
   item: Extract<OperatingAttentionItemV1, { kind: "structural_concept_near_bound" }>,
@@ -361,7 +327,7 @@ function convergenceOwnerStep(
 } {
   const retired = item.reason === "convergence_owner_hub_retired";
   return {
-    actor: retired ? "owner" : "knowledge resident",
+    actor: retired ? "owner" : KNOWLEDGE_RESIDENT_ACTOR,
     consequence: retired ? "owner_host_file" : null,
     waitingSince: item.observedAt,
     recommendation: retired

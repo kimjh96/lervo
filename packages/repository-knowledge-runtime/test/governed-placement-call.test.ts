@@ -1,4 +1,5 @@
 import type { ProjectStorage } from "@lervo/project-storage";
+import { createNoCapabilityProviderJsonRunner } from "@lervo/repository-knowledge-compiler";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { admittedBackgroundContext } from "../src/background-provider.js";
@@ -10,6 +11,11 @@ const admission = vi.hoisted(() => ({ purposes: [] as unknown[] }));
 vi.mock("../src/background-provider.js", () => ({
   admittedBackgroundContext: vi.fn(async (context: unknown) => context),
   backgroundProviderOptions: vi.fn(() => ({})),
+}));
+// No provider runs here: a test that is admitted says how preparing the runner ends.
+vi.mock("@lervo/repository-knowledge-compiler", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@lervo/repository-knowledge-compiler")>()),
+  createNoCapabilityProviderJsonRunner: vi.fn(),
 }));
 vi.mock("../src/change-review-host.js", () => ({ knowledgeReviewCallCeiling: vi.fn() }));
 vi.mock("../src/provider-admission.js", () => ({
@@ -117,22 +123,57 @@ describe("a governed call that was put off", () => {
     expect(await noted()).toEqual(expected("knowledge_authority_unavailable"));
   });
 
-  it("tells the cycle nothing when the call ran and failed", async () => {
+  /** An ordinary call that was admitted, with what it spent and how it gave its admission back. */
+  const admitted = async (request: () => Promise<never>) => {
+    const release = vi.fn(async () => {});
     vi.mocked(acquireKnowledgeProviderAdmission).mockResolvedValueOnce({
       observationHash: "sha256:0",
-      release: async () => {},
+      release,
     } as never);
     const noteDeferredCall = vi.fn();
-    await runGovernedCaptureCall({
-      context: { ...context(1), noteDeferredCall },
+    const governed = { ...context(1), noteDeferredCall };
+    const answer = await runGovernedCaptureCall({
+      context: governed,
       call: call(false),
       systemPrompt: "",
       catalogEntries: [],
       sourceRevision: "0".repeat(40),
-      request: async () => {
-        throw new Error("the request could not be built");
-      },
+      request,
     }).catch(() => undefined);
-    expect(noteDeferredCall).not.toHaveBeenCalled();
+    return {
+      answer,
+      notes: noteDeferredCall.mock.calls,
+      remaining: governed.providerQuantum.remaining,
+      released: release.mock.calls,
+    };
+  };
+
+  it("tells the cycle nothing when the call ran and failed", async () => {
+    vi.mocked(createNoCapabilityProviderJsonRunner).mockResolvedValueOnce({
+      provider: "claude",
+      resolve: async () => ({}),
+    });
+    const request = vi.fn(async () => {
+      throw new Error("the request could not be built");
+    });
+    const { notes, remaining, released } = await admitted(request);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(notes).toEqual([]);
+    expect(remaining).toBe(0);
+    expect(released).toEqual([[undefined]]);
+  });
+
+  it("spends nothing when the provider could not be prepared, and says so (pli_f35f98e8)", async () => {
+    vi.mocked(createNoCapabilityProviderJsonRunner).mockRejectedValueOnce(
+      new Error("The provider compiler executable version could not be determined."),
+    );
+    const request = vi.fn(async () => ({}) as never);
+    expect(await admitted(request)).toEqual({
+      answer: { status: "deferred", reason: "provider_not_admitted" },
+      notes: [["owner_rule_scope", "provider_not_admitted"]],
+      remaining: 1,
+      released: [[{ unused: true }]],
+    });
+    expect(request).not.toHaveBeenCalled();
   });
 });

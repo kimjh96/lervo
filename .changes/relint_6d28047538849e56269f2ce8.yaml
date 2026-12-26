@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_6d28047538849e56269f2ce8"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Cleaning up what killed writes and old agent turns left no longer follows a symbolic link out of the repository, removes only Lervo's own files, and reports a failure as an attention item without stopping the capture cycle."

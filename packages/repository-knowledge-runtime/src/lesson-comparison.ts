@@ -5,7 +5,7 @@
 // it. Whether this lowers broken lessons in real work is unknown, so it runs only in a trial, and
 // a trial leaves half of its turns alone. This module is the record's shape and the pure
 // decisions on it; `lesson-comparison-store.ts` keeps it.
-import { createHash } from "node:crypto";
+import { inFirstTrialHalf, type TurnTrialTurn } from "./turn-trial.js";
 
 /** A trial's turns are either held for the comparison or only counted. */
 export const LESSON_COMPARISON_ARMS = ["compare", "control"] as const;
@@ -15,14 +15,6 @@ export type LessonComparisonArm = (typeof LESSON_COMPARISON_ARMS)[number];
 export const MAXIMUM_LESSON_HOLDS = 12;
 /** The drafts of one hold that another check refused, by digest; the oldest go first. */
 const MAXIMUM_REFUSED_DRAFTS = 8;
-/** A trial ends by itself after at most this many days. */
-export const MAXIMUM_LESSON_TRIAL_DAYS = 14;
-
-export interface LessonComparisonTrial {
-  id: string;
-  startedAt: string;
-  endsAt: string;
-}
 
 /**
  * What became of one hold:
@@ -59,17 +51,8 @@ export interface LessonHold {
  * One turn of a trial. Everything the grading reads is here whatever the turn's length: its first
  * covered call and every hold. The other covered calls are only counted, in both arms alike.
  */
-export interface LessonComparisonTurn {
-  /** The turn's context event, which names it in Lervo's other records. */
-  key: string;
-  trialId: string;
+export interface LessonComparisonTurn extends TurnTrialTurn {
   arm: LessonComparisonArm;
-  openedAt: string;
-  provider: "claude" | "codex";
-  /** The digest that names the provider session, whose turns are resampled together. */
-  session: string;
-  agentId: string;
-  transcriptPath: string;
   /** The lessons the session held in full at the turn's first covered call. */
   lessons: number;
   firstCall: Pick<LessonComparisonDraft, "toolUseId" | "at">;
@@ -80,15 +63,9 @@ export interface LessonComparisonTurn {
   pastLimit: number;
 }
 
-/** Whether `trial` covers `now`. */
-export function lessonTrialRuns(trial: LessonComparisonTrial, now: Date): boolean {
-  return Date.parse(trial.startedAt) <= now.getTime() && now.getTime() < Date.parse(trial.endsAt);
-}
-
 /** The arm of a turn: half of a trial's turns each, told by the turn's name alone. */
 export function lessonComparisonArm(trialId: string, turnKey: string): LessonComparisonArm {
-  const first = createHash("sha256").update(`${trialId}\0${turnKey}`).digest()[0]!;
-  return first % 2 === 0 ? "compare" : "control";
+  return inFirstTrialHalf(trialId, turnKey) ? "compare" : "control";
 }
 
 export interface CoveredCall {

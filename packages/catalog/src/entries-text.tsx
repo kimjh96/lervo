@@ -1,6 +1,18 @@
 // The catalog's entries for text a place shows in a set way: a failure where it happened, and a
-// path that truncates in the middle, and words and lines that act.
-import { ChevronDownIcon, InlineAlert, LineButton, MiddleTruncate, TextButton } from "@lervo/ui";
+// path that truncates in the middle, and words, names, and lines that act.
+import {
+  ArrowUpRightIcon,
+  ChevronDownIcon,
+  InlineAlert,
+  LineButton,
+  LineCover,
+  LineIconButton,
+  Mention,
+  MetaLine,
+  MetaWords,
+  MiddleTruncate,
+  TextButton,
+} from "@lervo/ui";
 
 import type { Entry } from "./entries";
 
@@ -33,6 +45,60 @@ export const textEntries: readonly Entry[] = [
         ),
       },
     ],
+  },
+  {
+    module: "MetaLine",
+    name: "Meta line",
+    purpose:
+      "A line of meta text beside the content it tells about, its words in one of two tones.",
+    use: [
+      "Quiet: finished work and separators, which ask nothing of the person",
+      "Attention: what waits on the person",
+    ],
+    avoid: ["Text from the person or an agent", "A failure, which an Inline alert shows"],
+    variants: [
+      {
+        name: "Quiet",
+        render: () => (
+          <MetaLine>
+            <MetaWords tone="quiet">3 questions answered</MetaWords>
+          </MetaLine>
+        ),
+      },
+      {
+        name: "Attention",
+        render: () => (
+          <MetaLine>
+            <MetaWords tone="attention">Yuna needs you</MetaWords>
+            <MetaWords tone="quiet">, 2 tasks in the background</MetaWords>
+          </MetaLine>
+        ),
+      },
+    ],
+  },
+  {
+    module: "LineCover",
+    name: "Line cover",
+    purpose:
+      "The press of a line whose parts keep their places whether or not it opens: it lies over the line and shows only the keyboard's ring.",
+    use: ["A status line that opens a list and moves its own words"],
+    avoid: ["A line that can hold its words in the button, which is a Line button"],
+    variants: [false, true].map((expanded) => ({
+      name: expanded ? "Open" : "Closed",
+      render: () => (
+        <MetaLine>
+          <div id={`line-cover-${String(expanded)}`} style={{ position: "relative" }}>
+            Juno and Orin are working
+            <LineCover
+              label="Juno and Orin are working. Show who"
+              expanded={expanded}
+              controls={`line-cover-${String(expanded)}`}
+              onClick={() => undefined}
+            />
+          </div>
+        </MetaLine>
+      ),
+    })),
   },
   {
     module: "MiddleTruncate",
@@ -130,6 +196,110 @@ export const textEntries: readonly Entry[] = [
               <span style={{ padding: "var(--space-6) 0" }}>Lervo updated</span>
             </LineButton>
           </div>
+        ),
+      },
+    ],
+  },
+  {
+    module: "Mention",
+    name: "Mention",
+    purpose:
+      "A team agent's @Name in running text, as a tinted pill that wraps with the line and opens a popover about it.",
+    use: [
+      "Backed: a name a work record backs, whose popover shows the work",
+      "Unsent: a name no work record backs, whose popover says it called nobody",
+    ],
+    avoid: [
+      "A name that opens nothing, which is plain text",
+      "Words that open a conversation, which are a link text button",
+    ],
+    variants: [
+      {
+        name: "Backed",
+        render: () => (
+          <p>
+            <Mention tone="backed" expanded={false} onPress={() => undefined}>
+              @Bora
+            </Mention>{" "}
+            please review the fold.
+          </p>
+        ),
+      },
+      {
+        name: "Backed, popover open",
+        render: () => (
+          <p>
+            <Mention tone="backed" expanded onPress={() => undefined}>
+              @Bora
+            </Mention>{" "}
+            please review the fold.
+          </p>
+        ),
+      },
+      {
+        name: "Unsent",
+        render: () => (
+          <p>
+            <Mention tone="unsent" expanded={false} onPress={() => undefined}>
+              @Orin
+            </Mention>{" "}
+            can you check this?
+          </p>
+        ),
+      },
+    ],
+  },
+  {
+    module: "LineIconButton",
+    name: "Line icon button",
+    purpose:
+      "One quiet icon at the end of a line of meta text that opens what it points to, in a round target that keeps the line's height.",
+    use: ["Where a message from elsewhere came from, at the end of its meta line"],
+    avoid: [
+      "An action with its own place in a bar, which is a Button",
+      "A line pressed as a whole, which is a line button",
+    ],
+    variants: [
+      {
+        name: "Closed",
+        render: () => (
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "var(--space-4)",
+              fontSize: "var(--type-meta-size)",
+            }}
+          >
+            From Status line motion
+            <LineIconButton
+              label="Where this came from"
+              icon={<ArrowUpRightIcon size="sm" />}
+              expanded={false}
+              onClick={() => undefined}
+            />
+          </span>
+        ),
+      },
+      {
+        name: "Open",
+        render: () => (
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "var(--space-4)",
+              fontSize: "var(--type-meta-size)",
+            }}
+          >
+            From Status line motion
+            <LineIconButton
+              label="Where this came from"
+              icon={<ArrowUpRightIcon size="sm" />}
+              expanded
+              onClick={() => undefined}
+            />
+          </span>
         ),
       },
     ],

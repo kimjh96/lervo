@@ -1,10 +1,12 @@
 // The catalog's entries for how the interface shows status, waiting, and change.
 import {
   DisclosureCaret,
+  FoldMark,
   LineDot,
   Mark,
   StatusDot,
   StatusRing,
+  TextButton,
   Waiting,
   WorkingLine,
 } from "@lervo/ui";
@@ -19,7 +21,17 @@ export const feedbackEntries: readonly Entry[] = [
     purpose: "A row that needs the person, with a text equivalent. It stays still.",
     use: ["A conversation or project waiting for the person; nothing else shows a dot"],
     avoid: ["Work in progress: use Status ring", "Decoration"],
-    variants: [{ name: "Needs you", render: () => <StatusDot label="Needs you" /> }],
+    variants: [
+      { name: "Needs you", render: () => <StatusDot label="Needs you" /> },
+      {
+        name: "Beside words that say it",
+        render: () => (
+          <TextButton tone="quiet" onClick={() => undefined}>
+            <StatusDot label={null} />3 questions · Answer below
+          </TextButton>
+        ),
+      },
+    ],
   },
   {
     module: "StatusRing",
@@ -100,6 +112,21 @@ export const feedbackEntries: readonly Entry[] = [
         render: () => <DisclosureCaret open={false} turn="down-up" />,
       },
       { name: "Open, pointing up", render: () => <DisclosureCaret open turn="down-up" /> },
+    ],
+  },
+  {
+    module: "FoldMark",
+    name: "Fold mark",
+    purpose:
+      "The fold at the end of a row whose children it shows or hides, for the pointer only: the row is the control, and its arrow keys fold it.",
+    use: ["A conversation's fold in the sidebar, at the end of its row"],
+    avoid: [
+      "A line that opens its own details, which is a line button with a disclosure caret",
+      "A fold that is the only way to show the children, since it takes no tab stop",
+    ],
+    variants: [
+      { name: "Folded", render: () => <FoldMark open={false} onToggle={() => undefined} /> },
+      { name: "Unfolded", render: () => <FoldMark open onToggle={() => undefined} /> },
     ],
   },
   {

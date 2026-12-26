@@ -16,7 +16,11 @@ import {
   loadRepositoryKnowledgePolicy,
   workstreamFreshnessPolicy,
 } from "@lervo/repository-knowledge";
-import { readAgentMemoryStepFailures } from "@lervo/repository-knowledge-runtime";
+import {
+  readAgentMemoryStepFailures,
+  readOwnerTurnStepFailures,
+  readSetAsidePrivateRecords,
+} from "@lervo/repository-knowledge-runtime";
 
 import { readDocumentFreshnessAttention } from "./document-freshness-attention.js";
 import { readHeldEffectsWithRepositoryHold } from "./held-effect-debt.js";
@@ -142,21 +146,27 @@ async function readBackgroundStepAttention(repositoryRoot: string, observedAt: D
   const [
     agentMemoryUnattributed,
     agentMemoryStepFailures,
+    setAsidePrivateRecords,
     knowledgeObserverFailures,
     turnSettlementFailures,
+    ownerTurnStepFailures,
     uncheckedTurns,
   ] = await Promise.all([
     readAgentMemoryUnattributed(repositoryRoot).catch(() => null),
     readAgentMemoryStepFailures(repositoryRoot).catch(() => null),
+    readSetAsidePrivateRecords(repositoryRoot, observedAt).catch(() => null),
     readKnowledgeObserverFailures(repositoryRoot).catch(() => null),
     terminalTurnSettlementFailures.read(repositoryRoot).catch(() => null),
+    readOwnerTurnStepFailures(repositoryRoot).catch(() => null),
     readUncheckedTurns(repositoryRoot, observedAt).catch(() => ({ status: "unreadable" }) as const),
   ]);
   return {
     agentMemoryUnattributed,
     agentMemoryStepFailures,
+    setAsidePrivateRecords,
     knowledgeObserverFailures,
     turnSettlementFailures,
+    ownerTurnStepFailures,
     uncheckedTurns,
   };
 }

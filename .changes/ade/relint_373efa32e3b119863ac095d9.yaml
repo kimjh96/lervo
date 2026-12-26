@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_373efa32e3b119863ac095d9"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Opening a long conversation and scrolling up at once no longer pulls the rows back when you reach the top."

@@ -4,7 +4,7 @@
   "reviews": [
     {
       "path": "apps/cli/src/core-link-server.ts",
-      "contentHash": "sha256:c812bf1d33fab333cb9138cbc14ae231b34729face62a0082f861a5cc7ef0a3f",
+      "contentHash": "sha256:b882bde09ef537bcde922cb5c3bbb38ed580b1ae54aad2ab974e1e56aa029e52",
       "responsibility": "The resident process's reader of the core link: one validation, one dispatch, and one write order for every request.",
       "rationale": "Each method dispatches a validated request to its owner or keeps the link's order: commands run concurrently, decoder requests run at once and in order, and every answer goes through one write. Commands, decoded answers, the decoder table, rooms, list changes, turn pushes, work records, pages, waits, and usage live in their own modules; splitting out the decoder requests would split the ordering they share with that one write.",
       "disposition": "cohesive"
@@ -67,7 +67,7 @@
     },
     {
       "path": "packages/adapter-claude/src/hosted-stream.ts",
-      "contentHash": "sha256:091c656442bb503e5b3d66eaac3c8309140b169858789be828d5bbc8ad5d9a12",
+      "contentHash": "sha256:adb46d66b24e0dc91005df6f9be925b331c2b3f682500c30b52da5ab2eee4d30",
       "responsibility": "Decoding Claude Code's stream-json conversation",
       "rationale": "The module is one stateful decoder: every method reads or changes the same turn, streaming block, and partial line. Line reading, items, tool details, questions, background signals, answer ends, uptakes, and usage live in linked modules. Resuming a turn after the session host moved the decoder sets the same turn and streaming state.",
       "disposition": "cohesive"
@@ -88,9 +88,9 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:699df17a95b30029025ab9f74567eb7c4c44aad747950509b79306b0ec959687",
+      "contentHash": "sha256:ae00f4ff71728204d703a78ff8d1bba98fe38fa62e506915294ae59f92fb5399",
       "responsibility": "Operating attention report V1 contract",
-      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle, such as the conversation sweep's, sent work's, the turn judgment's, the unchecked turns', agent memory's, the knowledge stops', and the work items, live in their own contract modules and join the union by import.",
+      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle, such as the conversation sweep's, sent work's, the turn judgment's, the unchecked turns', agent memory's, and the owner-turn steps', live in their own modules and join by import.",
       "disposition": "cohesive"
     },
     {

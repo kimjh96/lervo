@@ -524,6 +524,9 @@ async function simulate(
             throw new Error("No simulated entry has a plan anchor.");
           },
           now: evening,
+          unkept: (step, why) => {
+            throw new Error(`${step} was not kept: ${why}`);
+          },
         });
       } finally {
         await project.close();

@@ -24,7 +24,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { providerSessionDigest } from "./hosted-session-events.js";
-import { mergeThreeWays } from "./knowledge-proposal-git.js";
+import { mergeThreeWays, workingBytes } from "./knowledge-proposal-git.js";
 import { updateProposalGateState } from "./knowledge-proposal-state.js";
 import { lookUpCommandSessionAgent } from "./session-agent.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
@@ -82,14 +82,6 @@ function find<T extends TimedDocumentProposal>(proposals: readonly T[], id: stri
       `The store holds no proposal ${id}; it may be applied or declined already.`,
     );
   return proposal;
-}
-
-/** The working tree's bytes of `path`, or `null` when it is absent. */
-async function workingBytes(root: string, path: string): Promise<Buffer | null> {
-  return readFile(resolve(root, path)).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") return null;
-    throw error;
-  });
 }
 
 /**

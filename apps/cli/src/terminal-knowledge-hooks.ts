@@ -11,6 +11,7 @@ import { readCallForDenials } from "@lervo/repository-knowledge-runtime";
 
 import type { ParsedPreToolUseInput } from "./terminal-hook-contract.js";
 import type { CliIo } from "./types.js";
+import { dutyCheckAfterAnswer } from "./duty-check-delivery.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-delivery.js";
 import { checkedKnowledgeAnswer } from "./terminal-knowledge-checked-answer.js";
@@ -161,7 +162,22 @@ async function knowledgeHookAnswer(
     ending,
     call: { calls, classified, namedPaths, home },
   });
-  if (answer?.decision === "deny") return deny(answer.text);
+  // ADR-0974: after the delivery, so what it asks about was given; a refused call's next step is
+  // the same call, sent again.
+  const duties = await dutyCheckAfterAnswer(input, provider, {
+    answer,
+    session,
+    now,
+    room: async (text) =>
+      contextRoom(
+        reading.contextCharacterLimit,
+        answer?.decision === "deny" ? { kind: "none" } : rewrite,
+        [text],
+        (await ending)?.text ?? null,
+      ),
+  });
+  if (answer?.decision === "deny")
+    return deny(duties === null ? answer.text : `${answer.text}\n\n${duties}`);
   // Before the call runs, so whatever it changes in another checkout comes after its note.
   await noteReachedCheckouts({
     provider,
@@ -193,7 +209,7 @@ async function knowledgeHookAnswer(
     contextRoom(
       reading.contextCharacterLimit,
       rewrite,
-      present([knowledge, outgrown, proposals.text, freshness, decisions]),
+      present([knowledge, duties, outgrown, proposals.text, freshness, decisions]),
       endingText,
     );
   const outgrown = await outgrownCommandLines(
@@ -205,6 +221,7 @@ async function knowledgeHookAnswer(
   const work = await workChangeWithin(session, provider, input, now, room);
   const context = present([
     knowledge,
+    duties,
     outgrown?.text,
     proposals.text,
     work?.text,

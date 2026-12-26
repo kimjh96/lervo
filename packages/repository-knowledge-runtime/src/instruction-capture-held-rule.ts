@@ -91,7 +91,7 @@ async function heldRuleFiles(root: string): Promise<HeldCapture[]> {
   }
   const held: HeldCapture[] = [];
   for (const name of names) {
-    const rule = heldRule(await readPrivate(resolve(root, HELD_ROOT, name)));
+    const rule = heldRule(await readPrivate(root, HELD_ROOT, name));
     if (rule !== null && `${rule.captureId}.json` === name) held.push(rule);
   }
   return held;

@@ -40,6 +40,7 @@ nix = { version = "0.28", default-features = false, features = ["signal"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
+lervo-scroll-frames = { path = "../scroll-frames" }
 lervo-webview-occlusion = { path = "../webview-occlusion" }
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSView", "NSWindow", "objc2-core-foundation"] }

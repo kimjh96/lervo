@@ -159,13 +159,18 @@ function context(storage: ProjectStorage) {
 
 const openStore = (storage: ProjectStorage) => async () => ({ ...storage, close: async () => {} });
 
+/** Each step's outcome is kept in these tests; one that is not fails the test. */
+const unkept = (step: string, why: string) => {
+  throw new Error(`${step} was not kept: ${why}`);
+};
+
 describe("agent memory upkeep in the resident (ADR-0693, ADR-0701)", () => {
   it("reads every queued turn in one cycle with no AI call, and writes no entry from it", async () => {
     const { root, storage, before, after } = await project();
     for (const reply of ["Added the parser.", "Fixed the parser.", "Renamed the parser."])
       await queueTurn(root, before, after, reply);
     expect(
-      await runAgentMemoryCycle(context(storage), { openStore: openStore(storage) }),
+      await runAgentMemoryCycle(context(storage), { openStore: openStore(storage), unkept }),
     ).toMatchObject({ status: "completed", read: 3, unreadable: 0 });
     expect(governed).not.toHaveBeenCalled();
     expect((await listAgentMemoryTurns(root, now)).turns).toEqual([]);
@@ -181,6 +186,7 @@ describe("agent memory upkeep in the resident (ADR-0693, ADR-0701)", () => {
           writableEventSchemaVersion: 20,
           close: async () => {},
         }),
+        unkept,
       }),
     ).toEqual({ status: "unavailable" });
   });
@@ -211,7 +217,7 @@ describe("agent memory upkeep in the resident (ADR-0693, ADR-0701)", () => {
     vi.mocked(backfillSubjectOrigins).mockClear();
     vi.mocked(backfillSubjectOrigins).mockRejectedValueOnce(new Error("store unreadable"));
     expect(
-      await runAgentMemoryCycle(context(storage), { openStore: openStore(storage) }),
+      await runAgentMemoryCycle(context(storage), { openStore: openStore(storage), unkept }),
     ).toMatchObject({
       status: "completed",
       subjectOrigins: 0,
@@ -222,10 +228,12 @@ describe("agent memory upkeep in the resident (ADR-0693, ADR-0701)", () => {
     ]);
     // The next cycle runs it again and marks the lesson; the one after has nothing to do.
     expect(
-      await runAgentMemoryCycle(context(storage), { openStore: openStore(storage) }),
+      await runAgentMemoryCycle(context(storage), { openStore: openStore(storage), unkept }),
     ).toMatchObject({ status: "completed", subjectOrigins: 1, subjectOriginsFailure: null });
     expect((await readAgentMemory(storage, agentId)).entries[0]!.entry.subjectFrom).toBe("paths");
-    expect(await runAgentMemoryCycle(context(storage), { openStore: openStore(storage) })).toEqual({
+    expect(
+      await runAgentMemoryCycle(context(storage), { openStore: openStore(storage), unkept }),
+    ).toEqual({
       status: "idle",
     });
     expect(backfillSubjectOrigins).toHaveBeenCalledTimes(3);
@@ -261,7 +269,7 @@ describe("agent memory upkeep in the resident (ADR-0693, ADR-0701)", () => {
     const cycle = (time: Date) =>
       runAgentMemoryCycle(
         { ...context(storage), now: () => time },
-        { openStore: openStore(storage), forge },
+        { openStore: openStore(storage), forge, unkept },
       );
     expect(await cycle(now)).toEqual({ status: "idle" });
     expect(await readAgentMemoryStepFailures(root)).toEqual([
@@ -284,13 +292,28 @@ describe("agent memory upkeep in the resident (ADR-0693, ADR-0701)", () => {
       .mockRejectedValueOnce(new Error("roles unreadable"))
       .mockResolvedValueOnce({ rose: 0, offered: 0, deferred: false });
     expect(
-      await runAgentMemoryCycle(context(storage), { openStore: openStore(storage) }),
+      await runAgentMemoryCycle(context(storage), { openStore: openStore(storage), unkept }),
     ).toMatchObject({ status: "idle" });
     expect(await readAgentMemoryStepFailures(root)).toEqual([
       expect.objectContaining({ step: "rise", code: "roles unreadable", failures: 1 }),
     ]);
-    await runAgentMemoryCycle(context(storage), { openStore: openStore(storage) });
+    await runAgentMemoryCycle(context(storage), { openStore: openStore(storage), unkept });
     expect(await readAgentMemoryStepFailures(root)).toEqual([]);
+  });
+
+  it("tells every step of its own whose outcome the record cannot keep", async () => {
+    const { storage } = await project();
+    const state = resolve(storage.paths.repositoryRoot, ".lervo/state/knowledge");
+    await mkdir(resolve(state, "agent-memory"), { recursive: true });
+    // It does not read, and a file stands where it would be moved, so nothing can replace it.
+    await writeFile(resolve(state, "agent-memory/steps.json"), "{");
+    await writeFile(resolve(state, "set-aside"), "");
+    const told: string[] = [];
+    await runAgentMemoryCycle(context(storage), {
+      openStore: openStore(storage),
+      unkept: (step) => void told.push(step),
+    });
+    expect(told).toEqual(expect.arrayContaining(["origins", "unused", "failed_checks", "rise"]));
   });
 
   it("runs a rise where no coordination home exists, and clears its failure", async () => {
@@ -300,13 +323,13 @@ describe("agent memory upkeep in the resident (ADR-0693, ADR-0701)", () => {
     vi.mocked(riseAgentMemory).mockRejectedValueOnce(
       new Error("Existing coordination directory could not be inspected."),
     );
-    await runAgentMemoryCycle(context(storage), { openStore: openStore(storage) });
+    await runAgentMemoryCycle(context(storage), { openStore: openStore(storage), unkept });
     expect(await readAgentMemoryStepFailures(root)).toEqual([
       expect.objectContaining({ step: "rise", failures: 1 }),
     ]);
     // The real rise reads the team read-only: no home means no agents, not a failure.
     vi.mocked(listAgents).mockClear();
-    await runAgentMemoryCycle(context(storage), { openStore: openStore(storage) });
+    await runAgentMemoryCycle(context(storage), { openStore: openStore(storage), unkept });
     expect(listAgents).toHaveBeenCalledWith(root, { readOnly: true });
     expect(await readAgentMemoryStepFailures(root)).toEqual([]);
     expect(await inspectRepositoryCoordinationHome(root)).toBeNull();
@@ -322,7 +345,8 @@ describe("agent memory upkeep in the resident (ADR-0693, ADR-0701)", () => {
         root,
         step: "cycle",
         now,
-        run: () => runAgentMemoryCycle(context(storage), { openStore: openStore(storage) }),
+        unkept,
+        run: () => runAgentMemoryCycle(context(storage), { openStore: openStore(storage), unkept }),
       });
     vi.mocked(backfillSubjectOrigins).mockRejectedValueOnce(new Error("store unreadable"));
     await upkeep();

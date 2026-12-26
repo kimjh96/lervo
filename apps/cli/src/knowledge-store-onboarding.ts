@@ -1,8 +1,9 @@
 // A project starts with its knowledge in this host's store (ADR-0935), so the owner's rules are
 // kept and delivered from its first conversation instead of after somebody runs a move command.
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { writeAtomically } from "@lervo/project";
 import { withPolicyKnowledgeAuthority } from "@lervo/repository-knowledge";
 
 import { noticeEffect } from "./effect-notice.js";
@@ -80,7 +81,8 @@ export async function onboardKnowledgeStore(
   }
 }
 
+/** A cycle may read the policy at any moment (ADR-0987), so it never sees half of one. */
 async function nameTheStore(repositoryRoot: string): Promise<void> {
   const path = join(repositoryRoot, KNOWLEDGE_POLICY_PATH);
-  await writeFile(path, withPolicyKnowledgeAuthority(await readFile(path, "utf8"), "store"));
+  await writeAtomically(path, withPolicyKnowledgeAuthority(await readFile(path, "utf8"), "store"));
 }
