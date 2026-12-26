@@ -519,8 +519,9 @@ describe("aggregate verification", () => {
     const cancelled = { ...complete, tests: "skipped", distribution: "skipped", superseded: true };
     expect(aggregateCiVerification(cancelled)).toBe("superseded");
     expect(aggregateCiVerification({ ...complete, tests: "skipped" })).toBe("failed");
-    // What the run did check still fails it: a superseded run never hides a lint failure.
-    for (const job of ["plan", "quality"])
+    // What the run did check still fails it: a superseded run never hides a lint failure, or
+    // a build that failed after it decided.
+    for (const job of ["plan", "quality", "build"])
       for (const result of ["failure", "cancelled", "skipped"])
         expect(aggregateCiVerification({ ...cancelled, [job]: result })).toBe("failed");
     expect(aggregateCiVerification({ ...cancelled, coverage: undefined })).toBe("failed");

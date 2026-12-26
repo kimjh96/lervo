@@ -1,7 +1,9 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
+import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { mainTestsElsewhere } from "../lib/ci-main-test-progress.mjs";
@@ -196,6 +198,63 @@ describe("superseded main push gate", () => {
         listed: Array.from({ length: 2048 }, () => feature),
       }),
     ).toMatchObject({ superseded: false, reason: "release_preparation_possible" });
+  });
+
+  it("passes its own run number, so an older passed run never carries its tests", async () => {
+    const run = (id, number) => ({
+      id,
+      run_number: number,
+      status: "completed",
+      conclusion: "success",
+    });
+    let listed;
+    const server = createServer((request, response) => {
+      const jobs = [{ name: "Tests (shard 1/6)", status: "completed", conclusion: "success" }];
+      response.end(JSON.stringify(request.url.includes("/jobs?") ? { jobs } : listed));
+    });
+    await new Promise((ready) => server.listen(0, "127.0.0.1", ready));
+    const checkout = `${root}-checkout`;
+    try {
+      local("clone", "--quiet", root, checkout);
+      const event = resolve(checkout, "event.json");
+      await writeFile(event, JSON.stringify({ commits: [] }));
+      const gate = async (runs, name) => {
+        listed = { workflow_runs: runs };
+        const output = resolve(checkout, name);
+        await writeFile(output, "");
+        const { stdout } = await promisify(execFile)(
+          "node",
+          [resolve(repositoryRoot, "scripts/quality/ci-supersede-gate.mjs")],
+          {
+            cwd: checkout,
+            env: {
+              ...process.env,
+              // The fixture repository answers for GitHub's.
+              GIT_CONFIG_COUNT: "1",
+              GIT_CONFIG_KEY_0: `url.${root}.insteadOf`,
+              GIT_CONFIG_VALUE_0: "https://github.com/owner/lervo.git",
+              GH_TOKEN: "fixture",
+              GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`,
+              GITHUB_EVENT_PATH: event,
+              GITHUB_OUTPUT: output,
+              GITHUB_RUN_ID: "5",
+              GITHUB_RUN_NUMBER: "50",
+              GITHUB_SHA: commits.code,
+              REPOSITORY: "owner/lervo",
+              DISTRIBUTION_REQUIRED: "true",
+            },
+          },
+        );
+        return { stdout, output: await readFile(output, "utf8") };
+      };
+      const older = await gate([run(4, 49)], "older");
+      expect(older.stdout).toContain("no_other_run_tests");
+      expect(older.output).toBe("");
+      expect((await gate([run(6, 51)], "newer")).output).toBe("superseded=true\n");
+    } finally {
+      server.close();
+      await rm(checkout, { recursive: true, force: true });
+    }
   });
 
   it("succeeds without an output when the gate itself fails, so the tests run", async () => {

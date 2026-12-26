@@ -678,13 +678,13 @@ jobs:
   supersede:
     name: Cancel a superseded main push run
     # The build job decides (ADR-0983) as soon as the build is shared, so the shards never start. The cancel waits
-    # for lint, which ended 1 to 6 minutes after the build on 2026-12-06, and cancels only when lint
-    # passed: a lint or commit convention failure fails the run and names the broken commit. A
-    # cancelled main push run is the `superseded` no verdict that the main guard, release
-    # preparation, and release admission read (decision 2). Only this job of a push run may write
-    # Actions.
+    # for lint, which ended 1 to 6 minutes after the build on 2026-12-06, and cancels only when both
+    # passed: a build that fails after its decision, or a lint or commit convention failure, fails
+    # the run and names the broken commit. A cancelled main push run is the `superseded` no verdict
+    # that the main guard, release preparation, and release admission read (decision 2). Only this
+    # job of a push run may write Actions.
     needs: [release-artifacts, quality]
-    if: ${{ !cancelled() && needs.release-artifacts.outputs.superseded == 'true' && needs.quality.result == 'success' }}
+    if: ${{ !cancelled() && needs.release-artifacts.result == 'success' && needs.release-artifacts.outputs.superseded == 'true' && needs.quality.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

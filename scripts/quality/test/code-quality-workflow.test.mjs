@@ -1222,15 +1222,24 @@ it("skips the tests of a main push that is no longer main's head (ADR-0741)", as
     // request; a lint failure fails the run instead of hiding in a cancelled one.
     assert.deepEqual(supersede.needs, ["release-artifacts", "quality"]);
     assert.deepEqual(supersede.permissions, { actions: "write" });
-    const gated = (quality, superseded = "true") => ({
-      needs: { "release-artifacts": { outputs: { superseded } }, quality: { result: quality } },
+    const gated = (quality, build = "success") => ({
+      needs: {
+        "release-artifacts": { result: build, outputs: { superseded: "true" } },
+        quality: { result: quality },
+      },
     });
     assert.equal(holds(supersede.if, gated("success")), true);
     for (const quality of ["failure", "cancelled", "skipped"])
       assert.equal(holds(supersede.if, gated(quality)), false);
+    // A build that fails after its decision fails the run; a cancel would hide it.
+    for (const build of ["failure", "cancelled"])
+      assert.equal(holds(supersede.if, gated("success", build)), false);
     assert.equal(
       holds(supersede.if, {
-        needs: { "release-artifacts": { outputs: {} }, quality: { result: "success" } },
+        needs: {
+          "release-artifacts": { result: "success", outputs: {} },
+          quality: { result: "success" },
+        },
       }),
       false,
     );
@@ -1349,6 +1358,18 @@ it("records a superseded run's receipt as superseded, and a failed cancel as fai
       receipt: "failed",
       output: "status=failed\nsuperseded-by=\ncancelled=false\n",
     });
+    // The build failed after it decided, which no cancel may turn into "no verdict".
+    for (const cancelled of ["cancelled", "success", "skipped"])
+      assert.deepEqual(
+        await record(cancelled, "success", {
+          "release-artifacts": { result: "failure", outputs: { superseded: "true" } },
+        }),
+        {
+          status: 1,
+          receipt: "failed",
+          output: "status=failed\nsuperseded-by=\ncancelled=false\n",
+        },
+      );
     // Lint failed, so the cancel was skipped: the run fails and names the commit (pli_8f0ea657).
     assert.deepEqual(await record("skipped", "failure"), {
       status: 1,
