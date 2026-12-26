@@ -58,6 +58,17 @@ export interface KnowledgeRuleScopeAnsweredBy extends KnowledgeRuleScopeAnswerSo
 }
 
 /**
+ * The version of each input a scope decision is made on now. A decision records the versions it was
+ * made on, and one made on an older version is due again; see `knowledgeRuleScopeDue`.
+ */
+export const KNOWLEDGE_RULE_SCOPE_SCHEMES = {
+  reachScheme: 2,
+  mapScheme: 2,
+  actionScheme: 2,
+  probeScheme: 2,
+} as const;
+
+/**
  * The record of one scope derivation, kept in the profile version it wrote, so the version is its
  * evidence. `derived`: the scope and documents the profile holds were derived and cross-checked.
  * `unsure`: the rule keeps the scope its text names, repository-wide when it names none, and
@@ -73,24 +84,24 @@ export interface KnowledgeRuleScopeDerivation {
    * The reaches the decision chose between: `2` for `every_reply` and `narrower` (ADR-0729).
    * Absent in a decision made under the old `repository` reach.
    */
-  reachScheme?: 2;
+  reachScheme?: typeof KNOWLEDGE_RULE_SCOPE_SCHEMES.reachScheme;
   /**
    * The map the decision read: `2` when each area listed its files (ADR-0739). Absent in a
    * decision made on a map of area names only.
    */
-  mapScheme?: 2;
+  mapScheme?: typeof KNOWLEDGE_RULE_SCOPE_SCHEMES.mapScheme;
   /**
    * The meaning of actions the decision read: `2` when a read never brought an `edit` rule and a
    * rule about whether or when an act happens also governed `assign` (ADR-0856). Absent in a
    * decision made before.
    */
-  actionScheme?: 2;
+  actionScheme?: typeof KNOWLEDGE_RULE_SCOPE_SCHEMES.actionScheme;
   /**
    * What the check saw of the areas a scope of paths left out: `2` when it also saw where the texts
    * the proposal expects in governed work occur there (ADR-1010). Absent in a decision made on
    * names only.
    */
-  probeScheme?: 2;
+  probeScheme?: typeof KNOWLEDGE_RULE_SCOPE_SCHEMES.probeScheme;
   /** The reach a `derived` decision placed the rule in; absent otherwise. */
   reach?: "every_reply" | "narrower";
   /**
@@ -159,10 +170,14 @@ function derivationReads(value: unknown): value is KnowledgeRuleScopeDerivation 
     (derivation.answeredBy === undefined || answeredByReads(derivation.answeredBy)) &&
     (derivation.by === "owner" || derivation.by === "lervo") &&
     typeof derivation.decidedAt === "string" &&
-    (derivation.reachScheme === undefined || derivation.reachScheme === 2) &&
-    (derivation.mapScheme === undefined || derivation.mapScheme === 2) &&
-    (derivation.actionScheme === undefined || derivation.actionScheme === 2) &&
-    (derivation.probeScheme === undefined || derivation.probeScheme === 2) &&
+    (derivation.reachScheme === undefined ||
+      derivation.reachScheme === KNOWLEDGE_RULE_SCOPE_SCHEMES.reachScheme) &&
+    (derivation.mapScheme === undefined ||
+      derivation.mapScheme === KNOWLEDGE_RULE_SCOPE_SCHEMES.mapScheme) &&
+    (derivation.actionScheme === undefined ||
+      derivation.actionScheme === KNOWLEDGE_RULE_SCOPE_SCHEMES.actionScheme) &&
+    (derivation.probeScheme === undefined ||
+      derivation.probeScheme === KNOWLEDGE_RULE_SCOPE_SCHEMES.probeScheme) &&
     (derivation.reach === undefined ||
       derivation.reach === "every_reply" ||
       derivation.reach === "narrower") &&
@@ -267,7 +282,7 @@ export function knowledgeRuleEveryReply(
   const derivation = profile.scopeDerivation;
   return (
     derivation?.outcome === "derived" &&
-    derivation.reachScheme === 2 &&
+    derivation.reachScheme === KNOWLEDGE_RULE_SCOPE_SCHEMES.reachScheme &&
     derivation.reach === "every_reply" &&
     derivation.basedOn === profile.basedOn &&
     knowledgeRuleUnscoped(profile.scope)

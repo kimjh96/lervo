@@ -1,6 +1,9 @@
 import { knowledgeGlobMatch } from "./knowledge-delivery-scope.js";
 import { knowledgeRuleUnscoped, type KnowledgeRuleProfile } from "./knowledge-rule-profile.js";
-import type { StoredKnowledgeRuleProfile } from "./knowledge-rule-profile-item.js";
+import {
+  KNOWLEDGE_RULE_SCOPE_SCHEMES,
+  type StoredKnowledgeRuleProfile,
+} from "./knowledge-rule-profile-item.js";
 
 /*
  * When Lervo derives an owner rule's scope again (rule lifecycle, "Deriving scope"): the schedule of
@@ -71,19 +74,26 @@ export function knowledgeRuleScopeDue(
   const derivation = profile.scopeDerivation;
   if (derivation === undefined || derivation.basedOn !== rule.contentHash) return "derive";
   if (derivation.outcome === "withdrawn") return null;
-  if (derivation.reachScheme !== 2 && knowledgeRuleUnscoped(profile.scope)) return "reach_scheme";
+  if (
+    derivation.reachScheme !== KNOWLEDGE_RULE_SCOPE_SCHEMES.reachScheme &&
+    knowledgeRuleUnscoped(profile.scope)
+  )
+    return "reach_scheme";
   if (
     derivation.outcome === "derived" &&
-    derivation.actionScheme !== 2 &&
+    derivation.actionScheme !== KNOWLEDGE_RULE_SCOPE_SCHEMES.actionScheme &&
     profile.scope.actions.length > 0
   )
     return "action_scheme";
   if (derivation.outcome === "derived") {
     if (knowledgeRuleScopeStale(profile, trackedPaths)) return "stale";
-    return derivation.probeScheme !== 2 && profile.scope.paths.length > 0 ? "probe_scheme" : null;
+    return derivation.probeScheme !== KNOWLEDGE_RULE_SCOPE_SCHEMES.probeScheme &&
+      profile.scope.paths.length > 0
+      ? "probe_scheme"
+      : null;
   }
   if (derivation.reasonIds.includes(KNOWLEDGE_RULE_SCOPE_GONE)) return "derive";
-  if (derivation.mapScheme !== 2) return "map_scheme";
+  if (derivation.mapScheme !== KNOWLEDGE_RULE_SCOPE_SCHEMES.mapScheme) return "map_scheme";
   return derivation.reasonIds.every((reason) =>
     KNOWLEDGE_RULE_SCOPE_TRANSIENT_REASONS.includes(reason),
   )

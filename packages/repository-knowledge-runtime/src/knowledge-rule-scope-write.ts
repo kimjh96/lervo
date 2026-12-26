@@ -3,6 +3,7 @@
 // `lervo knowledge rules restore <rule-id> --scope` takes it back. A rule's text never changes.
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
+  KNOWLEDGE_RULE_SCOPE_SCHEMES,
   canonicalJson,
   knowledgeAuthority,
   knowledgeRuleProfile,
@@ -64,10 +65,7 @@ export function knowledgeRuleScopeWrite(
   const { decision } = derived;
   const record = {
     basedOn: rule.contentHash,
-    reachScheme: 2 as const,
-    mapScheme: 2 as const,
-    actionScheme: 2 as const,
-    probeScheme: 2 as const,
+    ...KNOWLEDGE_RULE_SCOPE_SCHEMES,
     evidenceRefs: derived.evidenceRefs,
     answeredBy: derived.answeredBy,
     inputsDigest: derived.inputsDigest,
