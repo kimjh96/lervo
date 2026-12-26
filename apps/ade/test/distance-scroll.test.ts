@@ -58,6 +58,8 @@ function scrolledList(told: number, at = told) {
       element.scrollTop = offset;
       element.dispatchEvent(new Event("scroll"));
     },
+    /** The page reads where the element stands, as after a write in the same frame. */
+    read: () => (element.scrollTop = place),
     endAt: (end: number) => (element.scrollHeight = end + VIEW),
     /** The browser holds the element at its end, short of what was written. */
     holdAt: (end: number) => (place = end),
@@ -122,6 +124,42 @@ it("writes a third time from where the writes before it end", () => {
   list.tell(130);
   list.write(20_500);
   expect(list.place()).toBe(20_489);
+  list.stop();
+});
+
+it("reads the place that corrections after a far write came to as told", () => {
+  const list = scrolledList(1_000);
+  list.write(2_000);
+  list.tell(2_000);
+  list.adjust(-600);
+  // Nearer now to where the far write began than to where it ended, with no scroll heard since.
+  list.read();
+  list.adjust(-10);
+  expect(list.place()).toBe(1_390);
+  list.tell(1_390);
+  expect(list.heard).toEqual([2_000, 1_390]);
+  list.stop();
+});
+
+it("reads a place told from before a far write with the corrections after it still to come", () => {
+  const list = scrolledList(1_000);
+  list.write(20_000);
+  list.tell(20_000);
+  list.adjust(-600);
+  list.tell(1_010);
+  expect(list.heard).toEqual([20_000, 19_410]);
+  list.stop();
+});
+
+it("counts a correction from the end the browser held a far write at", () => {
+  const list = scrolledList(1_000);
+  list.write(2_000);
+  list.endAt(1_700);
+  list.holdAt(1_700);
+  list.tell(1_700);
+  list.adjust(-400);
+  list.tell(1_300);
+  expect(list.heard).toEqual([1_700, 1_300]);
   list.stop();
 });
 
