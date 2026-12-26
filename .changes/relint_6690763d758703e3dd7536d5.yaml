@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_6690763d758703e3dd7536d5"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A turn whose conversation, claims, or deadline Lervo could not check is no longer taken as checked: the turn's end names the conflicts or says why it is unverified."

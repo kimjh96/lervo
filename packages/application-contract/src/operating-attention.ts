@@ -5,6 +5,10 @@ import type {
 import type { GitPushVerifySkippedAttentionItemV1 } from "./git-push-attention.js";
 import type { KnowledgeObserverFailedAttentionItemV1 } from "./knowledge-observer-attention.js";
 import type { TurnSettlementFailedAttentionItemV1 } from "./turn-settlement-attention.js";
+import type {
+  TurnLeftUncheckedAttentionItemV1,
+  UncheckedTurnsUnreadableAttentionItemV1,
+} from "./unchecked-turn-attention.js";
 import type { DetachedRunRecordUnreadableAttentionItemV1 } from "./detached-run-attention.js";
 import type { RepositoryRuleSetMissedAttentionItemV1 } from "./repository-rule-set-attention.js";
 import type {
@@ -531,6 +535,8 @@ export type OperatingAttentionItemV1 =
   | AgentMemoryStepFailedAttentionItemV1
   | KnowledgeObserverFailedAttentionItemV1
   | TurnSettlementFailedAttentionItemV1
+  | TurnLeftUncheckedAttentionItemV1
+  | UncheckedTurnsUnreadableAttentionItemV1
   | DetachedRunRecordUnreadableAttentionItemV1
   | WorkspaceWorktreeForeignAttentionItemV1
   | GitHookSkippedUserOwnedAttentionItemV1

@@ -38,6 +38,8 @@ vi.mock("../src/terminal-stage-persistence.js", () => ({
 }));
 vi.mock("../src/terminal-repository-root.js", () => ({
   resolveTerminalRepositoryRoot: async () => "/repository",
+  // No conversation's checkout is there, so a `Stop` has nothing to reconcile.
+  enclosingRepositoryRoot: async () => null,
 }));
 vi.mock("../src/terminal-workspace-lifecycle.js", async (original) => ({
   ...(await original<typeof import("../src/terminal-workspace-lifecycle.js")>()),
