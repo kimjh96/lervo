@@ -47,7 +47,7 @@ function oneText(words: OriginWords, records: readonly string[]): string {
   const from = records.join(", ");
   const message = words.origin.replace(/^pli_/u, "msg_");
   if ("unknown" in words)
-    return `${MARK} Lervo could not show the owner's words behind ${from} (${message}, ${words.unknown}): ${UNKNOWN[words.unknown]}.`;
+    return `${MARK} ${words.unknown}: Lervo could not show the owner's words behind ${from} (${message}): ${UNKNOWN[words.unknown]}.`;
   const { turns, beyondBound, unreadable, unaddressed } = words.reading;
   const said = turns.map(
     ({ saidAt, words: text, cut }, index) =>
@@ -67,7 +67,7 @@ function oneText(words: OriginWords, records: readonly string[]): string {
 
 /** ADR-0993: what a call says of the records whose message nobody named. */
 const originUnknownText = (records: readonly string[]): string =>
-  `${MARK} Lervo does not know which of the owner's messages is behind ${records.join(", ")} (owner_words_origin_unknown): no message is named there. Take no other message of the owner's for it.`;
+  `${MARK} owner_words_origin_unknown: Lervo does not know which of the owner's messages is behind ${records.join(", ")}, because no message is named there. Take no other message of the owner's for it.`;
 
 /**
  * The lines a call shows: the records of no known message, then one block per message. Each names

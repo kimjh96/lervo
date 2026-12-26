@@ -3036,7 +3036,9 @@ describe("the owner's words a call carries (ADR-0882)", () => {
     const back = await host.end("orin");
     expect(of(back)).toEqual(["juno"]);
     expect(back[0]!.text).toContain(own);
-    expect(back[0]!.text).toContain(`messages is behind ${own} (owner_words_origin_unknown)`);
+    expect(back[0]!.text).toContain(
+      `owner_words_origin_unknown: Lervo does not know which of the owner's messages is behind ${own},`,
+    );
     expect(back[0]!.text).toContain(
       `The owner's words behind ${step}, newest first; the first is the message that started it:\n- ${message(root)}, said ${at}:\n${words}`,
     );
@@ -3049,7 +3051,7 @@ describe("the owner's words a call carries (ADR-0882)", () => {
     const work = host.assign("yuna", "juno", root, "work", root);
     const turns = await host.end("yuna");
     expect(turns[0]!.text).toContain(
-      `[Lervo room] Lervo could not show the owner's words behind ${work} (${message(root)}, owner_words_unread)`,
+      `[Lervo room] owner_words_unread: Lervo could not show the owner's words behind ${work} (${message(root)})`,
     );
   });
 
@@ -3068,6 +3070,8 @@ describe("the owner's words a call carries (ADR-0882)", () => {
     );
     const turns = await host.end("yuna");
     expect(of(turns)).toEqual(["juno"]);
-    expect(turns[0]!.text).toContain(`is behind ${work} (owner_words_origin_unknown)`);
+    expect(turns[0]!.text).toContain(
+      `owner_words_origin_unknown: Lervo does not know which of the owner's messages is behind ${work},`,
+    );
   });
 });

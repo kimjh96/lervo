@@ -46,7 +46,7 @@ A short message such as "go on" no longer stands for the purpose alone: the earl
 
 ### What cannot be shown is said, with its code
 
-A call says "Lervo could not show the owner's words behind" the records it names, with the message number and one of:
+A call says one of these codes first, then "Lervo could not show the owner's words behind" the records it names, with the message number:
 
 - `owner_words_not_kept`: no kept turn has the number, as after seven days or beyond the newest 256;
 - `owner_words_unreadable`: the store did not list or the turn did not read;

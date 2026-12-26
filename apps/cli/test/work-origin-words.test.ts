@@ -49,6 +49,13 @@ describe("the messages a call shows the owner's words of", () => {
   });
 });
 
+describe("which records count as of unknown origin", () => {
+  it("leaves out a record the owner gave, which needs no message named", () => {
+    const ofOwner = { ...recordFrom(item(50)), requester: { kind: "owner" } } as WorkRecord;
+    expect(originsOf([ofOwner, recordFrom(item(51))]).unknown).toEqual([item(51)]);
+  });
+});
+
 describe("the text of the owner's words", () => {
   const read = (turns: { n: number | null; words: string; cut: number }[], left = {}) =>
     ({
@@ -107,12 +114,24 @@ describe("the text of the owner's words", () => {
       const text = originWordsText(alone, [{ origin: item(1), unknown, unreadable: 0 }]);
       expect(text).toMatch(
         new RegExp(
-          `^\\[Lervo room\\] Lervo could not show the owner's words behind ${item(50)} \\(${message(1)}, ${unknown}\\): .+\\.$`,
+          `^\\[Lervo room\\] ${unknown}: Lervo could not show the owner's words behind ${item(50)} \\(${message(1)}\\): .+\\.$`,
           "u",
         ),
       );
     }
     expect(originWordsText({ shown: [], left: [], unknown: [] }, [])).toBeNull();
+  });
+
+  it("gives each message its own records when several are shown", () => {
+    const text = originWordsText(
+      originsOf([recordFrom(item(50), item(1)), recordFrom(item(51), item(2))]),
+      [read([{ n: 1, words: "First.", cut: 0 }]), read([{ n: 2, words: "Second.", cut: 0 }])],
+    );
+    const [first, second] = text!.split("\n\n");
+    expect(first).toContain(`behind ${item(50)}, newest`);
+    expect(first).toContain("First.");
+    expect(second).toContain(`behind ${item(51)}, newest`);
+    expect(second).toContain("Second.");
   });
 
   // ADR-0993: nothing shown would read as if the owner had said nothing. The words of one record
@@ -127,7 +146,7 @@ describe("the text of the owner's words", () => {
       const [known, unknown] = called === undefined ? [item(51), item(50)] : [item(50), item(51)];
       expect(originWordsText(origins, [read([{ n: 1, words: "Go on.", cut: 0 }])])).toBe(
         [
-          `[Lervo room] Lervo does not know which of the owner's messages is behind ${unknown} (owner_words_origin_unknown): no message is named there. Take no other message of the owner's for it.`,
+          `[Lervo room] owner_words_origin_unknown: Lervo does not know which of the owner's messages is behind ${unknown}, because no message is named there. Take no other message of the owner's for it.`,
           "",
           `[Lervo room] The owner's words behind ${known}, newest first; the first is the message that started it:`,
           `- ${message(1)}, said ${at}:\nGo on.`,
