@@ -34,7 +34,8 @@ impl StreamDecoder for Carried {
     }
 }
 
-/// A turn the owner stopped keeps its session busy until it ends, and no longer.
+/// A turn the owner stopped keeps its session busy until it ends, and no longer. What it then
+/// leaves holds no start time in UTC where an earlier version reads one in the host's zone.
 #[cfg(unix)]
 #[tokio::test]
 async fn stands_still_once_the_turn_the_owner_stopped_has_ended() {
@@ -67,4 +68,14 @@ async fn stands_still_once_the_turn_the_owner_stopped_has_ended() {
         *standing.borrow() == Stood::Still
     })
     .await;
+    ask.send_replace(Ask::Leave);
+    until("the session is left", || {
+        matches!(*standing.borrow(), Stood::Left(_))
+    })
+    .await;
+    let Stood::Left(left) = standing.borrow().clone() else {
+        panic!("it was left");
+    };
+    let left = serde_json::to_value(&*left).unwrap();
+    assert!(left["family"].is_null(), "an earlier version misreads it");
 }

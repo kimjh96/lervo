@@ -8,7 +8,7 @@ use std::process::{Command, Stdio};
 pub(super) struct Process {
     pub(super) parent: u32,
     pub(super) group: u32,
-    /// When it started, which tells it from a later one with the same number.
+    /// When it started, in UTC, which tells it from a later one with the same number.
     pub(super) started: String,
     pub(super) ended: bool,
     /// The file name the system keeps of the program it runs, which a new title does not change.
@@ -69,8 +69,21 @@ pub(super) fn parse(text: &str) -> Table {
 /// The columns `parse` reads.
 const COLUMNS: &str = "pid=,ppid=,pgid=,stat=,lstart=,ucomm=";
 
-fn ps(columns: &str) -> Option<String> {
-    let output = Command::new("/bin/ps")
+/// The zone `ps` prints start times in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Zone {
+    /// The same for as long as a process runs, so its start always reads the same.
+    Utc,
+    /// The one the host has now, which its user may change while processes run.
+    Host,
+}
+
+fn ps(columns: &str, zone: Zone) -> Option<String> {
+    let mut command = Command::new("/bin/ps");
+    if zone == Zone::Utc {
+        command.env("TZ", "UTC");
+    }
+    let output = command
         .args(["-ax", "-o", columns])
         .env("LC_ALL", "C")
         .stdin(Stdio::null())
@@ -83,13 +96,20 @@ fn ps(columns: &str) -> Option<String> {
 
 /// The process table without the environments, so every process is unreadable.
 pub(super) fn processes() -> Option<Table> {
-    with_sessions(parse(&ps(COLUMNS)?))
+    with_sessions(parse(&ps(COLUMNS, Zone::Utc)?))
+}
+
+/// When each process started, as `ps` prints it in `zone`.
+pub(super) fn starts(zone: Zone) -> Option<BTreeMap<u32, String>> {
+    let table = parse(&ps(COLUMNS, zone)?).into_iter();
+    let starts: BTreeMap<u32, String> = table.map(|(pid, one)| (pid, one.started)).collect();
+    (!starts.is_empty()).then_some(starts)
 }
 
 /// `processes`, with the resident memory of each in bytes, from one reading.
 #[cfg(unix)]
 pub(super) fn processes_with_resident() -> Option<(Table, BTreeMap<u32, u64>)> {
-    let (text, resident) = split_resident(&ps(&format!("rss=,{COLUMNS}"))?);
+    let (text, resident) = split_resident(&ps(&format!("rss=,{COLUMNS}"), Zone::Utc)?);
     Some((with_sessions(parse(&text))?, resident))
 }
 

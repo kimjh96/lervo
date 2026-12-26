@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::commands::Commands;
 use super::leftovers::{Told, Why};
+use super::table::{Zone, starts};
 use super::{Family, Root};
 
 /// Programs by their numbers, each with its start time.
@@ -35,6 +36,45 @@ pub struct CarriedFamily {
     #[serde(rename = "unsure")]
     held: Programs,
     commands: Commands,
+}
+
+impl CarriedFamily {
+    /// What a program from before 2026-12-27 left of `root`, which kept start times in the host's
+    /// zone, with starts in UTC. `None` when nobody can tell its processes now. A blocking call.
+    #[must_use]
+    pub fn from_host_zone(self, root: &Root) -> Option<Self> {
+        // In this order: a process that has a carried start in the later table ran in the earlier
+        // one too, so the earlier one tells its start and not that of a process before it.
+        let in_utc = starts(Zone::Utc)?;
+        let in_host_zone = starts(Zone::Host)?;
+        self.moved(root, &in_host_zone, &in_utc)
+    }
+
+    /// The same programs with the starts `to` has in place of those `from` has. A start that `from`
+    /// does not have is of a process that ended, and stays: that a command ended is known by it.
+    /// `None` when `root`, which runs, started at another time than `from` says: the starts were
+    /// then not read as `from` was, and none of them tells whether its process runs.
+    fn moved(mut self, root: &Root, from: &Programs, to: &Programs) -> Option<Self> {
+        let read_alike = |started| from.get(&root.pid) == Some(started);
+        if !self.seen.get(&root.pid).is_none_or(read_alike) {
+            return None;
+        }
+        let programs = [
+            &mut self.seen,
+            &mut self.told,
+            &mut self.stays,
+            &mut self.held,
+        ];
+        let programs = programs.into_iter().flatten();
+        for (pid, started) in programs.chain(self.commands.children_mut()) {
+            if from.get(pid) == Some(started)
+                && let Some(moved) = to.get(pid)
+            {
+                started.clone_from(moved);
+            }
+        }
+        Some(self)
+    }
 }
 
 impl Family {
