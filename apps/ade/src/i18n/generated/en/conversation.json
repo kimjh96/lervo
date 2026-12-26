@@ -2738,6 +2738,12 @@
       "value": "Kept two decisions as they are"
     }
   ],
+  "lervo.command.knowledge.duties": [
+    {
+      "type": 0,
+      "value": "Went through what a rule or lesson asks"
+    }
+  ],
   "lervo.command.knowledge.freshness.acknowledge": [
     {
       "type": 0,
