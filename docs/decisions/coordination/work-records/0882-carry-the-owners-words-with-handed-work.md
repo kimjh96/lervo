@@ -8,31 +8,45 @@ Related: [ADR-0700](0700-call-agents-only-when-work-changes.md), pli_0ebaa290d75
 
 ## Context
 
-A call (`workCallText` in `apps/cli/src/work-call-text.ts`) says who sent the work, the requester's words, the record's title, and when it is finished. It never said what the owner wrote. Work that starts from the owner's message reaches the first agent with the owner's words in its own conversation, but each hand-over after that carries only what the agent who handed it chose to write in a title of at most 240 characters. The owner's purpose was lost on the way: an example the owner gave became the task, and a count named in a check became the goal (pli_0ebaa290).
+A call (`workCallText` in `apps/cli/src/work-call-text.ts`) says who sent the work, the requester's words, the record's title, and when it is finished. It never said what the owner wrote. The first agent has the owner's words in its own conversation, but each later hand-over carries only what the handing agent chose to write in a title of at most 240 characters. The owner's purpose was lost on the way: an example the owner gave became the task, and a count named in a check became the goal (pli_0ebaa290).
 
 The owner's numbered messages are already kept, privately, in `owner-turns` (192 KiB a turn, the newest 256, seven days, 0600). Events carry no message text, and nothing linked a record to the message its work came from.
 
 ## Decision
 
-**A record names the owner's message its work comes from.** A work record has an optional `origin`: the item ID of an owner's message (`pli_<24 hex>` for `msg_<24 hex>`).
+### A record names the owner's message its work comes from
+
+A work record has an optional `origin`: the item ID of an owner's message (`pli_<24 hex>` for `msg_<24 hex>`).
 
 - The record of an owner's message names itself, and the newest message when another one joins it.
 - New work takes the message its giver names. Until [ADR-0992](owner-words/0992-name-the-owners-message-when-giving-work.md) it took its parent's origin, or that of the record the assigning turn was for.
 - Every later move keeps the origin: hand-over, return, and results.
 
-**A store writes the origin from event schema 30.** Work records stay schema 22 events, but every move writes its whole record again, and a release that reads 29 or less validates that record against a schema without `origin`. Such a release, still running during an upgrade, could then move no record that has one. So event schema 30 (`workOriginEventSchemaVersion`) gates the writers: a store whose writer is below 30 writes each record without its origin, as a store below 24 writes Lervo's changes as the owner's (ADR-0726), and once `lervo upgrade --apply` selects 30, a release that does not read it refuses the store with `event_writer_schema_newer` instead of failing on a record. Work moved before the store writes 30 has no origin and shows nothing of the owner's words.
+### A store writes the origin from event schema 30
 
-**A call shows the owner's words, read from the private store.** For the record and each result it shows, a call names the distinct origins, the called record's first, at most three (`MAXIMUM_ORIGINS_SHOWN`), and says how many more it leaves out. For each one it reads the kept message by its number, then what the owner wrote before it to the same agent, newest first:
+Work records stay schema 22 events, but every move writes its whole record again, and a release that reads 29 or less validates that record against a schema without `origin`. Such a release, still running during an upgrade, could then move no record that has one. So event schema 30 (`workOriginEventSchemaVersion`) gates the writers:
 
-- each message at most 2,000 characters (`MAXIMUM_OWNER_WORDS_PER_TURN`), all of them at most 8,000 (`MAXIMUM_OWNER_WORDS_TOTAL`), and each cut falls between characters, never inside a surrogate pair such as an emoji, since a half pair makes the core link refuse the line, and says how many characters it left out;
-- the block says how many kept turns it did not show: beyond the bound, kept files that did not read, and turns kept before this change that name no agent;
-- the words come before the results, so an agent reads the purpose before it reads what came back.
+- A store whose writer is below 30 writes each record without its origin, as a store below 24 writes Lervo's changes as the owner's (ADR-0726).
+- Once `lervo upgrade --apply` selects 30, a release that does not read it refuses the store with `event_writer_schema_newer` instead of failing on a record.
+- Work moved before the store writes 30 has no origin and shows nothing of the owner's words.
+
+### A call shows the owner's words, read from the private store
+
+For the record and each result it shows, a call names the distinct origins, the called record's first, at most three (`MAXIMUM_ORIGINS_SHOWN`), and says how many more it leaves out. For each one it reads the kept message by its number, then what the owner wrote before it to the same agent, newest first:
+
+- Each message is at most 2,000 characters (`MAXIMUM_OWNER_WORDS_PER_TURN`), and all of them at most 8,000 (`MAXIMUM_OWNER_WORDS_TOTAL`). Each cut says how many characters it left out and falls between characters, never inside a surrogate pair such as an emoji, since a half pair makes the core link refuse the line.
+- The block says how many kept turns it did not show: beyond the bound, kept files that did not read, and turns kept before this change that name no agent.
+- The words come before the results, so an agent reads the purpose before it reads what came back.
 
 A short message such as "go on" no longer stands for the purpose alone: the earlier words to the same agent come with it.
 
-**Only the owner's own words are kept and shown.** `owner-turns` keeps only messages the app numbered as the owner's, so Lervo's notices and other agents' messages are never among them. A kept turn now records `addressedAgentId`, the agent of the session the owner wrote to, as the capture queue already knew it.
+### Only the owner's own words are kept and shown
 
-**What cannot be shown is said, with its code.** A call says "Lervo could not show the owner's words this work comes from" with the message number and one of:
+`owner-turns` keeps only messages the app numbered as the owner's, so Lervo's notices and other agents' messages are never among them. A kept turn now records `addressedAgentId`, the agent of the session the owner wrote to, as the capture queue already knew it.
+
+### What cannot be shown is said, with its code
+
+A call says "Lervo could not show the owner's words this work comes from" with the message number and one of:
 
 - `owner_words_not_kept`: no kept turn has the number, as after seven days or beyond the newest 256;
 - `owner_words_unreadable`: the store did not list or the turn did not read;
@@ -40,7 +54,9 @@ A short message such as "go on" no longer stands for the purpose alone: the earl
 
 A record an agent gave with no origin says `owner_words_origin_unknown` ([ADR-0992](owner-words/0992-name-the-owners-message-when-giving-work.md)). A record of the owner's or of Lervo's shows nothing.
 
-**Another reader takes the same store.** `ownerWordsTo(root, { agentId, through, now })` in `@lervo/repository-knowledge-runtime` gives what the owner wrote to an agent at or before a time, newest first, within the same bounds; it throws when the store cannot be listed, so a failure is never an empty list (pli_8a8d77a1).
+### Another reader takes the same store
+
+`ownerWordsTo(root, { agentId, through, now })` in `@lervo/repository-knowledge-runtime` gives what the owner wrote to an agent at or before a time, newest first, within the same bounds. It throws when the store cannot be listed, so a failure is never an empty list (pli_8a8d77a1).
 
 ## Privacy
 
