@@ -276,11 +276,9 @@ export function createConvergenceRuntimeHost(
     carriedStageData: (predecessor, baseline) =>
       carriedConvergenceProgress(root, predecessor, baseline),
     evaluationContract: convergenceEvaluationContract(),
-    // Settlement guards the durable claim inside the event lock, so it alone stays exact here.
-    assertSettlement: (state) => {
-      exact(state);
-      assertConvergenceSettlementAuthority(context, state);
-    },
+    // Settlement guards the durable claim, so it alone stays exact here.
+    assertSettlement: (state) => exact(state),
+    assertSettlementAuthority: (state) => assertConvergenceSettlementAuthority(context, state),
     assertCurrent: async (state) => {
       sourceUnlessJustPrepared(state);
       if (state.baseline.delegationHash !== null && state.receipts.length > 0)
