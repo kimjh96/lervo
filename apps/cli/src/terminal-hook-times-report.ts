@@ -3,8 +3,13 @@
 // A bucket is a range, so a percentile is reported as the range that holds it, never as a point.
 // A file that could not be read may hold any of the day's answers, so while one is unreadable
 // every count is a lower bound and no percentile is judged.
-import { TOOL_HOOK_P95_TARGET_MS } from "./performance-targets.js";
-import { TERMINAL_HOOK_TIME_BOUNDS, type TerminalHookTimesRead } from "./terminal-hook-times.js";
+import { TOOL_HOOK_KIND, TOOL_HOOK_P95_TARGET_MS } from "./performance-targets.js";
+import { TERMINAL_HOOK_CONDITION_UNKNOWN } from "./terminal-hook-conditions.js";
+import {
+  TERMINAL_HOOK_TIME_BOUNDS,
+  type ConditionBuckets,
+  type TerminalHookTimesRead,
+} from "./terminal-hook-times.js";
 
 /** Fewer answers than this are reported but not judged. */
 const HOOK_TIMES_MINIMUM_SAMPLES = 30;
@@ -20,6 +25,29 @@ export interface HookTimePart {
   readonly timed: number;
   readonly p50: HookTimeRange;
   readonly p95: HookTimeRange;
+}
+
+/** The answers under one condition: how many, their p95, and how many took over the target. */
+export interface HookTimeBand {
+  /** The band's name (terminal-hook-conditions.ts); `unknown` when the condition was not read. */
+  readonly band: string;
+  readonly answered: number;
+  /** Null when no answer fell in the band. */
+  readonly p95: HookTimeRange | null;
+  readonly overTarget: number;
+}
+
+/**
+ * The same answers by what surrounded them. `unknown` is always listed, with 0 when every answer
+ * came with the condition; it also holds the answers of a file from before they were counted.
+ */
+export interface HookTimeConditions {
+  /** By the host's one-minute load average per logical core as the answer left. */
+  readonly load: readonly HookTimeBand[];
+  /** By the most other hooks the server and its lanes held at one moment beside it. */
+  readonly beside: readonly HookTimeBand[];
+  /** By both at once: `band` is the hooks beside, within the load band `load`. */
+  readonly both: readonly (HookTimeBand & { readonly load: string })[];
 }
 
 export interface HookKindTimes {
@@ -41,6 +69,8 @@ export interface HookKindTimes {
    */
   readonly wait: HookTimePart | null;
   readonly run: HookTimePart | null;
+  /** Null for a kind without a target, whose conditions are not counted. */
+  readonly conditions: HookTimeConditions | null;
   /**
    * Only the tool hook has a target. `not_judged` names fewer answers than the minimum;
    * `unknown` names a day with an unreadable file, whose answers may move the p95 either way.
@@ -67,8 +97,10 @@ export interface HookTimesReport {
   readonly unreadable: readonly string[];
 }
 
+const totalOf = (buckets: readonly number[]) => buckets.reduce((sum, count) => sum + count, 0);
+
 function rangeAt(buckets: readonly number[], fraction: number): HookTimeRange {
-  const total = buckets.reduce((sum, count) => sum + count, 0);
+  const total = totalOf(buckets);
   const rank = Math.max(1, Math.ceil(total * fraction));
   let seen = 0;
   const index = buckets.findIndex((count) => (seen += count) >= rank);
@@ -82,6 +114,69 @@ function partOf(buckets: readonly number[] | undefined): HookTimePart | null {
   const timed = buckets?.reduce((sum, count) => sum + count, 0) ?? 0;
   if (buckets === undefined || timed === 0) return null;
   return { timed, p50: rangeAt(buckets, 0.5), p95: rangeAt(buckets, 0.95) };
+}
+
+function sumOf(all: readonly (readonly number[])[]): number[] {
+  return TERMINAL_HOOK_TIME_BOUNDS.map((_, index) =>
+    all.reduce((sum, buckets) => sum + buckets[index]!, 0),
+  );
+}
+
+function bandOf(band: string, buckets: readonly number[]): HookTimeBand {
+  const answered = totalOf(buckets);
+  return {
+    band,
+    answered,
+    p95: answered === 0 ? null : rangeAt(buckets, 0.95),
+    overTarget: totalOf(
+      buckets.filter((_, index) => TERMINAL_HOOK_TIME_BOUNDS[index]! > TOOL_HOOK_P95_TARGET_MS),
+    ),
+  };
+}
+
+/** The bands in ascending order of the number each starts with, the unknown one last. */
+function ascending(left: string, right: string): number {
+  const rank = (band: string) =>
+    band === TERMINAL_HOOK_CONDITION_UNKNOWN ? Number.POSITIVE_INFINITY : Number.parseInt(band, 10);
+  return left === right ? 0 : rank(left) - rank(right);
+}
+
+/** Splits the answers of `kind`, all counted in `answered`, by what surrounded them. */
+function conditionsOf(
+  kind: string,
+  answered: readonly number[],
+  counts: ConditionBuckets,
+): HookTimeConditions {
+  const cells = Object.entries(counts).flatMap(([load, besides]) =>
+    Object.entries(besides).flatMap(([beside, kinds]) =>
+      kinds[kind] === undefined ? [] : [{ load, beside, buckets: kinds[kind] }],
+    ),
+  );
+  // An answer counted without its conditions, as in a file from before them, is unknown in both.
+  const known = sumOf(cells.map((cell) => cell.buckets));
+  cells.push({
+    load: TERMINAL_HOOK_CONDITION_UNKNOWN,
+    beside: TERMINAL_HOOK_CONDITION_UNKNOWN,
+    buckets: answered.map((count, index) => count - known[index]!),
+  });
+  const by = (condition: "load" | "beside", within = cells) =>
+    [...new Set(within.map((cell) => cell[condition]))].sort(ascending).map((band) => {
+      const inBand = within.filter((cell) => cell[condition] === band);
+      return bandOf(band, sumOf(inBand.map((cell) => cell.buckets)));
+    });
+  const load = by("load");
+  return {
+    load,
+    beside: by("beside"),
+    both: load.flatMap(({ band }) =>
+      by(
+        "beside",
+        cells.filter((cell) => cell.load === band),
+      )
+        .filter((within) => within.answered > 0)
+        .map((within) => ({ load: band, ...within })),
+    ),
+  };
 }
 
 function judged(
@@ -99,7 +194,7 @@ export function hookTimesReport(day: string, read: TerminalHookTimesRead): HookT
   const complete = read.unreadable.length === 0;
   const kinds = Object.entries(read.answered)
     .map(([kind, buckets]): HookKindTimes => {
-      const answered = buckets.reduce((sum, count) => sum + count, 0);
+      const answered = totalOf(buckets);
       const p95 = rangeAt(buckets, 0.95);
       return {
         kind,
@@ -110,8 +205,9 @@ export function hookTimesReport(day: string, read: TerminalHookTimesRead): HookT
         server: partOf(read.server[kind]),
         wait: partOf(read.wait[kind]),
         run: partOf(read.run[kind]),
+        conditions: kind === TOOL_HOOK_KIND ? conditionsOf(kind, buckets, read.conditions) : null,
         target:
-          kind === "tool"
+          kind === TOOL_HOOK_KIND
             ? { p95AtMostMs: TOOL_HOOK_P95_TARGET_MS, judgment: judged(complete, answered, p95) }
             : null,
       };
@@ -153,6 +249,33 @@ function runText(times: HookKindTimes): string {
   return `of ${times.run.timed} answers with the hook's run: ${part("waiting before the hook ran", times.wait)}; ${part("hook run", times.run)}`;
 }
 
+const share = (times: HookTimeBand) =>
+  `${((100 * times.overTarget) / times.answered).toFixed(1)}% over ${TOOL_HOOK_P95_TARGET_MS} ms`;
+
+function bandText(times: HookTimeBand): string {
+  if (times.p95 === null) return `${times.band}: none answered`;
+  const few =
+    times.answered < HOOK_TIMES_MINIMUM_SAMPLES
+      ? `; fewer than ${HOOK_TIMES_MINIMUM_SAMPLES} answers`
+      : "";
+  return `${times.band}: ${times.answered} answered; p95 ${range(times.p95)}; ${share(times)}${few}`;
+}
+
+function conditionLines({ load, beside, both }: HookTimeConditions): string[] {
+  const loadLine = (times: HookTimeBand) => {
+    const split = both
+      .filter((cell) => cell.load === times.band)
+      .map((cell) => `${cell.band} beside: ${cell.answered}, ${share(cell)}`);
+    return `      ${bandText(times)}${split.length === 0 ? "" : ` (${split.join("; ")})`}`;
+  };
+  return [
+    "    by the host's load per core as the answer left:",
+    ...load.map(loadLine),
+    "    by the most other hooks held at one moment beside it:",
+    ...beside.map((times) => `      ${bandText(times)}`),
+  ];
+}
+
 /** The report as lines: what was timed, what was not, and what could not be read. */
 export function formatHookTimesReport(report: HookTimesReport): string {
   const lines = [`Whole hook times on ${report.day} (UTC), timed by the context server`];
@@ -167,6 +290,7 @@ export function formatHookTimesReport(report: HookTimesReport): string {
     );
     lines.push(`    ${partText(times)}`);
     lines.push(`    ${runText(times)}`);
+    if (times.conditions !== null) lines.push(...conditionLines(times.conditions));
   }
   if (report.files > 0 && !report.kinds.some((times) => times.kind === "tool"))
     lines.push("  tool: none answered; its p95 is unknown.");

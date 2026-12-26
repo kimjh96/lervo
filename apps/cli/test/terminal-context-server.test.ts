@@ -38,6 +38,7 @@ async function serverWith(
   lanes?: TerminalContextLanes,
   onBusyDecline?: TerminalContextBusyDeclineListener,
   now: () => number = Date.now,
+  onTaken?: () => void,
 ) {
   // Short: a Unix socket path holds about a hundred bytes.
   const directory = await mkdtemp(resolve(tmpdir(), "lvctx-"));
@@ -54,6 +55,7 @@ async function serverWith(
       : { runLimitMs: typeof runLimitMs === "number" ? () => runLimitMs : runLimitMs }),
     ...(lanes === undefined ? {} : { lanes }),
     ...(onBusyDecline === undefined ? {} : { onBusyDecline }),
+    ...(onTaken === undefined ? {} : { onTaken }),
   });
   await server.ready;
   current = server;
@@ -194,6 +196,16 @@ it("declines before anything runs, with a closed reason", async () => {
   expect(await declined(JSON.stringify(request({ input: "x".repeat(300 * 1024) })))).toEqual({
     declined: "request_too_large",
   });
+  expect(run).not.toHaveBeenCalled();
+});
+
+it("closes a connection that sends no whole request line within its read time", async () => {
+  const run = vi.fn(async () => answer);
+  const socketPath = await serverWith(run);
+  const socket = connect(socketPath);
+  socket.on("error", () => undefined);
+  socket.write('{"version":1');
+  await new Promise<void>((resolveClosed) => socket.once("close", () => resolveClosed()));
   expect(run).not.toHaveBeenCalled();
 });
 
@@ -522,7 +534,11 @@ it("hands a hook to its lanes only while it holds one itself, and finishes with 
     finish: () => new Promise<void>((done) => (lanesFinished = done)),
     slots: () => Promise.resolve([]),
   };
-  const socketPath = await serverWith(run, undefined, undefined, lanes);
+  // Each hook the server takes itself, and whether it already counted as busy then.
+  const taken: boolean[] = [];
+  const socketPath = await serverWith(run, undefined, undefined, lanes, undefined, Date.now, () =>
+    taken.push(current.busy()),
+  );
   // Free, the server serves the hook itself: its lanes see nothing.
   const own = exchange(socketPath, JSON.stringify(request()));
   await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
@@ -535,6 +551,8 @@ it("hands a hook to its lanes only while it holds one itself, and finishes with 
   free = false;
   expect(await exchange(socketPath, JSON.stringify(request()))).toBe('{"declined":"busy"}\n');
   expect(run).toHaveBeenCalledTimes(1);
+  // It took neither the hook a lane served nor the one it declined.
+  expect(taken).toEqual([true]);
   // Finishing waits for the server's own hook and for its lanes.
   let finished = false;
   const finishing = current.finish().then(() => (finished = true));
