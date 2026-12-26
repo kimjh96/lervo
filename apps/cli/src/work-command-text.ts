@@ -141,6 +141,8 @@ const REFUSALS: Readonly<Record<WorkRefusalCode, string>> = {
     "New work goes only under a record you work on, or one under it. Leave out --parent to give it as work of its own.",
   work_open_elsewhere:
     "The same work is already open under another parent, so nothing was changed. Drop that record with `lervo work drop <item-id>` and assign again.",
+  work_open_other_origin:
+    "The same work is already open and names another of the owner's messages, or none, so nothing was changed. Drop that record with `lervo work drop <item-id>` and assign again.",
   work_own_review: "Nobody reviews its own work. Assign the review to another agent.",
   work_stopped: "The owner stopped this work, so nobody else can take it over.",
   work_stopped_gone:
@@ -156,7 +158,7 @@ const REFUSALS: Readonly<Record<WorkRefusalCode, string>> = {
     "Your review closed with your problem, so you approve here only a commit the project's main branch holds: name it with --approve --commit <sha> once it is merged and fetched. Nothing was changed.",
   work_next_too_many: "Name at most 16 next steps at once; nothing was changed.",
   work_next_not_yours:
-    "A next step is a record that brings you back: open work you hold, or work you gave out whose result comes back to you. Record a step of your own with `lervo work assign --to <your agent ID> [--after <item-id>]`; nothing was changed.",
+    "A next step is a record that brings you back: open work you hold, or work you gave out whose result comes back to you. Record a step of your own with `lervo work assign --to <your agent ID> --title <text> --done-when <text> --from <message-id>|none [--after <item-id>]`; nothing was changed.",
 };
 
 export function refusalText(code: WorkRefusalCode, involves: readonly string[]): string {

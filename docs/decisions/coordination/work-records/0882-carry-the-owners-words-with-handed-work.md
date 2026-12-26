@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-22
 Amends: [work records](../../../specifications/knowledge/work-records.md) ("The owner's words a call carries"), [instruction capture runtime](../../../specifications/knowledge/instruction-capture/runtime.md) (`owner-turns`), [event envelope compatibility](../../../specifications/execution/events-and-privacy/event-envelope-compatibility.md) (schema 30)
+Amended by: [ADR-0992](owner-words/0992-name-the-owners-message-when-giving-work.md) (new work names its message; no origin is said to be unknown)
 Related: [ADR-0700](0700-call-agents-only-when-work-changes.md), pli_0ebaa290d75be299cc1387d2, pli_8a8d77a186051189d5b4e00e, pli_fa274b1acd68b95338bd29a9
 
 ## Context
@@ -16,8 +17,8 @@ The owner's numbered messages are already kept, privately, in `owner-turns` (192
 **A record names the owner's message its work comes from.** A work record has an optional `origin`: the item ID of an owner's message (`pli_<24 hex>` for `msg_<24 hex>`).
 
 - The record of an owner's message names itself, and the newest message when another one joins it.
-- Work assigned under a parent takes the parent's origin. Work of its own takes the origin of the record the assigning turn is for, so work an agent gives out while it works on the owner's message keeps that message.
-- Every later move keeps the origin: hand-over, return, steps under it, and results.
+- New work takes the message its giver names. Until [ADR-0992](owner-words/0992-name-the-owners-message-when-giving-work.md) it took its parent's origin, or that of the record the assigning turn was for.
+- Every later move keeps the origin: hand-over, return, and results.
 
 **A store writes the origin from event schema 30.** Work records stay schema 22 events, but every move writes its whole record again, and a release that reads 29 or less validates that record against a schema without `origin`. Such a release, still running during an upgrade, could then move no record that has one. So event schema 30 (`workOriginEventSchemaVersion`) gates the writers: a store whose writer is below 30 writes each record without its origin, as a store below 24 writes Lervo's changes as the owner's (ADR-0726), and once `lervo upgrade --apply` selects 30, a release that does not read it refuses the store with `event_writer_schema_newer` instead of failing on a record. Work moved before the store writes 30 has no origin and shows nothing of the owner's words.
 
@@ -37,7 +38,7 @@ A short message such as "go on" no longer stands for the purpose alone: the earl
 - `owner_words_unreadable`: the store did not list or the turn did not read;
 - `owner_words_unread`: the process that made the call has no reader of the owner's words.
 
-A record with no origin shows nothing of the owner's words.
+A record an agent gave with no origin says `owner_words_origin_unknown` ([ADR-0992](owner-words/0992-name-the-owners-message-when-giving-work.md)). A record of the owner's or of Lervo's shows nothing.
 
 **Another reader takes the same store.** `ownerWordsTo(root, { agentId, through, now })` in `@lervo/repository-knowledge-runtime` gives what the owner wrote to an agent at or before a time, newest first, within the same bounds; it throws when the store cannot be listed, so a failure is never an empty list (pli_8a8d77a1).
 
@@ -58,8 +59,8 @@ No model call. The resident core reads the store when it makes a call, never in 
 ## Verification
 
 - `packages/repository-knowledge-runtime/test/work-record-store.test.ts`: a store that writes 30 keeps the origin of the owner's record and of the work under it; a store that writes 29 writes both without it.
-- `packages/repository-knowledge/test/work-record-origin.test.ts`: the owner's record names its newest message; work assigned under it, handed on, and given as a step keeps it; a parent's origin comes before the turn's.
+- `packages/repository-knowledge/test/work-record-origin.test.ts`: the owner's record names its newest message; work keeps the message its giver named through a hand-over, and none is copied from a parent.
 - `packages/repository-knowledge-runtime/test/owner-words-to.test.ts`: the reading by agent and time, the bounds, a cut at an emoji under either bound, a file that does not read, a store that does not list, the seven days, and the reading from one message.
 - `apps/cli/test/work-origin-words.test.ts`: which origins a call shows, the text, each unknown code, and the reading of a store that holds no message or does not list.
-- `apps/cli/test/work-room.test.ts` ("the owner's words a call carries"): a call handed on twice shows the words to each agent and above the result it gives back; a call with no reader says `owner_words_unread`; work no owner's message started shows nothing.
+- `apps/cli/test/work-room.test.ts` ("the owner's words a call carries"): a call handed on twice shows the words to each agent and above the result it gives back; a call with no reader says `owner_words_unread`; work that names no message says so.
 - Installed: in lervo and axli, work from an owner's message handed on twice shows the receiving agent the owner's words, and the result shows them beside it.

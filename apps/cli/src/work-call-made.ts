@@ -19,7 +19,7 @@ import type { LookContexts } from "./work-look-contexts.js";
 import { wordsBeforeClose } from "./work-closed-words.js";
 import { keptWordsFor } from "./work-move-words.js";
 import type { OriginWords } from "./work-origin-words.js";
-import { originsOf, originWordsText } from "./work-origin-words-text.js";
+import { originsOf, originUnknown, originWordsText } from "./work-origin-words-text.js";
 import { questionAsked } from "./work-question-words.js";
 import type { WorkRoomPorts } from "./work-room-port-contract.js";
 import { resultCommits } from "./work-room-records.js";
@@ -67,7 +67,7 @@ export class CallTexts {
     private readonly words: Pick<TurnWords, "of" | "writers">,
   ) {}
 
-  /** ADR-0882: the owner's words the records come from, as text; null when none names a message. */
+  /** ADR-0882: the owner's words the records come from, the called one first, as text. */
   private async ownerWordsOf(root: string, records: readonly WorkRecord[]): Promise<string | null> {
     const { shown, left } = originsOf(records);
     const read = this.ports.ownerWords;
@@ -78,7 +78,7 @@ export class CallTexts {
           : read(root, origin),
       ),
     );
-    return originWordsText(words, left);
+    return originWordsText(words, left, originUnknown(records[0]!));
   }
 
   /**

@@ -177,6 +177,10 @@ routes:
     path: coordination/work-records/left-programs
     priority: 86
     description: "What becomes of the programs an agent's commands leave running: which end, when, and which stay."
+  - id: coordination.work-records.owner-words
+    path: coordination/work-records/owner-words
+    priority: 86
+    description: "Which of the owner's messages a piece of work comes from: who names it, how it is checked, and what is said when it is unknown."
   - id: coordination.work-records
     path: coordination/work-records
     priority: 85

@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import { ownerWrote } from "../src/work-record-owner-acts.js";
 
-import { at, haru, juno, orin, Room, yuna } from "./work-record-fixture.js";
+import { at, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
-/** ADR-0882: the owner's message a record comes from goes on with every step and hand-over. */
+/** ADR-0882, ADR-0992: the owner's message a record comes from, as its giver names it. */
 describe("the owner's message a work record comes from", () => {
   it("names the owner's latest message on the owner's record", () => {
     const room = new Room();
@@ -26,94 +26,66 @@ describe("the owner's message a work record comes from", () => {
     expect(room.record(first).origin).toBe(late);
   });
 
-  it("goes on from the turn's record, through a hand-over and a step", () => {
+  // ADR-0992: a parent's message, or the turn's, may be another one than the work comes from.
+  it("is the one the giver names, and stays through a hand-over", () => {
+    const room = new Room();
+    const older = room.owner(yuna);
+    const owner = room.owner(juno);
+    const given = work(room, { by: yuna, to: juno, parentId: older, origin: owner });
+    expect(room.record(given).origin).toBe(owner);
+    expect(room.hand(juno, given, orin).ok).toBe(true);
+    expect(room.record(given)).toMatchObject({ with: orin, origin: owner });
+  });
+
+  it("is never copied from a parent, a reviewed record, or a record it waits for", () => {
     const room = new Room();
     const owner = room.owner(yuna);
-    const given = room.assignExact({
-      by: yuna,
-      to: juno,
-      parentId: null,
-      turnItemId: owner,
-      title: "work",
-      doneWhen: "it is finished",
-      after: [],
-      now: at,
-    });
-    if (!given.ok) throw new Error(given.code);
-    expect(room.record(given.itemId!).origin).toBe(owner);
-    expect(room.hand(juno, given.itemId!, orin).ok).toBe(true);
-    expect(room.record(given.itemId!)).toMatchObject({ with: orin, origin: owner });
-    const step = room.assignExact({
-      by: orin,
-      to: haru,
-      parentId: given.itemId!,
-      turnItemId: null,
-      title: "step",
-      doneWhen: "it is finished",
-      after: [],
-      now: at,
-    });
-    if (!step.ok) throw new Error(step.code);
-    expect(room.record(step.itemId!).origin).toBe(owner);
+    const named = work(room, { by: yuna, to: juno, parentId: owner, origin: owner });
+    for (const near of [{ parentId: named }, { reviews: named }, { after: [named] }]) {
+      const given = work(room, { by: juno, to: orin, title: JSON.stringify(near), ...near });
+      expect(room.record(given).origin, JSON.stringify(near)).toBeUndefined();
+    }
   });
 
-  it("takes the parent's message before the turn's", () => {
+  it("refuses the same work again under another message, and passes on the same one", () => {
     const room = new Room();
-    const toYuna = room.owner(yuna);
-    const toJuno = room.owner(juno);
-    const parent = room.assignExact({
-      by: yuna,
-      to: juno,
-      parentId: null,
-      turnItemId: toYuna,
-      title: "parent",
-      doneWhen: "it is finished",
-      after: [],
-      now: at,
+    const [first, second] = [room.owner(yuna), room.owner(juno)];
+    const request = { ...plain, by: yuna, to: orin };
+    const open = work(room, { by: yuna, to: orin, origin: first });
+    expect(room.assignExact({ ...request, origin: first })).toMatchObject({
+      ok: true,
+      itemId: open,
+      events: [],
     });
-    if (!parent.ok) throw new Error(parent.code);
-    const step = room.assignExact({
-      by: juno,
-      to: orin,
-      parentId: parent.itemId!,
-      turnItemId: toJuno,
-      title: "step",
-      doneWhen: "it is finished",
-      after: [],
-      now: at,
-    });
-    if (!step.ok) throw new Error(step.code);
-    expect(room.record(step.itemId!).origin).toBe(toYuna);
-  });
-
-  it("names none where neither the turn's record nor a parent comes from the owner", () => {
-    const room = new Room();
-    const plain = room.assignExact({
-      by: yuna,
-      to: juno,
-      parentId: null,
-      turnItemId: null,
-      title: "work",
-      doneWhen: "it is finished",
-      after: [],
-      now: at,
-    });
-    if (!plain.ok) throw new Error(plain.code);
-    expect(room.record(plain.itemId!).origin).toBeUndefined();
-    const fromPlain = room.assignExact({
-      by: juno,
-      to: orin,
-      parentId: null,
-      turnItemId: plain.itemId!,
-      title: "work",
-      doneWhen: "it is finished",
-      after: [],
-      now: at,
-    });
-    if (!fromPlain.ok) throw new Error(fromPlain.code);
-    expect(room.record(fromPlain.itemId!).origin).toBeUndefined();
+    for (const origin of [second, null])
+      expect(room.assignExact({ ...request, origin })).toMatchObject({
+        ok: false,
+        code: "work_open_other_origin",
+        itemId: open,
+        involves: [open],
+      });
+    expect(room.record(open).origin).toBe(first);
   });
 });
+
+const plain = {
+  parentId: null,
+  title: "work",
+  doneWhen: "it is finished",
+  after: [],
+  now: at,
+} as const;
+
+/** Work given with these fields, by its item ID. */
+function work(
+  room: Room,
+  fields: Partial<Parameters<Room["assignExact"]>[0]> &
+    Pick<Parameters<Room["assignExact"]>[0], "by" | "to">,
+): string {
+  const move = room.assignExact({ ...plain, ...fields });
+  if (!move.ok) throw new Error(move.code);
+  return move.itemId!;
+}
 
 function ownerWroteAgain(room: Room, itemId: string, later?: "stop") {
   return ownerWrote(room.ledger, {

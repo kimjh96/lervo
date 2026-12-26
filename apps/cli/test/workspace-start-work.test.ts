@@ -31,9 +31,10 @@ import { migrateRulesToStore, STORE_COMMAND_RULE_ID } from "./knowledge-store-co
 useSessionFixture();
 
 const ROOT_ITEM = `pli_${"1".repeat(24)}`;
+const OWNERS_MESSAGE = `msg_${"1".repeat(24)}`;
 const THERE = `wsp_${"e".repeat(24)}`;
 
-async function setup(schema: 21 | 22 = 22) {
+async function setup(schema: 21 | 30 = 30) {
   const { root, juno, orin } = await repository(schema);
   await registerRepository({
     registryPath: defaultRepositoryRegistryPath(),
@@ -54,6 +55,7 @@ async function setup(schema: 21 | 22 = 22) {
     parentId: string | null = ROOT_ITEM,
     title = "Port it",
     provider?: string,
+    from: string | undefined = OWNERS_MESSAGE,
   ) =>
     givesWorkThere(
       {
@@ -62,6 +64,7 @@ async function setup(schema: 21 | 22 = 22) {
         title,
         doneWhen: "It is ported.",
         parentId,
+        from,
         ...(provider === undefined ? {} : { provider }),
         now,
       },
@@ -104,8 +107,25 @@ describe("the work of a conversation an agent starts (ADR-0700)", () => {
       requester: { agentId: juno, workspaceId: CONVERSATION },
       worker,
       parentId: ROOT_ITEM,
+      origin: ROOT_ITEM,
     });
     expect(pendingWorkCalls(ledger, now.toISOString()).map(({ agent }) => agent)).toEqual([worker]);
+  });
+
+  // ADR-0992: the starter names the owner's message as an assign does, before anything is made.
+  it("is refused before a conversation is made when it names no message, or one Lervo does not know", async () => {
+    const { orin, store, give, owner } = await setup();
+    await owner();
+    const unknown = `msg_${"9".repeat(24)}`;
+    await expect(give(orin, null, "Port it", undefined, unknown)).rejects.toMatchObject({
+      code: "work_origin_unknown",
+    });
+    expect(await store((storage) => readWorkLedger(storage).records.size)).toBe(1);
+    await (
+      await give(orin, ROOT_ITEM, "Port it", undefined, "none")
+    )(THERE);
+    const ledger = await store((storage) => readWorkLedger(storage));
+    expect([...ledger.records.values()].at(-1)!.origin).toBeUndefined();
   });
 
   it("may be the starter's own, in the conversation it leads there", async () => {
@@ -124,7 +144,9 @@ describe("the work of a conversation an agent starts (ADR-0700)", () => {
 
   it("is refused before a conversation is made when it could not be given", async () => {
     const without = await setup();
-    await expect(without.give(without.orin)).rejects.toMatchObject({ code: "work_unknown" });
+    await expect(
+      without.give(without.orin, ROOT_ITEM, "Port it", undefined, "none"),
+    ).rejects.toMatchObject({ code: "work_unknown" });
     await without.owner();
     const there = { kind: "agent", agentId: without.orin, workspaceId: CONVERSATION } as const;
     const orins = `pli_${"2".repeat(24)}`;

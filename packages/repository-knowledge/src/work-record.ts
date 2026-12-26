@@ -111,8 +111,8 @@ export interface WorkRecord {
   readonly createdAt: string;
   /**
    * ADR-0882: the owner's message this work comes from, by the item ID its message took. The
-   * owner's record names its latest message; work given out in a turn for a record that names one,
-   * or as a step of one, names it too. Absent where none does, as on every record made before.
+   * owner's record names its latest message, and work an agent gives names the one the agent named
+   * (ADR-0992). Absent where that is unknown, as on every record made before.
    */
   readonly origin?: string;
 }

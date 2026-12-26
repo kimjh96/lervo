@@ -52,8 +52,8 @@ export function assignWork(
     readonly after: readonly string[];
     /** The record this work reviews; its verdict holds for that record and no other. */
     readonly reviews?: string | null;
-    /** The record the caller's turn is for, whose owner's message the work comes from (ADR-0882). */
-    readonly turnItemId?: string | null;
+    /** The owner's message the work comes from, as the caller names it; unknown without one. */
+    readonly origin?: string | null;
     readonly now: string;
   },
 ): WorkMove {
@@ -72,10 +72,14 @@ export function assignWork(
   );
   // The same request again is the record already open. Under another parent it is not: a retry
   // that names the parent must not pass on a record that still has the old one.
-  if (same !== undefined)
-    return same.parentId === (parent?.itemId ?? null)
+  if (same !== undefined) {
+    if (same.parentId !== (parent?.itemId ?? null))
+      return refuseWork("work_open_elsewhere", same.itemId, [same.itemId]);
+    // Nor may a retry that names the owner's message pass on a record that names another.
+    return (same.origin ?? null) === (input.origin ?? null)
       ? { ok: true, itemId: same.itemId, events: [] }
-      : refuseWork("work_open_elsewhere", same.itemId, [same.itemId]);
+      : refuseWork("work_open_other_origin", same.itemId, [same.itemId]);
+  }
   // Under work someone dropped, nothing goes on. Work an agent gives out after finishing its own
   // still goes under that record, so nobody above it is given work; its result, shown with no
   // open record, comes back to the agent by itself.
@@ -104,10 +108,6 @@ export function assignWork(
       if (circle !== null) return refuseWork("work_circle", itemId, circle);
     }
   }
-  // ADR-0882: the owner's message goes on with the work, from the record it is a step of, else from
-  // the record the turn is for.
-  const turn = input.turnItemId == null ? undefined : ledger.records.get(input.turnItemId);
-  const origin = parent?.origin ?? turn?.origin;
   const draft = new WorkDraft(ledger, input.by);
   draft.create({
     itemId: input.itemId,
@@ -116,7 +116,8 @@ export function assignWork(
     requester: input.by,
     worker: input.to,
     with: input.to,
-    ...(origin === undefined ? {} : { origin }),
+    // ADR-0992: only what the caller named; a record near the work may come from another message.
+    ...(input.origin == null ? {} : { origin: input.origin }),
     parentId: parent?.itemId ?? null,
     after: input.after,
     state: "open",

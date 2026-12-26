@@ -8,6 +8,7 @@ import { readOriginWords, type OriginWords } from "../src/work-origin-words.js";
 import {
   MAXIMUM_ORIGINS_SHOWN,
   originsOf,
+  originUnknown,
   originWordsText,
 } from "../src/work-origin-words-text.js";
 
@@ -61,6 +62,7 @@ describe("the text of the owner's words", () => {
         ]),
       ],
       0,
+      false,
     );
     expect(text).toBe(
       [
@@ -81,6 +83,7 @@ describe("the text of the owner's words", () => {
         }),
       ],
       2,
+      false,
     );
     expect(text).toContain(
       "Not shown: 2 earlier beyond the bound; 1 kept that did not read; 4 kept without the agent they went to.",
@@ -94,7 +97,7 @@ describe("the text of the owner's words", () => {
       "owner_words_unreadable",
       "owner_words_unread",
     ] as const) {
-      const text = originWordsText([{ origin: item(1), unknown, unreadable: 0 }], 0);
+      const text = originWordsText([{ origin: item(1), unknown, unreadable: 0 }], 0, false);
       expect(text).toMatch(
         new RegExp(
           `^\\[Lervo room\\] Lervo could not show the owner's words this work comes from \\(${message(1)}, ${unknown}\\): .+\\.$`,
@@ -102,7 +105,27 @@ describe("the text of the owner's words", () => {
         ),
       );
     }
-    expect(originWordsText([], 0)).toBeNull();
+    expect(originWordsText([], 0, false)).toBeNull();
+  });
+
+  // ADR-0992: nothing shown would read as if the owner had said nothing.
+  it("says the origin is unknown, with its code, before the words of the results", () => {
+    const unknown =
+      "[Lervo room] Lervo does not know which of the owner's messages this work comes from (owner_words_origin_unknown)";
+    expect(originWordsText([], 0, true)).toContain(unknown);
+    const text = originWordsText([read([{ n: 1, words: "Go on.", cut: 0 }])], 0, true)!;
+    expect(text.startsWith(unknown)).toBe(true);
+    expect(text).toContain(`- ${message(1)}, said ${at}:\nGo on.`);
+  });
+
+  it("takes only work an agent gave without a message for unknown", () => {
+    const by = (kind: string, origin?: string) =>
+      ({ ...recordFrom(origin), requester: { kind } }) as WorkRecord;
+    expect(originUnknown(by("agent"))).toBe(true);
+    expect(originUnknown(by("agent", item(1)))).toBe(false);
+    expect(originUnknown(by("owner"))).toBe(false);
+    expect(originUnknown(by("lervo"))).toBe(false);
+    expect(originUnknown({ ...by("agent"), question: true })).toBe(false);
   });
 });
 

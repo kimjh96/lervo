@@ -13,7 +13,7 @@ import {
   type WorkRecord,
 } from "@lervo/repository-knowledge";
 
-import { readOf, type WorkLedgerRead } from "./work-ledger-read.js";
+import { readOf, readWorkLedger, type WorkLedgerRead } from "./work-ledger-read.js";
 
 /**
  * ADR-0700: work records in the project's event store. A move is decided and written in one
@@ -74,6 +74,18 @@ export class WorkRecordsInactiveError extends Error {
     );
     this.name = "WorkRecordsInactiveError";
   }
+}
+
+/** Refuses a store that does not write work records yet, before anything else is asked of a move. */
+function requireWorkRecords(storage: ProjectStorage): void {
+  if ((storage.writableEventSchemaVersion ?? 1) < workRecordEventSchemaVersion)
+    throw new WorkRecordsInactiveError();
+}
+
+/** The ledger a move is decided from, in a store that writes work records. */
+export function readActiveWorkLedger(storage: ProjectStorage): WorkLedger {
+  requireWorkRecords(storage);
+  return readWorkLedger(storage);
 }
 
 export function workEventDraft(
@@ -164,8 +176,7 @@ export function moveWork(
     readonly executedBy?: string | null;
   },
 ): WorkMove {
-  if ((storage.writableEventSchemaVersion ?? 1) < workRecordEventSchemaVersion)
-    throw new WorkRecordsInactiveError();
+  requireWorkRecords(storage);
   const read = input.read ?? readOf(storage);
   read.of(storage);
   return storage.events.transact((transaction) => {
