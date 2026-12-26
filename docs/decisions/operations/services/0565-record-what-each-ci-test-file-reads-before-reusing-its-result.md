@@ -4,6 +4,7 @@ Status: `proposed` (Stages 1 and 2, observation and shadow comparison, are accep
 Decision date: 2026-11-14
 Amended by: [ADR-0691](../../execution/verification/0691-salvage-partial-test-ledgers-from-cancelled-shards.md) (partial ledgers, main trust), [ADR-0774](continuous-integration/0774-run-the-code-quality-tests-in-six-shards.md) (a trusted run passed every shard of its own matrix)
 Amended by: [ADR-0779](continuous-integration/0779-place-test-shards-by-the-times-recent-main-runs-measured.md)
+Amended by: [ADR-0998](continuous-integration/0998-read-each-ci-run-into-the-shadow-history-once.md)
 Builds on: [ADR-0522](0522-reuse-ci-verification-for-identical-content.md) (whole-tree reuse), [ADR-0564](0564-prepare-the-release-inside-the-feature-pull-request.md) (the daily audit reuses nothing)
 
 ## Context

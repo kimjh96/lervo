@@ -1,16 +1,15 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { readCiTestLedgerFiles } from "./ci-test-ledger-read.mjs";
 import { readCiTestLedgers } from "./ci-test-ledger-runs.mjs";
+import { createCiTestEnvironmentScan } from "./ci-test-shadow-environment.mjs";
 import {
   downloadCiTestHistoryArtifacts,
-  loadCiTestShadowHistory,
   readCiTestHistoryApi,
-} from "./ci-test-shadow-history.mjs";
-import { createCiTestEnvironmentScan } from "./ci-test-shadow-environment.mjs";
+} from "./ci-test-shadow-history-github.mjs";
+import { loadCiTestShadowHistory } from "./ci-test-shadow-history.mjs";
 import { createCiTestInputIndex } from "./ci-test-shadow-index.mjs";
 import { createCiTestInputSnapshot } from "./ci-test-shadow-inputs.mjs";
 import { CI_TEST_SHADOW_TTL_MS, predictCiTestReuse } from "./ci-test-shadow-prediction.mjs";
@@ -49,7 +48,7 @@ async function writeJson(directory, name, value) {
 /**
  * `request(path)` reads the Actions API, `download` fetches artifacts, and `budget` reads the
  * token's remaining requests (all injected for tests). Returns the report; writes
- * `index/input-index.json` and `report/shadow-report.json`.
+ * `index/input-index.json`, `report/shadow-report.json` and, for the next shadow, `history/`.
  */
 export async function runCiTestShadow({
   repositoryRoot,
@@ -79,57 +78,55 @@ export async function runCiTestShadow({
   const current = await request(`repos/${repository}/actions/runs/${run.id}`);
   const now = Date.parse(current.run_started_at);
   if (!Number.isFinite(now)) throw new Error("ci_test_shadow_run_unavailable");
-  const scratch = await mkdtemp(resolve(tmpdir(), "lervo-ci-test-shadow-"));
-  try {
-    const history = await loadCiTestShadowHistory({
-      repository,
-      currentRunId: run.id,
-      since: now - CI_TEST_SHADOW_TTL_MS - historyMarginMs,
-      directory: scratch,
-      request,
-      download,
-      budget,
-    });
-    // Each file keeps the toolchain of the shard that ran it, since shards can differ.
-    const predictions = predictCiTestReuse({
-      files: files.map((record) => ({
-        file: record.file,
-        toolchain: { digest: record.toolchainDigest, components: record.toolchainComponents },
-      })),
-      history,
-      head: snapshot,
-      environment: createCiTestEnvironmentScan(repositoryRoot, CI_TEST_RUN_UNIQUE_ENVIRONMENT),
-      now,
-    });
-    const { jobs = [] } = await request(
-      `repos/${repository}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
+  const history = await loadCiTestShadowHistory({
+    repository,
+    currentRunId: run.id,
+    event: current.event,
+    branch: current.head_branch,
+    since: now - CI_TEST_SHADOW_TTL_MS - historyMarginMs,
+    directory: resolve(outputDirectory, "history"),
+    request,
+    download,
+    budget,
+  });
+  // Each file keeps the toolchain of the shard that ran it, since shards can differ.
+  const predictions = predictCiTestReuse({
+    files: files.map((record) => ({
+      file: record.file,
+      toolchain: { digest: record.toolchainDigest, components: record.toolchainComponents },
+    })),
+    history,
+    head: snapshot,
+    environment: createCiTestEnvironmentScan(repositoryRoot, CI_TEST_RUN_UNIQUE_ENVIRONMENT),
+    now,
+  });
+  const { jobs = [] } = await request(
+    `repos/${repository}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
+  );
+  const report = createCiTestShadowReport({
+    run: {
+      id: run.id,
+      attempt: run.attempt,
+      revision: run.revision,
+      startedAt: current.run_started_at,
+    },
+    toolchainDigests: [...new Set(ledgers.map((ledger) => ledger.toolchain?.digest))].sort(),
+    history: {
+      complete: history.complete,
+      runs: history.entries.map(({ run: entry, index }) => ({ ...entry, index: index !== null })),
+      problems: history.problems,
+      reads: history.reads,
+    },
+    predictions,
+    actual: new Map(files.map((record) => [record.file, record])),
+    jobSeconds: shardJobSeconds(jobs),
+  });
+  await writeJson(resolve(outputDirectory, "report"), "shadow-report.json", report);
+  const markdown = renderCiTestShadowReport(report);
+  await writeFile(resolve(outputDirectory, "report", "shadow-report.md"), markdown);
+  for (const entry of report.falseReuses)
+    log(
+      `::error title=False test reuse::${escapeCommand(`${entry.file} would reuse run ${entry.fromRun} but ${JSON.stringify(entry.actual)}`)}`,
     );
-    const report = createCiTestShadowReport({
-      run: {
-        id: run.id,
-        attempt: run.attempt,
-        revision: run.revision,
-        startedAt: current.run_started_at,
-      },
-      toolchainDigests: [...new Set(ledgers.map((ledger) => ledger.toolchain?.digest))].sort(),
-      history: {
-        complete: history.complete,
-        runs: history.entries.map(({ run: entry, index }) => ({ ...entry, index: index !== null })),
-        problems: history.problems,
-      },
-      predictions,
-      actual: new Map(files.map((record) => [record.file, record])),
-      jobSeconds: shardJobSeconds(jobs),
-    });
-    await writeJson(resolve(outputDirectory, "report"), "shadow-report.json", report);
-    const markdown = renderCiTestShadowReport(report);
-    await writeFile(resolve(outputDirectory, "report", "shadow-report.md"), markdown);
-    for (const entry of report.falseReuses)
-      log(
-        `::error title=False test reuse::${escapeCommand(`${entry.file} would reuse run ${entry.fromRun} but ${JSON.stringify(entry.actual)}`)}`,
-      );
-    return { report, markdown };
-  } finally {
-    await rm(scratch, { recursive: true, force: true });
-  }
+  return { report, markdown };
 }
