@@ -46,7 +46,8 @@ env:
   # Only `main` requires the check, and the sweep reads only pull requests into it.
   BASE_REF: ${{ github.event.pull_request.base.ref }}
   MAIN_BRANCH: main
-  # What a held head shows, in its check run and in its commit status.
+  # What a held head shows, in its check run and in its commit status. The sweep repeats it from the
+  # check run, so it stays within the 140 characters GitHub allows a status.
   HOLD_TEXT: The base changed; Code quality is verifying it. If the linked run has ended, run its failed jobs again, or push.
 
 jobs:

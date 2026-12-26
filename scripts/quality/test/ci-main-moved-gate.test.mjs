@@ -4,7 +4,6 @@ import { describe, it } from "vitest";
 
 import { BudgetSpentError, GitHubCallError } from "../lib/ci-github-rest.mjs";
 import {
-  BASE_CHANGE_HOLD_TEXT,
   BASE_CHANGE_HOLD_TITLE,
   closeGate,
   owedGate,
@@ -22,6 +21,11 @@ const runUrl = "run-url";
 const checkUrl = (id) => `check-url-${id}`;
 // GitHub refuses a status whose description is longer.
 const DESCRIPTION_LIMIT = 140;
+// A main-moved hold explains itself at more length than a status may.
+const SUMMARIES = {
+  [MAIN_MOVED_HOLD_TITLE]: "x".repeat(DESCRIPTION_LIMIT + 1),
+  [BASE_CHANGE_HOLD_TITLE]: "The base changed. Run the failed jobs again, or push.",
+};
 // The starts of the calls these tests let GitHub refuse.
 const READ_CHECKS = "GET repos/";
 const READ_STATUSES = "POST graphql";
@@ -36,7 +40,7 @@ function check(id, at, conclusion = null, title = null) {
     conclusion,
     started_at: `2026-12-26T09:0${at}:00Z`,
     details_url: checkUrl(id),
-    output: { title },
+    output: { title, summary: SUMMARIES[title] },
   };
 }
 const hold = (id, at, conclusion) => check(id, at, conclusion, MAIN_MOVED_HOLD_TITLE);
@@ -112,13 +116,13 @@ describe("the status a head's check runs owe (ADR-1000)", () => {
   });
 });
 
-it("says how to settle a base-change hold, which no sweep reruns", async () => {
-  assert.equal(owedGate([baseHold(1, 1)]).description, BASE_CHANGE_HOLD_TEXT);
+it("repeats what a base-change hold says, as no sweep reruns it", async () => {
+  assert.equal(owedGate([baseHold(1, 1)]).description, SUMMARIES[BASE_CHANGE_HOLD_TITLE]);
   assert.equal(owedGate([hold(1, 1)]).description, undefined);
   const github = gitHub([{ status: "SUCCESS" }]);
   const heads = [{ number: 1, head, gate: owedGate([baseHold(1, 1)]) }];
   await reconcileGates({ ...github.shared, heads });
-  assert.deepEqual(github.descriptions, [BASE_CHANGE_HOLD_TEXT]);
+  assert.deepEqual(github.descriptions, [SUMMARIES[BASE_CHANGE_HOLD_TITLE]]);
 });
 
 describe("reporting a dispatched run's verdict", () => {

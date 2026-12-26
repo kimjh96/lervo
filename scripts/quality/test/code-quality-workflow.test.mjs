@@ -8,7 +8,7 @@ import { dirname, relative, resolve } from "node:path";
 import { describe, it } from "vitest";
 import { parse } from "yaml";
 
-import { BASE_CHANGE_HOLD_TEXT, BASE_CHANGE_HOLD_TITLE } from "../lib/ci-main-moved-gate.mjs";
+import { BASE_CHANGE_HOLD_TITLE } from "../lib/ci-main-moved-gate.mjs";
 import { MAIN_MOVED_WORKFLOW } from "../lib/ci-main-moved-sweep.mjs";
 import { MAIN_BRANCH } from "../lib/ci-main-moved.mjs";
 import { CI_TEST_SHARD_COUNT, ciTestShardJobName } from "../lib/ci-test-shard-jobs.mjs";
@@ -466,9 +466,13 @@ describe("base-change required check steps", () => {
         "u",
       ),
     );
-    // Both show the text the sweep would write, which says how a hold nobody completed is settled.
-    assert.equal(caller.env.HOLD_TEXT, BASE_CHANGE_HOLD_TEXT);
-    assert.ok(held.calls[1].endsWith(` -f description=${BASE_CHANGE_HOLD_TEXT}`));
+    // The sweep repeats the hold's summary as the status, so that summary says how a hold nobody
+    // completed is settled, within the 140 characters GitHub allows a status.
+    const { HOLD_TEXT } = caller.env;
+    assert.match(HOLD_TEXT, /run its failed jobs again, or push/u);
+    assert.ok(HOLD_TEXT.length <= 140);
+    assert.ok(held.calls[0].includes(` -f output[summary]=${HOLD_TEXT} `));
+    assert.ok(held.calls[1].endsWith(` -f description=${HOLD_TEXT}`));
     // Only `main` requires the check, and no sweep would settle the status of another base's head.
     const stacked = await runStep(step, caller, { env: { BASE_REF: "sena/parent" } });
     assert.equal(stacked.status, 0);

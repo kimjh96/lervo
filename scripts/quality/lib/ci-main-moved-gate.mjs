@@ -11,14 +11,12 @@ import { notice } from "./ci-main-moved-notices.mjs";
 import { MAIN_MOVED_HOLD_TITLE, REQUIRED_CHECK, isRevision } from "./ci-main-moved.mjs";
 import { openPullRequestNodes } from "./ci-open-pull-requests.mjs";
 
-/** The title of the hold `code-quality-base-change.yml` opens on the head. */
-export const BASE_CHANGE_HOLD_TITLE = "Verification on the new base";
 /**
- * What a head shows while that hold is open, in the workflow's `HOLD_TEXT` too. Only that run
- * completes its hold: no sweep reruns it, so the text says how to go on when it ended without that.
+ * The title of the hold `code-quality-base-change.yml` opens on the head. Only that run completes
+ * its hold: no sweep reruns it, so the hold's own summary says how to go on when the run ended
+ * without that, and the status repeats that summary.
  */
-export const BASE_CHANGE_HOLD_TEXT =
-  "The base changed; Code quality is verifying it. If the linked run has ended, run its failed jobs again, or push.";
+export const BASE_CHANGE_HOLD_TITLE = "Verification on the new base";
 const HOLD_TITLES = [MAIN_MOVED_HOLD_TITLE, BASE_CHANGE_HOLD_TITLE];
 // GitHub refuses a description longer than 140 characters.
 const DESCRIPTIONS = {
@@ -26,6 +24,9 @@ const DESCRIPTIONS = {
   success: "Code quality verified this head, and no hold is open.",
   failure: "Code quality did not pass on this head after a hold. Push, or run it again.",
 };
+/** What the status of a commit a dispatched run verified says, whether it passed or not. */
+const dispatchedDescription = ({ runId, verification }) =>
+  `Code quality run ${runId}: ${verification}`;
 const STATUS_FIELDS = `commits(last: 1) { nodes { commit { oid status { context(name: ${JSON.stringify(REQUIRED_CHECK)}) { state } } } } }`;
 
 const isHold = (run) => HOLD_TITLES.includes(run.output?.title);
@@ -44,9 +45,7 @@ export function owedGate(checkRuns) {
     return {
       state: "pending",
       url: open.details_url,
-      ...(open.output.title === BASE_CHANGE_HOLD_TITLE
-        ? { description: BASE_CHANGE_HOLD_TEXT }
-        : {}),
+      ...(open.output.title === BASE_CHANGE_HOLD_TITLE ? { description: open.output.summary } : {}),
     };
   const newest = checkRuns.toSorted(
     (left, right) =>
@@ -149,7 +148,7 @@ export async function reportVerdict({
     if (!isRevision(headSha)) throw new Error("ci_revision_invalid");
     let pending = await held();
     if (!pending) {
-      const description = `Code quality run ${runId}: ${verification}`;
+      const description = dispatchedDescription({ runId, verification });
       await writeGate(api, repository, headSha, { state, url: runUrl, description });
       pending = await held();
     }
