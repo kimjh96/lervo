@@ -81,30 +81,120 @@ function reviewsCalling(ledger: WorkLedger, record: WorkRecord): WorkRecord[] {
   return [...new Map(all.map((review) => [review.itemId, review])).values()];
 }
 
+/** What to ask Git about one problem: whether a later approval is of newer work or what landed. */
+export interface ProblemQuestion {
+  /** The commit the problem named. */
+  readonly problem: string;
+  /** The commits its reviewer approved on the same work after it, the latest first. */
+  readonly approved: readonly string[];
+  /** The commit of the result the work has now; null when it has none. */
+  readonly result: string | null;
+}
+
+/** What Git said of the {@link ProblemQuestion}s; what it gave no answer for is not in it. */
+export interface ProblemAnswers {
+  /** The {@link approvedSinceKey} of each approved commit that is newer than the problem's. */
+  readonly newer: ReadonlySet<string>;
+  readonly landed: WorkLanded;
+}
+
+export const NO_PROBLEM_ANSWERS: ProblemAnswers = { newer: new Set(), landed: NOTHING_LANDED };
+
+export const approvedSinceKey = (problem: string, approved: string): string =>
+  `${problem}..${approved}`;
+
+/** A problem an agent gave: `at` is when it was said, null when its reason was lost. */
+export interface GivenProblem {
+  readonly agentId: string;
+  readonly at: string | null;
+}
+
+/** A verdict of a problem that may have called the record, and its reviewer's later approvals. */
+interface ProblemSaid {
+  readonly work: string;
+  readonly commit: string | null;
+  readonly approvals: readonly Said[];
+}
+
+function problemsSaid(
+  ledger: WorkLedger,
+  record: WorkRecord,
+  { agentId, at }: GivenProblem,
+): ProblemSaid[] {
+  const works = new Set(reviewsCalling(ledger, record).map(({ reviews }) => reviews!));
+  return [...works].flatMap((work) => {
+    const theirs = said(ledger, work).filter(({ verdict }) => verdict.by.agentId === agentId);
+    return theirs.flatMap(({ verdict }, index) =>
+      verdict.verdict === "problem" && (at === null || verdict.at === at)
+        ? [
+            {
+              work,
+              commit: verdict.commit,
+              approvals: theirs.slice(index + 1).filter((one) => one.verdict.verdict === "approve"),
+            },
+          ]
+        : [],
+    );
+  });
+}
+
+/**
+ * Whether a later approval answers the problem. One of an older commit, still open in another
+ * review, does not (Nari, pli_d1b5974c): it answers when it names no commit, when the problem named
+ * none, when both name one commit, when Git says its commit is the newer, or when it approves the
+ * result the work has now, as the closing gate counts it ({@link covers}).
+ */
+function answersProblem(
+  ledger: WorkLedger,
+  { work, commit }: ProblemSaid,
+  { review, index, verdict }: Said,
+  { newer, landed }: ProblemAnswers,
+): boolean {
+  const approved = verdict.commit;
+  if (approved === null || commit === null || approved === commit) return true;
+  if (newer.has(approvedSinceKey(commit, approved))) return true;
+  const record = ledger.records.get(work);
+  if (record === undefined) return false;
+  const about = ledger.resultOfVerdict.get(review.itemId)?.[index] ?? 0;
+  const result = record.result?.commit ?? null;
+  return covers({ commit: approved, about }, result, currentResult(ledger, record), landed);
+}
+
+/** What only Git can say of the problem; empty when the ledger alone decides. */
+export function problemQuestions(
+  ledger: WorkLedger,
+  record: WorkRecord,
+  problem: GivenProblem,
+): ProblemQuestion[] {
+  return problemsSaid(ledger, record, problem).flatMap((given) => {
+    const { work, commit, approvals } = given;
+    if (commit === null || approvals.length === 0) return [];
+    if (approvals.some((one) => answersProblem(ledger, given, one, NO_PROBLEM_ANSWERS))) return [];
+    const approved = approvals.flatMap(({ verdict }) => verdict.commit ?? []).reverse();
+    const result = ledger.records.get(work)?.result?.commit ?? null;
+    return [{ problem: commit, approved: [...new Set(approved)], result }];
+  });
+}
+
 /**
  * Whether a problem that an agent gave and that called `record` still stands. It stands until the same
- * reviewer later approves the work it was said on, in that review or another one, since nobody
- * else's approval answers it. `at` is when the problem was said; null when its reason was lost, and
- * then it stands while any problem of theirs that may have called the record does. A problem whose
- * review is not found stands: a list shows one too many rather than hide one (pli_d1b5974c).
+ * reviewer later approves the work it was said on, in that review or another one, by an approval
+ * that answers it ({@link answersProblem}); nobody else's approval does. One whose reason was lost
+ * stands while any problem of theirs that may have called the record does. A problem whose review
+ * is not found, or on whose commits Git gave no answer, stands: a list shows one too many rather
+ * than hide one (pli_d1b5974c).
  */
 export function problemStands(
   ledger: WorkLedger,
   record: WorkRecord,
-  problem: { readonly agentId: string; readonly at: string | null },
+  problem: GivenProblem,
+  answers: ProblemAnswers,
 ): boolean {
-  const { agentId } = problem;
-  const works = new Set(reviewsCalling(ledger, record).map(({ reviews }) => reviews!));
-  const given = [...works].flatMap((work) => {
-    const theirs = said(ledger, work).filter(({ verdict }) => verdict.by.agentId === agentId);
-    const approved = theirs.findLastIndex(({ verdict }) => verdict.verdict === "approve");
-    return theirs.flatMap(({ verdict: { verdict, at } }, index) =>
-      verdict === "problem" && (problem.at === null || at === problem.at)
-        ? [{ stands: index > approved }]
-        : [],
-    );
-  });
-  return given.length === 0 || given.some(({ stands }) => stands);
+  const given = problemsSaid(ledger, record, problem);
+  return (
+    given.length === 0 ||
+    given.some((one) => !one.approvals.some((by) => answersProblem(ledger, one, by, answers)))
+  );
 }
 
 /** Whether `word` approves result number `number` of the record, whose commit is `commit`. */
