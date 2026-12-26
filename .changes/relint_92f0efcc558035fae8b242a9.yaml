@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_92f0efcc558035fae8b242a9"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "lervo knowledge query prepares only the files an edit changed and patches the kept corpus, so the query after an edit or a commit no longer scans and checks the whole repository again."
