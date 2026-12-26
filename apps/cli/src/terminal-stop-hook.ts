@@ -28,6 +28,7 @@ import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.
 import { answerStop } from "./terminal-stop-answer.js";
 import { joinStopBlocks } from "./terminal-stop-decision.js";
 import { endTurnRuleChecksAtStop } from "./terminal-turn-rules-stop.js";
+import { isWorkstreamProblemCode } from "./workstream-problem.js";
 
 /**
  * Knowledge inspections own every `*_inspection_failed` code except the replica service's, which
@@ -48,7 +49,8 @@ function lifecycleFailureReason(
   return issues.some(
     (issue) =>
       issue.code === REPOSITORY_REPLICA_SERVICE_INSPECTION_FAILED ||
-      issue.code === "workstream_state_invalid",
+      issue.code === "workstream_state_invalid" ||
+      isWorkstreamProblemCode(issue.code),
   )
     ? "lifecycle_inspection_failed"
     : undefined;

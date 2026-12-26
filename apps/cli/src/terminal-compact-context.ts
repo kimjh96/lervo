@@ -1,17 +1,13 @@
 import { prepareTerminalInstructionPreamble } from "./terminal-instruction-context.js";
 import { extractTerminalFindAnchors, formatTerminalFindPointer } from "./terminal-find-anchors.js";
 import { documentIdForPath, observeContextPreparation } from "@lervo/context";
-import { openProjectStorage } from "@lervo/project-storage";
 import {
-  canonicalJson,
   listCanonicalizationCandidates,
-  loadRepositoryKnowledgePolicy,
   sha256,
-  workstreamFreshnessPolicy,
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
 import { inspectKnowledgeResidentHealth } from "@lervo/repository-knowledge-runtime";
-import { createSearchQueryProjection, searchQueryProjectorBuildId } from "@lervo/search";
+import type { createSearchQueryProjection } from "@lervo/search";
 
 import { createOperatingAttentionReport } from "./operating-attention-projection.js";
 import {
@@ -36,13 +32,12 @@ import { preparedRepositoryCoordinates } from "./terminal-prepared-snapshot.js";
 import { measureTerminalRepositorySnapshot } from "./terminal-repository-snapshot.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import type { TerminalWorkspaceBinding } from "./terminal-workspace-lifecycle.js";
-import { observeWorkstreamFreshness } from "./workstream-repository-head.js";
-import { verifiedCurrentWorkstream } from "./workstream-services.js";
+import { readCompactStore } from "./terminal-compact-store.js";
 import {
   repositoryKnowledgeSnapshotId,
   terminalKnowledgeSnapshotId,
 } from "./terminal-knowledge-snapshot.js";
-import { terminalWorkOf, type TerminalWorkSession } from "./terminal-work-context.js";
+import type { TerminalWorkSession } from "./terminal-work-context.js";
 import { freshnessTurnDeltaLines } from "./terminal-freshness-turn-end.js";
 import {
   OWNER_RULE_REPEATS_UNREAD,
@@ -53,13 +48,6 @@ export {
   terminalKnowledgeSnapshotId,
   prefetchTerminalPromptContext,
 } from "./terminal-knowledge-snapshot.js";
-
-/** Compact prompts never project queries; this deterministic projector truthfully emits none. */
-const compactQueryProjector = {
-  id: "lervo.terminal-compact",
-  version: 1,
-  buildId: searchQueryProjectorBuildId("lervo.terminal-compact-projector.v1"),
-};
 
 /**
  * What a turn is shown when its budget allows, in the order it yields. ADR-0549: the learned notice
@@ -143,44 +131,15 @@ export async function prepareCompactTerminalPromptContext(
           throw new Error("The repository's knowledge snapshot is not cached.");
         return repository;
       }),
-      input.timing.measure("query_projection", async () => {
-        const storage = await openProjectStorage(input.root);
-        try {
-          const [policy, currentWorkstream] = await Promise.all([
-            loadRepositoryKnowledgePolicy(checkout),
-            verifiedCurrentWorkstream(storage, checkout),
-          ]);
-          const workstreamFreshness =
-            currentWorkstream === null
-              ? null
-              : await observeWorkstreamFreshness({
-                  root: checkout,
-                  snapshot: currentWorkstream,
-                  policy: workstreamFreshnessPolicy(policy),
-                  observedAt,
-                });
-          const queryProjection = createSearchQueryProjection({
-            projector: compactQueryProjector,
-            requestDigest,
-            contextDigest: sha256(canonicalJson({ contextRequirement: "none" })),
-            projectorResultDigest: sha256("lervo.terminal-compact.no-queries"),
-            requestedLanguage: policy.publication.language,
-            queries: [],
-            durationMs: 0,
-            status: "empty",
-          });
-          return {
-            publicationLanguage: policy.publication.language,
-            queryProjection,
-            currentWorkstream,
-            workstreamFreshness,
-            work: await terminalWorkOf(storage, input.workSession),
-            projectId: storage.manifest.projectId,
-          };
-        } finally {
-          await storage.close();
-        }
-      }),
+      input.timing.measure("query_projection", () =>
+        readCompactStore({
+          root: input.root,
+          checkout,
+          workSession: input.workSession,
+          requestDigest,
+          observedAt,
+        }),
+      ),
       listCanonicalizationCandidates(input.root).then(
         (candidates) => ({ coverage: "complete" as const, candidates }),
         () => ({ coverage: "unavailable" as const, candidates: [] }),
@@ -199,6 +158,7 @@ export async function prepareCompactTerminalPromptContext(
   const attention = createOperatingAttentionReport({
     projectId: query.projectId,
     workstream: query.currentWorkstream,
+    ...(query.workstreamProblem === null ? {} : { workstreamCoverage: "unavailable" as const }),
     workstreamFreshness: query.workstreamFreshness,
     canonicalization,
     knowledgeLifecycle: { coverage: "unavailable", issues: [] },
@@ -214,6 +174,7 @@ export async function prepareCompactTerminalPromptContext(
     backgroundKnowledgeActive:
       input.workspaceBinding?.executionKind === "worker" || health.status === "healthy",
     workstreamPresent: query.currentWorkstream !== null,
+    workstreamProblem: query.workstreamProblem,
     repositoryRevision: repositorySnapshot.revision,
     staleWorkstreamEntryCount: staleWorkstreamEntryCount(
       attention,
