@@ -9,6 +9,8 @@ import assert from "node:assert/strict";
 import { settle } from "./page-settle.mjs";
 
 export const ROWS = '[role="log"] [data-index]:not([data-aside])';
+/** The "Jump to latest" button, from the commit that brings it to the end of its leaving. */
+const JUMP = 'main [data-arrival="rise"] button';
 
 /** What arrives at the live end, in turn. */
 const ARRIVALS = ["tool", "tool", "reply", "message", "growing", "tool", "reply", "message"];
@@ -56,13 +58,15 @@ export const DOWN_TOLERANCE = 1;
  * Brings `changes` to the live end, arrivals `everyMs` apart, and follows where each row is painted. A new
  * intersection observer each frame answers with the places of that frame's own paint: they are taken
  * after its resize observers moved rows, and no later task has a part in them. Answers how far any
- * row there before came down between two frames, and how far the rows rose in all.
+ * row there before came down between two frames, how far the rows rose in all, and when "Jump to
+ * latest" was there, though nobody left the end.
  */
 const followArrivals = (page, everyMs, arriving = CHANGES) =>
   page.evaluate(
-    ([changes, every, rows, after]) =>
+    ([changes, every, rows, jump, after]) =>
       new Promise((resolve) => {
         const down = [];
+        const offered = [];
         let rose = 0;
         let before = new Map();
         let sent = 0;
@@ -90,6 +94,7 @@ const followArrivals = (page, everyMs, arriving = CHANGES) =>
           const at = performance.now() - started;
           const lowest = Math.max(0, ...moves);
           if (lowest > 0) down.push({ at: Math.round(at), px: lowest });
+          if (document.querySelector(jump) !== null) offered.push(Math.round(at));
           rose -= Math.min(0, ...moves);
           before = now;
           frames += 1;
@@ -99,7 +104,8 @@ const followArrivals = (page, everyMs, arriving = CHANGES) =>
             sent += 1;
             last = at;
           }
-          if (sent === changes.length && at > last + after) resolve({ down, rose, frames });
+          if (sent === changes.length && at > last + after)
+            resolve({ down, rose, offered, frames });
           else requestAnimationFrame(follow);
         };
         const follow = () => {
@@ -108,7 +114,7 @@ const followArrivals = (page, everyMs, arriving = CHANGES) =>
         };
         requestAnimationFrame(follow);
       }),
-    [arriving, everyMs, ROWS, FOLLOWED_MS],
+    [arriving, everyMs, ROWS, JUMP, FOLLOWED_MS],
   );
 
 /** Where in its entrance an arriving row is held, as parts of the entrance's time. */
@@ -284,13 +290,18 @@ const arriveJustScrolled = (page) =>
 /** Each check of what arrives by its name; `open` shows a conversation at rest at its end. */
 export const arrivalChecks = (theme, open) => [
   ...Object.entries(PACES).map(([pace, everyMs]) => [
-    `what arrives at the live end ${pace} only raises the rows there, in ${theme}`,
+    `what arrives at the live end ${pace} only raises the rows there and never brings "Jump to latest", in ${theme}`,
     async (page) => {
       await open(page);
-      const { down, rose, frames } = await followArrivals(page, everyMs);
+      const { down, rose, offered, frames } = await followArrivals(page, everyMs);
       const worst = down.filter(({ px }) => px > DOWN_TOLERANCE);
       assert.deepEqual(worst, [], `${theme}, ${pace}: rows came down in ${frames} frames`);
       assert.ok(rose > 200, `${theme}, ${pace}: the arrivals raised the rows ${rose} px`);
+      assert.deepEqual(
+        offered,
+        [],
+        `${theme}, ${pace}: "Jump to latest" was there at the end in ${offered.length} of ${frames} frames`,
+      );
     },
   ]),
   ...["tool", "reply", "message"].map((kind) => [
