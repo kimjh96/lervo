@@ -1,3 +1,4 @@
+import { writerEventSchemaVersion } from "@lervo/event-contract";
 import { captureTerminalRepositorySnapshot } from "./terminal-repository-snapshot.js";
 import type { RepositorySnapshot } from "@lervo/orchestrator";
 import type { ProjectStorage } from "@lervo/project-storage";
@@ -44,7 +45,7 @@ export async function plannedTerminalRepositoryChange(input: {
   const inspected = input.endedIn === input.root;
   if (
     (inspected && !input.lifecycle.repositoryChange.changed) ||
-    (input.storage.writableEventSchemaVersion ?? 1) < 3
+    writerEventSchemaVersion(input.storage.writableEventSchemaVersion) < 3
   )
     return null;
   if (typeof input.contextPayload.observationId !== "string") return null;

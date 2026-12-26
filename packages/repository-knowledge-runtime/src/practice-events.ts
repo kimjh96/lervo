@@ -1,4 +1,5 @@
 import type { EventDraftV8 } from "@lervo/event-contract";
+import { writerEventSchemaVersion } from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import { canonicalJson, sha256 } from "@lervo/repository-knowledge";
 
@@ -10,7 +11,8 @@ export function appendPracticeEvent(
   type: Extract<EventDraftV8["type"], "learning.observation.recorded" | `knowledge.skill${string}`>,
   payload: Record<string, unknown>,
 ): void {
-  if ((storage.writableEventSchemaVersion ?? 1) < PRACTICE_EVENT_SCHEMA_VERSION) return;
+  if (writerEventSchemaVersion(storage.writableEventSchemaVersion) < PRACTICE_EVENT_SCHEMA_VERSION)
+    return;
   const id = sha256(canonicalJson([type, payload])).slice(7, 39);
   const eventId = `evt_${id}`;
   if (storage.events.get(eventId)) return;

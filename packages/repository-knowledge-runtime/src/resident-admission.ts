@@ -1,3 +1,4 @@
+import { writerEventSchemaVersion } from "@lervo/event-contract";
 import { EARLIER_WRITER_REFRESH_MILLISECONDS, heldRepositoryPresence } from "./held-presence.js";
 
 import { recordKnowledgeResidentHealth } from "./resident-health.js";
@@ -39,7 +40,8 @@ export function isKnowledgeResidentHoldReason(
 export function knowledgeResidentHoldReason(
   writableEventSchemaVersion: number | undefined,
 ): KnowledgeResidentHoldReason | null {
-  return (writableEventSchemaVersion ?? 1) < KNOWLEDGE_RESIDENT_EVENT_SCHEMA_VERSION
+  return writerEventSchemaVersion(writableEventSchemaVersion) <
+    KNOWLEDGE_RESIDENT_EVENT_SCHEMA_VERSION
     ? "event_schema_outdated"
     : null;
 }

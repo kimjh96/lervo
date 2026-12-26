@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { writerEventSchemaVersion } from "@lervo/event-contract";
 import {
   canonicalJson,
   sha256,
@@ -127,7 +128,7 @@ export async function reviewPendingFreshnessAssessment(
   usageReported?: boolean;
 }> {
   const root = context.storage.paths.repositoryRoot;
-  if ((context.storage.writableEventSchemaVersion ?? 1) < 5)
+  if (writerEventSchemaVersion(context.storage.writableEventSchemaVersion) < 5)
     return {
       candidate,
       tokensObserved: 0,

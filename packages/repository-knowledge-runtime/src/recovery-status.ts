@@ -1,3 +1,4 @@
+import { writerEventSchemaVersion } from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
   replayKnowledgeConvergence,
@@ -17,7 +18,9 @@ function openJournalStatus(
   const current = rows.findLast((row) => row.outcome?.payload.terminalState === "current")?.outcome;
   return {
     transport:
-      (storage.writableEventSchemaVersion ?? 1) < 4 ? "reader_transition_required" : "ready",
+      writerEventSchemaVersion(storage.writableEventSchemaVersion) < 4
+        ? "reader_transition_required"
+        : "ready",
     debtCounts: null,
     outstanding: Math.max(1, active.length),
     oldestAgeMilliseconds: active[0]

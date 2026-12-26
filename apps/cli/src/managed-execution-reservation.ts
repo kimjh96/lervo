@@ -1,3 +1,4 @@
+import { writerEventSchemaVersion } from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import { collectRunEventsBounded } from "@lervo/storage-contract";
 import { managedExecutionIdentity, operatingContractHash } from "@lervo/work-controller";
@@ -10,7 +11,7 @@ export function reserveManagedExecution(
   now: Date,
 ) {
   if (request.executionKey === undefined) return null;
-  if ((storage.writableEventSchemaVersion ?? 1) < 3)
+  if (writerEventSchemaVersion(storage.writableEventSchemaVersion) < 3)
     throw new Error("Stable managed execution requires reviewed event writer version 3.");
   const identity = managedExecutionIdentity(storage.manifest.projectId, request.executionKey);
   const eventId = `evt_${operatingContractHash({ kind: "managed.execution.reserved", ...identity }).slice(7, 39)}`;

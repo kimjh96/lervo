@@ -332,6 +332,13 @@ export default defineConfig(
             "Program:has(ImportDeclaration[source.value='node:child_process'] ImportSpecifier[imported.name='execFile']) Property[key.name='timeout']",
           message: "Run a process with a time limit through execFile from @lervo/bounded-process.",
         },
+        {
+          // The default writer version has one owner; a copied literal would outlive a change to it.
+          selector:
+            "LogicalExpression[operator='??'][right.type='Literal']:matches([left.property.name='writableEventSchemaVersion'], [left.name='writableEventSchemaVersion'])",
+          message:
+            "Read the default event writer version with writerEventSchemaVersion from @lervo/event-contract.",
+        },
       ],
     },
   },

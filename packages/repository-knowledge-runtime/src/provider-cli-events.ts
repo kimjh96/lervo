@@ -1,4 +1,7 @@
-import { identityCheckUnfinishedEventSchemaVersion } from "@lervo/event-contract";
+import {
+  identityCheckUnfinishedEventSchemaVersion,
+  writerEventSchemaVersion,
+} from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import { canonicalJson, sha256 } from "@lervo/repository-knowledge";
 import {
@@ -19,7 +22,7 @@ export function recordProviderCliAdmission(
   entry: ProviderCliCache["entries"][number] & { identity: ProviderCliIdentity },
   hostLabel: string,
 ): void {
-  const writer = storage.writableEventSchemaVersion ?? 1;
+  const writer = writerEventSchemaVersion(storage.writableEventSchemaVersion);
   if (writer < 4) return;
   const { identity, result, probedAt } = entry;
   const unfinished = !result.admitted && result.reason === "identity_check_unfinished";

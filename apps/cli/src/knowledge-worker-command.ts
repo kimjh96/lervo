@@ -1,5 +1,6 @@
 import { loadavg } from "node:os";
 
+import { writerEventSchemaVersion } from "@lervo/event-contract";
 import { applyStoredInstructionCandidates } from "./durable-instruction-auto-apply.js";
 import {
   localBaseKeeper,
@@ -51,7 +52,10 @@ export async function runKnowledgeWorker(input: {
 > {
   const storage = await (input.openStorage ?? openProjectStorage)(input.root);
   try {
-    if ((storage.writableEventSchemaVersion ?? 1) >= 4 && input.host === undefined) {
+    if (
+      writerEventSchemaVersion(storage.writableEventSchemaVersion) >= 4 &&
+      input.host === undefined
+    ) {
       const ownership = createKnowledgeConvergenceOwnership(storage, input.provider);
       await createKnowledgeConvergenceContinuity(storage)
         .reconcile()

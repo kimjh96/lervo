@@ -2,9 +2,10 @@ import type { DatabaseSync } from "node:sqlite";
 import { openSqliteDatabase, SQLITE_BUSY_TIMEOUT_MS } from "@lervo/sqlite-connection";
 
 import {
-  readableEventSchemaVersions,
   type EventDraft,
   type EventSchemaVersion,
+  readableEventSchemaVersions,
+  writerEventSchemaVersion,
 } from "@lervo/event-contract";
 import { type ProjectManifest } from "@lervo/schemas";
 import {
@@ -133,7 +134,7 @@ export class SQLiteEventStore implements OutboxStore {
   static async open(options: OpenEventStoreOptions): Promise<SQLiteEventStore> {
     if (
       !(readableEventSchemaVersions as readonly number[]).includes(
-        options.writableEventSchemaVersion ?? 1,
+        writerEventSchemaVersion(options.writableEventSchemaVersion),
       )
     ) {
       throw new EventStoreError(
@@ -144,7 +145,7 @@ export class SQLiteEventStore implements OutboxStore {
     if (
       options.reportStorage !== undefined &&
       (!["sqlite_v1", "existing_sqlite_v1"].includes(options.reportStorage) ||
-        (options.writableEventSchemaVersion ?? 1) < 6)
+        writerEventSchemaVersion(options.writableEventSchemaVersion) < 6)
     )
       throw new EventStoreError(
         "event_schema_unsupported",
@@ -179,7 +180,7 @@ export class SQLiteEventStore implements OutboxStore {
         path,
         options.projectId,
         database,
-        options.writableEventSchemaVersion ?? 1,
+        writerEventSchemaVersion(options.writableEventSchemaVersion),
         false,
         options.reportStorage !== undefined,
       );

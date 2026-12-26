@@ -23,7 +23,6 @@
     "apps/cli/src/terminal-stop-observation.ts:recordObservedTerminalTurn": 154,
     "apps/cli/src/upgrade-node.ts:inspectRegisteredNodeUpgrade": 269,
     "apps/cli/src/workforce-command.ts:runWorkforceCommand": 210,
-    "apps/node-runtime/src/deployment.ts:openNodeRuntime": 151,
     "apps/node-runtime/src/outcome-supervision-runtime.ts:openNodeOutcomeSupervisionRuntime": 366,
     "apps/node-runtime/src/repository-replica-coordinator-run.ts:runRepositoryReplicaCoordinator": 198,
     "apps/node-runtime/src/repository-replica-coordinator.ts:RepositoryReplicaCoordinator.cycle": 160,

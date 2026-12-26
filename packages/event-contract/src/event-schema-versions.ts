@@ -6,7 +6,14 @@ export const readableEventSchemaVersions = [
 export type EventSchemaVersion = (typeof readableEventSchemaVersions)[number];
 /** A version a repository can activate as its writer; version 1 needs no activation. */
 export type ActivatableEventSchemaVersion = Exclude<EventSchemaVersion, 1>;
+/** The version a writer uses until its repository activates a later one. */
 export const writableEventSchemaVersion = 1 as const;
+/** The version a writer uses: the one its repository selected, or the default where none is named. */
+export function writerEventSchemaVersion<Version extends number>(
+  selected: Version | undefined,
+): Version | typeof writableEventSchemaVersion {
+  return selected ?? writableEventSchemaVersion;
+}
 /** The writer version that carries the ADE's hosted session events (ADR-0613). */
 export const hostedSessionEventSchemaVersion = 10 as const;
 /** The writer version whose `resource.usage.recorded` may carry a hosted session (ADR-0632). */

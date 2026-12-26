@@ -1,3 +1,4 @@
+import { writerEventSchemaVersion } from "@lervo/event-contract";
 import { attributeTerminalSkills } from "./terminal-skill-attribution.js";
 import type { ProjectStorage } from "@lervo/project-storage";
 import type { EventEnvelope } from "@lervo/schemas";
@@ -113,7 +114,10 @@ export async function runTerminalSkillObservationCycle(input: {
       now,
       ...attribution,
     });
-    if ((storage.writableEventSchemaVersion ?? 1) >= TERMINAL_SKILL_EVENT_SCHEMA_VERSION) {
+    if (
+      writerEventSchemaVersion(storage.writableEventSchemaVersion) >=
+      TERMINAL_SKILL_EVENT_SCHEMA_VERSION
+    ) {
       storage.events.transact((transaction) => {
         for (const event of events) transaction.append(event);
       });

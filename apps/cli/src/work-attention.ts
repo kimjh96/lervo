@@ -1,7 +1,7 @@
 // Reads the owner's list of work records for the operating attention report (ADR-0700): what waits
 // for the owner, work that does not start, and the repositories whose records cannot be used. A
 // repository that calls nobody must not look like one with nothing to do.
-import { workRecordEventSchemaVersion } from "@lervo/event-contract";
+import { workRecordEventSchemaVersion, writerEventSchemaVersion } from "@lervo/event-contract";
 import { openReadOnlyProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import {
   OPEN_RECORDS,
@@ -61,7 +61,9 @@ export async function unavailableWork(root: string): Promise<{
   try {
     const storage = await openReadOnlyProjectStorage(root);
     try {
-      if ((storage.writableEventSchemaVersion ?? 1) < workRecordEventSchemaVersion)
+      if (
+        writerEventSchemaVersion(storage.writableEventSchemaVersion) < workRecordEventSchemaVersion
+      )
         return {
           records: { path: root, reason: "inactive", code: await notRaised(root) },
           fold: null,

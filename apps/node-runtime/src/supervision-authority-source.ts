@@ -1,3 +1,4 @@
+import { writerEventSchemaVersion } from "@lervo/event-contract";
 import { repositoryPathWithinScope } from "@lervo/work-controller";
 import type { MandateInstallationSource, OperatingMandate } from "@lervo/application-contract";
 import { projectAgentOrganization } from "@lervo/agent-organization";
@@ -59,7 +60,7 @@ export async function observeMandateInstallationSource(
     hubSyncEnabled: manifest.dataPolicy.hubSyncEnabled,
   });
   if (
-    (storage.writableEventSchemaVersion ?? 1) < 3 ||
+    writerEventSchemaVersion(storage.writableEventSchemaVersion) < 3 ||
     writer.coordinate.selectedEventSchemaVersion < 3
   )
     throw new Error("Mandate installation requires reviewed event writer version 3 activation.");
