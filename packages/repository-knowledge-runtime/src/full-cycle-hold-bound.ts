@@ -9,8 +9,8 @@ const SHARE_MILLISECONDS = 10 * 60_000;
 
 /**
  * ADR-0982: while another repository waits, a cycle that has held the slot this long also gives up
- * the work in flight that a waiting upgrade may abandon: a scan or a provider call. It is longer
- * than the share, so a step that started just within the share has time to end.
+ * a repository scan or a wait in flight, and starts no further provider call. It is longer than the
+ * share, so a step that started just within the share has time to end.
  */
 export const FULL_CYCLE_HOLD_BOUND_MILLISECONDS = 20 * 60_000;
 
@@ -18,8 +18,13 @@ export const FULL_CYCLE_HOLD_BOUND_MILLISECONDS = 20 * 60_000;
 export interface FullCycleHoldBound {
   /** Whether the cycle ends before its next step. */
   mustYield(): Promise<boolean>;
-  /** Whether work in flight that may be abandoned is abandoned. */
+  /** Whether a scan or a wait in flight is abandoned, and no further provider call starts. */
   mustAbandon(): Promise<boolean>;
+  /**
+   * Whether a provider call in flight is abandoned. It stays charged to its batch, so only a
+   * waiting upgrade, which is rare, is worth one; for a repository the call ends by its own limit.
+   */
+  mustAbandonCall(): Promise<boolean>;
   /** Whom the cycle last gave way to. */
   yieldReason(): KnowledgeCycleYieldReason;
   /** Stops asking work in flight; the admission is about to be released. */
@@ -67,6 +72,7 @@ export function boundFullCycleHold(
   return {
     mustYield: () => givesWay(shareSpent),
     mustAbandon: () => givesWay(boundReached),
+    mustAbandonCall: () => givesWay(async () => false),
     yieldReason: () => reason,
     end: () => clearTimeout(deadline),
   };

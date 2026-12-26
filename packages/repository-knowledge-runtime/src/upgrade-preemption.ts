@@ -18,6 +18,20 @@ export interface UpgradePreemptionSource {
    * also answers true once its hold is past its bound while another repository waits.
    */
   yieldToUpgrade?: () => Promise<boolean>;
+  /**
+   * ADR-0982: whether a provider call in flight is abandoned; absent, `yieldToUpgrade` answers. An
+   * abandoned call stays charged, so a resident answers true for a waiting upgrade only: for a
+   * waiting repository it starts no further call and lets the one in flight end.
+   */
+  abandonCall?: () => Promise<boolean>;
+}
+
+/** Only what a cycle was given of these questions, for the contexts its stages run in. */
+export function upgradePreemptionOf(source: UpgradePreemptionSource): UpgradePreemptionSource {
+  return {
+    ...(source.yieldToUpgrade === undefined ? {} : { yieldToUpgrade: source.yieldToUpgrade }),
+    ...(source.abandonCall === undefined ? {} : { abandonCall: source.abandonCall }),
+  };
 }
 
 /**
@@ -42,30 +56,52 @@ export function isUpgradePreemption(error: unknown): boolean {
 
 /** An unreadable answer counts as no upgrade waiting, as `preempted()` itself answers. */
 export async function upgradeWaiting(source: UpgradePreemptionSource): Promise<boolean> {
-  if (source.yieldToUpgrade === undefined) return false;
-  return source.yieldToUpgrade().catch(() => false);
+  return answersTrue(source.yieldToUpgrade);
+}
+
+async function answersTrue(question: (() => Promise<boolean>) | undefined): Promise<boolean> {
+  if (question === undefined) return false;
+  return question().catch(() => false);
 }
 
 /**
- * ADR-0587: while a provider call runs, aborts it once an upgrade waits. Only the provider call
- * listens, and its caller discards the answer, so no durable write is interrupted. A convergence
- * suite's wait for a host check slot listens the same way, and only while it waits (ADR-0793),
- * as do a resident stage's read-only repository observation and its terminal skill observation
- * between turns (ADR-0825, ADR-0832).
- * The returned stop ends polling and waits for a check in flight, so no abort lands after the
- * caller's fence.
+ * ADR-0587: while a provider call runs, aborts it once it is to be abandoned. Only the provider
+ * call listens, and its caller discards the answer, so no durable write is interrupted.
  */
 export function abandonProviderCallOnUpgrade(
   source: UpgradePreemptionSource,
   abort: (reason: KnowledgeConvergenceRuntimeError) => void,
 ): () => Promise<void> {
-  if (source.yieldToUpgrade === undefined) return async () => undefined;
+  return abortOnce(source.abandonCall ?? source.yieldToUpgrade, abort);
+}
+
+/**
+ * Aborts work that spends nothing when it is abandoned: a convergence suite's wait for a host
+ * check slot, only while it waits (ADR-0793), a resident stage's read-only repository observation,
+ * and its terminal skill observation between turns (ADR-0825, ADR-0832).
+ */
+export function abandonUnpaidWorkOnUpgrade(
+  source: UpgradePreemptionSource,
+  abort: (reason: KnowledgeConvergenceRuntimeError) => void,
+): () => Promise<void> {
+  return abortOnce(source.yieldToUpgrade, abort);
+}
+
+/**
+ * Aborts with the preemption error once `question` answers true. The returned stop ends polling and
+ * waits for a check in flight, so no abort lands after the caller's fence.
+ */
+function abortOnce(
+  question: (() => Promise<boolean>) | undefined,
+  abort: (reason: KnowledgeConvergenceRuntimeError) => void,
+): () => Promise<void> {
+  if (question === undefined) return async () => undefined;
   let checking: Promise<void> | null = null;
   // A check still in flight at stop may answer later; its answer must not abort the call.
   let stopped = false;
   const check = () => {
     if (checking !== null || stopped) return;
-    checking = upgradeWaiting(source)
+    checking = answersTrue(question)
       .then((waiting) => {
         if (waiting && !stopped) abort(upgradePreemptionError());
       })
@@ -97,7 +133,7 @@ export async function withUpgradeSignal<T>(
   run: (upgrade: AbortSignal) => Promise<T>,
 ): Promise<T> {
   const upgrade = new AbortController();
-  const stop = abandonProviderCallOnUpgrade(source, (reason) => upgrade.abort(reason));
+  const stop = abandonUnpaidWorkOnUpgrade(source, (reason) => upgrade.abort(reason));
   try {
     return await run(upgrade.signal);
   } finally {

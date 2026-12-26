@@ -64,6 +64,7 @@ export function residentFullCycle(
               maximumConvergenceCallsPerTurn: CONVERGENCE_CALLS_PER_TURN,
               shouldYield: () => admission.contended(),
               yieldToUpgrade: hold.mustAbandon,
+              abandonCall: hold.mustAbandonCall,
               mustYield: hold.mustYield,
               yieldReason: hold.yieldReason,
               onBoundary: step.moved,

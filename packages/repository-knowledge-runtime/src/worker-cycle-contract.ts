@@ -43,9 +43,12 @@ export interface KnowledgeWorkerCycleInput {
    * ADR-0574: an upgrade waits for the host's full-cycle admission. Asked before each stage of
    * the cycle; each stage finishes its own durable writes first, and the rest stays due.
    * ADR-0587: a convergence, freshness, or change-review provider call in flight is abandoned.
-   * ADR-0982: a resident answers true as well once its hold is past its bound while others wait.
+   * ADR-0982: a resident answers true as well once its hold is past its bound while others wait;
+   * whether it abandons a call in flight is then `abandonCall`.
    */
   yieldToUpgrade?: () => Promise<boolean>;
+  /** ADR-0982: whether a provider call in flight is abandoned; absent, `yieldToUpgrade` answers. */
+  abandonCall?: () => Promise<boolean>;
   /**
    * ADR-0982: asked before each step instead of `yieldToUpgrade` when present. It ends the cycle
    * sooner than work in flight is abandoned, for which `yieldToUpgrade` then answers.

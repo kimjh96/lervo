@@ -28,7 +28,8 @@ So the bound belongs to the hold, not to one step.
 Time counts from the cycle's admission, and it matters only while another repository waits. A cycle nobody waits for runs to its end.
 
 - **After 10 minutes the cycle starts no further step.** It ends where it would end for a waiting upgrade. Owner-turn work is several parts that each settle their own writes, so the cycle can also end between two of them.
-- **After 20 minutes it also gives up work in flight.** This is the work a waiting upgrade may already abandon: a repository scan, an observation, or a provider call. The bound is longer than the share, so a step that starts just within the share has time to end.
+- **After 20 minutes it also gives up unpaid work in flight, and starts no further provider call.** Unpaid work is a repository scan, an observation, or a wait for a check slot: a waiting upgrade may already abandon it, and nothing is charged for it. The bound is longer than the share, so a step that starts just within the share has time to end.
+- **A provider call in flight runs to its end.** Only a waiting upgrade still abandons one (ADR-0587). An abandoned call stays charged: it uses up one call of its batch's budget or one attempt of its review, and a freshness cross-check settles as unavailable. ADR-0587 accepts that because upgrades are rare. Repositories wait for each other all day, so a batch could lose its whole budget without one answer. Each call has a limit of its own, 5 minutes for a review or a freshness call and 10 for a normalization.
 - **Terminal skill observation takes 5 minutes.** It comes first in a cycle and its queue has no limit. It stops before its next turn, leaves the rest queued, and the cycle goes on with the other steps.
 - **Work that writes runs to its end.** A canonical integration, an applied normalization, and retention are never cut. A hold can pass the bound by the length of such a step.
 - **An upgrade is still given way to at once.**
@@ -42,20 +43,24 @@ Work in flight listens for a signal instead of polling (ADR-0602). The hold send
 - **One bound for everything.** At 10 minutes it would throw away scans and calls that were about to end. At 20 minutes it would start new steps that others then wait for.
 - **Release the slot while the cycle goes on.** Two cycles would then run at once, which the slot exists to prevent.
 - **Pause a scan and queue again.** The repository can change while it waits, so the scan would have to start again anyway.
+- **Give up the call and return its charge.** The provider may have spent the tokens already, so the budget would no longer bound what a batch costs.
 - **A limit for each step.** The steps that ran long differ from day to day, so the list would grow with each case.
 
 ## Consequences
 
-- A repository waits at most about 20 minutes for one holder, plus the step that writes, if one runs.
+- A repository waits at most about 20 minutes for one holder, plus the provider call in flight, which has at most 10 minutes left, and the step that writes, if one runs.
+- The second call that a rejected answer gets (ADR-0752) is a new call, so past the bound it does not start. The first call stays charged, as any rejected answer does.
 - An abandoned scan is lost and starts again in the repository's next turn. If a repository's scan always takes longer than 20 minutes while others wait, it never ends. In the 715 cycles, a scan took 34 seconds at p95. Repeated outcomes with the new reason in the host log would show it.
 - Steps late in a cycle can be left for a later turn. Replayed on the 715 cycles, the steps before convergence used up the 10 minutes in 11 cycles, never more than two in a row for one repository, so convergence is put off but not starved.
 - The replay does not show how the waits change. That needs a day on an installed build.
 
 ## Verification
 
-- `packages/repository-knowledge-runtime/test/full-cycle-hold-bound.test.ts`: both limits, no limit while nothing waits, an upgrade at once, whom the cycle gave way to, and the one signal at the bound.
+- `packages/repository-knowledge-runtime/test/full-cycle-hold-bound.test.ts`: both limits, no limit while nothing waits, an upgrade at once, a provider call given up for an upgrade only, whom the cycle gave way to, and the one signal at the bound.
+- `packages/repository-knowledge-runtime/test/provider-call-hold-bound.test.ts`: a call in flight ends past the bound; a batch's call is put off more often than its budget allows, is charged nothing, and still finishes; an upgrade still abandons the call.
+- `packages/repository-knowledge-runtime/test/upgrade-preemption.test.ts`: a call and unpaid work each ask their own question.
 - `packages/repository-knowledge-runtime/test/full-cycle-admission.test.ts`: a repository that starts to wait wakes the holder once.
-- `packages/repository-knowledge-runtime/test/loop-progress.test.ts`: a resident bounds its cycle from the admission on and stops the signal with it.
+- `packages/repository-knowledge-runtime/test/loop-progress.test.ts`: a resident bounds its cycle from the admission on, and a hold that ended before its bound sends no signal later.
 - `packages/repository-knowledge-runtime/test/long-stage-upgrade-yield.test.ts`: terminal skills stop at their share and the cycle goes on; a spent share starts no freshness preparation; a scan past the bound is abandoned with the new reason.
 - `packages/repository-knowledge-runtime/test/owner-turn-capture-work.test.ts`: no further part of owner-turn work starts once the cycle gives way.
 - `packages/repository-knowledge-runtime/test/full-cycle-slot.test.ts` and `apps/cli/test/knowledge-cycle-slot.test.ts`: when a hold is past its bound, and how it reads.

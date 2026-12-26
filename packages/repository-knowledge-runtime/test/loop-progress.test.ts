@@ -134,12 +134,37 @@ it("bounds the cycle's hold of the slot from its admission on (ADR-0982)", async
     expect(await cycle.yieldToUpgrade!()).toBe(false);
     await vi.advanceTimersByTimeAsync(10 * MINUTE);
     expect(await cycle.yieldToUpgrade!()).toBe(true);
+    expect(await cycle.abandonCall!()).toBe(false);
     expect(cycle.yieldReason!()).toBe("knowledge_cycle_yielded_to_waiting_repository");
     expect(signals).toBeGreaterThan(0);
     finish();
     await vi.advanceTimersByTimeAsync(0);
     signals = 0;
     await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    expect(signals).toBe(0);
+  } finally {
+    unlisten();
+    finish();
+    await stop();
+  }
+});
+
+it("sends no signal for a hold that ended before its bound (ADR-0982)", async () => {
+  let signals = 0;
+  const unlisten = onHeldAdmissionSignal(() => (signals += 1));
+  let finish!: () => void;
+  vi.mocked(runAutonomousKnowledgeWorker).mockImplementationOnce(
+    () => new Promise((resolve) => (finish = () => resolve(done))),
+  );
+  const { stop } = resident();
+  try {
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+    // The resident is gone, so only the ended hold could still send one.
+    await stop();
+    signals = 0;
+    await vi.advanceTimersByTimeAsync(30 * MINUTE);
     expect(signals).toBe(0);
   } finally {
     unlisten();

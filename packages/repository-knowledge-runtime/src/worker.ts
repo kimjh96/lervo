@@ -28,7 +28,11 @@ import { runNonOwnerCycle } from "./non-owner-cycle.js";
 import { runOwnerTurnCaptureWork } from "./owner-turn-capture-work.js";
 import { materializationTransactionState } from "./materialization-transaction.js";
 import { inspectConvergenceDebt } from "./status.js";
-import { isUpgradePreemption, withUpgradeSignal } from "./upgrade-preemption.js";
+import {
+  isUpgradePreemption,
+  upgradePreemptionOf,
+  withUpgradeSignal,
+} from "./upgrade-preemption.js";
 import {
   readMaintenanceObservation,
   recordMaintenanceObservation,
@@ -248,8 +252,7 @@ async function runKnowledgeWorkerCycle(
   const providerQuantum = { remaining: callsPerTurn };
   const callContext = providerCallContext(input, signal, liveWorkPending);
   const practiceContext = { ...callContext, providerQuantum, now: () => new Date() };
-  const upgradePreemption =
-    input.yieldToUpgrade === undefined ? {} : { yieldToUpgrade: input.yieldToUpgrade };
+  const upgradePreemption = upgradePreemptionOf(input);
   const ownerTurnWork = (applyOwnerStatedInstructions?: () => Promise<unknown>) =>
     withProcessCostScope("owner_turns", () =>
       runOwnerTurnCaptureWork({

@@ -44,6 +44,18 @@ describe("how long one cycle holds the host's slot (ADR-0982)", () => {
     expect(hold.yieldReason()).toBe(REPOSITORY);
   });
 
+  it("gives up a provider call for an upgrade, and never for a repository", async () => {
+    const { waiting, hold } = held();
+    waiting.repository = true;
+    await vi.advanceTimersByTimeAsync(300 * MINUTE);
+    expect(await hold.mustAbandon()).toBe(true);
+    expect(await hold.mustAbandonCall()).toBe(false);
+    expect(hold.yieldReason()).toBe(REPOSITORY);
+    waiting.upgrade = true;
+    expect(await hold.mustAbandonCall()).toBe(true);
+    expect(hold.yieldReason()).toBe(UPGRADE);
+  });
+
   it("goes on for as long as it needs while nothing waits", async () => {
     const { waiting, hold } = held();
     await vi.advanceTimersByTimeAsync(300 * MINUTE);
