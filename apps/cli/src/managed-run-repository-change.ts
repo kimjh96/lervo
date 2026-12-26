@@ -1,3 +1,7 @@
+import {
+  writerEventSchemaVersion,
+  repositoryChangeEventSchemaVersion,
+} from "@lervo/event-contract";
 import type { ManagedFileChangeEvidence } from "@lervo/execution-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
@@ -30,7 +34,11 @@ export async function recordManagedRunRepositoryChange(input: {
   /** The provider for the detached knowledge worker; omitted, no worker is launched. */
   provider?: "claude" | "codex";
 }): Promise<{ eventId: string; enqueued: boolean } | null> {
-  if ((input.storage.writableEventSchemaVersion ?? 1) < 3) return null;
+  if (
+    writerEventSchemaVersion(input.storage.writableEventSchemaVersion) <
+    repositoryChangeEventSchemaVersion
+  )
+    return null;
   const files = (side: "beforeHash" | "afterHash") =>
     Object.fromEntries(
       input.completion.managedChanges.flatMap((change) =>

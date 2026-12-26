@@ -8,9 +8,13 @@ export const GIT_REVISION_SOURCE_PATH = "@git/HEAD";
 const executeFile = promisify(execFile);
 const fullObjectName = /^(?:[0-9a-f]{40}|[0-9a-f]{64})\n?$/u;
 
+export interface ObservedGitRevision {
+  status: "observed";
+  content: string;
+}
+
 export type GitRevisionObservation =
-  | { status: "observed"; content: string }
-  | { status: "unavailable"; reason: "git_head_unavailable" };
+  ObservedGitRevision | { status: "unavailable"; reason: "git_head_unavailable" };
 
 export type ObserveGitRevision = (repositoryRoot: string) => Promise<GitRevisionObservation>;
 

@@ -10,11 +10,14 @@ export const AGENT_MEMORY_CANON_TASK = "agent_memory_canon_check";
 /** The most rule text one call carries; a longer set goes in parts, cut by rule, never mid-rule. */
 export const AGENT_MEMORY_CANON_RULE_CHARACTERS = 24_000;
 
+/** The version of the answer about one entry. */
+const ONE_ENTRY_RESPONSE_VERSION = 1;
+
 export const agentMemoryCanonResponseSchema = providerOutputSchema({
   type: "object",
   additionalProperties: false,
   properties: {
-    schemaVersion: { const: 1 },
+    schemaVersion: { const: ONE_ENTRY_RESPONSE_VERSION },
     verdict: { type: "string", enum: ["consistent", "contradicts"] },
     ruleIds: {
       type: "array",
@@ -67,8 +70,15 @@ export function agentMemoryCanonRuleParts(
   return parts;
 }
 
+/** What a check sends of an entry. */
+export interface AgentMemoryCanonAsked {
+  kind: string;
+  subject: string;
+  text: string;
+}
+
 export function agentMemoryCanonRequest(input: {
-  entry: { kind: string; subject: string; text: string };
+  entry: AgentMemoryCanonAsked;
   rules: readonly AgentMemoryCanonRule[];
 }): ProviderJsonRequest {
   return {
@@ -84,25 +94,34 @@ export type AgentMemoryCanonVerdict =
   { verdict: "consistent" } | { verdict: "contradicts"; ruleIds: string[] };
 
 /**
- * Validates one response against the rules it was given. A contradiction must name at least one
- * of them, and consistency none; any deviation is a `TypeError`, never a guessed verdict.
+ * The verdict an answer states against the rules it was given, or `null` when it states none: a
+ * contradiction names at least one of them, and consistency none.
  */
+export function agentMemoryCanonVerdict(
+  value: unknown,
+  ruleIds: ReadonlySet<string>,
+): AgentMemoryCanonVerdict | null {
+  const { verdict, ruleIds: named } = (value ?? {}) as { verdict?: unknown; ruleIds?: unknown };
+  if (
+    !Array.isArray(named) ||
+    named.some((id) => typeof id !== "string" || !ruleIds.has(id)) ||
+    new Set(named).size !== named.length
+  )
+    return null;
+  if (verdict === "consistent" && named.length === 0) return { verdict };
+  if (verdict === "contradicts" && named.length > 0) return { verdict, ruleIds: named as string[] };
+  return null;
+}
+
+/** Validates one response; any deviation is a `TypeError`, never a guessed verdict. */
 export function parseAgentMemoryCanonResponse(
   value: unknown,
   ruleIds: ReadonlySet<string>,
 ): AgentMemoryCanonVerdict {
-  const body = value as { schemaVersion?: unknown; verdict?: unknown; ruleIds?: unknown } | null;
-  if (
-    body === null ||
-    typeof body !== "object" ||
-    body.schemaVersion !== 1 ||
-    !Array.isArray(body.ruleIds) ||
-    body.ruleIds.some((id) => typeof id !== "string" || !ruleIds.has(id)) ||
-    new Set(body.ruleIds).size !== body.ruleIds.length
-  )
-    throw new TypeError("The agent memory canon response is invalid.");
-  if (body.verdict === "consistent" && body.ruleIds.length === 0) return { verdict: "consistent" };
-  if (body.verdict === "contradicts" && body.ruleIds.length > 0)
-    return { verdict: "contradicts", ruleIds: body.ruleIds as string[] };
-  throw new TypeError("The agent memory canon response is invalid.");
+  const verdict =
+    (value as { schemaVersion?: unknown } | null)?.schemaVersion === ONE_ENTRY_RESPONSE_VERSION
+      ? agentMemoryCanonVerdict(value, ruleIds)
+      : null;
+  if (verdict === null) throw new TypeError("The agent memory canon response is invalid.");
+  return verdict;
 }

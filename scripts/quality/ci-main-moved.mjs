@@ -25,15 +25,19 @@
 //           time (ADR-0971), or fails the holds when GitHub will not run
 //           it again. A draft waits until it is ready. A run whose pull request moved to another head is
 //           not rerun: the rerun would cancel the run of the current head.
-//           Neither is one beside another queued or running run of its head (ADR-0899).
+//           Neither is one beside another queued or running run of its head (ADR-0899). A run still
+//           going on a `main` older than the hold's is cancelled when its head passed before, and
+//           rerun in its turn (ADR-0997).
 import { appendFileSync } from "node:fs";
 
 import {
   affectedPullRequests,
+  attemptName,
   changedPaths,
   comparedPaths,
   everyPullRequestReason,
   isRevision,
+  rerunInTurnSummary,
   settleDecision,
 } from "./lib/ci-main-moved.mjs";
 import {
@@ -186,6 +190,7 @@ export async function settle({
   verification,
   superseded,
   runId,
+  runAttempt = "1",
   runUrl,
   sleep,
   log = console.log,
@@ -213,7 +218,14 @@ export async function settle({
       }
     }
     const untested = !isRevision(testedBase);
-    const decision = settleDecision({ holds, covered, verification, superseded, untested });
+    const decision = settleDecision({
+      holds,
+      covered,
+      verification,
+      superseded,
+      untested,
+      attempt: attemptName(runId, runAttempt),
+    });
     if (decision.action === "cancelled") {
       // No dispatch: whoever cancelled may have wanted the runners free, so the scheduled sweep
       // reruns this run later.
@@ -230,6 +242,16 @@ export async function settle({
       log(
         `A run cancelled before its verdict left the holds on ${headSha} open; ${decision.rerun ? "the sweep reruns this run" : "nothing reruns it on its own"}`,
       );
+    } else if (decision.action === "gave_way") {
+      await openHold(api, repository, {
+        headSha,
+        mainSha: decision.reopen.external_id,
+        runUrl,
+        summary: rerunInTurnSummary(decision.reopen.external_id),
+        rerunId: runId,
+      });
+      await requestSweep(api, repository, log);
+      log(`This run gave way to a newer main on ${headSha}; the sweep reruns it`);
     } else if (decision.reopen) {
       // A rerun hold names this run, so the sweep reruns it once it ends; an unknown one names
       // none, since a rerun would read the same unreadable base again.
@@ -306,13 +328,14 @@ async function main() {
       verification: process.env.VERIFICATION,
       superseded: process.env.SUPERSEDED ?? "",
       runId: process.env.GITHUB_RUN_ID,
+      runAttempt: process.env.GITHUB_RUN_ATTEMPT,
       runUrl,
     });
     // A failed step fails the job's own check run, which then refuses the merge (ADR-0786).
     if (action === "failed") process.exitCode = 1;
     // A hold this step opened again stays open past the job, so the base-change caller, which
     // publishes the job's verdict as the required check, must not publish it as a pass.
-    if (["rerun", "unknown", "cancelled"].includes(action) && process.env.GITHUB_OUTPUT)
+    if (["rerun", "unknown", "cancelled", "gave_way"].includes(action) && process.env.GITHUB_OUTPUT)
       appendFileSync(process.env.GITHUB_OUTPUT, "hold-open=true\n");
     return;
   }

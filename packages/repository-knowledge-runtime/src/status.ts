@@ -1,3 +1,4 @@
+import { writerEventSchemaVersion } from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
   assertNoKnowledgeMaterializationTransaction,
@@ -34,7 +35,7 @@ export function convergenceQueueStatus(
   const status = inspectKnowledgeConvergenceStatus({
     events: storage.events,
     baseline: { debtCounts },
-    writableEventSchemaVersion: storage.writableEventSchemaVersion ?? 1,
+    writableEventSchemaVersion: writerEventSchemaVersion(storage.writableEventSchemaVersion),
     rows: replay(),
     now,
   });

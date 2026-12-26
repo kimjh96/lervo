@@ -21,8 +21,9 @@ import type { WorkRoomPorts } from "./work-room-port-contract.js";
 export type LookCause = "records" | "sessions";
 
 /**
- * How long a look may go by what an earlier one found outside the records. Nothing says when that
- * moves: a branch in Git, a runner that died, the owner's delegate, a conversation's team.
+ * How long a look may go by what an earlier one found outside the records, or could not read.
+ * Nothing says when that moves: a branch in Git, a runner that died, the owner's delegate, a
+ * conversation's team, a store that is locked.
  */
 const OUTSIDE_KNOWN_MS = 30_000;
 
@@ -72,6 +73,16 @@ export class RestingRepositories {
     // A clock that moved backward does not say how old an answer is.
     this.asks = cause === "sessions" || known < 0 || known >= OUTSIDE_KNOWN_MS;
     if (this.asks) this.askedMs = now;
+  }
+
+  /** The look could not list the repositories, so it asked nothing: the next one asks for it. */
+  unlisted(): void {
+    this.askedMs = null;
+  }
+
+  /** When a look comes again for what this one could not read. */
+  retryAt(): string {
+    return new Date(Date.parse(this.ports.now()) + OUTSIDE_KNOWN_MS).toISOString();
   }
 
   /** Where the repository's records stand, taken before they are read; null when not known. */

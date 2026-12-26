@@ -1,5 +1,6 @@
 // The work link of the resident process (ADR-0700): the room's ports with each failure said, the
-// watched records, and one timer for a usage limit's reset. Nothing here runs on a cadence.
+// watched records, and one timer for the next time something is due. Nothing here runs on a cadence
+// but what waits for memory (ADR-0984) or could not be read (ADR-0980).
 import { WorkArrivals, workArrivalsPath } from "./work-arrivals.js";
 import { workCallTraceLine } from "./work-call-traces.js";
 import { workLookLine } from "./work-look-cost.js";

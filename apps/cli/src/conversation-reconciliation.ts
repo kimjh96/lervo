@@ -20,7 +20,12 @@ import { openProjectStorage } from "@lervo/project-storage";
 import { listCheckoutChangedPaths } from "./checkout-changed-paths.js";
 import type { ClaimHolder } from "./claim-contract.js";
 import { claimWriterSessionId, type ClaimingConversation } from "./claim-conversation.js";
-import { CLAIM_STORE_BUSY_MS, deferralCode, guardBeforeLock } from "./claim-deferral.js";
+import {
+  CLAIM_STORE_BUSY_MS,
+  deferralCause,
+  guardBeforeLock,
+  type DeferralCause,
+} from "./claim-deferral.js";
 import { resolveClaimHolder } from "./claim-holder.js";
 import { groupPaths, refusalGroups } from "./claim-refusal-groups.js";
 import { reviewHeldChanges } from "./held-change-review.js";
@@ -62,11 +67,10 @@ export type ConversationReconciliation =
    * Lervo could not reconcile now; the next reconciliation catches up. The uncommitted paths are
    * the listing's, when it finished before the failure.
    */
-  | {
+  | (DeferralCause & {
       readonly status: "deferred";
-      readonly code: string;
       readonly uncommittedPaths?: readonly string[];
-    };
+    });
 
 /** The states in which a generation's checkout still changes. */
 const OPEN_STATES = new Set<AgentWorkspace["state"]>(["ready", "active", "paused"]);
@@ -125,7 +129,7 @@ export async function reconcileConversationCheckout(
   try {
     return await reconcile(input, input.now ?? new Date());
   } catch (error) {
-    return { status: "deferred", code: deferralCode(error) };
+    return { status: "deferred", ...deferralCause(error) };
   }
 }
 
@@ -157,7 +161,7 @@ async function reconcile(
   // What waits on a check that failed past the listing is known, so the turn's end can name it.
   const listed = { uncommittedPaths: changed.uncommittedPaths };
   return claimChanges(input, now, steps, generation, assignment, workspaces, changed).catch(
-    (error: unknown) => ({ status: "deferred", code: deferralCode(error), ...listed }),
+    (error: unknown) => ({ status: "deferred", ...deferralCause(error), ...listed }),
   );
 }
 

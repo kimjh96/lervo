@@ -4,6 +4,12 @@ import { afterFrames, FRAMES_TO_ARRIVE, REST_PX } from "./scroll-thread";
 
 type List = Virtualizer<HTMLDivElement, Element>;
 
+/** A write farther than the view: where it began, and how far it and the nearer ones since went. */
+interface Write {
+  readonly from: number;
+  distance: number;
+}
+
 /**
  * How the list writes its scroll and reads it back, as two of the virtualizer's options.
  *
@@ -56,19 +62,29 @@ type List = Virtualizer<HTMLDivElement, Element>;
  * by then. Without that, a short part of a page landed above a reader wheeling at the top, and the
  * list stood at the place written while the view stood at the top (pli_e6211574).
  *
+ * In that one frame the list still keeps the place with the distance in it, so what it writes is
+ * counted with the distance too, until a place is told. Counted without it, a commit in that frame
+ * wrote the whole distance again and sent a reader at the top back down (pli_bcf2bb85).
+ *
  * Until then neither can be told from the other, so `onDoubt` is given the place told as well, and the
  * rows there are mounted beside those of the place read. A page that landed whole above a reader who
  * wheeled on past it left the view without rows for two frames (pli_10ab89d2). It is given null once
  * the place told is taken as it is.
  *
  * Only a write farther than the view is read so: the rows of a nearer one are mounted either way,
- * and a wheel can come as far by itself.
+ * and a wheel can come as far by itself. A nearer one still moves the end of the far one before it.
+ * Left out, the rows measured after a far write moved the view away from the end kept for it, until
+ * it stood nearer to where that write began. It was then read as standing at the far end, 439 px from
+ * where it was: a correction of 29 px went out as 468, and the write back to the live end as none,
+ * which ended the following with nobody scrolling (pli_dc29302e).
  */
 export function distanceScroll(
   onDoubt: (told: number | null, isScrolling: boolean) => void,
 ): Pick<List["options"], "scrollToFn" | "observeElementOffset"> {
   /** The writes the thread may not have yet, oldest first, each from where those before it end. */
-  let writes: readonly { from: number; distance: number }[] = [];
+  let writes: readonly Write[] = [];
+  /** Those of the writes the thread has by now, though the list's place was told before that. */
+  const arrived = new WeakSet<object>();
   /** Until the next place is told: how far past the end the last one was, and where the element is. */
   let pastEnd: { by: number; stands: number } | null = null;
   /** Tells the element's place again, while the last one told had a distance still to come. */
@@ -116,17 +132,27 @@ export function distanceScroll(
       const ends = inside(stands + distance);
       if (pastEnd !== null) pastEnd = { ...pastEnd, stands: ends };
       const moves = ends - stands;
-      if (behavior === "smooth" || Math.abs(moves) <= scrollElement.clientHeight) return;
-      const write = { from: stands, distance: moves };
+      if (behavior === "smooth") return;
+      if (Math.abs(moves) <= scrollElement.clientHeight) {
+        const last = writes.at(-1);
+        if (last !== undefined)
+          last.distance = inside(last.from + last.distance) + moves - last.from;
+        return;
+      }
+      const write: Write = { from: stands, distance: moves };
       writes = [...writes, write];
       afterFrames(FRAMES_TO_ARRIVE, () => {
-        writes = writes.filter((each) => each !== write);
-        afterFrames(1, () => tellAgain?.());
+        arrived.add(write);
+        afterFrames(1, () => {
+          writes = writes.filter((each) => each !== write);
+          tellAgain?.();
+        });
       });
     },
     observeElementOffset: (list, told) => {
       const tell = (offset: number, isScrolling: boolean) => {
         const element = list.scrollElement;
+        writes = writes.filter((each) => !arrived.has(each));
         const place = element === null ? offset : placeOf(offset, element);
         tellAgain =
           element === null || place === offset

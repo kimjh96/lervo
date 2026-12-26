@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_09c1d7d64ca7580b49f48c08"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Show why reading the skills of finished turns stopped, and say truthfully when an unreadable freshness file is kept aside"

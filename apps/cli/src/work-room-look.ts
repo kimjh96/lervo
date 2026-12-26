@@ -88,7 +88,8 @@ class RoomLook implements PartedLook {
 
   /**
    * Runs the next part. What fails is said where it fails and stops only its own part: a failure
-   * that ended the whole look would leave every later call unsaid (pli_14bd4574).
+   * that ended the whole look would leave every later call unsaid (pli_14bd4574). Nothing else
+   * may ask for a look after it, so it leaves a time to try again (pli_4026ac78).
    */
   async next(): Promise<LookPart> {
     // A process the app no longer asks for the turns looks at nothing: what it gave would be
@@ -99,9 +100,12 @@ class RoomLook implements PartedLook {
         this.parts ??= await this.cost.settling(() => this.listed());
         return (await this.parts.shift()?.()) ?? [];
       } catch (error) {
-        this.room.ports.lookFailed?.(error);
-        // Repositories that cannot be listed leave nothing to look at.
-        this.parts ??= [];
+        this.failed(error);
+        if (this.parts === null) {
+          // Repositories that cannot be listed leave nothing to look at.
+          this.resting.unlisted();
+          this.parts = [];
+        }
         return [];
       }
     });
@@ -170,7 +174,10 @@ class RoomLook implements PartedLook {
     return this.cost.settling(async () => {
       await judgeHeldEndsBehindCalls(ports, root, held, judge);
       const settled = await cutOffs.settle(root);
-      if (!settled) this.owed.add(root);
+      if (!settled) {
+        this.owed.add(root);
+        this.sooner(this.resting.retryAt());
+      }
       return settled;
     });
   }
@@ -181,6 +188,7 @@ class RoomLook implements PartedLook {
       return await this.cost.time(root, "read", () => ports.ledger(root));
     } catch (error) {
       ports.unreadable(root, error);
+      this.sooner(this.resting.retryAt());
       return null;
     }
   }
@@ -197,7 +205,7 @@ class RoomLook implements PartedLook {
       );
       return runnersLeft ? "asks_again" : "settled";
     } catch (error) {
-      this.room.ports.lookFailed?.(error);
+      this.failed(error);
       return "asks_again";
     }
   }
@@ -232,6 +240,11 @@ class RoomLook implements PartedLook {
       : null;
     if (ledger !== null) this.sooner(nextRecordTimeOf(ledger, since));
     return [];
+  }
+
+  private failed(error: unknown): void {
+    this.room.ports.lookFailed?.(error);
+    this.sooner(this.resting.retryAt());
   }
 
   /** The look after this one comes at the earliest time anything waits for. */

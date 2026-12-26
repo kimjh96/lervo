@@ -1,7 +1,8 @@
 import {
+  type EventDraftV22,
   workOriginEventSchemaVersion,
   workRecordEventSchemaVersion,
-  type EventDraftV22,
+  writerEventSchemaVersion,
 } from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
@@ -164,7 +165,7 @@ export function moveWork(
     readonly executedBy?: string | null;
   },
 ): WorkMove {
-  if ((storage.writableEventSchemaVersion ?? 1) < workRecordEventSchemaVersion)
+  if (writerEventSchemaVersion(storage.writableEventSchemaVersion) < workRecordEventSchemaVersion)
     throw new WorkRecordsInactiveError();
   const read = input.read ?? readOf(storage);
   read.of(storage);
@@ -174,7 +175,10 @@ export function moveWork(
     if (!decided.ok) return decided;
     const move = {
       ...decided,
-      events: asReadersKnow(decided.events, storage.writableEventSchemaVersion ?? 1),
+      events: asReadersKnow(
+        decided.events,
+        writerEventSchemaVersion(storage.writableEventSchemaVersion),
+      ),
     };
     for (const { type, payload } of move.events) {
       const called =

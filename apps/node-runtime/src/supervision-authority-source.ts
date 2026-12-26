@@ -1,3 +1,8 @@
+import {
+  assertReviewedCompletion,
+  type PendingCompletion,
+} from "./supervision-reviewed-completion.js";
+import { writerEventSchemaVersion, supervisionEventSchemaVersion } from "@lervo/event-contract";
 import { repositoryPathWithinScope } from "@lervo/work-controller";
 import type { MandateInstallationSource, OperatingMandate } from "@lervo/application-contract";
 import { projectAgentOrganization } from "@lervo/agent-organization";
@@ -23,6 +28,8 @@ import {
 import { observeMandateExecutionAuthority } from "./supervision-execution-host.js";
 import { readBoundWorkstreamState } from "./supervision-workstream-state.js";
 
+const installationWriterTooOldMessage = `Mandate installation requires reviewed event writer version ${supervisionEventSchemaVersion} activation.`;
+
 /**
  * Without a long-lived history, one observation streams and verifies the complete chain and keeps
  * only the authority rows and the rows the reviewed work-scope check reads.
@@ -44,10 +51,7 @@ export async function observeMandateInstallationSource(
   mandate: OperatingMandate,
   workstreamState: "active" | "current" = "active",
   authorityHistory?: SupervisionAuthorityHistory,
-  pendingCompletion?: {
-    original: NonNullable<Awaited<ReturnType<typeof readCurrentWorkstreamState>>>;
-    desiredSnapshotHash: string;
-  },
+  pendingCompletion?: PendingCompletion,
   boundWorkstreamId?: string,
 ): Promise<MandateInstallationSource> {
   const manifest = await loadProjectManifest(root);
@@ -59,24 +63,17 @@ export async function observeMandateInstallationSource(
     hubSyncEnabled: manifest.dataPolicy.hubSyncEnabled,
   });
   if (
-    (storage.writableEventSchemaVersion ?? 1) < 3 ||
-    writer.coordinate.selectedEventSchemaVersion < 3
+    writerEventSchemaVersion(storage.writableEventSchemaVersion) < supervisionEventSchemaVersion ||
+    writer.coordinate.selectedEventSchemaVersion < supervisionEventSchemaVersion
   )
-    throw new Error("Mandate installation requires reviewed event writer version 3 activation.");
+    throw new Error(installationWriterTooOldMessage);
   const history = await (authorityHistory ?? oneShotSourceHistory(storage)).read();
   const installedWorkstream =
     boundWorkstreamId === undefined
       ? await readCurrentWorkstreamState(root)
       : await readBoundWorkstreamState(storage, boundWorkstreamId, history);
-  if (
-    pendingCompletion !== undefined &&
-    (installedWorkstream?.contentHash !== pendingCompletion.desiredSnapshotHash ||
-      installedWorkstream.snapshot.workstreamId !==
-        pendingCompletion.original.snapshot.workstreamId ||
-      installedWorkstream.snapshot.revision !== pendingCompletion.original.snapshot.revision + 1 ||
-      installedWorkstream.snapshot.status !== "completed")
-  )
-    throw new Error("The pending completion bytes differ from their reviewed transition.");
+  if (pendingCompletion !== undefined)
+    assertReviewedCompletion(installedWorkstream, pendingCompletion);
   // During durable apply, the new snapshot is written before its event. Only this exact
   // transition may use the still-canonical predecessor while rechecking all other authority.
   const workstream = pendingCompletion?.original ?? installedWorkstream;

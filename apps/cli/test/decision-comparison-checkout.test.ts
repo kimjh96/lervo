@@ -339,7 +339,10 @@ describe("after the store was started again (ADR-0930)", () => {
     await mkdir(lock);
     const stopped = await before(root, "git push origin limit");
     expect(stopped).toContain("[decision_comparison_unreadable]");
-    expect(stopped).toMatch(/\[decision_comparison_restart_failed\]: EISDIR/u);
+    expect(stopped).toContain(
+      `[decision_comparison_restart_failed]: sqlite_path_not_regular_file: '${lock}' is not a regular file; move it away and try again.`,
+    );
+    expect(stopped).not.toContain("..");
     await rm(lock, { recursive: true });
     const met = await before(root, "git push origin limit");
     expect(met).toContain("[decision_comparison_unreadable]");
