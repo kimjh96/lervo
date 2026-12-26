@@ -1,6 +1,6 @@
 # ADR-1004: Move a checkout forward when another checkout advanced its workstream
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-26
 Amends: [ADR-0199](../../../../knowledge/repository/0199-structured-workstream-continuation-state.md) (what a mismatched projection invalidates), [ADR-0526](0526-bind-workstreams-to-branches.md) (a projection that differs from its latest event)
 
