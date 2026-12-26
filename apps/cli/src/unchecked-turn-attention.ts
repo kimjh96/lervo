@@ -9,6 +9,9 @@ import { UNCHECKED_TURNS, type UncheckedTurnsReading } from "./unchecked-turn-re
 
 type Item = TurnLeftUncheckedAttentionItemV1 | UncheckedTurnsUnreadableAttentionItemV1;
 
+/** How much of the session ID's digest names an item: enough to tell 64 sessions apart. */
+const DIGEST_HEX_LENGTH = 16;
+
 /** An agent looks at it when it can; nothing waits on the owner. */
 const BASE = {
   schemaVersion: 1,
@@ -35,14 +38,14 @@ export function uncheckedTurnAttentionItems(
         path: UNCHECKED_TURNS,
         instruction:
           `The record of turns that ended unchecked, ${UNCHECKED_TURNS}, does not read, so whether ` +
-          `there are any is unknown. The next such turn replaces it; look at uncommitted changes ` +
-          `in the repository's worktrees with \`git status\`, then remove the record.`,
+          `there are any is unknown, and no such turn can be kept until it is gone. Look at ` +
+          `uncommitted changes in the repository's worktrees with \`git status\`, then remove it.`,
       },
     ];
   return reading.turns.map((turn) => ({
     ...BASE,
     kind: "turn_left_unchecked",
-    itemId: `turn_left_unchecked:${createHash("sha256").update(turn.sessionId).digest("hex").slice(0, 16)}`,
+    itemId: `turn_left_unchecked:${createHash("sha256").update(turn.sessionId).digest("hex").slice(0, DIGEST_HEX_LENGTH)}`,
     path: turn.path,
     code: turn.code,
     unrecorded: turn.unrecorded,

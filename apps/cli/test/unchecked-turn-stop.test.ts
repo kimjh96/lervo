@@ -1,6 +1,6 @@
 // ADR-0981: a `Stop` that could neither check a turn nor keep its check for later says so where the
 // repository's attention report shows it, whatever an earlier `Stop` of the turn told the agent.
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -85,6 +85,22 @@ it("shows a turn whose last check and wait both failed until the session is chec
   expect(await shown()).toEqual([]);
 }, 60_000);
 
+it("says why a checked turn could not drop the session's kept one, which stays shown", async () => {
+  await breakBoth();
+  await stop(true);
+  await writeFile(registry, kept);
+  const folder = dirname(resolve(app.repository, UNCHECKED_TURNS));
+  await chmod(folder, 0o500);
+  try {
+    const { reason, errors } = await stop(false);
+    expect(reason).toBeNull();
+    expect(errors).toContain("unchecked_turn_not_dropped (unchecked_turn_unrecorded)");
+  } finally {
+    await chmod(folder, 0o700);
+  }
+  expect(await shown()).toHaveLength(1);
+}, 60_000);
+
 it("keeps no such turn when the wait was recorded", async () => {
   await writeFile(registry, "{");
   await stop(true);
@@ -130,5 +146,10 @@ it("keeps one turn per session for seven days and never reads a broken record as
     expect(await shown()).toMatchObject([
       { kind: "unchecked_turns_unreadable", path: UNCHECKED_TURNS },
     ]);
+    // Writing over it would read the turns it holds as none.
+    await expect(turn("third", "workforce_busy")).rejects.toMatchObject({
+      code: "unchecked_turns_unreadable",
+    });
+    expect(await readFile(record, "utf8")).toBe(broken);
   }
 }, 60_000);

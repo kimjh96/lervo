@@ -118,3 +118,8 @@ export function unkeptTurnMessage(
 ): string {
   return `turn_left_unchecked (${code}): Lervo could not check what session ${sessionId} changed before its turn ended, and could not record that (${unrecorded}, ${unkept}). Look at the uncommitted changes in its worktree with \`git status\`.`;
 }
+
+/** The hook's error output for a checked `Stop` that could not drop the session's kept turn. */
+export function undroppedTurnMessage(sessionId: string, code: string): string {
+  return `unchecked_turn_not_dropped (${code}): Lervo checked the turn session ${sessionId} just ended, but could not look for or drop an earlier unchecked turn of it, so the attention report may still show one. The session's next checked turn drops it.`;
+}

@@ -12,6 +12,8 @@ import { withPrivateFileLock } from "./private-file-lock.js";
 export const UNCHECKED_TURNS = ".lervo/state/terminal-integration/unchecked-turns.json";
 /** A turn that could not be kept here, when the failure has no code of its own (ADR-0981). */
 export const UNCHECKED_TURN_UNRECORDED = "unchecked_turn_unrecorded";
+/** The record exists and does not read, so which turns it holds is unknown. */
+const UNCHECKED_TURNS_UNREADABLE = "unchecked_turns_unreadable";
 /** The turns kept at once; the oldest is dropped past it. */
 const TURN_LIMIT = 64;
 /** How long a turn stays when its session never ends another one. */
@@ -65,7 +67,8 @@ function writeTurns(root: string, turns: readonly UncheckedTurn[]): Promise<void
 
 /**
  * Keeps a turn that ended unchecked with no wait, replacing an earlier one of its session. It throws
- * when the repository cannot be found or its record cannot be written.
+ * when the repository cannot be found or its record cannot be written, and when the record does not
+ * read: writing over it would turn the unknown turns it holds into none.
  */
 export async function keepUncheckedTurn(
   workingDirectory: string,
@@ -76,11 +79,14 @@ export async function keepUncheckedTurn(
   if (roots === null) throw new Error("No Lervo project contains the turn's directory.");
   await withPrivateFileLock(resolve(roots.evidenceRoot, UNCHECKED_TURNS), async () => {
     const reading = await readUncheckedTurns(roots.evidenceRoot, now);
-    const kept = reading.status === "read" ? reading.turns : [];
+    if (reading.status === "unreadable")
+      throw Object.assign(new Error("The record of unchecked turns does not read."), {
+        code: UNCHECKED_TURNS_UNREADABLE,
+      });
     await writeTurns(
       roots.evidenceRoot,
       [
-        ...kept.filter((item) => item.sessionId !== turn.sessionId),
+        ...reading.turns.filter((item) => item.sessionId !== turn.sessionId),
         { ...turn, path: roots.executionRoot, recordedAt: now.toISOString() },
       ].slice(-TURN_LIMIT),
     );

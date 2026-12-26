@@ -1,7 +1,7 @@
 // What a `Stop` leaves about a turn that ended unchecked when its wait could not be written
 // (ADR-0981): the repository's record of such turns, else a line in the hook's error output.
 import { deferralCode } from "./claim-deferral.js";
-import { unkeptTurnMessage } from "./reconciliation-message.js";
+import { undroppedTurnMessage, unkeptTurnMessage } from "./reconciliation-message.js";
 import {
   clearUncheckedTurn,
   keepUncheckedTurn,
@@ -10,7 +10,7 @@ import {
 
 /**
  * Keeps a `Stop`'s turn that ended unchecked and left no wait where the attention report shows it,
- * and drops the session's kept turn once a turn end is checked. When it cannot be kept either, the
+ * and drops the session's kept turn once a turn end is checked. When either cannot be done, the
  * hook's error output says so. It never throws.
  */
 export async function noteUncheckedTurn(
@@ -20,8 +20,12 @@ export async function noteUncheckedTurn(
   const { providerSessionId: sessionId, workingDirectory } = turn;
   const now = new Date();
   if (unverified === undefined) {
-    // A kept turn that could not be dropped stays shown, and the next checked turn drops it.
-    await clearUncheckedTurn(workingDirectory, sessionId, now).catch(() => undefined);
+    try {
+      await clearUncheckedTurn(workingDirectory, sessionId, now);
+    } catch (error) {
+      const undropped = deferralCode(error, UNCHECKED_TURN_UNRECORDED);
+      process.stderr.write(`${undroppedTurnMessage(sessionId, undropped)}\n`);
+    }
     return;
   }
   if (unrecorded === undefined) return;
