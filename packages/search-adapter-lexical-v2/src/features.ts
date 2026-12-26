@@ -2,13 +2,17 @@ import type { SearchHit, SearchSourceInput } from "@lervo/search";
 
 export type LexicalV2FieldName = SearchHit["matchedFields"][number];
 
-export interface LexicalV2IndexedField {
+/** One field of a source, as given. */
+export interface LexicalV2SourceField {
   name: LexicalV2FieldName;
-  /** The field as given; a search normalizes it only when the field's source is a candidate. */
   value: string;
+  weight: number;
+}
+
+/** How often a field holds each term, and each part of its compound identifiers. */
+export interface LexicalV2FieldAnalysis {
   exactFrequencies: ReadonlyMap<string, number>;
   identifierFrequencies: ReadonlyMap<string, number>;
-  weight: number;
 }
 
 function frequencyMap(terms: readonly string[]): ReadonlyMap<string, number> {
@@ -44,9 +48,7 @@ export function lexicalV2IdentifierTerms(
 }
 
 /** The fields a source is indexed under, with their weights; an empty field is not indexed. */
-export function lexicalV2SourceFields(
-  source: SearchSourceInput,
-): Array<{ name: LexicalV2FieldName; value: string; weight: number }> {
+export function lexicalV2SourceFields(source: SearchSourceInput): LexicalV2SourceField[] {
   return [
     { name: "title" as const, value: source.title ?? "", weight: 12 },
     { name: "path" as const, value: source.path ?? "", weight: 8 },
@@ -55,22 +57,14 @@ export function lexicalV2SourceFields(
   ].filter((field) => field.value.length > 0);
 }
 
-export function analyzeLexicalV2Field(
-  name: LexicalV2FieldName,
-  value: string,
-  weight: number,
-): LexicalV2IndexedField | null {
-  if (value.length === 0) return null;
+export function analyzeLexicalV2Field(value: string): LexicalV2FieldAnalysis {
   const canonical = value.normalize("NFKC");
   const normalized = normalizeCanonicalField(canonical);
   const exactTerms = normalized.match(TERM_PATTERN) ?? [];
   const exactTermSet = new Set(exactTerms);
   return {
-    name,
-    value,
     exactFrequencies: frequencyMap(exactTerms),
     identifierFrequencies: frequencyMap(identifierTerms(canonical, exactTermSet)),
-    weight,
   };
 }
 

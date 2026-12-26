@@ -1,5 +1,2 @@
 export * from "./indexer.js";
-export {
-  LexicalV2FieldAnalysisCache,
-  type LexicalV2FieldAnalysisProjection,
-} from "./field-analysis-cache.js";
+export { LexicalV2IndexSegments } from "./index-segments.js";
