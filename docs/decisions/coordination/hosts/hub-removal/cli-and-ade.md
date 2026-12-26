@@ -41,7 +41,7 @@ Part of: [Hub removal](../hub-removal.md). It explains the decision, undo, and p
 
 ## `apps/ade`
 
-Own pull request, before the removal (D9). Nothing produces `hubUnreachable` today: `notices.ts` says so.
+Own pull request (D9). It was removed on 2026-12-26, after the Hub code. Nothing produced `hubUnreachable`.
 
 | File                                               | Decision                        | Undo | Proof     |
 | -------------------------------------------------- | ------------------------------- | ---- | --------- |

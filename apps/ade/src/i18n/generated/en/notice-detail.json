@@ -481,20 +481,6 @@
       "value": ")."
     }
   ],
-  "connection.notice.hubUnreachable.detail": [
-    {
-      "type": 0,
-      "value": "Last heard at "
-    },
-    {
-      "type": 1,
-      "value": "since"
-    },
-    {
-      "type": 0,
-      "value": ". Showing that state; new rules wait."
-    }
-  ],
   "connection.notice.knowledgeEmpty.detail": [
     {
       "type": 0,

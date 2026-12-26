@@ -1948,7 +1948,7 @@ apps/ade/src/i18n/generated/
 /docs/specifications/coordination/conversation-runtime-composition/change-loop.md
 # sha256:c4c885198a34cbe3a3a290d2c6ad517b27d8774c8fc233ad478f99ebdbf700fc
 /docs/specifications/coordination/hub-and-node.md
-# sha256:d97a5396462883e584120d7942fe374394336e9570bed4409f8d50da96f40d96
+# sha256:56ff71abcde4cfd7dde2ed539d6ae3065a9671400330150532a5350890eb681a
 /docs/specifications/coordination/hub-and-node/agent-workspaces.md
 # sha256:3a89a0f1fa446b194df96a8032710f15f59e7976d360f9a10e2215a6a14c79b2
 /docs/specifications/coordination/hub-and-node/authentication.md
@@ -2008,11 +2008,11 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/adverse-condition-safety/security.md
 # sha256:2b8fdbd4bf5653d64d0b4fd59eac6dcc68de8bf246269ec6b51e425f577ae79e
 /docs/specifications/execution/adverse-condition-safety/verification.md
-# sha256:54781fa1b0ee1bef728538f5709cf8c5eec709cd414ddd7301a04ab5abfb51b0
+# sha256:2dd20e23b0c5b4cab608073237ec7338598431a605b840dc6336d4df92634d49
 /docs/specifications/execution/agent-workspaces.md
 # sha256:8f2205f43bf743d18cca80f4b392af98a822ac9b4946ac2d98d00ab8a67ef702
 /docs/specifications/execution/agent-workspaces/cleanup.md
-# sha256:195641fde562ff235bb4b6937723f641f2f1d492b16fbbf0a7590c28d990d3d0
+# sha256:18a8412e3f29cc747e612594e9e59b06df80e0e1c1a1de01fde37790fbe0c379
 /docs/specifications/execution/agent-workspaces/coordination-and-verification.md
 # sha256:1a4a2751281e7a44f526cddca83a6dd77dbe9d86202db4e6ddc55136e86097ff
 /docs/specifications/execution/agent-workspaces/integration.md

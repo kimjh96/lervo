@@ -301,7 +301,6 @@ export async function createInitPlan(options: CreateInitPlanOptions): Promise<In
         "  - vendor/**",
         "  - '**/vendor/**'",
         "  - apps/node-runtime-dependencies/**",
-        "  - apps/hub-runtime-dependencies/**",
         "limits:",
         "  maxFiles: 20000",
         "  maxFileBytes: 1048576",

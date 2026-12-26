@@ -1,7 +1,7 @@
 # Hub removal: what still names the Hub
 
-Status: `proposed` (the ADE's Hub notice, the unused `hub_coordinated` mode, and the template exclude are not removed yet)
-As of: 2026-12-04, checked on the removal branch against `main` at `3b54aebbd`
+Status: `accepted`
+As of: 2026-12-26, checked on the branch that removed the last three leftovers
 Part of: [Hub removal](../hub-removal.md). It explains the decision codes, such as D5.
 
 The code removal deletes the 16 packages and every call to a Hub. These places still name the Hub after it. None of them sends a request.
@@ -23,9 +23,14 @@ The code removal deletes the 16 packages and every call to a Hub. These places s
 
 ## Left for later
 
-| Place                                                                                               | What to do                                                       | Owner         |
-| --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ------------- |
-| `apps/ade` `hubUnreachable` footer notice, its 2 messages, and its test case                        | Remove in the ADE pull request (D9). Nothing produces the notice | ADE reviewer  |
-| `packages/orchestrator/src/workspace-assignment-claim.ts` `hub_coordinated` mode and `hubReachable` | Remove. No production code calls it; only its own test does      | Core          |
-| `packages/project/src/init-plan.ts` default exclude `apps/hub-runtime-dependencies/**`              | Drop from the template. Existing manifests keep their bytes      | Core          |
-| Comments that still describe Hub behavior in kept files                                             | Fix when the file is next edited                                 | Whoever edits |
+| Place                                                   | What to do                       | Owner         |
+| ------------------------------------------------------- | -------------------------------- | ------------- |
+| Comments that still describe Hub behavior in kept files | Fix when the file is next edited | Whoever edits |
+
+## Removed on 2026-12-26
+
+These three were left for later on 2026-12-04.
+
+- The `hubUnreachable` footer notice of `apps/ade`, its two messages, and its test case. Nothing produced the notice.
+- `packages/orchestrator/src/workspace-assignment-claim.ts`, whole, with its test. Only that test called it. The CLI and the Node claim work through other code, and `packages/agent-workforce/test/workforce.test.ts` still tests that overlapping paths conflict.
+- The exclude `apps/hub-runtime-dependencies/**` in the template of `packages/project/src/init-plan.ts`, in the default policy of `packages/repository-knowledge/src/policy.ts`, and in this repository's own `policy.yaml`. The files that other projects already saved keep their bytes, and the line matches no file there.

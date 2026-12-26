@@ -1,5 +1,5 @@
 import { Children, type ReactNode } from "react";
-import { FormattedList, FormattedMessage, FormattedTime } from "react-intl";
+import { FormattedList, FormattedMessage } from "react-intl";
 import { Presence } from "@lervo/ui";
 
 import { type Notice, noticeKey } from "../model/notices";
@@ -103,15 +103,6 @@ function detailOf(notice: Notice) {
         <FormattedMessage
           id="connection.notice.startFailed.detail"
           values={{ code: notice.code }}
-        />
-      );
-    case "hubUnreachable":
-      return (
-        <FormattedMessage
-          id="connection.notice.hubUnreachable.detail"
-          values={{
-            since: <FormattedTime value={notice.since} hour="numeric" minute="2-digit" />,
-          }}
         />
       );
     case "restartFailed":

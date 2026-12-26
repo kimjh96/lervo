@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_cda85f6521a1c8f5cd64428a"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Remove unused Hub coordination code and stop excluding the retired Hub folder in new projects"
