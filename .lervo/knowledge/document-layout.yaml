@@ -241,6 +241,10 @@ routes:
     path: operations/services/continuous-integration
     priority: 62
     description: "How a change is verified on its way to main: the host's pre-push check, the one integration branch, and which states run the full suite."
+  - id: operations.services.merge-admission
+    path: operations/services/merge-admission
+    priority: 62
+    description: "What GitHub must see on a verified head before it admits the merge into main, and what refuses it."
   - id: operations.services
     path: operations/services
     priority: 61

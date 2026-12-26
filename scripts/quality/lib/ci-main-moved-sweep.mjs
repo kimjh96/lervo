@@ -3,6 +3,7 @@
 // end; the sweep looks for ended ones on a schedule, on a dispatch from a verification job that had
 // holds, and after every push's holds. It alone starts these reruns, a few at a time (ADR-0971).
 import {
+  MAIN_BRANCH,
   attemptStartedAt,
   holdRequest,
   isRevision,
@@ -18,6 +19,7 @@ import {
   activeRunBeside,
   headRuns,
 } from "./ci-main-moved-head-runs.mjs";
+import { owedGate, reconcileGates } from "./ci-main-moved-gate.mjs";
 import { giveWay, givesWay } from "./ci-main-moved-give-way.mjs";
 import { refuseHolds, requiredChecksOf } from "./ci-main-moved-holds.mjs";
 
@@ -75,8 +77,7 @@ function attemptOf(run) {
  * rerun carries its `run` and its `holds`. A running run a newer `main` made stale has the decision
  * `gives_way` and carries its `run` and the `hold` it gives way to (ADR-0997).
  */
-async function readHead({ api, repository, headSha, draft, log }) {
-  const { holds, passed } = await requiredChecksOf(api, repository, headSha);
+async function headNeed({ api, repository, headSha, draft, holds, passed, log }) {
   const newest = newestOpenHold(holds);
   const run = newest ? await namedRun(api, repository, headSha, holdRequest(newest)) : null;
   const decision = sweepDecision({ holds, run, headSha });
@@ -102,6 +103,13 @@ async function readHead({ api, repository, headSha, draft, log }) {
   // GitHub merges no draft, so its hold waits, costing nothing, until the draft is ready.
   if (draft) return { decision: "draft" };
   return { decision, run, holds };
+}
+
+/** What one head needs, and the `gate` its commit status owes its check runs (ADR-1000). */
+async function readHead({ api, repository, headSha, draft, log }) {
+  const { checkRuns, holds, passed } = await requiredChecksOf(api, repository, headSha);
+  const need = await headNeed({ api, repository, headSha, draft, holds, passed, log });
+  return { ...need, gate: owedGate(checkRuns) };
 }
 
 /** Reruns the ended `run` of a held head; returns the head's outcome. */
@@ -173,6 +181,7 @@ async function rerunWithinLimit({ api, repository, waiting, verifyingAgain, outc
  * already read; otherwise it is read here. A head whose calls fail is reported as `error` and the
  * others go on. A run in its last job is looked at again a few times, so a hold opened as that job
  * read the holds needs no other sweep. A run a newer `main` made stale is cancelled as it is read.
+ * Before the reruns, each held head's commit status is brought in line with its holds (ADR-1000).
  */
 export async function sweep({
   api,
@@ -183,7 +192,9 @@ export async function sweep({
 }) {
   const heads = (
     pullRequests ??
-    (await allPages(api, `repos/${repository}/pulls?state=open&base=main`)).map(openPullRequest)
+    (await allPages(api, `repos/${repository}/pulls?state=open&base=${MAIN_BRANCH}`)).map(
+      openPullRequest,
+    )
   ).filter((pullRequest) => isRevision(pullRequest.head));
   const read = new Map();
   let pending = heads;
@@ -193,14 +204,20 @@ export async function sweep({
       const result = await orError(number, log, { decision: "error" }, async () => {
         const found = await readHead({ api, repository, headSha, draft, log });
         if (found.decision !== "gives_way") return found;
-        const { run, hold } = found;
-        return { decision: await giveWay({ api, repository, headSha, run, hold, log }) };
+        const { run, hold, gate } = found;
+        return { decision: await giveWay({ api, repository, headSha, run, hold, log }), gate };
       });
       read.set(number, result);
     }
     pending =
       round < SWEEP_GRACE_ROUNDS ? pending.filter(({ number }) => read.get(number).finishing) : [];
   }
+  const unwritten = await reconcileGates({
+    api,
+    repository,
+    heads: heads.map((pullRequest) => ({ ...pullRequest, ...read.get(pullRequest.number) })),
+    log,
+  });
   const outcomes = new Map([...read].map(([number, { decision }]) => [number, decision]));
   await rerunWithinLimit({
     api,
@@ -212,6 +229,7 @@ export async function sweep({
     outcomes,
     log,
   });
+  for (const { number, outcome } of unwritten) outcomes.set(number, outcome);
   const swept = [...outcomes].map(([number, outcome]) => ({ number, outcome }));
   const acted = swept.filter(({ outcome }) => outcome !== "settled");
   log(

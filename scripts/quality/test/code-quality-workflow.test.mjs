@@ -7,6 +7,9 @@ import { dirname, relative, resolve } from "node:path";
 import { describe, it } from "vitest";
 import { parse } from "yaml";
 
+import { BASE_CHANGE_HOLD_TITLE } from "../lib/ci-main-moved-gate.mjs";
+import { MAIN_MOVED_WORKFLOW } from "../lib/ci-main-moved-sweep.mjs";
+import { MAIN_BRANCH } from "../lib/ci-main-moved.mjs";
 import { CI_TEST_SHARD_COUNT, ciTestShardJobName } from "../lib/ci-test-shard-jobs.mjs";
 import { CI_VERIFICATION_CONTRACT } from "../lib/ci-verification-plan.mjs";
 import { workflowConditionHolds } from "./fixtures/workflow-expression.mjs";
@@ -307,10 +310,15 @@ it("verifies a pull request again when its base changes, and only then", async (
   assert.equal(hold.if, "github.event.changes.base != null");
   assert.deepEqual(settle.needs, ["hold", "verify"]);
   assert.equal(settle.if, "${{ always() && github.event.changes.base != null }}");
+  // The hold also closes the head's commit status, and the settlement asks for the sweep that
+  // writes its verdict (ADR-1000).
+  assert.deepEqual(hold.permissions, { checks: "write", statuses: "write" });
+  assert.deepEqual(settle.permissions, { checks: "write", actions: "write" });
+  assert.equal(caller.env.BASE_REF, "${{ github.event.pull_request.base.ref }}");
+  assert.equal(caller.env.MAIN_BRANCH, MAIN_BRANCH);
   for (const job of [hold, settle]) {
     // One step that checks out nothing, so holding is the run's first API call, and a failure
     // shows instead of hiding behind continue-on-error.
-    assert.deepEqual(job.permissions, { checks: "write" });
     assert.equal(job.steps.length, 1);
     assert.equal(job.steps[0]["continue-on-error"], undefined);
     assert.equal(job.steps[0].env.HEAD_SHA, "${{ github.event.pull_request.head.sha }}");
@@ -379,8 +387,13 @@ describe("base-change required check steps", () => {
     );
 
   // Runs a step's script with fake `gh`, `date`, and `sleep`. `gh` refuses `refusals` calls with
-  // `error` before answering `42`, and reports the budget reset at `reset`.
-  async function runStep(step, caller, { env = {}, refusals = 0, error, reset = NOW + 600 } = {}) {
+  // `error` before answering `42`, every call that names `refused`, and reports the budget reset at
+  // `reset`. The pull request is into `main` unless `env` names another base.
+  async function runStep(
+    step,
+    caller,
+    { env = {}, refusals = 0, refused = "", error, reset = NOW + 600 } = {},
+  ) {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-ci-base-change-"));
     try {
       const trace = resolve(root, "trace.log");
@@ -394,6 +407,7 @@ describe("base-change required check steps", () => {
           "#!/bin/bash",
           `if [ "$2" = rate_limit ]; then echo ${reset}; exit 0; fi`,
           `printf '%s\\n' "$*" >>"${trace}"`,
+          `if [ -n "${refused}" ] && [[ "$*" == *"${refused}"* ]]; then echo 'gh: Not Found (HTTP 404)' >&2; exit 1; fi`,
           `left=$(cat "${root}/refusals")`,
           `if [ "$left" -gt 0 ]; then echo $((left - 1)) >"${root}/refusals"; echo '${error ?? "gh: API rate limit exceeded for installation (HTTP 403)"}' >&2; exit 1; fi`,
           "echo 42",
@@ -414,6 +428,7 @@ describe("base-change required check steps", () => {
           GITHUB_OUTPUT: output,
           RUNNER_TEMP: root,
           HEAD_SHA: HEAD,
+          BASE_REF: MAIN_BRANCH,
           ...env,
         },
         encoding: "utf8",
@@ -435,10 +450,29 @@ describe("base-change required check steps", () => {
     const held = await runStep(step, caller);
     assert.equal(held.status, 0);
     assert.equal(held.output, "check-run=42\n");
-    assert.equal(held.calls.length, 1);
+    assert.equal(held.calls.length, 2);
     assert.match(held.calls[0], /^api --method POST repos\/owner\/lervo\/check-runs /u);
     assert.match(held.calls[0], /-f name=CI verification \(lervo-ci-v1\) /u);
     assert.match(held.calls[0], new RegExp(`-f head_sha=${HEAD} -f status=in_progress `, "u"));
+    // The sweep knows this hold by its title, and the status keeps it in force once Code quality
+    // runs on the head again (ADR-1000).
+    assert.ok(held.calls[0].includes(`-f output[title]=${BASE_CHANGE_HOLD_TITLE} `));
+    assert.match(
+      held.calls[1],
+      new RegExp(
+        `^api --method POST repos/owner/lervo/statuses/${HEAD} -f state=pending -f context=CI verification \\(lervo-ci-v1\\) `,
+        "u",
+      ),
+    );
+    // Only `main` requires the check, and no sweep would settle the status of another base's head.
+    const stacked = await runStep(step, caller, { env: { BASE_REF: "sena/parent" } });
+    assert.equal(stacked.status, 0);
+    assert.equal(stacked.output, "check-run=42\n");
+    assert.equal(stacked.calls.length, 1);
+    // A status that cannot be written fails the job visibly; the check run is held by then.
+    const open = await runStep(step, caller, { refused: "/statuses/" });
+    assert.equal(open.status, 1);
+    assert.equal(open.output, "check-run=42\n");
 
     // Refused twice for the budget: it sleeps until the reset each time, then holds.
     const waited = await runStep(step, caller, { refusals: 2 });
@@ -480,6 +514,7 @@ describe("base-change required check steps", () => {
   it("settles the required check with the verification job's own outcome", async () => {
     const caller = await readCaller();
     const [step] = caller.jobs.settle.steps;
+    const DISPATCH = `api --method POST repos/owner/lervo/actions/workflows/${MAIN_MOVED_WORKFLOW}/dispatches -f ref=${MAIN_BRANCH}`;
     const settle = async (VERIFICATION, VERIFY_RESULT, CHECK_RUN = "41", options = {}) =>
       runStep(step, caller, { env: { VERIFICATION, VERIFY_RESULT, CHECK_RUN }, ...options });
     for (const [verification, result, conclusion] of [
@@ -495,7 +530,8 @@ describe("base-change required check steps", () => {
     ]) {
       const settled = await settle(verification, result);
       assert.equal(settled.status, 0, `${verification}:${result}`);
-      assert.equal(settled.calls.length, 1);
+      assert.equal(settled.calls.length, 2);
+      assert.equal(settled.calls[1], DISPATCH);
       assert.match(
         settled.calls[0],
         new RegExp(
@@ -523,6 +559,20 @@ describe("base-change required check steps", () => {
     });
     assert.equal(late.status, 1);
     assert.equal((await settle("success", "success", "41; rm")).status, 1);
+    // The check run is settled by the time the sweep is asked for, so a refusal only warns.
+    const undispatched = await settle("success", "success", "41", { refused: "/dispatches" });
+    assert.equal(undispatched.status, 0);
+    assert.match(undispatched.stdout, /^::warning::The sweep was not dispatched/mu);
+    const stacked = await runStep(step, caller, {
+      env: {
+        VERIFICATION: "success",
+        VERIFY_RESULT: "success",
+        CHECK_RUN: "41",
+        BASE_REF: "sena/parent",
+      },
+    });
+    assert.equal(stacked.status, 0);
+    assert.equal(stacked.calls.length, 1);
   }, 30_000);
 });
 

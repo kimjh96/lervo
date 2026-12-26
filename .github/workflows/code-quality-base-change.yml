@@ -30,8 +30,10 @@ concurrency:
 
 # GitHub names a called job after its caller, so the verdict below reaches `main`'s required check,
 # `CI verification (lervo-ci-v1)` from GitHub Actions, only through the check run `hold` opens and
-# `settle` completes on the head commit (pli_574b7c27). A commit status of that name would not do:
-# GitHub then requires both it and the old base's check run, cancelled or failed as it may be.
+# `settle` completes on the head commit (pli_574b7c27). A commit status of that name could not take
+# the check run's place: GitHub then requires both it and the old base's check run, cancelled or
+# failed as it may be. It does keep the hold in force once a workflow runs on the head again, so
+# `hold` also writes it as pending, and the sweep that `settle` asks for writes the verdict (ADR-1000).
 # `main` admits a pull request behind its base (strict is off), so an old base's pass admits the
 # merge until `hold` lands; a later push to `main` holds the head again through
 # `code-quality-main-moved.yml` (ADR-0786). Both jobs therefore check out nothing, wait out a spent Actions token
@@ -41,6 +43,11 @@ env:
   # The hourly budget resets within an hour; each job's timeout leaves room for that wait.
   WAIT_SECONDS: 3900
   RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+  # Only `main` requires the check, and the sweep reads only pull requests into it.
+  BASE_REF: ${{ github.event.pull_request.base.ref }}
+  MAIN_BRANCH: main
+  # What a held head shows, in its check run and in its commit status.
+  HOLD_TEXT: The base changed; Code quality is verifying the pull request on it.
 
 jobs:
   hold:
@@ -51,6 +58,7 @@ jobs:
     timeout-minutes: 70
     permissions:
       checks: write
+      statuses: write
     outputs:
       check-run: ${{ steps.hold.outputs.check-run }}
     steps:
@@ -79,9 +87,13 @@ jobs:
           id=$(within_budget gh api --method POST "repos/${GITHUB_REPOSITORY}/check-runs" \
             -f name="${REQUIRED_CHECK}" -f head_sha="${HEAD_SHA}" -f status=in_progress \
             -f details_url="${RUN_URL}" -f 'output[title]=Verification on the new base' \
-            -f 'output[summary]=The base changed; Code quality is verifying the pull request on it.' \
+            -f "output[summary]=${HOLD_TEXT}" \
             --jq .id)
           echo "check-run=${id}" >>"${GITHUB_OUTPUT}"
+          [ "${BASE_REF}" = "${MAIN_BRANCH}" ] || exit 0
+          within_budget gh api --method POST "repos/${GITHUB_REPOSITORY}/statuses/${HEAD_SHA}" \
+            -f state=pending -f context="${REQUIRED_CHECK}" -f target_url="${RUN_URL}" \
+            -f description="${HOLD_TEXT}" >/dev/null
 
   verify:
     name: Verify on the new base
@@ -97,6 +109,7 @@ jobs:
     timeout-minutes: 70
     permissions:
       checks: write
+      actions: write
     steps:
       - name: Complete the required check with the verification verdict
         env:
@@ -142,3 +155,8 @@ jobs:
             -f "output[summary]=The verification job reported '${VERIFICATION}'; the called workflow ended '${VERIFY_RESULT}'." \
             >/dev/null
           echo "Published ${REQUIRED_CHECK}: ${conclusion}"
+          [ "${BASE_REF}" = "${MAIN_BRANCH}" ] || exit 0
+          # The sweep writes the verdict as the commit status, since a push to main may hold the head
+          # meanwhile. Until it does, the status refuses the merge.
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/workflows/code-quality-main-moved.yml/dispatches" \
+            -f ref="${MAIN_BRANCH}" || echo '::warning::The sweep was not dispatched; the next one writes the status'

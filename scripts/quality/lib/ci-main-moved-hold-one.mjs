@@ -10,6 +10,7 @@ import {
 } from "./ci-main-moved.mjs";
 import { BudgetSpentError, retryTransient } from "./ci-github-rest.mjs";
 import { CODE_QUALITY_WORKFLOW, headRuns } from "./ci-main-moved-head-runs.mjs";
+import { closeGate } from "./ci-main-moved-gate.mjs";
 import { openHold } from "./ci-main-moved-holds.mjs";
 import { MAIN_MOVED_WORKFLOW } from "./ci-main-moved-sweep.mjs";
 
@@ -25,9 +26,10 @@ function settledBy(run, jobs, totalCount) {
 
 /**
  * Holds one affected pull request head. The hold names the run that verifies the head again, so a
- * budget or call that ends right after it leaves a hold the next sweep finds and settles.
+ * budget or call that ends right after it leaves a hold the next sweep finds and settles. The status
+ * that keeps the hold in force follows it (ADR-1000).
  *
- * The reads and the hold are tried again after a transient failure.
+ * The reads and both writes are tried again after a transient failure.
  */
 export async function holdOne({
   api,
@@ -71,6 +73,7 @@ export async function holdOne({
     summary,
     rerunId: run.id,
   });
+  await closeGate(retrying, repository, headSha, runUrl);
   log(`#${pullRequest.number}: held ${headSha}; run ${run.id}: ${outcome}`);
   return outcome;
 }

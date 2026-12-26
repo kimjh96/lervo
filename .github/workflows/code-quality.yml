@@ -994,11 +994,13 @@ jobs:
     runs-on: ubuntu-latest
     # A pull request run that a base change cancelled waits up to 10 minutes for that run's hold.
     timeout-minutes: 15
-    # Settling a hold `main` opened writes its check run and may dispatch a rerun (ADR-0786).
+    # Settling a hold `main` opened writes its check run and its commit status, and may dispatch a
+    # rerun (ADR-0786, ADR-1000).
     permissions:
       contents: read
       actions: write
       checks: write
+      statuses: write
     steps:
       - name: Check out repository
         if: always()

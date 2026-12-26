@@ -5,16 +5,20 @@
 // `... on Type` fragment selects. A query that drops an event type, swaps `last` for `first`, or
 // stops naming the base gets the answer GitHub would give it, so a test of `baseChanges` guards the
 // query's text as well as how its answer is read. An argument the double does not know is an error,
-// never a filter it skips.
+// never a filter it skips. `commits` answers the head commit's status of the context the query names
+// (ADR-1000), and a query gets only the lists it selects.
 
 const PULL_REQUEST_ARGUMENTS = new Set(["states", "baseRefName", "first", "after"]);
 const TIMELINE_ARGUMENTS = new Set(["first", "last", "itemTypes"]);
+const COMMIT_ARGUMENTS = new Set(["last"]);
+const CONTEXT_ARGUMENTS = new Set(["name"]);
 const PULL_REQUEST_FIELDS = ["number", "headRefOid", "baseRefOid"];
 
 /**
  * The `POST graphql` route for `pullRequests`: each has `number`, `state` (OPEN by default),
  * `baseRefName` (`main` by default), `headRefOid`, `baseRefOid`, and `timeline`, its items oldest
- * first, each with `__typename` and the fields GitHub gives that type.
+ * first, each with `__typename` and the fields GitHub gives that type. `statuses` maps a context to
+ * the state its head commit has, as GitHub writes it (`PENDING`).
  */
 export function pullRequestTimelines(pullRequests) {
   return ({ body }) => {
@@ -28,7 +32,9 @@ export function pullRequestTimelines(pullRequests) {
 
 function answer({ query, variables = {} }, pullRequests) {
   const listArguments = argumentsOf(query, "pullRequests", PULL_REQUEST_ARGUMENTS, variables);
-  const timelineArguments = argumentsOf(query, "timelineItems", TIMELINE_ARGUMENTS, variables);
+  const timelineArguments = selects(query, "timelineItems")
+    ? argumentsOf(query, "timelineItems", TIMELINE_ARGUMENTS, variables)
+    : undefined;
   const pageSize = listArguments.first;
   if (!Number.isInteger(pageSize)) throw new Error("pullRequests needs `first`");
   // Without `states`, GitHub lists pull requests in every state.
@@ -50,14 +56,32 @@ function answer({ query, variables = {} }, pullRequests) {
           (field) => [field, pullRequest[field] ?? null],
         ),
       );
-      node.timelineItems = {
-        nodes: timelineItems(pullRequest.timeline ?? [], timelineArguments).map((item) =>
-          Object.fromEntries((fragments.get(item.__typename) ?? []).map((f) => [f, item[f]])),
-        ),
-      };
+      if (timelineArguments)
+        node.timelineItems = {
+          nodes: timelineItems(pullRequest.timeline ?? [], timelineArguments).map((item) =>
+            Object.fromEntries((fragments.get(item.__typename) ?? []).map((f) => [f, item[f]])),
+          ),
+        };
+      if (selects(query, "commits")) node.commits = headCommit(query, variables, pullRequest);
       return node;
     }),
   };
+}
+
+/** The newest commit with its status of the named context; `status` is null on one without any. */
+function headCommit(query, variables, { headRefOid, statuses = {} }) {
+  const { last } = argumentsOf(query, "commits", COMMIT_ARGUMENTS, variables);
+  if (last !== 1)
+    throw new Error("the double knows only the newest commit: commits needs `last: 1`");
+  const { name } = argumentsOf(query, "context", CONTEXT_ARGUMENTS, variables);
+  const state = statuses[name];
+  const status =
+    Object.keys(statuses).length === 0 ? null : { context: state === undefined ? null : { state } };
+  return { nodes: [{ commit: { oid: headRefOid, status } }] };
+}
+
+function selects(query, field) {
+  return new RegExp(`\\b${field}\\(`, "u").test(query);
 }
 
 function timelineItems(timeline, { first, last, itemTypes }) {
@@ -75,7 +99,7 @@ function enumOf(typename) {
 }
 
 function argumentsOf(query, field, known, variables) {
-  const match = query.match(new RegExp(`\\b${field}\\(([^)]*)\\)`, "u"));
+  const match = query.match(new RegExp(`\\b${field}\\(((?:"[^"]*"|[^)"])*)\\)`, "u"));
   if (!match) throw new Error(`the query does not select ${field} with arguments`);
   const parsed = {};
   for (const [, name, value] of match[1].matchAll(/(\w+):\s*(\[[^\]]*\]|"[^"]*"|\$?\w+)/gu)) {

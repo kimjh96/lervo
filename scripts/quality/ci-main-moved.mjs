@@ -16,7 +16,7 @@
 //           A failed run whose plan chose no base, as for a head that conflicts with `main`,
 //           fails the holds. When a call still fails after its retries, it fails the job instead
 //           of admitting it. A verdict on a held head also asks for a sweep, as it makes room for
-//           the next held head.
+//           the next held head. The verdict on a held head is also its commit status (ADR-1000).
 //           A pull request whose base changed with no run since is held the same way (below).
 //   sweep   On a schedule and a dispatch, first holds each open pull request into `main` whose base
 //           changed with no Code quality run since, as GitHub's `edited` event for it can be
@@ -27,18 +27,18 @@
 //           not rerun: the rerun would cancel the run of the current head.
 //           Neither is one beside another queued or running run of its head (ADR-0899). A run still
 //           going on a `main` older than the hold's is cancelled when its head passed before, and
-//           rerun in its turn (ADR-0997).
+//           rerun in its turn (ADR-0997). It also brings each held head's commit status in line
+//           with its holds: a hold alone stops refusing the merge once its workflow runs there
+//           again (ADR-1000).
 import { appendFileSync } from "node:fs";
 
 import {
+  MAIN_BRANCH,
   affectedPullRequests,
-  attemptName,
   changedPaths,
   comparedPaths,
   everyPullRequestReason,
   isRevision,
-  rerunInTurnSummary,
-  settleDecision,
 } from "./lib/ci-main-moved.mjs";
 import {
   BudgetSpentError,
@@ -49,12 +49,13 @@ import {
 } from "./lib/ci-github-rest.mjs";
 import { holdBaseChanges } from "./lib/ci-main-moved-base-changes.mjs";
 import { holdOne, lazySettleSince } from "./lib/ci-main-moved-hold-one.mjs";
-import { completeHold, holdSummary, holdsOf, openHold } from "./lib/ci-main-moved-holds.mjs";
+import { settle } from "./lib/ci-main-moved-settle.mjs";
+import { holdSummary } from "./lib/ci-main-moved-holds.mjs";
 import { changedListEntries } from "./lib/ci-main-moved-list-inputs.mjs";
-import { MAIN_MOVED_WORKFLOW, openPullRequest, sweep } from "./lib/ci-main-moved-sweep.mjs";
+import { openPullRequest, sweep } from "./lib/ci-main-moved-sweep.mjs";
 import { GITHUB_API_RELEASE_RESERVE, spendableGitHubApi } from "./lib/github-api-budget.mjs";
 
-export { sweep };
+export { settle, sweep };
 
 /**
  * The paths the pull request at `head` changes against `main`, or null when GitHub may not list
@@ -130,7 +131,7 @@ export async function hold({ api, repository, before, after, runUrl, sleep, log 
   // Without this list no head is held, so a transient failure is tried again.
   const open = await allPages(
     retryTransient(api, { sleep }),
-    `repos/${repository}/pulls?state=open&base=main`,
+    `repos/${repository}/pulls?state=open&base=${MAIN_BRANCH}`,
   );
   const listed = await changedListEntries({ api, repository, before, after, changed, log });
   // A shared input or unknown change holds every pull request, so their files are not read.
@@ -164,149 +165,6 @@ export async function hold({ api, repository, before, after, runUrl, sleep, log 
   await sweep({ api, repository, pullRequests, sleep, log });
   return outcomes;
 }
-
-/** Asks for a sweep. The holds name their runs, so a failed request only delays it to the next one. */
-async function requestSweep(api, repository, log) {
-  try {
-    await api(`repos/${repository}/actions/workflows/${MAIN_MOVED_WORKFLOW}/dispatches`, {
-      method: "POST",
-      body: { ref: "main" },
-    });
-  } catch (error) {
-    log(`::warning::The sweep was not dispatched (${error.message}); the next one covers it`);
-  }
-}
-
-/**
- * The verification job's step: settles or reruns for the holds of `headSha`. It never throws. A
- * call that still fails after its retries returns `failed`, and the step then fails the job, so the
- * job's own check run cannot admit the merge on a head whose holds were not read or opened again.
- */
-export async function settle({
-  api: givenApi,
-  repository,
-  headSha,
-  testedBase,
-  verification,
-  superseded,
-  runId,
-  runAttempt = "1",
-  runUrl,
-  sleep,
-  log = console.log,
-}) {
-  const api = retryTransient(givenApi, { sleep });
-  try {
-    if (!isRevision(headSha)) throw new Error("ci_main_moved_head_invalid");
-    const holds = await holdsOf(api, repository, headSha);
-    const covered = new Map();
-    for (const hold of holds) {
-      const mainSha = hold.external_id;
-      if (!isRevision(mainSha) || !isRevision(testedBase)) covered.set(hold.id, null);
-      else if (mainSha === testedBase) covered.set(hold.id, true);
-      else {
-        try {
-          const { status } = await api(`repos/${repository}/compare/${mainSha}...${testedBase}`);
-          covered.set(
-            hold.id,
-            ["ahead", "identical"].includes(status) ? true : status ? false : null,
-          );
-        } catch (error) {
-          log(`::warning::Could not compare ${mainSha} with the tested base: ${error.message}`);
-          covered.set(hold.id, null);
-        }
-      }
-    }
-    const untested = !isRevision(testedBase);
-    const decision = settleDecision({
-      holds,
-      covered,
-      verification,
-      superseded,
-      untested,
-      attempt: attemptName(runId, runAttempt),
-    });
-    if (decision.action === "cancelled") {
-      // No dispatch: whoever cancelled may have wanted the runners free, so the scheduled sweep
-      // reruns this run later.
-      await openHold(api, repository, {
-        headSha,
-        mainSha: decision.reopen.external_id,
-        runUrl,
-        summary: decision.rerun
-          ? "Code quality was cancelled before it gave a verdict, as when a person cancels runs to free runners. This hold stays open and the sweep runs this run again (ADR-0786, ADR-0802)."
-          : "Code quality was cancelled before it gave a verdict again, after a rerun for an earlier cancel. A job past its time limit also ends cancelled, so nothing reruns this hold on its own: push or run Code quality again (ADR-0786, ADR-0802).",
-        rerunId: decision.rerun ? runId : null,
-        cancelled: true,
-      });
-      log(
-        `A run cancelled before its verdict left the holds on ${headSha} open; ${decision.rerun ? "the sweep reruns this run" : "nothing reruns it on its own"}`,
-      );
-    } else if (decision.action === "gave_way") {
-      await openHold(api, repository, {
-        headSha,
-        mainSha: decision.reopen.external_id,
-        runUrl,
-        summary: rerunInTurnSummary(decision.reopen.external_id),
-        rerunId: runId,
-      });
-      await requestSweep(api, repository, log);
-      log(`This run gave way to a newer main on ${headSha}; the sweep reruns it`);
-    } else if (decision.reopen) {
-      // A rerun hold names this run, so the sweep reruns it once it ends; an unknown one names
-      // none, since a rerun would read the same unreadable base again.
-      const mainSha = decision.reopen.external_id;
-      const unread = untested
-        ? `This run (${verification}) tested this head on no \`main\`, so not on \`main\` at ${mainSha}.`
-        : `Whether \`main\` at ${testedBase} contains ${mainSha} could not be read.`;
-      await openHold(api, repository, {
-        headSha,
-        mainSha,
-        runUrl,
-        summary:
-          decision.action === "rerun"
-            ? `Code quality tested this head on \`main\` at ${testedBase}, which does not contain ${mainSha}, so it runs again (ADR-0786).`
-            : `${unread} Run Code quality again to verify this head on current \`main\` (ADR-0786).`,
-        rerunId: decision.action === "rerun" ? runId : null,
-      });
-    }
-    if (decision.action === "rerun") {
-      await requestSweep(api, repository, log);
-      log(`A hold on ${headSha} is for a newer main than ${testedBase}; the sweep reruns this run`);
-    } else if (decision.action === "unknown") {
-      log(
-        `::warning::A hold on ${headSha} stays open: its main commit or the tested base is unreadable`,
-      );
-    } else if (decision.action === "untested") {
-      for (const hold of decision.holds) {
-        await completeHold(api, repository, hold, {
-          conclusion: decision.conclusion,
-          runUrl,
-          summary: `Code quality failed before it chose a \`main\` to test this head on, as when the head does not merge cleanly into \`main\`; the run's plan job names the cause. So this hold for \`main\` at ${hold.external_id} fails: push to this pull request to verify it on current \`main\`, or run Code quality again when the plan failed for a transient reason (ADR-0786).`,
-        });
-      }
-      log(`Failed ${decision.holds.length} of ${holds.length} holds on ${headSha}: no tested base`);
-      await requestSweep(api, repository, log);
-    } else if (decision.action === "settle") {
-      for (const hold of decision.holds) {
-        await completeHold(api, repository, hold, {
-          conclusion: decision.conclusion,
-          runUrl,
-          summary: `Code quality verified this head on \`main\` at ${testedBase}, which contains ${hold.external_id}: ${verification}.`,
-        });
-      }
-      log(
-        `Settled ${decision.holds.length} of ${holds.length} holds on ${headSha}: ${decision.conclusion}`,
-      );
-      await requestSweep(api, repository, log);
-    }
-    return decision.action;
-  } catch (error) {
-    log(`::error::Holds on ${headSha} were not settled, so this job fails: ${error.message}`);
-    return "failed";
-  }
-}
-
 function writeSummary(header, rows) {
   if (!process.env.GITHUB_STEP_SUMMARY) return;
   appendFileSync(

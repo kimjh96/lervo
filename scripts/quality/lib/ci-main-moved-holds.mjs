@@ -10,18 +10,19 @@ import {
 } from "./ci-main-moved.mjs";
 
 /**
- * The holds on `headSha`, every attempt included, and whether the required check ever `passed`
- * there, on any `main`.
+ * The `checkRuns` of the required check on `headSha`, every attempt included, the holds among them,
+ * and whether the check ever `passed` there, on any `main`.
  */
 export async function requiredChecksOf(api, repository, headSha) {
-  const { check_runs: checkRuns } = await api(
+  const { check_runs: listed } = await api(
     `repos/${repository}/commits/${headSha}/check-runs?check_name=${encodeURIComponent(REQUIRED_CHECK)}&filter=all&per_page=100`,
   );
+  const checkRuns = (listed ?? []).filter(({ name }) => name === REQUIRED_CHECK);
   return {
+    checkRuns,
     holds: mainMovedHolds(checkRuns),
-    passed: (checkRuns ?? []).some(
-      ({ name, status, conclusion }) =>
-        name === REQUIRED_CHECK && status === "completed" && conclusion === "success",
+    passed: checkRuns.some(
+      ({ status, conclusion }) => status === "completed" && conclusion === "success",
     ),
   };
 }

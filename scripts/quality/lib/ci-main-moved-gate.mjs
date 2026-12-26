@@ -1,0 +1,160 @@
+// The commit status that keeps a held head from merging (ADR-1000). A hold is a check run, and
+// GitHub counts a check run only while its suite is the newest of its workflow on the commit: once
+// that workflow runs there again, an open hold no longer refuses the merge. A commit status belongs
+// to no suite. GitHub requires a status and a check run of the same name to pass together, so a
+// `pending` status refuses the merge until something here writes another state.
+//
+// The holds stay the record. The status follows them, so a head no hold ever named has none.
+import { BudgetSpentError, GitHubCallError } from "./ci-github-rest.mjs";
+import { requiredChecksOf } from "./ci-main-moved-holds.mjs";
+import { MAIN_MOVED_HOLD_TITLE, REQUIRED_CHECK } from "./ci-main-moved.mjs";
+import { openPullRequestNodes } from "./ci-open-pull-requests.mjs";
+
+/** The title of the hold `code-quality-base-change.yml` opens on the head. */
+export const BASE_CHANGE_HOLD_TITLE = "Verification on the new base";
+const HOLD_TITLES = [MAIN_MOVED_HOLD_TITLE, BASE_CHANGE_HOLD_TITLE];
+// GitHub refuses a description longer than 140 characters.
+const DESCRIPTIONS = {
+  pending: "A hold is open: Code quality has to verify this head on the current main.",
+  success: "Code quality verified this head, and no hold is open.",
+  failure: "Code quality did not pass on this head after a hold. Push, or run it again.",
+};
+const STATUS_FIELDS = `commits(last: 1) { nodes { commit { oid status { context(name: ${JSON.stringify(REQUIRED_CHECK)}) { state } } } } }`;
+
+const isHold = (run) => HOLD_TITLES.includes(run.output?.title);
+const isOpen = (run) => run.status !== "completed";
+
+/**
+ * The state and link the status of a head with `checkRuns` of the required name should have, or
+ * null when no hold ever named the head, or when its newest check run still goes on and so refuses
+ * the merge itself.
+ */
+export function owedGate(checkRuns) {
+  const holds = checkRuns.filter(isHold);
+  if (holds.length === 0) return null;
+  const open = holds.find(isOpen);
+  if (open) return { state: "pending", url: open.details_url };
+  const newest = checkRuns.toSorted(
+    (left, right) =>
+      Date.parse(right.started_at) - Date.parse(left.started_at) || right.id - left.id,
+  )[0];
+  if (isOpen(newest)) return null;
+  return {
+    state: newest.conclusion === "success" ? "success" : "failure",
+    url: newest.details_url,
+  };
+}
+
+/** Writes the status of `headSha`. */
+async function writeGate(api, repository, headSha, { state, url }) {
+  await api(`repos/${repository}/statuses/${headSha}`, {
+    method: "POST",
+    body: {
+      state,
+      context: REQUIRED_CHECK,
+      description: DESCRIPTIONS[state],
+      ...(url ? { target_url: url } : {}),
+    },
+  });
+}
+
+/** Refuses the merge of `headSha` for the hold just opened on it. */
+export async function closeGate(api, repository, headSha, runUrl) {
+  await writeGate(api, repository, headSha, { state: "pending", url: runUrl });
+}
+
+/**
+ * Closes the gate again when a hold was opened while `success` was being written. A hold is opened
+ * before its `pending` is written, so either this reads the hold or that `pending` comes later.
+ */
+async function recheckGate(api, repository, headSha) {
+  const { checkRuns } = await requiredChecksOf(api, repository, headSha);
+  const owed = owedGate(checkRuns);
+  if (owed?.state !== "pending") return false;
+  await writeGate(api, repository, headSha, owed);
+  return true;
+}
+
+/**
+ * Writes the verdict of the verification job that just completed `settled`, the holds it answered
+ * for. `checkRuns` are the ones that job read before. It writes nothing for a head no hold named,
+ * nor beside a hold it did not complete, as a base change's own, whose workflow asks for a sweep.
+ *
+ * Returns false when GitHub refused the status, as it does when a run older than ADR-1000 is run
+ * again without the permission. The status then still refuses the merge, and a sweep writes it. A
+ * recheck that fails throws: `success` is written by then, and the job has to refuse the merge.
+ */
+export async function settleGate({
+  api,
+  repository,
+  headSha,
+  checkRuns,
+  settled,
+  verification,
+  runUrl,
+  log,
+}) {
+  const holds = checkRuns.filter(isHold);
+  if (holds.length === 0 || holds.some((hold) => isOpen(hold) && !settled.includes(hold)))
+    return true;
+  const state = verification === "success" ? "success" : "failure";
+  try {
+    await writeGate(api, repository, headSha, { state, url: runUrl });
+  } catch (error) {
+    if (!(error instanceof GitHubCallError)) throw error;
+    log(`::warning::The status of ${headSha} was not written (${error.message}); a sweep does it`);
+    return false;
+  }
+  if (state === "success" && (await recheckGate(api, repository, headSha)))
+    log(`${headSha}: a hold opened as its verdict was written; its status is pending again`);
+  return true;
+}
+
+/** Each open head's status of the required name, or null for a head that has none. */
+async function gateStates(api, repository) {
+  const nodes = await openPullRequestNodes(api, repository, {
+    fields: STATUS_FIELDS,
+    code: "ci_main_moved_gates_unread",
+  });
+  const states = new Map();
+  for (const node of nodes) {
+    const { oid, status } = node.commits.nodes[0].commit;
+    states.set(oid, status?.context?.state?.toLowerCase() ?? null);
+  }
+  return states;
+}
+
+/**
+ * Brings the status of each head in line with the `gate` it owes, writing only where they differ.
+ * `heads` carry their pull request's `number`. Returns the ones it could not bring in line, each
+ * with the outcome `error`. A head missing from the list moved since it was read.
+ */
+export async function reconcileGates({ api, repository, heads, log }) {
+  const owing = heads.filter(({ gate }) => gate);
+  if (owing.length === 0) return [];
+  let states;
+  try {
+    states = await gateStates(api, repository);
+  } catch (error) {
+    if (error instanceof BudgetSpentError) throw error;
+    log(`::warning::The statuses of the open heads were not read (${error.message})`);
+    return [{ number: "every", outcome: "error" }];
+  }
+  const failed = [];
+  for (const { number, head: headSha, gate } of owing) {
+    const now = states.get(headSha);
+    // A verified head without a status needs none: its check run admits it.
+    if (now === undefined || now === gate.state || (now === null && gate.state === "success"))
+      continue;
+    try {
+      await writeGate(api, repository, headSha, gate);
+      const closed = gate.state === "success" && (await recheckGate(api, repository, headSha));
+      log(`#${number}: status ${now ?? "none"} -> ${closed ? "pending" : gate.state}`);
+    } catch (error) {
+      if (error instanceof BudgetSpentError) throw error;
+      log(`::warning::#${number}: its status was not written (${error.message})`);
+      failed.push({ number, outcome: "error" });
+    }
+  }
+  return failed;
+}

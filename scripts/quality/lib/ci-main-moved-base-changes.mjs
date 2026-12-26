@@ -10,64 +10,36 @@ import { BudgetSpentError } from "./ci-github-rest.mjs";
 import { holdOne, lazySettleSince } from "./ci-main-moved-hold-one.mjs";
 import { holdsOf } from "./ci-main-moved-holds.mjs";
 import { VERIFYING_WORKFLOWS, headRuns } from "./ci-main-moved-head-runs.mjs";
+import { openPullRequestNodes } from "./ci-open-pull-requests.mjs";
 
-// 1,000 open pull requests; more fails the read instead of leaving some unread.
-const OPEN_PAGE_LIMIT = 10;
-const BASE_CHANGES_QUERY = `query ($owner: String!, $name: String!, $after: String) {
-  repository(owner: $owner, name: $name) {
-    pullRequests(states: OPEN, baseRefName: "main", first: 100, after: $after) {
-      pageInfo { hasNextPage endCursor }
-      nodes {
-        number
-        headRefOid
-        baseRefOid
+const BASE_CHANGE_FIELDS = `number headRefOid baseRefOid
         timelineItems(last: 1, itemTypes: [BASE_REF_CHANGED_EVENT, AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT]) {
           nodes {
             ... on BaseRefChangedEvent { createdAt previousRefName }
             ... on AutomaticBaseChangeSucceededEvent { createdAt oldBase }
           }
-        }
-      }
-    }
-  }
-}`;
+        }`;
 
 /**
  * Every open pull request into `main` whose base ever changed: its head, `main`'s commit, and when
  * the newest change came and from which branch. An answer with errors or without its list throws.
  */
 export async function baseChanges(api, repository) {
-  const [owner, name] = repository.split("/");
-  const changes = [];
-  let after = null;
-  for (let page = 0; page < OPEN_PAGE_LIMIT; page += 1) {
-    const answer = await api("graphql", {
-      method: "POST",
-      body: { query: BASE_CHANGES_QUERY, variables: { owner, name, after } },
-    });
-    if (answer?.errors?.length)
-      throw new Error(
-        `ci_main_moved_base_changes_unread: ${answer.errors.map(({ message }) => message).join("; ")}`,
-      );
-    const pullRequests = answer?.data?.repository?.pullRequests;
-    if (!pullRequests) throw new Error("ci_main_moved_base_changes_unread: no pull request list");
-    for (const node of pullRequests.nodes ?? []) {
-      const change = node?.timelineItems?.nodes?.[0];
-      if (!change) continue;
-      changes.push({
-        number: node.number,
-        head: node.headRefOid,
-        base: node.baseRefOid,
-        changedAt: change.createdAt,
-        from: change.previousRefName ?? change.oldBase ?? null,
-      });
-    }
-    if (!pullRequests.pageInfo?.hasNextPage) return changes;
-    after = pullRequests.pageInfo.endCursor;
-  }
-  throw new Error(
-    `ci_main_moved_base_changes_unread: more than ${OPEN_PAGE_LIMIT * 100} open pull requests`,
-  );
+  const nodes = await openPullRequestNodes(api, repository, {
+    fields: BASE_CHANGE_FIELDS,
+    code: "ci_main_moved_base_changes_unread",
+  });
+  return nodes.flatMap((node) => {
+    const change = node?.timelineItems?.nodes?.[0];
+    if (!change) return [];
+    return {
+      number: node.number,
+      head: node.headRefOid,
+      base: node.baseRefOid,
+      changedAt: change.createdAt,
+      from: change.previousRefName ?? change.oldBase ?? null,
+    };
+  });
 }
 
 /**
