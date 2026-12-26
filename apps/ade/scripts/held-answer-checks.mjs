@@ -2,7 +2,7 @@
 // they stand behind one line, so the answer stays the last full message; the line opens each word at
 // its own place, by pointer and by key, and closes them again; and words that arrive live join the
 // line without a row of their own.
-/* global document -- handed to the page */
+/* global document, getComputedStyle -- handed to the page */
 import assert from "node:assert/strict";
 
 import { settle } from "./page-settle.mjs";
@@ -14,8 +14,6 @@ const ANSWER = "The flaky test is fixed.";
 const BETWEEN = "lervo work done";
 /** Half a device pixel at 2x, the step the compositor places a layer on. */
 const TOLERANCE = 0.5;
-/** `size.target.min`, in px. */
-const SMALLEST_TARGET = 24;
 /** The rows of the turn `showHeldAnswer` adds. */
 const TURN_ROWS = 9;
 
@@ -37,6 +35,11 @@ const order = (page, texts) =>
         return held.length === 0 ? [] : [held];
       }),
     texts,
+  );
+/** The smallest pointer target the page's tokens name, in px. */
+const smallestTarget = (page) =>
+  page.evaluate(() =>
+    parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--size-target-min")),
   );
 /** How far a press at the middle of the line reaches from top to bottom, in whole px. */
 const reach = (page) =>
@@ -66,8 +69,8 @@ export const heldAnswerChecks = (theme, open) => [
       assert.equal(await seen(page, ANSWER), 1, `${theme}: the held answer does not show`);
       assert.equal(await seen(page, FIRST), 0, `${theme}: a closed line shows its first message`);
       assert.equal(await seen(page, SECOND), 0, `${theme}: a closed line shows its second`);
-      const pressed = await reach(page);
-      assert.ok(pressed >= SMALLEST_TARGET, `${theme}: the line answers over ${pressed} px`);
+      const [pressed, smallest] = [await reach(page), await smallestTarget(page)];
+      assert.ok(pressed >= smallest, `${theme}: the line answers over ${pressed} px`);
       const closed = await heights(page, TURN_ROWS);
       await line(page, 2).click();
       await settle(page);
