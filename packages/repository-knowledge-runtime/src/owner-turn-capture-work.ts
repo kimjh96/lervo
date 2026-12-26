@@ -6,6 +6,7 @@ import {
   type InstructionCaptureCycleResult,
 } from "./instruction-capture-stage.js";
 import type { GovernedCallDeferral } from "./instruction-capture-assessment.js";
+import { pruneExpiredAgentTurns } from "./instruction-capture-agent-turn.js";
 import type { AgentMemoryCycleResult, runAgentMemoryCycle } from "./agent-memory-cycle.js";
 import {
   runAgentMemoryStep,
@@ -50,6 +51,7 @@ import {
   drainOwnerRuleTurnRejudges,
   type OwnerRuleTurnRejudgeDrainResult,
 } from "./owner-rule-turn-rejudge-drain.js";
+import { pruneLeftPrivateWrites } from "./private-file-replace.js";
 import { scanSessionUsage } from "./session-usage-reads.js";
 
 export interface OwnerTurnCaptureWorkResult {
@@ -168,6 +170,9 @@ export async function runOwnerTurnCaptureWork(input: {
   const instructionCapture = await step("instruction_capture", () =>
     runInstructionCaptureCycle(context),
   );
+  const root = () => input.storage.paths.repositoryRoot;
+  await step("agent_turn_cleanup", () => pruneExpiredAgentTurns(root(), context.now()));
+  await step("private_write_cleanup", () => pruneLeftPrivateWrites(root(), context.now()));
   if (input.applyOwnerStatedInstructions !== undefined) {
     const applied = await kept("apply_rules", input.applyOwnerStatedInstructions);
     if (applied?.placementMarkUnkept !== undefined)
