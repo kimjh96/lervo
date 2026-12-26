@@ -174,12 +174,19 @@ impl<D: StreamDecoder> Native<D> {
         let session = self.fanout.session().as_str().to_owned();
         let saves = self.decoder.takes_returns();
         let turns = Arc::clone(&self.room.turns);
+        let arrived = turns.arrived();
         if saves && !turns.reached(&delivery_id, &session, Phase::Asking).await {
             self.unwritten(delivery_id, TURN_NOT_SAVED);
             return Written::No;
         }
         let since = self.brake.asked();
         self.runs_ahead();
+        // A stop during the save found no turn to give up, also when later words lifted it.
+        if saves && turns.stopped_since(&session, arrived) {
+            self.runs_after_all();
+            self.unwritten(delivery_id, OWNER_STOPPED);
+            return Written::No;
+        }
         let brake = self.brake.clone();
         let turn = tokio::select! {
             biased;

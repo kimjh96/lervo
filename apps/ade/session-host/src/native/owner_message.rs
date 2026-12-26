@@ -139,6 +139,13 @@ impl<D: StreamDecoder> Native<D> {
         }
         let since = self.brake.asked();
         self.runs_ahead();
+        // A stop during the save found no turn to give up. The core takes a message as the end of
+        // a stop, so it is not asked for this one. A later stop finds the turn, and gives it up.
+        if self.room.turns.stopped_since(&session, arrived) {
+            self.runs_after_all();
+            self.report_message(&message.id, Phase::Returned).await;
+            return Err(after_stop());
+        }
         // Kept beside the index first, so the message's marks name images `image.read` returns.
         if !images.is_empty() {
             images::keep(&self.directory, images);

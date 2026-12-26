@@ -1,0 +1,204 @@
+//! A stop that comes while the session host saves what it is about to ask the core for. The core
+//! takes the owner's words as the end of a stop, so it must not be asked for them after one.
+#![cfg(unix)]
+
+use std::fs::{File, OpenOptions};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use lervo_session_core::ports::{Decoded, StreamDecoder};
+use lervo_session_protocol::Identifier;
+use lervo_session_stream::family::Inputs;
+use tokio::sync::{mpsc, watch};
+
+use super::{STEP, answer, begun, running, until};
+use crate::diagnostics::Diagnostics;
+use crate::native::{Ask, FirstInput, Surroundings};
+use crate::rooms::{OWNER_STOPPED, Room, RoomWork};
+use crate::session::{Command, Reply, SessionHandle};
+use crate::subscriber::{Outgoing, Output};
+use crate::turns::{MessageOutcome, Turns};
+
+/// A core that takes turns back, and notes what it is asked to encode.
+#[derive(Clone, Default)]
+struct TakesReturns(Arc<Mutex<Vec<String>>>);
+
+impl TakesReturns {
+    fn asked(&self) -> Vec<String> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+impl StreamDecoder for TakesReturns {
+    async fn send(&mut self, text: &str) -> (Vec<u8>, Vec<Decoded>) {
+        self.0.lock().unwrap().push(text.to_owned());
+        (format!("{text}\n").into_bytes(), Vec::new())
+    }
+
+    async fn output(&mut self, _bytes: &[u8]) -> Vec<Decoded> {
+        Vec::new()
+    }
+
+    fn takes_returns(&self) -> bool {
+        true
+    }
+}
+
+/// Holds every save of the turns at `path`: the file each one writes first is a pipe that nobody
+/// reads yet.
+struct HeldSaves(PathBuf);
+
+impl HeldSaves {
+    fn new(path: &Path) -> Self {
+        let pipe = path.with_extension("tmp");
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.unwrap().success());
+        Self(pipe)
+    }
+
+    /// Lets the saves go on. The one that waits fails, as a pipe is no file to keep, and its second
+    /// try finds the pipe gone. The pipe stays open as long as the answer lives.
+    fn let_go(self) -> File {
+        let aside = self.0.with_extension("aside");
+        std::fs::rename(&self.0, &aside).unwrap();
+        // For both, so opening it waits for nobody.
+        let both = OpenOptions::new().read(true).write(true).open(&aside);
+        both.unwrap()
+    }
+}
+
+/// Waits until the save that says the core is asked for `id` began.
+async fn until_saving(turns: &Turns, id: &str) {
+    let deadline = tokio::time::Instant::now() + STEP;
+    let soon = Duration::from_millis(10);
+    while let Ok(outcome) = tokio::time::timeout(soon, turns.message_outcome(id)).await {
+        assert_eq!(outcome, MessageOutcome::Absent);
+        assert!(tokio::time::Instant::now() < deadline, "{id} is not saved");
+        tokio::time::sleep(soon).await;
+    }
+}
+
+struct Scene {
+    directory: tempfile::TempDir,
+    turns: Arc<Turns>,
+    decoder: TakesReturns,
+    handle: SessionHandle,
+    work: mpsc::UnboundedReceiver<RoomWork>,
+    // The session ends with its last sender.
+    _ask: watch::Sender<Ask>,
+}
+
+impl Scene {
+    /// A running session at rest, whose provider keeps what it is given in the file `kept`.
+    fn new() -> Self {
+        let directory = tempfile::tempdir().unwrap();
+        let turns = Arc::new(Turns::open(directory.path().join("turns.json")).0);
+        let decoder = TakesReturns::default();
+        let (sender, work) = mpsc::unbounded_channel();
+        let (asks, ask) = watch::channel(Ask::GoOn);
+        let around = Surroundings {
+            watchers: crate::watch::spawn(),
+            room: Room {
+                work: sender,
+                turns: Arc::clone(&turns),
+            },
+            ask,
+            inputs: Inputs::default(),
+        };
+        let launch = running("exec tee \"$0\"", &directory.path().join("kept"));
+        let handle = begun(
+            directory.path(),
+            &launch,
+            decoder.clone(),
+            around,
+            FirstInput::Other,
+            Diagnostics::disabled(),
+        );
+        Self {
+            directory,
+            turns,
+            decoder,
+            handle,
+            work,
+            _ask: asks,
+        }
+    }
+
+    fn hold_saves(&self) -> HeldSaves {
+        HeldSaves::new(&self.directory.path().join("turns.json"))
+    }
+
+    async fn says(&self, id: &str, arrived: u64) -> mpsc::UnboundedReceiver<Outgoing> {
+        let (sender, answers) = mpsc::unbounded_channel();
+        let command = Command::Send {
+            request: Identifier::try_from("req_1").unwrap(),
+            text: format!("words of {id}"),
+            images: Vec::new(),
+            message_id: Some(id.to_owned()),
+            arrived,
+            reply: Reply::new(&Output::new(1, sender)),
+        };
+        assert!(self.handle.send(command).await);
+        answers
+    }
+
+    /// Waits until the provider has the words of `id`, and nothing else.
+    async fn only_has(&self, id: &str) {
+        let kept = self.directory.path().join("kept");
+        let words = format!("words of {id}\n");
+        until("the provider has the words", || {
+            std::fs::read_to_string(&kept).is_ok_and(|text| text == words)
+        })
+        .await;
+    }
+}
+
+#[tokio::test]
+async fn asks_the_core_for_no_message_stopped_while_it_was_saved() {
+    let scene = Scene::new();
+    let saves = scene.hold_saves();
+    let stopped = scene.says("msg_stopped", scene.turns.arrived()).await;
+    until_saving(&scene.turns, "msg_stopped").await;
+    assert!(scene.turns.stop("ses_1"));
+    let _pipe = saves.let_go();
+    let refused = answer(stopped).await;
+    assert!(refused.contains("application_timeout"), "{refused}");
+    assert_eq!(scene.decoder.asked(), Vec::<String>::new());
+    // The interface gives the words back, also when it asks after them later.
+    let outcome = scene.turns.message_outcome("msg_stopped").await;
+    assert_eq!(outcome, MessageOutcome::Returned);
+    assert_eq!(scene.turns.running(), Vec::<String>::new());
+
+    let next = scene.turns.go_on("ses_1");
+    let sent = answer(scene.says("msg_next", next.arrived).await).await;
+    assert!(sent.contains("session.sent"), "{sent}");
+    scene.only_has("msg_next").await;
+}
+
+/// Also when the owner's next words lifted the stop before the save ended.
+#[tokio::test]
+async fn asks_the_core_for_no_turn_stopped_while_it_was_saved() {
+    let mut scene = Scene::new();
+    let saves = scene.hold_saves();
+    let turn = Command::Deliver {
+        delivery_id: "dlv_stopped".to_owned(),
+        text: "a delivered turn".to_owned(),
+    };
+    assert!(scene.handle.send(turn).await);
+    until_saving(&scene.turns, "dlv_stopped").await;
+    assert!(scene.turns.stop("ses_1"));
+    let next = scene.turns.go_on("ses_1");
+    let _pipe = saves.let_go();
+    let back = tokio::time::timeout(STEP, scene.work.recv()).await.unwrap();
+    let Some(RoomWork::Unwritten { delivery_id, code }) = back else {
+        panic!("the turn goes back");
+    };
+    assert_eq!((&*delivery_id, &*code), ("dlv_stopped", OWNER_STOPPED));
+    assert_eq!(scene.decoder.asked(), Vec::<String>::new());
+    assert_eq!(scene.turns.running(), Vec::<String>::new());
+
+    let sent = answer(scene.says("msg_next", next.arrived).await).await;
+    assert!(sent.contains("session.sent"), "{sent}");
+    scene.only_has("msg_next").await;
+}

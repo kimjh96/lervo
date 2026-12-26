@@ -4207,7 +4207,7 @@ async fn stops_a_first_message_the_core_is_still_asked_for() {
     let session = "ses_call_msg_pending";
     let start = json!({"workspaceId": "wks_call_msg_pending", "instruction": "pending words"});
     opens(&mut client, "req_1", "workspace.start", start).await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(heard("pending words").await);
     let pressed = std::time::Instant::now();
     client
         .send(json!({"kind": "session.interrupt", "requestId": "req_stop", "sessionId": session}))

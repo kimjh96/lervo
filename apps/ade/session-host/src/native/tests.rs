@@ -27,6 +27,7 @@ mod commands;
 mod index;
 mod standing;
 mod stopped;
+mod stopped_while_saving;
 
 /// How long a step of the provider may take to show in the session.
 const STEP: Duration = Duration::from_secs(5);
