@@ -8,6 +8,8 @@ import { bootstrapOnboarding } from "./init-onboarding.js";
 import { knowledgeContinuityText } from "./knowledge-continuity-onboarding-text.js";
 import { onboardKnowledgeContinuity } from "./knowledge-continuity-onboarding.js";
 import { KNOWLEDGE_POLICY_PATH, onboardKnowledgeStore } from "./knowledge-store-onboarding.js";
+import { terminalHooksText } from "./terminal-hooks-onboarding-text.js";
+import { onboardTerminalHooks } from "./terminal-hooks-onboarding.js";
 
 export const initUsage =
   "  lervo init [--dry-run] [--minimal|--onboard] [--root <path>] [--name <name>] [--json]";
@@ -115,6 +117,8 @@ export async function runInitCommand(args: string[], io: CliIo): Promise<number>
           ),
         })
       : null;
+    // Before the knowledge stages and apart from them, so none of them can hold the hooks back.
+    const terminalHooks = onboards ? await onboardTerminalHooks(root, new Date()) : null;
     const onboarding = onboards ? await bootstrapOnboarding(root) : null;
     // ADR-0469, ADR-0939 default onboarding: join the host registry and start background upkeep.
     const knowledgeContinuity =
@@ -129,6 +133,7 @@ export async function runInitCommand(args: string[], io: CliIo): Promise<number>
             initialization: plan,
             result,
             knowledgeStore,
+            terminalHooks,
             onboarding,
             knowledgeContinuity,
           },
@@ -149,6 +154,7 @@ export async function runInitCommand(args: string[], io: CliIo): Promise<number>
             ? `knowledge: in this host's Lervo store (${knowledgeStore.code})\n`
             : `knowledge: not in this host's Lervo store yet (${knowledgeStore.code}), so no owner rule is kept here; lervo upgrade --apply tries again\n`,
         );
+      if (terminalHooks !== null) io.stdout(terminalHooksText(terminalHooks));
       if (onboarding !== null) {
         io.stdout(
           `Onboarding: ${onboarding.status}\ncompleted: ${onboarding.completedStages.join(", ")}\n${onboarding.pendingStage === null ? "" : `pending: ${onboarding.pendingStage}${onboarding.debtReason === undefined ? "" : ` (Lervo debt: ${onboarding.debtReason}; lervo upgrade --apply retries it, no owner action)`}\n`}`,

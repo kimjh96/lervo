@@ -6,6 +6,7 @@ import { ProjectProfileError } from "@lervo/project";
 import { RepositoryRegistryError } from "@lervo/repository-registry";
 
 import { KNOWLEDGE_UPKEEP_STARTED } from "./knowledge-continuity-onboarding-text.js";
+import { terminalHooksText } from "./terminal-hooks-onboarding-text.js";
 import {
   addProject,
   ProjectAddError,
@@ -105,12 +106,15 @@ async function runProjectSetup(
         : { kind: "new", name: values.new!, into },
   );
   const view = addedProjectView(added);
-  const { knowledgeUpkeepStarted } = added;
+  const { knowledgeUpkeepStarted, terminalHooks } = added;
   return print(
-    { ...view, knowledgeUpkeepStarted },
+    { ...view, knowledgeUpkeepStarted, terminalHooks },
     [
       `${view.displayName} is a project at ${view.root}`,
       ...(knowledgeUpkeepStarted ? [KNOWLEDGE_UPKEEP_STARTED] : []),
+      ...(terminalHooks === null || terminalHooks.status === "current"
+        ? []
+        : [terminalHooksText(terminalHooks).trimEnd()]),
     ].join("\n"),
   );
 }

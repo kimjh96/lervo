@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_0726c0e9e0b7825923df76f7"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "lervo init and lervo project add install the provider hooks even when a knowledge stage must wait for a cross-check, so owner rules reach a new project's first session, and say which files they changed or the reason they changed none."

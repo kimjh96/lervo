@@ -18,6 +18,7 @@ import {
   type KnowledgeContinuityOnboarding,
 } from "./knowledge-continuity-onboarding.js";
 import { onboardKnowledgeStore } from "./knowledge-store-onboarding.js";
+import { onboardTerminalHooks, type TerminalHooksOnboarding } from "./terminal-hooks-onboarding.js";
 import { GitRunError, runGit } from "./workspace-base-git.js";
 
 /** A failure of adding a project, with its code (Lervo ADE projects, failure meaning). */
@@ -52,6 +53,8 @@ export interface AddedProject {
   firstCommit: boolean;
   /** Whether adding it started background knowledge upkeep on this host (ADR-0939). */
   knowledgeUpkeepStarted: boolean;
+  /** What happened to the hooks that carry owner rules, or null when no onboarding ran. */
+  terminalHooks: TerminalHooksOnboarding | null;
 }
 
 /** The identity of a first commit when Git has none configured for the owner. */
@@ -234,10 +237,13 @@ async function insideGitWorkTree(path: string): Promise<boolean> {
 }
 
 /**
- * Runs `lervo init` in the folder, with its onboarding, as a terminal run would. Returns whether
- * that onboarding started knowledge upkeep on this host, because its own output is not shown.
+ * Runs `lervo init` in the folder, with its onboarding, as a terminal run would. Returns what
+ * the person adding the project should hear of it, because its own output is not shown.
  */
-async function initialize(root: string, name: string): Promise<boolean> {
+async function initialize(
+  root: string,
+  name: string,
+): Promise<Pick<AddedProject, "knowledgeUpkeepStarted" | "terminalHooks">> {
   const output: string[] = [];
   const errors: string[] = [];
   const code = await runInitCommand(["--root", root, "--name", name, "--json"], {
@@ -250,10 +256,11 @@ async function initialize(root: string, name: string): Promise<boolean> {
       "project_init_failed",
       errors.join("").trim().slice(0, 400) || "lervo init failed.",
     );
-  const { knowledgeContinuity } = JSON.parse(output.join("")) as {
+  const { knowledgeContinuity, terminalHooks } = JSON.parse(output.join("")) as {
     knowledgeContinuity: KnowledgeContinuityOnboarding | null;
+    terminalHooks: TerminalHooksOnboarding | null;
   };
-  return knowledgeContinuity?.policy === "adopted";
+  return { knowledgeUpkeepStarted: knowledgeContinuity?.policy === "adopted", terminalHooks };
 }
 
 /**
@@ -275,7 +282,7 @@ async function adopt(root: string, name: string, created?: { displayName: string
   const gitInitialized = !(await insideGitWorkTree(root));
   if (gitInitialized) await runGit(root, ["init", "--quiet"], { timeout: GIT_TIMEOUT_MS });
   const lervoInitialized = !(await exists(join(root, ".lervo/project.yaml")));
-  const startedByInit = lervoInitialized && (await initialize(root, name));
+  const started = lervoInitialized ? await initialize(root, name) : null;
   // The folder keeps an ASCII name; the name the owner gave shows through the profile, which the
   // first commit includes.
   if (created !== undefined && created.displayName !== name)
@@ -288,9 +295,12 @@ async function adopt(root: string, name: string, created?: { displayName: string
   // packaged here, so its knowledge stages need no `lervo upgrade` first. A failure leaves the
   // stage to `lervo upgrade --apply`, which reports it as pending.
   // Its knowledge moves to this host's store here too; attention names a project that could not.
+  // Its hooks are installed here as well: Lervo leaves them uncommitted, so a clone can lack them.
+  let terminalHooks = started?.terminalHooks ?? null;
   if (!lervoInitialized) {
     await packageRepositorySkills(registration.repositoryRoot).catch(() => undefined);
     await onboardKnowledgeStore(registration.repositoryRoot, { policyCreated: false });
+    terminalHooks = await onboardTerminalHooks(registration.repositoryRoot, new Date());
   }
   // ADR-0469: a registered checkout joins background knowledge continuity at once.
   const { policy } = await onboardKnowledgeContinuity({
@@ -305,7 +315,8 @@ async function adopt(root: string, name: string, created?: { displayName: string
     gitInitialized,
     lervoInitialized,
     firstCommit,
-    knowledgeUpkeepStarted: startedByInit || policy === "adopted",
+    knowledgeUpkeepStarted: started?.knowledgeUpkeepStarted === true || policy === "adopted",
+    terminalHooks,
   };
 }
 
