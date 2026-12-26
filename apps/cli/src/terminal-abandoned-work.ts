@@ -20,6 +20,8 @@ export type TerminalWorkName =
   | "claim_record"
   | "commit_freshness"
   | "decision_comparison"
+  /** The record of a text a tool call's answer gave, in a duty check trial (ADR-0974). */
+  | "duty_check"
   | "every_reply_rules"
   | "failure_record"
   /** The hook itself, which had not answered. */

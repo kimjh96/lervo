@@ -1,12 +1,14 @@
-import { type ReactNode, useCallback, useLayoutEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
 import { Presence, Waiting } from "@lervo/ui";
 
-import type { PreparedImage } from "../../../ports";
+import { useDrafts } from "../../../ports";
 import type { BackgroundLine } from "../model/background-line";
 import type { LineAgent } from "../model/working-line";
 import { sentImages } from "../model/images";
-import type { MessageNumbering, ReplyOutcome } from "../model/reply-sending";
+import { type Carrier, outboxFor } from "../model/reply-outbox";
+import type { ReplyOutcome } from "../model/reply-sending";
+import { useStillOpens } from "../model/opening";
 import { NO_SESSION, shownSession } from "../model/shown-session";
 import type { ConversationSource } from "../model/source";
 import { useConversationStore } from "../model/store";
@@ -57,14 +59,8 @@ export function ConversationPane(props: {
   /** A Lervo notice under the first message, such as what the work started without. */
   notice?: ReactNode;
   /** Sends a reply; the source's own send when absent. */
-  onSend?:
-    | ((
-        text: string,
-        images: readonly PreparedImage[],
-        numbering?: MessageNumbering,
-      ) => Promise<void>)
-    | undefined;
-  /** Asks what became of a reply the card held when the app ended; the source's own when absent. */
+  onSend?: Carrier["send"] | undefined;
+  /** Asks what became of a reply on its way when the app ended; the source's own when absent. */
   onCheck?: ((messageId: string) => Promise<ReplyOutcome>) | undefined;
   /** Whether the session host and the core carry images in a reply. */
   acceptsImages?: boolean | undefined;
@@ -78,11 +74,9 @@ export function ConversationPane(props: {
   const intl = useIntl();
   const { source } = props;
   const error = useConversationStore((store) => store.error);
-  const opening = useConversationStore(
-    (store) => store.sessionId === null && store.window.items.length === 0 && store.error === null,
-  );
+  const opening = useStillOpens();
   // The view keeps state by item id, so it shows each session's items from nothing.
-  const conversation = useShownSession();
+  const conversation = useShownSession(opening);
   // Opening before paint replaces the previous conversation's window before it can show.
   useLayoutEffect(() => {
     void source.open();
@@ -98,19 +92,25 @@ export function ConversationPane(props: {
   const [sends, setSends] = useState(0);
   // Whether the reply card holds text: then its send, not the question card's, takes the accent.
   const [writing, setWriting] = useState(false);
-  const send =
+  const send: Carrier["send"] =
     props.onSend ?? ((text, images, numbering) => source.send(text, sentImages(images), numbering));
   const ownCheck = useCallback((messageId: string) => source.checkMessage(messageId), [source]);
   const checkMessage = props.onCheck ?? ownCheck;
+  const drafts = useDrafts();
+  const { draftKey } = props;
+  const outbox = useMemo(() => outboxFor(drafts, draftKey), [drafts, draftKey]);
+  // The outbox outlives this view, and sends what waits in it as the view last knew how.
+  useEffect(() => outbox.connect({ send, check: readsMessages ? checkMessage : undefined }));
   const line = props.line;
   // A turn is open while an agent on the line works; one waiting on the owner holds no turn.
   const working = line.some((agent) => !agent.needsYou);
   return (
     <div className={styles.pane}>
       {/* The wait's place covers the pane and centers it; Presence keeps its layers at the start
-          of their own place, so the centering stays outside it. */}
+          of their own place, so the centering stays outside it. The conversation comes in the
+          same place, so the words leave as it arrives instead of dwelling over its messages. */}
       <div className={styles.opening}>
-        <Presence>
+        <Presence dwell={false}>
           {opening ? (
             <Waiting label={intl.formatMessage({ id: "conversation.opening" })} justify="center" />
           ) : null}
@@ -132,6 +132,7 @@ export function ConversationPane(props: {
                 // this key: reopened content shows without motion (ADE motion).
                 // eslint-disable-next-line lervo-ade-motion/declared-motion
                 key={conversation}
+                opening={opening}
                 onLoadEarlier={() => void source.loadEarlier()}
                 onRetryEarlier={() => void source.retryEarlier()}
                 onLoadLater={() => void source.loadLater()}
@@ -140,6 +141,7 @@ export function ConversationPane(props: {
                 continues={props.continues === true || conversation !== NO_SESSION.key}
                 lead={props.notice}
                 queuedSince={props.queuedSince}
+                outbox={outbox}
                 sends={sends}
                 dock={(live) => (
                   <>
@@ -152,12 +154,8 @@ export function ConversationPane(props: {
                     <QuestionDock replyWriting={writing} />
                     <Composer
                       draftKey={props.draftKey}
-                      onCheck={readsMessages ? checkMessage : undefined}
-                      onSend={(text, images, numbering) => {
-                        const sent = send(text, images, numbering);
-                        setSends((count) => count + 1);
-                        return sent;
-                      }}
+                      outbox={outbox}
+                      onSent={() => setSends((count) => count + 1)}
                       acceptsImages={props.acceptsImages}
                       mentionables={props.mentionables}
                       onWriting={setWriting}
@@ -207,9 +205,12 @@ function WorkingRow(props: {
   );
 }
 
-/** The key of the conversation the window shows (`shownSession`), as each window lands. */
-function useShownSession(): number {
-  const sessionId = useConversationStore((store) => store.sessionId);
+/**
+ * The key of the conversation the window shows (`shownSession`), as each window lands. One that
+ * still opens shows no session's rows yet, so its view starts with all of them.
+ */
+function useShownSession(opening: boolean): number {
+  const sessionId = useConversationStore((store) => (opening ? null : store.sessionId));
   const [shown, setShown] = useState(NO_SESSION);
   const next = shownSession(shown, sessionId);
   if (next !== shown) setShown(next);

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_9e83cef4503b00844d8fb7b6"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Fast scrolling up a conversation stops at the top less often: earlier messages are asked for sooner."

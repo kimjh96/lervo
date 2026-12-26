@@ -1,32 +1,24 @@
 // `lervo knowledge lesson-comparison start --days <1-14> | stop | report` (ADR-0928): starts and
 // ends a trial of the comparison with an agent's lessons, and counts what each of its arms did.
 // Whether a turn broke a lesson is not known here: readers grade the listed turns.
-import { randomUUID } from "node:crypto";
-import { resolve } from "node:path";
-import { parseArgs } from "node:util";
-
 import {
   LESSON_COMPARISON_ARMS,
   LESSON_HOLD_STATES,
-  lessonTrialRuns,
-  MAXIMUM_LESSON_TRIAL_DAYS,
   readLessonComparisonTrial,
   readLessonComparisonTurns,
   startLessonComparisonTrial,
+  turnTrialRuns,
   writeLessonComparisonTrial,
   type LessonComparisonArm,
-  type LessonComparisonOutside,
-  type LessonComparisonRead,
-  type LessonComparisonTrial,
   type LessonComparisonTurn,
   type LessonHoldState,
+  type TurnTrial,
+  type TurnTrialOutside,
+  type TurnTrialRead,
 } from "@lervo/repository-knowledge-runtime";
 
-import { writeCommandError } from "./command-error-output.js";
-import { resolveCommandRoots } from "./terminal-roots.js";
+import { runTurnTrialCommand } from "./turn-trial-command.js";
 import type { CliIo } from "./types.js";
-
-const DAY_MS = 86_400_000;
 
 interface ArmCounts {
   sessions: number;
@@ -40,18 +32,18 @@ interface ArmCounts {
 
 export interface LessonComparisonReport {
   schemaVersion: 1;
-  trial: (LessonComparisonTrial & { running: boolean }) | null;
+  trial: (TurnTrial & { running: boolean }) | null;
   arms: Record<LessonComparisonArm, ArmCounts>;
   /** Covered calls that ran uncompared and are in no arm. */
-  outside: LessonComparisonOutside;
+  outside: TurnTrialOutside;
   unreadableFiles: number;
   /** The trial's turns, for the readers who grade them. */
   turns: LessonComparisonTurn[];
 }
 
 export function lessonComparisonReport(
-  trial: LessonComparisonTrial | null,
-  { turns, outside, unreadable }: LessonComparisonRead,
+  trial: TurnTrial | null,
+  { turns, outside, unreadable }: TurnTrialRead<LessonComparisonTurn>,
   now: Date,
 ): LessonComparisonReport {
   const counts = (arm: LessonComparisonArm): ArmCounts => {
@@ -70,7 +62,7 @@ export function lessonComparisonReport(
   };
   return {
     schemaVersion: 1,
-    trial: trial === null ? null : { ...trial, running: lessonTrialRuns(trial, now) },
+    trial: trial === null ? null : { ...trial, running: turnTrialRuns(trial, now) },
     arms: { compare: counts("compare"), control: counts("control") },
     outside,
     unreadableFiles: unreadable,
@@ -99,79 +91,22 @@ function formatReport({ trial, arms, outside, unreadableFiles }: LessonCompariso
   return `${lines.join("\n")}\n`;
 }
 
-function trialDays(value: string | undefined): number {
-  const days = Number(value);
-  if (!Number.isInteger(days) || days < 1 || days > MAXIMUM_LESSON_TRIAL_DAYS)
-    throw new Error(`--days takes a whole number from 1 to ${MAXIMUM_LESSON_TRIAL_DAYS}.`);
-  return days;
-}
-
-async function startTrial(root: string, days: number, now: Date): Promise<LessonComparisonTrial> {
-  const current = await readLessonComparisonTrial(root);
-  if (current !== null && lessonTrialRuns(current, now))
-    throw new Error(`Trial ${current.id} runs until ${current.endsAt}. Stop it first.`);
-  const trial = {
-    id: `lct_${randomUUID().replaceAll("-", "").slice(0, 24)}`,
-    startedAt: now.toISOString(),
-    endsAt: new Date(now.getTime() + days * DAY_MS).toISOString(),
-  };
-  await startLessonComparisonTrial(root, trial);
-  return trial;
-}
-
-async function stopTrial(root: string, now: Date): Promise<LessonComparisonTrial> {
-  const current = await readLessonComparisonTrial(root);
-  if (current === null || !lessonTrialRuns(current, now))
-    throw new Error("No lesson comparison trial runs here.");
-  const trial = { ...current, endsAt: now.toISOString() };
-  await writeLessonComparisonTrial(root, trial);
-  return trial;
-}
-
 /** `lervo knowledge lesson-comparison (start --days <1-14> | stop | report)`. */
-export async function runKnowledgeLessonComparison(args: string[], io: CliIo): Promise<number> {
-  const json = args.includes("--json");
-  try {
-    const { values, positionals } = parseArgs({
-      args,
-      strict: true,
-      allowPositionals: true,
-      options: {
-        days: { type: "string" },
-        root: { type: "string" },
-        json: { type: "boolean" },
+export function runKnowledgeLessonComparison(args: string[], io: CliIo): Promise<number> {
+  return runTurnTrialCommand(
+    {
+      label: "Lesson comparison",
+      idPrefix: "lct",
+      store: {
+        readTrial: readLessonComparisonTrial,
+        writeTrial: writeLessonComparisonTrial,
+        startTrial: startLessonComparisonTrial,
+        readTurns: readLessonComparisonTurns,
       },
-    });
-    const [action, ...rest] = positionals;
-    if (rest.length > 0 || !["start", "stop", "report"].includes(action ?? ""))
-      throw new Error("Name one of start, stop, or report.");
-    if (action !== "start" && values.days !== undefined)
-      throw new Error("--days goes only with start.");
-    const now = new Date();
-    // The trial is the host's: a linked worktree starts and reads the registered checkout's.
-    const { evidenceRoot } = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
-    if (action === "report") {
-      const trial = await readLessonComparisonTrial(evidenceRoot);
-      const read =
-        trial === null
-          ? { turns: [], outside: { unnamedTurn: 0, trialFull: 0 }, unreadable: 0 }
-          : await readLessonComparisonTurns(evidenceRoot, trial.id);
-      const report = lessonComparisonReport(trial, read, now);
-      io.stdout(json ? `${JSON.stringify(report, null, 2)}\n` : formatReport(report));
-      return 0;
-    }
-    const trial =
-      action === "start"
-        ? await startTrial(evidenceRoot, trialDays(values.days), now)
-        : await stopTrial(evidenceRoot, now);
-    io.stdout(
-      json
-        ? `${JSON.stringify(trial, null, 2)}\n`
-        : `Lesson comparison trial ${trial.id} ${action === "start" ? "runs until" : "ended at"} ${trial.endsAt}.\n`,
-    );
-    return 0;
-  } catch (error) {
-    writeCommandError(io, error, { json });
-    return 1;
-  }
+      report: lessonComparisonReport,
+      format: formatReport,
+    },
+    args,
+    io,
+  );
 }

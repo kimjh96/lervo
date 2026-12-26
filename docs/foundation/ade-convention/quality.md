@@ -10,7 +10,7 @@ The owner named the core, structure, performance, cloud readiness, localization,
 ## Reliability and data integrity
 
 - A UI crash never affects a session. A session host crash ends only its own processes. A supervisor restarts the session host, and conversations recover from the provider transcript.
-- No user input is lost. The composer keeps its draft across reloads and restarts.
+- No user input is lost. The composer keeps its draft across reloads and restarts, and a reply on its way is stored until the agent has it.
 - Every state the ADE needs can be rebuilt from canonical sources. Presentation state is only a cache.
 - Failures carry typed codes from end to end. The UI never shows a raw stack trace.
 
@@ -59,5 +59,5 @@ The owner named the core, structure, performance, cloud readiness, localization,
 - The protocol has contract tests in which Rust and TypeScript encode and decode the same fixtures.
 - Provider adapters pass the common contract suite.
 - An end-to-end smoke test starts work from an instruction on each host type.
-- `pnpm --filter @lervo/ade run test:layout` checks in a headless WebKit what only a real layout shows: the working line unfolds when the window widens, its opened list stays open while an activity changes, one list is open at a time, and its row keeps one height; and a conversation of thousands of messages, in the window's real height chain, keeps the header at the top, scrolls inside the window, and keeps the reply card in the window taking typing, in light and dark. The "ADE layout" job runs it on each pull request that changes the ADE, and the "ADE motion" job runs `test:motion`, the status line and motion rules checks, beside it. Both run each of their check scripts through `scripts/run-checks.mjs`, which keeps going after one fails and names every script that failed: a `&&` chain stopped at the first, and one failure on `main` hid another behind it from #1421 until #1548. No check names a width in pixels, because fonts differ between machines.
+- `pnpm --filter @lervo/ade run test:layout` checks in a headless WebKit what only a real layout shows: the working line unfolds when the window widens, its opened list stays open while an activity changes, one list is open at a time, and its row keeps one height. `test:conversation` checks there that a conversation of thousands of messages, in the window's real height chain, keeps the header at the top, scrolls inside the window, and keeps the reply card in the window taking typing, in light and dark. The "ADE layout" and "ADE conversation" jobs run them on each pull request that changes the ADE, and the "ADE motion" job runs `test:motion`, the status line and motion rules checks, beside them. All three run each of their check scripts through `scripts/run-checks.mjs`, which keeps going after one fails and names every script that failed: a `&&` chain stopped at the first, and one failure on `main` hid another behind it from #1421 until #1548. No check names a width in pixels, because fonts differ between machines.
 - The soak test and the performance harness guard against leaks and regressions.

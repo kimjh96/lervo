@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_386f8579da96967b17d79ab8"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Keep an owner message queued when the provider could not be prepared to read it, instead of counting a failed attempt; three of those dropped the message"

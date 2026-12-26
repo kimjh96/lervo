@@ -8,8 +8,8 @@ import { isAgentMemoryItemId, sha256 } from "@lervo/repository-knowledge";
 import {
   countUnnamedTurnCall,
   coverCall,
-  lessonTrialRuns,
   readLessonComparisonTrial,
+  turnTrialRuns,
   updateLessonComparisonTurn,
   withoutUnsentHold,
   withRefusedAnswer,
@@ -87,7 +87,7 @@ async function compare(
 ): Promise<LessonComparison> {
   const { evidenceRoot, provider, providerSessionId, transcriptPath, toolUseId, now } = input;
   const trial = await readLessonComparisonTrial(evidenceRoot);
-  if (trial === null || !lessonTrialRuns(trial, now)) return RUNS;
+  if (trial === null || !turnTrialRuns(trial, now)) return RUNS;
   const session = sha256(`${provider}\0${providerSessionId}`);
   const [lessons, open] = await Promise.all([
     lessonsHeld(input),

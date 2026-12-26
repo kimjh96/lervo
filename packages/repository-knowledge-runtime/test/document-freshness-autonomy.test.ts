@@ -11,7 +11,7 @@ import {
   type FreshnessFixture,
   type FreshnessPlanEntry,
 } from "./freshness-fixture.js";
-import { testNow } from "./utc-day-clock.js";
+import { minutesAhead, testNow } from "./utc-day-clock.js";
 
 /** AGENTS.md invariant 5: documents a test treats as Lervo-managed; every other one is user-owned. */
 const ownership = vi.hoisted(() => ({ managed: new Set<string>() }));
@@ -75,15 +75,13 @@ async function plan(f: FreshnessFixture, entry: Partial<FreshnessPlanEntry>) {
   await f.plan({ "README.md": { operation: "edit", hunks: [LINK, STATEMENT], ...entry } });
 }
 
-const minutes = (count: number) => new Date(testNow() + count * 60_000);
-
 describe("document freshness without the owner (ADR-0561)", () => {
   it(
     "applies agreed user-owned hunks in the view, where they become a proposal",
     { timeout: 120_000 },
     async () => {
       const f = await setup();
-      expect(await f.cycle(minutes(1))).toMatchObject({ appliedCount: 1 });
+      expect(await f.cycle(minutesAhead(1))).toMatchObject({ appliedCount: 1 });
       const [candidate] = await listFreshnessCandidates(f.root);
       expect(candidate!.hunks.map((hunk) => [hunk.changeClass, hunk.ownership])).toEqual([
         ["factual_reference", "user_owned"],
@@ -114,7 +112,7 @@ describe("document freshness without the owner (ADR-0561)", () => {
     async () => {
       ownership.managed.add("README.md");
       const f = await setup({ crossCheckSequence: ["disagree", "disagree"] });
-      await f.cycle(minutes(1));
+      await f.cycle(minutesAhead(1));
       const [first] = await listFreshnessCandidates(f.root);
       expect(first).toMatchObject({
         state: "rejected",
@@ -124,7 +122,7 @@ describe("document freshness without the owner (ADR-0561)", () => {
         [],
       );
 
-      await f.cycle(minutes(2));
+      await f.cycle(minutesAhead(2));
       const calls = await f.providerCalls();
       // The managed link needs no check; the managed statement needs one agreeing check.
       expect(calls.map((call) => [call.task, call.regeneration])).toEqual([
@@ -142,7 +140,7 @@ describe("document freshness without the owner (ADR-0561)", () => {
         }),
       ]);
       // Held with backoff: the next cycle spends nothing and the document stays as it was.
-      await f.cycle(minutes(3));
+      await f.cycle(minutesAhead(3));
       expect(await f.providerCalls()).toHaveLength(calls.length);
       expect(await f.read("README.md")).toBe(README);
     },
@@ -157,7 +155,7 @@ describe("document freshness without the owner (ADR-0561)", () => {
         hunks: [],
         explanation: "No value shown.",
       });
-      await f.cycle(minutes(1));
+      await f.cycle(minutesAhead(1));
       const [first] = await listFreshnessCandidates(f.root);
       expect(first).toMatchObject({
         operation: "needs_owner_input",
@@ -166,7 +164,7 @@ describe("document freshness without the owner (ADR-0561)", () => {
       });
       expect(await listFreshnessCandidates(f.root)).toHaveLength(1);
       await plan(f, {});
-      await f.cycle(minutes(2));
+      await f.cycle(minutesAhead(2));
       const next = (await listFreshnessCandidates(f.root)).find(
         (candidate) => candidate.candidateId !== first!.candidateId,
       );
@@ -191,9 +189,9 @@ describe("document freshness without the owner (ADR-0561)", () => {
         hunks: [],
         explanation: "No value shown.",
       });
-      await f.cycle(minutes(1));
-      await f.cycle(minutes(2));
-      const status = await inspectDocumentFreshnessStatus(f.root, minutes(3));
+      await f.cycle(minutesAhead(1));
+      await f.cycle(minutesAhead(2));
+      const status = await inspectDocumentFreshnessStatus(f.root, minutesAhead(3));
       expect(status.debt).toEqual([
         expect.objectContaining({
           documentPath: "README.md",

@@ -64,7 +64,7 @@ Each side has four layers. Dependencies point inward only.
 
 ### Enforcement
 
-- **Rust.** `rustfmt`, `clippy` with `-D warnings`, `#![forbid(unsafe_code)]` unless a reviewed module needs unsafe code (`apps/ade/webview-occlusion` is the one crate that does), and `cargo deny` for licenses and advisories. Code outside tests never calls `unwrap` or `expect`.
+- **Rust.** `rustfmt`, `clippy` with `-D warnings`, `#![forbid(unsafe_code)]` unless a reviewed module needs unsafe code (`apps/ade/webview-occlusion` and `apps/ade/scroll-frames` are the crates that do), and `cargo deny` for licenses and advisories. Code outside tests never calls `unwrap` or `expect`.
 - **TypeScript.** Strict mode, the repository ESLint configuration, import-boundary rules, and a rule against string literals in JSX (see Localization).
 - **Motion of what comes and goes.** ESLint rejects an element that a view shows only sometimes unless it sits in `Presence` or a `motion:` comment names its row of the [motion catalog](../specifications/execution/product-surfaces/ade-motion.md). Every feature follows the same motion without anyone remembering it.
 - **Wrappers change no layout.** `Presence` and other motion wrappers take the layout role of what they wrap: in a flex or grid parent, the wrapper carries the item's sizing, such as `flex-basis` or `grid-column`, so the item lays out as it did unwrapped. A change that adds a wrapper captures the layout before and after. On 2026-11-29 the input card's tray sat beside its text because `c61bb94ce` wrapped it in a `Presence` place and left `flex-basis: 100%` on the inner element.

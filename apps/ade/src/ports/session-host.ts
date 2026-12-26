@@ -39,8 +39,11 @@ export interface SessionHost {
    * known, for a request whose fields depend on its version.
    */
   request(message: Request | (() => Request), deadlineMs?: number): Promise<HostMessage>;
-  /** Sends a request whose success has no answer, such as `session.attach`. */
-  post(message: Request): Promise<void>;
+  /**
+   * Sends a request whose success has no answer, such as `session.attach`. A message given as a
+   * function is built as it leaves, as for `request`.
+   */
+  post(message: Request | (() => Request)): Promise<void>;
   /** Sends a message that is not a request, such as `session.detach`. */
   send(message: ClientMessage): Promise<void>;
   onMessage(listener: (message: HostMessage) => void): () => void;

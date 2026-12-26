@@ -29,3 +29,17 @@ export function rowMarks(
     "data-follows": followedKind(items, index, over),
   };
 }
+
+/**
+ * What the row of `items[index]` takes from what lies around it: its marks, and whether it names its
+ * speaker (`changes`, `roomView`). The same item is as tall as before only while this is the same.
+ */
+export function rowRoom(
+  items: readonly ConversationItem[],
+  index: number,
+  over: ReadonlySet<string>,
+  changes: ReadonlySet<string>,
+): string {
+  const speaks = changes.has(items[index]?.itemId ?? "");
+  return JSON.stringify([rowMarks(items, index, over), speaks]);
+}

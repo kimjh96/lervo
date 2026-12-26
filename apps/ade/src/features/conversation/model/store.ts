@@ -60,6 +60,13 @@ export interface ConversationStoreHold {
   release(): void;
 }
 
+/** The hold of a conversation that has not opened, whose writes land nowhere. */
+export const NOT_HELD: ConversationStoreHold = {
+  holds: () => false,
+  set: () => undefined,
+  release: () => undefined,
+};
+
 /** Takes the store for the conversation that opens; the one that held it writes nothing more. */
 export function holdConversationStore(): ConversationStoreHold {
   const token = {};
