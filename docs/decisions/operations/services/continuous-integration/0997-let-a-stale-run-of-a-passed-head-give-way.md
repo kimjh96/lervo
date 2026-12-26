@@ -37,6 +37,8 @@ Measured from GitHub's runs, jobs, and check runs between the merge of #2462 (20
 - **A lost pass is not always waste.** One of the 20 stale attempts ended in a failure. The rerun tests the same change on the newer `main`, so it finds that failure if it is still there.
 - **Runs older than this decision settle as before.** Their checkout has the older script, which reads the cancel as a person's. The hold stays open, and the scheduled sweep reruns the run once.
 - **A push of an older commit is not noticed.** A commit whose date lies before the plan's end looks as if the plan could have read it. The run goes on, as it did before.
+- **A refused cancel leaves the attempt named.** The hold is written before the cancel, so a cancel GitHub refuses leaves the name behind. If a person then cancels that same attempt, the settle step takes it for one that gave way and asks for a rerun at once, instead of leaving it to the schedule. Naming the attempt after the cancel would be worse: the settle step could run before the name was there. A later attempt is not affected.
+- **A superseded success counts as passed.** A run that gave way to a base change ends its required check with success and without a verdict (ADR-0783). Decision 1 reads that as an earlier pass, so a head's first real verdict can be cancelled once `main` makes it stale. The rerun on the newer `main` still gives that verdict before anything merges.
 - **A sweep makes more calls.** It makes one more for each held run it considers, and two for each one it cancels.
 
 ## Verification
