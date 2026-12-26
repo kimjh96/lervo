@@ -109,9 +109,9 @@ class RoomLook implements PartedLook {
     return this.parts!.length === 0 ? this.over(calls) : { calls, over: null };
   }
 
-  private over(calls: readonly RoomDelivery[]): LookPart {
+  private async over(calls: readonly RoomDelivery[]): Promise<LookPart> {
     // Each look says what it read and how long it took, a failed one too (pli_0f27aa00).
-    if (this.parts !== null)
+    if (this.parts !== null) {
       this.room.ports.looked?.({
         ...this.cost.read(),
         repositories: this.repositories,
@@ -119,15 +119,26 @@ class RoomLook implements PartedLook {
         held: this.owed.size,
         given: this.given,
       });
+      this.sooner(await this.room.deliveries.memory.over());
+    }
     return { calls, over: { nextAt: this.nextAt } };
+  }
+
+  /**
+   * Whether a repository may go unread. One owed a settlement may not, nor one whose turn waits for
+   * memory: a look that skips it would say that nothing waits, and lose who waits longest (ADR-0984).
+   */
+  private mayRest(root: string): boolean {
+    return !this.room.cutOffs.owes(root) && !this.room.deliveries.memory.holdsIn(root);
   }
 
   private async listed(): Promise<Part[]> {
     const roots = await this.room.ports.roots();
     this.room.cutOffs.among(roots);
     this.resting.look(this.cause);
+    await this.room.deliveries.memory.begin(roots);
     return roots.flatMap((root): Part[] => {
-      const rest = this.room.cutOffs.owes(root) ? null : this.resting.of(root);
+      const rest = this.mayRest(root) ? this.resting.of(root) : null;
       if (rest !== null) {
         this.unread += 1;
         this.sooner(rest.until);
@@ -220,6 +231,7 @@ class RoomLook implements PartedLook {
     return [];
   }
 
+  /** The look after this one comes at the earliest time anything waits for. */
   private sooner(at: string | null): void {
     if (at !== null && (this.nextAt === null || at < this.nextAt)) this.nextAt = at;
   }
