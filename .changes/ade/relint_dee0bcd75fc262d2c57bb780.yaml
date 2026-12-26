@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_dee0bcd75fc262d2c57bb780"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Ending a command for its memory no longer ends a background program of Lervo that the command started in its last second and whose mark showed late."
