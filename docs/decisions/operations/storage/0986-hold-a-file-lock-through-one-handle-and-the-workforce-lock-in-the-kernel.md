@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-26
 Amends: [ADR-0205](../../execution/orchestration/0205-conflict-safe-repository-agent-workforce.md) (what holds the scheduler lock, and how a lock left behind is recovered), [ADR-0652](../../execution/providers/hooks/0652-refuse-a-write-lervo-could-not-check.md) (its decision 1: a refusal whose failure names a remedy shows the remedy instead of asking for a retry)
+Amended by: [ADR-1002](crash-leftovers/1002-recover-the-initialization-and-organization-locks-and-staged-workforce-writes.md) (the lock's code is shared from `packages/project-storage`, and a leftover of this version is known by its second name)
 Related: [ADR-0509](0509-install-the-sqlite-busy-handler-before-any-other-statement.md) (the connection every SQLite lock uses)
 
 ## Context
@@ -38,7 +39,7 @@ Two defects made Lervo's locks untrue in opposite directions.
 - **Taking and letting go of the workforce lock costs more.** On the owner's Mac under load (load average 21 to 29), two runs of 380 alternating pairs each: before, 4.9 and 5.1 ms at p50 and 12.2 and 13.2 ms at p95; after, 8.8 and 8.4 ms at p50 and 23.7 and 22.6 ms at p95. The regression is accepted because the earlier lock was cheaper by leaving out the recovery. It ends in part when the JSON file goes under point 3.
 - One small `.sqlite` file stays beside each of the two locks. It holds no data.
 - Kernel locks do not reach across hosts or a virtual machine's file share. Lervo runs on one local host.
-- The per-record locks of the coordination home (`packages/project-storage/src/coordination-records.ts`) are still exclusive files without recovery. They have one name for each record, so a kernel file for each would leave as many files behind; they need their own design, which `pli_64e1da9426926723ed6c13f9` holds.
+- The per-record locks of the coordination home (`packages/project-storage/src/coordination-records.ts`) have one name for each record, so a kernel file for each would leave as many files behind. [ADR-1001](1001-lock-a-coordination-record-with-a-link-that-names-its-holder.md) gives them a design of their own.
 
 ## Verification
 

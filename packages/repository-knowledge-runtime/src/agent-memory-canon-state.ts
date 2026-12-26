@@ -71,6 +71,12 @@ export interface AgentMemoryCanonState {
   sets: Record<string, string[]>;
   /** The rules in force at the last check. */
   rules: AgentMemoryCanonRulesSeen | null;
+  /**
+   * The most entries the next call may carry, while calls for several entries go without an answer.
+   * It outlasts a pass, which may end before the entry that causes it is reached. Absent otherwise,
+   * and in a record written before this was kept.
+   */
+  mostEntries?: number;
   /** True when a record existed but could not be read; it is never taken for an empty one. */
   unreadable?: true;
 }
@@ -95,8 +101,10 @@ function validRules(rules: unknown): boolean {
   );
 }
 
-function validState({ judged, failed, sets, rules }: Record<string, unknown>): boolean {
+function validState(value: Record<string, unknown>): boolean {
+  const { judged, failed, sets, rules, mostEntries } = value;
   return (
+    (mostEntries === undefined || (Number.isSafeInteger(mostEntries) && Number(mostEntries) > 0)) &&
     isRecord(sets) &&
     Object.values(sets).every(isStrings) &&
     isRecord(judged) &&
@@ -132,8 +140,8 @@ export async function readAgentMemoryCanonState(root: string): Promise<AgentMemo
   // settle nothing here: every entry is due again.
   if (value.schemaVersion === 1 || value.schemaVersion === 2) return empty();
   if (value.schemaVersion !== STATE_SCHEMA_VERSION || !validState(value)) return unreadable;
-  const { judged, failed, sets, rules } = value as unknown as AgentMemoryCanonState;
-  return { judged, failed, sets, rules };
+  const { judged, failed, sets, rules, mostEntries } = value as unknown as AgentMemoryCanonState;
+  return { judged, failed, sets, rules, ...(mostEntries === undefined ? {} : { mostEntries }) };
 }
 
 const keyOf = (value: unknown): string =>
@@ -324,6 +332,7 @@ export async function writeAgentMemoryCanonState(
       failed: keep(state.failed),
       sets,
       rules: state.rules,
+      mostEntries: state.mostEntries,
     },
     STATE_BYTES,
   );

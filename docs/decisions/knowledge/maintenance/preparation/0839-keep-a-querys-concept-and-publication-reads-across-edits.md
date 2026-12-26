@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-19
 Amends: [ADR-0837](0837-reuse-a-querys-prepared-corpus-while-what-it-read-holds.md)
 Amended by: [ADR-0906](0906-search-every-current-document.md) (a record for each current document)
+Amended by: [ADR-0990](0990-prepare-only-what-an-edit-changed.md) (the edited case)
 Related: [ADR-0829](0829-reuse-an-unchanged-files-reading-across-query-processes.md), [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md), [ADR-0833](0833-prepare-a-query-from-its-own-terms-and-reusable-sidecars.md)
 
 ## Context

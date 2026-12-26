@@ -13,6 +13,7 @@ use lervo_session_stream::StreamProcess;
 use tokio::sync::mpsc;
 
 use crate::clock::now_ms;
+use crate::diagnostics::Diagnostics;
 use crate::index::Index;
 use crate::items::to_wire;
 use crate::messages;
@@ -64,6 +65,7 @@ struct Native<D> {
     initial_images: Vec<SentImage>,
     /// The session's index directory, which also keeps the images its messages carried.
     directory: PathBuf,
+    diagnostics: Diagnostics,
     transcript: Transcript,
     /// Damaged once storing failed; live items still flow, and ranges report the damage.
     index: Index,

@@ -1,6 +1,6 @@
 # ADR-0781: Fail a blocked dispatched release preparation with its reason
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-08
 Amends: [ADR-0712](0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md) (a blocked source admission is visible), [ADR-0767](0767-tag-a-pinned-release-candidate-before-it-merges-and-never-hold-main.md) (how a fallback train gets a fresh candidate)
 Related: [CLI version and release management](../../../../distribution/cli-version-management.md), [deploy-lervo-release](../../../../../.agents/skills/deploy-lervo-release/SKILL.md), `pli_2835db0e`, `pli_fa9fe4b1`

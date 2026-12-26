@@ -33,5 +33,5 @@ What no part printed stays due, and the next tool calls bring it as ADR-0908 say
 
 ## Verification
 
-- `apps/cli/test/written-rules-at-start.test.ts`: the parts print the rules for written files whole, before or after the start's own handler ran; the next write then runs at once and gets none again; a turn that wrote nothing gets none; a failed read is named and the rules stay due; parts keep whole rules within the limit.
+- `apps/cli/test/written-rules-at-start.test.ts`: the parts print the rules for written files whole, before or after the start's own handler ran; the next write then runs at once and gets none again; a turn that wrote nothing gets none; a look for other files that failed is said beside a file the session knows it wrote; a failed read is named and the rules stay due; parts keep whole rules within the limit.
 - `apps/cli/test/terminal-rule-part-hook.test.ts`: the parts of the rules for every action are unchanged.

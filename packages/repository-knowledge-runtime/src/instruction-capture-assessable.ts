@@ -4,6 +4,7 @@ import { writePrivate } from "./instruction-capture-private-file.js";
 import {
   INSTRUCTION_CAPTURE_QUEUE_ROOT,
   listQueuedInstructionCaptures,
+  someQueuedInstructionCapture,
   type QueuedInstructionCapture,
 } from "./instruction-capture-queue.js";
 
@@ -32,7 +33,12 @@ export async function waitForRoomToHold(
   });
 }
 
-/** The queued turns a cycle may assess; what asks for a cycle counts only these. */
+/** Whether a turn a cycle may assess waits; what asks for a cycle needs no more than the first. */
+export async function assessableInstructionCaptureWaits(root: string): Promise<boolean> {
+  return someQueuedInstructionCapture(root, assessable);
+}
+
+/** The queued turns a cycle may assess. */
 export async function listAssessableInstructionCaptures(
   root: string,
 ): Promise<QueuedInstructionCapture[]> {

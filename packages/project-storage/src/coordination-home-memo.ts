@@ -1,7 +1,8 @@
 import { lstat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
-import { readCoordinationMarker } from "./coordination-marker.js";
+import { INITIALIZATION_LOCK } from "./coordination-initialization-lock.js";
+import { COORDINATION_DIRECTORY_MODE, readCoordinationMarker } from "./coordination-marker.js";
 import type { RepositoryCoordinationHome } from "./types.js";
 
 const MAXIMUM_REMEMBERED_HOMES = 64;
@@ -45,7 +46,7 @@ async function privateDirectory(path: string): Promise<boolean> {
       info.isDirectory() &&
       !info.isSymbolicLink() &&
       (process.platform === "win32" ||
-        (info.uid === process.getuid?.() && (info.mode & 0o7777) === 0o700))
+        (info.uid === process.getuid?.() && (info.mode & 0o7777) === COORDINATION_DIRECTORY_MODE))
     );
   } catch {
     return false;
@@ -99,7 +100,7 @@ async function unchanged(
   } catch {
     return false;
   }
-  return absent(resolve(home.root, ".initializing.lock"));
+  return absent(resolve(home.root, INITIALIZATION_LOCK));
 }
 
 export async function rememberedCoordinationHome(

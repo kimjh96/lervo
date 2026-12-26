@@ -1,9 +1,10 @@
 # ADR-0810: Run background knowledge one call at a time while turns run
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-09
 Amends: [ADR-0675](../0675-give-background-knowledge-a-bounded-share-while-turns-run.md) (the 15-minute spacing of the foreground share), [ADR-0755](0755-keep-a-captures-assessment-across-a-deferred-cross-check-and-alternate-the-foreground-share.md) (how long a refusal keeps a class waiting)
 Amended by: [ADR-0978](0978-let-convergence-finish-one-batch-in-a-turn.md) (convergence may make three provider calls in one resident turn, not one)
+Amended by: [ADR-0973](../../store/agent-memory/0973-check-agents-memory-against-the-owner-rules-beside-the-cycles.md)
 Related: [ADR-0752](0752-claim-a-convergence-stage-only-while-the-turn-has-its-provider-call.md), [ADR-0787](0787-assess-owner-turns-outside-the-foreground-share.md), [background convergence admission](../../../../specs/background-knowledge-convergence/runtime/discovery-and-progress/execution-and-admission/admission.md), `pli_f2a09582`, `pli_f680263591448e879e12cc33`
 
 ## Context

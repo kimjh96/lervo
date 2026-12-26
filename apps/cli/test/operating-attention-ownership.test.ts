@@ -2,6 +2,10 @@ import type { OperatingAttentionItemV1 } from "@lervo/application-contract";
 import { describe, expect, it } from "vitest";
 import { formatOperatingAttention } from "../src/operating-attention-format.js";
 import { attributeOperatingAttention } from "../src/operating-attention-ownership.js";
+import {
+  ownerTurnsUnreadItem,
+  UNREAD_COUNT_UNREADABLE,
+} from "../src/unread-owner-turns-attention.js";
 import { healthNow } from "./repository-health-fixture.js";
 
 const base = {
@@ -597,6 +601,18 @@ describe("attention authority at consequential effects", () => {
       count: 3,
       since: healthNow.toISOString(),
     },
+    owner_turns_unread: {
+      schemaVersion: 1,
+      kind: "owner_turns_unread",
+      itemId: "owner_turns_unread",
+      state: "informational",
+      count: 2,
+      since: "2026-12-03T00:00:00.000Z",
+      actionOwner: "host resident",
+      requiresUserAction: false,
+      blocking: false,
+      instruction: "Lervo did not read 2 of your messages for rules.",
+    },
     owner_turns_too_long: {
       ...base,
       kind: "owner_turns_too_long",
@@ -827,6 +843,18 @@ describe("attention authority at consequential effects", () => {
     expect(asks(null)).not.toContain("asks:");
   });
 
+  it("says how many of the owner's messages went unread, and when that is unknown", () => {
+    const since = "2026-12-03T00:00:00.000Z";
+    const counted = ownerTurnsUnreadItem({ count: 2, since, lastAt: since });
+    expect(counted.instruction).toMatch(/\b2\b/u);
+    expect(lineOf(counted)).toMatch(new RegExp(`\\b2\\b.*${since}`, "u"));
+    const unknown = ownerTurnsUnreadItem(UNREAD_COUNT_UNREADABLE);
+    expect(unknown.instruction).toContain(UNREAD_COUNT_UNREADABLE);
+    expect(unknown.instruction).not.toMatch(/\b\d+\b|null|undefined/u);
+    expect(lineOf(unknown)).toContain(UNREAD_COUNT_UNREADABLE);
+    expect(lineOf(unknown)).not.toMatch(/null|undefined/u);
+  });
+
   it.each(Object.values(items))("describes a $kind item in the report", (item) => {
     const line = lineOf(item);
     expect(line).toMatch(/ · owner [^·]+ · \S/u);
@@ -925,6 +953,7 @@ describe("attention authority at consequential effects", () => {
     ["terminal_texts_unread", "knowledge resident", false],
     ["owner_words_dropped", "knowledge resident", false],
     ["owner_turns_too_long", "knowledge resident", false],
+    ["owner_turns_unread", "knowledge resident", false],
     ["work_for_owner", "owner", true],
     // Lervo upgrades a repository itself.
     ["work_records_unavailable", "room resident", false],

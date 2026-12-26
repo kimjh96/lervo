@@ -52,6 +52,8 @@ class Host {
   /** The repositories read, in order, and whether this host knows where their records stand. */
   readonly read: string[] = [];
   watched = false;
+  /** Whether the list of the repositories does not read. */
+  unlisted = false;
   /** Runs once, right after the next read of "/a". */
   behindRead: (() => void) | null = null;
   private moved = 0;
@@ -71,7 +73,10 @@ class Host {
   runnersFail = false;
   private next = 1;
   readonly room = new WorkRoom({
-    roots: async () => [...this.ledgers.keys()],
+    roots: async () => {
+      if (this.unlisted) throw new Error("the repositories cannot be listed");
+      return [...this.ledgers.keys()];
+    },
     ledger: async (root) => {
       this.read.push(root);
       if (this.locked.has(root)) throw new Error("unreadable");
@@ -475,6 +480,58 @@ describe("a look that reads only where something may have moved (ADR-0980)", () 
     await owed.room.cutOff(NONE);
     expect((await look(owed)).read).toEqual(["/a", "/b"]);
     expect((await look(owed)).read).toEqual([]);
+  });
+
+  // pli_4026ac78 (Bora): nothing asked for a look after one that failed, so its calls waited for
+  // the next change of the records, however late.
+  it("looks again in 30 seconds after the repositories could not be listed, for the same cause", async () => {
+    const host = await looked();
+    host.running.add("session-haru");
+    host.assign("/a", "haru");
+    await look(host);
+    host.running.clear();
+    host.unlisted = true;
+    // Haru's turn ended, and the look that it asked for cannot list the repositories.
+    const { over } = await host.room.look("sessions").next();
+    expect(over).toEqual({ nextAt: new Date(host.ms + 30_000).toISOString() });
+    host.unlisted = false;
+    // A change of the records comes first: the look still asks what the failed one was for.
+    host.ms += 1000;
+    const { calls, nextAt } = await look(host);
+    expect([agents(calls), nextAt]).toEqual([["agt_haru"], null]);
+  });
+
+  it("looks again in 30 seconds after records that did not read, in either part", async () => {
+    const host = await looked();
+    const again = () => new Date(host.ms + 30_000).toISOString();
+    host.assign("/a", "haru");
+    host.locked.add("/a");
+    expect(await look(host)).toMatchObject({ calls: [], nextAt: again() });
+    host.locked.clear();
+    // The first part reads them, and the second does not.
+    host.behindRead = () => host.locked.add("/a");
+    expect(await look(host)).toMatchObject({ calls: [], nextAt: again() });
+    host.locked.clear();
+    const { calls, nextAt } = await look(host);
+    expect([agents(calls), nextAt]).toEqual([["agt_haru"], null]);
+  });
+
+  it("looks again in 30 seconds after a part that failed, and after turns it could not settle", async () => {
+    const host = await looked();
+    const again = () => new Date(host.ms + 30_000).toISOString();
+    host.assign("/a", "haru");
+    host.runnersFail = true;
+    expect((await look(host)).nextAt).toBe(again());
+    host.runnersFail = false;
+    host.ms += 30_000;
+    expect((await look(host)).nextAt).toBeNull();
+
+    const owed = await looked();
+    await owed.room.cutOff(NONE);
+    owed.locked.add("/b");
+    expect((await look(owed)).nextAt).toBe(new Date(owed.ms + 30_000).toISOString());
+    owed.locked.clear();
+    expect((await look(owed)).nextAt).toBeNull();
   });
 });
 

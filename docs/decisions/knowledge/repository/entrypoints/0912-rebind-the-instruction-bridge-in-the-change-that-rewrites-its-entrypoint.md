@@ -1,6 +1,6 @@
 # ADR-0912: Rebind the instruction bridge in the change that rewrites its entrypoint
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-23
 Amends: [ADR-0195](../0195-reviewed-document-content-normalization.md) (what an apply leaves of the bridge record)
 Related: [ADR-0185](../0185-profiled-provider-instruction-bridge.md), [ADR-0872](0872-plan-the-instruction-bridge-after-migration-creates-agents.md), [ADR-0687](../../store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md), [ADR-0449](../canonicalization/0449-synchronize-integration-target-with-working-branch.md), [ADR-0530](../../maintenance/0530-keep-background-knowledge-moving-past-divergent-targets.md), `pli_1d310a0ff9768ea21de21da7`, `pli_05db0314959dbddcacda020d`
