@@ -160,7 +160,7 @@ async function movedRepository(header: string) {
         await runDecisionComparisonStep({
           context,
           lane: "backlog",
-          upgradeWaiting: async () => false,
+          mustYield: async () => false,
         });
     },
     step: () => runBackLinkStep({ storage, now, convergence: { state: "current" } }),

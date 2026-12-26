@@ -2747,7 +2747,7 @@ describe("a call that comes while its agent's turn runs (ADR-0700, pli_e6d6146a)
     const offered: string[] = [];
     const texts: string[] = [];
     host.offers = {
-      has: (digest, call) => store.has(digest, call),
+      of: (digest) => store.of(digest),
       offer: async (digest, offer) => {
         if (fail) throw new Error("the offers cannot be written");
         offered.push(digest);

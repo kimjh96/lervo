@@ -61,7 +61,7 @@ export interface TurnCommitsUnread {
 }
 
 /** The calls offered to running turns, which their next tool call tells (ADR-0700). */
-export interface WorkOfferPort extends Pick<WorkOffers, "has" | "offer" | "told" | "clear"> {
+export interface WorkOfferPort extends Pick<WorkOffers, "of" | "offer" | "told" | "clear"> {
   /** An offer could not be written, read, or removed; its call waits for the turn to end. */
   failed(error: unknown): void;
 }

@@ -3,6 +3,7 @@ import { withProcessCostScope } from "@lervo/repository-knowledge";
 import type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
 import { CONVERGENCE_CALLS_PER_TURN } from "./convergence-turn-calls.js";
 import { acquireFullCycleAdmission } from "./full-cycle-admission.js";
+import { boundFullCycleHold } from "./full-cycle-hold-bound.js";
 import { recordingFullCycleSteps } from "./full-cycle-step.js";
 import type { AutonomousKnowledgeWorkerInput } from "./loop-options.js";
 import type { ResidentActivity } from "./resident-activity.js";
@@ -50,6 +51,7 @@ export function residentFullCycle(
           }),
         ),
       );
+      const hold = boundFullCycleHold(admission, Date.now);
       try {
         step.moved();
         if (health.state() !== "running") health.report("running", null);
@@ -61,7 +63,10 @@ export function residentFullCycle(
               maximumProviderCallsPerTurn: 1,
               maximumConvergenceCallsPerTurn: CONVERGENCE_CALLS_PER_TURN,
               shouldYield: () => admission.contended(),
-              yieldToUpgrade: () => admission.preempted(),
+              yieldToUpgrade: hold.mustAbandon,
+              abandonCall: hold.mustAbandonCall,
+              mustYield: hold.mustYield,
+              yieldReason: hold.yieldReason,
               onBoundary: step.moved,
               signal,
               ...(observed === null ? {} : { owner: async () => observed }),
@@ -70,6 +75,7 @@ export function residentFullCycle(
         );
       } finally {
         owned = null;
+        hold.end();
         await withProcessCostScope("admission_release", () => admission.release());
       }
     },

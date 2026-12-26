@@ -211,7 +211,8 @@ export async function runKnowledgeRules(
     }
     if (action === "restore" && ruleId !== undefined && positionals.length === 2 && values.scope) {
       // Takes a derived scope back: the rule applies where its text says, repository-wide when it
-      // names nothing, and its text is not derived again (rule lifecycle, "Deriving scope").
+      // names nothing, and the resident does not derive its text again (rule lifecycle, "Deriving
+      // scope").
       const restorer = await knowledgeRuleRestorer(ruleId, values.evidence ?? [], confirm);
       const withdrawn = await withStorage(io, values.root, (input) =>
         withdrawKnowledgeRuleScope(input.storage, { ruleId, restorer }),

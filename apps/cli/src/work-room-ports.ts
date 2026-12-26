@@ -176,7 +176,7 @@ export function workRoomPorts(
     handedRuns: (root) => runners.live(root),
     stopRunner: (root, files) => runners.stop(root, files),
     offers: {
-      has: (digest, call) => offers.has(digest, call),
+      of: (digest) => offers.of(digest),
       offer: (digest, offer) => offers.offer(digest, offer),
       told: (digest) => offers.told(digest),
       clear: (digest) => offers.clear(digest),
