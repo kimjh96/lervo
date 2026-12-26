@@ -161,6 +161,7 @@ describe("ADE release intent check", () => {
     const { root, base } = await fixture();
     for (const path of [
       "apps/ade/session-host/tests/host.rs",
+      "apps/ade/session-host/src/host/tests.rs",
       "apps/ade/harness/main.tsx",
       "apps/ade/scripts/bundle-app.mjs",
       "apps/ade/src/main.test.ts",
