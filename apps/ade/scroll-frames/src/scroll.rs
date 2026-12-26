@@ -1,9 +1,14 @@
 use serde::Serialize;
 
-/// How long after the last wheel event a scroll is over: its last frames are then drawn.
-pub(crate) const REST_MS: f64 = 400.0;
-/// The most frames and wheel events one scroll holds, about 17 s at 120 Hz. More are counted.
-const MOST: usize = 2048;
+/// When a scroll is over and how much of it is kept. The app says, since the page's own record of
+/// the scroll holds to the same.
+#[derive(Clone, Copy)]
+pub struct Limits {
+    /// How long after the last wheel event a scroll is over: its last frames are then drawn.
+    pub rest_ms: f64,
+    /// The most frames, and the most wheel events, one scroll holds. More are counted.
+    pub most: usize,
+}
 
 /// One wheel event as it reached the app.
 #[derive(Clone, Copy, Serialize)]
@@ -67,21 +72,24 @@ pub struct Scroll {
     pub frames: Vec<Frame>,
     /// Frames and wheel events past the most one scroll holds.
     pub uncounted: u32,
+    #[serde(skip)]
+    most: usize,
 }
 
 impl Scroll {
-    pub(crate) fn begin(started_at_ms: f64) -> Self {
+    pub(crate) fn begin(started_at_ms: f64, most: usize) -> Self {
         Self {
             started_at_ms,
             refresh_ms: 0.0,
             wheels: Vec::new(),
             frames: Vec::new(),
             uncounted: 0,
+            most,
         }
     }
 
     pub(crate) fn wheel(&mut self, wheel: Wheel) {
-        if self.wheels.len() < MOST {
+        if self.wheels.len() < self.most {
             self.wheels.push(wheel);
         } else {
             self.uncounted += 1;
@@ -89,7 +97,7 @@ impl Scroll {
     }
 
     pub(crate) fn frame(&mut self, frame: Frame) {
-        if self.frames.len() < MOST {
+        if self.frames.len() < self.most {
             self.frames.push(frame);
         } else {
             self.uncounted += 1;
@@ -105,57 +113,5 @@ impl Scroll {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{Frame, MOST, Refreshes, Scroll};
-
-    fn frame(top: f64) -> Frame {
-        Frame {
-            at_ms: 0.0,
-            late_ms: 0.0,
-            top,
-            app_cpu_ms: None,
-            app_wait_ms: None,
-            page_cpu_ms: None,
-            page_wait_ms: None,
-        }
-    }
-
-    #[test]
-    fn a_blocked_thread_shows_in_the_frame_after_it() {
-        let mut refreshes = Refreshes::default();
-        let late = [
-            refreshes.reach(101.0, 100.0, 110.0),
-            refreshes.reach(111.0, 110.0, 120.0),
-            // The thread sleeps through ten refreshes, and the link names only the newest.
-            refreshes.reach(221.0, 220.0, 230.0),
-            refreshes.reach(231.0, 230.0, 240.0),
-        ];
-        assert_eq!(late.map(f64::round), [1.0, 1.0, 101.0, 1.0]);
-    }
-
-    #[test]
-    fn time_that_could_not_be_read_is_written_as_null() -> Result<(), serde_json::Error> {
-        let line = serde_json::to_value(frame(1.0))?;
-        assert!(line["pageCpuMs"].is_null() && line["appWaitMs"].is_null());
-        Ok(())
-    }
-
-    #[test]
-    fn a_scroll_that_moves_nothing_is_told_from_one_that_does() {
-        let mut scroll = Scroll::begin(0.0);
-        scroll.frame(frame(10.0));
-        scroll.frame(frame(10.0));
-        assert!(!scroll.moved());
-        scroll.frame(frame(9.5));
-        assert!(scroll.moved());
-    }
-
-    #[test]
-    fn a_scroll_without_end_stays_bounded_and_says_what_it_left_out() {
-        let mut scroll = Scroll::begin(0.0);
-        for _ in 0..MOST + 3 {
-            scroll.frame(frame(0.0));
-        }
-        assert_eq!((scroll.frames.len(), scroll.uncounted), (MOST, 3));
-    }
-}
+#[path = "../tests/unit/scroll.rs"]
+mod tests;

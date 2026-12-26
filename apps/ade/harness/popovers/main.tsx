@@ -27,6 +27,7 @@ import { StatusLine } from "../../src/features/conversation/view/StatusLine";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
+import { noPageScrolls } from "../page-scrolls";
 
 const TEAM = ["Yuna", "Haru", "Eren"] as const;
 
@@ -75,7 +76,9 @@ const quiet: unknown = new Proxy(() => "", {
   get: (_target, key) => (key === "then" ? undefined : quiet),
   apply: () => "",
 });
-const ADAPTERS = new Proxy({} as Adapters, { get: () => quiet });
+const ADAPTERS = new Proxy({} as Adapters, {
+  get: (_target, key) => (key === "pageScrolls" ? noPageScrolls : quiet),
+});
 const nothing = () => undefined;
 /** The conversation the tool lines belong to; one object, so its opened lines persist. */
 const CONVERSATION = {};

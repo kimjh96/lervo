@@ -14,7 +14,7 @@ use objc2_quartz_core::CADisplayLink;
 
 use crate::cpu::{self, Meter};
 use crate::layers::Scrollers;
-use crate::scroll::{Frame, REST_MS, Refreshes, Scroll, Wheel};
+use crate::scroll::{Frame, Limits, Refreshes, Scroll, Wheel};
 
 /// A scroll under way.
 struct Turning {
@@ -30,6 +30,7 @@ struct Turning {
 
 struct Watch {
     web_view: Retained<NSView>,
+    limits: Limits,
     keep: Box<dyn Fn(Scroll)>,
     link: OnceCell<Retained<CADisplayLink>>,
     turning: RefCell<Option<Turning>>,
@@ -90,7 +91,7 @@ impl Recorder {
         let turning = turning.get_or_insert_with(|| {
             link.setPaused(false);
             Turning {
-                scroll: Scroll::begin(time_of_day_ms()),
+                scroll: Scroll::begin(time_of_day_ms(), watch.limits.most),
                 scrollers: Scrollers::of(&watch.web_view),
                 refreshes: Refreshes::default(),
                 began: now,
@@ -132,7 +133,7 @@ impl Recorder {
                 page_wait_ms: page.map(|cpu| cpu.waited),
             });
         }
-        if now - turning.last_wheel < REST_MS {
+        if now - turning.last_wheel < watch.limits.rest_ms {
             return;
         }
         link.setPaused(true);
@@ -144,15 +145,20 @@ impl Recorder {
     }
 }
 
-/// Gives `keep` each scroll of `web_view`, a `WKWebView`, once the page rests. It lasts as long as
-/// the app does. Answers whether the system gave it the wheel's events.
+/// Gives `keep` each scroll of `web_view`, a `WKWebView`, within `limits`, once the page rests. It
+/// lasts as long as the app does. Answers whether the system gave it the wheel's events.
 #[must_use]
-pub fn record_scrolls(web_view: Retained<NSView>, keep: impl Fn(Scroll) + 'static) -> bool {
+pub fn record_scrolls(
+    web_view: Retained<NSView>,
+    limits: Limits,
+    keep: impl Fn(Scroll) + 'static,
+) -> bool {
     let Some(main_thread) = MainThreadMarker::new() else {
         return false;
     };
     let recorder = Recorder::alloc(main_thread).set_ivars(Watch {
         web_view: web_view.clone(),
+        limits,
         keep: Box::new(keep),
         link: OnceCell::new(),
         turning: RefCell::new(None),
