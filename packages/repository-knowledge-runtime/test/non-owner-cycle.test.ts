@@ -5,7 +5,9 @@ import { resolve } from "node:path";
 import { observeProcessCost } from "@lervo/repository-knowledge";
 import { afterEach, expect, it } from "vitest";
 
+import { AGENT_MEMORY_QUEUE } from "../src/agent-memory-queue.js";
 import type { ConvergenceOwnerVerdict } from "../src/convergence-owner-verdict.js";
+import { INSTRUCTION_CAPTURE_QUEUE_ROOT } from "../src/instruction-capture-queue.js";
 import { readMaintenanceObservation } from "../src/maintenance-observation.js";
 import { nonOwnerCapturePending, WAITING_OWNER_REASON } from "../src/non-owner-cycle.js";
 import { PRACTICE_ROOT } from "../src/practice-store.js";
@@ -143,6 +145,22 @@ it("counts every practice state the practice stage still acts on", async () => {
     // A settled candidate needs nothing more.
     await practice({ candidates: [{ candidateId: "c1", state: "rejected" }] });
     expect(await nonOwnerCapturePending(root)).toBe(false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("starts the capture step when a queue cannot be read, so that step keeps the failure", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-unreadable-queue-"));
+  try {
+    for (const queue of [INSTRUCTION_CAPTURE_QUEUE_ROOT, AGENT_MEMORY_QUEUE]) {
+      const path = resolve(root, queue);
+      await mkdir(resolve(path, ".."), { recursive: true });
+      await writeFile(path, "not a folder");
+      expect(await nonOwnerCapturePending(root)).toBe(true);
+      await rm(path);
+      expect(await nonOwnerCapturePending(root)).toBe(false);
+    }
   } finally {
     await rm(root, { recursive: true, force: true });
   }
