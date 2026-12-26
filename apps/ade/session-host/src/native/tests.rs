@@ -24,6 +24,8 @@ use crate::turns::Turns;
 
 mod beside;
 mod commands;
+#[path = "../../tests/unit/native/image_unkept.rs"]
+mod image_unkept;
 mod index;
 mod standing;
 mod stopped;

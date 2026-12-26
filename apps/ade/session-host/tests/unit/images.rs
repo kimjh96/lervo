@@ -42,7 +42,8 @@ fn keeps_an_image_under_its_identity_and_reads_it_back() {
         media_type: "image/png".to_owned(),
         data: data.clone(),
     };
-    keep(directory.path(), &[image.clone(), image]);
+    let kept = keep(directory.path(), &[image.clone(), image]);
+    assert_eq!(kept, Vec::<String>::new());
     let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, &data).unwrap();
     let id = identity(&bytes);
     assert_eq!(read(directory.path(), &id), Some(("image/png", data)));
@@ -60,7 +61,7 @@ fn repairs_an_image_cut_short_when_it_is_sent_again() {
     // A join of indexes links images, so the cut one may belong to another index too.
     let linked = directory.path().join("linked");
     std::fs::hard_link(&target, &linked).unwrap();
-    keep(directory.path(), std::slice::from_ref(&image));
+    assert!(keep(directory.path(), std::slice::from_ref(&image)).is_empty());
     let whole = Some(("image/png", image.data));
     assert_eq!(read(directory.path(), &id), whole);
     // Replaced, not written over: an end meanwhile would have left the name with part of it.
@@ -73,12 +74,27 @@ fn gives_an_image_its_name_only_once_it_is_whole() {
     let (image, id) = sent();
     let staged = directory.path().join(STAGED);
     std::fs::create_dir(&staged).unwrap();
-    keep(directory.path(), std::slice::from_ref(&image));
+    let unkept = keep(directory.path(), std::slice::from_ref(&image));
+    assert_eq!(unkept, ["IsADirectory"]);
     assert!(!path(directory.path(), &id, "png").exists());
     // What an end left under the staged name does not stop the next one.
     std::fs::remove_dir(&staged).unwrap();
     std::fs::write(&staged, b"cut").unwrap();
-    keep(directory.path(), std::slice::from_ref(&image));
+    assert!(keep(directory.path(), std::slice::from_ref(&image)).is_empty());
     assert_eq!(read(directory.path(), &id), Some(("image/png", image.data)));
     assert!(!staged.exists());
+}
+
+#[test]
+fn tells_why_each_image_is_not_kept_and_keeps_the_rest() {
+    let directory = tempfile::tempdir().unwrap();
+    let (whole, id) = sent();
+    let of = |media_type: &str, data: &str| SentImage {
+        media_type: media_type.to_owned(),
+        data: data.to_owned(),
+    };
+    let images = [of("image/tiff", "AAAA"), of("image/png", "no!"), whole];
+    let unkept = keep(directory.path(), &images);
+    assert_eq!(unkept, ["unknown_format", "not_base64"]);
+    assert!(read(directory.path(), &id).is_some());
 }

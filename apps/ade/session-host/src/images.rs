@@ -19,6 +19,10 @@ pub(crate) const PREFIX: &str = "img-";
 /// image overwrites; without the prefix, no join of indexes carries it on.
 const STAGED: &str = "image.staged";
 
+/// Why an image is not kept, besides the kind of a file error.
+const UNKNOWN_FORMAT: &str = "unknown_format";
+const NOT_BASE64: &str = "not_base64";
+
 const FORMATS: [(&str, &str); 4] = [
     ("image/png", "png"),
     ("image/jpeg", "jpg"),
@@ -80,22 +84,28 @@ fn holds(target: &Path, bytes: &[u8]) -> bool {
 }
 
 /// Keeps each image in `directory` under its identity, which it gets once it is written whole. An
-/// image already kept is left as it is, and one cut short earlier is replaced. One that cannot be
-/// decoded or written is skipped, and its message still goes.
-pub(crate) fn keep(directory: &Path, images: &[SentImage]) {
-    for image in images {
-        let (Some(extension), Ok(bytes)) = (
-            extension(&image.media_type),
-            STANDARD.decode(image.data.as_bytes()),
-        ) else {
-            continue;
-        };
-        let target = path(directory, &identity(&bytes), extension);
-        if !holds(&target, &bytes) {
-            let staged = directory.join(STAGED);
-            let _ = fs::write(&staged, &bytes).and_then(|()| fs::rename(&staged, &target));
-        }
+/// image already kept is left as it is, and one cut short earlier is replaced. Answers why each
+/// image that is not kept is not, as a code for the diagnostics log; its message still goes.
+#[must_use]
+pub(crate) fn keep(directory: &Path, images: &[SentImage]) -> Vec<String> {
+    images
+        .iter()
+        .filter_map(|image| keep_one(directory, image).err())
+        .collect()
+}
+
+fn keep_one(directory: &Path, image: &SentImage) -> Result<(), String> {
+    let extension = extension(&image.media_type).ok_or(UNKNOWN_FORMAT)?;
+    let decoded = STANDARD.decode(image.data.as_bytes());
+    let bytes = decoded.map_err(|_| NOT_BASE64)?;
+    let target = path(directory, &identity(&bytes), extension);
+    if holds(&target, &bytes) {
+        return Ok(());
     }
+    let staged = directory.join(STAGED);
+    fs::write(&staged, &bytes)
+        .and_then(|()| fs::rename(&staged, &target))
+        .map_err(|error| format!("{:?}", error.kind()))
 }
 
 /// The media type and Base64 bytes of the image `id` kept in `directory`, if any. `id` is the
