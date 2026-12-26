@@ -98,8 +98,17 @@ export interface InstructionCaptureState {
     assessmentsThisHour: number;
     tokensToday: number;
   };
-  /** `coveredUnknown`: the words state a rule again that took no new time from them (ADR-0938). */
-  assessed: Array<{ captureId: string; at: string; coveredUnknown?: CoveredRuleUnknown }>;
+  /**
+   * `coveredUnknown`: the words state a rule again that took no new time from them (ADR-0938).
+   * `statedBy`: the rule from the same words that already stated them, so none was stored
+   * (ADR-0979).
+   */
+  assessed: Array<{
+    captureId: string;
+    at: string;
+    coveredUnknown?: CoveredRuleUnknown;
+    statedBy?: string;
+  }>;
   held: HeldCapture[];
   /** ADR-0710: held items a review closed, each with `closed`; 64 for 30 days. */
   closed?: HeldCapture[];
