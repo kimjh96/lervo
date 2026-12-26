@@ -6,7 +6,7 @@ import styles from "./HeldMessage.module.css";
 import { useToolLine } from "./ToolLinesProvider";
 
 /**
- * A message an agent sent after an answer a hook held (ADR-0981). The first of them carries the
+ * A message an agent sent after an answer a hook held (ADR-0985). The first of them carries the
  * line that says how many there are; pressing it opens each in its own place, among the tool lines
  * the agent ran between them, and again closes them (ADE motion, "Disclosure").
  */

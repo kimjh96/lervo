@@ -1,4 +1,4 @@
-// The words after an answer a hook held, which one quiet line under the answer holds (ADR-0981).
+// The words after an answer a hook held, which one quiet line under the answer holds (ADR-0985).
 import { ANSWER_HELD, TURN_ENDED, type ConversationItem } from "@lervo/session-host-contract";
 
 import { laneOf } from "./questions";
@@ -21,7 +21,7 @@ const notes = (item: ConversationItem, code: string): boolean =>
 /**
  * The words each session says between the mark of its held answer and its turn's end, so the answer
  * stays the turn's last message. They fold and are never dropped: a third of them ran past 260
- * characters, and some held a new fact or a question (ADR-0981). What else the agent does there,
+ * characters, and some held a new fact or a question (ADR-0985). What else the agent does there,
  * such as its tool lines and questions, shows as ever.
  *
  * The owner writing, or a message delivered to the session, ends the fold, since what follows
@@ -68,9 +68,13 @@ export function shownPlain(
   );
 }
 
-/** `over` with the folded messages whose line stands in another's row, so their rows take no room. */
+/**
+ * `over` with the folded messages whose line stands in another's row, so their rows take no room.
+ * The row that holds a line shows it even when a later message repeats its own (`repeatedMessages`).
+ */
 export function withFolded(over: ReadonlySet<string>, held: HeldWords): ReadonlySet<string> {
   if (held.lineOf.size === 0) return over;
-  const folded = [...held.lineOf].filter(([item, line]) => item !== line).map(([item]) => item);
-  return new Set([...over, ...folded]);
+  const silent = new Set([...over, ...held.lineOf.keys()]);
+  for (const line of held.lines.keys()) silent.delete(line);
+  return silent;
 }

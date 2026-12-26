@@ -1,4 +1,4 @@
-// The checks of the words after an answer a hook held (ADR-0981), which `check-main-area.mjs` runs:
+// The checks of the words after an answer a hook held (ADR-0985), which `check-main-area.mjs` runs:
 // they stand behind one line, so the answer stays the last full message; the line opens each word at
 // its own place, by pointer and by key, and closes them again; and words that arrive live join the
 // line without a row of their own.
@@ -102,6 +102,20 @@ export const heldAnswerChecks = (theme, open) => [
       const [grown, joined] = await heights(page, 2);
       assert.ok(Math.abs(grown - before) <= TOLERANCE, `${theme}: the line grew to ${grown} px`);
       assert.equal(joined, 0, `${theme}: a message that joined holds ${joined} px of its own`);
+    },
+  ],
+  [
+    `a message that repeats the first after a held answer leaves the line's room, in ${theme}`,
+    async (page) => {
+      await open(page);
+      await drive(page, "answerIsHeld");
+      await drive(page, "saysAfterHold", 0, "held_first", FIRST);
+      const [before] = await heights(page, 1);
+      await drive(page, "saysAfterHold", 1, "held_again", FIRST);
+      assert.equal(await line(page, 2).count(), 1, `${theme}: the repeated message did not join`);
+      const [kept, joined] = await heights(page, 2);
+      assert.ok(Math.abs(kept - before) <= TOLERANCE, `${theme}: ${before} px became ${kept} px`);
+      assert.equal(joined, 0, `${theme}: the repeated message holds ${joined} px of its own`);
     },
   ],
 ];

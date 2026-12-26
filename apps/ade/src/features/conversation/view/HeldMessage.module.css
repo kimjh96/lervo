@@ -1,4 +1,4 @@
-/* The line that counts the words after a held answer (ADR-0981), in the type and color of a tool
+/* The line that counts the words after a held answer (ADR-0985), in the type and color of a tool
    line. The opened words keep their room inside their own fade, so a closed line adds no gap. */
 .line {
   display: grid;

@@ -42,7 +42,7 @@ const linesOf = (items: ConversationItem[], plain = NONE): Record<string, string
   return found;
 };
 
-describe("the words after an answer a hook held (ADR-0981)", () => {
+describe("the words after an answer a hook held (ADR-0985)", () => {
   it("folds them behind one line and leaves the answer and the tools", () => {
     const items = [
       user("u1"),
@@ -108,6 +108,13 @@ describe("the words after an answer a hook held (ADR-0981)", () => {
     const items = [user("u1"), says("a1", "Done."), held("h1"), says("a2", "Done."), ended("e1")];
     expect(repeatedMessages(items).size).toBe(0);
     expect(linesOf(items)).toEqual({ a2: ["a2"] });
+  });
+
+  it("keeps the room of the line when a later message repeats its first", () => {
+    const items = [says("answer"), held("h1"), says("w1", "Next."), says("w2", "Next.")];
+    const over = repeatedMessages(items);
+    expect([...over]).toEqual(["w1"]);
+    expect([...withFolded(over, heldWords(items, NONE))]).toEqual(["w2"]);
   });
 });
 

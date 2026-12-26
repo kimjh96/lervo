@@ -1,4 +1,4 @@
-// A turn whose answer a hook held (ADR-0981): the agent answers, a hook holds the turn, and the
+// A turn whose answer a hook held (ADR-0985): the agent answers, a hook holds the turn, and the
 // agent works on and speaks before the turn ends. The words after the answer stand behind one line,
 // so the answer stays the turn's last full message.
 import { ANSWER_HELD, type ConversationItem, TURN_ENDED } from "@lervo/session-host-contract";
