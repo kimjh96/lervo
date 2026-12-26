@@ -6,6 +6,7 @@ import { useAgentStore } from "../../agents";
 import { useAskHostKnows } from "../../connection";
 import { useWorkspaceStore } from "../../workspaces";
 import { mentionablesOf } from "../model/mentionables";
+import type { HandingOver } from "../model/reply-sending";
 import { RoomMembers } from "../model/room-members";
 import { roomPause } from "../model/room-pause";
 import { routeTurn } from "../model/room-routing";
@@ -97,9 +98,17 @@ export function useRoom(input: {
     mentionables,
     pause,
     /** The agents the owner's turn went to instead of the lead, or null when the lead takes it. */
-    route: (text: string): Promise<readonly string[] | null> =>
+    route: (text: string, handing: HandingOver): Promise<readonly string[] | null> =>
       workspaceId === null || sessionId === null || !coreRooms || leadAgentId === null
         ? Promise.resolve(null)
-        : routeTurn({ host, commands, room: room.current, workspaceId, leadAgentId, text }),
+        : routeTurn({
+            host,
+            commands,
+            room: room.current,
+            workspaceId,
+            leadAgentId,
+            text,
+            handing,
+          }),
   };
 }

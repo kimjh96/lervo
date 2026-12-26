@@ -9,9 +9,10 @@
 //
 // It also ends the conversation with tool lines and with a reply while an agent works, and the
 // working line must stand where the agent's next item would, the room between a message and a run
-// of tool lines (space.20), under each: on 2026-12-07 a reply's row kept its own room below it, so
-// the line stood 15 px under tool lines but 30 px under a reply, and the dock's own space.12 then
-// left 11.81 and 12.36 px, a room the conversation has nowhere else (pli_ddb19275).
+// of tool lines (space.20), under each (`working-line-checks.mjs`): on 2026-12-07 a reply's row kept
+// its own room below it, so the line stood 15 px under tool lines but 30 px under a reply, and the
+// dock's own space.12 then left 11.81 and 12.36 px, a room the conversation has nowhere else
+// (pli_ddb19275).
 //
 // It opens a conversation whose first window lands before the wait for it is named, and after
 // (`opening-checks.mjs`), and runs the live end's checks (`live-end-checks.mjs`), the growing text's
@@ -20,7 +21,8 @@
 // (`left-view-checks.mjs`), the check that a sent message keeps the rows before it
 // (`sent-message-checks.mjs`), the checks that a room's failed reads say why
 // (`failed-read-checks.mjs`), the check that a reply in a room waits for its own agent
-// (`waiting-reply-checks.mjs`), and the checks of the record of the view's moves
+// (`waiting-reply-checks.mjs`), the checks of the words after an answer a hook held
+// (`held-answer-checks.mjs`), and the checks of the record of the view's moves
 // (`view-move-checks.mjs`).
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
@@ -34,6 +36,7 @@ import { join } from "node:path";
 import { failedReadChecks } from "./failed-read-checks.mjs";
 import { grownTextChecks } from "./grown-text-checks.mjs";
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
+import { heldAnswerChecks } from "./held-answer-checks.mjs";
 import { latePlaceChecks } from "./late-place-checks.mjs";
 import { leftViewChecks } from "./left-view-checks.mjs";
 import { listLayerChecks } from "./list-layer-checks.mjs";
@@ -46,6 +49,7 @@ import { returnedEndChecks } from "./returned-end-checks.mjs";
 import { sentMessageChecks } from "./sent-message-checks.mjs";
 import { viewMoveChecks } from "./view-move-checks.mjs";
 import { waitingReplyChecks } from "./waiting-reply-checks.mjs";
+import { workingLineChecks } from "./working-line-checks.mjs";
 
 const HEIGHT = 700;
 /** A long conversation: far taller than the window, as the owner's was. */
@@ -65,34 +69,6 @@ const show = async (page, view, theme, ending, limit) => {
 
 /** A conversation short enough to show its end at once, and long enough to reach the dock. */
 const ENDED = 40;
-/**
- * The endings the harness lays out (`Ending` in its page): a notice that is over ends two of them,
- * so the end must skip it as it skips a silent mark (Orin on #1394).
- */
-const ENDINGS = ["tools", "reply", "ended", "waiting", "waited", "stopping", "stopped"];
-/** Half a device pixel at 2x, the step the compositor places a layer on. */
-const ROOM_TOLERANCE = 0.25;
-
-/**
- * The room from the conversation's last row to the working line's top, and the room a message and
- * a run of tool lines keep between them (`--space-20`), in px. A row holds only the room above it,
- * so it ends where its content does.
- */
-const roomAboveLine = (page) =>
-  page.evaluate(() => {
-    // The conversation ends at its last row that shows something; a mark after it draws nothing.
-    const rows = [...document.querySelectorAll("[data-index]:not([data-silent])")];
-    // The list lays its rows out in their order, the newest last.
-    const last = rows.at(-1);
-    const end = last.getBoundingClientRect().bottom;
-    const room = parseFloat(getComputedStyle(last).getPropertyValue("--space-20"));
-    // A scroll rests on a whole pixel, so a list of fractional height ends a part of one off.
-    const view = last.closest('[role="log"]').getBoundingClientRect().bottom;
-    const rest = view - document.querySelector("[data-list-end]").getBoundingClientRect().bottom;
-    const line = document.querySelector("[data-working-line]").getBoundingClientRect().top;
-    return { room, rest, above: line - end - rest };
-  });
-
 /**
  * Where the header, the conversation, and the reply card's field stand, whether the pointer reaches
  * each one's center, and how far what holds the conversation scrolls when it is pushed. A box that
@@ -332,27 +308,10 @@ const checks = Object.fromEntries([
     ...sentMessageChecks(theme, (page) => show(page, ENDED, theme)),
     ...failedReadChecks(theme, (page) => show(page, ENDED, theme)),
     ...waitingReplyChecks(theme, (page) => show(page, ENDED, theme)),
+    ...heldAnswerChecks(theme, (page) => show(page, ENDED, theme)),
     ...viewMoveChecks(theme, (page) => show(page, ENDED, theme)),
+    ...workingLineChecks(theme, (page, ending) => show(page, ENDED, theme, ending)),
     ...leftViewChecks(theme, (page, messages) => show(page, messages, theme, "tools")),
-    [
-      `the working line stands where the next item would, under tool lines, a reply, a reply whose turn ended, and a notice that is over, in ${theme}`,
-      async (page) => {
-        // One page through every ending: the last items change as well as grow, and the end stays.
-        for (const ending of ENDINGS) {
-          await show(page, ENDED, theme, ending);
-          const { room, rest, above } = await roomAboveLine(page);
-          assert.ok(
-            Math.abs(rest) < 1,
-            `${theme}: the list ends ${rest.toFixed(2)} px off under ${ending}`,
-          );
-          assert.equal(room, 20, `${theme}: space.20 reads ${room} px`);
-          assert.ok(
-            Math.abs(above - room) <= ROOM_TOLERANCE,
-            `${theme}: the line stands ${above.toFixed(2)} px under ${ending}, not ${room} px`,
-          );
-        }
-      },
-    ],
   ]),
 ]);
 

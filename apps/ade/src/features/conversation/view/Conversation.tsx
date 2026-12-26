@@ -1,29 +1,23 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
-import {
-  type ReactNode,
-  useCallback,
-  useContext,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { FormattedMessage } from "react-intl";
 import { useShallow } from "zustand/react/shallow";
 import { Arriving, FloatingButton, Presence } from "@lervo/ui";
 
 import { useAgentStore } from "../../agents";
-import { questionThreads } from "../model/question-fates";
 import { mentionJudgments } from "../model/mention-judgments";
-import { namedChanges, type RoomView, roomView } from "../model/room";
+import { namedChanges, roomView } from "../model/room";
 import { useRoomStore } from "../model/room-store";
-import { useConversationStore } from "../model/store";
 import { emptyWindow } from "../model/window";
 import styles from "./Conversation.module.css";
+import { withFolded } from "../model/held-words";
+import { HeldWordsProvider, useHeldWords } from "./held-words-context";
 import { NoticesOver } from "./notices-over-context";
-import { Questions, type QuestionsView } from "./questions-context";
+import { Questions } from "./questions-context";
+import { useQuestionsView } from "./questions-view";
 import { ConversationItemView } from "./renderers";
-import { NOTHING_QUEUED, queuedReplies, type QueuedSince } from "../model/turns";
+import type { ReplyOutbox } from "../model/reply-outbox";
+import { NOTHING_QUEUED, type QueuedSince } from "../model/turns";
 import { MentionJudgmentProvider } from "./mention-judgment";
 import { SpeakerLine } from "./SpeakerLine";
 import { BackedMention } from "./BackedMention";
@@ -39,6 +33,8 @@ import { LatestFailureCard } from "./LatestFailureCard";
 import { useBoxHeight } from "./box-height";
 import type { RowLies } from "./rows-to-mount";
 import { useOver } from "./shown-rows";
+import { useArrivals } from "./arrivals";
+import { useOutgoing } from "./outgoing";
 import { useViewMoves } from "./view-moves";
 import { useLeadRows, useMemberRows } from "./window-rows";
 
@@ -215,27 +211,39 @@ export function Conversation(props: {
   lead?: ReactNode;
   /** Since when each agent's replies wait; such replies say they wait until it answers. */
   queuedSince?: QueuedSince | undefined;
+  /** The replies the card sent, which show at the end until the session's copies arrive. */
+  outbox?: ReplyOutbox | undefined;
   /** Counts the messages the person sent; each returns the view to the end, where it lands. */
   sends?: number | undefined;
 }) {
-  const room = useTimeline(props.opening === true);
+  const opening = props.opening === true;
+  const room = useTimeline(opening);
   const scroller = useRef<HTMLDivElement>(null);
   const flow = useRef<HTMLDivElement>(null);
-  const { window } = room;
+  // A reply sent while the agent worked says it waits until that agent's next item arrives.
+  const { window, sentRows, queued, arriving } = useOutgoing(
+    props.outbox,
+    room,
+    props.queuedSince ?? NOTHING_QUEUED,
+    opening,
+  );
   // A streaming reply's row continues its pace when the list mounts it again.
   const [paces] = useState(listPaces);
-  const arrived = useConversationStore((store) => store.arrived);
-  // A joined agent's items enter as the lead's do (ADE motion, "A message arrives live").
-  const roomArrived = useRoomStore((store) => store.arrived);
+  const arrives = useArrivals(arriving);
   const dock = useRef<HTMLDivElement>(null);
   const earlier = useRef<HTMLDivElement>(null);
   const earlierHeight = useBoxHeight(earlier);
   const over = useOver(window.items);
+  const held = useHeldWords(window.items);
+  // The rows that show nothing while the lines are closed.
+  const silent = useMemo(() => withFolded(over, held), [over, held]);
   const { writes, rowsShown } = useViewMoves(scroller, flow);
   const list = useConversationList({
     scroller,
     window,
-    over,
+    sentRows,
+    over: silent,
+    held,
     changes: room.changes,
     startRoom: earlierHeight,
     dock,
@@ -250,9 +258,6 @@ export function Conversation(props: {
   const flowStart = rows.find(({ index }) => lies(index) === "flow")?.start ?? 0;
   const history = [shown[0]?.itemId, ...room.listed].join(" ");
   useLayoutEffect(() => rowsShown(shown), [rowsShown, shown]);
-  // A reply sent while the agent worked says it waits until that agent's next item arrives.
-  const queuedSince = props.queuedSince ?? NOTHING_QUEUED;
-  const queued = useMemo(() => queuedReplies(room, queuedSince), [room, queuedSince]);
   const jump = useJumpToLatest(scroller, props.sends ?? 0, props.onJumpToLatest, follow);
   const questions = useQuestionsView(room, !window.hasLater, (itemId) => {
     const index = shown.findIndex((item) => item.itemId === itemId);
@@ -285,29 +290,31 @@ export function Conversation(props: {
                 are placed by layout, never by a transform, which kept memory (`.list`). */}
             <div ref={flow} className={styles.rows} style={{ insetBlockStart: flowStart }}>
               <ListPaces value={paces}>
-                {rows.map((row) => {
-                  const item = window.items[row.index + behind];
-                  if (item === undefined) return null;
-                  return (
-                    <ConversationRow
-                      key={row.key}
-                      item={item}
-                      at={row.index}
-                      lies={lies(row.index)}
-                      fromFlow={(row.start ?? 0) - flowStart}
-                      measure={row.index < 0 ? list.measureWaiting : list.measure}
-                      marks={rowMarks(window.items, row.index + behind, over)}
-                      arrived={arrived.has(item.itemId) || roomArrived.has(item.itemId)}
-                      live={live}
-                      room={room}
-                      over={over}
-                      history={history}
-                      queued={queued.has(item.itemId)}
-                      leads={row.index === 0 && startsConversation}
-                      lead={props.lead}
-                    />
-                  );
-                })}
+                <HeldWordsProvider value={held}>
+                  {rows.map((row) => {
+                    const item = window.items[row.index + behind];
+                    if (item === undefined) return null;
+                    return (
+                      <ConversationRow
+                        key={row.key}
+                        item={item}
+                        at={row.index}
+                        lies={lies(row.index)}
+                        fromFlow={(row.start ?? 0) - flowStart}
+                        measure={row.index < 0 ? list.measureWaiting : list.measure}
+                        marks={rowMarks(window.items, row.index + behind, silent)}
+                        arrived={arrives(item.itemId)}
+                        live={live}
+                        room={room}
+                        over={over}
+                        history={history}
+                        queued={queued.has(item.itemId)}
+                        leads={row.index === 0 && startsConversation}
+                        lead={props.lead}
+                      />
+                    );
+                  })}
+                </HeldWordsProvider>
               </ListPaces>
             </div>
             {/* The list is as long as this mark is far down. A box that tall, given a new height at
@@ -320,18 +327,7 @@ export function Conversation(props: {
           </div>
         </div>
         <div ref={dock} className={styles.dock} data-live={live ? "true" : undefined}>
-          {/* Each glass is its own `Presence`'s child: one inside a wrapper that rose would fade by
-              its opacity, and WebKit draws no blur on it then (ADE motion, principle 13). */}
-          <div className={styles.jump}>
-            <LatestFailureCard live={live} />
-            <Presence arrival="rise">
-              {live ? null : (
-                <FloatingButton onClick={jump}>
-                  <FormattedMessage id="conversation.jumpToLatest" />
-                </FloatingButton>
-              )}
-            </Presence>
-          </div>
+          <JumpPlace live={live} onJump={jump} />
           {props.dock(live)}
         </div>
       </div>
@@ -340,47 +336,21 @@ export function Conversation(props: {
 }
 
 /**
- * The questions as the rows and the card share them. The card shows the question the owner chose,
- * by its line or its asker's tab, while it waits, and otherwise the first one asked.
+ * What floats over the reply card: the failed read of the newest page, and away from the live end
+ * the button that goes there. Each glass is its own `Presence`'s child: one inside a wrapper that
+ * rose would fade by its opacity, and WebKit draws no blur on it then (ADE motion, principle 13).
  */
-function useQuestionsView(
-  room: Pick<RoomView, "lanes" | "copies" | "speakers">,
-  reachesEnd: boolean,
-  scrollTo: (itemId: string) => void,
-): QuestionsView {
-  const { speakers } = room;
-  // What became of each question with choices, and which still wait for the person (Lervo ADE
-  // sessions, "Questions").
-  const threads = useMemo(
-    () => questionThreads(room.lanes, reachesEnd, room.copies),
-    [room.lanes, room.copies, reachesEnd],
-  );
-  const leadAgentId = useRoomStore((store) => store.leadAgentId);
-  const [chosen, setChosen] = useState<string | null>(null);
-  const [focus, setFocus] = useState<QuestionsView["focus"]>({ seq: 0, to: "options" });
-  // `reveal` stays one function while the rows it scrolls change.
-  const scrolls = useRef(scrollTo);
-  useLayoutEffect(() => {
-    scrolls.current = scrollTo;
-  });
-  const reveal = useCallback((itemId: string) => scrolls.current(itemId), []);
-  const show = useCallback((itemId: string, to: QuestionsView["focus"]["to"]) => {
-    setChosen(itemId);
-    setFocus((last) => ({ seq: last.seq + 1, to }));
-  }, []);
-  const { waiting } = threads;
-  const shown = waiting.some((question) => question.itemId === chosen)
-    ? chosen
-    : (waiting[0]?.itemId ?? null);
-  return useMemo(
-    () => ({
-      threads,
-      askerOf: (itemId: string) => speakers.get(itemId) ?? leadAgentId,
-      shown,
-      show,
-      reveal,
-      focus,
-    }),
-    [threads, speakers, leadAgentId, shown, show, reveal, focus],
+function JumpPlace(props: { live: boolean; onJump: () => void }) {
+  return (
+    <div className={styles.jump}>
+      <LatestFailureCard live={props.live} />
+      <Presence arrival="rise">
+        {props.live ? null : (
+          <FloatingButton onClick={props.onJump}>
+            <FormattedMessage id="conversation.jumpToLatest" />
+          </FloatingButton>
+        )}
+      </Presence>
+    </div>
   );
 }

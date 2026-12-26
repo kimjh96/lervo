@@ -11,6 +11,7 @@ import {
   useState,
 } from "react";
 
+import type { HeldWords } from "../model/held-words";
 import { distanceScroll } from "./distance-scroll";
 import { useDockRoom } from "./dock-room";
 import { useEndInView } from "./end-in-view";
@@ -21,6 +22,7 @@ import { useMeasuredAbove } from "./measure-above";
 import { useEdges } from "./page-edges";
 import { usePageLanding, type WaitingRow } from "./page-landing";
 import { estimatedRowHeight } from "./row-estimate";
+import { useRowKeys } from "./row-keys";
 import { rowRoom } from "./row-marks";
 import { firstInFlow, OVERSCAN_ROWS, type RowLies, rowLies, withRowsTold } from "./rows-to-mount";
 import { rowsInView, useToldPlace } from "./told-place";
@@ -48,9 +50,6 @@ export type ShowLatest = () => Promise<boolean>;
  */
 const NEVER_AT_END = Number.NEGATIVE_INFINITY;
 
-/** The key of the conversation's first row. */
-const FIRST_ROW = "first-row";
-
 /**
  * The conversation's virtualized list, in reading order from the top. The virtualizer's own chat
  * settings keep the reader's place, and the list adds no correction to them: `anchorTo: "end"`
@@ -71,8 +70,12 @@ const FIRST_ROW = "first-row";
 export function useConversationList<W extends ShownWindow>(input: {
   scroller: RefObject<HTMLDivElement | null>;
   window: W;
+  /** The rows of sent replies that the session's copies stand in, by item ID, to the row's key. */
+  sentRows: ReadonlyMap<string, string>;
   /** The items whose rows show nothing, now or once they are over. */
   over: ReadonlySet<string>;
+  /** The words that fold under a held answer. */
+  held: HeldWords;
   /** The items before which the speaker changes, whose rows name who speaks. */
   changes: ReadonlySet<string>;
   startRoom: number;
@@ -119,14 +122,7 @@ export function useConversationList<W extends ShownWindow>(input: {
   const { behind, shown } = landing;
   const startsConversation = !window.hasEarlier && behind === 0;
   const count = shown.length;
-  // The conversation's first item keeps one key, so the session's copy of the first message
-  // replaces the stand-in of work just sent in place instead of mounting its row again.
-  const getItemKey = useCallback(
-    (index: number) => {
-      return index === 0 && startsConversation ? FIRST_ROW : (shown[index]?.itemId ?? index);
-    },
-    [shown, startsConversation],
-  );
+  const getItemKey = useRowKeys(shown, startsConversation, input.sentRows);
   const endRoom = useDockRoom(input.dock, live);
   const [reader] = useState(readersScroll);
   const [toldPlace, doubt] = useToldPlace();
@@ -154,7 +150,7 @@ export function useConversationList<W extends ShownWindow>(input: {
     estimateSize: (index) => {
       const item = shown[index];
       if (item === undefined) return 0;
-      return landing.heightOf(item.itemId) ?? estimatedRowHeight(item, input.over);
+      return landing.heightOf(item.itemId) ?? estimatedRowHeight(item, input.over, input.held);
     },
     getItemKey,
     overscan: OVERSCAN_ROWS,

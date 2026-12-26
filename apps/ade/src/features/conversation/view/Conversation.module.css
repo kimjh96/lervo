@@ -192,6 +192,13 @@
   --row-room: var(--space-4);
 }
 
+/* Words after a held answer that open between two tool lines keep the room under them that anything
+   keeps from a run; the line below them holds only a run's, since the closed words show nothing
+   (`HeldMessage.module.css`). */
+.row:has(+ .row[data-kind="tool_activity"][data-follows="tool_activity"]) {
+  --row-room-after: calc(var(--space-20) - var(--space-4));
+}
+
 /* The conversation's first row has nothing above it to keep room from. */
 .row:not([data-follows]) {
   --row-room: var(--space-14);

@@ -1,11 +1,14 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 
+import type { HeldWords } from "../model/held-words";
 import { showsNothing } from "../model/shown-items";
 
 // Heights fitted to the rows a long conversation drew at the conversation's full width (324 tool
 // lines, 90 replies; pli_50a93aec): the estimate misses a reply by 4 px on average.
 /** A closed tool line: its text and the room above it. */
 const TOOL_LINE_PX = 26;
+/** The closed line of the words after a held answer: its text and the room above it. */
+const HELD_LINE_PX = 42;
 /** What a message keeps around its text. */
 const MESSAGE_ROOM_PX = 26;
 /** A line of a message, with its share of the room between paragraphs. */
@@ -23,8 +26,13 @@ const OTHER_ROW_PX = 72;
  * late when a new swipe starts on it, so a closer estimate leaves less to move
  * (conversation-scroll.md). A row that shows nothing is 0 px tall.
  */
-export function estimatedRowHeight(item: ConversationItem, over: ReadonlySet<string>): number {
+export function estimatedRowHeight(
+  item: ConversationItem,
+  over: ReadonlySet<string>,
+  held: HeldWords,
+): number {
   if (showsNothing(item, over)) return 0;
+  if (held.lines.has(item.itemId)) return HELD_LINE_PX;
   if (item.kind === "tool_activity") return TOOL_LINE_PX;
   if (item.kind === "agent_message" || item.kind === "user_message")
     return MESSAGE_ROOM_PX + MESSAGE_LINE_PX * linesOf(item.text);

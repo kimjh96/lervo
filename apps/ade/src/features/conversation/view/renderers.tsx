@@ -24,8 +24,10 @@ import { Notice } from "./Notice";
 import { noticeSentenceOf } from "./notice-sentences";
 import { MentionText } from "../../agents";
 import { useWorkspaceStore } from "../../workspaces";
-import { goesWhenOver } from "../model/notices-over";
+import { goesWhenOver, UNSURE_MESSAGE } from "../model/notices-over";
 import { showsNothing } from "../model/shown-items";
+import { HeldMessage } from "./HeldMessage";
+import { useHeldWord } from "./held-words-context";
 import { useNoticeOver } from "./notices-over-context";
 import { UnsureMessage } from "./UnsureMessage";
 import { QuestionLine } from "./QuestionLine";
@@ -88,9 +90,19 @@ function AgentMessage({ item }: { item: Extract<ConversationItem, { kind: "agent
   const live = item.state === "streaming" || text.length < item.text.length;
   // A message a later copy repeats gives its space back (`repeatedMessages`).
   const repeated = useNoticeOver(item.itemId);
+  const held = useHeldWord(item.itemId);
+  const words = <AgentText text={text} live={live} className={styles.agent} />;
+  // A message after an answer a hook held stands behind that answer's line (`heldWords`).
+  if (held !== undefined)
+    return (
+      <HeldMessage first={held.line === item.itemId} line={held.line} count={held.count}>
+        {words}
+      </HeldMessage>
+    );
   return (
     <Presence enterOnMount={false}>
-      {repeated ? null : <AgentText text={text} live={live} className={styles.agent} />}
+      {/* motion: A message arrives live */}
+      {repeated ? null : words}
     </Presence>
   );
 }
@@ -216,7 +228,7 @@ function NoticeLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_n
         <FormattedMessage {...roomMessages[item.code]} values={{ ...item.parameters }} />
       </p>
     );
-  if (item.code === "work_message_unsure")
+  if (item.code === UNSURE_MESSAGE)
     return (
       <UnsureMessage
         line={item.itemId}

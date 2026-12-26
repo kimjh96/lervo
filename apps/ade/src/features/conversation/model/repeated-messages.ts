@@ -1,11 +1,11 @@
 // Agent messages a later copy repeats, so the conversation shows the message once (pli_fa6680b3).
-import { TURN_ENDED, type ConversationItem } from "@lervo/session-host-contract";
+import { ANSWER_HELD, TURN_ENDED, type ConversationItem } from "@lervo/session-host-contract";
 
 import { laneOf } from "./questions";
 
-/** Whether `item` is the session host's mark where a turn ended (#1194). */
-const turnEnded = (item: ConversationItem): boolean =>
-  item.kind === "lervo_notice" && item.code === TURN_ENDED;
+/** Whether `item` is the session host's mark `code`, as where a turn ended (#1194). */
+const marks = (item: ConversationItem, code: string): boolean =>
+  item.kind === "lervo_notice" && item.code === code;
 
 /**
  * The agent messages that a later message of the same session repeats word for word before the
@@ -15,7 +15,9 @@ const turnEnded = (item: ConversationItem): boolean =>
  * back. A message the agent is still writing repeats nothing until it is whole. A session's words
  * start over at its next turn: when the owner writes, when another agent's turn delivers it a
  * message, or at its `turn_ended` mark. A teammate's turns start with a delivered message, and a
- * room shows no copy of the owner's message in a teammate's session (Orin, #1205).
+ * room shows no copy of the owner's message in a teammate's session (Orin, #1205). They start over
+ * too at the mark of an answer a hook held: what follows folds under that answer (`heldWords`), so a
+ * copy of it there takes nothing back, or the answer would show only behind the closed line.
  */
 export function repeatedMessages(items: readonly ConversationItem[]): ReadonlySet<string> {
   const repeated = new Set<string>();
@@ -23,7 +25,8 @@ export function repeatedMessages(items: readonly ConversationItem[]): ReadonlySe
   for (const item of items) {
     const lane = laneOf(item.itemId);
     if (item.kind === "user_message") lanes.clear();
-    if (item.kind === "peer_message" || turnEnded(item)) lanes.delete(lane);
+    if (item.kind === "peer_message" || marks(item, TURN_ENDED) || marks(item, ANSWER_HELD))
+      lanes.delete(lane);
     if (item.kind !== "agent_message" || item.state !== "complete") continue;
     const said = lanes.get(lane) ?? new Map<string, string>();
     lanes.set(lane, said);

@@ -675,6 +675,10 @@
     "defaultMessage": "{name} withdrew the {count, plural, one {question} other {questions}}",
     "description": "Where an agent asked questions with choices that it went on from without an answer; {name} is the agent's name."
   },
+  "conversation.afterAnswer": {
+    "defaultMessage": "{count, plural, one {# message after the answer} other {# messages after the answer}}",
+    "description": "A quiet line under an agent's answer. The agent sent this many more messages in the same turn, usually to say that a step is recorded; pressing the line opens them."
+  },
   "conversation.queued": {
     "defaultMessage": "Queued · the agent reads it at its next step",
     "description": "Under a reply sent while the agent worked: the agent reads it between steps of its running turn; it fades when the agent's next item arrives."
@@ -683,9 +687,29 @@
     "defaultMessage": "Your message did not reach the agent, so it is back here. Send it again.",
     "description": "Under the reply card when a reply failed; its words are back in the card. No code shows."
   },
+  "conversation.reply.images_lost": {
+    "defaultMessage": "{images, plural, one {Your message was not sent, and Lervo could not keep its image. Add the image again.} other {Your message was not sent, and Lervo could not keep its # images. Add the images again.}}",
+    "description": "Under the reply card when the app ended before a reply with images went to the agent: its words are back in the card and its images are gone. It opens to the code. {images} is how many."
+  },
   "conversation.reply.label": {
     "defaultMessage": "Reply",
     "description": "The accessible label of the reply input."
+  },
+  "conversation.reply.partly": {
+    "defaultMessage": "Lervo could not confirm that every agent you mentioned has your message.",
+    "description": "Under the reply card when a reply that mentions several agents reached some of them and failed or got no answer at another; it opens to the code. Try again and Dismiss stand beside it."
+  },
+  "conversation.reply.partly.dismiss": {
+    "defaultMessage": "Dismiss",
+    "description": "Beside \"Lervo could not confirm that every agent you mentioned has your message\": closes the line and sends nothing."
+  },
+  "conversation.reply.partly.images_lost": {
+    "defaultMessage": "{images, plural, one {Lervo could not confirm that every agent you mentioned has your message. Its image is gone, so trying again sends only the words.} other {Lervo could not confirm that every agent you mentioned has your message. Its # images are gone, so trying again sends only the words.}}",
+    "description": "In place of \"Lervo could not confirm that every agent you mentioned has your message\" when the app ended since the reply was sent, so its images are gone. {images} is how many. It opens to the code. Try again and Dismiss stand beside it."
+  },
+  "conversation.reply.partly.retry": {
+    "defaultMessage": "Try again",
+    "description": "Beside \"Lervo could not confirm that every agent you mentioned has your message\": sends the message to the agents not known to have it, never to one that has it."
   },
   "conversation.reply.placeholder": {
     "defaultMessage": "Reply or give a new instruction",
@@ -699,9 +723,13 @@
     "defaultMessage": "The agent starts in a moment",
     "description": "The reply card placeholder while the agent of work just sent has not started."
   },
+  "conversation.reply.unsure.images_lost": {
+    "defaultMessage": "{images, plural, one {Lervo does not know if the agent got this message, and could not keep its image. If the agent has not acted on it, add the image and send it again.} other {Lervo does not know if the agent got this message, and could not keep its # images. If the agent has not acted on it, add the images and send it again.}}",
+    "description": "Under the reply card when the app ended while a reply with images was on its way and nobody knows if the agent has it: its words are back in the card and its images are gone. It opens to the code. {images} is how many."
+  },
   "conversation.route.failed": {
-    "defaultMessage": "Lervo could not check this reply for mentions ({code}), so only the conversation's lead received it.",
-    "description": "The core could not route the owner's reply to the agents it may mention, so the reply went to the conversation's lead only; {code} is the protocol code."
+    "defaultMessage": "Lervo could not check this reply for mentions, so only the conversation's lead received it.",
+    "description": "The core could not route the owner's reply to the agents it may mention, so the reply went to the conversation's lead only. It opens to the code."
   },
   "conversation.stop": {
     "defaultMessage": "Stop",
