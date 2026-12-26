@@ -14,6 +14,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
 
 import { repositorySnapshotGitHead } from "@lervo/orchestrator";
+import type { KnowledgeActionCheckFailure } from "@lervo/repository-knowledge-runtime";
 
 import type { KnowledgeGateAction } from "./knowledge-action-gate.js";
 import { requestDecisionComparisons } from "./decision-comparison-checkout.js";
@@ -21,7 +22,11 @@ import { freshnessNoticeAtCommit, type CommitPathScope } from "./knowledge-fresh
 import { failedOpenReplayKind } from "./knowledge-failed-open-marker.js";
 import { gateMarkerReplayNotice } from "./knowledge-gate-marker-replay.js";
 import { keptCheckNotice } from "./knowledge-unrecorded-check.js";
-import { checkKnowledgeAction, recordFailedOpenCheck } from "./knowledge-gate-check.js";
+import {
+  checkKnowledgeAction,
+  recordFailedOpenCheck,
+  unrecordedCheckNotice,
+} from "./knowledge-gate-check.js";
 import { timedClaim, type KnowledgeGateTimes } from "./knowledge-gate-times.js";
 import { GATE_SECONDS } from "./knowledge-git-hooks.js";
 import {
@@ -139,6 +144,7 @@ export async function runKnowledgeGate(
         `Lervo could not remove old check claims (knowledge_check_claims_unremoved, ${(error as Error).name}); the next gate tries again.\n`,
       ),
     );
+  const gate: UncheckedGate = { workingDirectory, action, now, io, times };
   // The document check's list, started beside the first work that waits on Git. A list nobody
   // awaits, such as that of a commit the rule check holds, fails no check. This Git ends with the
   // document check's limit: a list that comes later is of no use to it.
@@ -207,6 +213,7 @@ export async function runKnowledgeGate(
       beforeRecord: checkDocuments,
       times,
     });
+    if (checked.recorded || checked.kept !== null) times?.reached("recorded");
     if (checked.replayFailure !== null)
       io.stderr(`${gateMarkerReplayNotice(checked.replayFailure)}\n`);
     if (checked.kept !== null) io.stderr(`${keptCheckNotice(checked.kept.error)}\n`);
@@ -220,9 +227,7 @@ export async function runKnowledgeGate(
     // unless the checkout's marker could not be written either; then it has no trace.
     const published = claim?.published() ?? null;
     if (published !== null) {
-      io.stderr(
-        `Lervo could not record the check it decided (knowledge_gate_unrecorded, ${(error as Error).name}).\n`,
-      );
+      io.stderr(`${unrecordedCheckNotice(failedOpenReplayKind(error))}\n`);
       if (published === "held") return GATE_HELD_EXIT;
     } else {
       // Said before the claim settles, because the hook shows what the gate wrote by then. The
@@ -235,7 +240,7 @@ export async function runKnowledgeGate(
       await owner(claim);
       // Before the record, which waits for the store's writer.
       await checkDocuments();
-      await recordFailedOpenCheck(workingDirectory, action, "git_hook", now, {
+      await recordUnchecked(gate, {
         cause: "check_failed",
         ...(claim === undefined ? {} : { checkId: claim.id }),
       });
@@ -253,13 +258,34 @@ export async function runKnowledgeGate(
     if ((await owner(held, { outcome: "held", reason: deletion })) === "gate")
       return GATE_HELD_EXIT;
     await checkDocuments();
-    await recordFailedOpenCheck(workingDirectory, "commit", "git_hook", now, {
-      cause: "deadline",
-      checkId: held.id,
-      lateOutcome: "held",
-    });
+    await recordUnchecked(gate, { cause: "deadline", checkId: held.id, lateOutcome: "held" });
     return 0;
   }
+}
+
+/** What one gate's record of an action that ran unchecked names, and where the gate speaks. */
+interface UncheckedGate {
+  readonly workingDirectory: string;
+  readonly action: KnowledgeGateAction;
+  readonly now: Date;
+  readonly io: CliIo;
+  readonly times: KnowledgeGateTimes | undefined;
+}
+
+/** Records that the action ran unchecked, or says that nothing could keep that record. */
+async function recordUnchecked(
+  { workingDirectory, action, now, io, times }: UncheckedGate,
+  failure: KnowledgeActionCheckFailure,
+): Promise<void> {
+  const unrecorded = await recordFailedOpenCheck(
+    workingDirectory,
+    action,
+    "git_hook",
+    now,
+    failure,
+  );
+  if (unrecorded === null) times?.reached("recorded");
+  else io.stderr(`${unrecordedCheckNotice(unrecorded)}\n`);
 }
 
 /** The staged paths, or a failure once `timeoutMs` passes, so the check records why it stopped. */

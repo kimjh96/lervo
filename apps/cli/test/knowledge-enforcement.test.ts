@@ -7,13 +7,16 @@ import {
   appendFile,
   chmod,
   mkdir,
-  readdir,
+  mkdtemp,
   readFile,
+  readdir,
   readlink,
   rename,
+  rm,
   symlink,
   writeFile,
 } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
 import { knowledgeStoreDirectoryOf, openKnowledgeStoreStorage } from "@lervo/project-storage";
@@ -474,6 +477,17 @@ describe("who acts, as only the launch records say (ADR-0696 part 1)", () => {
     ]);
     // Nothing the unknown session did passed as a person's allowed action.
     expect((await checks(root)).some((check) => check.outcome === "allowed")).toBe(false);
+  });
+
+  it("says a claim whose unchecked run nothing could record, and still lets it proceed", async () => {
+    const outside = await mkdtemp(resolve(tmpdir(), "lervo-claim-outside-"));
+    const stderr: string[] = [];
+    try {
+      await assertClaimAcknowledged(outside, { stderr: (line) => stderr.push(line) }, {});
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+    expect(stderr.join("")).toContain("(knowledge_gate_unrecorded, no_git_directory)");
   });
 
   it("says only that the replay failed when the gates also let the action run unchecked (pli_05498a90)", async () => {

@@ -22,7 +22,7 @@ import {
   type KnowledgeGateAction,
   type KnowledgeVersionVerification,
 } from "./knowledge-action-gate.js";
-import { leaveFailedOpenMarker } from "./knowledge-failed-open-marker.js";
+import { failedOpenReplayKind, leaveFailedOpenMarker } from "./knowledge-failed-open-marker.js";
 import { replayGateMarkers, type GateMarkerReplayFailure } from "./knowledge-gate-marker-replay.js";
 import type { KnowledgeGateTimes } from "./knowledge-gate-times.js";
 import type { CheckClaim, CheckDecision } from "./knowledge-late-check.js";
@@ -212,7 +212,8 @@ const ALLOWED: CheckDecision = { outcome: "allowed" };
 /**
  * Records that a check could not finish and the action ran (`failed_open`), with why, or, when
  * even that cannot be written, leaves the checkout's marker for the next Lervo call. Never throws:
- * the action it reports has already been let run.
+ * the action it reports has already been let run. Answers null once the record is kept in either
+ * place, and otherwise the kind of the failure that left it in neither, for the caller to say.
  */
 export async function recordFailedOpenCheck(
   workingDirectory: string,
@@ -220,7 +221,7 @@ export async function recordFailedOpenCheck(
   enforcementPoint: KnowledgeActionCheck["enforcementPoint"],
   now: Date,
   failure: KnowledgeActionCheckFailure,
-): Promise<void> {
+): Promise<string | null> {
   let executionRoot = workingDirectory;
   try {
     const roots = await resolveTerminalRoots(workingDirectory);
@@ -243,7 +244,7 @@ export async function recordFailedOpenCheck(
           },
           now,
         );
-        return;
+        return null;
       }
     } finally {
       await storage.close();
@@ -251,7 +252,20 @@ export async function recordFailedOpenCheck(
   } catch {
     // The marker below keeps the gap.
   }
-  await leaveFailedOpenMarker(executionRoot, action, enforcementPoint, now, failure).catch(
-    () => undefined,
-  );
+  try {
+    const left = await leaveFailedOpenMarker(executionRoot, action, enforcementPoint, now, failure);
+    return left ? null : NO_GIT_DIRECTORY;
+  } catch (error) {
+    return failedOpenReplayKind(error);
+  }
 }
+
+/** The kind of a miss whose checkout has no Git directory to keep a marker in. */
+const NO_GIT_DIRECTORY = "no_git_directory";
+
+/**
+ * What a caller says of a check that left no record: not in the store and not in the marker.
+ * `kind` names the failure, never its message, which can name a path.
+ */
+export const unrecordedCheckNotice = (kind: string): string =>
+  `Lervo could not record this check (knowledge_gate_unrecorded, ${kind}); no count of checks will hold it.`;

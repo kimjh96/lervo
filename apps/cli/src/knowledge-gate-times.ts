@@ -36,7 +36,8 @@ const SCHEMA_VERSION = 1;
  * - `store_opened`: the knowledge store is open.
  * - `rules_read`: the ledger is read into the rules in force.
  * - `decided`: the gate settles its claim, with a decision or with a check that failed.
- * - `finished`: the check is recorded and the commit's documents are checked.
+ * - `recorded`: the store or the checkout's marker holds the check's record.
+ * - `finished`: the gate's work is over, whether or not it could record the check.
  */
 type KnowledgeGateStage =
   | "loaded"
@@ -46,6 +47,7 @@ type KnowledgeGateStage =
   | "store_opened"
   | "rules_read"
   | "decided"
+  | "recorded"
   | "finished";
 
 /** The time since the gate's process started and the CPU time it had used, in milliseconds. */
@@ -114,8 +116,9 @@ export function knowledgeGateTimes(ports: {
       await mkdir(ports.directory, { recursive: true, mode: 0o700 });
       const day = utcDayOf(ports.startedAt);
       const path = resolve(ports.directory, `${day}.jsonl`);
-      const text = `${JSON.stringify(line)}\n`;
-      // One append per gate, so gates that end together never cut each other's line.
+      // One append per gate, so gates that end together never cut each other's line. The line break
+      // comes first: a disk that filled can leave an earlier line cut, and this one stays apart.
+      const text = `\n${JSON.stringify(line)}`;
       await appendFile(path, text, { mode: 0o600 });
       if ((await stat(path)).size === Buffer.byteLength(text))
         await removeOldDays(ports.directory, ports.startedAt);

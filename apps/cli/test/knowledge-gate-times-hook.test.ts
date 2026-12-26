@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 
+import { knowledgeStoreDirectoryOf } from "@lervo/project-storage";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { applyKnowledgeGitHooks, inspectKnowledgeGitHooks } from "../src/knowledge-git-hooks.js";
@@ -33,8 +34,17 @@ interface Line {
   stages: Record<string, { ms: number; cpuMs: number }>;
 }
 
-/** Commits once under Lervo's hook, with a wait before the gate starts or in each Git it runs. */
-async function commit(home: string, waits: { start?: number; git?: number } = {}) {
+interface Scene {
+  /** Seconds before the gate starts. */
+  start?: number;
+  /** Seconds in each Git the gate runs. */
+  git?: number;
+  /** What changes in the checkout, its hooks installed, before the commit. */
+  before?: (root: string) => Promise<void>;
+}
+
+/** Commits once under Lervo's hook. */
+async function commit(home: string, waits: Scene = {}) {
   const root = await repository(32);
   await sessionStart(root, "startup");
   await applyKnowledgeGitHooks(await inspectKnowledgeGitHooks(root));
@@ -53,6 +63,7 @@ async function commit(home: string, waits: { start?: number; git?: number } = {}
       `${waits.git === undefined ? "" : slowGit} exec "${process.execPath}" "${builtEntry}" "$@"`,
     ].join("\n"),
   );
+  await waits.before?.(root);
   await writeFile(resolve(root, "apps/a.ts"), "export const a = 1;\n");
   await run(git, ["-C", root, "add", "apps/a.ts"]);
   const { stderr } = await run(
@@ -78,19 +89,18 @@ async function temporaryHome(): Promise<string> {
 }
 
 /** Commits once and reads the line its gate left, which a late gate writes after the commit. */
-async function committed(waits: { start?: number; git?: number }) {
+async function committed(waits: Scene) {
   const home = await temporaryHome();
-  const { root } = await commit(home, waits);
+  const { root, stderr } = await commit(home, waits);
   const line = await vi.waitFor(
     async () => {
       const [file] = await readdir(join(home, GATE_TIMES));
       const text = await readFile(join(home, GATE_TIMES, file!), "utf8");
-      expect(text.endsWith("\n")).toBe(true);
       return JSON.parse(text) as Line;
     },
     { timeout: 20_000, interval: 100 },
   );
-  return { line, checks: await storeEvents(root, "knowledge.action.checked") };
+  return { root, line, stderr };
 }
 
 /** A stage's wall and CPU time since the stage before it. */
@@ -102,7 +112,8 @@ function spent(line: Line, stage: string, before: string) {
 }
 
 it("puts a slow start before the process, not in any stage", async () => {
-  const { line, checks } = await committed({ start: WAIT_SECONDS });
+  const { root, line } = await committed({ start: WAIT_SECONDS });
+  const checks = await storeEvents(root, "knowledge.action.checked");
   expect(line.launchToStartMs).toBeGreaterThanOrEqual(WAIT_MS);
   expect(Object.keys(line.stages)).toEqual([
     "loaded",
@@ -112,6 +123,7 @@ it("puts a slow start before the process, not in any stage", async () => {
     "store_opened",
     "rules_read",
     "decided",
+    "recorded",
     "finished",
   ]);
   expect(line.action).toBe("commit");
@@ -127,7 +139,8 @@ it("puts a slow Git in the stage that asked it, as waiting and not as CPU time",
 }, 60_000);
 
 it("leaves its line when the hook stopped waiting, under the ID both of its records carry", async () => {
-  const { line, checks } = await committed({ start: PAST_THE_HOOK_SECONDS });
+  const { root, line } = await committed({ start: PAST_THE_HOOK_SECONDS });
+  const checks = await storeEvents(root, "knowledge.action.checked");
   expect(line.launchToStartMs).toBeGreaterThanOrEqual(PAST_THE_HOOK_SECONDS * 1_000);
   expect(checks.filter(({ checkId }) => checkId === line.checkId)).toMatchObject([
     { outcome: "failed_open", failedOpenCause: "deadline" },
@@ -143,5 +156,42 @@ it("lets the commit run and says so with a code when the line cannot be kept", a
   expect(stderr).toMatch(/^knowledge_gate_times_unwritten \([\w:]+\): /mu);
   expect(await storeEvents(root, "knowledge.action.checked")).toMatchObject([
     { outcome: "allowed" },
+  ]);
+}, 60_000);
+
+/** Damages the store, so that no check and no record of one can use it. */
+const damageStore = async (root: string) =>
+  writeFile(resolve(await knowledgeStoreDirectoryOf(root), "events.sqlite"), "no store");
+
+it("marks a check that failed as recorded when the checkout's marker keeps it", async () => {
+  const { root, line, stderr } = await committed({ before: damageStore });
+  expect(Object.keys(line.stages).slice(-3)).toEqual(["decided", "recorded", "finished"]);
+  expect(await readFile(resolve(root, ".git/lervo/failed-open"), "utf8")).toContain(line.checkId);
+  expect(stderr).not.toContain("knowledge_gate_unrecorded");
+}, 60_000);
+
+it("says a check nothing could record, and does not mark it as recorded", async () => {
+  const { line, stderr } = await committed({
+    async before(root) {
+      await damageStore(root);
+      await rm(resolve(root, ".git/lervo/failed-open"), { force: true });
+      await mkdir(resolve(root, ".git/lervo/failed-open"), { recursive: true });
+    },
+  });
+  expect(Object.keys(line.stages).slice(-2)).toEqual(["decided", "finished"]);
+  expect(stderr).toMatch(/\(knowledge_gate_unrecorded, [\w:]+\)/u);
+}, 60_000);
+
+it("does not mark the checkout's roots as resolved when they were not", async () => {
+  const { line } = await committed({
+    before: (root) => rm(resolve(root, ".lervo/project.yaml")),
+  });
+  expect(Object.keys(line.stages)).toEqual([
+    "loaded",
+    "entered",
+    "rule_change_checked",
+    "decided",
+    "recorded",
+    "finished",
   ]);
 }, 60_000);

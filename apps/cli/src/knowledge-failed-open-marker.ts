@@ -39,16 +39,19 @@ export async function failedOpenMarkerPath(directory: string): Promise<string | 
   return gitMarkerPath(directory, MARKER);
 }
 
-/** Appends one line for an action that ran without a recorded check, with why it ran unchecked. */
+/**
+ * Appends one line for an action that ran without a recorded check, with why it ran unchecked.
+ * False when no Git directory can hold the marker, so nothing was kept.
+ */
 export async function leaveFailedOpenMarker(
   directory: string,
   action: FailedOpenAction,
   point: FailedOpenPoint,
   now: Date,
   failure: KnowledgeActionCheckFailure,
-): Promise<void> {
+): Promise<boolean> {
   const path = await failedOpenMarkerPath(directory);
-  if (path === null) return;
+  if (path === null) return false;
   await mkdir(dirname(path), { recursive: true });
   const time = now.toISOString().replace(/\.\d{3}Z$/u, "Z");
   const fields = [action, point, time, failure.cause];
@@ -57,6 +60,7 @@ export async function leaveFailedOpenMarker(
     if (failure.lateOutcome !== undefined) fields.push(failure.lateOutcome);
   }
   await appendFile(path, `${fields.join(" ")}\n`, { mode: 0o600 });
+  return true;
 }
 
 /** The failure a marker line names, or undefined for a line from before causes. */

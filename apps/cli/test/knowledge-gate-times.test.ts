@@ -53,8 +53,8 @@ function gate(directory: string, ports: { launchedAt?: number | null } = {}) {
 
 const lines = async (directory: string, file = DAY_FILE): Promise<unknown[]> =>
   (await readFile(join(directory, file), "utf8"))
-    .trimEnd()
     .split("\n")
+    .filter((line) => line !== "")
     .map((line) => JSON.parse(line) as unknown);
 
 describe("a gate's line", () => {
@@ -123,6 +123,21 @@ describe("a gate's line", () => {
     );
     const written = (await lines(directory)) as { checkId: string }[];
     expect(written.map(({ checkId }) => checkId).sort()).toEqual([...ids].sort());
+  });
+
+  it("stays apart from a line that a full disk cut", async () => {
+    const directory = await temporary();
+    const cut = '{"schemaVersion":1,"checkId":"lervo-gate.cut","act';
+    await appendFile(join(directory, DAY_FILE), cut);
+    const { times } = gate(directory);
+    times.check("lervo-gate.next", "commit");
+    await times.write();
+    const [first, second, ...rest] = (await readFile(join(directory, DAY_FILE), "utf8")).split(
+      "\n",
+    );
+    expect(first).toBe(cut);
+    expect(JSON.parse(second!)).toMatchObject({ checkId: "lervo-gate.next" });
+    expect(rest).toEqual([]);
   });
 
   it("rejects when it cannot be kept", async () => {
