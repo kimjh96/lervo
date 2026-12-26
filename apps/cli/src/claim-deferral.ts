@@ -66,10 +66,19 @@ export function deferredBy(error: unknown): Extract<ClaimDecision, { decision: "
   return { decision: "defer", ...deferralCause(error) };
 }
 
-/** The advice when nothing says why the claim could not be decided, so a retry may succeed. */
-const TRY_AGAIN =
-  "Try the same write again. If Lervo keeps stopping it, continue with other paths and tell the " +
-  "owner which paths Lervo could not check.";
+/** What a refusal of an unverified write says. */
+const UNVERIFIED_TEXT = {
+  /** The check ran out of time or met a busy store, so a retry may succeed. */
+  notInTime: "Lervo stopped this write because it could not check in time whether",
+  /** The check failed for a cause that trying again alone cannot lift. */
+  notChecked: "Lervo stopped this write because it could not check whether",
+  free: "free of other conversations' work",
+  nothingWritten: "Nothing was written.",
+  tryAgain:
+    "Try the same write again. If Lervo keeps stopping it, continue with other paths and tell " +
+    "the owner which paths Lervo could not check.",
+  unnamedPaths: "the paths this write changes are",
+} as const;
 
 /** How many paths an unverified refusal's message names before it counts the rest. */
 const NAMED_PATHS = 3;
@@ -83,7 +92,7 @@ export function unverifiedClaim(
   cause: DeferralCause,
   paths: readonly string[],
   /** What the message says Lervo could not check, when the call writes a branch and no path. */
-  unnamed = "the paths this write changes are",
+  unnamed: string = UNVERIFIED_TEXT.unnamedPaths,
 ): Extract<ClaimDecision, { decision: "deny" }> {
   const named = paths.slice(0, NAMED_PATHS).map((path) => `\`${path}\``);
   const rest = paths.length - named.length;
@@ -96,9 +105,12 @@ export function unverifiedClaim(
     code: CLAIM_UNVERIFIED,
     paths: [...paths],
     holder: null,
-    message:
-      `Lervo stopped this write because it could not check ${cause.remedy === undefined ? "in time " : ""}` +
-      `whether ${subject} free of other conversations' work (${cause.code}). Nothing was ` +
-      `written. ${cause.remedy ?? TRY_AGAIN}`,
+    message: [
+      cause.remedy === undefined ? UNVERIFIED_TEXT.notInTime : UNVERIFIED_TEXT.notChecked,
+      subject,
+      `${UNVERIFIED_TEXT.free} (${cause.code}).`,
+      UNVERIFIED_TEXT.nothingWritten,
+      cause.remedy ?? UNVERIFIED_TEXT.tryAgain,
+    ].join(" "),
   };
 }

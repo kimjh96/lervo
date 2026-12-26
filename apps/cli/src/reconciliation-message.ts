@@ -78,8 +78,9 @@ export function reconciliationMessage(conflicts: readonly ReconciliationConflict
 
 /**
  * The `Stop` block's reason when Lervo could not finish checking the turn's changes, with the
- * failure's code and its remedy when it names one. The turn's next `Stop` checks again, and when the turn still ends unchecked,
- * the resident checks once more and resumes the agent, so the agent never waits on it (#819).
+ * failure's code and its remedy when it names one. The turn's next `Stop` checks again, and when
+ * the turn still ends unchecked, the resident checks once more and resumes the agent, so the agent
+ * never waits on it (#819).
  */
 export function unverifiedReconciliationMessage(cause: DeferralCause): string {
   return (
