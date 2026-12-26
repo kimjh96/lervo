@@ -133,6 +133,7 @@ describe("words that could not be taken back (pli_5a860cb9)", () => {
     await holder;
     expect(refused).toMatchObject({ code: 1, error: { code: "work_ended" } });
     expect(refused.warnings).toHaveLength(1);
+    expect(refused.warnings![0]).toMatch(/^work_words_left_behind: /u);
     expect(refused.warnings![0]).toContain(`could not be taken back from ${itemId}, ${ROOT} (`);
     // The warning is true: the words are still with each record it names.
     for (const named of [itemId, ROOT])
@@ -152,6 +153,7 @@ describe("words that could not be taken back (pli_5a860cb9)", () => {
     expect(left).toContain(
       `could not be taken back from ${itemId}, ${ROOT} (no space left on device)`,
     );
+    expect(left).toMatch(/^work_words_left_behind: /u);
     expect(refusal).toMatch(/^work_ended: /u);
   }, 60_000);
 
