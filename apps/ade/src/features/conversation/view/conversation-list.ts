@@ -21,6 +21,7 @@ import { useMeasuredAbove } from "./measure-above";
 import { useEdges } from "./page-edges";
 import { usePageLanding, type WaitingRow } from "./page-landing";
 import { estimatedRowHeight } from "./row-estimate";
+import { useRowKeys } from "./row-keys";
 import { rowRoom } from "./row-marks";
 import { firstInFlow, OVERSCAN_ROWS, type RowLies, rowLies, withRowsTold } from "./rows-to-mount";
 import { rowsInView, useToldPlace } from "./told-place";
@@ -47,9 +48,6 @@ export type ShowLatest = () => Promise<boolean>;
  * the view stands at the end is judged in one place (`useEndInView`).
  */
 const NEVER_AT_END = Number.NEGATIVE_INFINITY;
-
-/** The key of the conversation's first row. */
-const FIRST_ROW = "first-row";
 
 /**
  * The conversation's virtualized list, in reading order from the top. The virtualizer's own chat
@@ -121,18 +119,7 @@ export function useConversationList<W extends ShownWindow>(input: {
   const { behind, shown } = landing;
   const startsConversation = !window.hasEarlier && behind === 0;
   const count = shown.length;
-  // The conversation's first item keeps one key, so the session's copy of the first message
-  // replaces the stand-in of work just sent in place instead of mounting its row again. The copy of
-  // a reply sent from the card takes that reply's row the same way.
-  const { sentRows } = input;
-  const getItemKey = useCallback(
-    (index: number) => {
-      if (index === 0 && startsConversation) return FIRST_ROW;
-      const itemId = shown[index]?.itemId;
-      return itemId === undefined ? index : (sentRows.get(itemId) ?? itemId);
-    },
-    [shown, startsConversation, sentRows],
-  );
+  const getItemKey = useRowKeys(shown, startsConversation, input.sentRows);
   const endRoom = useDockRoom(input.dock, live);
   const [reader] = useState(readersScroll);
   const [toldPlace, doubt] = useToldPlace();

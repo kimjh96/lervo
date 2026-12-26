@@ -8,6 +8,14 @@
   line-height: var(--type-meta-line-height);
 }
 
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-8);
+  min-width: 0;
+}
+
 .caret {
   display: inline-flex;
   flex: none;

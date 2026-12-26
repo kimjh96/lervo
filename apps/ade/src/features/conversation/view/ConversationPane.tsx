@@ -2,12 +2,12 @@ import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useSt
 import { useIntl } from "react-intl";
 import { Presence, Waiting } from "@lervo/ui";
 
-import { type PreparedImage, useDrafts } from "../../../ports";
+import { useDrafts } from "../../../ports";
 import type { BackgroundLine } from "../model/background-line";
 import type { LineAgent } from "../model/working-line";
 import { sentImages } from "../model/images";
-import { outboxFor } from "../model/reply-outbox";
-import type { MessageNumbering, ReplyOutcome } from "../model/reply-sending";
+import { type Carrier, outboxFor } from "../model/reply-outbox";
+import type { ReplyOutcome } from "../model/reply-sending";
 import { useStillOpens } from "../model/opening";
 import { NO_SESSION, shownSession } from "../model/shown-session";
 import type { ConversationSource } from "../model/source";
@@ -59,13 +59,7 @@ export function ConversationPane(props: {
   /** A Lervo notice under the first message, such as what the work started without. */
   notice?: ReactNode;
   /** Sends a reply; the source's own send when absent. */
-  onSend?:
-    | ((
-        text: string,
-        images: readonly PreparedImage[],
-        numbering?: MessageNumbering,
-      ) => Promise<void>)
-    | undefined;
+  onSend?: Carrier["send"] | undefined;
   /** Asks what became of a reply on its way when the app ended; the source's own when absent. */
   onCheck?: ((messageId: string) => Promise<ReplyOutcome>) | undefined;
   /** Whether the session host and the core carry images in a reply. */
@@ -98,7 +92,7 @@ export function ConversationPane(props: {
   const [sends, setSends] = useState(0);
   // Whether the reply card holds text: then its send, not the question card's, takes the accent.
   const [writing, setWriting] = useState(false);
-  const send =
+  const send: Carrier["send"] =
     props.onSend ?? ((text, images, numbering) => source.send(text, sentImages(images), numbering));
   const ownCheck = useCallback((messageId: string) => source.checkMessage(messageId), [source]);
   const checkMessage = props.onCheck ?? ownCheck;

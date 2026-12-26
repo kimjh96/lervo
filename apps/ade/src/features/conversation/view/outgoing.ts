@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useStore } from "zustand";
 
-import { arrivedCopies, outgoingRows } from "../model/outgoing-rows";
+import { arrivedCopies, outgoingRows, standingRows } from "../model/outgoing-rows";
 import { NOTHING_SENT, type ReplyOutbox } from "../model/reply-outbox";
 import type { RoomView } from "../model/room";
 import { goesToLead } from "../model/room-mention-check";
@@ -20,8 +20,9 @@ export function useOutgoing(
   /** Whether the conversation still opens, and so shows no row yet. */
   opening: boolean,
 ) {
-  const { replies, rows } = useStore(outbox?.store ?? NOTHING_SENT);
+  const { replies, rows: landed } = useStore(outbox?.store ?? NOTHING_SENT);
   const { window, lanes, copies } = room;
+  const rows = useMemo(() => standingRows(landed, copies), [landed, copies]);
   const found = useMemo(
     () => arrivedCopies(window.items, replies, rows),
     [window.items, replies, rows],

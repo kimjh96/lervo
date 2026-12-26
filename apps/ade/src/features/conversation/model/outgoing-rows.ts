@@ -2,6 +2,7 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 
 import type { OutgoingReply } from "./reply-outbox";
+import type { RoomView } from "./room";
 
 /** How far before the press a reply's copy may be stamped, by the core's clock. */
 const SKEW_MS = 1_000;
@@ -11,7 +12,8 @@ type UserMessage = Extract<ConversationItem, { kind: "user_message" }>;
 /**
  * The session's copy of each reply that has one among `items`, by item ID, to the reply's key. The
  * session names no copy's reply, so a copy is the first message with the same words and as many
- * images, stamped no earlier than the press, that no other reply's row holds (`rows`).
+ * images, stamped no earlier than the press, that no other reply's row holds (`rows`, as
+ * `standingRows` answers them).
  */
 export function arrivedCopies(
   items: readonly ConversationItem[],
@@ -34,6 +36,18 @@ export function arrivedCopies(
     if (copy !== undefined) found.set(copy.itemId, reply.key);
   }
   return found;
+}
+
+/**
+ * The rows sent replies stand in, by the item each shows now. A turn several agents have shows its
+ * earliest copy, so one that arrives later but is stamped earlier takes the row over (`copies`).
+ */
+export function standingRows(
+  rows: ReadonlyMap<string, string>,
+  copies: RoomView["copies"],
+): ReadonlyMap<string, string> {
+  if (![...rows.keys()].some((itemId) => copies.has(itemId))) return rows;
+  return new Map([...rows].map(([itemId, key]) => [copies.get(itemId) ?? itemId, key]));
 }
 
 /** The replies whose copy has not arrived, as the messages the conversation ends with. */

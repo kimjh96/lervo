@@ -1,15 +1,24 @@
 // The replies on their way as the app stores them, so one that ends at once still has their words.
 import type { Drafts } from "../../../ports";
 
-/** A stored reply: its number, when it left the card, and its message. */
+/** A stored reply: its number, when it left the card, its message, and whom it goes to. */
 export interface HeldReply {
   readonly messageId: string | undefined;
   readonly sentAtMs: number;
   readonly text: string;
+  /** Everyone a reply that mentions agents goes to, in order, once that is known. */
+  readonly to: readonly string[];
+  /** Those of them that have it. */
+  readonly has: readonly string[];
 }
 
-/** A stored reply's first line: its number, or `-` without one, and when it left the card. */
-const FIRST_LINE = /^(msg_[0-9a-f]{24}|-) (\d+)\n/u;
+/**
+ * A stored reply's first line: its number, or `-` without one, when it left the card, whom it goes
+ * to, and who has it.
+ */
+const FIRST_LINE = /^(msg_[0-9a-f]{24}|-) (\d+) to=([\w,]*) has=([\w,]*)\n/u;
+
+const agentsIn = (list: string | undefined) => (list ?? "").split(",").filter((id) => id !== "");
 
 /**
  * Where a conversation's `index`th reply is stored. Each has a place of its own, so a message too
@@ -23,12 +32,14 @@ export function readHeld(drafts: Drafts, draftKey: string): HeldReply[] {
   const held: HeldReply[] = [];
   for (let index = 0; ; index += 1) {
     const stored = drafts.read(placeOf(draftKey, index));
-    const [line, messageId, sentAt] = FIRST_LINE.exec(stored) ?? [];
+    const [line, messageId, sentAt, to, has] = FIRST_LINE.exec(stored) ?? [];
     if (line === undefined) return held;
     held.push({
       messageId: messageId === "-" ? undefined : messageId,
       sentAtMs: Number(sentAt),
       text: stored.slice(line.length),
+      to: agentsIn(to),
+      has: agentsIn(has),
     });
   }
 }
@@ -38,7 +49,7 @@ export function writeHeld(drafts: Drafts, draftKey: string, replies: readonly He
   replies.forEach((reply, index) =>
     drafts.write(
       placeOf(draftKey, index),
-      `${reply.messageId ?? "-"} ${reply.sentAtMs}\n${reply.text}`,
+      `${reply.messageId ?? "-"} ${reply.sentAtMs} to=${reply.to.join()} has=${reply.has.join()}\n${reply.text}`,
     ),
   );
   for (

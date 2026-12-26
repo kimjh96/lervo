@@ -1,7 +1,14 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
 import { useStore } from "zustand";
-import { AttachmentTray, InlineAlert, InputCard, InputField, Presence } from "@lervo/ui";
+import { AttachmentTray, Button, InlineAlert, InputCard, InputField, Presence } from "@lervo/ui";
 
 import { failureCode, RequestFailure, useFiles } from "../../../ports";
 import { MentionText } from "../../agents";
@@ -76,8 +83,11 @@ export function Composer(props: ComposerProps) {
   const [failure, setFailure] = useState<ReplyFailure | null>(null);
   // A reply whose mentions the core could not route went to the lead only, and says so.
   const unrouted = useRoomStore((store) => store.unrouted);
+  const partly = usePartlyReached(props.outbox);
   const alert =
-    failure ?? (unrouted === null ? null : { id: "conversation.route.failed", code: unrouted });
+    failure ??
+    partly ??
+    (unrouted === null ? null : { id: "conversation.route.failed", code: unrouted });
   const files = useFiles();
   const attachments = useAttachments({
     acceptsImages: props.acceptsImages === true,
@@ -192,14 +202,47 @@ export function Composer(props: ComposerProps) {
  * its code, or a line that says what it is in its own words, such as a reply the core could not
  * route or one nobody can tell about.
  */
-type ReplyFailure = CommandFailure | { readonly id: string; readonly code: string };
+type ReplyFailure =
+  | (CommandFailure & { readonly actions?: ReactNode })
+  | { readonly id: string; readonly code: string };
 
 /** A sending or stopping that failed, with the code and parameters it opens to. */
 function commandFailure(message: { id: string }, error: unknown): CommandFailure {
-  const parameters = error instanceof RequestFailure ? error.parameters : {};
   // As message numbers are drawn: `getRandomValues` works where `randomUUID` needs a secure origin.
   const key = crypto.getRandomValues(new Uint32Array(2)).join("-");
-  return { id: message.id, code: failureCode(error), parameters, key };
+  return { id: message.id, code: failureCode(error), parameters: parametersOf(error), key };
+}
+
+const parametersOf = (error: unknown): CommandFailure["parameters"] =>
+  error instanceof RequestFailure ? error.parameters : {};
+
+/**
+ * The first reply that some of the agents it mentions may not have, with its way on: sending it to
+ * those alone, or leaving it. It stays in the conversation, so the card takes no words back.
+ */
+function usePartlyReached(outbox: ReplyOutbox): ReplyFailure | null {
+  const reply = useStore(outbox.store, (state) =>
+    state.replies.find((candidate) => candidate.stage === "partly"),
+  );
+  if (reply === undefined) return null;
+  const { key, cause } = reply;
+  const error = cause?.kind === "failed" ? cause.failure : null;
+  return {
+    id: "conversation.reply.partly",
+    code: error === null ? "unknown" : failureCode(error),
+    parameters: parametersOf(error),
+    key,
+    actions: (
+      <>
+        <Button variant="secondary" size="sm" onClick={() => outbox.retry(key)}>
+          <FormattedMessage id="conversation.reply.partly.retry" />
+        </Button>
+        <Button variant="quiet" size="sm" onClick={() => outbox.letBe(key)}>
+          <FormattedMessage id="conversation.reply.partly.dismiss" />
+        </Button>
+      </>
+    ),
+  };
 }
 
 /**
@@ -222,7 +265,7 @@ function ReplyAlert(props: { alert: ReplyFailure | null; notice: MessageDescript
         )
       ) : "parameters" in alert ? (
         // Each failure starts closed, also when the one before it was opened.
-        <FailureLine key={alert.key} failure={alert} />
+        <FailureLine key={alert.key} failure={alert} actions={alert.actions} />
       ) : (
         <InlineAlert size="meta">
           <FormattedMessage id={alert.id} values={{ code: alert.code }} />
@@ -258,7 +301,7 @@ function useReturnedReplies(
   }, [returned]);
 }
 
-/** Why replies came back, under the card. One the session host never sent needs no words. */
+/** Why replies came back, under the card. One nothing was sent of needs no words. */
 function returnFailure(cause: ReturnCause): ReplyFailure | null {
   if (cause.kind === "failed")
     return commandFailure({ id: "conversation.reply.failed" }, cause.failure);

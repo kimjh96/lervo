@@ -687,6 +687,18 @@
     "defaultMessage": "Reply",
     "description": "The accessible label of the reply input."
   },
+  "conversation.reply.partly": {
+    "defaultMessage": "Lervo could not confirm that every agent you mentioned has your message.",
+    "description": "Under the reply card when a reply that mentions several agents reached some of them and failed or got no answer at another; it opens to the code. Try again and Dismiss stand beside it."
+  },
+  "conversation.reply.partly.dismiss": {
+    "defaultMessage": "Dismiss",
+    "description": "Beside \"Lervo could not confirm that every agent you mentioned has your message\": closes the line and sends nothing."
+  },
+  "conversation.reply.partly.retry": {
+    "defaultMessage": "Try again",
+    "description": "Beside \"Lervo could not confirm that every agent you mentioned has your message\": sends the message to the agents not known to have it, never to one that has it."
+  },
   "conversation.reply.placeholder": {
     "defaultMessage": "Reply or give a new instruction",
     "description": "Placeholder of the reply input."

@@ -5,6 +5,9 @@
 import assert from "node:assert/strict";
 
 const WORDS = "Ship it once.";
+const PARTLY = /Lervo could not confirm that every agent you mentioned has your message/u;
+/** The smallest a control may be to press (WCAG 2.2, 2.5.8). */
+const MIN_TARGET_PX = 24;
 /** How long the page's thread is blocked at a time, and how long Enter is pressed meanwhile. */
 const BLOCKED_MS = 100;
 const PRESSED_MS = 800;
@@ -28,6 +31,19 @@ async function sendHeld(page, theme, { show, settle }) {
   await page.evaluate(() => globalThis.__questions.hold());
   await page.locator("textarea").fill(WORDS);
   await page.locator("textarea").press("Enter");
+  await settle(page);
+}
+
+/** Sends a reply that the first of two agents takes and the second does not. */
+async function sendPartly(page, theme, { show, settle }) {
+  await show(page, "L2", theme);
+  await page.evaluate(() => globalThis.__questions.hold(["agt_yuna", "agt_sena"]));
+  await page.locator("textarea").fill(WORDS);
+  await page.locator("textarea").press("Enter");
+  await page.evaluate(() => {
+    globalThis.__questions.land();
+    globalThis.__questions.refuse();
+  });
   await settle(page);
 }
 
@@ -99,6 +115,39 @@ export function replySendingChecks(theme, { show, settle, shoot }) {
       const alert = await page.getByRole("alert").textContent();
       assert.match(alert, /Your message did not reach the agent/u, theme);
       await shoot(page, `sending-failed-${theme}`);
+    },
+    [`a reply that only some agents took says so and goes to the others alone, in ${theme}`]:
+      async (page) => {
+        await sendPartly(page, theme, { show, settle });
+        assert.deepEqual(await state(page), { card: "", rows: 1, sent: [WORDS] }, theme);
+        const alert = page.getByRole("alert");
+        assert.match(await alert.textContent(), PARTLY, theme);
+        for (const name of ["Try again", "Dismiss"]) {
+          const box = await alert.getByRole("button", { name }).boundingBox();
+          assert.ok(
+            Math.min(box.width, box.height) >= MIN_TARGET_PX,
+            `${theme}: ${name} is ${box.width} × ${box.height} px`,
+          );
+        }
+        await shoot(page, `sending-partly-${theme}`);
+        await alert.getByRole("button", { name: "Try again" }).click();
+        await page.evaluate(() => globalThis.__questions.answer());
+        await settle(page);
+        assert.equal(await alert.count(), 0, `${theme}: the line stayed after every agent had it`);
+        assert.equal((await state(page)).rows, 1, `${theme}: the retry shows the reply twice`);
+        const has = await page.evaluate(() =>
+          globalThis.__questions.replies.map((sent) => sent.has),
+        );
+        assert.deepEqual(has, [[], ["agt_yuna"]], theme);
+      },
+    [`a reply that only some agents took is left as it is when dismissed, in ${theme}`]: async (
+      page,
+    ) => {
+      await sendPartly(page, theme, { show, settle });
+      await page.getByRole("alert").getByRole("button", { name: "Dismiss" }).click();
+      await settle(page);
+      assert.equal(await page.getByRole("alert").count(), 0, theme);
+      assert.deepEqual(await state(page), { card: "", rows: 1, sent: [WORDS] }, theme);
     },
     [`a reply on its way when the app ends is still there, and is not sent again, in ${theme}`]:
       async (page) => {

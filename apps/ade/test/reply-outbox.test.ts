@@ -176,7 +176,7 @@ describe("a reply on its way when the app ended", () => {
   const number = `msg_${"a".repeat(24)}`;
   const ended = (messageId: string | undefined) => {
     const saved = drafts();
-    writeHeld(saved, CARD, [{ messageId, sentAtMs: 10_000, text: "go on" }]);
+    writeHeld(saved, CARD, [{ messageId, sentAtMs: 10_000, text: "go on", to: [], has: [] }]);
     return saved;
   };
 
@@ -234,9 +234,10 @@ describe("a reply on its way when the app ended", () => {
 
   it("keeps its words whole, line breaks and all, and drops those stored before", () => {
     const saved = drafts();
-    const three = { messageId: undefined, sentAtMs: 2, text: "three" };
-    writeHeld(saved, CARD, [{ messageId: number, sentAtMs: 1, text: "one\n\ntwo" }, three]);
-    expect(readHeld(saved, CARD).map((held) => held.text)).toEqual(["one\n\ntwo", "three"]);
+    const three = { messageId: undefined, sentAtMs: 2, text: "three", to: [], has: [] };
+    const one = { ...three, messageId: number, text: "one\n\ntwo", to: ["agt_a", "agt_b"] };
+    writeHeld(saved, CARD, [{ ...one, has: ["agt_a"] }, three]);
+    expect(readHeld(saved, CARD)).toEqual([{ ...one, has: ["agt_a"] }, three]);
     writeHeld(saved, CARD, [three]);
     expect(readHeld(saved, CARD)).toEqual([three]);
   });

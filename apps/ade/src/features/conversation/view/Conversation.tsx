@@ -17,7 +17,6 @@ import { questionThreads } from "../model/question-fates";
 import { mentionJudgments } from "../model/mention-judgments";
 import { namedChanges, type RoomView, roomView } from "../model/room";
 import { useRoomStore } from "../model/room-store";
-import { useConversationStore } from "../model/store";
 import { emptyWindow } from "../model/window";
 import styles from "./Conversation.module.css";
 import { NoticesOver } from "./notices-over-context";
@@ -40,6 +39,7 @@ import { LatestFailureCard } from "./LatestFailureCard";
 import { useBoxHeight } from "./box-height";
 import type { RowLies } from "./rows-to-mount";
 import { useOver } from "./shown-rows";
+import { useArrivals } from "./arrivals";
 import { useOutgoing } from "./outgoing";
 import { useViewMoves } from "./view-moves";
 import { useLeadRows, useMemberRows } from "./window-rows";
@@ -235,9 +235,7 @@ export function Conversation(props: {
   );
   // A streaming reply's row continues its pace when the list mounts it again.
   const [paces] = useState(listPaces);
-  const arrived = useConversationStore((store) => store.arrived);
-  // A joined agent's items enter as the lead's do (ADE motion, "A message arrives live").
-  const roomArrived = useRoomStore((store) => store.arrived);
+  const arrives = useArrivals(arriving);
   const dock = useRef<HTMLDivElement>(null);
   const earlier = useRef<HTMLDivElement>(null);
   const earlierHeight = useBoxHeight(earlier);
@@ -306,11 +304,7 @@ export function Conversation(props: {
                       fromFlow={(row.start ?? 0) - flowStart}
                       measure={row.index < 0 ? list.measureWaiting : list.measure}
                       marks={rowMarks(window.items, row.index + behind, over)}
-                      arrived={
-                        arrived.has(item.itemId) ||
-                        roomArrived.has(item.itemId) ||
-                        arriving.has(item.itemId)
-                      }
+                      arrived={arrives(item.itemId)}
                       live={live}
                       room={room}
                       over={over}

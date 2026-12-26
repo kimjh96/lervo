@@ -7,7 +7,12 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 
 import type { AttachedFile, Drafts, PreparedImage } from "../../../ports";
 import { type HeldReply, readHeld, writeHeld } from "./held-replies";
-import { type MessageNumbering, newMessageNumber, type ReplyOutcome } from "./reply-sending";
+import {
+  type HandingOver,
+  type MessageNumbering,
+  newMessageNumber,
+  type ReplyOutcome,
+} from "./reply-sending";
 
 /** What a reply takes out of the card, and what goes back into it when the reply does. */
 export interface CardContent {
@@ -30,17 +35,27 @@ export interface OutgoingReply {
   readonly sentAtMs: number;
   /** Whether the app ended while it was on its way, so it is asked after instead of sent. */
   readonly held: boolean;
-  /** Waits behind another, is on its way, or reached the agent. */
-  readonly stage: "waiting" | "going" | "sent";
+  /** Everyone a reply that mentions agents goes to, in order, once that is known. */
+  readonly to: readonly string[];
+  /** Those of them that have it. */
+  readonly has: readonly string[];
+  /** Waits behind another, is on its way, reached some of the agents, or reached them all. */
+  readonly stage: "waiting" | "going" | "partly" | "sent";
+  /** Why it is `partly` there. */
+  readonly cause: ReturnCause | null;
   /** Whether the session's copy of it arrived. */
   readonly landed: boolean;
 }
 
-/** Why replies came back: a send that failed, or what the session host said of one held before. */
+/**
+ * Why replies came back: a send that failed, what the session host said of one held before, or one
+ * before them that reached only some of its agents.
+ */
 export type ReturnCause =
   | { readonly kind: "failed"; readonly failure: unknown }
   | { readonly kind: "unsure" }
-  | { readonly kind: "not_sent" };
+  | { readonly kind: "not_sent" }
+  | { readonly kind: "behind" };
 
 /** Replies that came back, in the order they were sent, until the card takes them. */
 export interface ReturnedReplies {
@@ -67,7 +82,8 @@ export interface Carrier {
   readonly send: (
     text: string,
     images: readonly PreparedImage[],
-    numbering?: MessageNumbering,
+    numbering: MessageNumbering | undefined,
+    handing: HandingOver,
   ) => Promise<void>;
   /** Undefined until the session host and the core are known to answer it. */
   readonly check: ((messageId: string) => Promise<ReplyOutcome>) | undefined;
@@ -127,23 +143,37 @@ export class ReplyOutbox {
    * at once still has them.
    */
   post(reply: Pick<OutgoingReply, "key" | "text" | "marks" | "card">): void {
-    const messageId = this.carrier?.check === undefined ? undefined : newMessageNumber();
     this.set((state) => ({
       replies: [
         ...state.replies,
         {
           ...reply,
-          messageId,
+          messageId: this.newNumber(),
           sentAtMs: this.clock.now(),
+          to: [],
+          has: [],
           held: false,
           stage: "waiting",
+          cause: null,
           landed: false,
         },
       ],
     }));
-    this.keep();
-    this.drafts.save();
+    this.keepNow();
     this.next();
+  }
+
+  /** Sends a reply that reached some of its agents to the others. */
+  retry(key: string): void {
+    this.change(key, { stage: "waiting", held: false, messageId: this.newNumber() });
+    this.keepNow();
+    this.next();
+  }
+
+  /** Leaves a reply with the agents that have it. */
+  letBe(key: string): void {
+    this.finish(key);
+    this.keepNow();
   }
 
   /** The session's copies that arrived, by item ID, to the key of the reply each one is. */
@@ -174,7 +204,7 @@ export class ReplyOutbox {
     const reply = replies.find((candidate) => candidate.stage === "waiting");
     if (reply === undefined) return;
     this.change(reply.key, { stage: "going" });
-    const outcome = reply.held ? this.ask(reply.messageId) : this.give(carrier, reply);
+    const outcome = reply.held ? this.ask(reply) : this.give(carrier, reply);
     void outcome.then((cause) => {
       this.settle(reply.key, cause);
       this.next();
@@ -184,7 +214,7 @@ export class ReplyOutbox {
   /** Sends a reply; answers null once the agent has it, or why it comes back. */
   private give(carrier: Carrier, reply: OutgoingReply): Promise<ReturnCause | null> {
     const numbering = reply.messageId === undefined ? undefined : this.numbering(reply);
-    return carrier.send(reply.text, reply.card.images, numbering).then(
+    return carrier.send(reply.text, reply.card.images, numbering, this.handing(reply)).then(
       () => null,
       (failure: unknown) => ({ kind: "failed", failure }),
     );
@@ -196,14 +226,34 @@ export class ReplyOutbox {
       first: reply.messageId ?? "",
       renumbered: (messageId) => {
         this.change(reply.key, { messageId });
-        this.keep();
-        this.drafts.save();
+        this.keepNow();
       },
     };
   }
 
-  /** Asks what became of a reply the app held when it ended, so it is never sent twice. */
-  private async ask(messageId: string | undefined): Promise<ReturnCause | null> {
+  /** Stores whom the reply goes to before it goes, and each agent as it takes the reply. */
+  private handing({ key, has }: OutgoingReply): HandingOver {
+    const taken = [...has];
+    return {
+      has,
+      to: (agentIds) => {
+        this.change(key, { to: agentIds });
+        this.keepNow();
+      },
+      took: (agentId) => {
+        taken.push(agentId);
+        this.change(key, { has: [...taken] });
+        this.keepNow();
+      },
+    };
+  }
+
+  /**
+   * Asks what became of a reply the app held when it ended, so it is never sent twice. Its number
+   * reaches the lead alone, so of one that went to others first, a number the session host never saw
+   * says nothing.
+   */
+  private async ask({ messageId, to }: OutgoingReply): Promise<ReturnCause | null> {
     if (messageId === undefined) return { kind: "unsure" };
     if (this.carrier?.check === undefined)
       await new Promise<void>((resolve) => {
@@ -214,27 +264,47 @@ export class ReplyOutbox {
     const outcome: ReplyOutcome =
       check === undefined ? "unknown" : await check(messageId).catch(() => "unknown" as const);
     if (outcome === "written") return null;
-    return { kind: outcome === "unknown" ? "unsure" : "not_sent" };
+    const unsure = outcome === "unknown" || (outcome === "absent" && to.length > 0);
+    return { kind: unsure ? "unsure" : "not_sent" };
   }
 
   /**
-   * Settles the reply on its way. One whose copy arrived reached the agent, whatever the answer was.
-   * One that comes back brings those behind it, so the person's words keep their order.
+   * Settles the reply on its way. One whose copy arrived reached its agent, whatever the answer was.
+   * One that no agent has comes back, and brings those behind it, so the person's words keep their
+   * order. One that some of its agents have stays where they have it, to go to the others.
    */
   private settle(key: string, cause: ReturnCause | null): void {
     const { replies, returned } = this.store.getState();
-    const landed = replies.some((reply) => reply.key === key && reply.landed);
-    if (cause === null || landed) {
-      this.change(key, { stage: "sent" });
-      this.clock.after(() => this.forget(key), LANDS_WITHIN_MS);
+    const reply = replies.find((candidate) => candidate.key === key);
+    if (reply === undefined) return;
+    const has = holders(reply);
+    if (cause === null || (reply.landed && has.length >= reply.to.length)) {
+      this.finish(key);
     } else {
-      const back = replies.filter((reply) => reply.stage !== "sent");
-      this.set(() => ({
-        replies: replies.filter((reply) => reply.stage === "sent"),
-        returned: { replies: [...(returned?.replies ?? []), ...back], cause },
-      }));
+      const partly = has.length > 0;
+      if (partly) {
+        this.change(key, { stage: "partly", has, cause });
+        this.clock.after(() => this.change(key, { landed: true }), LANDS_WITHIN_MS);
+      }
+      const back = replies.filter((other) =>
+        other === reply ? !partly : comesBack(other, partly),
+      );
+      if (back.length > 0)
+        this.set((state) => ({
+          replies: state.replies.filter((other) => !back.some(({ key }) => key === other.key)),
+          returned: {
+            replies: [...(returned?.replies ?? []), ...back],
+            cause: partly ? { kind: "behind" } : cause,
+          },
+        }));
     }
     this.keep();
+  }
+
+  /** The reply is done with, and its row waits for the session's copy a while longer. */
+  private finish(key: string): void {
+    this.change(key, { stage: "sent" });
+    this.clock.after(() => this.forget(key), LANDS_WITHIN_MS);
   }
 
   private forget(key: string): void {
@@ -254,7 +324,18 @@ export class ReplyOutbox {
     this.store.setState(change);
   }
 
-  /** Stores the words no agent has yet, those that came back first until the card takes them. */
+  /** A number for a reply, where the session host takes one. */
+  private newNumber(): string | undefined {
+    return this.carrier?.check === undefined ? undefined : newMessageNumber();
+  }
+
+  /** Stores the replies at once, so an app that ends now still has them. */
+  private keepNow(): void {
+    this.keep();
+    this.drafts.save();
+  }
+
+  /** Stores the words not every agent has yet, those that came back first until the card takes them. */
   private keep(): void {
     if (this.draftKey === undefined) return;
     const { replies, returned } = this.store.getState();
@@ -266,6 +347,17 @@ export class ReplyOutbox {
 /** Whether the outbox still has something to do for a reply: hear its answer, or see it land. */
 const unsettled = (reply: OutgoingReply): boolean => !(reply.landed && reply.stage === "sent");
 
+/** The agents that have a reply. The first it went to has it when its copy arrived unanswered. */
+const holders = (reply: OutgoingReply): readonly string[] =>
+  reply.landed && reply.has.length === 0 ? reply.to.slice(0, 1) : reply.has;
+
+/**
+ * Whether a reply comes back with the one before it. One that some agents have never does, and one
+ * held when the app ended is first asked after when the one before it is already with some.
+ */
+const comesBack = (reply: OutgoingReply, partly: boolean): boolean =>
+  reply.stage === "waiting" && reply.has.length === 0 && !(partly && reply.held);
+
 /** A reply the app held when it ended, as it waits to be asked after. */
 function outgoing(held: HeldReply): OutgoingReply {
   return {
@@ -275,6 +367,7 @@ function outgoing(held: HeldReply): OutgoingReply {
     card: { words: held.text, images: [], files: [] },
     held: true,
     stage: "waiting",
+    cause: null,
     landed: false,
   };
 }

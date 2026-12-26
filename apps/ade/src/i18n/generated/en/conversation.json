@@ -1356,6 +1356,24 @@
       "value": "Reply"
     }
   ],
+  "conversation.reply.partly": [
+    {
+      "type": 0,
+      "value": "Lervo could not confirm that every agent you mentioned has your message."
+    }
+  ],
+  "conversation.reply.partly.dismiss": [
+    {
+      "type": 0,
+      "value": "Dismiss"
+    }
+  ],
+  "conversation.reply.partly.retry": [
+    {
+      "type": 0,
+      "value": "Try again"
+    }
+  ],
   "conversation.reply.placeholder": [
     {
       "type": 0,

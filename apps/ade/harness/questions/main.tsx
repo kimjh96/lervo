@@ -40,7 +40,6 @@ const windowOf = (items: ConversationItem[]) => ({ items, hasEarlier: false, has
 const SOURCE: ConversationSource = {
   open: () => Promise.resolve(),
   close: () => undefined,
-  send: (text: string, images: readonly unknown[]) => replyCard.take(text, images.length),
   checkMessage: () => Promise.resolve(replyCard.outcome()),
   interrupt: () => Promise.resolve(),
   readImage: () => Promise.reject(new Error("no images")),
@@ -164,6 +163,9 @@ function render(line: readonly LineAgent[]): void {
                   draftKey="harness"
                   acceptsImages
                   readsMessages
+                  onSend={(text, images, _numbering, handing) =>
+                    replyCard.take(text, images.length, handing)
+                  }
                   onStop={replyCard.onStop()}
                   onAnswer={(itemId, _questionId, answers) => {
                     sent.push({ itemId, answers });

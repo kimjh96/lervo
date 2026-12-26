@@ -26,6 +26,19 @@ export interface MessageNumbering {
   readonly renumbered: (messageId: string) => void;
 }
 
+/**
+ * Whom a reply that mentions agents goes to, one after another, and who has it. The outbox stores
+ * both, so a reply that reached some of them goes to the others alone when it is sent again.
+ */
+export interface HandingOver {
+  /** The agents that have it from an earlier try, whom it never goes to again. */
+  readonly has: readonly string[];
+  /** Names everyone it goes to, in order, before it goes to anyone. */
+  readonly to: (agentIds: readonly string[]) => void;
+  /** An agent took it. */
+  readonly took: (agentId: string) => void;
+}
+
 /** What a reply on its way waits for, as the working line says it. */
 export type Holding = "sending" | "starting" | "checking";
 
