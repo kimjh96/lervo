@@ -51,6 +51,13 @@ export interface ReadersScroll {
   readonly placeKept: (element: HTMLElement) => number;
   /** Whether the reader has scrolled up since. A list that became shorter took the view up itself. */
   readonly wentUp: (element: HTMLElement) => boolean;
+  /** Notes that the list was laid out, and the `end` its view had to stand at then. */
+  readonly laidOut: (element: HTMLElement, end: number) => void;
+  /**
+   * The end the view last had to stand at: the one last laid out, or a nearer one the list has
+   * written a view at its end to since.
+   */
+  readonly dueEnd: () => number;
 }
 
 /** A scroll rests on whole pixels, so the least a reader scrolls is one. */
@@ -104,6 +111,11 @@ const FRAMES_TOLD = 2 * FRAMES_TO_ARRIVE;
  * stood above the longer one's. That holds only for a reader who had scrolled up: what corrections
  * took the view up is no reader's distance, and read as one it ended the following with nobody
  * scrolling.
+ *
+ * A list can become shorter and longer again before the following is judged. The view then stands
+ * at the shorter list's end, where the list or the browser took it, so that is the end it is judged
+ * against and the place it stood at. Judged against the longer list from before, it read as above
+ * its end, or as scrolled up, with nobody scrolling (pli_dc29302e).
  */
 export function readersScroll(): ReadersScroll {
   /** Where the view stands by the list's own writes. */
@@ -119,6 +131,8 @@ export function readersScroll(): ReadersScroll {
    * reader had scrolled up to there.
    */
   let known = { place: 0, end: 0, up: false };
+  /** The end the view last had to stand at. */
+  let due = 0;
   /** Counts the frames in which `place` can be told from now on. */
   const keep = (place: number) => {
     const each = { place };
@@ -168,6 +182,7 @@ export function readersScroll(): ReadersScroll {
       raised = corrects ? Math.max(0, raised - moved) : 0;
       puts(stood + moved);
       knows(element);
+      if (!known.up) due = Math.min(due, known.end);
     },
     standsAt: (top) => {
       turned = false;
@@ -191,5 +206,11 @@ export function readersScroll(): ReadersScroll {
     placeOf,
     placeKept: (element) => placeOf(element) + (wentUp(element) ? 0 : raised),
     wentUp,
+    laidOut: (element, end) => {
+      // No scroll or write tells that the browser held the view at a shorter list's end.
+      if (!wentUp(element)) puts(standing(element));
+      due = end;
+    },
+    dueEnd: () => due,
   };
 }

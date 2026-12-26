@@ -36,6 +36,11 @@ const LOTS = [
    * began at (pli_dc29302e).
    */
   { name: "messages", kinds: ["message"], times: 4, heldMs: 100 },
+  /**
+   * The list becomes shorter and longer again before the following is judged, and a view held at
+   * the shorter end was judged against the longer one (pli_dc29302e).
+   */
+  { name: "items of every kind", kinds: ["tool", "message", "reply"], times: 6, heldMs: 0 },
 ];
 
 /** Brings an item in every `ARRIVES_MS`, each frame held, for `count` items or until told to stop. */

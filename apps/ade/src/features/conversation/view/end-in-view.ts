@@ -69,18 +69,18 @@ export function useEndInView(input: {
   const [taker] = useState(wheelTaker);
   const length = virtualizer.getTotalSize();
   /**
-   * The list as last laid out: the length that commit gave it, not one that rows measured since
-   * then make, and the end the view last had to stand at, which is the farthest its element
-   * scrolled at the height the observer last answered. A commit can come
-   * between a new height and the observer's word of it, or between a row's growth and the
-   * virtualizer's following it, and the end there is one the view has not gone to yet.
+   * The length the last commit gave the list, not one that rows measured since then make. The
+   * reader's scroll keeps the end the view had to stand at then (`dueEnd`), which is the farthest its
+   * element scrolled at the height the observer last answered. A commit can come between a new
+   * height and the observer's word of it, or between a row's growth and the virtualizer's following
+   * it, and the end there is one the view has not gone to yet.
    */
-  const laidOut = useRef({ length: 0, end: 0 });
+  const laidLength = useRef(0);
   const heard = useRef(0);
   const stood = useRef(true);
   const rests = useCallback(
     (element: HTMLElement) =>
-      standsAtEnd(reader.placeKept(element), Math.min(laidOut.current.end, endOf(element))),
+      standsAtEnd(reader.placeKept(element), Math.min(reader.dueEnd(), endOf(element))),
     [reader],
   );
   const follows = useCallback(
@@ -104,7 +104,7 @@ export function useEndInView(input: {
     virtualizer.scrollToEnd({ onSettled });
   }, [virtualizer, whole]);
   const changed = useEffectEvent(() => {
-    const longer = virtualizer.getTotalSize() !== laidOut.current.length;
+    const longer = virtualizer.getTotalSize() !== laidLength.current;
     if (!settled || (stood.current && longer)) goToEnd();
   });
   useLayoutEffect(() => {
@@ -142,11 +142,11 @@ export function useEndInView(input: {
     const observer = new ResizeObserver(() => {
       if (reachesEnd && follows(element)) goToEnd();
       heard.current = element.clientHeight;
-      laidOut.current.end = endOf(element);
+      reader.laidOut(element, endOf(element));
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [scroller, goToEnd, follows, reachesEnd]);
+  }, [scroller, reader, goToEnd, follows, reachesEnd]);
   // Read from the layout each commit made, so the list shows before that commit paints.
   const laid = useEffectEvent((element: HTMLElement) => {
     if (!settled && showsItsEnd(virtualizer, element, whole)) setSettled(true);
@@ -162,10 +162,8 @@ export function useEndInView(input: {
     if (element === null) return;
     const end = element.scrollHeight - heard.current;
     const behind = stood.current && !standsAtEnd(reader.placeOf(element), end);
-    laidOut.current = {
-      length,
-      end: behind ? Math.min(laidOut.current.end, end) : end,
-    };
+    laidLength.current = length;
+    reader.laidOut(element, behind ? Math.min(reader.dueEnd(), end) : end);
     // Rows that grow under a reader who left the end are heard by no scroll.
     if (settled && !stood.current) onAtEnd(rests(element));
     // A cleanup runs before the next commit's refs and effects, so before anything there scrolls.
