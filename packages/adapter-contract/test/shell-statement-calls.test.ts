@@ -199,5 +199,9 @@ describe("shell statement calls (ADR-0743, ADR-0860)", () => {
     expect(shellStatementCalls("(cd /side && ls > in.txt) > out.txt", cwd)).toEqual([
       { kind: "write", paths: ["/side/in.txt", "/repo/out.txt"] },
     ]);
+    // So is one written against the `)`, whose word is the first after it.
+    expect(shellStatementCalls("(cd /side && ls)>out.txt", cwd)).toEqual([
+      { kind: "write", paths: ["/repo/out.txt"] },
+    ]);
   });
 });

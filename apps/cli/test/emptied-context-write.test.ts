@@ -1,6 +1,6 @@
 // ADR-0989: the state a compaction empties is on disk before the start hook reads anything else, so
 // a hook whose process ends in a later step leaves no rule counted as delivered that the model lost.
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -42,6 +42,31 @@ const compaction = (root: string, extra: Partial<Parameters<typeof deliverTermin
     ...extra,
   });
 
+/**
+ * A compaction whose first write fails, because a directory stands where the state goes. The state
+ * from before the compaction is back once the store opens, when `atOpen` runs.
+ */
+const compactionWithFailedWrite = (
+  { root, file }: { root: string; file: string },
+  extra: Partial<Parameters<typeof deliverTerminalKnowledge>[0]> = {},
+  atOpen: () => void = () => undefined,
+) => {
+  const held = readFileSync(file, "utf8");
+  return compaction(root, {
+    session: (current) => {
+      rmSync(file);
+      mkdirSync(file);
+      return { ...current, delivered: {} };
+    },
+    opened: () => {
+      rmSync(file, { recursive: true });
+      writeFileSync(file, held);
+      atOpen();
+    },
+    ...extra,
+  });
+};
+
 const delivered = async (root: string) =>
   (await readTerminalKnowledgeSession(root, "claude", "session-1")).delivered;
 
@@ -76,5 +101,22 @@ describe("the state a compaction empties", () => {
       }),
     ).rejects.toBe(failure);
     expect(await delivered(root)).toEqual({});
+  });
+
+  it("is written at the end by a delivery past its deadline whose first write failed", async () => {
+    const before = await heldBeforeCompaction();
+    await compactionWithFailedWrite(before, { answering: () => false });
+    expect(await delivered(before.root)).toEqual({});
+  });
+
+  it("is written beside the failure that ends a delivery whose first write failed", async () => {
+    const before = await heldBeforeCompaction();
+    const failure = new Error("the store's reader failed");
+    await expect(
+      compactionWithFailedWrite(before, {}, () => {
+        throw failure;
+      }),
+    ).rejects.toBe(failure);
+    expect(await delivered(before.root)).toEqual({});
   });
 });
