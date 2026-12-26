@@ -4,17 +4,20 @@ import { expect, it, vi } from "vitest";
 
 import { withPrivateFileLock } from "../src/private-file-lock.js";
 import { withWorkMoveLock } from "../src/work-move-lock.js";
+import { workMovesPath } from "../src/work-words-store.js";
 import { caller, useSessionFixture } from "./agent-session-fixture.js";
 import { reviewed } from "./work-own-words-fixture.js";
 
 useSessionFixture();
 
-/** What the change before locked first, and a wait shortened so that the test is not a real one. */
-const locks = vi.hoisted(() => ({ taken: [] as string[], waitMs: null as number | null }));
+/** A project whose lock no command of the test holds. */
+const OTHER_PROJECT = "prj_sessionfixture2";
+
+/** A wait shortened so that the test is not a real one. */
+const locks = vi.hoisted(() => ({ waitMs: null as number | null }));
 vi.mock("../src/private-file-lock.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/private-file-lock.js")>();
   const withPrivateFileLock: typeof actual.withPrivateFileLock = (path, update, options) => {
-    locks.taken.push(path);
     const short = locks.waitMs === null ? options : { waitMs: locks.waitMs };
     return actual.withPrivateFileLock(path, update, short);
   };
@@ -23,7 +26,7 @@ vi.mock("../src/private-file-lock.js", async (importOriginal) => {
 
 it("refuses with work_busy and changes nothing while another change is being written", async () => {
   const { at, review, ship } = await reviewed();
-  const moves = locks.taken.find((path) => path.includes("-moves-"))!;
+  const moves = await at.movesPath();
   const state = async () => ({
     records: [...(await at.ledger()).records.values()],
     words: await Promise.all([review, ship].map(at.words)),
@@ -49,11 +52,11 @@ it("refuses with work_busy and changes nothing while another change is being wri
 
 it("passes on a wait that ran out inside the change, which may have changed something", async () => {
   const { at } = await reviewed();
-  const held = `${locks.taken.find((path) => path.includes("-moves-"))!}-inner`;
+  const held = `${workMovesPath(OTHER_PROJECT, caller(at.orin))}-inner`;
   locks.waitMs = 50;
   const inner = () => withPrivateFileLock(held, async () => undefined);
   const change = withPrivateFileLock(held, () =>
-    withWorkMoveLock("prj_sessionfixture2", caller(at.orin), inner),
+    withWorkMoveLock(OTHER_PROJECT, caller(at.orin), inner),
   ).finally(() => {
     locks.waitMs = null;
   });

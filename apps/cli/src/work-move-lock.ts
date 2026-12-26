@@ -6,7 +6,7 @@ import { isSqliteLockContention } from "@lervo/sqlite-connection";
 
 import { CommandFailure } from "./command-error-output.js";
 import { withPrivateFileLock } from "./private-file-lock.js";
-import { workWordsDirectory } from "./work-words-store.js";
+import { workMovesPath } from "./work-words-store.js";
 
 /** How long a change waits for others of its project; Git is asked before, never under the lock. */
 const MOVE_WAIT_MS = 10_000;
@@ -23,7 +23,7 @@ export async function withWorkMoveLock<T>(
   let held = false;
   try {
     return await withPrivateFileLock(
-      `${workWordsDirectory(environment)}-moves-${projectId}`,
+      workMovesPath(projectId, environment),
       () => {
         held = true;
         return write();

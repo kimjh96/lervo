@@ -16,7 +16,7 @@ import type { RoomContext, RoomDelivery } from "../src/room-delivery.js";
 import { runWorkCommand } from "../src/work-command.js";
 import { residentRoomPorts } from "../src/work-link-resident.js";
 import { WorkRoom } from "../src/work-room.js";
-import { readWorkWords, workWordsDirectory } from "../src/work-words-store.js";
+import { readWorkWords, workMovesPath, workWordsDirectory } from "../src/work-words-store.js";
 import { caller, CONVERSATION, io, repository, sessionOf } from "./agent-session-fixture.js";
 
 export const party = (agentId: string): WorkAgent => ({
@@ -119,6 +119,8 @@ export async function setup() {
     coreWrites: (decide: (ledger: WorkLedger) => WorkMove) =>
       store((storage) => moveWork(storage, decide, { now: new Date().toISOString() })),
     ledger: () => store((storage) => readWorkLedger(storage)),
+    /** What a command of this project locks while it writes its change. */
+    movesPath: () => store(({ manifest }) => workMovesPath(manifest.projectId, caller(juno))),
     words: (itemId: string) => readWorkWords(itemId, workWordsDirectory(caller(juno))),
     run: async (agentId: string, ...args: string[]) => {
       const session = io(root);

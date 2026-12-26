@@ -59,8 +59,21 @@ export interface WorkExchange {
   readonly closed?: { readonly title: string; readonly branch: string };
 }
 
+/** The folder of the kept words, in this host's Lervo state. */
+const WORDS_FOLDER = "work-words";
+/** Beside that folder, one name per project: what its changes lock while one of them is written. */
+const MOVES_PREFIX = `${WORDS_FOLDER}-moves-`;
+
+function besideLaunchRecords(name: string, environment: NodeJS.ProcessEnv): string {
+  return resolve(dirname(hostedLaunchRecordsPath(environment)), name);
+}
+
 export function workWordsDirectory(environment: NodeJS.ProcessEnv = process.env): string {
-  return resolve(dirname(hostedLaunchRecordsPath(environment)), "work-words");
+  return besideLaunchRecords(WORDS_FOLDER, environment);
+}
+
+export function workMovesPath(projectId: string, environment: NodeJS.ProcessEnv): string {
+  return besideLaunchRecords(`${MOVES_PREFIX}${projectId}`, environment);
 }
 
 function wordsPath(directory: string, itemId: string): string | null {
