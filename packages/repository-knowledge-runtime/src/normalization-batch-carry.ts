@@ -102,9 +102,8 @@ export async function giveTurnToCarriedNormalization(
   context: ConvergenceRuntimeContext,
   state: KnowledgeConvergenceInput,
 ): Promise<KnowledgeConvergenceStageResult | null> {
-  if (!assessmentRemains(state)) return null;
   const carried = awaitedNormalization(state);
-  if (carried === null) return null;
+  if (carried === null || !assessmentRemains(state)) return null;
   return completeConvergenceStage({
     sources: convergenceSourceObservation(context),
     artifacts: context.storage.artifacts,
