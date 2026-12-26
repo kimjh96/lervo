@@ -2,9 +2,9 @@
 
 Status: `accepted`
 Decision date: 2026-12-19
-Amends: [ADR-0829](0829-reuse-an-unchanged-files-reading-across-query-processes.md), [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md)
+Amends: [ADR-0499](../0499-reuse-content-bound-knowledge-preparation-projections.md) (a stopped or failed preparation stores its finished file readings and extractions), [ADR-0829](0829-reuse-an-unchanged-files-reading-across-query-processes.md), [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md)
 Amended by: [ADR-0990](0990-prepare-only-what-an-edit-changed.md)
-Related: [ADR-0499](../0499-reuse-content-bound-knowledge-preparation-projections.md), [ADR-0837](0837-reuse-a-querys-prepared-corpus-while-what-it-read-holds.md)
+Related: [ADR-0837](0837-reuse-a-querys-prepared-corpus-while-what-it-read-holds.md)
 
 ## Context
 

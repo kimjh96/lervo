@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-10-09
 Amends: [ADR-0413](../../search/engines/0413-close-product-default-lexical-v2-surface-gaps.md)
 Amended by: [ADR-0500](0500-avoid-duplicate-knowledge-cache-representations.md), [ADR-0829](preparation/0829-reuse-an-unchanged-files-reading-across-query-processes.md), [ADR-0831](preparation/0831-store-query-preparation-caches-as-keyed-shards.md), [ADR-0843](preparation/0843-recall-a-keyed-sources-checked-projection-when-building-the-lexical-index.md), [ADR-0988](preparation/0988-search-a-stored-inverted-index.md)
+Amended by: [ADR-0838](preparation/0838-keep-a-stopped-querys-file-readings-and-extractions.md) (a stopped or failed preparation stores its finished file readings and extractions)
 Amended by: [ADR-0833](preparation/0833-prepare-a-query-from-its-own-terms-and-reusable-sidecars.md) (a sidecar with unknown fields is stored when it is plain data)
 Related: [ADR-0495](0495-separate-fast-maintenance-status-from-expensive-verification.md), [ADR-0498](0498-prepare-fresh-knowledge-reads-in-order.md)
 
