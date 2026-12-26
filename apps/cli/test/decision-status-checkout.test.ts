@@ -1,57 +1,24 @@
 import { execFileSync } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readdir, realpath, rm, utimes, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import {
-  decisionStatusAtStop,
-  decisionStatusBeforeAction,
-  retriedStatusChecks,
-} from "../src/decision-status-checkout.js";
+import { decisionStatusAtStop, retriedStatusChecks } from "../src/decision-status-checkout.js";
 import { runKnowledgeDecisions } from "../src/knowledge-decisions-command.js";
 import { stopBlockReason } from "../src/terminal-stop-decision.js";
-import { knowledgeReading } from "../src/terminal-knowledge-reading.js";
-
-const RECORD = "docs/decisions/0001-wait.md";
-const NOW = new Date("2026-12-26T06:00:00.000Z");
-const text = (status: string) =>
-  `# ADR-0001: Wait\n\nStatus: ${status}\n\n## Decision\n\nA caller waits.\n`;
-
-/** A branch whose one commit cites a record that `main` holds as proposed. */
-async function checkout() {
-  const root = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-decision-status-")));
-  onTestFinished(() => rm(root, { recursive: true, force: true }));
-  const git = (...args: string[]) =>
-    execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
-  const commit = async (path: string, content: string) => {
-    await mkdir(dirname(resolve(root, path)), { recursive: true });
-    await writeFile(resolve(root, path), content);
-    git("add", "-A");
-    git("commit", "-q", "-m", "chore: step");
-  };
-  git("init", "-q", "-b", "main");
-  git("config", "user.name", "Someone");
-  git("config", "user.email", "someone@example.com");
-  await applyInitPlan(await createInitPlan({ root, projectId: "prj_decisionstatus" }));
-  await commit(RECORD, text("`proposed`"));
-  git("switch", "-q", "-c", "work");
-  await commit("src/wait.ts", "// ADR-0001: waits.\nexport const wait = 1;\n");
-  return { root, git, commit };
-}
-
-const before = (root: string, command: string) =>
-  decisionStatusBeforeAction({
-    workingDirectory: root,
-    calls: knowledgeReading("claude")!.toolCalls("Bash", { command }, root),
-    now: NOW,
-  });
-
-/** The checks a push or a merge went on without, as the checkout keeps them. */
-const markersOf = (root: string) => resolve(root, ".git/lervo/decision-status-unfinished");
-const kept = (root: string) => readdir(markersOf(root)).catch(() => []);
+import {
+  before,
+  checkout,
+  kept,
+  markersOf,
+  NOW,
+  partFromMain,
+  RECORD,
+  text,
+} from "./decision-status-fixture.js";
 
 /** Puts a `git` first on the path that runs `script`; the returned function takes it away. */
 async function withGit(root: string, script: string): Promise<() => void> {
@@ -63,10 +30,6 @@ async function withGit(root: string, script: string): Promise<() => void> {
   onTestFinished(() => void vi.unstubAllEnvs());
   return () => void vi.stubEnv("PATH", path);
 }
-
-/** Makes main share no commit with the branch, so Git cannot tell what the branch adds. */
-const partFromMain = (git: (...args: string[]) => string) =>
-  git("branch", "-f", "main", git("commit-tree", "HEAD^{tree}", "-m", "chore: apart"));
 
 describe("a decision left proposed, before a push or a merge (ADR-0995)", () => {
   it.each(["git push origin HEAD:work", "gh pr merge 1 --merge"])(
@@ -233,131 +196,5 @@ describe("a decision left proposed, before a push or a merge (ADR-0995)", () => 
     const root = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-decision-status-none-")));
     onTestFinished(() => rm(root, { recursive: true, force: true }));
     expect(await before(root, "git push")).toBeNull();
-  });
-});
-
-describe("a decision left proposed, in the branch heads a turn pushed (ADR-0995)", () => {
-  const TURN = new Date("2026-12-26T06:00:00.400Z");
-
-  /** The lines Lervo's `pre-push` hook leaves for the pushes of a checkout. */
-  async function pushed(root: string, ...lines: readonly [commit: string, at: string][]) {
-    await mkdir(resolve(root, ".git/lervo"), { recursive: true });
-    const text = lines.map(([commit, at]) => `${commit} refs/heads/work ${at} origin\n`).join("");
-    await writeFile(resolve(root, ".git/lervo/pushed"), text);
-  }
-
-  it("names what a push of another branch carries, in the turn that pushed it", async () => {
-    const { root, git } = await checkout();
-    git("switch", "-q", "main");
-    expect(await before(root, "git push origin work")).toBeNull();
-    await pushed(root, [git("rev-parse", "work"), "2026-12-26T06:00:00Z"]);
-    expect(await decisionStatusAtStop(root, TURN)).toContain(`- ${RECORD}: src/wait.ts cites it.`);
-    // The turn's end still finds the marker, and a later turn is not held for it.
-    expect(await readdir(resolve(root, ".git/lervo"))).toContain("pushed");
-    expect(await decisionStatusAtStop(root, new Date("2026-12-26T07:00:00.000Z"))).toBeNull();
-  });
-
-  /** A `main` whose remote has the proposed record, and the push of one more commit to it. */
-  async function pushedToMain() {
-    const { root, git, commit } = await checkout();
-    git("switch", "-q", "main");
-    const remote = resolve(root, ".git/remote.git");
-    git("init", "-q", "--bare", remote);
-    git("remote", "add", "origin", remote);
-    vi.stubEnv("GIT_COMMITTER_DATE", "2026-12-26T05:00:00Z");
-    onTestFinished(() => void vi.unstubAllEnvs());
-    git("push", "-q", "origin", "main");
-    // One command commits and pushes, so the check before it finds nothing to say.
-    expect(await before(root, "git commit -am 'chore: step' && git push")).toBeNull();
-    await commit("src/wait.ts", "// ADR-0001: waits.\nexport const wait = 1;\n");
-    await pushed(root, [git("rev-parse", "main"), "2026-12-26T06:01:00Z"]);
-    vi.stubEnv("GIT_COMMITTER_DATE", "2026-12-26T06:01:00Z");
-    git("push", "-q", "origin", "main");
-    expect(git("rev-parse", "origin/main")).toBe(git("rev-parse", "main"));
-    return { root, git, commit };
-  }
-
-  it("names what one command committed and pushed to the default branch", async () => {
-    const { root } = await pushedToMain();
-    expect(await decisionStatusAtStop(root, TURN)).toContain(`- ${RECORD}: src/wait.ts cites it.`);
-  });
-
-  it("names nothing that the default branch held before the push", async () => {
-    const { root, git, commit } = await pushedToMain();
-    await commit("src/other.ts", "export const other = 1;\n");
-    await pushed(root, [git("rev-parse", "main"), "2026-12-26T06:05:00Z"]);
-    vi.stubEnv("GIT_COMMITTER_DATE", "2026-12-26T06:05:01Z");
-    git("push", "-q", "origin", "main");
-    expect(await decisionStatusAtStop(root, TURN)).toBeNull();
-  });
-
-  it("names nothing that the default branch held before a push of another branch", async () => {
-    const { root, git, commit } = await pushedToMain();
-    git("switch", "-qc", "next");
-    await commit("src/other.ts", "export const other = 1;\n");
-    await pushed(root, [git("rev-parse", "next"), "2026-12-26T06:05:00Z"]);
-    expect(await decisionStatusAtStop(root, TURN)).toBeNull();
-  });
-
-  it("finds the default branch behind many later updates of it", async () => {
-    const { root, git } = await pushedToMain();
-    vi.stubEnv("GIT_COMMITTER_DATE", "2026-12-26T06:02:00Z");
-    for (let step = 0; step < 60; step += 1)
-      git("update-ref", "-m", "fetch", "refs/remotes/origin/main", step % 2 ? "main" : "main~1");
-    expect(await decisionStatusAtStop(root, TURN)).toContain(`- ${RECORD}: src/wait.ts cites it.`);
-  });
-
-  it("says that it is unknown when Git kept no log of the default branch", async () => {
-    const { root } = await pushedToMain();
-    await rm(resolve(root, ".git/logs/refs/remotes"), { recursive: true });
-    const words = await decisionStatusAtStop(root, TURN);
-    expect(words).toMatch(
-      /^\[decision_status_unreadable\] Git's log of refs\/remotes\/origin\/main/u,
-    );
-  });
-
-  it("makes a check kept without its commits after the push reached the default branch", async () => {
-    const { root } = await pushedToMain();
-    await mkdir(markersOf(root), { recursive: true });
-    const failure = { code: "decision_status_timeout", reason: "It took longer." };
-    const check = { at: "2026-12-26T06:01:00.500Z", ...failure, range: null, told: false };
-    await writeFile(resolve(markersOf(root), "unknown.json"), JSON.stringify(check));
-    expect(await decisionStatusAtStop(root, null)).toContain(`- ${RECORD}: src/wait.ts cites it.`);
-    expect(await kept(root)).toEqual([]);
-  });
-
-  it("holds only the turn that pushed for a marker that cannot be read", async () => {
-    const { root, git } = await checkout();
-    await pushed(root, [git("rev-parse", "HEAD"), "2026-12-26T06:01:00Z"]);
-    const marker = resolve(root, ".git/lervo/pushed");
-    const at = new Date("2026-12-26T06:01:00.000Z");
-    await utimes(marker, at, at);
-    await chmod(marker, 0o000);
-    expect(await decisionStatusAtStop(root, TURN)).toMatch(
-      /^\[decision_status_unreadable\] EACCES/u,
-    );
-    expect(await decisionStatusAtStop(root, new Date("2026-12-26T07:00:00.000Z"))).toBeNull();
-  });
-
-  it("checks only the newest head of a branch", async () => {
-    const { root, git, commit } = await checkout();
-    const first = git("rev-parse", "HEAD");
-    await commit(RECORD, text("`accepted`"));
-    await pushed(
-      root,
-      [first, "2026-12-26T06:01:00Z"],
-      [git("rev-parse", "HEAD"), "2026-12-26T06:02:00Z"],
-    );
-    expect(await decisionStatusAtStop(root, TURN)).toBeNull();
-  });
-
-  it("holds one Stop once when the pushed head cannot be compared, and keeps it", async () => {
-    const { root, git } = await checkout();
-    const head = git("rev-parse", "HEAD");
-    partFromMain(git);
-    await pushed(root, [head, "2026-12-26T06:01:00Z"]);
-    expect(await decisionStatusAtStop(root, TURN)).toMatch(/^\[decision_status_unreadable\]/u);
-    expect(await kept(root)).toEqual([`${head}.json`]);
-    expect(await decisionStatusAtStop(root, TURN)).toBeNull();
   });
 });

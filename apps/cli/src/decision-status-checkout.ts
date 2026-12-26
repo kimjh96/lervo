@@ -7,6 +7,7 @@ import { decisionsLeftProposed, decisionsLeftProposedText } from "@lervo/reposit
 import {
   checkoutRange,
   checkoutRangeBefore,
+  defaultBranchHeads,
   readDecisionLanding,
   type CheckoutRange,
 } from "@lervo/repository-knowledge-runtime";
@@ -23,7 +24,7 @@ import {
 import { TerminalHookFailure, withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 import { enclosingRepositoryRoot } from "./terminal-repository-root.js";
-import { branchHeadsPushedSince } from "./work-pushed-marker.js";
+import { branchPushesSince, type BranchPushes, type PushedHead } from "./work-pushed-marker.js";
 
 /** What one push or merge may spend on it. */
 const DECISION_STATUS_MS = 500;
@@ -63,8 +64,8 @@ async function finishedWithin(
   }
 }
 
-async function rangeText(root: string, range: CheckoutRange, limitMs: number) {
-  const { change, records } = await readDecisionLanding(root, range, limitMs);
+async function rangeText(root: string, range: CheckoutRange, limitMs: number, recordsAt?: string) {
+  const { change, records } = await readDecisionLanding(root, range, limitMs, recordsAt);
   return decisionsLeftProposedText(decisionsLeftProposed(records, change));
 }
 
@@ -149,13 +150,21 @@ function joined(texts: readonly (string | null)[]): string | null {
 /** A check to make after its push or merge: the commits it is about, and since when. */
 type LaterStatusCheck = Pick<UnfinishedStatusCheck, "at" | "range">;
 
-/** Makes one check later. A finished one is kept no more; one that fails is kept, told. */
-async function checkedLater(root: string, later: LaterStatusCheck): Promise<string | null> {
+/**
+ * Makes one check later, with the records as `recordsAt` holds them. A finished one is kept no more;
+ * one that fails is kept, told.
+ */
+async function checkedLater(
+  root: string,
+  later: LaterStatusCheck,
+  recordsAt?: string,
+): Promise<string | null> {
   const checked = await finishedWithin(LATER_STATUS_MS, async () =>
     rangeText(
       root,
       later.range ?? (await checkoutRangeBefore(root, new Date(later.at))),
       LATER_STATUS_MS,
+      recordsAt,
     ),
   );
   if (checked.failure !== null) {
@@ -193,9 +202,25 @@ export async function retriedStatusChecks(workingDirectory: string): Promise<str
 }
 
 /** Checks a branch head that a push at `at` sent, against the default branch before that push. */
-async function pushedHeadText(root: string, { commit, at }: { commit: string; at: string }) {
+async function pushedHeadText(root: string, { commit, at }: PushedHead, recordsAt?: string) {
   const range = await checkoutRangeBefore(root, new Date(at), commit);
-  return checkedLater(root, { at, range });
+  return checkedLater(root, { at, range }, recordsAt);
+}
+
+/**
+ * Checks the heads a branch had before its newest one, where the default branch took them: what
+ * they brought is no longer in what the newest one adds. A record the newest one settles is settled.
+ */
+async function landedHeadsText(root: string, { newest, earlier }: BranchPushes) {
+  const landed = new Set(
+    await defaultBranchHeads(
+      root,
+      earlier.map(({ commit }) => commit),
+    ),
+  );
+  const heads = earlier.filter(({ commit }) => landed.has(commit));
+  const texts = heads.map((head) => orFailure(pushedHeadText(root, head, newest.commit)));
+  return joined(await Promise.all(texts));
 }
 
 /**
@@ -210,14 +235,15 @@ export async function decisionStatusAtStop(
 ): Promise<string | null> {
   return laterStatusChecks(workingDirectory, async (root) => {
     const { checks, unreadable } = await unfinishedStatusChecks(root);
-    const pushed = turnStartedAt === null ? [] : await branchHeadsPushedSince(root, turnStartedAt);
-    const unkept = pushed.filter(
-      ({ commit }) => !checks.some(({ range }) => range?.head === commit),
-    );
+    const branches = turnStartedAt === null ? [] : await branchPushesSince(root, turnStartedAt);
+    const unkept = ({ commit }: PushedHead) => !checks.some(({ range }) => range?.head === commit);
     return [
       ...unreadable.map((file) => droppedUnreadable(file)),
       ...checks.filter(({ told }) => !told).map((check) => checkedLater(root, check)),
-      ...unkept.map((head) => pushedHeadText(root, head)),
+      ...branches.flatMap(({ newest, earlier }) => [
+        ...(unkept(newest) ? [pushedHeadText(root, newest)] : []),
+        landedHeadsText(root, { newest, earlier: earlier.filter(unkept) }),
+      ]),
     ];
   });
 }

@@ -87,20 +87,57 @@ export async function checkoutRange(checkout: string): Promise<CheckoutRange> {
   return { base, head };
 }
 
+/** The updates of `ref`'s copy here, newest first, by Git's own log of it. */
+async function branchUpdates(checkout: string, ref: string, limit: readonly string[]) {
+  const args = ["log", "-g", "--date=unix", "--format=%H %gd", ...limit, ref, "--"];
+  return (await git(checkout, args)).split("\n").flatMap((line) => {
+    const [, commit, updated] = /^([0-9a-f]+) .*@\{(\d+)\}$/u.exec(line) ?? [];
+    return commit === undefined ? [] : [{ commit, at: Number(updated) }];
+  });
+}
+
+/** What `ref` held before the oldest of its `count` updates; null when that update created it. */
+async function beforeEveryUpdate(checkout: string, ref: string, count: number) {
+  // Git reads `@{0}` of an empty log as the branch itself.
+  if (count === 0) return null;
+  try {
+    return (await git(checkout, ["rev-parse", "--verify", `${ref}@{${count}}^{commit}`])).trim();
+  } catch (error) {
+    // Git's own refusal; a Git that did not run at all is no answer.
+    if ((error as { code?: unknown }).code === 128) return null;
+    throw error;
+  }
+}
+
 /**
- * Where the default branch stood when an action at `at` began, by Git's own log of that branch. The
- * log's times and `at` are compared in whole seconds, so an update in the same second counts as
- * the action's. Null when the log does not reach back that far.
+ * Where the default branch stood before an action that began at `at` put `head` on it: before the
+ * update that moved the branch to `head`, else before the first update since `at`. The log's times
+ * and `at` are compared in whole seconds. Null when the log does not say.
  */
-async function defaultBranchCommitAt(checkout: string, ref: string, at: Date) {
+async function defaultBranchBefore(checkout: string, ref: string, at: Date, head: string) {
   const began = Math.floor(at.getTime() / 1_000);
-  const log = ["log", "-g", "--date=unix", "--format=%H %gd"];
-  for (const limit of [[`--max-count=${NEWEST_UPDATES}`], []])
-    for (const line of (await git(checkout, [...log, ...limit, ref, "--"])).split("\n")) {
-      const [, commit, updated] = /^([0-9a-f]+) .*@\{(\d+)\}$/u.exec(line) ?? [];
-      if (commit !== undefined && Number(updated) < began) return commit;
-    }
-  return null;
+  const earlier = (updates: readonly { at: number }[]) =>
+    updates.findIndex((update) => update.at < began);
+  let updates = await branchUpdates(checkout, ref, [`--max-count=${NEWEST_UPDATES}`]);
+  if (earlier(updates) === -1) updates = await branchUpdates(checkout, ref, []);
+  const since = earlier(updates) === -1 ? updates : updates.slice(0, earlier(updates));
+  const landing = since.findLastIndex(({ commit }) => commit === head);
+  const before = updates[landing === -1 ? since.length : landing + 1];
+  return before?.commit ?? beforeEveryUpdate(checkout, ref, updates.length);
+}
+
+/**
+ * The commits of `heads` that the default branch holds. Each of the others is still compared with
+ * the default branch as it is.
+ */
+export async function defaultBranchHeads(
+  checkout: string,
+  heads: readonly string[],
+): Promise<string[]> {
+  if (heads.length === 0) return [];
+  const ref = await defaultBranchRef(checkout);
+  const outside = new Set((await git(checkout, ["rev-list", ...heads, "--not", ref])).split("\n"));
+  return heads.filter((head) => !outside.has(head));
 }
 
 /**
@@ -114,12 +151,12 @@ export async function checkoutRangeBefore(
   head = "HEAD",
 ): Promise<CheckoutRange> {
   const ref = await defaultBranchRef(checkout);
-  const before = await defaultBranchCommitAt(checkout, ref, at);
   const named = await git(checkout, ["rev-parse", `${ref}^{commit}`, `${head}^{commit}`]);
   const [now, commit] = named.trim().split("\n") as [string, string];
-  if (before !== null) return { base: before, head: commit };
   const held = await git(checkout, ["for-each-ref", `--contains=${commit}`, ref]);
   if (held === "") return { base: now, head: commit };
+  const before = await defaultBranchBefore(checkout, ref, at, commit);
+  if (before !== null) return { base: before, head: commit };
   throw new Error(`Git's log of ${ref} does not say where it stood at ${at.toISOString()}.`);
 }
 
