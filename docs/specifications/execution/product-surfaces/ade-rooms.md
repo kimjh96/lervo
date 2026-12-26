@@ -11,11 +11,11 @@ Text calls no agent. An agent gives work to another with `lervo work`, and the c
 
 ## Delivery
 
-| Slice | Delivers                                                                                                                                                                        |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1     | Mentions inside a conversation: each participant's own session, the owner's and agents' mentions, joining by mention, one timeline with speaker lines, and the exchange budget. |
-| 2     | Mentions across conversations, the quiet line in the mentioned agent's own conversation, and conversations an agent starts.                                                     |
-| 3     | Memory from conversation: a note after each published turn, and the roster each session sees naming what each agent knows.                                                      |
+| Slice | Delivers                                                                                                                                                                                                                 |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1     | Mentions inside a conversation: each participant's own session, the owner's and agents' mentions, joining by mention, one timeline with speaker lines, and the exchange budget.                                          |
+| 2     | Mentions across conversations, the quiet line in the mentioned agent's own conversation, and conversations an agent starts.                                                                                              |
+| 3     | Memory from conversation: an agent writes what it learned when it changes a work record ([agent memory](../../knowledge/knowledge-store/agent-memory.md)). The first form, a note after each published turn, is removed. |
 
 ## Participants and their sessions
 
