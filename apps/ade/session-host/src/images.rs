@@ -15,6 +15,14 @@ use sha2::{Digest, Sha256};
 /// The prefix of an image file, which a rebuild of the index keeps.
 pub(crate) const PREFIX: &str = "img-";
 
+/// The name an image has while it is written. An end meanwhile leaves this one file, which the next
+/// image overwrites; without the prefix, no join of indexes carries it on.
+const STAGED: &str = "image.staged";
+
+/// Why an image is not kept, besides the kind of a file error.
+const UNKNOWN_FORMAT: &str = "unknown_format";
+const NOT_BASE64: &str = "not_base64";
+
 const FORMATS: [(&str, &str); 4] = [
     ("image/png", "png"),
     ("image/jpeg", "jpg"),
@@ -70,21 +78,34 @@ fn path(directory: &Path, id: &str, extension: &str) -> PathBuf {
     directory.join(format!("{PREFIX}{id}.{extension}"))
 }
 
-/// Keeps each image in `directory` under its identity. An image already kept is left as it is;
-/// one that cannot be decoded or written is skipped, and its message still goes.
-pub(crate) fn keep(directory: &Path, images: &[SentImage]) {
-    for image in images {
-        let (Some(extension), Ok(bytes)) = (
-            extension(&image.media_type),
-            STANDARD.decode(image.data.as_bytes()),
-        ) else {
-            continue;
-        };
-        let target = path(directory, &identity(&bytes), extension);
-        if !target.exists() {
-            let _ = fs::write(&target, &bytes);
-        }
+/// Whether the file at `target` is `bytes`, whole.
+fn holds(target: &Path, bytes: &[u8]) -> bool {
+    fs::read(target).is_ok_and(|kept| kept == bytes)
+}
+
+/// Keeps each image in `directory` under its identity, which it gets once it is written whole. An
+/// image already kept is left as it is, and one cut short earlier is replaced. Answers why each
+/// image that is not kept is not, as a code for the diagnostics log; its message still goes.
+#[must_use]
+pub(crate) fn keep(directory: &Path, images: &[SentImage]) -> Vec<String> {
+    images
+        .iter()
+        .filter_map(|image| keep_one(directory, image).err())
+        .collect()
+}
+
+fn keep_one(directory: &Path, image: &SentImage) -> Result<(), String> {
+    let extension = extension(&image.media_type).ok_or(UNKNOWN_FORMAT)?;
+    let decoded = STANDARD.decode(image.data.as_bytes());
+    let bytes = decoded.map_err(|_| NOT_BASE64)?;
+    let target = path(directory, &identity(&bytes), extension);
+    if holds(&target, &bytes) {
+        return Ok(());
     }
+    let staged = directory.join(STAGED);
+    fs::write(&staged, &bytes)
+        .and_then(|()| fs::rename(&staged, &target))
+        .map_err(|error| format!("{:?}", error.kind()))
 }
 
 /// The media type and Base64 bytes of the image `id` kept in `directory`, if any. `id` is the
@@ -101,46 +122,5 @@ pub(crate) fn read(directory: &Path, id: &str) -> Option<(&'static str, String)>
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{identity, keep, read, take};
-    use lervo_session_core::ports::SentImage;
-    use serde_json::json;
-
-    #[test]
-    fn takes_the_instructions_images_out_of_the_start_arguments() {
-        let mut arguments = json!({
-            "instruction": "Fix the sign-in hint",
-            "images": [
-                {"mediaType": "image/png", "data": "iVBO"},
-                {"mediaType": "image/tiff", "data": "AAAA"},
-                {"mediaType": "image/png", "data": ""},
-            ],
-        })
-        .as_object()
-        .unwrap()
-        .clone();
-        let images = take(&mut arguments);
-        assert_eq!(images.len(), 1);
-        assert_eq!(images[0].media_type, "image/png");
-        assert!(!arguments.contains_key("images"));
-        assert_eq!(arguments["instruction"], "Fix the sign-in hint");
-    }
-
-    #[test]
-    fn keeps_an_image_under_its_identity_and_reads_it_back() {
-        let directory = tempfile::tempdir().unwrap();
-        let data = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAAfFcSJ".to_owned();
-        let image = SentImage {
-            media_type: "image/png".to_owned(),
-            data: data.clone(),
-        };
-        keep(directory.path(), &[image.clone(), image]);
-        let bytes =
-            base64::Engine::decode(&base64::engine::general_purpose::STANDARD, &data).unwrap();
-        let id = identity(&bytes);
-        assert_eq!(read(directory.path(), &id), Some(("image/png", data)));
-        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
-        assert_eq!(read(directory.path(), &"0".repeat(64)), None);
-        assert_eq!(read(directory.path(), "../../etc/passwd"), None);
-    }
-}
+#[path = "../tests/unit/images.rs"]
+mod tests;
