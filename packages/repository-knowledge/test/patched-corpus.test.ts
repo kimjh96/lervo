@@ -370,6 +370,45 @@ describe("patched corpus (ADR-0990)", () => {
     expect(after.results).toEqual(after.expected);
   });
 
+  it.each([
+    [100, 0],
+    [101, 1],
+  ])("after an edit of %i files, scans %i times", async (count, expectedScans) => {
+    const root = await repository();
+    const paths = Array.from({ length: count }, (_, index) => `src/many/file-${index}.ts`);
+    for (const path of paths) await put(root, path, "export const ochrepatch = 1;\n");
+    pastRacyWindow();
+    await answers(root, "reuse");
+    for (const path of paths) await put(root, path, "export const ochrepatch = 22;\n");
+    pastRacyWindow();
+    const { results, scans, expected } = await prepared(root);
+    expect(scans).toBe(expectedScans);
+    expect(results).toEqual(expected);
+  });
+
+  it("reads no further file once its deadline passes, and the next query patches again", async () => {
+    const root = await repository();
+    pastRacyWindow();
+    await answers(root, "reuse");
+    for (const path of ["README.md", runtime, code])
+      await edit(root, path, (text) => `${text}\n// Moved.\n`);
+    pastRacyWindow();
+    const controller = new AbortController();
+    const read = fileSource.readRepositoryFile;
+    const reads = vi.spyOn(fileSource, "readRepositoryFile").mockImplementation(async (...args) => {
+      controller.abort();
+      return read(...args);
+    });
+    await expect(
+      RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot: root, signal: controller.signal }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(reads).toHaveBeenCalledTimes(1);
+    reads.mockRestore();
+    const { results, scans, expected } = await prepared(root);
+    expect(scans).toBe(0);
+    expect(results).toEqual(expected);
+  });
+
   it("scans once a file that was not text becomes text", async () => {
     const root = await repository();
     await writeFile(resolve(root, runtime), Buffer.from([0x23, 0x00, 0xff, 0xfe, 0x00]));

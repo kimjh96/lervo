@@ -37,6 +37,12 @@ import { recordedEvidence, type SupplementalEvidenceUnits } from "./supplemental
 import type { KnowledgeFreshness, RepositorySource } from "./types.js";
 import { walkedFileSource } from "./walked-file-source.js";
 
+/**
+ * How many edited files a patch reads. A patch that stops keeps nothing it read, so the next query
+ * reads them all again; past this many, a full scan is made, which keeps what it finished (ADR-0838).
+ */
+const MAXIMUM_PATCHED_FILES = 100;
+
 interface PatchInput {
   scan: RepositoryKnowledgeScanInput;
   store: { cache: PreparationCacheStore; key: PreparedCorpusKey };
@@ -74,12 +80,13 @@ function codedFailure(error: unknown): boolean {
 async function patched(input: PatchInput): Promise<FreshPreparedCorpus | null> {
   const { scan, store, kept, signal } = input;
   const { changes } = kept;
+  if (changes.files.length > MAXIMUM_PATCHED_FILES) return null;
   const index = KeptScanIndex.restored(
     await store.cache.read("scan-index"),
     kept.corpus.sourceSnapshotId,
   );
   if (index === null) return null;
-  const replacements = await replacedSources(scan, changes, index);
+  const replacements = await replacedSources(scan, changes, index, signal);
   if (replacements === null) return null;
   signal?.throwIfAborted();
   const next = index.replacing(replacements);
@@ -171,10 +178,12 @@ async function replacedSources(
   scan: RepositoryKnowledgeScanInput,
   changes: RepositoryScanChanges,
   index: KeptScanIndex,
+  signal: AbortSignal | undefined,
 ): Promise<ReplacedScanSource[] | null> {
   const packages = [...changes.fingerprint.skillPackages.keys()].map((path) => `${path}${sep}`);
   const sources: RepositorySource[] = [];
   for (const { path, absolute, stats } of changes.files) {
+    signal?.throwIfAborted();
     if (packages.some((directory) => absolute.startsWith(directory))) return null;
     if (!ordinaryText(index.source(path))) return null;
     const walked = walkedFileSource({

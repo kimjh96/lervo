@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-26
-Amends: [ADR-0837](0837-reuse-a-querys-prepared-corpus-while-what-it-read-holds.md), [ADR-0839](0839-keep-a-querys-concept-and-publication-reads-across-edits.md)
+Amends: [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md), [ADR-0837](0837-reuse-a-querys-prepared-corpus-while-what-it-read-holds.md), [ADR-0839](0839-keep-a-querys-concept-and-publication-reads-across-edits.md)
 Related: [ADR-0829](0829-reuse-an-unchanged-files-reading-across-query-processes.md), [ADR-0842](0842-keep-only-unit-identities-in-a-querys-source-unit-cache.md), [ADR-0988](0988-search-a-stored-inverted-index.md)
 
 ## Context
@@ -36,7 +36,9 @@ Full preparation and the patch share the code that reads a walked file (`package
 
 ### When the patch cannot be exact, the repository is scanned in full
 
-This is so when a file was added, removed, or renamed; when an edited file was or becomes anything other than ordinary included text; when it changed between its stat and its read; when the text no longer fits the budget; when the earlier scan released a source's text for the budget; and when no revision can be observed. A coded failure while patching also leads to the full scan, which meets the same failure and reports it.
+This is so when a file was added, removed, or renamed; when an edited file was or becomes anything other than ordinary included text; when it changed between its stat and its read; when the text no longer fits the budget; when the earlier scan released a source's text for the budget; when more than 100 files were edited; and when no revision can be observed. A coded failure while patching also leads to the full scan, which meets the same failure and reports it.
+
+The limit of 100 files bounds what a stopped patch loses. A patch keeps nothing it read when a deadline passes or an extraction fails, so the next query reads the same files again. Without a limit, a query after a large pull could stop at the same place each time, which is what [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md) ended for scans. Past the limit the full scan runs and keeps what it finished. Reading and extracting one file of this repository took 0.9 ms on average (400 files, warm, load 21), so a stopped patch loses about 0.1 s of such work. Of the last 300 merges to `main`, 95% changed 46 files or fewer, and the largest changed 161. A patch checks the deadline before each file.
 
 ## What still follows the repository
 
@@ -54,7 +56,7 @@ The first two are kept because leaving them out would change what a snapshot id 
 
 ## Limits
 
-- Adding, removing, or renaming a file costs a full scan.
+- Adding, removing, or renaming a file costs a full scan, and so does editing more than 100 files between two queries.
 - The patch needs a stored corpus. The first query of a build scans in full, and so does each one after it until a query runs on files that have been still for two seconds.
 - A patch does not update the file-reading and source-unit caches, so the next full scan reads every file edited since the last one.
 - A patch does not observe the revision again when it ends. A commit made while a query runs is found by the next query.
