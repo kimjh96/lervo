@@ -8,7 +8,7 @@ import {
   governingDocumentsFor,
   governingIndexFromRelationWeb,
 } from "@lervo/repository-knowledge";
-import { readSetAsidePrivateRecords } from "@lervo/repository-knowledge-runtime";
+import { inspectSetAsidePrivateRecords } from "@lervo/repository-knowledge-runtime";
 
 import { linkTargets } from "../src/turn-governance-edited-canon.js";
 import {
@@ -449,7 +449,7 @@ describe("turn governance", () => {
     expect((await readTurnGovernance(root))!.turns.map(({ turnKey }) => turnKey)).toEqual([
       "evt_one",
     ]);
-    const records = await readSetAsidePrivateRecords(root, new Date());
+    const records = await inspectSetAsidePrivateRecords(root, new Date());
     expect(records).toEqual([
       expect.objectContaining({ path: ".lervo/state/turn-governance.json", reason }),
     ]);

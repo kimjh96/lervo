@@ -16,6 +16,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { assertConvergenceDelegation } from "./delegation.js";
+import { openDocumentRouteStateFiles } from "./document-route-state-files.js";
 import { reviewKnowledgeJson } from "./provider-call.js";
 import { convergenceSourceBytes } from "./source-capture.js";
 import type { ConvergenceRuntimeContext } from "./stage-context.js";
@@ -55,6 +56,7 @@ export async function classifyDeferredDocumentRoutes(
     })
     .slice(0, Math.min(MAXIMUM_DOCUMENT_ROUTE_BATCH, delegation.resourceCeilings.maximumDocuments));
   if (documents.length === 0) return 0;
+  const files = await openDocumentRouteStateFiles(root);
   const taxonomy = await loadDecisionTaxonomy(root);
   const { request, requestDigest } = createDocumentRouteClassificationRequest({
     taxonomy,
@@ -98,7 +100,7 @@ export async function classifyDeferredDocumentRoutes(
         const verdicts = contract.parse(observed.value);
         context.assertSourceExact(state);
         await recordDocumentRouteClassifications({
-          repositoryRoot: root,
+          files,
           records: createDocumentRouteClassificationRecords({
             request,
             requestDigest,
@@ -128,7 +130,7 @@ export async function classifyDeferredDocumentRoutes(
     // the batch's one call keeps a repeat from spending again.
     if (code === "knowledge_semantic_review_invalid")
       await recordDocumentRouteClassificationViolation({
-        repositoryRoot: root,
+        files,
         request,
         requestDigest,
         liveClassificationIds: new Set(layout.semanticClassificationIds),

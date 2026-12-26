@@ -27,7 +27,10 @@ import { checkAgentMemoryAgainstCanon } from "../src/agent-memory-canon.js";
 import { readAgentMemory, recordAgentMemory } from "../src/agent-memory-store.js";
 import { runGovernedCaptureCall } from "../src/instruction-capture-assessment.js";
 
-vi.mock("../src/instruction-capture-assessment.js", () => ({ runGovernedCaptureCall: vi.fn() }));
+vi.mock("../src/instruction-capture-assessment.js", async (original) => ({
+  ...(await original<typeof import("../src/instruction-capture-assessment.js")>()),
+  runGovernedCaptureCall: vi.fn(),
+}));
 const governed = vi.mocked(runGovernedCaptureCall);
 
 const roots: string[] = [];

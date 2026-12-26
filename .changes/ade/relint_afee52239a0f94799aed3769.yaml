@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_afee52239a0f94799aed3769"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "An agent that joined a conversation keeps showing what it says after the app fell behind, and each part that could not be read says so in its place"

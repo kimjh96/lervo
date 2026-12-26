@@ -198,7 +198,7 @@ export function formatOperatingAttention(report: OperatingAttentionReportV1): st
     `Lervo operating attention: ${report.status}`,
     `report: ${report.reportDigest}`,
     `items: ${report.summary.totalCount} · omitted ${report.summary.truncatedCount} · blocking ${report.summary.blockingCount} · user ${report.summary.userActionCount} · stale ${report.summary.staleCount}`,
-    `coverage: workstream ${report.coverage.workstream} · canonicalization ${report.coverage.canonicalization} · knowledge ${report.coverage.knowledgeLifecycle}`,
+    `coverage: workstream ${report.coverage.workstream} · canonicalization ${report.coverage.canonicalization} · knowledge ${report.coverage.knowledgeLifecycle}${report.coverage.documentFreshness === undefined ? "" : ` · freshness ${report.coverage.documentFreshness}`}`,
     ...(report.health ? [formatRepositoryHealth(report.health, new Date(report.observedAt))] : []),
     ...report.items.map(
       (item) =>

@@ -17,6 +17,7 @@ import {
   noteAgentMemoryCanonFailure,
   type AgentMemoryCanonDue,
 } from "./agent-memory-canon-due.js";
+import { restBeforeNextCall, type AgentMemoryCanonCallEnd } from "./agent-memory-canon-pace.js";
 import { readLastReached } from "./agent-memory-reached.js";
 import {
   AgentMemoryError,
@@ -54,10 +55,6 @@ import { readDeliverableKnowledgeRules } from "./knowledge-store-reads.js";
  * until a check settles it.
  */
 export const AGENT_MEMORY_CANON_STAGE = "agent_memory_canon_check";
-/** One call starts this often: the pace at which lessons are checked before they are delivered. */
-const CALL_SPACING_MILLISECONDS = 30_000;
-/** A call refused because another background call runs asks again this soon. */
-const GAP_RETRY_MILLISECONDS = 10_000;
 /** A pass reads the entries once; the next reads again, so new and just delivered ones come first. */
 const PASS_MILLISECONDS = 5 * 60_000;
 
@@ -245,6 +242,12 @@ async function takeVerdict(
   return false;
 }
 
+/** How a call that did not end the pass ended, for the rest after it. */
+function callEnd(judged: JudgedEntry): AgentMemoryCanonCallEnd {
+  if (judged.status === "deferred") return "no_gap";
+  return judged.status === "judged" && judged.verdict !== null ? "answered" : "unanswered";
+}
+
 /** Why no further call may start, or null when one may. */
 function endBeforeCall(pass: CanonPass, due: number): AgentMemoryCanonEnd | null {
   const { context, now } = pass;
@@ -261,9 +264,9 @@ async function waitUnlessStopped(milliseconds: number, signal: AbortSignal): Pro
 }
 
 /**
- * One pass: judges entries due a check, one call every `CALL_SPACING_MILLISECONDS`, until one of
- * `AgentMemoryCanonEnd`. Each answer is kept before the next call starts, so an error or a killed
- * process loses at most one.
+ * One pass: judges entries due a check, one call after another with the rest `restBeforeNextCall`
+ * gives, until one of `AgentMemoryCanonEnd`. Each answer is kept before the next call starts, so an
+ * error or a killed process loses at most one.
  */
 export async function checkAgentMemoryAgainstCanon(
   context: InstructionCaptureContext,
@@ -316,6 +319,7 @@ export async function checkAgentMemoryAgainstCanon(
     );
     const askedAt = context.now().getTime();
     const judged = await judgeEntry(pass, item, part);
+    const took = context.now().getTime() - askedAt;
     if (judged.status === "deferred" && judged.reason !== KNOWLEDGE_FOREGROUND_YIELD) {
       result.deferral = judged.reason;
       ended = "deferred";
@@ -328,12 +332,7 @@ export async function checkAgentMemoryAgainstCanon(
       if (!(await takeVerdict(pass, item, asked, judged.verdict))) due.shift();
       await keep();
     }
-    if (due.length > 0) {
-      const spacing =
-        judged.status === "deferred" ? GAP_RETRY_MILLISECONDS : CALL_SPACING_MILLISECONDS;
-      const left = askedAt + spacing - context.now().getTime();
-      if (left > 0) await wait(left, context.signal);
-    }
+    if (due.length > 0) await wait(restBeforeNextCall(callEnd(judged), took), context.signal);
     ended = endBeforeCall(pass, due.length);
   }
   return { ...result, due: due.length, ended };

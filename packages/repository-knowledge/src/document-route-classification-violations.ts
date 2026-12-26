@@ -1,9 +1,9 @@
-import { randomUUID } from "node:crypto";
-import { lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { lstat, readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 
 import type { DocumentRouteClassificationRequest } from "./document-route-classification-contract.js";
 import { documentRouteClassificationId } from "./document-route-classification-store.js";
+import type { DocumentRouteStateFiles } from "./document-route-state-files.js";
 
 /**
  * ADR-0604: host-private record of route classification answers that broke their contract. A
@@ -47,7 +47,21 @@ function validViolation(value: unknown): value is DocumentRouteClassificationVio
   );
 }
 
-/** Unreadable state yields no violation, so a document reads as plainly pending. */
+function knownState(value: unknown): value is { violations: unknown[] } {
+  const state = value as { schemaVersion?: unknown; violations?: unknown } | null;
+  return state?.schemaVersion === 1 && Array.isArray(state.violations);
+}
+
+function violationsOf(state: { violations: unknown[] }) {
+  return new Map(
+    state.violations.filter(validViolation).map((item) => [item.classificationId, item]),
+  );
+}
+
+/**
+ * For planning, which writes nothing: unreadable state yields no violation, so a document reads as
+ * plainly pending. The classifier's next batch keeps such a file aside and names it.
+ */
 export async function loadDocumentRouteClassificationViolations(
   repositoryRoot: string,
 ): Promise<Map<string, DocumentRouteClassificationViolation>> {
@@ -55,14 +69,23 @@ export async function loadDocumentRouteClassificationViolations(
   try {
     const stats = await lstat(path);
     if (!stats.isFile() || stats.size > MAXIMUM_STATE_BYTES) return new Map();
-    const value = JSON.parse(await readFile(path, "utf8")) as { violations?: unknown };
-    const violations = Array.isArray(value.violations)
-      ? value.violations.filter(validViolation)
-      : [];
-    return new Map(violations.map((item) => [item.classificationId, item]));
+    const value = JSON.parse(await readFile(path, "utf8")) as unknown;
+    return knownState(value) ? violationsOf(value) : new Map();
   } catch {
     return new Map();
   }
+}
+
+/** The counts a broken answer is added to, read before a batch is paid for as the verdicts are. */
+export async function readDocumentRouteClassificationViolationsToKeep(
+  files: DocumentRouteStateFiles,
+): Promise<Map<string, DocumentRouteClassificationViolation>> {
+  const state = await files.read(
+    documentRouteClassificationViolationStatePath,
+    MAXIMUM_STATE_BYTES,
+    knownState,
+  );
+  return state === null ? new Map() : violationsOf(state as { violations: unknown[] });
 }
 
 /**
@@ -70,13 +93,13 @@ export async function loadDocumentRouteClassificationViolations(
  * bound to a live deferred document, so the state stays bounded by the current deferrals.
  */
 export async function recordDocumentRouteClassificationViolation(input: {
-  repositoryRoot: string;
+  files: DocumentRouteStateFiles;
   request: DocumentRouteClassificationRequest;
   requestDigest: string;
   liveClassificationIds: ReadonlySet<string>;
   observedAt: Date;
 }): Promise<DocumentRouteClassificationViolation[]> {
-  const current = await loadDocumentRouteClassificationViolations(input.repositoryRoot);
+  const current = await readDocumentRouteClassificationViolationsToKeep(input.files);
   const observedAt = input.observedAt.toISOString();
   const recorded = input.request.documents.map((document) => {
     const classificationId = documentRouteClassificationId({
@@ -108,16 +131,9 @@ export async function recordDocumentRouteClassificationViolation(input: {
     .sort((left, right) => right.lastObservedAt.localeCompare(left.lastObservedAt))
     .slice(0, MAXIMUM_VIOLATIONS)
     .sort((left, right) => left.classificationId.localeCompare(right.classificationId));
-  const path = resolve(input.repositoryRoot, documentRouteClassificationViolationStatePath);
-  const temporary = `${path}.${randomUUID()}.tmp`;
-  await mkdir(dirname(path), { recursive: true });
-  try {
-    await writeFile(temporary, `${JSON.stringify({ schemaVersion: 1, violations: kept })}\n`, {
-      flag: "wx",
-    });
-    await rename(temporary, path);
-  } finally {
-    await rm(temporary, { force: true });
-  }
+  await input.files.replace(documentRouteClassificationViolationStatePath, MAXIMUM_STATE_BYTES, {
+    schemaVersion: 1,
+    violations: kept,
+  });
   return recorded;
 }

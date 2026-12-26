@@ -54,19 +54,35 @@ export async function writePrivate(
 /** Looks at a record another process replaces while it is read, before giving up. */
 const LOOKS = 5;
 
-const absent = (error: unknown) =>
-  ["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "");
+const codeOf = (error: unknown) => (error as NodeJS.ErrnoException).code ?? "";
+const absent = (error: unknown) => ["ENOENT", "ENOTDIR"].includes(codeOf(error));
+const denied = (error: unknown) => ["EACCES", "EPERM"].includes(codeOf(error));
 
-type Look =
+/** What one look at a private record found; `inode` tells the file that did not read. */
+type PrivateRecordLook =
   | { readonly state: "absent" }
   | { readonly state: "read"; readonly value: unknown }
-  | { readonly state: "unreadable"; readonly reason: SetAsideReason; readonly inode: number };
+  | {
+      readonly state: "unreadable";
+      readonly reason: SetAsideReason;
+      readonly inode: number;
+      /** Why the file did not open; only with the reason `access`. */
+      readonly cause?: unknown;
+    };
 
-async function look(
-  path: string,
+/**
+ * Looks at one record and moves nothing, for a reader that only shows it or that decides itself
+ * what one that does not read means. Any failure but a missing file or a refused permission is
+ * thrown: it says nothing of the record.
+ */
+export async function inspectPrivate(
+  root: string,
+  directory: string,
+  name: string,
   maximumBytes: number,
   knows: (value: unknown) => boolean,
-): Promise<Look> {
+): Promise<PrivateRecordLook> {
+  const path = resolve(root, directory, name);
   let text: string;
   let inode: number;
   try {
@@ -74,9 +90,15 @@ async function look(
     inode = observed.ino;
     if (!observed.isFile()) return { state: "unreadable", reason: "file", inode };
     if (observed.size > maximumBytes) return { state: "unreadable", reason: "size", inode };
+  } catch (error) {
+    if (absent(error)) return { state: "absent" };
+    throw error;
+  }
+  try {
     text = await readFile(path, "utf8");
   } catch (error) {
     if (absent(error)) return { state: "absent" };
+    if (denied(error)) return { state: "unreadable", reason: "access", inode, cause: error };
     throw error;
   }
   let value: unknown;
@@ -86,6 +108,26 @@ async function look(
     return { state: "unreadable", reason: "json", inode };
   }
   return knows(value) ? { state: "read", value } : { state: "unreadable", reason: "shape", inode };
+}
+
+async function settle(
+  record: { readonly root: string; readonly directory: string; readonly name: string },
+  maximumBytes: number,
+  knows: (value: unknown) => boolean,
+  whenDenied: "throw" | "set_aside",
+): Promise<unknown> {
+  const { root, directory, name } = record;
+  for (let attempt = 0; attempt < LOOKS; attempt += 1) {
+    const seen = await inspectPrivate(root, directory, name, maximumBytes, knows);
+    if (seen.state === "absent") return null;
+    if (seen.state === "read") return seen.value;
+    const { reason, inode } = seen;
+    if (reason === "access" && whenDenied === "throw") throw seen.cause;
+    if (await setAsidePrivateRecord({ root, directory, name, reason, inode })) return null;
+  }
+  throw new Error(
+    `private_record_unsettled: ${directory}/${name} changed at each of ${LOOKS} looks`,
+  );
 }
 
 /**
@@ -102,14 +144,20 @@ export async function readPrivate(
   maximumBytes = MAXIMUM_PRIVATE_RECORD_BYTES,
   knows: (value: unknown) => boolean = () => true,
 ): Promise<unknown> {
-  for (let attempt = 0; attempt < LOOKS; attempt += 1) {
-    const seen = await look(resolve(root, directory, name), maximumBytes, knows);
-    if (seen.state === "absent") return null;
-    if (seen.state === "read") return seen.value;
-    const { reason, inode } = seen;
-    if (await setAsidePrivateRecord({ root, directory, name, reason, inode })) return null;
-  }
-  throw new Error(
-    `private_record_unsettled: ${directory}/${name} changed at each of ${LOOKS} looks`,
-  );
+  return settle({ root, directory, name }, maximumBytes, knows, "throw");
+}
+
+/**
+ * `readPrivate` for a record whose reader must go on: one of many in a folder, or one that every
+ * cycle of the resident reads before its other work. One that no permission opens is moved aside
+ * whole too, instead of failing that reader at every cycle; the move needs no permission to read.
+ */
+export async function readPrivateGoingOn(
+  root: string,
+  directory: string,
+  name: string,
+  maximumBytes: number,
+  knows: (value: unknown) => boolean,
+): Promise<unknown> {
+  return settle({ root, directory, name }, maximumBytes, knows, "set_aside");
 }

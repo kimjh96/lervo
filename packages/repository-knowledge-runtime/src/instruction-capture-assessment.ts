@@ -25,7 +25,7 @@ import type { ProviderJsonRequest } from "@lervo/schemas";
 
 export const INSTRUCTION_CAPTURE_STAGE = "instruction_capture";
 /** Background assessment never blocks a hook, so it may wait for a slow provider start. */
-const ASSESSMENT_TIMEOUT_MILLISECONDS = 120_000;
+export const ASSESSMENT_TIMEOUT_MILLISECONDS = 120_000;
 const nativeCounterSemantics = {
   codex: "codex.exec-json.turn-completed.usage",
   claude: "claude.json.result.model-usage",

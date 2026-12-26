@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_617b388e433f9c03e1bd18a5"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A message that arrives at the live end opens its space as it fades in, instead of pushing the conversation up in one frame."
