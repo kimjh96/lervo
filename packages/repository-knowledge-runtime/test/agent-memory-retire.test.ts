@@ -20,6 +20,7 @@ import {
 } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { AGENT_MEMORY_STATE_ROOT } from "../src/agent-memory-git.js";
 import { heldPathReader, keptNeverHeld } from "../src/agent-memory-held-paths.js";
 import { scanGonePaths } from "../src/agent-memory-paths-gone.js";
 import { readAgentMemory, recordAgentMemory } from "../src/agent-memory-store.js";
@@ -210,7 +211,7 @@ describe("entries at rest on evidence (ADR-0726 decision 4)", () => {
     await commit("elsewhere again");
     expect(await scan()).toEqual({ dormant: 0, logs: 1 });
     // A tip Git no longer knows answers nothing, so each path is asked in full.
-    const path = resolve(root, ".lervo/state/knowledge/agent-memory/paths-gone.json");
+    const path = resolve(root, AGENT_MEMORY_STATE_ROOT, "paths-gone.json");
     const kept = JSON.parse(await readFile(path, "utf8")) as { neverHeld: { paths: string[] } };
     expect(kept.neverHeld.paths).toEqual(["fresh/b.ts", "fresh/c.ts"]);
     const unknownTip = { ...kept.neverHeld, tip: "f".repeat(40) };
@@ -252,7 +253,7 @@ describe("entries at rest on evidence (ADR-0726 decision 4)", () => {
       }
     };
     expect(await scan()).toEqual({ status: "scanned", logs: paths.length });
-    const file = resolve(root, ".lervo/state/knowledge/agent-memory/paths-gone.json");
+    const file = resolve(root, AGENT_MEMORY_STATE_ROOT, "paths-gone.json");
     expect((await stat(file)).size).toBeGreaterThan(MAXIMUM_PRIVATE_RECORD_BYTES);
     expect(await scan()).toEqual({ status: "unchanged", logs: 0 });
     await commit("elsewhere");
@@ -321,7 +322,7 @@ describe("entries at rest on evidence (ADR-0726 decision 4)", () => {
     const now = new Date("2026-12-06T10:00:00.000Z");
     const scan = async () => (await scanGonePaths({ store: storage, root, now })).status;
     expect([await scan(), await scan()]).toEqual(["scanned", "unchanged"]);
-    const file = resolve(root, ".lervo/state/knowledge/agent-memory/paths-gone.json");
+    const file = resolve(root, AGENT_MEMORY_STATE_ROOT, "paths-gone.json");
     const kept = JSON.parse(await readFile(file, "utf8")) as { neverHeld: object };
     expect(kept.neverHeld).toMatchObject({ paths: ["fresh.ts"] });
     await writeFile(
@@ -420,7 +421,7 @@ describe("entries at rest on evidence (ADR-0726 decision 4)", () => {
     const now = new Date("2026-12-06T10:00:00.000Z");
     deliver(storage, 1, itemId, "2026-12-02T10:00:00.000Z");
     await scanUnusedMemory({ store: storage, root, now });
-    const path = resolve(root, ".lervo/state/knowledge/agent-memory/unused.json");
+    const path = resolve(root, AGENT_MEMORY_STATE_ROOT, "unused.json");
     const kept = JSON.parse(await readFile(path, "utf8")) as { afterSeq: number; items: object };
     const others = Array.from({ length: 1_000 }, (_, index) => [
       `memory_${index.toString(16).padStart(24, "0")}`,

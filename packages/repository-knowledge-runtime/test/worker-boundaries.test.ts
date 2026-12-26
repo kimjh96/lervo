@@ -1,6 +1,7 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { lervoRelativePaths } from "@lervo/project";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { AGENT_MEMORY_QUEUE } from "../src/agent-memory-queue.js";
@@ -68,7 +69,7 @@ describe("what owner-turn work could not keep", () => {
   /** A repository where a directory stands in the record of failed steps, so none can be kept. */
   const unkeepable = async () => {
     const f = await repository();
-    const records = resolve(f.root, ".lervo/state/knowledge/owner-turn-steps.json");
+    const records = resolve(f.root, lervoRelativePaths.knowledgeState, "owner-turn-steps.json");
     await mkdir(resolve(records, "in-the-way"), { recursive: true });
     return f;
   };
