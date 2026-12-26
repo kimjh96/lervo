@@ -39,7 +39,7 @@ A command that commits and pushes at once is common here: about 843 of 1,889 pus
 
 Reading the branch for each of the newest 200 merges, one run each in a clone on one Mac with a load average of 17 to 19, took a median of 73 ms, 129 ms at the 95th percentile, and 466 ms at most. None passed the 500 ms limit. An earlier form that ran one more Git process passed the limit in 78 of 400 merges while the load was higher, so a busy Mac can reach it, and a kept check then finishes later. The time in an installed hook and the time added to a `Stop` are not measured.
 
-Those times are from a form that looked for a cited record in the checkout's index. Reading the names from the commit was measured beside it on the same 200 merges, in turn, with a load average of 37 to 40: the median was 142 ms against 135 ms, the 95th percentile 203 ms against 188 ms, and neither passed 500 ms. Both named the same records in every merge.
+Those times are from a form that looked for a cited record in the checkout's index. Reading the names from the commit was measured beside it on the same 200 merges, in turn, with a load average of 37 to 40: the median was 142 ms against 135 ms, the 95th percentile 203 ms against 188 ms, and neither passed 500 ms. Both named the same records in every merge. This listing is the one part whose cost follows the files the commit holds; it reads no record and no history. Alone it took a median of 24 to 25 ms for this repository's 10,667 files, of which starting Git takes 13 to 15 ms, and 29 to 37 ms for ten copies of the same tree, 106,670 files. A repository with that many different files was not measured.
 
 ## Alternatives rejected
 

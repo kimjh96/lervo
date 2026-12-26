@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, realpath, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
@@ -254,6 +254,19 @@ describe("a decision left proposed, in the branch heads a turn pushed (ADR-0994)
     expect(await decisionStatusAtStop(root, TURN)).toContain(`- ${RECORD}: src/wait.ts cites it.`);
     // The turn's end still finds the marker, and a later turn is not held for it.
     expect(await readdir(resolve(root, ".git/lervo"))).toContain("pushed");
+    expect(await decisionStatusAtStop(root, new Date("2026-12-26T07:00:00.000Z"))).toBeNull();
+  });
+
+  it("holds only the turn that pushed for a marker that cannot be read", async () => {
+    const { root, git } = await checkout();
+    await pushed(root, [git("rev-parse", "HEAD"), "2026-12-26T06:01:00Z"]);
+    const marker = resolve(root, ".git/lervo/pushed");
+    const at = new Date("2026-12-26T06:01:00.000Z");
+    await utimes(marker, at, at);
+    await chmod(marker, 0o000);
+    expect(await decisionStatusAtStop(root, TURN)).toMatch(
+      /^\[decision_status_unreadable\] EACCES/u,
+    );
     expect(await decisionStatusAtStop(root, new Date("2026-12-26T07:00:00.000Z"))).toBeNull();
   });
 
