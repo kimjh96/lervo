@@ -419,8 +419,7 @@ export default defineConfig(
     // shrinks: a view leaves it in the change that moves its last control.
     name: "lervo/ade-controls-pending",
     files: [
-      // The disclosure row (pli_a62f7f35).
-      "apps/ade/src/features/conversation/view/StatusLine.tsx",
+      // The disclosure row (pli_87b5af03).
       "apps/ade/src/features/conversation/view/ToolLine.tsx",
     ],
     rules: { "lervo-design-system/no-raw-control": "off" },
