@@ -8,6 +8,7 @@ import { parse } from "yaml";
 import { settle, sweep } from "../ci-main-moved.mjs";
 import { BudgetSpentError, GitHubCallError } from "../lib/ci-github-rest.mjs";
 import { MAIN_MOVED_HOLD_TITLE, REQUIRED_CHECK, holdText } from "../lib/ci-main-moved.mjs";
+import { pullRequestTimelines } from "./fixtures/github-pull-request-timelines.mjs";
 
 // #2494 on 2026-12-26: 816f618b8 passed at 09:09:01Z on an older main, attempt 2 of run 51920088816
 // planned until 09:11:25Z, and f379cc67d landed at 09:17:26Z and held it at 09:27:11Z.
@@ -52,7 +53,13 @@ const plan = {
 const shard = { name: "Tests (shard 1/6)", status: "in_progress", conclusion: null, labels };
 
 /** GitHub as one head's checks, run, and jobs; a write changes what the next read returns. */
-function gitHub({ checks = [pass, held], jobs = [plan, shard], run = {}, landed = landedAt } = {}) {
+function gitHub({
+  checks = [pass, held],
+  jobs = [plan, shard],
+  run = {},
+  landed = landedAt,
+  statuses = { [REQUIRED_CHECK]: "PENDING" },
+} = {}) {
   const state = {
     checks: structuredClone(checks),
     jobs: structuredClone(jobs),
@@ -105,14 +112,17 @@ function gitHub({ checks = [pass, held], jobs = [plan, shard], run = {}, landed 
         }),
     ],
     [/^POST .*\/(cancel|rerun|dispatches)$/u, () => null],
+    [/^POST .*\/statuses\//u, () => ({})],
+    // The head's status already refuses the merge, as its hold's opening left it (ADR-1000).
+    [/^POST graphql$/u, pullRequestTimelines([{ number: 2494, headRefOid: head, statuses }])],
   ];
   const api = async (path, { method = "GET", body } = {}) => {
     const call = `${method} ${path}`;
-    if (method !== "GET") state.writes.push(call);
+    if (method !== "GET" && path !== "graphql") state.writes.push(call);
     for (const [end, error] of Object.entries(state.refuse)) if (call.endsWith(end)) throw error;
     const answer = answers.find(([pattern]) => pattern.test(call));
     if (!answer) throw new GitHubCallError(`no route: ${call}`, 404);
-    return answer[1](body, path);
+    return path === "graphql" ? answer[1]({ body }) : answer[1](body, path);
   };
   const logs = [];
   const shared = { api, repository, sleep: async () => {}, log: (line) => logs.push(line) };
@@ -164,6 +174,12 @@ describe("a run a newer main made stale gives way (ADR-0997)", () => {
     github.state.run.status = "completed";
     assert.equal(await github.sweep(), "rerun");
     assert.equal(github.state.writes.at(-1), rerun);
+  });
+
+  it("refuses the merge of the head that gave way by its status too (ADR-1000)", async () => {
+    const github = gitHub({ statuses: {} });
+    assert.equal(await github.sweep(), "gave_way");
+    assert.ok(github.state.writes.includes(`POST ${repo}/statuses/${head}`));
   });
 
   it("lets a run of a head that never passed end, so its author learns the result", async () => {

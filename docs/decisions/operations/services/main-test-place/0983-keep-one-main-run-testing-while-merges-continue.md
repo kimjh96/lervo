@@ -1,9 +1,10 @@
 # ADR-0983: Keep one main run testing while merges continue
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-26
-Amends: [ADR-0741](0741-run-main-checks-within-the-runner-cap.md), decision 1; [Code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md), "The main guard"
-Related: [ADR-0712](0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md), [ADR-0767](0767-tag-a-pinned-release-candidate-before-it-merges-and-never-hold-main.md), [ADR-0718](0718-merge-only-up-to-date-pull-requests-and-keep-actions-api-headroom-for-releases.md), `pli_b93b362fd2ac36558b8df84a`, `pli_98740582404d483f985a614c`
+Amends: [ADR-0741](../continuous-integration/0741-run-main-checks-within-the-runner-cap.md), decision 1; [Code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md), "The main guard"
+Amended by: [ADR-1011](1011-give-mains-free-test-place-to-the-newest-waiting-run.md) (decisions 1, 2 and 5)
+Related: [ADR-0712](../continuous-integration/0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md), [ADR-0767](../continuous-integration/0767-tag-a-pinned-release-candidate-before-it-merges-and-never-hold-main.md), [ADR-0718](../continuous-integration/0718-merge-only-up-to-date-pull-requests-and-keep-actions-api-headroom-for-releases.md), `pli_b93b362fd2ac36558b8df84a`, `pli_98740582404d483f985a614c`
 
 ## Context
 

@@ -6,6 +6,8 @@ import { adeInput } from "./ci-ade-scope.mjs";
 
 /** The check `main` requires, which a hold reopens on the pull request head. */
 export const REQUIRED_CHECK = "CI verification (lervo-ci-v1)";
+/** The branch whose merges the required check guards. */
+export const MAIN_BRANCH = "main";
 /** The output title that marks a check run as a hold this workflow opened. */
 export const MAIN_MOVED_HOLD_TITLE = "Verification on current main";
 /** GitHub's compare lists at most 300 files; a list that long may be cut off. */
