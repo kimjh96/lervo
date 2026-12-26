@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-25
-Amends: [ADR-0518](0518-retire-settled-convergence-checkouts-on-every-host.md) (a fourth reason to retire a checkout)
+Amends: [ADR-0518](0518-retire-settled-convergence-checkouts-on-every-host.md) (a fourth reason to retire a checkout), [ADR-0806](0806-retire-the-convergence-checkouts-made-in-the-store-view.md) (`integration_recorded` is a fourth reason to retire a checkout)
 Related: [ADR-0600](../../knowledge/maintenance/0600-rewind-an-obligation-whose-own-commits-were-undone.md), [ADR-0806](0806-retire-the-convergence-checkouts-made-in-the-store-view.md)
 
 ## Context

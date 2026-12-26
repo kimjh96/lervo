@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Date: 2026-08-25
+Amends: [ADR-0204](../../execution/providers/0204-self-contained-repository-terminal-hook-runtime.md) (as amended by ADR-0561, the upgrade applies provider hook changes without an owner approval)
 
 Amended by:
 
@@ -55,8 +56,8 @@ The plan publishes `policy.stageDependencies`. Apply follows capabilities, workf
 | `knowledge`            | Capabilities applied first                                                                                                                                                                                     |
 | `node`                 | Ordered after knowledge; a blocked knowledge stage does not defer it ([ADR-0547](../../knowledge/repository/layout/0547-block-only-layout-overflow-a-write-creates-or-grows.md)). Knowledge lint runs after it |
 | `event_writer`         | `terminal_integration` and `node` applied first                                                                                                                                                                |
-| `knowledge_upkeep`     | Nothing |
-| `host_service`         | Ordered after `knowledge_upkeep`, which never defers it                                                                                                                                                                                                        |
+| `knowledge_upkeep`     | Nothing                                                                                                                                                                                                        |
+| `host_service`         | Ordered after `knowledge_upkeep`, which never defers it                                                                                                                                                        |
 | `replica_service`      | Runs last, after `node`; a stage deferred behind an applying `node` stage is re-observed during apply                                                                                                          |
 
 Event writer activation retains ADR-0470's reader-evidence, backup, and exact-plan requirements. A stage deferred behind terminal integration or Node applies only if it becomes ready in the same run; otherwise it is skipped with its blockers. Host service depends on no repository stage; when `knowledge_upkeep` adopts the policy, apply inspects it again. The replica service stage retains ADR-0483's applicability, pointer, migration, service replacement, and stale-plan checks. These requirements do not establish installed activation or fleet acceptance.
