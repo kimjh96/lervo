@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
@@ -45,6 +45,10 @@ vi.mock("../src/knowledge-rule-scope-cycle.js", () => ({
     }),
   ),
 }));
+vi.mock("../src/private-cleanup.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/private-cleanup.js")>();
+  return { runPrivateCleanup: marked("private_cleanup", actual.runPrivateCleanup) };
+});
 vi.mock("../src/agent-memory-cycle.js", () => ({
   runAgentMemoryCycle: vi.fn(
     marked("agent_memory", async () => {
@@ -119,6 +123,7 @@ describe("owner-turn work of a resident cycle (ADR-0732)", () => {
   it("runs each step's own work in its own cost scope, so a host log names the step that spent the CPU", async () => {
     const steps = [
       "instruction_capture",
+      "private_cleanup",
       "rule_scope",
       "rule_enforcement",
       "turn_judgment",
@@ -229,6 +234,33 @@ describe("owner-turn work of a resident cycle (ADR-0732)", () => {
     await runOwnerTurnCaptureWork({ ...cycle, applyOwnerStatedInstructions: async () => {} });
     expect((await kept()).map(({ step }) => step)).not.toContain("rule_scope");
     expect((await kept()).map(({ step }) => step)).not.toContain("apply_rules");
+  });
+
+  it("goes on and says why when a link stands where the cleanup looks", async () => {
+    const [linked, outside] = await Promise.all(
+      ["linked", "outside"].map((name) => mkdtemp(resolve(tmpdir(), `lervo-cleanup-${name}-`))),
+    );
+    onTestFinished(async () => {
+      for (const each of [linked!, outside!]) await rm(each, { recursive: true, force: true });
+    });
+    await mkdir(resolve(linked!, lervoRelativePaths.knowledgeState), { recursive: true });
+    await symlink(outside!, resolve(linked!, lervoRelativePaths.knowledgeState, "writing"));
+    order.length = 0;
+    await runOwnerTurnCaptureWork({
+      ...input,
+      storage: { paths: { repositoryRoot: linked! } } as ProjectStorage,
+    });
+    expect(order).toEqual(["capture", "scope", "memory"]);
+    const reading = await readOwnerTurnStepFailures(linked!);
+    expect(reading).toMatchObject({
+      status: "read",
+      failures: expect.arrayContaining([
+        expect.objectContaining({
+          step: "private_cleanup",
+          code: expect.stringContaining("private_state_directory_invalid"),
+        }),
+      ]),
+    });
   });
 
   it("says in its result which outcomes could not be kept, and still runs every step", async () => {

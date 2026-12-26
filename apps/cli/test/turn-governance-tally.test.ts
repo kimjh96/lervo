@@ -104,6 +104,17 @@ describe("the seven-day counts of turns (pli_ae97be49)", () => {
     },
   );
 
+  it("never says the counts reach further back when an hour from before them is dropped", () => {
+    // A clock set back stamps turns before the counts began; dropping those vouches for nothing.
+    const began = { turns: [turn(1, -5 * HOUR)], hours: [], countedSince: at(3 * HOUR) };
+    const counts = [
+      ...Array.from({ length: 192 }, (_, item) => turn(1, (10 + item) * HOUR)),
+      ...Array.from({ length: 500 }, () => turn(1, 210 * HOUR)),
+    ].reduce<TurnGovernanceCounts>(countTurn, began);
+    expect(counts.hours).toHaveLength(192);
+    expect(counts.countedSince).toBe(at(3 * HOUR));
+  });
+
   it("drops what is older than seven days, to the hour, and then names no shorter period", () => {
     const turns = Array.from({ length: 3_000 }, (_, item) => turn(item, item * 0.1 * HOUR));
     const counts = counted(turns);

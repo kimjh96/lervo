@@ -50,6 +50,7 @@ import {
   drainOwnerRuleTurnRejudges,
   type OwnerRuleTurnRejudgeDrainResult,
 } from "./owner-rule-turn-rejudge-drain.js";
+import { runPrivateCleanup } from "./private-cleanup.js";
 import { scanSessionUsage } from "./session-usage-reads.js";
 
 export interface OwnerTurnCaptureWorkResult {
@@ -167,6 +168,9 @@ export async function runOwnerTurnCaptureWork(input: {
     kept(name, () => withProcessCostScope(name, async () => run()), failed);
   const instructionCapture = await step("instruction_capture", () =>
     runInstructionCaptureCycle(context),
+  );
+  await step("private_cleanup", () =>
+    runPrivateCleanup(input.storage.paths.repositoryRoot, context.now()),
   );
   if (input.applyOwnerStatedInstructions !== undefined) {
     const applied = await kept("apply_rules", input.applyOwnerStatedInstructions);

@@ -12,13 +12,15 @@ import {
 } from "./detached-run-failures.js";
 
 /**
- * The steps in the order a cycle runs them. `apply_rules` applies the stored owner rules, and
+ * The steps in the order a cycle runs them. `private_cleanup` removes private files whose time has
+ * passed; no other step waits for it. `apply_rules` applies the stored owner rules, and
  * `placement_mark` is the mark that a rule applied without a scope is placed outside the foreground
  * share (ADR-0733); the resident and `lervo knowledge instruction intake` both leave it. Agent
  * memory keeps its own record, one failure per part of its upkeep.
  */
 export const OWNER_TURN_STEPS = [
   "instruction_capture",
+  "private_cleanup",
   "apply_rules",
   "placement_mark",
   "rule_scope",

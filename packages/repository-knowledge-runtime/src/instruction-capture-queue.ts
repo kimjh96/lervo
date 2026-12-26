@@ -10,7 +10,6 @@ import {
   type InstructionCaptureSurface,
 } from "@lervo/repository-knowledge";
 
-import { pruneExpiredAgentTurns } from "./instruction-capture-agent-turn.js";
 import { countLongOwnerTurn } from "./instruction-capture-long-turns.js";
 import { recordOwnerTurn } from "./instruction-capture-owner-turn.js";
 import {
@@ -24,7 +23,6 @@ import {
   readPrivate,
   writePrivate,
 } from "./instruction-capture-private-file.js";
-import { pruneLeftPrivateWrites } from "./private-file-replace.js";
 
 // Stable facade: callers keep importing the capture root, text bound, and agent-turn store here.
 export { boundedUtf8Tail, INSTRUCTION_CAPTURE_ROOT } from "./instruction-capture-private-file.js";
@@ -309,7 +307,7 @@ export async function renewQueuedInstructionCapture(
   });
 }
 
-/** Removes expired records and what killed writes left; reports how many expired unassessed. */
+/** Removes expired records; reports how many expired unassessed. */
 export async function pruneInstructionCaptureQueue(
   repositoryRoot: string,
   now: Date,
@@ -320,7 +318,5 @@ export async function pruneInstructionCaptureQueue(
     await removeQueuedInstructionCapture(repositoryRoot, capture.captureId);
     expired += 1;
   }
-  await pruneExpiredAgentTurns(repositoryRoot, now);
-  await pruneLeftPrivateWrites(repositoryRoot, now);
   return expired;
 }

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   chmod,
   mkdir,
@@ -179,11 +180,12 @@ describe("a private record that does not read", () => {
     await mkdir(slots, { recursive: true });
     const now = new Date();
     const old = new Date(now.getTime() - DAY_MS);
-    await writeFile(resolve(slots, ".capture-new.tmp"), '{"text":');
-    await writeFile(resolve(slots, ".capture-old.tmp"), '{"text":');
-    await utimes(resolve(slots, ".capture-old.tmp"), old, old);
+    const [fresh, left] = [`.capture-${randomUUID()}.tmp`, `.capture-${randomUUID()}.tmp`];
+    await writeFile(resolve(slots, fresh), '{"text":');
+    await writeFile(resolve(slots, left), '{"text":');
+    await utimes(resolve(slots, left), old, old);
     await pruneExpiredAgentTurns(root, now);
-    expect(await readdir(slots)).toEqual([".capture-new.tmp"]);
+    expect(await readdir(slots)).toEqual([fresh]);
     expect(await kept(root)).toEqual([]);
   });
 });
