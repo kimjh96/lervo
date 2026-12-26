@@ -1,7 +1,7 @@
 // The words a call carries (ADR-0700): the words of the turn that made a change that calls
-// (`callWords`), kept by that change, never by its agent. A call can wait while its agent is busy, and the agent
-// that made the change says other things in later turns; kept by agent, a waiting answer went out
-// with those instead of the answer (pli_51776478). The ledger holds no words; the room keeps them
+// (`callWords`), kept by that change, never by its agent. A call can wait while its agent is busy,
+// and the agent that made the change says other things in later turns; kept by agent, a waiting
+// answer went out with those instead of the answer (pli_51776478). The ledger holds no words; the room keeps them
 // in memory for its calls, and hands each kept exchange to `persist`, which keeps it as host state
 // so a compacted or new session sees what was said (ADR-0726 decision 1).
 import {
@@ -12,6 +12,7 @@ import {
   type WorkRecord,
 } from "@lervo/repository-knowledge";
 
+import { saidWith } from "./work-move-words.js";
 import type { WorkRoomPorts } from "./work-room-port-contract.js";
 import type { TurnEndPart } from "./work-room-turn-end.js";
 import type { StepTimes } from "./work-step-times.js";
@@ -47,10 +48,12 @@ export class TurnWords {
   /**
    * Saves a turn's end with `save`, and keeps its words with what the turn called: the records
    * its agent's own changes called since its last end, which the end clears, and the records the end
-   * changed itself. A held part's names part read the first already.
+   * changed itself. A held part's names part read the first already. A change that came with its own
+   * words is left out: its call may be out already, and the turn's last words would go with a later
+   * call as if they were about it (pli_50ee5baf).
    */
   async saved<T extends { readonly changed: readonly string[] }>(
-    ports: Pick<WorkRoomPorts, "ledger">,
+    ports: Pick<WorkRoomPorts, "ledger" | "reasons">,
     { root, agent }: { readonly root: string; readonly agent: WorkAgent },
     text: string | null,
     part: TurnEndPart,
@@ -62,8 +65,15 @@ export class TurnWords {
         ? []
         : ((await ports.ledger(root)).reached.get(partyKey(agent)) ?? []);
     const saved = await save();
-    const itemIds = [...reached.map(({ itemId }) => itemId), ...saved.changed];
     if (text !== null) {
+      const unsaid = await steps.time("words", () =>
+        Promise.all(
+          reached.map(async ({ itemId, at }) =>
+            saidWith((await ports.reasons?.(itemId)) ?? [], agent, at) ? [] : [itemId],
+          ),
+        ),
+      );
+      const itemIds = [...unsaid.flat(), ...saved.changed];
       const ledger = await ports.ledger(root);
       this.keep(ledger, agent, itemIds, text);
       // Never a turn end's failure: a miss leaves the calls their words in memory.

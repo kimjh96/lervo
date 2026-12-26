@@ -56,7 +56,7 @@ function guidance(conflicts: readonly ReconciliationConflict[]): string {
   ];
   return mentioned.length === 0
     ? "Put what waits on these paths on a record of yours with `lervo work assign`."
-    : `Give ${mentioned.join(" and ")} the change you need with \`lervo work assign\`, or put what waits on ${mentioned.length === 1 ? "it" : "them"} on a record of yours with \`lervo work assign\`.`;
+    : `Give ${mentioned.join(" and ")} the change you need with \`lervo work assign --message <text>\`, or put what waits on ${mentioned.length === 1 ? "it" : "them"} on a record of yours with \`lervo work assign\`.`;
 }
 
 /** The `Stop` block's reason for a reconciliation's conflicts, at most 2,048 characters. */

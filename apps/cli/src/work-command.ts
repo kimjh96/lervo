@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 
 import { openProjectStorage } from "@lervo/project-storage";
-import type { ProblemQuestion, WorkRecord } from "@lervo/repository-knowledge";
+import type { ProblemQuestion, WorkMove, WorkRecord } from "@lervo/repository-knowledge";
 import { readWorkLedger } from "@lervo/repository-knowledge-runtime";
 
 import { noteFinishedConversations } from "./conversation-finished.js";
@@ -17,14 +17,7 @@ import {
   workUsage,
   WorkUsageError,
 } from "./work-command-arguments.js";
-import {
-  change,
-  itemOf,
-  turnItemOf,
-  type BeforeMove,
-  type Context,
-  type MoveAction,
-} from "./work-command-moves.js";
+import { change, itemOf, turnItemOf, type Context, type MoveAction } from "./work-command-moves.js";
 import { answerJson, changeAnswer, movedUpTo, ownWorkText } from "./work-command-text.js";
 import { heldTarget } from "./work-held-target.js";
 import { installedCheckOf, installedItemOf } from "./work-installed-item.js";
@@ -32,15 +25,16 @@ import { installedWorkPorts, runInstalledWork } from "./work-installed-command.j
 import { runTestedWork, testedWorkPorts } from "./work-tested-command.js";
 import { runCheckOf, runItemOf, type WorkRunAction } from "./work-run-subject.js";
 import { refusalFailure } from "./work-done-landed.js";
-import { answerOfReturn, answersOf, keepAnswerWords } from "./work-answer-words.js";
+import { answerOfReturn, answersOf } from "./work-answer-words.js";
 import { checkLessonOfMove } from "./work-lesson-first.js";
 import { nextAnswer } from "./work-next-steps.js";
+import { OwnWords } from "./work-own-words.js";
 import { ownWork } from "./work-own-records.js";
 import { delegateToList } from "./work-owner-delegate.js";
 import { readProblemAnswers } from "./work-problem-answers.js";
 import { problemsOf } from "./work-problem-reason.js";
 import { keepBesideMove } from "./work-beside-move.js";
-import { keepQuestionWords, questionsOf } from "./work-question-words.js";
+import { questionsOf } from "./work-question-words.js";
 import { reasonOfReturn } from "./work-return-reason.js";
 import {
   judgeWorkRoleChecks,
@@ -131,23 +125,26 @@ export async function runWorkCommand(
       // ADR-0895: a return that sends a result back says why, checked here for the same reason.
       const reason =
         answering === null ? null : reasonOfReturn(before!, answering, caller.agent, values);
-      // Its words are kept before the move is written, so no reader sees the answer without them.
-      const at = context.now.toISOString();
-      // pli_eb6c143a: so are a question's.
+      // Its words are kept before the move is written, so no reader sees the change without them.
+      const { message, problem } = values;
       const asked = action === "ask" ? askedWordsOf(values) : null;
-      let unkept = "";
-      const keepWords: BeforeMove | undefined =
-        answer === null && asked === null
-          ? undefined
-          : async (planned) => {
-              const input = { move: planned, by: caller.agent, at };
-              unkept =
-                asked === null
-                  ? await keepAnswerWords(answer, input, environment)
-                  : await keepQuestionWords(asked, input, readWorkLedger(storage), environment);
-            };
-      const move = await change(context, action as MoveAction, keepWords);
-      if (!move.ok) throw refusalFailure(move, context.misses);
+      const words = new OwnWords(
+        { message, problem, answer, reason, asked },
+        { by: caller.agent, at: context.now.toISOString() },
+        action!,
+        () => readWorkLedger(storage),
+        environment,
+      );
+      const move = await change(context, action as MoveAction, words.keep).catch(
+        async (error: unknown) => {
+          await words.forget();
+          throw error;
+        },
+      );
+      if (!move.ok) {
+        await words.forget();
+        throw refusalFailure(move, context.misses);
+      }
       if (action === "next") {
         io.stdout(nextAnswer(json, context.next ?? [], readWorkLedger(storage), warnings));
         return 0;
@@ -161,14 +158,9 @@ export async function runWorkCommand(
         record.worker.agentId !== caller.agent.agentId;
       const returned =
         reason === null ? null : { reason, record: before!.records.get(move.itemId)! };
-      const beside = await keepBesideMove(
-        context,
-        roots,
-        { ledger, record, move, returned },
-        environment,
-      );
+      const beside = await keepBesideMove(context, roots, { ledger, record, move, returned });
       const roleChecks = await judgedRoleChecks(action!, move, ledger, record, roots.evidenceRoot);
-      const notes = [...beside, unkept].filter((line) => line !== "");
+      const notes = [...beside, words.note(move)].filter((line) => line !== "");
       if (json) warnings.push(...notes);
       // A note that fails is made up by the next change; the change itself is written.
       await noteFinishedConversations(storage.manifest.projectId, ledger, environment).catch(
@@ -280,7 +272,7 @@ async function answerTested(
 /** ADR-0846: the checks of the worker's role the move judges, when `roleCheckSubject` names any. */
 async function judgedRoleChecks(
   action: string,
-  move: Parameters<BeforeMove>[0],
+  move: Extract<WorkMove, { ok: true }>,
   ledger: ReturnType<typeof readWorkLedger>,
   record: WorkRecord,
   root: string,

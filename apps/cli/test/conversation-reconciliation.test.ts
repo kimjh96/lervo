@@ -163,7 +163,7 @@ describe("reconciliation at the turn's end", () => {
     const answer = await stop(second.sessionId, second.worktree);
     expect(answer?.decision).toBe("block");
     expect(answer?.reason).toBe(
-      `Lervo found changes in this turn that conflict with other work. \`src/a.ts\` is claimed by Arin (Developer) in "Log format". Two agents changing one path in parallel conflict when their work integrates. Do not write these paths another way. Give @Arin the change you need with \`lervo work assign\`, or put what waits on it on a record of yours with \`lervo work assign\`. Lervo checks again when this turn ends: what still conflicts then stays unresolved, and sealing waits until it resolves.\n\n${HELD_MESSAGE_SHOWN}`,
+      `Lervo found changes in this turn that conflict with other work. \`src/a.ts\` is claimed by Arin (Developer) in "Log format". Two agents changing one path in parallel conflict when their work integrates. Do not write these paths another way. Give @Arin the change you need with \`lervo work assign --message <text>\`, or put what waits on it on a record of yours with \`lervo work assign\`. Lervo checks again when this turn ends: what still conflicts then stays unresolved, and sealing waits until it resolves.\n\n${HELD_MESSAGE_SHOWN}`,
     );
     expect(await changedPathsOf(second.workspaceId)).toEqual(["src/a.ts", "src/b.ts"]);
     expect((await conversationAssignment(second.leadAgentId)).expectedPaths).toEqual(["src/b.ts"]);

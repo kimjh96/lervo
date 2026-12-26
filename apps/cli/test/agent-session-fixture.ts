@@ -93,7 +93,13 @@ export async function repository(schema: 20 | 21 | 22 = 21) {
   const orin = await hire();
   await launchSession(juno);
   await launchSession(orin);
-  return { root, commit: (await git("rev-parse", "HEAD")).stdout.trim(), juno, orin };
+  /** One more agent of the repository, with a session of its own. */
+  const joined = async () => {
+    const agentId = await hire();
+    await launchSession(agentId);
+    return agentId;
+  };
+  return { root, commit: (await git("rev-parse", "HEAD")).stdout.trim(), juno, orin, joined };
 }
 
 /** An agent's current memory entries. */

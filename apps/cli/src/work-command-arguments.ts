@@ -8,13 +8,13 @@ import { EXCHANGE_CHARACTERS } from "./work-words-store.js";
 
 export const workUsage = [
   "  lervo work list [--root <path>] [--json]",
-  "  lervo work assign --to <agent-id> --title <text> --done-when <text> [--parent <item-id>] [--after <item-id>]... [--reviews <item-id>] [--in <workspace-id>] [--root <path>] [--json]",
-  "  lervo work assign <item-id> --to <agent-id> [--in <workspace-id>] [--root <path>] [--json]   (hands the work over)",
-  "  lervo work done [<item-id>] [--commit <sha> [--branch <name>]] [--approve | --problem <reason>] [--rule-kept <rule-id>...] [--rule-violated <rule-id>...] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
+  "  lervo work assign --to <agent-id> --title <text> --done-when <text> [--message <text>] [--parent <item-id>] [--after <item-id>]... [--reviews <item-id>] [--in <workspace-id>] [--root <path>] [--json]",
+  "  lervo work assign <item-id> --to <agent-id> [--message <text>] [--in <workspace-id>] [--root <path>] [--json]   (hands the work over)",
+  "  lervo work done [<item-id>] [--commit <sha> [--branch <name>]] [--approve | --problem <reason>] [--message <text>] [--rule-kept <rule-id>...] [--rule-violated <rule-id>...] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
   "  lervo work ask [<item-id>] --question <text> [--to <agent-id>] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
   "  lervo work ask [<item-id>] --to owner --title <text> [--question <text>] [--done-when <text>] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
-  "  lervo work return <item-id> [--answer <text> | --reason <text>] [--commit <sha> [--branch <name>]] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
-  "  lervo work drop <item-id> [--aside] [--root <path>] [--json]",
+  "  lervo work return <item-id> [--answer <text> | --reason <text> | --message <text>] [--commit <sha> [--branch <name>]] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
+  "  lervo work drop <item-id> [--aside] [--message <text>] [--root <path>] [--json]",
   "  lervo work wait [<item-id>] --run [--within <duration>] [--root <path>] [--json] -- <program> [<argument>...]",
   "  lervo work wait [<item-id>] --until <time> [--root <path>] [--json]",
   "  lervo work wait [<item-id>] --for <item-id> [--root <path>] [--json]",
@@ -34,6 +34,7 @@ export const workUsage = [
   "    of the last fetch, within 24 hours; Git must know the commit, and it must not be on the default branch yet.",
   "    installed runs this installed release of lervo with the arguments after -- and records the run, its release and the revision it was built from, as evidence for the installed_app check of the worker's role that --check names, on the work or on the work a review reviews; done judges that check from it (ADR-0851). A lervo that is not an installed release, or a check the role does not name, runs nothing.",
   "    tested runs the program after -- in your checkout and records the run, the commit HEAD names and whether the checkout stayed on it with no tracked file changed, as evidence for the tests check of the worker's role that --check names, on the work or on the work a review reviews; done judges that check from the latest unchanged run of the work's commit (ADR-0859). A checkout whose tracked files differ from HEAD, or a check the role does not name, runs nothing.",
+  "    --message <text> is what the agent this change calls reads with the record, such as what the work is about or what came of it. A change that calls another agent needs it, unless --problem, --answer, --question, or --reason says it: the agent may start before your turn ends, so your last message does not go with it.",
   "    --problem <reason> sends the review back with why: the call to each worker it reaches carries that reason, apart from the rest of your turn's words.",
   "    --answer <text> answers a question another agent asked, and such a return needs it: the asker reads the answer wherever it reads the record, at once, apart from the rest of your turn's words.",
   "    --question <text> is what you ask, and an ask needs it: the asked agent reads it with the record at once. The owner's list shows the --title, so a question for the owner has one, and --question says the rest.",
@@ -103,6 +104,7 @@ function parseOptions(args: string[]) {
       branch: { type: "string" },
       approve: { type: "boolean" },
       problem: { type: "string" },
+      message: { type: "string" },
       answer: { type: "string" },
       question: { type: "string" },
       reason: { type: "string" },
@@ -145,20 +147,21 @@ const LEARNED: readonly Option[] = [
 
 const OPTIONS: Readonly<Record<WorkAction | "list", readonly Option[]>> = {
   list: [],
-  assign: ["to", "in", "title", "done-when", "parent", "after", "reviews", "next"],
+  assign: ["to", "in", "title", "done-when", "parent", "after", "reviews", "message", "next"],
   done: [
     "commit",
     "branch",
     "approve",
     "problem",
+    "message",
     "rule-kept",
     "rule-violated",
     "next",
     ...LEARNED,
   ],
   ask: ["to", "title", "question", "done-when", "next", ...LEARNED],
-  return: ["answer", "reason", "commit", "branch", "next", ...LEARNED],
-  drop: ["aside", "next"],
+  return: ["answer", "reason", "message", "commit", "branch", "next", ...LEARNED],
+  drop: ["aside", "message", "next"],
   next: [],
   wait: ["run", "within", "until", "for", "landed"],
   installed: ["check"],
@@ -221,6 +224,7 @@ export function checkWorkArguments(
   if (values.reason !== undefined) returnReasonOf(values.reason);
   if (values.answer !== undefined && values.reason !== undefined)
     throw new WorkUsageError("Give one of --answer and --reason.");
+  if (values.message !== undefined) checkMessage(values.message, values);
 }
 
 /**
@@ -254,6 +258,25 @@ export function answerTextOf(value: string): string {
       `--answer takes the answer, 1 to ${EXCHANGE_CHARACTERS} characters: what the asker reads.`,
     );
   return answer;
+}
+
+/** The words of `--message` (pli_50ee5baf): what the agent the change calls reads with the record. */
+export function messageTextOf(value: string): string {
+  const message = value.trim();
+  if (message === "" || [...message].length > EXCHANGE_CHARACTERS)
+    throw new WorkUsageError(
+      `--message takes the message, 1 to ${EXCHANGE_CHARACTERS} characters: what the called agent reads.`,
+    );
+  return message;
+}
+
+/** A command says its words once: a reason or an answer is the message of its change. */
+function checkMessage(message: string, values: WorkValues): void {
+  messageTextOf(message);
+  const other = (["problem", "answer", "reason"] as const).find(
+    (name) => values[name] !== undefined,
+  );
+  if (other !== undefined) throw new WorkUsageError(`Give one of --message and --${other}.`);
 }
 
 /** The words of `--question` (pli_eb6c143a): what the asked agent reads as the question. */

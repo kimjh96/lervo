@@ -606,7 +606,7 @@ describe("the work a turn is shown (ADR-0700)", () => {
       const names = new Map([[orin, "Orin"]]);
       said([orin, "agt_gone"]);
       const notice =
-        "`@Orin` and `@agt_gone` called nobody: no work links you, and a name asks nothing. Give work with `lervo work assign`, or send it on a record with `lervo work return <item-id>`.";
+        "`@Orin` and `@agt_gone` called nobody: no work links you, and a name asks nothing. Give work with `lervo work assign --message <text>`, or send it on a record with `lervo work return <item-id>`.";
       await expectGuidedReturnsNameTheirWork(notice, root, juno);
       expect(await terminalWorkContextLines(storage, session(juno), undefined, names)).toEqual([
         notice,

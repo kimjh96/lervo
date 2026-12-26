@@ -181,6 +181,10 @@ routes:
     path: coordination/work-records/left-programs
     priority: 86
     description: "What becomes of the programs an agent's commands leave running: which end, when, and which stay."
+  - id: coordination.work-records.call-words
+    path: coordination/work-records/call-words
+    priority: 86
+    description: "The words a call carries to the agent it starts: who says them, when they are kept, and what a call waits for."
   - id: coordination.work-records
     path: coordination/work-records
     priority: 85

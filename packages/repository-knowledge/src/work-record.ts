@@ -1046,7 +1046,7 @@ function foldCalled(
  * The agent a change by `by` calls: the one whose move the open record is now, when the change
  * called it or the record holds a result for it. Null when it calls nobody but `by`.
  */
-function calledAgent(record: WorkRecord, by: WorkParty): string | null {
+export function calledAgent(record: WorkRecord, by: WorkParty): string | null {
   const { state, with: to } = record;
   if (state !== "open" || to.kind !== "agent" || by.kind !== "agent") return null;
   if (to.agentId === by.agentId) return null;

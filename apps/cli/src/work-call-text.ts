@@ -94,7 +94,7 @@ function why(
   // ADR-0789: a push of this work reached the default branch, and the record names no result.
   const pushed = landedPushOf(ledger, record);
   if (pushed !== null)
-    return `Your push of ${pushed.ref} at ${pushed.commit} is on the default branch now, and this record has no result commit. If it carried this work and the done-when is met, take it with \`lervo work done ${record.itemId} --commit ${pushed.commit} --branch main --learned <lesson>\`; if more remains, go on; if it carried other work, end.`;
+    return `Your push of ${pushed.ref} at ${pushed.commit} is on the default branch now, and this record has no result commit. If it carried this work and the done-when is met, take it with \`lervo work done ${record.itemId} --commit ${pushed.commit} --branch main --learned <lesson>\`, and with \`--message <text>\` when another agent asked for it; if more remains, go on; if it carried other work, end.`;
   const wait = waitEnded(ledger, record);
   // A wait the agent handed Lervo ended (ADR-0730): it says how.
   const handed = wait?.on == null ? null : handedWaitWhy(wait, waitOutput);
@@ -155,6 +155,8 @@ export function workCallText(input: {
   readonly nameOf: NameOf;
   /** Where the program of a run wait the agent handed wrote, when that wait calls now. */
   readonly waitOutput?: string | null;
+  /** Each `--message` kept for this record since its last call that the first words do not hold. */
+  readonly messages?: readonly { readonly by: WorkParty; readonly text: string }[];
   /** Each `done --problem` reason kept for this record since its last call (pli_58e7f215). */
   readonly problems?: readonly { readonly by: WorkParty; readonly text: string }[];
   /** Each answer kept for this record since its last call that no question below holds. */
@@ -170,6 +172,9 @@ export function workCallText(input: {
   const from = message.from ?? { name: "Lervo", role: "Lervo" };
   const lines = [
     `${MARK} From ${from.name} (${from.role}):\n${message.text.trim()}`,
+    ...(input.messages ?? []).map(
+      ({ by, text }) => `${MARK} Message from ${nameOf(by)}:\n${text.trim()}`,
+    ),
     // A verdict's own reason, apart from its turn's words, which may speak of other work.
     ...(input.problems ?? []).map(
       ({ by, text }) => `${MARK} Problem found by ${nameOf(by)}:\n${text.trim()}`,
