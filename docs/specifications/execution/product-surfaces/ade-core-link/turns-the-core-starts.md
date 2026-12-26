@@ -155,7 +155,7 @@ One command of a provider may take half of this computer's memory. The session h
 
 ## Programs Lervo runs behind a session
 
-A provider's hook starts programs of Lervo's that may serve other agents too. Each carries `LERVO_BACKGROUND=1` in its environment, and so does what it starts. A session host that ends a provider leaves every program with that mark, and what came from one; it goes by no name and no path. The session host asks the system for each program's environment, which also finds it after the program changed its title. macOS hides the environment of its own programs, such as `/bin/zsh`, `/bin/sh`, and `/bin/sleep`. One that cannot be read is ended when its parents reach the AI with no marked program between, and left otherwise. One whose parent is not known is left, and the conversation says that something may be left.
+A provider's hook starts programs of Lervo's that may serve other agents too. Each carries `LERVO_BACKGROUND=1` in its environment, and so does what it starts. A session host that ends a provider leaves every program with that mark, and what came from one; it goes by no name and no path (`apps/ade/session-stream/src/family/table.rs`). The session host asks the system for each program's environment, which also finds it after the program changed its title. macOS hides the environment of its own programs, such as `/bin/zsh`, `/bin/sh`, and `/bin/sleep`. One that cannot be read is ended when its parents reach the AI with no marked program between, and left otherwise. One whose parent is not known is left, and the conversation says that something may be left.
 
 ## What cannot be saved or read
 
