@@ -2,6 +2,7 @@
 
 - Status: accepted (amended 2026-08-24)
 - Decision date: 2026-08-24
+- Amended by: [ADR-0222](../../execution/orchestration/0222-isolated-agent-workspace-lifecycle.md) (a worker in an isolated workspace does not advance the repository workstream; the integration assignment does)
 - Amended by: [ADR-0526](../../execution/orchestration/governed-work/workstream-concurrency/0526-bind-workstreams-to-branches.md) (selection follows the checked-out branch), [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (independent cross-check replaces the content-bound approval)
 - Amended by: [ADR-0476](../documents/0476-route-legacy-documents-semantically-and-never-migrate-application-content.md)
 
