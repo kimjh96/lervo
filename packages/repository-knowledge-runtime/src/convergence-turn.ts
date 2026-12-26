@@ -38,7 +38,7 @@ export function runConvergenceTurn(input: {
       writableEventSchemaVersion: storage.writableEventSchemaVersion ?? writableEventSchemaVersion,
       host: (written) => createConvergenceRuntimeHost(input.contextFor(written, calls)),
       maximumStages: input.maximumStages,
-      shouldStop: input.boundaries.upgradeWaiting,
+      shouldStop: input.boundaries.mustYield,
       ...convergenceStageTurn({
         now: Date.now,
         admitted: input.boundaries.at((stage) =>

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_3c5aafcfd5245eedfb90bc1b"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "One owner message no longer becomes two rules when an agent submits a rule and the background reads the same message."

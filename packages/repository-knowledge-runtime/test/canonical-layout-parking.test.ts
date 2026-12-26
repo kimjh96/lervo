@@ -13,7 +13,10 @@ import { carriedParkedSources, type ParkedConvergenceSource } from "../src/conve
 import type { CanonicalBatch } from "../src/canonical-review.js";
 import * as recovery from "../src/canonical-integration-recovery.js";
 import * as capacityRecovery from "../src/canonical-capacity-recovery.js";
-import { assertConvergenceSourceCurrent, assertConvergenceSourceExact } from "../src/host.js";
+import {
+  assertConvergenceSourceCurrent,
+  assertConvergenceSourceExact,
+} from "../src/convergence-source-fence.js";
 import { captureConvergenceSources } from "../src/source-capture.js";
 import type { ConvergenceRuntimeContext } from "../src/stage-context.js";
 import { lyingSourceObservation } from "./lying-source-observation.js";
@@ -116,7 +119,7 @@ it.each([
         signal: new AbortController().signal,
         liveWorkPending: async () => false,
         assertSourceExact: () => {},
-        assertSourceCurrent: () => {},
+        assertSourceCurrent: async () => {},
       },
       state,
       () => {},

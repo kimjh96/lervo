@@ -6,7 +6,7 @@
 //! nothing.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use self::footprint::footprint;
 use super::commands::{child, reaches};
@@ -93,6 +93,8 @@ pub struct Outgrown {
     pub bytes: u64,
     /// Each of its processes with its start time, so a later one of the same number is no member.
     seen: BTreeMap<u32, String>,
+    /// The processes that run, with what their environments tell of them.
+    table: fn() -> Option<Table>,
 }
 
 impl MemoryWatch {
@@ -216,34 +218,45 @@ impl Large {
             },
             bytes,
             seen: self.started(),
+            table: self.table,
         })
     }
 }
 
 impl Outgrown {
-    /// Asks the command to end with SIGTERM, and after `grace` ends with SIGKILL what still runs,
-    /// with what it started meanwhile. Returns whether all of it ended. A blocking call.
+    /// Asks the command to end with SIGTERM, waits until all of it ended, and after `grace` ends
+    /// with SIGKILL what still runs, with what it started meanwhile. Returns whether all of it
+    /// ended, as soon as it did. A blocking call.
     pub fn end(mut self, grace: Duration) -> bool {
         use nix::sys::signal::Signal;
 
+        let until = Instant::now() + grace;
         let asked: Vec<u32> = self.seen.keys().copied().collect();
         // Between the look and now a member may have ended, but not have been numbered anew: the
         // system goes through all its numbers before it uses one again.
         signal(&asked, Signal::SIGTERM);
-        std::thread::sleep(grace);
-        for _ in 0..ROUNDS {
-            let Some(now) = table() else {
-                return false;
-            };
-            self.join(&now);
-            let alive = alive(&now, &self.seen);
-            if alive.is_empty() {
+        let mut rounds = 0;
+        loop {
+            let left = until.saturating_duration_since(Instant::now());
+            // A table nobody could read says nothing of the command, so the wait goes on.
+            let alive = (self.table)().map(|now| {
+                self.join(&now);
+                alive(&now, &self.seen)
+            });
+            if alive.as_ref().is_some_and(Vec::is_empty) {
                 return true;
             }
+            if !left.is_zero() {
+                std::thread::sleep(BETWEEN_ROUNDS.min(left));
+                continue;
+            }
+            let Some(alive) = alive.filter(|_| rounds < ROUNDS) else {
+                return false;
+            };
+            rounds += 1;
             signal(&alive, Signal::SIGKILL);
             std::thread::sleep(BETWEEN_ROUNDS);
         }
-        table().is_some_and(|now| alive(&now, &self.seen).is_empty())
     }
 
     /// Adds what the members started since, by their parents or by the kernel session one led.

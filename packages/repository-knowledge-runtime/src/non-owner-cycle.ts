@@ -18,6 +18,7 @@ import { listAssessableInstructionCaptures } from "./instruction-capture-assessa
 import { recordMaintenanceObservation } from "./maintenance-observation.js";
 import type { OwnerTurnCaptureWorkResult } from "./owner-turn-capture-work.js";
 import { readPracticeState } from "./practice-store.js";
+import type { KnowledgeCycleYieldReason } from "./worker-cycle-contract.js";
 import {
   compactConvergenceWorkspaces,
   hasConvergenceWorkspaceRetention,
@@ -69,7 +70,7 @@ export async function nonOwnerCapturePending(root: string): Promise<boolean> {
 }
 
 export type NonOwnerCycleResult =
-  | { status: "busy"; reason: "knowledge_cycle_yielded_to_upgrade" }
+  | { status: "busy"; reason: KnowledgeCycleYieldReason }
   | {
       status: "waiting_owner";
       owner: ConvergenceOwnerVerdict;
@@ -89,11 +90,12 @@ export async function runNonOwnerCycle(input: {
   owner: ConvergenceOwnerVerdict;
   captureOwnerTurns: () => Promise<OwnerTurnCaptureWorkResult>;
   observePractice: () => Promise<void>;
-  upgradeWaiting: () => Promise<boolean>;
+  mustYield: () => Promise<boolean>;
+  yieldReason: () => KnowledgeCycleYieldReason;
 }): Promise<NonOwnerCycleResult> {
-  const yielded = { status: "busy", reason: "knowledge_cycle_yielded_to_upgrade" } as const;
+  const yielded = () => ({ status: "busy", reason: input.yieldReason() }) as const;
   const root = input.storage.paths.repositoryRoot;
-  if (await input.upgradeWaiting()) return yielded;
+  if (await input.mustYield()) return yielded();
   const work = (await nonOwnerCapturePending(root))
     ? async () => {
         const captured = await input.captureOwnerTurns();
@@ -102,7 +104,7 @@ export async function runNonOwnerCycle(input: {
       }
     : null;
   const ownerTurns = work === null ? null : await withRepositoryKnowledgeWorkerLock(root, work);
-  if (await input.upgradeWaiting()) return yielded;
+  if (await input.mustYield()) return yielded();
   // ADR-0605: the admission rule that keeps jobs off this host settles the ones it still holds.
   const admission = repositoryKnowledgeJobAdmission(input.owner);
   if (

@@ -238,7 +238,7 @@ export async function prepareConvergenceLifecycle(
         stage: "assessment",
         nextStage: "assessment",
         stageData: newAssessmentPass(
-          convergenceSourceObservation(context).current(state.baseline.policyHash).sources,
+          (await convergenceSourceObservation(context).current(state.baseline.policyHash)).sources,
         ),
         approvedEffects: convergenceOperationEffects(plan.operations),
         ...(commit === null

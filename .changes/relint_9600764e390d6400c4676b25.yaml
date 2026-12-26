@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_9600764e390d6400c4676b25"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Let lervo knowledge rules derive decide an owner rule's scope again after Lervo took it back; a scope the owner took back stays."

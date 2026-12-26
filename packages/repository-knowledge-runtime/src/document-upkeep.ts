@@ -15,28 +15,28 @@ import { isUpgradePreemption } from "./upgrade-preemption.js";
  * Merged decisions nobody asked about are compared first (ADR-0930), because back links write the
  * lines those answers ask for. Back links (ADR-0852) run whenever no stage is in flight, before
  * freshness, whose view sync harvests them. Freshness takes its full turn after intake and
- * convergence (ADR-0463), while convergence has no stage to run. `null`: an upgrade is waiting.
+ * convergence (ADR-0463), while convergence has no stage to run. `null`: the cycle gives way.
  */
 export async function runDocumentUpkeep(
   context: Parameters<typeof runDocumentFreshnessCycleByWriteRoute>[0]["context"],
   convergence: KnowledgeConvergenceStatus,
-  upgradeWaiting: () => Promise<boolean>,
+  mustYield: () => Promise<boolean>,
 ): Promise<{
   comparedBacklog: DecisionComparisonStepResult;
   backLinks: BackLinkStepResult;
   freshness: DocumentFreshnessCycleResult;
 } | null> {
-  if (await upgradeWaiting()) return null;
+  if (await mustYield()) return null;
   const comparedBacklog = await runDecisionComparisonStep({
     context,
     lane: "backlog",
-    upgradeWaiting,
+    mustYield,
   });
-  if (await upgradeWaiting()) return null;
+  if (await mustYield()) return null;
   const backLinks = await withProcessCostScope("back_links", () =>
     runBackLinkStep({ storage: context.storage, now: context.now, convergence }),
   ).catch((error: unknown): BackLinkStepResult => ({ status: "failed", message: String(error) }));
-  if (await upgradeWaiting()) return null;
+  if (await mustYield()) return null;
   const freshness: DocumentFreshnessCycleResult = documentFreshnessMayRun(convergence)
     ? await withProcessCostScope("freshness", () =>
         runDocumentFreshnessCycleByWriteRoute({ context }),

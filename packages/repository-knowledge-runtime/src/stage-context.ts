@@ -23,7 +23,7 @@ export interface ConvergenceRuntimeContext extends UpgradePreemptionSource {
   /** Fences an effect: a complete capture taken now must equal the state's snapshot. */
   assertSourceExact(state: KnowledgeConvergenceInput): void;
   /** Guards a decision; an answer from a validated observation never authorizes an effect. */
-  assertSourceCurrent(state: KnowledgeConvergenceInput): void;
+  assertSourceCurrent(state: KnowledgeConvergenceInput): Promise<void>;
   /** Absent, every observation is a complete capture. */
   sourceObservation?: ConvergenceSourceObservation;
   /** Shared by stage adapters; completed shards resume through their exact cache next turn. */

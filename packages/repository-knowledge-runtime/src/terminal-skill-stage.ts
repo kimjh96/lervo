@@ -49,6 +49,8 @@ export async function runTerminalSkillObservationCycle(input: {
    * and leaves the rest queued for a later cycle.
    */
   signal?: AbortSignal;
+  /** ADR-0982: asked before each turn; once it answers true, the rest stay queued as well. */
+  shouldStop?: () => Promise<boolean>;
 }): Promise<{ assessedCount: number }> {
   const { storage, now } = input;
   const root = storage.paths.repositoryRoot;
@@ -59,7 +61,7 @@ export async function runTerminalSkillObservationCycle(input: {
   );
   let assessedCount = 0;
   for (const turn of queue.slice(0, TERMINAL_SKILL_TURNS_PER_CYCLE)) {
-    if (input.signal?.aborted === true) break;
+    if (input.signal?.aborted === true || (await input.shouldStop?.()) === true) break;
     const assessedId = terminalSkillEventId(turn.contextEventId, "assessed");
     if (storage.events.get(assessedId) !== null) {
       await removeTerminalSkillTurn(root, turn.contextEventId);

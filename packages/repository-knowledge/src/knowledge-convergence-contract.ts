@@ -3,6 +3,11 @@ import type { KnowledgeConvergenceStage, KnowledgeConvergenceState } from "@lerv
 export const KNOWLEDGE_CONVERGENCE_DESTINATION = "knowledge:convergence";
 export const MAXIMUM_CONVERGENCE_OBLIGATIONS = 1_024;
 
+/** The events that open an obligation, record one of its stages, and end it. */
+export const CONVERGENCE_BASELINE_REQUESTED = "repository.knowledge.baseline.requested";
+export const CONVERGENCE_STAGE_RECORDED = "repository.knowledge.stage.recorded";
+export const CONVERGENCE_OUTCOME_RECORDED = "repository.knowledge.convergence.recorded";
+
 /** Private capture. Public events expose only its content hash and debt counts. */
 export interface KnowledgeConvergenceBaseline {
   schemaVersion: 1;

@@ -134,24 +134,42 @@ export async function sessionPushes(
   return worktree === null ? null : claimPushedHeads(worktree, reached);
 }
 
+/** A head the hook named for a push, and when that head was first pushed to its branch. */
+export interface PushedHead {
+  commit: string;
+  at: string;
+}
+
+/** What a turn pushed to one branch: the newest head, and the other heads before it. */
+export interface BranchPushes {
+  newest: PushedHead;
+  earlier: PushedHead[];
+}
+
 /**
- * The newest head of each branch the hook named since `since`, read without claiming the marker, so
- * the turn's end still keeps it (ADR-0995). A marker nothing was appended to since then is not
- * opened: one that cannot be read concerns only the turn that pushed.
+ * The heads the hook named for each branch since `since`, read without claiming the marker, so the
+ * turn's end still keeps it (ADR-0995). A marker nothing was appended to since then is not opened:
+ * one that cannot be read concerns only the turn that pushed.
  */
-export async function branchHeadsPushedSince(
-  directory: string,
-  since: Date,
-): Promise<{ commit: string; at: string }[]> {
+export async function branchPushesSince(directory: string, since: Date): Promise<BranchPushes[]> {
   const marker = await gitMarkerPath(directory, MARKER);
   const stats = marker === null ? null : await lstat(marker).catch(markerGone);
   // The hook writes whole seconds.
   const from = Math.floor(since.getTime() / 1_000) * 1_000;
   if (marker === null || stats === null || stats.mtimeMs < from) return [];
-  const newest = new Map<string, { commit: string; at: string }>();
-  for (const { commit, ref, remote, at } of await markerLines(marker))
-    if (Date.parse(at) >= from) newest.set(`${remote} ${ref}`, { commit, at });
-  return [...newest.values()];
+  const branches = new Map<string, { newest: string; heads: Map<string, PushedHead> }>();
+  for (const { commit, ref, remote, at } of await markerLines(marker)) {
+    if (Date.parse(at) < from) continue;
+    const name = `${remote} ${ref}`;
+    const heads = branches.get(name)?.heads ?? new Map<string, PushedHead>();
+    // A head pushed again brought its commits the first time.
+    if (!heads.has(commit)) heads.set(commit, { commit, at });
+    branches.set(name, { newest: commit, heads });
+  }
+  return [...branches.values()].map(({ newest, heads }) => ({
+    newest: heads.get(newest)!,
+    earlier: [...heads.values()].filter(({ commit }) => commit !== newest),
+  }));
 }
 
 /** A turn end whose pushed heads could not be read: the record it was for, its agent, and why. */
