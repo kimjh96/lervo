@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-10-31
 Amends: [ADR-0470](../../../operations/services/0470-admit-every-knowledge-resident-and-run-one-host-resident-service.md) (service tool directories)
-Amended by: [ADR-0612](0612-choose-models-by-role-from-one-selection.md), [ADR-0762](0762-ask-the-owners-interactive-login-shell-for-the-tool-path.md), [ADR-0849](0849-close-the-admission-probe-budget-by-time.md), [ADR-0863](0863-keep-admission-results-for-identities-a-resolution-did-not-see.md)
+Amended by: [ADR-0612](0612-choose-models-by-role-from-one-selection.md), [ADR-0762](0762-ask-the-owners-interactive-login-shell-for-the-tool-path.md), [ADR-0849](0849-close-the-admission-probe-budget-by-time.md), [ADR-0863](0863-keep-admission-results-for-identities-a-resolution-did-not-see.md), [ADR-1007](1007-hold-a-detection-while-its-admitted-cli-is-unchanged.md)
 
 ## Context
 
@@ -14,12 +14,12 @@ Background knowledge work runs provider CLIs without capabilities: canonical ass
 
 Each provider adapter implements the contract as its no-capability JSON invocation strategy (`packages/adapter-codex/src/no-capability-json-invocation.ts`, `packages/adapter-claude/src/no-capability-json-invocation.ts`). `packages/repository-knowledge-compiler` runs a strategy it receives from composition and never names a provider.
 
-On 2026-10-31, the core health signal (ADR-0535 (core health projection, open in PR #166)) exposed a stop that no surface had reported:
+On 2026-10-31, the core health signal (ADR-0535) exposed a stop that no surface had reported:
 
 - Mac convergence for `lervo` had been stopped since 2026-10-29 08:07 UTC with `knowledge_compile_policy_violation`: "The Codex model input contains a disallowed tool or capability definition."
-- The Mac host resident ran the Codex on its service `PATH`. That Codex updated to 0.164.0 and then to 0.166.0. Both add an `additional_tools` item with 11 tools, including `exec`, `spawn_agent`, and `request_user_input`. The item survives every documented tool feature being disabled, an empty `CODEX_HOME`, and any model.
-- That `PATH` was fixed when `lervo upgrade` installed the service. ADR-0470 renders the tool directories found on the upgrading shell's `PATH` into the launchd or systemd definition, including a version-specific nvm directory and a specific Lervo candidate path. The service keeps whatever was on that machine at that moment. It does not follow later installs, and it is specific to one owner's machine.
-- A hand-made pin of Codex 0.156.1 existed on the Mac since 2026-10-01. A later reinstall rewrote the service `PATH` without it, so the pin silently stopped applying. The WSL host has a similar hand-made directory.
+- The Mac host resident ran Codex on its service `PATH`. That Codex updated to 0.164.0 and then 0.166.0. Both add an `additional_tools` item with 11 tools, including `exec`, `spawn_agent`, and `request_user_input`. The item survives every documented tool feature being disabled, an empty `CODEX_HOME`, and any model.
+- That `PATH` was fixed when `lervo upgrade` installed the service. ADR-0470 renders the tool directories found on the upgrading shell's `PATH` into the launchd or systemd definition, including a version-specific nvm directory and a specific Lervo candidate path. The service keeps whatever was on that machine at that moment. It does not follow later installs and is specific to one owner's machine.
+- A hand-made pin of Codex 0.156.1 existed on the Mac since 2026-10-01. A later reinstall rewrote the service `PATH` without it, so the pin silently stopped. The WSL host has a similar directory.
 
 On 2026-10-31, the owner's Mac still held a Claude quota pause observed on 2026-09-28 with no reset time. Automatic admission skipped it for 33 days. Recovery required a manual probe, and that probe correctly refused a provider outside the delegation. This addition replaces indefinite automatic skipping with delegated native re-probes and visible pause timing. It preserves the no-capability contract and delegation boundary.
 
@@ -39,9 +39,9 @@ Background no-capability work never uses a provider path fixed at service instal
 
 3. An executable the owner names explicitly in Lervo configuration, as an override. It is never required.
 
-The npm prefix comes from the owner’s `.npmrc` or common global bins. Detection never runs npm configuration or installation commands.
+The npm prefix comes from the owner's `.npmrc` or common global bins. Detection never runs npm configuration or installation commands.
 
-Each candidate keeps its invocation path and its identity real path separately. Invocation preserves a shim’s file name. Version, probe, and model processes use the captured login `PATH`, with the invocation directory first. This private environment is never logged or published.
+Each candidate keeps its invocation path and its identity real path separately. Invocation preserves a shim's file name. Version, probe, and model processes use the captured login `PATH`, with the invocation directory first. This private environment is never logged or published.
 
 Each candidate is identified by its real path, version, content hash, invocation path, and private invocation environment. Before every provider call, Lervo checks the real path and its device, inode, size, and modification time. Native executables outside version-manager paths reuse the content hash and version when the fingerprint is unchanged. Scripts, known shim directories, and symlink chains through version managers also bind identity to a hash of the bounded `--version` output. Lervo reruns `--version` before each call and when evaluating these candidates for use, even when shim bytes are unchanged. Unprobed candidates reuse their stat-bound detection observation until evaluation. A changed output requires readmission. A changed file fingerprint is rehashed and readmitted. A changed identity stops the current batch. The next turn builds a compiler with the readmitted identity and a new descriptor; new calls never inherit the old descriptor. Detection reruns on a bounded schedule. Service definitions carry only what starts Lervo itself, not provider tool directories. Convergence verification commands run with the same captured login `PATH`, so a suite's own tools, such as `pnpm` for the isolated workspace, resolve as they do in the owner's shell; without a login `PATH`, the service `PATH` stands. Until 2026-11-23 they ran with the service `PATH`, and every canonical integration since October failed on `spawnSync pnpm ENOENT`. The integrator's own suite was missed at first and failed the same way, so every convergence suite now runs through one helper, and a test fails on any direct call. Knowledge publication's `gh` calls use the same login `PATH` through the same helper: under the service `PATH`, Homebrew's `gh` was missing, and every publication from 2026-11-22 failed `not_installed` while settled knowledge commits waited on the local branch. A long-lived caller keeps a found login `PATH` and looks again after a failed lookup. A test fails on any publication `gh` call that bypasses the helper.
 

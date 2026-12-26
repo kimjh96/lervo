@@ -15,6 +15,10 @@ import {
 } from "./provider-cli-detection.js";
 import { detectProviderCliPaths } from "./provider-cli-detection.js";
 import {
+  PROVIDER_CLI_REFRESH_MS,
+  providerCliDetectionStands,
+} from "./provider-cli-detection-schedule.js";
+import {
   observeProviderCli,
   type ProviderCliIdentification,
   type UnidentifiedProviderCli,
@@ -25,7 +29,6 @@ import {
   readProviderCliCache,
   readProviderCliOverrides,
 } from "./provider-cli-store.js";
-export const PROVIDER_CLI_REFRESH_MS = 60_000;
 import { PROVIDER_CLI_STATE_PATH, providerCliProjection } from "./provider-cli-projection.js";
 export { PROVIDER_CLI_STATE_PATH } from "./provider-cli-projection.js";
 import {
@@ -127,15 +130,14 @@ async function admitProviderCli(input: ResolveProviderCliInput) {
   const now = input.now ?? new Date();
   const directory = input.directory ?? providerCliCacheDirectory(ports.home);
   const prior = await readProviderCliCache(directory);
+  const overrides = await readProviderCliOverrides(ports.home);
+  if (input.executable !== undefined) overrides[input.preferred] = input.executable;
   const fresh =
     prior !== null &&
-    now.getTime() - Date.parse(prior.detectedAt) >= 0 &&
-    now.getTime() - Date.parse(prior.detectedAt) < PROVIDER_CLI_REFRESH_MS;
+    (await providerCliDetectionStands({ cache: prior, allowed: input.allowed, overrides, now }));
   const detected = fresh
     ? { paths: prior.paths, environment: prior.environment, failure: prior.detectionFailure }
     : await detectProviderCliPaths(ports);
-  const overrides = await readProviderCliOverrides(ports.home);
-  if (input.executable !== undefined) overrides[input.preferred] = input.executable;
   const order = [
     ...new Set([input.preferred, ...input.allowed, "codex" as const, "claude" as const]),
   ];
