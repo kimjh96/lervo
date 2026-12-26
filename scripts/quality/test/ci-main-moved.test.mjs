@@ -19,6 +19,8 @@ import {
   affectedPullRequests,
   changedPaths,
   HOLD_STAYS_TEXT,
+  attemptName,
+  gaveWayText,
   holdRequest,
   holdText,
   mainMovedHolds,
@@ -2559,6 +2561,7 @@ describe("GitHub calls", () => {
               GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`,
               GITHUB_REPOSITORY: repository,
               GITHUB_RUN_ID: "77",
+              GITHUB_RUN_ATTEMPT: "2",
               GH_TOKEN: "t",
               HEAD_SHA: head1391,
               TESTED_BASE: testedBase,
@@ -2658,6 +2661,13 @@ describe("GitHub calls", () => {
     assert.equal(cancelledOnBase.code, 0, cancelledOnBase.stdout);
     assert.deepEqual(cancelledOnBase.seen, [holdsPath, comparePath, openHoldPath]);
     assert.equal(cancelledOnBase.output, "hold-open=true\n");
+    // Nor may the caller hear a pass for a run the sweep cancelled as stale (ADR-0997).
+    const named = hold(mainSha);
+    named.output.text = gaveWayText(named, attemptName(77, 2));
+    const gaveWay = await settleProcess(200, { holds: [named], verification: "cancelled" });
+    assert.equal(gaveWay.code, 0, gaveWay.stdout);
+    assert.deepEqual(gaveWay.seen, [holdsPath, comparePath, openHoldPath, dispatchPath]);
+    assert.equal(gaveWay.output, "hold-open=true\n");
   });
 });
 

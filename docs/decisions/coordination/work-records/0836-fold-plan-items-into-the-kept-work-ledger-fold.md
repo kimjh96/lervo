@@ -1,6 +1,6 @@
 # ADR-0836: Fold plan items into the kept work ledger fold
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-19
 Amends: [ADR-0826](0826-keep-the-work-ledger-fold-as-rows-read-by-key.md) (section 1)
 Related: [plan ledger](../../../specifications/knowledge/plan-ledger.md), `pli_1361f48c`, `pli_d81b4d30`

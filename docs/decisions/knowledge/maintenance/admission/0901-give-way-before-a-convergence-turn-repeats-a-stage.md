@@ -1,6 +1,6 @@
 # ADR-0901: Give way before a convergence turn repeats a stage
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-23
 Amends: [ADR-0893](0893-spend-a-convergence-turn-only-on-stages-that-run.md) (a waiting repository is given way to after each stage), [ADR-0752](0752-claim-a-convergence-stage-only-while-the-turn-has-its-provider-call.md) (every stage needs a call left), [ADR-0485](../../semantics/0485-reevaluate-settled-semantic-candidates-once-per-evaluation-contract.md) (the holder stops between any two stages for another repository)
 Amended by: [ADR-0978](0978-let-convergence-finish-one-batch-in-a-turn.md) (a turn may make three convergence calls)

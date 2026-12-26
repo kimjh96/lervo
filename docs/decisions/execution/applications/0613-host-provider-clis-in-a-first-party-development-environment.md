@@ -7,7 +7,7 @@ lervo:
 
 # ADR-0613: Host provider CLIs in a first-party development environment
 
-Status: `proposed`
+Status: `proposed` (S2's MCP server and tool observations, and S3's signed installers and Orca removal, are not built)
 Decision date: 2026-11-22
 Amends: [ADR-0197](../providers/0197-unmanaged-terminal-context-observation.md) (adds hosted observations beside the unmanaged ladder), [ADR-0417](0417-own-discord-visible-reference-product.md) (the future first-party surface)
 Amended by: [ADR-0615](../../release/packaging/0615-version-the-ade-apart-from-the-cli.md) (the ADE keeps versions and release notes before S3 distributes it), [ADR-0617](0617-offer-only-claudes-native-conversation-in-the-ade-for-now.md), [ADR-0632](0632-build-the-ade-as-the-platform-where-the-core-works.md)

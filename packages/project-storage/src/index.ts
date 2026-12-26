@@ -1,3 +1,4 @@
+export { mutateAgentOrganization } from "./agent-organization-mutation.js";
 export * from "./bootstrap.js";
 export * from "./coordination-home.js";
 export {
@@ -45,3 +46,4 @@ export {
 } from "./change-token-watch.js";
 
 export { createProjectStoragePool } from "./storage-pool.js";
+export { acquireTransitionLock } from "./transition-file-lock.js";

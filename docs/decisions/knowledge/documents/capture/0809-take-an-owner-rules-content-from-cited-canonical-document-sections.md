@@ -1,9 +1,10 @@
 # ADR-0809: Take an owner rule's content from cited canonical document sections
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-09
 Amended by: [ADR-0959](0959-keep-what-a-rule-check-compared-beside-the-rule.md) (a rule judged again keeps what the check compared)
 Amends: [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (the fidelity check also judges a rule against the document sections the owner's words adopt)
+Amended by: [ADR-0938](0938-correct-an-owner-rule-from-the-words-kept-beside-it.md)
 Related: [ADR-0710](0710-close-held-captures-a-stored-rule-covers-or-that-only-settle-one-piece-of-work.md), [durable-instruction intake](../../../../specifications/execution/events-and-privacy/knowledge-and-terminal-integration/durable-instruction-intake.md#cited-canonical-sections), [instruction capture runtime](../../../../specifications/knowledge/instruction-capture/runtime.md#cited-section-judgment)
 
 ## Context

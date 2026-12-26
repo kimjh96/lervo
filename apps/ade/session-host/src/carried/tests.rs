@@ -13,6 +13,9 @@ use crate::items::to_wire;
 use crate::rebuild::open_synced;
 use crate::transcript_read::Read;
 
+#[path = "../../tests/unit/carried/joined_images.rs"]
+mod joined_images;
+
 /// A whole read of `items`, with no mark.
 fn whole(items: Vec<Input>) -> Read {
     Read {

@@ -1,6 +1,6 @@
 # Hub removal: what still names the Hub
 
-Status: `proposed`
+Status: `proposed` (the ADE's Hub notice, the unused `hub_coordinated` mode, and the template exclude are not removed yet)
 As of: 2026-12-04, checked on the removal branch against `main` at `3b54aebbd`
 Part of: [Hub removal](../hub-removal.md). It explains the decision codes, such as D5.
 

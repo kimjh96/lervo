@@ -1,4 +1,5 @@
-import { rm } from "node:fs/promises";
+import { rm, utimes } from "node:fs/promises";
+import { resolve } from "node:path";
 
 import { sha256 } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -7,7 +8,11 @@ import { runDocumentFreshnessCycle } from "../src/freshness-stage.js";
 import { reserveFreshnessPreparation } from "../src/maintenance-schedule.js";
 import { readOwnerTurnStepFailures, runOwnerTurnStep } from "../src/owner-turn-step-failures.js";
 import { runTerminalSkillObservationCycle } from "../src/terminal-skill-stage.js";
-import { enqueueTerminalSkillTurn, queuedTerminalSkillTurns } from "../src/terminal-skill-queue.js";
+import {
+  enqueueTerminalSkillTurn,
+  queuedTerminalSkillTurns,
+  TERMINAL_SKILL_QUEUE,
+} from "../src/terminal-skill-queue.js";
 import { isUpgradePreemption } from "../src/upgrade-preemption.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
 import { fixture, NO_REQUESTED_COMPARISON } from "./fixture.js";
@@ -107,23 +112,30 @@ afterEach(async () => {
 
 const TURNS = 40;
 
-/** Queues turns that no recorded turn backs, so the stage removes each without assessing it. */
+/**
+ * Queues turns that no recorded turn backs, so the stage removes each without assessing it. Their
+ * files are as old as the turns: a file written just now, about a millisecond before the cycle
+ * starts, is left for the next one when the host's clock steps back in between.
+ */
 async function queueTurns(root: string): Promise<Date> {
   const written = new Date(Date.now() - 20 * 60_000);
-  for (let index = 0; index < TURNS; index++)
+  for (let index = 0; index < TURNS; index++) {
+    const contextEventId = `evt_${index.toString().padStart(24, "0")}`;
     await enqueueTerminalSkillTurn(root, {
       provider: "claude",
       providerSessionDigest: sha256("session"),
       providerTurnDigest: null,
-      contextEventId: `evt_${index.toString().padStart(24, "0")}`,
+      contextEventId,
       turnEventId: `evt_${"f".repeat(24)}`,
       repositoryRevision: null,
       start: null,
       end: null,
       enqueuedAt: written.toISOString(),
     });
-  // A second ahead, so the last records written are not left as written in the future.
-  return new Date(Date.now() + 1_000);
+    // Fails here when the turn was not queued, which the best-effort ingress does not say.
+    await utimes(resolve(root, TERMINAL_SKILL_QUEUE, `${contextEventId}.json`), written, written);
+  }
+  return new Date();
 }
 
 /** Keeps a failure of an earlier observation, which only one that reaches the queue's end clears. */
@@ -261,9 +273,10 @@ describe("terminal skill observation while another repository waits (ADR-0982)",
 
   it("drains the queue while nothing waits", { timeout: 60_000 }, async () => {
     const { left, failures } = await cycle(false);
-    expect(stage.removals).toBe(TURNS);
+    // First what stayed and what failed, so a failure names it.
     expect(left).toEqual([]);
     expect(failures).toEqual({ status: "read", failures: [] });
+    expect(stage.removals).toBe(TURNS);
   });
 });
 

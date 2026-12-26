@@ -32,9 +32,12 @@ vi.mock("node:fs/promises", async (importOriginal) => {
       return actual.rename(...paths);
     },
     link: async (...paths: Parameters<typeof actual.link>) => {
-      const run = beforeLink.run;
-      beforeLink.run = null;
-      run?.();
+      // Only a link that has a file to give: a look for one left aside finds nothing here.
+      if (existsSync(paths[0])) {
+        const run = beforeLink.run;
+        beforeLink.run = null;
+        run?.();
+      }
       return actual.link(...paths);
     },
   };

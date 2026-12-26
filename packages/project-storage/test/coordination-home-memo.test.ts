@@ -163,7 +163,7 @@ describe("remembered coordination homes", () => {
     await writeFile(lock, "not-json\n", { mode: 0o600 });
     await utimes(lock, new Date("2000-01-01T00:00:00Z"), new Date("2000-01-01T00:00:00Z"));
     await expect(resolveRepositoryCoordinationHome(root)).rejects.toMatchObject({
-      code: "coordination_home_invalid",
+      code: "coordination_lock_left",
     });
     await rm(lock);
 
@@ -199,7 +199,7 @@ describe("remembered coordination homes", () => {
       return marker;
     });
     await expect(resolveRepositoryCoordinationHome(root)).rejects.toMatchObject({
-      code: "coordination_home_invalid",
+      code: "coordination_lock_left",
     });
     expect(lockCalls()).toBe(2);
     await rm(lock);
