@@ -20,10 +20,19 @@ const actual = (file, shard, overrides = {}) => [
   },
 ];
 
+const reads = {
+  listed: 12,
+  store: { run: "8", problem: null },
+  stored: 11,
+  read: 1,
+  deferred: 0,
+  requests: 21,
+};
 const completeHistory = {
   complete: true,
   runs: [{ id: "8", trusted: true, index: true }],
   problems: [],
+  reads,
 };
 
 function report(
@@ -175,11 +184,32 @@ it("says first that an incomplete history made every file rerun", () => {
     [["a.test.ts", { reuse: false, reason: "history_incomplete" }]],
     [actual("a.test.ts", 1)],
     new Map(),
-    { complete: false, runs: [], problems: [{ run: "7", code: "ci_test_history_unavailable" }] },
+    {
+      complete: false,
+      runs: [],
+      problems: [{ run: "7", code: "ci_test_history_unavailable" }],
+      reads,
+    },
   );
   const markdown = renderCiTestShadowReport(result);
   expect(markdown).toContain(
     "History incomplete, so every file reruns: 7 ci_test_history_unavailable.",
   );
   expect(markdown.indexOf("History incomplete")).toBeLessThan(markdown.indexOf("| Shard |"));
+});
+
+it("says what loading the history cost, and what made the store unusable", () => {
+  const render = (history) =>
+    renderCiTestShadowReport(report([], [], new Map(), { ...completeHistory, reads: history }));
+  expect(render(reads)).toContain(
+    "History runs: 12 listed, 11 stored from run 8, 1 read, 0 left for a later shadow. GitHub requests: 21.",
+  );
+  const store = { run: "8", problem: "ci_test_history_store_invalid" };
+  expect(render({ ...reads, store, stored: 0, read: 12 })).toContain(
+    "ci_test_history_store_invalid",
+  );
+  // A list that could not be read leaves the counts unknown, never zero.
+  expect(render({ ...reads, listed: null, store: null, stored: 0, deferred: null })).toContain(
+    "unknown listed",
+  );
 });

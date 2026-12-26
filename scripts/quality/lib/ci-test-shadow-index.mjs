@@ -9,6 +9,8 @@ import { ciTestPackageScopes } from "./ci-test-shadow-inputs.mjs";
  * build artifact can rebuild it.
  */
 export const CI_TEST_INPUT_INDEX_CONTRACT = "lervo-ci-test-input-index-v2";
+/** The artifact a run publishes its index in. */
+export const CI_TEST_INPUT_INDEX_ARTIFACT = "lervo-ci-test-input-index";
 
 const sortedEntries = (map) =>
   Object.fromEntries([...map].sort(([left], [right]) => (left < right ? -1 : 1)));

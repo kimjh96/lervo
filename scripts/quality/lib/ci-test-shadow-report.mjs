@@ -152,6 +152,16 @@ export function createCiTestShadowReport({
   };
 }
 
+/** What loading the history cost, for the job summary. */
+function renderReads({ listed, store, stored, read, deferred, requests }) {
+  const from = store?.run ? ` from run ${store.run}` : "";
+  const problem = store?.problem ? ` (store not usable: ${store.problem})` : "";
+  return (
+    `History runs: ${listed ?? "unknown"} listed, ${stored} stored${from}${problem}, ${read} read, ` +
+    `${deferred ?? "unknown"} left for a later shadow. GitHub requests: ${requests}.`
+  );
+}
+
 const cell = (value) => String(value).replaceAll("|", "\\|").replaceAll("\n", " ");
 
 /** Markdown for the job summary; false reuses come first so they cannot be missed. */
@@ -162,6 +172,8 @@ export function renderCiTestShadowReport(report) {
     "",
     `Predicted reuse: ${summary.predictedReuse} of ${summary.files} files (${(summary.reuseRate * 100).toFixed(1)}%). ` +
       `Trusted history runs: ${report.history.runs.filter((entry) => entry.trusted).length}.`,
+    "",
+    renderReads(report.history.reads),
     "",
   ];
   if (!report.history.complete)

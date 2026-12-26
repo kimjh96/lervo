@@ -899,6 +899,17 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
           overwrite: true
+      # The next shadow of this event and branch starts from what this one read (ADR-0998). Two days
+      # outlast the 30-hour window.
+      - name: Publish the history this shadow read
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: lervo-ci-test-history
+          path: ${{ runner.temp }}/lervo-ci-test-shadow/output/history
+          if-no-files-found: ignore
+          retention-days: 2
+          overwrite: true
       - name: Publish the shadow report
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
