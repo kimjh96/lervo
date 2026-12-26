@@ -67,6 +67,27 @@ export const outgrownCommandSentences = {
   left: { message: { id: "notice.command_outgrew_memory.left" }, severity: "failure" },
 } as const satisfies Record<string, NoticeSentence>;
 
+/**
+ * `work_waits_for_memory`'s sentences, by the reason the core gives for why the agent's next turn
+ * waits (turns the core starts, rule 15): the computer is critically short of memory, its memory
+ * could not be read, or turns that waited for either go first. The turn starts by itself, so
+ * nothing is lost and nothing is asked.
+ */
+export const memoryWaitSentences: Readonly<Record<string, NoticeSentence>> = {
+  critical: { message: { id: "notice.work_waits_for_memory.critical" }, severity: "info" },
+  level_unread: { message: { id: "notice.work_waits_for_memory.level_unread" }, severity: "info" },
+  behind_others: {
+    message: { id: "notice.work_waits_for_memory.behind_others" },
+    severity: "info",
+  },
+};
+
+/** The same wait for a reason the interface does not know: it says only that the turn waits. */
+export const memoryWaitUnexplained: NoticeSentence = {
+  message: { id: "notice.work_waits_for_memory" },
+  severity: "info",
+};
+
 /** A notice that something could not be saved: with the core's fixed code for why, and without. */
 export interface CodedNoticeSentences {
   readonly coded: NoticeSentence;
@@ -103,6 +124,11 @@ export const codedNoticeSentences: Readonly<Record<string, CodedNoticeSentences>
   },
 };
 
+const memoryWaitSentenceOf = (reason: unknown): NoticeSentence =>
+  (typeof reason === "string" && Object.hasOwn(memoryWaitSentences, reason)
+    ? memoryWaitSentences[reason]
+    : undefined) ?? memoryWaitUnexplained;
+
 /** The sentence of a notice, or none for a code the interface does not know. */
 export function noticeSentenceOf(
   item: Extract<ConversationItem, { kind: "lervo_notice" }>,
@@ -111,6 +137,7 @@ export function noticeSentenceOf(
     return item.parameters.reason === undefined
       ? workInactiveSentences.upgrading
       : workInactiveSentences.failed;
+  if (item.code === "work_waits_for_memory") return memoryWaitSentenceOf(item.parameters.reason);
   const twoSentences = Object.hasOwn(codedNoticeSentences, item.code)
     ? codedNoticeSentences[item.code]
     : undefined;

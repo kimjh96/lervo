@@ -126,7 +126,7 @@ These outcomes add to the ADR-0452 labels: `unwired`, `wired`, `installed-proven
 
 1. **Predeclared.** Its installed journey, target, denominator, minimum sample, observation window, and required provider, host, and surface are recorded before the work starts.
 2. **Evidenced.** Its evidence binds the repository revision, installed build, environment, fixture flag, event and receipt IDs with hashes, and the verification result. An author's statement alone never counts.
-3. **Labeled from evidence.** Fixture or temporary-consumer evidence earns at most `wired`. Missing, stale, or other-build evidence leaves the outcome incomplete or `unknown`. ADE capabilities need a real installed ADE journey on the owner's Mac and in the ADE workflow on Linux CI.
+3. **Labeled from evidence.** Fixture or temporary-consumer evidence earns at most `wired`. Missing, stale, or other-build evidence leaves the outcome incomplete or `unknown`. ADE capabilities need a real installed ADE journey on the owner's Mac and in the ADE jobs of Code quality on Linux CI.
 4. **Sustained.** The target is met or maintained over its window, and the health signal shows any regression.
 
 This rule governs completion claims. It never blocks the owner's ordinary work.

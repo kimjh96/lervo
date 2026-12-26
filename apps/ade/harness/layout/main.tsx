@@ -3,7 +3,8 @@
 // agents do, and it shows an unsure message to open and fold, tool lines at a given width, the
 // sidebar footer's notice line and its lazy detail (`notice-detail.tsx`), a room's changes of
 // speaker (`speakers.tsx`), the launch view over the sidebar's list,
-// whose marks end on their own fades (`marks.tsx`), and the reply card whose `@` offers agents
+// whose marks end on their own fades (`marks.tsx`), a question's choices (`options.tsx`), a
+// sub-conversation's header (`title.tsx`), mentions to hold (`mention-tints.tsx`), the reply card whose `@` offers agents
 // (`mentions.tsx`), the conversation header over a core that refuses to remove (`removal.tsx`), and the folders a
 // removal left (`left-folders.tsx`).
 // `scripts/check-layout.mjs` drives it in WebKit through `__layout`.
@@ -39,10 +40,13 @@ import {
   marksWorking,
 } from "./marks";
 import { leftFolders } from "./left-folders";
+import { mentionTints } from "./mention-tints";
 import { mentions } from "./mentions";
 import { noticeDetail } from "./notice-detail";
+import { type Chosen, options } from "./options";
 import { refuse, removal } from "./removal";
 import { speakers } from "./speakers";
+import { title } from "./title";
 
 /** What each agent does, in the order their turns started; the first leads. */
 const DOING: readonly (readonly [name: string, activity: string])[] = [
@@ -272,6 +276,9 @@ function notice(): void {
       marksArrive: typeof marksArrive;
       marksActive: typeof marksActive;
       arrivals: ReturnType<typeof arrivals>;
+      options: (chosen?: Chosen) => void;
+      title: () => void;
+      mentionTints: () => void;
       mentions: () => void;
       removal: (code: string, held?: boolean) => void;
       refuse: () => void;
@@ -294,6 +301,9 @@ function notice(): void {
   marksArrive,
   marksActive,
   arrivals: arrivals(root, intl),
+  options: (chosen?: Chosen) => options(root, chosen),
+  title: () => title(root, intl),
+  mentionTints: () => mentionTints(root),
   mentions: () => mentions(root, intl),
   removal: (code, held) => removal(root, intl, code, held),
   refuse,

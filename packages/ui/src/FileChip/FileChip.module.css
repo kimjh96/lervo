@@ -44,18 +44,6 @@
     var(--color-surface-input);
 }
 
-/* Held down, the tint over the fill takes a step of the primary text color (ADE design system,
-   "States"). */
-.open:active:not(:disabled) {
-  --pressed-tint: color-mix(
-    in srgb,
-    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
-    var(--color-surface-hover-filled)
-  );
-
-  background: linear-gradient(var(--pressed-tint), var(--pressed-tint)), var(--color-surface-input);
-}
-
 /* In an input card, which draws no edge, the chip draws none either and stands on the quiet fill,
    which deepens under the pointer (ADE craft rules, 1 and 2). */
 .chip[data-edgeless] .open {
@@ -67,14 +55,6 @@
 .chip[data-edgeless] .open:hover:not(:disabled) {
   background: var(--color-surface-selected-filled);
   box-shadow: none;
-}
-
-.chip[data-edgeless] .open:active:not(:disabled) {
-  background: color-mix(
-    in srgb,
-    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
-    var(--color-surface-selected-filled)
-  );
 }
 
 .open:disabled {
@@ -181,14 +161,6 @@
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--motion-duration-leave) var(--motion-easing-fade);
-}
-
-.remove:active {
-  background: color-mix(
-    in srgb,
-    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
-    var(--color-surface-opaque)
-  );
 }
 
 /* As on an image thumbnail, the remove button fades in on hover and on keyboard focus. */

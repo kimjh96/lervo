@@ -1,0 +1,15 @@
+/* The mark is the button: no padding, edge, or fill of its own, no line box under it, and the
+   ring follows its circle. */
+.button {
+  display: flex;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  cursor: pointer;
+}
+
+.button:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-offset);
+}
