@@ -659,10 +659,12 @@ jobs:
       # its test shards and distribution checks out, but only when the newer head's own change runs
       # at least the same checks and another main run already carries the tests. A
       # documentation-only push then never leaves the code before it untested, and merges that keep
-      # coming never supersede every run. It decides here, once the build is shared, because a job
-      # of its own waited for another runner. It reads the head with Git and, only for a push that
-      # could skip, the main runs with the API; a read that fails runs the tests. Dispatched and
-      # scheduled runs never decide, and a push that brings a release preparation always tests.
+      # coming never supersede every run. When no run is testing, the newest run that was waiting for
+      # its build when the place came free takes it (ADR-1007). It decides here, once the build is
+      # shared, because a job of its own waited for another runner. It reads commits with Git and,
+      # unless this push is the head, the main runs with the API; a read that fails runs the tests.
+      # Dispatched and scheduled runs never decide, and a push that brings a release preparation
+      # always tests.
       - name: Decide whether another main run carries the tests
         id: head
         if: env.MAIN_PUSH == 'true'
