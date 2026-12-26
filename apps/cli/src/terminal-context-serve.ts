@@ -4,6 +4,7 @@
 import { spawn } from "node:child_process";
 import { writeSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { availableParallelism, loadavg } from "node:os";
 import { dirname, resolve } from "node:path";
 
 import { watchOpenProcessCostScopes } from "@lervo/repository-knowledge";
@@ -38,6 +39,8 @@ import { terminalContextExitLine } from "./terminal-context-exit-line.js";
 import { TERMINAL_CONTEXT_SERVER_LANE } from "./terminal-context-holding.js";
 import { runServedTerminalHook } from "./terminal-context-served-hook.js";
 import { terminalContextStats } from "./terminal-context-stats.js";
+import { TOOL_HOOK_KIND } from "./performance-targets.js";
+import { terminalHookConditions } from "./terminal-hook-conditions.js";
 import { TERMINAL_HOOK_TIMES_DIRECTORY, terminalHookTimes } from "./terminal-hook-times.js";
 import { terminalContextWarmth, type TerminalContextWarmth } from "./terminal-context-warmth.js";
 import { keepTerminalCachedBase } from "./terminal-cached-base.js";
@@ -185,7 +188,13 @@ export async function serveTerminalContext(entry: string): Promise<void> {
   const stats = terminalContextStats(hash, TERMINAL_CONTEXT_LANE_COUNT + 1, store);
   // The outside timer of whole hooks: no event records a hook's time (pli_75c638ec).
   const times = terminalHookTimes(resolve(store, TERMINAL_HOOK_TIMES_DIRECTORY), Date.now);
+  const conditions = terminalHookConditions({
+    held: () => [...(server.busy() ? [TERMINAL_CONTEXT_SERVER_LANE] : []), ...lanes.held()],
+    readLoad: loadavg,
+    readCores: availableParallelism,
+  });
   const timed = (
+    lane: number,
     kind: TerminalContextKind,
     milliseconds: number | null,
     clientMilliseconds?: number,
@@ -193,7 +202,10 @@ export async function serveTerminalContext(entry: string): Promise<void> {
   ) => {
     if (milliseconds === null) return times.untimed();
     stats.answered(kind, milliseconds);
-    times.answered(kind, milliseconds, clientMilliseconds, runMilliseconds);
+    // Only the kind with a target needs its misses explained. Its answer also always leaves while
+    // it holds its lane; a Stop's may leave after another hook took it (ADR-0799).
+    const around = kind === TOOL_HOOK_KIND ? conditions.at(lane) : undefined;
+    times.answered(kind, milliseconds, clientMilliseconds, runMilliseconds, around);
   };
   let busy = () => false;
   const warmth = terminalContextWarmth({ busy: () => busy() });
@@ -210,6 +222,7 @@ export async function serveTerminalContext(entry: string): Promise<void> {
       if (message.type === "served") stats.outcome("served", { ...message, lane });
       else if (message.type === "timed")
         timed(
+          lane,
           message.kind,
           message.milliseconds,
           message.clientMilliseconds,
@@ -219,6 +232,7 @@ export async function serveTerminalContext(entry: string): Promise<void> {
     onStart: (lane) => stats.started(lane),
     onExit: (lane, exit) => stats.ended(lane, exit),
     onTimeLost: () => times.untimed(),
+    onTaken: conditions.taken,
   });
   const server = startTerminalContextServer({
     socketPath: TERMINAL_CONTEXT_SOCKET_NAME,
@@ -232,7 +246,8 @@ export async function serveTerminalContext(entry: string): Promise<void> {
       );
       if (outcome !== "served") times.untimed();
     },
-    onTimed: timed,
+    onTimed: (...time) => timed(TERMINAL_CONTEXT_SERVER_LANE, ...time),
+    onTaken: () => conditions.taken(TERMINAL_CONTEXT_SERVER_LANE),
     now: Date.now,
     onBusyDecline: (kind, slots, at) => stats.busyDecline(kind, slots, at),
     ...servedTerminalContextWarmRunner(store, warmth),

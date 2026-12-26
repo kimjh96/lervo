@@ -341,7 +341,7 @@ async function generate(
     if (preemption.signal.aborted && !context.signal.aborted) throw preemption.signal.reason;
     if (!(error instanceof DocumentNormalizationAnswerRefusedError)) throw error;
     await authority.assertCurrent();
-    context.assertSourceExact(state);
+    await context.assertSourceCurrent(state);
     return settleRefusedAnswer(context, state, error);
   }
   await authority.assertCurrent();

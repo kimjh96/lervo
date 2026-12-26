@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_8c2ec1967527f2459e4237ea"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Read each commit's document history once in a knowledge cycle, and ask only new commits about paths agent memory never found on the base branch, so background knowledge work finishes sooner."

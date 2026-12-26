@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto";
 
 import type {
+  TurnsWaitForMemoryAttentionItemV1,
   WorkForOwnerAttentionItemV1,
   WorkLedgerFoldUnkeptAttentionItemV1,
   WorkRecordsUnavailableAttentionItemV1,
@@ -33,6 +34,8 @@ export interface WorkAttention {
   readonly unkeptWorkLedgerFolds?: readonly UnkeptWorkLedgerFold[] | null;
   /** Old records that have not become work records. */
   readonly workRecordsUnmoved?: readonly WorkRecordsUnmovedAttentionItemV1[] | null;
+  /** The turns the core holds back while this computer is short of memory. */
+  readonly turnsWaitForMemory?: readonly TurnsWaitForMemoryAttentionItemV1[] | null;
 }
 
 const REASONS: Readonly<Record<string, string>> = {
@@ -91,6 +94,7 @@ type WorkAttentionItem =
   | WorkForOwnerAttentionItemV1
   | WorkRecordsUnavailableAttentionItemV1
   | WorkRecordsUnmovedAttentionItemV1
+  | TurnsWaitForMemoryAttentionItemV1
   | WorkLedgerFoldUnkeptAttentionItemV1;
 
 /** Why the fold was not kept, in plain words. */
@@ -171,6 +175,7 @@ export function workAttentionItems(input: WorkAttention): WorkAttentionItem[] {
     ...work,
     ...repositories,
     ...(input.workRecordsUnmoved ?? []),
+    ...(input.turnsWaitForMemory ?? []),
     ...(input.unkeptWorkLedgerFolds ?? []).map(unkeptFoldItem),
   ];
 }
@@ -189,6 +194,14 @@ export function workStep(item: WorkAttentionItem) {
       inspectCommand: "lervo application attention --json",
     };
   }
+  if (item.kind === "turns_wait_for_memory")
+    return {
+      actor: "room resident",
+      consequence: null,
+      waitingSince: item.since,
+      recommendation: "Start them one after another once memory is no longer critical",
+      inspectCommand: "lervo application attention --json",
+    };
   if (item.kind === "work_records_unmoved")
     return {
       actor: "room resident",

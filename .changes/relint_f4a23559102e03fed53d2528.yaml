@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f4a23559102e03fed53d2528"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "lervo application attention reads only the events of convergence stages that have waited, and leftover stage assignments of ended obligations are cancelled."

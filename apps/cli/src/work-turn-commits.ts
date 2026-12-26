@@ -31,7 +31,6 @@ export async function committedFilesSince(
   worktree: string,
   sinceMs: number,
 ): Promise<boolean | null> {
-  if (sinceMs === 0) return false;
   const format = "--format=%H%x09%gd%x09%gs";
   const reflog = ["reflog", "show", `-${REFLOG_ENTRIES}`, "--date=unix", format, "HEAD"];
   const read = await git(worktree, reflog);
@@ -56,14 +55,16 @@ export async function committedFilesSince(
 }
 
 /**
- * What the session's turn committed since `sinceMs`. `worktreeOf` finds the session's worktree:
+ * What the session's turn committed since `sinceMs`, when it began, or that nobody saw it begin.
+ * `worktreeOf` finds the session's worktree:
  * null when it has none Lervo can name, and it throws when the lookup itself fails.
  */
 export async function turnCommits(
   worktreeOf: (sessionId: string) => Promise<string | null>,
   sessionId: string,
-  sinceMs: number,
+  sinceMs: number | null,
 ): Promise<TurnCommits> {
+  if (sinceMs === null) return { unknown: "start_unseen" };
   let worktree: string | null;
   try {
     worktree = await worktreeOf(sessionId);

@@ -1,7 +1,8 @@
 // `lervo knowledge rules derive <rule-id> --provider <codex|claude>` (ADR-0729, "Placed where the
 // rule is written"): derives a stored rule's scope now, in the foreground, as the resident's next
 // cycle would, and publishes the decision. A rule already stored never waits for the resident's
-// admitted call to be placed, and a rule the resident would not derive now is left as it is.
+// admitted call to be placed. A rule the resident would not derive now is left as it is, except one
+// whose scope Lervo took back, which only this command decides again (ADR-0994).
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
@@ -13,6 +14,7 @@ import {
 
 import { writeCommandError } from "./command-error-output.js";
 import type { AskKnowledgeRuleScope } from "./knowledge-rule-scope-ask.js";
+import { SCOPE_TAKEN_BACK } from "./knowledge-rule-scope-taken-back.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
@@ -40,6 +42,7 @@ function describe(
         ? `Owner rule ${ruleId} already has a current scope decision. Nothing changed.\n`
         : `Owner rule ${ruleId} was derived before (${placement.due}); it is derived again only 7 days after its last attempt, and a judgment only once its inputs change. Nothing changed.\n`;
     case "not_placed":
+      if (placement.reason === "scope_taken_back") return SCOPE_TAKEN_BACK.duringDerivation(ruleId);
       return placement.reason === "rule_changed"
         ? `Owner rule ${ruleId} changed or left the store while it was derived, so its decision was not stored. Nothing changed; the knowledge resident derives its current text.\n`
         : `The derivation of owner rule ${ruleId} gave no answer. Nothing changed; the knowledge resident derives it.\n`;

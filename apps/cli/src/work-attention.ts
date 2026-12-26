@@ -29,6 +29,11 @@ import type {
   UnkeptWorkLedgerFold,
   WorkAttention,
 } from "./work-attention-items.js";
+import {
+  readTurnsHeldForMemory,
+  turnsHeldForMemoryPath,
+  turnsWaitForMemoryItems,
+} from "./turns-held-for-memory.js";
 import { type DefaultBranchReading, onDefaultBranch } from "./work-landed.js";
 import { questionsOf, type QuestionAsked } from "./work-question-words.js";
 import { readWorkMoveState, workMoveAttentionItems, workMoveStatePath } from "./work-move-state.js";
@@ -126,6 +131,7 @@ export async function readWorkAttention(
     root: string,
     commits: readonly string[],
   ) => Promise<DefaultBranchReading> = onDefaultBranch,
+  heldPath = turnsHeldForMemoryPath(),
 ): Promise<Required<WorkAttention>> {
   const roots = await listRegisteredRepositories(registryPath).catch(() => []);
   const found = await Promise.all(
@@ -133,8 +139,10 @@ export async function readWorkAttention(
   );
   let work: readonly OwnerWork[] = [];
   let questions: readonly QuestionAsked[] = [];
+  let records: WorkLedger["records"] | null = null;
   try {
     const ledger = readWorkLedger(storage);
+    records = ledger.records;
     const closed = await closedConversations(ledger, launchesPath).catch(() => new Set<string>());
     // Git is read without a fetch; a commit Git gives no answer for is not taken as on the branch, so a
     // stale approved result is shown rather than hidden.
@@ -147,9 +155,21 @@ export async function readWorkAttention(
   } catch {
     // The repository itself is listed as unreadable.
   }
+  const turnsWaitForMemory = turnsWaitForMemoryItems(
+    await readTurnsHeldForMemory(heldPath),
+    repositoryRoot,
+    records,
+  );
+  // Work whose turn waits for memory is said with that reason, not as work nobody starts.
+  const heldItems = new Set(
+    turnsWaitForMemory.flatMap(({ turns }) => (turns ?? []).map(({ workItemId }) => workItemId)),
+  );
   const unmoved = await readWorkMoveState(movePath).catch(() => null);
   return {
-    work,
+    work: work.filter(
+      ({ reason, record }) => reason !== "waiting" || !heldItems.has(record.itemId),
+    ),
+    turnsWaitForMemory,
     questions,
     workRecordsUnmoved: workMoveAttentionItems(unmoved, repositoryRoot),
     unavailableWorkRecords: found

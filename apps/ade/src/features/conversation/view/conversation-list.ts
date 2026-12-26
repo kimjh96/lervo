@@ -7,7 +7,6 @@ import {
   useEffect,
   useEffectEvent,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from "react";
@@ -22,12 +21,11 @@ import { useMeasuredAbove } from "./measure-above";
 import { useEdges } from "./page-edges";
 import { usePageLanding, type WaitingRow } from "./page-landing";
 import { estimatedRowHeight } from "./row-estimate";
-import { type RowRooms, rowRooms } from "./row-marks";
+import { rowRoom } from "./row-marks";
 import { firstInFlow, OVERSCAN_ROWS, type RowLies, rowLies, withRowsTold } from "./rows-to-mount";
-import { startRoomOf } from "./start-room";
 import { rowsInView, useToldPlace } from "./told-place";
 import type { useViewMoves } from "./view-moves";
-import { useViewSize } from "./view-size";
+import { useViewWidth } from "./view-width";
 
 /** A window of the conversation's items, and whether pages lie before or after it. */
 interface ShownWindow {
@@ -65,8 +63,8 @@ const FIRST_ROW = "first-row";
  * scroller one frame off by the change of its height when that changes during a scroll, and a
  * virtual list's height changes each time a row is first measured (conversation-scroll.md).
  *
- * The room above the first row, where the earlier page's failure line stands, is the list's own start
- * padding (`startRoomOf`), given in the render that lands the rows. The room under the newest row, which `dock` covers, is the list's own end padding (`useDockRoom`).
+ * `startRoom` is the room above the first row, where the earlier page's failure line stands. The
+ * room under the newest row, which `dock` covers, is the list's own end padding (`useDockRoom`).
  * Held by the newest row, it passed from row to row as each arrived: both rows counted it for a
  * frame, so the view went that far past the end and came back (pli_7a1de43e).
  */
@@ -77,8 +75,7 @@ export function useConversationList<W extends ShownWindow>(input: {
   over: ReadonlySet<string>;
   /** The items before which the speaker changes, whose rows name who speaks. */
   changes: ReadonlySet<string>;
-  /** How tall the earlier page's failure line stands above the first row. */
-  failureHeight: number;
+  startRoom: number;
   /** What floats over the list's end, such as the reply card. */
   dock: RefObject<HTMLElement | null>;
   /** Shows the list at once, when the view continues one already on screen. */
@@ -104,8 +101,6 @@ export function useConversationList<W extends ShownWindow>(input: {
   /** The rows to mount, and where each of them lies. */
   rows: readonly ListRow[];
   lies: (index: number) => RowLies;
-  /** The marks of a row (`rowMarks`), the same while they stay. */
-  marks: RowRooms["marks"];
   /** Measures a row of the list, and one of a page that waits to land. */
   measure: (node: HTMLDivElement | null) => void;
   measureWaiting: (node: HTMLElement | null) => void;
@@ -118,15 +113,20 @@ export function useConversationList<W extends ShownWindow>(input: {
   const { scroller, window } = input;
   const [atEnd, setAtEnd] = useState(true);
   const live = atEnd && !window.hasLater;
-  const { width, height } = useViewSize(scroller);
-  const { items } = window;
-  const { over, changes } = input;
-  const rooms = useMemo(() => rowRooms(items, over, changes, width), [items, over, changes, width]);
-  const landing = usePageLanding(window, live, height, over, rooms.shows);
+  const width = useViewWidth(scroller);
+  const shows = (at: number) => `${width} ${rowRoom(window.items, at, input.over, input.changes)}`;
+  const landing = usePageLanding(window, live, input.over, shows);
   const { behind, shown } = landing;
   const startsConversation = !window.hasEarlier && behind === 0;
   const count = shown.length;
-  const getItemKey = useRowKeys(shown, startsConversation);
+  // The conversation's first item keeps one key, so the session's copy of the first message
+  // replaces the stand-in of work just sent in place instead of mounting its row again.
+  const getItemKey = useCallback(
+    (index: number) => {
+      return index === 0 && startsConversation ? FIRST_ROW : (shown[index]?.itemId ?? index);
+    },
+    [shown, startsConversation],
+  );
   const endRoom = useDockRoom(input.dock, live);
   const [reader] = useState(readersScroll);
   const [toldPlace, doubt] = useToldPlace();
@@ -139,9 +139,9 @@ export function useConversationList<W extends ShownWindow>(input: {
     live,
     count,
     getItemKey,
-    (index) => rooms.shows(index + behind),
+    (index) => shows(index + behind),
     (index) => measureNow(virtualizer, index),
-    (index) => landing.landed(index + behind),
+    (index) => landing.holds(index + behind),
   );
   // The interface does not use the React Compiler, so the virtualizer's unmemoizable functions
   // need no compiler support.
@@ -154,11 +154,11 @@ export function useConversationList<W extends ShownWindow>(input: {
     estimateSize: (index) => {
       const item = shown[index];
       if (item === undefined) return 0;
-      return landing.heightOf(item.itemId) ?? estimatedRowHeight(item, over);
+      return landing.heightOf(item.itemId) ?? estimatedRowHeight(item, input.over);
     },
     getItemKey,
     overscan: OVERSCAN_ROWS,
-    paddingStart: startRoomOf(startsConversation, input.failureHeight),
+    paddingStart: input.startRoom,
     paddingEnd: endRoom,
     anchorTo: "end",
     scrollEndThreshold: NEVER_AT_END,
@@ -179,7 +179,6 @@ export function useConversationList<W extends ShownWindow>(input: {
     virtualizer,
     reader,
     reachesEnd: !window.hasLater,
-    whole: !landing.waits,
     rows: shown,
     endRoom,
     onAtEnd: setAtEnd,
@@ -211,23 +210,10 @@ export function useConversationList<W extends ShownWindow>(input: {
     measure,
     measureWaiting: landing.measure,
     lies: (index) => rowLies(index, range, OVERSCAN_ROWS, told),
-    marks: (index) => rooms.marks(index + behind),
     live,
     placed,
     follow,
   };
-}
-
-/**
- * Each row's key. The conversation's first item keeps one key, so the session's copy of the first
- * message replaces the stand-in of work just sent in place instead of mounting its row again.
- */
-function useRowKeys(shown: readonly ConversationItem[], startsConversation: boolean) {
-  return useCallback(
-    (index: number) =>
-      index === 0 && startsConversation ? FIRST_ROW : (shown[index]?.itemId ?? index),
-    [shown, startsConversation],
-  );
 }
 
 /** Tells whether the reader stands at the live end, while the window knows it otherwise (`readBack`). */

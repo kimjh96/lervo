@@ -60,7 +60,7 @@ function input(accept: (value: unknown) => unknown) {
       },
       provider: "codex",
       signal: new AbortController().signal,
-      assertSourceCurrent: () => undefined,
+      assertSourceCurrent: async () => undefined,
       assertSourceExact: () => undefined,
     },
     state: {

@@ -9,6 +9,7 @@ import { canonicalJson, sha256, stableId } from "./integrity.js";
 import {
   KNOWLEDGE_CONVERGENCE_DESTINATION,
   MAXIMUM_CONVERGENCE_OBLIGATIONS,
+  type KnowledgeConvergenceHost,
   type KnowledgeConvergenceInput,
   type KnowledgeConvergenceStageResult,
 } from "./knowledge-convergence-contract.js";
@@ -78,17 +79,22 @@ export function settleKnowledgeConvergenceStage(input: {
   stage: KnowledgeConvergenceStage;
   result: KnowledgeConvergenceStageResult;
   resultArtifactHash: string;
-  now: Date;
+  /** Read under the write lock: the capture before it can outlive the lease. */
+  now(): Date;
   /** Delivery attempts plus the attempts its queued record carried (ADR-0600). */
   attempts?: number;
-  assertSettlement(): void;
+  /** Its exact source fence runs before the write lock, with no await in between; its authority under it. */
+  host: Pick<KnowledgeConvergenceHost, "assertSettlement" | "assertSettlementAuthority">;
 }): void {
   const { result, delivery, row } = input;
-  const occurredAt = input.now.toISOString();
   const source = delivery.event;
+  // The capture reads the whole repository, so every other writer would wait for it under the lock.
+  if (result.state === "current") input.host.assertSettlement(result.input);
   input.events.transact((transaction) => {
-    assertRepositoryKnowledgeJobLease({ events: input.events, delivery, now: input.now });
-    if (result.state === "current") input.assertSettlement();
+    const now = input.now();
+    const occurredAt = now.toISOString();
+    assertRepositoryKnowledgeJobLease({ events: input.events, delivery, now });
+    if (result.state === "current") input.host.assertSettlementAuthority(result.input);
     if (result.state === "current" && result.nextStage === null) {
       assertKnowledgeConvergenceComplete(result.input, result.knowledgeSnapshotHash);
       transaction.append({

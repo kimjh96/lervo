@@ -28,6 +28,8 @@ export function costScopedConvergenceHost(host: KnowledgeConvergenceHost): {
         withProcessCostScope("dependency", () => host.dependencyCurrent(hash)),
       assertCurrent: (state) => scoped("assert_current", () => host.assertCurrent(state)),
       assertSettlement: (state) => scoped("settle", () => host.assertSettlement(state)),
+      assertSettlementAuthority: (state) =>
+        scoped("settle_authority", () => host.assertSettlementAuthority(state)),
       runStage: (stage, state, assertLease) =>
         scoped("run", () => host.runStage(stage, state, assertLease)),
       ...(prepareStage === undefined

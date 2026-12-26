@@ -300,7 +300,6 @@ describe("ci-result for a cancelled pull request run", () => {
         },
         quality: { result: "success" },
         "release-artifacts": { result: "success" },
-        gate: { result: "skipped", outputs: {} },
         supersede: { result: "skipped" },
         test: { result: test },
         distribution: { result: distribution },
