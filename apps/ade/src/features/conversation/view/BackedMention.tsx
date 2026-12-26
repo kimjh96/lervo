@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { motion } from "@lervo/design-tokens";
-import { ArrowRightIcon, Popover, usePopover } from "@lervo/ui";
+import { ArrowRightIcon, Mention, Popover, usePopover } from "@lervo/ui";
 
 import { failureCode } from "../../../ports";
 import { AgentMark, useAgentStore } from "../../agents";
@@ -104,13 +104,11 @@ export function BackedMention(props: { name: string; backed: BackedName; read: B
   const work = read !== null && "work" in read ? read.work : null;
   return (
     <>
-      <span
+      <Mention
         ref={pill}
-        role="button"
-        tabIndex={0}
-        className={styles.backed}
-        aria-expanded={open}
-        aria-label={
+        tone="backed"
+        expanded={open}
+        label={
           work === null
             ? undefined
             : intl.formatMessage(
@@ -122,19 +120,13 @@ export function BackedMention(props: { name: string; backed: BackedName; read: B
                 },
               )
         }
-        aria-describedby={open ? described : undefined}
-        onClick={() => (open ? hide() : show("press"))}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter" && event.key !== " ") return;
-          event.preventDefault();
-          if (open) hide();
-          else show("press");
-        }}
+        describedBy={open ? described : undefined}
+        onPress={() => (open ? hide() : show("press"))}
         onPointerEnter={() => (open ? settle() : later(() => show("rest")))}
         onPointerLeave={() => (open ? later(hide) : passed())}
       >
         {props.name}
-      </span>
+      </Mention>
       <Popover
         popover={popover}
         opener={pill}

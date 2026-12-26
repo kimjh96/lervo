@@ -1,12 +1,11 @@
 import type { Choices } from "@lervo/session-host-contract";
-import type { KeyboardEvent, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useIntl } from "react-intl";
-import { CheckIcon, TextField } from "@lervo/ui";
+import { OptionList } from "@lervo/ui";
 
 import { chose, choseOther, type Pick } from "../model/questions";
 import { AgentLine } from "./agent-text";
 import type { InlineMark } from "./markdown";
-import styles from "./QuestionCard.module.css";
 
 type Question = Choices["questions"][number];
 
@@ -22,19 +21,6 @@ export const HEADER_MARKS: readonly InlineMark[] = [];
 const LABEL_MARKS: readonly InlineMark[] = ["code"];
 const DESCRIPTION_MARKS: readonly InlineMark[] = ["strong", "em", "del", "code"];
 
-/** Moves the focus between a question's options with the arrow keys, as a radio group does. */
-function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
-  const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
-  if (step === 0) return;
-  const options = [...event.currentTarget.querySelectorAll<HTMLElement>("[data-option]")];
-  const at = options.findIndex((option) => option === document.activeElement);
-  if (at === -1) return;
-  const next = options[(at + step + options.length) % options.length];
-  if (next === undefined) return;
-  event.preventDefault();
-  next.focus();
-}
-
 /** One question's options, then the owner's own words; the chosen ones are marked. */
 export function Options(props: {
   question: Question;
@@ -47,74 +33,30 @@ export function Options(props: {
   const intl = useIntl();
   const { question, pick } = props;
   const multi = question.multiSelect;
-  const role = multi ? "checkbox" : "radio";
-  // The group takes Tab once, at its chosen or first option, as a select does.
-  const chosenAt = question.options.findIndex((option) => pick.labels.includes(option.label));
-  const focusable = chosenAt === -1 ? (pick.other ? question.options.length : 0) : chosenAt;
   return (
-    <div
-      role={multi ? "group" : "radiogroup"}
-      aria-labelledby={props.namedBy}
-      className={styles.options}
-      onKeyDown={moveFocus}
-    >
-      {question.options.map((option, index) => {
-        const checked = pick.labels.includes(option.label);
-        return (
-          <button
-            key={option.label}
-            type="button"
-            role={role}
-            aria-checked={checked}
-            data-option=""
-            tabIndex={index === focusable ? 0 : -1}
-            className={styles.option}
-            disabled={props.sending}
-            onClick={() => props.onPick(chose(pick, option.label, multi))}
-          >
-            <span className={styles.mark} data-multi={multi ? "" : undefined} aria-hidden="true">
-              {/* motion: Hover and press on controls */}
-              {multi && checked ? <CheckIcon size="sm" /> : null}
-            </span>
-            <span className={styles.text}>
-              <span className={styles.label}>{line(option.label, LABEL_MARKS)}</span>
-              {/* motion: Fixed parts */}
-              {option.description === "" ? null : (
-                <span className={styles.description}>
-                  {line(option.description, DESCRIPTION_MARKS)}
-                </span>
-              )}
-            </span>
-          </button>
-        );
-      })}
-      <div className={styles.other} data-checked={pick.other ? "" : undefined}>
-        <button
-          type="button"
-          role={role}
-          aria-checked={pick.other}
-          aria-label={intl.formatMessage({ id: "conversation.question.otherChoice" })}
-          data-option=""
-          tabIndex={focusable === question.options.length ? 0 : -1}
-          className={styles.otherChoice}
-          disabled={props.sending}
-          onClick={() => props.onPick(choseOther(pick, multi))}
-        >
-          <span className={styles.mark} data-multi={multi ? "" : undefined} aria-hidden="true">
-            {/* motion: Hover and press on controls */}
-            {multi && pick.other ? <CheckIcon size="sm" /> : null}
-          </span>
-        </button>
-        <TextField
-          look="bare"
-          label={intl.formatMessage({ id: "conversation.question.otherWords" })}
-          placeholder={intl.formatMessage({ id: "conversation.question.other" })}
-          value={pick.words}
-          disabled={props.sending}
-          onChange={(words) => props.onPick(choseOther(pick, multi, words))}
-          onEnter={props.onEnter}
-        />
-      </div>
-    </div>
+    <OptionList
+      multi={multi}
+      labelledBy={props.namedBy}
+      disabled={props.sending}
+      options={question.options.map((option) => ({
+        key: option.label,
+        label: line(option.label, LABEL_MARKS),
+        ...(option.description === ""
+          ? {}
+          : { description: line(option.description, DESCRIPTION_MARKS) }),
+        checked: pick.labels.includes(option.label),
+      }))}
+      onPick={(label) => props.onPick(chose(pick, label, multi))}
+      other={{
+        checked: pick.other,
+        choiceLabel: intl.formatMessage({ id: "conversation.question.otherChoice" }),
+        fieldLabel: intl.formatMessage({ id: "conversation.question.otherWords" }),
+        placeholder: intl.formatMessage({ id: "conversation.question.other" }),
+        value: pick.words,
+        onPick: () => props.onPick(choseOther(pick, multi)),
+        onChange: (words) => props.onPick(choseOther(pick, multi, words)),
+        onEnter: props.onEnter,
+      }}
+    />
   );
 }

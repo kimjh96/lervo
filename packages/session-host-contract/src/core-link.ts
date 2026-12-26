@@ -107,7 +107,7 @@ export const decoderOpenRequestSchema = request(
     peerSender: { type: "boolean" },
     /**
      * Whether the interface knows the `answer_held` notice, which marks an answer that a
-     * provider's hook held (ADR-0981); without it the core leaves the notice out. The session host
+     * provider's hook held (ADR-0985); without it the core leaves the notice out. The session host
      * sends it only to a core that advertised `decoder.held_answers`.
      */
     heldAnswers: { type: "boolean" },

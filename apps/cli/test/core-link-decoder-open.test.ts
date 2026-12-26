@@ -172,7 +172,7 @@ describe("opening a routed decoder", () => {
   });
 });
 
-describe("a decoder's mark on a held answer (ADR-0981)", () => {
+describe("a decoder's mark on a held answer (ADR-0985)", () => {
   it("reaches only a session host that asked for it when it opened the decoder", async () => {
     const answer = { kind: "item", content: { kind: "agent_message", text: "The answer." } };
     const notice = { kind: "lervo_notice", code: ANSWER_HELD, parameters: {} };

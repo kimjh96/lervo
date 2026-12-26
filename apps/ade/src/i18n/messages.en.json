@@ -1771,6 +1771,22 @@
     "defaultMessage": "Lervo could not record that this turn ended, and no code says why. Work that waits for it may not start. If nothing starts, write to the agent.",
     "description": "The same as notice.work_turn_unrecorded, from a core whose failure carried no code, or a core from before the code was sent."
   },
+  "notice.work_waits_for_memory": {
+    "defaultMessage": "This agent's next turn waits for memory on this Mac. It starts by itself.",
+    "description": "The agent has work, and its next turn waits for the computer's memory, for a reason this version of the app does not know. A turn is one run of the agent. The line leaves when a turn runs."
+  },
+  "notice.work_waits_for_memory.behind_others": {
+    "defaultMessage": "Turns that waited for memory on this Mac start one at a time. This agent's next turn starts by itself after the ones ahead of it.",
+    "description": "The same as notice.work_waits_for_memory, when the computer has memory again and other agents' turns that waited longer start first."
+  },
+  "notice.work_waits_for_memory.critical": {
+    "defaultMessage": "This Mac is very low on memory, so this agent's next turn waits. It starts by itself once memory is free again.",
+    "description": "The same as notice.work_waits_for_memory, when macOS says that the computer is critically short of memory. Turns that already run go on."
+  },
+  "notice.work_waits_for_memory.level_unread": {
+    "defaultMessage": "Lervo could not read how much memory this Mac has left ({reason}), so turns start one at a time. This agent's next turn starts by itself.",
+    "description": "The same as notice.work_waits_for_memory, when Lervo could not read how short of memory the computer is. {reason} is the fixed code, level_unread."
+  },
   "notice.workspace_base.base_unresolved": {
     "defaultMessage": "This work started from the checked-out commit, because the repository names no default branch.",
     "description": "A Lervo notice above the working line after a start: the core found no default branch."

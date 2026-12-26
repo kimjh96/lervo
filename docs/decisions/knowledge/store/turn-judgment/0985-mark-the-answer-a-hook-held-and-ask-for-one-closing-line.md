@@ -1,4 +1,4 @@
-# ADR-0981: Mark the answer a hook held and ask for one closing line
+# ADR-0985: Mark the answer a hook held and ask for one closing line
 
 Status: `accepted`
 Decision date: 2026-12-26

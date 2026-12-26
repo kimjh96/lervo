@@ -23,7 +23,7 @@ export interface DecoderReads {
   /** Read beside a decoder's events. */
   readonly background: boolean;
   readonly activity: boolean;
-  /** The `answer_held` notice among them (ADR-0981). */
+  /** The `answer_held` notice among them (ADR-0985). */
   readonly heldAnswers: boolean;
 }
 

@@ -2,7 +2,7 @@
 
 Status: `proposed`
 As of: 2026-11-27
-Amended by: [ADR-0878](../../../decisions/knowledge/store/turn-judgment/0878-end-a-held-turn-with-no-words-after-its-actions.md), [ADR-0981](../../../decisions/knowledge/store/turn-judgment/0981-mark-the-answer-a-hook-held-and-ask-for-one-closing-line.md)
+Amended by: [ADR-0878](../../../decisions/knowledge/store/turn-judgment/0878-end-a-held-turn-with-no-words-after-its-actions.md), [ADR-0985](../../../decisions/knowledge/store/turn-judgment/0985-mark-the-answer-a-hook-held-and-ask-for-one-closing-line.md)
 
 This specification defines S2h of [ADR-0637](../../../decisions/execution/applications/0637-build-projects-agents-and-conversations-in-the-ade-on-the-core.md): coordination beyond Git. It implements [ADR-0640](../../../decisions/execution/orchestration/0640-coordinate-agents-in-the-workstream-and-let-git-store-and-publish.md) on what [ADR-0205](../../../decisions/execution/orchestration/0205-conflict-safe-repository-agent-workforce.md) and [ADR-0222](../../../decisions/execution/orchestration/0222-isolated-agent-workspace-lifecycle.md) already define and the packages implement: path leases, workspace generations, sealing, and integration. It adds only what they lack: leases that grow with the work, a hook that claims a path before the first write to it, changed bytes that keep holding their paths, and commands that seal and integrate.
 
@@ -282,7 +282,7 @@ The room block that each session receives ([Lervo ADE rooms](ade-rooms.md), "Wha
 
 1. A stopped write is not retried another way: reconciliation would find it.
 2. When the work needs the change, the agent mentions the holder by name with what it needs. The holder makes the change under its own lease or answers. The product owner is not a router.
-3. Otherwise the agent continues with other paths, or puts what waits on the holder on a record of its own. A `Stop` hold for a conflict asks for that action, never for words after the answer (ADR-0878); only the closing text every hold shares asks for one short line (ADR-0981).
+3. Otherwise the agent continues with other paths, or puts what waits on the holder on a record of its own. A `Stop` hold for a conflict asks for that action, never for words after the answer (ADR-0878); only the closing text every hold shares asks for one short line (ADR-0985).
 4. Finished, committed work is sealed with `lervo workspace seal --write`, not sent as a pull request of its own.
 
 A mention reaches a holder in another conversation once rooms slice 2 lands. Before that, the agent names the holder in its final message, where the owner reads it.

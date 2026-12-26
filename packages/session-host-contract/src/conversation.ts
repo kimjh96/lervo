@@ -118,7 +118,7 @@ export const toolActivityItemSchema = {
 /** The notice where the agent stopped: a turn ends there, whatever came between. */
 export const TURN_ENDED = "turn_ended";
 
-/** The notice right after an answer that a provider's hook held: more words follow it (ADR-0981). */
+/** The notice right after an answer that a provider's hook held: more words follow it (ADR-0985). */
 export const ANSWER_HELD = "answer_held";
 
 /**

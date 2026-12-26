@@ -14,6 +14,7 @@ use lervo_session_protocol::Identifier;
 use lervo_session_stream::family::Inputs;
 use tokio::sync::{mpsc, watch};
 
+use super::prepare::Prepared;
 use super::{Ask, FirstInput, IndexPlace, Surroundings, prepare};
 use crate::diagnostics::Diagnostics;
 use crate::rooms::Room;
@@ -221,14 +222,24 @@ fn begun<D: StreamDecoder>(
     first: FirstInput,
     diagnostics: Diagnostics,
 ) -> SessionHandle {
+    let prepared = prepared(directory, launch, decoder, diagnostics);
+    prepared.start(around, Box::new(|_, _, _| {}), first)
+}
+
+/// The session of `launch` with its provider running, before its actor runs.
+fn prepared<D: StreamDecoder>(
+    directory: &Path,
+    launch: &Launch,
+    decoder: D,
+    diagnostics: Diagnostics,
+) -> Prepared<D> {
     let place = IndexPlace {
         root: directory.join("indexes"),
         in_use: Vec::new(),
         diagnostics,
     };
     let session = Identifier::try_from(launch.session_id.as_str()).unwrap();
-    let prepared = prepare(launch, session, 1, decoder, &place, None).unwrap();
-    prepared.start(around, Box::new(|_, _, _| {}), first)
+    prepare(launch, session, 1, decoder, &place, None).unwrap()
 }
 
 fn around(turns: &Arc<Turns>, ask: watch::Receiver<Ask>, inputs: Inputs) -> Surroundings {

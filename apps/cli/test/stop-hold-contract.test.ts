@@ -59,7 +59,7 @@ const NEGATES_NEXT = /(?:\b(?:not|never)|n't)\s+(?:\w+\s+)?$/iu;
 /**
  * ADR-0878: an ask for words after the actions, which stand below the answer: end the turn saying
  * something, mention an agent, or add a short line or a brief sentence. Only the closing text asks
- * for the one line a provider wants at a turn's end (ADR-0981).
+ * for the one line a provider wants at a turn's end (ADR-0985).
  */
 const ASKS_WORDS =
   /\bend(?:s|ing)? (?:your|the|its) turn (?:by )?saying\b|\bmention\b[^.;:!?]*\bwith\b|\b(?:add|write|leave)(?:s|ing)? (?:a|one) (?:short |brief )?(?:line|sentence)\b|\b(?:one|a) (?:short|brief) (?:line|sentence)\b/giu;
@@ -169,7 +169,7 @@ describe("the Stop hold contract (ADR-0770)", () => {
     expect(asks).toEqual([]);
   });
 
-  it("asks for one short line that holds nothing the owner must read (ADR-0981)", () => {
+  it("asks for one short line that holds nothing the owner must read (ADR-0985)", () => {
     // ADR-0878 asked for no words at all. Claude Code then asked for visible output in 125 of 180
     // held turns, one more model call each, and words stood below the answer in all 180.
     expect(HELD_MESSAGE_SHOWN).not.toMatch(/\bwithout any more words\b|\bnothing more\b/u);

@@ -69,8 +69,8 @@ describe("which Claude Code messages ended an answer (pli_f04ac257)", () => {
   });
 });
 
-// ADR-0981: the words a held turn ends with stand below its answer; the notice says which is which.
-describe("which answer a Stop hook held (ADR-0981)", () => {
+// ADR-0985: the words a held turn ends with stand below its answer; the notice says which is which.
+describe("which answer a Stop hook held (ADR-0985)", () => {
   /** The line Claude Code 2.1.354 streams when a Stop hook blocks, observed on 2026-12-25. */
   const feedback = (event = "Stop") => ({
     type: "user",
