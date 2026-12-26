@@ -2992,6 +2992,20 @@ async fn told_with(prefix: &str, count: usize) -> Vec<String> {
     told(prefix)
 }
 
+/// Waits until the turns file says what `holds` looks for, and gives what it said last. The host
+/// saves after the core heard, so a read right after `told_with` may come before the save.
+async fn saved(layout: &Layout, holds: impl Fn(&str) -> bool) -> String {
+    let mut kept = String::new();
+    for _ in 0..200 {
+        kept = std::fs::read_to_string(&layout.turns).unwrap_or_default();
+        if holds(&kept) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    kept
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn starts_a_turn_the_core_sends_while_no_session_runs() {
     let directory = tempfile::tempdir().unwrap();
@@ -3337,8 +3351,8 @@ async fn starts_no_turn_twice_after_the_session_host_was_cut_off() {
         ["unknown:msg_000000000000000000000001:ses_call_cut:cut_off"]
     );
     // Once the core heard, nothing is left, and the owner can start the unknown one again.
-    let kept = std::fs::read_to_string(&layout.turns).unwrap();
-    assert_eq!(kept, r#"{"ended":[],"notices":[],"stopped":[],"turns":[]}"#);
+    let nothing = r#"{"ended":[],"notices":[],"stopped":[],"turns":[]}"#;
+    assert_eq!(saved(&layout, |kept| kept == nothing).await, nothing);
     says(&calls, call("cut_2", "wks_call_cut", "agt_arin", None)).await;
     for _ in 0..100 {
         if joins_of("wks_call_cut") == 1 {
