@@ -87,7 +87,10 @@ export const textEntries: readonly Entry[] = [
       name: expanded ? "Open" : "Closed",
       render: () => (
         <MetaLine>
-          <div id={`line-cover-${String(expanded)}`} style={{ position: "relative" }}>
+          <div
+            id={`line-cover-${String(expanded)}`}
+            style={{ position: "relative", padding: "var(--space-4) var(--space-8)" }}
+          >
             Juno and Orin are working
             <LineCover
               label="Juno and Orin are working. Show who"
