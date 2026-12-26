@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { KnowledgeConvergenceInput } from "@lervo/repository-knowledge";
 
 import { discoverConvergenceBaseline } from "../src/baseline.js";
+import { CONVERGENCE_DELEGATION_PATH } from "../src/delegation.js";
 import { createConvergenceRuntimeHost } from "../src/host.js";
 import { captureConvergenceSources } from "../src/source-capture.js";
 import { fixture } from "./fixture.js";
@@ -23,8 +24,8 @@ afterEach(async () => {
   }
 });
 
-async function currentState() {
-  const f = await fixture();
+async function currentState(delegated = false) {
+  const f = await fixture(delegated);
   fixtures.push(f);
   const baseline = await discoverConvergenceBaseline(f.root, f.events, f.artifacts);
   const capture = captureConvergenceSources(f.root, baseline.policyHash);
@@ -81,4 +82,26 @@ it("still rejects source bytes edited between the pre-stage and currency checks"
   await host.prepareStage!("assessment", state);
   writeFileSync(resolve(f.root, "docs/specs/runtime.md"), "# Runtime\n\nEdited.\n");
   await expect(host.assertCurrent(state)).rejects.toMatchObject({ code: "source_bytes_changed" });
+});
+
+it("answers a settlement's source fence and its authority apart, the authority without a capture", async () => {
+  const { f, state, host } = await currentState(true);
+  const receipt = { stage: "assessment" as const, artifactHash: state.snapshotHash };
+  const settling = { ...state, receipts: [{ ...receipt, snapshotHash: state.snapshotHash }] };
+  await host.assertCurrent(settling);
+  vi.mocked(captureConvergenceSources).mockClear();
+
+  host.assertSettlement(settling);
+  expect(captures()).toBe(1);
+  host.assertSettlementAuthority(settling);
+  expect(captures()).toBe(1);
+
+  writeFileSync(
+    resolve(f.root, CONVERGENCE_DELEGATION_PATH),
+    JSON.stringify({ ...f.delegation, state: "revoked" }),
+  );
+  expect(() => host.assertSettlementAuthority(settling)).toThrowError(
+    expect.objectContaining({ code: "knowledge_authority_unavailable" }),
+  );
+  expect(captures()).toBe(1);
 });
