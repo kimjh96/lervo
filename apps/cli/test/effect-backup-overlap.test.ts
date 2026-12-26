@@ -35,8 +35,13 @@ vi.mock("../src/effect-backup-manifest.js", async (original) => {
   };
 });
 
-const { compactEffectBackups, restoreEffectBackup, sealEffectBackup, takeEffectBackup } =
-  await import("../src/effect-backup.js");
+const {
+  compactEffectBackups,
+  releaseEffectBackup,
+  restoreEffectBackup,
+  sealEffectBackup,
+  takeEffectBackup,
+} = await import("../src/effect-backup.js");
 const { workingTreeEffectLine } = await import("../src/working-tree-effect.js");
 
 const body = randomBytes(100_000).toString("hex");
@@ -139,4 +144,19 @@ it("restores a backup that a pass shrinks while its copies are read", async () =
   };
   await restoreEffectBackup({ repositoryRoot: root, backupId: id });
   expect([await read("a"), await read("b")]).toEqual([generation(0), generation(0)]);
+});
+
+it("reports no failure for a backup another command releases during the pass", async () => {
+  const ids = [await sealed("a"), await sealed("b")];
+  // The pass has listed both; it is writing one and has not opened the other.
+  at.beforeManifest = async () => {
+    for (const id of ids) expect(await releaseEffectBackup(root, id)).toBe(true);
+  };
+  expect(await compactEffectBackups(root)).toEqual([]);
+});
+
+it("still reports a backup that is in place and lost its copy", async () => {
+  const id = await sealed("a");
+  await rm(stored(id, "file-0"));
+  expect(await compactEffectBackups(root)).toEqual([{ backupId: id, code: "ENOENT" }]);
 });

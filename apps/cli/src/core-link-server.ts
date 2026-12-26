@@ -12,7 +12,7 @@ import { validateCoreLinkRequest } from "@lervo/session-host-contract";
 
 import { commandAnswer, type Started } from "./core-link-commands.js";
 import { decodedAnswer, type DecodedExtras } from "./core-link-decoded-answer.js";
-import { DecoderTable } from "./core-link-decoder-table.js";
+import { decoderReads, DecoderTable } from "./core-link-decoder-table.js";
 import type { CoreLinkHandlers } from "./core-link-handlers.js";
 import { lines } from "./core-link-lines.js";
 import { ListChangeLink } from "./core-link-list-change-link.js";
@@ -193,6 +193,7 @@ export class CoreLinkServer {
         limit: request.limit as number,
         ...(typeof request.after === "string" ? { after: request.after } : {}),
         ...(typeof request.sessionId === "string" ? { sessionId: request.sessionId } : {}),
+        ...(request.heldAnswers === true ? { heldAnswers: true } : {}),
       })
       .then((page) =>
         transcriptPage(
@@ -266,10 +267,7 @@ export class CoreLinkServer {
     }
     try {
       // Recorded only once the open succeeds, so a refused open leaves no reads behind.
-      const reads = {
-        background: request.background === true,
-        activity: request.activity === true,
-      };
+      const reads = decoderReads(request);
       const existing = this.decoders.get(decoderId);
       if (
         existing !== undefined &&
@@ -377,7 +375,8 @@ export class CoreLinkServer {
       });
       return;
     }
-    const output = decoder.output(Buffer.from(request.data as string, "base64"));
+    const decoded = decoder.output(Buffer.from(request.data as string, "base64"));
+    const output = this.decoders.readable(decoderId, decoded);
     const background = this.decoders.takeBackground(decoderId);
     const activity = this.decoders.takeActivity(decoderId);
     const session = this.decoders.sessionOf(decoderId);

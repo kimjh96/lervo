@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-22
+Amended by: [ADR-0985](0985-mark-the-answer-a-hook-held-and-ask-for-one-closing-line.md) (the closing text asks for one short line)
 Amends: [ADR-0770](0770-hold-a-turn-only-for-missing-actions-and-count-language-breaks.md) (what `HELD_MESSAGE_SHOWN` asks), [ADR-0731](../../../coordination/work-records/0731-name-the-record-behind-every-next-step-at-turn-end.md) ("The hold."), [next steps](../../../../specifications/knowledge/work-records/next-steps.md), [ADE coordination](../../../../specifications/execution/product-surfaces/ade-coordination.md) ("What the agent does next")
 Related: pli_e1dc60cb49ad339da9de7133, pli_f04ac257
 

@@ -1,11 +1,11 @@
 // Agent messages a later copy repeats, so the conversation shows the message once (pli_fa6680b3).
-import type { ConversationItem } from "@lervo/session-host-contract";
+import { TURN_ENDED, type ConversationItem } from "@lervo/session-host-contract";
 
 import { laneOf } from "./questions";
 
 /** Whether `item` is the session host's mark where a turn ended (#1194). */
 const turnEnded = (item: ConversationItem): boolean =>
-  item.kind === "lervo_notice" && item.code === "turn_ended";
+  item.kind === "lervo_notice" && item.code === TURN_ENDED;
 
 /**
  * The agent messages that a later message of the same session repeats word for word before the
