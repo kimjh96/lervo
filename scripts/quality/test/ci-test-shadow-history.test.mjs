@@ -4,7 +4,6 @@ import { resolve } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { mapBounded } from "../lib/ci-test-shadow-history-budget.mjs";
 import {
   countCiTestShadowRuns,
   downloadCiTestHistoryArtifacts,
@@ -42,6 +41,8 @@ function startTogether(count, request) {
 }
 /** Jobs, artifacts, the download's own listing, one ledger per shard and the index. */
 const requestsPerRun = CI_TEST_SHARD_COUNT + 4;
+/** Runs each shadow here reads at once. */
+const concurrency = 8;
 
 describe("history trust", () => {
   it.each([
@@ -147,6 +148,7 @@ describe("history loading", () => {
       download: () => {},
       budget: fullBudget,
       running: () => 1,
+      concurrency,
       ...options,
     });
 
@@ -189,6 +191,22 @@ describe("history loading", () => {
     });
   });
 
+  // Ten pages of runs, the runs in progress, the store lookup and the store's download cost 14.
+  it("reads no run list when finding the runs and the store could reach the reserve", async () => {
+    const lookup = async (spare) => {
+      let requests = 0;
+      const request = (path) => {
+        requests += 1;
+        return path.includes("/workflows/") ? { workflow_runs: [] } : { artifacts: [] };
+      };
+      const remaining = GITHUB_API_RELEASE_RESERVE + spare;
+      await load(request, { budget: () => ({ remaining, limit: 1000, reset: 0 }) });
+      return requests;
+    };
+    expect(await lookup(13)).toBe(0);
+    expect(await lookup(14)).toBeGreaterThan(0);
+  });
+
   // pli_f8c11f90: on 2026-12-06 two shadows passed the gate with one reading from 16:33Z, and
   // together spent the token to its limit by 16:39Z.
   it("stops shadows that started together before they spend the release reserve", async () => {
@@ -211,7 +229,7 @@ describe("history loading", () => {
     // The gate alone let each spend 640. Each now stops while what is left still pays for three
     // batches at what the token lost per run it finished, which counts both shadows, so the reserve
     // stays whole and no more than that margin goes unused.
-    const batch = 8 * requestsPerRun;
+    const batch = concurrency * requestsPerRun;
     expect(remaining).toBeGreaterThanOrEqual(GITHUB_API_RELEASE_RESERVE);
     expect(remaining).toBeLessThan(GITHUB_API_RELEASE_RESERVE + 3 * 2 * batch);
   });
@@ -222,7 +240,7 @@ describe("history loading", () => {
     const gate = runs * requestsPerRun;
     // Loading also keeps back what the recheck needs: this shadow's next batch twice, and twice
     // what all four spend in one batch each.
-    const batch = 8 * requestsPerRun;
+    const batch = concurrency * requestsPerRun;
     const recheck = 2 * batch + 2 * shadows * batch;
     for (const [funded, complete] of [
       [(shadows - 1) * gate + recheck, false],
@@ -284,7 +302,7 @@ describe("history loading", () => {
     async (spare) => {
       const runs = 80;
       const shadows = 4;
-      const lag = shadows * 8 * requestsPerRun;
+      const lag = shadows * concurrency * requestsPerRun;
       let remaining = GITHUB_API_RELEASE_RESERVE + runs * requestsPerRun + spare;
       const counts = [remaining];
       const request = async (path) => {
@@ -393,9 +411,12 @@ describe("history loading", () => {
     };
     const result = await load(request, { budget, download });
     expect(result.problems[0]).toEqual(outOfBudget[0]);
-    expect(result).toMatchObject({ complete: false, reads: { listed: 40, read: 8, deferred: 32 } });
+    expect(result).toMatchObject({
+      complete: false,
+      reads: { listed: 40, read: concurrency, deferred: 40 - concurrency },
+    });
     // The first batch of 8 leaves 119 above the reserve, less than 16 runs in flight could cost.
-    expect(downloads).toBe(8);
+    expect(downloads).toBe(concurrency);
   });
 
   // The reading decides, not a limit assumed for the token: the 249 Code quality runs of
@@ -455,20 +476,6 @@ describe("history loading", () => {
 });
 
 describe("history fetching", () => {
-  it("keeps input order with at most the limit in flight", async () => {
-    let running = 0;
-    let peak = 0;
-    const results = await mapBounded([5, 1, 4, 2, 3], 2, async (value) => {
-      running += 1;
-      peak = Math.max(peak, running);
-      await new Promise((done) => setTimeout(done, value));
-      running -= 1;
-      return value * 10;
-    });
-    expect(results).toEqual([50, 10, 40, 20, 30]);
-    expect(peak).toBe(2);
-  });
-
   it("retries a server error or rate limit, but not other failures", async () => {
     const waits = [];
     const wait = async (milliseconds) => waits.push(milliseconds);

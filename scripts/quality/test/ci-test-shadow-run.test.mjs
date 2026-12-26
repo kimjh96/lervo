@@ -185,7 +185,7 @@ describe("shadow comparison", () => {
     // The next shadow starts from the run this one read.
     expect(store).toEqual({
       contract: "lervo-ci-test-history-v1",
-      runs: [{ id: "8", attempt: 1, trusted: true, tests: true }],
+      runs: [{ id: "8", attempt: 1, trusted: true, shards: [1], index: true }],
     });
     expect(written).toMatchObject({ run: { id: "9", revision } });
     expect(report.toolchainDigests).toEqual([SHADOW_TOOLCHAIN]);

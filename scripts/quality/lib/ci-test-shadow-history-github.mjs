@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { rm } from "node:fs/promises";
+import { basename } from "node:path";
 import { promisify } from "node:util";
 
 /**
@@ -9,6 +10,21 @@ import { promisify } from "node:util";
  */
 export const CODE_QUALITY_WORKFLOW_PATH = ".github/workflows/code-quality.yml";
 const pageSize = 100;
+/** One page of runs or jobs is a few megabytes at most. */
+const responseLimitBytes = 16 * 1024 * 1024;
+
+/** The Actions API path of the latest attempt's jobs of one run. */
+export const ciTestRunJobsPath = ({ repository, runId }) =>
+  `repos/${repository}/actions/runs/${runId}/jobs?filter=latest&per_page=${pageSize}`;
+
+/** The Actions API path of the artifacts one run published. */
+export const ciTestRunArtifactsPath = ({ repository, runId }) =>
+  `repos/${repository}/actions/runs/${runId}/artifacts?per_page=${pageSize}`;
+
+/** The Actions API path of the repository's newest artifacts called `name`. */
+export const ciTestNamedArtifactsPath = ({ repository, name }) =>
+  `repos/${repository}/actions/artifacts?name=${name}&per_page=${pageSize}`;
+
 // A server error or a rate limit is worth one more try; anything else fails the run at once.
 const transientFailure =
   /HTTP 5\d\d|HTTP 429|API rate limit exceeded|secondary rate limit|ETIMEDOUT|ECONNRESET/iu;
@@ -36,7 +52,7 @@ export async function retryCiTestHistory(
 /** Reads one Actions API path with the job's read-only token. */
 export async function readCiTestHistoryApi(path) {
   const { stdout } = await retryCiTestHistory(() =>
-    execFileAsync("gh", ["api", path], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }),
+    execFileAsync("gh", ["api", path], { encoding: "utf8", maxBuffer: responseLimitBytes }),
   );
   return JSON.parse(stdout);
 }
@@ -88,11 +104,12 @@ export async function listCiTestHistoryRuns({
     created: `>=${new Date(since).toISOString()}`,
     per_page: String(pageSize),
   });
+  const workflow = basename(CODE_QUALITY_WORKFLOW_PATH);
   const runs = [];
   for (let page = 1; ; page += 1) {
     if (page > maximumPages) throw new Error("ci_test_history_too_many_runs");
     const { workflow_runs: batch } = await request(
-      `repos/${repository}/actions/workflows/code-quality.yml/runs?${filter}&page=${page}`,
+      `repos/${repository}/actions/workflows/${workflow}/runs?${filter}&page=${page}`,
     );
     if (!Array.isArray(batch)) throw new Error("ci_test_history_unavailable");
     runs.push(...batch);

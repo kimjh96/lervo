@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { ciTestLedgerArtifact } from "../lib/ci-test-ledger-artifacts.mjs";
 import { loadCiTestShadowHistory } from "../lib/ci-test-shadow-history.mjs";
 import { GITHUB_API_RELEASE_RESERVE } from "../lib/github-api-budget.mjs";
 import { fullBudget, repository, runOf, shardJobs } from "./fixtures/ci-test-shadow-github.mjs";
@@ -11,7 +12,7 @@ import { shadowLedger, writeShadowLedger } from "./fixtures/ci-test-shadow-ledge
 
 const storeName = "lervo-ci-test-history";
 const branch = "feature";
-const ledgerArtifacts = { artifacts: [{ name: "lervo-ci-test-ledger-1", expired: false }] };
+const ledgerArtifacts = { artifacts: [{ name: ciTestLedgerArtifact(1), expired: false }] };
 
 /** GitHub with a list of runs, the ledger each published, and the stores shadows published. */
 function fakeGitHub(root) {
@@ -166,7 +167,12 @@ describe("history store", () => {
     ["has another contract", '{"contract":"other","runs":[]}', "ci_test_history_store_invalid"],
     [
       "names a run by a path",
-      '{"contract":"lervo-ci-test-history-v1","runs":[{"id":"../1","attempt":1,"trusted":true,"tests":true}]}',
+      '{"contract":"lervo-ci-test-history-v1","runs":[{"id":"../1","attempt":1,"trusted":true,"shards":[1],"index":false}]}',
+      "ci_test_history_store_invalid",
+    ],
+    [
+      "does not say which ledgers a run published",
+      '{"contract":"lervo-ci-test-history-v1","runs":[{"id":"1","attempt":1,"trusted":true,"index":false}]}',
       "ci_test_history_store_invalid",
     ],
   ])("reads every run again when the store %s, and says so", async (_name, list, problem) => {
@@ -193,6 +199,73 @@ describe("history store", () => {
     const repaired = await github.shadow(4);
     expect(repaired.complete).toBe(true);
     expect(runsOf(repaired)).toEqual(["1", "2", "3"]);
+  });
+
+  describe("with a run whose failure one of two ledgers holds", () => {
+    const failing = "a.test.ts";
+    const bothLedgers = [1, 2].map((shard) => ({ name: ciTestLedgerArtifact(shard) }));
+    const observedAt = "2026-11-15T09:00:00Z";
+    /** Downloads both shards' ledgers of a run, or leaves out the first one, as `gh` may. */
+    const downloadShards =
+      (omitted = []) =>
+      async ({ runId, names, directory }) => {
+        await mkdir(directory, { recursive: true });
+        if (names[0] === storeName)
+          return cp(resolve(root, `store-${runId}`), directory, { recursive: true });
+        const run = { runId: String(runId), revision: "a".repeat(40), observedAt };
+        const files = { 1: { file: failing, result: "failed" }, 2: { file: "b.test.ts" } };
+        for (const shard of [1, 2].filter((candidate) => !omitted.includes(candidate)))
+          await writeShadowLedger(
+            directory,
+            shadowLedger({ ...run, shard, files: [files[shard]] }),
+          );
+      };
+    const missing = [{ run: "1", code: "ci_test_history_ledger_missing" }];
+    beforeEach(() => {
+      github.state.runs = [runOf(1)];
+      github.state.jobs = () => shardJobs("failure", [1, 2]);
+      github.state.artifacts = { artifacts: bothLedgers };
+    });
+    const stored = async (id) =>
+      JSON.parse(await readFile(resolve(root, `store-${id}/history.json`), "utf8")).runs;
+
+    // Without its first ledger the run would look as if it never ran the failing file.
+    it("is incomplete when the store lost one of them, and reads the run again", async () => {
+      const whole = await github.shadow(2, { download: downloadShards() });
+      expect(whole.complete).toBe(true);
+      expect(await stored(2)).toEqual([
+        { id: "1", attempt: 1, trusted: false, shards: [1, 2], index: false },
+      ]);
+      await rm(resolve(root, "store-2/runs/1", ciTestLedgerArtifact(1)), { recursive: true });
+      github.state.runs.push(runOf(2));
+      const damaged = await github.shadow(3, { download: downloadShards() });
+      expect(damaged).toMatchObject({ complete: false, problems: missing });
+      expect(runsOf(damaged)).toEqual(["2"]);
+      expect((await stored(3)).map(({ id }) => id)).toEqual(["2"]);
+      github.state.runs.push(runOf(3));
+      const repaired = await github.shadow(4, { download: downloadShards() });
+      expect(repaired.complete).toBe(true);
+      expect(repaired.entries.find(({ run }) => run.id === "1").files.get(failing).result).toBe(
+        "failed",
+      );
+    });
+
+    it("is incomplete when the download left one of them out, and does not store the run", async () => {
+      const result = await github.shadow(2, { download: downloadShards([1]) });
+      expect(result).toMatchObject({ complete: false, entries: [], problems: missing });
+      expect(await stored(2)).toEqual([]);
+    });
+  });
+
+  it("is incomplete when the input index a run published is missing", async () => {
+    github.state.runs = [runOf(1)];
+    const [ledger] = ledgerArtifacts.artifacts;
+    github.state.artifacts = { artifacts: [ledger, { name: "lervo-ci-test-input-index" }] };
+    expect(await github.shadow(2)).toMatchObject({
+      complete: false,
+      entries: [],
+      problems: [{ run: "1", code: "ci_test_history_index_missing" }],
+    });
   });
 
   it("never stores a run it could not read", async () => {

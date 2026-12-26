@@ -1,15 +1,19 @@
 import { readFile, readdir, rename, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { mapBounded } from "./bounded-map.mjs";
+import { ciTestLedgerArtifact, ciTestLedgerArtifactShard } from "./ci-test-ledger-artifacts.mjs";
 import { readCiTestLedgerFiles } from "./ci-test-ledger-read.mjs";
 import { readCiTestLedgers } from "./ci-test-ledger-runs.mjs";
 import {
   affordableCiTestHistoryRuns,
+  affordsCiTestHistoryLookup,
   guardCiTestHistoryBudget,
-  mapBounded,
 } from "./ci-test-shadow-history-budget.mjs";
 import {
   CODE_QUALITY_WORKFLOW_PATH,
+  ciTestRunArtifactsPath,
+  ciTestRunJobsPath,
   countCiTestShadowRuns,
   downloadCiTestHistoryArtifacts,
   listCiTestHistoryRuns,
@@ -17,8 +21,12 @@ import {
 } from "./ci-test-shadow-history-github.mjs";
 import { openCiTestHistoryStore } from "./ci-test-shadow-history-store.mjs";
 import { readCiTestInputIndex } from "./ci-test-shadow-index.mjs";
-import { CI_TEST_SHARD_JOB, holdsEveryCiTestShard } from "./ci-test-shard-jobs.mjs";
-import { readGitHubApiBudget, spendableGitHubApi } from "./github-api-budget.mjs";
+import {
+  CI_TEST_SHARD_JOB,
+  CI_TEST_SHARD_STEP,
+  holdsEveryCiTestShard,
+} from "./ci-test-shard-jobs.mjs";
+import { readGitHubApiBudget } from "./github-api-budget.mjs";
 
 /**
  * Loads earlier Code quality runs for the shadow predictor (ADR-0565, Stage 2). Only runs of this
@@ -35,7 +43,9 @@ import { readGitHubApiBudget, spendableGitHubApi } from "./github-api-budget.mjs
  * incomplete, so every file reruns.
  */
 const inputIndexArtifact = "lervo-ci-test-input-index";
-const ledgerArtifact = /^lervo-ci-test-ledger-\d+$/u;
+const unavailableCode = "ci_test_history_unavailable";
+const missingLedgerCode = "ci_test_history_ledger_missing";
+const budgetCode = "ci_test_history_api_budget";
 const defaultMaximumPages = 10;
 /** Runs read at once; each takes a few seconds to fetch. */
 const defaultConcurrency = 8;
@@ -72,17 +82,26 @@ async function findIndex(directory) {
   return entry ? resolve(entry.parentPath, entry.name) : null;
 }
 
-/** Reads one downloaded run as the predictor's history entry; ledgers must name that run. */
-export async function readCiTestHistoryRun({ run, trusted, directory }) {
+/**
+ * Reads one run's files as the predictor's history entry. Every ledger must name that run, and
+ * `published`, `{ trusted, shards, index }`, must all be there: `gh run download` succeeds when one
+ * of several names is missing, and a ledger that went missing could hold the failure that revokes
+ * reuse. A shard is known by its ledger, since `gh` unpacks a single artifact without its folder.
+ */
+async function readRunFiles({ run, published, directory }) {
+  const { trusted } = published;
   const ledgers = await readCiTestLedgers(directory);
+  const held = new Set(ledgers.map((ledger) => ledger.run.shard.index));
+  if (published.shards.some((shard) => !held.has(shard))) throw new Error(missingLedgerCode);
   if (ledgers.some((ledger) => ledger.run.id !== String(run.id)))
     throw new Error("ci_test_history_run_mismatch");
   const files = new Map();
   for (const ledger of ledgers)
     for (const record of readCiTestLedgerFiles(ledger)) files.set(record.file, record);
   let index = null;
-  const indexPath = trusted ? await findIndex(directory) : null;
-  if (indexPath !== null) {
+  if (published.index) {
+    const indexPath = await findIndex(directory);
+    if (indexPath === null) throw new Error("ci_test_history_index_missing");
     index = readCiTestInputIndex(JSON.parse(await readFile(indexPath, "utf8")));
     if (index.run.id !== String(run.id) || index.run.revision !== ledgers[0].run.revision)
       throw new Error("ci_test_history_run_mismatch");
@@ -101,13 +120,13 @@ export async function readCiTestHistoryRun({ run, trusted, directory }) {
 }
 
 const failureCode = (error) =>
-  error?.message?.startsWith("ci_") ? error.message : "ci_test_history_unavailable";
+  error?.message?.startsWith("ci_") ? error.message : unavailableCode;
 /** Shards whose `Run tests` step started in this run, so their ledgers must exist. */
 function shardsThatRanTests(jobs) {
   const shards = [];
   for (const job of jobs) {
     const shard = CI_TEST_SHARD_JOB.exec(job.name ?? "")?.[1];
-    const step = (job.steps ?? []).find(({ name }) => name === "Run tests");
+    const step = (job.steps ?? []).find(({ name }) => name === CI_TEST_SHARD_STEP);
     if (shard && step && ["success", "failure", "cancelled"].includes(step.conclusion))
       shards.push(Number(shard));
   }
@@ -119,28 +138,28 @@ const startedShards = (jobs) =>
   jobs.some((job) => CI_TEST_SHARD_JOB.test(job.name ?? "") && job.conclusion !== "skipped");
 
 /**
- * What one run published, as `{ trusted, names }`, where `names` are the artifacts to download and
- * is empty for a run that tested nothing. A run whose shards never started costs one request.
+ * What one run published, as `{ trusted, shards, index }`: the shards that have a ledger, none for
+ * a run that tested nothing, and whether its input index is needed and there. A run whose shards never started costs one request.
  */
 async function inspectRun({ run, repository, request }) {
-  const { jobs } = await request(
-    `repos/${repository}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
-  );
-  if (!Array.isArray(jobs)) throw new Error("ci_test_history_unavailable");
+  const { jobs } = await request(ciTestRunJobsPath({ repository, runId: run.id }));
+  if (!Array.isArray(jobs)) throw new Error(unavailableCode);
   const { trusted } = classifyCiTestHistoryRun({ run, jobs, repository });
-  if (!startedShards(jobs)) return { trusted, names: [] };
-  const { artifacts } = await request(
-    `repos/${repository}/actions/runs/${run.id}/artifacts?per_page=100`,
-  );
-  if (!Array.isArray(artifacts)) throw new Error("ci_test_history_unavailable");
+  if (!startedShards(jobs)) return { trusted, shards: [], index: false };
+  const { artifacts } = await request(ciTestRunArtifactsPath({ repository, runId: run.id }));
+  if (!Array.isArray(artifacts)) throw new Error(unavailableCode);
   const live = artifacts.filter((artifact) => !artifact.expired).map((artifact) => artifact.name);
-  const names = live.filter((name) => ledgerArtifact.test(name));
-  if (shardsThatRanTests(jobs).some((shard) => !names.includes(`lervo-ci-test-ledger-${shard}`)))
-    throw new Error("ci_test_history_ledger_missing");
-  if (names.length > 0 && trusted && live.includes(inputIndexArtifact))
-    names.push(inputIndexArtifact);
-  return { trusted, names };
+  const shards = live.map(ciTestLedgerArtifactShard).filter((shard) => shard !== null);
+  if (shardsThatRanTests(jobs).some((shard) => !shards.includes(shard)))
+    throw new Error(missingLedgerCode);
+  const index = shards.length > 0 && trusted && live.includes(inputIndexArtifact);
+  return { trusted, shards, index };
 }
+
+const artifactNames = ({ shards, index }) => [
+  ...shards.map(ciTestLedgerArtifact),
+  ...(index ? [inputIndexArtifact] : []),
+];
 
 /** Passes GitHub reads through and counts them; a retried read counts once. */
 function countReads({ request, download }) {
@@ -165,7 +184,6 @@ const incomplete = (code, requests) => ({
   problems: [{ run: null, code }],
   reads: { listed: null, store: null, stored: 0, read: 0, deferred: null, requests },
 });
-const budgetCode = "ci_test_history_api_budget";
 
 /**
  * Reads the runs the store lacks, newest first, as far as this shadow's share of the token above
@@ -177,10 +195,11 @@ async function readFreshRuns({ fresh, sharing, store, concurrency, repository, g
   const problems = [];
   const readRun = async (run) => {
     try {
-      const { trusted, names } = await inspectRun({ run, repository, request });
+      const published = await inspectRun({ run, repository, request });
+      const names = artifactNames(published);
       const directory = store.runDirectory(run);
       if (names.length > 0) await download({ repository, runId: run.id, names, directory });
-      store.add(run, { trusted, tests: names.length > 0 });
+      store.add(run, published);
     } catch (error) {
       await store.drop(run);
       problems.push({ run: String(run.id), code: failureCode(error) });
@@ -196,16 +215,17 @@ async function readFreshRuns({ fresh, sharing, store, concurrency, repository, g
   return { read, deferred, problems };
 }
 
-/** The predictor's entries of every stored run that ran tests; an unreadable one leaves the store. */
+/**
+ * The predictor's entries of every run that ran tests, just downloaded or from the store alike. One
+ * that cannot be read, or lacks a file it published, leaves the store.
+ */
 async function readStoredRuns({ candidates, store }) {
   const entries = [];
   const problems = [];
-  for (const run of candidates.filter((candidate) => store.get(candidate)?.tests)) {
-    const { trusted } = store.get(run);
+  for (const run of candidates.filter((candidate) => store.get(candidate)?.shards.length > 0)) {
+    const published = store.get(run);
     try {
-      entries.push(
-        await readCiTestHistoryRun({ run, trusted, directory: store.runDirectory(run) }),
-      );
+      entries.push(await readRunFiles({ run, published, directory: store.runDirectory(run) }));
     } catch (error) {
       await store.drop(run);
       problems.push({ run: String(run.id), code: failureCode(error) });
@@ -222,7 +242,7 @@ async function readStoredRuns({ candidates, store }) {
  * the next.
  *
  * Loading fails closed: a page, run, job list, ledger or index that cannot be read, a shard that
- * ran tests without a ledger, more than `maximumPages` pages of runs, or a run left for a later
+ * ran tests without a ledger, a published file that is missing, more than `maximumPages` pages of runs, or a run left for a later
  * shadow makes the history incomplete, because the missing run could hold a failure. Returns
  * `{ complete, entries, problems, reads }`, where `reads` says what the load cost.
  */
@@ -246,7 +266,8 @@ export async function loadCiTestShadowHistory({
   const github = countReads({ request, download });
   // The shadow only observes, so it never spends the requests that release approval and tagging
   // need (ADR-0704). Without them the history is incomplete, which reruns every file.
-  if (spendableGitHubApi(budget()) < maximumPages) return incomplete(budgetCode, github.requests());
+  if (!affordsCiTestHistoryLookup({ budget: budget(), maximumPages }))
+    return incomplete(budgetCode, github.requests());
   let runs;
   let sharing;
   try {

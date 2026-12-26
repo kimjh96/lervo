@@ -6,6 +6,7 @@ import { readCiTestLedgerFiles } from "./ci-test-ledger-read.mjs";
 import { readCiTestLedgers } from "./ci-test-ledger-runs.mjs";
 import { createCiTestEnvironmentScan } from "./ci-test-shadow-environment.mjs";
 import {
+  ciTestRunJobsPath,
   downloadCiTestHistoryArtifacts,
   readCiTestHistoryApi,
 } from "./ci-test-shadow-history-github.mjs";
@@ -25,6 +26,12 @@ import { readGitHubApiBudget } from "./github-api-budget.mjs";
  * then predicts reuse from earlier runs and compares it with this run's ledgers.
  */
 const historyMarginMs = 6 * 60 * 60 * 1000;
+/** What the job uploads, one artifact per directory; `code-quality.yml` names the same paths. */
+const outputs = Object.freeze({
+  index: { directory: "index", file: "input-index.json" },
+  history: { directory: "history" },
+  report: { directory: "report", file: "shadow-report.json", markdown: "shadow-report.md" },
+});
 
 const escapeCommand = (value) =>
   String(value).replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
@@ -70,8 +77,8 @@ export async function runCiTestShadow({
   const files = ledgers.flatMap((ledger) => readCiTestLedgerFiles(ledger));
   const snapshot = createCiTestInputSnapshot(repositoryRoot);
   await writeJson(
-    resolve(outputDirectory, "index"),
-    "input-index.json",
+    resolve(outputDirectory, outputs.index.directory),
+    outputs.index.file,
     createCiTestInputIndex({ run, files, snapshot }),
   );
 
@@ -84,7 +91,7 @@ export async function runCiTestShadow({
     event: current.event,
     branch: current.head_branch,
     since: now - CI_TEST_SHADOW_TTL_MS - historyMarginMs,
-    directory: resolve(outputDirectory, "history"),
+    directory: resolve(outputDirectory, outputs.history.directory),
     request,
     download,
     budget,
@@ -100,9 +107,7 @@ export async function runCiTestShadow({
     environment: createCiTestEnvironmentScan(repositoryRoot, CI_TEST_RUN_UNIQUE_ENVIRONMENT),
     now,
   });
-  const { jobs = [] } = await request(
-    `repos/${repository}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
-  );
+  const { jobs = [] } = await request(ciTestRunJobsPath({ repository, runId: run.id }));
   const report = createCiTestShadowReport({
     run: {
       id: run.id,
@@ -121,9 +126,10 @@ export async function runCiTestShadow({
     actual: new Map(files.map((record) => [record.file, record])),
     jobSeconds: shardJobSeconds(jobs),
   });
-  await writeJson(resolve(outputDirectory, "report"), "shadow-report.json", report);
+  const reportDirectory = resolve(outputDirectory, outputs.report.directory);
+  await writeJson(reportDirectory, outputs.report.file, report);
   const markdown = renderCiTestShadowReport(report);
-  await writeFile(resolve(outputDirectory, "report", "shadow-report.md"), markdown);
+  await writeFile(resolve(reportDirectory, outputs.report.markdown), markdown);
   for (const entry of report.falseReuses)
     log(
       `::error title=False test reuse::${escapeCommand(`${entry.file} would reuse run ${entry.fromRun} but ${JSON.stringify(entry.actual)}`)}`,

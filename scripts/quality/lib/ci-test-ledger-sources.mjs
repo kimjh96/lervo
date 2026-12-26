@@ -1,6 +1,10 @@
 import { resolve } from "node:path";
 
-import { CI_TEST_SHARD_JOB as SHARD_JOB } from "./ci-test-shard-jobs.mjs";
+import {
+  CI_TEST_LEDGER_ARTIFACT_GLOB,
+  ciTestLedgerArtifactShard,
+} from "./ci-test-ledger-artifacts.mjs";
+import { CI_TEST_SHARD_JOB as SHARD_JOB, CI_TEST_SHARD_STEP } from "./ci-test-shard-jobs.mjs";
 
 /**
  * Finds and downloads the shard ledgers of recent full Code quality runs for the timing profile
@@ -12,8 +16,6 @@ import { CI_TEST_SHARD_JOB as SHARD_JOB } from "./ci-test-shard-jobs.mjs";
  * The job, step and artifact names are the ones `code-quality-workflow.test.mjs` pins.
  */
 const WORKFLOW = "code-quality.yml";
-const SHARD_STEP = "Run tests";
-const LEDGER_ARTIFACT = /^lervo-ci-test-ledger-(\d+)$/u;
 
 /**
  * Says whether a run's jobs and artifacts show a full test run: the run succeeded, every shard job
@@ -28,14 +30,14 @@ export function isFullCiTestRun({ conclusion, jobs, artifacts }) {
     if (!match) continue;
     if (count !== null && Number(match[2]) !== count) return false;
     count = Number(match[2]);
-    const step = (job.steps ?? []).find((candidate) => candidate.name === SHARD_STEP);
+    const step = (job.steps ?? []).find((candidate) => candidate.name === CI_TEST_SHARD_STEP);
     shards.set(Number(match[1]), job.conclusion === "success" && step?.conclusion === "success");
   }
   if (count === null) return false;
   const ledgers = new Set(
     artifacts
       .filter((artifact) => !artifact.expired)
-      .map((artifact) => Number(LEDGER_ARTIFACT.exec(artifact.name)?.[1])),
+      .map((artifact) => ciTestLedgerArtifactShard(artifact.name)),
   );
   return Array.from({ length: count }, (_, index) => index + 1).every(
     (shard) => shards.get(shard) === true && ledgers.has(shard),
@@ -84,7 +86,15 @@ export async function downloadCiTestLedgerRuns({ gh, runIds, directory }) {
   const directories = [];
   for (const runId of runIds) {
     const target = resolve(directory, runId);
-    await gh(["run", "download", runId, "--pattern", "lervo-ci-test-ledger-*", "--dir", target]);
+    await gh([
+      "run",
+      "download",
+      runId,
+      "--pattern",
+      CI_TEST_LEDGER_ARTIFACT_GLOB,
+      "--dir",
+      target,
+    ]);
     directories.push(target);
   }
   return directories;

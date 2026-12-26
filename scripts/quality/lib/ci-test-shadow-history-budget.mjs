@@ -6,6 +6,17 @@ import { spendableGitHubApi } from "./github-api-budget.mjs";
  * which lists the run's artifacts and fetches each of its ledgers, one per test shard, and the index.
  */
 const CI_TEST_HISTORY_REQUESTS_PER_RUN = 4 + CI_TEST_SHARD_COUNT;
+/**
+ * What a shadow asks once besides the pages of runs: the runs in progress, the store lookup, and
+ * the store's download, which lists the artifacts of its run and fetches one.
+ */
+const CI_TEST_HISTORY_REQUESTS_ONCE = 4;
+/** The runs in flight, the next batch, and one batch for the age of the reading. */
+const BATCHES_KEPT_AFFORDABLE = 3;
+
+/** Whether the token pays for finding the window's runs and the store, whatever they cost. */
+export const affordsCiTestHistoryLookup = ({ budget, maximumPages }) =>
+  spendableGitHubApi(budget) >= maximumPages + CI_TEST_HISTORY_REQUESTS_ONCE;
 
 /**
  * How many runs one shadow may read. Every run in progress may be loading a history too, and a
@@ -18,21 +29,6 @@ export function affordableCiTestHistoryRuns({ budget, sharing }) {
   return Math.floor(share / CI_TEST_HISTORY_REQUESTS_PER_RUN);
 }
 
-/** Applies `task` to every item with at most `limit` in flight; results keep the input order. */
-export async function mapBounded(items, limit, task) {
-  const results = new Array(items.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length) {
-      const index = next;
-      next += 1;
-      results[index] = await task(items[index]);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return results;
-}
-
 /**
  * Guards a shadow's runs against what other work spends while they load. A run counted as not yet
  * started, and every other workflow, still spends meanwhile. On 2026-12-06 two shadows that each
@@ -41,14 +37,13 @@ export async function mapBounded(items, limit, task) {
  * the token lost since the previous reading is divided by the runs this shadow finished meanwhile,
  * and not by time: a batch whose first run finishes early ends an interval before the others
  * spend, and an estimate per interval then let the last batches spend into the reserve. Loading
- * goes on only while what is left above the reserve pays, at that cost per run, for three
- * batches: the runs in flight, the next batch, and one batch for the age of the reading. Loading
- * does not resume when the hour resets: the runs it skipped would be missing from a history called
- * complete. `run(task, skipped)` returns `skipped` for a run started after the budget stopped
- * paying.
+ * goes on only while what is left above the reserve pays, at that cost per run, for
+ * `BATCHES_KEPT_AFFORDABLE` batches. Loading does not resume when the hour resets: the runs it
+ * skipped would be missing from a history called complete. `run(task, skipped)` returns `skipped`
+ * for a run started after the budget stopped paying.
  */
 export function guardCiTestHistoryBudget({ budget, concurrency }) {
-  const exposed = 3 * concurrency;
+  const exposed = BATCHES_KEPT_AFFORDABLE * concurrency;
   let started = 0;
   let settled = 0;
   let settledThen = 0;
