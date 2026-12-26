@@ -45,5 +45,7 @@ A replay applied both rules to the recorded build ends of 57 `main` push runs fr
 
 ## Verification
 
-- `ci-supersede-gate.test.mjs`: the place goes to exactly one of several waiting runs while merges continue; a run merged after the place came free, an older run, a failed, cancelled or already superseded run, and one that checks less are not promised it; an older run's place is free from its last shard's end and a failed run's from its first failure; the number of requests is bounded.
+The rule is `scripts/quality/lib/ci-main-test-progress.mjs`; the gate that applies it is `scripts/quality/lib/ci-supersede-gate.mjs`.
+
+- `scripts/quality/test/ci-supersede-gate.test.mjs`: the place goes to exactly one of several waiting runs while merges continue; a run merged after the place came free, an older run, a failed, cancelled or already superseded run, and one that checks less are not promised it; an older run's place is free from its last shard's end and a failed run's from its first failure; the number of requests is bounded.
 - After it merges, the first 10 `main` runs that test are compared with the waiting runs at that time, and the times above are measured again over a period of similar load. Until then no improvement is claimed.
