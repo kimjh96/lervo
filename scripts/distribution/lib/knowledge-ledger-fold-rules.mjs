@@ -35,7 +35,6 @@ export async function knowledgeLedgerFoldRulesDefine(build, repositoryRoot) {
       loader: "js",
       resolveDir: repositoryRoot,
     },
-    target: "node22.13",
     write: false,
   });
   const digest = createHash("sha256").update(result.outputFiles[0].contents).digest("hex");
