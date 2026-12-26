@@ -25,6 +25,9 @@ Whether a repository's records changed is not enough to decide. A look also asks
 2. A look asks about what is outside the records in two cases. One is that anything but the records asked for it, such as a turn that ended or an app that came back. The other is that 30 seconds passed since a look last asked. `OUTSIDE_KNOWN_MS` in `apps/cli/src/work-room-resting.ts` holds the number.
 3. It asks for all repositories at the same look. A look that skips such a repository answers when it is asked again, and the one timer waits for that. The look that asks leaves no time of its own, so when nothing else changes, nothing looks again.
 4. What is not known never counts as unchanged. A repository does not rest when its store is not watched, its work events do not read, its records do not read, its cut-off turns are not settled, or a turn of it waits for the computer's memory ([ADR-0984](../../../execution/providers/resource-limits/0984-start-no-turn-while-the-computer-is-critically-short-of-memory.md)). A wait that could not be ended, or a runner that could not be stopped, is asked about again as in decision 2.
+   - A look that could not read something leaves a time to look again, 30 seconds later: the list of repositories, a repository's records, cut-off turns it could not settle, or a part that failed. Nothing else may ask for a look after it. What does not read for long is tried every 30 seconds, and each try is logged.
+   - A look that could not list the repositories asked nothing, so the next look asks about what is outside the records, whatever asked for it.
+   - A wait whose end could not be written leaves no time of its own. The next look that asks tries it again.
 5. `work_look` gains `resting`, the number of repositories a look did not read because they rested.
 
 ### Why 30 seconds
@@ -55,8 +58,9 @@ Most of the saving is there at 30 seconds, and doubling the delay removes only 3
 ## Verification
 
 - `work-room-resting.test.ts`: when a repository rests, one row for each thing outside the records, the 30 seconds and not before, one asking for all repositories, a clock that moved backward, and records whose place is not known.
-- `work-room-look-parts.test.ts`: a look reads only the repository that changed, a change during the read, the time it answers and that it arms no further one, a call given out at once after a turn's end, and a repository that did not read, was not written, or is owed.
+- `work-room-look-parts.test.ts`: a look reads only the repository that changed, a change during the read, the time it answers and that it arms no further one, a call given out at once after a turn's end, and a repository that did not read, was not written, or is owed. It checks the time that each look that could not read something leaves, and that the look after a failed list asks what that one was for.
 - `work-link.test.ts`: which looks are for the records and which for anything else, also when both ask for one look.
 - `work-records-wake.test.ts`: work events move the number and other events do not, also for one that comes between the two reads.
+- `work-link-resident-heads.test.ts`: with the real registry, store, and watch, a repository rests at the resident link's next look, and a stopped watch leaves no head.
 
 Not measured yet in the installed product. After a release with this decision, one UTC day of `work_look` lines is compared with the days before it (`pli_420f7c4c`).
