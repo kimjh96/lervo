@@ -247,8 +247,8 @@ export async function processKnowledgeConvergence(
     }
     const stored = await putConvergenceInput(input.artifacts, result.input);
     assertLease();
-    // The settlement transaction asserts this settlement after taking its lock, right before the
-    // append; an earlier observation here would guard no effect of its own.
+    // The settlement takes its own exact capture right before its write lock; an earlier
+    // observation here would guard no effect of its own.
     settleKnowledgeConvergenceStage({
       events: input.events,
       delivery,
@@ -257,10 +257,10 @@ export async function processKnowledgeConvergence(
       stage,
       result,
       resultArtifactHash: stored.contentHash,
-      now: now(),
+      now,
       // ADR-0820: a wait for admission proves nothing about the stage, so it spends no attempt.
       attempts: result.state === "waiting_authority" ? attempts - 1 : attempts,
-      assertSettlement: () => input.host.assertSettlement(result.input),
+      host: input.host,
     });
   }
   // Without a delivery or a durable append, the opening observation still describes this cycle.

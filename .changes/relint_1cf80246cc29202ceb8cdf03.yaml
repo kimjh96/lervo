@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_1cf80246cc29202ceb8cdf03"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Count tool hook times by host load and by the hooks held beside them, and show both in lervo terminal hook-times"

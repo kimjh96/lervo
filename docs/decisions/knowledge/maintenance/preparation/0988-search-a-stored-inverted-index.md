@@ -3,7 +3,8 @@
 Status: `accepted`
 Decision date: 2026-12-26
 Amends: [ADR-0499](../0499-reuse-content-bound-knowledge-preparation-projections.md), [ADR-0500](../0500-avoid-duplicate-knowledge-cache-representations.md), [ADR-0833](0833-prepare-a-query-from-its-own-terms-and-reusable-sidecars.md), [ADR-0843](0843-recall-a-keyed-sources-checked-projection-when-building-the-lexical-index.md)
-Related: [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md), [ADR-0837](0837-reuse-a-querys-prepared-corpus-while-what-it-read-holds.md)
+Amends: [ADR-0837](0837-reuse-a-querys-prepared-corpus-while-what-it-read-holds.md) ("Field hashing is kept")
+Related: [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md)
 
 ## Context
 

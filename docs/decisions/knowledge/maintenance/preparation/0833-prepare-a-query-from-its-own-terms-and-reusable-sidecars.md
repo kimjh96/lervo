@@ -3,8 +3,9 @@
 Status: `accepted`
 Decision date: 2026-12-18
 Amends: [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md)
+Amends: [ADR-0499](../0499-reuse-content-bound-knowledge-preparation-projections.md) (a sidecar with unknown fields is stored when it is plain data)
 Amended by: [ADR-0988](0988-search-a-stored-inverted-index.md)
-Related: [ADR-0499](../0499-reuse-content-bound-knowledge-preparation-projections.md), [ADR-0500](../0500-avoid-duplicate-knowledge-cache-representations.md), [ADR-0461](../../../operations/services/0461-drive-resident-runtime-service-work-from-changes-not-timers.md)
+Related: [ADR-0500](../0500-avoid-duplicate-knowledge-cache-representations.md), [ADR-0461](../../../operations/services/0461-drive-resident-runtime-service-work-from-changes-not-timers.md)
 
 ## Context
 

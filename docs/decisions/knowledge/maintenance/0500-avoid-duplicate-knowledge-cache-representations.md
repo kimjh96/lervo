@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-10-09
 Amends: [ADR-0499](0499-reuse-content-bound-knowledge-preparation-projections.md)
 Amended by: [ADR-0829](preparation/0829-reuse-an-unchanged-files-reading-across-query-processes.md), [ADR-0988](preparation/0988-search-a-stored-inverted-index.md)
+Amended by: [ADR-0831](preparation/0831-store-query-preparation-caches-as-keyed-shards.md) (a stopped preparation keeps the readings its scan finished)
 
 ## Context
 
