@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_6a6a25e75e436762b83bdb4b"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "While a duty check trial runs, an answer that went out before its place was recorded gives the place back in both halves of the trial, so both halves count the same places."
