@@ -1,6 +1,6 @@
 # ADR-0795: Keep only pushes that reached the remote, and call each landing once
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-09
 Amends: [ADR-0789](0789-land-a-record-by-the-heads-its-agent-pushed.md) (sections 1, 2, and 3, and its limits)
 Related: [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md#lervo-git-hooks), [what a record waits for](../../../specifications/knowledge/work-records/observed-waits.md#landing), `pli_1b7ccfcc`

@@ -30,7 +30,7 @@ For every memory kind except `conversation_note`, only these reviews qualify, an
 - Only `memoryKind: conversation_note` takes this path. Every other kind still needs a review that binds its exact summary.
 - Writers project the agent's context with the note and append it only when the projection accepts it.
 
-Proposed amendments (ADR-0693, ADR-0700) would change how notes are kept and attested. They are not accepted.
+[ADR-0700](../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md) amends this: a note is now attested by the agent's own result of the work its turn was for. A note from before work records stays attested by its delivery ([Lervo ADE rooms](../../../specifications/execution/product-surfaces/ade-rooms.md)). ADR-0693 is still proposed in part and would replace per-turn notes with merged memory entries.
 
 ## Work-outcome memory
 

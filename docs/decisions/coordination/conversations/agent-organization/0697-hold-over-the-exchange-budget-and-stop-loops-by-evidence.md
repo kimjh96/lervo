@@ -1,6 +1,6 @@
 # ADR-0697: Hold over the exchange budget, and stop loops by evidence
 
-Status: `accepted`
+Status: `superseded` by [ADR-0700](../../work-records/0700-call-agents-only-when-work-changes.md) (an agent starts only when a record changes)
 Decision date: 2026-12-02
 Amends: [ADR-0454](0454-open-multi-responder-rooms-and-natural-staffing.md) (the exchange budget and depth), [ADR-0664](0664-keep-a-working-conversation-working.md) (the backstops), [Lervo ADE rooms](../../../../specifications/execution/product-surfaces/ade-rooms.md) "Bounds"
 

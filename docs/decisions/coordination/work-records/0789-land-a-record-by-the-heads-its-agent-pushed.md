@@ -1,6 +1,6 @@
 # ADR-0789: Land a record by the heads its agent pushed
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-08
 Amends: [ADR-0737](0737-judge-work-records-by-what-they-wait-for.md) (section 4, landing)
 Supersedes: [ADR-0748](0748-hold-a-turn-that-merged-while-its-record-has-no-result-commit.md)

@@ -9,6 +9,7 @@ lervo:
 
 Status: `accepted`
 Decision date: 2026-09-06
+Amended by: [ADR-0938](../documents/capture/0938-correct-an-owner-rule-from-the-words-kept-beside-it.md)
 
 ## Context
 

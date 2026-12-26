@@ -1,6 +1,6 @@
 # ADR-0846: Judge the worker role's checks on work done
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-19
 Amended by: [ADR-0851](0851-record-installed-cli-runs-as-evidence-for-work.md) (`installed_app` is read from recorded installed CLI runs), [ADR-0859](0859-record-test-runs-bound-to-the-works-commit-as-evidence.md) (`tests` is read from recorded test runs of the work's commit)
 Amended by: [ADR-0848](../conversations/agent-organization/0848-fail-only-the-role-a-role-file-cannot-resolve.md)

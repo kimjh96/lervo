@@ -1,9 +1,10 @@
 # ADR-0826: Keep the work ledger fold as rows read by key
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-18
 Amends: [ADR-0700](0700-call-agents-only-when-work-changes.md) (how a process reads the ledger it folds)
 Amended by: [ADR-0830](0830-keep-each-codes-work-ledger-fold-in-its-own-file.md) (sections 1 and 6)
+Amended by: [ADR-0836](0836-fold-plan-items-into-the-kept-work-ledger-fold.md)
 Related: [work records: a kept fold](../../../specifications/knowledge/work-records.md), `pli_c7df2503` (the kept fold), `pli_d5b8519c` (kept during `lervo upgrade`), `pli_2ca233a9`, `pli_a242cd5b` (what changed since)
 
 ## Context

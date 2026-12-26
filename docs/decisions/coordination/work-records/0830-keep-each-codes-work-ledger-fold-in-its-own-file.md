@@ -1,6 +1,6 @@
 # ADR-0830: Keep each code's work ledger fold in its own file
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-18
 Amends: [ADR-0826](0826-keep-the-work-ledger-fold-as-rows-read-by-key.md) (sections 1 and 6)
 Related: [work records: a kept fold](../../../specifications/knowledge/work-records.md), `pli_e601212c`

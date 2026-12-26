@@ -1,6 +1,6 @@
 # ADR-0698: Hold sends over a limit, and never lose one
 
-Status: `proposed`
+Status: `superseded` by [ADR-0700](../../work-records/0700-call-agents-only-when-work-changes.md) (work between conversations is a record, so no send is limited)
 Decision date: 2026-12-02
 Amends: [ADR-0657](0657-let-an-agent-hand-work-to-a-teammates-own-conversation.md) (the hourly limit and the pending send), [ADR-0670](0670-let-a-lead-send-work-between-its-own-conversations.md) (the loop limit)
 Follows: ADR-0697 in pull request 943 (hold, never drop), which is not in `main` yet. This change does not depend on it.

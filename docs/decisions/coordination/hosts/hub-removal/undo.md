@@ -1,6 +1,6 @@
 # Hub removal: undo
 
-Status: `proposed`
+Status: `accepted`
 As of: 2026-12-04, after Sena's copy test with v0.83.0
 Part of: [Hub removal](../hub-removal.md).
 

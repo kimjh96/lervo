@@ -1,6 +1,6 @@
 # ADR-0859: Record test runs bound to the work's commit as evidence
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-20
 Related: [ADR-0846](0846-judge-the-worker-roles-checks-on-work-done.md), [ADR-0851](0851-record-installed-cli-runs-as-evidence-for-work.md), [ADR-0700](0700-call-agents-only-when-work-changes.md), [role checks](../../../specifications/knowledge/work-records/role-checks.md), `pli_8ccdf80f`
 

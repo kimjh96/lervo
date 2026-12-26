@@ -1,6 +1,6 @@
 # ADR-0804: Bound health history by stages and the activity window
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-09
 Amends: [ADR-0550](0550-measure-find-on-terminal-turns-and-replay-past-changes.md) (the event history bound), [ADR-0599](../../knowledge/maintenance/0599-read-health-history-incrementally-and-fence-non-owners-without-git.md) (the cached history)
 Related: [ADR-0852](../../knowledge/store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (the seven-day longest stop and whether it was shown), [repository health](../../../specifications/execution/operating-attention/repository-health.md), pli_6bd86c83

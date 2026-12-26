@@ -1,6 +1,6 @@
 # ADR-0881: Give owner-turn work its own provider call
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-22
 Amends: [ADR-0493](../0493-schedule-knowledge-maintenance-by-ready-work-and-safe-effects.md) (a scheduling quantum holds one provider call), [ADR-0752](0752-claim-a-convergence-stage-only-while-the-turn-has-its-provider-call.md) (owner-turn work and convergence share the turn's call)
 Amended by: [ADR-0951](../../store/agent-memory/0951-give-the-check-against-canon-calls-of-its-own-and-ask-first-about-what-reaches-agents.md) (the check of agent memory against owner rules does not spend the call of owner-turn work), [ADR-0978](0978-let-convergence-finish-one-batch-in-a-turn.md) (convergence may make three calls while the shared one is left)

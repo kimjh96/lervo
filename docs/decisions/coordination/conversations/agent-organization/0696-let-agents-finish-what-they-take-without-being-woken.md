@@ -1,6 +1,6 @@
 # ADR-0696: Let agents finish what they take without being woken
 
-Status: `proposed` (part 2's forge polling decided by the product owner on 2026-12-01; the owner was notified afterward)
+Status: `superseded` by [ADR-0700](../../work-records/0700-call-agents-only-when-work-changes.md) (work records call agents)
 Decision date: 2026-12-01
 Amends: [ADR-0693](../../../knowledge/store/0693-keep-agent-memory-as-merged-entries-in-the-knowledge-store.md) (a commitment names what it waits on)
 Applies: [Lervo ADE rooms](../../../../specifications/execution/product-surfaces/ade-rooms.md), "Turns that waited", as it was then (the anchor check and the batch turn)

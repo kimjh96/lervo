@@ -1,6 +1,6 @@
 # ADR-0495: Separate fast maintenance status from expensive verification
 
-Status: `proposed`
+Status: `proposed` (anchored component caches, partial inspection, the adaptive batch controller, and paired benchmarks are missing)
 Decision date: 2026-10-08
 Amends on acceptance: [ADR-0461](../../operations/services/0461-drive-resident-runtime-service-work-from-changes-not-timers.md), [ADR-0486](../semantics/0486-regenerate-stale-semantic-candidates-and-reuse-repository-observation.md)
 Related: [ADR-0491](../semantics/0491-never-pin-tool-generated-files-as-assets-and-memoize-the-role-registry.md), [ADR-0493](0493-schedule-knowledge-maintenance-by-ready-work-and-safe-effects.md), [ADR-0494](0494-recover-missing-document-evidence-before-requesting-owner-input.md)

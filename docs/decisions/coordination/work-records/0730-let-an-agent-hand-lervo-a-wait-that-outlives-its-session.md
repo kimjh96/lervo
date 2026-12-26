@@ -1,6 +1,6 @@
 # ADR-0730: Let an agent hand Lervo a wait that outlives its session
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-05
 Amends: [ADR-0700](0700-call-agents-only-when-work-changes.md) ([waits](../../../specifications/knowledge/work-records/waits.md), "No agent action"), [Lervo ADE sessions](../../../specifications/execution/product-surfaces/ade-sessions.md) ("When a session rests")
 Related: [ADR-0703](0703-let-nothing-of-lervos-keep-a-finished-worktree.md) (programs Lervo runs behind a session), [turns the core starts](../../../specifications/execution/product-surfaces/ade-core-link/turns-the-core-starts.md)

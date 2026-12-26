@@ -1,7 +1,8 @@
 # Hub removal: dependency list
 
-Status: `proposed`
+Status: `accepted`
 As of: 2026-12-02, checked against `main` at `e6b82403c`
+Landed: the Hub packages left `main` in `6649c2aad` on 2026-12-04. The text below describes the state before that.
 Decision: [ADR-0694](0694-retire-the-hub-and-work-on-one-mac.md), step 7
 
 This list says what to do with everything that depends on the Hub. It starts from the step 1 list Sena posted on [#921](https://github.com/kimjh96/lervo/pull/921#issuecomment-7338934477) and [corrected](https://github.com/kimjh96/lervo/pull/921#issuecomment-7339018775). Every code row was checked again. The Mac and WSL rows are Sena's reports, not checked here.

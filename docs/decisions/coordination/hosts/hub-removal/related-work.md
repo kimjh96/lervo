@@ -1,6 +1,6 @@
 # Hub removal: related work
 
-Status: `proposed`
+Status: `accepted`
 As of: 2026-12-02
 Part of: [Hub removal](../hub-removal.md). It explains the decisions named here, such as D7.
 

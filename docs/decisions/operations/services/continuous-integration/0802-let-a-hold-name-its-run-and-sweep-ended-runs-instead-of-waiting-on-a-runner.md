@@ -1,9 +1,10 @@
 # ADR-0802: Let a hold name its run and sweep ended runs instead of waiting on a runner
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-09
 Amended by: [ADR-0971](0971-rerun-a-few-held-heads-at-a-time.md) (decision 3: the sweep reruns a few held heads at a time)
 Amends: [ADR-0786](0786-verify-open-pull-requests-again-when-main-changes-what-they-touch.md), decisions 3, 4, and 6; [Code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md), "A push to `main` holds the pull requests it can turn red"
+Amended by: [ADR-0828](0828-verify-a-pull-request-on-its-current-base-and-hold-base-changes-no-event-reported.md), [ADR-0899](0899-never-rerun-a-held-head-beside-its-other-verification.md)
 Related: [ADR-0718](0718-merge-only-up-to-date-pull-requests-and-keep-actions-api-headroom-for-releases.md), [ADR-0725](0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md), [ADR-0741](0741-run-main-checks-within-the-runner-cap.md), `pli_e92ae40e2650820f3412de76`
 
 ## Context

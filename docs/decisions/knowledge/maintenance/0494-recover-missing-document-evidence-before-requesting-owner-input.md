@@ -1,6 +1,6 @@
 # ADR-0494: Recover missing document evidence before requesting owner input
 
-Status: `proposed`
+Status: `proposed` (the ambiguity and changed-assessment codes, complete evidence recovery, and the seven-day proof are missing)
 Decision date: 2026-10-08
 Amends on acceptance: [ADR-0463](../documents/0463-refresh-stale-documents-with-evidence-bound-minimal-edits.md), [ADR-0464](../documents/0464-report-document-drift-and-historical-documents.md)
 Amended by: [ADR-0706](../repository/source-intake/0706-share-one-repository-scan-across-a-knowledge-worker-cycle.md) (an evidence recovery event's identity includes its time)

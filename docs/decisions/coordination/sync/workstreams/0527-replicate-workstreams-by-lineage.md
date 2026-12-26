@@ -1,6 +1,6 @@
 # ADR-0527: Replicate workstreams by lineage
 
-Status: `proposed`
+Status: `superseded` by [ADR-0694](../../hosts/0694-retire-the-hub-and-work-on-one-mac.md) (the Hub it replicates through is retired)
 Decision date: 2026-10-21
 Amends: [ADR-0201](../0201-repository-scoped-workstream-replication.md) (head scope), [ADR-0526](../../../execution/orchestration/governed-work/workstream-concurrency/0526-bind-workstreams-to-branches.md) (branch-bound replication)
 

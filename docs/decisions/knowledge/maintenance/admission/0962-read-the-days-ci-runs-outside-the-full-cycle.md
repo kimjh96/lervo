@@ -1,6 +1,6 @@
 # ADR-0962: Read the day's CI runs outside the full cycle
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-25
 Amends: [ADR-0785](../../store/0785-count-review-ci-and-work-record-results-in-the-daily-owner-rule-report.md) (when the resident reads the runs a rule's `ci` point names, what a failed read does, the bound of 1000 runs)
 Related: [ADR-0485](../../semantics/0485-reevaluate-settled-semantic-candidates-once-per-evaluation-contract.md) (how a holder gives way), [ADR-0855](../../store/0855-finish-a-check-that-missed-its-deadline-and-record-why-it-missed.md) (the report's read of the store), [cycle cost observation](../../../../specs/background-knowledge-convergence/runtime/discovery-and-progress/resident-cycle/cycle-cost.md)

@@ -1,6 +1,6 @@
 # ADR-0967: Assess a source again when its integrated draft was undone
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-25
 Amends: [ADR-0446](../../repository/canonicalization/0446-retain-integrated-dispositions-across-baseline-supersession.md) (when a `candidate` disposition stays settled), [ADR-0600](../0600-rewind-an-obligation-whose-own-commits-were-undone.md) (which input a rewound obligation restarts from)
 Related: [ADR-0530](../0530-keep-background-knowledge-moving-past-divergent-targets.md), [ADR-0902](0902-open-another-obligation-when-a-repository-returns-to-superseded-bytes.md), [integrated draft evidence](../../../../specs/background-knowledge-convergence/runtime/reviewed-output-commits/integrated-draft-evidence.md), `pli_16fabf5f`

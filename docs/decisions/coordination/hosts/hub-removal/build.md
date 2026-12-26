@@ -1,6 +1,6 @@
 # Hub removal: build and release
 
-Status: `proposed`
+Status: `accepted`
 As of: 2026-12-02, checked against `main` at `e6b82403c`
 Part of: [Hub removal](../hub-removal.md). It explains the decision, undo, and proof codes.
 

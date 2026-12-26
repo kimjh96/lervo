@@ -1,6 +1,6 @@
 # ADR-0925: Check every memory entry against each owner rule once
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-24
 Amends: [ADR-0852](../0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (section 7: how the memory canon check is split and resumed)
 Amended by: [ADR-0951](0951-give-the-check-against-canon-calls-of-its-own-and-ask-first-about-what-reaches-agents.md) (the check has calls and a time bound of its own, and what last reached an agent goes first), [ADR-0973](0973-check-agents-memory-against-the-owner-rules-beside-the-cycles.md) (the check runs beside the full cycles)

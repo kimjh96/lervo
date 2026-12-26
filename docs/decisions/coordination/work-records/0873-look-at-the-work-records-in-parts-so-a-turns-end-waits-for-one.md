@@ -1,6 +1,6 @@
 # ADR-0873: Look at the work records in parts, so a turn's end waits for one
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-22
 Related: [ADR-0700](0700-call-agents-only-when-work-changes.md), [reach](../../../specifications/knowledge/work-records/reach.md), [core link](../../../specifications/execution/product-surfaces/ade-core-link.md), `pli_8dca1c5b`, `pli_d9f2fa68`
 
