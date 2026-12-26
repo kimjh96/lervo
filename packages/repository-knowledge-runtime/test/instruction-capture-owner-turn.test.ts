@@ -1,6 +1,6 @@
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 
 import { registerAgent } from "@lervo/agent-workforce";
 import { applyInitPlan, createInitPlan } from "@lervo/project";
@@ -21,7 +21,10 @@ import {
   ownerQuoteRefusal,
   recordOwnerTurn,
 } from "../src/instruction-capture-owner-turn.js";
-import { readUnreadOwnerTurns } from "../src/instruction-capture-unread-turns.js";
+import {
+  readUnreadOwnerTurns,
+  UNREAD_OWNER_TURNS_PATH,
+} from "../src/instruction-capture-unread-turns.js";
 import { readSetAsidePrivateRecords } from "../src/private-record-set-aside.js";
 
 const roots: string[] = [];
@@ -256,10 +259,10 @@ describe("the owner's messages that wait to be read for rules (pli_90263314)", (
 
   it("moves a damaged count aside whole instead of taking it for none", async () => {
     const root = await repository();
-    const folder = resolve(root, INSTRUCTION_CAPTURE_ROOT);
-    await mkdir(folder, { recursive: true });
+    const path = resolve(root, UNREAD_OWNER_TURNS_PATH);
+    await mkdir(dirname(path), { recursive: true });
     const damaged = '{"count":"seven"}';
-    await writeFile(resolve(folder, "unread-owner-turns.json"), damaged);
+    await writeFile(path, damaged);
     expect(await readUnreadOwnerTurns(root, at(0))).toBeNull();
     const [aside, ...others] = await readSetAsidePrivateRecords(root, new Date());
     expect(others).toEqual([]);

@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { access, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 
 import {
   applyKnowledgeMigrationPlan,
@@ -19,6 +19,7 @@ import {
   pruneHeldOwnerRules,
   readRuleSource,
   recordOwnerTurn,
+  UNREAD_OWNER_TURNS_PATH,
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -967,7 +968,8 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
   it("shows how many owner messages left the full queue unread, never their words", async () => {
     const root = await repository();
     const start = Date.now();
-    for (let index = 0; index < 300; index += 1)
+    const said = 300;
+    for (let index = 0; index < said; index += 1)
       await enqueueInstructionCapture({
         repositoryRoot: root,
         source: "conversation",
@@ -980,7 +982,8 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
     const items = instructionCaptureAttentionItems(await readInstructionCaptureAttention(root));
     expect(items.find((entry) => entry.kind === "owner_turns_unread")).toMatchObject({
       state: "informational",
-      count: expect.any(Number) as number,
+      // Every message either still waits or is counted.
+      count: said - (await listQueuedInstructionCaptures(root)).length,
       requiresUserAction: false,
     });
     expect(JSON.stringify(items)).not.toContain("말씀 0이에요");
@@ -988,9 +991,8 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
 
   it("shows an unknown number, never none, when the unread count cannot be opened", async () => {
     const root = await repository();
-    const folder = resolve(root, ".lervo/state/knowledge/instruction-capture");
-    await mkdir(folder, { recursive: true });
-    const path = resolve(folder, "unread-owner-turns.json");
+    const path = resolve(root, UNREAD_OWNER_TURNS_PATH);
+    await mkdir(dirname(path), { recursive: true });
     await writeFile(path, "{}", { mode: 0o000 });
     const items = instructionCaptureAttentionItems(await readInstructionCaptureAttention(root));
     expect(items.find((entry) => entry.kind === "owner_turns_unread")).toMatchObject({
