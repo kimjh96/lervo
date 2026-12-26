@@ -9,6 +9,7 @@ import {
   LervoMark,
   ListRow,
   Mark,
+  MarkButton,
   MarkCount,
   PaneHeader,
   PlusIcon,
@@ -23,6 +24,7 @@ import { feedbackEntries } from "./entries-feedback";
 import { menuEntries } from "./entries-menus";
 import { sheetEntries } from "./entries-sheets";
 import { textEntries } from "./entries-text";
+import { ImageButtonDemo } from "./ImageButtonDemo";
 import { MovingRowsDemo } from "./MovingRowsDemo";
 import { ScrollEdgesDemo } from "./ScrollEdgesDemo";
 
@@ -171,6 +173,43 @@ export const entries: readonly Entry[] = [
         name: "Agent",
         render: () => <Mark id="agt_elio" name="Elio" src={null} size="md" shape="round" />,
       },
+    ],
+  },
+  {
+    module: "MarkButton",
+    name: "Mark button",
+    purpose:
+      "A project's or an agent's mark that changes its image when pressed: the mark is the whole button, and a press leaves the image as it is.",
+    use: [
+      "The mark at the head of an agent's profile, which opens the menu that changes its image",
+    ],
+    avoid: ["A mark beside a name in a list, which opens nothing", "An action with words"],
+    variants: [
+      {
+        name: "Agent",
+        render: () => (
+          <MarkButton label="Change Elio's image" onClick={() => undefined}>
+            <Mark id="agt_elio" name="Elio" src={null} size="md" shape="round" />
+          </MarkButton>
+        ),
+      },
+    ],
+  },
+  {
+    module: "ImageButton",
+    name: "Image button",
+    purpose:
+      "An image that opens at full size when pressed: it brightens under the pointer and while held, and holds its place with a quiet fill until the image is read.",
+    use: [
+      "An image a message carries, in its own shape or as a square tile",
+      "A thumbnail waiting in an input card's tray",
+    ],
+    avoid: ["A project's or an agent's mark (mark button)", "A picture that opens nothing"],
+    variants: [
+      { name: "In a message", render: () => <ImageButtonDemo kind="lone" /> },
+      { name: "Tiles", render: () => <ImageButtonDemo kind="tiles" /> },
+      { name: "Being read", render: () => <ImageButtonDemo kind="reading" /> },
+      { name: "Being prepared", render: () => <ImageButtonDemo kind="preparing" /> },
     ],
   },
   {
