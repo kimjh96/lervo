@@ -181,6 +181,10 @@ export function runPredatesSettle({ run, jobs, settleSince }) {
  * newest open one is opened again (`cancelled`), naming this run for the sweep (`rerun`). A run
  * cancelled again after such a hold reruns nothing, since a job that ran past its time limit also
  * reads as cancelled and would rerun forever; the hold then waits for a push or a person.
+ *
+ * A run the sweep cancelled because a newer `main` made it stale (`gave_way`, ADR-0997) is told
+ * apart by the hold that names its `attempt`. It runs again however often that happens, since each
+ * time takes another push to `main`.
  */
 export function settleDecision({
   holds,
@@ -188,9 +192,12 @@ export function settleDecision({
   verification,
   superseded = "",
   untested = false,
+  attempt = "",
 }) {
   if (holds.length === 0) return { action: "none" };
   if (superseded) return { action: "superseded" };
+  if (verification === "cancelled" && holds.some((hold) => gaveWay(hold, attempt)))
+    return { action: "gave_way", reopen: newestOpenHold(holds) };
   if (verification === "cancelled") {
     const reopen = newestOpenHold(holds);
     return reopen
@@ -236,6 +243,39 @@ export function holdText(runId, { cancelled = false } = {}) {
     ? `${HOLD_RUN_LINE}${runId}`
     : HOLD_STAYS_TEXT;
   return cancelled ? `${request}\n${HOLD_CANCELLED_LINE}` : request;
+}
+
+/** The line of a hold's `output.text` that names the attempt the sweep cancelled for it (ADR-0997). */
+const HOLD_GAVE_WAY_LINE = "Cancelled because a newer main made it stale: ";
+
+/** One attempt of a run, as a hold names it. A rerun keeps its run's id, so the id is not enough. */
+export function attemptName(runId, attempt) {
+  return `${runId}/${attempt}`;
+}
+
+/** The `output.text` of `hold` once the sweep cancels `attempt` for it. */
+export function gaveWayText(hold, attempt) {
+  return [hold.output?.text, `${HOLD_GAVE_WAY_LINE}${attempt}`].filter(Boolean).join("\n");
+}
+
+/** What a person reads in `hold` once the sweep cancels `attempt` for it, after why it was held. */
+export function gaveWaySummary(hold, attempt) {
+  return `${hold.output?.summary ?? ""}\n\nRun attempt ${attempt} tested this head on an older \`main\` than ${hold.external_id}, so its pass could not admit the merge. It was cancelled to free its runners, and the head runs again on current \`main\` in its turn (ADR-0997).`;
+}
+
+/** What a person reads in the hold a cancelled run opens again after it gave way to `mainSha`. */
+export function rerunInTurnSummary(mainSha) {
+  return `This run was cancelled because it tested this head on a \`main\` older than ${mainSha}, so its pass could not admit the merge. The sweep runs it again on current \`main\` in its turn (ADR-0997).`;
+}
+
+/** Whether `hold` is open and names `attempt` as cancelled for it. */
+function gaveWay(hold, attempt) {
+  const text = hold.output?.text;
+  return (
+    hold.status !== "completed" &&
+    typeof text === "string" &&
+    text.split("\n").includes(`${HOLD_GAVE_WAY_LINE}${attempt}`)
+  );
 }
 
 /** Whether a cancelled run opened `hold` (`holdText` with `cancelled`). */
