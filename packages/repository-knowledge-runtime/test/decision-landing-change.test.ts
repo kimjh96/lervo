@@ -34,7 +34,7 @@ async function branch() {
   return { root, git, commit, read };
 }
 
-describe("what a branch adds beyond the default branch (ADR-0994)", () => {
+describe("what a branch adds beyond the default branch (ADR-0995)", () => {
   it("reads the record that an added code line cites, though the branch leaves it as it is", async () => {
     const { commit, read } = await branch();
     await commit({ "src/wait.ts": "// ADR-0001: waits.\nexport const wait = 1;\n" });

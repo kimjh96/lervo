@@ -197,7 +197,7 @@ export function documentHeaderStatus(content: string): string | null {
 }
 
 /**
- * ADR-0994: the parenthetical directly after that token, or null without one. On a `proposed`
+ * ADR-0995: the parenthetical directly after that token, or null without one. On a `proposed`
  * record it says what is missing before the record can be accepted.
  */
 export function documentHeaderStatusNote(content: string): string | null {

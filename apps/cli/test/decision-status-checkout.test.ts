@@ -68,7 +68,7 @@ async function withGit(root: string, script: string): Promise<() => void> {
 const partFromMain = (git: (...args: string[]) => string) =>
   git("branch", "-f", "main", git("commit-tree", "HEAD^{tree}", "-m", "chore: apart"));
 
-describe("a decision left proposed, before a push or a merge (ADR-0994)", () => {
+describe("a decision left proposed, before a push or a merge (ADR-0995)", () => {
   it.each(["git push origin HEAD:work", "gh pr merge 1 --merge"])(
     "names the record and the code before %s",
     async (command) => {
@@ -236,7 +236,7 @@ describe("a decision left proposed, before a push or a merge (ADR-0994)", () => 
   });
 });
 
-describe("a decision left proposed, in the branch heads a turn pushed (ADR-0994)", () => {
+describe("a decision left proposed, in the branch heads a turn pushed (ADR-0995)", () => {
   const TURN = new Date("2026-12-26T06:00:00.400Z");
 
   /** The lines Lervo's `pre-push` hook leaves for the pushes of a checkout. */

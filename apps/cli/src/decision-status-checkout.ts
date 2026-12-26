@@ -1,4 +1,4 @@
-// ADR-0994: names the decision records whose code a checkout's commits carry while the records still
+// ADR-0995: names the decision records whose code a checkout's commits carry while the records still
 // say `proposed`. It runs before a push and a merge, calls no model, and holds no Git action. A
 // check that does not finish there is kept, and the turn's Stop makes it again.
 import { resolve } from "node:path";

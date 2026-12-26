@@ -1,4 +1,4 @@
-// ADR-0994: every sentence about a branch check that did not finish. The code comes first.
+// ADR-0995: every sentence about a branch check that did not finish. The code comes first.
 import type {
   DecisionStatusFailureCode,
   UnfinishedStatusCheck,

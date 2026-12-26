@@ -42,7 +42,7 @@ Waiting for a store another process holds counts toward these limits. A message 
 
 ## A merged decision that still says proposed
 
-[ADR-0994](../../../decisions/knowledge/documents/links/0994-name-a-merged-decision-that-still-says-proposed.md) covers the records no comparison reaches, because a `proposed` record declares nothing. Before a push and a merge, the provider hook names each `proposed` record that a code line the branch adds cites, or that the branch changes together with a code path the record names. The message carries `decision_left_proposed`. It ends when the status is `accepted`, or when the `Status:` line says in parentheses what is missing.
+[ADR-0995](../../../decisions/knowledge/documents/links/0995-name-a-merged-decision-that-still-says-proposed.md) covers the records no comparison reaches, because a `proposed` record declares nothing. Before a push and a merge, the provider hook names each `proposed` record that a code line the branch adds cites, or that the branch changes together with a code path the record names. The message carries `decision_left_proposed`. It ends when the status is `accepted`, or when the `Status:` line says in parentheses what is missing.
 
 `packages/repository-knowledge/src/decision-status-notice.ts` owns the decision and the words, `packages/repository-knowledge-runtime/src/decision-landing-change.ts` reads what the branch adds, and `apps/cli/src/decision-status-checkout.ts` connects them to the hook within 500 ms.
 

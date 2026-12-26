@@ -23,7 +23,7 @@ export interface DecisionLeftProposed {
 }
 
 /**
- * ADR-0994: the proposed records whose code the change carries, while they do not say what is
+ * ADR-0995: the proposed records whose code the change carries, while they do not say what is
  * missing. Code belongs to a record when a line the change adds cites its number, or when the
  * change also edits the record and the record names a code path the change edits.
  */

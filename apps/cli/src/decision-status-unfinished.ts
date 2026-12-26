@@ -1,4 +1,4 @@
-// ADR-0994: the branch checks a push or a merge went on without. Each is one file under the
+// ADR-0995: the branch checks a push or a merge went on without. Each is one file under the
 // checkout's Git directory, which is not repository content, named by the commit it was about, so
 // the turn's Stop and `lervo knowledge decisions` can make the same check later.
 import { randomBytes } from "node:crypto";

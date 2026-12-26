@@ -136,7 +136,7 @@ export async function sessionPushes(
 
 /**
  * The newest head of each branch the hook named since `since`, read without claiming the marker, so
- * the turn's end still keeps it (ADR-0994). A marker nothing was appended to since then is not
+ * the turn's end still keeps it (ADR-0995). A marker nothing was appended to since then is not
  * opened: one that cannot be read concerns only the turn that pushed.
  */
 export async function branchHeadsPushedSince(

@@ -108,7 +108,7 @@ export function reconcileStop(
  * no work change of the turn reached (pli_e3e1ed02, pli_b1b8f789), the living documents the turn's
  * own change left suspect (ADR-0716), and the differences between the checkout's new decisions and
  * older ones (ADR-0930), and what the branch checks find that its pushes and merges went on without
- * (ADR-0994), in one answer; null to let the turn end. The turn starts when
+ * (ADR-0995), in one answer; null to let the turn end. The turn starts when
  * its prompt's context was prepared; a turn without one, or a call without the session's
  * checkout, is not checked for documents.
  */

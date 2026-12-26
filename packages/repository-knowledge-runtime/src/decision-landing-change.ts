@@ -1,4 +1,4 @@
-// ADR-0994: what a checkout's commits add beyond the default branch, and the decision records that
+// ADR-0995: what a checkout's commits add beyond the default branch, and the decision records that
 // change can implement. The cost follows the change: Git compares the two, and only the records the
 // change edits or cites are read.
 import { execFile } from "@lervo/bounded-process";

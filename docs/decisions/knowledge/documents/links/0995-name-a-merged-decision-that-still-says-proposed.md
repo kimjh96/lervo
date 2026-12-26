@@ -1,4 +1,4 @@
-# ADR-0994: Name a decision that still says proposed when its code merges
+# ADR-0995: Name a decision that still says proposed when its code merges
 
 Status: `accepted`
 Decision date: 2026-12-26
