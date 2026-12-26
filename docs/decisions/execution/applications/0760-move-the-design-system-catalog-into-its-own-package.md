@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-07
 Amends: [ADR-0742](0742-move-the-ade-design-system-into-design-tokens-and-ui-packages.md) (the catalog stays in `apps/ade/catalog/`)
+Amended by: [ADR-0800](../../operations/services/continuous-integration/0800-verify-the-ade-inside-the-required-check.md) (the catalog's check and accessibility pass run in Code quality, not on the `paths` filter of `ade.yml`)
 Related: [ADR-0615](../../release/packaging/0615-version-the-ade-apart-from-the-cli.md)
 
 ## Context
