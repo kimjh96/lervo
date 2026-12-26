@@ -25,6 +25,7 @@ import {
   writeRuleSourceCitations,
   type RuleSource,
   type RuleSourceCitedSection,
+  type UnreadRuleSource,
 } from "./instruction-capture-rule-source.js";
 
 /** What the independent check answered about one rule; `deferred` stops the pass. */
@@ -127,7 +128,7 @@ function judgmentDue(sections: Awaited<ReturnType<typeof currentSections>>): boo
  * after a failed judgment, or a section shows a divergence it no longer has: the cheap check.
  */
 export async function citedRuleJudgmentDue(root: string, now: Date): Promise<boolean> {
-  for (const source of await citingRuleSources(root)) {
+  for (const source of (await citingRuleSources(root)).sources) {
     const sections = await currentSections(root, source);
     if (returned(sections)) return true;
     if (judgmentDue(sections) && !waitingAfterFailure(source, now)) return true;
@@ -196,7 +197,7 @@ export async function rejudgeCitedRules(input: {
   const root = input.repositoryRoot;
   const limit = input.limit ?? MAXIMUM_CITED_RULE_JUDGMENTS_PER_CYCLE;
   const judged: Array<{ ruleId: string; outcome: CitedRuleOutcome }> = [];
-  for (const source of await citingRuleSources(root)) {
+  for (const source of (await citingRuleSources(root)).sources) {
     if (judged.length >= limit) break;
     const sections = await currentSections(root, source);
     const due = judgmentDue(sections);
@@ -286,14 +287,21 @@ export async function rejudgeCitedRules(input: {
   return { judged, deferred: null };
 }
 
-/** The rules this Mac shows as diverged from a section they cite, for attention. */
-export async function divergedCitedRules(root: string): Promise<
-  Array<{
-    ruleId: string;
-    sections: Array<{ path: string; heading: string; at: string; reasonIds: string[] }>;
-  }>
-> {
-  return (await citingRuleSources(root)).flatMap((source) => {
+/** A rule whose cited sections no longer say what it says. */
+export interface DivergedCitedRule {
+  ruleId: string;
+  sections: Array<{ path: string; heading: string; at: string; reasonIds: string[] }>;
+}
+
+/**
+ * The rules this Mac shows as diverged from a section they cite, for attention, and the rule
+ * sources that did not read, whose rules may have diverged too.
+ */
+export async function divergedCitedRules(
+  root: string,
+): Promise<{ rules: DivergedCitedRule[]; unread: UnreadRuleSource[] }> {
+  const { sources, unread } = await citingRuleSources(root);
+  const rules = sources.flatMap((source) => {
     const sections = (source.citedSections ?? []).flatMap((cited) =>
       cited.diverged === undefined
         ? []
@@ -308,4 +316,5 @@ export async function divergedCitedRules(root: string): Promise<
     );
     return sections.length === 0 ? [] : [{ ruleId: source.ruleId, sections }];
   });
+  return { rules, unread };
 }

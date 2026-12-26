@@ -1,13 +1,17 @@
 import { randomUUID } from "node:crypto";
-import { chmod, lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+
+import { readPrivateGoingOn } from "./instruction-capture-private-file.js";
+
+const FAILURES_DIRECTORY = ".lervo/state/knowledge";
+const FAILURES_FILE = "instruction-apply-failures.json";
 
 /**
  * Private, rebuildable record of why stored owner rules were not applied yet. Before it existed,
  * every failure was swallowed as `deferred`, and two rules waited 7 and 18 days unseen.
  */
-export const INSTRUCTION_APPLY_FAILURES_PATH =
-  ".lervo/state/knowledge/instruction-apply-failures.json";
+export const INSTRUCTION_APPLY_FAILURES_PATH = `${FAILURES_DIRECTORY}/${FAILURES_FILE}`;
 
 export interface InstructionApplyFailure {
   /** The error's `code`, or `instruction_apply_failed` when it has none. */
@@ -28,6 +32,7 @@ interface InstructionApplyFailureFile {
 }
 
 const MAXIMUM_FAILURES = 64;
+const MAXIMUM_FAILURES_BYTES = 32 * 1024;
 const CANDIDATE = /^kinstruction_[a-f0-9]{24}$/u;
 const CODE = /^[a-z][a-z0-9_]{0,63}$/u;
 
@@ -38,33 +43,49 @@ export function instructionApplyFailureCode(error: unknown): string {
   return typeof code === "string" && CODE.test(code) ? code : "instruction_apply_failed";
 }
 
-/** Missing or invalid records read as none; they only explain a delay, never decide anything. */
+function isFailure(value: unknown): value is InstructionApplyFailure {
+  const failure = value as Partial<InstructionApplyFailure> | null;
+  return (
+    typeof failure === "object" &&
+    failure !== null &&
+    typeof failure.code === "string" &&
+    CODE.test(failure.code) &&
+    Number.isSafeInteger(failure.attempts) &&
+    Number.isFinite(Date.parse(failure.firstFailedAt ?? "")) &&
+    Number.isFinite(Date.parse(failure.lastFailedAt ?? "")) &&
+    (failure.capacityHoldSince === undefined ||
+      Number.isFinite(Date.parse(failure.capacityHoldSince)))
+  );
+}
+
+function isFailureFile(value: unknown): value is InstructionApplyFailureFile {
+  const file = value as Partial<InstructionApplyFailureFile> | null;
+  return (
+    typeof file === "object" &&
+    file !== null &&
+    file.schemaVersion === 1 &&
+    typeof file.failures === "object" &&
+    file.failures !== null &&
+    Object.entries(file.failures).every(([id, failure]) => CANDIDATE.test(id) && isFailure(failure))
+  );
+}
+
+/**
+ * The records, none when there is no file. They only explain a delay and every cycle reads them
+ * before it applies rules, so a file that does not read is moved aside whole, where attention shows
+ * it, instead of stopping the cycle or reading as none.
+ */
 export async function readInstructionApplyFailures(
   root: string,
 ): Promise<Map<string, InstructionApplyFailure>> {
-  try {
-    const path = resolve(root, INSTRUCTION_APPLY_FAILURES_PATH);
-    const stat = await lstat(path);
-    if (!stat.isFile() || stat.size > 32_768) return new Map();
-    const value = JSON.parse(await readFile(path, "utf8")) as Partial<InstructionApplyFailureFile>;
-    if (value?.schemaVersion !== 1 || value.failures === null || typeof value.failures !== "object")
-      return new Map();
-    return new Map(
-      Object.entries(value.failures).filter(
-        ([candidateId, failure]) =>
-          CANDIDATE.test(candidateId) &&
-          typeof failure?.code === "string" &&
-          CODE.test(failure.code) &&
-          Number.isSafeInteger(failure.attempts) &&
-          Number.isFinite(Date.parse(failure.firstFailedAt)) &&
-          Number.isFinite(Date.parse(failure.lastFailedAt)) &&
-          (failure.capacityHoldSince === undefined ||
-            Number.isFinite(Date.parse(failure.capacityHoldSince))),
-      ),
-    );
-  } catch {
-    return new Map();
-  }
+  const file = (await readPrivateGoingOn(
+    root,
+    FAILURES_DIRECTORY,
+    FAILURES_FILE,
+    MAXIMUM_FAILURES_BYTES,
+    isFailureFile,
+  )) as InstructionApplyFailureFile | null;
+  return new Map(Object.entries(file?.failures ?? {}));
 }
 
 /**
