@@ -82,7 +82,6 @@ export type KnowledgeRuleScopeStep =
   | {
       status: "awaiting_check";
       proposal: KnowledgeRuleScopeHeldAnswer;
-      inputsDigest: string;
       searchFailure?: Error;
     }
   | { status: "waiting" };
@@ -113,7 +112,7 @@ export async function deriveKnowledgeRuleScope(input: {
   rule: KnowledgeRuleProfile;
   repository: KnowledgeRuleScopeRepository;
   ask: KnowledgeRuleScopeAsk;
-  /** The proposal response of an earlier call whose check could not run, on the same inputs. */
+  /** The proposal response of an earlier call whose check could not run, for the same text. */
   heldProposal?: KnowledgeRuleScopeHeldAnswer;
 }): Promise<KnowledgeRuleScopeStep> {
   const { rule, repository } = input;
@@ -166,14 +165,19 @@ export async function deriveKnowledgeRuleScope(input: {
   });
   // A proposal its own content rules out needs no second call. Every other one, `every_reply`
   // included, is accepted only when the check agrees (ADR-0729).
-  if (knowledgeRuleScopeProposalFaults(facts).length > 0) return unchecked();
+  if (knowledgeRuleScopeProposalFaults(facts).length > 0) {
+    // A held proposal had no fault when it was made, so the repository moved on from it: that is no
+    // judgment of the rule, and it is proposed again on the current map.
+    if (input.heldProposal !== undefined)
+      return deriveKnowledgeRuleScope({ rule, repository, ask: input.ask });
+    return unchecked();
+  }
   const awaitingCheck = {
     status: "awaiting_check" as const,
     proposal: {
       value: proposed.value,
       ...(proposed.source === undefined ? {} : { source: proposed.source }),
     },
-    inputsDigest,
   };
   let probeHits: KnowledgeRuleScopeProbeHit[] | null;
   try {

@@ -1,6 +1,8 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { promisify } from "node:util";
 
 import { openKnowledgeStoreStorage, openProjectStorage } from "@lervo/project-storage";
 import {
@@ -39,6 +41,7 @@ import {
   STORE_COMMAND_RULE_ID,
   storeCommandIo,
   storeCommandRepository,
+  whileGitCannotSearch,
 } from "./knowledge-store-command-fixture.js";
 
 const roots: string[] = [];
@@ -173,7 +176,7 @@ describe("placing an owner rule's scope where it is written (ADR-0732)", () => {
     expect((await profileOf(root, koreanId)).scopeDerivation).toBeUndefined();
   });
 
-  it("fails with the search's reason, not as a provider without an answer (ADR-1010)", async () => {
+  it("leaves a rule not placed with the reason when Git cannot search or list the repository (ADR-1010)", async () => {
     const root = await stored();
     const calls: string[] = [];
     const ask: KnowledgeRuleScopeAsk = async (call) => {
@@ -192,22 +195,70 @@ describe("placing an owner rule's scope where it is written (ADR-0732)", () => {
         },
       };
     };
-    await expect(
+    const failing = async (): Promise<never> => {
+      throw new Error("git stopped");
+    };
+    const placedWith = (readRepository: () => Promise<KnowledgeRuleScopeRepository>) =>
       placeKnowledgeRuleScopeAtWrite({
         repositoryRoot: root,
         ruleId: craftId,
         text: craft,
         ask,
         now: new Date("2026-12-06T00:00:00.000Z"),
-        readRepository: async () => ({
-          ...map,
-          findTexts: async () => {
-            throw new Error("git stopped");
-          },
-        }),
-      }),
-    ).rejects.toThrow("Lervo could not search the repository for a rule's scope.");
+        readRepository,
+      });
+    expect(await placedWith(failing)).toEqual({
+      status: "not_placed",
+      reason: "repository_unreadable",
+    });
+    expect(calls).toEqual([]);
+    expect(await placedWith(async () => ({ ...map, findTexts: failing }))).toEqual({
+      status: "not_placed",
+      reason: "search_failed",
+    });
     expect(calls).toEqual(["derive"]);
+  });
+
+  it("`rules derive` says a search failed, stores nothing, and names who derives the rule next (ADR-1010)", async () => {
+    const root = await stored();
+    await mkdir(resolve(root, "apps/ade"), { recursive: true });
+    await writeFile(resolve(root, "apps/ade/app.ts"), "export {};\n");
+    const git = (...words: string[]) =>
+      promisify(execFile)("git", [
+        "-C",
+        root,
+        "-c",
+        "user.name=T",
+        "-c",
+        "user.email=t@lervo.invalid",
+        ...words,
+      ]);
+    await git("add", "apps");
+    await git("commit", "-q", "-m", "fixture");
+    const ask: KnowledgeRuleScopeAsk = async () => ({
+      status: "answered",
+      value: {
+        schemaVersion: 1,
+        reach: "narrower",
+        paths: [{ glob: "apps/ade/**", quote: "every Lervo ADE surface" }],
+        actions: [],
+        documents: [],
+        language: null,
+        confidence: "high",
+        probes: ["ADE surface"],
+      },
+    });
+    const io = storeCommandIo(root);
+    const exitCode = await whileGitCannotSearch(roots, () =>
+      runKnowledgeCommand(["rules", "derive", craftId, "--provider", "claude"], io.value, {
+        askKnowledgeRuleScope: () => ask,
+      }),
+    );
+    expect(exitCode).toBe(1);
+    expect(io.stdout.join("") + io.stderr.join("")).toContain(
+      `Lervo could not search the repository for what the scope of owner rule ${craftId} leaves out (search_failed). Nothing changed; the knowledge resident derives it.`,
+    );
+    expect((await profileOf(root, craftId)).scopeDerivation).toBeUndefined();
   });
 
   it("derives only a text with no current decision, and reports an unsure or unanswered derivation", async () => {

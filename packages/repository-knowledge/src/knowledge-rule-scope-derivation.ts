@@ -177,6 +177,14 @@ function derivedScope(proposal: KnowledgeRuleScopeProposal): KnowledgeRuleScopeD
 }
 
 /**
+ * The digest of the instructions a proposal and its check are made under. A proposal waiting for
+ * its check stays usable while they and the rule's text are the same (ADR-1010).
+ */
+export function knowledgeRuleScopeInstructionsDigest(): string {
+  return sha256(canonicalJson([knowledgeRuleScopeInstruction, knowledgeRuleScopeCheckInstruction]));
+}
+
+/**
  * The digest of everything a derivation reads: the rule's text, both instructions, and the
  * repository map. An unsure judgment is derived again only once it changes.
  */

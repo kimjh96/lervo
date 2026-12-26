@@ -74,6 +74,7 @@ import { readInstructionCaptureAttention } from "../src/instruction-capture-atte
 import { runCli } from "../src/main.js";
 import { readOwnerRuleUnenforcedAttention } from "../src/owner-rule-enforcement-attention.js";
 import type { CliIo } from "../src/types.js";
+import { whileGitCannotSearch } from "./knowledge-store-command-fixture.js";
 
 const execute = promisify(execFile);
 const roots: string[] = [];
@@ -993,6 +994,37 @@ describe("an owner restating a rule the store holds (ADR-0687, rollout step 4)",
     scopeCalls.length = 0;
     expect(await intake(root)).toMatchObject({ status: "current" });
     expect(scopeCalls).toEqual([]);
+  });
+
+  it("stores the owner's rule when Git cannot search for its scope, and says so (ADR-1010)", async () => {
+    const root = await clone();
+    await migrate(root);
+    const calls: string[] = [];
+    const paths = (): KnowledgeRuleScopeAsk => async (call) => {
+      const answer = await everyReplyScope(calls)(call);
+      if (call.request.task !== "owner_rule_scope_derivation" || answer.status !== "answered")
+        return answer;
+      return {
+        ...answer,
+        value: {
+          ...(answer.value as object),
+          reach: "narrower",
+          paths: [{ glob: "AGENTS.md", quote: "Mac and WSL conflicts" }],
+          language: null,
+          probes: ["WSL conflicts"],
+        },
+      };
+    };
+    const result = await whileGitCannotSearch(roots, () => intake(root, paths));
+    expect(result).toMatchObject({
+      status: "applied",
+      scope: { status: "not_placed", reasonIds: ["search_failed"] },
+    });
+    expect(calls.filter((call) => !call.startsWith("enforcement:"))).toEqual(["derive"]);
+    await withStore(root, async (storage) => {
+      const { rules } = await readDeliverableKnowledgeRules(storage, root);
+      expect(rules.map((rule) => rule.ruleId)).toContain(result.ruleId);
+    });
   });
 
   it("leaves a scope taken back while intake derived it as it is, and says so (ADR-0994)", async () => {

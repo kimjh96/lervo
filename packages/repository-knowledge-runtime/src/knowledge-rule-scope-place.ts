@@ -91,12 +91,18 @@ export function knowledgeRuleScopeRunsNow(input: {
  * to store. `stated`: the text names its own scope, which no derivation replaces. `kept`: the rule
  * has a current decision, or its retry is not due yet. `not_placed`: no decision is stored, and
  * the resident derives the rule. Its reason is `no_answer` when a provider call gave none,
+ * `search_failed` when Git could not search the repository for what a proposed scope leaves out,
+ * `repository_unreadable` when Git could not list the repository for the owner's statement,
  * `rule_changed` when the rule's text changed or the rule left the store while it was derived,
  * `scope_taken_back` when its scope was taken back while it was derived, which stands, and
  * `not_applied` when intake could not store the rule with its decision.
  */
 export type KnowledgeRuleScopeNotPlacedReason =
-  "no_answer" | KnowledgeRuleScopeDropReason | "not_applied";
+  | "no_answer"
+  | "search_failed"
+  | "repository_unreadable"
+  | KnowledgeRuleScopeDropReason
+  | "not_applied";
 
 export type KnowledgeRuleScopePlacement =
   | { status: "placed"; write: KnowledgeRuleScopeWrite }
@@ -153,9 +159,9 @@ async function place(input: {
     repository: input.repository,
     ask: input.ask,
   });
-  // A search that failed is Git failing here, like the map read before it, and never a decision.
+  // A scope only narrows where the rule arrives, so a failed search never keeps the rule itself out.
   if (step.status === "awaiting_check" && step.searchFailure !== undefined)
-    throw step.searchFailure;
+    return { status: "not_placed", reason: "search_failed" };
   // A caller's call never defers its check, so only a proposal call without an answer stops here.
   if (step.status !== "decided") return { status: "not_placed", reason: "no_answer" };
   return { status: "placed", write: knowledgeRuleScopeWrite(input.rule, step.outcome, input.now) };
@@ -165,7 +171,8 @@ async function place(input: {
  * Derives the scope of a rule text the owner is about to state, for the owner write to publish
  * with the text in one version. Only a text with no current decision is derived: a new text, a
  * decision under the old reach, or a stale one. The same text stated again keeps the decision it
- * has. Null while the repository holds its owner rules, which have no derived scope.
+ * has. A repository Git cannot read leaves the rule not placed, so the owner's words are still
+ * stored. Null while the repository holds its owner rules, which have no derived scope.
  */
 export async function placeKnowledgeRuleScopeAtWrite(input: {
   repositoryRoot: string;
@@ -192,7 +199,8 @@ export async function placeKnowledgeRuleScopeAtWrite(input: {
   const profile = ownerStatedKnowledgeRuleProfile(rule, previous.profile).profile;
   const repository = await (input.readRepository ?? readKnowledgeRuleScopeRepository)(
     input.repositoryRoot,
-  );
+  ).catch(() => null);
+  if (repository === null) return { status: "not_placed", reason: "repository_unreadable" };
   const why = knowledgeRuleScopeDue(rule, profile, repository.trackedPaths);
   if (why === null || !DUE_AT_ONCE.has(why)) return { status: "kept", due: why };
   return place({ rule, repository, ask: input.ask, now: input.now });
