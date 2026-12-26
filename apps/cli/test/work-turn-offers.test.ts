@@ -41,6 +41,7 @@ describe("the calls offered to a running turn (ADR-0700, pli_e6d6146a)", () => {
     expect((await kept.of(SESSION)).has(offerOf("a"))).toBe(false);
     expect(await kept.offer(SESSION, offerOf("a"))).toBe(true);
     expect(await kept.offer(SESSION, offerOf("a"))).toBe(false);
+    expect((await kept.of(SESSION)).has(offerOf("a", 2))).toBe(false);
     expect(await kept.offer(SESSION, offerOf("a", 2))).toBe(true);
     expect((await kept.of(SESSION)).has(offerOf("a"))).toBe(true);
     expect((await kept.of(SESSION)).has(offerOf("a", 2))).toBe(true);

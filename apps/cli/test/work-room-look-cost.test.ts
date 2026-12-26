@@ -75,6 +75,9 @@ class Host {
   /** What each read of a session or an agent asked for, in order, and what one costs. */
   readonly reads: string[] = [];
   readMs = 0;
+  /** Whether Haru's session was offered each call before, and what one call's words cost to read. */
+  offered = true;
+  wordsMs = 0;
   /** How many reads of a session's digest fail before one succeeds. */
   digestsFailing = 0;
   private read(what: string): void {
@@ -117,9 +120,12 @@ class Host {
     offers: {
       of: async (digest) => {
         this.read(`offers ${digest}`);
-        return { has: () => true };
+        return { has: () => this.offered };
       },
-      offer: async () => true,
+      offer: async () => {
+        this.read("offer");
+        return true;
+      },
       told: async () => [],
       clear: async () => undefined,
       failed: () => undefined,
@@ -130,6 +136,10 @@ class Host {
     handsOut: () => true,
     changedFiles: async () => false,
     lastMessage: async () => null,
+    reasons: async () => {
+      this.ms += this.wordsMs;
+      return [];
+    },
     mentioned: () => undefined,
     unrecorded: () => undefined,
     newItemId: () => id(this.next++),
@@ -148,13 +158,13 @@ class Host {
     now: () => new Date(this.ms).toISOString(),
   } satisfies WorkRoomPorts);
 
-  /** Work for Haru in the repository `root`, whose call the next look gives out. */
-  given(root: string): void {
+  /** Work for an agent in the repository `root`, whose call the next look gives out. */
+  given(root: string, to = "haru"): void {
     const itemId = id(this.next++);
     const move = assignWork(this.ledgers.get(root)!, {
       itemId,
       by: agent("yuna"),
-      to: agent("haru"),
+      to: agent(to),
       parentId: null,
       // Work with the same words is one record.
       title: `work ${itemId}`,
@@ -281,6 +291,19 @@ describe("what each look of the work room cost (pli_0f27aa00)", () => {
       calls(3, { sessions: 20, offers: 10 }),
       calls(3, { sessions: 20, offers: 10 }),
     ]);
+  });
+
+  it("counts the words of a call and the write of its offer, for a running turn and a free agent", async () => {
+    const host = new Host();
+    Object.assign(host, { haruRuns: true, offered: false, readMs: 10, wordsMs: 100 });
+    host.given("/a");
+    host.given("/a", "bora");
+    expect(await host.room.due()).toHaveLength(1);
+    expect(host.reads).toEqual([
+      ...["opening agt_haru", "digest session-haru", "offers digest-of-session-haru", "offer"],
+      "opening agt_bora",
+    ]);
+    expect(host.looks[0]!.calls).toEqual(calls(2, { sessions: 30, offers: 20, texts: 200 }));
   });
 
   it("reads a session again in the same look after a read that failed", async () => {

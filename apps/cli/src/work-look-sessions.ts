@@ -9,18 +9,18 @@ import { ReadOnce } from "./work-look-once.js";
 import type { WorkRoomPorts } from "./work-room-port-contract.js";
 import type { OfferedCalls } from "./work-turn-offers.js";
 
-const NONE_OFFERED: OfferedCalls = { has: () => false };
-
 /** What the calls of one repository read about sessions, each once. */
 export class LookSessions {
   private readonly digests: ReadOnce<string, string | null>;
-  private readonly offered: ReadOnce<string, OfferedCalls>;
+  /** The calls offered to a session before this look, by its digest; null where no hook takes any. */
+  readonly offered: ReadOnce<string, OfferedCalls> | null;
   /** By the agent's conversation. */
   private readonly openings = new Map<string, ReadOnce<null, string | null>>();
 
   constructor(private readonly ports: Pick<WorkRoomPorts, "sessionDigest" | "opening" | "offers">) {
     this.digests = new ReadOnce((sessionId) => ports.sessionDigest(sessionId));
-    this.offered = new ReadOnce(async (digest) => (await ports.offers?.of(digest)) ?? NONE_OFFERED);
+    const { offers } = ports;
+    this.offered = offers === undefined ? null : new ReadOnce((digest) => offers.of(digest));
   }
 
   /** The digest the records name the session by; null when no launch record names the session. */
@@ -36,10 +36,5 @@ export class LookSessions {
       new ReadOnce(() => this.ports.opening(agent.workspaceId, agent.agentId));
     this.openings.set(key, known);
     return known.of(null);
-  }
-
-  /** The calls offered to the session before this look. */
-  offers(digest: string): Promise<OfferedCalls> {
-    return this.offered.of(digest);
   }
 }

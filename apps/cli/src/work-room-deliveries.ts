@@ -227,7 +227,8 @@ export class WorkDeliveries {
     { known, meter }: CallReads,
   ): Promise<WorkOfferOutcome> {
     const offers = this.ports.offers;
-    if (offers === undefined) return "no_offers";
+    const before = known.offered;
+    if (offers === undefined || before === null) return "no_offers";
     const digest = await meter.part("sessions", () => known.sessionDigest(sessionId));
     if (digest === null) return "no_digest";
     // The turn knows its agent's own change, and is told of one to the record it is for beside its
@@ -235,7 +236,7 @@ export class WorkDeliveries {
     if (knownToCalledTurn(at.ledger, at.call)) return "own_change";
     if (at.ledger.sessions.get(digest)?.itemId === at.call.itemId) return "own_record";
     try {
-      const offered = await meter.part("offers", () => known.offers(digest));
+      const offered = await meter.part("offers", () => before.of(digest));
       if (offered.has(at.call)) return "kept";
       const made = await meter.part("texts", () => this.texts.of(at));
       if ("writing" in made) return "writing";
