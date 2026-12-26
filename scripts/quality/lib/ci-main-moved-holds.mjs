@@ -3,6 +3,7 @@
 import {
   MAIN_MOVED_HOLD_TITLE,
   REQUIRED_CHECK,
+  gaveWaySummary,
   gaveWayText,
   holdText,
   mainMovedHolds,
@@ -73,7 +74,7 @@ export async function nameGivenWay(api, repository, hold, attempt) {
     body: {
       output: {
         title: MAIN_MOVED_HOLD_TITLE,
-        summary: `${hold.output?.summary ?? ""}\n\nRun attempt ${attempt} tested this head on an older \`main\` than ${hold.external_id}, so its pass could not admit the merge. It was cancelled to free its runners, and the head runs again on current \`main\` in its turn (ADR-0997).`,
+        summary: gaveWaySummary(hold, attempt),
         text: gaveWayText(hold, attempt),
       },
     },

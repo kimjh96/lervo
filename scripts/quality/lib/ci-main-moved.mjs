@@ -258,6 +258,16 @@ export function gaveWayText(hold, attempt) {
   return [hold.output?.text, `${HOLD_GAVE_WAY_LINE}${attempt}`].filter(Boolean).join("\n");
 }
 
+/** What a person reads in `hold` once the sweep cancels `attempt` for it, after why it was held. */
+export function gaveWaySummary(hold, attempt) {
+  return `${hold.output?.summary ?? ""}\n\nRun attempt ${attempt} tested this head on an older \`main\` than ${hold.external_id}, so its pass could not admit the merge. It was cancelled to free its runners, and the head runs again on current \`main\` in its turn (ADR-0997).`;
+}
+
+/** What a person reads in the hold a cancelled run opens again after it gave way to `mainSha`. */
+export function rerunInTurnSummary(mainSha) {
+  return `This run was cancelled because it tested this head on a \`main\` older than ${mainSha}, so its pass could not admit the merge. The sweep runs it again on current \`main\` in its turn (ADR-0997).`;
+}
+
 /** Whether `hold` is open and names `attempt` as cancelled for it. */
 function gaveWay(hold, attempt) {
   const text = hold.output?.text;

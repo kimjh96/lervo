@@ -37,6 +37,7 @@ import {
   comparedPaths,
   everyPullRequestReason,
   isRevision,
+  rerunInTurnSummary,
   settleDecision,
 } from "./lib/ci-main-moved.mjs";
 import {
@@ -246,7 +247,7 @@ export async function settle({
         headSha,
         mainSha: decision.reopen.external_id,
         runUrl,
-        summary: `This run was cancelled because it tested this head on a \`main\` older than ${decision.reopen.external_id}, so its pass could not admit the merge. The sweep runs it again on current \`main\` in its turn (ADR-0997).`,
+        summary: rerunInTurnSummary(decision.reopen.external_id),
         rerunId: runId,
       });
       await requestSweep(api, repository, log);
