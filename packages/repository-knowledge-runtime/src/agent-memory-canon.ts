@@ -15,7 +15,10 @@ import {
   type AgentMemoryCanonDue,
 } from "./agent-memory-canon-due.js";
 import {
+  agentMemoryCanonCarried,
+  agentMemoryCanonMostEntries,
   nextAgentMemoryCanonQuestion,
+  noteAgentMemoryCanonMostEntries,
   type AgentMemoryCanonQuestion,
 } from "./agent-memory-canon-question.js";
 import { restBeforeNextCall, type AgentMemoryCanonCallEnd } from "./agent-memory-canon-pace.js";
@@ -68,6 +71,8 @@ export interface AgentMemoryCanonResult {
   /** Those of `calls` that asked about one rule for several entries, and the entries they carried. */
   oneRuleCalls: number;
   oneRuleEntries: number;
+  /** Those of `calls` that gave no verdict on any entry they carried. */
+  unanswered: number;
   /** Times a call was refused because another background call ran, and was asked again. */
   noGap: number;
   /** Entries still due a call when the pass ended. */
@@ -188,20 +193,25 @@ async function takeVerdict(
 }
 
 /**
- * Takes an answer in; returns the entries this pass asks nothing more about. An answer with nothing
- * to read tells no entry from another, so only the first of several is put off: the next call asks
- * about the others without it, and it is asked alone once its wait is over.
+ * Takes an answer in; returns the entries this pass asks nothing more about. A call without a verdict
+ * tells no entry from another, so none of several is put off: the next call carries fewer,
+ * until the entry that costs the others their answer is the only one in a call and is put off by
+ * itself. That holds for a call about one rule too: it may find a single entry that misses the rule.
  */
 async function takeAnswer(
   pass: CanonPass,
   question: AgentMemoryCanonQuestion,
   judged: Extract<AgainstCanonJudged, { status: "judged" | "unanswered" }>,
 ): Promise<Set<AgentMemoryCanonDue>> {
-  const alone = question.kind === "one_entry";
-  const entries = alone ? [question.entry] : question.entries;
-  const asked = (alone ? question.rules : [question.rule]).map(agentMemoryCanonRuleKey);
+  const entries = agentMemoryCanonCarried(question);
+  const answered = judged.status === "judged";
+  noteAgentMemoryCanonMostEntries(pass.state, question, answered);
+  if (!answered) pass.result.unanswered += 1;
+  if (!answered && entries.length > 1) return new Set();
+  const rules = question.kind === "one_entry" ? question.rules : [question.rule];
+  const asked = rules.map(agentMemoryCanonRuleKey);
   const over = new Set<AgentMemoryCanonDue>();
-  const verdicts = judged.status === "judged" ? judged.verdicts : [null];
+  const verdicts = answered ? judged.verdicts : [null];
   for (const [index, verdict] of verdicts.entries()) {
     const item = entries[index]!;
     if (!(await takeVerdict(pass, item, asked, verdict))) over.add(item);
@@ -269,6 +279,7 @@ export async function checkAgentMemoryAgainstCanon(
     calls: 0,
     oneRuleCalls: 0,
     oneRuleEntries: 0,
+    unanswered: 0,
     noGap: 0,
     due: 0,
     ended: "none_due",
@@ -296,7 +307,7 @@ export async function checkAgentMemoryAgainstCanon(
   await keep();
   let ended = endBeforeCall(pass, due.length);
   while (ended === null) {
-    const question = nextAgentMemoryCanonQuestion(due, rules);
+    const question = nextAgentMemoryCanonQuestion(due, rules, agentMemoryCanonMostEntries(state));
     const { judged, answeredIn } = await askAgainstCanon(context, digest, question);
     if (judged.status === "deferred" && judged.reason !== KNOWLEDGE_FOREGROUND_YIELD) {
       result.deferral = judged.reason;

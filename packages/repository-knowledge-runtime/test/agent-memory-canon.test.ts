@@ -761,6 +761,7 @@ describe("the record of checks against canon", () => {
       { failed: { a: { attempts: 1.5, retryAt: "2026-12-01T12:00:00.000Z" } } },
       { rules: { digest: "d", keys: ["r"], gap: "other" } },
       { rules: { digest: "d", keys: ["r"], gap: null, lastRead: { rule_a: 1 } } },
+      { mostEntries: 0 },
     ])
       expect(await recorded({ ...current, ...wrong })).toMatchObject({ unreadable: true });
   });
