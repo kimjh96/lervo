@@ -13,6 +13,7 @@ import {
   shellStatements,
   type Words,
 } from "./shell-statements.js";
+import { subshellDirectories } from "./subshell-directories.js";
 
 /** Shell commands that read every operand. */
 const READS_OPERANDS = new Set(["cat", "head", "tail", "less", "more", "wc", "nl", "ls", "find"]);
@@ -101,37 +102,42 @@ export function shellStatementCalls(
   const possible = new Set<string>();
   const written = new Set<string>();
   let unread = false;
-  let directory = workingDirectory;
-  for (const statement of shellStatements(command)) {
-    for (const file of shellOutputFiles(statement.words)) {
-      const path = UNRESOLVED_NAME.test(file) ? null : shellPath(file, directory);
-      // A file whose name only the shell knows may be any file.
-      if (path === null) unread = true;
-      else written.add(path);
-    }
-    const words = shellCommandWords(statement.words);
-    if (words.length === 0) continue;
-    if (words[0] === "cd" && words[1] !== undefined) {
-      directory = shellPath(words[1], directory) ?? directory;
-      continue;
-    }
+  const readStatement = (statement: Words, words: readonly string[], directory: string) => {
     const actions = shellConsequentialActions(words);
     if (actions.length > 0) {
       const runsIn = shellActionDirectory(words, directory);
       const elsewhere = runsIn === null || runsIn === workingDirectory ? {} : { directory: runsIn };
       calls.push(...actions.map((action) => ({ ...action, ...elsewhere })));
-      continue;
+      return;
     }
     const reads = readPaths(words, directory);
     if (reads !== null) {
       if (reads.length > 0) calls.push({ kind: "read", paths: reads });
-      continue;
+      return;
     }
     unread = true;
     const named = namedPaths(statement, directory);
     // A statement that names nothing may still write where a `cd` took it.
     if (named.length === 0 && directory !== workingDirectory) named.push(directory);
     for (const path of named) possible.add(path);
+  };
+  const directories = subshellDirectories(workingDirectory);
+  for (const statement of shellStatements(command)) {
+    directories.enter(statement);
+    for (const { file, at } of shellOutputFiles(statement.words)) {
+      const path = UNRESOLVED_NAME.test(file)
+        ? null
+        : shellPath(file, directories.ofWord(statement, at));
+      // A file whose name only the shell knows may be any file.
+      if (path === null) unread = true;
+      else written.add(path);
+    }
+    const directory = directories.current();
+    const words = shellCommandWords(statement.words);
+    if (words[0] === "cd" && words[1] !== undefined)
+      directories.move(shellPath(words[1], directory) ?? directory);
+    else if (words.length > 0) readStatement(statement, words, directory);
+    directories.leave(statement);
   }
   if (unread) calls.push({ kind: "write", paths: [...possible], possible: true });
   if (written.size > 0) calls.push({ kind: "write", paths: [...written] });

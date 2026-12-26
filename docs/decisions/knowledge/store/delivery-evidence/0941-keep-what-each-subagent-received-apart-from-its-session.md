@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-24
 Amends: [ADR-0719](../0719-deliver-every-repository-wide-owner-rule-in-full-from-a-set-built-once.md) (a session start's parts count for the session alone), [ADR-0728](../0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md) (the launch's rules count for the session alone), [ADR-0853](../0853-record-what-each-rule-delivery-carried-and-for-which-call.md) (a subagent's records name no `contextStartedAt`), [ADR-0936](../call-acts/0936-look-at-the-checkout-a-commit-runs-in.md) (a subagent no longer shares its session's record of delivered rules), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md#once-per-session)
+Amended by: [ADR-0989](0989-empty-the-delivered-set-before-a-start-reads-anything-else.md) (a start writes the emptied set before it reads anything else)
 Related: [ADR-0822](../0822-end-tool-answers-with-the-every-reply-rules-by-title.md), [ADR-0886](../call-acts/0886-bring-the-rules-for-editing-at-proven-writes-and-before-the-commit.md), [ADR-0900](0900-settle-every-delivery-that-waits-to-be-observed.md), [ADR-0908](../call-acts/0908-check-a-file-against-the-rules-held-when-it-was-written.md), [ADR-0919](0919-answer-a-session-start-with-whole-sections-within-the-providers-limit.md), pli_4cd314aacd7c58b13c14ceeb
 
 ## Context

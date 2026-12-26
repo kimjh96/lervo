@@ -6,6 +6,7 @@ export {
   shellWordsFromCommand,
   type Words,
 } from "./shell-statements.js";
+export { subshellDirectories } from "./subshell-directories.js";
 export { shellConsequentialActions } from "./shell-actions.js";
 export { shellStatementCalls } from "./shell-statement-calls.js";
 export { shellRecordsWork } from "./shell-work-moves.js";
