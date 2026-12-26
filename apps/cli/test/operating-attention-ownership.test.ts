@@ -276,6 +276,35 @@ describe("attention authority at consequential effects", () => {
       ageSeconds: 600,
       failures: 2,
     },
+    owner_turn_step_failed: {
+      ...base,
+      kind: "owner_turn_step_failed",
+      state: "observed",
+      itemId: "owner_turn_step_failed:rule_scope",
+      step: "rule_scope",
+      code: "private_record_too_large",
+      firstAt: healthNow.toISOString(),
+      since: healthNow.toISOString(),
+      ageSeconds: 600,
+      failures: 2,
+    },
+    private_records_set_aside: {
+      ...base,
+      kind: "private_records_set_aside",
+      state: "observed",
+      itemId: "private_records_set_aside",
+      count: 1,
+      records: [
+        {
+          path: ".lervo/state/knowledge/agent-memory/growth.json",
+          keptAt: ".lervo/state/knowledge/set-aside/agent-memory--growth.json.json.1766700000000",
+          reason: "json",
+          at: healthNow.toISOString(),
+        },
+      ],
+      since: healthNow.toISOString(),
+      ageSeconds: 0,
+    },
     detached_run_record_unreadable: {
       ...base,
       kind: "detached_run_record_unreadable",
@@ -808,7 +837,11 @@ describe("attention authority at consequential effects", () => {
     ["knowledge_observer_failed", "knowledge observer", false],
     // pli_47954897: the next hook that queues a request runs the settlement again; nobody waits.
     ["turn_settlement_failed", "turn settlement worker", false],
+    // pli_3f687473: the next cycle runs the step again; nobody waits on it.
+    ["owner_turn_step_failed", "knowledge resident", false],
     ["detached_run_record_unreadable", "turn settlement worker", false],
+    // The module that lost the record already runs without it; an agent looks at the kept file.
+    ["private_records_set_aside", "agent", false],
     // The directory may hold an agent's work, so only the owner restores or moves it.
     ["workspace_worktree_foreign", "owner", true],
     // The user's hook stays as it is; the provider hook covers that repository, so nothing waits.

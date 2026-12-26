@@ -1,5 +1,3 @@
-import { resolve } from "node:path";
-
 import { AGENT_MEMORY_STATE_ROOT } from "./agent-memory-git.js";
 import { readPrivate, writePrivate } from "./instruction-capture-private-file.js";
 
@@ -48,7 +46,7 @@ const isStep = (value: string): value is AgentMemoryStep =>
 export async function readAgentMemoryStepFailures(
   root: string,
 ): Promise<readonly AgentMemoryStepFailure[]> {
-  const read = (await readPrivate(resolve(root, AGENT_MEMORY_STATE_ROOT, STEPS_FILE))) as {
+  const read = (await readPrivate(root, AGENT_MEMORY_STATE_ROOT, STEPS_FILE)) as {
     steps?: unknown;
   } | null;
   const steps = read?.steps;

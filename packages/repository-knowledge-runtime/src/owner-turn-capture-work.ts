@@ -9,6 +9,11 @@ import type { GovernedCallDeferral } from "./instruction-capture-assessment.js";
 import type { AgentMemoryCycleResult, runAgentMemoryCycle } from "./agent-memory-cycle.js";
 import { runAgentMemoryStep } from "./agent-memory-step-failures.js";
 import {
+  runOwnerTurnStep,
+  type OwnerRuleApply,
+  type OwnerTurnStep,
+} from "./owner-turn-step-failures.js";
+import {
   runKnowledgeRuleEnforcementCycle,
   type KnowledgeRuleEnforcementCycleResult,
 } from "./knowledge-rule-enforcement-cycle.js";
@@ -71,25 +76,35 @@ export interface OwnerTurnCaptureWorkResult {
    * empty when none was. A stage that made no call and is absent here asked for none.
    */
   deferredCalls: DeferredCalls;
+  /**
+   * The steps whose outcome could not be written to their failure record, each with why and the
+   * outcome; empty when every one was kept. The attention report cannot show such a failure, so the
+   * cycle's own line does (owner rule rule_71ba2fb3).
+   */
+  unkeptOutcomes: Partial<Record<OwnerTurnStep, string>>;
 }
 
 type DeferredCalls = Record<string, Partial<Record<GovernedCallDeferral, number>>>;
 
-/**
- * Runs one step in its own process cost scope under `owner_turns`, so a host log names the step
- * that spent the cycle's CPU (pli_97862789: 1,199 of 1,857 owner-turn CPU seconds had no step).
- * A step that throws before its first await rejects too, so its own `catch` closes it.
- */
-function step<T>(name: string, run: () => Promise<T>): Promise<T> {
-  return withProcessCostScope(name, async () => run());
-}
+/** What the work reports of a step that failed; why it failed is kept as that step's failure. */
+const UNAVAILABLE = { status: "unavailable" } as const;
+
+/** The enforcement endings that say a record or the forge failed, not that a rule got no profile. */
+const ENFORCEMENT_FAILURES: ReadonlySet<string> = new Set([
+  "attempt_unrecorded",
+  "checks_unreadable",
+]);
+
+const enforcementFailure = (result: KnowledgeRuleEnforcementCycleResult): string | null =>
+  result.status === "not_placed" && ENFORCEMENT_FAILURES.has(result.reason) ? result.reason : null;
 
 /**
  * ADR-0467 owner-turn work of one resident cycle on any host, owner or not: assess this host's
  * own queued turns under this host's delegation and budget, apply the owner rules stored, derive
  * the scope of owner rules that have none yet, and keep agents' memory current (ADR-0693, ADR-0701). It writes no repository
  * bytes, so it is not gated on the ADR-0466 convergence owner lease.
- * Each part fails closed on its own and never blocks convergence.
+ * Each part fails closed on its own and never blocks convergence; its failure is kept until it next
+ * succeeds (`runOwnerTurnStep`).
  */
 export async function runOwnerTurnCaptureWork(input: {
   storage: ProjectStorage;
@@ -105,9 +120,10 @@ export async function runOwnerTurnCaptureWork(input: {
    * when the cycle is admitted both its calls (ADR-0732). Only the convergence owner or a single
    * host passes it; a failure leaves every candidate stored.
    */
-  applyOwnerStatedInstructions?: (() => Promise<unknown>) | undefined;
+  applyOwnerStatedInstructions?: OwnerRuleApply | undefined;
 }): Promise<OwnerTurnCaptureWorkResult> {
   const deferredCalls: DeferredCalls = {};
+  const unkeptOutcomes: OwnerTurnCaptureWorkResult["unkeptOutcomes"] = {};
   const context = {
     storage: input.storage,
     provider: input.provider,
@@ -124,28 +140,50 @@ export async function runOwnerTurnCaptureWork(input: {
     },
     now: () => new Date(),
   };
+  const kept = <T>(
+    name: OwnerTurnStep,
+    run: () => Promise<T>,
+    failed?: (value: T) => string | null,
+  ) =>
+    runOwnerTurnStep({
+      root: () => input.storage.paths.repositoryRoot,
+      step: name,
+      now: context.now(),
+      signal: input.signal,
+      run,
+      failed,
+      unkept: (why) => {
+        unkeptOutcomes[name] = why;
+      },
+    });
+  // Each step runs in its own process cost scope under `owner_turns`, so a host log names the step
+  // that spent the cycle's CPU (pli_97862789: 1,199 of 1,857 owner-turn CPU seconds had no step).
+  const step: typeof kept = (name, run, failed) =>
+    kept(name, () => withProcessCostScope(name, async () => run()), failed);
   const instructionCapture = await step("instruction_capture", () =>
     runInstructionCaptureCycle(context),
-  ).catch((): InstructionCaptureCycleResult => ({ status: "unavailable" }));
-  await input.applyOwnerStatedInstructions?.().catch(() => undefined);
+  );
+  if (input.applyOwnerStatedInstructions !== undefined) {
+    const applied = await kept("apply_rules", input.applyOwnerStatedInstructions);
+    if (applied?.placementMarkUnkept !== undefined)
+      unkeptOutcomes.placement_mark = applied.placementMarkUnkept;
+  }
   // Rule lifecycle, "Deriving scope": a rule this cycle captured and applied is due in the same
   // cycle, through the path every earlier rule takes.
-  const ruleScope = await step("rule_scope", () => runKnowledgeRuleScopeCycle(context)).catch(
-    (): KnowledgeRuleScopeCycleResult => ({ status: "unavailable" }),
-  );
+  const ruleScope = await step("rule_scope", () => runKnowledgeRuleScopeCycle(context));
   // ADR-0743: after scope, so a rule this cycle applied is placed through the same path as every
   // rule intake could not place. It writes rule profiles, so only the host that applies the rules.
   const ruleEnforcement: OwnerTurnCaptureWorkResult["ruleEnforcement"] =
     input.applyOwnerStatedInstructions === undefined
       ? { status: "not_rule_writer" }
-      : await step("rule_enforcement", () => runKnowledgeRuleEnforcementCycle(context)).catch(
-          (): KnowledgeRuleEnforcementCycleResult => ({ status: "unavailable" }),
-        );
+      : ((await step(
+          "rule_enforcement",
+          () => runKnowledgeRuleEnforcementCycle(context),
+          enforcementFailure,
+        )) ?? UNAVAILABLE);
   // ADR-0745: admitted while a turn runs, one call at a time, never spending the share. ADR-0773:
   // every due turn in the cycle, so the judged keep pace with the turns a team ends.
-  const turnJudgment = await step("turn_judgment", () => drainOwnerRuleTurnRejudges(context)).catch(
-    (): OwnerTurnCaptureWorkResult["turnJudgment"] => ({ status: "unavailable" }),
-  );
+  const turnJudgment = await step("turn_judgment", () => drainOwnerRuleTurnRejudges(context));
   // ADR-0743: no provider call, so it runs whether or not a turn runs. The day's CI jobs come from
   // the runs the resident read outside the cycle (ADR-0962); until then the report waits.
   const ruleReport = await step("rule_report", () => {
@@ -181,37 +219,36 @@ export async function runOwnerTurnCaptureWork(input: {
       sendBacks: (day, entries) =>
         ruleSendBackSection({ day, entries, read: (since) => readSendBackRecords(root, since) }),
     });
-  }).catch((): OwnerTurnCaptureWorkResult["ruleReport"] => ({ status: "unavailable" }));
+  });
   // ADR-0744: no provider call; it writes rule profiles, so only the host that applies the rules.
   const ruleRepeats: OwnerTurnCaptureWorkResult["ruleRepeats"] =
     input.applyOwnerStatedInstructions === undefined
       ? { status: "not_rule_writer" }
-      : await step("rule_repeats", () =>
+      : ((await step("rule_repeats", () =>
           runOwnerRuleRepeatCycle({
             root: input.storage.paths.repositoryRoot,
             now: context.now(),
           }),
-        ).catch((): OwnerTurnCaptureWorkResult["ruleRepeats"] => ({ status: "unavailable" }));
+        )) ?? UNAVAILABLE);
   // ADR-0761: no provider call and no forge read; it writes only this checkout's audit record.
   const denialEffects = await step("denial_effects", () =>
     runOwnerRuleDenialEffectCycle({ root: input.storage.paths.repositoryRoot, now: context.now() }),
-  ).catch((): OwnerTurnCaptureWorkResult["denialEffects"] => ({ status: "unavailable" }));
-  // ADR-0693 upkeep: no AI reads an agent's turn (ADR-0701).
-  const agentMemory = await step("agent_memory", () => runAgentMemoryUpkeep(context)).catch(
-    (): AgentMemoryCycleResult => ({
-      status: "unavailable",
-    }),
   );
+  // ADR-0693 upkeep: no AI reads an agent's turn (ADR-0701).
+  const agentMemory = await withProcessCostScope("agent_memory", async () =>
+    runAgentMemoryUpkeep(context),
+  ).catch((): AgentMemoryCycleResult => UNAVAILABLE);
   return {
-    instructionCapture,
+    instructionCapture: instructionCapture ?? UNAVAILABLE,
     agentMemory,
-    ruleScope,
+    ruleScope: ruleScope ?? UNAVAILABLE,
     ruleEnforcement,
-    turnJudgment,
-    ruleReport,
+    turnJudgment: turnJudgment ?? UNAVAILABLE,
+    ruleReport: ruleReport ?? UNAVAILABLE,
     ruleRepeats,
-    denialEffects,
+    denialEffects: denialEffects ?? UNAVAILABLE,
     deferredCalls,
+    unkeptOutcomes,
   };
 }
 

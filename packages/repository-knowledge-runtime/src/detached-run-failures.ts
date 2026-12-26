@@ -1,10 +1,11 @@
-// A detached hook worker runs with nobody reading its output, so a failure it swallowed left no
-// record (pli_85ab3e21, pli_47954897, owner rule rule_71ba2fb3). Each part of such a run keeps its
+// A detached hook worker, or a step of the resident's cycle, runs with nobody reading its output, so
+// a failure it swallowed left no record (pli_85ab3e21, pli_47954897, pli_3f687473, owner rule
+// rule_71ba2fb3). Each part of such a run keeps its
 // latest failure in one private file per checkout, with when it began and how often it came back,
 // until that part next succeeds; the attention report shows what is kept.
 import { resolve } from "node:path";
 
-import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
+import { readPrivateJsonFile, writePrivateJsonFile } from "./private-state-file.js";
 
 export interface DetachedRunFailure<Step extends string> {
   readonly step: Step;

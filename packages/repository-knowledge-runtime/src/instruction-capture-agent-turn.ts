@@ -72,9 +72,11 @@ export async function readPrecedingAgentTurn(input: {
 }): Promise<string | null> {
   const key = sessionKey(input.provider, input.providerSessionId);
   if (!SESSION_KEY.test(key)) return null;
-  const value = (await readPrivate(
-    resolve(input.repositoryRoot, AGENT_TURN_ROOT, `${key}.json`),
-  )) as { schemaVersion?: unknown; text?: unknown; recordedAt?: unknown } | null;
+  const value = (await readPrivate(input.repositoryRoot, AGENT_TURN_ROOT, `${key}.json`)) as {
+    schemaVersion?: unknown;
+    text?: unknown;
+    recordedAt?: unknown;
+  } | null;
   if (
     value?.schemaVersion !== 1 ||
     typeof value.text !== "string" ||
@@ -88,11 +90,21 @@ export async function readPrecedingAgentTurn(input: {
 /** Removes agent-turn slots older than their retention, or unreadable ones. */
 export async function pruneExpiredAgentTurns(repositoryRoot: string, now: Date): Promise<void> {
   const slots = resolve(repositoryRoot, AGENT_TURN_ROOT);
+  const recordedAtOf = async (name: string): Promise<number> => {
+    // A slot still being written, or left so by a stopped process, has another name and only a time.
+    if (!name.endsWith(".json"))
+      return stat(resolve(slots, name)).then(
+        ({ mtimeMs }) => mtimeMs,
+        () => NaN,
+      );
+    const value = (await readPrivate(repositoryRoot, AGENT_TURN_ROOT, name)) as {
+      recordedAt?: unknown;
+    } | null;
+    return typeof value?.recordedAt === "string" ? Date.parse(value.recordedAt) : NaN;
+  };
   try {
     for (const name of await readdir(slots)) {
-      const value = (await readPrivate(resolve(slots, name))) as { recordedAt?: unknown } | null;
-      const recordedAt = typeof value?.recordedAt === "string" ? Date.parse(value.recordedAt) : NaN;
-      if (!(now.getTime() - recordedAt < AGENT_TURN_RETENTION_MILLISECONDS))
+      if (!(now.getTime() - (await recordedAtOf(name)) < AGENT_TURN_RETENTION_MILLISECONDS))
         await rm(resolve(slots, name), { force: true });
     }
   } catch (error) {

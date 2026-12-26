@@ -1,5 +1,3 @@
-import { resolve } from "node:path";
-
 import { recordEffectNotice } from "@lervo/project";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
@@ -120,7 +118,7 @@ export async function scanGonePaths(input: {
 }): Promise<AgentMemoryPathsScan> {
   const result: AgentMemoryPathsScan = { status: "unchanged", dormant: 0, woken: 0 };
   try {
-    const state = (await readPrivate(resolve(input.root, AGENT_MEMORY_STATE_ROOT, STATE_FILE))) as {
+    const state = (await readPrivate(input.root, AGENT_MEMORY_STATE_ROOT, STATE_FILE)) as {
       scanned?: unknown;
       pendingNotices?: unknown;
     } | null;

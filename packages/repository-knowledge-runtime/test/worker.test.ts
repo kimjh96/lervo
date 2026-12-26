@@ -234,7 +234,7 @@ it("applies owner-stated rules only on the convergence owner, and a failure bloc
   const calls: string[] = [];
   const run = (
     role: "owner" | "waiting_owner" | null,
-    apply: () => Promise<unknown> = async () => {
+    apply: () => Promise<void> = async () => {
       calls.push(role ?? "single_host");
     },
   ) =>

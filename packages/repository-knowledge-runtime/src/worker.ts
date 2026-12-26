@@ -51,6 +51,7 @@ import { compactConvergenceWorkspaces } from "./workspace-retention.js";
 import { withStopCauseStatus } from "./stage-failure-cause.js";
 import { workerCycleBoundaries } from "./worker-cycle-boundaries.js";
 import { runConvergenceTurn } from "./convergence-turn.js";
+import type { OwnerRuleApply } from "./owner-turn-step-failures.js";
 
 /**
  * Startup, idle timer, event wakeups and detached CLI calls compose this same owner.
@@ -83,13 +84,13 @@ export async function runAutonomousKnowledgeWorker(
  * (ADR-0574).
  */
 function ownerRuleApply(
-  apply: (() => Promise<unknown>) | undefined,
+  apply: OwnerRuleApply | undefined,
   upgradeWaiting: () => Promise<boolean>,
-): (() => Promise<void>) | undefined {
+): OwnerRuleApply | undefined {
   if (apply === undefined) return undefined;
   return async () => {
     if (await upgradeWaiting()) return;
-    await withProcessCostScope("owner_rules", async () => apply());
+    return withProcessCostScope("owner_rules", async () => apply());
   };
 }
 /** Why a convergence pass stopped before its stages settled; any other failure propagates. */
@@ -234,7 +235,7 @@ async function runKnowledgeWorkerCycle(
   const practiceContext = { ...callContext, providerQuantum, now: () => new Date() };
   const upgradePreemption =
     input.yieldToUpgrade === undefined ? {} : { yieldToUpgrade: input.yieldToUpgrade };
-  const ownerTurnWork = (applyOwnerStatedInstructions?: () => Promise<unknown>) =>
+  const ownerTurnWork = (applyOwnerStatedInstructions?: OwnerRuleApply) =>
     withProcessCostScope("owner_turns", () =>
       runOwnerTurnCaptureWork({
         ...callContext,

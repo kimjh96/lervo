@@ -8,7 +8,7 @@ import {
   DetachedRunFailures,
   detachedRunFailureCode,
   type DetachedRunFailure,
-} from "./detached-run-failures.js";
+} from "@lervo/repository-knowledge-runtime";
 
 /**
  * - `observer`: the run as a whole: the observer slot, the store it opens, and the rules and

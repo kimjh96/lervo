@@ -13,8 +13,9 @@ import {
   writeInstructionApplyFailures,
   type InstructionApplyFailure,
 } from "./instruction-apply-failures.js";
+import type { OwnerRuleApplyReport } from "./owner-turn-step-failures.js";
 
-export interface InstructionCandidateApplyResult {
+export interface InstructionCandidateApplyResult extends OwnerRuleApplyReport {
   /** Candidates whose rule is in force now; one settled without a rule is in neither count. */
   applied: number;
   /** Candidates left for a later cycle, for example while a rule commit is pending. */
@@ -63,6 +64,8 @@ export async function applyStoredInstructionCandidates(input: {
         now: input.now(),
       });
       if (settled.status !== "not_applied") result.applied += 1;
+      if (settled.placementMarkUnkept !== undefined)
+        result.placementMarkUnkept = settled.placementMarkUnkept;
     } catch (error) {
       result.deferred += 1;
       const failure = withCapacityHold(

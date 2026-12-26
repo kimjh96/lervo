@@ -64,6 +64,9 @@ export interface DurableInstructionIntakeResult {
   enforcement: IntakeEnforcementReport | null;
 }
 
+/** The rule is in force, but the outcome of its `placement_mark` step could not be recorded. */
+export const PLACEMENT_MARK_UNKEPT_REASON = "placement_mark_unkept";
+
 export const EMPTY_INTAKE_RESULT = {
   schemaVersion: 1 as const,
   planId: null,

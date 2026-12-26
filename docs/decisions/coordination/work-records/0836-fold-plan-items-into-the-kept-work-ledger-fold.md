@@ -44,6 +44,7 @@ A move read the whole plan ledger under the store's write lock to learn whether 
 - `reads the plan from the fold another process kept, folding only the plan events since` in `plan-ledger-kept.test.ts`: after a kept fold of over 1,000 events, a fresh read lists only the 2 later events and answers what a fold of every event answers.
 - `decides each parent from its own ancestors, whichever item is read first` in `plan-ledger.test.ts` covers a tail into a cycle, the cycle, a missing parent, and a child of a root item, read in three orders.
 - `stops a hook's plan read at its deadline and reads on from there at the next call` in `plan-ledger-kept.test.ts`: a read whose deadline has passed lists one page and gives nothing; the next read lists only the remaining events and answers what a fold of every event answers.
+- `opens a new record's plan item without reading the plan under the write lock (pli_d81b4d30)` in `work-record-store.test.ts`: a process that has read nothing opens two records, one whose plan item exists and one whose does not, and lists no event under the lock.
 - `gives the open items from the kept index as a whole read filters them` and `leaves a ledger already read unchanged when later events fold onto a copy` in `plan-ledger.test.ts`.
 
 ## Measured results

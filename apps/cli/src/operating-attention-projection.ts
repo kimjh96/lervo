@@ -26,6 +26,9 @@ import {
 import type { CheckSlotSnapshot } from "@lervo/node-work-admission";
 import type {
   AgentMemoryStepFailure,
+  DetachedRunReading,
+  OwnerTurnStepFailure,
+  SetAsidePrivateRecord,
   StaleGitIndexLock,
 } from "@lervo/repository-knowledge-runtime";
 import type { WorkstreamSnapshot } from "@lervo/schemas";
@@ -40,11 +43,12 @@ import { knowledgeProposalAttentionItems } from "./knowledge-proposal-attention.
 import { gitIndexLockAttentionItems } from "./git-index-lock-attention.js";
 import { keptSaveAttentionItems, type KeptSaves } from "./kept-save-attention.js";
 import { agentMemoryStepAttentionItems } from "./agent-memory-step-attention.js";
+import { privateRecordAttentionItems } from "./private-record-attention.js";
 import { knowledgeObserverAttentionItems } from "./knowledge-observer-attention.js";
 import { turnSettlementAttentionItems } from "./turn-settlement-attention.js";
+import { ownerTurnStepAttentionItems } from "./owner-turn-step-attention.js";
 import type { TerminalTurnSettlementFailure } from "./terminal-turn-settlement-failures.js";
 import type { KnowledgeObserverFailure } from "./knowledge-observer-failures.js";
-import type { DetachedRunReading } from "./detached-run-failures.js";
 import { agentMemoryUnattributedAttentionItems } from "./agent-memory-unattributed-attention.js";
 import { gitPushVerifySkippedAttentionItems } from "./git-push-verify-skipped-attention.js";
 import { repositoryRuleSetMissedAttentionItems } from "./repository-rule-set-attention.js";
@@ -208,10 +212,14 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   agentMemoryUnattributed?: AgentMemoryUnattributed | null;
   /** Memory upkeep steps whose latest run failed; null when the record did not read. */
   agentMemoryStepFailures?: readonly AgentMemoryStepFailure[] | null;
+  /** Private knowledge records kept aside because they did not read; null when unlisted. */
+  setAsidePrivateRecords?: readonly SetAsidePrivateRecord[] | null;
   /** pli_85ab3e21: knowledge observer steps whose latest run failed, or an unreadable record. */
   knowledgeObserverFailures?: DetachedRunReading<KnowledgeObserverFailure["step"]> | null;
   /** pli_47954897: turn settlement worker steps whose latest run failed, or an unreadable record. */
   turnSettlementFailures?: DetachedRunReading<TerminalTurnSettlementFailure["step"]> | null;
+  /** pli_3f687473: owner-turn steps whose latest run failed, or an unreadable record. */
+  ownerTurnStepFailures?: DetachedRunReading<OwnerTurnStepFailure["step"]> | null;
   /** ADR-0700: the report of closed conversations; null when it could not be inspected. */
   conversationCleanup?: ReportReading | null;
   /** ADR-0869: launch-record files kept unread, oldest first; null when they could not be listed. */
@@ -279,8 +287,10 @@ export function createOperatingAttentionReport(
         ...(input.denialEffects ?? []),
         ...agentMemoryUnattributedAttentionItems(input.agentMemoryUnattributed, input.observedAt),
         ...agentMemoryStepAttentionItems(input.agentMemoryStepFailures, input.observedAt),
+        ...privateRecordAttentionItems(input.setAsidePrivateRecords, input.observedAt),
         ...knowledgeObserverAttentionItems(input.knowledgeObserverFailures, input.observedAt),
         ...turnSettlementAttentionItems(input.turnSettlementFailures, input.observedAt),
+        ...ownerTurnStepAttentionItems(input.ownerTurnStepFailures, input.observedAt),
         ...conversationCleanupAttentionItems(
           input.conversationCleanup,
           input.projectId,
