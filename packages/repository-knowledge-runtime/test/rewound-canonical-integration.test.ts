@@ -6,8 +6,8 @@ import { processKnowledgeConvergence } from "@lervo/repository-knowledge";
 import {
   assertConvergenceSourceCurrent,
   assertConvergenceSourceExact,
-  createConvergenceRuntimeHost,
-} from "../src/host.js";
+} from "../src/convergence-source-fence.js";
+import { createConvergenceRuntimeHost } from "../src/host.js";
 import type { ConvergenceRuntimeContext } from "../src/stage-context.js";
 import { fixture } from "./fixture.js";
 

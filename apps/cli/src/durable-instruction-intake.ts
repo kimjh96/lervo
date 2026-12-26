@@ -30,6 +30,7 @@ import {
 } from "./durable-instruction-intake-attempt.js";
 import {
   EMPTY_INTAKE_RESULT,
+  PLACEMENT_MARK_UNKEPT_REASON,
   type DurableInstructionIntakeResult,
 } from "./durable-instruction-intake-outcomes.js";
 import { inspectInstructionCatalog } from "./instruction-catalog.js";
@@ -261,6 +262,9 @@ async function applyHere(
       commitHash: applied.commitHash,
       scope: intakeScopeReport(placement, applied.scopePlaced ?? false),
       enforcement: intakeEnforcementReport(enforcement, applied.enforcementPlaced ?? false),
+      ...(applied.placementMarkUnkept === undefined
+        ? {}
+        : { reasonIds: [...stored.reasonIds, PLACEMENT_MARK_UNKEPT_REASON] }),
     };
   } catch {
     // The stored candidate stays; the resident's next cycle applies it and derives its scope.

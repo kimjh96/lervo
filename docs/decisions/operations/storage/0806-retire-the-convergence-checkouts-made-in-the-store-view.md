@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-09
 Amends: [ADR-0518](0518-retire-settled-convergence-checkouts-on-every-host.md) (where a retirable checkout may sit, and what `lervo state prune` leaves alone)
+Amended by: [ADR-0961](0961-retire-an-integrated-checkout-once-its-stage-is-recorded.md) (`integration_recorded` is a fourth reason to retire a checkout)
 Related: [ADR-0687](../../knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md), [knowledge store contract](../../../specifications/knowledge/knowledge-store.md#convergence-under-store-authority)
 
 ## Context

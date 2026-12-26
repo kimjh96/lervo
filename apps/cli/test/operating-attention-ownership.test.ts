@@ -227,6 +227,17 @@ describe("attention authority at consequential effects", () => {
       waiting: 2,
       since: healthNow.toISOString(),
     },
+    turns_wait_for_memory: {
+      ...base,
+      kind: "turns_wait_for_memory",
+      state: "lervo_debt",
+      itemId: "turns_wait_for_memory",
+      reason: "critical",
+      level: "critical",
+      since: healthNow.toISOString(),
+      readAt: healthNow.toISOString(),
+      turns: [],
+    },
     agent_memory_unattributed: {
       ...base,
       kind: "agent_memory_unattributed",
@@ -275,6 +286,52 @@ describe("attention authority at consequential effects", () => {
       since: healthNow.toISOString(),
       ageSeconds: 600,
       failures: 2,
+    },
+    owner_turn_step_failed: {
+      ...base,
+      kind: "owner_turn_step_failed",
+      state: "observed",
+      itemId: "owner_turn_step_failed:rule_scope",
+      step: "rule_scope",
+      code: "private_record_too_large",
+      firstAt: healthNow.toISOString(),
+      since: healthNow.toISOString(),
+      ageSeconds: 600,
+      failures: 2,
+    },
+    private_records_set_aside: {
+      ...base,
+      kind: "private_records_set_aside",
+      state: "observed",
+      itemId: "private_records_set_aside",
+      count: 1,
+      records: [
+        {
+          path: ".lervo/state/knowledge/agent-memory/growth.json",
+          keptAt: ".lervo/state/knowledge/set-aside/agent-memory--growth.json.json.1766700000000",
+          reason: "json",
+          at: healthNow.toISOString(),
+        },
+      ],
+      since: healthNow.toISOString(),
+      ageSeconds: 0,
+    },
+    turn_left_unchecked: {
+      ...base,
+      kind: "turn_left_unchecked",
+      state: "observed",
+      itemId: "turn_left_unchecked:0123456789abcdef",
+      path: "/work/checkout",
+      code: "repository_registry_invalid",
+      unrecorded: "turn_check_wait_unrecorded",
+      since: healthNow.toISOString(),
+    },
+    unchecked_turns_unreadable: {
+      ...base,
+      kind: "unchecked_turns_unreadable",
+      state: "observed",
+      itemId: "unchecked_turns_unreadable",
+      path: ".lervo/state/terminal-integration/unchecked-turns.json",
     },
     detached_run_record_unreadable: {
       ...base,
@@ -800,6 +857,8 @@ describe("attention authority at consequential effects", () => {
     ["knowledge_save_kept", "owner", true],
     // Each start of the core moves what has not moved yet.
     ["work_records_unmoved", "room resident", false],
+    // pli_e350d104: the core starts these turns itself once the computer has memory for them.
+    ["turns_wait_for_memory", "room resident", false],
     // No agent is known, so only the owner can look at the launch records.
     ["agent_memory_unattributed", "owner", true],
     // The resident runs a failed memory step again when it is next due; nobody waits on it.
@@ -808,7 +867,14 @@ describe("attention authority at consequential effects", () => {
     ["knowledge_observer_failed", "knowledge observer", false],
     // pli_47954897: the next hook that queues a request runs the settlement again; nobody waits.
     ["turn_settlement_failed", "turn settlement worker", false],
+    // pli_3f687473: the next cycle runs the step again; nobody waits on it.
+    ["owner_turn_step_failed", "knowledge resident", false],
     ["detached_run_record_unreadable", "turn settlement worker", false],
+    // The module that lost the record already runs without it; an agent looks at the kept file.
+    ["private_records_set_aside", "agent", false],
+    // ADR-0981: the session's next checked turn drops it; an agent looks at the changes until then.
+    ["turn_left_unchecked", "working agent", false],
+    ["unchecked_turns_unreadable", "working agent", false],
     // The directory may hold an agent's work, so only the owner restores or moves it.
     ["workspace_worktree_foreign", "owner", true],
     // The user's hook stays as it is; the provider hook covers that repository, so nothing waits.

@@ -22,7 +22,14 @@ import { useFileDrop } from "./file-drop";
 import type { Mentionable } from "../model/mentionables";
 import { useRoomStore } from "../model/room-store";
 import { outgoingMarks } from "../model/images";
-import { lostImages, type ReplyOutbox, replyKey, type ReturnCause } from "../model/reply-outbox";
+import { UNSURE_MESSAGE } from "../model/notices-over";
+import {
+  IMAGES_LOST,
+  lostImages,
+  type ReplyOutbox,
+  replyKey,
+  type ReturnCause,
+} from "../model/reply-outbox";
 import { useMentions } from "./mentions";
 import { ReplyButton } from "./ReplyButton";
 
@@ -87,7 +94,9 @@ export function Composer(props: ComposerProps) {
   const alert =
     failure ??
     partly ??
-    (unrouted === null ? null : { id: "conversation.route.failed", code: unrouted });
+    (unrouted === null
+      ? null
+      : { id: "conversation.route.failed", code: unrouted, parameters: {}, key: unrouted });
   const files = useFiles();
   const attachments = useAttachments({
     acceptsImages: props.acceptsImages === true,
@@ -107,7 +116,11 @@ export function Composer(props: ComposerProps) {
       : () => {
           setFailure(null);
           onStop().catch((error: unknown) => {
-            setFailure(commandFailure({ id: "conversation.stop.failed" }, error));
+            setFailure({
+              id: "conversation.stop.failed",
+              ...refusalOf(error),
+              key: failureKey(),
+            });
           });
         };
   const empty = text.trim().length === 0 && !attachments.holds;
@@ -197,28 +210,31 @@ export function Composer(props: ComposerProps) {
   );
 }
 
-/**
- * What failed under the reply card: a command the session host or the core refused, which opens to
- * its code, or a line that says what it is in its own words, such as a reply the core could not
- * route or one nobody can tell about.
- */
-type ReplyFailure =
-  | (CommandFailure & { readonly actions?: ReactNode })
-  | {
-      readonly id: string;
-      readonly code: string;
-      readonly values?: Readonly<Record<string, number>>;
-    };
+/** What failed under the reply card: a line that opens to its code, with its ways on beside it. */
+type ReplyFailure = CommandFailure & { readonly actions?: ReactNode };
 
-/** A sending or stopping that failed, with the code and parameters it opens to. */
-function commandFailure(message: { id: string }, error: unknown): CommandFailure {
+/** Tells a failure from an earlier one with the same sentence. */
+const failureKey = () =>
   // As message numbers are drawn: `getRandomValues` works where `randomUUID` needs a secure origin.
-  const key = crypto.getRandomValues(new Uint32Array(2)).join("-");
-  return { id: message.id, code: failureCode(error), parameters: parametersOf(error), key };
-}
+  crypto.getRandomValues(new Uint32Array(2)).join("-");
 
-const parametersOf = (error: unknown): CommandFailure["parameters"] =>
-  error instanceof RequestFailure ? error.parameters : {};
+/** The code and parameters a failed request opens to. */
+const refusalOf = (error: unknown): Pick<CommandFailure, "code" | "parameters"> => ({
+  code: failureCode(error),
+  parameters: error instanceof RequestFailure ? error.parameters : {},
+});
+
+/** The code and parameters a reply that its agents may not have opens to. */
+function causeOf(
+  cause: ReturnCause | null,
+  images: number,
+): Pick<CommandFailure, "code" | "parameters"> {
+  if (cause?.kind === "failed") return refusalOf(cause.failure);
+  return {
+    code: cause === null || cause.kind === "unsure" ? UNSURE_MESSAGE : IMAGES_LOST,
+    parameters: images > 0 ? { images } : {},
+  };
+}
 
 /**
  * The first reply that some of the agents it mentions may not have, with its way on: sending it to
@@ -231,15 +247,13 @@ function usePartlyReached(outbox: ReplyOutbox): ReplyFailure | null {
   );
   if (reply === undefined) return null;
   const { key, cause } = reply;
-  const error = cause?.kind === "failed" ? cause.failure : null;
   const images = lostImages(reply);
   return {
     ...(images > 0
       ? { id: "conversation.reply.partly.images_lost" }
       : { id: "conversation.reply.partly" }),
+    ...causeOf(cause, images),
     values: { images },
-    code: error === null ? "unknown" : failureCode(error),
-    parameters: parametersOf(error),
     key,
     actions: (
       <>
@@ -272,13 +286,9 @@ function ReplyAlert(props: { alert: ReplyFailure | null; notice: MessageDescript
             <FormattedMessage {...notice} values={attachmentNoticeValues} />
           </InlineAlert>
         )
-      ) : "parameters" in alert ? (
+      ) : (
         // Each failure starts closed, also when the one before it was opened.
         <FailureLine key={alert.key} failure={alert} actions={alert.actions} />
-      ) : (
-        <InlineAlert size="meta">
-          <FormattedMessage id={alert.id} values={{ ...alert.values, code: alert.code }} />
-        </InlineAlert>
       )}
     </Presence>
   );
@@ -316,14 +326,17 @@ function useReturnedReplies(
  * of, with all it had, needs no words.
  */
 function returnFailure(cause: ReturnCause, images: number): ReplyFailure | null {
-  if (cause.kind === "failed")
-    return commandFailure({ id: "conversation.reply.failed" }, cause.failure);
-  if (images > 0) {
-    const message =
-      cause.kind === "unsure"
-        ? { id: "conversation.reply.unsure.images_lost" }
-        : { id: "conversation.reply.images_lost" };
-    return { ...message, code: cause.kind, values: { images } };
-  }
-  return cause.kind === "unsure" ? { id: "notice.work_message_unsure", code: "unknown" } : null;
+  const message = returnMessage(cause, images);
+  return message === null
+    ? null
+    : { ...message, ...causeOf(cause, images), values: { images }, key: failureKey() };
+}
+
+function returnMessage(cause: ReturnCause, images: number): { readonly id: string } | null {
+  if (cause.kind === "failed") return { id: "conversation.reply.failed" };
+  if (cause.kind === "unsure")
+    return images > 0
+      ? { id: "conversation.reply.unsure.images_lost" }
+      : { id: "notice.work_message_unsure" };
+  return images > 0 ? { id: "conversation.reply.images_lost" } : null;
 }

@@ -118,6 +118,7 @@ function show(scene: Scene, theme: "light" | "dark"): void {
       ses_sena: { agentId: "agt_sena", sessionId: "ses_sena", window: windowOf(lanes.sena) },
     },
     arrived: new Set(),
+    unrouted: null,
   });
   const line =
     scene === "B"
@@ -167,6 +168,7 @@ function render(line: readonly LineAgent[]): void {
                     replyCard.take(text, images.length, handing)
                   }
                   onStop={replyCard.onStop()}
+                  queuedSince={replyCard.queuedSince()}
                   onAnswer={(itemId, _questionId, answers) => {
                     sent.push({ itemId, answers });
                     return Promise.resolve();
@@ -232,6 +234,11 @@ function land(): void {
   });
 }
 
+/** The core could not route the last reply, so it went to the lead alone. */
+function unroute(code: string): void {
+  useRoomStore.setState({ unrouted: code });
+}
+
 /** The app ends with a reply on its way and starts again in the same conversation. */
 function restart(outcome: ReplyOutcome): void {
   replyCard.restart(outcome);
@@ -255,6 +262,7 @@ function restart(outcome: ReplyOutcome): void {
       refuse: typeof replyCard.refuse;
       land: typeof land;
       restart: typeof restart;
+      unroute: typeof unroute;
     };
   }
 ).__questions = {
@@ -274,4 +282,5 @@ function restart(outcome: ReplyOutcome): void {
   refuse: replyCard.refuse,
   land,
   restart,
+  unroute,
 };

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_269b6871e39b2a2b0d6f8536"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Start no agent turn while the Mac is critically short of memory, and say which turns wait and why."

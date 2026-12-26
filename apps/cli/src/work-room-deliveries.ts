@@ -14,6 +14,7 @@ import {
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { lastWorkedWithContinued } from "./session-lineage.js";
 import { CallTexts, type CallAt } from "./work-call-made.js";
+import { type MemoryPass, TurnMemoryGate } from "./turn-memory-gate.js";
 import { WorkCallTraces, type WorkOfferOutcome } from "./work-call-traces.js";
 import { DeliverySenders, type DeliverySender } from "./work-delivery-senders.js";
 import type { LookContexts } from "./work-look-contexts.js";
@@ -71,6 +72,8 @@ export class WorkDeliveries {
   private readonly senders = new DeliverySenders();
   /** What became of each call at a look, said once per outcome of its revision (pli_14bd4574). */
   private readonly traces: WorkCallTraces;
+  /** Which turns wait until this computer has memory for them. */
+  readonly memory: TurnMemoryGate;
   /** What each call says as it goes out. */
   private readonly texts: CallTexts;
 
@@ -87,16 +90,21 @@ export class WorkDeliveries {
       () => ports.now(),
     );
     this.texts = new CallTexts(ports, words);
+    this.memory = new TurnMemoryGate(ports.memory, () => ports.now());
   }
 
-  /** Settles the waits of one repository that ended, before its calls are looked at. */
-  async settleWaits(root: string, read: WorkLedger, time: TimeStep): Promise<void> {
+  /**
+   * Settles the waits of one repository that ended, before its calls are looked at. Answers whether
+   * a runner there may still run ({@link stopUnwaitedRunners}).
+   */
+  async settleWaits(root: string, read: WorkLedger, time: TimeStep): Promise<boolean> {
     // A commit that landed by the deadline meets its wait, even when the look comes after it.
     const landed = await time("landed_waits", () => endLandedWaits(this.ports, root, read));
     const ranOut = await time("waits_run_out", () => endWaitsRunOut(this.ports, root, landed));
     const ledger = await time("handed_runs", () => endHandedRunWaits(this.ports, root, ranOut));
-    await time("runners", () => stopUnwaitedRunners(this.ports, root, ledger));
+    const runnersLeft = await time("runners", () => stopUnwaitedRunners(this.ports, root, ledger));
     await time("close_landed", () => closeLanded(this.ports, root, ledger));
+    return runnersLeft;
   }
 
   /** The calls of one repository that may go out now, one for each agent's conversation. */
@@ -122,6 +130,7 @@ export class WorkDeliveries {
     const taken = new Map<string, WorkCall>();
     const now = this.ports.now();
     const pending = pendingWorkCalls(ledger, now, delegate);
+    const memory = this.memory.pass(root);
     for (const call of pending) {
       const at = { root, dueAt: callMadeAt(ledger, call) };
       const ahead = taken.get(partyKey(call.agent));
@@ -130,7 +139,7 @@ export class WorkDeliveries {
         await this.traces.note({ call, outcome: "queued", sessionId: null, behind, ...at });
         continue;
       }
-      const turn = await this.deliveryOf(root, ledger, call, contexts).catch(
+      const turn = await this.deliveryOf(root, ledger, call, contexts, memory).catch(
         async (error: unknown) => {
           await this.traces.note({ call, outcome: "failed", sessionId: null, error, ...at });
           return null;
@@ -140,6 +149,7 @@ export class WorkDeliveries {
       taken.set(partyKey(call.agent), call);
       made.push(turn);
     }
+    memory.over();
     // A call an earlier look found that this one does not list is said with why (pli_85032d49).
     this.traces.looked(root, pending, (call) => whyNotCalled(ledger, call, now, delegate));
     return made;
@@ -150,6 +160,7 @@ export class WorkDeliveries {
     ledger: WorkLedger,
     call: WorkCall,
     contexts: LookContexts,
+    memory: MemoryPass,
   ): Promise<RoomDelivery | null> {
     const traced = { root, dueAt: callMadeAt(ledger, call) };
     const context = await contexts.of(call.agent.workspaceId);
@@ -197,6 +208,11 @@ export class WorkDeliveries {
     const made = await this.texts.of(at);
     if ("writing" in made) {
       await this.traces.note({ call, outcome: "writing", sessionId: made.writing, ...traced });
+      return null;
+    }
+    // Last, as a turn that need not wait counts as started.
+    if (await memory.holds(call, sessionId)) {
+      await this.traces.note({ call, outcome: "memory", sessionId, ...traced });
       return null;
     }
     const deliveryId = deliveryIdOf(call);

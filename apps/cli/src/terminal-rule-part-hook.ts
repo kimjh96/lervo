@@ -1,7 +1,7 @@
 // ADR-0719: a session-start handler that carries one part of the owner rules that apply to every
-// action. A provider takes each hook answer into the model's context whole only up to its own
+// action and, after them, of the rules for the files the running turn wrote (ADR-0970). A provider takes each hook answer into the model's context whole only up to its own
 // limit, Claude Code's being 10,000 characters per handler, so the set is split into whole-rule
-// parts and each part has its own handler. A handler reads only the built set; it calls no model,
+// parts and each part has its own handler. A handler reads only owner rules; it calls no model,
 // asks no context server, and runs under no deadline that could drop its part. It leaves the rules
 // it printed as evidence, and only that evidence counts them as delivered.
 import {
@@ -10,6 +10,7 @@ import {
   repositoryRulePartHeading,
   repositoryRuleSetSplit,
   repositoryRuleTooLongLine,
+  type RepositoryRuleSetRule,
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
 import { HOOK_NO_ANSWER } from "@lervo/adapter-contract";
@@ -25,6 +26,10 @@ import {
 import { writeRulePartEvidence, type RulePartEvidenceRule } from "./terminal-rule-part-evidence.js";
 import { readSessionPromptEvidence } from "./session-prompt-evidence.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
+import {
+  writtenRulesAtStart,
+  type WrittenRulesAtStart,
+} from "./terminal-written-rules-at-start.js";
 import type { CliIo } from "./types.js";
 
 /** Which part a session-start handler carries, from its `--rule-part` argument, or null. */
@@ -52,25 +57,50 @@ export interface RulePart {
   rules: RulePartEvidenceRule[];
 }
 
+/** The rules for written files split into parts of their own, each led by what they cover. */
+function writtenParts(written: WrittenRulesAtStart | null, characterLimit: number) {
+  if (written === null) return [];
+  const room = repositoryRulePartCharacters(characterLimit) - written.cover.length;
+  // One too long for a part comes whole with the next tool call, as it does without this start.
+  const { parts } = repositoryRuleSetSplit(written.rules, room);
+  return parts.map((rules) => ({ heading: written.cover, rules }));
+}
+
+/** What part 1 says of rules this start could not give back; the next tool calls bring them. */
+const WRITTEN_RULES_FAILED =
+  "Lervo could not bring back the rules for the files this turn wrote at this start (written_rules_failed); they come with your next tool calls.";
+
 /**
- * Part `part` (1-based) of the set, or no text when the set has fewer parts. Part 1 also names the
- * rules no hook answer holds whole, rules that could not be read, and a set Lervo could not check
- * against the store; the last handler's part says how many parts the first tool call brings.
+ * Part `part` (1-based) of the set, then of the rules for the files the turn wrote, or no text when
+ * there are fewer parts. Part 1 also names the rules no hook answer holds whole, rules that could
+ * not be read, and a set Lervo could not check against the store; the last handler's part says how
+ * many parts the first tool calls bring.
  */
 export function repositoryRulePart(
   loaded: LoadedRepositoryRuleSet,
   part: number,
   characterLimit: number,
+  written: WrittenRulesAtStart | "failed" | null = null,
 ): RulePart {
   const { set } = loaded;
-  if (set === null)
-    return { text: part === 1 ? notDelivered(loaded.miss ?? "unbuildable") : null, rules: [] };
-  const { parts, tooLong } = repositoryRuleSetSplit(
+  const first = part === 1;
+  const writtenNote = first && written === "failed" ? WRITTEN_RULES_FAILED : "";
+  if (set === null) {
+    const missed = [notDelivered(loaded.miss ?? "unbuildable"), writtenNote];
+    return { text: first ? missed.filter((note) => note !== "").join("\n\n") : null, rules: [] };
+  }
+  const { parts: everyAction, tooLong } = repositoryRuleSetSplit(
     set.rules,
     repositoryRulePartCharacters(characterLimit),
   );
-  const rules = parts[part - 1];
-  const first = part === 1;
+  const parts: { heading: string; rules: RepositoryRuleSetRule[] }[] = [
+    ...everyAction.map((rules, index) => ({
+      heading: repositoryRulePartHeading(index + 1, everyAction.length),
+      rules,
+    })),
+    ...writtenParts(written === "failed" ? null : written, characterLimit),
+  ];
+  const printed = parts[part - 1];
   const named = first ? tooLong : [];
   const notes = [
     repositoryRuleTooLongLine(named.map((rule) => rule.ruleId)),
@@ -80,11 +110,12 @@ export function repositoryRulePart(
     first && loaded.miss === "unchecked"
       ? "Lervo could not check these rules against its store; `lervo knowledge rules` reads the current set."
       : "",
+    writtenNote,
     part === REPOSITORY_RULE_PART_HANDLERS && parts.length > part
       ? `${parts.length - part} more part${parts.length - part === 1 ? "" : "s"} of these rules come in full with your first tool call.`
       : "",
   ].filter((note) => note !== "");
-  if (rules === undefined && notes.length === 0) return { text: null, rules: [] };
+  if (printed === undefined && notes.length === 0) return { text: null, rules: [] };
   const evidence = (entry: { ruleId: string; contentHash: string }, isNamed: boolean) => ({
     ruleId: entry.ruleId,
     contentHash: entry.contentHash,
@@ -93,13 +124,13 @@ export function repositoryRulePart(
   return {
     text: [
       knowledgeVersionLine(set),
-      ...(rules === undefined
+      ...(printed === undefined
         ? []
-        : [repositoryRulePartHeading(part, parts.length), ...rules.map((rule) => rule.block)]),
+        : [printed.heading, ...printed.rules.map((rule) => rule.block)]),
       ...notes,
     ].join("\n\n"),
     rules: [
-      ...(rules ?? []).map((rule) => evidence(rule, false)),
+      ...(printed?.rules ?? []).map((rule) => evidence(rule, false)),
       ...named.map((rule) => evidence(rule, true)),
     ],
   };
@@ -153,13 +184,21 @@ export async function answerRulePart(
   try {
     const roots = await resolveTerminalRoots(io.cwd);
     evidenceRoot = roots.evidenceRoot;
-    const loaded = await loadRepositoryRuleSet({
-      evidenceRoot: roots.evidenceRoot,
-      executionRoot: roots.executionRoot,
-      hook: "SessionStart",
-      now,
-      record: part === 1,
-    });
+    const [loaded, written] = await Promise.all([
+      loadRepositoryRuleSet({
+        evidenceRoot: roots.evidenceRoot,
+        executionRoot: roots.executionRoot,
+        hook: "SessionStart",
+        now,
+        record: part === 1,
+      }),
+      writtenRulesAtStart({
+        ...roots,
+        provider,
+        providerSessionId: input.providerSessionId,
+        now,
+      }).catch(() => "failed" as const),
+    ]);
     const launch = await readSessionPromptEvidence({
       evidenceRoot: roots.evidenceRoot,
       provider,
@@ -170,6 +209,7 @@ export async function answerRulePart(
       withoutLaunchCarried(loaded, launch?.rules ?? []),
       part,
       reading.contextCharacterLimit,
+      written,
     );
   } catch {
     answer = { text: part === 1 ? notDelivered("hook_failed") : null, rules: [] };

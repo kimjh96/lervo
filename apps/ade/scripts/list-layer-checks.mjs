@@ -17,8 +17,10 @@
 //
 // The headless WebKit does not show the growth itself; the `busy-conversation` scenario of
 // `measure-webview.mjs` measures it in the real window.
-/* global document, getComputedStyle, requestAnimationFrame -- handed to the page */
+/* global document, getComputedStyle, MutationObserver, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
+
+import { settle } from "./page-settle.mjs";
 
 /** The frames an opening is followed for: past the list's arrival (`motion.duration.enter`). */
 const FRAMES = 40;
@@ -67,6 +69,35 @@ const followLayers = (page, act) =>
       }),
     [act, FRAMES],
   );
+
+/**
+ * Opens a conversation and answers what its scroller said of the live end from its first commit to
+ * its rest, in order. An observer hears each commit, so a change that no frame painted counts too.
+ */
+const liveWhileOpening = async (page, messages, theme) => {
+  await page.evaluate(
+    ([shown, mode]) => {
+      const said = [];
+      globalThis.__liveSaid = said;
+      new MutationObserver(() => {
+        const log = document.querySelector('[role="log"]');
+        if (log === null) return;
+        const live = log.dataset.live === "true";
+        if (said.at(-1) !== live) said.push(live);
+      }).observe(document.body, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ["data-live"],
+      });
+      globalThis.__mainArea.show(shown, mode);
+    },
+    [messages, theme],
+  );
+  await page.waitForSelector('[role="log"][data-live="true"] [data-index]');
+  await settle(page);
+  return page.evaluate(() => globalThis.__liveSaid);
+};
 
 /** The mounted rows, and those among them that are not a layer of their own. */
 const plainRows = (page) =>
@@ -135,6 +166,15 @@ export const listLayerChecks = (theme, messages) => [
       const above = await largePictures(page);
       assert.notEqual(above.mask, "none", `${theme}: nothing fades above the live end`);
       assert.ok(above.under > 0, `${theme}: no row lies at the view's bottom edge`);
+    },
+  ],
+  [
+    `a conversation that opens at its live end never says it left it, in ${theme}`,
+    async (page) => {
+      const said = await liveWhileOpening(page, HELD_ITEMS, theme);
+      assert.ok(said.includes(true), `${theme}: the conversation never said it was live`);
+      const after = said.slice(said.indexOf(true));
+      assert.deepEqual(after, [true], `${theme}: the live end went off and on as it opened`);
     },
   ],
   [

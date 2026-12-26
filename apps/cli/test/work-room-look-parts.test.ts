@@ -6,6 +6,7 @@ import {
   heldWait,
   type WorkAgent,
   type WorkLedger,
+  type WorkMove,
 } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
@@ -13,6 +14,7 @@ import type { RoomContext, RoomDelivery } from "../src/room-delivery.js";
 import { WorkRoom, type WorkRoomPorts } from "../src/work-room.js";
 import type { WorkLook } from "../src/work-look-cost.js";
 import { type WorkTurnEndCost, workTurnEndLine } from "../src/work-turn-end-cost.js";
+import type { HandedRunFiles, HandedRunnerStop } from "../src/work-wait-files.js";
 
 /**
  * pli_8dca1c5b: a turn's end waited for a whole look at every repository. A look now runs in parts,
@@ -47,6 +49,13 @@ class Host {
     ["/b", EMPTY_WORK_LEDGER],
   ]);
   readonly locked = new Set<string>();
+  /** The repositories read, in order, and whether this host knows where their records stand. */
+  readonly read: string[] = [];
+  watched = false;
+  /** Runs once, right after the next read of "/a". */
+  behindRead: (() => void) | null = null;
+  private moved = 0;
+  private readonly heads = new Map<string, number>();
   readonly running = new Set<string>();
   readonly looks: WorkLook[] = [];
   readonly ends: WorkTurnEndCost[] = [];
@@ -56,14 +65,29 @@ class Host {
   moveMs = 0;
   failing = 0;
   ms = Date.parse(START);
+  /** The runners each repository left, and what stopping one answers. */
+  readonly runners = new Map<string, HandedRunFiles[]>();
+  stopped: HandedRunnerStop = "ended";
+  runnersFail = false;
   private next = 1;
   readonly room = new WorkRoom({
     roots: async () => [...this.ledgers.keys()],
     ledger: async (root) => {
+      this.read.push(root);
       if (this.locked.has(root)) throw new Error("unreadable");
-      return this.ledgers.get(root)!;
+      const ledger = this.ledgers.get(root)!;
+      const { behindRead } = this;
+      this.behindRead = null;
+      behindRead?.();
+      return ledger;
     },
+    recordsHead: (root) => (this.watched ? (this.heads.get(root) ?? 0) : null),
     unreadable: () => undefined,
+    handedRuns: async (root) => {
+      if (this.runnersFail) throw new Error("the runners cannot be listed");
+      return this.runners.get(root) ?? [];
+    },
+    stopRunner: async () => this.stopped,
     move: async (root, decide, digest = null) => {
       this.ms += this.moveMs;
       if (this.failing > 0) {
@@ -104,8 +128,9 @@ class Host {
     now: () => new Date(this.ms).toISOString(),
   } satisfies WorkRoomPorts);
 
-  private fold(root: string, events: Parameters<typeof foldWorkLedger>[0]): void {
+  private fold(root: string, events: Extract<WorkMove, { ok: true }>["events"]): void {
     this.ledgers.set(root, foldWorkLedger(events, this.ledgers.get(root)!));
+    if (events.length > 0) this.heads.set(root, (this.moved += 1));
   }
 
   assign(root: string, to: string): string {
@@ -161,7 +186,7 @@ describe("a look in parts (ADR-0873)", () => {
     const host = new Host();
     host.assign("/a", "haru");
     host.assign("/b", "bora");
-    const look = host.room.look();
+    const look = host.room.look("sessions");
     const parts = [await look.next(), await look.next(), await look.next(), await look.next()];
     expect(parts.map(({ calls }) => agents(calls))).toEqual([[], ["agt_haru"], [], ["agt_bora"]]);
     expect(parts.map(({ over }) => over !== null)).toEqual([false, false, false, true]);
@@ -170,7 +195,7 @@ describe("a look in parts (ADR-0873)", () => {
 
   it("decides calls on the records as they are after what came between its parts", async () => {
     const host = new Host();
-    const look = host.room.look();
+    const look = host.room.look("sessions");
     expect((await look.next()).calls).toEqual([]);
     host.assign("/a", "haru");
     expect(agents((await look.next()).calls)).toEqual(["agt_haru"]);
@@ -220,7 +245,7 @@ describe("a look in parts (ADR-0873)", () => {
     host.running.clear();
     await host.room.cutOff({ running: ["session-one", "session-two"], unknown: ["session-lost"] });
     host.digests.length = 0;
-    await host.room.look().next();
+    await host.room.look("sessions").next();
     expect(host.digests.toSorted()).toEqual(["session-lost", "session-one", "session-two"]);
     expect(given.map((work) => host.calledAgain("/a", work))).toEqual([true, true]);
   });
@@ -230,14 +255,14 @@ describe("a look in parts (ADR-0873)", () => {
     host.assign("/a", "haru");
     await host.room.cutOff({ running: ["session-one"], unknown: ["session-lost"] });
     host.digests.length = 0;
-    await host.room.look().next();
+    await host.room.look("sessions").next();
     expect(host.digests).toEqual([]);
   });
 
   it("gives out nothing more once the app comes back, until a look settles what is owed", async () => {
     const host = new Host();
     host.assign("/a", "haru");
-    const look = host.room.look();
+    const look = host.room.look("sessions");
     await look.next();
     await host.room.cutOff(NONE);
     for (;;) {
@@ -263,12 +288,12 @@ describe("when records next move, as a look in parts reads it (pli_a39b02bf)", (
     const host = new Host();
     const work = host.waiting(DEADLINE);
     host.ms = Date.parse(DEADLINE) - 5;
-    const look = host.room.look();
+    const look = host.room.look("sessions");
     await look.next();
     host.ms = Date.parse(DEADLINE) + 5;
     expect(await rest(look)).toBe(DEADLINE);
     expect(host.waits(work)).toBe(true);
-    expect(await rest(host.room.look())).toBeNull();
+    expect(await rest(host.room.look("sessions"))).toBeNull();
     expect(host.waits(work)).toBe(false);
   });
 
@@ -278,10 +303,10 @@ describe("when records next move, as a look in parts reads it (pli_a39b02bf)", (
     const work = host.waiting(DEADLINE);
     host.ms = Date.parse(DEADLINE) - 5;
     host.moveMs = 10;
-    expect(await rest(host.room.look())).toBe(DEADLINE);
+    expect(await rest(host.room.look("sessions"))).toBe(DEADLINE);
     expect(host.waits(ended)).toBe(false);
     expect(host.waits(work)).toBe(true);
-    expect(await rest(host.room.look())).toBeNull();
+    expect(await rest(host.room.look("sessions"))).toBeNull();
     expect(host.waits(work)).toBe(false);
   });
 
@@ -291,7 +316,7 @@ describe("when records next move, as a look in parts reads it (pli_a39b02bf)", (
     await host.room.cutOff(NONE);
     host.locked.add("/a");
     host.ms = Date.parse(DEADLINE) - 5;
-    const look = host.room.look();
+    const look = host.room.look("sessions");
     await look.next();
     host.locked.clear();
     host.ms = Date.parse(DEADLINE) + 5;
@@ -303,11 +328,152 @@ describe("when records next move, as a look in parts reads it (pli_a39b02bf)", (
     const work = host.waiting(DEADLINE);
     host.ms = Date.parse(DEADLINE) + 5;
     host.failing = 1;
-    expect(await rest(host.room.look())).toBeNull();
+    expect(await rest(host.room.look("sessions"))).toBeNull();
     expect(host.waits(work)).toBe(true);
     host.waiting(LATER);
     host.failing = 1;
-    expect(await rest(host.room.look())).toBe(LATER);
+    expect(await rest(host.room.look("sessions"))).toBe(LATER);
+  });
+});
+
+describe("a look that reads only where something may have moved (ADR-0980)", () => {
+  const DAY = "2026-12-23T08:00:00.000Z";
+  /** Looks for the records' sake; answers the repositories it read, its calls, and its next time. */
+  const look = async (host: Host) => {
+    host.read.length = 0;
+    const parts = host.room.look("records");
+    const calls: RoomDelivery[] = [];
+    for (;;) {
+      const part = await parts.next();
+      calls.push(...part.calls);
+      if (part.over !== null)
+        return { read: [...new Set(host.read)], calls, nextAt: part.over.nextAt };
+    }
+  };
+  /** Both repositories were read once, and nothing in them waits. */
+  const looked = async () => {
+    const host = new Host();
+    host.watched = true;
+    expect((await look(host)).read).toEqual(["/a", "/b"]);
+    return host;
+  };
+
+  it("reads only the repository whose records changed, and says how many rested", async () => {
+    const host = await looked();
+    host.assign("/b", "bora");
+    const next = await look(host);
+    expect([next.read, agents(next.calls)]).toEqual([["/b"], ["agt_bora"]]);
+    expect(host.looks.at(-1)).toMatchObject({ repositories: 1, resting: 1, given: 1 });
+    await host.deliver(next.calls[0]!);
+  });
+
+  it("reads none when nothing moved, and is over at once", async () => {
+    const host = await looked();
+    expect(await look(host)).toEqual({ read: [], calls: [], nextAt: null });
+    expect(host.looks.at(-1)).toMatchObject({ repositories: 0, resting: 2 });
+  });
+
+  it("reads every repository again while nothing says where its records stand", async () => {
+    const host = await looked();
+    host.watched = false;
+    expect((await look(host)).read).toEqual(["/a", "/b"]);
+  });
+
+  it("reads again a change that came while it read", async () => {
+    const host = await looked();
+    host.assign("/a", "haru");
+    const parts = host.room.look("records");
+    await parts.next();
+    host.behindRead = () => void host.assign("/a", "bora");
+    await parts.next();
+    expect((await look(host)).read).toEqual(["/a"]);
+  });
+
+  it("answers the time a resting repository names, and reads it then", async () => {
+    const host = await looked();
+    host.waiting(DAY);
+    const first = await look(host);
+    expect(first.nextAt).toBe(DAY);
+    for (const call of first.calls) await host.deliver(call);
+    host.running.clear();
+    await look(host);
+    expect(await look(host)).toMatchObject({ read: [], nextAt: DAY });
+    host.ms = Date.parse(DAY);
+    expect(await look(host)).toMatchObject({ read: ["/a"], calls: [{ agentId: "agt_haru" }] });
+  });
+
+  it("asks again in 30 seconds for a call its agent is too busy for, and then arms no more", async () => {
+    const host = await looked();
+    host.running.add("session-haru");
+    host.assign("/a", "haru");
+    expect(await look(host)).toEqual({ read: ["/a"], calls: [], nextAt: null });
+    const { read, nextAt } = await look(host);
+    expect([read, nextAt]).toEqual([[], new Date(host.ms + 30_000).toISOString()]);
+    host.ms = Date.parse(nextAt!);
+    // Its look asks, and leaves no time of its own: with no more changes, nothing looks again.
+    expect(await look(host)).toEqual({ read: ["/a"], calls: [], nextAt: null });
+  });
+
+  it("gives that call out at once when a turn's end asks for the look", async () => {
+    const host = await looked();
+    host.running.add("session-haru");
+    host.assign("/a", "haru");
+    await look(host);
+    host.running.clear();
+    expect(agents(await host.room.due())).toEqual(["agt_haru"]);
+  });
+
+  it("asks again about a runner nobody waits for until it is known to have ended", async () => {
+    const host = new Host();
+    host.watched = true;
+    // Long started: one that began a moment ago may have its wait still on the way.
+    host.runners.set("/a", [{ itemId: id(99), sinceMs: Date.parse(START) - 3_600_000 }]);
+    host.stopped = "not_signalled";
+    await look(host);
+    expect((await look(host)).read).toEqual([]);
+    host.ms += 30_000;
+    host.stopped = "ended";
+    expect((await look(host)).read).toEqual(["/a"]);
+    host.ms += 30_000;
+    expect(await look(host)).toEqual({ read: [], calls: [], nextAt: null });
+  });
+
+  it("asks again where the waits could not be settled", async () => {
+    const host = new Host();
+    host.watched = true;
+    host.runnersFail = true;
+    await look(host);
+    host.runnersFail = false;
+    host.ms += 30_000;
+    expect((await look(host)).read).toEqual(["/a", "/b"]);
+    host.ms += 30_000;
+    expect((await look(host)).read).toEqual([]);
+  });
+
+  it("tries again a repository that did not read, one not written, and one owed", async () => {
+    const host = await looked();
+    host.assign("/a", "haru");
+    host.locked.add("/a");
+    await look(host);
+    expect((await look(host)).read).toEqual(["/a"]);
+    host.locked.clear();
+    expect(agents((await look(host)).calls)).toEqual(["agt_haru"]);
+
+    const late = await looked();
+    const work = late.waiting(DAY);
+    await look(late);
+    late.ms = Date.parse(DAY);
+    late.failing = 1;
+    await look(late);
+    expect(late.waits(work)).toBe(true);
+    late.ms += 30_000;
+    await look(late);
+    expect(late.waits(work)).toBe(false);
+
+    const owed = await looked();
+    await owed.room.cutOff(NONE);
+    expect((await look(owed)).read).toEqual(["/a", "/b"]);
+    expect((await look(owed)).read).toEqual([]);
   });
 });
 
@@ -315,6 +481,7 @@ describe("what a turn's end cost (pli_8dca1c5b)", () => {
   const ended = {
     end: { kind: "normal" as const },
     background: false,
+    startedMs: null,
     text: "Done.",
     said: [],
     shown: [],

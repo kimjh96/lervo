@@ -6,6 +6,8 @@ import type {
   HandingOver,
   ReplyOutcome,
 } from "../../src/features/conversation/model/reply-sending";
+import { LEAD_LANE } from "../../src/features/conversation/model/questions";
+import { NOTHING_QUEUED } from "../../src/features/conversation/model/turns";
 import type { Drafts } from "../../src/ports";
 import type { FileDrag } from "../../src/ports/files";
 
@@ -68,6 +70,8 @@ let outcome: ReplyOutcome = "unknown";
 
 let stopped = 0;
 let stoppable = false;
+/** Since when a reply waits for the lead's next step, as while its turn runs. */
+let queuedSince = NOTHING_QUEUED;
 
 /** What the reply card sent and how often it stopped the turn, for the driver to read. */
 export const replyCard = {
@@ -109,7 +113,9 @@ export const replyCard = {
       : undefined,
   setStoppable: (can: boolean) => {
     stoppable = can;
+    queuedSince = can ? new Map([[LEAD_LANE, Date.now()]]) : NOTHING_QUEUED;
   },
+  queuedSince: () => queuedSince,
   /** Drops files on the window, as Finder would. */
   drop: (paths: readonly string[]) => drags?.({ kind: "drop", paths }),
 };

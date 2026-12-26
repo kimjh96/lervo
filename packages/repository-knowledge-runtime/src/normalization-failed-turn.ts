@@ -106,7 +106,7 @@ async function endFailedTurn(
   )
     throw error;
   input.assertLease();
-  context.assertSourceExact(state);
+  await context.assertSourceCurrent(state);
   const hashes = currentSourceHashes(state);
   const earlier = documentsOfFailedTurns(state);
   const failed = input.paths.flatMap((path) => {

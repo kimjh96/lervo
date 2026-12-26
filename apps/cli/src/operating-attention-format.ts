@@ -70,6 +70,13 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.step} · ${item.code} · failed ${item.failures} time${item.failures === 1 ? "" : "s"} · from ${item.firstAt} · latest ${item.since}`,
   turn_settlement_failed: (item) =>
     `${item.step} · ${item.code} · failed ${item.failures} time${item.failures === 1 ? "" : "s"} · from ${item.firstAt} · latest ${item.since}`,
+  owner_turn_step_failed: (item) =>
+    `${item.step} · ${item.code} · failed ${item.failures} time${item.failures === 1 ? "" : "s"} · from ${item.firstAt} · latest ${item.since}`,
+  private_records_set_aside: (item) =>
+    `${item.count} kept aside · ${item.records.map((record) => `${record.path} (${record.reason})`).join(", ")} · since ${item.since}`,
+  turn_left_unchecked: (item) =>
+    `${item.path} · ${item.code} · not kept for later: ${item.unrecorded} · since ${item.since}`,
+  unchecked_turns_unreadable: (item) => `${item.path} · unchecked turns unknown`,
   detached_run_record_unreadable: (item) =>
     `${item.worker} · ${item.path} · ${item.reason} · failures unknown`,
   workspace_worktree_foreign: (item) =>
@@ -146,6 +153,18 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.reason}${item.code === null ? "" : ` ${item.code}`} · ${item.title}${askedOf(item.question)} · ${item.agentId} in ${item.workspaceId} · since ${item.since}`,
   work_records_unmoved: (item) =>
     `${item.code}${item.waiting === null ? "" : ` · ${item.waiting} waiting`} · since ${item.since}`,
+  turns_wait_for_memory: (item) =>
+    item.turns === null
+      ? "waiting turns unknown"
+      : [
+          item.reason ?? "unknown reason",
+          `memory ${item.level} at ${item.readAt ?? "an unknown time"}`,
+          ...item.turns.map(
+            ({ workItemId, title, agentId, workspaceId }) =>
+              `${title ?? workItemId} (${agentId} in ${workspaceId})`,
+          ),
+          `since ${item.since ?? "an unknown time"}`,
+        ].join(" · "),
   work_records_unavailable: (item) => `${item.path} · ${item.reason} ${item.code}`,
   work_ledger_fold_unkept: (item) =>
     [

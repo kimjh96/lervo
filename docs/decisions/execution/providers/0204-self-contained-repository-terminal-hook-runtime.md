@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Decision date: 2026-08-25
-- Amended by: [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (backup, apply, verify, and restore replace the approval of provider configuration changes)
+- Amended by: [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (backup, apply, verify, and restore replace the approval of provider configuration changes), [ADR-0214](../../operations/services/0214-bounded-repository-upgrade-orchestration.md) (as amended by ADR-0561, the upgrade applies provider hook changes without an owner approval)
 
 ## Context
 

@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-15
 Amends: [ADR-0461](0461-drive-resident-runtime-service-work-from-changes-not-timers.md) (which source checks guard effects)
+Amended by: [ADR-0976](../../knowledge/maintenance/cycle-observation/0976-await-the-checks-that-guard-no-write.md) (decision checks and verification evidence await their capture; which awaits may follow an exact fence)
 
 ## Context
 
