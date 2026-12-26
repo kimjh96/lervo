@@ -580,8 +580,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/knowledge/repository/0191-bounded-hierarchical-repository-layout.md
 # sha256:052e43545271557e62a16791199a9c576475078298328ca61311bc426842186a
 /docs/decisions/knowledge/repository/0192-repository-scoped-decision-taxonomy.md
-# sha256:a51b28ce1851700931e52d60cff856065aa1f26cb292621fb3b7d862f708c5fd
-/docs/decisions/knowledge/repository/0193-semantic-repository-and-agent-surface-migration.md
 # sha256:8f5e0b0bf4c997e1f59c46f67d1a26204040acfdb87bb5de382d08024e6d2ed0
 /docs/decisions/knowledge/repository/0199-structured-workstream-continuation-state.md
 # sha256:73e288bc48ada7bfebd14c625b23d97ff014a4ad41ac8a5d5060451d8a3d616d

@@ -2,8 +2,9 @@
 
 Status: `proposed`
 Decision date: 2026-12-24
+Amends: [ADR-0808](../0808-stop-reading-command-text-in-owner-rule-denials.md) (while the trial runs, the form of a command also chooses which calls are held once)
 Amended by: [ADR-0974](0974-try-having-an-agent-record-a-texts-duties-before-its-next-step.md)
-Related: [ADR-0726](../0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md), [ADR-0808](../0808-stop-reading-command-text-in-owner-rule-denials.md), [ADR-0854](../turn-judgment/0854-send-every-confirmed-owner-rule-break-back-at-the-next-tool-call.md), [ADR-0770](../turn-judgment/0770-hold-a-turn-only-for-missing-actions-and-count-language-breaks.md), [agent memory](../../../../specifications/knowledge/knowledge-store/agent-memory.md), pli_49a5a99abf97d67e19c995d8
+Related: [ADR-0726](../0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md), [ADR-0854](../turn-judgment/0854-send-every-confirmed-owner-rule-break-back-at-the-next-tool-call.md), [ADR-0770](../turn-judgment/0770-hold-a-turn-only-for-missing-actions-and-count-language-breaks.md), [agent memory](../../../../specifications/knowledge/knowledge-store/agent-memory.md), pli_49a5a99abf97d67e19c995d8
 
 ## Context
 
