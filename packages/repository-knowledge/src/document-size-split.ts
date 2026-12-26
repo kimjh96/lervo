@@ -7,9 +7,9 @@ import { resolve } from "node:path";
 
 import {
   createKnowledgeMigrationPlanForScan,
-  recordedGeneratedKnowledgePaths,
   scanCompleteConfiguredRepositoryKnowledge,
 } from "./compiler.js";
+import { recordedGeneratedKnowledgePaths } from "./recorded-generations.js";
 import { authorizeCurrentRepositoryDocumentLayout } from "./document-layout-enforcement.js";
 import { DOCUMENT_SINGLE_PASS_BYTES } from "./document-size-partition.js";
 import {

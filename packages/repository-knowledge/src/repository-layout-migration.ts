@@ -5,9 +5,9 @@ import { loadDecisionTaxonomy, type DecisionTaxonomy } from "@lervo/project";
 
 import {
   createKnowledgeMigrationPlanForScan,
-  recordedGeneratedKnowledgePaths,
   scanCompleteConfiguredRepositoryKnowledge,
 } from "./compiler.js";
+import { recordedGeneratedKnowledgePaths } from "./recorded-generations.js";
 import {
   conceptRegistryDigest,
   heldConceptRegistryItems,
