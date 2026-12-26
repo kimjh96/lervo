@@ -11,6 +11,7 @@ import {
 } from "react";
 
 import { endOf, type ReadersScroll, standsAtEnd } from "./live-end";
+import { turnOfKey } from "./turn-of-key";
 import { wheelTaker } from "./wheel-taker";
 
 /**
@@ -119,7 +120,13 @@ export function useEndInView(input: {
       onAtEnd(rests(element));
     };
     const wheeled = (event: WheelEvent) => {
-      reader.wheeled(element, event, () => taker.isLists(event, element));
+      reader.turns(element, event, () => taker.isLists(event, element));
+      if (stood.current && reader.wentUp(element)) virtualizer.cancelScroll();
+    };
+    const pressed = (event: KeyboardEvent) => {
+      const turn = turnOfKey(event, element);
+      if (turn === null) return;
+      reader.turns(element, turn, () => true);
       if (stood.current && reader.wentUp(element)) virtualizer.cancelScroll();
     };
     // A block's scroll does not bubble, so it is heard on its way down.
@@ -128,10 +135,12 @@ export function useEndInView(input: {
     };
     onAtEnd(rests(element));
     element.addEventListener("wheel", wheeled, { passive: true });
+    element.addEventListener("keydown", pressed);
     element.addEventListener("scroll", scrolled, { passive: true });
     element.addEventListener("scroll", blockScrolled, { capture: true, passive: true });
     return () => {
       element.removeEventListener("wheel", wheeled);
+      element.removeEventListener("keydown", pressed);
       element.removeEventListener("scroll", scrolled);
       element.removeEventListener("scroll", blockScrolled, { capture: true });
     };

@@ -1,6 +1,6 @@
 // A full window of the main area harness that keeps taking items: it stays at its live end
-// with nobody scrolling, and a reader who wheels up slowly leaves it. A reader whose wheel
-// goes back down before any scroll showed it is still followed.
+// with nobody scrolling, and a reader who wheels up slowly or presses Page Up leaves it. A
+// reader whose wheel goes back down before any scroll showed it is still followed.
 /* global document, requestAnimationFrame, WheelEvent -- handed to the page */
 import assert from "node:assert/strict";
 
@@ -173,6 +173,24 @@ export const fullWindowChecks = (theme) => [
       const { above } = await endOf(page);
       assert.ok(!follows, `${theme}: the view still followed after ${SLOW_WHEELS} wheels up`);
       assert.ok(above >= 1, `${theme}: the view was taken back to the end`);
+    },
+  ],
+  [
+    `a reader who presses Page Up leaves a full window that keeps taking items, in ${theme}`,
+    async (page) => {
+      await openWith(page, NEARLY_FULL, theme);
+      await page.locator('[role="log"]').evaluate((log) => log.focus({ preventScroll: true }));
+      await startArrivals(page, Infinity);
+      await page.waitForTimeout(FOLLOWED_MS);
+      await page.keyboard.press("PageUp");
+      await page.waitForTimeout(FOLLOWED_MS);
+      // Read while items still arrive, as each of them writes the scroll.
+      const { follows, above } = await endOf(page);
+      await page.evaluate(() => {
+        globalThis.__arrivals.going = false;
+      });
+      assert.ok(!follows, `${theme}: the view still followed after Page Up`);
+      assert.ok(above >= 1, `${theme}: the view was held at the end`);
     },
   ],
   [

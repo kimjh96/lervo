@@ -30,13 +30,13 @@ export interface ReadersScroll {
   /** Notes that a scroll told where the view stands. */
   readonly heard: (element: HTMLElement) => void;
   /**
-   * Notes a wheel. The reader goes up with one that turns up, and back down with one that turns
-   * down, when `scrollsList` says it is the list's. That is asked only of a wheel that tells what
-   * the place does not.
+   * Notes a wheel, or a key that scrolls. The reader goes up with one that turns up, and back down
+   * with one that turns down, when `scrollsList` says it is the list's. That is asked only of one
+   * that tells what the place does not.
    */
-  readonly wheeled: (
+  readonly turns: (
     element: HTMLElement,
-    wheel: Pick<WheelEvent, "deltaX" | "deltaY">,
+    turn: Pick<WheelEvent, "deltaX" | "deltaY">,
     scrollsList: () => boolean,
   ) => void;
   /**
@@ -92,8 +92,12 @@ const FRAMES_TOLD = 2 * FRAMES_TO_ARRIVE;
  * A wheel back down takes back one that no scroll has shown. Kept past it, the reader's return to
  * the end still read as a scroll up, and the next row left them behind.
  *
- * Without a wheel they leave the end with their next scroll, or once those
- * frames have passed. Any other scroll up is theirs from its first pixel.
+ * A key that scrolls the list says the same (`turnOfKey`). The browser moves the view by it over
+ * several frames, and each write of the list ends that: Page Up at the end of a list that took an
+ * item every 110 ms moved the view by none on a busy Mac (pli_e3331271).
+ *
+ * Without either they leave the end with their next scroll, or once those frames have passed. Any
+ * other scroll up is theirs from its first pixel.
  *
  * The list also takes the view off the end itself. As rows above are measured, it corrects the
  * scroll by what each became, and the browser cuts off the part of a correction that goes past the
@@ -195,7 +199,7 @@ export function readersScroll(): ReadersScroll {
       if (wentUp(element)) raised = 0;
       if (showsUp(element)) turned = false;
     },
-    wheeled: (element, { deltaX, deltaY }, scrollsList) => {
+    turns: (element, { deltaX, deltaY }, scrollsList) => {
       if (deltaY > 0 && turned && scrollsList()) turned = false;
       if (deltaY >= 0) return;
       if (element.scrollTop <= 0 || (left.length === 0 && wentUp(element))) return;

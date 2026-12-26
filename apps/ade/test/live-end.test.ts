@@ -61,11 +61,11 @@ describe("readersScroll", () => {
       hear: () => reader.heard(element as HTMLElement),
       /** A wheel that turns up by 3 px, and sideways by `deltaX`. */
       turnUp: (scrollsList: () => boolean = () => true, deltaX = 0) => {
-        reader.wheeled(element as HTMLElement, { deltaX, deltaY: -3 }, scrollsList);
+        reader.turns(element as HTMLElement, { deltaX, deltaY: -3 }, scrollsList);
       },
       /** A wheel that turns down by 3 px. */
       turnDown: (scrollsList: () => boolean = () => true) => {
-        reader.wheeled(element as HTMLElement, { deltaX: 0, deltaY: 3 }, scrollsList);
+        reader.turns(element as HTMLElement, { deltaX: 0, deltaY: 3 }, scrollsList);
       },
       wentUp: () => reader.wentUp(element as HTMLElement),
       place: () => reader.placeOf(element as HTMLElement),
