@@ -68,7 +68,7 @@ Under [ADR-0561](../../../decisions/foundation/0561-decide-without-the-owner-cro
 
 - `code`: which source it is.
 - `path`: the file or folder, or null for the knowledge store.
-- `cause`: the code the read failed with, or null when it gave none.
+- `cause`: the code the read failed with, or null when it gave none. When records failed with different codes, each is named once, separated by commas.
 - `unreadRecords`: how many records did not read while the rest did, or null when nothing could be read. Null means unknown, never none.
 
 | `code`                                  | What is unknown                                                                |

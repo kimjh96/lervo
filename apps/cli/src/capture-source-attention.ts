@@ -99,7 +99,7 @@ export interface UnreadCaptureSource {
   readonly source: CaptureSourceName;
   /** How many records did not read while the rest did; null when nothing could be read. */
   readonly records: number | null;
-  /** The code the read failed with; null when it gave none. */
+  /** Each code the read failed with, separated by commas; null when it gave none. */
   readonly cause: string | null;
 }
 

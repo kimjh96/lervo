@@ -2125,7 +2125,7 @@ describe("restating an owner rule whose cited section diverged (ADR-0809)", () =
     const said = (await readRuleSource(f.root, oldRuleId))!.messages.map((m) => m.saidAt);
     // Stored and waiting to be applied, the restatement is the resident's own: the old rule's
     // divergence carries no held reason, so attention still names the resident.
-    const [waiting] = await divergedCitedRules(f.root);
+    const [waiting] = (await divergedCitedRules(f.root)).rules;
     expect(waiting?.ruleId).toBe(oldRuleId);
     expect(residentRestatesDivergedRule(waiting!.sections)).toBe(true);
     const [restated] = await listDurableInstructionCandidates(f.root);
@@ -2140,7 +2140,7 @@ describe("restating an owner rule whose cited section diverged (ADR-0809)", () =
     // The replaced rule is no longer in force, so its source and its divergence go with it: no
     // attention line names the resident as restating a rule that is already restated.
     expect(await readRuleSource(f.root, oldRuleId)).toBeNull();
-    expect(await divergedCitedRules(f.root)).toEqual([]);
+    expect((await divergedCitedRules(f.root)).rules).toEqual([]);
     const section = await readCitedSection(f.root, { path: POLICY, heading: "Review" });
     // It rests on the old rule's messages, said when they were, not when it was queued.
     expect((await readRuleSource(f.root, restated!.ruleId))!.messages.map((m) => m.saidAt)).toEqual(
@@ -2163,7 +2163,7 @@ describe("restating an owner rule whose cited section diverged (ADR-0809)", () =
     await f.plan([{ ownerTurn: OWNER, crossCheck: "disagree" }]);
     await f.cycle();
     expect(await readRuleSource(f.root, oldRuleId)).toBeNull();
-    expect((await divergedCitedRules(f.root)).map((entry) => entry.ruleId)).toEqual([
+    expect((await divergedCitedRules(f.root)).rules.map((entry) => entry.ruleId)).toEqual([
       restated!.ruleId,
     ]);
   });

@@ -24,7 +24,7 @@ export interface InstructionCaptureSourceUnreadableAttentionItemV1 extends Opera
   code: InstructionCaptureSourceCodeV1;
   /** Relative to the repository, absolute in the owner's Lervo home; null for the knowledge store. */
   path: string | null;
-  /** The code the read failed with, such as `EACCES`; null when it gave none. */
+  /** Each code the read failed with, such as `EACCES`, separated by commas; null when it gave none. */
   cause: string | null;
   /** How many of the source's records do not read; null when nothing of it could be read. */
   unreadRecords: number | null;

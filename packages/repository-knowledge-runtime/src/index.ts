@@ -533,7 +533,6 @@ export {
   type SameWordsSettlement,
 } from "./instruction-capture-same-words.js";
 export {
-  citingRuleSources,
   forgetRuleSource,
   LATER_WORDS_CONFLICT,
   newestSaidAt,
@@ -558,6 +557,7 @@ export {
   residentRestatesDivergedRule,
   type CitedRuleJudgment,
   type CitedRuleOutcome,
+  type DivergedCitedRule,
 } from "./instruction-capture-cited-rejudge.js";
 export {
   enqueueInstructionCapture,

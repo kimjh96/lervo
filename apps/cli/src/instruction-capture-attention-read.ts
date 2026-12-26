@@ -45,9 +45,15 @@ class SourceReads {
     }
   }
 
-  /** Names a source that read but for some of its records. */
-  partly(source: CaptureSourceName, records: number): void {
-    if (records > 0) this.unread.push({ source, records, cause: null });
+  /** Names a source that read but for some of its records, with each cause those failed with. */
+  partly(
+    source: CaptureSourceName,
+    records: number,
+    causes: readonly (string | null)[] = [],
+  ): void {
+    if (records === 0) return;
+    const known = [...new Set(causes)].filter((cause) => cause !== null).sort();
+    this.unread.push({ source, records, cause: known.length === 0 ? null : known.join(", ") });
   }
 }
 
@@ -130,7 +136,15 @@ export async function readInstructionCaptureAttention(
     sources.read("terminalTexts", () => readUnreadTerminalTexts(root, now), null),
     sources.read("droppedWords", () => readDroppedOwnerWords(root, now), null),
   ]);
-  const citedDiverged = await sources.read("citedRules", () => divergedCitedRules(root), []);
+  const cited = await sources.read("citedRules", () => divergedCitedRules(root), {
+    rules: [],
+    unread: [],
+  });
+  sources.partly(
+    "citedRules",
+    cited.unread.length,
+    cited.unread.map(({ cause }) => cause),
+  );
   const longTurns = await sources.read("longTurns", () => readLongOwnerTurns(root, now), null);
   const unreadTurns = await readUnreadOwnerTurns(root, now).catch(
     (): typeof UNREAD_COUNT_UNREADABLE => UNREAD_COUNT_UNREADABLE,
@@ -154,6 +168,6 @@ export async function readInstructionCaptureAttention(
     unreadSources: sources.unread,
     ...(applyFailures.size === 0 ? {} : { applyFailures }),
     ...(capacity === undefined ? {} : { capacity }),
-    ...(citedDiverged.length === 0 ? {} : { citedDiverged }),
+    ...(cited.rules.length === 0 ? {} : { citedDiverged: cited.rules }),
   };
 }

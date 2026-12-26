@@ -35,8 +35,32 @@ useSessionFixture();
 
 const DENIED = 0o000;
 const RULE = `rule_${"a".repeat(24)}`;
+const OTHER_RULE = `rule_${"b".repeat(24)}`;
+const CAPTURE = `kcap_${"a".repeat(24)}`;
 const RULE_FOLDER = "docs/instructions/generated";
 const SET_ASIDE_FOLDER = ".lervo/state/knowledge/set-aside";
+
+/** A record another version wrote: JSON, and of a shape this one does not know. */
+const UNKNOWN_SHAPE = JSON.stringify({ schemaVersion: 99, kinds: { unkept: { count: 3 } } });
+
+/** The source of a rule that no longer says what the section it cites says. */
+const divergedSource = (ruleId: string) =>
+  JSON.stringify({
+    schemaVersion: 1,
+    ruleId,
+    recordedAt: "2026-12-26T00:00:00.000Z",
+    messages: [],
+    sentences: [],
+    ownerWords: [],
+    citedSections: [
+      {
+        path: "docs/x.md",
+        heading: "H",
+        contentHash: "c".repeat(64),
+        diverged: { contentHash: null, at: "2026-12-26T00:00:00.000Z", reasonIds: [] },
+      },
+    ],
+  });
 
 type Plant = (root: string) => Promise<void>;
 
@@ -108,12 +132,7 @@ const PLANTED: readonly (readonly [string, string | null, string | null, Plant])
   ],
   ["terminal_texts_unreadable", TERMINAL_TEXTS_PATH, "EACCES", denied(TERMINAL_TEXTS_PATH)],
   ["long_owner_turns_unreadable", LONG_OWNER_TURNS_PATH, "EACCES", denied(LONG_OWNER_TURNS_PATH)],
-  [
-    "rule_sources_unreadable",
-    RULE_SOURCE_ROOT,
-    "EACCES",
-    denied(`${RULE_SOURCE_ROOT}/${RULE}.json`),
-  ],
+  ["rule_sources_unreadable", RULE_SOURCE_ROOT, "ENOTDIR", noFolder(RULE_SOURCE_ROOT)],
 ];
 
 describe("a capture source that is there and does not read", () => {
@@ -203,6 +222,43 @@ describe("a capture source that is there and does not read", () => {
       totalCount: 2,
       rules: [{ title: "Keep both hosts" }],
     });
+  });
+
+  it("counts one record of an unknown shape in the queue and among the held rules", async () => {
+    const { root } = await repository();
+    for (const folder of [INSTRUCTION_CAPTURE_QUEUE_ROOT, HELD_RULES_ROOT])
+      await put(resolve(root, folder, `${CAPTURE}.json`), UNKNOWN_SHAPE);
+    expect(await sourcesOf(root)).toMatchObject([
+      { code: "held_owner_rules_unreadable", unreadRecords: 1, cause: null },
+      { code: "instruction_capture_queue_unreadable", unreadRecords: 1, cause: null },
+    ]);
+  });
+
+  it("counts a rule source that access denies, and still shows a rule that diverged", async () => {
+    const { root } = await repository();
+    await denied(`${RULE_SOURCE_ROOT}/${RULE}.json`)(root);
+    await put(resolve(root, RULE_SOURCE_ROOT, `${OTHER_RULE}.json`), divergedSource(OTHER_RULE));
+    expect(await sourcesOf(root)).toMatchObject([
+      { code: "rule_sources_unreadable", unreadRecords: 1, cause: "EACCES" },
+    ]);
+    const { citedDiverged } = await readInstructionCaptureAttention(root);
+    expect(citedDiverged?.map(({ ruleId }) => ruleId)).toEqual([OTHER_RULE]);
+  });
+
+  it.each([
+    ["a rule source", `${RULE_SOURCE_ROOT}/${RULE}.json`, UNKNOWN_SHAPE],
+    ["another rule's source", `${RULE_SOURCE_ROOT}/${RULE}.json`, divergedSource(OTHER_RULE)],
+    ["the long turns", LONG_OWNER_TURNS_PATH, UNKNOWN_SHAPE],
+    ["the long turns as a list", LONG_OWNER_TURNS_PATH, "[1]"],
+  ])("is moved aside whole and listed when its shape is unknown: %s", async (_name, path, text) => {
+    const { root } = await repository();
+    await put(resolve(root, path), text);
+    const { items } = await inspectOperatingAttention({ repositoryRoot: root });
+    expect(items.find((item) => item.kind === "private_records_set_aside")).toMatchObject({
+      count: 1,
+      records: [{ path, reason: "shape" }],
+    });
+    expect(await readdir(resolve(root, SET_ASIDE_FOLDER))).toHaveLength(1);
   });
 
   it.each([

@@ -42,14 +42,13 @@ function isCount(value: unknown): value is LongOwnerTurnCount {
   );
 }
 
-type StoredLongOwnerTurns = { readonly [K in LongOwnerTurnKind]?: LongOwnerTurnCount | null };
-
-function isStored(value: unknown): value is StoredLongOwnerTurns {
-  const stored = value as StoredLongOwnerTurns | null;
+/** Every write names both kinds, so a record that lacks one is not this version's. */
+function isStored(value: unknown): value is LongOwnerTurns {
+  const stored = value as Partial<LongOwnerTurns> | null;
   return (
     typeof stored === "object" &&
     stored !== null &&
-    [stored.unkept, stored.unassessed].every((entry) => entry == null || isCount(entry))
+    [stored.unkept, stored.unassessed].every((entry) => entry === null || isCount(entry))
   );
 }
 
@@ -67,7 +66,7 @@ export async function readLongOwnerTurns(
     FILE,
     MAXIMUM_PRIVATE_RECORD_BYTES,
     isStored,
-  )) as StoredLongOwnerTurns | null;
+  )) as LongOwnerTurns | null;
   const turns = {
     unkept: shown(stored?.unkept, now),
     unassessed: shown(stored?.unassessed, now),

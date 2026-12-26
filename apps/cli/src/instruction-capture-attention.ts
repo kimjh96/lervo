@@ -23,6 +23,7 @@ import {
   type UnreadTerminalTexts,
   type LongOwnerTurns,
   type UnreadOwnerTurns,
+  type DivergedCitedRule,
 } from "@lervo/repository-knowledge-runtime";
 
 import { boundedAttentionLine } from "./attention-line.js";
@@ -32,11 +33,7 @@ import {
   type UnreadCaptureSource,
 } from "./capture-source-attention.js";
 import { ownerTurnsTooLongItem } from "./long-owner-turns-attention.js";
-import {
-  citedSectionDivergedItems,
-  citedSectionDivergedStep,
-  type DivergedCitedRule,
-} from "./cited-section-attention.js";
+import { citedSectionDivergedItems, citedSectionDivergedStep } from "./cited-section-attention.js";
 import type { DroppedOwnerWords } from "./owner-words-held.js";
 import { KNOWLEDGE_RESIDENT_ACTOR } from "./knowledge-resident-actor.js";
 import {
