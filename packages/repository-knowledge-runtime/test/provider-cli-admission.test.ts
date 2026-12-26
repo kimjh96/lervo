@@ -240,17 +240,18 @@ it("keeps an admitted result while detection alternates between two login PATHs"
         },
   );
   const input = { ...f.input, preferred: "claude" as const, allowed: ["claude"] as const };
+  // Far enough apart that each resolution asks the login shell again (ADR-1009).
   const at = (minutes: number) => new Date(Date.parse("2026-10-31T00:00:00Z") + minutes * 60_000);
   const resolveAt = async (minutes: number) =>
     (await resolveAdmittedProviderCli({ ...input, now: at(minutes) })).selected?.provider;
   expect(await resolveAt(0)).toBe("claude");
   loginPath = `${f.home}/fallback/bin:/usr/bin:/bin`;
-  expect(await resolveAt(2)).toBe("claude");
+  expect(await resolveAt(11)).toBe("claude");
   expect(f.probe).toHaveBeenCalledTimes(2);
   loginPath = "/usr/bin:/bin";
-  expect(await resolveAt(4)).toBe("claude");
+  expect(await resolveAt(22)).toBe("claude");
   loginPath = `${f.home}/fallback/bin:/usr/bin:/bin`;
-  expect(await resolveAt(6)).toBe("claude");
+  expect(await resolveAt(33)).toBe("claude");
   expect(f.probe).toHaveBeenCalledTimes(2);
   const cache = JSON.parse(await readFile(resolve(f.home, "cache/current.json"), "utf8"));
   expect(
@@ -258,7 +259,7 @@ it("keeps an admitted result while detection alternates between two login PATHs"
   ).toHaveLength(2);
   expect(cache.entries).toHaveLength(2);
   await writeFile(f.claude, "updated bytes");
-  expect(await resolveAt(8)).toBe("claude");
+  expect(await resolveAt(44)).toBe("claude");
   expect(f.probe).toHaveBeenCalledTimes(3);
   const replaced = JSON.parse(await readFile(resolve(f.home, "cache/current.json"), "utf8"));
   expect(replaced.entries).toHaveLength(1);

@@ -11,7 +11,9 @@ import { readLongOwnerTurns } from "../src/instruction-capture-long-turns.js";
 import { INSTRUCTION_CAPTURE_ROOT } from "../src/instruction-capture-private-file.js";
 import {
   enqueueInstructionCapture,
+  listQueuedInstructionCaptures,
   MAXIMUM_QUEUED_CAPTURES,
+  someQueuedInstructionCapture,
 } from "../src/instruction-capture-queue.js";
 import {
   findOwnerTurns,
@@ -255,6 +257,45 @@ describe("the owner's messages that wait to be read for rules (pli_90263314)", (
     await say(root, MAXIMUM_QUEUED_CAPTURES + 1);
     expect(await listAssessableInstructionCaptures(root)).toHaveLength(MAXIMUM_QUEUED_CAPTURES);
     expect(await readUnreadOwnerTurns(root, at(0))).toMatchObject({ count: 2 });
+  });
+
+  it("gives up no message for a rule an agent submitted, however full the queue is", async () => {
+    const root = await repository();
+    expect(
+      await enqueueInstructionCapture({
+        repositoryRoot: root,
+        source: "conversation",
+        provider: "claude",
+        ownerTurn: "Run the focused tests before every push.",
+        precedingAgentTurn: null,
+        retained: true,
+        ownerVerified: true,
+        proposedRule: { title: "Focused tests", statement: "Run the focused tests." },
+        now: at(-1_000),
+      }),
+    ).toMatchObject({ status: "queued" });
+    for (let index = 0; index < MAXIMUM_QUEUED_CAPTURES; index += 1) await say(root, index);
+    // The bound is on the owner's messages; the submitted rule is no part of it.
+    const waiting = await listQueuedInstructionCaptures(root);
+    expect(waiting).toHaveLength(MAXIMUM_QUEUED_CAPTURES + 1);
+    expect(waiting[0]).toMatchObject({ retained: true });
+    expect(waiting[1]).toMatchObject({ ownerTurn: "Message 0." });
+    expect(await readUnreadOwnerTurns(root, at(0))).toBeNull();
+  });
+
+  it("finds a wanted message wherever it lies in the queue", async () => {
+    const root = await repository();
+    const messages = 3;
+    for (let index = 0; index < messages; index += 1) await say(root, index);
+    // The queue is read in no order, so each message is looked for in turn.
+    for (let index = 0; index < messages; index += 1)
+      expect(
+        await someQueuedInstructionCapture(
+          root,
+          ({ ownerTurn }) => ownerTurn === `Message ${index}.`,
+        ),
+      ).toBe(true);
+    expect(await someQueuedInstructionCapture(root, () => false)).toBe(false);
   });
 
   it("moves a damaged count aside whole instead of taking it for none", async () => {

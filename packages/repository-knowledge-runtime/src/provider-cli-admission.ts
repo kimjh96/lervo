@@ -9,11 +9,15 @@ import type {
 export type { ProviderCliAdmissionProjection } from "@lervo/sync-contract";
 import {
   defaultProviderCliDetectionPorts,
+  detectProviderCliPaths,
   type BackgroundProvider,
   type ProviderCliDetectionPorts,
   type ProviderCliIdentity,
 } from "./provider-cli-detection.js";
-import { detectProviderCliPaths } from "./provider-cli-detection.js";
+import {
+  PROVIDER_CLI_REFRESH_MS,
+  providerCliDetectionUse,
+} from "./provider-cli-detection-schedule.js";
 import {
   observeProviderCli,
   type ProviderCliIdentification,
@@ -25,7 +29,6 @@ import {
   readProviderCliCache,
   readProviderCliOverrides,
 } from "./provider-cli-store.js";
-export const PROVIDER_CLI_REFRESH_MS = 60_000;
 import { PROVIDER_CLI_STATE_PATH, providerCliProjection } from "./provider-cli-projection.js";
 export { PROVIDER_CLI_STATE_PATH } from "./provider-cli-projection.js";
 import {
@@ -122,18 +125,54 @@ function rejectedProbeIsDue(cached: ProviderCliCache["entries"][number], now: Da
   );
 }
 
+/** Whether a pause with no known end has waited long enough to try the provider once more. */
+function reprobeIsDue(
+  pause: boolean | KnowledgeProviderAdmissionState | undefined,
+  now: Date,
+): boolean {
+  return (
+    typeof pause === "object" &&
+    pause.paused &&
+    pause.resetAt === null &&
+    pause.nextReprobeAt !== null &&
+    Date.parse(pause.nextReprobeAt) <= now.getTime()
+  );
+}
+
+type ProviderCliDetection = Pick<
+  ProviderCliCache,
+  "detectedAt" | "paths" | "environment" | "detectionFailure" | "interactiveLogin"
+>;
+
+/** ADR-1009: looks for the CLIs again only when the last detection no longer serves this caller. */
 async function admitProviderCli(input: ResolveProviderCliInput) {
   const ports = input.ports ?? defaultProviderCliDetectionPorts();
   const now = input.now ?? new Date();
   const directory = input.directory ?? providerCliCacheDirectory(ports.home);
-  const prior = await readProviderCliCache(directory);
-  const fresh =
-    prior !== null &&
-    now.getTime() - Date.parse(prior.detectedAt) >= 0 &&
-    now.getTime() - Date.parse(prior.detectedAt) < PROVIDER_CLI_REFRESH_MS;
-  const detected = fresh
-    ? { paths: prior.paths, environment: prior.environment, failure: prior.detectionFailure }
-    : await detectProviderCliPaths(ports);
+  const caller = { ...input, ports, now, directory };
+  const last = await readProviderCliCache(directory);
+  const use = last === null ? "none" : providerCliDetectionUse(last, now);
+  if (last !== null && use !== "none") {
+    const admission = await admitDetectedProviderCli(caller, last, last);
+    if (use === "any" || admission.selected !== null) return admission;
+  }
+  const { failure, ...found } = await detectProviderCliPaths(ports);
+  // Read again: the resolution above may have written what its probes answered.
+  return admitDetectedProviderCli(caller, await readProviderCliCache(directory), {
+    ...found,
+    detectionFailure: failure,
+    detectedAt: now.toISOString(),
+  });
+}
+
+/** Selects a CLI among what `detected` names, and records what it saw. */
+async function admitDetectedProviderCli(
+  input: ResolveProviderCliInput &
+    Required<Pick<ResolveProviderCliInput, "ports" | "now" | "directory">>,
+  prior: ProviderCliCache | null,
+  detected: ProviderCliDetection,
+) {
+  const { ports, now, directory } = input;
   const overrides = await readProviderCliOverrides(ports.home);
   if (input.executable !== undefined) overrides[input.preferred] = input.executable;
   const order = [
@@ -151,11 +190,7 @@ async function admitProviderCli(input: ResolveProviderCliInput) {
     // A refused probe pauses the provider's remaining paths for the reason that refused it.
     let pausedBy: ProviderCliSkipReason = "provider_paused";
     const reprobe =
-      paused &&
-      typeof pause === "object" &&
-      pause.resetAt === null &&
-      pause.nextReprobeAt !== null &&
-      Date.parse(pause.nextReprobeAt) <= now.getTime() &&
+      reprobeIsDue(pause, now) &&
       input.admissionMode !== "cached" &&
       selected === null &&
       input.allowed.includes(provider);
@@ -207,7 +242,13 @@ async function admitProviderCli(input: ResolveProviderCliInput) {
         cached !== undefined &&
         !cached.result.admitted &&
         cached.result.reason === "capabilities_exposed";
-      if (cached === undefined || retry || (reprobe && selected === null && !capabilityRejected)) {
+      // Looking again in the same resolution does not probe a paused provider a second time.
+      const reprobed = cached?.probedAt === now.toISOString();
+      if (
+        cached === undefined ||
+        retry ||
+        (reprobe && !reprobed && selected === null && !capabilityRejected)
+      ) {
         let result: ProviderCliProbeResult;
         try {
           result = await probeOnce(identity, input.probe);
@@ -253,15 +294,16 @@ async function admitProviderCli(input: ResolveProviderCliInput) {
     await writeProviderCliCache(directory, {
       schemaVersion: 3,
       environment: detected.environment,
-      detectedAt: fresh ? prior!.detectedAt : now.toISOString(),
+      detectedAt: detected.detectedAt,
       paths: detected.paths,
-      detectionFailure: detected.failure,
+      detectionFailure: detected.detectionFailure,
+      interactiveLogin: detected.interactiveLogin === true,
       ...retainedProviderCliCache(prior, { identities, entries, unidentified }),
     });
   const projection = await providerCliProjection(
     input.storage.paths.repositoryRoot,
     now,
-    detected.failure,
+    detected.detectionFailure,
     observations,
     selected === null,
   );

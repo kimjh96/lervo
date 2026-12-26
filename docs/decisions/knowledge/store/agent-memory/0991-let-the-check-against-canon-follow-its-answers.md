@@ -23,7 +23,7 @@ ADR-0973 chose 30 seconds from a replay that took a call to last 12 seconds. The
 
 ## Decision
 
-1. **The pace follows the answers.** After an answer the check rests as long as the answer took, and at least four seconds. No time between calls is fixed. When the Mac or the provider is slow, answers take longer and the check asks less often by itself. The rest is never longer than a call may run, 120 seconds: a longer time on the clock means that the Mac slept during the call, and the check goes on after waking.
+1. **The pace follows the answers.** After an answer the check rests as long as the answer took, and at least four seconds. The time of an answer starts when the provider is asked: finding its CLI and waiting for the host lock come before and are not counted. No time between calls is fixed. When the Mac or the provider is slow, answers take longer and the check asks less often by itself. The rest is never longer than a call may run, 120 seconds: a longer time on the clock means that the Mac slept during the call, and the check goes on after waking.
 2. **A refused call is tried again after three seconds.** The least rest is longer than that, so while the check of one repository rests, the check of another that waits for the host's one gap asks at least once. Two repositories with entries due take turns.
 3. **A call that gave no answer to read is followed by at least 30 seconds**, the pace of before, so a provider that fails at once does not mark entry after entry as failed.
 

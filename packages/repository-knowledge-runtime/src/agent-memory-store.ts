@@ -21,6 +21,9 @@ import { readKnowledgeContent, readKnowledgeStore, writeKnowledge } from "./know
 // Reading has its own state, the memo; it stays named here for the modules that read and write.
 export { readAgentMemory, type StoredAgentMemory } from "./agent-memory-read.js";
 
+/** What the turn event identities of the provider calls about agent memory start with. */
+export const AGENT_MEMORY_TURN_EVENT_PREFIX = "kmem";
+
 /**
  * An agent's memory in the knowledge store (ADR-0693): one `agent_memory` item per agent and
  * subject, written as a store version at schema 21. Lervo never takes an agent's word for a

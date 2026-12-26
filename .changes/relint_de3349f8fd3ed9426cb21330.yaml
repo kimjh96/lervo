@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_de3349f8fd3ed9426cb21330"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A checkout whose workstream another checkout moved on now moves forward by itself, so its sessions keep their full context and their turns are recorded. A workstream that cannot be verified is named by its own code instead of costing the whole context."
