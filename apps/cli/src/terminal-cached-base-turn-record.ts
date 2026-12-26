@@ -2,7 +2,7 @@
 // records the turn as `terminal.turn.cached_base_observed`, and the session's interrupted turn
 // before it ends at that prompt with its change unobserved, whichever same-session hook comes
 // first. Nothing here runs Git or takes a snapshot, so a Stop pays one store transaction.
-import { unobservedTurnEventSchemaVersion } from "@lervo/event-contract";
+import { unobservedTurnEventSchemaVersion, writerEventSchemaVersion } from "@lervo/event-contract";
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
@@ -85,7 +85,10 @@ export async function recordCachedBaseTurnAtStop(input: {
   const marker = await sessionOpenTerminalTurn(input.root, digest, now);
   const storage = await (input.openStorage ?? openProjectStorage)(input.root);
   try {
-    if ((storage.writableEventSchemaVersion ?? 1) < unobservedTurnEventSchemaVersion)
+    if (
+      writerEventSchemaVersion(storage.writableEventSchemaVersion) <
+      unobservedTurnEventSchemaVersion
+    )
       return nothing;
     const latest = findLatestPreparedContext(
       storage.events,
@@ -169,7 +172,10 @@ export async function settleOpenTurnAtCachedPrompt(input: {
   now: Date;
   cachedBaseDirectory?: string;
 }): Promise<boolean> {
-  if ((input.storage.writableEventSchemaVersion ?? 1) < unobservedTurnEventSchemaVersion)
+  if (
+    writerEventSchemaVersion(input.storage.writableEventSchemaVersion) <
+    unobservedTurnEventSchemaVersion
+  )
     return false;
   const marker = await sessionOpenTerminalTurn(input.root, input.providerSessionDigest, input.now);
   if (marker === null) return false;

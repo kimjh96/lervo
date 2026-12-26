@@ -1,6 +1,6 @@
 // The record of a conversation an agent starts (ADR-0700): the work is given to its lead there, as a
 // record of its own or under the starter's record it names, so its result comes back like any other.
-import { workRecordEventSchemaVersion } from "@lervo/event-contract";
+import { workRecordEventSchemaVersion, writerEventSchemaVersion } from "@lervo/event-contract";
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import { assignWork, type WorkLedger, type WorkMove } from "@lervo/repository-knowledge";
 import {
@@ -85,7 +85,7 @@ export async function givesWorkThere(
       now: work.now.toISOString(),
     });
   await inStore(repositoryRoot, (storage) => {
-    if ((storage.writableEventSchemaVersion ?? 1) < workRecordEventSchemaVersion)
+    if (writerEventSchemaVersion(storage.writableEventSchemaVersion) < workRecordEventSchemaVersion)
       throw new WorkRecordsInactiveError();
     checked(decide(NO_CONVERSATION)(readWorkLedger(storage)));
   });
