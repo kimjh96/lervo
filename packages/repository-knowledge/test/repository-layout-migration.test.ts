@@ -38,6 +38,7 @@ import {
   structuralConceptDirectory,
   structuralManifestPath,
 } from "../src/structural-projection.js";
+import { documentRouteStateFiles } from "./document-route-state-files-fixture.js";
 
 const roots: string[] = [];
 
@@ -119,7 +120,7 @@ async function recordSemanticRoutes(
     })),
   };
   await recordDocumentRouteClassifications({
-    repositoryRoot: root,
+    files: documentRouteStateFiles(root),
     records: createDocumentRouteClassificationRecords({
       request,
       requestDigest,

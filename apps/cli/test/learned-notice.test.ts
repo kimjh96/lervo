@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { recordEffectNotice } from "@lervo/project";
-import { readSetAsidePrivateRecords } from "@lervo/repository-knowledge-runtime";
+import { inspectSetAsidePrivateRecords } from "@lervo/repository-knowledge-runtime";
 import { describe, expect, it } from "vitest";
 
 import { formatLearnedNotice } from "../src/learned-notice-format.js";
@@ -477,7 +477,7 @@ describe("learned notice", () => {
       { throughCommit: "b".repeat(40) },
       new Date().toISOString(),
     );
-    const records = await readSetAsidePrivateRecords(root, new Date());
+    const records = await inspectSetAsidePrivateRecords(root, new Date());
     expect(records).toEqual([
       expect.objectContaining({ path: ".lervo/state/learned-notice-cursor.json", reason }),
     ]);

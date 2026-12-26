@@ -82,6 +82,7 @@ class Host {
       return ledger;
     },
     recordsHead: (root) => (this.watched ? (this.heads.get(root) ?? 0) : null),
+    landedFollows: async () => new Map(),
     unreadable: () => undefined,
     handedRuns: async (root) => {
       if (this.runnersFail) throw new Error("the runners cannot be listed");

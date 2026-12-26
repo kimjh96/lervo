@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c8c32567fd49e5d356753719"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Scrolling up right after the window is made larger no longer jumps past where the reader scrolled."
