@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_6e6d902548f49cdd18933035"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A session now ends within its limit when macOS does not answer which programs belong to its agent. Before, the end waited for that answer without a limit."
