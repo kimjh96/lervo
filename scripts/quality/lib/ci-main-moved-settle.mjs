@@ -11,6 +11,7 @@ import {
 import { retryTransient } from "./ci-github-rest.mjs";
 import { settleGate } from "./ci-main-moved-gate.mjs";
 import { completeHold, openHold, requiredChecksOf } from "./ci-main-moved-holds.mjs";
+import { notice } from "./ci-main-moved-notices.mjs";
 import { MAIN_MOVED_WORKFLOW } from "./ci-main-moved-sweep.mjs";
 
 // What `settle` did when no hold of its own kind stays open, and the outcomes that are a verdict.
@@ -43,7 +44,7 @@ async function requestSweep(api, repository, log) {
       body: { ref: MAIN_BRANCH },
     });
   } catch (error) {
-    log(`::warning::The sweep was not dispatched (${error.message}); the next one covers it`);
+    log(notice("sweepUndispatched", { cause: error.message }));
   }
 }
 
@@ -65,7 +66,7 @@ async function coverage({ api, repository, holds, testedBase, log }) {
           ["ahead", "identical"].includes(status) ? true : status ? false : null,
         );
       } catch (error) {
-        log(`::warning::Could not compare ${mainSha} with the tested base: ${error.message}`);
+        log(notice("baseUncompared", { mainSha, cause: error.message }));
         covered.set(hold.id, null);
       }
     }
@@ -147,9 +148,7 @@ export async function settle({
       await requestSweep(api, repository, log);
       log(`A hold on ${headSha} is for a newer main than ${testedBase}; the sweep reruns this run`);
     } else if (decision.action === "unknown") {
-      log(
-        `::warning::A hold on ${headSha} stays open: its main commit or the tested base is unreadable`,
-      );
+      log(notice("holdUnreadable", { head: headSha }));
     } else if (decision.action === "untested") {
       for (const hold of decision.holds) {
         await completeHold(api, repository, hold, {
@@ -194,7 +193,7 @@ export async function settle({
     }
     return decision.action;
   } catch (error) {
-    log(`::error::Holds on ${headSha} were not settled, so this job fails: ${error.message}`);
+    log(notice("holdsUnsettled", { head: headSha, cause: error.message }));
     return "failed";
   }
 }

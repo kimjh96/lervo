@@ -562,7 +562,7 @@ describe("base-change required check steps", () => {
     // The check run is settled by the time the sweep is asked for, so a refusal only warns.
     const undispatched = await settle("success", "success", "41", { refused: "/dispatches" });
     assert.equal(undispatched.status, 0);
-    assert.match(undispatched.stdout, /^::warning::The sweep was not dispatched/mu);
+    assert.match(undispatched.stdout, /^::warning::ci_main_moved_sweep_undispatched: /mu);
     const stacked = await runStep(step, caller, {
       env: {
         VERIFICATION: "success",

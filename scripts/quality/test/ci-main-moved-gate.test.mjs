@@ -154,7 +154,7 @@ describe("settling the status with a verification's verdict", () => {
     });
     assert.equal(await settling(github, [hold(1, 1)]), false);
     assert.deepEqual(github.statuses(), ["PENDING"]);
-    assert.match(github.logs[0], /^::warning::/u);
+    assert.match(github.logs[0], /^::warning::ci_main_moved_status_unwritten: /u);
   });
 
   it("throws when a written pass could not be checked for a newer hold", async () => {

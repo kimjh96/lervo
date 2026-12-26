@@ -22,6 +22,7 @@ import {
 import { owedGate, reconcileGates } from "./ci-main-moved-gate.mjs";
 import { giveWay, givesWay } from "./ci-main-moved-give-way.mjs";
 import { refuseHolds, requiredChecksOf } from "./ci-main-moved-holds.mjs";
+import { notice } from "./ci-main-moved-notices.mjs";
 
 export const MAIN_MOVED_WORKFLOW = "code-quality-main-moved.yml";
 // A run whose verification job has started ends within its last job, about 2.5 minutes on
@@ -93,12 +94,8 @@ async function headNeed({ api, repository, headSha, draft, holds, passed, log })
       return { decision: "gives_way", run, hold: newest };
     return { decision, finishing, verifyingAgain: attemptOf(run) > 1 };
   }
-  if (decision === "stays")
-    log(
-      `::warning::${headSha}: a hold stays open that no rerun settles; push or run Code quality again`,
-    );
-  if (decision === "no_run")
-    log(`::warning::${headSha}: no Code quality run to rerun for its open hold`);
+  if (decision === "stays") log(notice("holdStays", { head: headSha }));
+  if (decision === "no_run") log(notice("runMissing", { head: headSha }));
   if (decision !== "rerun") return { decision };
   // GitHub merges no draft, so its hold waits, costing nothing, until the draft is ready.
   if (draft) return { decision: "draft" };
@@ -130,7 +127,7 @@ async function rerunHead({ api, repository, headSha, run, holds, log }) {
     const again = await api(`repos/${repository}/actions/runs/${run.id}`);
     if (again.status !== "completed") return "running";
     await refuseHolds(api, repository, holds, error.message);
-    log(`::warning::Run ${run.id} cannot run again (${error.message}); its holds failed`);
+    log(notice("rerunRefused", { runId: run.id, cause: error.message }));
     return "refused";
   }
 }
@@ -141,7 +138,7 @@ async function orError(number, log, failed, act) {
     return await act();
   } catch (error) {
     if (error instanceof BudgetSpentError) throw error;
-    log(`::warning::#${number}: not swept (${error.message})`);
+    log(notice("headUnswept", { number, cause: error.message }));
     return failed;
   }
 }

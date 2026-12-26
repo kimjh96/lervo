@@ -159,4 +159,4 @@ jobs:
           # The sweep writes the verdict as the commit status, since a push to main may hold the head
           # meanwhile. Until it does, the status refuses the merge.
           gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/workflows/code-quality-main-moved.yml/dispatches" \
-            -f ref="${MAIN_BRANCH}" || echo '::warning::The sweep was not dispatched; the next one writes the status'
+            -f ref="${MAIN_BRANCH}" || echo '::warning::ci_main_moved_sweep_undispatched: The sweep was not dispatched. Nothing to do: the next scheduled sweep writes the status.'

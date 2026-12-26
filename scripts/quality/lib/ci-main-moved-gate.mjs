@@ -7,6 +7,7 @@
 // The holds stay the record. The status follows them, so a head no hold ever named has none.
 import { BudgetSpentError, GitHubCallError } from "./ci-github-rest.mjs";
 import { requiredChecksOf } from "./ci-main-moved-holds.mjs";
+import { notice } from "./ci-main-moved-notices.mjs";
 import { MAIN_MOVED_HOLD_TITLE, REQUIRED_CHECK } from "./ci-main-moved.mjs";
 import { openPullRequestNodes } from "./ci-open-pull-requests.mjs";
 
@@ -102,7 +103,7 @@ export async function settleGate({
     await writeGate(api, repository, headSha, { state, url: runUrl });
   } catch (error) {
     if (!(error instanceof GitHubCallError)) throw error;
-    log(`::warning::The status of ${headSha} was not written (${error.message}); a sweep does it`);
+    log(notice("statusUnwritten", { subject: headSha, cause: error.message }));
     return false;
   }
   if (state === "success" && (await recheckGate(api, repository, headSha)))
@@ -137,7 +138,7 @@ export async function reconcileGates({ api, repository, heads, log }) {
     states = await gateStates(api, repository);
   } catch (error) {
     if (error instanceof BudgetSpentError) throw error;
-    log(`::warning::The statuses of the open heads were not read (${error.message})`);
+    log(notice("statusesUnread", { cause: error.message }));
     return [{ number: "every", outcome: "error" }];
   }
   const failed = [];
@@ -152,7 +153,7 @@ export async function reconcileGates({ api, repository, heads, log }) {
       log(`#${number}: status ${now ?? "none"} -> ${closed ? "pending" : gate.state}`);
     } catch (error) {
       if (error instanceof BudgetSpentError) throw error;
-      log(`::warning::#${number}: its status was not written (${error.message})`);
+      log(notice("statusUnwritten", { subject: `#${number}`, cause: error.message }));
       failed.push({ number, outcome: "error" });
     }
   }

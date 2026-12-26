@@ -52,6 +52,7 @@ import { holdOne, lazySettleSince } from "./lib/ci-main-moved-hold-one.mjs";
 import { settle } from "./lib/ci-main-moved-settle.mjs";
 import { holdSummary } from "./lib/ci-main-moved-holds.mjs";
 import { changedListEntries } from "./lib/ci-main-moved-list-inputs.mjs";
+import { notice } from "./lib/ci-main-moved-notices.mjs";
 import { openPullRequest, sweep } from "./lib/ci-main-moved-sweep.mjs";
 import { GITHUB_API_RELEASE_RESERVE, spendableGitHubApi } from "./lib/github-api-budget.mjs";
 
@@ -96,14 +97,10 @@ async function holdAffected({ api, repository, after, runUrl, affected, settleSi
     } catch (error) {
       if (error instanceof BudgetSpentError) {
         const unheld = affected.slice(index).map((left) => `#${left.number} ${left.head}`);
-        log(
-          `::error::The budget ran out, so these keep their older check on ${after}: ${unheld.join(", ")}. Run this job again once the budget is back`,
-        );
+        log(notice("budgetSpent", { after, unheld }));
         throw error;
       }
-      log(
-        `::error::#${number}: ${head} is not held on ${after} and keeps its older check (${error.message}). Run this job again to hold it`,
-      );
+      log(notice("headUnheld", { number, head, after, cause: error.message }));
       outcome = "error";
     }
     outcomes.push({ number, reason, outcome });

@@ -10,6 +10,7 @@ import { BudgetSpentError } from "./ci-github-rest.mjs";
 import { holdOne, lazySettleSince } from "./ci-main-moved-hold-one.mjs";
 import { holdsOf } from "./ci-main-moved-holds.mjs";
 import { VERIFYING_WORKFLOWS, headRuns } from "./ci-main-moved-head-runs.mjs";
+import { notice } from "./ci-main-moved-notices.mjs";
 import { openPullRequestNodes } from "./ci-open-pull-requests.mjs";
 
 const BASE_CHANGE_FIELDS = `number headRefOid baseRefOid
@@ -83,7 +84,7 @@ export async function holdBaseChanges({
     changes = await baseChanges(api, repository);
   } catch (error) {
     if (error instanceof BudgetSpentError) throw error;
-    log(`::warning::Base changes were not read (${error.message}); none was held`);
+    log(notice("baseChangesUnread", { cause: error.message }));
     return [{ number: "every", reason: "base_change", outcome: "error" }];
   }
   const outcomes = [];
@@ -105,7 +106,7 @@ export async function holdBaseChanges({
       });
     } catch (error) {
       if (error instanceof BudgetSpentError) throw error;
-      log(`::warning::#${change.number}: its base change was not checked (${error.message})`);
+      log(notice("baseChangeUnchecked", { number: change.number, cause: error.message }));
       outcome = "error";
     }
     outcomes.push({ number: change.number, reason: "base_change", outcome });

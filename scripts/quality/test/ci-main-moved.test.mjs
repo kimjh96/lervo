@@ -1105,7 +1105,13 @@ describe("holding on a push", () => {
       );
       const named = logged.filter((line) => line.startsWith("::error::"));
       assert.equal(named.length, 1, call);
-      assert.match(named[0], new RegExp(`#7: ${head1391} .*HTTP 502`, "u"));
+      assert.match(
+        named[0],
+        new RegExp(
+          `^::error::ci_main_moved_head_unheld: #7: ${head1391} .*HTTP 502.* Run this job again`,
+          "u",
+        ),
+      );
     }
   });
 
@@ -1666,7 +1672,9 @@ describe("a base change no event reported (pli_57ba1bc5)", () => {
         { number: 1765, reason: "same_path", outcome: "sweep" },
         { number: "every", reason: "base_change", outcome: "error" },
       ]);
-      assert.ok(lines.some((line) => line.startsWith("::warning::Base changes were not read")));
+      assert.ok(
+        lines.some((line) => line.startsWith("::warning::ci_main_moved_base_changes_unheld: ")),
+      );
     });
 
     it("reports a head it could not check and holds the others", async () => {
@@ -1802,7 +1810,9 @@ describe("settling in the verification job", () => {
       },
     });
     assert.equal(action, "settle");
-    assert.ok(logs.some((line) => line.startsWith("::warning::The sweep was not dispatched")));
+    assert.ok(
+      logs.some((line) => line.startsWith("::warning::ci_main_moved_sweep_undispatched: ")),
+    );
   });
 
   it("asks for this run again when the tested base predates the hold", async () => {
@@ -1872,7 +1882,10 @@ describe("settling in the verification job", () => {
         assert.equal(action, "failed");
         assert.equal(posts, 3);
         assert.equal(checkRuns.at(-1).id, 32);
-        assert.match(logs.at(-1), /^::error::/u);
+        assert.match(
+          logs.at(-1),
+          /^::error::ci_main_moved_holds_unsettled: .* Run the failed jobs of this run again/u,
+        );
       }
     }
   });
@@ -1945,7 +1958,7 @@ describe("settling in the verification job", () => {
       const reopened = calls.find(({ path }) => path.endsWith("/check-runs"));
       assert.equal(reopened.body.output.text, holdText(77));
       assert.equal(
-        logs.some((line) => line.startsWith("::warning::The sweep was not dispatched")),
+        logs.some((line) => line.startsWith("::warning::ci_main_moved_sweep_undispatched: ")),
         failures === 3,
       );
     }
@@ -1978,7 +1991,10 @@ describe("settling in the verification job", () => {
     assert.equal(refused.action, "failed");
     // A refusal is not tried again.
     assert.equal(refused.calls.length, 1);
-    assert.match(refused.logs.at(-1), /^::error::/u);
+    assert.match(
+      refused.logs.at(-1),
+      /^::error::ci_main_moved_holds_unsettled: .* Run the failed jobs of this run again/u,
+    );
     const invalid = await settleWith({}, { headSha: "" });
     assert.equal(invalid.action, "failed");
   });
@@ -2258,7 +2274,7 @@ describe("sweeping the open heads", () => {
     const later = sweepWith({ runs: [endedRun({ run_started_at: "2026-12-08T22:00:00Z" })] });
     assert.deepEqual(await later.run(), [{ number: 7, outcome: "stays" }]);
     assert.deepEqual(posts(later.calls), []);
-    assert.ok(later.logs.some((line) => line.startsWith("::warning::")));
+    assert.ok(later.logs.some((line) => line.startsWith("::warning::ci_main_moved_hold_stays: ")));
   });
 
   it("fails the holds of a run GitHub will not run again, so they wait for a push", async () => {
@@ -2703,7 +2719,10 @@ describe("GitHub calls", () => {
     const refused = await settleProcess(403);
     assert.equal(refused.code, 1);
     assert.deepEqual(refused.seen, [holdsPath]);
-    assert.match(refused.stdout, /^::error::Holds on [0-9a-f]{40} were not settled/mu);
+    assert.match(
+      refused.stdout,
+      /^::error::ci_main_moved_holds_unsettled: The holds on [0-9a-f]{40} were not settled/mu,
+    );
     // A head with no hold passes, and settle spends no call on the budget.
     const unheld = await settleProcess(200);
     assert.equal(unheld.code, 0, unheld.stdout);
@@ -2729,7 +2748,7 @@ describe("GitHub calls", () => {
     const unwritten = await settleProcess(200, { holds: [hold(mainSha)], statusesStatus: 403 });
     assert.equal(unwritten.code, 0, unwritten.stdout);
     assert.deepEqual(unwritten.seen.slice(-2), [statusPath, dispatchPath]);
-    assert.match(unwritten.stdout, /^::warning::The status of [0-9a-f]{40} was not written/mu);
+    assert.match(unwritten.stdout, /^::warning::ci_main_moved_status_unwritten: [0-9a-f]{40}: /mu);
     // A hold for a main the base lacks is opened again and the run asked to rerun: it stays open.
     const behind = await settleProcess(200, { holds: [hold(mainSha)], compare: "behind" });
     assert.equal(behind.code, 0, behind.stdout);
