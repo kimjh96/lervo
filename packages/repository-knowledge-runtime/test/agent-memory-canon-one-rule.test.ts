@@ -19,6 +19,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { checkAgentMemoryAgainstCanon } from "../src/agent-memory-canon.js";
+import { AGENT_MEMORY_STATE_ROOT } from "../src/agent-memory-git.js";
 import { readAgentMemory, recordAgentMemory } from "../src/agent-memory-store.js";
 import { runGovernedCaptureCall } from "../src/instruction-capture-assessment.js";
 
@@ -273,7 +274,7 @@ describe("a changed owner rule asked about several entries at once (ADR-0996)", 
       );
   };
   const statePath = (storage: ProjectStorage, name: string) =>
-    resolve(storage.paths.repositoryRoot, ".lervo/state/knowledge/agent-memory", name);
+    resolve(storage.paths.repositoryRoot, AGENT_MEMORY_STATE_ROOT, name);
   const carried = () => asked.map((call) => call.subjects.length);
   /** The settled entries in the order a call carries them. */
   const inOrder = async (storage: ProjectStorage) => {
