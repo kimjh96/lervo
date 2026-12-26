@@ -15,6 +15,10 @@ use sha2::{Digest, Sha256};
 /// The prefix of an image file, which a rebuild of the index keeps.
 pub(crate) const PREFIX: &str = "img-";
 
+/// The name an image has while it is written. An end meanwhile leaves this one file, which the next
+/// image overwrites; without the prefix, no join of indexes carries it on.
+const STAGED: &str = "image.staged";
+
 const FORMATS: [(&str, &str); 4] = [
     ("image/png", "png"),
     ("image/jpeg", "jpg"),
@@ -70,8 +74,14 @@ fn path(directory: &Path, id: &str, extension: &str) -> PathBuf {
     directory.join(format!("{PREFIX}{id}.{extension}"))
 }
 
-/// Keeps each image in `directory` under its identity. An image already kept is left as it is;
-/// one that cannot be decoded or written is skipped, and its message still goes.
+/// Whether the file at `target` is `bytes`, whole.
+fn holds(target: &Path, bytes: &[u8]) -> bool {
+    fs::read(target).is_ok_and(|kept| kept == bytes)
+}
+
+/// Keeps each image in `directory` under its identity, which it gets once it is written whole. An
+/// image already kept is left as it is, and one cut short earlier is replaced. One that cannot be
+/// decoded or written is skipped, and its message still goes.
 pub(crate) fn keep(directory: &Path, images: &[SentImage]) {
     for image in images {
         let (Some(extension), Ok(bytes)) = (
@@ -81,8 +91,9 @@ pub(crate) fn keep(directory: &Path, images: &[SentImage]) {
             continue;
         };
         let target = path(directory, &identity(&bytes), extension);
-        if !target.exists() {
-            let _ = fs::write(&target, &bytes);
+        if !holds(&target, &bytes) {
+            let staged = directory.join(STAGED);
+            let _ = fs::write(&staged, &bytes).and_then(|()| fs::rename(&staged, &target));
         }
     }
 }
@@ -102,9 +113,21 @@ pub(crate) fn read(directory: &Path, id: &str) -> Option<(&'static str, String)>
 
 #[cfg(test)]
 mod tests {
-    use super::{identity, keep, read, take};
+    use super::{STAGED, identity, keep, path, read, take};
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD;
     use lervo_session_core::ports::SentImage;
     use serde_json::json;
+
+    /// An image as a message carries it, and its identity.
+    fn sent() -> (SentImage, String) {
+        let bytes = [7; 1_000];
+        let image = SentImage {
+            media_type: "image/png".to_owned(),
+            data: STANDARD.encode(bytes),
+        };
+        (image, identity(&bytes))
+    }
 
     #[test]
     fn takes_the_instructions_images_out_of_the_start_arguments() {
@@ -142,5 +165,37 @@ mod tests {
         assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
         assert_eq!(read(directory.path(), &"0".repeat(64)), None);
         assert_eq!(read(directory.path(), "../../etc/passwd"), None);
+    }
+
+    #[test]
+    fn repairs_an_image_cut_short_when_it_is_sent_again() {
+        let directory = tempfile::tempdir().unwrap();
+        let (image, id) = sent();
+        let target = path(directory.path(), &id, "png");
+        std::fs::write(&target, b"cut").unwrap();
+        // A join of indexes links images, so the cut one may belong to another index too.
+        let linked = directory.path().join("linked");
+        std::fs::hard_link(&target, &linked).unwrap();
+        keep(directory.path(), std::slice::from_ref(&image));
+        let whole = Some(("image/png", image.data));
+        assert_eq!(read(directory.path(), &id), whole);
+        // Replaced, not written over: an end meanwhile would have left the name with part of it.
+        assert_eq!(std::fs::read(linked).unwrap(), b"cut");
+    }
+
+    #[test]
+    fn gives_an_image_its_name_only_once_it_is_whole() {
+        let directory = tempfile::tempdir().unwrap();
+        let (image, id) = sent();
+        let staged = directory.path().join(STAGED);
+        std::fs::create_dir(&staged).unwrap();
+        keep(directory.path(), std::slice::from_ref(&image));
+        assert!(!path(directory.path(), &id, "png").exists());
+        // What an end left under the staged name does not stop the next one.
+        std::fs::remove_dir(&staged).unwrap();
+        std::fs::write(&staged, b"cut").unwrap();
+        keep(directory.path(), std::slice::from_ref(&image));
+        assert_eq!(read(directory.path(), &id), Some(("image/png", image.data)));
+        assert!(!staged.exists());
     }
 }
