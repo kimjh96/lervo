@@ -36,7 +36,9 @@ The Find value gains `governedTurnCount` and `missedTurnCount` over seven days. 
 
 - `.lervo/state/governing-index.json`: `schemaVersion: 1`, `documents`, and `entries` (path → document indexes, at most 16 per path).
 - `.lervo/state/governing-index.json` also lists `truncated` documents that reached the reference bound.
-- `.lervo/state/turn-governance.json`: `schemaVersion: 2`, `turns` (at most 500 from the last seven days, each `turnKey`, `at`, `changedCount`, `governingCount`, `missedCount`), and `pending`, a list of at most 64 entries, one per provider session (`session`, `turnKey`, `at`, `changed`, `missed`, `shownAt`). The provider session ID is an opaque identifier the hook already receives.
+- `.lervo/state/turn-governance.json`: `schemaVersion: 3`, `turns` (the newest 500 of the last seven days, each `turnKey`, `at`, `changedCount`, `governingCount`, `missedCount`), `hours`, `countedSince`, and `pending`, a list of at most 64 entries, one per provider session (`session`, `turnKey`, `at`, `changed`, `missed`, `shownAt`). The provider session ID is an opaque identifier the hook already receives.
+- `hours` holds the older turns of the seven days, summed per hour (`apps/cli/src/turn-governance-tally.ts`). Until pli_ae97be49 a turn past the newest 500 was dropped: on 2026-12-26 this repository's 500 turns reached back 2.5 days, and health showed their counts as seven-day counts. The sums take at most 169 rows, so what each Stop reads and writes does not grow with the week's turns. The hour the window begins in counts whole, so the counts reach back at most one hour more than seven days.
+- `countedSince` is when the counts began. While that is less than seven days ago, health says how far back they reach. A file from before this field does not say whether it dropped a turn, so its oldest turn is taken.
 - A version 1 file is read for its `turns`. Its single `pending` check names no session, so it is dropped rather than shown to a session that did not make it.
 - Both files are private, mode `0600`, and deletable. They hold repository paths and counts, never content, prompts, or replies. No event is added.
 - `apps/cli/src/turn-governance-record.ts` alone reads and writes `turn-governance.json`. One that is there and does not read is moved aside whole and named in `lervo application attention`, never written over (pli_563773e2). One that cannot be opened is said in the next prompt with `turn_governance_unread`, and leaves the counts of health unknown and health still published (`apps/cli/test/repository-health-governance-unread.test.ts`).
@@ -44,6 +46,7 @@ The Find value gains `governedTurnCount` and `missedTurnCount` over seven days. 
 
 ## Verification
 
+- `apps/cli/test/turn-governance-tally.test.ts` covers a week of 2,000 turns whose sums equal those of the same turns kept one by one, the window's edge, counts that stay absent, and a file from before the sums.
 - `apps/cli/test/turn-governance.test.ts` covers file and directory governance, historical and non-canonical exclusion, the reference bound, recording without an index, misses, consulted documents, retried Stops, exact shown marking, the seven-day summary, per-session checks that another session's Stop neither shows nor clears, overlapping Stops and a shown mark beside an overlapping Stop that both stay, the 64-session bound, and reading a version 1 file.
 - `apps/cli/test/repository-health-projection.test.ts` covers the miss-rate wording.
 - On the Mac checkout of `lervo`, a simulated turn changing `apps/cli/src/upgrade-apply.ts`, `apps/cli/src/upgrade-stage-policy.ts`, and `packages/documents/src/document-layout.ts` named the decisions that cite those files.

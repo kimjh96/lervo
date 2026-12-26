@@ -632,6 +632,16 @@ describe("health projection from recorded sources", () => {
     expect(formatRepositoryHealth(projectRepositoryHealth(input), healthNow)).toContain(
       "3/4 turns missed the canon they selected, 1 unknown; 41/192 changed code paths named by canon",
     );
+    // pli_ae97be49: counts that began later than the seven days say how far back they reach.
+    expect(formatRepositoryHealth(projectRepositoryHealth(input), healthNow)).not.toContain(
+      "turn checks counted only",
+    );
+    const countedSince = new Date(healthNow.getTime() - 61 * 3_600_000).toISOString();
+    const shorter = { ...input, governance: { ...input.governance, countedSince } };
+    expect(validHealthProjection(projectRepositoryHealth(shorter))).toBe(true);
+    expect(formatRepositoryHealth(projectRepositoryHealth(shorter), healthNow)).toContain(
+      "; turn checks counted only for the last 2d; 2/6 turns changed canon-named paths",
+    );
     input.history!.activity.push(turn(4, 1, 1));
     expect(projectRepositoryHealth(input).measures.find).toMatchObject({
       status: "within_target",
@@ -659,6 +669,14 @@ describe("health projection from recorded sources", () => {
         corrupt.measures.find = { ...find, value: { ...find.value!, [field]: invalid } };
         expect(validHealthProjection(corrupt), `${field}: ${String(invalid)}`).toBe(false);
       }
+    for (const [countedSince, valid] of [
+      ["2026-10-30T00:00:00.000Z", true],
+      ["unknown", false],
+    ] as const) {
+      const dated = structuredClone(projection);
+      dated.measures.find = { ...find, value: { ...find.value!, countedSince } };
+      expect(validHealthProjection(dated), countedSince).toBe(valid);
+    }
   });
 
   it("keeps whole stage history but only the recent turn window, so volume stays complete", () => {

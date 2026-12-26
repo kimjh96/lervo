@@ -17,8 +17,8 @@ import { observeHealthFreshnessSource } from "./repository-health-freshness-sour
 import { healthLayoutPlan } from "./repository-health-layout.js";
 import { projectLearnedNotice } from "./learned-notice-projection.js";
 import { refreshLinkWeb } from "./link-web-projection.js";
-import { turnGovernanceSummary } from "./turn-governance.js";
 import { readTurnGovernance } from "./turn-governance-record.js";
+import { turnGovernanceSummary } from "./turn-governance-tally.js";
 import {
   readFindReplaySummary,
   runFindReplay,

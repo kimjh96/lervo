@@ -15,10 +15,10 @@ import {
   markTurnGovernanceShown,
   pendingTurnGovernance,
   recordTurnGovernance,
-  turnGovernanceSummary,
   writeGoverningIndex,
 } from "../src/turn-governance.js";
 import { readTurnGovernance } from "../src/turn-governance-record.js";
+import { turnGovernanceSummary } from "../src/turn-governance-tally.js";
 
 function webOf(documents: { path: string; content: string; role: string }[]) {
   return buildRelationWeb({
@@ -213,6 +213,8 @@ describe("turn governance", () => {
       missedUnknownTurnCount: 0,
       codePathCount: 2,
       namedPathCount: 2,
+      // The counts began two hours ago, so they say so instead of reading as seven days.
+      countedSince: "2026-11-01T01:00:00.000Z",
     });
     expect(turnGovernanceSummary(consulted, new Date("2026-11-09T03:00:00.000Z"))).toEqual({
       namedTurnCount: 0,
@@ -278,6 +280,7 @@ describe("turn governance", () => {
       missedUnknownTurnCount: 1,
       codePathCount: 3,
       namedPathCount: 2,
+      countedSince: "2026-11-01T01:00:00.000Z",
     });
   });
 

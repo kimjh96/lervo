@@ -184,6 +184,11 @@ export interface RepositoryHealthProjectionV1 {
        * them; absent when there is none.
        */
       untoldTurnCount?: number;
+      /**
+       * When the counts from `namedTurnCount` to `untoldTurnCount` began; present only when that is
+       * less than seven days ago, so they cover a shorter period than `windowStart` says.
+       */
+      countedSince?: string;
       /** ADR-0550 last replay over past changes, or null when none is recorded. */
       replay?: {
         observedAt: string;

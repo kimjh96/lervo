@@ -2,40 +2,16 @@ import { resolve } from "node:path";
 
 import { readPrivateRecord, writePrivateRecord } from "@lervo/repository-knowledge-runtime";
 
-import type { TurnQueryRuns } from "./knowledge-query-answered.js";
 import { withPrivateFileLock } from "./private-file-lock.js";
 import { PRIVATE_STATE_DIRECTORY } from "./private-state-file.js";
-import type { UntoldCheckout } from "./terminal-turn-changes.js";
+import type { TurnGovernanceCounts } from "./turn-governance-tally.js";
 
 const STATE = "turn-governance.json";
 /**
- * More than the turns and pending checks `recordTurnGovernance` keeps take, each check naming at most
- * 14 paths of up to 4 KiB, so what its counts keep is never over it.
+ * More than the turns, hours, and pending checks `recordTurnGovernance` keeps take, each check naming
+ * at most 14 paths of up to 4 KiB, so what its counts keep is never over it.
  */
 const MAXIMUM_STATE_BYTES = 4 * 1024 * 1024;
-
-/**
- * One repository-changing turn: the changed paths canon names, the selected canon that governs them,
- * what it missed, and whether it queried (ADR-0852, section 5). A record without `namedCount` was
- * written by the ADR-0552 check, which counted every naming document as governing; it is kept until
- * it ages out but no longer counted.
- */
-export interface TurnGovernanceRecord {
-  /** The prepared context event of the turn; a retried Stop for it records nothing new. */
-  turnKey?: string;
-  at: string;
-  changedCount: number;
-  namedCount?: number;
-  governingCount: number;
-  /** Sources proven missed; null when none is and some read is unknown, never 0. */
-  missedCount: number | null;
-  query?: TurnQueryRuns;
-  /** ADR-0862: changed code paths, and those a canonical document names; absent before it. */
-  codePathCount?: number;
-  namedPathCount?: number;
-  /** Why the turn's changes in some of its checkouts are in none of these counts. */
-  untold?: UntoldCheckout["reason"][];
-}
 
 /** A provider session's newest check, until one of that session's later owner turns shows it. */
 interface PendingTurnGovernance {
@@ -53,9 +29,8 @@ interface PendingTurnGovernance {
   shownAt: string | null;
 }
 
-export interface TurnGovernanceState {
+export interface TurnGovernanceState extends TurnGovernanceCounts {
   schemaVersion: 3;
-  turns: TurnGovernanceRecord[];
   /** One entry per provider session at most, so one session's turn never shows or clears another's. */
   pending: PendingTurnGovernance[];
 }
@@ -64,16 +39,31 @@ export interface TurnGovernanceState {
 export const TURN_GOVERNANCE_UNREAD =
   "Lervo (ADR-0552): turn_governance_unread: the checks of earlier turns could not be read, so this prompt names none of them; Lervo records none until .lervo/state/turn-governance.json can be opened or moved aside.";
 
+/**
+ * The turns' counts a stored value holds. One written before `countedSince` kept only its newest
+ * turns and not whether it dropped any, so it vouches for no moment before its oldest.
+ */
+function countsOf(value: Partial<TurnGovernanceCounts>): TurnGovernanceCounts {
+  const turns = value.turns ?? [];
+  const oldest = turns.reduce<string | null>(
+    (found, turn) => (found === null || Date.parse(turn.at) < Date.parse(found) ? turn.at : found),
+    null,
+  );
+  return { turns, hours: value.hours ?? [], countedSince: value.countedSince ?? oldest };
+}
+
 /** The state a stored value holds, or null for one no version this code knows wrote. */
 function turnGovernanceStateOf(stored: unknown): TurnGovernanceState | null {
-  const value = stored as { schemaVersion?: unknown; turns?: unknown; pending?: unknown } | null;
+  const value = stored as
+    (Partial<TurnGovernanceCounts> & { schemaVersion?: unknown; pending?: unknown }) | null;
   if (value === null || !Array.isArray(value.turns)) return null;
-  const turns = value.turns as TurnGovernanceRecord[];
+  if (value.hours !== undefined && !Array.isArray(value.hours)) return null;
+  const counts = countsOf(value);
   // Version 2 differs only in what its turns counted, and each turn says which check wrote it.
   if ((value.schemaVersion === 3 || value.schemaVersion === 2) && Array.isArray(value.pending))
-    return { schemaVersion: 3, turns, pending: value.pending as PendingTurnGovernance[] };
+    return { schemaVersion: 3, ...counts, pending: value.pending as PendingTurnGovernance[] };
   // Version 1 kept one pending check without its session, so no session can claim it.
-  return value.schemaVersion === 1 ? { schemaVersion: 3, turns, pending: [] } : null;
+  return value.schemaVersion === 1 ? { schemaVersion: 3, ...counts, pending: [] } : null;
 }
 
 /**

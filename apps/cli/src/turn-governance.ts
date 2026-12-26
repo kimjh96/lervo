@@ -11,13 +11,12 @@ import type { CheckoutChange, TurnChanges } from "./terminal-turn-changes.js";
 import type { TurnFileSteps } from "./terminal-turn-reads.js";
 import type { TurnQueryRuns } from "./knowledge-query-answered.js";
 import { updateTurnGovernance, type TurnGovernanceState } from "./turn-governance-record.js";
+import { countTurn, TURN_GOVERNANCE_WINDOW_MS } from "./turn-governance-tally.js";
 import { turnGovernanceVerdict } from "./turn-governance-verdict.js";
 
 const INDEX = "governing-index.json";
 /** Bounds both the index's reader and its writer. */
 const MAXIMUM_INDEX_BYTES = 4 * 1024 * 1024;
-const WINDOW_MS = 7 * 86_400_000;
-const MAXIMUM_TURNS = 500;
 const MAXIMUM_SHOWN_DOCUMENTS = 5;
 const MAXIMUM_SHOWN_CHANGES = 3;
 /** Provider sessions whose unshown check is kept; the oldest go first. */
@@ -137,23 +136,20 @@ export async function recordTurnGovernance(input: {
   await updateTurnGovernance(input.root, async (previous) => {
     // A retried Stop may have lost its turn selection, so only the first record of a turn counts.
     if (previous?.turns.some((turn) => turn.turnKey === input.turnKey)) return null;
-    const start = Date.parse(input.at) - WINDOW_MS;
-    const turns = [
-      ...(previous?.turns ?? []).filter((turn) => Date.parse(turn.at) >= start),
-      {
-        turnKey: input.turnKey,
-        at: input.at,
-        changedCount: changedPaths.length,
-        namedCount: verdict.namedChanges.length,
-        governingCount: verdict.governing.length,
-        missedCount: verdict.missed === null ? null : verdict.missed.length,
-        query: verdict.query,
-        ...(reviewable === null
-          ? {}
-          : { codePathCount: codePaths.length, namedPathCount: codePaths.length - unnamed.length }),
-        ...(untold.length === 0 ? {} : { untold: untold.map((entry) => entry.reason) }),
-      },
-    ].slice(-MAXIMUM_TURNS);
+    const counts = countTurn(previous, {
+      turnKey: input.turnKey,
+      at: input.at,
+      changedCount: changedPaths.length,
+      namedCount: verdict.namedChanges.length,
+      governingCount: verdict.governing.length,
+      missedCount: verdict.missed === null ? null : verdict.missed.length,
+      query: verdict.query,
+      ...(reviewable === null
+        ? {}
+        : { codePathCount: codePaths.length, namedPathCount: codePaths.length - unnamed.length }),
+      ...(untold.length === 0 ? {} : { untold: untold.map((entry) => entry.reason) }),
+    });
+    const start = Date.parse(input.at) - TURN_GOVERNANCE_WINDOW_MS;
     // A session's newer turn replaces its own check, even when it missed nothing; other sessions'
     // unshown checks stay until their own next prompt or until they age out. A turn settled after a
     // later turn of its session was checked leaves that newer check.
@@ -196,7 +192,7 @@ export async function recordTurnGovernance(input: {
     ]
       .sort((left, right) => Date.parse(left.at) - Date.parse(right.at))
       .slice(-MAXIMUM_PENDING_SESSIONS);
-    return { schemaVersion: 3, turns, pending };
+    return { schemaVersion: 3, ...counts, pending };
   });
 }
 
@@ -246,60 +242,4 @@ export async function markTurnGovernanceShown(
       ),
     };
   });
-}
-
-/** The seven-day counts of the check (ADR-0852, section 5), each with its unknowns apart. */
-export interface TurnGovernanceSummary {
-  /** Turns that changed a path canon names. */
-  namedTurnCount: number;
-  /** Of those, turns that ran no knowledge query, and turns whose query runs are unknown. */
-  noQueryTurnCount: number;
-  queryUnknownTurnCount: number;
-  /** Turns whose changes selected canon governs and whose reads were observed, and those that missed it. */
-  governedTurnCount: number;
-  missedTurnCount: number;
-  /** Turns whose changes selected canon governs but whose reads are unknown. */
-  missedUnknownTurnCount: number;
-  /**
-   * ADR-0862: the changed code paths of the turns that counted them, and those canon names; a path
-   * changed in two turns counts twice. Without such a turn both stay absent, never zero.
-   */
-  codePathCount?: number;
-  namedPathCount?: number;
-  /** Turns with a checkout whose changes could not be told; absent when there is none. */
-  untoldTurnCount?: number;
-}
-
-/** Counts only turns this check recorded; the ADR-0552 check's records count nothing. */
-export function turnGovernanceSummary(
-  state: TurnGovernanceState | null,
-  now: Date,
-): TurnGovernanceSummary | null {
-  if (state === null) return null;
-  const start = now.getTime() - WINDOW_MS;
-  const turns = state.turns.filter(
-    (turn) => Date.parse(turn.at) >= start && Date.parse(turn.at) <= now.getTime(),
-  );
-  const named = turns.filter((turn) => (turn.namedCount ?? 0) > 0);
-  const counted = turns.filter(
-    (turn) => turn.codePathCount !== undefined && turn.namedPathCount !== undefined,
-  );
-  const untold = turns.filter((turn) => (turn.untold ?? []).length > 0);
-  const governed = named.filter((turn) => turn.governingCount > 0);
-  const observed = governed.filter((turn) => turn.missedCount !== null);
-  return {
-    namedTurnCount: named.length,
-    noQueryTurnCount: named.filter((turn) => turn.query === "none").length,
-    queryUnknownTurnCount: named.filter((turn) => turn.query === "unknown").length,
-    governedTurnCount: observed.length,
-    missedTurnCount: observed.filter((turn) => (turn.missedCount ?? 0) > 0).length,
-    missedUnknownTurnCount: governed.length - observed.length,
-    ...(counted.length === 0
-      ? {}
-      : {
-          codePathCount: counted.reduce((sum, turn) => sum + turn.codePathCount!, 0),
-          namedPathCount: counted.reduce((sum, turn) => sum + turn.namedPathCount!, 0),
-        }),
-    ...(untold.length === 0 ? {} : { untoldTurnCount: untold.length }),
-  };
 }

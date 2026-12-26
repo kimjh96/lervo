@@ -24,7 +24,7 @@ import { residentStateStopped, unknownHealthMeasure } from "./repository-health-
 import type { LinkWebSummary } from "./link-web-projection.js";
 import type { HealthFreshnessSource } from "./repository-health-freshness-source.js";
 import { convergenceRecovery } from "./repository-health-recovery.js";
-import type { TurnGovernanceSummary } from "./turn-governance.js";
+import type { TurnGovernanceSummary } from "./turn-governance-tally.js";
 
 const DAY = 86_400_000;
 const MAINTENANCE = ".lervo/state/knowledge/maintenance-observation.json";
