@@ -109,7 +109,7 @@ async function conversation(hostVersion: string) {
 }
 
 it("gives the images the card sends to an agent that runs and to one that joins", async () => {
-  const { send, delivered } = await conversation("0.27.27");
+  const { send, delivered } = await conversation("0.27.28");
   expect(await send()).toBeNull();
   expect(delivered).toEqual([
     expect.objectContaining({ kind: "session.send", sessionId: "ses_arin", images: SENT }),
@@ -118,11 +118,11 @@ it("gives the images the card sends to an agent that runs and to one that joins"
 });
 
 it("sends nothing while the session host drops a join's images, and all once it restarted", async () => {
-  // ADE 0.27.26 shipped before the session host took them (pli_4b1c9805).
-  const { send, delivered, replacement } = await conversation("0.27.26");
+  // ADE 0.27.27 shipped before the session host took them (pli_4b1c9805).
+  const { send, delivered, replacement } = await conversation("0.27.27");
   expect(await send()).toEqual(new RequestFailure("join_images_unsupported"));
   expect(delivered).toEqual([]);
-  replacement.identity = { ...replacement.identity, hostVersion: "0.27.27" };
+  replacement.identity = { ...replacement.identity, hostVersion: "0.27.28" };
   expect(await send()).toBeNull();
   expect(delivered).toHaveLength(2);
 });
