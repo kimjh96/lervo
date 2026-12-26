@@ -16,6 +16,7 @@ import { denialEffectSummary } from "./denial-effect-attention.js";
 import { knowledgeCycleSlotSummary } from "./knowledge-cycle-slot.js";
 import { launchRecordsRestoreText } from "./launch-records-attention.js";
 import { ownerTurnsTooLongDescription } from "./long-owner-turns-attention.js";
+import { ownerTurnsUnreadDescription } from "./unread-owner-turns-attention.js";
 
 type AttentionKind = OperatingAttentionItemV1["kind"];
 type AttentionOf<K extends AttentionKind> = Extract<OperatingAttentionItemV1, { kind: K }>;
@@ -49,6 +50,7 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
   terminal_texts_unread: (item) => `${item.count} read for no rule · since ${item.since}`,
   owner_words_dropped: (item) => `${item.count} given up for rules · since ${item.since}`,
   owner_turns_too_long: ownerTurnsTooLongDescription,
+  owner_turns_unread: ownerTurnsUnreadDescription,
   instruction_capture_blocked: (item) =>
     `${item.reasonCode} · queued ${item.queuedCount} · since ${item.since}`,
   held_effect: (item) =>

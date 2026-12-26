@@ -597,6 +597,18 @@ describe("attention authority at consequential effects", () => {
       count: 3,
       since: healthNow.toISOString(),
     },
+    owner_turns_unread: {
+      schemaVersion: 1,
+      kind: "owner_turns_unread",
+      itemId: "owner_turns_unread",
+      state: "informational",
+      count: 2,
+      since: "2026-12-03T00:00:00.000Z",
+      actionOwner: "host resident",
+      requiresUserAction: false,
+      blocking: false,
+      instruction: "Lervo did not read 2 of your messages for rules.",
+    },
     owner_turns_too_long: {
       ...base,
       kind: "owner_turns_too_long",
@@ -925,6 +937,7 @@ describe("attention authority at consequential effects", () => {
     ["terminal_texts_unread", "knowledge resident", false],
     ["owner_words_dropped", "knowledge resident", false],
     ["owner_turns_too_long", "knowledge resident", false],
+    ["owner_turns_unread", "knowledge resident", false],
     ["work_for_owner", "owner", true],
     // Lervo upgrades a repository itself.
     ["work_records_unavailable", "room resident", false],

@@ -20,7 +20,7 @@ vi.mock("../src/practice-materialization.js", () => ({ materializePractice: mock
 vi.mock("../src/practice-usage.js", () => ({ assessPracticeUsage: async () => {} }));
 vi.mock("../src/instruction-capture-assessable.js", async (load) => ({
   ...(await load<typeof import("../src/instruction-capture-assessable.js")>()),
-  listAssessableInstructionCaptures: async () => (mocks.pending ? [{}] : []),
+  assessableInstructionCaptureWaits: async () => mocks.pending,
 }));
 vi.mock("../src/delegation.js", () => ({
   loadConvergenceDelegation: async () => ({ delegation: {} }),

@@ -560,7 +560,8 @@ export {
   listQueuedInstructionCaptures,
   type InstructionCaptureEnqueueResult,
 } from "./instruction-capture-queue.js";
-export { listAssessableInstructionCaptures } from "./instruction-capture-assessable.js";
+export { assessableInstructionCaptureWaits } from "./instruction-capture-assessable.js";
+export { readUnreadOwnerTurns, type UnreadOwnerTurns } from "./instruction-capture-unread-turns.js";
 export {
   readInstructionCaptureState,
   type HeldCapture,

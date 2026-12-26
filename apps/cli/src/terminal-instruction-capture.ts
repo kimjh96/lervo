@@ -1,7 +1,7 @@
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import {
   countUnreadTerminalText,
-  listAssessableInstructionCaptures,
+  assessableInstructionCaptureWaits,
   recordPrecedingAgentTurn,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -65,5 +65,5 @@ export async function settleTerminalAgentTurn(input: {
     agentTurn: input.lastAssistantMessage ?? null,
     now: input.now,
   });
-  return { capturePending: (await listAssessableInstructionCaptures(input.root)).length > 0 };
+  return { capturePending: await assessableInstructionCaptureWaits(input.root) };
 }

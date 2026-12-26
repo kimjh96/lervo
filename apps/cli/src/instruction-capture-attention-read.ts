@@ -12,6 +12,7 @@ import {
   readInstructionApplyFailures,
   readInstructionCaptureState,
   readLongOwnerTurns,
+  readUnreadOwnerTurns,
   readUnreadTerminalTexts,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -53,6 +54,7 @@ export async function readInstructionCaptureAttention(
     ]);
   const citedDiverged = await divergedCitedRules(root).catch(() => []);
   const longTurns = await readLongOwnerTurns(root, now).catch(() => null);
+  const unreadTurns = await readUnreadOwnerTurns(root, now).catch(() => null);
   const full = [...applyFailures.values()].some(
     (failure) => failure.code === INSTRUCTION_FOLDER_FULL_CODE,
   );
@@ -70,6 +72,7 @@ export async function readInstructionCaptureAttention(
     terminalTexts,
     droppedWords,
     longTurns,
+    unreadTurns,
     ...(applyFailures.size === 0 ? {} : { applyFailures }),
     ...(capacity === undefined ? {} : { capacity }),
     ...(citedDiverged.length === 0 ? {} : { citedDiverged }),

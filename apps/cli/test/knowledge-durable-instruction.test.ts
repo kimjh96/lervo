@@ -13,6 +13,7 @@ import {
 } from "@lervo/repository-knowledge";
 import { openProjectStorage } from "@lervo/project-storage";
 import {
+  enqueueInstructionCapture,
   holdOwnerRule,
   listQueuedInstructionCaptures,
   pruneHeldOwnerRules,
@@ -31,6 +32,7 @@ import {
   SHADOW_CLAUSE_AFTER,
   SHADOW_CLAUSE_BEFORE,
 } from "../../../packages/repository-knowledge/test/fixtures/craft-standard-amendment.js";
+import { MAXIMUM_QUEUED_CAPTURES } from "../../../packages/repository-knowledge-runtime/src/instruction-capture-queue.js";
 import { waitForRoomToHold } from "../../../packages/repository-knowledge-runtime/src/instruction-capture-assessable.js";
 import {
   emptyInstructionCaptureState,
@@ -961,6 +963,28 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
       unassessed: null,
     });
     expect(JSON.stringify(items)).not.toContain("길어요");
+  });
+
+  it("shows how many owner messages left the full queue unread, never their words", async () => {
+    const root = await repository();
+    const start = Date.now();
+    for (let index = 0; index <= MAXIMUM_QUEUED_CAPTURES; index += 1)
+      await enqueueInstructionCapture({
+        repositoryRoot: root,
+        source: "conversation",
+        provider: "claude",
+        ownerTurn: `말씀 ${index}이에요.`,
+        precedingAgentTurn: null,
+        messageId: `msg_${index.toString(16).padStart(24, "0")}`,
+        now: new Date(start + index),
+      });
+    const items = instructionCaptureAttentionItems(await readInstructionCaptureAttention(root));
+    expect(items.find((entry) => entry.kind === "owner_turns_unread")).toMatchObject({
+      state: "informational",
+      count: 1,
+      requiresUserAction: false,
+    });
+    expect(JSON.stringify(items)).not.toContain("말씀 0이에요");
   });
 
   it("names no unconfirmed rule in an agent's prompt, only how many there are", async () => {

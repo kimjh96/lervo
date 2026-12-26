@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
+import { chmod, mkdtemp, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -6,8 +6,13 @@ import { registerAgent } from "@lervo/agent-workforce";
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { listAssessableInstructionCaptures } from "../src/instruction-capture-assessable.js";
 import { readLongOwnerTurns } from "../src/instruction-capture-long-turns.js";
-import { enqueueInstructionCapture } from "../src/instruction-capture-queue.js";
+import { INSTRUCTION_CAPTURE_ROOT } from "../src/instruction-capture-private-file.js";
+import {
+  enqueueInstructionCapture,
+  MAXIMUM_QUEUED_CAPTURES,
+} from "../src/instruction-capture-queue.js";
 import {
   findOwnerTurns,
   MAXIMUM_OWNER_TURN_RECORD_BYTES,
@@ -16,6 +21,7 @@ import {
   ownerQuoteRefusal,
   recordOwnerTurn,
 } from "../src/instruction-capture-owner-turn.js";
+import { readUnreadOwnerTurns } from "../src/instruction-capture-unread-turns.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -181,5 +187,69 @@ describe("the owner's long turns (pli_422610ee)", () => {
       unkept: { count: 1 },
       unassessed: { count: 1 },
     });
+  });
+});
+
+/** Queues the owner's `index`-th numbered message, one second after the one before it. */
+const say = (repositoryRoot: string, index: number) =>
+  enqueueInstructionCapture({
+    repositoryRoot,
+    source: "conversation",
+    provider: "claude",
+    ownerTurn: `Message ${index}.`,
+    precedingAgentTurn: null,
+    messageId: `msg_${index.toString(16).padStart(24, "0")}`,
+    now: at(index * 1_000),
+  });
+
+describe("the owner's messages that wait to be read for rules (pli_90263314)", () => {
+  it("keeps the 33rd message without giving up the first one", async () => {
+    const root = await repository();
+    for (let index = 0; index < 33; index += 1) await say(root, index);
+    const waiting = await listAssessableInstructionCaptures(root);
+    expect(waiting.map(({ ownerTurn }) => ownerTurn)).toEqual(
+      Array.from({ length: 33 }, (_, index) => `Message ${index}.`),
+    );
+    expect(await readUnreadOwnerTurns(root, at(33_000))).toBeNull();
+  });
+
+  it("gives up the oldest message only past the bound, and counts it for seven days", async () => {
+    const root = await repository();
+    for (let index = 0; index < MAXIMUM_QUEUED_CAPTURES; index += 1) await say(root, index);
+    expect(await readUnreadOwnerTurns(root, at(0))).toBeNull();
+    for (const index of [MAXIMUM_QUEUED_CAPTURES, MAXIMUM_QUEUED_CAPTURES + 1])
+      await say(root, index);
+    const waiting = await listAssessableInstructionCaptures(root);
+    expect(waiting).toHaveLength(MAXIMUM_QUEUED_CAPTURES);
+    expect(waiting[0]).toMatchObject({ ownerTurn: "Message 2." });
+    const last = (MAXIMUM_QUEUED_CAPTURES + 1) * 1_000;
+    expect(await readUnreadOwnerTurns(root, at(last))).toEqual({
+      count: 2,
+      since: at(last - 1_000).toISOString(),
+      lastAt: at(last).toISOString(),
+    });
+    // The same message again waits already, so it pushes nothing out and is counted no second time.
+    expect(await say(root, MAXIMUM_QUEUED_CAPTURES + 1)).toMatchObject({
+      status: "already_queued",
+    });
+    expect(await readUnreadOwnerTurns(root, at(last))).toMatchObject({ count: 2 });
+    expect(
+      await readUnreadOwnerTurns(root, at(last + OWNER_TURN_RETENTION_MILLISECONDS)),
+    ).toBeNull();
+  });
+
+  it("keeps the waiting messages when the one to give up cannot be counted", async () => {
+    const root = await repository();
+    for (let index = 0; index < MAXIMUM_QUEUED_CAPTURES; index += 1) await say(root, index);
+    // The queue has its own folder; only the folder of the count takes no new file.
+    const folder = resolve(root, INSTRUCTION_CAPTURE_ROOT);
+    await chmod(folder, 0o500);
+    await expect(say(root, MAXIMUM_QUEUED_CAPTURES)).rejects.toMatchObject({ code: "EACCES" });
+    await chmod(folder, 0o700);
+    expect(await listAssessableInstructionCaptures(root)).toHaveLength(MAXIMUM_QUEUED_CAPTURES + 1);
+    // The next message finds two over the bound, gives both up, and counts both.
+    await say(root, MAXIMUM_QUEUED_CAPTURES + 1);
+    expect(await listAssessableInstructionCaptures(root)).toHaveLength(MAXIMUM_QUEUED_CAPTURES);
+    expect(await readUnreadOwnerTurns(root, at(0))).toMatchObject({ count: 2 });
   });
 });
