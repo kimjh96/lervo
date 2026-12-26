@@ -395,6 +395,22 @@ it("keeps subagents' states apart from sessions', so many of them drop no sessio
   expect((await readdir(directory)).filter((name) => name.includes("-"))).toHaveLength(193);
 });
 
+it("drops the oldest sessions' states, never the one it just wrote", async () => {
+  const root = await repository();
+  await keep(root, "any");
+  const directory = (await knowledgeDeliveryStateDirectory(root, false))!;
+  // A clock set back leaves every other file newer than the one written now.
+  const ahead = new Date(Date.now() + 60_000);
+  for (let index = 0; index < 256; index += 1) {
+    const file = resolve(directory, `${index.toString(16).padStart(32, "0")}.json`);
+    await writeFile(file, "{}");
+    await utimes(file, ahead, ahead);
+  }
+  await keep(root, null);
+  expect((await state(root)).preToolHookObservedAt).toBe(since);
+  expect((await readdir(directory)).filter((name) => !name.includes("-"))).toHaveLength(192);
+});
+
 it("tells a delivery state folder that is missing from one it cannot read", async () => {
   const root = await repository();
   expect(await knowledgeDeliveryStateDirectory(root, false)).toBeNull();
@@ -418,6 +434,7 @@ it("tells a delivery state folder that is missing from one it cannot read", asyn
 it.each([
   [0, ".lervo"],
   [1, ".lervo/state"],
+  [2, ".lervo/state/terminal-integration"],
   [3, ".lervo/state/terminal-integration/knowledge-delivery"],
 ])("refuses delivery state whose level %i is a link", async (_level, linked) => {
   const root = await repository();
