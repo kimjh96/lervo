@@ -135,12 +135,14 @@ export function useEndInView(input: {
     };
     onAtEnd(rests(element));
     element.addEventListener("wheel", wheeled, { passive: true });
-    element.addEventListener("keydown", pressed);
+    // React runs the handlers of what stands in the list at the page's root, after any listener here.
+    // Only the window hears a key once they have taken it or left it to the browser.
+    window.addEventListener("keydown", pressed);
     element.addEventListener("scroll", scrolled, { passive: true });
     element.addEventListener("scroll", blockScrolled, { capture: true, passive: true });
     return () => {
       element.removeEventListener("wheel", wheeled);
-      element.removeEventListener("keydown", pressed);
+      window.removeEventListener("keydown", pressed);
       element.removeEventListener("scroll", scrolled);
       element.removeEventListener("scroll", blockScrolled, { capture: true });
     };

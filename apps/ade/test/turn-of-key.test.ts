@@ -16,6 +16,11 @@ class Part {
     readonly scrollHeight = 160,
     readonly scrollTop = 0,
   ) {}
+  contains(other: Part) {
+    for (let at: Part | null = other; at !== null; at = at.parentElement)
+      if (at === this) return true;
+    return false;
+  }
   matches(selector: string) {
     return selector.split(", ").includes(this.tag);
   }
@@ -59,6 +64,10 @@ it("leaves a key to a field, and to what has taken it", () => {
   for (const tag of ["input", "textarea", "select", "[contenteditable]"])
     expect(way("PageUp", {}, new Part(list, tag))).toBeNull();
   expect(way("PageUp", {}, list, true)).toBeNull();
+});
+
+it("tells nothing of a key pressed outside the list", () => {
+  expect(way("PageUp", {}, new Part(null))).toBeNull();
 });
 
 it("leaves Space to what it presses, and no other key", () => {

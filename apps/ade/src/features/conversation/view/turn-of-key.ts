@@ -4,7 +4,7 @@ import { hasRoom } from "./wheel-taker";
 /** A field, whose own text or choice the keys move in. */
 const FIELD = "input, textarea, select, [contenteditable]";
 
-/** What Space presses. */
+/** What the browser presses by Space itself, which no handler of the page tells. */
 const PRESSED = "button, summary";
 
 /** A key that scrolls a list, told as the wheel that turns it the same way. */
@@ -12,14 +12,16 @@ type KeyTurn = Pick<WheelEvent, "deltaX" | "deltaY">;
 
 /**
  * Which way a key turns `list`, or null for one that does not scroll it. The browser scrolls by it
- * itself, and the page hears the key before that.
+ * itself, and the page hears the key before that. Ask it once the page's own handlers have run: a
+ * key one of them took scrolls nothing.
  *
  * WebKit gives a key to the block around the focus that is taller than it shows, also where that
  * block has no room left to go. Only Space, Home, and End go on to the list from there.
  */
 export function turnOfKey(event: KeyboardEvent, list: Element): KeyTurn | null {
   const { target, key } = event;
-  if (event.defaultPrevented || !(target instanceof Element) || target.matches(FIELD)) return null;
+  if (event.defaultPrevented || !(target instanceof Element) || !list.contains(target)) return null;
+  if (target.matches(FIELD)) return null;
   if (key === " " && target.matches(PRESSED)) return null;
   const down = turnsDown(event);
   if (down === null) return null;
