@@ -1,7 +1,14 @@
 // One room with the real command, records, and work room: Juno's turn for the owner's words runs,
 // and the other agents rest. A test says a change and sees what its call does (pli_50ee5baf).
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
-import { ownerWrote, sha256, type WorkAgent, type WorkRecord } from "@lervo/repository-knowledge";
+import {
+  ownerWrote,
+  sha256,
+  type WorkAgent,
+  type WorkLedger,
+  type WorkMove,
+  type WorkRecord,
+} from "@lervo/repository-knowledge";
 import { moveWork, readWorkLedger } from "@lervo/repository-knowledge-runtime";
 import { expect } from "vitest";
 
@@ -108,6 +115,9 @@ export async function setup() {
       });
       return room.due();
     },
+    /** A change the core writes itself, such as a wait's end: it says no words and takes no lock. */
+    coreWrites: (decide: (ledger: WorkLedger) => WorkMove) =>
+      store((storage) => moveWork(storage, decide, { now: new Date().toISOString() })),
     ledger: () => store((storage) => readWorkLedger(storage)),
     words: (itemId: string) => readWorkWords(itemId, workWordsDirectory(caller(juno))),
     run: async (agentId: string, ...args: string[]) => {

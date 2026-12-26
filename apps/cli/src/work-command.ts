@@ -135,16 +135,8 @@ export async function runWorkCommand(
         () => readWorkLedger(storage),
         environment,
       );
-      const move = await change(context, action as MoveAction, words.keep).catch(
-        async (error: unknown) => {
-          await words.forget();
-          throw error;
-        },
-      );
-      if (!move.ok) {
-        await words.forget();
-        throw refusalFailure(move, context.misses);
-      }
+      const move = await change(context, action as MoveAction, words);
+      if (!move.ok) throw refusalFailure(move, context.misses);
       if (action === "next") {
         io.stdout(nextAnswer(json, context.next ?? [], readWorkLedger(storage), warnings));
         return 0;

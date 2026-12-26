@@ -88,6 +88,7 @@ export function residentRoomPorts(
     looked: (look) => report(workLookLine(look)),
     turnEndTimed: (cost) => report(workTurnEndLine(cost)),
     commitsUnknown: (unread) => report(turnCommitsUnknownLine(unread)),
+    wordsUnkept: (error) => report(readFailureLine("work_words_unkept", error)),
     pushesUnknown: (unread) => report(turnPushesUnknownLine(unread)),
   };
 }

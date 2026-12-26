@@ -12,6 +12,7 @@ import type { WorkCause } from "@lervo/repository-knowledge";
 import { readPrivateJsonFile, writePrivateTextFile } from "@lervo/repository-knowledge-runtime";
 
 import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
+import { withPrivateFileLock } from "./private-file-lock.js";
 import type { PersistWords } from "./work-room-words.js";
 
 /** The newest exchanges a record keeps; an older one leaves the state. */
@@ -124,6 +125,21 @@ function dropOldest(exchanges: WorkExchange[]): boolean {
 }
 
 /**
+ * Rewrites these records' files while no other process rewrites any: commands and the core's turn
+ * ends keep words of the same record, and a file read before another's write loses what it wrote.
+ */
+async function oneWriter(
+  directory: string,
+  itemIds: ReadonlySet<string>,
+  rewrite: (itemId: string) => Promise<void>,
+): Promise<void> {
+  if (itemIds.size === 0) return;
+  await withPrivateFileLock(directory, async () => {
+    for (const itemId of itemIds) await rewrite(itemId);
+  });
+}
+
+/**
  * Keeps one exchange's words with each of these records. The same agent's words at the same
  * revision are kept once, and a verdict's reason beside them; only the newest `KEPT_EXCHANGES` stay,
  * the newest question among them.
@@ -135,10 +151,10 @@ export async function keepWorkWords(
   exchange: (itemId: string) => WorkExchange | null,
   directory: string = workWordsDirectory(),
 ): Promise<void> {
-  for (const itemId of new Set(itemIds)) {
+  await oneWriter(directory, new Set(itemIds), async (itemId) => {
     const path = wordsPath(directory, itemId);
     const next = exchange(itemId);
-    if (path === null || next === null) continue;
+    if (path === null || next === null) return;
     const kept = (await readWorkWords(itemId, directory)).filter(
       (earlier) => !sameExchange(earlier, next),
     );
@@ -152,7 +168,7 @@ export async function keepWorkWords(
     while (Buffer.byteLength(content) > WORDS_FILE_BYTES && dropOldest(exchanges))
       content = wordsFile(itemId, exchanges);
     await writePrivateTextFile(path, content);
-  }
+  });
 }
 
 /**
@@ -164,16 +180,16 @@ export async function forgetOwnWords(
   { by, at }: Pick<WorkExchange, "by" | "at">,
   directory: string = workWordsDirectory(),
 ): Promise<void> {
-  for (const itemId of new Set(itemIds)) {
+  await oneWriter(directory, new Set(itemIds), async (itemId) => {
     const path = wordsPath(directory, itemId);
-    if (path === null) continue;
+    if (path === null) return;
     const all = await readWorkWords(itemId, directory);
     const left = all.filter(
       (exchange) =>
         !isOwnWords(exchange) || exchange.at !== at || exchange.by.agentId !== by.agentId,
     );
     if (left.length < all.length) await writePrivateTextFile(path, wordsFile(itemId, left));
-  }
+  });
 }
 
 /**

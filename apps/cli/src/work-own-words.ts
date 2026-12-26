@@ -6,7 +6,7 @@ import { calledAgent, type WorkLedger, type WorkRecord } from "@lervo/repository
 
 import { answerRecords, keepAnswerWords } from "./work-answer-words.js";
 import { type AskedWords, messageTextOf, WorkUsageError } from "./work-command-arguments.js";
-import type { BeforeMove } from "./work-command-moves.js";
+import type { BeforeMove, MoveWords } from "./work-command-moves.js";
 import { keepMoveWords, type MoveWordsInput } from "./work-move-words.js";
 import { keepProblemReason, problemRecords } from "./work-problem-reason.js";
 import { askedRecords, keepQuestionWords } from "./work-question-words.js";
@@ -86,7 +86,7 @@ function addressedWords(
 }
 
 /** Keeps a command's own words with the move it plans, and takes them back when none is written. */
-export class OwnWords {
+export class OwnWords implements MoveWords {
   private readonly message: string | undefined;
   private readonly addressed: AddressedWords | null;
   private kept: readonly string[] = [];
@@ -112,7 +112,6 @@ export class OwnWords {
 
   /** Runs before the move is written, again for a move that is decided again. */
   readonly keep: BeforeMove = async (move) => {
-    await this.forget();
     const calling = changedRecords(move).filter(
       (record) => calledAgent(record, this.said.by) !== null,
     );
@@ -126,11 +125,11 @@ export class OwnWords {
   };
 
   /** Takes back what was kept for a move that was not written. */
-  async forget(): Promise<void> {
+  readonly forget = async (): Promise<void> => {
     const { by, at } = this.said;
     await forgetOwnWords(this.kept, { by, at }, workWordsDirectory(this.environment));
     this.kept = [];
-  }
+  };
 
   /**
    * Refuses, before anything changes, a move that calls an agent no words of the command reach, and
