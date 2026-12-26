@@ -39,7 +39,10 @@ export interface ReadersScroll {
     wheel: Pick<WheelEvent, "deltaX" | "deltaY">,
     scrollsList: () => boolean,
   ) => void;
-  /** Where the view stands, read past a place told from before the list last moved it. */
+  /**
+   * Where the view stands, read past a place told from before the list last moved it, and past the
+   * end of a list that became shorter than where a reader stood.
+   */
   readonly placeOf: (element: HTMLElement) => number;
   /**
    * Where the view would stand had the list's own corrections not taken it up, which is what tells
@@ -91,6 +94,14 @@ const FRAMES_TOLD = 2 * FRAMES_TO_ARRIVE;
  * stood 7 px above its end that way and stopped following with nobody scrolling (pli_65fad472). So
  * what corrections took the view up is kept, until the reader scrolls up or the list goes to a
  * place it was asked for.
+ *
+ * A list that becomes shorter takes a reader up to its new end too, and there the place alone says
+ * they stand at the end. A long window lets go of its oldest rows once its reader is back at the
+ * live end, but the virtualizer holds that back while the wheel runs. A reader who had wheeled up
+ * again by then stood past the new end for as long as it took the list to write their place, was
+ * counted as standing there, and was thrown down to it: 4,800 px (pli_a8d06c73). So until a scroll
+ * or a write tells their place in the shorter list, they stand as far above its end as they last
+ * stood above the longer one's.
  */
 export function readersScroll(): ReadersScroll {
   /** Where the view stands by the list's own writes. */
@@ -101,6 +112,8 @@ export function readersScroll(): ReadersScroll {
   let turned = false;
   /** Where it stood before, each until no thread can tell it any more. */
   let left: readonly { place: number }[] = [];
+  /** Where the view stood when a place was last told or written, and the list's end then. */
+  let known = { place: 0, end: 0 };
   /** Counts the frames in which `place` can be told from now on. */
   const keep = (place: number) => {
     const each = { place };
@@ -116,9 +129,20 @@ export function readersScroll(): ReadersScroll {
   };
   const leftAt = (told: number) => left.find(({ place }) => Math.abs(told - place) < REST_PX);
   const standing = (element: HTMLElement) => Math.min(put, endOf(element));
-  const placeOf = (element: HTMLElement) => {
+  /** The place told, read past one from before the list last moved the view. */
+  const arrivedAt = (element: HTMLElement) => {
     const told = element.scrollTop;
     return leftAt(told) === undefined ? told : standing(element);
+  };
+  const knows = (element: HTMLElement) => {
+    known = { place: arrivedAt(element), end: endOf(element) };
+  };
+  const placeOf = (element: HTMLElement) => {
+    const end = endOf(element);
+    const above = known.end - known.place;
+    // Only a shorter list's end lies above a place that lay above the end.
+    const cutOff = above > 0 && known.place > end && element.scrollTop >= end;
+    return cutOff ? end - above : arrivedAt(element);
   };
   const showsUp = (element: HTMLElement) => standing(element) - placeOf(element) >= LEAST_SCROLL_PX;
   const wentUp = (element: HTMLElement) => turned || showsUp(element);
@@ -136,6 +160,7 @@ export function readersScroll(): ReadersScroll {
       const moved = element.scrollTop - before;
       raised = corrects ? Math.max(0, raised - moved) : 0;
       puts(stood + moved);
+      knows(element);
     },
     standsAt: (top) => {
       turned = false;
@@ -144,6 +169,7 @@ export function readersScroll(): ReadersScroll {
     heard: (element) => {
       const late = leftAt(element.scrollTop);
       if (late !== undefined) keep(late.place);
+      knows(element);
       if (wentUp(element)) raised = 0;
       if (showsUp(element)) turned = false;
     },

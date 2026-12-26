@@ -116,6 +116,33 @@ describe("readersScroll", () => {
     expect(wentUp()).toBe(true);
   });
 
+  it("keeps a reader above the end of a list that became shorter than where they stood", () => {
+    const { element, hear, wentUp, place, kept } = atEnd();
+    element.scrollTop -= 120;
+    hear();
+    // The browser takes them up to the new end, and no scroll has told it yet.
+    element.scrollHeight -= 200;
+    element.scrollTop = END - 200;
+    expect(wentUp()).toBe(true);
+    expect(place()).toBe(END - 320);
+    expect(kept()).toBe(END - 320);
+    hear();
+    expect(wentUp()).toBe(false);
+    expect(place()).toBe(END - 200);
+  });
+
+  it("takes the list's write of a reader's place in a shorter list as that place", () => {
+    const { element, hear, correct, wentUp, place, kept } = atEnd();
+    element.scrollTop -= 120;
+    hear();
+    element.scrollHeight -= 200;
+    element.scrollTop = END - 200;
+    correct(-120);
+    expect(wentUp()).toBe(true);
+    expect(place()).toBe(END - 320);
+    expect(kept()).toBe(END - 320);
+  });
+
   it("takes a place told from before the list's write as the list's, in the frames it can come", () => {
     const { element, follow, wentUp, place } = atEnd();
     follow(34);
