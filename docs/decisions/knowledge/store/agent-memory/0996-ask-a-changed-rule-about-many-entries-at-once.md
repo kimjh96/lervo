@@ -1,6 +1,6 @@
 # ADR-0996: Ask a changed rule about many entries at once
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-26
 Amends: [ADR-0925](0925-check-every-memory-entry-against-each-owner-rule-once.md) (decision 3, one entry in a call, for a rule that changed after an entry was settled)
 Related: [ADR-0991](0991-let-the-check-against-canon-follow-its-answers.md) (the pace, which stays), [agent memory entries](../../../../specifications/knowledge/knowledge-store/agent-memory-entries.md), pli_7ca4f28ac6b799a98748dfb7, pli_523f7997bf42d2b4dba840b0
@@ -34,18 +34,20 @@ Limits: 83 entries, one model, and a replay beside the product. The same model g
 1. **A rule that changed is asked about up to 20 settled entries in one call.** The words, the response contract, and the number of entries are those of the measurement.
 2. **The way with fewer calls is taken.** For the entry whose turn it is, a check alone costs one call for each part of the rules it misses. By the rule, each missed rule costs one call, shared by the entries that miss it. The rule is asked about several entries only when that sum is smaller. No threshold is fixed.
 3. **A new entry keeps calls of its own.** So does one whose last check gave no answer, so it cannot cost other entries their verdicts.
-4. **Each entry gets its own verdict, or none.** An entry that the answer leaves out, names twice, or judges against another rule is counted as failed, stays unchecked, and is asked alone after its wait. An answer that is no list of verdicts on the entries sent says nothing about any of them: the first entry is put off, and the next call asks about the others.
-5. **The host log counts it.** `memoryCheck` gains `oneRuleCalls` and `oneRuleEntries`.
+4. **Each entry gets its own verdict, or none.** An entry that the answer leaves out, names twice, or judges against another rule is counted as failed, stays unchecked, and is asked alone after its wait.
+5. **A shared call without a verdict puts off nobody and halves the next one.** A failed call, an unreadable answer, and an answer that judges no entry say nothing about which entry caused it. The next call carries at most half as many, down to one entry, and only the entry of a call that carried no other is put off, whether the call asked it about one rule or several. An answered call allows twice what it carried, up to 20. The number is kept in `canon-checks.json` as `mostEntries` while it is below 20, because a pass may end before the entry is reached. A record without it means 20, and a build before it reads the record and drops the number.
+6. **The host log counts it.** `memoryCheck` gains `oneRuleCalls`, `oneRuleEntries`, and `unanswered`, the calls that gave no verdict on any entry they carried.
 
 What stays: every entry is judged against every rule in force once; the order of the entries; the pace; one call at a time on the host; how a contradiction holds an entry back.
 
-`packages/repository-knowledge-runtime/src/agent-memory-canon-question.ts` chooses the question, `packages/repository-knowledge/src/agent-memory-canon-one-rule.ts` holds its words and reads its answer, and `packages/repository-knowledge-runtime/src/agent-memory-canon.ts` applies the verdicts.
+`packages/repository-knowledge-runtime/src/agent-memory-canon-question.ts` chooses the question and the most entries it may carry, `packages/repository-knowledge/src/agent-memory-canon-one-rule.ts` holds its words and reads its answer, and `packages/repository-knowledge-runtime/src/agent-memory-canon.ts` applies the verdicts.
 
 ## Consequences
 
 - A changed rule costs at least one call for every 20 settled entries: by arithmetic about 195 calls for 3,900 entries instead of 3,900. The installed number is unknown until it is counted.
 - The first check of an entry costs what it did. The backlog of entries never asked about does not drain faster by itself; it only loses the calls that rule changes took.
-- One call that fails puts off one entry, but it also spends the calls of the others: they are asked again in the next.
+- One entry that fails every call it is in costs extra calls, not the others' verdicts. For 20 entries, by test: 10 calls when it is the first or the eleventh, 11 when it is the last, and one entry put off. Putting off the first entry of each failed call took 42 calls and put off all 20 when it was the last; one entry a call took 23 (counted by Orin on 75e07d64f).
+- While every call fails, about five calls pass before a call carries one entry; after that each call puts off one entry, as a check of one entry does.
 - In the measurement the new way found more of the true contradictions, and one more wrong one at most. A wrong hold keeps a sound lesson from its agent until the entry is written again or the rule changes.
 
 ## Alternatives
@@ -56,5 +58,5 @@ What stays: every entry is judged against every rule in force once; the order of
 
 ## Verification
 
-- `packages/repository-knowledge-runtime/test/agent-memory-canon-one-rule.test.ts`: the most entries in a call, a new entry beside a changed rule, the way with fewer calls, a contradiction on one of several entries, an entry without a verdict, a failed and an unreadable call, a deferred question asked again, a stop during a call, and which answers are read.
+- `packages/repository-knowledge-runtime/test/agent-memory-canon-one-rule.test.ts`: the most entries in a call, a new entry beside a changed rule, the way with fewer calls, a contradiction on one of several entries, an entry without a verdict, a failed, an unreadable, and an empty call, an entry that fails first, in the middle, and last, two that fail, the only entry of a call about one rule that gets no answer, the number kept across passes, a deferred question asked again, a stop during a call, and which answers are read. `agent-memory-canon.test.ts` in the same folder: a record that allows no entry is read as unreadable.
 - On the installed build: calls for each changed rule, from `oneRuleCalls` and `oneRuleEntries` over one day in lervo and axli apart, under pli_7ca4f28ac6b799a98748dfb7. Until then the effect is unknown.

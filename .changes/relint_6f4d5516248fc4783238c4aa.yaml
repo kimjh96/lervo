@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_6f4d5516248fc4783238c4aa"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "When a check of a changed owner rule about several memory entries gives no answer, the next call asks about half as many, so one entry that keeps failing no longer puts off the others"
