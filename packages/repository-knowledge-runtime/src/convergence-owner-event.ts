@@ -1,3 +1,4 @@
+import { writerEventSchemaVersion } from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import { canonicalJson, sha256 } from "@lervo/repository-knowledge";
 
@@ -32,7 +33,10 @@ export function recordConvergenceOwnerChange(
   storage: Pick<ProjectStorage, "events" | "manifest" | "writableEventSchemaVersion">,
   change: ConvergenceOwnerChange,
 ): boolean {
-  if ((storage.writableEventSchemaVersion ?? 1) < CONVERGENCE_OWNER_EVENT_SCHEMA_VERSION)
+  if (
+    writerEventSchemaVersion(storage.writableEventSchemaVersion) <
+    CONVERGENCE_OWNER_EVENT_SCHEMA_VERSION
+  )
     return false;
   const identity = canonicalJson({
     ...change,

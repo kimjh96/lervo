@@ -2,9 +2,11 @@ import type { DatabaseSync } from "node:sqlite";
 import { openSqliteDatabase, SQLITE_BUSY_TIMEOUT_MS } from "@lervo/sqlite-connection";
 
 import {
-  readableEventSchemaVersions,
   type EventDraft,
   type EventSchemaVersion,
+  readableEventSchemaVersions,
+  writerEventSchemaVersion,
+  reportStorageEventSchemaVersion,
 } from "@lervo/event-contract";
 import { type ProjectManifest } from "@lervo/schemas";
 import {
@@ -50,6 +52,8 @@ import { createReportWriter } from "./report-writer.js";
 import { sqliteRow } from "./sqlite-row.js";
 import { assertStoreAcceptsWrites } from "./store-move-marker.js";
 import { preparedStatement } from "./statement-cache.js";
+
+const reportStorageFormatRequiredMessage = `Report storage requires an explicit version-${reportStorageEventSchemaVersion} format selection.`;
 
 export interface OpenEventStoreOptions extends CheckpointOptions {
   path: string;
@@ -133,7 +137,7 @@ export class SQLiteEventStore implements OutboxStore {
   static async open(options: OpenEventStoreOptions): Promise<SQLiteEventStore> {
     if (
       !(readableEventSchemaVersions as readonly number[]).includes(
-        options.writableEventSchemaVersion ?? 1,
+        writerEventSchemaVersion(options.writableEventSchemaVersion),
       )
     ) {
       throw new EventStoreError(
@@ -144,12 +148,10 @@ export class SQLiteEventStore implements OutboxStore {
     if (
       options.reportStorage !== undefined &&
       (!["sqlite_v1", "existing_sqlite_v1"].includes(options.reportStorage) ||
-        (options.writableEventSchemaVersion ?? 1) < 6)
+        writerEventSchemaVersion(options.writableEventSchemaVersion) <
+          reportStorageEventSchemaVersion)
     )
-      throw new EventStoreError(
-        "event_schema_unsupported",
-        "Report storage requires an explicit version-6 format selection.",
-      );
+      throw new EventStoreError("event_schema_unsupported", reportStorageFormatRequiredMessage);
     validateCheckpointOptions(options);
     if (
       options.busyTimeoutMs !== undefined &&
@@ -179,7 +181,7 @@ export class SQLiteEventStore implements OutboxStore {
         path,
         options.projectId,
         database,
-        options.writableEventSchemaVersion ?? 1,
+        writerEventSchemaVersion(options.writableEventSchemaVersion),
         false,
         options.reportStorage !== undefined,
       );

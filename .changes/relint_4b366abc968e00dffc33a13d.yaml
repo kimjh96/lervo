@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_4b366abc968e00dffc33a13d"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Lervo reads the default event writer version in one place, so every writer that falls back to the default uses the same value."

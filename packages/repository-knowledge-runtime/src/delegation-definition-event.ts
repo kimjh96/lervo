@@ -1,3 +1,4 @@
+import { writerEventSchemaVersion } from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import { canonicalJson, sha256 } from "@lervo/repository-knowledge";
 import type { KnowledgeConvergenceDefinitionKind } from "@lervo/sync-contract";
@@ -34,7 +35,8 @@ export function recordDefinitionsInstalled(
   storage: Pick<ProjectStorage, "events" | "manifest" | "writableEventSchemaVersion">,
   installation: DefinitionsInstallation,
 ): boolean {
-  if ((storage.writableEventSchemaVersion ?? 1) < EVENT_SCHEMA_VERSION) return false;
+  if (writerEventSchemaVersion(storage.writableEventSchemaVersion) < EVENT_SCHEMA_VERSION)
+    return false;
   const scope = hex(`lervo.convergence-continuity\0${installation.repositoryIdentityHash}`, 24);
   const eventId = `evt_${hex(
     `knowledge.convergence.definitions.installed\0${canonicalJson({

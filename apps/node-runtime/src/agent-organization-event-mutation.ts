@@ -4,6 +4,7 @@ import {
   type AgentOrganizationEvent,
   type AgentOrganizationProjection,
 } from "@lervo/agent-organization";
+import { writerEventSchemaVersion, agentActivityEventSchemaVersion } from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 
 export const organizationPolicyHash = organizationIdentityHash({
@@ -51,8 +52,8 @@ export function appendOrganizationEvent(
     payload,
   } as const;
   storage.events.append(
-    (storage.writableEventSchemaVersion ?? 1) >= 2
-      ? { ...draft, schemaVersion: 2 }
+    writerEventSchemaVersion(storage.writableEventSchemaVersion) >= agentActivityEventSchemaVersion
+      ? { ...draft, schemaVersion: agentActivityEventSchemaVersion }
       : { ...draft, schemaVersion: 1 },
   );
 }

@@ -1,3 +1,4 @@
+import { writerEventSchemaVersion } from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import { canonicalJson, sha256 } from "@lervo/repository-knowledge";
 
@@ -20,7 +21,8 @@ export function recordIntegrationTargetAbsorbed(
   absorption: IntegrationTargetAbsorption & { pathSetHash: string },
   occurredAt: string,
 ): boolean {
-  if ((storage.writableEventSchemaVersion ?? 1) < EVENT_SCHEMA_VERSION) return false;
+  if (writerEventSchemaVersion(storage.writableEventSchemaVersion) < EVENT_SCHEMA_VERSION)
+    return false;
   const scope = hex(`lervo.knowledge-integration-target\0${storage.manifest.projectId}`, 24);
   const eventId = `evt_${hex(
     `knowledge.integration_target.absorbed\0${canonicalJson([absorption.target, absorption.head])}`,

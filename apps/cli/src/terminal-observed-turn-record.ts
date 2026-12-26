@@ -2,6 +2,7 @@ import type { ProjectStorage } from "@lervo/project-storage";
 import {
   knowledgeUseObservedEventSchemaVersion,
   turnKnowledgeLinkEventSchemaVersion,
+  writerEventSchemaVersion,
 } from "@lervo/event-contract";
 import {
   canonicalJson,
@@ -54,7 +55,7 @@ export function turnKnowledgeEvidence(
   ownMarker: OpenTerminalTurn | null,
   loaded: () => TerminalTurnLoaded | null,
 ): TurnKnowledgeEvidence {
-  const writer = storage.writableEventSchemaVersion ?? 1;
+  const writer = writerEventSchemaVersion(storage.writableEventSchemaVersion);
   return {
     loaded: writer < knowledgeUseObservedEventSchemaVersion ? null : loaded(),
     knowledgeLink: writableTurnKnowledgeLink(

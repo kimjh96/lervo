@@ -2,6 +2,7 @@
 // authority"): carry over what the last turn left, bring the view to its base, run convergence
 // there exactly as under repository authority, and harvest its verified results into the store.
 // The checkout's bytes are never written.
+import { writerEventSchemaVersion } from "@lervo/event-contract";
 import { recordAgedDocumentProposals } from "./knowledge-proposal-lifecycle.js";
 import { realpath, rm } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -104,7 +105,11 @@ export async function syncedKnowledgeStoreView(
   storage: ProjectStorage,
   now: () => Date = () => new Date(),
 ): Promise<{ location: KnowledgeStoreViewLocation; storage: ProjectStorage } | null> {
-  if ((storage.writableEventSchemaVersion ?? 1) < KNOWLEDGE_STORE_VIEW_WRITER_SCHEMA) return null;
+  if (
+    writerEventSchemaVersion(storage.writableEventSchemaVersion) <
+    KNOWLEDGE_STORE_VIEW_WRITER_SCHEMA
+  )
+    return null;
   const root = storage.paths.repositoryRoot;
   const location = await withKnowledgeStoreAt(root, (knowledge) =>
     syncedLocation(root, knowledge, now),

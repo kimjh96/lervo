@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-28
 Amends: [ADR-0451](../../../knowledge/repository/canonicalization/0451-keep-terminal-hooks-off-the-developer-critical-path.md) (for claims and the turn's reconciliation only)
+Amended by: [ADR-0986](../../../operations/storage/0986-hold-a-file-lock-through-one-handle-and-the-workforce-lock-in-the-kernel.md) (a refusal whose failure names a remedy shows the remedy instead of asking for a retry)
 Related: [ADR-0645](0645-answer-an-unserved-prompt-from-the-cached-base.md), [Lervo ADE coordination](../../../../specifications/execution/product-surfaces/ade-coordination.md), [resident context socket](../../../../specifications/execution/stage-observation-and-performance/compact-terminal-context/resident-context-socket.md)
 
 ## Context

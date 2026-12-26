@@ -4,7 +4,10 @@
 import { createHash } from "node:crypto";
 
 import type { HostedTurnUsage } from "@lervo/adapter-contract";
-import { hostedSessionUsageEventSchemaVersion } from "@lervo/event-contract";
+import {
+  hostedSessionUsageEventSchemaVersion,
+  writerEventSchemaVersion,
+} from "@lervo/event-contract";
 import {
   resourceAccountingDescriptorBytes,
   resourceAccountingDescriptorHash,
@@ -147,7 +150,10 @@ export async function appendTurnUsage(
   usage: readonly HostedTurnUsage[],
   occurredAt: string,
 ): Promise<HostedTurnUsageOutcome> {
-  if ((store.writableEventSchemaVersion ?? 1) < hostedSessionUsageEventSchemaVersion)
+  if (
+    writerEventSchemaVersion(store.writableEventSchemaVersion) <
+    hostedSessionUsageEventSchemaVersion
+  )
     return { status: "inactive" };
   const descriptorHash = await storedDescriptorHash(store, accounting);
   if (descriptorHash === null) return { status: "descriptor_unavailable" };

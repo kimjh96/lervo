@@ -21,7 +21,8 @@ import { assertAgentRoleResolved } from "./agent-role-resolution.js";
 import { judgeAssignmentPathConflicts } from "./assignment-path-conflict.js";
 import { readAssignmentClaimPathHolders } from "./conversation-path-holders.js";
 import { assignmentPath, readAssignmentState, listAssignments } from "./assignment-state.js";
-import { acquireLock, atomicWrite, retryConcurrent } from "./workforce-state-io.js";
+import { acquireLock } from "./workforce-lock.js";
+import { atomicWrite, retryConcurrent } from "./workforce-state-io.js";
 import {
   repositoryPathWithinScope,
   assertWorkResponsibility,

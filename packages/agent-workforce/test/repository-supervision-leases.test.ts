@@ -1,6 +1,8 @@
-import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { mkdtemp, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { resolveRepositoryCoordinationHome } from "@lervo/project-storage";
 import { afterEach, describe, expect, it } from "vitest";
@@ -38,6 +40,32 @@ describe("repository supervision lease composition", () => {
       }
     } finally {
       first.close();
+    }
+  });
+
+  it("keeps a lock this process holds on the file when the leases are opened again", async () => {
+    const { root, home } = await fixture();
+    const path = resolve(home.workforce, "supervision-leases.sqlite");
+    (await openRepositorySupervisionLeases(root)).close();
+    expect((await stat(path)).mode & 0o777).toBe(0o600);
+    const holder = new DatabaseSync(path);
+    // Outside WAL the lock is on the file itself, which is where a second handle would drop it.
+    holder.exec("PRAGMA journal_mode = DELETE; BEGIN EXCLUSIVE");
+    try {
+      await expect(openRepositorySupervisionLeases(root)).rejects.toThrow(/locked/u);
+      const other = spawnSync(
+        process.execPath,
+        [
+          "--no-warnings",
+          "-e",
+          `const { DatabaseSync } = require("node:sqlite");
+           new DatabaseSync(${JSON.stringify(path)}).exec("BEGIN IMMEDIATE");`,
+        ],
+        { encoding: "utf8" },
+      );
+      expect(other.stderr).toContain("database is locked");
+    } finally {
+      holder.close();
     }
   });
 

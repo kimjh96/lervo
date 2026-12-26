@@ -1,8 +1,7 @@
-import { constants } from "node:fs";
-import { lstat, mkdir, open } from "node:fs/promises";
+import { lstat, mkdir } from "node:fs/promises";
 import { dirname, isAbsolute, resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { openSqliteDatabase } from "@lervo/sqlite-connection";
+import { createMissingSqliteFile, openSqliteDatabase } from "@lervo/sqlite-connection";
 import { NodeWorkAdmissionError } from "./contract.js";
 
 type Row = Record<string, unknown>;
@@ -22,16 +21,7 @@ async function ensureDatabasePath(path: string): Promise<string> {
   ) {
     throw new NodeWorkAdmissionError("admission_invalid", "The admission directory is unsafe.");
   }
-  try {
-    const handle = await open(
-      absolute,
-      constants.O_CREAT | constants.O_EXCL | constants.O_RDWR | (constants.O_NOFOLLOW ?? 0),
-      0o600,
-    );
-    await handle.close();
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-  }
+  createMissingSqliteFile(absolute);
   const file = await lstat(absolute);
   if (
     !file.isFile() ||

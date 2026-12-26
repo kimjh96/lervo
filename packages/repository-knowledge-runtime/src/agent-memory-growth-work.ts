@@ -1,3 +1,4 @@
+import { writerEventSchemaVersion } from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
   lervoAsks,
@@ -125,7 +126,10 @@ export async function moveGrowthWork(input: {
   const outcomes: Record<string, GrowthWorkOutcome> = {};
   if (input.growing.length + input.level.length === 0) return outcomes;
   const now = input.now.toISOString();
-  if ((input.storage.writableEventSchemaVersion ?? 1) < LERVO_PARTY_EVENT_SCHEMA_VERSION) {
+  if (
+    writerEventSchemaVersion(input.storage.writableEventSchemaVersion) <
+    LERVO_PARTY_EVENT_SCHEMA_VERSION
+  ) {
     for (const agentId of input.growing) outcomes[agentId] = { status: "readers_behind" };
     return outcomes;
   }

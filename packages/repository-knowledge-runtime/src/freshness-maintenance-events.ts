@@ -1,3 +1,7 @@
+import {
+  writerEventSchemaVersion,
+  knowledgeMaintenanceEventSchemaVersion,
+} from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
   documentFreshnessAssessmentEventId,
@@ -18,7 +22,11 @@ export function appendFreshnessMaintenanceEvent(input: {
   occurredAt: string;
   payload: Record<string, unknown>;
 }): boolean {
-  if ((input.storage.writableEventSchemaVersion ?? 1) < 5) return false;
+  if (
+    writerEventSchemaVersion(input.storage.writableEventSchemaVersion) <
+    knowledgeMaintenanceEventSchemaVersion
+  )
+    return false;
   const eventId =
     input.type === "document.freshness.evidence.recovered"
       ? documentFreshnessRecoveryEventId(input.receiptHash, input.occurredAt)

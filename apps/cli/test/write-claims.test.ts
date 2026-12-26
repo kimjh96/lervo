@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { AgentWorkspace } from "@lervo/agent-workforce";
+import { AgentWorkforceError, type AgentWorkspace } from "@lervo/agent-workforce";
 
 import {
   findClaimingConversation,
@@ -142,6 +142,27 @@ describe("claims at first write", () => {
       }),
     ).toBe("");
     expect([claimed, looked]).toEqual([0, 0]);
+  });
+
+  it("shows what to do, not to try again, when the failure says a retry cannot succeed", async () => {
+    const remedy = "An earlier lock is still there. Remove /home/scheduler.lock and try again.";
+    const refusal = async (failure: Error) =>
+      unverifiedReason(
+        await answerPreToolUse({
+          hook: hook("Write", { file_path: "src/a.ts", content: "x" }),
+          answering,
+          fallbackDirectory: "/",
+          writing: () => Promise.resolve(lead),
+          claim: () => Promise.reject(failure),
+        }),
+      );
+    const left = await refusal(new AgentWorkforceError("workforce_lock_left", remedy, { remedy }));
+    expect(left).toContain("(workforce_lock_left). Nothing was written. " + remedy);
+    expect(left).not.toContain("in time");
+    expect(left).not.toContain("Try the same write again");
+    const busy = await refusal(new AgentWorkforceError("workforce_busy", "busy"));
+    expect(busy).toContain("in time");
+    expect(busy).toContain("Try the same write again");
   });
 
   it("refuses as unverified a claim that fails or takes too long, never letting it through", async () => {

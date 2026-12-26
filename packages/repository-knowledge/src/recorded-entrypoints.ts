@@ -9,8 +9,8 @@ const rootEntrypointPaths = ["README.md", "AGENTS.md"] as const;
 /**
  * The recorded root entrypoints that are no longer Lervo's (ADR-0975): their bytes equal none of
  * the hashes a generation recorded, so someone else wrote them and the repository owns them. A
- * missing entrypoint is still Lervo's to write, and one that is not a regular file stays recorded,
- * so the write plan refuses it.
+ * missing entrypoint is still Lervo's to write. One that is not a regular file is not judged by what
+ * it points to: it stays recorded, migration keeps it, and the bridge refuses it.
  */
 export async function repositoryOwnedEntrypoints(
   root: string,

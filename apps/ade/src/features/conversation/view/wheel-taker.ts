@@ -12,7 +12,7 @@ const START: Place = { left: 0, top: 0 };
 const placeOf = (block: Element): Place => ({ left: block.scrollLeft, top: block.scrollTop });
 
 /** Whether an element whose content overflows it as `overflow` says has room to go by `delta`. */
-const hasRoom = (delta: number, overflow: string, at: number, end: number): boolean =>
+export const hasRoom = (delta: number, overflow: string, at: number, end: number): boolean =>
   delta !== 0 &&
   (overflow === "auto" || overflow === "scroll") &&
   (delta < 0 ? at > 0 : at <= end - 1);

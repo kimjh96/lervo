@@ -1,3 +1,4 @@
+import { knowledgeConvergenceEventSchemaVersion } from "@lervo/event-contract";
 import { convergenceStatus } from "./knowledge-convergence-status.js";
 import { assertKnowledgeConvergenceInput } from "./knowledge-convergence-input.js";
 import {
@@ -129,7 +130,7 @@ export async function processKnowledgeConvergence(
     (input.maximumStages ?? 8) > 8
   )
     throw new Error("The convergence stage budget is invalid.");
-  if (input.writableEventSchemaVersion < 4)
+  if (input.writableEventSchemaVersion < knowledgeConvergenceEventSchemaVersion)
     return convergenceStatus(
       input,
       await input.host.discover(),
@@ -360,7 +361,9 @@ export function inspectKnowledgeConvergenceStatus(input: {
     input,
     input.baseline,
     input.now ?? new Date(),
-    input.writableEventSchemaVersion < 4 ? "reader_transition_required" : "ready",
+    input.writableEventSchemaVersion < knowledgeConvergenceEventSchemaVersion
+      ? "reader_transition_required"
+      : "ready",
     input.rows,
   );
 }

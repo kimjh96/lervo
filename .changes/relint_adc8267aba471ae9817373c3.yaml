@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_adc8267aba471ae9817373c3"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Ask a changed owner rule about up to twenty settled memory entries in one check call, so a rule change no longer costs one call for each entry."

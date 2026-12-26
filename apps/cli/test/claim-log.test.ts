@@ -1,4 +1,5 @@
-import { mkdir, mkdtemp, rm, stat } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -84,6 +85,40 @@ const refusal: NewClaimLogEntry = {
   paths: ["src/a.ts"],
   holder: { agentId: "agt_arin", workspaceId: "wsp_a" },
 };
+
+describe("opening the claim log", () => {
+  it("keeps a lock this process holds on the file when it is opened again", async () => {
+    const path = join(await folder(), "claims.sqlite");
+    (await ClaimLog.open(path)).close();
+    const holder = new DatabaseSync(path);
+    // Outside WAL the lock is on the file itself, which is where a second handle would drop it.
+    holder.exec("PRAGMA journal_mode = DELETE; BEGIN EXCLUSIVE");
+    try {
+      await expect(ClaimLog.open(path)).rejects.toThrow(/locked/u);
+      const other = spawnSync(
+        process.execPath,
+        [
+          "--no-warnings",
+          "-e",
+          `const { DatabaseSync } = require("node:sqlite");
+           new DatabaseSync(${JSON.stringify(path)}).exec("BEGIN IMMEDIATE");`,
+        ],
+        { encoding: "utf8" },
+      );
+      expect(other.stderr).toContain("database is locked");
+    } finally {
+      holder.close();
+    }
+  });
+
+  it("refuses a path that is a link, and leaves what it points to", async () => {
+    const root = await folder();
+    await writeFile(join(root, "user-owned.txt"), "user-owned");
+    await symlink(join(root, "user-owned.txt"), join(root, "claims.sqlite"));
+    await expect(ClaimLog.open(join(root, "claims.sqlite"))).rejects.toThrow(/regular file/u);
+    expect(await readFile(join(root, "user-owned.txt"), "utf8")).toBe("user-owned");
+  });
+});
 
 describe("the claim log", () => {
   it("keeps refusals and deferrals owner-only, finds a call's entry, and keeps the newest", async () => {

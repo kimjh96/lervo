@@ -1,6 +1,6 @@
 // The session host's report of a hosted session's process exit (`session.exited`). It covers the
 // ends the provider's `SessionEnd` hook cannot record, such as a crash or a killed process.
-import { hostedSessionEventSchemaVersion } from "@lervo/event-contract";
+import { hostedSessionEventSchemaVersion, writerEventSchemaVersion } from "@lervo/event-contract";
 import { openProjectStorage } from "@lervo/project-storage";
 import {
   defaultRepositoryRegistryPath,
@@ -42,7 +42,8 @@ export function appendProcessExit(
   exitCode: number | null,
   occurredAt: string,
 ): HostedSessionExitOutcome {
-  if ((store.writableEventSchemaVersion ?? 1) < hostedSessionEventSchemaVersion) return "inactive";
+  if (writerEventSchemaVersion(store.writableEventSchemaVersion) < hostedSessionEventSchemaVersion)
+    return "inactive";
   if (launchEndRecorded(store, record)) return "skipped";
   return appendHostedSessionEvents(store, [
     endedEvent(record, occurredAt, "process_exited", exitCode),

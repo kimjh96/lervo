@@ -1,3 +1,4 @@
+import { writerEventSchemaVersion } from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
   MAXIMUM_OPEN_PLAN_ITEMS_IN_CAPTURE,
@@ -73,7 +74,10 @@ export function capturePlanItemsFromAssessment(input: {
   shown: readonly OpenPlanItemContext[];
   now: Date;
 }): PlanItemCaptureResult {
-  if ((input.storage.writableEventSchemaVersion ?? 1) < PLAN_LEDGER_EVENT_SCHEMA_VERSION)
+  if (
+    writerEventSchemaVersion(input.storage.writableEventSchemaVersion) <
+    PLAN_LEDGER_EVENT_SCHEMA_VERSION
+  )
     return { status: "inactive", capturedCount: 0 };
   let items;
   try {

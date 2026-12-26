@@ -9,11 +9,14 @@ import {
   type RootAgentReportingProvider,
   type WorkforceAgent,
 } from "@lervo/agent-workforce";
+import { writerEventSchemaVersion, agentActivityEventSchemaVersion } from "@lervo/event-contract";
 import { openProjectStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
 
 import { readLatestRootAgentLivenessObservations } from "./root-agent-liveness-event-source.js";
 import type { CliIo } from "./types.js";
+
+const heartbeatWriterTooOldMessage = `Root-agent heartbeat requires event writer schema v${agentActivityEventSchemaVersion} or later.`;
 
 export const agentLivenessUsage = [
   "  lervo agent heartbeat --agent <agent-id> --revision <n> --provider <codex|claude> --session <id> --write [--root <path>] [--json]",
@@ -95,8 +98,11 @@ export async function runAgentLivenessCommand(args: string[], io: CliIo): Promis
     });
     const storage = await openProjectStorage(root);
     try {
-      if ((storage.writableEventSchemaVersion ?? 1) < 2)
-        throw new Error("Root-agent heartbeat requires event writer schema v2 or later.");
+      if (
+        writerEventSchemaVersion(storage.writableEventSchemaVersion) <
+        agentActivityEventSchemaVersion
+      )
+        throw new Error(heartbeatWriterTooOldMessage);
       const identity = randomUUID().replaceAll("-", "");
       const recorded = storage.events.append({
         eventId: `evt_${identity}`,
