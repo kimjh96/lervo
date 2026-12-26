@@ -1,39 +1,30 @@
-// ADR-0738, "The second `Stop`": a turn its first `Stop` held ends at its second, which judges
+// ADR-0738, "The second `Stop`": a turn held at its first `Stop` ends at its second, which judges
 // what the turn wrote after the first and records it beside the first judgment, never holding the
 // turn again.
 import { TURN_PROMISE_REQUIREMENT_ID } from "@lervo/repository-knowledge";
 import type { TurnJudgmentAfterHold, TurnJudgmentEntry } from "@lervo/repository-knowledge-runtime";
 import {
   afterHoldOf,
-  heldRuleIds,
   judgedTurnEntry,
   recordedJudgmentAsk,
   violatedRuleIds,
 } from "@lervo/repository-knowledge-runtime";
 
 import type { SessionAgent } from "./session-agent.js";
+import { firstStopEntry } from "./turn-judgment-first-entry.js";
 import { withAgentInstructions } from "./turn-judgment-instructions.js";
 import type { TurnJudgmentStopPorts } from "./turn-judgment-ports.js";
 import { promiseJudged, turnPromiseWork } from "./turn-judgment-promise.js";
 import { noteUnrecorded, record } from "./turn-judgment-record.js";
 import { judgeTurnRange, type TurnRangeJudgment } from "./turn-judgment-run.js";
 import { sendBackRecorded } from "./turn-judgment-send-back.js";
-import {
-  identify,
-  judgeWholeTurn,
-  type TurnIdentity,
-  type TurnJudgmentStopInput,
-} from "./turn-judgment-stop.js";
-import {
-  judgmentDeadline,
-  TURN_JUDGMENT_HANDLER_LIMIT_MS,
-  TURN_JUDGMENT_MINIMUM_MS,
-} from "./turn-judgment-time.js";
+import { identify, judgeWholeTurn, type TurnJudgmentStopInput } from "./turn-judgment-stop.js";
+import { judgmentDeadline, TURN_JUDGMENT_MINIMUM_MS } from "./turn-judgment-time.js";
 
 /**
- * The second `Stop` of a turn its first held: it judges what the turn wrote after the first, and
- * judges again what the first read when the first did not finish. It records what it finds and
- * never holds the turn again. It never throws.
+ * The second `Stop` of a turn its first held, for the judgment or any other check: it judges what
+ * the turn wrote after the first, and judges again what the first read when the first did not
+ * finish. It records what it finds and never holds the turn again. It never throws.
  */
 export async function turnJudgmentAtReenteredStop(
   input: TurnJudgmentStopInput,
@@ -44,55 +35,6 @@ export async function turnJudgmentAtReenteredStop(
   } catch {
     // The turn ends; an entry left pending reads as unchecked.
   }
-}
-
-/**
- * The entry the turn's first `Stop` wrote: the one with the turn's key when the turn is named by
- * its prompt. A marked turn's first `Stop` closed the marker when it recorded the turn, so its
- * second `Stop` finds no marker and names the turn otherwise. It takes the session's newest entry
- * instead, only when the judgment held that turn, its second `Stop` has not recorded yet, it reads
- * the same transcript (when it read one), and no note says a later first `Stop` of the session
- * could not record its judgment. Any other entry may be an earlier turn's, so it is never taken.
- * `named` are the earlier turns' entries the same hold named, still waiting for what the turn did
- * about them. `unreadable` when the record exists and cannot be read (ADR-0757).
- */
-async function firstStopEntry(
-  input: TurnJudgmentStopInput,
-  ports: TurnJudgmentStopPorts,
-  turn: TurnIdentity,
-  now: Date,
-): Promise<
-  | { first: TurnJudgmentEntry; named: TurnJudgmentEntry[]; heldRules: string[] }
-  | null
-  | "unreadable"
-> {
-  const record = await ports.readRecord(input.evidenceRoot, now);
-  if (record.status === "unreadable") return "unreadable";
-  const entries = record.entries;
-  const withNamed = (first: TurnJudgmentEntry) => ({
-    first,
-    named: entries.filter((item) => item.heldBy === first.turnKey && item.afterHold === undefined),
-    heldRules: heldRuleIds(entries, first.turnKey),
-  });
-  const marked = entries.find((item) => item.turnKey === turn.turnKey);
-  if (marked !== undefined) return withNamed(marked);
-  const newest = entries.filter((item) => item.sessionDigest === turn.sessionDigest).at(-1);
-  if (newest === undefined || newest.held !== true || newest.afterHold !== undefined) return null;
-  if (
-    input.transcriptPath !== undefined &&
-    newest.transcript !== null &&
-    newest.transcript.path !== input.transcriptPath
-  )
-    return null;
-  const notes = await ports
-    .readUnrecorded(input.evidenceRoot, now, TURN_JUDGMENT_HANDLER_LIMIT_MS * 60)
-    .catch(() => null);
-  if (
-    notes === null ||
-    notes.some((note) => note.sessionDigest === turn.sessionDigest && note.at > newest.at)
-  )
-    return null;
-  return withNamed(newest);
 }
 
 type TranscriptStretch = { path: string; start: number; end: number };
@@ -231,15 +173,14 @@ async function judgeAfterHold(
   const now = ports.now();
   const turn = await identify(input, ports, now);
   const found = await firstStopEntry(input, ports, turn, now);
-  // ADR-0757: nothing can be recorded over a record that cannot be read, so no call is made.
-  if (found === "unreadable") return noteUnrecorded(input, ports, turn, now);
-  if (found === null) {
-    // With the marker, the turn is known and was never recorded: judge it whole. Without it, the
-    // first `Stop` judged the turn and something else held it, or it recorded nothing; judging the
-    // turn again would count it twice. Its prompt does not tell these apart: the first `Stop` of a
-    // marked turn closed the marker and recorded under the marker's key.
-    if (turn.namedBy === "marker" && turn.transcript !== null)
-      await judgeWholeTurn(input, ports, false);
+  if (found === "ended") return;
+  // ADR-0757: nothing can be recorded over a record that cannot be read, so no call is made. Words
+  // the record cannot place in a turn are not judged as another turn's; the note says they were not.
+  if (found === "unreadable" || found === "unattributed")
+    return noteUnrecorded(input, ports, turn, now);
+  if (found === "never_recorded") {
+    if (turn.transcript === null) return noteUnrecorded(input, ports, turn, now);
+    await judgeWholeTurn(input, ports, false);
     return;
   }
   const { first, named, heldRules: namedRules } = found;
