@@ -8,7 +8,9 @@ use std::time::{Duration, Instant};
 
 use super::super::commands::reaches;
 use super::super::signal;
-use super::super::table::{Mark, Process, Table, parse, processes, processes_with_resident, table};
+use super::super::table::{
+    BACKGROUND, Mark, Process, Table, parse, processes, processes_with_resident, table,
+};
 use super::{Judgement, Large, MemoryWatch, Outgrown, commands, seen, under, without_background};
 
 const MEGABYTE: u64 = 1024 * 1024;
@@ -183,9 +185,13 @@ fn provider(commands: &[&str]) -> Running {
     Running::start(provider.args(["-c", &script(commands)]))
 }
 
-/// A provider whose one command is the Python `program`, which leads a kernel session.
+/// A provider whose one command is the Python `program`, which leads a kernel session. `behind` is
+/// the environment of a program that Lervo runs behind a session.
 fn python(program: &str) -> Running {
-    let program = format!("import os, signal, subprocess, sys, time\nos.setsid()\n{program}");
+    let program = format!(
+        "import os, signal, subprocess, sys, time\nos.setsid()\n\
+         behind = dict(os.environ, **dict([{BACKGROUND:?}.split('=')]))\n{program}"
+    );
     let mut provider = Command::new("/bin/bash");
     provider
         .args(["-c", "python3 -c \"$1\" </dev/null & read -r end", "-"])
@@ -305,8 +311,7 @@ fn counts_shared_memory_once() {
 }
 
 /// Python that starts a program Lervo runs behind a session, which runs `{}`.
-const BEHIND: &str = "subprocess.Popen([sys.executable, '-c', \"{}\"], \
-                      env=dict(os.environ, LERVO_BACKGROUND='1'))\n";
+const BEHIND: &str = "subprocess.Popen([sys.executable, '-c', \"{}\"], env=behind)\n";
 
 #[test]
 fn counts_nothing_that_lervo_runs_behind_a_session() {
@@ -320,62 +325,4 @@ fn counts_nothing_that_lervo_runs_behind_a_session() {
     assert!(matches!(&judged[..], [Judgement::Within]));
 }
 
-#[test]
-fn kills_what_ignores_the_request_with_what_it_starts_meanwhile_and_spares_lervos_own() {
-    let sleeps = "import time; time.sleep(60)";
-    let behind = BEHIND.replace("{}", sleeps);
-    let mut provider = python(&format!(
-        "{behind}signal.signal(signal.SIGTERM, lambda *_: \
-         subprocess.Popen([sys.executable, '-c', '{sleeps}']))\n\
-         held = b'x' * 60_000_000\nfor _ in range(60): time.sleep(1)",
-    ));
-    let command = provider.holding(60 * MEGABYTE);
-    let before = session(command);
-    let outgrown = outgrown(&mut MemoryWatch::new(40 * MEGABYTE), provider.id());
-    let asked = Instant::now();
-    assert!(outgrown.end(Duration::from_secs(1)));
-    assert!(asked.elapsed() >= Duration::from_secs(1));
-    let left = session(command);
-    assert_eq!((before.len(), left.len()), (2, 1));
-    assert!(before.contains(&left[0]) && left[0] != command);
-}
-
-/// A command that holds about 60 MB and ends when it is asked to.
-const ENDS_WHEN_ASKED: &str = "held = b'x' * 60_000_000\ntime.sleep(60)";
-
-#[test]
-fn waits_for_a_command_that_ends_when_asked_no_longer_than_it_runs() {
-    let provider = python(ENDS_WHEN_ASKED);
-    let outgrown = outgrown(&mut MemoryWatch::new(40 * MEGABYTE), provider.id());
-    let asked = Instant::now();
-    assert!(outgrown.end(Duration::from_secs(20)));
-    assert!(asked.elapsed() < Duration::from_secs(10));
-    assert_eq!(children(provider.id()), 0);
-}
-
-#[test]
-fn takes_no_command_for_ended_while_nobody_reads_the_processes() {
-    static LOOKS: AtomicUsize = AtomicUsize::new(0);
-    let provider = python(ENDS_WHEN_ASKED);
-    let mut outgrown = outgrown(&mut MemoryWatch::new(40 * MEGABYTE), provider.id());
-    outgrown.table = || match LOOKS.fetch_add(1, Ordering::Relaxed) {
-        0 => None,
-        _ => table(),
-    };
-    assert!(outgrown.end(Duration::from_secs(20)));
-    assert!(LOOKS.load(Ordering::Relaxed) > 1);
-}
-
-#[test]
-fn says_that_a_command_may_still_run_when_nobody_reads_the_processes_in_time() {
-    let provider = python(
-        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\nheld = b'x' * 60_000_000\ntime.sleep(60)",
-    );
-    let mut outgrown = outgrown(&mut MemoryWatch::new(40 * MEGABYTE), provider.id());
-    outgrown.table = || None;
-    let grace = Duration::from_millis(300);
-    let asked = Instant::now();
-    assert!(!outgrown.end(grace));
-    assert!(asked.elapsed() >= grace);
-    assert_eq!(children(provider.id()), 1);
-}
+mod ending;

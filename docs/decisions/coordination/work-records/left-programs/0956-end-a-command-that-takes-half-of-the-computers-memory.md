@@ -90,12 +90,19 @@ At first a look measured the commands one after another, and none was ended befo
 
 Since each command is measured by itself, a command of the same growth with a limit of 80 MB was judged at 90 MB and ended 3.34 to 3.48 seconds after its start in 5 of 5 runs, while the one beside it stayed unanswered for 10 seconds (load average 32, in the worktree). That time holds about 2 seconds of growing and the second between SIGTERM and SIGKILL.
 
-At first the session host slept the whole second after SIGTERM, also when the command was gone at once. The line was written after that second, and in the installed ADE 0.27.26, with a scratch core that answered at once and a limit of 300 MB, the next reply had begun by then in 2 of 2 runs: the line stood below it, away from the failed line. Now the wait ends when the command is gone (`apps/ade/session-stream/src/family/memory.rs`; `apps/ade/session-stream/src/family/memory/tests.rs` holds the wait and the kill to this). From the moment the command was gone to the line, measured on 2026-12-26 in the worktree with a command of 60 MB, both versions in turn, at a load average of 19 to 26:
+At first the session host slept the whole second after SIGTERM, also when the command was gone at once. The line was written after that second, and in the installed ADE 0.27.26, with a scratch core that answered at once and a limit of 300 MB, the next reply had begun by then in 2 of 2 runs: the line stood below it, away from the failed line. Now the wait ends when the command is gone (`apps/ade/session-stream/src/family/memory.rs`; `apps/ade/session-stream/src/family/memory/tests/ending.rs` holds the wait and the kill to this). From the moment the command was gone to the line, measured on 2026-12-26 in the worktree with a command of 60 MB, both versions in turn, at a load average of 19 to 26:
 
 | Program         | Runs of each | Before                          | Now                       |
 | --------------- | ------------ | ------------------------------- | ------------------------- |
 | Ends on SIGTERM | 12           | 1,029–1,059 ms, median 1,037 ms | 28–190 ms, median 98 ms   |
 | Ignores SIGTERM | 4            | 140–158 ms, median 142 ms       | 132–151 ms, median 139 ms |
+
+That wait also looks at what the command starts while it ends, and such a program is a plain fork of the command until it runs its own program, which carries Lervo's mark. The first version kept a fork it had once seen as the command's own, so it killed a background program of Lervo whose mark showed later. Now each look lets go of what carries the mark by then, with what that started. The same scenes ran on both versions on 2026-12-26, in the worktree with a command of 60 MB, at a load average of 13 to 19:
+
+| How the background program starts, once the command is asked to end | Runs of each | Ran on before | Runs on now |
+| ------------------------------------------------------------------- | ------------ | ------------- | ----------- |
+| A fork that runs its own program 20, 150, or 400 ms later           | 24           | 2             | 24          |
+| Python's `subprocess.Popen`                                         | 20           | 19            | 20          |
 
 ## Consequences
 
@@ -111,7 +118,7 @@ At first the session host slept the whole second after SIGTERM, also when the co
 - A reply that begins within those tenths of a second still comes before the line.
 - Several commands that each stay under the bound can still fill the memory together. Holding new turns back while the computer is short is a separate piece of work (pli_e350d104).
 - The provider's own processes are not bounded. A tool server is a child of the provider like any command, so one that outgrows the bound ends whole, and its tools are gone until the provider starts it again.
-- A program that left both its parents and its command's kernel session belongs to no command, and is not bounded. ADR-0911 and ADR-0703 deal with it when its command or its session ends. Lervo's own background programs are spared by their mark.
+- A program that left both its parents and its command's kernel session belongs to no command, and is not bounded. ADR-0911 and ADR-0703 deal with it when its command or its session ends. Lervo's own background programs are spared by their mark. One whose mark does not show before the second is over is killed with the command, because nothing tells it apart.
 - Memory that is almost all compressed can hide a command until it touches an eighth of the limit. A program that only fills memory passes that part long before the limit.
 - A terminal session never says whether it works, so it counts as working while it runs. While only terminal sessions run, the looks come every 10 seconds, which costs about 0.12% of one core and stays inside the budget of 0.2% for twenty idle sessions.
 - Where the system does not say how much memory the computer has, nothing is watched, and the diagnostics log says so once per start.
