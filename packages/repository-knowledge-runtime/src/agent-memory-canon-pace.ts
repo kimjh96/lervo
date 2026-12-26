@@ -19,11 +19,16 @@ const UNANSWERED_REST_MILLISECONDS = 30_000;
 export type AgentMemoryCanonCallEnd = "no_gap" | "unanswered" | "answered";
 
 /**
- * The rest before the next call; after a call that ran, as long as it took. A call runs no longer
- * than its time limit, so a longer time on the clock is the Mac asleep, and no rest follows from it.
+ * The rest before the next call; after a call that ran, as long as its answer took. The time before
+ * the question is left out: the lane made no use of the provider then, so it has rested already. An
+ * answer takes no longer than its time limit, so a longer time on the clock is the Mac asleep, and
+ * no rest follows from it.
  */
-export function restBeforeNextCall(end: AgentMemoryCanonCallEnd, tookMilliseconds: number): number {
+export function restBeforeNextCall(
+  end: AgentMemoryCanonCallEnd,
+  answeredInMilliseconds: number,
+): number {
   if (end === "no_gap") return GAP_RETRY_MILLISECONDS;
   const least = end === "unanswered" ? UNANSWERED_REST_MILLISECONDS : LEAST_REST_MILLISECONDS;
-  return Math.max(least, Math.min(tookMilliseconds, ASSESSMENT_TIMEOUT_MILLISECONDS));
+  return Math.max(least, Math.min(answeredInMilliseconds, ASSESSMENT_TIMEOUT_MILLISECONDS));
 }

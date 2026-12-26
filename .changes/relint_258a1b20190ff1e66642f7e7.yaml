@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_258a1b20190ff1e66642f7e7"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Background knowledge work looks for provider CLIs through the login shell every ten minutes instead of every minute while the admitted CLI is unchanged, so calls wait less for each other."

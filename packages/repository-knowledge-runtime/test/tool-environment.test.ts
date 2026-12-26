@@ -16,6 +16,7 @@ const detected =
     paths: { codex: [], claude: [] },
     environment: { HOME: "/home/owner", SHELL: "/bin/zsh", PATH: path },
     failure,
+    interactiveLogin: false,
   });
 
 it("uses the login-shell PATH and reports whether the lookup succeeded", async () => {

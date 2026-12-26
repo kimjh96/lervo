@@ -35,20 +35,13 @@ async function fingerprint(path: string): Promise<string> {
   const value = await stat(path, { bigint: true });
   return [value.dev, value.ino, value.size, value.mtimeNs].join(":");
 }
-/** Whether the identified file is still the one at its path. Runs no command and reads no content. */
-export async function providerCliFileCurrent(identity: ProviderCliIdentity): Promise<boolean> {
-  try {
-    return (
-      (await executableRealPath(identity.executable)) === identity.realPath &&
-      (await fingerprint(identity.realPath)) === identity.fingerprint
-    );
-  } catch {
-    return false;
-  }
-}
 export async function providerCliIdentityCurrent(identity: ProviderCliIdentity): Promise<boolean> {
   try {
-    if (!(await providerCliFileCurrent(identity))) return false;
+    if (
+      (await executableRealPath(identity.executable)) !== identity.realPath ||
+      (await fingerprint(identity.realPath)) !== identity.fingerprint
+    )
+      return false;
     if (identity.versionOutputHash === null) return true;
     const result = await runProviderCliCommand(
       identity.executable,
@@ -59,7 +52,8 @@ export async function providerCliIdentityCurrent(identity: ProviderCliIdentity):
     return (
       result.status === "completed" &&
       sha256(result.stdout) === identity.versionOutputHash &&
-      (await providerCliFileCurrent(identity))
+      (await executableRealPath(identity.executable)) === identity.realPath &&
+      (await fingerprint(identity.realPath)) === identity.fingerprint
     );
   } catch {
     return false;

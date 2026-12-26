@@ -39,6 +39,8 @@ export interface ProviderCliCache {
   detectedAt: string;
   paths: Record<BackgroundProvider, string[]>;
   detectionFailure: "login_shell_failed" | "login_shell_timed_out" | null;
+  /** Whether the interactive login shell gave the paths. A build that does not know it ignores it. */
+  interactiveLogin?: boolean;
   identities: ProviderCliIdentity[];
   entries: {
     identityHash: string;
@@ -180,35 +182,10 @@ export function providerCliCandidatePaths(
 }
 
 /**
- * The admitted identities of `provider` that an admission could select from `cache` alone. The cache
+ * Whether this host's admission would select a CLI of `provider` from what it recorded. The cache
  * also keeps results for executables the last detection no longer found, or found under another
- * environment (see `retainedProviderCliCache`); admission selects none of those. Whether the file is
- * still there is for the caller to check.
- */
-export function admittedProviderCliCandidates(
-  provider: BackgroundProvider,
-  cache: ProviderCliCache,
-  overrides: Partial<Record<BackgroundProvider, string>>,
-): ProviderCliIdentity[] {
-  const admitted = new Set(
-    cache.entries.filter((entry) => entry.result.admitted).map((entry) => entry.identityHash),
-  );
-  const candidates = providerCliCandidatePaths(provider, overrides, cache.paths);
-  return cache.identities.filter(
-    (identity) =>
-      identity.provider === provider &&
-      admitted.has(identity.identityHash) &&
-      candidates.includes(identity.executable) &&
-      isDeepStrictEqual(
-        identity.environment,
-        providerCliInvocationEnvironment(identity.executable, cache.environment),
-      ),
-  );
-}
-
-/**
- * Whether this host's admission would select a CLI of `provider` from what it recorded. It only
- * reads records, so asking starts no shell, no probe, and no provider call.
+ * environment (see `retainedProviderCliCache`); admission selects none of those, so neither counts
+ * here. It only reads records, so asking starts no shell, no probe, and no provider call.
  */
 export async function providerCliAdmittedHere(
   provider: BackgroundProvider,
@@ -217,9 +194,26 @@ export async function providerCliAdmittedHere(
 ): Promise<boolean> {
   const cache = await readProviderCliCache(directory);
   if (cache === null) return false;
-  const overrides = await readProviderCliOverrides(home);
-  for (const identity of admittedProviderCliCandidates(provider, cache, overrides))
-    if ((await executableRealPath(identity.executable)) !== null) return true;
+  const admitted = new Set(
+    cache.entries.filter((entry) => entry.result.admitted).map((entry) => entry.identityHash),
+  );
+  const candidates = providerCliCandidatePaths(
+    provider,
+    await readProviderCliOverrides(home),
+    cache.paths,
+  );
+  for (const identity of cache.identities)
+    if (
+      identity.provider === provider &&
+      admitted.has(identity.identityHash) &&
+      candidates.includes(identity.executable) &&
+      isDeepStrictEqual(
+        identity.environment,
+        providerCliInvocationEnvironment(identity.executable, cache.environment),
+      ) &&
+      (await executableRealPath(identity.executable)) !== null
+    )
+      return true;
   return false;
 }
 
