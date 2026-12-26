@@ -1,7 +1,7 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { describe, expect, it } from "vitest";
 
-import { noticesOver } from "../src/features/conversation/model/notices-over";
+import { goesWhenOver, noticesOver } from "../src/features/conversation/model/notices-over";
 
 const notice = (
   itemId: string,
@@ -80,5 +80,25 @@ describe("the notices that are over", () => {
 
   it("shows once that a repository has no work records", () => {
     expect(over(notice("n1", "work_inactive"), notice("n2", "work_inactive"))).toEqual(["n1"]);
+  });
+
+  // The conversation closes the room of a line that leaves only when it goes once it is over.
+  it("marks every notice it takes back as one that goes", () => {
+    const user1 = user("u1");
+    const taken: readonly (readonly [code: string, items: readonly ConversationItem[]])[] = [
+      ["turns_waiting", [notice("n1", "turns_waiting"), user1]],
+      ["stop_unsaved", [notice("n1", "stop_unsaved"), notice("n2", "stop_unkept")]],
+      ["work_stop_unsaved", [notice("n1", "work_stop_unsaved"), notice("n2", "stop_unkept")]],
+      ["stop_unkept", [notice("n0", "stop_unkept"), notice("n1", "stop_unkept")]],
+      ["work_message_unsure", [notice("n1", "work_message_unsure", "Fix the build"), user1]],
+      ["work_inactive", [notice("n1", "work_inactive"), notice("n2", "work_inactive")]],
+      ["work_waits_for_memory", [notice("n1", "work_waits_for_memory"), user1]],
+    ];
+    for (const [code, items] of taken) {
+      expect(over(...items), code).toEqual(["n1"]);
+      expect(goesWhenOver(notice("n1", code)), code).toBe(true);
+    }
+    expect(goesWhenOver(notice("n1", "work_turn_late"))).toBe(false);
+    expect(goesWhenOver(user1)).toBe(false);
   });
 });
