@@ -9,6 +9,7 @@ use lervo_session_core::ports::{
 use serde_json::{Map, Value, json};
 
 use crate::decoder::ScriptDecoder;
+use crate::projects::Projects;
 use crate::team::Team;
 
 /// The session whose index holds the seeded conversation.
@@ -118,17 +119,39 @@ pub struct InterfaceCore {
     reads: Asked,
     provider: Provider,
     team: Team,
+    projects: Projects,
 }
 
 impl InterfaceCore {
-    pub fn new(provider: Provider, team: Team) -> Self {
+    pub fn new(provider: Provider, team: Team, projects: Projects) -> Self {
         Self {
             modes: Mutex::default(),
             removals: Asked::default(),
             reads: Asked::default(),
             provider,
             team,
+            projects,
         }
+    }
+
+    /// The workspaces of the projects it has.
+    fn workspaces(&self) -> &'static [Workspace] {
+        match self.projects {
+            Projects::Two => &WORKSPACES,
+            Projects::None => &[],
+        }
+    }
+
+    fn workspace(&self, id: Option<&str>) -> Result<&'static Workspace, Failure> {
+        self.workspaces()
+            .iter()
+            .find(|workspace| Some(workspace.id) == id)
+            .ok_or(Failure::new(FailureCode::WorkspaceNotFound))
+    }
+
+    /// The workspace a command's arguments name.
+    fn named(&self, arguments: &Map<String, Value>) -> Result<&'static Workspace, Failure> {
+        self.workspace(arguments.get("workspaceId").and_then(Value::as_str))
     }
 
     fn mode(&self, workspace: &Workspace) -> ConversationMode {
@@ -179,10 +202,7 @@ impl Core for InterfaceCore {
         mode: Option<ConversationMode>,
         _: Vec<String>,
     ) -> Result<Launch, Failure> {
-        let workspace = WORKSPACES
-            .iter()
-            .find(|workspace| workspace.id == workspace_id)
-            .ok_or(Failure::new(FailureCode::WorkspaceNotFound))?;
+        let workspace = self.workspace(Some(workspace_id))?;
         if self.provider == Provider::Missing {
             return Err(Failure::new(FailureCode::ProviderCliUnavailable));
         }
@@ -237,7 +257,8 @@ impl Core for InterfaceCore {
     ) -> Result<CommandOutcome, Failure> {
         let result = match command {
             "workspace.list" => {
-                let workspaces: Vec<Value> = WORKSPACES
+                let workspaces: Vec<Value> = self
+                    .workspaces()
                     .iter()
                     .map(|workspace| listed(workspace, self.mode(workspace)))
                     .collect();
@@ -251,17 +272,15 @@ impl Core for InterfaceCore {
                     "workspace.left",
                 ];
                 commands.extend(self.team.commands());
+                commands.extend(self.projects.commands());
                 json!({ "workspaces": workspaces, "commands": commands })
             }
             "agents.list" => self.team.agents(arguments.get("projectId"))?,
-            "repository.list" => json!({ "repositories": [
-                { "projectId": "prj_interface_lervo", "name": "lervo" },
-                { "projectId": "prj_interface_shiflo", "name": "shiflo" },
-            ] }),
+            "repository.list" => json!({ "repositories": self.projects.repositories() }),
             // Each workspace answers its removal in its own way, so every answer the interface
             // words can be seen in the real window.
             "workspace.retire" => {
-                let workspace = named(&arguments)?;
+                let workspace = self.named(&arguments)?;
                 match self.removals.next(workspace.id, workspace.removals)? {
                     Removal::Refused(code) => return Err(refused(code)),
                     Removal::Removed => json!({
@@ -273,7 +292,7 @@ impl Core for InterfaceCore {
                 }
             }
             "workspace.left" => {
-                let workspace = named(&arguments)?;
+                let workspace = self.named(&arguments)?;
                 json!({ "workspaceId": workspace.id, "leftWorktrees": self.left(workspace)? })
             }
             _ => return Err(Failure::new(FailureCode::ApplicationFailed)),
@@ -286,15 +305,6 @@ impl Core for InterfaceCore {
             launch: None,
         })
     }
-}
-
-/// The workspace a command's arguments name.
-fn named(arguments: &Map<String, Value>) -> Result<&'static Workspace, Failure> {
-    let id = arguments.get("workspaceId").and_then(Value::as_str);
-    WORKSPACES
-        .iter()
-        .find(|workspace| Some(workspace.id) == id)
-        .ok_or(Failure::new(FailureCode::WorkspaceNotFound))
 }
 
 /// A command the core refused with `code`, as the core link carries it.
@@ -325,7 +335,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_core_without_its_provider_refuses_every_open_as_the_lervo_core_does() {
-        let missing = InterfaceCore::new(Provider::Missing, Team::None);
+        let missing = InterfaceCore::new(Provider::Missing, Team::None, Projects::Two);
         for workspace in &WORKSPACES {
             let failure = missing.open(workspace.id, None, Vec::new()).await.err();
             assert_eq!(
@@ -335,14 +345,14 @@ mod tests {
                 workspace.id
             );
         }
-        let present = InterfaceCore::new(Provider::Present, Team::None);
+        let present = InterfaceCore::new(Provider::Present, Team::None, Projects::Two);
         let opened = present.open(WORKSPACES[0].id, None, Vec::new()).await;
         assert!(opened.is_ok());
     }
 
     #[tokio::test]
     async fn a_removal_is_offered_and_answered_as_each_workspace_says() {
-        let core = InterfaceCore::new(Provider::Present, Team::None);
+        let core = InterfaceCore::new(Provider::Present, Team::None, Projects::Two);
         let listed = core.command("workspace.list", Map::new()).await;
         let offered = listed.is_ok_and(|outcome| {
             outcome.result["commands"]
@@ -383,7 +393,7 @@ mod tests {
     #[tokio::test]
     async fn an_unknown_workspace_is_not_found_whether_or_not_the_provider_is_there() {
         for provider in [Provider::Present, Provider::Missing] {
-            let failure = InterfaceCore::new(provider, Team::None)
+            let failure = InterfaceCore::new(provider, Team::None, Projects::Two)
                 .open("wks_unknown", None, Vec::new())
                 .await
                 .err();
