@@ -18,7 +18,7 @@ import {
   type FreshnessFixture,
   type FreshnessPlanEntry,
 } from "./freshness-fixture.js";
-import { testNow } from "./utc-day-clock.js";
+import { minutesAhead, testNow } from "./utc-day-clock.js";
 
 const fixtures: FreshnessFixture[] = [];
 afterEach(async () => {
@@ -87,8 +87,6 @@ function usageRecords(f: FreshnessFixture) {
     .map((event) => event.payload as Record<string, unknown>)
     .filter((payload) => payload.stage === "document_freshness");
 }
-
-const minutes = (count: number) => new Date(testNow() + count * 60_000);
 
 describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
   it(
@@ -175,7 +173,7 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
     { timeout: 120_000 },
     async () => {
       const f = await setup({ crossCheck: "disagree", crossCheckDisagree: [MANAGED_BEFORE] });
-      await f.cycle(minutes(1));
+      await f.cycle(minutesAhead(1));
       const [rejected] = await listFreshnessCandidates(f.root);
       const managedId = rejected!.hunks[0]!.hunkId;
       expect(rejected).toMatchObject({
@@ -200,7 +198,7 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
       );
 
       await plan(f, {});
-      const regenerated = await f.cycle(minutes(2));
+      const regenerated = await f.cycle(minutesAhead(2));
       expect(regenerated).toMatchObject({ status: "completed", candidateCount: 1 });
       const next = (await listFreshnessCandidates(f.root)).find(
         (candidate) => candidate.candidateId !== rejected!.candidateId,
@@ -227,8 +225,8 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
     { timeout: 120_000 },
     async () => {
       const f = await setup({ crossCheck: "disagree" });
-      await f.cycle(minutes(1));
-      await f.cycle(minutes(2));
+      await f.cycle(minutesAhead(1));
+      await f.cycle(minutesAhead(2));
       const candidates = await listFreshnessCandidates(f.root);
       expect(candidates.map((candidate) => candidate.rejection?.reasonCode)).toEqual([
         "cross_check_disagreement",
@@ -248,16 +246,16 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
       const retryAt = Date.parse(attention.debt[0]!.retryAt);
       expect(retryAt - Date.parse(attention.debt[0]!.since)).toBe(86_400_000);
       // Within the backoff nothing is spent; after it, one retry runs and doubles the backoff.
-      await f.cycle(minutes(3));
+      await f.cycle(minutesAhead(3));
       expect(await f.providerCalls()).toHaveLength(calls);
       expect(await f.read("AGENTS.md")).toBe(ORIGINAL);
       // The scratch delegation lasts less than a day, so the elapsed backoff is rewound instead.
       const state = await readFreshnessCycleState(f.root);
       await writeFreshnessCycleState(f.root, {
         ...state,
-        debt: state.debt!.map((entry) => ({ ...entry, retryAt: minutes(3).toISOString() })),
+        debt: state.debt!.map((entry) => ({ ...entry, retryAt: minutesAhead(3).toISOString() })),
       });
-      const retried = minutes(4);
+      const retried = minutesAhead(4);
       await f.cycle(retried);
       expect(await f.providerCalls()).toHaveLength(calls + 2);
       const [debt] = (await documentFreshnessAttentionSources(f.root, new Date(testNow()))).debt;
@@ -275,7 +273,7 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
       { timeout: 120_000 },
       async () => {
         const f = await setup({ crossCheck: mode });
-        await f.cycle(minutes(1));
+        await f.cycle(minutesAhead(1));
         const [candidate] = await listFreshnessCandidates(f.root);
         expect(candidate).toMatchObject({
           state: "verified_pending_cross_check",
@@ -290,13 +288,13 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
           crossCheck: "unavailable",
           deliberationRunId: candidate!.crossCheckReview!.runId,
         });
-        const [held] = await listDocumentFreshnessReview(f.root, minutes(1));
+        const [held] = await listDocumentFreshnessReview(f.root, minutesAhead(1));
         expect(held!.retryAt).toBe(
           new Date(Date.parse(candidate!.crossCheckReview!.settledAt!) + 3_600_000).toISOString(),
         );
         // Lervo retries the call itself after the backoff; nothing waits for the owner.
         await plan(f, {});
-        await f.cycle(minutes(1 + 61));
+        await f.cycle(minutesAhead(1 + 61));
         const all = await listFreshnessCandidates(f.root);
         const retried = all.find((item) => item.candidateId === candidate!.candidateId);
         // A failed call may have reached the model, so the day is charged its whole bound. The retry
@@ -311,9 +309,8 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
         });
         expect(await f.read("AGENTS.md")).toBe(agents(MANAGED_AFTER, PROSE_AFTER));
         expect(f.eventsOf("document.freshness.candidate.verified")).toHaveLength(2);
-        const { tokensUsed } = (
-          await inspectDocumentFreshnessStatus(f.root, new Date(testNow() + 62 * 60_000))
-        ).budget;
+        const { tokensUsed } = (await inspectDocumentFreshnessStatus(f.root, minutesAhead(62)))
+          .budget;
         expect(tokensUsed).toBe(retried!.tokensObserved);
       },
     );
@@ -323,9 +320,9 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
     { timeout: 120_000 },
     async () => {
       const f = await setup({ crossCheck: "fail" });
-      await f.cycle(minutes(1));
+      await f.cycle(minutesAhead(1));
       await plan(f, {});
-      const retryDue = minutes(1 + 61);
+      const retryDue = minutesAhead(1 + 61);
       const state = await readFreshnessCycleState(f.root);
       await writeFreshnessCycleState(f.root, {
         ...state,
@@ -449,7 +446,7 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
             providerQuantum: { remaining: 1 },
           },
         });
-      await turn(minutes(1));
+      await turn(minutesAhead(1));
       const [pending] = await listFreshnessCandidates(f.root);
       expect(pending).toMatchObject({ crossCheckReview: { status: "pending", deferrals: 1 } });
       const state = await readFreshnessCycleState(f.root);
@@ -458,7 +455,7 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
         // Enough for the estimated input, but not for the remaining-candidate charge bound.
         budget: { ...state.budget, tokensUsed: 150_000 - 5_000 },
       });
-      await turn(minutes(2));
+      await turn(minutesAhead(2));
       const [waiting] = await listFreshnessCandidates(f.root);
       expect(waiting).toMatchObject({
         state: "generated",
@@ -488,7 +485,7 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
             providerQuantum: { remaining: 1 },
           },
         });
-      await turn(minutes(1));
+      await turn(minutesAhead(1));
       const [pending] = await listFreshnessCandidates(f.root);
       expect(pending).toMatchObject({
         state: "generated",
@@ -498,7 +495,7 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
       expect(f.eventsOf("document.freshness.candidate.verified")).toHaveLength(0);
       expect(await f.read("AGENTS.md")).toBe(ORIGINAL);
 
-      await turn(minutes(2));
+      await turn(minutesAhead(2));
       const [settled] = await listFreshnessCandidates(f.root);
       expect(settled).toMatchObject({
         candidateId: pending!.candidateId,

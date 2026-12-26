@@ -1,16 +1,13 @@
 // Items the conversation records but does not show (Lervo ADE patterns, "A compaction").
-import type { ConversationItem } from "@lervo/session-host-contract";
-
-/** The session host's mark where the agent stopped: a turn ends there, whatever came between. */
-export const TURN_ENDED = "turn_ended";
+import { ANSWER_HELD, TURN_ENDED, type ConversationItem } from "@lervo/session-host-contract";
 
 /**
  * Codes that show nothing: a record of the core's, one that only takes another line back, the
  * backed names of the agent message before it (rule_5a63f674), which its mentions show, the
  * records a turn named as next steps, which an earlier session host asked for and history keeps
- * (pli_4d6789bf), where a turn ended, and a handoff between conversations, which the @mention in the
- * message that made it
- * shows, and whose delivered message carries its origin (Lervo ADE rooms, "No handoff lines").
+ * (pli_4d6789bf), where a turn ended, where a hook held an answer, and a handoff between
+ * conversations, which the @mention in the message that made it shows, and whose delivered message
+ * carries its origin (Lervo ADE rooms, "No handoff lines").
  */
 const SILENT: ReadonlySet<string> = new Set([
   "context_compacted",
@@ -18,6 +15,7 @@ const SILENT: ReadonlySet<string> = new Set([
   "work_mentions",
   "work_next",
   TURN_ENDED,
+  ANSWER_HELD,
   "work_sent",
   "work_sent_from",
   "reported_to",

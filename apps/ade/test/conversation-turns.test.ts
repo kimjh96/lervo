@@ -154,6 +154,10 @@ describe("turns in the conversation", () => {
     expect(showsNothing(notice("n1", 1, "work_next"))).toBe(true);
   });
 
+  it("shows nothing for the mark after an answer that a hook held (ADR-0985)", () => {
+    expect(showsNothing(notice("n1", 1, "answer_held"))).toBe(true);
+  });
+
   it("sets the room above an item by the nearest item before it that shows", () => {
     // Mira, #942: a reply after a run of tools and a compaction kept a notice's room, close to
     // the run, and a compaction inside a run split it in two.

@@ -8,6 +8,7 @@ import type { Files } from "./files";
 import type { Images } from "./images";
 import type { ListCache } from "./lists";
 import type { Menus } from "./menus";
+import type { PageScrollLog } from "./page-scrolls";
 import type { ProjectMemory } from "./project-memory";
 import type { ApplicationCommands, HostReplacement, SessionHost } from "./session-host";
 import type { ViewMoveLog } from "./view-moves";
@@ -27,6 +28,7 @@ export interface Adapters {
   readonly menus: Menus;
   readonly projects: ProjectMemory;
   readonly viewMoves: ViewMoveLog;
+  readonly pageScrolls: PageScrollLog;
 }
 
 const AdaptersContext = createContext<Adapters | null>(null);
@@ -105,4 +107,9 @@ export function useListCache(): ListCache {
 /** Where the conversation view's moves that no reader made are kept. */
 export function useViewMoveLog(): ViewMoveLog {
   return useAdapters().viewMoves;
+}
+
+/** Where what the page did during each scroll of the conversation is kept. */
+export function usePageScrollLog(): PageScrollLog {
+  return useAdapters().pageScrolls;
 }

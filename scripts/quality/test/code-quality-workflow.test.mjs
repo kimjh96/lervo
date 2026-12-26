@@ -65,8 +65,8 @@ describe("code-quality workflow", () => {
   });
 
   it("runs every ADE WebKit check in one of the layout job's suites", async () => {
-    // The checks took about 383 s of the job's 15 minutes in one runner, so they run as two
-    // suites on two runners (pli_48f21e6b); a split must not drop a check.
+    // The checks took about 383 s of the job's 15 minutes in one runner, so they run as suites
+    // on a runner each (pli_48f21e6b); a split must not drop a check.
     const workflow = parse(await readFile(workflowPath, "utf8"));
     const { scripts } = JSON.parse(
       await readFile(resolve(repositoryRoot, "apps/ade/package.json"), "utf8"),

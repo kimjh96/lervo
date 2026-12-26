@@ -13,6 +13,7 @@ import { canvasImages } from "./platform/images";
 import { shellMenus } from "./platform/menus";
 import { tauriNotifier } from "./platform/notifications";
 import { SessionHostClient, SessionHostCommands, tauriTransport } from "./platform/session-host";
+import { shellPageScrolls } from "./platform/page-scrolls";
 import { localDrafts, localLists, localProjects } from "./platform/storage";
 import { shellViewMoves } from "./platform/view-moves";
 import { bindVisibility } from "./platform/visibility";
@@ -48,6 +49,7 @@ const adapters = {
   menus: shellMenus(),
   projects: localProjects(),
   viewMoves: shellViewMoves(),
+  pageScrolls: shellPageScrolls(),
 };
 host.start();
 // The lists kept from the last launch show at once; the core's answer replaces them.

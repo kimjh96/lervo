@@ -222,11 +222,11 @@ describe("a joined agent's lane opened while its reply grows", () => {
       const room = new RoomMembers(
         session.client,
         "agt_lead",
-        true,
+        () => true,
         () => true,
         (run) => frames.push(run),
       );
-      room.follow({ agentId: "agt_1", sessionId: SESSION });
+      room.follow([{ agentId: "agt_1", sessionId: SESSION }]);
       await settle();
       expect(session.asked).toMatchObject([{ withSequence: true }]);
       session.say(delta(2, "el"));

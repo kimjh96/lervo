@@ -2227,6 +2227,7 @@ dependencies = [
  "block2",
  "fd-lock",
  "lervo-bounded-log",
+ "lervo-scroll-frames",
  "lervo-session-protocol",
  "lervo-session-transport",
  "lervo-webview-occlusion",
@@ -2263,6 +2264,20 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "lervo-scroll-frames"
+version = "0.0.0"
+dependencies = [
+ "block2",
+ "libc",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "objc2-quartz-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

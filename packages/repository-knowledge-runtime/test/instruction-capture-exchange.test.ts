@@ -1,11 +1,9 @@
 // ADR-0702: the owner's messages in one work record are assessed together, so a correction said
 // within minutes wins before anything is stored. The replay is the exchange of 2026-12-03 about
 // the color of an unsent mention, which made two wrong rules when each message was read alone.
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { promisify } from "node:util";
 
 import {
   derivedMap,
@@ -35,6 +33,7 @@ import {
   writeInstructionCaptureState,
 } from "../src/instruction-capture-state.js";
 import { fixture } from "./fixture.js";
+import { installInstructionCaptureProvider } from "./instruction-capture-provider.js";
 
 let ledger: WorkLedger = EMPTY_WORK_LEDGER;
 vi.mock("../src/work-record-store.js", async (load) => ({
@@ -42,7 +41,6 @@ vi.mock("../src/work-record-store.js", async (load) => ({
   readWorkLedger: () => ledger,
 }));
 
-const execute = promisify(execFile);
 const digest = (value: string) => `sha256:${createHash("sha256").update(value).digest("hex")}`;
 const RECORD = `pli_${"c".repeat(24)}`;
 const at = (time: string) => new Date(`2026-12-03T${time}Z`);
@@ -120,16 +118,7 @@ async function replay(exchange: ReadonlyArray<readonly [string, string, string]>
   const base = await fixture(true, false, false, 0, 4);
   opened.push(base);
   const providerDirectory = resolve(base.directory, "capture-provider");
-  await mkdir(providerDirectory, { recursive: true });
-  const executable = resolve(providerDirectory, "claude");
-  await copyFile(
-    resolve(
-      import.meta.dirname,
-      "../../../scripts/distribution/fixtures/instruction-capture-claude.mjs",
-    ),
-    executable,
-  );
-  await execute("chmod", ["0700", executable]);
+  const executable = await installInstructionCaptureProvider(providerDirectory);
   // Read alone, the warning and the amber message each state a rule; the correction states none.
   await writeFile(
     resolve(providerDirectory, "instruction-capture-plan.json"),

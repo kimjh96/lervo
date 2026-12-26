@@ -4,6 +4,8 @@ import { describe, expect, it } from "vitest";
 import { DeltaBuffer } from "../src/features/conversation/model/deltas";
 import {
   applyAppended,
+  applyAttachFailed,
+  applyAttaching,
   applyDelta,
   applyLatest,
   applyPage,
@@ -451,6 +453,43 @@ describe("the newest page of a session the window already shows", () => {
     expect(next.items).toHaveLength(200);
     expect(next.items.at(-1)).toMatchObject({ text: "edited" });
     expect(next.hasLater).toBe(true);
+  });
+
+  it("takes an item heard while attaching with the items before it, never straight after its end", () => {
+    const waiting = applyAppended(applyAttaching(read), [agent(305, "Hel", "streaming")]);
+    expect(waiting.items).toEqual(read.items);
+    const next = applyLatest(waiting, {
+      items: range(290, 306),
+      hasEarlier: true,
+      hasLater: false,
+    });
+    expect(next.items.slice(200).map((item) => item.itemId)).toEqual(
+      range(300, 306).map((item) => item.itemId),
+    );
+    expect(next.hasLater).toBe(false);
+    // A page read before that item came does not reach it, so more still exists later.
+    const short = applyLatest(waiting, {
+      items: range(290, 303),
+      hasEarlier: true,
+      hasLater: false,
+    });
+    expect(short.items).toHaveLength(203);
+    expect(short.hasLater).toBe(true);
+  });
+
+  it("says more exists later when the attach's page could not be read, only if an item came", () => {
+    const attaching = applyAttaching(read);
+    expect(applyAttachFailed(attaching)).toBe(attaching);
+    const failed = applyAttachFailed(applyAppended(attaching, [agent(305)]));
+    expect(failed.items).toEqual(read.items);
+    expect(failed.hasLater).toBe(true);
+    const next = applyLatest(failed, {
+      items: range(290, 306),
+      hasEarlier: true,
+      hasLater: false,
+    });
+    expect(next.items).toHaveLength(206);
+    expect(next.hasLater).toBe(false);
   });
 
   it("stays bounded, trimming the start", () => {

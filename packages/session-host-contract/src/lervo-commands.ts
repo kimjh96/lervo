@@ -74,6 +74,7 @@ export const lervoCommandIds = [
   "knowledge convergence provider-probe",
   "knowledge decisions",
   "knowledge decisions keep",
+  "knowledge duties",
   "knowledge freshness acknowledge",
   "knowledge freshness confirm",
   "knowledge freshness revert",

@@ -7,7 +7,6 @@ import type {
 
 import { RequestFailure, type SessionHost } from "../../../ports";
 import { forgetArrivals, withoutArrivals } from "../../workspaces/model";
-import { type MessageNumbering, newMessageNumber } from "./reply-sending";
 import { DeltaBuffer } from "./deltas";
 import {
   type ReadPage,
@@ -18,13 +17,25 @@ import {
 } from "./history-reads";
 import { appendLive } from "./live-append";
 import { checkSentMessage, readSentMessage, readSessionImage } from "./message-reads";
+import { OneAtATime } from "./one-at-a-time";
 import { openFailed, openStep, type Shown } from "./open-failure";
+import { stillOpens } from "./opening";
 import { PageReader } from "./page-reader";
 import { RecentWindows } from "./recent";
+import { type MessageNumbering, sendReply } from "./reply-sending";
 import type { ConversationSource } from "./source";
 import { FIRST_MESSAGE_ID, standInWindow } from "./stand-in";
-import { type ConversationStoreHold, holdConversationStore, useConversationStore } from "./store";
-import { applyDelta, applyLatest, applyReaderAtLiveEnd, applyPage, emptyWindow } from "./window";
+import { holdConversationStore, NOT_HELD, useConversationStore } from "./store";
+import {
+  applyAppended,
+  applyAttachFailed,
+  applyAttaching,
+  applyDelta,
+  applyLatest,
+  applyReaderAtLiveEnd,
+  applyPage,
+  emptyWindow,
+} from "./window";
 
 /** A workspace's session, whose conversation the controller shows. */
 export interface SessionTarget {
@@ -49,16 +60,6 @@ export interface SessionTarget {
 /** The windows of conversations closed recently, shared by every controller. */
 const recentWindows = new RecentWindows();
 
-/** A reply that failed so reached no provider: the session it was for had ended. */
-const NOT_TAKEN: ReadonlySet<string> = new Set(["session_ended", "session_not_found"]);
-
-/** The hold of a controller that has not opened, whose writes land nowhere. */
-const NOT_HELD: ConversationStoreHold = {
-  holds: () => false,
-  set: () => undefined,
-  release: () => undefined,
-};
-
 /**
  * Shows one workspace's native conversation. It attaches to the session, loads the newest page,
  * and applies live items and frame-bound deltas. When the session is not running, it shows the
@@ -75,10 +76,14 @@ export class ConversationController implements ConversationSource {
   /** What the conversation shows, which names the step a failed open says it could not do. */
   private shown: Shown = "nothing";
   private closed = false;
-  /** The open under way, which another reason to open joins instead of running beside it. */
-  private opening: Promise<void> | null = null;
-  /** Whether a reason to open came while an open ran, so one more runs after it. */
-  private openAgain = false;
+  /**
+   * The open: attaches and loads the newest page. A reconnect or a resync during it runs one more
+   * after it, so two opens never race to show the conversation or its failure.
+   */
+  private readonly opening = new OneAtATime(
+    () => this.openOnce(),
+    () => this.closed,
+  );
   /** The newest sequence this session's items reached; an item an attach repeats is not news. */
   private heard = 0;
   /** The store while this conversation is open; a write after another opened lands nowhere. */
@@ -102,22 +107,18 @@ export class ConversationController implements ConversationSource {
   }
 
   /**
-   * Shows the conversation and attaches to its session. A conversation seen recently shows its
-   * last window at once, and the newest page replaces it when it arrives.
+   * Opens the conversation and attaches to its session. It shows once its newest page is read, not
+   * with the window it had when it last closed: the page would replace those rows under the reader.
    */
   async open(): Promise<void> {
     performance.mark("lervo:conversation-open");
     const first = this.target.firstMessage;
-    const recent = first === undefined ? this.recent.get(this.target.sessionId) : undefined;
-    // A recent window holds rows the live session sent when it was last open.
-    const resumes = recent !== undefined && recent.items.length > 0;
-    if (resumes) this.shown = "live";
     this.hold = holdConversationStore();
     this.hold.set({
-      sessionId: resumes ? this.target.sessionId : null,
+      sessionId: null,
       window:
         first === undefined
-          ? (recent ?? emptyWindow)
+          ? emptyWindow
           : standInWindow(first, Date.now(), this.target.firstImages),
       loadingEarlier: false,
       earlierFailure: null,
@@ -130,10 +131,10 @@ export class ConversationController implements ConversationSource {
     this.unsubscribe.push(this.client.onMessage((message) => this.receive(message)));
     this.unsubscribe.push(
       this.client.onState((state) => {
-        if (state === "connected") void this.load();
+        if (state === "connected") void this.opening.run();
       }),
     );
-    await this.load();
+    await this.opening.run();
   }
 
   close(): void {
@@ -158,30 +159,15 @@ export class ConversationController implements ConversationSource {
     images: readonly SentImage[] = [],
     numbering?: MessageNumbering,
   ): Promise<void> {
-    // The first try has the number the card kept already; each retry is another message with a
-    // number of its own, which the card keeps in its place before it goes.
-    let tries = 0;
-    const reply = () => {
-      tries += 1;
-      const messageId =
-        numbering === undefined ? undefined : tries === 1 ? numbering.first : newMessageNumber();
-      if (messageId !== undefined && tries > 1) numbering?.renumbered(messageId);
-      return this.client.request({
-        kind: "session.send",
-        sessionId: this.sessionId,
-        text,
-        ...(images.length === 0 ? {} : { images: [...images] }),
-        ...(messageId === undefined ? {} : { messageId }),
-      });
-    };
-    try {
-      await reply();
-    } catch (failure) {
-      if (!(failure instanceof RequestFailure) || !NOT_TAKEN.has(failure.code)) throw failure;
-      await this.openSession();
-      await this.attachAndLoad();
-      await reply();
-    }
+    await sendReply(
+      this.client,
+      () => this.sessionId,
+      { text, images, ...(numbering === undefined ? {} : { numbering }) },
+      async () => {
+        await this.openSession();
+        await this.attachAndLoad();
+      },
+    );
   }
 
   readImage(imageId: string): Promise<string> {
@@ -221,26 +207,12 @@ export class ConversationController implements ConversationSource {
   }
 
   /**
-   * Attaches and loads the newest page. One open runs at a time: a reconnect or a resync during an
-   * open runs one more after it, so two opens never race to show the conversation or its failure.
+   * Whether someone already watches what the session says: the conversation shows its live page, or
+   * starts here with the message just sent. Until then an item is part of what opens, such as the
+   * growing reply an attach repeats, and shows with the page instead of arriving.
    */
-  private load(): Promise<void> {
-    if (this.opening !== null) {
-      this.openAgain = true;
-      return this.opening;
-    }
-    const run = async () => {
-      try {
-        do {
-          this.openAgain = false;
-          await this.openOnce();
-        } while (this.openAgain && !this.closed);
-      } finally {
-        this.opening = null;
-      }
-    };
-    this.opening = run();
-    return this.opening;
+  private get watched(): boolean {
+    return this.target.firstMessage !== undefined || (this.live && !stillOpens());
   }
 
   /** Attaches and loads the newest page, opening the session first when it does not run. */
@@ -258,7 +230,7 @@ export class ConversationController implements ConversationSource {
       await this.attachAndLoad();
     } catch (failure) {
       if (!(failure instanceof RequestFailure) || failure.code !== "session_not_found") {
-        this.hold.set({ error: openFailed(failure, openStep(this.shown)) });
+        this.showFailure(failure);
         return;
       }
       try {
@@ -266,9 +238,39 @@ export class ConversationController implements ConversationSource {
         await this.openSession();
         await this.attachAndLoad();
       } catch (reopening) {
-        this.hold.set({ error: openFailed(reopening, openStep(this.shown)) });
+        this.showFailure(reopening);
       }
     }
+  }
+
+  /**
+   * Shows that the open failed, over the rows the conversation has: those it already shows, or else
+   * the ones its live session sent when it was last open.
+   */
+  private showFailure(failure: unknown): void {
+    const recent =
+      this.shown === "nothing" && this.target.firstMessage === undefined
+        ? this.recent.get(this.target.sessionId)
+        : undefined;
+    if (recent !== undefined) this.shown = "live";
+    const error = openFailed(failure, openStep(this.shown));
+    this.hold.set(({ window }) =>
+      recent === undefined
+        ? { window: applyAttachFailed(window), error }
+        : {
+            sessionId: this.target.sessionId,
+            // What arrived since is not known to follow the rows of the last visit.
+            window: applyAttachFailed(applyAppended(applyAttaching(recent), window.items)),
+            error,
+          },
+    );
+  }
+
+  /** Lets no item join the rows shown until the newest page tells that it follows them. */
+  private attaching(): void {
+    this.hold.set(({ window }) =>
+      window.items[0]?.itemId === FIRST_MESSAGE_ID ? {} : { window: applyAttaching(window) },
+    );
   }
 
   /**
@@ -288,6 +290,7 @@ export class ConversationController implements ConversationSource {
   }
 
   private async attachAndLoad(): Promise<void> {
+    this.attaching();
     await this.client.post({ kind: "session.attach", sessionId: this.sessionId, afterSequence: 0 });
     // `lervo:` marks time each step of opening a conversation for the interface harness.
     performance.mark("lervo:conversation-attached");
@@ -301,7 +304,7 @@ export class ConversationController implements ConversationSource {
     const state = useConversationStore.getState();
     // Attaching again to the session it already shows (a reconnect, a resync, a send that
     // reopened it) keeps the window, so the reader's place and earlier pages stay.
-    const again = this.live && state.sessionId === this.sessionId;
+    const again = this.shown === "live" && state.sessionId === this.sessionId;
     this.live = true;
     this.shown = "live";
     const current = state.window;
@@ -351,15 +354,16 @@ export class ConversationController implements ConversationSource {
   private reopenOnNews(sequence: number): void {
     const news = sequence > this.heard;
     this.heard = Math.max(this.heard, sequence);
-    if (!news || this.opening !== null || this.closed) return;
-    if (useConversationStore.getState().error !== null) void this.load();
+    if (!news || this.opening.running || this.closed) return;
+    if (useConversationStore.getState().error !== null) void this.opening.run();
   }
 
   private receive(message: HostMessage): void {
     if (!("sessionId" in message) || message.sessionId !== this.sessionId) return;
     // This client fell behind and the session host dropped its queue: attach and load again.
     if (message.kind === "session.resync_required") {
-      void this.load();
+      this.attaching();
+      void this.opening.run();
       return;
     }
     if (message.kind !== "conversation.delta" && message.kind !== "conversation.appended") return;
@@ -371,6 +375,10 @@ export class ConversationController implements ConversationSource {
     }
     this.deltas.release();
     const state = useConversationStore.getState();
+    if (!this.watched) {
+      this.hold.set({ window: applyAppended(state.window, message.items) });
+      return;
+    }
     const { window, arrived, added } = appendLive(state.window, state.arrived, message.items);
     this.hold.set({ window, arrived });
     forgetArrivals(added, (done) =>

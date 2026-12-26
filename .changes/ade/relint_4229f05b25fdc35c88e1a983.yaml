@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_4229f05b25fdc35c88e1a983"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Ask the core for the mark of an answer a Stop hook held, and keep that mark out of the conversation until its closing row ships."

@@ -14,7 +14,7 @@ import { freshnessRequestBytesBound } from "../src/freshness-request-bound.js";
 import { freshnessRequestPages } from "../src/freshness-request-pages.js";
 import { listFreshnessCandidates, readFreshnessCycleState } from "../src/freshness-state-store.js";
 import { freshnessFixture, type FreshnessFixture } from "./freshness-fixture.js";
-import { testNow } from "./utc-day-clock.js";
+import { minutesAhead } from "./utc-day-clock.js";
 
 const fixtures: FreshnessFixture[] = [];
 afterEach(async () => {
@@ -306,7 +306,7 @@ describe("freshness over a document larger than a request", () => {
         "docs/specs/flag.md": { operation: "no_change_needed", hunks: [] },
       });
       await f.cycle();
-      await f.cycle(new Date(testNow() + 60 * 60_000));
+      await f.cycle(minutesAhead(60));
 
       const calls = await candidateCalls(f);
       expect(calls.length).toBeGreaterThanOrEqual(2);
