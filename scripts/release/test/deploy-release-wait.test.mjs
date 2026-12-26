@@ -93,7 +93,12 @@ case "$1 $2" in
     [ "$reads" -le "\${FAKE_COMMITS_FAILURES:-0}" ] && { echo 'HTTP 502: Bad Gateway' >&2; exit 1; }
     echo "$FAKE_AUTHOR" ;;
   api\\ *contents/apps/cli/package.json?ref=c*) echo 1.2.2 ;;
-  api\\ *contents/apps/cli/package.json*) echo "\${FAKE_MAIN_VERSION:-1.2.3}" ;;
+  api\\ *contents/apps/cli/package.json*)
+    # The first FAKE_VERSION_FAILURES version reads fail as a flaky API would.
+    reads=$(( $(cat "$FAKE_TRACE.versions" 2>/dev/null || echo 0) + 1 ))
+    echo "$reads" >"$FAKE_TRACE.versions"
+    [ "$reads" -le "\${FAKE_VERSION_FAILURES:-0}" ] && { echo 'HTTP 502: Bad Gateway' >&2; exit 1; }
+    echo "\${FAKE_MAIN_VERSION:-1.2.3}" ;;
   api\\ *contents/.changes*) echo "\${FAKE_INTENTS:-0}" ;;
   *) exit 2 ;;
 esac
@@ -153,11 +158,14 @@ const unstarvedJobs = [
 ];
 
 // A concluding wait exits at once, so the default deadline only bounds a broken run. Cases that
-// expect a timeout pass "0", which judges the head exactly once and never depends on the clock.
+// expect a timeout pass "0", which judges the head exactly once and never depends on the clock, or
+// FAKE_ROUNDS, which ends the wait after that many rounds of the tag stage.
 // The tag stage asks git whether the tag exists on origin; this fake answers that it does unless
-// FAKE_GIT_STATUS names another ls-remote exit status.
+// FAKE_GIT_STATUS names another ls-remote exit status. Each round of that stage asks once, so the
+// fake counts the rounds.
 const fakeGit = `#!/bin/bash
 if [ "$1" = ls-remote ]; then
+  echo $(( $(cat "$FAKE_TRACE.rounds" 2>/dev/null || echo 0) + 1 )) >"$FAKE_TRACE.rounds"
   [ -z "\${FAKE_GIT_STATUS:-}" ] && exit 0
   echo 'fatal: unable to access origin' >&2
   exit "$FAKE_GIT_STATUS"
@@ -165,13 +173,20 @@ fi
 exit 2
 `;
 
+// The wait reads its deadline from date. With FAKE_ROUNDS the clock stands still until that many
+// rounds began and is then past every deadline, so a slow computer sees the same rounds.
+const fakeDate = `#!/bin/bash
+[ -n "\${FAKE_ROUNDS:-}" ] || exec /bin/date "$@"
+[ "$(cat "$FAKE_TRACE.rounds" 2>/dev/null || echo 0)" -lt "$FAKE_ROUNDS" ] && echo 0 || echo 9999999999
+`;
+
 async function wait(state, timeoutSeconds = "10", stage = ["pr", "7"]) {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-wait-release-"));
   roots.push(root);
   await writeFile(resolve(root, "gh"), fakeGh);
   await writeFile(resolve(root, "git"), fakeGit);
-  await chmod(resolve(root, "gh"), 0o755);
-  await chmod(resolve(root, "git"), 0o755);
+  await writeFile(resolve(root, "date"), fakeDate);
+  for (const fake of ["gh", "git", "date"]) await chmod(resolve(root, fake), 0o755);
   const trace = resolve(root, "trace.log");
   await writeFile(trace, "");
   const result = spawnSync("bash", [waitScript, ...stage, timeoutSeconds], {
@@ -834,14 +849,17 @@ describe("deploy-lervo-release wait with an unavailable GitHub", () => {
       status: conclusion ? "completed" : "queued",
       conclusion: conclusion ?? "",
     });
-    const absent = (reads, timeout = "10", state = {}) =>
+    // Three rounds are one more than an ended request needs, so a wait that times out after them
+    // did not take the request as ended.
+    const absent = (reads, { rounds = 3, ...state } = {}) =>
       wait(
         {
           FAKE_GIT_STATUS: "2",
+          FAKE_ROUNDS: String(rounds),
           FAKE_TAG_REQUESTS: reads.map((runs) => JSON.stringify(runs)).join("\n"),
           ...state,
         },
-        timeout,
+        "10",
         ["tag", "1.2.3"],
       );
 
@@ -857,20 +875,20 @@ describe("deploy-lervo-release wait with an unavailable GitHub", () => {
 
     it("keeps waiting while the request waits, runs, or passed", async () => {
       for (const conclusion of [undefined, "success"]) {
-        const waiting = await absent([[request(31, conclusion)]], "1");
+        const waiting = await absent([[request(31, conclusion)]]);
         assert.equal(waiting.status, 2, waiting.stdout);
         assert.match(waiting.stdout, /its request, run 31, is (queued\/|completed\/success)/u);
       }
     });
 
     it("follows a request sent again that is listed after the ended one", async () => {
-      const again = await absent(
-        [[request(31, "cancelled")], [request(32), request(31, "cancelled")]],
-        "1",
-      );
+      const again = await absent([
+        [request(31, "cancelled")],
+        [request(32), request(31, "cancelled")],
+      ]);
       assert.equal(again.status, 2, again.stdout);
       assert.match(again.stdout, /its request, run 32, is queued/u);
-      const once = await absent([[request(31, "cancelled")]], "0");
+      const once = await absent([[request(31, "cancelled")]], { rounds: 1 });
       assert.equal(once.status, 2, once.stdout);
       assert.match(once.stdout, /run 31, is completed\/cancelled/u);
     });
@@ -878,25 +896,38 @@ describe("deploy-lervo-release wait with an unavailable GitHub", () => {
     it("ignores ordinary runs and requests for another version, read once each", async () => {
       const other = "c".repeat(40);
       const ordinary = { ...request(33, "failure"), displayTitle: "CLI release preparation" };
-      const result = await absent(
-        [[ordinary, request(32, "cancelled", { sha: other }), request(31, undefined)]],
-        "1",
-      );
+      const result = await absent([
+        [ordinary, request(32, "cancelled", { sha: other }), request(31, undefined)],
+      ]);
       assert.equal(result.status, 2, result.stdout);
       assert.match(result.stdout, /its request, run 31, is queued/u);
       assert.equal(result.trace.split(`ref=${other}`).length - 1, 1);
-      const none = await absent([[ordinary]], "1");
+      const none = await absent([[ordinary]]);
       assert.equal(none.status, 2, none.stdout);
       assert.match(none.stdout, /no tag request for it is listed/u);
     });
 
     it("concludes nothing from requests it could not read", async () => {
-      const unread = await absent([[request(31, "cancelled")]], "0", { FAKE_GH_FAILURES: "1" });
+      const unread = await absent([[request(31, "cancelled")]], {
+        rounds: 1,
+        FAKE_GH_FAILURES: "1",
+      });
       assert.equal(unread.status, 2, unread.stdout);
       assert.match(
         unread.stdout,
         /its tag request is unknown; last query failure: gh_unavailable/u,
       );
+    });
+
+    it("reads a version again after it could not be read", async () => {
+      const unread = { FAKE_VERSION_FAILURES: "1" };
+      const once = await absent([[request(31, "cancelled")]], { rounds: 1, ...unread });
+      assert.equal(once.status, 2, once.stdout);
+      assert.match(once.stdout, /its tag request is unknown; last query failure: gh_unavailable/u);
+      // The unread round proves nothing about the head, so the ended request still ends the wait.
+      const ended = await absent([[request(31, "cancelled")]], unread);
+      assert.equal(ended.status, 1, ended.stdout);
+      assert.match(ended.stdout, /^release_tag_request_ended: .*run 31, ended as cancelled\./u);
     });
   });
 
