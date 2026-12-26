@@ -11,7 +11,7 @@
 //
 // It also mounts messages whose images the session host cannot give, and tells an image that was
 // sent and not saved, which says so with its code, from one the session host was never given, which
-// stays a quiet tile (Lervo ADE sessions, "Kept images").
+// stays a quiet tile (Lervo ADE sessions, "Images that do not show").
 //
 // It seeks the page's animations to each time instead of waiting for frames, so a slow runner reads
 // the same values as a fast one.
