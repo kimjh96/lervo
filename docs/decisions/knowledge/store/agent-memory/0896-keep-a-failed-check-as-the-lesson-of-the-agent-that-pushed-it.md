@@ -1,6 +1,6 @@
 # ADR-0896: Keep a failed check as the lesson of the agent that pushed it
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-23
 Amends: [ADR-0895](0895-judge-repeats-over-one-look-back-and-say-why-a-result-came-back.md) (failed checks were left out), [ADR-0700](../../../coordination/work-records/0700-call-agents-only-when-work-changes.md) (what may read GitHub)
 Related: [ADR-0885](0885-keep-why-a-review-sent-work-back-as-its-authors-lesson.md), [ADR-0852](../0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md), [agent memory capture](../../../../specifications/knowledge/knowledge-store/agent-memory-capture.md#what-a-failed-check-said), pli_768641c0b8dc74c18d2df540

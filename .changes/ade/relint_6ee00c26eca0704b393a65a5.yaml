@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_6ee00c26eca0704b393a65a5"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Keep Page Up and the other scrolling keys from being lost while a conversation just opened or a message arrives"

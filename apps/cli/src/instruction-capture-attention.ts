@@ -7,6 +7,7 @@ import type {
   OwnerWordsDroppedAttentionItemV1,
   TerminalTextsUnreadAttentionItemV1,
   OwnerTurnsTooLongAttentionItemV1,
+  OwnerTurnsUnreadAttentionItemV1,
 } from "@lervo/application-contract";
 import type {
   DurableInstructionCandidateInspection,
@@ -21,6 +22,7 @@ import {
   type InstructionApplyFailure,
   type UnreadTerminalTexts,
   type LongOwnerTurns,
+  type UnreadOwnerTurns,
 } from "@lervo/repository-knowledge-runtime";
 
 import { boundedAttentionLine } from "./attention-line.js";
@@ -32,6 +34,11 @@ import {
 } from "./cited-section-attention.js";
 import type { DroppedOwnerWords } from "./owner-words-held.js";
 import { KNOWLEDGE_RESIDENT_ACTOR } from "./knowledge-resident-actor.js";
+import {
+  OWNER_TURNS_UNREAD_RECOMMENDATION,
+  ownerTurnsUnreadItem,
+  type UNREAD_COUNT_UNREADABLE,
+} from "./unread-owner-turns-attention.js";
 
 /** Rebuildable capture state the attention projection and compact prompt read (ADR-0467). */
 export interface InstructionCaptureAttentionInput {
@@ -56,6 +63,8 @@ export interface InstructionCaptureAttentionInput {
   terminalTexts?: UnreadTerminalTexts | null;
   /** The owner's turns too long to keep or to assess, by count and size. */
   longTurns?: LongOwnerTurns | null;
+  /** The owner's messages that left the full queue before they were read (ADR-1006). */
+  unreadTurns?: UnreadOwnerTurns | typeof UNREAD_COUNT_UNREADABLE | null;
   /** The owner's words given up before the app said their agent got them (ADR-0700). */
   droppedWords?: DroppedOwnerWords | null;
   /** This host's last apply failure per candidate; recorded only where candidates are applied. */
@@ -225,6 +234,7 @@ export function instructionCaptureStep(
     | InstructionCaptureBlockedAttentionItemV1
     | TerminalTextsUnreadAttentionItemV1
     | OwnerTurnsTooLongAttentionItemV1
+    | OwnerTurnsUnreadAttentionItemV1
     | OwnerWordsDroppedAttentionItemV1,
 ) {
   const actor = KNOWLEDGE_RESIDENT_ACTOR;
@@ -264,7 +274,9 @@ export function instructionCaptureStep(
             ? "None: rules come from what the owner writes in the app"
             : item.kind === "owner_turns_too_long"
               ? "None: an agent quotes a kept turn through intake; the owner repeats an unkept rule shorter"
-              : "None: the owner writes a rule again in the app if it still holds",
+              : item.kind === "owner_turns_unread"
+                ? OWNER_TURNS_UNREAD_RECOMMENDATION
+                : "None: the owner writes a rule again in the app if it still holds",
         inspectCommand: "lervo application attention --json",
       };
   }
@@ -284,6 +296,7 @@ export function instructionCaptureAttentionItems(
     ...(input.terminalTexts == null ? [] : [terminalTextsItem(input.terminalTexts)]),
     ...(input.droppedWords == null ? [] : [droppedWordsItem(input.droppedWords)]),
     ...(input.longTurns == null ? [] : [ownerTurnsTooLongItem(input.longTurns)]),
+    ...(input.unreadTurns == null ? [] : [ownerTurnsUnreadItem(input.unreadTurns)]),
   ];
 }
 

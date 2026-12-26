@@ -1,6 +1,6 @@
 # ADR-0746: Wait for current main only on pull requests that carry a release
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-06
 Amended by: [ADR-0750](0750-refresh-a-kept-release-candidate-once-from-the-release-wait.md) (the strict release candidate wait refreshes the candidate once)
 Amends: [ADR-0725](0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) (decision 3: the release wait asks the same of the same pull requests), [ADR-0564](../0564-prepare-the-release-inside-the-feature-pull-request.md) (exit 3 `stale` only for a head that carries a release preparation), [ADR-0572](../../../release/packaging/0572-commit-cli-release-metadata-only-when-a-release-is-prepared.md) (the guard against `release_artifact_mismatch` after an untagged release merge)

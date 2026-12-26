@@ -35,7 +35,7 @@ pub(super) enum Mark {
 
 /// The mark of a program Lervo runs behind a session, which what it starts inherits (core link,
 /// "Programs Lervo runs behind a session").
-const BACKGROUND: &str = "LERVO_BACKGROUND=1";
+pub(super) const BACKGROUND: &str = "LERVO_BACKGROUND=1";
 /// The variable that names the run of a session, which everything its provider starts inherits.
 pub(crate) const RUN: &str = "LERVO_SESSION_TAG";
 

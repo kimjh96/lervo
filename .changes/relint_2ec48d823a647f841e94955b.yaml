@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_2ec48d823a647f841e94955b"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Correct the source note on who owns a root entrypoint that is not a regular file; behavior is unchanged"

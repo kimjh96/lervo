@@ -145,4 +145,25 @@ describe("where a repository's work events stand (ADR-0980)", () => {
     const before = head.read();
     expect(head.read()).toBeGreaterThan(before);
   });
+
+  it("moves past every work event the read held, not only the first of them", () => {
+    const rows: Row[] = [{ seq: 1, type: "plan.work.changed" }];
+    const { events } = store(rows);
+    let during: Row[] = [];
+    const head = new WorkEventHead({
+      latest: () => {
+        const latest = events.latest();
+        rows.push(...during);
+        during = [];
+        return latest;
+      },
+      list: events.list,
+    });
+    // One work event comes between the two reads, and the next one after both.
+    rows.push({ seq: 2, type: "terminal.turn.observed" });
+    during = [{ seq: 3, type: "plan.work.changed" }];
+    const first = head.read();
+    rows.push({ seq: 4, type: "plan.work.changed" });
+    expect(head.read()).toBeGreaterThan(first);
+  });
 });

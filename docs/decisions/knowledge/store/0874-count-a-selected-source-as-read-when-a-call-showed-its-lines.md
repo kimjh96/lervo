@@ -1,6 +1,6 @@
 # ADR-0874: Count a selected source as read when a call showed its lines
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-22
 Amends: [ADR-0852](0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (section 5: what counts as a read, and when a miss is unknown)
 Related: [ADR-0860](call-acts/0860-hold-a-shell-statement-lervo-does-not-model-as-a-possible-write-for-the-rules-for-editing.md) (possible writes), [context reference and turn evidence](../../../specifications/execution/events-and-privacy/terminal-observations/context-reference-and-turn-evidence.md), pli_da5eda50b600fec9dfe25bf0

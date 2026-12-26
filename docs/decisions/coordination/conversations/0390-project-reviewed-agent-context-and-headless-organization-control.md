@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Decision date: 2026-09-09
+- Amended by: [ADR-0648](agent-organization/0648-attest-a-conversation-note-by-its-delivery-receipt.md) (a conversation note enters on its delivery receipt)
 
 Partially superseded by [ADR-0560](../../foundation/0560-remove-unused-subsystems-to-harden-the-core.md): the organization control part is removed. Lervo no longer ships the organization operating report, the portfolio reader, the CEO policy decision, or their CLI and product-host routes. Reviewed agent context, its promotion and handoff events, and the conservative built-in CEO role stay.
 

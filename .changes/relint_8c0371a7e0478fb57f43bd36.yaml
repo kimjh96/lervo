@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_8c0371a7e0478fb57f43bd36"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Keep up to 256 owner messages waiting to be read for rules, and show how many left the full queue unread."
