@@ -328,15 +328,16 @@ describe("placing an owner rule's scope where it is written (ADR-0732)", () => {
         liveWorkPending: async () => true,
         // The foreground share is spent: every background call this cycle is deferred.
         providerQuantum: { remaining: 0 },
-        applyOwnerStatedInstructions: () =>
-          store(root, (knowledge) =>
+        applyOwnerStatedInstructions: async () => {
+          await store(root, (knowledge) =>
             writeOwnerKnowledgeRule(knowledge, {
               statementId: "kcan_captured",
               ruleId: koreanId,
               text: changed,
               supersedes: [],
             }),
-          ),
+          );
+        },
       });
     } finally {
       await storage.close();

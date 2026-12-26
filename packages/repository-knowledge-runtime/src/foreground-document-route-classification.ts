@@ -19,6 +19,7 @@ import {
   KnowledgeProviderAvailabilityError,
 } from "@lervo/repository-knowledge-compiler";
 
+import { openDocumentRouteStateFiles } from "./document-route-state-files.js";
 import { acquireKnowledgeProviderAdmission, pauseKnowledgeProvider } from "./provider-admission.js";
 import { KnowledgeConvergenceRuntimeError } from "./failure.js";
 import { convergenceSourceBytes } from "./source-capture.js";
@@ -44,6 +45,7 @@ export async function classifyForegroundDocumentRoutes(input: {
         : [];
     });
   if (documents.length === 0) return { recorded: 0, providerAvailable: true };
+  const files = await openDocumentRouteStateFiles(root);
   const directory =
     input.admissionDirectory === undefined ? {} : { directory: input.admissionDirectory };
   let admission;
@@ -123,7 +125,7 @@ export async function classifyForegroundDocumentRoutes(input: {
       // ADR-0604: a malformed answer records no verdict; the documents stay pending, counted as
       // `classification_invalid` attention until an answer classifies them.
       await recordDocumentRouteClassificationViolation({
-        repositoryRoot: root,
+        files,
         request,
         requestDigest,
         liveClassificationIds: new Set(input.layout.semanticClassificationIds),
@@ -132,7 +134,7 @@ export async function classifyForegroundDocumentRoutes(input: {
       return { recorded: 0, providerAvailable: true };
     }
     await recordDocumentRouteClassifications({
-      repositoryRoot: root,
+      files,
       records: createDocumentRouteClassificationRecords({
         request,
         requestDigest,

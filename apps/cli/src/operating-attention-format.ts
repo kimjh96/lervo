@@ -70,6 +70,10 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.step} · ${item.code} · failed ${item.failures} time${item.failures === 1 ? "" : "s"} · from ${item.firstAt} · latest ${item.since}`,
   turn_settlement_failed: (item) =>
     `${item.step} · ${item.code} · failed ${item.failures} time${item.failures === 1 ? "" : "s"} · from ${item.firstAt} · latest ${item.since}`,
+  owner_turn_step_failed: (item) =>
+    `${item.step} · ${item.code} · failed ${item.failures} time${item.failures === 1 ? "" : "s"} · from ${item.firstAt} · latest ${item.since}`,
+  private_records_set_aside: (item) =>
+    `${item.count} kept aside · ${item.records.map((record) => `${record.path} (${record.reason})`).join(", ")} · since ${item.since}`,
   turn_left_unchecked: (item) =>
     `${item.path} · ${item.code} · not kept for later: ${item.unrecorded} · since ${item.since}`,
   unchecked_turns_unreadable: (item) => `${item.path} · unchecked turns unknown`,
@@ -182,7 +186,7 @@ export function formatOperatingAttention(report: OperatingAttentionReportV1): st
     `Lervo operating attention: ${report.status}`,
     `report: ${report.reportDigest}`,
     `items: ${report.summary.totalCount} · omitted ${report.summary.truncatedCount} · blocking ${report.summary.blockingCount} · user ${report.summary.userActionCount} · stale ${report.summary.staleCount}`,
-    `coverage: workstream ${report.coverage.workstream} · canonicalization ${report.coverage.canonicalization} · knowledge ${report.coverage.knowledgeLifecycle}`,
+    `coverage: workstream ${report.coverage.workstream} · canonicalization ${report.coverage.canonicalization} · knowledge ${report.coverage.knowledgeLifecycle}${report.coverage.documentFreshness === undefined ? "" : ` · freshness ${report.coverage.documentFreshness}`}`,
     ...(report.health ? [formatRepositoryHealth(report.health, new Date(report.observedAt))] : []),
     ...report.items.map(
       (item) =>

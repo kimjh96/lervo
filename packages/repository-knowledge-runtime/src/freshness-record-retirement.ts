@@ -53,7 +53,7 @@ export async function retireRecordFreshnessWork(
     await writeFreshnessCandidate(root, next);
     result.push(next);
   }
-  for (const hold of await listFreshnessHolds(root))
+  for (const hold of await listFreshnessHolds(root, "set_aside"))
     if (record(hold.documentPath)) await removeFreshnessHold(root, hold.findingDigest);
   return result;
 }

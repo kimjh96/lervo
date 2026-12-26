@@ -47,7 +47,9 @@ import { wheelTaker } from "./wheel-taker";
  *
  * It is read at each commit, not only told by the virtualizer: that answers once the end has held
  * still for two frames, so a conversation opened on a reply that grew each frame stayed hidden for
- * as long as the reply grew (pli_4b6e6082).
+ * as long as the reply grew (pli_4b6e6082). Neither settles a list that rows still to land would
+ * push down (`staysPut`): an end that held still showed the last rows of an opened window far above
+ * their place for two frames (pli_3c036421). The rows' landing goes to the end again.
  */
 export function useEndInView(input: {
   scroller: RefObject<HTMLDivElement | null>;
@@ -56,11 +58,13 @@ export function useEndInView(input: {
   reader: ReadersScroll;
   /** Whether the window's last row is the conversation's. */
   reachesEnd: boolean;
+  /** Whether no row waits to land above the list's first (`usePageLanding`). */
+  whole: boolean;
   rows: readonly ConversationItem[];
   endRoom: number;
   onAtEnd: (atEnd: boolean) => void;
 }): boolean {
-  const { scroller, virtualizer, reader, reachesEnd, rows, endRoom, onAtEnd } = input;
+  const { scroller, virtualizer, reader, reachesEnd, whole, rows, endRoom, onAtEnd } = input;
   const [settled, setSettled] = useState(false);
   const [taker] = useState(wheelTaker);
   const length = virtualizer.getTotalSize();
@@ -93,10 +97,12 @@ export function useEndInView(input: {
     const go = goes.current;
     // One that a later one replaced has settled nothing, nor has one made before any row.
     const onSettled = () => {
-      if (go === goes.current && virtualizer.options.count > 0) setSettled(true);
+      const element = virtualizer.scrollElement;
+      if (go !== goes.current || element === null || virtualizer.options.count === 0) return;
+      if (staysPut(virtualizer, element, whole)) setSettled(true);
     };
     virtualizer.scrollToEnd({ onSettled });
-  }, [virtualizer]);
+  }, [virtualizer, whole]);
   const changed = useEffectEvent(() => {
     const longer = virtualizer.getTotalSize() !== laidOut.current.length;
     if (!settled || (stood.current && longer)) goToEnd();
@@ -143,7 +149,7 @@ export function useEndInView(input: {
   }, [scroller, goToEnd, follows, reachesEnd]);
   // Read from the layout each commit made, so the list shows before that commit paints.
   const laid = useEffectEvent((element: HTMLElement) => {
-    if (!settled && showsItsEnd(virtualizer, element)) setSettled(true);
+    if (!settled && showsItsEnd(virtualizer, element, whole)) setSettled(true);
   });
   useLayoutEffect(() => {
     // Only a commit's layout tells it, and it settles once.
@@ -177,14 +183,29 @@ export function useEndInView(input: {
 function showsItsEnd(
   virtualizer: Virtualizer<HTMLDivElement, Element>,
   element: HTMLElement,
+  whole: boolean,
 ): boolean {
   const rows = virtualizer.getVirtualItems();
   const first = rows[0];
   return (
     first !== undefined &&
     (first.index === 0 || first.start <= element.scrollTop) &&
+    staysPut(virtualizer, element, whole) &&
     rows.at(-1)?.index === virtualizer.options.count - 1 &&
     rows.every(({ key }) => virtualizer.itemSizeCache.has(key)) &&
     standsAtEnd(element.scrollTop, virtualizer.getTotalSize() - element.clientHeight)
   );
+}
+
+/**
+ * Whether the rows at the list's end stay where they are as more land above. A list shorter than the
+ * view stands at its top, so rows still to land push it down: only one that is `whole` stays.
+ */
+function staysPut(
+  virtualizer: Virtualizer<HTMLDivElement, Element>,
+  element: HTMLElement,
+  whole: boolean,
+): boolean {
+  const rows = virtualizer.getTotalSize() - virtualizer.options.paddingStart;
+  return whole || rows >= element.clientHeight;
 }

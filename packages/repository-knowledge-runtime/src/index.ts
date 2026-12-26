@@ -607,6 +607,17 @@ export {
   type InstructionCandidateApplyResult,
 } from "./durable-instruction-auto-apply.js";
 export {
+  DETACHED_RUN_FAILURE_CODE_LENGTH,
+  DetachedRunFailures,
+  detachedRunFailureCode,
+  type DetachedRunFailure,
+  type DetachedRunReading,
+} from "./detached-run-failures.js";
+export {
+  readOwnerTurnStepFailures,
+  type OwnerTurnStepFailure,
+} from "./owner-turn-step-failures.js";
+export {
   readInstructionApplyFailures,
   type InstructionApplyFailure,
 } from "./instruction-apply-failures.js";
@@ -779,6 +790,12 @@ export {
   writePrivateTextFile,
 } from "./private-state-file.js";
 export * from "./agent-memory.js";
+export {
+  readPrivate as readPrivateRecord,
+  writePrivate as writePrivateRecord,
+} from "./instruction-capture-private-file.js";
+export { type SetAsidePrivateRecord } from "./private-record-set-aside.js";
+export { inspectSetAsidePrivateRecords } from "./private-record-set-aside-inspection.js";
 export { DocumentProposalBaseUnresolved } from "./document-proposal-base.js";
 export {
   agedDocumentProposals,

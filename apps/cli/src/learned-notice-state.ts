@@ -1,4 +1,10 @@
-import { readPrivateStateJson, writePrivateStateJson } from "./private-state-file.js";
+import { readPrivateRecord, writePrivateRecord } from "@lervo/repository-knowledge-runtime";
+
+import {
+  PRIVATE_STATE_DIRECTORY,
+  readPrivateStateView,
+  writePrivateStateView,
+} from "./private-state-file.js";
 
 /**
  * ADR-0561 notice fields of one effect: what Lervo did, to what, why, who agreed, and the undo.
@@ -94,6 +100,8 @@ export interface LearnedNoticeCursor {
 
 const NOTICE = "learned-notice.json";
 const CURSOR = "learned-notice-cursor.json";
+const MAXIMUM_NOTICE_BYTES = 64 * 1024;
+const MAXIMUM_CURSOR_BYTES = 4096;
 const COMMIT = /^[a-f0-9]{40,64}$/u;
 const UNREAD: readonly LearnedStoreUnread[] = ["policy_unreadable", "store_unreadable"];
 const version = (value: unknown): boolean => Number.isSafeInteger(value) && (value as number) >= 0;
@@ -172,25 +180,39 @@ function validNotice(value: unknown): value is LearnedNotice {
 }
 
 export async function readLearnedNotice(root: string): Promise<LearnedNotice | null> {
-  const value = await readPrivateStateJson(root, NOTICE, 64 * 1024);
+  const value = await readPrivateStateView(root, NOTICE, MAXIMUM_NOTICE_BYTES);
   return validNotice(value) ? value : null;
 }
 
 export async function writeLearnedNotice(root: string, notice: LearnedNotice): Promise<void> {
-  await writePrivateStateJson(root, NOTICE, notice);
+  await writePrivateStateView(root, NOTICE, notice, MAXIMUM_NOTICE_BYTES);
 }
 
+function validCursor(value: unknown): value is LearnedNoticeCursor {
+  const cursor = value as LearnedNoticeCursor | null;
+  return (
+    cursor?.schemaVersion === 1 &&
+    COMMIT.test(cursor.shownThrough ?? "") &&
+    (cursor.noticesShownThrough === undefined ||
+      Number.isFinite(Date.parse(cursor.noticesShownThrough))) &&
+    (cursor.storeShownThrough === undefined || version(cursor.storeShownThrough)) &&
+    (cursor.storeUnreadShownSince === undefined ||
+      Number.isFinite(Date.parse(cursor.storeUnreadShownSince)))
+  );
+}
+
+/**
+ * Null before the first shown notice. Nothing else holds how far the owner was shown, and a first
+ * run looks back 24 hours only, so a cursor that does not read is moved aside, never written over.
+ */
 export async function readLearnedNoticeCursor(root: string): Promise<LearnedNoticeCursor | null> {
-  const value = (await readPrivateStateJson(root, CURSOR, 4096)) as LearnedNoticeCursor | null;
-  return value?.schemaVersion === 1 &&
-    COMMIT.test(value.shownThrough ?? "") &&
-    (value.noticesShownThrough === undefined ||
-      Number.isFinite(Date.parse(value.noticesShownThrough))) &&
-    (value.storeShownThrough === undefined || version(value.storeShownThrough)) &&
-    (value.storeUnreadShownSince === undefined ||
-      Number.isFinite(Date.parse(value.storeUnreadShownSince)))
-    ? value
-    : null;
+  return (await readPrivateRecord(
+    root,
+    PRIVATE_STATE_DIRECTORY,
+    CURSOR,
+    MAXIMUM_CURSOR_BYTES,
+    validCursor,
+  )) as LearnedNoticeCursor | null;
 }
 
 /** What an owner turn that shows a notice moves the cursor to. */
@@ -237,7 +259,7 @@ export async function writeLearnedNoticeCursor(
   shown: LearnedNoticeShown,
   shownAt: string,
 ): Promise<void> {
-  await writePrivateStateJson(root, CURSOR, {
+  const cursor: LearnedNoticeCursor = {
     schemaVersion: 1,
     shownThrough: shown.throughCommit,
     shownAt,
@@ -246,5 +268,6 @@ export async function writeLearnedNoticeCursor(
     ...(shown.storeUnreadSince === undefined
       ? {}
       : { storeUnreadShownSince: shown.storeUnreadSince }),
-  });
+  };
+  await writePrivateRecord(root, PRIVATE_STATE_DIRECTORY, CURSOR, cursor, MAXIMUM_CURSOR_BYTES);
 }

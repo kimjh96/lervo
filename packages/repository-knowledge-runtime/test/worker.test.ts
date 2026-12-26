@@ -29,6 +29,8 @@ it("discovers idle preexisting debt without a change job and records missing aut
   expect(await run()).toMatchObject({
     status: "processed",
     convergence: { state: "waiting_authority", reason: "knowledge_authority_unavailable" },
+    // The host log names an unkept outcome from this result, and nothing else does.
+    ownerTurns: { unkeptOutcomes: {} },
   });
   const count = f.events.list({ limit: 1000 }).length;
   expect(await run()).toMatchObject({ convergence: { state: "waiting_authority" } });
@@ -234,7 +236,7 @@ it("applies owner-stated rules only on the convergence owner, and a failure bloc
   const calls: string[] = [];
   const run = (
     role: "owner" | "waiting_owner" | null,
-    apply: () => Promise<unknown> = async () => {
+    apply: () => Promise<void> = async () => {
       calls.push(role ?? "single_host");
     },
   ) =>

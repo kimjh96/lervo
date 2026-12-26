@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_28b20e43a2c7dfcec5712dd3"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Keep Lervo's private records whole when they cannot be read: the governance checks and the learned-notice cursor are moved aside and named instead of being written over, and an outcome that could not be kept is named in the cycle's log."

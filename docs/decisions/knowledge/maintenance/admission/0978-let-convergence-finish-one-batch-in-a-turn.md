@@ -1,8 +1,8 @@
 # ADR-0978: Let convergence finish one batch in a turn
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-26
-Amends: [ADR-0901](0901-give-way-before-a-convergence-turn-repeats-a-stage.md) (a turn makes at most one convergence call), [ADR-0881](0881-give-owner-turn-work-its-own-provider-call.md) (convergence shares a quantum of one call), [ADR-0752](0752-claim-a-convergence-stage-only-while-the-turn-has-its-provider-call.md) (a convergence stage needs the turn's one call), [ADR-0493](../0493-schedule-knowledge-maintenance-by-ready-work-and-safe-effects.md) (a scheduling quantum holds one provider call)
+Amends: [ADR-0901](0901-give-way-before-a-convergence-turn-repeats-a-stage.md) (a turn makes at most one convergence call), [ADR-0881](0881-give-owner-turn-work-its-own-provider-call.md) (convergence shares a quantum of one call), [ADR-0752](0752-claim-a-convergence-stage-only-while-the-turn-has-its-provider-call.md) (a convergence stage needs the turn's one call), [ADR-0493](../0493-schedule-knowledge-maintenance-by-ready-work-and-safe-effects.md) (a scheduling quantum holds one provider call), [ADR-0810](0810-run-background-knowledge-one-call-at-a-time-while-turns-run.md) (convergence may make three provider calls in one resident turn, not one), [ADR-0893](0893-spend-a-convergence-turn-only-on-stages-that-run.md) (convergence may make three provider calls in one resident turn, not one)
 Related: [ADR-0574](../../../distribution/0574-admit-upgrades-ahead-of-background-knowledge-cycles.md), [ADR-0810](0810-run-background-knowledge-one-call-at-a-time-while-turns-run.md), [convergence budgets](../../../../specs/background-knowledge-convergence/runtime/discovery-and-progress/execution-and-admission/budgets.md), [background convergence admission](../../../../specs/background-knowledge-convergence/runtime/discovery-and-progress/execution-and-admission/admission.md), `pli_518bab04`
 
 ## Context

@@ -14,7 +14,7 @@
 import { type ReactNode, type Ref, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import { motion } from "@lervo/design-tokens";
-import { reducedMotion, SweepingWords } from "@lervo/ui";
+import { MetaWords, reducedMotion, SweepingWords } from "@lervo/ui";
 
 import type { LineContent, SentencePart } from "../model/line-content";
 import {
@@ -238,7 +238,7 @@ function Comma(props: { show: boolean; after?: boolean; hidden?: boolean }) {
       className={styles.comma}
       style={props.hidden === true ? { opacity: 0 } : undefined}
     >
-      {intl.formatMessage({ id: "conversation.status.comma" })}
+      <MetaWords tone="quiet">{intl.formatMessage({ id: "conversation.status.comma" })}</MetaWords>
     </span>
   );
 }
@@ -248,6 +248,6 @@ export function ClauseWords(props: { kind: SentencePart["kind"]; children: React
   return props.kind === "work" || props.kind === "retry" ? (
     <SweepingWords>{props.children}</SweepingWords>
   ) : (
-    <span className={styles[props.kind]}>{props.children}</span>
+    <MetaWords tone={props.kind === "needs" ? "attention" : "quiet"}>{props.children}</MetaWords>
   );
 }

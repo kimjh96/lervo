@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -6,14 +6,17 @@ import { applyInitPlan, createInitPlan } from "@lervo/project";
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
   createRepositoryLayoutMigrationPlan,
+  documentRouteClassificationStatePath,
+  documentRouteClassificationViolationStatePath,
   loadDocumentRouteClassifications,
   loadDocumentRouteClassificationViolations,
 } from "@lervo/repository-knowledge";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { classifyForegroundDocumentRoutes } from "../src/foreground-document-route-classification.js";
+import { readSetAsidePrivateRecords } from "../src/private-record-set-aside.js";
 
-const answer = vi.hoisted(() => ({ mispaired: true }));
+const answer = vi.hoisted(() => ({ mispaired: true, admitted: true }));
 vi.mock("@lervo/repository-knowledge-compiler", async (load) => ({
   ...(await load<typeof import("@lervo/repository-knowledge-compiler")>()),
   createNoCapabilityProviderJsonRunner: async () => ({
@@ -42,20 +45,24 @@ vi.mock("@lervo/repository-knowledge-compiler", async (load) => ({
   }),
 }));
 vi.mock("../src/provider-admission.js", () => ({
-  acquireKnowledgeProviderAdmission: async () => ({
-    observationHash: `sha256:${"a".repeat(64)}`,
-    release: async () => undefined,
-  }),
+  acquireKnowledgeProviderAdmission: async () =>
+    answer.admitted
+      ? {
+          observationHash: `sha256:${"a".repeat(64)}`,
+          release: async () => undefined,
+        }
+      : null,
   pauseKnowledgeProvider: async () => undefined,
 }));
 
 const roots: string[] = [];
 afterEach(async () => {
   answer.mispaired = true;
+  answer.admitted = true;
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-it("counts a broken foreground answer as a violation and records no verdict (ADR-0604)", async () => {
+async function repository() {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-foreground-route-"));
   roots.push(root);
   await applyInitPlan(await createInitPlan({ root, projectId: "prj_foreground_route" }));
@@ -66,6 +73,11 @@ it("counts a broken foreground answer as a violation and records no verdict (ADR
     paths: { repositoryRoot: root },
     artifacts: { put: async () => ({ contentHash: `sha256:${"b".repeat(64)}` }) },
   } as unknown as ProjectStorage;
+  return { root, storage };
+}
+
+it("counts a broken foreground answer as a violation and records no verdict (ADR-0604)", async () => {
+  const { root, storage } = await repository();
   const layout = await createRepositoryLayoutMigrationPlan({ repositoryRoot: root });
   expect(await classifyForegroundDocumentRoutes({ storage, layout, provider: "codex" })).toEqual({
     recorded: 0,
@@ -91,3 +103,31 @@ it("counts a broken foreground answer as a violation and records no verdict (ADR
     await classifyForegroundDocumentRoutes({ storage, layout: after, provider: "codex" }),
   ).toEqual({ recorded: 2, providerAvailable: true });
 });
+
+it.each([documentRouteClassificationStatePath, documentRouteClassificationViolationStatePath])(
+  "keeps %s aside whole before a batch, even when no provider answers (pli_da04f0ef)",
+  async (state) => {
+    const { root, storage } = await repository();
+    const text = `{"schemaVersion": 1, "records": [{"paid": true}`;
+    await mkdir(resolve(root, state, ".."), { recursive: true });
+    await writeFile(resolve(root, state), text);
+    const layout = await createRepositoryLayoutMigrationPlan({ repositoryRoot: root });
+    // A plan writes nothing, so it moves nothing either.
+    expect(await readFile(resolve(root, state), "utf8")).toBe(text);
+    answer.admitted = false;
+    expect(await classifyForegroundDocumentRoutes({ storage, layout, provider: "codex" })).toEqual({
+      recorded: 0,
+      providerAvailable: false,
+    });
+    const kept = await readSetAsidePrivateRecords(root, new Date());
+    expect(kept).toEqual([expect.objectContaining({ path: state, reason: "json" })]);
+    answer.admitted = true;
+    answer.mispaired = false;
+    expect(
+      await classifyForegroundDocumentRoutes({ storage, layout, provider: "codex" }),
+    ).toMatchObject({ recorded: 2 });
+    expect((await loadDocumentRouteClassifications(root)).size).toBe(2);
+    // The next batch wrote its verdicts beside the kept file, not over it.
+    expect(await readFile(resolve(root, kept[0]!.keptAt), "utf8")).toBe(text);
+  },
+);

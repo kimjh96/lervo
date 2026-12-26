@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_0c0d6d3d6d55160ec43ed9b3"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Draw the status line's press, its meta words, and its scrolling list with shared interface components, and the question line's dot with the shared status dot; nothing looks different."

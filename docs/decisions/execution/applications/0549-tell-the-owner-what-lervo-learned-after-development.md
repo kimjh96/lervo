@@ -58,9 +58,9 @@ The prefetch adds journal notices newer than the last shown one, or from the las
 
 ## State, events, privacy, and failure meaning
 
-- `.lervo/state/learned-notice.json` (`schemaVersion: 1`, `observedAt`, `throughCommit`, `counts`, `entries`, optional `noticesThrough`) and `.lervo/state/learned-notice-cursor.json` (`schemaVersion: 1`, `shownThrough`, `shownAt`, optional `noticesShownThrough`). Both are private, mode `0600`, bounded, and deletable. They hold repository paths and headings that are already in the repository, and no content or provider output.
+- `.lervo/state/learned-notice.json` (`schemaVersion: 1`, `observedAt`, `throughCommit`, `counts`, `entries`, optional `noticesThrough`) and `.lervo/state/learned-notice-cursor.json` (`schemaVersion: 1`, `shownThrough`, `shownAt`, optional `noticesShownThrough`). Both are private, mode `0600`, bounded, and deletable. `apps/cli/src/learned-notice-state.ts` reads and writes them. They hold repository paths and headings that are already in the repository, and no content or provider output.
 - No event is added. Git is the canonical source for committed effects; the files are projections. The ADR-0561 effect notice journal is the durable record of effects without a commit; it is bounded to 64 notices and survives `lervo state reset`.
-- A failed build or write loses one notice and never blocks a prompt. A missing or invalid file shows nothing. A deleted cursor shows the last 24 hours again.
+- A failed build or write loses one notice and never blocks a prompt. A missing or invalid file shows nothing. A deleted cursor shows the last 24 hours again. A cursor that is there and does not read is moved aside whole and named in `lervo application attention` before the notice starts again from those 24 hours, and while it cannot be opened the prompt says so with `learned_notice_cursor_unread` instead of the notice (pli_563773e2; `apps/cli/test/terminal-learned-notice-cursor.test.ts`).
 
 ## Limits
 

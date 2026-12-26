@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_8ffce8dca8693d5ec8938557"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A message sent into a conversation that shows agents' work alone no longer hides the rows before it for a moment"

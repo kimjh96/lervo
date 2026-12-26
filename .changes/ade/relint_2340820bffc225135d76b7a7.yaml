@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_2340820bffc225135d76b7a7"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Pressing End, or Command with the down arrow, in a conversation goes to its latest message. In a long conversation with several agents it could stop partway."
