@@ -90,10 +90,8 @@ export * from "./document-normalization-record-source.js";
 export * from "./document-format-ownership.js";
 export { documentNormalizationRecordsForSources } from "./document-normalization-record-retirement.js";
 export type { DocumentToolOwnershipEvidence } from "./document-tool-ownership.js";
-export {
-  LERVO_KNOWLEDGE_COMMIT_EMAIL,
-  observeToolGeneratedDocuments,
-} from "./document-tool-ownership-observation.js";
+export { LERVO_KNOWLEDGE_COMMIT_EMAIL } from "./document-author-history.js";
+export { observeToolGeneratedDocuments } from "./document-tool-ownership-observation.js";
 export * from "./document-normalization-procedure.js";
 export * from "./document-rewriter-adapters.js";
 export * from "./document-structure-delete.js";
