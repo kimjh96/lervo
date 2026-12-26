@@ -160,6 +160,8 @@ it("names the checkout and not the session, and a checked turn drops only its ow
   // A hook may run in any folder of the checkout, and the whole checkout is unchecked.
   const folder = resolve(app.second.worktree, "src");
   await keepUncheckedTurn(folder, { sessionId: "another-session", ...unchecked }, at);
+  const [other, ...more] = await shown();
+  expect(more).toEqual([]);
   await keepUncheckedTurn(folder, { sessionId: app.second.sessionId, ...unchecked }, at);
   const both = await shown();
   expect(both).toMatchObject([{ path: app.second.worktree }, { path: app.second.worktree }]);
@@ -167,7 +169,8 @@ it("names the checkout and not the session, and a checked turn drops only its ow
   expect(JSON.stringify(both)).not.toContain("another-session");
   expect(JSON.stringify(both)).not.toContain(app.second.sessionId);
   await stop(false);
-  expect((await shown()).map(({ itemId }) => itemId)).toEqual([both[0]?.itemId]);
+  // The report orders its items by ID, so which of the two comes first is chance.
+  expect((await shown()).map(({ itemId }) => itemId)).toEqual([other?.itemId]);
 }, 60_000);
 
 it("drops the oldest turn past 64", async () => {
