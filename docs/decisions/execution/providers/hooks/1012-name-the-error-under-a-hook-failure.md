@@ -1,4 +1,4 @@
-# ADR-1008: Name the error under a hook's failure
+# ADR-1012: Name the error under a hook's failure
 
 Status: `accepted`
 Decision date: 2026-12-27

@@ -2082,7 +2082,7 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/events-and-privacy/event-envelope-compatibility/payload-contracts.md
 # sha256:df13f76fb8218f2abb0ccf8e00e0fad3d2b5ff4d7e83c95373b7a0adb1120672
 /docs/specifications/execution/events-and-privacy/event-envelope-compatibility/payload-contracts/agent-liveness-observed.md
-# sha256:b8757e5f227332ea573cc60f7438aa90d85e00cc110b2d8627cc8ae231552b55
+# sha256:a5fcfc00ab345b1655a404f71bb00b913f56eac01017bd5d1131855035558346
 /docs/specifications/execution/events-and-privacy/event-envelope-compatibility/payload-contracts/execution-stages-observed.md
 # sha256:791f6aa059cefc17a7eda5e83471e12b2ed9210853d72691a5446e7d1ccbacbc
 /docs/specifications/execution/events-and-privacy/event-envelope-compatibility/payload-contracts/repository-work-completed.md
@@ -2562,7 +2562,7 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/stage-observation-and-performance/compact-terminal-context.md
 # sha256:5b6d80ed5bccc10c5ae3283251b7a0386ab6ff514f2ef3286256cc6ea0c7af7a
 /docs/specifications/execution/stage-observation-and-performance/compact-terminal-context/compact-assembly.md
-# sha256:dfa1fd83aeb1fdde5bb8c6974c059998fe0ad27dad056b832fd2c628ced37b21
+# sha256:e697bbd835c42b2cc785f03a93bff0d652f78a0cda4d213eb7dafb991cd355f8
 /docs/specifications/execution/stage-observation-and-performance/compact-terminal-context/knowledge-snapshot-cache.md
 # sha256:85b167dfaea468dcc3f93861b1a76788d4819b26c696249869f61a7a2301e75a
 /docs/specifications/execution/stage-observation-and-performance/compact-terminal-context/runtime-dispatch.md

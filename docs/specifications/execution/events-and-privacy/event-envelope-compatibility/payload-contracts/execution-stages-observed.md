@@ -12,7 +12,7 @@ The schema accepts `repository_snapshot_limit_exceeded`, `repository_snapshot_de
 
 ## Failure cause (schema 33)
 
-One `failureReason` covers many errors. Schema 33 adds an optional `failureCause` object that names the one under it ([ADR-1008](../../../../../decisions/execution/providers/hooks/1008-name-the-error-under-a-hook-failure.md)):
+One `failureReason` covers many errors. Schema 33 adds an optional `failureCause` object that names the one under it ([ADR-1012](../../../../../decisions/execution/providers/hooks/1012-name-the-error-under-a-hook-failure.md)):
 
 - `code`, always present: the first identifier code along the error and its causes, or `null` when none carried one. `null` is an unknown cause. A repository snapshot failure gives the place that failed instead, then the system's code when there is one, such as `file_unreadable.EACCES`, because many places share one snapshot code.
 - `errorName`, optional: the class name of the error that carried the code, or of the outer error when none did.

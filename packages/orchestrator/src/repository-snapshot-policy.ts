@@ -35,7 +35,7 @@ export const defaultRepositorySnapshotPolicy: RepositorySnapshotPolicy = Object.
   maxBytes: 1024 * 1024 * 1024,
 });
 
-/** Where a capture failed. Many places share one code, so each names itself (ADR-1008). */
+/** Where a capture failed. Many places share one code, so each names itself (ADR-1012). */
 export type RepositorySnapshotFault =
   | "policy_invalid"
   | "root_unsafe"

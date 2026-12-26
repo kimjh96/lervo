@@ -63,7 +63,7 @@ const failure = {
   failureCause: { code: "ERR_SQLITE_ERROR", errorName: "Error", resultCode: 5 },
 } as const;
 
-it("records the error under a failure once the writer is at schema 33 (ADR-1008)", async () => {
+it("records the error under a failure once the writer is at schema 33 (ADR-1012)", async () => {
   const event = await record(33, { channel: "in_process", fallback: "no_server" }, failure);
   expect(event.schemaVersion).toBe(33);
   expect(event.payload).toMatchObject(failure);

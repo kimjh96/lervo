@@ -82,7 +82,7 @@ function candidate(
 }
 
 describe("operating attention projection", () => {
-  it("keeps one lifecycle item while the cause of its failed inspection differs (ADR-1008)", () => {
+  it("keeps one lifecycle item while the cause of its failed inspection differs (ADR-1012)", () => {
     const itemIds = (
       [
         undefined,

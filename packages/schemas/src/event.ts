@@ -338,7 +338,7 @@ export const eventTypesV31 = eventTypesV30;
  */
 export const eventTypesV32 = eventTypesV31;
 /**
- * ADR-1008 `execution.stages.observed` names the error under a hook's failure
+ * ADR-1012 `execution.stages.observed` names the error under a hook's failure
  * (`executionStagesObservedBeforeV33`); no new event type.
  */
 export const eventTypesV33 = eventTypesV32;

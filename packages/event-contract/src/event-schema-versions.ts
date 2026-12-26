@@ -127,6 +127,6 @@ export const ruleDeliveryFormEventSchemaVersion = 31 as const;
 export const turnKnowledgeLinkEventSchemaVersion = 32 as const;
 /**
  * The writer version whose `execution.stages.observed` names the error under a hook's failure
- * (ADR-1008); below 33 the record keeps its `failureReason` alone.
+ * (ADR-1012); below 33 the record keeps its `failureReason` alone.
  */
 export const hookFailureCauseEventSchemaVersion = 33 as const;

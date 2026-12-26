@@ -16,7 +16,7 @@ import {
 import { runTerminalHookCommand } from "../src/terminal-hook-command.js";
 import { DisabledTerminalStageObservation } from "../src/terminal-stage-observation.js";
 
-// ADR-1008: a hook's failure keeps its closed reason, and beside it the code of the error under it.
+// ADR-1012: a hook's failure keeps its closed reason, and beside it the code of the error under it.
 const ports = vi.hoisted(() => ({ prepare: vi.fn(), record: vi.fn() }));
 vi.mock("../src/terminal-prompt-context.js", () => ({
   prepareTerminalPromptContext: ports.prepare,

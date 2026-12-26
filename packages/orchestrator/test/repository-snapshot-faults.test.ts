@@ -11,7 +11,7 @@ import { runSnapshotGit } from "../src/repository-snapshot-git-run.js";
 import { repositorySnapshotGitHead } from "../src/repository-snapshot-git.js";
 import { defaultRepositorySnapshotPolicy } from "../src/repository-snapshot-policy.js";
 
-// ADR-1008: many failures share one snapshot code, so each names the place it happened in.
+// ADR-1012: many failures share one snapshot code, so each names the place it happened in.
 vi.mock("../src/repository-snapshot-git-run.js", async (original) => {
   const real = await original<typeof import("../src/repository-snapshot-git-run.js")>();
   return { ...real, runSnapshotGit: vi.fn(real.runSnapshotGit) };

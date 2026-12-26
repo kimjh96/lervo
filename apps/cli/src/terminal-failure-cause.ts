@@ -1,4 +1,4 @@
-// ADR-1008: a hook failure's closed reason names the boundary that failed. Many causes share one
+// ADR-1012: a hook failure's closed reason names the boundary that failed. Many causes share one
 // reason, so the record keeps the identity of the error under it beside the reason.
 import { RepositorySnapshotError } from "@lervo/orchestrator";
 import type { TerminalHookFailureCause, TerminalHookFailureReason } from "@lervo/schemas";

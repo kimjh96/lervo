@@ -11,7 +11,7 @@ A miss runs `scanConfiguredRepositoryKnowledge`. Before cache publication, anoth
 A linked worktree of a registered repository never reads or writes its own cache and never scans its own knowledge ([ADR-0633](../../../../decisions/execution/providers/hooks/0633-record-a-linked-worktree-in-its-registered-repository.md)):
 
 - Its prompts use the registered repository's cached identity when the project and policy match, whatever revision the cache records. The resident keeps that cache warm after its commits.
-- With no identity cached for the repository, `corpus_preparation` fails at once with `knowledge_inspection_failed` and the cause `knowledge_snapshot_not_cached` ([ADR-1008](../../../../decisions/execution/providers/hooks/1008-name-the-error-under-a-hook-failure.md)), and the prompt degrades instead of scanning until the hook deadline.
+- With no identity cached for the repository, `corpus_preparation` fails at once with `knowledge_inspection_failed` and the cause `knowledge_snapshot_not_cached` ([ADR-1012](../../../../decisions/execution/providers/hooks/1012-name-the-error-under-a-hook-failure.md)), and the prompt degrades instead of scanning until the hook deadline.
 - Stop's detached prefetch and the ADE workspace warm-up hash the worktree's files. They compute the repository's identity only when none is cached.
 
 Unsafe paths, oversized bytes, and persistence failures leave the freshly scanned identity available. A racing producer can lose its disposable temporary file without changing the computed result. These safeguards govern this knowledge-snapshot cache, not every repository snapshot or search cache.

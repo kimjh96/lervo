@@ -151,7 +151,7 @@ describe("Stop failure versus isolation rejection", () => {
     }
   });
 
-  // ADR-1008: one reason covers several inspections and errors, so the record names which.
+  // ADR-1012: one reason covers several inspections and errors, so the record names which.
   it.each([
     {
       issue: {
