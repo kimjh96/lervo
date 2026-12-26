@@ -131,6 +131,17 @@ describe("readersScroll", () => {
     expect(place()).toBe(END - 200);
   });
 
+  it("counts what corrections took the view up as no reader's distance once the list is shorter", () => {
+    const { element, correct, wentUp, place, kept } = atEnd();
+    // Nobody scrolls: a row above measures 7 px less, and then the list lets go of 30 px.
+    correct(-7);
+    element.scrollHeight -= 30;
+    element.scrollTop = END - 30;
+    expect(wentUp()).toBe(false);
+    expect(place()).toBe(END - 30);
+    expect(standsAtEnd(kept(), END - 30)).toBe(true);
+  });
+
   it("takes the list's write of a reader's place in a shorter list as that place", () => {
     const { element, hear, correct, wentUp, place, kept } = atEnd();
     element.scrollTop -= 120;

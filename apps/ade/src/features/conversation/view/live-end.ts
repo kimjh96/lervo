@@ -101,7 +101,9 @@ const FRAMES_TOLD = 2 * FRAMES_TO_ARRIVE;
  * again by then stood past the new end for as long as it took the list to write their place, was
  * counted as standing there, and was thrown down to it: 4,800 px (pli_a8d06c73). So until a scroll
  * or a write tells their place in the shorter list, they stand as far above its end as they last
- * stood above the longer one's.
+ * stood above the longer one's. That holds only for a reader who had scrolled up: what corrections
+ * took the view up is no reader's distance, and read as one it ended the following with nobody
+ * scrolling.
  */
 export function readersScroll(): ReadersScroll {
   /** Where the view stands by the list's own writes. */
@@ -112,8 +114,11 @@ export function readersScroll(): ReadersScroll {
   let turned = false;
   /** Where it stood before, each until no thread can tell it any more. */
   let left: readonly { place: number }[] = [];
-  /** Where the view stood when a place was last told or written, and the list's end then. */
-  let known = { place: 0, end: 0 };
+  /**
+   * Where the view stood when a place was last told or written, the list's end then, and whether the
+   * reader had scrolled up to there.
+   */
+  let known = { place: 0, end: 0, up: false };
   /** Counts the frames in which `place` can be told from now on. */
   const keep = (place: number) => {
     const each = { place };
@@ -134,17 +139,19 @@ export function readersScroll(): ReadersScroll {
     const told = element.scrollTop;
     return leftAt(told) === undefined ? told : standing(element);
   };
+  const liesUp = (element: HTMLElement, place: number) =>
+    standing(element) - place >= LEAST_SCROLL_PX;
   const knows = (element: HTMLElement) => {
-    known = { place: arrivedAt(element), end: endOf(element) };
+    const place = arrivedAt(element);
+    known = { place, end: endOf(element), up: turned || liesUp(element, place) };
   };
   const placeOf = (element: HTMLElement) => {
     const end = endOf(element);
-    const above = known.end - known.place;
-    // Only a shorter list's end lies above a place that lay above the end.
-    const cutOff = above > 0 && known.place > end && element.scrollTop >= end;
-    return cutOff ? end - above : arrivedAt(element);
+    // Only a shorter list's end lies above a place the reader had scrolled up to.
+    const cutOff = known.up && known.place > end && element.scrollTop >= end;
+    return cutOff ? end - (known.end - known.place) : arrivedAt(element);
   };
-  const showsUp = (element: HTMLElement) => standing(element) - placeOf(element) >= LEAST_SCROLL_PX;
+  const showsUp = (element: HTMLElement) => liesUp(element, placeOf(element));
   const wentUp = (element: HTMLElement) => turned || showsUp(element);
   return {
     writes: (write) => (offset, options, list) => {
