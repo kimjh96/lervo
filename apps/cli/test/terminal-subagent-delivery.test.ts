@@ -1,7 +1,16 @@
 // ADR-0941: a subagent works in a context of its own, so what its session was told is not what it
 // was told. Each context has its own delivered set, start, and turn-end count, and neither changes
 // the other's.
-import { appendFile, mkdir, readFile, readdir, utimes, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  mkdir,
+  readFile,
+  readdir,
+  rename,
+  symlink,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 import { sha256 } from "@lervo/repository-knowledge";
@@ -378,5 +387,23 @@ it("keeps subagents' states apart from sessions', so many of them drop no sessio
   expect(await subagentKnowledgeKeys(root, "claude", "session-1")).toEqual([
     knowledgeSubagentKey("newest"),
   ]);
-  expect((await readdir(directory)).filter((name) => name.includes("-"))).toHaveLength(256);
+  // Past 256 the oldest go until 192 are left, so the next 64 subagents read no file's age.
+  expect((await readdir(directory)).filter((name) => name.includes("-"))).toHaveLength(192);
+  await keep(root, "one-more");
+  expect((await readdir(directory)).filter((name) => name.includes("-"))).toHaveLength(193);
+});
+
+it.each([
+  [0, ".lervo"],
+  [1, ".lervo/state"],
+  [3, ".lervo/state/terminal-integration/knowledge-delivery"],
+])("refuses delivery state whose level %i is a link", async (_level, linked) => {
+  const root = await repository();
+  await keep(root, null);
+  await rename(resolve(root, linked), resolve(root, "elsewhere"));
+  await symlink(resolve(root, "elsewhere"), resolve(root, linked), "dir");
+  for (const create of [false, true])
+    await expect(knowledgeDeliveryStateDirectory(root, create)).rejects.toThrow(
+      "Unsafe knowledge delivery state directory.",
+    );
 });

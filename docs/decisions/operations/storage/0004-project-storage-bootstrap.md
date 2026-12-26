@@ -25,7 +25,7 @@ Composition cannot reside in `@lervo/project`: coupling project configuration to
 1. Canonicalize the supplied repository root.
 2. Read `.lervo/project.yaml` and validate it against the current schema.
 3. Verify that `.lervo`, `.lervo/data`, `.lervo/state`, and existing `data/cas`, `data/cas/sha256`, and `data/cas/.tmp` entries are real directories; reject symbolic links.
-4. Relocate exact legacy durable entries from `.lervo/state` to `.lervo/data` under ADR-0213.
+4. Relocate exact legacy durable entries from `.lervo/state` to `.lervo/data` under ADR-0213. One listing of `.lervo/state` tells whether any is there; only when one is does the relocation run, and step 3 is then repeated.
 5. Open the event and outbox store with the manifest project ID at `.lervo/data/events.sqlite`.
 6. Open the artifact store at `.lervo/data/cas`.
 
