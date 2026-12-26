@@ -1085,6 +1085,9 @@ importers:
       '@lervo/core':
         specifier: workspace:*
         version: link:../core
+      '@lervo/event-contract':
+        specifier: workspace:*
+        version: link:../event-contract
       '@lervo/project':
         specifier: workspace:*
         version: link:../project

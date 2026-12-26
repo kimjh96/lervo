@@ -6,6 +6,7 @@
 import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { writerEventSchemaVersion } from "@lervo/event-contract";
 import { loadDocumentRegistry } from "@lervo/project";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
@@ -157,7 +158,10 @@ export async function planKnowledgeStoreViewHarvest(input: {
     ...registration.reboundRecords,
   ]);
   if (paths.size === 0) return none("unchanged");
-  if ((storage.writableEventSchemaVersion ?? 1) < KNOWLEDGE_STORE_VIEW_WRITER_SCHEMA)
+  if (
+    writerEventSchemaVersion(storage.writableEventSchemaVersion) <
+    KNOWLEDGE_STORE_VIEW_WRITER_SCHEMA
+  )
     return none("held");
   const changed = new Map<string, Uint8Array | null>();
   const skipped: {

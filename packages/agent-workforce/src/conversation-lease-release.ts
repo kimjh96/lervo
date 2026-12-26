@@ -6,7 +6,7 @@ import {
 } from "./conversation-lease-events.js";
 import { narrowConversationLease } from "./conversation-lease-narrowing.js";
 import { listConversationWorkspaceGenerations } from "./conversation-workspace-store.js";
-import { acquireLock } from "./workforce-state-io.js";
+import { acquireLock } from "./workforce-lock.js";
 import { fail, validAssignment } from "./workforce-state-validation.js";
 
 /** One lease of a conversation, as it was before its worktree was looked at. */

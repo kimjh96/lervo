@@ -5,6 +5,7 @@ import {
   memoryDeliveryMeasureEventSchemaVersion,
   ruleDeliveryFormEventSchemaVersion,
   turnRulesCheckedEventSchemaVersion,
+  writerEventSchemaVersion,
 } from "@lervo/event-contract";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 
@@ -75,37 +76,58 @@ export class KnowledgeStoreError extends Error {
 
 /** Whether this repository's writer records knowledge store events (schema 20) yet. */
 export function knowledgeStoreWritable(storage: KnowledgeStoreStorage): boolean {
-  return (storage.writableEventSchemaVersion ?? 1) >= KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION;
+  return (
+    writerEventSchemaVersion(storage.writableEventSchemaVersion) >=
+    KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION
+  );
 }
 
 /** Whether this repository's writer records agent memory (schema 21) yet. */
 export function agentMemoryWritable(storage: KnowledgeStoreStorage): boolean {
-  return (storage.writableEventSchemaVersion ?? 1) >= AGENT_MEMORY_EVENT_SCHEMA_VERSION;
+  return (
+    writerEventSchemaVersion(storage.writableEventSchemaVersion) >=
+    AGENT_MEMORY_EVENT_SCHEMA_VERSION
+  );
 }
 
 /** Whether this repository's writer records the owner rules a turn's writes met (schema 23). */
 export function turnRulesCheckedWritable(storage: KnowledgeStoreStorage): boolean {
-  return (storage.writableEventSchemaVersion ?? 1) >= TURN_RULES_CHECKED_EVENT_SCHEMA_VERSION;
+  return (
+    writerEventSchemaVersion(storage.writableEventSchemaVersion) >=
+    TURN_RULES_CHECKED_EVENT_SCHEMA_VERSION
+  );
 }
 
 /** Whether this repository's writer records the `launch` delivery trigger (schema 23) yet. */
 export function launchDeliveryWritable(storage: KnowledgeStoreStorage): boolean {
-  return (storage.writableEventSchemaVersion ?? 1) >= LAUNCH_DELIVERY_EVENT_SCHEMA_VERSION;
+  return (
+    writerEventSchemaVersion(storage.writableEventSchemaVersion) >=
+    LAUNCH_DELIVERY_EVENT_SCHEMA_VERSION
+  );
 }
 
 /** Whether this repository's writer records a delivery's memory measures (schema 24) yet. */
 export function memoryDeliveryMeasureWritable(storage: KnowledgeStoreStorage): boolean {
-  return (storage.writableEventSchemaVersion ?? 1) >= MEMORY_DELIVERY_MEASURE_EVENT_SCHEMA_VERSION;
+  return (
+    writerEventSchemaVersion(storage.writableEventSchemaVersion) >=
+    MEMORY_DELIVERY_MEASURE_EVENT_SCHEMA_VERSION
+  );
 }
 
 /** Whether this repository's writer records a failed-open check's cause and token (schema 29). */
 export function actionCheckCauseWritable(storage: KnowledgeStoreStorage): boolean {
-  return (storage.writableEventSchemaVersion ?? 1) >= ACTION_CHECK_CAUSE_EVENT_SCHEMA_VERSION;
+  return (
+    writerEventSchemaVersion(storage.writableEventSchemaVersion) >=
+    ACTION_CHECK_CAUSE_EVENT_SCHEMA_VERSION
+  );
 }
 
 /** Whether this repository's writer records rule forms and call kinds (schema 31) yet. */
 export function ruleDeliveryFormWritable(storage: KnowledgeStoreStorage): boolean {
-  return (storage.writableEventSchemaVersion ?? 1) >= RULE_DELIVERY_FORM_EVENT_SCHEMA_VERSION;
+  return (
+    writerEventSchemaVersion(storage.writableEventSchemaVersion) >=
+    RULE_DELIVERY_FORM_EVENT_SCHEMA_VERSION
+  );
 }
 
 /** The schema the store's events are written at: 21 once the writer selects it, else 20. */

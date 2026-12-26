@@ -10,6 +10,10 @@ import {
   listWorkspaces,
   type WorkforceAssignment,
 } from "@lervo/agent-workforce";
+import {
+  writerEventSchemaVersion,
+  knowledgeConvergenceEventSchemaVersion,
+} from "@lervo/event-contract";
 import { resolveRepositoryCoordinationHome, type ProjectStorage } from "@lervo/project-storage";
 import {
   canonicalJson,
@@ -98,7 +102,11 @@ async function cancelEndedObligationAssignments(
  * workforce refused to change. Returns how many it archived.
  */
 export async function compactConvergenceWorkforce(storage: ProjectStorage): Promise<number> {
-  if ((storage.writableEventSchemaVersion ?? 1) < 4) return 0;
+  if (
+    writerEventSchemaVersion(storage.writableEventSchemaVersion) <
+    knowledgeConvergenceEventSchemaVersion
+  )
+    return 0;
   const root = storage.paths.repositoryRoot;
   const assignments = await listAssignments(root);
   const transitions = new RetentionTransitions();

@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 
+import { writerEventSchemaVersion } from "@lervo/event-contract";
 import { lifecycleRepositorySnapshot } from "./terminal-lifecycle-snapshot.js";
 import { openProjectStorage } from "@lervo/project-storage";
 import { gitHeadRevision } from "./terminal-repository-revision.js";
@@ -199,7 +200,7 @@ export async function recordObservedTerminalTurn(
     });
     await queueSettledTurn({
       input,
-      writer: storage.writableEventSchemaVersion ?? 1,
+      writer: writerEventSchemaVersion(storage.writableEventSchemaVersion),
       context: { eventId: context.eventId, occurredAt: context.occurredAt },
       turnEventId,
       repositoryRevision,
