@@ -9,7 +9,7 @@ export interface CommandFailure {
   readonly id: string;
   readonly code: string;
   readonly parameters: Readonly<Record<string, string | number | boolean>>;
-  /** What its sentence says besides the code, such as a count. */
+  /** What its sentence says, such as a count. */
   readonly values?: Readonly<Record<string, number>>;
   /** Tells this failure from an earlier one of the same command, so its line starts closed. */
   readonly key: string;
@@ -31,19 +31,21 @@ export function FailureLine(props: {
   return (
     <div className={styles.failure} role="alert">
       <div className={styles.line}>
-        <LineButton
-          room="hover"
-          width="content"
-          expanded={opened}
-          onClick={() => setOpened((now) => !now)}
-        >
-          <span className={styles.caret}>
-            <DisclosureCaret open={opened} turn="end-down" />
-          </span>
-          <span className={styles.sentence}>
-            <FormattedMessage id={failure.id} values={{ ...failure.values, code: failure.code }} />
-          </span>
-        </LineButton>
+        <div className={styles.press}>
+          <LineButton
+            room="hover"
+            width="content"
+            expanded={opened}
+            onClick={() => setOpened((now) => !now)}
+          >
+            <span className={styles.caret}>
+              <DisclosureCaret open={opened} turn="end-down" />
+            </span>
+            <span className={styles.sentence}>
+              <FormattedMessage id={failure.id} values={{ ...failure.values }} />
+            </span>
+          </LineButton>
+        </div>
         {props.actions}
       </div>
       {/* The code opens its space under the line and fades in, and closes it as it fades out, so

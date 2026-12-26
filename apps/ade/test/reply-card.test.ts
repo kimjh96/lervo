@@ -83,7 +83,7 @@ describe("the reply card's words (Mira's words.md, \"Reply card while a message 
   it.each([
     ["conversation.reply.images_lost", "its image.", "its 2 images."],
     ["conversation.reply.unsure.images_lost", "its image.", "its 2 images."],
-    ["conversation.reply.partly.images_lost", "its image is", "its 2 images are"],
+    ["conversation.reply.partly.images_lost", "Its image is gone", "Its 2 images are gone"],
   ])("says that images are gone, one or more: %s", (id, one, more) => {
     expect(intl.formatMessage({ id }, { images: 1 })).toContain(one);
     expect(intl.formatMessage({ id }, { images: 2 })).toContain(more);

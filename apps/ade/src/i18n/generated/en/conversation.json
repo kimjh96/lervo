@@ -1410,7 +1410,7 @@
           "value": [
             {
               "type": 0,
-              "value": "Lervo could not confirm that every agent you mentioned has your message, and its image is no longer here. Try again sends the words alone."
+              "value": "Lervo could not confirm that every agent you mentioned has your message. Its image is gone, so trying again sends only the words."
             }
           ]
         },
@@ -1418,14 +1418,14 @@
           "value": [
             {
               "type": 0,
-              "value": "Lervo could not confirm that every agent you mentioned has your message, and its "
+              "value": "Lervo could not confirm that every agent you mentioned has your message. Its "
             },
             {
               "type": 7
             },
             {
               "type": 0,
-              "value": " images are no longer here. Try again sends the words alone."
+              "value": " images are gone, so trying again sends only the words."
             }
           ]
         }
@@ -1494,15 +1494,7 @@
   "conversation.route.failed": [
     {
       "type": 0,
-      "value": "Lervo could not check this reply for mentions ("
-    },
-    {
-      "type": 1,
-      "value": "code"
-    },
-    {
-      "type": 0,
-      "value": "), so only the conversation's lead received it."
+      "value": "Lervo could not check this reply for mentions, so only the conversation's lead received it."
     }
   ],
   "conversation.status.backgroundCount": [
