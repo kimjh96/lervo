@@ -159,6 +159,7 @@ export * from "./durable-instruction-comparison.js";
 export * from "./durable-instruction-cross-check.js";
 export * from "./durable-instruction-same-words.js";
 export * from "./held-capture-review.js";
+export * from "./standing-order-line.js";
 export * from "./generated-durable-instructions.js";
 export * from "./instruction-capture-contract.js";
 export * from "./instruction-capture-agent-instruction.js";

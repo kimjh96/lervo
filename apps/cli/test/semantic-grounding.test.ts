@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { STANDING_ORDER_LINE } from "@lervo/repository-knowledge";
 import type { NoCapabilityProviderJsonRunner } from "@lervo/repository-knowledge-compiler";
 
 import {
@@ -115,6 +116,10 @@ describe("production semantic grounding adapter", () => {
     expect((observedInput as { instruction: string }).instruction).toContain(
       "temporary only when the user's words end it with the current task",
     );
+    // ADR-1010: grounding draws the line the independent check draws.
+    expect(
+      (observedInput as { instruction: string }).instruction.split(STANDING_ORDER_LINE),
+    ).toHaveLength(2);
   });
 
   it("translates an invalid provider proposal into a stable adapter failure", async () => {
