@@ -9,6 +9,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { boundedAttentionLine } from "./attention-line.js";
+import { KNOWLEDGE_RESIDENT_ACTOR } from "./knowledge-resident-actor.js";
 
 export type DivergedCitedRule = Awaited<ReturnType<typeof divergedCitedRules>>[number];
 
@@ -53,7 +54,7 @@ function citedSectionDivergedItem(
 export function citedSectionDivergedStep(item: CitedSectionDivergedAttentionItemV1) {
   return residentRestatesDivergedRule(item.sections)
     ? {
-        actor: "knowledge resident",
+        actor: KNOWLEDGE_RESIDENT_ACTOR,
         waitingSince: item.divergedAt,
         recommendation: "Restate the rule from the owner's words and the changed sections",
         inspectCommand: "lervo knowledge instruction capture",

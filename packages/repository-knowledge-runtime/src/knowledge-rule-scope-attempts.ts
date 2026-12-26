@@ -2,6 +2,7 @@
 // scope"). A result that changes nothing publishes no version, so the profile cannot say when a
 // retry ran; this host-private record does, and keeps retries from repeating every cycle. It also
 // holds a proposal whose check has not run yet, so no provider call is spent twice.
+import { lervoRelativePaths } from "@lervo/project";
 import { resolve } from "node:path";
 
 import {
@@ -10,9 +11,13 @@ import {
 } from "@lervo/repository-knowledge";
 import { withSqliteFileLock } from "@lervo/sqlite-connection";
 
-import { readPrivate, writePrivate } from "./instruction-capture-private-file.js";
+import {
+  MAXIMUM_PER_ITEM_RECORD_BYTES,
+  readPrivate,
+  writePrivate,
+} from "./instruction-capture-private-file.js";
 
-const STATE_ROOT = ".lervo/state/knowledge";
+const STATE_ROOT = lervoRelativePaths.knowledgeState;
 const STATE_FILE = "rule-scope-attempts.json";
 const HASH = /^sha256:[a-f0-9]{64}$/u;
 
@@ -64,7 +69,12 @@ const identified = (value: Partial<KnowledgeRuleScopeAttempt> | undefined) =>
 
 /** The record; a missing or unreadable one reads as empty, which only costs a provider call. */
 export async function readKnowledgeRuleScopeState(root: string): Promise<KnowledgeRuleScopeState> {
-  const value = (await readPrivate(resolve(root, STATE_ROOT, STATE_FILE))) as {
+  const value = (await readPrivate(
+    root,
+    STATE_ROOT,
+    STATE_FILE,
+    MAXIMUM_PER_ITEM_RECORD_BYTES,
+  )) as {
     schemaVersion?: unknown;
     attempts?: Record<string, Partial<KnowledgeRuleScopeAttempt>>;
     held?: Record<string, Partial<KnowledgeRuleScopeHeldProposal>>;
@@ -107,16 +117,22 @@ async function writeKnowledgeRuleScopeState(
 ): Promise<void> {
   const current = <T>(record: Record<string, T>) =>
     Object.entries(record).filter(([ruleId]) => ruleIds.has(ruleId));
-  await writePrivate(root, STATE_ROOT, STATE_FILE, {
-    schemaVersion: 1,
-    attempts: Object.fromEntries(current(state.attempts)),
-    held: Object.fromEntries(
-      current(state.held)
-        .sort(([, left], [, right]) => (left.at < right.at ? 1 : -1))
-        .slice(0, MAXIMUM_HELD),
-    ),
-    placements: Object.fromEntries(current(state.placements)),
-  });
+  await writePrivate(
+    root,
+    STATE_ROOT,
+    STATE_FILE,
+    {
+      schemaVersion: 1,
+      attempts: Object.fromEntries(current(state.attempts)),
+      held: Object.fromEntries(
+        current(state.held)
+          .sort(([, left], [, right]) => (left.at < right.at ? 1 : -1))
+          .slice(0, MAXIMUM_HELD),
+      ),
+      placements: Object.fromEntries(current(state.placements)),
+    },
+    MAXIMUM_PER_ITEM_RECORD_BYTES,
+  );
 }
 
 /** Every change to the record happens under this lock, on what the record holds at that moment. */

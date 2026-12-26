@@ -13,11 +13,11 @@ import {
   sha256,
 } from "@lervo/repository-knowledge";
 import {
+  detachedRunFailureCode,
   enqueueTerminalSkillTurn,
   readRepositoryKnowledgeJobAdmission,
 } from "@lervo/repository-knowledge-runtime";
 
-import { detachedRunFailureCode } from "./detached-run-failures.js";
 import { terminalEventDraft } from "./terminal-event-coordinates.js";
 import { inspectTerminalLifecycle } from "./terminal-lifecycle-inspection.js";
 import { readPreparedRepositorySnapshot } from "./terminal-prepared-snapshot.js";

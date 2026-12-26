@@ -1,5 +1,3 @@
-import { resolve } from "node:path";
-
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 
 import { AGENT_MEMORY_STATE_BYTES, AGENT_MEMORY_STATE_ROOT } from "./agent-memory-git.js";
@@ -34,7 +32,9 @@ export function textLoads(payload: Record<string, unknown>): string[] {
 /** The kept record, or null when there is none that reads. */
 async function readState(root: string): Promise<ReachedState | null> {
   const value = (await readPrivate(
-    resolve(root, AGENT_MEMORY_STATE_ROOT, STATE_FILE),
+    root,
+    AGENT_MEMORY_STATE_ROOT,
+    STATE_FILE,
     AGENT_MEMORY_STATE_BYTES,
   )) as { schemaVersion?: unknown; afterSeq?: unknown; at?: unknown } | null;
   if (
@@ -75,10 +75,16 @@ export async function readLastReached(
     if (page.length < PAGE) break;
   }
   if (kept !== null && kept.afterSeq === afterSeq && !dropped) return reached;
-  await writePrivate(root, AGENT_MEMORY_STATE_ROOT, STATE_FILE, {
-    schemaVersion: 1,
-    afterSeq,
-    at: Object.fromEntries(reached),
-  });
+  await writePrivate(
+    root,
+    AGENT_MEMORY_STATE_ROOT,
+    STATE_FILE,
+    {
+      schemaVersion: 1,
+      afterSeq,
+      at: Object.fromEntries(reached),
+    },
+    AGENT_MEMORY_STATE_BYTES,
+  );
   return reached;
 }

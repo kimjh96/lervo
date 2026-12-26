@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -8,16 +8,17 @@ import {
   governingDocumentsFor,
   governingIndexFromRelationWeb,
 } from "@lervo/repository-knowledge";
+import { readSetAsidePrivateRecords } from "@lervo/repository-knowledge-runtime";
 
 import { linkTargets } from "../src/turn-governance-edited-canon.js";
 import {
   markTurnGovernanceShown,
   pendingTurnGovernance,
-  readTurnGovernance,
   recordTurnGovernance,
-  turnGovernanceSummary,
   writeGoverningIndex,
 } from "../src/turn-governance.js";
+import { readTurnGovernance } from "../src/turn-governance-record.js";
+import { turnGovernanceSummary } from "../src/turn-governance-tally.js";
 
 function webOf(documents: { path: string; content: string; role: string }[]) {
   return buildRelationWeb({
@@ -212,6 +213,8 @@ describe("turn governance", () => {
       missedUnknownTurnCount: 0,
       codePathCount: 2,
       namedPathCount: 2,
+      // The counts began two hours ago, so they say so instead of reading as seven days.
+      countedSince: "2026-11-01T01:00:00.000Z",
     });
     expect(turnGovernanceSummary(consulted, new Date("2026-11-09T03:00:00.000Z"))).toEqual({
       namedTurnCount: 0,
@@ -277,6 +280,7 @@ describe("turn governance", () => {
       missedUnknownTurnCount: 1,
       codePathCount: 3,
       namedPathCount: 2,
+      countedSince: "2026-11-01T01:00:00.000Z",
     });
   });
 
@@ -429,6 +433,27 @@ describe("turn governance", () => {
       governedTurnCount: 0,
       missedTurnCount: 0,
     });
+  });
+
+  // pli_563773e2: each Stop writes the whole file, so counts that did not read were written over.
+  it.each([
+    ["size", JSON.stringify({ schemaVersion: 3, turns: [], pad: "x".repeat(4 * 1024 * 1024) })],
+    ["json", '{"schemaVersion":3,"turns":['],
+    ["shape", '{"schemaVersion":4,"turns":[{"turnKey":"evt_kept"}],"pending":[]}'],
+  ])("keeps counts that do not read by %s when the next Stop writes", async (reason, text) => {
+    const root = await mkdtemp(join(tmpdir(), "lervo-governance-unread-"));
+    await writeGoverningIndex(root, index);
+    const file = join(root, ".lervo/state/turn-governance.json");
+    await writeFile(file, text);
+    await stop({ root, session: "ses_a", turnKey: "evt_one", at: "2026-11-01T01:00:00.000Z" });
+    expect((await readTurnGovernance(root))!.turns.map(({ turnKey }) => turnKey)).toEqual([
+      "evt_one",
+    ]);
+    const records = await readSetAsidePrivateRecords(root, new Date());
+    expect(records).toEqual([
+      expect.objectContaining({ path: ".lervo/state/turn-governance.json", reason }),
+    ]);
+    expect(await readFile(join(root, records[0]!.keptAt), "utf8")).toBe(text);
   });
 
   it("finds changed code paths no canon names and says where to name them (ADR-0862)", async () => {

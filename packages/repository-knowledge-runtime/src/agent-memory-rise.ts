@@ -1,5 +1,3 @@
-import { resolve } from "node:path";
-
 import { listAgents } from "@lervo/agent-workforce";
 import { recordEffectNotice } from "@lervo/project";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
@@ -28,6 +26,7 @@ import {
 } from "./agent-memory-store.js";
 import { awakeAgentMemoryLesson, offerAgentMemoryGrowth } from "./agent-memory-offers.js";
 import { independent } from "./agent-memory-rise-evidence.js";
+import { AGENT_MEMORY_STATE_BYTES } from "./agent-memory-git.js";
 import { readPrivate, writePrivate } from "./instruction-capture-private-file.js";
 import { readKnowledgeStore } from "./knowledge-store.js";
 import {
@@ -58,7 +57,7 @@ const awakeLesson = awakeAgentMemoryLesson;
 
 /** Whether a rise is due; marks this run when it is. */
 async function due(root: string, now: Date): Promise<boolean> {
-  const state = (await readPrivate(resolve(root, STATE_ROOT, "rise.json"))) as {
+  const state = (await readPrivate(root, STATE_ROOT, "rise.json")) as {
     checkedAt?: unknown;
   } | null;
   const last = typeof state?.checkedAt === "string" ? Date.parse(state.checkedAt) : NaN;
@@ -74,7 +73,12 @@ async function due(root: string, now: Date): Promise<boolean> {
 type Refused = Record<string, string>;
 
 async function readRefused(root: string): Promise<Refused> {
-  const state = (await readPrivate(resolve(root, STATE_ROOT, "rise-refused.json"))) as {
+  const state = (await readPrivate(
+    root,
+    STATE_ROOT,
+    "rise-refused.json",
+    AGENT_MEMORY_STATE_BYTES,
+  )) as {
     refused?: unknown;
   } | null;
   return state?.refused !== null && typeof state?.refused === "object"
@@ -375,12 +379,18 @@ export async function riseAgentMemory(
   // Pruned against the store's items, not the entries read: an item whose content did not read
   // this once keeps its records.
   const stored = new Set(readKnowledgeStore(store).items.keys());
-  await writePrivate(root, STATE_ROOT, "rise-refused.json", {
-    schemaVersion: 1,
-    refused: Object.fromEntries(
-      Object.entries(levels.refused).filter(([itemId]) => stored.has(itemId)),
-    ),
-  });
+  await writePrivate(
+    root,
+    STATE_ROOT,
+    "rise-refused.json",
+    {
+      schemaVersion: 1,
+      refused: Object.fromEntries(
+        Object.entries(levels.refused).filter(([itemId]) => stored.has(itemId)),
+      ),
+    },
+    AGENT_MEMORY_STATE_BYTES,
+  );
   // Offers need no provider call, so a deferred rise still makes them.
   result.offered = await offerAgentMemoryGrowth(root, store, entries, context.now(), stored);
   return result;
