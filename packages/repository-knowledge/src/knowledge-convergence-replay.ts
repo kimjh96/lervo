@@ -7,6 +7,9 @@ import type {
 import type { OutboxStore } from "@lervo/storage-contract";
 
 import {
+  CONVERGENCE_BASELINE_REQUESTED,
+  CONVERGENCE_OUTCOME_RECORDED,
+  CONVERGENCE_STAGE_RECORDED,
   KNOWLEDGE_CONVERGENCE_DESTINATION,
   MAXIMUM_CONVERGENCE_OBLIGATIONS,
 } from "./knowledge-convergence-contract.js";
@@ -18,10 +21,12 @@ export interface KnowledgeConvergenceProjection {
 }
 
 const CONVERGENCE_EVENT_TYPES = [
-  "repository.knowledge.baseline.requested",
-  "repository.knowledge.stage.recorded",
-  "repository.knowledge.convergence.recorded",
+  CONVERGENCE_BASELINE_REQUESTED,
+  CONVERGENCE_STAGE_RECORDED,
+  CONVERGENCE_OUTCOME_RECORDED,
 ] as const;
+/** How many events one read of the store asks for. */
+const EVENT_PAGE = 1_000;
 
 /** The replayed rows, read only when a caller needs them, so readers can share one replay. */
 export type KnowledgeConvergenceReplay = () => readonly KnowledgeConvergenceProjection[];
@@ -43,6 +48,21 @@ export function replayKnowledgeConvergence(events: OutboxStore): KnowledgeConver
 }
 
 /**
+ * The open obligation a baseline event began, or null once it ended or when the store holds no such
+ * baseline. Every record of an obligation carries its baseline's run, so only that run is read.
+ */
+export function replayOpenKnowledgeConvergenceObligation(
+  events: OutboxStore,
+  baselineEventId: string,
+): KnowledgeConvergenceProjection | null {
+  const baseline = events.get(baselineEventId);
+  if (baseline?.type !== CONVERGENCE_BASELINE_REQUESTED) return null;
+  const { active } = foldConvergenceEvents(events, null, baseline.runId).state;
+  const { obligationId } = (baseline as KnowledgeConvergenceProjection["baseline"]).payload;
+  return active.get(obligationId) ?? null;
+}
+
+/**
  * The same rows as a full replay, read from where `previous` stopped. A store whose anchor event is
  * gone or moved was replaced, so it is read from the start. `previous` itself never changes.
  */
@@ -54,17 +74,31 @@ export function resumeKnowledgeConvergenceReplay(
     previous?.anchor != null && events.get(previous.anchor.eventId)?.seq === previous.anchor.seq
       ? previous
       : null;
+  return foldConvergenceEvents(events, resumed);
+}
+
+/** Folds the convergence events after `resumed` into rows: all of them, or those of one run. */
+function foldConvergenceEvents(
+  events: OutboxStore,
+  resumed: KnowledgeConvergenceReplayState | null,
+  runId?: string,
+): { rows: KnowledgeConvergenceProjection[]; state: KnowledgeConvergenceReplayState } {
   const active = new Map(resumed?.active);
   let lastCurrent = resumed?.lastCurrent ?? null;
   let anchor = resumed?.anchor ?? null;
   let afterSeq = anchor?.seq ?? 0;
   for (;;) {
-    const page = events.list({ afterSeq, limit: 1_000, types: CONVERGENCE_EVENT_TYPES });
+    const page = events.list({
+      afterSeq,
+      limit: EVENT_PAGE,
+      types: CONVERGENCE_EVENT_TYPES,
+      ...(runId === undefined ? {} : { runId }),
+    });
     if (page.length === 0) break;
     for (const event of page) {
       afterSeq = event.seq;
       anchor = { eventId: event.eventId, seq: event.seq };
-      if (event.type === "repository.knowledge.baseline.requested") {
+      if (event.type === CONVERGENCE_BASELINE_REQUESTED) {
         const baseline = event as KnowledgeConvergenceProjection["baseline"];
         if (
           active.has(baseline.payload.obligationId) ||
@@ -74,7 +108,7 @@ export function resumeKnowledgeConvergenceReplay(
             "Canonical convergence history exceeds or duplicates the active obligation ceiling.",
           );
         active.set(baseline.payload.obligationId, { baseline, latest: null, outcome: null });
-      } else if (event.type === "repository.knowledge.stage.recorded") {
+      } else if (event.type === CONVERGENCE_STAGE_RECORDED) {
         const stage = event as NonNullable<KnowledgeConvergenceProjection["latest"]>;
         const row = active.get(stage.payload.obligationId);
         const predecessor = row?.latest ?? row?.baseline;
@@ -87,7 +121,7 @@ export function resumeKnowledgeConvergenceReplay(
         )
           throw new Error("The convergence stage does not bind its canonical predecessor.");
         active.set(stage.payload.obligationId, { ...row, latest: stage });
-      } else if (event.type === "repository.knowledge.convergence.recorded") {
+      } else if (event.type === CONVERGENCE_OUTCOME_RECORDED) {
         const outcome = event as NonNullable<KnowledgeConvergenceProjection["outcome"]>;
         const row = active.get(outcome.payload.obligationId);
         if (
