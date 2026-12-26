@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { chmod, link, lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
+import { PRIVATE_DIRECTORY_INVALID } from "./private-directory.js";
+
 /**
  * Owner-only JSON files for ADR-0469 continuity state. Writes are atomic (temporary file plus
  * rename) with mode 0600 inside 0700 directories; symbolic links are refused at every level the
@@ -14,7 +16,7 @@ export async function ensurePrivateDirectory(directory: string): Promise<void> {
   const stat = await lstat(directory);
   if (!stat.isDirectory() || stat.isSymbolicLink())
     throw Object.assign(new Error("A private state directory is invalid."), {
-      code: "private_state_directory_invalid",
+      code: PRIVATE_DIRECTORY_INVALID,
     });
 }
 

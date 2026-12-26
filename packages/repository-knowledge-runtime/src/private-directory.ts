@@ -4,6 +4,11 @@ import { resolve } from "node:path";
 /** The name `randomUUID` gives, as a pattern for the names Lervo's own writers use. */
 export const UUID_PATTERN = "[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}";
 
+/** A link or another file stands where a private directory goes. */
+export const PRIVATE_DIRECTORY_INVALID = "private_state_directory_invalid";
+/** Private files whose time has passed could not be judged or removed. */
+const FILES_NOT_REMOVED = "private_files_not_removed";
+
 const codeOf = (error: unknown) => (error as NodeJS.ErrnoException).code;
 
 const whenThere = <T>(found: Promise<T>): Promise<T | null> =>
@@ -24,8 +29,8 @@ async function isPrivateDirectory(directory: string): Promise<boolean> {
   if (observed === null) return false;
   if (!observed.isDirectory())
     throw Object.assign(
-      new Error(`private_state_directory_invalid: ${directory} is not a directory of its own`),
-      { code: "private_state_directory_invalid" },
+      new Error(`${PRIVATE_DIRECTORY_INVALID}: ${directory} is not a directory of its own`),
+      { code: PRIVATE_DIRECTORY_INVALID },
     );
   return true;
 }
@@ -103,8 +108,8 @@ export async function removeExpiredPrivateFiles(
     throw Object.assign(
       new AggregateError(
         failures,
-        `private_files_not_removed: ${failures.length} in ${relative} (${countedCodes(failures)})`,
+        `${FILES_NOT_REMOVED}: ${failures.length} in ${relative} (${countedCodes(failures)})`,
       ),
-      { code: "private_files_not_removed" },
+      { code: FILES_NOT_REMOVED },
     );
 }
