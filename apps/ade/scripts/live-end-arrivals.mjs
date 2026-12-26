@@ -14,8 +14,19 @@ const JUMP = 'main [data-arrival="rise"] button';
 
 /** What arrives at the live end, in turn. */
 const ARRIVALS = ["tool", "tool", "reply", "message", "growing", "tool", "reply", "message"];
-/** How far apart arrivals come, in ms: each at rest, and several within one entrance. */
-const PACES = { "one by one": 350, "in a burst": 60 };
+/**
+ * How far apart arrivals come, in ms: each at rest, and several within one entrance. `heldMs` is the
+ * longest a frame is held, by a length that differs from one to the next, as on a busy machine. The
+ * entrance of `043ea071c` moved the row itself, and WebKit then painted some late frames further
+ * back in it than the frame before (pli_84bba1b0).
+ */
+const PACES = {
+  "one by one": { everyMs: 350, heldMs: 0 },
+  "in a burst": { everyMs: 60, heldMs: 0 },
+  "one by one while frames come late": { everyMs: 350, heldMs: 90 },
+};
+/** The parts of `heldMs` that frames are held for, in turn. */
+const HELD_PARTS = [0.2, 1, 0.5, 0, 0.8, 0.3];
 /** How many times the growing reply grows before the next arrival. */
 const GROWTHS = 7;
 /**
@@ -61,9 +72,9 @@ export const DOWN_TOLERANCE = 1;
  * row there before came down between two frames, how far the rows rose in all, and when "Jump to
  * latest" was there, though nobody left the end.
  */
-const followArrivals = (page, everyMs, arriving = CHANGES) =>
+const followArrivals = (page, { everyMs, heldMs }, arriving = CHANGES) =>
   page.evaluate(
-    ([changes, every, rows, jump, after]) =>
+    ([changes, every, holds, rows, jump, after]) =>
       new Promise((resolve) => {
         const down = [];
         const offered = [];
@@ -109,12 +120,14 @@ const followArrivals = (page, everyMs, arriving = CHANGES) =>
           else requestAnimationFrame(follow);
         };
         const follow = () => {
+          const until = performance.now() + holds[frames % holds.length];
+          while (performance.now() < until);
           const observer = new IntersectionObserver(painted);
           for (const row of document.querySelectorAll(rows)) observer.observe(row);
         };
         requestAnimationFrame(follow);
       }),
-    [arriving, everyMs, ROWS, JUMP, FOLLOWED_MS],
+    [arriving, everyMs, HELD_PARTS.map((part) => part * heldMs), ROWS, JUMP, FOLLOWED_MS],
   );
 
 /** Where in its entrance an arriving row is held, as parts of the entrance's time. */
@@ -289,11 +302,11 @@ const arriveJustScrolled = (page) =>
 
 /** Each check of what arrives by its name; `open` shows a conversation at rest at its end. */
 export const arrivalChecks = (theme, open) => [
-  ...Object.entries(PACES).map(([pace, everyMs]) => [
+  ...Object.entries(PACES).map(([pace, coming]) => [
     `what arrives at the live end ${pace} only raises the rows there and never brings "Jump to latest", in ${theme}`,
     async (page) => {
       await open(page);
-      const { down, rose, offered, frames } = await followArrivals(page, everyMs);
+      const { down, rose, offered, frames } = await followArrivals(page, coming);
       const worst = down.filter(({ px }) => px > DOWN_TOLERANCE);
       assert.deepEqual(worst, [], `${theme}, ${pace}: rows came down in ${frames} frames`);
       assert.ok(rose > 200, `${theme}, ${pace}: the arrivals raised the rows ${rose} px`);
@@ -348,8 +361,11 @@ export const arrivalChecks = (theme, open) => [
     `a reply that grows by a long text only raises the tool line under it, in ${theme}`,
     async (page) => {
       await open(page);
-      const everyMs = PACES["one by one"];
-      const { down, rose, frames } = await followArrivals(page, everyMs, GROWS_OVER_TOOL);
+      const { down, rose, frames } = await followArrivals(
+        page,
+        PACES["one by one"],
+        GROWS_OVER_TOOL,
+      );
       const worst = down.filter(({ px }) => px > DOWN_TOLERANCE);
       assert.deepEqual(worst, [], `${theme}: rows came down in ${frames} frames`);
       assert.ok(rose > 200, `${theme}: the arrivals raised the rows ${rose} px`);
