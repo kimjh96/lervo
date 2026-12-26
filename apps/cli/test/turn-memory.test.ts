@@ -75,6 +75,7 @@ class Host {
         if (this.unread.has(root)) throw new Error("the records do not read");
         return this.ledgers.get(root)!;
       },
+      landedFollows: async () => new Map(),
       unreadable: () => undefined,
       move: async (root, decide) => {
         const move = decide(this.ledgers.get(root)!);

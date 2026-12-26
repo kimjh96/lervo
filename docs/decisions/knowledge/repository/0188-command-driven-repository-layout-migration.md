@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Decision date: 2026-08-23
-- Amended by: [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (independent cross-check replaces item approvals)
+- Amended by: [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (independent cross-check replaces item approvals), [ADR-0476](../documents/0476-route-legacy-documents-semantically-and-never-migrate-application-content.md) (root documents move by role metadata, a declared legacy alias, or a recorded semantic role, not by filename and H1)
 
 > **Amended (2026-11-02).** Under [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md), layout items are no longer approved one by one. The background lifecycle reviewer applies a reviewed plan whatever the delegation's roots, and a foreground `--apply` runs an independent cross-check first. Each applied plan lands as its own `Lervo Knowledge` commit; `lervo knowledge revert <commit>` undoes it and keeps the reverted documents in place until their bytes change.
 

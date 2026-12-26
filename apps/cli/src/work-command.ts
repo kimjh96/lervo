@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 
 import { openProjectStorage } from "@lervo/project-storage";
-import type { WorkRecord } from "@lervo/repository-knowledge";
+import type { ProblemQuestion, WorkRecord } from "@lervo/repository-knowledge";
 import { readWorkLedger } from "@lervo/repository-knowledge-runtime";
 
 import { noteFinishedConversations } from "./conversation-finished.js";
@@ -37,6 +37,7 @@ import { checkLessonOfMove } from "./work-lesson-first.js";
 import { nextAnswer } from "./work-next-steps.js";
 import { ownWork } from "./work-own-records.js";
 import { delegateToList } from "./work-owner-delegate.js";
+import { readProblemAnswers } from "./work-problem-answers.js";
 import { problemsOf } from "./work-problem-reason.js";
 import { keepBesideMove } from "./work-beside-move.js";
 import { keepQuestionWords, questionsOf } from "./work-question-words.js";
@@ -219,7 +220,9 @@ async function answerList(
   const words = workWordsDirectory(environment);
   const answers = await answersOf(ledger, own.move, words);
   const questions = await questionsOf(ledger, [...own.move, ...own.ownerHeld], words);
-  const problems = await problemsOf(ledger, own.move, caller.agent, words);
+  const askGit = (questions: readonly ProblemQuestion[]) =>
+    readProblemAnswers(repositoryRoot, questions);
+  const problems = await problemsOf(ledger, own.move, caller.agent, askGit, words);
   return warnings === null
     ? ownWorkText(own, caller.agent, answers, questions, problems)
     : answerJson({ ...own, answers, questions, problems }, warnings);

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_9f60354e118f472372430ea9"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A slow scroll up from the end of a conversation leaves the end as soon as the app is told of it, also while a tool line opens."

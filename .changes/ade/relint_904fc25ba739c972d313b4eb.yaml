@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_904fc25ba739c972d313b4eb"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A message sent from far up a long conversation always comes into view, also when it arrives just as the view starts going to the end."

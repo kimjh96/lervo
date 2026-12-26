@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_41c1dbc3ec661b35a009b7eb"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The tests of the memory watch no longer fail when a busy machine is slow to fill a shell variable; the app itself does not change."

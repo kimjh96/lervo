@@ -2,8 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import { LERVO, type WorkParty } from "../src/work-record.js";
 import { unapprovedWords } from "../src/work-record-approval.js";
-import { resultsLanded } from "../src/work-record-landed.js";
-import { landedReviewerAskId, landedReviewId } from "../src/work-record-landed-review.js";
+import { landedRanges, resultsLanded } from "../src/work-record-landed.js";
+import {
+  landedRangeKey,
+  landedReviewerAskId,
+  landedReviewId,
+} from "../src/work-record-landed-review.js";
 import { agent, at, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
 /**
@@ -17,6 +21,8 @@ const head = "2".repeat(40);
 const merge = "b".repeat(40);
 const landed = new Map([[merge, [head]]]);
 const bora = agent("bora");
+/** What Git says of whether the landed head has the approved commit in its history. */
+const follows = (answer: boolean) => new Map([[landedRangeKey({ approved, head }), answer]]);
 
 /** Juno's work, judged by Orin at `approved`, whose result names the merge that landed `head`. */
 function landedPastApproval(verdict: "approve" | "problem" = "approve") {
@@ -32,7 +38,7 @@ function landedPastApproval(verdict: "approve" | "problem" = "approve") {
 }
 
 const look = (room: Room, onMain = new Set([merge])) =>
-  resultsLanded(room.ledger, onMain, { landed, now: at });
+  resultsLanded(room.ledger, onMain, { landed, follows: follows(true), now: at });
 
 /**
  * Lervo starts the record from what Git said, so every change of the look is by Lervo and the
@@ -96,9 +102,33 @@ describe("a result that landed past its approval (pli_78809554)", () => {
     });
   });
 
+  it("names no range when the approved commit is not in the landed head's history", () => {
+    const { room, work } = landedPastApproval();
+    // Git is asked only for the review the look is about to start.
+    expect(landedRanges(room.ledger, new Set(), landed)).toEqual([]);
+    expect(landedRanges(room.ledger, new Set([merge]), landed)).toEqual([{ approved, head }]);
+    const said = { landed, follows: follows(false), now: at };
+    room.apply(resultsLanded(room.ledger, new Set([merge]), said));
+    expect(room.record(landedReviewId(work, merge, orin.agentId))).toMatchObject({
+      title: `Review 222222222, which landed for ${work} without the commit you approved`,
+      doneWhen: `A verdict on ${head}: it landed with ${merge}, and your approval named ${approved}, which is not in its history`,
+    });
+    expect(landedRanges(room.ledger, new Set([merge]), landed)).toEqual([]);
+  });
+
+  it("says Git gave no answer rather than guess that one follows the other", () => {
+    const { room, work } = landedPastApproval();
+    room.apply(resultsLanded(room.ledger, new Set([merge]), { landed, now: at }));
+    expect(room.record(landedReviewId(work, merge, orin.agentId))).toMatchObject({
+      title: `Review 222222222, which landed for ${work} and is not the commit you approved`,
+      doneWhen: `A verdict on ${head}: it landed with ${merge}, and your approval named ${approved}; Git did not say whether that is in its history`,
+    });
+  });
+
   it("names the commit itself when no merge reading says what it landed", () => {
     const { room, work } = landedPastApproval();
-    room.apply(resultsLanded(room.ledger, new Set([merge]), { now: at }));
+    const said = new Map([[landedRangeKey({ approved, head: merge }), true]]);
+    room.apply(resultsLanded(room.ledger, new Set([merge]), { follows: said, now: at }));
     const itemId = landedReviewId(work, merge, orin.agentId);
     expect(room.record(itemId).doneWhen).toBe(
       `A verdict on ${merge}: it landed, and your approval named ${approved}`,

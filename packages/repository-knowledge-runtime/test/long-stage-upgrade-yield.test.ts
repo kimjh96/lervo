@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { runDocumentFreshnessCycle } from "../src/freshness-stage.js";
 import { reserveFreshnessPreparation } from "../src/maintenance-schedule.js";
+import { readOwnerTurnStepFailures, runOwnerTurnStep } from "../src/owner-turn-step-failures.js";
 import { runTerminalSkillObservationCycle } from "../src/terminal-skill-stage.js";
 import { enqueueTerminalSkillTurn, queuedTerminalSkillTurns } from "../src/terminal-skill-queue.js";
 import { isUpgradePreemption } from "../src/upgrade-preemption.js";
@@ -135,6 +136,13 @@ describe("terminal skill observation for a waiting upgrade (ADR-0832)", () => {
       const f = await fixture(true);
       fixtures.push(f);
       const now = await queueTurns(f.root);
+      await runOwnerTurnStep({
+        root: () => f.root,
+        step: "terminal_skills",
+        now,
+        run: () => Promise.reject(new Error("the_last_turn_does_not_read")),
+        unkept: (why) => expect.unreachable(why),
+      });
       // Each turn takes 50 ms, so the 40 turns outlast the first upgrade check a second in.
       stage.onTurnRemoved = () => new Promise((resolveDelay) => setTimeout(resolveDelay, 50));
       const result = await runAutonomousKnowledgeWorker({
@@ -148,6 +156,10 @@ describe("terminal skill observation for a waiting upgrade (ADR-0832)", () => {
       expect(result).toEqual({ status: "busy", reason: "knowledge_cycle_yielded_to_upgrade" });
       expect(stage.removals).toBeLessThan(TURNS);
       expect(await queuedTerminalSkillTurns(f.root, now)).toHaveLength(TURNS - stage.removals);
+      // It did not reach the rest, so an earlier failure is neither cleared nor counted again.
+      expect(await readOwnerTurnStepFailures(f.root)).toMatchObject({
+        failures: [{ step: "terminal_skills", code: "the_last_turn_does_not_read", failures: 1 }],
+      });
     },
   );
 });

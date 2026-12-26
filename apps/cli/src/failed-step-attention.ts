@@ -16,8 +16,8 @@ type FailedStepItem = Extract<
       | "knowledge_observer_failed"
       | "turn_settlement_failed"
       | "owner_turn_step_failed"
-      | "private_records_set_aside"
       | "detached_run_record_unreadable"
+      | "private_records_set_aside"
       | "turn_left_unchecked"
       | "unchecked_turns_unreadable";
   }
@@ -38,10 +38,10 @@ export function failedStep(item: FailedStepItem) {
       return turnSettlementStep(item);
     case "owner_turn_step_failed":
       return ownerTurnStepStep(item);
-    case "private_records_set_aside":
-      return privateRecordStep(item);
     case "detached_run_record_unreadable":
       return detachedRunRecordStep(item);
+    case "private_records_set_aside":
+      return privateRecordStep(item);
     case "turn_left_unchecked":
     case "unchecked_turns_unreadable":
       return uncheckedTurnStep(item);
