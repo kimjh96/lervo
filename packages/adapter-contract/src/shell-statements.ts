@@ -351,18 +351,19 @@ function withoutRedirections(statement: readonly string[]): string[] {
 }
 
 /**
- * The files a statement's output redirections write, as its words name them. A descriptor, as in
- * `2>&1` or `>&-`, is no file, and neither is a device such as `/dev/null`.
+ * The files a statement's output redirections write, as its words name them, each with the place of
+ * the word that names it. A descriptor, as in `2>&1` or `>&-`, is no file, and neither is a device
+ * such as `/dev/null`.
  */
-export function shellOutputFiles(statement: readonly string[]): string[] {
-  const files: string[] = [];
+export function shellOutputFiles(statement: readonly string[]): { file: string; at: number }[] {
+  const files: { file: string; at: number }[] = [];
   for (let at = 0; at < statement.length; at += 1) {
     const redirect = /^\d*(&>>|&>|>>|>\||>&|>)(.*)$/u.exec(statement[at]!);
     if (redirect === null) continue;
     const file = redirect[2] === "" ? statement[(at += 1)] : redirect[2];
     if (file === undefined || file.startsWith("/dev/")) continue;
     if (redirect[1] === ">&" && /^(?:\d+-?|-)$/u.test(file)) continue;
-    files.push(file);
+    files.push({ file, at });
   }
   return files;
 }
@@ -375,11 +376,12 @@ function assignmentsAhead(words: readonly string[]): number {
 }
 
 /**
- * A statement's command and its words, without leading variable assignments or redirections:
- * a redirection's file is written or fed in, never an operand the command reads.
+ * A statement's command and its words, without the reserved words, subshell `(`s, and variable
+ * assignments before it, as in `(time X=1 git commit`, or its redirections: a redirection's file is
+ * written or fed in, never an operand the command reads.
  */
 export function shellCommandWords(statement: readonly string[]): string[] {
-  const words = withoutRedirections(statement);
+  const words = shellWordsFromCommand(withoutRedirections(statement));
   return words.slice(assignmentsAhead(words));
 }
 

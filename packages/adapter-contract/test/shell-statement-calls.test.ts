@@ -162,4 +162,46 @@ describe("shell statement calls (ADR-0743, ADR-0860)", () => {
     // A statement of punctuation alone names no path, and may still write.
     expect(possible(":")).toEqual([{ kind: "write", paths: [], possible: true }]);
   });
+
+  it("reads an action after a reserved word or inside a subshell (ADR-0989)", () => {
+    const commit = [{ kind: "action", action: "commit" }];
+    for (const command of [
+      "(git commit -m x)",
+      "(time git commit -m x)",
+      "time -p X=1 git commit -m x",
+      "! git commit -m x",
+      "{ git commit -m x; }",
+    ])
+      expect(
+        shellStatementCalls(command, cwd).filter((call) => call.kind === "action"),
+        command,
+      ).toEqual(commit);
+    expect(
+      shellStatementCalls("if cat a.ts; then git commit -m x; fi", cwd).filter(
+        (call) => call.kind !== "write",
+      ),
+    ).toEqual([{ kind: "read", paths: ["/repo/a.ts"] }, ...commit]);
+  });
+
+  it("holds a subshell's `cd` until its closing parenthesis (ADR-0989)", () => {
+    expect(shellStatementCalls("(cd /side && git commit -m x); git commit -m y", cwd)).toEqual([
+      { kind: "action", action: "commit", directory: "/side" },
+      { kind: "action", action: "commit" },
+    ]);
+    expect(
+      shellStatementCalls("cd /a && (cd b && (cd c && cat x) && cat y) && cat z", cwd),
+    ).toEqual([
+      { kind: "read", paths: ["/a/b/c/x"] },
+      { kind: "read", paths: ["/a/b/y"] },
+      { kind: "read", paths: ["/a/z"] },
+    ]);
+    // The file after the `)` is opened by the outer shell, and one before it by the subshell.
+    expect(shellStatementCalls("(cd /side && ls > in.txt) > out.txt", cwd)).toEqual([
+      { kind: "write", paths: ["/side/in.txt", "/repo/out.txt"] },
+    ]);
+    // So is one written against the `)`, whose word is the first after it.
+    expect(shellStatementCalls("(cd /side && ls)>out.txt", cwd)).toEqual([
+      { kind: "write", paths: ["/repo/out.txt"] },
+    ]);
+  });
 });

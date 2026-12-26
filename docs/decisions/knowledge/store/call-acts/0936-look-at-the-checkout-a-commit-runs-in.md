@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-24
 Amends: [ADR-0886](0886-bring-the-rules-for-editing-at-proven-writes-and-before-the-commit.md) (a commit is looked at in the checkout it runs in, not only the session's own), [ADR-0856](0856-bring-an-action-rule-only-at-the-acts-it-governs-and-at-the-hand-over-that-decides-them.md) (the rules for editing also come at the call after a commit in another checkout), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md#before-an-action)
-Amended by: [ADR-0941](../delivery-evidence/0941-keep-what-each-subagent-received-apart-from-its-session.md) (each subagent has its own record of delivered rules)
+Amended by: [ADR-0941](../delivery-evidence/0941-keep-what-each-subagent-received-apart-from-its-session.md) (each subagent has its own record of delivered rules), [ADR-0989](../delivery-evidence/0989-empty-the-delivered-set-before-a-start-reads-anything-else.md) (`(cd <dir> && git commit)` is looked at in `<dir>`)
 Related: [ADR-0860](0860-hold-a-shell-statement-lervo-does-not-model-as-a-possible-write-for-the-rules-for-editing.md), [ADR-0908](0908-check-a-file-against-the-rules-held-when-it-was-written.md)
 
 ## Context
