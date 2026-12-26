@@ -19,6 +19,8 @@ export class ClaudeAnswerEnds {
   /** Whether the model stopped this message with `end_turn`, and whether its end was recorded. */
   private stopped = false;
   private recorded = false;
+  /** Whether a Stop hook held the recorded answer, so a second one's line says it no more. */
+  private held = false;
 
   observe(line: Line): void {
     if (line.type === "stream_event") {
@@ -53,6 +55,18 @@ export class ClaudeAnswerEnds {
     this.last = null;
     this.stopped = false;
     this.recorded = false;
+    this.held = false;
+  }
+
+  /**
+   * Whether `line` is a Stop hook's feedback on the answer just recorded, once for each answer.
+   * Claude Code marks the line with `hook_feedback` (observed with 2.1.354 on 2026-12-25); one
+   * without the mark, or with no answer before it, holds nothing.
+   */
+  holds(line: Line): boolean {
+    if (asRecord(line.hook_feedback)?.event !== "Stop" || !this.recorded || this.held) return false;
+    this.held = true;
+    return true;
   }
 
   take(): readonly string[] {

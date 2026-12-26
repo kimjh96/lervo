@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { reportsAnswerEnds } from "@lervo/adapter-contract";
+import { type HostedDecodedEvent, reportsAnswerEnds } from "@lervo/adapter-contract";
 
 import { ClaudeHostedStreamDecoder } from "../src/index.js";
 
@@ -66,5 +66,45 @@ describe("which Claude Code messages ended an answer (pli_f04ac257)", () => {
     write(line("m1", [said("Running it."), tool("t1")], "end_turn"));
     write({ ...line("m2", [said("A subagent's answer.")], "end_turn"), parent_tool_use_id: "t1" });
     expect(made.takeAnswerEnds()).toEqual([]);
+  });
+});
+
+// ADR-0985: the words a held turn ends with stand below its answer; the notice says which is which.
+describe("which answer a Stop hook held (ADR-0985)", () => {
+  /** The line Claude Code 2.1.354 streams when a Stop hook blocks, observed on 2026-12-25. */
+  const feedback = (event = "Stop") => ({
+    type: "user",
+    isSynthetic: true,
+    hook_feedback: { event, text_at: 20 },
+    message: { role: "user", content: [{ type: "text", text: "Stop hook feedback:\nname it" }] },
+  });
+  const answer = (id: string, words: string) => [
+    start(id),
+    line(id, [said(words)]),
+    stopped("end_turn"),
+  ];
+  const notices = (events: readonly HostedDecodedEvent[]) =>
+    events.filter((event) => event.kind === "answer_held");
+  const mark = { kind: "answer_held", createdAtMs: expect.any(Number) as number };
+
+  it("marks a held answer once, however many hooks held it, and a later one again", () => {
+    const { write } = decoder();
+    expect(notices(write(...answer("m1", "The answer."), feedback(), feedback()))).toEqual([mark]);
+    expect(notices(write(...answer("m2", "Recorded."), feedback()))).toEqual([mark]);
+    expect(
+      notices(
+        write(...answer("m3", "Done."), { type: "result", subtype: "success", is_error: false }),
+      ),
+    ).toEqual([]);
+  });
+
+  it("marks nothing for another event's feedback, an unmarked line, or no answer before it", () => {
+    const { write } = decoder();
+    expect(notices(write(feedback()))).toEqual([]);
+    const { hook_feedback: _mark, ...unmarked } = feedback();
+    expect(
+      notices(write(...answer("m1", "The answer."), feedback("PostToolUse"), unmarked)),
+    ).toEqual([]);
+    expect(notices(write(start("m2"), line("m2", [tool("t1")]), feedback()))).toEqual([]);
   });
 });

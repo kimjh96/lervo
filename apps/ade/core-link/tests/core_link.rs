@@ -276,6 +276,35 @@ async fn asks_who_sent_a_delivered_turn_only_of_a_process_that_advertised_it() {
 }
 
 #[tokio::test]
+async fn asks_for_held_answers_only_of_a_process_that_advertised_it() {
+    // ADR-0985: any other process would end the link on the unknown field.
+    for (release, asks) in [("holds", true), ("origins", false)] {
+        let reports = std::env::temp_dir().join(format!(
+            "lervo-held-answers-{release}-{}.log",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&reports);
+        let core = reporting(release, &reports);
+        core.command("workspace.list", none()).await.unwrap();
+        let launch = core
+            .command("workspace.start", arguments("go"))
+            .await
+            .unwrap()
+            .launch
+            .unwrap();
+        core.decoder(&launch).send("hi").await;
+        let page = core.transcript("wsp_1", None, None, 0, 500).await.unwrap();
+        assert_eq!(page.items.len(), if asks { 2 } else { 1 }, "{release}");
+        let expected = if asks { json!(true) } else { Value::Null };
+        for request in ["decoder.open", "transcript.read"] {
+            let sent = collected(&reports, request);
+            assert_eq!(sent[0]["heldAnswers"], expected, "{release} {request}");
+        }
+        let _ = std::fs::remove_file(&reports);
+    }
+}
+
+#[tokio::test]
 async fn starts_the_resident_process_again_after_it_exits() {
     let core = core("fake-resident.sh");
     let crashed = core
