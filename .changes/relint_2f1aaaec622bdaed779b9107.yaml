@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_2f1aaaec622bdaed779b9107"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Check agents' lessons against the owner rules at the pace of the answers, instead of one call every 30 seconds"
