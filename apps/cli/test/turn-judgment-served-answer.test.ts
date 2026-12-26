@@ -12,6 +12,7 @@ import { judgeWholeTurn, turnJudgmentAtStop } from "../src/turn-judgment-stop.js
 import {
   TURN_JUDGMENT_HANDLER_LIMIT_MS,
   TURN_JUDGMENT_MARGIN_MS,
+  TURN_JUDGMENT_MINIMUM_MS,
 } from "../src/turn-judgment-time.js";
 
 import {
@@ -206,6 +207,42 @@ describe("the time a turn judgment has (ADR-0907)", () => {
       await turnJudgmentAtReenteredStop({ ...turn.input, answerWaits }, turn.ports);
       expect(deadlines).toEqual([expected]);
     }
+  });
+
+  it("leaves a second Stop the minimum to judge when its first write waits the lock out", async () => {
+    let clock = 0;
+    let lockHeld = false;
+    const turn = await setUp({
+      lines: [assistant("m1", "Now the diffs.")],
+      writeRecord: async (root, entries, options) => {
+        if (!lockHeld) return writeTurnJudgments(root, entries, options);
+        // Another process keeps the lock for as long as this write waits for it.
+        lockHeld = false;
+        clock += options.waitMs;
+        throw new Error("database is locked");
+      },
+    });
+    turn.ports.clock = () => clock;
+    await turnJudgmentAtStop(turn.input, turn.ports);
+    turn.closeMarker();
+    turn.transcript.lines.push(assistant("m2", "Now the English."));
+    const left: number[] = [];
+    const { openAsk } = turn.ports;
+    turn.ports.openAsk = (provider, deadline) => {
+      left.push(deadline - clock);
+      return openAsk(provider, deadline);
+    };
+    lockHeld = true;
+    await turnJudgmentAtReenteredStop(
+      { ...turn.input, lastAssistantMessage: "Now the English." },
+      turn.ports,
+    );
+    expect(clock).toBeGreaterThan(0);
+    expect(left).toEqual([TURN_JUDGMENT_MINIMUM_MS]);
+    expect((await record(turn.root))[0]!.afterHold).toMatchObject({
+      status: "judged",
+      violations: [{ quote: "Now the English." }],
+    });
   });
 
   it("judges only the later words at a second Stop whose first judgment still runs, and keeps both", async () => {
