@@ -53,6 +53,8 @@ import { sqliteRow } from "./sqlite-row.js";
 import { assertStoreAcceptsWrites } from "./store-move-marker.js";
 import { preparedStatement } from "./statement-cache.js";
 
+const reportStorageFormatRequiredMessage = `Report storage requires an explicit version-${reportStorageEventSchemaVersion} format selection.`;
+
 export interface OpenEventStoreOptions extends CheckpointOptions {
   path: string;
   projectId: ProjectManifest["projectId"];
@@ -149,10 +151,7 @@ export class SQLiteEventStore implements OutboxStore {
         writerEventSchemaVersion(options.writableEventSchemaVersion) <
           reportStorageEventSchemaVersion)
     )
-      throw new EventStoreError(
-        "event_schema_unsupported",
-        `Report storage requires an explicit version-${reportStorageEventSchemaVersion} format selection.`,
-      );
+      throw new EventStoreError("event_schema_unsupported", reportStorageFormatRequiredMessage);
     validateCheckpointOptions(options);
     if (
       options.busyTimeoutMs !== undefined &&

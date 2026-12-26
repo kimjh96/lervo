@@ -19,6 +19,8 @@ import {
   reportStoragePaths,
 } from "./report-storage-files.js";
 
+const reportActivationWriterTooOldMessage = `Report activation requires the current writer coordinate at version ${reportStorageEventSchemaVersion} or later.`;
+
 export { ReportStorageError } from "./report-storage-contract.js";
 export type {
   ReportStorageCoordinate,
@@ -71,10 +73,7 @@ export async function planReportStorageActivation(input: {
     writer.coordinate.selectedEventSchemaVersion < reportStorageEventSchemaVersion ||
     writer.coordinate.activationEvidence === null
   )
-    throw new ReportStorageError(
-      "report_storage_stale",
-      `Report activation requires the current writer coordinate at version ${reportStorageEventSchemaVersion} or later.`,
-    );
+    throw new ReportStorageError("report_storage_stale", reportActivationWriterTooOldMessage);
   const expected = writer.coordinate.activationEvidence.readers.map(
     ({ readerId, peerIdentityHash }) => ({ readerId, peerIdentityHash }),
   );

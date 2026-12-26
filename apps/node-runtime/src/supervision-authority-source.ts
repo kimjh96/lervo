@@ -28,6 +28,8 @@ import {
 import { observeMandateExecutionAuthority } from "./supervision-execution-host.js";
 import { readBoundWorkstreamState } from "./supervision-workstream-state.js";
 
+const installationWriterTooOldMessage = `Mandate installation requires reviewed event writer version ${supervisionEventSchemaVersion} activation.`;
+
 /**
  * Without a long-lived history, one observation streams and verifies the complete chain and keeps
  * only the authority rows and the rows the reviewed work-scope check reads.
@@ -64,9 +66,7 @@ export async function observeMandateInstallationSource(
     writerEventSchemaVersion(storage.writableEventSchemaVersion) < supervisionEventSchemaVersion ||
     writer.coordinate.selectedEventSchemaVersion < supervisionEventSchemaVersion
   )
-    throw new Error(
-      `Mandate installation requires reviewed event writer version ${supervisionEventSchemaVersion} activation.`,
-    );
+    throw new Error(installationWriterTooOldMessage);
   const history = await (authorityHistory ?? oneShotSourceHistory(storage)).read();
   const installedWorkstream =
     boundWorkstreamId === undefined

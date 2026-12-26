@@ -28,7 +28,7 @@
     "apps/node-runtime/src/repository-replica-coordinator.ts:RepositoryReplicaCoordinator.cycle": 160,
     "apps/node-runtime/src/repository-replica-watch.ts:watchReplicaReconciliation": 277,
     "apps/node-runtime/src/supervision-abandoned-turn-recovery.ts:recoverAbandonedTurn": 171,
-    "apps/node-runtime/src/supervision-authority-source.ts:observeMandateInstallationSource": 155,
+    "apps/node-runtime/src/supervision-authority-source.ts:observeMandateInstallationSource": 153,
     "apps/node-runtime/src/supervision-goal-completion.ts:recordCanonicalGoalCompletion": 152,
     "apps/node-runtime/src/supervision-interrupted-owner-recovery.ts:reconcileInterruptedOwnerReasoning": 186,
     "apps/node-runtime/src/supervision-managed-process.ts:runSupervisedManagedProcess": 158,

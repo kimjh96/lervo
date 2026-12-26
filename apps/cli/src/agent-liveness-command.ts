@@ -16,6 +16,8 @@ import { sha256 } from "@lervo/repository-knowledge";
 import { readLatestRootAgentLivenessObservations } from "./root-agent-liveness-event-source.js";
 import type { CliIo } from "./types.js";
 
+const heartbeatWriterTooOldMessage = `Root-agent heartbeat requires event writer schema v${agentActivityEventSchemaVersion} or later.`;
+
 export const agentLivenessUsage = [
   "  lervo agent heartbeat --agent <agent-id> --revision <n> --provider <codex|claude> --session <id> --write [--root <path>] [--json]",
   "  lervo agent inspect --agent <agent-id> [--stale-after-ms <ms>] [--root <path>] [--json]  (a child agent shows its root agent's liveness)",
@@ -100,9 +102,7 @@ export async function runAgentLivenessCommand(args: string[], io: CliIo): Promis
         writerEventSchemaVersion(storage.writableEventSchemaVersion) <
         agentActivityEventSchemaVersion
       )
-        throw new Error(
-          `Root-agent heartbeat requires event writer schema v${agentActivityEventSchemaVersion} or later.`,
-        );
+        throw new Error(heartbeatWriterTooOldMessage);
       const identity = randomUUID().replaceAll("-", "");
       const recorded = storage.events.append({
         eventId: `evt_${identity}`,
