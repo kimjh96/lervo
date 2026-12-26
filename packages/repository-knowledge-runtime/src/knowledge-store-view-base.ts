@@ -3,7 +3,9 @@
 // proposal still pending against those committed bytes applied, and the repository policy at
 // `repository` authority. Convergence there reads exactly what a repository-authority checkout
 // would hold, so every reader, lint, and suite works unchanged. Uncommitted edits in the checkout
-// never enter the view: a proposal's base is always committed bytes.
+// never enter the view, except the Lervo setup of a repository where nobody committed one: the sync
+// commits that beside the checkout first and hands it over as `head` (ADR-0987). A proposal's base is
+// always the bytes of `head`.
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   canonicalJson,

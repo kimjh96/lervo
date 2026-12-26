@@ -152,6 +152,7 @@ export {
   knowledgeStoreViewLocation,
   knowledgeStoreViewOf,
 } from "./knowledge-store-view-location.js";
+export { KNOWLEDGE_STORE_VIEW_SETUP_UNCOMMITTED } from "./knowledge-store-view-sync.js";
 export { readKnowledgeStoreViewSkips } from "./knowledge-store-view-skips.js";
 export { readLeftAssignments } from "./left-assignments.js";
 export { readUnreadIntegrationAttempts } from "./unread-integration-attempts.js";
@@ -805,6 +806,7 @@ export {
   recordDocumentProposalOffered,
   settleAppliedDocumentProposal,
   type DocumentProposalDeclineReason,
+  type InspectedDocumentProposal,
   type TimedDocumentProposal,
 } from "./knowledge-proposal-lifecycle.js";
 export {

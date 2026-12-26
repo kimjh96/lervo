@@ -1,4 +1,7 @@
-import type { ContinuityFinding } from "@lervo/repository-knowledge-runtime";
+import {
+  KNOWLEDGE_STORE_VIEW_SETUP_UNCOMMITTED,
+  type ContinuityFinding,
+} from "@lervo/repository-knowledge-runtime";
 
 import { eventWriterBlocker } from "./event-writer-activation-blockers.js";
 import { TARGET_EVENT_SCHEMA_VERSION } from "./event-writer-target.js";
@@ -130,6 +133,8 @@ export function continuityRemediation(finding: ContinuityFinding): string {
     case "resident_not_running":
       return `No knowledge resident heartbeat exists for this checkout. ${residentHost(finding.detail, "Start its Node, or run lervo upgrade to install the host resident service.")}`;
     case "resident_cycle_failed":
+      if (finding.detail === KNOWLEDGE_STORE_VIEW_SETUP_UNCOMMITTED)
+        return `Background knowledge has no Lervo setup to run with (${KNOWLEDGE_STORE_VIEW_SETUP_UNCOMMITTED}): the branch it starts from does not hold .lervo/knowledge/policy.yaml, and this checkout has no uncommitted one it may read. If another branch holds it, merge that branch into the default branch, or pull when origin's default branch already has it. If Git ignores .lervo/, stop ignoring it. If the file is gone, run lervo init. The next cycle then starts by itself.`;
       return `The latest knowledge resident cycle failed (${finding.detail ?? "unclassified_failure"}). Run ${DOCTOR} --json to inspect lastFailure. The resident retries automatically.`;
     case "host_resident_scan_stalled":
       return "The host knowledge resident keeps its heartbeat, but its repository scan has not finished for over ten minutes; knowledge-host-resident.json in the Lervo user state directory names the checkout it is opening. Restart the service (launchctl kickstart -k gui/$UID/com.lervo.knowledge.host, or systemctl --user restart lervo-knowledge-host.service) and report the named checkout if it recurs.";
