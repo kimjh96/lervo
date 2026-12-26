@@ -102,6 +102,7 @@ export {
   CONVERSATION_CLAIM_FAST_PATH_MARGIN_MS,
   conversationLeaseCovers,
 } from "./conversation-lease-coverage.js";
+export { removeAbandonedWorkforceWrites } from "./abandoned-writes.js";
 export {
   conversationChangedPathHolders,
   conversationLeaseHolderWorkspaceIds,

@@ -1,6 +1,5 @@
 export * from "./cli.js";
 export * from "./agent-organization-event-mutation.js";
-export * from "./agent-organization-mutation.js";
 export * from "./config-types.js";
 export * from "./config.js";
 export * from "./discord-config-removal.js";

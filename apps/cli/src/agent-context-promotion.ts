@@ -14,13 +14,11 @@ import {
 } from "@lervo/agent-organization";
 import { listAgents, type WorkforceAgent } from "@lervo/agent-workforce";
 import { coordinationEventSchemaVersion } from "@lervo/event-contract";
-import type { ProjectStorage } from "@lervo/project-storage";
+import { mutateAgentOrganization, type ProjectStorage } from "@lervo/project-storage";
 import type {
   AgentContextHandoffRecordedEventPayload,
   AgentContextPromotedEventPayload,
 } from "@lervo/schemas";
-
-import { mutateAgentOrganization } from "./agent-organization-mutation.js";
 
 export interface AgentContextPromotion {
   readonly agentId: string;

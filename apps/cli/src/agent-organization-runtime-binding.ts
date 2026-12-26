@@ -2,10 +2,13 @@ import {
   organizationIdentityHash,
   type AgentOrganizationProjection,
 } from "@lervo/agent-organization";
-import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
+import {
+  mutateAgentOrganization,
+  openProjectStorage,
+  type ProjectStorage,
+} from "@lervo/project-storage";
 import { calculateProjectIdentityHash } from "@lervo/sync-contract";
 
-import { mutateAgentOrganization } from "./agent-organization-mutation.js";
 import {
   appendOrganizationEvent,
   organizationPolicyHash,

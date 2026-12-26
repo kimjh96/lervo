@@ -1,6 +1,7 @@
 import { lstat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
+import { INITIALIZATION_LOCK } from "./coordination-initialization-lock.js";
 import { readCoordinationMarker } from "./coordination-marker.js";
 import type { RepositoryCoordinationHome } from "./types.js";
 
@@ -99,7 +100,7 @@ async function unchanged(
   } catch {
     return false;
   }
-  return absent(resolve(home.root, ".initializing.lock"));
+  return absent(resolve(home.root, INITIALIZATION_LOCK));
 }
 
 export async function rememberedCoordinationHome(

@@ -103,10 +103,10 @@
       "reason": "An exit wait whose connection failed for a reason that proves nothing (EMFILE, EAGAIN, a full backlog) retries from one second doubling to five minutes, reported as attention; a held connection otherwise waits with no timer (ADR-0602)."
     },
     {
-      "path": "packages/project-storage/src/coordination-initialization-lock.ts",
+      "path": "packages/project-storage/src/published-file-lock.ts",
       "kind": "loop",
       "count": 1,
-      "reason": "Bounded 10 ms retry while another process initializes the coordination home; it ends when the lock is taken or its attempts run out."
+      "reason": "Bounded 10 ms retry while an earlier version's process holds a coordination lock file; it ends when the file goes or the caller's wait runs out (ADR-1002)."
     },
     {
       "path": "packages/repository-knowledge-runtime/src/agent-memory-anchor-cycle.ts",
