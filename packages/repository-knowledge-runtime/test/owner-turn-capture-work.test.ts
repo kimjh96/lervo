@@ -1,6 +1,6 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 
 import { lervoRelativePaths } from "@lervo/project";
 import type { ProjectStorage } from "@lervo/project-storage";
@@ -238,20 +238,28 @@ describe("owner-turn work of a resident cycle (ADR-0732)", () => {
     expect((await runOwnerTurnCaptureWork(cycle)).unkeptOutcomes).toEqual({});
     // A file where the records' folder goes: they do not read, and none can be written.
     const records = resolve(root, lervoRelativePaths.knowledgeState);
-    await rm(records, { recursive: true });
+    await rm(records, { recursive: true, force: true });
+    await mkdir(dirname(records), { recursive: true });
     await writeFile(records, "");
     vi.mocked(runKnowledgeRuleScopeCycle).mockRejectedValueOnce(new Error("record too large"));
+    // A memory step that runs inside the cycle tells its outcome through the same result.
+    vi.mocked(runAgentMemoryCycle).mockImplementationOnce(async (_context, { unkept }) => {
+      unkept("growth", "EACCES (step succeeded)");
+      throw new Error("turn unreadable");
+    });
     order.length = 0;
     const work = await runOwnerTurnCaptureWork({
       ...cycle,
       applyOwnerStatedInstructions: async () => ({ placementMarkUnkept: "EISDIR (step gone)" }),
     });
-    expect(order).toEqual(["capture", "memory"]);
+    expect(order).toEqual(["capture"]);
     expect(await readOwnerTurnStepFailures(root)).toMatchObject({ status: "unreadable" });
     expect(work.unkeptOutcomes).toMatchObject({
       placement_mark: "EISDIR (step gone)",
       rule_scope: expect.stringMatching(/\(step record too large\)$/u),
       instruction_capture: expect.stringMatching(/\(step succeeded\)$/u),
+      "agent_memory.cycle": expect.stringMatching(/\(step turn unreadable\)$/u),
+      "agent_memory.growth": "EACCES (step succeeded)",
     });
   });
 

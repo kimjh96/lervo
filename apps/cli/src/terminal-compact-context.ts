@@ -24,7 +24,8 @@ import type { PreparedTerminalPromptContext } from "./terminal-prompt-context.js
 import { terminalProviderSessionDigest } from "./terminal-event-coordinates.js";
 import { readRepositoryHealth } from "./repository-health-reader.js";
 import { formatLearnedNotice } from "./learned-notice-format.js";
-import { pendingTurnGovernance, readTurnGovernance } from "./turn-governance.js";
+import { pendingTurnGovernance } from "./turn-governance.js";
+import { readTurnGovernance } from "./turn-governance-record.js";
 import {
   readLearnedNotice,
   readLearnedNoticeCursor,
@@ -354,11 +355,12 @@ function freshnessDelta(
 async function pendingLearnedNotice(
   root: string,
 ): Promise<(LearnedNoticeShown & { line: string }) | null> {
-  const [notice, cursor] = await Promise.all([
-    readLearnedNotice(root),
-    readLearnedNoticeCursor(root),
-  ]);
+  const notice = await readLearnedNotice(root);
   if (notice === null) return null;
+  // What was shown is unknown while the cursor cannot be opened. The notice waits: showing it
+  // would write a cursor over the one that is there.
+  const cursor = await readLearnedNoticeCursor(root).catch(() => undefined);
+  if (cursor === undefined) return null;
   const shown = unshownLearnedNotice(notice, cursor);
   const line = shown === null ? null : formatLearnedNotice(notice);
   return shown === null || line === null ? null : { ...shown, line };

@@ -17,7 +17,8 @@ import { observeHealthFreshnessSource } from "./repository-health-freshness-sour
 import { healthLayoutPlan } from "./repository-health-layout.js";
 import { projectLearnedNotice } from "./learned-notice-projection.js";
 import { refreshLinkWeb } from "./link-web-projection.js";
-import { readTurnGovernance, turnGovernanceSummary } from "./turn-governance.js";
+import { turnGovernanceSummary } from "./turn-governance.js";
+import { readTurnGovernance } from "./turn-governance-record.js";
 import {
   readFindReplaySummary,
   runFindReplay,
@@ -131,7 +132,11 @@ export async function prefetchRepositoryHealth(
       inspectOperatingAttention({ repositoryRoot: root, observedAt: now, cachedSourcesOnly: true }),
       healthLayoutPlan({ root, revision: snapshot.revision, now }),
       readFindReplaySummary(root),
-      readTurnGovernance(root).then((state) => turnGovernanceSummary(state, now)),
+      readTurnGovernance(root).then(
+        (state) => turnGovernanceSummary(state, now),
+        // A record that cannot be opened leaves the counts unknown, not the whole of health.
+        () => null,
+      ),
       // ADR-0551: rebuilt here only when tracked Markdown changed; a failure leaves it unknown.
       refreshLinkWeb(root, now).catch(() => null),
       // ADR-0561: Node supervision and workstream replication debt join the Lervo debt line.

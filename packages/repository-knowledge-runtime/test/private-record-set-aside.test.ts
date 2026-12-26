@@ -77,6 +77,33 @@ describe("a private record that does not read", () => {
     expect(await readPrivate(root, DIRECTORY, NAME)).toEqual({ restarted: true });
   });
 
+  it("is kept whole and named when its reader does not know its shape", async () => {
+    const root = await repository();
+    const text = '{"schemaVersion":9,"held":[1,2]}';
+    await put(root, text);
+    const knows = (value: unknown) => (value as { schemaVersion?: unknown }).schemaVersion === 1;
+    expect(await readPrivate(root, DIRECTORY, NAME, undefined, knows)).toBeNull();
+    const records = await kept(root);
+    expect(records).toEqual([
+      expect.objectContaining({ path: `${DIRECTORY}/${NAME}`, reason: "shape" }),
+    ]);
+    expect(await readFile(resolve(root, records[0]!.keptAt), "utf8")).toBe(text);
+    await writePrivate(root, DIRECTORY, NAME, { schemaVersion: 1 });
+    expect(await readPrivate(root, DIRECTORY, NAME, undefined, knows)).toEqual({
+      schemaVersion: 1,
+    });
+  });
+
+  it("is named by its own path when it is private state outside the knowledge folder", async () => {
+    const root = await repository();
+    await mkdir(resolve(root, ".lervo/state"), { recursive: true });
+    await writeFile(resolve(root, ".lervo/state/turn-governance.json"), "{");
+    expect(await readPrivate(root, ".lervo/state", "turn-governance.json")).toBeNull();
+    const [record] = await kept(root);
+    expect(record).toMatchObject({ path: ".lervo/state/turn-governance.json", reason: "json" });
+    expect(record!.keptAt.startsWith(`${SET_ASIDE}/`)).toBe(true);
+  });
+
   it("is moved, never followed, when it is a link", async () => {
     const root = await repository();
     const target = resolve(root, "elsewhere.json");

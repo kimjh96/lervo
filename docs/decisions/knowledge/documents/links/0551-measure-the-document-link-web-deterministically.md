@@ -42,7 +42,7 @@ Repairing missing back-links and connecting orphans is not decided here. Both ed
 
 ## State, events, privacy, and failure meaning
 
-- `.lervo/state/link-web.json`: `schemaVersion: 1`, `observedAt`, `inputDigest`, document, link, and finding counts, and bounded examples with repository paths and line numbers. It is private, mode `0600`, and deletable.
+- `.lervo/state/link-web.json`: `schemaVersion: 1`, `observedAt`, `inputDigest`, document, link, and finding counts, and bounded examples with repository paths and line numbers. It is private, mode `0600`, and deletable. `apps/cli/src/link-web-projection.ts` writes it, never over the bound it reads it with.
 - The broken-links value gains optional `missingBacklinkCount` and `orphanCount`.
 - No event is added. A failed rebuild leaves the measure `unknown` with `link_web_unavailable`.
 

@@ -39,6 +39,7 @@ The Find value gains `governedTurnCount` and `missedTurnCount` over seven days. 
 - `.lervo/state/turn-governance.json`: `schemaVersion: 2`, `turns` (at most 500 from the last seven days, each `turnKey`, `at`, `changedCount`, `governingCount`, `missedCount`), and `pending`, a list of at most 64 entries, one per provider session (`session`, `turnKey`, `at`, `changed`, `missed`, `shownAt`). The provider session ID is an opaque identifier the hook already receives.
 - A version 1 file is read for its `turns`. Its single `pending` check names no session, so it is dropped rather than shown to a session that did not make it.
 - Both files are private, mode `0600`, and deletable. They hold repository paths and counts, never content, prompts, or replies. No event is added.
+- `apps/cli/src/turn-governance-record.ts` alone reads and writes `turn-governance.json`. One that is there and does not read is moved aside whole and named in `lervo application attention`, never written over (pli_563773e2). One that cannot be opened leaves the counts of health unknown and health still published (`apps/cli/test/repository-health-governance-unread.test.ts`).
 - Without an index nothing is recorded, so a missing index never reads as zero misses. A failed write loses one observation and never blocks Stop or a prompt.
 
 ## Verification

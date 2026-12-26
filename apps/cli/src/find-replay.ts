@@ -13,7 +13,7 @@ import {
   repositorySourceKindForPath,
 } from "@lervo/repository-knowledge";
 
-import { readPrivateStateJson, writePrivateStateJson } from "./private-state-file.js";
+import { readPrivateStateView, writePrivateStateView } from "./private-state-file.js";
 import { governingPreference } from "./governing-preference.js";
 
 const execute = promisify(execFile);
@@ -196,16 +196,21 @@ export async function runFindReplay(input: {
 }
 
 const STATE = "find-replay.json";
+const MAXIMUM_STATE_BYTES = 256 * 1024;
 
 export async function writeFindReplayReport(root: string, report: FindReplayReport): Promise<void> {
-  await writePrivateStateJson(root, STATE, report);
+  await writePrivateStateView(root, STATE, report, MAXIMUM_STATE_BYTES);
 }
 
 /** The last replay summary for health, or null when missing or invalid. */
 export async function readFindReplaySummary(
   root: string,
 ): Promise<Pick<FindReplayReport, "observedAt" | "caseCount" | "recall" | "precision"> | null> {
-  const value = (await readPrivateStateJson(root, STATE, 256 * 1024)) as FindReplayReport | null;
+  const value = (await readPrivateStateView(
+    root,
+    STATE,
+    MAXIMUM_STATE_BYTES,
+  )) as FindReplayReport | null;
   const rate = (rate: unknown) =>
     rate === null || (typeof rate === "number" && rate >= 0 && rate <= 1);
   if (

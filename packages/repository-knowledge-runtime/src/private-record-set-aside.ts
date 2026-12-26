@@ -1,19 +1,20 @@
 import { lstat, mkdir, readdir, rename, rm } from "node:fs/promises";
-import { resolve } from "node:path";
+import { posix, resolve } from "node:path";
 
 /**
- * Private knowledge records that were there and did not read, each kept whole here until
- * `RETENTION_MS` passes. The file name says which record it was, why it did not read, and when it
- * was moved, so listing them opens none.
+ * Private records that were there and did not read, each kept whole here until `RETENTION_MS`
+ * passes. The file name says which record it was, by its path from the knowledge state directory,
+ * why it did not read, and when it was moved, so listing them opens none.
  */
-const KNOWLEDGE_STATE = ".lervo/state/knowledge";
+const PRIVATE_STATE = ".lervo/state";
+const KNOWLEDGE_STATE = `${PRIVATE_STATE}/knowledge`;
 const PRIVATE_RECORD_SET_ASIDE_ROOT = `${KNOWLEDGE_STATE}/set-aside`;
 const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
-const NAME = /^(?<record>.+)\.(?<reason>size|json|file)\.(?<at>\d{13})$/u;
+const NAME = /^(?<record>.+)\.(?<reason>size|json|file|shape)\.(?<at>\d{13})$/u;
 const SEPARATOR = "--";
 
-/** Over the reader's bound, not JSON, or not a regular file. */
-export type SetAsideReason = "size" | "json" | "file";
+/** Over the reader's bound, not JSON, not a regular file, or JSON its reader does not know. */
+export type SetAsideReason = "size" | "json" | "file" | "shape";
 
 export interface SetAsidePrivateRecord {
   /** The record, and the file it was moved to, both from the repository root. */
@@ -40,7 +41,7 @@ export async function readSetAsidePrivateRecords(
       if (parts === undefined || now.getTime() - Number(parts.at) >= RETENTION_MS) return [];
       return [
         {
-          path: `${KNOWLEDGE_STATE}/${parts.record!.replaceAll(SEPARATOR, "/")}`,
+          path: posix.join(KNOWLEDGE_STATE, parts.record!.replaceAll(SEPARATOR, "/")),
           keptAt: `${PRIVATE_RECORD_SET_ASIDE_ROOT}/${name}`,
           reason: parts.reason as SetAsideReason,
           at: new Date(Number(parts.at)).toISOString(),
@@ -65,20 +66,20 @@ async function prune(directory: string, now: number): Promise<void> {
  */
 export async function setAsidePrivateRecord(input: {
   readonly root: string;
-  /** Under the knowledge state directory. */
+  /** The private state directory, or one under it. */
   readonly directory: string;
   readonly name: string;
   readonly reason: SetAsideReason;
   readonly inode: number;
 }): Promise<boolean> {
-  const record = `${input.directory}/${input.name}`;
-  if (!record.startsWith(`${KNOWLEDGE_STATE}/`))
-    throw new Error(`private_record_outside: ${record} is not a knowledge state record`);
+  const record = posix.join(input.directory, input.name);
+  if (!record.startsWith(`${PRIVATE_STATE}/`))
+    throw new Error(`private_record_outside: ${record} is not a private state record`);
   const now = Date.now();
   const kept = resolve(input.root, PRIVATE_RECORD_SET_ASIDE_ROOT);
   await mkdir(kept, { recursive: true, mode: 0o700 });
   await prune(kept, now);
-  const slug = record.slice(KNOWLEDGE_STATE.length + 1).replaceAll("/", SEPARATOR);
+  const slug = posix.relative(KNOWLEDGE_STATE, record).replaceAll("/", SEPARATOR);
   const path = resolve(input.root, record);
   try {
     if ((await lstat(path)).ino !== input.inode) return false;

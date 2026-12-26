@@ -62,7 +62,7 @@ Evidence and research documents often outrank decisions and specifications. Rera
 ## State, events, privacy, and failure meaning
 
 - The Find value gains optional `turnCount`, `selectedTurnCount`, `pathMentionCount`, and `replay` (`observedAt`, `caseCount`, `recall`, `precision`). Readers accept projections without them.
-- `.lervo/state/find-replay.json` is private, mode `0600`, and deletable. It holds commit hashes and counts, never commit messages, queries, or paths.
+- `.lervo/state/find-replay.json` is private, mode `0600`, and deletable. `apps/cli/src/find-replay.ts` writes it, never over the bound it reads it with. It holds commit hashes and counts, never commit messages, queries, or paths.
 - No event is added.
 - An empty replay (`caseCount: 0`, null rates) means there was nothing to replay, or the replay failed. It never counts as good Find.
 

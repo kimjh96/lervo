@@ -14,10 +14,11 @@ import {
   type DocumentLinkWeb,
 } from "@lervo/repository-knowledge";
 
-import { readPrivateStateJson, writePrivateStateJson } from "./private-state-file.js";
+import { readPrivateStateView, writePrivateStateView } from "./private-state-file.js";
 import { governingIndexPresent, writeGoverningIndex } from "./turn-governance.js";
 
 const STATE = "link-web.json";
+const MAXIMUM_STATE_BYTES = 256 * 1024;
 const SAMPLE = 16;
 const MAXIMUM_DOCUMENT_BYTES = 1024 * 1024;
 const REOBSERVE_MS = 60 * 60_000;
@@ -126,7 +127,7 @@ export async function refreshLinkWeb(root: string, now: Date): Promise<LinkWebSu
     // Unchanged input is re-observed, so an idle repository's measure does not expire.
     if (now.getTime() - Date.parse(previous.observedAt) < REOBSERVE_MS) return previous;
     const reobserved = { ...previous, observedAt: now.toISOString() };
-    await writePrivateStateJson(root, STATE, reobserved);
+    await writePrivateStateView(root, STATE, reobserved, MAXIMUM_STATE_BYTES);
     return reobserved;
   }
 
@@ -155,12 +156,16 @@ export async function refreshLinkWeb(root: string, now: Date): Promise<LinkWebSu
     orphans: web.orphans.slice(0, SAMPLE),
     missingBacklinks: missingBacklinks?.slice(0, SAMPLE) ?? [],
   };
-  await writePrivateStateJson(root, STATE, summary);
+  await writePrivateStateView(root, STATE, summary, MAXIMUM_STATE_BYTES);
   return summary;
 }
 
 export async function readLinkWeb(root: string): Promise<LinkWebSummary | null> {
-  const value = (await readPrivateStateJson(root, STATE, 256 * 1024)) as LinkWebSummary | null;
+  const value = (await readPrivateStateView(
+    root,
+    STATE,
+    MAXIMUM_STATE_BYTES,
+  )) as LinkWebSummary | null;
   const count = (item: unknown) => Number.isSafeInteger(item) && (item as number) >= 0;
   return value?.schemaVersion === 2 &&
     typeof value.inputDigest === "string" &&

@@ -86,7 +86,11 @@ type Look =
   | { readonly state: "read"; readonly value: unknown }
   | { readonly state: "unreadable"; readonly reason: SetAsideReason; readonly inode: number };
 
-async function look(path: string, maximumBytes: number): Promise<Look> {
+async function look(
+  path: string,
+  maximumBytes: number,
+  knows: (value: unknown) => boolean,
+): Promise<Look> {
   let text: string;
   let inode: number;
   try {
@@ -99,17 +103,19 @@ async function look(path: string, maximumBytes: number): Promise<Look> {
     if (absent(error)) return { state: "absent" };
     throw error;
   }
+  let value: unknown;
   try {
-    return { state: "read", value: JSON.parse(text) as unknown };
+    value = JSON.parse(text);
   } catch {
     return { state: "unreadable", reason: "json", inode };
   }
+  return knows(value) ? { state: "read", value } : { state: "unreadable", reason: "shape", inode };
 }
 
 /**
  * Reads one record; null when there is none. A record that is there and does not read, being over
- * `maximumBytes`, not JSON, or not a file, is not taken for an absent one: the next write would
- * replace it and lose what it held. It is moved aside whole, where the attention report shows it,
+ * `maximumBytes`, not JSON, not a file, or JSON that `knows` refuses, is not taken for an absent
+ * one: the next write would replace it and lose what it held. It is moved aside whole, where the attention report shows it,
  * and only then reads as null. When it cannot be opened or moved, this throws, so nothing is
  * written over it.
  */
@@ -118,9 +124,10 @@ export async function readPrivate(
   directory: string,
   name: string,
   maximumBytes = MAXIMUM_PRIVATE_RECORD_BYTES,
+  knows: (value: unknown) => boolean = () => true,
 ): Promise<unknown> {
   for (let attempt = 0; attempt < LOOKS; attempt += 1) {
-    const seen = await look(resolve(root, directory, name), maximumBytes);
+    const seen = await look(resolve(root, directory, name), maximumBytes, knows);
     if (seen.state === "absent") return null;
     if (seen.state === "read") return seen.value;
     const { reason, inode } = seen;
