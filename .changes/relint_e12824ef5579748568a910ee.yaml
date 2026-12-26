@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e12824ef5579748568a910ee"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Open the project's storage and a session's delivery state with fewer file checks, so every hook repeats less work"

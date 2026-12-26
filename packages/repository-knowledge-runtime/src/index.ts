@@ -795,10 +795,8 @@ export {
   readPrivate as readPrivateRecord,
   writePrivate as writePrivateRecord,
 } from "./instruction-capture-private-file.js";
-export {
-  readSetAsidePrivateRecords,
-  type SetAsidePrivateRecord,
-} from "./private-record-set-aside.js";
+export { type SetAsidePrivateRecord } from "./private-record-set-aside.js";
+export { inspectSetAsidePrivateRecords } from "./private-record-set-aside-inspection.js";
 export { DocumentProposalBaseUnresolved } from "./document-proposal-base.js";
 export {
   agedDocumentProposals,

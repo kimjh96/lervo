@@ -20,7 +20,10 @@ import {
   pruneExpiredAgentTurns,
   recordPrecedingAgentTurn,
 } from "../src/instruction-capture-agent-turn.js";
+import { writeLessonComparisonTrial } from "../src/lesson-comparison-store.js";
+import { updateSendBackRecord } from "../src/owner-rule-send-back-store.js";
 import { pruneLeftPrivateWrites, replacePrivateFile } from "../src/private-file-replace.js";
+import { RESIDENT_CYCLE_STATE_PATH, writeResidentCycleState } from "../src/resident-cycle-state.js";
 
 // pli_8bbe11f4: a process killed while it wrote a private record left its file for good.
 
@@ -188,5 +191,60 @@ describe("replacing a private file", () => {
     expect(names).toHaveLength(17);
     expect(names).toContain("note.txt");
     for (const gone of [0, 1, 2]) expect(names).not.toContain(slot(gone));
+  });
+});
+
+// pli_ed23bc96: a store with a writer of its own leaves drafts no cleanup knows of.
+describe("the stores that write through it", () => {
+  const at = "2026-12-20T09:00:00.000Z";
+  const TRIAL = "trial-20261220-aaaaaaaa";
+  const stores = [
+    {
+      store: "send-backs",
+      write: (root: string) =>
+        updateSendBackRecord(
+          root,
+          { provider: "claude", providerSessionId: "session-1" },
+          () => ({
+            record: {
+              provider: "claude",
+              transcriptPath: null,
+              checkedTo: 0,
+              unchecked: { stretches: 0, bytes: 0 },
+              sendBacks: [],
+              updatedAt: at,
+            },
+            result: undefined,
+          }),
+          { waitMs: 5_000 },
+        ),
+    },
+    {
+      store: "lesson comparison",
+      write: (root: string) =>
+        writeLessonComparisonTrial(root, { id: TRIAL, startedAt: at, endsAt: at }),
+    },
+    {
+      store: RESIDENT_CYCLE_STATE_PATH,
+      write: (root: string) =>
+        writeResidentCycleState(root, {
+          schemaVersion: 1,
+          fingerprint: null,
+          lastCycleAt: at,
+          lastResult: "failed",
+          idleStreak: 0,
+          nextReconcileAt: null,
+        }),
+    },
+  ];
+
+  it.each(stores)("$store drafts nowhere else", async ({ write }) => {
+    const root = await repository();
+    await write(root);
+    expect(await readdir(resolve(root, WRITING))).toEqual([]);
+    // Without the shared place there is nowhere left to draft, so the write is refused.
+    await rm(resolve(root, WRITING), { recursive: true });
+    await writeFile(resolve(root, WRITING), "");
+    await expect(write(root)).rejects.toThrow("private_state_directory_invalid");
   });
 });

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_3a2e40b444de4f0edf98730d"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The status line's dot comes from the shared interface parts; its look and motion do not change."

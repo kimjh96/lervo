@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_3f59f813e39c206c745a038c"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A reply that grows while its row opens shows that growth as it comes, instead of all at once when the opening ends."

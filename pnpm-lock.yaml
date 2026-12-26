@@ -1221,9 +1221,6 @@ importers:
       '@lervo/execution-contract':
         specifier: workspace:*
         version: link:../execution-contract
-      '@lervo/filesystem-durability':
-        specifier: workspace:*
-        version: link:../filesystem-durability
       '@lervo/node-work-admission':
         specifier: workspace:*
         version: link:../node-work-admission

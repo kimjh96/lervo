@@ -183,6 +183,7 @@ class Host {
         this.reads += 1;
         return this.ledger;
       },
+      landedFollows: async () => new Map(),
       unreadable: (root) => this.reported.add(root),
       move: async (_root, decide, digest = null) => {
         this.moves += 1;
