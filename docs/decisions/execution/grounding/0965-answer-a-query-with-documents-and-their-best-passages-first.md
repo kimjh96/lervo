@@ -71,7 +71,7 @@ Ranking the passages takes 42 ms at p50 and 60 ms at p95. The command is about 0
 - **Print passages before the list.** The deciding passage reached the first 40 lines in 30 queries instead of 26, and the fitting document's path in 79 instead of 164.
 - **Bound each passage.** With 1,200 bytes for each, the first 40 lines held it in 17, with 2,400 bytes in 15.
 - **Name each owner rule in an open turn.** The names of 68 rules took 7,881 characters, and 7 of 15 answers passed 30,000.
-- **Hold the agent until it opens a document.** The trial's count of what a hold gained was faulty, so its effect is unknown, and it doubled the tokens of a turn.
+- **Hold the agent until it opens a document.** The first count of what a hold gained was faulty. A later trial on 2026-12-26 ran 11 moments from 9 turns that had broken a rule, 66 answers for each way. Held answers broke the rule in 28 of 59 (7 unknown), answers only told to look again in 53 of 66, and untouched answers in 63 of 66. The bar set beforehand was p below 0.05 against both; it came to 0.0156 against untouched answers and 0.0625 against looking again. So the bar was missed and the effect stays unknown. How to count 15 answers that let a wrong draft stand decides whether the bar is met. A held answer read 335,666 tokens instead of 115,150 and took a median of 23.3 seconds instead of 7.2.
 
 ## Verification
 
