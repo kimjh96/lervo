@@ -11,6 +11,7 @@ import {
 } from "./coordination-home-memo.js";
 import { acquireInitializationLock } from "./coordination-initialization-lock.js";
 import {
+  COORDINATION_DIRECTORY_MODE,
   coordinationMarkerFor,
   readCoordinationMarker,
   type CoordinationMarker,
@@ -40,12 +41,12 @@ async function ensurePrivateDirectory(path: string): Promise<void> {
   const parent = dirname(path);
   if (parent !== path) await inspectRealDirectory(parent, "Coordination parent directory");
   try {
-    await mkdir(path, { mode: 0o700 });
+    await mkdir(path, { mode: COORDINATION_DIRECTORY_MODE });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
   }
   await inspectRealDirectory(path, "Coordination directory");
-  if (process.platform !== "win32") await chmod(path, 0o700);
+  if (process.platform !== "win32") await chmod(path, COORDINATION_DIRECTORY_MODE);
 }
 
 async function coordinationRoot(repositoryRoot: string): Promise<{
@@ -96,7 +97,7 @@ async function migrateWorkforce(source: string, target: string): Promise<void> {
   }
   await rm(target, { recursive: true, force: true });
   await rename(source, target);
-  if (process.platform !== "win32") await chmod(target, 0o700);
+  if (process.platform !== "win32") await chmod(target, COORDINATION_DIRECTORY_MODE);
 }
 
 export async function resolveRepositoryCoordinationHome(

@@ -1,113 +1,72 @@
-import { constants } from "node:fs";
-import { lstat, open, readFile, rm } from "node:fs/promises";
+// One preparation of a repository's coordination home at a time (ADR-0222, ADR-1002).
 import { resolve } from "node:path";
 
+import {
+  HOLDER_MESSAGES,
+  holderProcess,
+  holderTime,
+  lockLeft,
+  parseHolder,
+  processEnded,
+} from "./lock-holder.js";
+import { acquirePublishedFileLock, type EarlierLockFile } from "./published-file-lock.js";
 import { ProjectStorageError } from "./types.js";
 
-const INITIALIZATION_LOCK_BYTES = 1_024;
-const STALE_INITIALIZATION_LOCK_AGE_MS = 5_000;
-const INITIALIZATION_LOCK_ATTEMPTS = 1_500;
+/** The lock's name in the coordination home; while it is there, the home is not known ready. */
+export const INITIALIZATION_LOCK = ".initializing.lock";
+/** A busy repository may prepare its home for several seconds; no preparation takes this long. */
+const INITIALIZATION_WAIT_MS = 15_000;
+/** An earlier version refuses a file with any other shape or with one more field. */
+const LOCK_FILE_SCHEMA_VERSION = 1;
 
-interface InitializationLock {
-  schemaVersion: 1;
-  processId: number;
-  createdAt: string;
+const MESSAGES = {
+  busy: (holder: string) =>
+    `Repository coordination is being prepared by ${holder}. Try again when it ends.`,
+  unsafe: (path: string) =>
+    `The repository coordination initialization lock is not a private file that Lervo wrote. ` +
+    `Look at ${path}, remove it, and try again.`,
+} as const;
+
+const busy = (holder: string, cause?: unknown) =>
+  new ProjectStorageError("coordination_busy", MESSAGES.busy(holder), { cause });
+
+/**
+ * Whether an earlier version's lock file is a leftover: its process has ended. A young one is
+ * waited for. An old one whose process still runs, or that names none, is reported and never taken:
+ * its number may have gone to another process, and nothing in the file tells the two apart.
+ */
+function judge(
+  path: string,
+  file: EarlierLockFile,
+  unsafe: (cause?: unknown) => Error,
+): Error | null {
+  if (file.shared) throw unsafe();
+  const written = parseHolder(file.text);
+  const processId = holderProcess(written.processId);
+  if (processId !== null && processEnded(processId)) return null;
+  const holder =
+    processId === null ? HOLDER_MESSAGES.unnamedHolder : HOLDER_MESSAGES.holder(processId);
+  const since = holderTime(written.createdAt) ?? file.modifiedAt;
+  const age = Date.now() - since;
+  if (age >= 0 && age < INITIALIZATION_WAIT_MS) return busy(holder);
+  throw lockLeft(since, holder, path);
 }
 
-function invalid(message: string, cause?: unknown): never {
-  throw new ProjectStorageError(
-    "coordination_home_invalid",
-    message,
-    cause === undefined ? undefined : { cause },
-  );
-}
-
-function processIsAlive(processId: number): boolean {
-  try {
-    process.kill(processId, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
-}
-
-async function staleInitializationLock(path: string, now: Date): Promise<boolean> {
-  let info;
-  try {
-    info = await lstat(path);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
-    throw error;
-  }
-  if (
-    !info.isFile() ||
-    info.isSymbolicLink() ||
-    info.size > INITIALIZATION_LOCK_BYTES ||
-    (process.platform !== "win32" && (info.mode & 0o077) !== 0)
-  ) {
-    invalid("The repository coordination initialization lock is unsafe.");
-  }
-  if (now.getTime() - info.mtimeMs < STALE_INITIALIZATION_LOCK_AGE_MS) return false;
-  if (info.size < 1) invalid("The repository coordination initialization lock is invalid.");
-  let value: unknown;
-  try {
-    value = JSON.parse(await readFile(path, "utf8"));
-  } catch (error) {
-    invalid("The repository coordination initialization lock is unreadable.", error);
-  }
-  if (
-    value === null ||
-    typeof value !== "object" ||
-    Array.isArray(value) ||
-    Object.keys(value).length !== 3
-  ) {
-    invalid("The repository coordination initialization lock is invalid.");
-  }
-  const lock = value as InitializationLock;
-  const createdAt = Date.parse(lock.createdAt);
-  if (
-    lock.schemaVersion !== 1 ||
-    !Number.isSafeInteger(lock.processId) ||
-    lock.processId < 1 ||
-    !Number.isFinite(createdAt)
-  ) {
-    invalid("The repository coordination initialization lock is invalid.");
-  }
-  return (
-    now.getTime() - createdAt >= STALE_INITIALIZATION_LOCK_AGE_MS && !processIsAlive(lock.processId)
-  );
-}
-
-export async function acquireInitializationLock(root: string): Promise<() => Promise<void>> {
-  const path = resolve(root, ".initializing.lock");
-  // A busy repository may hold the lock for several seconds while preparing
-  // coordination state. Keep retries bounded, but outwait that normal overlap.
-  for (let attempt = 0; attempt < INITIALIZATION_LOCK_ATTEMPTS; attempt += 1) {
-    try {
-      const handle = await open(
-        path,
-        constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
-        0o600,
-      );
-      await handle.writeFile(
-        `${JSON.stringify({ schemaVersion: 1, processId: process.pid, createdAt: new Date().toISOString() })}\n`,
-      );
-      await handle.sync();
-      return async () => {
-        await handle.close();
-        await rm(path, { force: true });
-      };
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      if (await staleInitializationLock(path, new Date())) {
-        await rm(path, { force: true });
-        continue;
-      }
-      await new Promise<void>((resolvePromise) => setTimeout(resolvePromise, 10));
-    }
-  }
-  throw new ProjectStorageError(
-    "coordination_busy",
-    "Repository coordination initialization did not become available.",
-  );
+/** Takes the lock of the coordination home at `root`, or fails once the wait is over. */
+export function acquireInitializationLock(root: string): Promise<() => Promise<void>> {
+  const path = resolve(root, INITIALIZATION_LOCK);
+  const unsafe = (cause?: unknown) =>
+    new ProjectStorageError("coordination_home_invalid", MESSAGES.unsafe(path), {
+      cause,
+      remedy: MESSAGES.unsafe(path),
+    });
+  return acquirePublishedFileLock({
+    path,
+    describe: () =>
+      `${JSON.stringify({ schemaVersion: LOCK_FILE_SCHEMA_VERSION, processId: process.pid, createdAt: new Date().toISOString() })}\n`,
+    judgeEarlier: (file) => judge(path, file, unsafe),
+    busy: (cause) => busy(HOLDER_MESSAGES.unnamedHolder, cause),
+    unsafe,
+    waitMs: INITIALIZATION_WAIT_MS,
+  });
 }

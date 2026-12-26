@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { listAgents } from "@lervo/agent-workforce";
-import { openProjectStorage } from "@lervo/project-storage";
+import { mutateAgentOrganization, openProjectStorage } from "@lervo/project-storage";
 import type { AgentContextHandoffRecordedEventPayload } from "@lervo/schemas";
 
 import {
@@ -14,7 +14,6 @@ import {
   contextProjection,
   promoteAgentContext,
 } from "./agent-context-promotion.js";
-import { mutateAgentOrganization } from "./agent-organization-mutation.js";
 import type { CliIo } from "./types.js";
 
 export const agentContextUsage = [

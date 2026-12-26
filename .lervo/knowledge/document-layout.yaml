@@ -249,6 +249,10 @@ routes:
     path: operations/services
     priority: 61
     description: "Scope carried from the legacy title terms: runtime service; readiness; preflight."
+  - id: operations.storage.crash-leftovers
+    path: operations/storage/crash-leftovers
+    priority: 61
+    description: "What a crash leaves in Lervo's own storage, such as lock files and half-written files: how it is recognized, recovered, or reported."
   - id: operations.storage
     path: operations/storage
     priority: 60
