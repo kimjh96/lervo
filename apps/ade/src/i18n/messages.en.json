@@ -687,6 +687,10 @@
     "defaultMessage": "{images, plural, one {Your message was not sent, and Lervo could not keep its image. Add the image again.} other {Your message was not sent, and Lervo could not keep its # images. Add the images again.}}",
     "description": "Under the reply card when the app ended before a reply with images went to the agent: its words are back in the card and its images are gone. It opens to the code. {images} is how many."
   },
+  "conversation.reply.join_images_unsupported": {
+    "defaultMessage": "Lervo could not send the images to an agent that has to start first. Restart Lervo to send them, or send your message without them.",
+    "description": "Under the reply card when a reply with images mentions an agent that does not run, while an older Lervo session host still runs. Its words and images are back in the card. It opens to the code."
+  },
   "conversation.reply.label": {
     "defaultMessage": "Reply",
     "description": "The accessible label of the reply input."
@@ -2066,6 +2070,10 @@
   "start.error.conversation_mode_unsupported": {
     "defaultMessage": "This agent cannot run here yet.",
     "description": "The core refused the conversation mode for the chosen agent."
+  },
+  "start.error.join_images_unsupported": {
+    "defaultMessage": "Lervo could not send the images to the agents you mention. Restart Lervo to send them, or start without them ({code}).",
+    "description": "New work with images mentions an agent with @ while an older Lervo session host still runs. Nothing started; the instruction and its images are back in the card. {code} is the code."
   },
   "start.error.other": {
     "defaultMessage": "Lervo could not start the work ({code}).",

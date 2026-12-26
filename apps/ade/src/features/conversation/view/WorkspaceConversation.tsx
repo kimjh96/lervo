@@ -106,7 +106,7 @@ export function WorkspaceConversation(props: {
       await remember(images);
       // A turn routed to other agents is sent too: the line holds it until one of them works,
       // instead of dropping it between the send and their status.
-      const routed = await room.route(text, handing);
+      const routed = await room.route(text, sentImages(images), handing);
       if (routed !== null) {
         markSent(routed);
         return;

@@ -22,6 +22,7 @@ import { useFileDrop } from "./file-drop";
 import type { Mentionable } from "../model/mentionables";
 import { useRoomStore } from "../model/room-store";
 import { outgoingMarks } from "../model/images";
+import { JOIN_IMAGES_UNSUPPORTED } from "../model/joining-images";
 import { UNSURE_MESSAGE } from "../model/notices-over";
 import {
   IMAGES_LOST,
@@ -333,7 +334,10 @@ function returnFailure(cause: ReturnCause, images: number): ReplyFailure | null 
 }
 
 function returnMessage(cause: ReturnCause, images: number): { readonly id: string } | null {
-  if (cause.kind === "failed") return { id: "conversation.reply.failed" };
+  if (cause.kind === "failed")
+    return failureCode(cause.failure) === JOIN_IMAGES_UNSUPPORTED
+      ? { id: "conversation.reply.join_images_unsupported" }
+      : { id: "conversation.reply.failed" };
   if (cause.kind === "unsure")
     return images > 0
       ? { id: "conversation.reply.unsure.images_lost" }

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_1b616c6f544bbe2d33d1b5d1"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Images in a reply or first instruction now reach every agent it mentions, not only the lead."

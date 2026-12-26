@@ -1,4 +1,4 @@
-import type { AgentSummary } from "@lervo/session-host-contract";
+import type { AgentSummary, SentImage } from "@lervo/session-host-contract";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { mentionablesOf } from "../src/features/conversation/model/mentionables";
@@ -39,14 +39,16 @@ function core(answer: { agents?: string[]; failing?: string; recovers?: boolean 
  */
 function host(running: readonly string[], failing = "session_not_found") {
   const sent: string[] = [];
+  const images: unknown[] = [];
   const fake = {
-    async request(message: { kind: string; sessionId: string }) {
+    async request(message: { kind: string; sessionId: string; images?: unknown }) {
       if (!running.includes(message.sessionId)) throw new RequestFailure(failing);
       sent.push(message.sessionId);
+      images.push(message.images);
       return {};
     },
   };
-  return { host: fake as unknown as SessionHost, sent };
+  return { host: fake as unknown as SessionHost, sent, images };
 }
 
 /** A room whose joined agents run the given sessions. */
@@ -65,9 +67,13 @@ const route = (input: {
   room: RoomMembers | null;
   text?: string;
   handing?: HandingOver;
+  images?: readonly SentImage[];
+  joinTakesImages?: boolean;
 }) =>
   routeTurn({
     text: "@Arin look",
+    images: [],
+    joinTakesImages: true,
     handing: hearing().handing,
     ...input,
     workspaceId: "wsp_1",
@@ -228,6 +234,70 @@ describe("routing the owner's turn to the agents it mentions", () => {
   });
 });
 
+const PICTURE: SentImage = { mediaType: "image/png", data: "iVBO" };
+
+describe("the images of a turn that mentions agents", () => {
+  it("go to a running agent and to one that joins", async () => {
+    const { commands, calls } = core({ agents: ["agt_arin", "agt_iris", "agt_lead"] });
+    const session = host(["ses_arin"]);
+    const members = room({ agt_arin: "ses_arin" });
+    const images = [PICTURE];
+    // The lead takes the turn with its images last, from the caller.
+    expect(await route({ host: session.host, commands, room: members.room, images })).toBeNull();
+    expect(session.images).toEqual([[PICTURE]]);
+    expect(calls.at(-1)?.input).toMatchObject({ agentId: "agt_iris", images: [PICTURE] });
+  });
+
+  it("hold the whole turn back when an agent must join through a host that drops them", async () => {
+    const { commands, calls } = core({ agents: ["agt_arin", "agt_iris"] });
+    const session = host(["ses_arin"]);
+    const members = room({ agt_arin: "ses_arin" });
+    const { handing, heard } = hearing();
+    const input = { host: session.host, commands, room: members.room, handing };
+    await expect(route({ ...input, images: [PICTURE], joinTakesImages: false })).rejects.toEqual(
+      new RequestFailure("join_images_unsupported"),
+    );
+    // Nobody has it, so it comes back to the card whole.
+    expect([session.sent, heard]).toEqual([[], { to: [], took: [] }]);
+    expect(calls.map(({ command }) => command)).toEqual(["room.route"]);
+    // Without images, the same turn goes to both.
+    expect(await route({ ...input, joinTakesImages: false })).toEqual(["agt_arin", "agt_iris"]);
+  });
+
+  it("go to running agents through a host that would drop them from a join", async () => {
+    const { commands } = core({ agents: ["agt_arin"] });
+    const session = host(["ses_arin"]);
+    const { room: members } = room({ agt_arin: "ses_arin" });
+    const input = { host: session.host, commands, room: members, images: [PICTURE] };
+    expect(await route({ ...input, joinTakesImages: false })).toEqual(["agt_arin"]);
+    expect(session.images).toEqual([[PICTURE]]);
+  });
+
+  it("are never dropped for an agent whose session ended as the turn went out", async () => {
+    const { commands, calls } = core({ agents: ["agt_arin"] });
+    const { room: members } = room({ agt_arin: "ses_ended" });
+    const session = host([], "session_ended");
+    const input = { host: session.host, commands, room: members, images: [PICTURE] };
+    await expect(route({ ...input, joinTakesImages: false })).rejects.toEqual(
+      new RequestFailure("join_images_unsupported"),
+    );
+    expect(calls.map(({ command }) => command)).toEqual(["room.route"]);
+  });
+
+  it("go with a new conversation's first turn to each agent it mentions", async () => {
+    const { commands, calls } = core({ agents: ["agt_lead", "agt_arin"] });
+    const text = "@Arin look";
+    const lead = { workspaceId: "wsp_1", leadAgentId: "agt_lead" };
+    await routeFirstTurn({ commands, ...lead, text, images: [PICTURE] });
+    expect(calls.at(-1)?.input).toEqual({
+      workspaceId: "wsp_1",
+      agentId: "agt_arin",
+      instruction: text,
+      images: [PICTURE],
+    });
+  });
+});
+
 const agent = (agentId: string, origin: "team" | "lervo" = "team") =>
   ({ agentId, displayName: agentId, roleName: "Developer", origin }) as unknown as AgentSummary;
 
@@ -252,6 +322,7 @@ describe("routing a new conversation's first turn (ADR-0661)", () => {
       commands,
       workspaceId: "wsp_1",
       leadAgentId: "agt_lead",
+      images: [],
       text: "@Arin and @Iris, split this",
     });
     expect(calls.filter((call) => call.command === "room.join").map((call) => call.input)).toEqual([
@@ -266,6 +337,7 @@ describe("routing a new conversation's first turn (ADR-0661)", () => {
       commands,
       workspaceId: "wsp_1",
       leadAgentId: "agt_lead",
+      images: [],
       text: "@Arin",
     });
     expect(useRoomStore.getState().unrouted).toBe("command_unsupported");
@@ -282,6 +354,7 @@ describe("routing a new conversation's first turn (ADR-0661)", () => {
       commands,
       workspaceId: "wsp_1",
       leadAgentId: "agt_lead",
+      images: [],
       text: "@Arin",
     });
     expect(calls.map((call) => call.command)).toEqual([

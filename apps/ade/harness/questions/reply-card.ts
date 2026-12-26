@@ -8,7 +8,7 @@ import type {
 } from "../../src/features/conversation/model/reply-sending";
 import { LEAD_LANE } from "../../src/features/conversation/model/questions";
 import { NOTHING_QUEUED } from "../../src/features/conversation/model/turns";
-import type { Drafts } from "../../src/ports";
+import { type Drafts, RequestFailure } from "../../src/ports";
 import type { FileDrag } from "../../src/ports/files";
 
 /** The reply card's drag listener, which the driver feeds as Finder would. */
@@ -94,7 +94,7 @@ export const replyCard = {
     mentioned = agentIds;
   },
   answer: () => held?.shift()?.answer(),
-  refuse: () => held?.shift()?.refuse(new Error("session_ended")),
+  refuse: (code = "session_ended") => held?.shift()?.refuse(new RequestFailure(code)),
   drafts: () => drafts,
   /** Ends the app and starts it again; the session host then says `next` of a reply on its way. */
   restart: (next: ReplyOutcome) => {

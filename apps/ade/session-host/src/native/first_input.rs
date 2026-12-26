@@ -24,10 +24,11 @@ impl<D: StreamDecoder> Native<D> {
     /// delivered to it, shown as its sender's; a decoder that cannot carry images still gets the
     /// owner's words.
     pub(super) async fn send_first_input(&mut self, process: &mut StreamProcess) {
+        // A session that continues has none to send, and the join gives it its images as a message.
+        let images = std::mem::take(&mut self.initial_images);
         let Some(text) = self.initial_input.take() else {
             return;
         };
-        let images = std::mem::take(&mut self.initial_images);
         match self.first_input.clone() {
             FirstInput::Delivery(delivery) => {
                 self.deliver_turn(process, delivery, text).await;

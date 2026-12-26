@@ -1383,6 +1383,12 @@
       "pluralType": "cardinal"
     }
   ],
+  "conversation.reply.join_images_unsupported": [
+    {
+      "type": 0,
+      "value": "Lervo could not send the images to an agent that has to start first. Restart Lervo to send them, or send your message without them."
+    }
+  ],
   "conversation.reply.label": [
     {
       "type": 0,

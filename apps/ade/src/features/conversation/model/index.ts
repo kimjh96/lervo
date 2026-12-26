@@ -4,4 +4,6 @@
  */
 export { attachedFiles, baseName, folderName, withAttachedFiles } from "./files";
 export { imageMarks, remember, sentImages } from "./images";
+export { JOIN_IMAGES_UNSUPPORTED, keepJoiningImages } from "./joining-images";
+export { goesToLead } from "./room-mention-check";
 export { routeFirstTurn } from "./room-first-turn";

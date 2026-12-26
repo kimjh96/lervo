@@ -195,6 +195,23 @@ function failureChecks(theme, { show, settle, shoot, send }) {
         },
       ]),
     ),
+    [`a reply whose images an older session host drops comes back whole, in ${theme}`]: async (
+      page,
+    ) => {
+      await show(page, "L2", theme);
+      await attach(page, [IMAGE], settle);
+      await page.evaluate(() => globalThis.__questions.hold());
+      await page.locator("textarea").fill(WORDS);
+      await page.locator("textarea").press("Enter");
+      await page.evaluate(() => globalThis.__questions.refuse("join_images_unsupported"));
+      await settle(page);
+      assert.equal((await state(page)).card, WORDS, theme);
+      assert.equal(await page.getByRole("button", { name: /^Remove/u }).count(), 1, theme);
+      const says = await page.getByRole("alert").textContent();
+      assert.match(says, /could not send the images to an agent that has to start first/u, theme);
+      await shoot(page, `sending-join-images-${theme}`);
+      assert.equal(await openCode(page, settle), "join_images_unsupported", theme);
+    },
     [`a reply nobody can tell about opens to its code, in ${theme}`]: async (page) => {
       await send(page);
       await page.evaluate(() => globalThis.__questions.restart("unknown"));

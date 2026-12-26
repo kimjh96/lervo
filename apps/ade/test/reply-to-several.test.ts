@@ -5,6 +5,7 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { readHeld, writeHeld } from "../src/features/conversation/model/held-replies";
+import { sentImages } from "../src/features/conversation/model/images";
 import { arrivedCopies, standingRows } from "../src/features/conversation/model/outgoing-rows";
 import { type Carrier, ReplyOutbox } from "../src/features/conversation/model/reply-outbox";
 import type { ReplyOutcome } from "../src/features/conversation/model/reply-sending";
@@ -37,6 +38,9 @@ function drafts(stored = new Map<string, string>()) {
 
 const clock = { now: () => 10_000, after: () => undefined };
 const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+const PICTURE = { mediaType: "image/png", data: "iVBO", width: 8, height: 8 } as const;
+const MARK = { mediaType: "image/png", width: 8, height: 8 } as const;
 
 const said = (itemId: string, text: string, createdAtMs = 10_050): ConversationItem => ({
   kind: "user_message",
@@ -79,20 +83,32 @@ function conversation(outbox: ReplyOutbox, agents: string[], fails: Set<string>)
   const lead: ConversationItem[] = [];
   const remi: ConversationItem[] = [];
   const got: string[] = [];
-  const take = async (agentId: string, lane: ConversationItem[] | null, text: string) => {
+  const pictures: number[] = [];
+  const take = async (
+    agentId: string,
+    lane: ConversationItem[] | null,
+    text: string,
+    images: readonly unknown[] = [],
+  ) => {
     await settled();
     if (fails.has(agentId)) throw new RequestFailure("application_timeout");
     got.push(`${agentId}: ${text}`);
-    lane?.push(said(`itm_${got.length}`, text));
+    pictures.push(images.length);
+    const marks = images.length === 0 ? {} : { images: images.map(() => MARK) };
+    lane?.push({ ...said(`itm_${got.length}`, text), ...marks } as ConversationItem);
     draw(outbox, lead, [[REMI, remi]]);
   };
   const host = {
-    request: ({ text }: { text: string }) => take(REMI, remi, text),
+    request: ({ text, images }: { text: string; images?: unknown[] }) =>
+      take(REMI, remi, text, images),
   } as unknown as SessionHost;
   const commands = {
-    run: async (name: string, input: { agentId: string; instruction: string }) => {
+    run: async (
+      name: string,
+      input: { agentId: string; instruction: string; images?: unknown[] },
+    ) => {
       if (name === "room.route") return { agents };
-      await take(input.agentId, null, input.instruction);
+      await take(input.agentId, null, input.instruction, input.images);
       return { sessionId: `ses_${input.agentId}` };
     },
   } as unknown as ApplicationCommands;
@@ -100,11 +116,12 @@ function conversation(outbox: ReplyOutbox, agents: string[], fails: Set<string>)
     sessionOf: (agentId: string) => (agentId === REMI ? "ses_remi" : undefined),
     follow: () => undefined,
   } as unknown as RoomMembers;
-  const send: Carrier["send"] = async (text, _images, _numbering, handing) => {
-    const input = { host, commands, room, workspaceId: "wsp_1", leadAgentId: LEAD, text, handing };
-    if ((await routeTurn(input)) === null) await take(LEAD, lead, text);
+  const send: Carrier["send"] = async (text, images, _numbering, handing) => {
+    const turn = { text, images: sentImages(images), joinTakesImages: true, handing };
+    const input = { host, commands, room, workspaceId: "wsp_1", leadAgentId: LEAD, ...turn };
+    if ((await routeTurn(input)) === null) await take(LEAD, lead, text, images);
   };
-  return { send, got };
+  return { send, got, pictures };
 }
 
 const rest = async () => {
@@ -145,6 +162,17 @@ describe("a reply to several agents", () => {
     expect(got).toEqual([`${REMI}: @all ship it`, `${last}: @all ship it`]);
     expect(stages(outbox)).toEqual([]);
     expect(readHeld(saved, CARD)).toEqual([]);
+  });
+
+  it("goes to each with its image, and its row to the copy that shows it", async () => {
+    const outbox = new ReplyOutbox(drafts(), CARD, clock);
+    const { send, pictures } = conversation(outbox, [REMI, JUNO, LEAD], new Set([JUNO]));
+    outbox.connect({ send, check: undefined });
+    const card = { words: "@all look", images: [PICTURE], files: [] };
+    outbox.post({ ...reply("@all look"), marks: [MARK], card });
+    await rest();
+    expect(pictures).toEqual([1]);
+    expect(outbox.store.getState().replies[0]).toMatchObject({ stage: "partly", landed: true });
   });
 
   it("goes to the lead alone again, not to one that joined with it", async () => {

@@ -23,10 +23,10 @@ export interface ConversationSource {
    */
   interrupt(): Promise<void>;
   /**
-   * The bytes of an image a message in this conversation carried, as a data URL; it rejects with
-   * `image_not_found` when the session host keeps no such image.
+   * The bytes of an image a message of `lane` carried (`laneOf`), as a data URL: each session keeps
+   * its own. It rejects with `image_not_found` when the session host keeps no such image.
    */
-  readImage(imageId: string): Promise<string>;
+  readImage(imageId: string, lane: string): Promise<string>;
   /** The whole of a message of the owner's that Lervo keeps, by its number; rejects without it. */
   readMessage(messageId: string): Promise<string>;
   loadEarlier(): Promise<void>;

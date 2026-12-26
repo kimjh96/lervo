@@ -12,7 +12,7 @@ import { imageCache } from "../model/images";
 import { type Opened, OpenedImages } from "./OpenedImages";
 
 interface Images {
-  readonly read: (imageId: string) => Promise<string>;
+  readonly read: (imageId: string, lane: string) => Promise<string>;
   readonly open: (images: readonly ViewedImage[], index: number) => void;
 }
 
@@ -22,9 +22,7 @@ const ImagesContext = createContext<Images | null>(null);
  * Reads the images a conversation's messages carried through `read`, and shows one at full size
  * when a message or a waiting thumbnail opens it (Lervo ADE sessions, "Images in a message").
  */
-export function ConversationImagesProvider(
-  props: PropsWithChildren<{ read: (imageId: string) => Promise<string> }>,
-) {
+export function ConversationImagesProvider(props: PropsWithChildren<{ read: Images["read"] }>) {
   const [viewing, setViewing] = useState<Opened | null>(null);
   const { read } = props;
   const images = useMemo<Images>(
@@ -64,10 +62,13 @@ export function useOpenImages(): Images["open"] {
 }
 
 /**
- * The image `imageId` names, as a URL once it is read, or `missing` when the session host keeps
+ * The image `imageId` names in a message of `lane`, as a URL once it is read, or `missing` when the session host keeps
  * no such image or the mark names none.
  */
-export function useImageUrl(imageId: string | undefined): {
+export function useImageUrl(
+  imageId: string | undefined,
+  lane: string,
+): {
   url: string | undefined;
   missing: boolean;
 } {
@@ -77,7 +78,7 @@ export function useImageUrl(imageId: string | undefined): {
   useEffect(() => {
     if (imageId === undefined || cached !== undefined) return;
     let live = true;
-    read(imageId).then(
+    read(imageId, lane).then(
       (url) => {
         imageCache.put(imageId, url);
         if (live) setLoaded({ imageId, url });
@@ -89,7 +90,7 @@ export function useImageUrl(imageId: string | undefined): {
     return () => {
       live = false;
     };
-  }, [imageId, cached, read]);
+  }, [imageId, lane, cached, read]);
   if (imageId === undefined) return { url: undefined, missing: true };
   if (cached !== undefined) return { url: cached, missing: false };
   const answer = loaded?.imageId === imageId ? loaded : null;

@@ -4,6 +4,7 @@ import { FormattedMessage, FormattedTime, type MessageDescriptor } from "react-i
 import { Presence, TextButton } from "@lervo/ui";
 
 import { attachedFiles } from "../model/files";
+import { laneOf } from "../model/questions";
 import { useRoomStore } from "../model/room-store";
 import { useConversationStore } from "../model/store";
 import { AgentText } from "./agent-text";
@@ -63,7 +64,11 @@ function UserMessage({ item }: { item: Extract<ConversationItem, { kind: "user_m
     <div className={styles.user}>
       {/* motion: A message arrives live */}
       {images.length === 0 ? null : (
-        <MessageImages images={images} alone={text.length === 0 && paths.length === 0} />
+        <MessageImages
+          images={images}
+          lane={laneOf(item.itemId)}
+          alone={text.length === 0 && paths.length === 0}
+        />
       )}
       {/* motion: A message arrives live */}
       {paths.length === 0 ? null : <MessageFiles paths={paths} />}
