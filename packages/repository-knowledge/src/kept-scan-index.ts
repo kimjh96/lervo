@@ -82,7 +82,7 @@ export class KeptScanIndex {
    * the budget changes what every other source may keep.
    */
   static of(scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>): KeptScanIndex | null {
-    if (scan.coverage !== "complete" || scan.sources.some(observedOnlySource)) return null;
+    if (scan.sources.some(observedOnlySource)) return null;
     const ordinals = new Map(scan.sources.map((source, ordinal) => [source.sourceId, ordinal]));
     const unitSources = new Uint32Array(scan.units.length);
     for (const [row, unit] of scan.units.entries()) {
@@ -206,8 +206,7 @@ export class KeptScanIndex {
     }
     let textBytes = columns.textBytes;
     const cells: Uint8Array[] = [];
-    const publishable = columns.publishable.slice();
-    for (let ordinal = 0; ordinal < publishable.length; ordinal += 1) {
+    for (let ordinal = 0; ordinal < columns.publishable.length; ordinal += 1) {
       const replacement = replaced.get(ordinal);
       if (replacement === undefined) {
         cells.push(this.sourceCell(ordinal));
@@ -215,7 +214,6 @@ export class KeptScanIndex {
       }
       const { source } = replacement;
       textBytes += retainedBytes(source) - retainedBytes(this.sourceAt(ordinal));
-      publishable[ordinal] = Number(repositorySourceCanEnterStructuralPublication(source));
       cells.push(Buffer.from(`${snapshotSourceJson(source)}${SEPARATOR}`, JSON_ENCODING));
     }
     const units = this.replacedUnits(replaced);
@@ -226,7 +224,8 @@ export class KeptScanIndex {
       textBytes,
       sources,
       sourceStarts: startsOf(cells),
-      publishable,
+      // What a source is for follows its path, and the path stays.
+      publishable: columns.publishable,
       ...units,
     });
   }
@@ -240,9 +239,7 @@ export class KeptScanIndex {
     const added = [...replaced].flatMap(([ordinal, { units }]) =>
       units.map((unit) => ({ unit, ordinal, before: this.firstRowFrom(unit) })),
     );
-    added.sort(
-      (left, right) => left.before - right.before || (precedes(left.unit, right.unit) ? -1 : 1),
-    );
+    added.sort((left, right) => (precedes(left.unit, right.unit) ? -1 : 1));
     const addedIds = fixedColumn(added.map(({ unit }) => unit.unitId));
     const addedVersions = fixedColumn(added.map(({ unit }) => versionCell(unit.unitVersionId)));
     if (addedIds === null || addedVersions === null) return null;

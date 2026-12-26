@@ -15,6 +15,8 @@ import { dirname, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
+import type { SkillManifest } from "@lervo/schemas";
+import { hashSkillPackage } from "@lervo/skills";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -22,12 +24,15 @@ import {
   createKnowledgeMigrationPlan,
   RepositoryKnowledgeQueryIndex,
 } from "../src/index.js";
+import { sha256, stableId } from "../src/integrity.js";
 import { KeptScanIndex } from "../src/kept-scan-index.js";
 import { loadRepositoryKnowledgePolicy } from "../src/policy.js";
 import { PreparationCacheStore } from "../src/preparation-cache-shards.js";
 import { generatedKnowledgePaths } from "../src/repository-publication-files.js";
+import * as queryPublications from "../src/query-publications.js";
 import * as fileSource from "../src/scanner-file-source.js";
 import * as scanner from "../src/scanner.js";
+import { createDocumentMoveLineage } from "../src/source-lineage.js";
 import * as storeReader from "../src/store-reader.js";
 import type { StoredClaim } from "../src/store-reader.js";
 import type { PreparationCacheName } from "../src/types.js";
@@ -123,6 +128,22 @@ async function indexes(root: string) {
     stored: plain((stored!.header as { columns: unknown }).columns),
     scanned: plain((index.projection().header as { columns: unknown }).columns),
   };
+}
+
+/** Sets the policy's text budget to what the repository holds now and `spare` bytes more. */
+async function budget(root: string, spare: number) {
+  const policy = resolve(root, ".lervo/knowledge/policy.yaml");
+  const text = await readFile(policy, "utf8");
+  const { sources } = await scanner.scanRepositoryKnowledge({
+    repositoryRoot: root,
+    projectId,
+    policy: await loadRepositoryKnowledgePolicy(root),
+    generatedPaths: await generatedKnowledgePaths(root),
+  });
+  const held = sources
+    .filter(({ status, contentHash }) => status === "included" && contentHash !== null)
+    .reduce((total, { byteCount }) => total + byteCount, 0);
+  await writeFile(policy, text.replace(/maxTotalBytes: \d+/u, `maxTotalBytes: ${held + spare}`));
 }
 
 async function edit(root: string, path: string, change: (text: string) => string) {
@@ -321,6 +342,15 @@ describe("patched corpus (ADR-0990)", () => {
         writeFile(resolve(root, runtime), Buffer.from([0x23, 0x00, 0xff, 0xfe, 0x00])),
     },
     {
+      change: "a file that Lervo now generates",
+      apply: (root: string) =>
+        edit(
+          root,
+          "README.md",
+          (text) => `<!-- lervo:generated repository-entrypoint-v1 -->\n${text}`,
+        ),
+    },
+    {
       change: "a lost scan index",
       apply: async (root: string) => {
         await appendFile(resolve(root, runtime), "\nOchrepatch.\n");
@@ -354,18 +384,7 @@ describe("patched corpus (ADR-0990)", () => {
 
   it("scans when the edit takes the text over the policy's total", async () => {
     const root = await repository();
-    const policy = resolve(root, ".lervo/knowledge/policy.yaml");
-    const text = await readFile(policy, "utf8");
-    const { sources } = await scanner.scanRepositoryKnowledge({
-      repositoryRoot: root,
-      projectId,
-      policy: await loadRepositoryKnowledgePolicy(root),
-      generatedPaths: await generatedKnowledgePaths(root),
-    });
-    const held = sources
-      .filter(({ status, contentHash }) => status === "included" && contentHash !== null)
-      .reduce((total, { byteCount }) => total + byteCount, 0);
-    await writeFile(policy, text.replace(/maxTotalBytes: \d+/u, `maxTotalBytes: ${held + 200}`));
+    await budget(root, 200);
     pastRacyWindow();
     expect((await prepared(root)).results[0]!.coverage).toBe("complete");
     await appendFile(resolve(root, runtime), "x".repeat(1_000));
@@ -415,5 +434,189 @@ describe("patched corpus (ADR-0990)", () => {
       throw new TypeError("patch defect");
     });
     await expect(answers(root, "reuse")).rejects.toThrow("patch defect");
+  });
+
+  it("judges the generated index against the publication the edit makes", async () => {
+    const root = await repository();
+    // The one document the migration did not see; without it the index is current.
+    await rm(resolve(root, "docs/specifications/derived.md"));
+    pastRacyWindow();
+    const before = await prepared(root);
+    await appendFile(resolve(root, runtime), "\nOchrepatch moved.\n");
+    pastRacyWindow();
+    const after = await prepared(root);
+    expect(after.scans).toBe(0);
+    expect(after.results).toEqual(after.expected);
+    const generated = ({ results }: typeof after) => [
+      ...new Set(
+        results
+          .flatMap(({ hits }) => hits)
+          .filter(({ ownership }) => ownership === "lervo_generated")
+          .map(({ freshness }) => freshness),
+      ),
+    ];
+    expect([generated(before), generated(after)]).toEqual([["current"], ["stale"]]);
+  });
+
+  it("scans after an edit while the text is over the policy's total", async () => {
+    const root = await repository();
+    await budget(root, -200);
+    pastRacyWindow();
+    await prepared(root);
+    await edit(root, runtime, (text) => text.replace("None.", "Few."));
+    pastRacyWindow();
+    const after = await prepared(root);
+    expect(after.scans).toBe(1);
+    expect(after.results).toEqual(after.expected);
+  });
+
+  it("scans when an edit brings the text back under the policy's total", async () => {
+    const root = await repository();
+    const extra = "y".repeat(400);
+    await appendFile(resolve(root, runtime), extra);
+    await budget(root, -200);
+    pastRacyWindow();
+    await prepared(root);
+    await edit(root, runtime, (text) => text.replace(extra, ""));
+    pastRacyWindow();
+    const after = await prepared(root);
+    expect(after.scans).toBe(1);
+    expect(after.results).toEqual(after.expected);
+  });
+
+  it("scans when the stored index is of an earlier scan than the corpus", async () => {
+    const root = await repository();
+    const index = resolve(
+      root,
+      ".lervo/state/knowledge/indexes/query-preparation/scan-index.cache",
+    );
+    pastRacyWindow();
+    await prepared(root);
+    const earlier = await readFile(index);
+    await appendFile(resolve(root, runtime), "\nOchrepatch first.\n");
+    pastRacyWindow();
+    await prepared(root);
+    await writeFile(index, earlier);
+    await appendFile(resolve(root, code), "\n// ochrepatch second\n");
+    pastRacyWindow();
+    const after = await prepared(root);
+    expect(after.scans).toBe(1);
+    expect(after.results).toEqual(after.expected);
+  });
+
+  it("scans when a file changes between its scan and the reading of its publication", async () => {
+    const root = await repository();
+    pastRacyWindow();
+    await prepared(root);
+    await appendFile(resolve(root, runtime), "\nOchrepatch first.\n");
+    pastRacyWindow();
+    const read = queryPublications.readKnowledgeQueryPublications;
+    vi.spyOn(queryPublications, "readKnowledgeQueryPublications").mockImplementationOnce(
+      async (...input) => {
+        await appendFile(resolve(root, runtime), "\nOchrepatch second.\n");
+        return read(...input);
+      },
+    );
+    const after = await prepared(root);
+    expect(after.scans).toBe(1);
+    expect(after.results).toEqual(after.expected);
+  });
+
+  it("scans when a file changes again at the same size while the patch reads it", async () => {
+    const root = await repository();
+    pastRacyWindow();
+    await prepared(root);
+    await appendFile(resolve(root, runtime), "\nOchrepatch first.\n");
+    pastRacyWindow();
+    const read = fileSource.readRepositoryFile;
+    vi.spyOn(fileSource, "readRepositoryFile").mockImplementationOnce(async (...input) => {
+      await edit(root, runtime, (text) => text.replace("patch first", "patch FIRST"));
+      return read(...input);
+    });
+    const after = await prepared(root);
+    expect(after.scans).toBe(1);
+    expect(after.results).toEqual(after.expected);
+  });
+
+  it("scans when a file of a verified skill package was written again", async () => {
+    const root = await repository();
+    const uri = ".agents/skills/repository-testing";
+    await put(root, `${uri}/SKILL.md`, "# Repository testing\n\nRun the ochrepatch checks.\n");
+    const manifest: SkillManifest = {
+      schemaVersion: 1,
+      skillId: "repository/testing",
+      version: "1.2.3",
+      contentHash: await hashSkillPackage(resolve(root, uri)),
+      source: { kind: "project", uri, publisher: { id: "fixture", name: "Fixture" } },
+      supportedRoles: ["developer"],
+      compatibility: {
+        providers: { mode: "any" },
+        minimumRuntimeVersion: "0.1.0",
+        platforms: [process.platform as "darwin" | "linux" | "win32"],
+        requiredTools: [],
+        unknownIsCompatible: false,
+      },
+      requiredCapabilities: ["filesystem.read"],
+      contracts: {
+        inputSchemaRef: "lervo-schema://skill/input/v1",
+        outputSchemaRef: "lervo-schema://skill/output/v1",
+      },
+      trust: { level: "untrusted", signatureStatus: "unsigned" },
+      enabledScope: { kind: "user" },
+      pinned: false,
+    };
+    await put(root, `${uri}/lervo-skill.json`, `${JSON.stringify(manifest)}\n`);
+    pastRacyWindow();
+    await prepared(root);
+    // The bytes are the ones the manifest binds; only the file's stamp moved.
+    await edit(root, `${uri}/SKILL.md`, (text) => text);
+    pastRacyWindow();
+    const after = await prepared(root);
+    expect(after.scans).toBe(1);
+    expect(after.results).toEqual(after.expected);
+  });
+
+  describe("a document that was moved", () => {
+    const from = "docs/specifications/before-the-move.md";
+    const moved = "# Runtime\n\nThe ochrepatch text as it was moved.\n";
+
+    /** Records that `runtime` came from `from` with the text `moved`, extracted as `unitIds`. */
+    async function movedRepository(unitIds: string[]) {
+      const root = await repository();
+      const lineage = createDocumentMoveLineage({
+        projectId,
+        operationId: stableId("kdocop", { from }),
+        fromPath: from,
+        toPath: runtime,
+        identityPath: from,
+        sourceId: stableId("src", { projectId, path: from }),
+        sourceContentHash: sha256(moved),
+        sourceUnitIds: unitIds,
+      });
+      await put(root, lineage.file, lineage.content);
+      pastRacyWindow();
+      await prepared(root);
+      return root;
+    }
+
+    it("keeps the identity it had before the move", async () => {
+      const root = await movedRepository(["unit_moved"]);
+      await appendFile(resolve(root, runtime), "\nOchrepatch edited.\n");
+      pastRacyWindow();
+      const after = await prepared(root);
+      expect(after.scans).toBe(0);
+      expect(after.results).toEqual(after.expected);
+      const { stored, scanned } = await indexes(root);
+      expect(stored).toEqual(scanned);
+    });
+
+    it("refuses the moved text when its units are not the ones the move bound", async () => {
+      const root = await movedRepository(["unit_moved"]);
+      await put(root, runtime, moved);
+      pastRacyWindow();
+      const refusal = { code: "knowledge_source_unsafe" };
+      await expect(answers(root, "disabled")).rejects.toMatchObject(refusal);
+      await expect(answers(root, "reuse")).rejects.toMatchObject(refusal);
+    });
   });
 });
