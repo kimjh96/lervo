@@ -3,11 +3,14 @@
 import { type ApplicationCommands, failureCode } from "../../../ports";
 
 /** What every mention starts with, as the core reads them. */
-export const MENTION_SIGN = "@";
+const MENTION_SIGN = "@";
+
+/** Whether a turn mentions nobody, so it goes to the lead without a question to the core. */
+export const goesToLead = (text: string): boolean => !text.includes(MENTION_SIGN);
 
 /**
- * The agents the turn mentions, by the core's `room.route`. Every mention starts with `@`, so a turn
- * without one mentions nobody and waits for no answer of the core's.
+ * The agents the turn mentions, by the core's `room.route`. A turn that goes to the lead (`goesToLead`)
+ * waits for no answer of the core's.
  *
  * A check that fails with `application_unavailable` is asked once more, after `workspace.list`:
  * the resident process ended, or the session host holds no record that the running one advertised
@@ -23,7 +26,7 @@ export async function mentionedAgents(
   workspaceId: string,
   text: string,
 ): Promise<readonly string[]> {
-  if (!text.includes(MENTION_SIGN)) return [];
+  if (goesToLead(text)) return [];
   try {
     return (await commands.run("room.route", { workspaceId, text })).agents;
   } catch (failure) {

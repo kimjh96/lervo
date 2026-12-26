@@ -5,7 +5,7 @@ import { useStore } from "zustand";
 import { arrivedCopies, outgoingRows } from "../model/outgoing-rows";
 import { NOTHING_SENT, type ReplyOutbox } from "../model/reply-outbox";
 import type { RoomView } from "../model/room";
-import { MENTION_SIGN } from "../model/room-mention-check";
+import { goesToLead } from "../model/room-mention-check";
 import { useConversationStore } from "../model/store";
 import { type QueuedSince, queuedReplies } from "../model/turns";
 
@@ -44,7 +44,7 @@ export function useOutgoing(
   // A reply that names nobody goes to the lead, so while the lead's turn runs it waits for the
   // lead's next step from the press on. Whom one with a mention waits for is known once it lands.
   const queued = useMemo(() => {
-    const toLead = pending.filter((reply) => !reply.text.includes(MENTION_SIGN));
+    const toLead = pending.filter((reply) => goesToLead(reply.text));
     return queuedReplies({ lanes: [...lanes, ...toLead], copies }, queuedSince);
   }, [lanes, copies, pending, queuedSince]);
   // One the app held when it ended was sent before, so its row stands there without an arrival.
