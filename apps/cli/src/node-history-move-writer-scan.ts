@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { STORE_MOVE_MARKER_NAME } from "@lervo/project-storage";
 import { terminalHookRuntimeStorePath } from "@lervo/repository-knowledge";
 
+import { processStartEnvironment } from "./host-process-start.js";
 import { currentTerminalContextRuntime } from "./terminal-context-supervisor.js";
 import {
   classifyEventWriters,
@@ -45,7 +46,7 @@ export interface StaleEventWriterScanPorts {
 async function listProcesses(): Promise<HostProcess[]> {
   if (process.platform === "win32") throw new Error("The process table is not read on Windows.");
   const { stdout } = await run("ps", ["-A", "-o", "pid=,ppid=,lstart=,args="], {
-    env: { ...process.env, LC_ALL: "C" },
+    env: processStartEnvironment(process.env),
     maxBuffer: 32 * 1024 * 1024,
   });
   const processes = parseProcessTable(stdout);
