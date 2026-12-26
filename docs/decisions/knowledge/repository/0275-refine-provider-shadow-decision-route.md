@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Date: 2026-08-29
+Amended by: [ADR-0476](../documents/0476-route-legacy-documents-semantically-and-never-migrate-application-content.md) (title evidence no longer selects the route)
 
 ## Context
 

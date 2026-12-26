@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { recordsWake } from "../src/work-link-resident.js";
+import { recordsWake, WorkEventHead } from "../src/work-records-watch.js";
 
 /** What a reader throws for an event of a schema newer than it knows, as 0.95.1 did. */
 class SchemaError extends Error {
@@ -44,7 +44,7 @@ describe("the core's wake on work records (pli_873e1cb3)", () => {
     const lines: string[] = [];
     let woken = 0;
     const wake = recordsWake(
-      events,
+      new WorkEventHead(events),
       () => (woken += 1),
       (line) => lines.push(line),
     );
@@ -73,7 +73,7 @@ describe("the core's wake on work records (pli_873e1cb3)", () => {
     const { events } = store(rows);
     let woken = 0;
     const wake = recordsWake(
-      events,
+      new WorkEventHead(events),
       () => (woken += 1),
       () => undefined,
     );
@@ -85,5 +85,64 @@ describe("the core's wake on work records (pli_873e1cb3)", () => {
     expect(woken).toBe(1);
     wake();
     expect(woken).toBe(1);
+  });
+});
+
+describe("where a repository's work events stand (ADR-0980)", () => {
+  it("moves with each work event and with no other event", () => {
+    const rows: Row[] = [{ seq: 7, type: "plan.work.changed" }];
+    const head = new WorkEventHead(store(rows).events);
+    const first = head.read();
+    rows.push({ seq: 8, type: "terminal.turn.observed" });
+    expect(head.read()).toBe(first);
+    rows.push({ seq: 9, type: "plan.work.waiting" });
+    const second = head.read();
+    expect(second).toBeGreaterThan(first);
+    expect(head.read()).toBe(second);
+  });
+
+  it("moves for a work event that came while it was read, and for one it could not read", () => {
+    const rows: Row[] = [{ seq: 1, type: "plan.work.changed" }];
+    const { events, state } = store(rows);
+    let during: Row | null = null;
+    const head = new WorkEventHead({
+      latest: () => {
+        const latest = events.latest();
+        if (during !== null) rows.push(during);
+        during = null;
+        return latest;
+      },
+      list: events.list,
+    });
+    const first = head.read();
+    // The work event comes right after the newest event was read, behind one that is no work event.
+    rows.push({ seq: 2, type: "terminal.turn.observed" });
+    during = { seq: 3, type: "plan.work.changed" };
+    head.read();
+    const second = head.read();
+    expect(second).toBeGreaterThan(first);
+    rows.push({ seq: 4, type: "plan.work.changed" });
+    state.unreadable = true;
+    expect(() => head.read()).toThrow("not supported");
+    state.unreadable = false;
+    expect(head.read()).toBeGreaterThan(second);
+  });
+
+  it("moves at the next read for a work event that came right after the list", () => {
+    const rows: Row[] = [{ seq: 1, type: "plan.work.changed" }];
+    const { events } = store(rows);
+    let behind: Row | null = { seq: 3, type: "plan.work.changed" };
+    const head = new WorkEventHead({
+      latest: events.latest,
+      list: (query) => {
+        const listed = events.list(query ?? {});
+        if (behind !== null) rows.push(behind);
+        behind = null;
+        return listed;
+      },
+    });
+    rows.push({ seq: 2, type: "terminal.turn.observed" });
+    const before = head.read();
+    expect(head.read()).toBeGreaterThan(before);
   });
 });

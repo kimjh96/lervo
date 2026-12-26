@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 
-import { canonicalJson } from "@lervo/event-contract";
+import {
+  canonicalJson,
+  writerEventSchemaVersion,
+  repositoryReplicaEventSchemaVersion,
+} from "@lervo/event-contract";
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import type { RepositoryReplicaOpenDivergence } from "@lervo/sync";
 
@@ -107,7 +111,10 @@ export class ProjectRepositoryReplicaEvents implements RepositoryReplicaEventPor
       return { status: "unavailable", failureCode: failureCode(error) };
     }
     try {
-      if ((storage.writableEventSchemaVersion ?? 1) < 4)
+      if (
+        writerEventSchemaVersion(storage.writableEventSchemaVersion) <
+        repositoryReplicaEventSchemaVersion
+      )
         return { status: "unavailable", failureCode: "event_schema_unsupported" };
       const eventId = coordinate("evt", `${event.type}:${divergence.divergenceId}`);
       if (storage.events.get(eventId) !== null) return { status: "duplicate" };

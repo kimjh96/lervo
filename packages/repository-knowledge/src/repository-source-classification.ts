@@ -107,15 +107,6 @@ export function repositorySourceKindForPath(path: string): RepositorySourceKind 
   return "other";
 }
 
-export function generatedEntrypoint(path: string, content: string): boolean {
-  return (
-    (path === "README.md" &&
-      content.startsWith("<!-- lervo:generated repository-entrypoint-v1 -->\n")) ||
-    (path === "AGENTS.md" &&
-      content.startsWith("<!-- lervo:generated repository-agent-entrypoint-v1 -->\n"))
-  );
-}
-
 export function repositoryPathCanRemainIncluded(
   path: string,
   policy: RepositoryKnowledgePolicy,

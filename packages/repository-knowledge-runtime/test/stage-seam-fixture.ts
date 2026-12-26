@@ -38,7 +38,7 @@ export function seamContext(storage: ProjectStorage): ConvergenceRuntimeContext 
     signal: new AbortController().signal,
     liveWorkPending: async () => false,
     assertSourceExact: () => {},
-    assertSourceCurrent: () => {},
+    assertSourceCurrent: async () => {},
   };
 }
 

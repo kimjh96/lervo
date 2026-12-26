@@ -581,10 +581,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/knowledge/repository/0218-content-bound-provider-entrypoint-bootstrap.md
 # sha256:146b37691bed940dcbe5897e22423829541f7aab05a8aca97cc54545bf852a7e
 /docs/decisions/knowledge/repository/0220-evidence-bound-development-pattern-promotion.md
-# sha256:9dd420eb9a47c76e24a339234cc0d1681bf1f57764fa43af44eecaa5f89f3f65
-/docs/decisions/knowledge/repository/0242-refine-search-rollout-decision-route.md
-# sha256:a42073f7f253e9541d021e8b3fc815562af16b3ea1d08cc1074d3ecbd4d326eb
-/docs/decisions/knowledge/repository/0275-refine-provider-shadow-decision-route.md
 # sha256:adad93331280393f009b2e442e013a92dde88dee1d22c59dca3d8460e0acef67
 /docs/decisions/knowledge/repository/0403-expand-execution-event-source-capacity.md
 # sha256:9b3ecbb28462185ce7f21ab16d3944b09db2ebd6206838c3165d2c867624ccf0

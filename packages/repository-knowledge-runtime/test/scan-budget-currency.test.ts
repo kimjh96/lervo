@@ -54,7 +54,7 @@ it("refuses both baseline discovery and lifecycle verification after a scan beco
     signal: new AbortController().signal,
     liveWorkPending: async () => false,
     assertSourceExact() {},
-    assertSourceCurrent() {},
+    async assertSourceCurrent() {},
   };
   await expect(discoverConvergenceBaseline(f.root, f.events, f.artifacts)).rejects.toMatchObject({
     code: "knowledge_source_limit_exceeded",

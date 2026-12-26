@@ -185,8 +185,6 @@ export const listLayerChecks = (theme, messages) => [
         [HELD_ITEMS, theme],
       );
       await page.waitForSelector('[role="log"][data-live="true"] [data-index]');
-      // The rows above land first, and the place of the earlier page's line closes with the last.
-      await settle(page);
       const before = await listLength(page);
       await page.evaluate((at) => globalThis.__mainArea.arrive("message", at), HELD_ITEMS + 1);
       await page.waitForSelector(`[role="log"][data-live="true"] [data-index="${HELD_ITEMS}"]`);

@@ -30,6 +30,26 @@ export interface KnowledgeRuleScopeWrite {
   scope: KnowledgeRuleScope;
   documents: string[];
   derivation: KnowledgeRuleScopeDerivation;
+  /** The decision the rule had when this one was derived; a take-back is replaced only over it. */
+  madeOver?: KnowledgeRuleScopeDerivation | undefined;
+}
+
+/**
+ * Whether the rule's scope was taken back after this decision was derived. A derivation takes as
+ * long as its provider calls, and whoever took the scope back meanwhile decided later, so the
+ * take-back stands: only a derivation that began from that very take-back replaces it (ADR-0994).
+ */
+export function knowledgeRuleScopeTakenBackSince(
+  current: StoredKnowledgeRuleProfile | null,
+  write: KnowledgeRuleScopeWrite,
+): boolean {
+  const before = current?.scopeDerivation;
+  return (
+    before?.outcome === "withdrawn" &&
+    before.basedOn === write.derivation.basedOn &&
+    write.derivation.outcome !== "withdrawn" &&
+    (write.madeOver === undefined || canonicalJson(before) !== canonicalJson(write.madeOver))
+  );
 }
 
 /**
@@ -80,13 +100,16 @@ export function knowledgeRuleScopeWrite(
  * outcome, reasons, reach, and conversation language for the same text. A decision under the new reaches
  * (ADR-0729), or on a map that lists each area's files, always differs from one made before them,
  * so a re-derivation is stored and is not due at once again. A version for it would only ask every session to
- * acknowledge again, so none is published (Bora's review of #1060, B2).
+ * acknowledge again, so none is published (Bora's review of #1060, B2). The owner taking back a
+ * scope Lervo took back does change something: the decision is the owner's from then on. Lervo
+ * taking back what the owner did changes nothing (ADR-0994).
  */
 function unchanged(current: StoredKnowledgeRuleProfile, write: KnowledgeRuleScopeWrite): boolean {
   const before = current.scopeDerivation;
   return (
     before !== undefined &&
     before.basedOn === write.derivation.basedOn &&
+    (before.by === write.derivation.by || before.by === "owner") &&
     before.outcome === write.derivation.outcome &&
     before.reachScheme === write.derivation.reachScheme &&
     before.mapScheme === write.derivation.mapScheme &&
@@ -111,17 +134,21 @@ export interface KnowledgeRuleScopeRecord {
   version: number | null;
   /** The rules whose decision that version stored. */
   ruleIds: string[];
-  /**
-   * The rules whose decision was left out because their text changed since it was derived or
-   * they left the store. Nothing was decided for them; they are derived again.
-   */
-  dropped: string[];
+  /** The rules whose decision was left out, and why. Nothing was decided for them. */
+  dropped: { ruleId: string; reason: KnowledgeRuleScopeDropReason }[];
 }
 
 /**
+ * `rule_changed`: the rule's text changed since the decision was derived, or the rule left the
+ * store; it is derived again on its current text. `scope_taken_back`: its scope was taken back
+ * since then, and that take-back stands.
+ */
+export type KnowledgeRuleScopeDropReason = "rule_changed" | "scope_taken_back";
+
+/**
  * Publishes the decisions in one version, so sessions acknowledge one change rather than one per
- * rule. A decision whose rule text changed since it was derived, or whose rule left the store, is
- * dropped; it is derived again on the new text. One that changes nothing is stored already, so no
+ * rule. A decision whose rule text changed since it was derived, whose rule left the store, or whose
+ * scope was taken back meanwhile is dropped, with the reason. One that changes nothing is stored already, so no
  * version carries it. A caller tells the two apart, so it never reports a dropped one as stored.
  */
 export async function recordKnowledgeRuleScopes(
@@ -152,7 +179,7 @@ async function attemptScopes(
       "This repository still holds its owner rules, so their scope is not in the store yet.",
     );
   const changes: { ruleId: string; bytes: Uint8Array }[] = [];
-  const dropped: string[] = [];
+  const dropped: KnowledgeRuleScopeRecord["dropped"] = [];
   for (const write of writes) {
     let current: StoredKnowledgeRuleProfile;
     try {
@@ -160,11 +187,15 @@ async function attemptScopes(
     } catch (error) {
       if (!(error instanceof KnowledgeStoreError && error.code === "knowledge_rule_missing"))
         throw error;
-      dropped.push(write.ruleId);
+      dropped.push({ ruleId: write.ruleId, reason: "rule_changed" });
       continue;
     }
     if (current.basedOn !== write.derivation.basedOn) {
-      dropped.push(write.ruleId);
+      dropped.push({ ruleId: write.ruleId, reason: "rule_changed" });
+      continue;
+    }
+    if (knowledgeRuleScopeTakenBackSince(current, write)) {
+      dropped.push({ ruleId: write.ruleId, reason: "scope_taken_back" });
       continue;
     }
     if (unchanged(current, write)) continue;
@@ -217,7 +248,8 @@ async function attemptScopes(
 /**
  * `lervo knowledge rules restore <rule-id> --scope`: takes a derived scope back. The rule returns
  * to the scope its text names, repository-wide when it names none, without the documents, and
- * its current text is not derived again. Recorded as the owner's or Lervo's as a restore is.
+ * the resident does not derive its current text again. Recorded as the owner's or Lervo's as a
+ * restore is; one Lervo recorded ends with `lervo knowledge rules derive` (ADR-0994).
  */
 export async function withdrawKnowledgeRuleScope(
   storage: KnowledgeStoreStorage,

@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
+import { writerEventSchemaVersion } from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
   parseClosedPlanItems,
@@ -96,7 +97,10 @@ export async function closePlanItemsFromAssessment(input: {
   exchange: readonly (string | null)[];
   now: Date;
 }): Promise<PlanItemClosureResult> {
-  if ((input.storage.writableEventSchemaVersion ?? 1) < PLAN_LEDGER_EVENT_SCHEMA_VERSION)
+  if (
+    writerEventSchemaVersion(input.storage.writableEventSchemaVersion) <
+    PLAN_LEDGER_EVENT_SCHEMA_VERSION
+  )
     return { status: "inactive", closedCount: 0 };
   let closes: ClosedPlanItem[];
   try {

@@ -50,6 +50,7 @@ import { readRepositoryHealth } from "./repository-health-reader.js";
 import { readCasRetentionAttention } from "./cas-retention-attention.js";
 import { readKnowledgeStoreFoldAttention } from "./knowledge-store-fold-attention.js";
 import { readKnowledgeStoreViewAttention } from "./knowledge-store-view-attention.js";
+import { readLeftAssignmentsAttention } from "./left-assignments-attention.js";
 import { readUnreadIntegrationAttention } from "./unread-integration-attention.js";
 import { readWakeChannelAttention } from "./wake-channel-attention.js";
 import { observeCliResidents } from "./cli-resident-inspection.js";
@@ -158,7 +159,7 @@ async function readBackgroundStepAttention(repositoryRoot: string, observedAt: D
     readKnowledgeObserverFailures(repositoryRoot).catch(() => null),
     terminalTurnSettlementFailures.read(repositoryRoot).catch(() => null),
     readOwnerTurnStepFailures(repositoryRoot).catch(() => null),
-    readUncheckedTurns(repositoryRoot, observedAt).catch(() => ({ status: "unreadable" }) as const),
+    readUncheckedTurns(repositoryRoot, observedAt),
   ]);
   return {
     agentMemoryUnattributed,
@@ -181,6 +182,7 @@ async function readStoreUpkeepIssues(repositoryRoot: string, observedAt: Date) {
     // pli_6fd8ab2c: a store fold that is not kept, so every new process folds it all.
     readKnowledgeStoreFoldAttention(repositoryRoot),
     readUnreadIntegrationAttention(repositoryRoot),
+    readLeftAssignmentsAttention(repositoryRoot),
   ]);
   return issues.flat();
 }

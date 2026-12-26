@@ -1,9 +1,10 @@
 import { expect, it } from "vitest";
 import type { EventEnvelope } from "@lervo/schemas";
-import type { OutboxStore } from "@lervo/storage-contract";
+import type { ListEventsOptions, OutboxStore } from "@lervo/storage-contract";
 
 import {
   replayKnowledgeConvergence,
+  replayOpenKnowledgeConvergenceObligation,
   resumeKnowledgeConvergenceReplay,
 } from "../src/knowledge-convergence-replay.js";
 
@@ -18,6 +19,7 @@ function store(prefix: string, drafts: readonly Draft[]) {
     events.push({
       ...draft,
       seq,
+      runId: `run-${String(draft.payload.obligationId)}`,
       eventId: `${prefix}-${String(seq)}`,
       eventHash: `${prefix}-hash-${String(seq)}`,
     } as unknown as EventEnvelope);
@@ -28,8 +30,10 @@ function store(prefix: string, drafts: readonly Draft[]) {
     read: () => read,
     outbox: {
       get: (eventId: string) => events.find((event) => event.eventId === eventId) ?? null,
-      list: ({ afterSeq = 0, limit = 1_000 } = {}) => {
-        const page = events.filter((event) => event.seq > afterSeq).slice(0, limit);
+      list: ({ afterSeq = 0, limit = 1_000, runId }: ListEventsOptions = {}) => {
+        const page = events
+          .filter((event) => event.seq > afterSeq && (runId ?? event.runId) === event.runId)
+          .slice(0, limit);
         read += page.length;
         return page;
       },
@@ -96,4 +100,20 @@ it("reads a replaced store from the start instead of joining two histories", () 
     "two",
     "three",
   ]);
+});
+
+it("reads one open obligation from its own events only", () => {
+  const f = store("a", history("a"));
+  const two = replayOpenKnowledgeConvergenceObligation(f.outbox, "a-4");
+  // The baseline and the stage of "two", not the three events of "one".
+  expect(f.read()).toBe(2);
+  expect(two).toEqual(replayKnowledgeConvergence(f.outbox).find((row) => row.outcome === null));
+  expect(two?.latest?.eventId).toBe("a-5");
+});
+
+it("answers no obligation once it ended, or for an event that is no stored baseline", () => {
+  const f = store("a", history("a"));
+  expect(replayOpenKnowledgeConvergenceObligation(f.outbox, "a-1")).toBeNull();
+  expect(replayOpenKnowledgeConvergenceObligation(f.outbox, "a-5")).toBeNull();
+  expect(replayOpenKnowledgeConvergenceObligation(f.outbox, "a-9")).toBeNull();
 });

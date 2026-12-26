@@ -1,4 +1,14 @@
-import { mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  stat,
+  symlink,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -25,6 +35,16 @@ afterEach(async () => {
   await Promise.all(
     temporaryRoots.splice(0).map((root) => rm(root, { recursive: true, force: true })),
   );
+});
+
+it.each([".", "sha256", ".tmp"])("refuses to open a CAS whose %s is a link", async (linked) => {
+  const root = await casRoot();
+  const outside = await casRoot();
+  await mkdir(outside, { recursive: true });
+  await mkdir(resolve(root, linked, ".."), { recursive: true });
+  await symlink(outside, resolve(root, linked), "dir");
+  await expect(FileSystemCas.open(root)).rejects.toMatchObject({ code: "unsafe_path" });
+  expect(await readdir(outside)).toEqual([]);
 });
 
 describe.each(process.platform === "darwin" ? ["ordinary", "native"] : ["ordinary"])(

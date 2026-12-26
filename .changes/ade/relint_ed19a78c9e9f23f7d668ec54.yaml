@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ed19a78c9e9f23f7d668ec54"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The program that runs agents' sessions now moves to an installed update that was slow to answer. Before, one late answer, for example while macOS checked other new programs, kept it on the old version until the next update."

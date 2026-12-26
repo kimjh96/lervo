@@ -9,6 +9,10 @@ import {
   type WorkspaceCleanupJournal,
 } from "@lervo/agent-workforce";
 import {
+  writerEventSchemaVersion,
+  knowledgeConvergenceEventSchemaVersion,
+} from "@lervo/event-contract";
+import {
   RepositoryCoordinationRecords,
   repositoryCoordinateDigest,
   type ProjectStorage,
@@ -170,7 +174,10 @@ interface RetentionPlan {
 }
 
 async function retentionPlan(storage: ProjectStorage): Promise<RetentionPlan> {
-  if ((storage.writableEventSchemaVersion ?? 1) < 4)
+  if (
+    writerEventSchemaVersion(storage.writableEventSchemaVersion) <
+    knowledgeConvergenceEventSchemaVersion
+  )
     return { items: [], unread: { recordIds: [], keptCheckouts: 0 } };
   const root = storage.paths.repositoryRoot;
   const runRoots = await convergenceRunRoots(root);

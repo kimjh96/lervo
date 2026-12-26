@@ -61,6 +61,7 @@ export async function applyEventWriterActivationPlan(input: {
   const plannedEvidence = plan.activationEvidence;
   if (
     plannedEvidence?.schemaVersion === 2 ||
+    // eslint-disable-next-line no-restricted-syntax -- a step of the activation, not a feature's start
     plan.desiredCoordinate.selectedEventSchemaVersion >= 3
   ) {
     if (input.currentEvidence === undefined) {

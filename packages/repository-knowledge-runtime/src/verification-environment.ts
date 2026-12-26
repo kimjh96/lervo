@@ -12,10 +12,7 @@ import {
 import { runVerificationSuite } from "@lervo/verification";
 
 import { toolEnvironment, type ToolEnvironmentDetection } from "./tool-environment.js";
-import {
-  abandonProviderCallOnUpgrade,
-  type UpgradePreemptionSource,
-} from "./upgrade-preemption.js";
+import { abandonUnpaidWorkOnUpgrade, type UpgradePreemptionSource } from "./upgrade-preemption.js";
 
 /**
  * The environment verification commands run in: the owner's login-shell PATH (ADR-0536). Under the
@@ -108,7 +105,7 @@ export async function runConvergenceVerificationSuite(
   slots?: InProcessCheckSlotPorts,
 ): ReturnType<typeof runVerificationSuite> {
   const yielded = new AbortController();
-  const watch = abandonProviderCallOnUpgrade(upgrade, (reason) => yielded.abort(reason));
+  const watch = abandonUnpaidWorkOnUpgrade(upgrade, (reason) => yielded.abort(reason));
   let watching = true;
   const stopWatching = async () => {
     if (!watching) return;
