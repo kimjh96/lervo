@@ -50,7 +50,7 @@ Text calls no agent. An agent gives work to another with `lervo work`, and the c
   - who it is;
   - the conversation's participants;
   - the project's team agents with their roles and IDs;
-  - how work is given (`lervo work assign`), that its result comes back as a turn, that an agent names the agent it assigns, asks, or returns work to with `@Name` in that message so the hand-over shows (rule_5a63f6742d2f8d6e96164197), and that a name in text calls nobody;
+  - how work is given (`lervo work assign`), that it names the owner's message it comes from or `none` (`--from`, [ADR-0993](../../../decisions/coordination/work-records/owner-words/0993-name-the-owners-message-when-giving-work.md)), that its result comes back as a turn, that an agent names the agent it assigns, asks, or returns work to with `@Name` in that message so the hand-over shows (rule_5a63f6742d2f8d6e96164197), and that a name in text calls nobody;
   - that an agent it gives work to joins and works in its own worktree, and that no role, the product owner's included, routes work;
   - that it keeps working until its work is done or blocked, gives the result with `lervo work done <item-id>` or asks with `lervo work ask --question <text>`, and says so in its last message; that the conversation's lead keeps the owner informed and raises what only the owner can decide; and that anyone speaks to the owner directly when only the owner can answer (ADR-0661);
   - that it commits in its own worktree, lands finished, committed work as the project's instructions say, names the commits in its report, and reads but never writes the other agents' worktrees, with each agent's worktree path; `lervo workspace seal` does not exist yet (coordination slice 2), so the block never names it; a reader from before ADR-0661 hears instead that it reads only;
@@ -155,7 +155,7 @@ A conversation an agent starts from another is that conversation's sub-conversat
 
 ### How an agent starts a conversation
 
-1. **The command.** In its session, the agent runs `lervo workspace start --repository <project> --started-by <agent> --done-when <text> [--lead <teammate>] [--parent <item-id>] --title <title> --json`, with the first turn on standard input, as the room block tells it with its own IDs and the team's filled in.
+1. **The command.** In its session, the agent runs `lervo workspace start --repository <project> --started-by <agent> --done-when <text> --from <message-id>|none [--lead <teammate>] [--parent <item-id>] --title <title> --json`, with the first turn on standard input, as the room block tells it with its own IDs and the team's filled in.
    - Without `--lead`, the agent leads. With it, the agent gives the conversation to the teammate whose work it is ([ADR-0657](../../../decisions/coordination/conversations/agent-organization/0657-let-an-agent-hand-work-to-a-teammates-own-conversation.md)).
    - The command prepares the worktree and the lead's write launch, with the lead as the only participant, and records `startedBy` in the hosted launch record. It opens no session.
    - It keeps the first turn as a pending start, and then gives the work to the lead as a record with the title and `--done-when`. The record goes under `--parent`, a record the starter works on; without it, it is a record of its own, whatever the starter's turn is for ([where new work goes](../../knowledge/work-records.md)).
@@ -163,7 +163,7 @@ A conversation an agent starts from another is that conversation's sub-conversat
 2. **The guard.** Each is checked before anything is prepared.
    - `--started-by` and `--lead` must each name an active team agent of the project (`participant_invalid`).
    - `--started-by` must equal the calling session's `LERVO_AGENT_ID` (`agent_not_caller`), so an agent starts conversations only as itself, for itself or for any teammate.
-   - The work must be one the agent may give: its refusals are those of `lervo work assign`, such as `work_parent_not_yours`, `work_upward`, and `work_inactive`.
+   - The work must be one the agent may give: its refusals are those of `lervo work assign`, such as `work_parent_not_yours`, `work_upward`, `work_inactive`, and `work_origin_needed` ([the owner's message](../../knowledge/work-records/commands.md#the-owners-message-new-work-comes-from)).
    - An agent starts at most 12 conversations an hour (`conversation_start_limited`). This is a backstop that keeps a runaway loop from filling the sidebar, never a gate on handing work out (ADR-0657).
 3. **The call.** When the starter's turn ends, the record calls the lead: no session, and the first turn as the starter's message instead of the starter's last one.
 4. **The lead's session.** For a call to the lead of a conversation that started for it, which has no session yet, `room.join` returns the prepared write launch with `lead: true`. The session host starts it as the workspace's own session, with the call as its first turn, so the owner opening the conversation finds it already running. The join drops the pending start. A session that could not start leaves the record, so the call is offered again as any other.

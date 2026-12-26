@@ -56,7 +56,7 @@ export interface NextStepsInput {
 
 export const NEXT_STEPS_MESSAGE = [
   "Lervo kept this turn open once: it named no next step. Words alone bring nobody back, so name the records that will.",
-  "For each next step your last message states, name its record with `lervo work next <item-id>...`: work you hold, or work you gave out whose result comes back to you. A step of your own that has no record yet gets one first: `lervo work assign --to <your agent ID> --title <text> --done-when <text> [--after <item-id>]`.",
+  "For each next step your last message states, name its record with `lervo work next <item-id>...`: work you hold, or work you gave out whose result comes back to you. A step of your own that has no record yet gets one first: `lervo work assign --to <your agent ID> --title <text> --done-when <text> --from <message-id>|none [--after <item-id>]`.",
   "If your message states no next step, run `lervo work next none`.",
 ].join("\n");
 
@@ -68,7 +68,7 @@ export function unreachedNextStepsMessage(steps: readonly UnreachedStep[]): stri
   const listed = steps.map(({ itemId, agentId }) => `${itemId} (with ${agentId})`).join(", ");
   return [
     `Lervo kept this turn open once: you named ${listed} as next steps, but nothing this turn changed reached the agent holding them, so that agent got nothing new from this turn.`,
-    "If your last message asks that agent for something new, give it on a record: `lervo work assign --to <agent-id> --title <text> --done-when <text>` for new work, or `lervo work return <item-id> --answer <text>` for an answer; then name that record with `lervo work next`. If you only wait for that work as it stands, record nothing and end.",
+    "If your last message asks that agent for something new, give it on a record: `lervo work assign --to <agent-id> --title <text> --done-when <text> --from <message-id>|none` for new work, or `lervo work return <item-id> --answer <text>` for an answer; then name that record with `lervo work next`. If you only wait for that work as it stands, record nothing and end.",
   ].join("\n");
 }
 

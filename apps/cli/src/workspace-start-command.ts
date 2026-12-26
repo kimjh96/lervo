@@ -3,6 +3,8 @@ import { parseArgs, type ParseArgsConfig } from "node:util";
 import { CommandFailure, writeCommandError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
 import { isWorkLine, ITEM_ID, MAXIMUM_WORK_LINE } from "./work-command-arguments.js";
+import { isNamedOrigin } from "./work-named-origin.js";
+import { ORIGIN_FORM_TEXT } from "./work-named-origin-text.js";
 import { startAgentConversation } from "./workspace-agent-start.js";
 import {
   parseConversationMode,
@@ -12,7 +14,7 @@ import { openWorkspace } from "./workspace-open-service.js";
 
 const MAX_INSTRUCTION_BYTES = 256 * 1024;
 
-export const workspaceStartUsage = `  lervo workspace start --repository <project-id> [--provider <provider>] [--mode native|cli] [--model <model>] [--title <title>] [--started-by <agent-id> --done-when <text> [--lead <agent-id>] [--parent <item-id>]] --json < instruction
+export const workspaceStartUsage = `  lervo workspace start --repository <project-id> [--provider <provider>] [--mode native|cli] [--model <model>] [--title <title>] [--started-by <agent-id> --done-when <text> --from <message-id>|none [--lead <agent-id>] [--parent <item-id>]] --json < instruction
   lervo workspace open --workspace <workspace-id> [--mode native|cli] --json`;
 
 async function runStart(args: string[], io: CliIo): Promise<number> {
@@ -25,6 +27,7 @@ async function runStart(args: string[], io: CliIo): Promise<number> {
     "started-by": { type: "string" },
     lead: { type: "string" },
     parent: { type: "string" },
+    from: { type: "string" },
     "done-when": { type: "string" },
     json: { type: "boolean" },
   });
@@ -48,6 +51,10 @@ async function runStart(args: string[], io: CliIo): Promise<number> {
     throw new CommandFailure("launch_intent_invalid", "--parent needs --started-by.");
   if (values.parent !== undefined && !ITEM_ID.test(values.parent))
     throw new CommandFailure("launch_intent_invalid", "--parent takes the ID of work.");
+  if (startedBy === undefined && values.from !== undefined)
+    throw new CommandFailure("launch_intent_invalid", "--from needs --started-by.");
+  if (values.from !== undefined && !isNamedOrigin(values.from))
+    throw new CommandFailure("launch_intent_invalid", ORIGIN_FORM_TEXT);
   const doneWhen = values["done-when"]?.trim() ?? "";
   if (startedBy !== undefined && !isWorkLine(doneWhen))
     throw new CommandFailure(
@@ -63,6 +70,7 @@ async function runStart(args: string[], io: CliIo): Promise<number> {
           ...options,
           startedBy,
           doneWhen,
+          from: values.from,
           ...(values.lead === undefined ? {} : { lead: values.lead }),
           ...(values.parent === undefined ? {} : { parentId: values.parent }),
         });
