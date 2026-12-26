@@ -1,0 +1,77 @@
+// ADR-1008: a hook failure's closed reason names the boundary that failed. Many causes share one
+// reason, so the record keeps the identity of the error under it beside the reason.
+import { RepositorySnapshotError } from "@lervo/orchestrator";
+import type { TerminalHookFailureCause, TerminalHookFailureReason } from "@lervo/schemas";
+
+import { TerminalHookFailure, terminalHookFailureReason } from "./terminal-hook-budget.js";
+import type { TerminalLifecycleInspection } from "./terminal-hook-contract.js";
+import { REPOSITORY_REPLICA_SERVICE_INSPECTION_FAILED } from "./terminal-repository-replica-service-inspection.js";
+import { failureIdentity } from "./work-save-failures.js";
+import { isWorkstreamProblemCode } from "./workstream-problem.js";
+
+/** Why a hook failed, as its stage observation records it. */
+export interface TerminalHookFailureRecord {
+  failureReason: TerminalHookFailureReason;
+  /** Absent when no error lay under the reason, as for a deadline. */
+  failureCause?: TerminalHookFailureCause;
+}
+
+function failureCause(error: unknown): TerminalHookFailureCause | undefined {
+  // The first of several errors, as `terminalHookFailureReason` reads them.
+  if (error instanceof AggregateError && error.errors.length > 0)
+    return failureCause(error.errors[0]);
+  // Their code is the reason itself, so only what lies under them is a cause.
+  if (error instanceof TerminalHookFailure || error instanceof RepositorySnapshotError)
+    return error.cause === undefined ? undefined : failureCause(error.cause);
+  return failureIdentity(error);
+}
+
+export function terminalHookFailureRecord(error: unknown): TerminalHookFailureRecord {
+  const cause = failureCause(error);
+  return {
+    failureReason: terminalHookFailureReason(error),
+    ...(cause === undefined ? {} : { failureCause: cause }),
+  };
+}
+
+/** A `Stop` step that could not store what it had to; the `Stop` itself goes on. */
+export function storageFailureRecord(error: unknown): TerminalHookFailureRecord {
+  return terminalHookFailureRecord(
+    new TerminalHookFailure("event_persistence_failed", { cause: error }),
+  );
+}
+
+type LifecycleIssue = TerminalLifecycleInspection["issues"][number];
+
+/**
+ * Knowledge inspections own every `*_inspection_failed` code except the replica service's, which
+ * is a host lifecycle check; it keeps its own issue code and degrades the turn as a lifecycle
+ * failure, never as skipped knowledge checks.
+ */
+function lifecycleFailureReason({ code }: LifecycleIssue): TerminalHookFailureReason | null {
+  if (
+    code === REPOSITORY_REPLICA_SERVICE_INSPECTION_FAILED ||
+    code === "workstream_state_invalid" ||
+    isWorkstreamProblemCode(code)
+  )
+    return "lifecycle_inspection_failed";
+  return code.endsWith("_inspection_failed") ? "knowledge_inspection_failed" : null;
+}
+
+/** The inspection a `Stop` could not finish, a knowledge one first; undefined when all finished. */
+export function lifecycleFailureRecord(
+  issues: readonly LifecycleIssue[],
+): TerminalHookFailureRecord | undefined {
+  for (const failureReason of [
+    "knowledge_inspection_failed",
+    "lifecycle_inspection_failed",
+  ] as const) {
+    const issue = issues.find((candidate) => lifecycleFailureReason(candidate) === failureReason);
+    if (issue !== undefined)
+      return {
+        failureReason,
+        failureCause: { ...(issue.cause ?? { code: null }), inspection: issue.code },
+      };
+  }
+  return undefined;
+}

@@ -22,6 +22,7 @@ import { heldRegistryItemAdvisories } from "./registry-hold-lines.js";
 import { captureTerminalRepositorySnapshot } from "./terminal-repository-snapshot.js";
 
 import type { TerminalLifecycleInspection } from "./terminal-hook-contract.js";
+import { failureIdentity } from "./work-save-failures.js";
 import {
   readRecordedKnowledgeLifecycle,
   readTerminalKnowledgeLifecycleCacheEntry,
@@ -60,6 +61,7 @@ function lifecycleFailure(input: {
               : `${input.error.publicDiagnostic.code}: ${input.error.publicDiagnostic.message}`,
         }
       : {}),
+    cause: failureIdentity(input.error),
   };
 }
 

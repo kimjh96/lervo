@@ -27,6 +27,7 @@ import {
 import { inspectTerminalRepositoryReplicaService } from "./terminal-repository-replica-service-inspection.js";
 import { inspectTurnDeclaration } from "./terminal-turn-declaration-inspection.js";
 import { inspectTerminalWorkspace } from "./terminal-workspace-lifecycle.js";
+import { failureIdentity } from "./work-save-failures.js";
 import { WorkstreamProblem } from "./workstream-problem.js";
 import { verifiedCurrentWorkstream } from "./workstream-services.js";
 
@@ -174,6 +175,7 @@ export async function inspectTerminalLifecycle(
     issues.push({
       code: error instanceof WorkstreamProblem ? error.code : "workstream_state_invalid",
       command: "lervo workstream current --json",
+      cause: failureIdentity(error),
     });
   } finally {
     await workstreamStorage.close();

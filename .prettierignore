@@ -2096,7 +2096,7 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/events-and-privacy/event-envelope-compatibility/payload-contracts.md
 # sha256:df13f76fb8218f2abb0ccf8e00e0fad3d2b5ff4d7e83c95373b7a0adb1120672
 /docs/specifications/execution/events-and-privacy/event-envelope-compatibility/payload-contracts/agent-liveness-observed.md
-# sha256:bd5ab65c6bb6e0352081c81060f831b211b28034eaf8a25842daf1aff099e134
+# sha256:a13b06e8c6869c2b2fa0237e377e147e91b5b4f7cc7f1a51602bb1f427876f64
 /docs/specifications/execution/events-and-privacy/event-envelope-compatibility/payload-contracts/execution-stages-observed.md
 # sha256:791f6aa059cefc17a7eda5e83471e12b2ed9210853d72691a5446e7d1ccbacbc
 /docs/specifications/execution/events-and-privacy/event-envelope-compatibility/payload-contracts/repository-work-completed.md

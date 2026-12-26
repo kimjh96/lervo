@@ -1,6 +1,7 @@
 import type { ContextPreparationReport } from "@lervo/schemas";
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
+import type { FailureIdentity } from "./work-save-failures.js";
 import type {
   TerminalWorkspaceBinding,
   TerminalWorkspaceInspection,
@@ -156,7 +157,8 @@ export interface TerminalLifecycleInspection {
   schemaVersion: 1;
   status: "current" | "action_required";
   repositoryRoot: string;
-  issues: Array<{ code: string; command: string; detail?: string }>;
+  /** `cause` is the identity of the error that kept an inspection from finishing (ADR-1008). */
+  issues: Array<{ code: string; command: string; detail?: string; cause?: FailureIdentity }>;
   /** Agent-owned document drift attention (ADR-0464); excluded from `status`. */
   knowledgeAdvisories?: Array<{ code: string; command: string; detail?: string }>;
   /**

@@ -1,6 +1,6 @@
 export const readableEventSchemaVersions = [
   1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
-  28, 29, 30, 31, 32,
+  28, 29, 30, 31, 32, 33,
 ] as const;
 /** An event schema version that every reader of this release accepts. */
 export type EventSchemaVersion = (typeof readableEventSchemaVersions)[number];
@@ -125,3 +125,8 @@ export const workOriginEventSchemaVersion = 30 as const;
 export const ruleDeliveryFormEventSchemaVersion = 31 as const;
 /** The writer version whose `terminal.turn.observed` links the turn to its knowledge deliveries. */
 export const turnKnowledgeLinkEventSchemaVersion = 32 as const;
+/**
+ * The writer version whose `execution.stages.observed` names the error under a hook's failure
+ * (ADR-1008); below 33 the record keeps its `failureReason` alone.
+ */
+export const hookFailureCauseEventSchemaVersion = 33 as const;
