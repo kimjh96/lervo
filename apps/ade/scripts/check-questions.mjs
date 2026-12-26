@@ -6,7 +6,8 @@
 // answers at once; and the conversation must keep one line where each agent asked. The reply card
 // under it must stay open while the pointer presses its button with the caret in its field, so the
 // press reaches stop, or send for an image alone (Orin, pli_c8cb2628). A reply sent from it must
-// leave it at once, go out once, and never be lost (pli_fb1cfe3a).
+// leave it at once, go out once, and never be lost (pli_fb1cfe3a). A message shows the images its own
+// session keeps (pli_e70194ee).
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-questions.mjs [--shots <directory>]
@@ -22,6 +23,7 @@ import { join, resolve } from "node:path";
 import { assertGlass } from "./glass-on-page.mjs";
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 import { settle, watchTimers } from "./page-settle.mjs";
+import { messageImageChecks } from "./message-image-checks.mjs";
 import { questionFocusChecks } from "./question-focus-checks.mjs";
 import { replyCardChecks } from "./reply-card-checks.mjs";
 import { replySendingChecks } from "./reply-sending-checks.mjs";
@@ -286,6 +288,7 @@ for (const theme of ["light", "dark"]) {
   Object.assign(checks, questionFocusChecks(theme, { show, settle, card }));
   Object.assign(checks, replyCardChecks(theme, { show, settle }));
   Object.assign(checks, replySendingChecks(theme, { show, settle, shoot }));
+  Object.assign(checks, messageImageChecks(theme, { show, settle, shoot }));
 }
 
 const directory = mkdtempSync(join(tmpdir(), "lervo-questions-"));

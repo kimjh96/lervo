@@ -36,6 +36,8 @@ const HOST_RELEASES = {
   attentionRead: "0.27.13",
   /** `conversation.range` takes `withSequence`, so a page names the newest change it holds. */
   pageSequence: "0.27.14",
+  /** `room.join` takes `images`, which an older session host drops without a word. */
+  joinImages: "0.27.27",
 } as const;
 
 /** A request or field that only some session host releases know. */

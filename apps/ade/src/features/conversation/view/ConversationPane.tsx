@@ -83,7 +83,10 @@ export function ConversationPane(props: {
     void source.open();
     return () => source.close();
   }, [source]);
-  const readImage = useCallback((imageId: string) => source.readImage(imageId), [source]);
+  const readImage = useCallback(
+    (imageId: string, lane: string) => source.readImage(imageId, lane),
+    [source],
+  );
   const readsMessages = props.readsMessages === true;
   const readMessage = useMemo(
     () => (readsMessages ? (messageId: string) => source.readMessage(messageId) : undefined),
