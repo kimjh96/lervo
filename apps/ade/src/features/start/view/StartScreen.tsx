@@ -1,3 +1,4 @@
+import { IMAGE_NOT_FOUND } from "@lervo/session-host-contract";
 import { useEffect, useRef } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import {
@@ -11,7 +12,7 @@ import {
   ViewPresence,
 } from "@lervo/ui";
 
-import { useApplicationCommands, useFiles } from "../../../ports";
+import { RequestFailure, useApplicationCommands, useFiles } from "../../../ports";
 import {
   chosenParticipants,
   ParticipantsChip,
@@ -39,7 +40,7 @@ import { StartAlert } from "./StartAlert";
 import styles from "./StartScreen.module.css";
 
 /** Work not started yet keeps no images in a session host; the tray shows its own. */
-const readNothing = () => Promise.reject(new Error("image_not_found"));
+const readNothing = () => Promise.reject(new RequestFailure(IMAGE_NOT_FOUND));
 
 /**
  * The start screen: one instruction and the agent, in the switcher's project; Lervo does the rest. Images

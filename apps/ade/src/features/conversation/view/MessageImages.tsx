@@ -1,13 +1,13 @@
 import type { ImageMark } from "@lervo/session-host-contract";
-import { type CSSProperties, useState } from "react";
+import { useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { sizes } from "@lervo/design-tokens";
-import { ImageButton } from "@lervo/ui";
+import { ImageButton, Presence } from "@lervo/ui";
 
 import { imageCache } from "../model/images";
-import { useOpenImages, useShownImage } from "./ConversationImages";
+import { type ShownImage, useOpenImages, useShownImage } from "./ConversationImages";
 import styles from "./MessageImages.module.css";
-import { UnkeptImage } from "./UnkeptImage/UnkeptImage";
+import { UnshownImage } from "./UnshownImage/UnshownImage";
 
 /** The longest a lone image shows in a bubble; several show as square tiles. */
 const ONE_WIDTH = sizes.image.single;
@@ -27,22 +27,28 @@ export function shownSize(mark: ImageMark): { width: number; height: number } {
   };
 }
 
-function MessageImage(props: {
+interface MessageImageProps {
   mark: ImageMark;
   size: { width: number; height: number };
   alt: string;
   onOpen: () => void;
-}) {
-  const shown = useShownImage(props.mark.imageId);
-  // An image already read, as in loaded history, shows with its row; one read after its place
-  // painted fades in (ADE motion, principle 8).
-  const [readAtFirst] = useState(shown.kind === "read");
-  const box: CSSProperties = { width: props.size.width, height: props.size.height };
-  if (shown.kind === "unkept")
-    return <UnkeptImage alt={props.alt} reason={shown.reason} size={props.size} />;
+}
+
+/** What an image's place shows: the image, why it failed to show, or a quiet tile. */
+function ImageContent(props: MessageImageProps & { shown: ShownImage; fadeIn: boolean }) {
+  const { shown } = props;
+  if (shown.kind === "failed")
+    return (
+      <UnshownImage
+        alt={props.alt}
+        failure={shown.failure}
+        size={props.size}
+        onReadAgain={shown.readAgain}
+      />
+    );
   if (shown.kind === "missing")
     return (
-      <span className={styles.ghost} style={box} role="img" aria-label={props.alt}>
+      <span className={styles.ghost} style={props.size} role="img" aria-label={props.alt}>
         <FormattedMessage
           id="conversation.images.missing"
           values={{
@@ -59,7 +65,7 @@ function MessageImage(props: {
     <ImageButton
       src={shown.kind === "read" ? shown.url : undefined}
       alt={props.alt}
-      fadeIn={!readAtFirst}
+      fadeIn={props.fadeIn}
       width={props.size.width}
       height={props.size.height}
       onClick={props.onOpen}
@@ -67,10 +73,25 @@ function MessageImage(props: {
   );
 }
 
+function MessageImage(props: MessageImageProps) {
+  const shown = useShownImage(props.mark.imageId);
+  // An image already read, as in loaded history, shows with its row; one read after its place
+  // painted fades in (ADE motion, principle 8).
+  const [readAtFirst] = useState(shown.kind === "read");
+  // An image keeps its place as it is read; only a failure or a quiet tile takes it over, and a
+  // failure may need more room than a small image (ADE motion, "Changing in place").
+  const holds = shown.kind === "failed" || shown.kind === "missing" ? shown.kind : "image";
+  return (
+    <Presence className={styles.place} contentKey={holds} dwell={false} enterOnMount={false}>
+      <ImageContent {...props} shown={shown} fadeIn={!readAtFirst} />
+    </Presence>
+  );
+}
+
 /**
  * The images a user message carried, inside its bubble above the text (image mockup,
  * "A"): a lone image in its own shape, several as square tiles. Each opens at full size; an image
- * the session host was never given shows as a quiet tile with its size, and one it could not save
+ * the session host was never given shows as a quiet tile with its size, and one that failed to show
  * says so there.
  */
 export function MessageImages(props: { images: readonly ImageMark[]; alone: boolean }) {

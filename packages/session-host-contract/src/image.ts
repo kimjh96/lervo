@@ -62,6 +62,12 @@ export const imageMarksSchema = {
   items: imageMarkSchema,
 } as const;
 
+/** The code of an image that was sent and that the session host could not save. */
+export const IMAGE_NOT_KEPT = "image_not_kept";
+
+/** The code of an image the session host knows nothing of. */
+export const IMAGE_NOT_FOUND = "image_not_found";
+
 /**
  * Asks for the bytes of an image a session's message carried. The session host answers with
  * `image.data`, or `request.failed`: `image_not_kept`, with a `reason`, when the image was sent

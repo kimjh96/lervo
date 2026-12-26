@@ -98,8 +98,12 @@ interface NamedImage {
 /** The failures the session host refuses each image with, by the image's identity. */
 let failures: Readonly<Record<string, { code: string; reason?: string }>> = {};
 
+/** How often each image was asked for since the page opened, by its identity. */
+const asked: Record<string, number> = {};
+
 /** One function for every mount, as a conversation has, so its provider stays. */
 const refuse = (imageId: string): Promise<string> => {
+  asked[imageId] = (asked[imageId] ?? 0) + 1;
   const { code, reason } = failures[imageId]!;
   return Promise.reject(new RequestFailure(code, reason === undefined ? {} : { reason }));
 };
@@ -109,7 +113,8 @@ const words = () => withMessages("conversation", () => Promise.resolve());
 
 /**
  * Mounts a message of images for each list, on an opaque ground, whose images the session host
- * refuses as `answers` says. Mounted again, the conversation's provider stays. `sentence` stands in for the words of an image it did not keep.
+ * refuses as `answers` says. Mounted again, the conversation's provider stays. `sentence` stands
+ * in for the words of an image it did not keep.
  */
 function refused(
   messages: readonly (readonly NamedImage[])[],
@@ -145,5 +150,5 @@ function refused(
   });
 }
 
-const driven = { show, conversation, words, refused };
+const driven = { show, conversation, words, refused, asked };
 (globalThis as { __viewer?: typeof driven }).__viewer = driven;

@@ -4,8 +4,10 @@
 //! them, and the cap on all indexes counts them. An image that could not be kept leaves a note of why
 //! under the same identity, so `image.read` tells it from one this session host was never given.
 
+use std::collections::VecDeque;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -38,9 +40,49 @@ const MAX_REASON_BYTES: usize = 64;
 pub(crate) struct Unkept {
     /// Why, as a code.
     pub(crate) reason: String,
-    /// Whether the note of it was written, so `read` can tell it. Without one, as on a disk with no
-    /// room at all, `read` answers as for an image never given.
+    /// Whether the note of it was written. Without one, as on a disk with no room at all, only this
+    /// session host remembers it (`Unnoted`).
     pub(crate) noted: bool,
+}
+
+/// Images remembered at most without a note; the oldest leaves first.
+const MAX_UNNOTED: usize = 1_024;
+
+/// Why images are not kept whose note could not be written either, by the note's path. It lasts as
+/// long as this session host and the directory's place, or until a read finds room for the note.
+#[derive(Default)]
+pub(crate) struct Unnoted(Mutex<VecDeque<(PathBuf, String)>>);
+
+impl Unnoted {
+    fn entries(&self) -> MutexGuard<'_, VecDeque<(PathBuf, String)>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn remember(&self, note: PathBuf, reason: String) {
+        let mut entries = self.entries();
+        entries.retain(|(path, _)| *path != note);
+        if entries.len() == MAX_UNNOTED {
+            entries.pop_front();
+        }
+        entries.push_back((note, reason));
+    }
+
+    fn forget(&self, note: &Path) {
+        self.entries().retain(|(path, _)| path != note);
+    }
+
+    /// The reason remembered for `note`, which is written now if there is room for it again.
+    fn reason(&self, note: &Path) -> Option<String> {
+        let reason = self
+            .entries()
+            .iter()
+            .find(|(path, _)| path == note)
+            .map(|(_, reason)| reason.clone())?;
+        if fs::write(note, &reason).is_ok() {
+            self.forget(note);
+        }
+        Some(reason)
+    }
 }
 
 /// What a directory holds of an image.
@@ -125,16 +167,17 @@ pub(crate) fn whole(path: &Path) -> bool {
 
 /// Keeps each image in `directory` under its identity, which it gets once it is written whole. An
 /// image already kept is left as it is, and one cut short earlier is replaced. Each image that is
-/// not kept leaves a note of why, which goes once the image is kept after all.
+/// not kept leaves a note of why, or is remembered in `unnoted` when no note can be written; both go
+/// once the image is kept after all.
 #[must_use]
-pub(crate) fn keep(directory: &Path, images: &[SentImage]) -> Vec<Unkept> {
+pub(crate) fn keep(directory: &Path, images: &[SentImage], unnoted: &Unnoted) -> Vec<Unkept> {
     images
         .iter()
-        .filter_map(|image| keep_one(directory, image).err())
+        .filter_map(|image| keep_one(directory, image, unnoted).err())
         .collect()
 }
 
-fn keep_one(directory: &Path, image: &SentImage) -> Result<(), Unkept> {
+fn keep_one(directory: &Path, image: &SentImage, unnoted: &Unnoted) -> Result<(), Unkept> {
     let Ok(bytes) = STANDARD.decode(image.data.as_bytes()) else {
         // Without bytes there is no identity to ask for it by, so there is nothing to note.
         return Err(Unkept {
@@ -147,11 +190,19 @@ fn keep_one(directory: &Path, image: &SentImage) -> Result<(), Unkept> {
     match write(directory, &id, &image.media_type, &bytes) {
         Ok(()) => {
             // A note that stays does no harm: `read` looks for the image first.
-            let _ = fs::remove_file(note);
+            let _ = fs::remove_file(&note);
+            unnoted.forget(&note);
             Ok(())
         }
         Err(reason) => {
-            let noted = fs::write(note, &reason).is_ok();
+            let noted = fs::write(&note, &reason).is_ok();
+            if noted {
+                unnoted.forget(&note);
+            } else {
+                // Part of a note would hide the reason.
+                let _ = fs::remove_file(&note);
+                unnoted.remember(note, reason.clone());
+            }
             Err(Unkept { reason, noted })
         }
     }
@@ -174,9 +225,9 @@ fn write(directory: &Path, id: &str, media_type: &str, bytes: &[u8]) -> Result<(
         })
 }
 
-/// What `directory` holds of the image `id`. `id` is the protocol's 64 hex digits, so it never
+/// What `directory` holds of the image `id`, or `unnoted` remembers of it. `id` is the protocol's 64 hex digits, so it never
 /// leaves the directory.
-pub(crate) fn read(directory: &Path, id: &str) -> Held {
+pub(crate) fn read(directory: &Path, id: &str, unnoted: &Unnoted) -> Held {
     if id.len() != 64 || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Held::Unknown;
     }
@@ -186,8 +237,12 @@ pub(crate) fn read(directory: &Path, id: &str) -> Held {
             .map(|bytes| Held::Kept(media, STANDARD.encode(bytes)))
     });
     kept.unwrap_or_else(|| {
-        fs::read_to_string(path(directory, id, NOTE))
-            .map_or(Held::Unknown, |note| Held::Unkept(reason_in(&note)))
+        let note = path(directory, id, NOTE);
+        fs::read_to_string(&note)
+            .ok()
+            .map(|noted| reason_in(&noted))
+            .or_else(|| unnoted.reason(&note))
+            .map_or(Held::Unknown, Held::Unkept)
     })
 }
 

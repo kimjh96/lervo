@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_6353eba144cd1419d256d1f5"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Name an image the session host could not keep, with its reason, in the session host contract the CLI carries."

@@ -1,6 +1,7 @@
 import {
   createContext,
   type PropsWithChildren,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -8,17 +9,17 @@ import {
 } from "react";
 import type { ViewedImage } from "@lervo/ui";
 
-import { imageCache, unkeptReason } from "../model/images";
+import { imageCache, type ImageReadFailure, imageReadFailure } from "../model/images";
 import { type Opened, OpenedImages } from "./OpenedImages";
 
 interface Images {
   readonly read: (imageId: string) => Promise<string>;
   /**
-   * Why the session host did not keep an image, by identity, as it last answered. A row that comes
+   * Why an image did not show, by identity, as its last read failed. A row that comes
    * back into view shows it at once, at its size, while the image is asked for again. Another
    * session may keep the same image, so this is the conversation's own.
    */
-  readonly unkept: Map<string, string>;
+  readonly failed: Map<string, ImageReadFailure>;
   readonly open: (images: readonly ViewedImage[], index: number) => void;
 }
 
@@ -36,7 +37,7 @@ export function ConversationImagesProvider(
   const images = useMemo<Images>(
     () => ({
       read,
-      unkept: new Map(),
+      failed: new Map(),
       open: (shown, index) =>
         setViewing((current) => ({ images: shown, index, opened: (current?.opened ?? 0) + 1 })),
     }),
@@ -74,9 +75,13 @@ export function useOpenImages(): Images["open"] {
 export type ShownImage =
   | { readonly kind: "reading" }
   | { readonly kind: "read"; readonly url: string }
-  /** The image was sent and could not be saved. */
-  | { readonly kind: "unkept"; readonly reason: string }
-  /** The session host has no such image, the read failed, or the mark names none. */
+  /** The image was sent and could not be saved, or its read failed. */
+  | {
+      readonly kind: "failed";
+      readonly failure: ImageReadFailure;
+      readonly readAgain: () => void;
+    }
+  /** The session host has no such image, or the mark names none. */
   | { readonly kind: "missing" };
 
 const READING: ShownImage = { kind: "reading" };
@@ -84,32 +89,42 @@ const MISSING: ShownImage = { kind: "missing" };
 
 /** The image `imageId` names, once it is read, or why it does not show. */
 export function useShownImage(imageId: string | undefined): ShownImage {
-  const { read, unkept } = useImages();
+  const { read, failed } = useImages();
   const cached = imageId === undefined ? undefined : imageCache.get(imageId);
   const [loaded, setLoaded] = useState<{ imageId: string; shown: ShownImage } | null>(null);
+  /** Counts the reads the person asked for, each of which reads the image once more. */
+  const [asked, setAsked] = useState(0);
+  const readAgain = useCallback(() => {
+    // The place waits quietly while the image is read again, so a second failure shows as one.
+    if (imageId !== undefined) failed.delete(imageId);
+    setLoaded(null);
+    setAsked((count) => count + 1);
+  }, [failed, imageId]);
   useEffect(() => {
     if (imageId === undefined || cached !== undefined) return;
     let live = true;
     read(imageId).then(
       (url) => {
         imageCache.put(imageId, url);
-        unkept.delete(imageId);
+        failed.delete(imageId);
         if (live) setLoaded({ imageId, shown: { kind: "read", url } });
       },
-      (failure: unknown) => {
-        const reason = unkeptReason(failure);
-        if (reason !== null) unkept.set(imageId, reason);
-        const shown: ShownImage = reason === null ? MISSING : { kind: "unkept", reason };
+      (reason: unknown) => {
+        const failure = imageReadFailure(reason);
+        if (failure === null) failed.delete(imageId);
+        else failed.set(imageId, failure);
+        const shown: ShownImage =
+          failure === null ? MISSING : { kind: "failed", failure, readAgain };
         if (live) setLoaded({ imageId, shown });
       },
     );
     return () => {
       live = false;
     };
-  }, [imageId, cached, read, unkept]);
+  }, [imageId, cached, read, failed, asked, readAgain]);
   if (imageId === undefined) return MISSING;
   if (cached !== undefined) return { kind: "read", url: cached };
   if (loaded?.imageId === imageId) return loaded.shown;
-  const reason = unkept.get(imageId);
-  return reason === undefined ? READING : { kind: "unkept", reason };
+  const failure = failed.get(imageId);
+  return failure === undefined ? READING : { kind: "failed", failure, readAgain };
 }

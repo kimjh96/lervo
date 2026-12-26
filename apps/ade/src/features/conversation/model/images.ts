@@ -1,22 +1,39 @@
-import type { ImageMark, SentImage } from "@lervo/session-host-contract";
+import {
+  IMAGE_NOT_FOUND,
+  IMAGE_NOT_KEPT,
+  type ImageMark,
+  type SentImage,
+} from "@lervo/session-host-contract";
 
-import { type PreparedImage, RequestFailure } from "../../../ports";
+import { failureCode, gotNoAnswer, type PreparedImage, RequestFailure } from "../../../ports";
 
-/** The code of an image that was sent and that the session host could not save. */
-export const IMAGE_NOT_KEPT = "image_not_kept";
-
-/** The reason of a failure that names none. */
+/** The reason of an image not kept whose failure names none. */
 const UNKNOWN_REASON = "unknown";
 
-/**
- * Why the image a read failed for was not kept, or `null` when the failure says anything else, such
- * as `image_not_found` for an image the session host was never given.
- */
-export function unkeptReason(failure: unknown): string | null {
-  if (!(failure instanceof RequestFailure) || failure.code !== IMAGE_NOT_KEPT) return null;
-  const { reason } = failure.parameters;
-  return typeof reason === "string" ? reason : UNKNOWN_REASON;
+/** Why an image does not show: the failure's code, and the system's reason when it names one. */
+export interface ImageReadFailure {
+  readonly code: string;
+  readonly reason?: string | undefined;
 }
+
+/**
+ * What failed when an image was read, or `null` when nothing did: the session host was never given
+ * the image, so there is nothing to show.
+ */
+export function imageReadFailure(failure: unknown): ImageReadFailure | null {
+  const code = failureCode(failure);
+  if (code === IMAGE_NOT_FOUND) return null;
+  const reason = failure instanceof RequestFailure ? failure.parameters.reason : undefined;
+  if (typeof reason === "string") return { code, reason };
+  return code === IMAGE_NOT_KEPT ? { code, reason: UNKNOWN_REASON } : { code };
+}
+
+/** Whether the image was sent and could not be saved. */
+export const wasNotKept = (failure: ImageReadFailure): boolean => failure.code === IMAGE_NOT_KEPT;
+
+/** Whether reading the image again can succeed. */
+export const readAgainCanSucceed = (failure: ImageReadFailure): boolean =>
+  gotNoAnswer(failure.code);
 
 /** The protocol's images for prepared ones: format and bytes, without the size the card shows. */
 export function sentImages(images: readonly PreparedImage[]): SentImage[] {

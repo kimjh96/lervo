@@ -8,7 +8,7 @@ use base64::engine::general_purpose::STANDARD;
 use lervo_session_core::ports::SentImage;
 
 use super::{carry, index};
-use crate::images::{self, Held};
+use crate::images::{self, Held, Unnoted};
 
 const IMAGE: &[u8] = b"the bytes of a pasted image";
 const CUT: &[u8] = b"the bytes";
@@ -20,7 +20,7 @@ fn keep(directory: &Path) -> String {
         media_type: "image/png".to_owned(),
         data: STANDARD.encode(IMAGE),
     };
-    assert!(images::keep(directory, &[image]).is_empty());
+    assert!(images::keep(directory, &[image], &Unnoted::default()).is_empty());
     fs::read_dir(directory)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
@@ -74,7 +74,7 @@ fn a_join_carries_why_an_image_was_not_kept_and_shows_it_once_either_index_holds
             fs::write(root.path().join("ses_2").join(&file), bytes).unwrap();
         }
         carry(root.path(), "ses_2", "ses_1").unwrap();
-        images::read(&root.path().join("ses_2"), &id)
+        images::read(&root.path().join("ses_2"), &id, &Unnoted::default())
     };
     assert_eq!(joined(None), Held::Unkept("StorageFull".to_owned()));
     let kept = Held::Kept("image/png", STANDARD.encode(IMAGE));

@@ -1,6 +1,8 @@
-use super::{Held, NOTE, STAGED, Unkept, identity, keep, path, read, take};
+use super::{Held, NOTE, STAGED, Unkept, Unnoted, identity, path, take};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use std::path::Path;
+
 use lervo_session_core::ports::SentImage;
 use serde_json::json;
 
@@ -12,6 +14,16 @@ fn sent() -> (SentImage, String) {
         data: STANDARD.encode(bytes),
     };
     (image, identity(&bytes))
+}
+
+/// `keep` for a session host that remembers no image yet.
+fn keep(directory: &Path, images: &[SentImage]) -> Vec<Unkept> {
+    super::keep(directory, images, &Unnoted::default())
+}
+
+/// `read` for a session host that remembers no image.
+fn read(directory: &Path, id: &str) -> Held {
+    super::read(directory, id, &Unnoted::default())
 }
 
 /// What `keep` answers for an image whose note says why it is not kept.
@@ -131,18 +143,46 @@ fn tells_an_image_it_could_not_keep_from_one_it_was_never_given() {
 }
 
 #[test]
-fn says_when_an_unkept_image_left_no_note() {
+fn remembers_an_unkept_image_that_left_no_note_until_there_is_room_for_it() {
     let directory = tempfile::tempdir().unwrap();
     let (image, id) = sent();
+    let unnoted = Unnoted::default();
     // The directory is gone, so neither the image nor its note can be written.
     let gone = directory.path().join("gone");
-    let unkept = keep(&gone, std::slice::from_ref(&image));
-    let unnoted = Unkept {
+    let unkept = super::keep(&gone, std::slice::from_ref(&image), &unnoted);
+    let left_none = Unkept {
         reason: "NotFound".to_owned(),
         noted: false,
     };
-    assert_eq!(unkept, [unnoted]);
-    assert_eq!(read(&gone, &id), Held::Unknown);
+    assert_eq!(unkept, [left_none]);
+    let told = Held::Unkept("NotFound".to_owned());
+    assert_eq!(super::read(&gone, &id, &unnoted), told);
+    // Another session's image of the same identity is not this one.
+    assert_eq!(super::read(directory.path(), &id, &unnoted), Held::Unknown);
+    // Once the note can be written, a read writes it, and it outlasts this session host.
+    std::fs::create_dir(&gone).unwrap();
+    assert_eq!(super::read(&gone, &id, &unnoted), told);
+    assert_eq!(read(&gone, &id), told);
+    assert!(unnoted.entries().is_empty());
+}
+
+#[test]
+fn forgets_an_unnoted_image_once_it_is_kept_and_remembers_a_bounded_number() {
+    let directory = tempfile::tempdir().unwrap();
+    let (image, id) = sent();
+    let unnoted = Unnoted::default();
+    let gone = directory.path().join("gone");
+    let _ = super::keep(&gone, std::slice::from_ref(&image), &unnoted);
+    std::fs::create_dir(&gone).unwrap();
+    assert!(super::keep(&gone, std::slice::from_ref(&image), &unnoted).is_empty());
+    let whole = Held::Kept("image/png", image.data);
+    assert_eq!(super::read(&gone, &id, &unnoted), whole);
+    assert!(unnoted.entries().is_empty());
+    for number in 0..=super::MAX_UNNOTED {
+        unnoted.remember(number.to_string().into(), "StorageFull".to_owned());
+    }
+    assert_eq!(unnoted.entries().len(), super::MAX_UNNOTED);
+    assert_eq!(unnoted.entries()[0].0, Path::new("1"));
 }
 
 #[test]

@@ -1,6 +1,6 @@
-/* The quiet tile's fill, with the words of a failure in it: the failed color for what happened,
-   and its code under it (ADE design patterns, "Failures"). */
-.unkept {
+/* A quiet fill in the image's place, with the words of a failure in it: its code, then what
+   happened in the failed color (ADE design patterns, "Failures"). */
+.failed {
   display: flex;
   flex: none;
   flex-direction: column;

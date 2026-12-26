@@ -26,6 +26,8 @@ import { join } from "node:path";
 
 import { colorsOf, contrastOf, LEAST_CONTRAST } from "./contrast.mjs";
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
+import { REPOSITORY_ROOT } from "./interface-sources.mjs";
+import { readTokensSync } from "./token-file.mjs";
 
 /** The times of a crossing to read, in milliseconds from the last move. */
 const TIMES = [0, 24, 48, 72, 96, 120, 144, 168, 192, 240];
@@ -88,14 +90,21 @@ function showsOneImage(samples, holds) {
     );
 }
 
-/** The side of a tile, in pixels (`sizes.image.tile`). */
-const TILE = 112;
+/** The side of a tile and the widest a lone image shows, in pixels. */
+const { tile, single } = readTokensSync(REPOSITORY_ROOT, "check-image-viewer").size.image;
+const TILE = Number.parseFloat(tile.$value);
+const LONE = Number.parseFloat(single.$value);
 
-/** An image no save kept, one never sent here, and a small one no save kept, by identity. */
+/** The height a lone image of this shape shows at. */
+const shownHeight = ({ width, height }) => Math.round((height * LONE) / width);
+
+/** Images no save kept, large and small, one never sent here, and one whose read got no answer. */
 const UNKEPT = { imageId: "a".repeat(64), width: 1568, height: 980 };
 const NEVER_SENT = { imageId: "b".repeat(64), width: 1568, height: 980 };
 const SMALL_UNKEPT = { imageId: "c".repeat(64), width: 40, height: 24 };
+const UNREAD = { imageId: "d".repeat(64), width: 1568, height: 980 };
 const FAILURES = {
+  [UNREAD.imageId]: { code: "request_timeout" },
   [UNKEPT.imageId]: { code: "image_not_kept", reason: "StorageFull" },
   [NEVER_SENT.imageId]: { code: "image_not_found" },
   [SMALL_UNKEPT.imageId]: { code: "image_not_kept", reason: "PermissionDenied" },
@@ -108,7 +117,10 @@ async function refusedImages(page, messages, sentence) {
     ([lists, failures, words]) => globalThis.__viewer.refused(lists, failures, words),
     [messages, FAILURES, sentence],
   );
-  await page.waitForFunction(() => document.querySelector("[data-message] button") === null);
+  // An image still being read is a button of its name, which each refused one replaces.
+  await page.waitForFunction(
+    () => document.querySelector("[data-message] button[aria-label]") === null,
+  );
   return page.evaluate(() =>
     [...document.querySelectorAll("[data-message]")].map((message) =>
       [...message.querySelectorAll("[role=img], [role=group]")].map((tile) => {
@@ -138,21 +150,25 @@ const checks = {
     assert.deepEqual(unkept, {
       name: "Image 1 of 1, 1568 × 980",
       words: [
-        "Lervo could not keep this image: the disk was full.",
         "image_not_kept",
         "StorageFull",
+        "Lervo could not keep this image: the disk was full.",
       ],
       text: unkept.text,
-      width: 280,
-      height: 175,
+      width: LONE,
+      height: shownHeight(UNKEPT),
       overflows: false,
     });
     assert.deepEqual(quiet.words, []);
     assert.doesNotMatch(quiet.text, /could not|image_not/u);
-    assert.equal(quiet.height, 175, "the quiet tile left the image's own shape");
+    assert.equal(
+      quiet.height,
+      shownHeight(NEVER_SENT),
+      "the quiet tile left the image's own shape",
+    );
     // An image smaller than a tile takes a tile's width, so its words have room.
     assert.equal(small.width, TILE);
-    assert.equal(small.words[2], "PermissionDenied");
+    assert.equal(small.words[1], "PermissionDenied");
     assert.equal(small.overflows, false);
   },
 
@@ -168,6 +184,22 @@ const checks = {
       [[[UNKEPT]], FAILURES],
     );
     assert.deepEqual(words, [true, "image_not_kept"]);
+  },
+
+  "an image whose read got no answer says so with its code, and is read again when asked": async (
+    page,
+  ) => {
+    const [[unread]] = await refusedImages(page, [[UNREAD, NEVER_SENT]]);
+    assert.deepEqual(unread.words, ["request_timeout", "Lervo could not read this image."]);
+    assert.equal(unread.overflows, false);
+    const again = page.getByRole("button", { name: "Try again" });
+    // Nothing offers to read an image again that the session host has refused for good.
+    assert.equal(await again.count(), 1);
+    const reads = () => page.evaluate((id) => globalThis.__viewer.asked[id], UNREAD.imageId);
+    const before = await reads();
+    await again.click();
+    await again.waitFor();
+    assert.equal(await reads(), before + 1);
   },
 
   "an unsaved image's words fit its tile, and text 40% longer": async (page) => {

@@ -250,6 +250,7 @@ fn around(turns: &Arc<Turns>, ask: watch::Receiver<Ask>, inputs: Inputs) -> Surr
     let room = Room {
         work,
         turns: Arc::clone(turns),
+        unnoted: Arc::default(),
     };
     Surroundings {
         watchers: crate::watch::spawn(),

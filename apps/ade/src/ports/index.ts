@@ -32,6 +32,7 @@ export {
   type ConnectionState,
   type HostIdentity,
   type HostReplacement,
+  gotNoAnswer,
   type Request,
   RequestFailure,
   type SessionHost,

@@ -9,7 +9,8 @@ import {
   ImageCache,
   imageCache,
   sentImages,
-  unkeptReason,
+  imageReadFailure,
+  readAgainCanSucceed,
 } from "../src/features/conversation/model/images";
 import { ConversationImagesProvider } from "../src/features/conversation/view/ConversationImages";
 import { shownSize } from "../src/features/conversation/view/MessageImages";
@@ -91,13 +92,23 @@ describe("images in a message", () => {
     expect(alone).not.toContain("<p");
   });
 
-  it("tells an image that was sent and not saved from every other failed read", () => {
+  it("tells an image that failed to show from one the session host was never given", () => {
     const reason = "StorageFull";
-    expect(unkeptReason(new RequestFailure("image_not_kept", { reason }))).toBe(reason);
-    expect(unkeptReason(new RequestFailure("image_not_kept"))).toBe("unknown");
-    expect(unkeptReason(new RequestFailure("image_not_found", { reason }))).toBeNull();
-    expect(unkeptReason(new RequestFailure("request_timeout"))).toBeNull();
-    expect(unkeptReason(new Error("image_not_kept"))).toBeNull();
+    const failureOf = (code: string, parameters = {}) =>
+      imageReadFailure(new RequestFailure(code, parameters));
+    expect(failureOf("image_not_kept", { reason })).toEqual({ code: "image_not_kept", reason });
+    expect(failureOf("image_not_kept")).toEqual({ code: "image_not_kept", reason: "unknown" });
+    expect(failureOf("image_not_found", { reason })).toBeNull();
+    expect(failureOf("request_timeout")).toEqual({ code: "request_timeout" });
+    expect(imageReadFailure(new Error("image_not_found"))).toEqual({
+      code: "session_host_unavailable",
+    });
+  });
+
+  it("offers to read an image again only when the read got no answer", () => {
+    expect(readAgainCanSucceed({ code: "request_timeout" })).toBe(true);
+    expect(readAgainCanSucceed({ code: "session_host_unavailable" })).toBe(true);
+    expect(readAgainCanSucceed({ code: "image_not_kept", reason: "StorageFull" })).toBe(false);
   });
 
   it("shows a lone image in its own shape within the bubble's bound", () => {
