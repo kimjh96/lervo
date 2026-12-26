@@ -55,7 +55,7 @@ At the turn's end, each call the turn was told is written as `plan.work.called` 
 Three calls are never offered. A call caused by the agent's own change: the turn knows it. The end of a wait is not such a change, though Lervo writes it in the agent's name so that a new wait answers it ([waits](waits.md)): a wait the agent handed Lervo that ends, the core's own wait that runs out, and what the agent's session started that ends. No turn made it, so it is offered (`knownToCalledTurn`). Before, it was read as the agent's own: on 2026-12-17 Noel's landed wait on pli_182d0b7e ended at 11:25Z, was never offered to the three turns Noel began after it, and reached Noel only after the turn that began at 13:59Z ended, at 14:02Z (pli_a023dbaf). A call for the record the turn is for: its own line above says what changed. A call while a session of the agent waits for what it started: it goes out at once, as the section above says. A core wired with no offers waits for the turn's end, as before.
 
 - Event: `plan.work.called` gains the optional `toldAt`, when the answer of the hook that took the call was out. Its `providerSessionDigest` is null: the session's turn stays for its own record.
-- File: `work-offers/<session digest>.json`, beside the launch records: `schemaVersion: 1` and `offers`, each with `itemId`, `revision`, `text`, `shown` (`itemId`, `revision`), `offeredAt`, `taken`, and `toldAt` or null. At most 32 offers per session; a later call waits for the turn's end. A file over 2 MiB, or one that does not read, holds no offers. The next offer removes a file untouched for 24 hours.
+- File: `work-offers/<session digest>.json`, beside the launch records: `schemaVersion: 1` and `offers`, each with `itemId`, `revision`, `text`, `shown` (`itemId`, `revision`), `offeredAt`, `taken`, and `toldAt` or null. At most 32 offers per session; a later call waits for the turn's end. A file over 2 MiB, or one that does not read, holds no offers. The next offer removes a file untouched for 24 hours. `apps/cli/src/work-turn-offers.ts` reads and writes it.
 - Privacy: the call's own text, item IDs, and times, kept in a private file on this host only.
 - Failure meaning: an offer that cannot be written, read, or removed is reported as `work_offer_failed`, and its call waits for the turn's end. Offers that cannot be read at the end are reported the same way, and their calls go out after the turn.
 
@@ -63,7 +63,7 @@ Three calls are never offered. A call caused by the agent's own change: the turn
 
 A call that the core held back left no trace (pli_14bd4574). On 2026-12-17 Yuna assigned pli_70ca9a7c to Eren at about 06:03Z, and no turn of Eren's started; the core that knew why ended at 07:50:35Z, and its log said nothing about the call. Three causes fit, and none could be told apart afterwards.
 
-Now the resident core logs what became of each call at each look, each time that outcome changes. A call that goes out is logged as `work_call_given`. A call held back is logged as `work_call_held` with a reason:
+Now the resident core logs what became of each call at each look, each time that outcome changes. `apps/cli/src/work-room-deliveries.ts` decides it. A call that goes out is logged as `work_call_given`. A call held back is logged as `work_call_held` with a reason:
 
 - `no_conversation`: the call's conversation could not be loaded.
 - `queued`: another call of the same agent's conversation went out at this look, and this one comes after it. `behind=<item>@<revision>` names that call, and a new one ahead of it is a new outcome.
@@ -105,7 +105,7 @@ The causes split as follows. A run wait on one record of an agent held back noth
 
 ### What a look costs
 
-A look read every repository's records on every record change, and nothing said how long that took (pli_0f27aa00). pli_f3a66916 could only infer 17 to 23 seconds for each queued step. Now the resident core logs one line for each look, after its last part. A look runs in parts, two for each repository it reads: the waits that ended, then the calls due ([ADR-0873](../../../decisions/coordination/work-records/0873-look-at-the-work-records-in-parts-so-a-turns-end-waits-for-one.md)). Other steps of the work link may run between two parts, and no time here counts them.
+A look read every repository's records on every record change, and nothing said how long that took (pli_0f27aa00). pli_f3a66916 could only infer 17 to 23 seconds for each queued step. Now the resident core logs one line for each look, after its last part. A look runs in parts, two for each repository it reads: the waits that ended, then the calls due ([ADR-0873](../../../decisions/coordination/work-records/0873-look-at-the-work-records-in-parts-so-a-turns-end-waits-for-one.md)). Other steps of the work link may run between two parts, and no time here counts them. The look and its parts are in `apps/cli/src/work-room-look.ts`; its cost and its line are in `apps/cli/src/work-look-cost.ts`.
 
 - Log line: `work_look took_ms=<n> settle_ms=<n|failed> longest_ms=<n> repositories=<n> resting=<n> held=<n> given=<n> slowest_ms=<n> read_ms=<n> landed_waits_ms=<n> waits_run_out_ms=<n> handed_runs_ms=<n> runners_ms=<n> close_landed_ms=<n> delegate_ms=<n> calls_ms=<n> pending=<n> call_conversations_ms=<n> call_sessions_ms=<n> call_offers_ms=<n> call_texts_ms=<n>`, in the core's error log.
   - `took_ms`: the time of the look's parts together.
@@ -155,7 +155,7 @@ With no agent running, the change made no difference that could be measured: the
 
 ### What a turn's end costs
 
-Of 91 turn ends that passed the answer's bound from 2026-12-20 to 2026-12-21, 27 had nothing ahead of them, and 2.8 to 15.1 seconds went by before their look with no line that said on what (pli_8dca1c5b). Now the resident core logs one line each time it saves a part of a turn's end:
+Of 91 turn ends that passed the answer's bound from 2026-12-20 to 2026-12-21, 27 had nothing ahead of them, and 2.8 to 15.1 seconds went by before their look with no line that said on what (pli_8dca1c5b). Now the resident core logs one line each time it saves a part of a turn's end (`apps/cli/src/work-room-turn-end.ts`):
 
 - Log line: `work_turn_end part=<names|held|whole> saved=<true|false> took_ms=<n> told_ms=<n> commits_ms=<n> landed_ms=<n> on_main_ms=<n> pushed_ms=<n> move_ms=<n> next_ms=<n> words_ms=<n> rest_ms=<n>`, in the core's error log.
   - `part`: `whole` for an end judged as it came, `names` for the names of an end that is held because what its turn started still runs, and `held` for that end when it is judged later.
