@@ -39,10 +39,10 @@ The caller cannot separately provide a project ID or backend path; manifest iden
 - If both opening and cleanup fail, report `cleanup_failed` with both causes; do not report successful cleanup.
 - A normal handle's `close` reuses one Promise and closes each backend only once.
 
-| Code | Meaning and disposition |
-| --- | --- |
+| Code                     | Meaning and disposition                                                                                                                                                                     |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `storage_layout_invalid` | A managed path is missing, is not a real directory, or is a symbolic link. Do not open backends. Upstream, treat this as `contract_validation_failed`; correct the path and validate again. |
-| `cleanup_failed` | A later opening step and cleanup both failed after a partial open. Stop startup and require manual diagnosis; do not assume resources are closed. |
+| `cleanup_failed`         | A later opening step and cleanup both failed after a partial open. Stop startup and require manual diagnosis; do not assume resources are closed.                                           |
 
 Existing `not_initialized`, manifest contract errors, event-store `project_mismatch`, and CAS errors retain their meanings. This decision adds no event type or persistent state. Error messages contain only managed paths and machine codes, never raw prompts, document bodies, credentials, or provider payloads.
 

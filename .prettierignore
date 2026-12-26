@@ -723,8 +723,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/operations/services/0492-install-and-verify-node-runtime-dependency-closures.md
 # sha256:4e58e920658904cb1e1baebf488034b412dc098b7419569439fcfe6f359f883b
 /docs/decisions/operations/storage/0003-local-event-store-and-cas.md
-# sha256:e08dff2d0ccbdcab9fdb043018cfa514dcc174381e3d0de9d435f464f98daeaf
-/docs/decisions/operations/storage/0004-project-storage-bootstrap.md
 # sha256:6abb8107428a6a85a11920567ceda357cf9dc6c00324abe0a1d9661da86e5224
 /docs/decisions/operations/storage/0213-deletable-derived-state-boundary.md
 # sha256:fcb5660ea52ab743953b4d6db679a38165faaf1e947c4f3f6d88e32a3d0f821f

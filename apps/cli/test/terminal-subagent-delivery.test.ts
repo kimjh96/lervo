@@ -3,10 +3,12 @@
 // the other's.
 import {
   appendFile,
+  chmod,
   mkdir,
   readFile,
   readdir,
   rename,
+  rm,
   symlink,
   utimes,
   writeFile,
@@ -391,6 +393,26 @@ it("keeps subagents' states apart from sessions', so many of them drop no sessio
   expect((await readdir(directory)).filter((name) => name.includes("-"))).toHaveLength(192);
   await keep(root, "one-more");
   expect((await readdir(directory)).filter((name) => name.includes("-"))).toHaveLength(193);
+});
+
+it("tells a delivery state folder that is missing from one it cannot read", async () => {
+  const root = await repository();
+  expect(await knowledgeDeliveryStateDirectory(root, false)).toBeNull();
+  await keep(root, null);
+  const integration = resolve(root, ".lervo/state/terminal-integration");
+  await chmod(integration, 0o000);
+  try {
+    await expect(knowledgeDeliveryStateDirectory(root, false)).rejects.toMatchObject({
+      code: "EACCES",
+    });
+  } finally {
+    await chmod(integration, 0o700);
+  }
+  await rm(integration, { recursive: true });
+  await writeFile(integration, "a file");
+  await expect(knowledgeDeliveryStateDirectory(root, false)).rejects.toThrow(
+    "Unsafe knowledge delivery state directory.",
+  );
 });
 
 it.each([

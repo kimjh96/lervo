@@ -88,13 +88,21 @@ export async function knowledgeDeliveryStateDirectory(
   return levels.at(-1)!;
 }
 
-/** Whether `path` is a directory of its own; false when nothing is there, and a link throws. */
+/** Whether `path` is a directory of its own; false only when nothing is there. */
 async function isOwnDirectory(path: string): Promise<boolean> {
-  const stats = await lstat(path).catch(() => null);
+  const stats = await lstat(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return null;
+    // A level above is no directory.
+    if (error.code === "ENOTDIR") throw unsafeDirectory();
+    throw error;
+  });
   if (stats === null) return false;
-  if (!stats.isDirectory() || stats.isSymbolicLink())
-    throw new Error("Unsafe knowledge delivery state directory.");
+  if (!stats.isDirectory() || stats.isSymbolicLink()) throw unsafeDirectory();
   return true;
+}
+
+function unsafeDirectory(): Error {
+  return new Error("Unsafe knowledge delivery state directory.");
 }
 
 /**
