@@ -37,7 +37,24 @@ No state, reason, event, or field is new. `feature_decision_not_rule` and `work_
 
 ## Verification
 
-Not measured yet on owner messages that no wording was chosen or judged with.
+The old and the new instructions read the same owner messages, which no wording had been chosen or judged with. The messages came from older sessions of four repositories. Two blind gradings sorted them before any run, and only messages both gradings agreed on count: 60 standing orders (the lowest message hashes) and all 58 choices for one piece of work. The gradings disagreed on 32 messages, which are left out as unknown. Each message ran three times on each route, with no failed answer in 708 runs a side.
+
+| Messages and route          | Outcome                        | Before | After | Difference, 95% interval |
+| --------------------------- | ------------------------------ | -----: | ----: | ------------------------ |
+| Standing orders, intake     | not registered, of 180         |     65 |    53 | -13.3 to -0.6 points     |
+| Standing orders, intake     | of these, refused by the check |     20 |     6 | not computed             |
+| Standing orders, background | not registered, of 180         |     42 |    33 | -12.8 to 2.2 points      |
+| Standing orders, background | of these, refused by the check |     16 |    17 | not computed             |
+| Choices, intake             | became a rule, of 174          |     19 |     3 | -16.7 to -2.9 points     |
+| Choices, background         | became a rule, of 174          |     31 |     6 | -22.4 to -7.5 points     |
+
+What this does not show:
+
+- The background gain for standing orders may be chance, because its interval includes zero. Refusals there went from 16 to 17, while orders read as no rule fell from 26 to 16.
+- 53 of 180 and 33 of 180 readings of a standing order still end without a rule.
+- The runs called the instructions and the product's settling step from a checkout. No installed build is measured yet.
+- An earlier set chose the wording. Its first background counts are void, because the test driver counted a captured decision as no rule while the product stores it as one. The corrected rerun on that set gave 36 to 21 of 126 standing orders not registered, and 9 to 6 of 21 choices registered.
+- On the part of that set used to choose the wording, intake left 8, then 10 of 42 standing orders unregistered. On its other part it was 27 of 84 both times.
 
 Focused tests:
 
