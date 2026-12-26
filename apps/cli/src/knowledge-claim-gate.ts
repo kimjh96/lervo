@@ -7,8 +7,17 @@ import {
   recordFailedOpenCheck,
   unrecordedCheckNotice,
 } from "./knowledge-gate-check.js";
+import { failedOpenReplayKind } from "./knowledge-failed-open-marker.js";
 import { keptCheckNotice } from "./knowledge-unrecorded-check.js";
 import type { CliIo } from "./types.js";
+
+/** What a claim says of its check that failed: the failure's name, never its message or a path. */
+const claimCheckFailedNotice = (error: unknown): string =>
+  `Lervo could not check this session's acknowledged owner rules (knowledge_claim_check_failed, ${failedOpenReplayKind(error)}); the claim proceeds unchecked.`;
+
+/** What a claim says when the records that name its agent session do not read. */
+const CLAIM_SESSION_UNREADABLE_NOTICE =
+  "Lervo could not read the launch records that name this session's agent (knowledge_claim_session_unreadable); the claim proceeds and the unchecked claim is recorded.";
 
 /** A claim held until its agent session acknowledges the current owner rules. */
 export class KnowledgeClaimHeldError extends Error {
@@ -36,9 +45,7 @@ export async function assertClaimAcknowledged(
       now,
     });
   } catch (error) {
-    io.stderr(
-      `Lervo could not check this session's acknowledged owner rules (${error instanceof Error ? error.message : String(error)}); the claim proceeds unchecked.\n`,
-    );
+    io.stderr(`${claimCheckFailedNotice(error)}\n`);
     const unrecorded = await recordFailedOpenCheck(repositoryRoot, "claim", "lervo_cli", now, {
       cause: "check_failed",
     });
@@ -48,9 +55,6 @@ export async function assertClaimAcknowledged(
   if (checked.replayFailure !== null)
     io.stderr(`${gateMarkerReplayNotice(checked.replayFailure)}\n`);
   if (checked.kept !== null) io.stderr(`${keptCheckNotice(checked.kept.error)}\n`);
-  if (checked.outcome === "failed_open")
-    io.stderr(
-      "Lervo could not read the launch records that name this session's agent; the claim proceeds and the unchecked claim is recorded.\n",
-    );
+  if (checked.outcome === "failed_open") io.stderr(`${CLAIM_SESSION_UNREADABLE_NOTICE}\n`);
   if (checked.outcome === "held") throw new KnowledgeClaimHeldError(checked.reason ?? "");
 }

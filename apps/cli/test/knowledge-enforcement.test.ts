@@ -487,6 +487,8 @@ describe("who acts, as only the launch records say (ADR-0696 part 1)", () => {
     } finally {
       await rm(outside, { recursive: true, force: true });
     }
+    expect(stderr.join("")).toContain("(knowledge_claim_check_failed, ");
+    expect(stderr.join("")).not.toContain(outside);
     expect(stderr.join("")).toContain("(knowledge_gate_unrecorded, no_git_directory)");
   });
 
