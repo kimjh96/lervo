@@ -1,0 +1,17 @@
+/* It covers the nearest positioned line and draws only the keyboard's ring, inside the line's edge,
+   which nothing clips. */
+.cover {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  cursor: pointer;
+}
+
+.cover:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-inset);
+}
