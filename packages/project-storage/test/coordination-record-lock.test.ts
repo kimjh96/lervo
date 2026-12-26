@@ -12,6 +12,21 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { acquireRecordLock } from "../src/coordination-record-lock.js";
 import { RepositoryCoordinationRecords } from "../src/index.js";
 
+/** What happens to a lock between the look at it and the reading of its link. */
+const beforeReadlink = vi.hoisted(() => ({ once: null as (() => Promise<void>) | null }));
+vi.mock("node:fs/promises", async (original) => {
+  const files = await original<typeof import("node:fs/promises")>();
+  return {
+    ...files,
+    readlink: async (link: string) => {
+      const change = beforeReadlink.once;
+      beforeReadlink.once = null;
+      await change?.();
+      return files.readlink(link);
+    },
+  };
+});
+
 const HOUR_MS = 3_600_000;
 /** The first process of a host runs for as long as the host, and a signal to it is not permitted. */
 const OTHER_USERS_PROCESS = 1;
@@ -42,6 +57,8 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+  beforeReadlink.once = null;
   await rm(locks, { recursive: true, force: true });
 });
 
@@ -119,6 +136,19 @@ describe("a record's lock (ADR-1001)", () => {
     await refused("coordination_busy", `process ${living.pid}`);
   });
 
+  it("is never taken from a holder at work after the host's time zone moved east", async () => {
+    // Answers in the farthest zone east unless it is given one, as `ps` does after such a change.
+    await writeFile(
+      resolve(locks, "ps"),
+      '#!/bin/sh\nTZ="${TZ:-Pacific/Kiritimati}" exec /bin/ps "$@"\n',
+      { mode: 0o700 },
+    );
+    vi.stubEnv("PATH", `${locks}:${process.env.PATH}`);
+    vi.stubEnv("TZ", undefined);
+    await link({ processId: living.pid, startedAt: ago(0).toISOString() });
+    await refused("coordination_busy", `process ${living.pid}`);
+  });
+
   it("is never taken from a process of another user", async () => {
     await link({
       processId: OTHER_USERS_PROCESS,
@@ -142,6 +172,25 @@ describe("a record's lock (ADR-1001)", () => {
   it("reads as held while an earlier version may still be writing it", async () => {
     await earlier("", ago(0));
     await refused("coordination_busy", "a process it does not name");
+  });
+
+  it("reads as held in the millisecond an earlier version creates it", async () => {
+    const now = Date.now();
+    await writeFile(path, "", { mode: 0o600 });
+    await utimes(path, (now + 0.5) / 1_000, (now + 0.5) / 1_000);
+    expect(lstatSync(path).mtimeMs).toBeGreaterThan(now);
+    vi.spyOn(Date, "now").mockReturnValue(now);
+    await refused("coordination_busy", "a process it does not name");
+  });
+
+  it("reads as held when a file takes the place of its link while it is read", async () => {
+    await link({ processId: living.pid });
+    beforeReadlink.once = async () => {
+      await rm(path);
+      await writeFile(path, "", { mode: 0o600 });
+    };
+    await expect(acquireRecordLock(path)).rejects.toMatchObject({ code: "coordination_busy" });
+    expect(readFileSync(path, "utf8")).toBe("");
   });
 
   it("is judged again before it goes, so a holder that came in between keeps it", async () => {

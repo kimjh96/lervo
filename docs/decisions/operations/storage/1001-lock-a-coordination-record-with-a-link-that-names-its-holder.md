@@ -25,7 +25,7 @@ The same crash also left the content it was staging as `.<record>.json.<process>
    | Older, and the process with that number is the holder                                    | `coordination_busy`, with the holder |
    | Older, and nothing says which of the two it is                                           | `coordination_lock_left`             |
 
-   The last row holds for an earlier version's file that is empty or whose process number is in use, and for a host where `ps` does not answer. An empty file at most 60 seconds old reads as held, because an earlier version may still be writing it.
+   The last row holds for an earlier version's file that is empty or whose process number is in use, and for a host where `ps` does not answer. An empty file at most 60 seconds old reads as held, because an earlier version may still be writing it. `ps` is asked for the start in UTC, so a change of the host's time zone does not make a holder look like another process. A lock that goes while it is read counts as let go.
 
 3. **`coordination_lock_left` is a failure of its own.** Its message names the holder, the time, the path, and the next step. Lervo does not take such a lock itself, because a live holder may have it.
 4. **A leftover is judged again under one kernel lock before it goes.** `locks/record-lock-recovery.sqlite` is one file for the repository, created by the first recovery. Two processes that find one leftover therefore cannot remove each other's new lock.
@@ -43,6 +43,7 @@ The same crash also left the content it was staging as `.<record>.json.<process>
 - A crash of this version leaves no lock that needs a person, unless `ps` does not answer.
 - **A change of a record took less time in the built package**, because a link needs no sync. On the owner's Mac under load (load average 21 to 26), four runs of 400 alternating pairs, two with no other record and two with 5,000 in the folder: before, 9.3 to 10.1 ms at p50 and 16.4 to 26.2 ms at p95; after, 5.2 to 5.7 ms and 10.3 to 20.5 ms. The number of records made no difference at p50. The installed product was not measured.
 - An earlier version still running takes nothing over. It reads this version's leftover as busy until this version recovers it.
+- **Unknown:** whether a large step of the clock on Linux also moves the start that `ps` gives for a running process. If it moves more than 2 seconds forward, a live holder's lock older than 60 seconds would be taken.
 - A holder that is stopped, not ended, keeps its lock. The message names its process number.
 - A transition that ends between its event and its record leaves the event. The next transition of the record writes an event of its own, so the first one stays as an event of a change that did not happen.
 - Files staged by an earlier version keep their random names and are not removed.
@@ -52,4 +53,5 @@ The same crash also left the content it was staging as `.<record>.json.<process>
 
 - `packages/project-storage/test/coordination-record-lock.test.ts` covers each row of the table, a holder that takes the lock between the two judgments, twelve callers that find one leftover at once, a recovery that does not end, and a crash before each kind of change of a record.
 - 16 faults were planted one at a time, such as a live holder's lock taken, the second judgment left out, and the staged files kept. The tests caught 14 at first and all 16 after two cases were added.
+- A review then found three faults in how a lock is read: the time zone, a new empty file reported as left, and a raw `EINVAL` when a holder let go. The test covers each one.
 - Not measured: any count or time in the installed product.

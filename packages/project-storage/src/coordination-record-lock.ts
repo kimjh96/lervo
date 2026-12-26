@@ -22,6 +22,8 @@ const ORDINARY_HOLD_MS = 60_000;
 /** `ps` gives a start in whole seconds, and Node notes its own a moment after it. */
 const START_TOLERANCE_MS = 2_000;
 const PROCESS_START_TIMEOUT_MS = 2_000;
+/** `ps` writes the zone the host has now and Node reads with the one it started in; both get this. */
+const PROCESS_START_ZONE = "UTC";
 
 /** What a person reads when the lock is not taken, each beside its fixed code. */
 const MESSAGES = {
@@ -54,6 +56,9 @@ function parsed(text: string): Record<string, unknown> {
   }
 }
 
+/** `readlink` answers EINVAL when the link goes, or a file takes its place, while it is read. */
+const LET_GO_CODES: readonly unknown[] = ["ENOENT", "EINVAL"];
+
 /** The lock at `path`, or null when its holder has let it go. */
 async function readLock(path: string): Promise<Lock | null> {
   try {
@@ -70,10 +75,11 @@ async function readLock(path: string): Promise<Lock | null> {
           ? processId
           : null,
       startedAt: time(startedAt),
-      createdAt: time(createdAt) ?? info.mtimeMs,
+      // A file's time has a fraction that the clock's does not, so a new file would be from later.
+      createdAt: time(createdAt) ?? Math.floor(info.mtimeMs),
     };
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    if (LET_GO_CODES.includes((error as NodeJS.ErrnoException).code)) return null;
     throw error;
   }
 }
@@ -91,10 +97,10 @@ function processEnded(processId: number): boolean {
 async function processStartedAt(processId: number): Promise<number | null> {
   try {
     const { stdout } = await execute("ps", ["-o", "lstart=", "-p", String(processId)], {
-      env: { ...process.env, LC_ALL: "C" },
+      env: { ...process.env, LC_ALL: "C", TZ: PROCESS_START_ZONE },
       timeout: PROCESS_START_TIMEOUT_MS,
     });
-    return time(stdout.trim());
+    return time(`${stdout.trim()} ${PROCESS_START_ZONE}`);
   } catch {
     return null;
   }
