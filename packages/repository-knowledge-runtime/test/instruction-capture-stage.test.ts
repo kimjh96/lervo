@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
@@ -59,13 +59,10 @@ import { capturePlanItem, readPlanLedger } from "../src/plan-ledger-store.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
 import { admittedBackgroundContext } from "../src/background-provider.js";
 import { fixture } from "./fixture.js";
+import { installInstructionCaptureProvider } from "./instruction-capture-provider.js";
 
 const execute = promisify(execFile);
 const KEPT_ROOT = ".lervo/state/knowledge/instruction-capture/assessed";
-const fixtureProvider = resolve(
-  import.meta.dirname,
-  "../../../scripts/distribution/fixtures/instruction-capture-claude.mjs",
-);
 const digest = (value: string) => `sha256:${createHash("sha256").update(value).digest("hex")}`;
 
 const none = {
@@ -113,10 +110,7 @@ afterEach(async () => {
 async function captureFixture(authorized = true, writableEventSchemaVersion: 4 | 9 = 4) {
   const base = await fixture(authorized, false, false, 0, writableEventSchemaVersion);
   const providerDirectory = resolve(base.directory, "capture-provider");
-  await mkdir(providerDirectory, { recursive: true });
-  const executable = resolve(providerDirectory, "claude");
-  await copyFile(fixtureProvider, executable);
-  await execute("chmod", ["0700", executable]);
+  const executable = await installInstructionCaptureProvider(providerDirectory);
   const f = {
     ...base,
     executable,
@@ -1299,17 +1293,8 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
           now: new Date("2026-11-01T00:00:00.000Z"),
         }))!,
       );
-    const response = {
-      schemaVersion: 1,
-      captureClass: "none",
-      durableInstruction: none,
-      decision: null,
-      reasonIds: [],
-    };
-    await f.plan([
-      { ownerTurn: "그대로진행해요", response },
-      { ownerTurn: "진행해", response },
-    ]);
+    // The state a cycle leaves when it finds no room, which the test above reaches through a cycle.
+    // Written directly, it needs no provider, so a slow one cannot leave a rule without it.
     const ids: string[] = [];
     for (const ownerTurn of ["그대로진행해요", "진행해"]) {
       const queued = await enqueueInstructionCapture({
@@ -1326,7 +1311,8 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
       if (queued.status === "skipped") throw new Error("unreachable");
       ids.push(queued.captureId);
     }
-    await f.cycle(new Date("2026-11-02T00:10:00.000Z"));
+    for (const capture of await listQueuedInstructionCaptures(f.root))
+      await waitForRoomToHold(f.root, capture, "owner_words_not_found");
     expect(await listQueuedInstructionCaptures(f.root)).toHaveLength(2);
     expect(await dismissHeldCapture(f.root, ids[1]!, new Date())).toBe(true);
     // No cycle has to run for the other to take the room a dismissal leaves.
