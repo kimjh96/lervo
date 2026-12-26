@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d33bbb26c7611e1e741eda20"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The two halves of a scroll's record, what the display showed and what the page did, now always end by the same limit, which the app sets in one place."

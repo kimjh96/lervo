@@ -613,6 +613,18 @@ describe("project storage bootstrap", () => {
     await expect(lstat(resolve(state, name))).rejects.toThrow();
   });
 
+  it("refuses a relocated CAS whose object path is a link before opening the event database", async () => {
+    const root = await initializedRepository();
+    const outside = await temporaryRepository();
+    await mkdir(resolve(root, ".lervo/state/cas"), { recursive: true });
+    await symlink(outside, resolve(root, ".lervo/state/cas/sha256"));
+    const openEventStore = vi.fn(() => Promise.reject(new Error("opened the event database")));
+
+    const open = createProjectStorageOpener({ openEventStore, openArtifactStore: vi.fn() });
+    await expect(open(root)).rejects.toMatchObject({ code: "storage_layout_invalid" });
+    expect(openEventStore).not.toHaveBeenCalled();
+  });
+
   it("refuses conflicting durable and legacy copies", async () => {
     const root = await initializedRepository();
     await Promise.all([

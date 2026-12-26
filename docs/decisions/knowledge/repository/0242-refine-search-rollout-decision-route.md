@@ -1,6 +1,7 @@
 # ADR-0242: Refine the search-rollout decision route
 
 Status: `accepted`
+Amended by: [ADR-0476](../documents/0476-route-legacy-documents-semantically-and-never-migrate-application-content.md) (the title term no longer selects the route)
 
 ## Context
 
