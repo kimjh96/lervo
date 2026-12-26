@@ -16,7 +16,7 @@ import {
 } from "./prepared-concept-reads.js";
 import type { ChangedKeptCorpus, PreparedCorpusKey } from "./prepared-corpus.js";
 import {
-  preparedEntryJudgment,
+  judgedText,
   preparedKnowledgeEntry,
   type PreparedEntryJudgment,
 } from "./prepared-entry.js";
@@ -32,12 +32,7 @@ import {
   repositoryFileVerdict,
 } from "./scanner-file-source.js";
 import { memoizedScanUnits, unitSource } from "./scanner-units.js";
-import {
-  loadStoredBundleSnapshots,
-  loadStoredClaims,
-  type StoredClaim,
-  type StoredConcept,
-} from "./store-reader.js";
+import { loadStoredBundleSnapshots, type StoredConcept } from "./store-reader.js";
 import { recordedEvidence, type SupplementalEvidenceUnits } from "./supplemental-evidence-units.js";
 import type { KnowledgeFreshness, RepositorySource } from "./types.js";
 import { walkedFileSource } from "./walked-file-source.js";
@@ -111,9 +106,9 @@ async function patched(input: PatchInput): Promise<FreshPreparedCorpus | null> {
   signal?.throwIfAborted();
   const freshnessOf = await editedFreshness({
     root: scan.repositoryRoot,
-    concepts: kept.entries.flatMap(([key]) => {
+    entries: kept.entries.flatMap(([key, { freshness }]) => {
       const read = edited.get(key) ?? reads.get(key);
-      return read === undefined ? [] : [read.concept];
+      return read === undefined ? [] : [{ concept: read.concept, stored: freshness }];
     }),
     judged: new Map(
       impact.items
@@ -123,7 +118,7 @@ async function patched(input: PatchInput): Promise<FreshPreparedCorpus | null> {
     moved: movedVersions(index, replacements),
     next,
   });
-  const judge = await editedJudgment(scan);
+  const textContext = await judgedTextContext(scan);
 
   const { projection, keys } = replacedConceptReads(reads, edited, store.key);
   const witnessed: [string, PreparedEntryJudgment][] = [];
@@ -133,7 +128,11 @@ async function patched(input: PatchInput): Promise<FreshPreparedCorpus | null> {
     if (read?.publication == null) return null;
     const publication = { ...read.publication.text, concept: read.concept };
     const freshness = freshnessOf(read.concept, stored.freshness);
-    const judgment = edited.has(key) ? judge(publication, freshness) : { ...stored, freshness };
+    const judgment = {
+      ...stored,
+      ...(edited.has(key) ? judgedText(publication, textContext) : {}),
+      freshness,
+    };
     witnessed.push([keys.get(key) ?? key, judgment]);
     entries.push(preparedKnowledgeEntry(publication, judgment));
   }
@@ -215,19 +214,19 @@ async function replacedSources(
   return replacements;
 }
 
-/** The unit versions that only the earlier or only the current bytes of the edited sources have. */
+/** The unit versions that left the scan with the edit, and those that joined it. */
 function movedVersions(
   index: KeptScanIndex,
   replacements: readonly ReplacedScanSource[],
-): ReadonlySet<string> {
+): { left: ReadonlySet<string>; joined: ReadonlySet<string> } {
   const earlier = index.versionsOf(replacements.map(({ source }) => source.path));
   const current = new Set(
     replacements.flatMap(({ units }) => units.map((unit) => unit.unitVersionId)),
   );
-  return new Set([
-    ...[...earlier].filter((id) => !current.has(id)),
-    ...[...current].filter((id) => !earlier.has(id)),
-  ]);
+  return {
+    left: new Set([...earlier].filter((id) => !current.has(id))),
+    joined: new Set([...current].filter((id) => !earlier.has(id))),
+  };
 }
 
 /**
@@ -286,66 +285,67 @@ async function editedConceptReads(
   return result;
 }
 
-/** How fresh each concept is now, where `stored` is what it was before the edit. */
+/**
+ * How fresh each concept is now, where `stored` is what it was before the edit. A concept that was
+ * current held all it cites, so only one that was not, and cites a version that joined, needs the
+ * whole index asked again.
+ */
 async function editedFreshness(input: {
   root: string;
-  concepts: readonly StoredConcept[];
+  entries: readonly { concept: StoredConcept; stored: KnowledgeFreshness }[];
   /** What impact analysis judged now; it judges the same concepts it judged before the edit. */
   judged: ReadonlyMap<string, KnowledgeFreshness>;
-  moved: ReadonlySet<string>;
+  moved: ReturnType<typeof movedVersions>;
   next: KeptScanIndex;
 }): Promise<(concept: StoredConcept, stored: KnowledgeFreshness) => KnowledgeFreshness> {
-  const { judged, moved, next } = input;
-  const citesMoved = (concept: StoredConcept) =>
-    concept.sourceUnitVersionIds.some((id) => moved.has(id));
-  const currentUnits = next.heldVersions(
-    new Set(input.concepts.filter(citesMoved).flatMap((concept) => concept.sourceUnitVersionIds)),
+  const { entries, judged, moved, next } = input;
+  const cites = (concept: StoredConcept, versions: ReadonlySet<string>) =>
+    concept.sourceUnitVersionIds.some((id) => versions.has(id));
+  const restored = next.heldVersions(
+    new Set(
+      entries
+        .filter(({ concept, stored }) => stored !== "current" && cites(concept, moved.joined))
+        .flatMap(({ concept }) => concept.sourceUnitVersionIds),
+    ),
   );
   // Only a generated index cites no unit; it is as current as the publication it was compiled from.
-  const compared = input.concepts.some(comparedWithPublication);
+  const compared = entries.some(({ concept }) => comparedWithPublication(concept));
   const bundles = compared
     ? await loadStoredBundleSnapshots(input.root)
     : new Map<string, string>();
   const currentPublication = compared ? next.publicationSnapshotId() : "";
-  return (concept, stored) =>
-    judged.get(concept.conceptId) ??
-    (citesMoved(concept) || comparedWithPublication(concept)
-      ? citedFreshness(concept, {
-          currentUnits,
-          observedOnly: false,
-          compiledFrom: bundles.get(concept.path),
-          currentPublication,
-        })
-      : stored);
+  const cited = (concept: StoredConcept, currentUnits: ReadonlySet<string>) =>
+    citedFreshness(concept, {
+      currentUnits,
+      observedOnly: false,
+      compiledFrom: bundles.get(concept.path),
+      currentPublication,
+    });
+  return (concept, stored) => {
+    const judgment = judged.get(concept.conceptId);
+    if (judgment !== undefined) return judgment;
+    if (comparedWithPublication(concept)) return cited(concept, restored);
+    if (stored !== "current")
+      return cites(concept, moved.joined) ? cited(concept, restored) : stored;
+    if (!cites(concept, moved.left)) return stored;
+    return cited(
+      concept,
+      new Set(concept.sourceUnitVersionIds.filter((id) => !moved.left.has(id))),
+    );
+  };
 }
 
 function comparedWithPublication(concept: StoredConcept): boolean {
   return concept.sourceUnitVersionIds.length === 0 && concept.ownership === "lervo_generated";
 }
 
-/** Judges an edited publication from the stored claims, archive scopes, and titles, as a full one. */
-async function editedJudgment(
+/** What judging an edited text needs. Its linked claims did not move, so the kept judgment holds. */
+async function judgedTextContext(
   scan: RepositoryKnowledgeScanInput,
-): Promise<
-  (
-    publication: Parameters<typeof preparedEntryJudgment>[0],
-    freshness: KnowledgeFreshness,
-  ) => PreparedEntryJudgment
-> {
-  const claims: StoredClaim[] = (await loadStoredClaims(scan.repositoryRoot)).flatMap(
-    ({ value }) => (value === null ? [] : [value]),
-  );
-  const scopes = archiveScopes(await loadDecisionTaxonomy(scan.repositoryRoot).catch(() => null));
+): Promise<Parameters<typeof judgedText>[1]> {
   const { language } = scan.policy.publication;
-  const titles = {
-    language,
-    fallback: repositoryPublicationMessages(language).sourceTitleFallback,
+  return {
+    archiveScopes: archiveScopes(await loadDecisionTaxonomy(scan.repositoryRoot)),
+    titles: { language, fallback: repositoryPublicationMessages(language).sourceTitleFallback },
   };
-  return (publication, freshness) =>
-    preparedEntryJudgment(publication, {
-      linkedClaims: claims.filter((claim) => claim.conceptId === publication.concept.conceptId),
-      freshness,
-      archiveScopes: scopes,
-      titles,
-    });
 }

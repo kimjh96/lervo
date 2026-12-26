@@ -193,7 +193,9 @@ describe("patched corpus (ADR-0990)", () => {
     const root = await repository();
     pastRacyWindow();
     await prepared(root);
-    for (const text of ["# One\n\nOchrepatch.\n", "# Two\n\n## Two\n\n## Three\n", "# One\n"]) {
+    // The registered document's own text comes back last, and with it what its concept cites.
+    const original = await readFile(resolve(root, runtime), "utf8");
+    for (const text of ["# One\n\nOchrepatch.\n", "# Two\n\n## Two\n\n## Three\n", original]) {
       await put(root, runtime, text);
       pastRacyWindow();
       const after = await prepared(root);
@@ -384,6 +386,20 @@ describe("patched corpus (ADR-0990)", () => {
       await appendFile(resolve(root, runtime), "\nOchrepatch second.\n");
       return read(...input);
     });
+    const after = await prepared(root);
+    expect(after.scans).toBe(1);
+    expect(after.results).toEqual(after.expected);
+  });
+
+  it("scans when a file goes away while the patch reads it", async () => {
+    const root = await repository();
+    pastRacyWindow();
+    await prepared(root);
+    await appendFile(resolve(root, runtime), "\nOchrepatch.\n");
+    pastRacyWindow();
+    vi.spyOn(fileSource, "readRepositoryFile").mockRejectedValueOnce(
+      Object.assign(new Error("gone"), { code: "ENOENT" }),
+    );
     const after = await prepared(root);
     expect(after.scans).toBe(1);
     expect(after.results).toEqual(after.expected);
