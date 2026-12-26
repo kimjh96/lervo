@@ -1,6 +1,6 @@
 # ADR-0996: Ask a changed rule about many entries at once
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-26
 Amends: [ADR-0925](0925-check-every-memory-entry-against-each-owner-rule-once.md) (decision 3, one entry in a call, for a rule that changed after an entry was settled)
 Related: [ADR-0991](0991-let-the-check-against-canon-follow-its-answers.md) (the pace, which stays), [agent memory entries](../../../../specifications/knowledge/knowledge-store/agent-memory-entries.md), pli_7ca4f28ac6b799a98748dfb7, pli_523f7997bf42d2b4dba840b0
