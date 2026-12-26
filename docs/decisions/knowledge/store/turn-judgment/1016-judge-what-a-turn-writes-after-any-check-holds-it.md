@@ -25,11 +25,13 @@ On the same day no turn whose transcript was still changing was held more than o
 1. **The position of the prompt names the entry.** A second `Stop` named by its prompt takes the session's latest entry on the same transcript that was read past that prompt. Only the turn's own first `Stop` can have read past it, whatever held the turn, so `held` is not asked.
 2. **An entry that ends before the prompt is an earlier turn's.** When no entry reaches past the prompt and the newest one has a position, the turn was never recorded, and the second `Stop` judges it whole, without holding it. An earlier held turn is no longer taken for this one.
 3. **What cannot be placed is noted.** When the newest entry has no position, or the provider shows no prompt, only an entry the judgment held is taken, as before. Otherwise the `Stop` writes the note `lervo knowledge rules violations` counts as unrecorded, instead of ending silently.
-4. **Recording is unchanged.** The result is the entry's `afterHold`. It never holds the turn again, and what it confirms goes back at the session's next tool call (ADR-0854). A `Stop` that finds an `afterHold` already there makes no call.
+4. **The second `Stop` marks its stretch before its calls.** It writes the entry's `afterHold` as `pending`, with the stretch and its own time, and only that `Stop` replaces the mark with a result. Another `Stop` that finds an `afterHold` makes no call. A mark left for 120 seconds reads as `unchecked` (`hook_ended`), as an abandoned entry does, and the resident judges the stretch again. The result never holds the turn again, and what it confirms goes back at the session's next tool call (ADR-0854).
+5. **Later words left unjudged are said, whatever held the turn.** `rule_compliance_unchecked` and `lervo knowledge rules violations` count the turns the judgment did not hold whose `afterHold` is `unchecked`, apart from the corrections of the turns it held, and name each with its reason.
 
 ## Consequences
 
 - About one more judge call for each turn another check holds: 69 on the 326 turns counted in lervo, plus a check for each violation found. A served second `Stop` answers before that call runs (ADR-0850), so the turn does not wait for it.
+- One more write of the record for each second `Stop` that judges, under the same lock and time limit as the others. A `Stop` that cannot write its mark still judges, so a lock that is not free costs the mark and not the judgment.
 - Violation counts rise because words are read that were not read before. A count from before this change is not comparable with one after it unless `after_hold` violations are left out.
 - A provider whose transcript shows no prompt keeps the narrower path. No such session was on the record on 2026-12-26: all 5,651 kept entries are of one provider that shows it.
 
@@ -41,5 +43,8 @@ On the same day no turn whose transcript was still changing was held more than o
 
 ## Verification
 
-- `apps/cli/test/turn-judgment-other-holds.test.ts`: a turn another check held, a later `Stop`, a turn never recorded behind an earlier held one, an entry of another transcript or session, and an entry without a position.
+- The entry is chosen in `apps/cli/src/turn-judgment-first-entry.ts`.
+- `apps/cli/test/turn-judgment-other-holds.test.ts`: a turn another check held, a later `Stop`, a turn never recorded behind an earlier held one, an entry of another transcript or session, an entry without a position, the latest of two entries past the prompt, a `Stop` that ends during its calls, and three `Stop`s at once.
+- `apps/cli/test/turn-judgment-attention.test.ts`: later words left unjudged are counted and named, apart from corrections.
+- `packages/repository-knowledge-runtime/test/owner-rule-turn-judgments.test.ts`: only the `Stop` that wrote a mark replaces it, and an abandoned mark reads as `unchecked`.
 - Not yet measured: the installed count of messages after a hold that are in no judgment, and the calls added. Both are counted on one installed day after release.

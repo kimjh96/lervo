@@ -853,6 +853,7 @@ export {
   heldCorrection,
   sentBackRuleIds,
   uncheckedCorrections,
+  uncheckedLaterWords,
   type UncheckedCorrectionReason,
 } from "./turn-judgment-correction.js";
 export {

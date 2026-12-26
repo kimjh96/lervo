@@ -44,7 +44,9 @@ type TranscriptStretch = { path: string; start: number; end: number };
  * (ADR-0744). Only `afterHold` is written, onto each entry as the record holds it then: the
  * resident may have judged one of them while this `Stop` ran its calls. The held turn's names the
  * stretch it judged, when known, and each named entry's names the held turn, so the resident
- * judges an unchecked correction again for all of them (ADR-0764).
+ * judges an unchecked correction again for all of them (ADR-0764). `open` writes them `pending`
+ * before the calls: a `Stop` ended during them leaves the stretch for the resident, and another
+ * `Stop` of the turn finds it taken (ADR-1016).
  */
 function afterHoldWriter(
   input: TurnJudgmentStopInput,
@@ -53,30 +55,42 @@ function afterHoldWriter(
   named: TurnJudgmentEntry[],
   now: Date,
 ) {
-  const after = (
+  const after = async (
     own: TurnJudgmentAfterHold,
     each: (item: TurnJudgmentEntry) => TurnJudgmentAfterHold,
     stretch?: TranscriptStretch,
+    waitMs?: number,
   ) => {
     const updatedAt = ports.now().toISOString();
-    return record(
+    const at = now.toISOString();
+    const entry: TurnJudgmentEntry = {
+      ...first,
+      updatedAt,
+      afterHold: stretch === undefined ? own : { ...own, transcript: stretch, at },
+    };
+    const written = await record(
       input,
       ports,
       [
-        {
-          ...first,
-          updatedAt,
-          afterHold:
-            stretch === undefined ? own : { ...own, transcript: stretch, at: now.toISOString() },
-        },
+        entry,
         ...named.map((item) => ({
           ...item,
           updatedAt,
-          afterHold: { ...each(item), by: first.turnKey },
+          afterHold: {
+            ...each(item),
+            by: first.turnKey,
+            ...(stretch === undefined ? {} : { at }),
+          },
         })),
       ],
-      { only: "afterHold" },
+      { only: "afterHold", ...(waitMs === undefined ? {} : { waitMs }) },
     );
+    // `first` as the record holds it once this is written; a failed write leaves it as it was.
+    return { written, entry: written === null ? first : entry };
+  };
+  const open = (stretch: TranscriptStretch, waitMs: number) => {
+    const afterHold = { status: "pending" as const, violations: [] };
+    return after(afterHold, () => afterHold, stretch, waitMs);
   };
   const unchecked = (
     reason: NonNullable<TurnJudgmentAfterHold["reason"]>,
@@ -85,7 +99,7 @@ function afterHoldWriter(
     const afterHold = { status: "unchecked" as const, reason, violations: [] };
     return after(afterHold, () => afterHold, stretch);
   };
-  return { after, unchecked };
+  return { after, open, unchecked };
 }
 
 /**
@@ -191,7 +205,7 @@ async function judgeAfterHold(
   // A first judgment that did not finish is the turn's own, done again over what the first read.
   // One still `pending` runs on parked and records itself (ADR-0907), so it is not made twice.
   const whole = first.status !== "judged" && first.status !== "pending";
-  const { after, unchecked } = afterHoldWriter(input, ports, first, named, now);
+  const { after, open, unchecked } = afterHoldWriter(input, ports, first, named, now);
   const readable = await afterHoldStretch(
     ports,
     first,
@@ -203,6 +217,11 @@ async function judgeAfterHold(
     return;
   }
   const { transcript, stretch } = readable;
+  // The lock wait comes out of the time left and never leaves less than the minimum.
+  const opened = await open(stretch, deadline - ports.clock() - TURN_JUDGMENT_MINIMUM_MS);
+  // Another `Stop` of the turn has these words. A record that could not be written may be by the
+  // time the calls end, so they are still made.
+  if (opened.written !== null && !opened.written.includes(first.turnKey)) return;
   const [rules, work] = await Promise.all([
     withAgentInstructions(
       ports.instructions,
@@ -264,7 +283,7 @@ async function judgeAfterHold(
   // the turn wrote after its hold is never held again, so all it broke goes back at the session's
   // next tool call (ADR-0854).
   const correction = async (result: TurnRangeJudgment) => {
-    const written = await after(
+    const { written } = await after(
       afterHoldOf(result),
       (item) => afterHoldOf(result, violatedRuleIds(item)),
       stretch,
@@ -294,7 +313,7 @@ async function judgeAfterHold(
   // held or not, while turns run, and a judgment it recorded meanwhile stays. The correction is
   // written after it, as `afterHold` alone, so no race drops it.
   const rejudged = judgedTurnEntry(ofAgent(first, agent), judged, result, bound.judge, ports.now());
-  const written = await record(input, ports, [rejudged], { readAs: [first] });
+  const written = await record(input, ports, [rejudged], { readAs: [opened.entry] });
   // The first `Stop` held what it confirmed before it stopped; what this judgment adds was held by
   // nothing, so it goes back (ADR-0854).
   if (written?.includes(first.turnKey) === true)

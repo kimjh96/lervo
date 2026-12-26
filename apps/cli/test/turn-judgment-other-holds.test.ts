@@ -7,8 +7,11 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { sha256 } from "@lervo/repository-knowledge";
 import {
+  readSendBackRecords,
   readTurnJudgments,
   readUnrecordedTurnJudgments,
+  TURN_JUDGMENT_PENDING_MS,
+  uncheckedLaterWords,
   writeTurnJudgments,
   type TurnJudgmentEntry,
 } from "@lervo/repository-knowledge-runtime";
@@ -163,5 +166,79 @@ describe("the second Stop of a turn another check held", () => {
     expect(turn.opened()).toBe(0);
     expect(await readTurnJudgments(turn.root, secondStop)).toEqual([unplaced]);
     expect(await readUnrecordedTurnJudgments(turn.root, secondStop, 60_000)).toHaveLength(1);
+  });
+
+  it("judges from the latest of the session's entries that read past the prompt", async () => {
+    const turn = await markedTurn();
+    const older = recorded("turn-older", { path: turn.path, start: 2, end: 3 });
+    const latest = recorded(
+      "turn-latest",
+      { path: turn.path, start: 3, end: 4 },
+      { at: new Date(now.getTime() - 30_000).toISOString() },
+    );
+    await seed(turn, [older, latest]);
+    await stopAgain(turn);
+    const [first, second, ...rest] = await readTurnJudgments(turn.root, secondStop);
+    expect(rest).toEqual([]);
+    expect(first).toEqual(older);
+    expect(second).toMatchObject({
+      turnKey: "turn-latest",
+      afterHold: { status: "judged", transcript: { start: 4, end: 6 } },
+    });
+  });
+
+  it("leaves the stretch for the resident when it is ended during its calls", async () => {
+    const turn = await markedTurn();
+    await turnJudgmentAtStop(turn.input, turn.ports);
+    let ended!: () => void;
+    const calling = new Promise<void>((resolveCall) => (ended = resolveCall));
+    // A provider that ends the hook during a call: the call never returns.
+    turn.ports.openAsk = async () => ({
+      judge: { provider: "claude", model: "haiku" },
+      ask: () => {
+        ended();
+        return new Promise(() => {});
+      },
+    });
+    void stopAgain(turn);
+    await calling;
+    const running = await readTurnJudgments(turn.root, secondStop);
+    expect(running[0]!.afterHold).toMatchObject({ status: "pending", violations: [] });
+    expect(uncheckedLaterWords(running, new Map())).toEqual(new Map());
+    const later = new Date(secondStop.getTime() + TURN_JUDGMENT_PENDING_MS + 1);
+    const [left] = await readTurnJudgments(turn.root, later);
+    // `transcript` and `at` are what the resident needs to judge it.
+    expect(left!.afterHold).toEqual({
+      status: "unchecked",
+      reason: "hook_ended",
+      violations: [],
+      transcript: { path: turn.path, start: 4, end: 6 },
+      at: secondStop.toISOString(),
+    });
+    expect([...uncheckedLaterWords([left!], new Map()).values()]).toEqual(["hook_ended"]);
+  });
+
+  it("is judged and sent back once when several Stops of the turn run together", async () => {
+    const turn = await markedTurn();
+    await turnJudgmentAtStop(turn.input, turn.ports);
+    const calls = turn.opened();
+    turn.closeMarker();
+    turn.transcript.lines.push(feedback("p-1"), assistant("m2", "Now the English."));
+    turn.ports.now = () => secondStop;
+    const stop = () =>
+      turnJudgmentAtReenteredStop(
+        { ...turn.input, lastAssistantMessage: "Now the English." },
+        turn.ports,
+      );
+    await Promise.all([stop(), stop(), stop()]);
+    expect(turn.opened() - calls).toBe(1);
+    const [own, ...rest] = await readTurnJudgments(turn.root, secondStop);
+    expect(rest).toEqual([]);
+    expect(own!.afterHold).toMatchObject({
+      status: "judged",
+      violations: [{ quote: "Now the English." }],
+    });
+    const { records } = await readSendBackRecords(turn.root, now);
+    expect(records).toHaveLength(1);
   });
 });
