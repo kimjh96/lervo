@@ -1,0 +1,16 @@
+/* It scrolls inside the popover's glass, cut by its corner; the glass itself reaches past the
+   surface, so the popover never scrolls. */
+.scroll {
+  box-sizing: border-box;
+  max-height: var(--layout-overlay-max-height);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-6);
+  border-radius: inherit;
+}
+
+/* The ring sits inside the edge the glass cuts. */
+.scroll:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-inset);
+}

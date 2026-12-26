@@ -6,8 +6,13 @@ import {
   type InstructionCaptureCycleResult,
 } from "./instruction-capture-stage.js";
 import type { GovernedCallDeferral } from "./instruction-capture-assessment.js";
+import { pruneExpiredAgentTurns } from "./instruction-capture-agent-turn.js";
 import type { AgentMemoryCycleResult, runAgentMemoryCycle } from "./agent-memory-cycle.js";
-import { runAgentMemoryStep } from "./agent-memory-step-failures.js";
+import {
+  runAgentMemoryStep,
+  type AgentMemoryStep,
+  type AgentMemoryStepUnkept,
+} from "./agent-memory-step-failures.js";
 import {
   runOwnerTurnStep,
   type OwnerRuleApply,
@@ -46,6 +51,7 @@ import {
   drainOwnerRuleTurnRejudges,
   type OwnerRuleTurnRejudgeDrainResult,
 } from "./owner-rule-turn-rejudge-drain.js";
+import { pruneLeftPrivateWrites } from "./private-file-replace.js";
 import { scanSessionUsage } from "./session-usage-reads.js";
 
 export interface OwnerTurnCaptureWorkResult {
@@ -78,10 +84,11 @@ export interface OwnerTurnCaptureWorkResult {
   deferredCalls: DeferredCalls;
   /**
    * The steps whose outcome could not be written to their failure record, each with why and the
-   * outcome; empty when every one was kept. The attention report cannot show such a failure, so the
+   * outcome; empty when every one was kept. Agent memory's steps are told apart by their name, since
+   * they have a record of their own. The attention report cannot show such a failure, so the
    * cycle's own line does (owner rule rule_71ba2fb3).
    */
-  unkeptOutcomes: Partial<Record<OwnerTurnStep, string>>;
+  unkeptOutcomes: Partial<Record<OwnerTurnStep | `agent_memory.${AgentMemoryStep}`, string>>;
 }
 
 type DeferredCalls = Record<string, Partial<Record<GovernedCallDeferral, number>>>;
@@ -163,6 +170,9 @@ export async function runOwnerTurnCaptureWork(input: {
   const instructionCapture = await step("instruction_capture", () =>
     runInstructionCaptureCycle(context),
   );
+  const root = () => input.storage.paths.repositoryRoot;
+  await step("agent_turn_cleanup", () => pruneExpiredAgentTurns(root(), context.now()));
+  await step("private_write_cleanup", () => pruneLeftPrivateWrites(root(), context.now()));
   if (input.applyOwnerStatedInstructions !== undefined) {
     const applied = await kept("apply_rules", input.applyOwnerStatedInstructions);
     if (applied?.placementMarkUnkept !== undefined)
@@ -236,7 +246,9 @@ export async function runOwnerTurnCaptureWork(input: {
   );
   // ADR-0693 upkeep: no AI reads an agent's turn (ADR-0701).
   const agentMemory = await withProcessCostScope("agent_memory", async () =>
-    runAgentMemoryUpkeep(context),
+    runAgentMemoryUpkeep(context, (name, why) => {
+      unkeptOutcomes[`agent_memory.${name}`] = why;
+    }),
   ).catch((): AgentMemoryCycleResult => UNAVAILABLE);
   return {
     instructionCapture: instructionCapture ?? UNAVAILABLE,
@@ -260,12 +272,15 @@ export async function runOwnerTurnCaptureWork(input: {
  */
 async function runAgentMemoryUpkeep(
   context: Parameters<typeof runAgentMemoryCycle>[0],
+  unkept: AgentMemoryStepUnkept,
 ): Promise<AgentMemoryCycleResult> {
   const result = await runAgentMemoryStep({
     root: context.storage.paths.repositoryRoot,
     step: "cycle",
     now: context.now(),
-    run: async () => (await import("./agent-memory-cycle.js")).runAgentMemoryCycle(context),
+    run: async () =>
+      (await import("./agent-memory-cycle.js")).runAgentMemoryCycle(context, { unkept }),
+    unkept,
   });
   return result ?? { status: "unavailable" };
 }

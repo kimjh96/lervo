@@ -128,7 +128,14 @@ export function startResidentMemoryCanon(
           failure = { error };
           throw error;
         });
-      const result = await runAgentMemoryStep({ root, step: "canon", now: new Date(), run });
+      const result = await runAgentMemoryStep({
+        root,
+        step: "canon",
+        now: new Date(),
+        run,
+        unkept: (step, why) =>
+          worker.onFailure(new Error(`agent_memory_step_unkept: ${step}: ${why}`)),
+      });
       if (failure !== null) throw (failure as { error: unknown }).error;
       return result ?? null;
     },

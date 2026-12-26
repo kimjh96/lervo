@@ -1,9 +1,9 @@
-// Private knowledge records that were there and did not read, and were kept instead of replaced.
+// Private records that were there and did not read, and were kept instead of replaced.
 import type { OperatingAttentionItemBaseV1 } from "./operating-attention.js";
 
 /**
- * Lervo keeps small private records of knowledge upkeep, such as each agent's weekly memory size.
- * One that is over its reader's bound, not JSON, or not a file is moved aside whole and its
+ * Lervo keeps small private records, such as each agent's weekly memory size and the turn checks.
+ * One that is over its reader's bound, not JSON, not a file, or JSON its reader does not know is moved aside whole and its
  * reader starts again from nothing, so what that record told is missing until someone restores it.
  * One item for all of them; each leaves it 30 days after it was moved, or once its kept file is
  * restored or removed.
@@ -16,8 +16,8 @@ export interface PrivateRecordsSetAsideAttentionItemV1 extends OperatingAttentio
   records: {
     path: string;
     keptAt: string;
-    /** Over the reader's bound, not JSON, or not a regular file. */
-    reason: "size" | "json" | "file";
+    /** Over the reader's bound, not JSON, not a regular file, or JSON its reader does not know. */
+    reason: "size" | "json" | "file" | "shape";
     at: string;
   }[];
   /** When the oldest was moved. */

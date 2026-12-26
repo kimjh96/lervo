@@ -272,8 +272,13 @@ export function formatRepositoryHealth(
       v.codePathCount === undefined || v.codePathCount === 0
         ? ""
         : `; ${v.namedPathCount}/${v.codePathCount} changed code paths named by canon`;
+    // Counts that began less than seven days ago say so before them, never as seven-day counts.
+    const reach =
+      v.countedSince === undefined || missed + named === ""
+        ? ""
+        : `; turn checks counted only for the last ${duration(now.getTime() - Date.parse(v.countedSince))}`;
     lines.push(
-      `Lervo health: Find unproven in 7d (${terminal}${injected}; ${v.referencedCount} managed references${missed}${named}${replay}); context preparer.`,
+      `Lervo health: Find unproven in 7d (${terminal}${injected}; ${v.referencedCount} managed references${reach}${missed}${named}${replay}); context preparer.`,
     );
   }
   const unknown = unknownLines(m);

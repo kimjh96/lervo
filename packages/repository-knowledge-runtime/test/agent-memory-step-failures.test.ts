@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -44,6 +44,11 @@ async function checkout() {
   return root;
 }
 
+/** Each step's outcome is kept in these tests; one that is not fails the test. */
+const unkept = (step: string, why: string) => {
+  throw new Error(`${step} was not kept: ${why}`);
+};
+
 const stepsFile = (root: string) => resolve(root, ".lervo/state/knowledge/agent-memory/steps.json");
 const at = (minutes: number) => new Date(Date.UTC(2026, 11, 8, 9, minutes));
 
@@ -51,10 +56,10 @@ describe("runAgentMemoryStep", () => {
   it("keeps a failure until the step succeeds, counting each failed run from the first", async () => {
     const root = await checkout();
     const fail = () => Promise.reject(new Error("store unreadable"));
-    expect(await runAgentMemoryStep({ root, step: "unused", now: at(0), run: fail })).toBe(
+    expect(await runAgentMemoryStep({ root, unkept, step: "unused", now: at(0), run: fail })).toBe(
       undefined,
     );
-    await runAgentMemoryStep({ root, step: "unused", now: at(10), run: fail });
+    await runAgentMemoryStep({ root, unkept, step: "unused", now: at(10), run: fail });
     expect(await readAgentMemoryStepFailures(root)).toEqual([
       {
         step: "unused",
@@ -65,7 +70,7 @@ describe("runAgentMemoryStep", () => {
       },
     ]);
     expect(
-      await runAgentMemoryStep({ root, step: "unused", now: at(20), run: async () => 3 }),
+      await runAgentMemoryStep({ root, unkept, step: "unused", now: at(20), run: async () => 3 }),
     ).toBe(3);
     expect(await readAgentMemoryStepFailures(root)).toEqual([]);
   });
@@ -74,6 +79,7 @@ describe("runAgentMemoryStep", () => {
     const root = await checkout();
     await runAgentMemoryStep({
       root,
+      unkept,
       step: "reverts",
       now: at(0),
       run: async () => ({ status: "git_failed" }),
@@ -81,6 +87,7 @@ describe("runAgentMemoryStep", () => {
     });
     await runAgentMemoryStep({
       root,
+      unkept,
       step: "growth",
       now: at(1),
       run: () => Promise.reject(new Error("x".repeat(300))),
@@ -95,13 +102,19 @@ describe("runAgentMemoryStep", () => {
       steps: Record<string, { code: string }>;
     };
     expect(kept.steps.growth!.code).toBe("x".repeat(200));
-    await runAgentMemoryStep({ root, step: "reverts", now: at(2), run: async () => null });
+    await runAgentMemoryStep({ root, unkept, step: "reverts", now: at(2), run: async () => null });
     expect((await readAgentMemoryStepFailures(root)).map(({ step }) => step)).toEqual(["growth"]);
   });
 
   it("writes nothing while every step succeeds", async () => {
     const root = await checkout();
-    await runAgentMemoryStep({ root, step: "anchors", now: at(0), run: async () => undefined });
+    await runAgentMemoryStep({
+      root,
+      unkept,
+      step: "anchors",
+      now: at(0),
+      run: async () => undefined,
+    });
     await expect(stat(stepsFile(root))).rejects.toMatchObject({ code: "ENOENT" });
   });
 
@@ -109,6 +122,7 @@ describe("runAgentMemoryStep", () => {
     const root = await checkout();
     await runAgentMemoryStep({
       root,
+      unkept,
       step: "rise",
       now: at(0),
       run: () => Promise.reject(new Error("no roles")),
@@ -131,11 +145,36 @@ describe("runAgentMemoryStep", () => {
   });
 });
 
+/** A step record that does not read, and a file where it would be moved: it can be neither kept nor replaced. */
+async function holdStepsRecord(root: string) {
+  const state = resolve(root, ".lervo/state/knowledge");
+  await mkdir(resolve(state, "agent-memory"), { recursive: true });
+  await writeFile(resolve(state, "agent-memory/steps.json"), "{");
+  await writeFile(resolve(state, "set-aside"), "");
+}
+
+describe("an outcome its record cannot keep", () => {
+  it("is told with the step's own failure or success, and the step's answer stands", async () => {
+    const root = await checkout();
+    await holdStepsRecord(root);
+    const told: [string, string][] = [];
+    const tell = (step: string, why: string) => void told.push([step, why]);
+    const step = { root, step: "unused", now: at(0), unkept: tell } as const;
+    const fail = () => Promise.reject(new Error("store unreadable"));
+    expect(await runAgentMemoryStep({ ...step, run: fail })).toBeUndefined();
+    expect(await runAgentMemoryStep({ ...step, run: async () => 3 })).toBe(3);
+    expect(told).toEqual([
+      ["unused", expect.stringMatching(/\(step store unreadable\)$/u)],
+      ["unused", expect.stringMatching(/\(step succeeded\)$/u)],
+    ]);
+  });
+});
+
 describe("checkAgentMemoryAnchors", () => {
   const store = {} as KnowledgeStoreStorage;
   const storage = {} as ProjectStorage;
   const check = (root: string, now: Date) =>
-    checkAgentMemoryAnchors({ root, store, storage, readPlanLedger: vi.fn(), now });
+    checkAgentMemoryAnchors({ root, store, storage, readPlanLedger: vi.fn(), now, unkept });
   const quiet = { status: "unchanged", dormant: 0, woken: 0 } as const;
 
   beforeEach(() => {
@@ -234,5 +273,20 @@ describe("checkAgentMemoryAnchors", () => {
     expect(await readAgentMemoryStepFailures(root)).toEqual([
       expect.objectContaining({ step: "anchors", code: "cache unwritable" }),
     ]);
+  });
+
+  it("tells every step whose outcome its record cannot keep", async () => {
+    const root = await checkout();
+    await holdStepsRecord(root);
+    const told: string[] = [];
+    await checkAgentMemoryAnchors({
+      root,
+      store,
+      storage,
+      readPlanLedger: vi.fn(),
+      now: at(0),
+      unkept: (step) => void told.push(step),
+    });
+    expect(told).toEqual(["reverts", "paths_gone", "unused", "growth", "anchors"]);
   });
 });

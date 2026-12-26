@@ -187,7 +187,10 @@ checked); see lervo knowledge convergence status.`
   ran no knowledge query and how many missed the selected canon that governs the
   change, each with its unknowns apart
   ([ADR-0852](../../../decisions/knowledge/store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md)
-  section 5, amending [ADR-0552](../../../decisions/execution/grounding/0552-check-changes-against-the-canon-that-names-them.md)). Future events are
+  section 5, amending [ADR-0552](../../../decisions/execution/grounding/0552-check-changes-against-the-canon-that-names-them.md)).
+  When those counts began less than seven days ago, `countedSince` and the Find line say how far
+  back they reach. When the governing index is over its 4 MiB bound the check records nothing, so Find
+  is partial with `governing_index_too_large`; `.lervo/state/link-web.json` holds the size. Future events are
   excluded. No local injection event means `last recorded injection unknown`; it
   cannot prove no injection occurred. Complete recorded counts may be zero.
   Prepared, injected, referenced and used remain distinct.
@@ -233,6 +236,8 @@ has to fix the command, and one line per stream follows it
 The lines say when the command printed nothing or when a stream could not be read.
 `apps/cli/src/repository-health-projection.ts` puts the output in the projection, and
 `apps/cli/src/repository-health-format.ts` shortens it to the room left in the section.
+`apps/cli/src/repository-health-validation.ts` refuses a cached health file whose fields
+do not have these shapes.
 
 Currently read workstream approvals replace the cached workstream debt source.
 A missing, stale or changed-revision health file cannot hide a currently

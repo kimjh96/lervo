@@ -10,7 +10,6 @@ import {
   type InstructionCaptureSurface,
 } from "@lervo/repository-knowledge";
 
-import { pruneExpiredAgentTurns } from "./instruction-capture-agent-turn.js";
 import { countLongOwnerTurn } from "./instruction-capture-long-turns.js";
 import { recordOwnerTurn } from "./instruction-capture-owner-turn.js";
 import {
@@ -308,7 +307,7 @@ export async function renewQueuedInstructionCapture(
   });
 }
 
-/** Removes expired records and reports how many expired unassessed. */
+/** Removes expired records; reports how many expired unassessed. */
 export async function pruneInstructionCaptureQueue(
   repositoryRoot: string,
   now: Date,
@@ -319,6 +318,5 @@ export async function pruneInstructionCaptureQueue(
     await removeQueuedInstructionCapture(repositoryRoot, capture.captureId);
     expired += 1;
   }
-  await pruneExpiredAgentTurns(repositoryRoot, now);
   return expired;
 }

@@ -42,13 +42,13 @@ describe("private records kept aside", () => {
       requiresUserAction: false,
       blocking: false,
     });
-    expect(item!.instruction).toContain("7 private knowledge records did not read and were kept");
+    expect(item!.instruction).toContain("7 private records did not read and were kept");
     expect(item!.instruction).toContain(`${record(6).path} (json) at ${record(6).keptAt}`);
   });
 
   it("say one record in the singular", () => {
     const [item] = privateRecordAttentionItems([record(1)], observedAt);
-    expect(item!.instruction).toMatch(/^One private knowledge record did not read and was kept/u);
+    expect(item!.instruction).toMatch(/^One private record did not read and was kept/u);
   });
 
   it("reach the repository's attention report", async () => {
