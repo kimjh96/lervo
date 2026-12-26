@@ -31,6 +31,7 @@ import {
   turnCheckWaitsPath,
   UNTIL_RESUMED,
 } from "./turn-check-waits.js";
+import { noteUncheckedTurn } from "./unchecked-turn-stop.js";
 
 /**
  * How long after the `Stop` began its reconciliation may still start a step (ADR-0981). Git calls
@@ -347,7 +348,7 @@ export async function reconcileAtStop(input: {
   const deadline = input.startedAt + STOP_RECONCILIATION_MS;
   // The first run also checks the branch commands that went ahead unchecked, and blocks once on
   // what it finds; the second run lets the turn end.
-  const [{ blockReason }, branchFindings] = await Promise.all([
+  const [turn, branchFindings] = await Promise.all([
     reconcileConversationTurn({
       provider: input.provider,
       providerSessionId: input.providerSessionId,
@@ -365,7 +366,8 @@ export async function reconcileAtStop(input: {
           deadline,
         }),
   ]);
-  const reasons = [blockReason, branchFindings].filter((reason) => reason !== null);
+  await noteUncheckedTurn(input, turn);
+  const reasons = [turn.blockReason, branchFindings].filter((reason) => reason !== null);
   return reasons.length === 0 ? null : reasons.join("\n\n");
 }
 

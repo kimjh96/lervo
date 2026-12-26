@@ -42,6 +42,8 @@ import { keptSaveAttentionItems, type KeptSaves } from "./kept-save-attention.js
 import { agentMemoryStepAttentionItems } from "./agent-memory-step-attention.js";
 import { knowledgeObserverAttentionItems } from "./knowledge-observer-attention.js";
 import { turnSettlementAttentionItems } from "./turn-settlement-attention.js";
+import { uncheckedTurnAttentionItems } from "./unchecked-turn-attention.js";
+import type { UncheckedTurnsReading } from "./unchecked-turn-record.js";
 import type { TerminalTurnSettlementFailure } from "./terminal-turn-settlement-failures.js";
 import type { KnowledgeObserverFailure } from "./knowledge-observer-failures.js";
 import type { DetachedRunReading } from "./detached-run-failures.js";
@@ -212,6 +214,8 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   knowledgeObserverFailures?: DetachedRunReading<KnowledgeObserverFailure["step"]> | null;
   /** pli_47954897: turn settlement worker steps whose latest run failed, or an unreadable record. */
   turnSettlementFailures?: DetachedRunReading<TerminalTurnSettlementFailure["step"]> | null;
+  /** ADR-0981: turns that ended unchecked with no later check kept, or an unreadable record. */
+  uncheckedTurns?: UncheckedTurnsReading | null;
   /** ADR-0700: the report of closed conversations; null when it could not be inspected. */
   conversationCleanup?: ReportReading | null;
   /** ADR-0869: launch-record files kept unread, oldest first; null when they could not be listed. */
@@ -281,6 +285,7 @@ export function createOperatingAttentionReport(
         ...agentMemoryStepAttentionItems(input.agentMemoryStepFailures, input.observedAt),
         ...knowledgeObserverAttentionItems(input.knowledgeObserverFailures, input.observedAt),
         ...turnSettlementAttentionItems(input.turnSettlementFailures, input.observedAt),
+        ...uncheckedTurnAttentionItems(input.uncheckedTurns),
         ...conversationCleanupAttentionItems(
           input.conversationCleanup,
           input.projectId,

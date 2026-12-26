@@ -23,6 +23,7 @@ import {
 } from "./knowledge-store-move-attention.js";
 import { knowledgeStopUnshownStep } from "./knowledge-stop-unshown-attention.js";
 import { turnSettlementStep } from "./turn-settlement-attention.js";
+import { uncheckedTurnStep } from "./unchecked-turn-attention.js";
 import { detachedRunRecordStep } from "./detached-run-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
 import { launchRecordsStep } from "./launch-records-attention.js";
@@ -82,6 +83,10 @@ export function attributeOperatingAttention(
     case "turn_settlement_failed":
     case "detached_run_record_unreadable":
       ({ actor, waitingSince, recommendation } = failedBackgroundStep(item));
+      break;
+    case "turn_left_unchecked":
+    case "unchecked_turns_unreadable":
+      ({ actor, waitingSince, recommendation } = uncheckedTurnStep(item));
       break;
     case "held_effect":
       ({ actor, waitingSince, recommendation, inspectCommand } = heldEffectStep(item));
