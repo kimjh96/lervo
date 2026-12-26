@@ -3,6 +3,10 @@ import { open, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 
 export const GENERATED_DURABLE_INSTRUCTION_DIRECTORY = "docs/instructions/generated";
+
+/** The path that names a generated rule: its file, or its former file once the store holds it. */
+export const generatedRulePath = (ruleId: string): string =>
+  `${GENERATED_DURABLE_INSTRUCTION_DIRECTORY}/${ruleId}.md`;
 const RULE_FILE = /^rule_[a-f0-9]{24}\.md$/u;
 const MAXIMUM_LISTED = 16;
 const MAXIMUM_RULE_BYTES = 8 * 1024;

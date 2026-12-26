@@ -1,9 +1,7 @@
-<!-- lervo-release package="@lervo/cli" version="0.106.1" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.106.2" schema="1" -->
 
 ## What's changed
 
-- Check agents' memory against the owner rules beside the knowledge cycles, one call every 30 seconds, so the check keeps pace with what agents write
-- Judge each line of a session once when a turn's Stop was never observed, and refuse a --learned-path that nothing is at.
-- Keep a lesson's path in the form delivery matches, and refuse the whole repository or a place outside it
-- Read the owner rules and their state in groups of sixteen files instead of one by one, so each tool hook does about half the file operations
-- Tell a written break on any branch that holds its commit, and keep the first 64 breaks when a judgment names more
+- A tool call reads the role, the plan ledger, and the check against canon only for the memory it selects, so choosing memory no longer costs time for entries the call does not use.
+- Keep the answered pages of a document freshness finding when the next page's provider call is deferred, and reuse them while the finding asks the same, so a finding of several pages finishes one call at a time.
+- Knowledge convergence can generate, review and apply a whole batch of documents in one resident turn

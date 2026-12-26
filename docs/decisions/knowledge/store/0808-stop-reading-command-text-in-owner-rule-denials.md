@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-09
 Supersedes: [ADR-0761](call-acts/0761-read-a-denied-calls-own-files-and-bound-what-text-can-see.md) (reading a denied call's shell text and the programs it runs)
 Amends: [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md) (the `tool_call` denials and the table of points), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (Refusing a denied call), [auditing what a denied call did](../../../specifications/knowledge/knowledge-store/denial-effect-audit.md), [ADR-0738](turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) (what a judgment reads, and the rules a turn selected)
+Amended by: [ADR-0928](agent-memory/0928-try-holding-a-step-once-to-read-it-against-the-agents-lessons.md) (while its trial runs, the form of a command also chooses which calls are held once)
 Related: owner rule `rule_aef224f32b419f422573acf9`, pli_606177e3
 
 ## Context

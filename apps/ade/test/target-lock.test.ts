@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -21,12 +21,30 @@ function directory(prefix: string): string {
 const wrapper = resolve(__dirname, "../scripts/with-shared-target.mjs");
 const lock = pathToFileURL(resolve(__dirname, "../scripts/target-lock.mjs")).href;
 
-/** Runs node with `args` and the build cache at `target`, as a worktree would; its exit code. */
+/**
+ * A folder whose `cargo` only names its version, which is all a command asks it before it takes an
+ * empty cache over. The real one is rustup's, and in the ADE it first downloads the pinned toolchain
+ * on a machine without it, so these tests of the lock would fail with the network.
+ */
+function cargoFolder(): string {
+  const bin = directory("lervo-target-cargo-");
+  writeFileSync(join(bin, "cargo"), "#!/bin/sh\necho cargo 1.0.0\n", { mode: 0o755 });
+  return bin;
+}
+
+/**
+ * Runs node with `args` and the build cache at `target`, as a worktree would; its exit code. What it
+ * says of a failure goes to the test's own output.
+ */
 function node(target: string, args: string[]): Promise<number | null> {
   return new Promise((done) => {
     const child = spawn(process.execPath, args, {
-      env: { ...process.env, CARGO_TARGET_DIR: target },
-      stdio: "ignore",
+      env: {
+        ...process.env,
+        CARGO_TARGET_DIR: target,
+        PATH: [cargoFolder(), process.env["PATH"]].join(delimiter),
+      },
+      stdio: ["ignore", "ignore", "inherit"],
     });
     child.on("exit", (code) => done(code));
   });

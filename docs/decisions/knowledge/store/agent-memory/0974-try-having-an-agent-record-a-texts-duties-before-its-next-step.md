@@ -31,13 +31,18 @@ The 23 broken cases were chosen because they broke, tools did not run, and only 
 6. **It refuses nothing.** No call is held for the check, and none is refused because the duties are missing. This differs from ADR-0928, whose hold is the comparison.
 7. **Loop guard.** A turn has at most 4 places. The same text makes a second place in one turn only when its words changed.
 8. **It is off unless a trial runs.** `lervo knowledge duties start --days <1-14>` starts one, and it ends by itself. Half of the turns are in `ask` and half in `control`. A control turn records the same places, with the same limits, and is asked nothing.
-9. **It fails open.** The hook spends at most 300 ms on it. Past that, or when the state does not read, the answer goes out as it was, and a place whose request was not sent is taken back.
+9. **It fails open.** The hook spends at most 300 ms on it. Past that, or when the state does not read, the answer goes out as it was, and a place whose record ended after the answer went out is taken back. This is so in both arms, though a control turn had no request to send: otherwise the arms would lose different places.
 
 The state and the start, stop, and report command now come from code that both trials use. The lesson trial's paths, file format, and arms did not change.
 
 ## Beside the lesson trial
 
-ADR-0928's trial runs until 2027-01-07. This trial hashes its own ID with the turn's name, so each arm of one trial holds both arms of the other. Both trials are counted in four cells: compared or not, asked or not. The lesson trial's main count is stratified by this trial's arm for the days they overlap. A held step that is sent again behind a `lervo knowledge duties` command is recorded there as changed, not as the same call, so its split of answers is read by cell too.
+ADR-0928's trial runs until 2027-01-07. This trial hashes its own ID with the turn's name, so each arm of one trial holds both arms of the other. Both trials are counted in four cells: compared or not, asked or not. Each trial's main measure is stratified by the other's arm. These rules were agreed with Juno, who runs the lesson trial, before this trial started:
+
+- **Strata.** Every turn the lesson trial counts gets a stratum: `ask`, `control`, or no duty check trial at the turn's start. The first two come from the hash of this trial's ID and the turn's name, never from its record. A turn without a place has no record, and a hold can change how many places a turn has. This trial's places are split the same way by the lesson trial's arm.
+- **One number from the strata.** The difference of each stratum is weighted by n1·n0/(n1+n0), where n1 and n0 are its counts in the two arms of the trial being judged. The value of each stratum is given beside the result. If two strata point in opposite directions, the trial that is judged is not turned on.
+- **Traces.** Before either trial is graded, the traces of both are taken out: the held text and its refusal, the request for the duties, and the `lervo knowledge duties` command with what it holds.
+- **Changed calls.** A held step that is sent again behind a `lervo knowledge duties` command is recorded there as changed, not as the same call. The count of changed calls is therefore not read as an effect. The lesson trial's early look on 2026-12-27 compares the held step with the one that was sent after the duties part is taken out.
 
 ## How the trial is judged
 
@@ -46,11 +51,11 @@ These rules were written before the trial. It runs for 7 days in two repositorie
 - **Denominator:** every place of both arms. If an arm has more than 1,500, a sample of 1,500 drawn by a fixed seed is graded, and the full number is given beside it.
 - **Main measure:** the share of places whose text was broken from that place to the end of the turn.
 - **Also given:** the share where the agent did what the text asks, where the text did not apply, and where it did work that neither the text nor the task asks for.
-- **Grading:** the grader does not see the arm. The request, the command, and its duties are taken out first. Two separate gradings must agree; otherwise the answer is unknown, which stays in the denominator. A lost transcript is unknown too.
+- **Grading:** the grader does not see the arm. The traces of both trials are taken out first. Two separate gradings must agree; otherwise the answer is unknown, which stays in the denominator. A lost transcript is unknown too.
 - **Evidence:** each command or result an agent names as evidence is looked up by its characters in the tool records before the place. What is not found is unknown, not false.
 - **Harm:** the share of turns with a confirmed owner rule break, by arm, from the turn judgments.
 - **Cost:** output tokens, requests, and seconds from the place to the end of the turn, by arm.
-- **Interval:** 95%, from 10,000 resamples of whole sessions.
+- **Interval:** 95%, from 10,000 resamples of whole sessions, for the difference combined over the lesson trial's arms.
 
 | Result                                                                                                                   | What follows                                                  |
 | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
