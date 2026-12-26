@@ -33,6 +33,8 @@
 # for `peerSender`. "resumes" also advertises `decoder.peer_origin` and `transcript.resume`, answers a
 # read that asks for `resume` with a mark, a read after mark "m1" with what follows it, and a read
 # after mark "gone" as a lost mark.
+# "holds" also advertises `decoder.peer_origin` and `decoder.held_answers`, and answers a `transcript.read` that asks for
+# `heldAnswers` with an answer and its mark.
 # "signals" also advertises `session.background` and `session.activity`, and answers output
 # "work\n" (`d29yawo=`) with a retry's activity and one background command.
 # "moving" also advertises `decoder.stop_input` and `decoder.in_turn`, and adds
@@ -124,6 +126,7 @@ while IFS= read -r line; do
             questions) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.questions"]}}\n' "$id" ;;
             moving) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.stop_input","decoder.in_turn"]}}\n' "$id" ;;
             origins) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.peer_origin"]}}\n' "$id" ;;
+            holds) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.peer_origin","decoder.held_answers"]}}\n' "$id" ;;
             senders) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.peer_origin","decoder.peer_sender"]}}\n' "$id" ;;
             resumes) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.peer_origin","transcript.resume"]}}\n' "$id" ;;
             *) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt"]}}\n' "$id" ;;
@@ -199,6 +202,7 @@ while IFS= read -r line; do
         *'"after":"gone"'*) printf '{"kind":"transcript.page","id":%s,"items":[],"complete":true,"afterLost":true}\n' "$id" ;;
         *'"after":"m1"'*) printf '{"kind":"transcript.page","id":%s,"items":[{"content":{"kind":"user_message","text":"after the mark"},"createdAtMs":6}],"complete":true,"resume":{"after":"m2","settled":0}}\n' "$id" ;;
         *'"resume":true'*) printf '{"kind":"transcript.page","id":%s,"items":[{"content":{"kind":"user_message","text":"from the terminal"},"createdAtMs":5}],"complete":true,"resume":{"after":"m1","settled":1}}\n' "$id" ;;
+        *'"heldAnswers":true'*) printf '{"kind":"transcript.page","id":%s,"items":[{"content":{"kind":"agent_message","text":"The answer."},"createdAtMs":5},{"content":{"kind":"lervo_notice","code":"answer_held","parameters":{}},"createdAtMs":5}],"complete":true}\n' "$id" ;;
         *'"peerSender":true'*) printf '{"kind":"transcript.page","id":%s,"items":[{"content":{"kind":"peer_message","from":"Yuna","text":"Ship it.","origin":{"workspaceId":"wsp_room"},"fromAgentId":"agt_yuna"},"createdAtMs":5}],"complete":true}\n' "$id" ;;
         *'"peerOrigin":true'*) printf '{"kind":"transcript.page","id":%s,"items":[{"content":{"kind":"peer_message","from":"Yuna","text":"Ship it.","origin":{"workspaceId":"wsp_room"}},"createdAtMs":5}],"complete":true}\n' "$id" ;;
         *'"offset":0'*) printf '{"kind":"transcript.page","id":%s,"items":[{"content":{"kind":"user_message","text":"from the terminal"},"createdAtMs":5}],"complete":false}\n' "$id" ;;

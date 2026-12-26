@@ -173,6 +173,9 @@ async function zoomFailures(page) {
     layout.style.gridTemplateColumns = "minmax(0, 1fr)";
     for (const index of layout.querySelectorAll(":scope > nav")) index.style.display = "none";
     const failures = [];
+    // The boxes CSS calls block containers, the only ones `text-overflow` draws in.
+    const blockContainer = (style) =>
+      /^(block|inline-block|flow-root|list-item|table-cell|table-caption)$/u.test(style.display);
     for (const section of document.querySelectorAll("section")) {
       const right = innerWidth;
       const walker = document.createTreeWalker(section, NodeFilter.SHOW_TEXT);
@@ -186,18 +189,26 @@ async function zoomFailures(page) {
         const box = range.getBoundingClientRect();
         if (box.width === 0) continue;
         const words = `"${text.textContent.trim().slice(0, 30)}"`;
-        if (box.right > right + 1) {
-          failures.push(`zoom ${section.id}: ${words} runs past the window`);
-          continue;
-        }
+        // A text's range spans all its words, those a box cuts at an ellipsis too, so it shows only
+        // up to the edge of the box that clips it. That box draws an ellipsis only where CSS draws
+        // one: it is a block container, and the text sits on its own lines, inside inline boxes
+        // alone. A flex or grid box, or an inline-block between the two, cuts the words bare.
+        let shown = box.right;
+        let inline = true;
         for (let clip = element; clip !== section; clip = clip.parentElement) {
           const style = getComputedStyle(clip);
-          if (!/hidden|clip/u.test(style.overflowX)) continue;
+          if (!/hidden|clip/u.test(style.overflowX)) {
+            inline &&= style.display === "inline" || style.display === "contents";
+            continue;
+          }
           const edge = clip.getBoundingClientRect().right;
-          if (box.right > edge + 1 && style.textOverflow !== "ellipsis")
+          const ellipsis = inline && style.textOverflow === "ellipsis" && blockContainer(style);
+          if (box.right > edge + 1 && !ellipsis)
             failures.push(`zoom ${section.id}: ${words} is cut without an ellipsis`);
+          shown = Math.min(shown, edge);
           break;
         }
+        if (shown > right + 1) failures.push(`zoom ${section.id}: ${words} runs past the window`);
       }
     }
     if (document.documentElement.scrollWidth > innerWidth + 1) {
@@ -210,6 +221,49 @@ async function zoomFailures(page) {
     }
     return [...new Set(failures)];
   });
+}
+
+/**
+ * Proves the zoom pass tells an ellipsis from a bare cut: a long name in a 400 px box that clips it.
+ * A box marked `text-overflow: ellipsis` passed a flex box and an inline-block child, where CSS
+ * draws none and the words end bare (Orin on #1562).
+ */
+async function zoomSelfCheck(page) {
+  const long = "A very long folder name that keeps going well past every edge here";
+  const box = (style, words) =>
+    `<div style="width:400px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;${style}">${words}</div>`;
+  const scenes = [
+    { name: "ellipsis-on-a-block", html: box("", long), cut: false },
+    { name: "ellipsis-past-a-span", html: box("", `<span>${long}</span>`), cut: false },
+    { name: "clip-on-a-block", html: box("text-overflow:clip", long), cut: true },
+    { name: "ellipsis-on-a-flex-box", html: box("display:flex", long), cut: true },
+    {
+      name: "ellipsis-past-an-inline-block",
+      html: box("", `<span style="display:inline-block">${long}</span>`),
+      cut: true,
+    },
+  ];
+  await page.evaluate((scenes) => {
+    for (const scene of scenes) {
+      const section = document.createElement("section");
+      section.id = `zoom-self-check-${scene.name}`;
+      section.style.overflow = "hidden";
+      section.innerHTML = scene.html;
+      document.body.prepend(section);
+    }
+  }, scenes);
+  const lines = await zoomFailures(page);
+  await page.evaluate(() => {
+    for (const section of document.querySelectorAll("[id^='zoom-self-check-']")) section.remove();
+  });
+  const wrong = scenes.filter(
+    (scene) =>
+      lines.some((line) => line.startsWith(`zoom zoom-self-check-${scene.name}: `)) !== scene.cut,
+  );
+  if (wrong.length > 0)
+    throw new Error(
+      `The zoom pass judged these cuts wrong: ${wrong.map((scene) => `${scene.name} (${scene.cut ? "passed" : "failed"})`).join(", ")}; it said ${JSON.stringify(lines)}`,
+    );
 }
 
 const directory = mkdtempSync(join(tmpdir(), "lervo-accessibility-"));
@@ -228,6 +282,7 @@ try {
       if (mode === "light") failures.push(...(await sheetFailures(page)));
       await page.close();
       const zoomed = await openCatalog(browser, site, mode, ZOOMED);
+      if (mode === "light") await zoomSelfCheck(zoomed);
       for (const line of await zoomFailures(zoomed)) failures.push(`${mode} ${line}`);
       await zoomed.close();
     }

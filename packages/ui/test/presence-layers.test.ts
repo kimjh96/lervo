@@ -7,6 +7,7 @@ import {
   left,
   type PresenceState,
   returned,
+  showsNothing,
   shownLayer,
   want,
   whole,
@@ -101,6 +102,41 @@ describe("a Presence place", () => {
     // A crossing keeps its own clock inside an arriving holder, so the two still sum to one.
     const crossed = want(settled("Saving"), content("Saved"), true, "arrives");
     expect(crossed.layers.map((layer) => layer.still)).toEqual([true, false]);
+  });
+
+  it("holds its place for nothing that shows nothing yet, as a wait too short to name", () => {
+    let state = settled("Remove");
+    state = want(state, content("wait"), false);
+    const wait = shownLayer(state)!.id;
+    state = wholeNow(showsNothing(state, wait, true));
+    expect(state.dwelling).toBeNull();
+    expect(layersOf(want(state, content("Removed"), false))).toBe("Remove- wait- Removed+");
+  });
+
+  it("dwells on an empty layer from when it shows something", () => {
+    // A layer that joined still, as in an arriving view, is whole the moment its words are there.
+    const still = settled("wait");
+    const id = shownLayer(still)!.id;
+    let state = showsNothing(wholeNow(showsNothing(still, id, true)), id, false);
+    expect(state.dwelling).toBe(id);
+    state = want(state, content("Conversation"), false);
+    expect(layersOf(state)).toBe("wait+");
+    expect(layersOf(dwelt(state, id))).toBe("wait- Conversation+");
+  });
+
+  it("lets a waiting change in when the layer it waits for turns out to show nothing", () => {
+    const still = wholeNow(settled("wait"));
+    const id = shownLayer(still)!.id;
+    const waiting = want(still, content("Conversation"), false);
+    expect(layersOf(waiting)).toBe("wait+");
+    expect(layersOf(showsNothing(waiting, id, true))).toBe("wait- Conversation+");
+  });
+
+  it("changes nothing in the place when a layer on its way out becomes empty", () => {
+    const state = want(settled("wait"), content("Conversation"), false);
+    const told = showsNothing(state, state.layers[0]!.id, true);
+    expect(layersOf(told)).toBe("wait- Conversation+");
+    expect(told.dwelling).toBe(state.dwelling);
   });
 
   it("renews the shown content in place, and a removed layer stays gone", () => {

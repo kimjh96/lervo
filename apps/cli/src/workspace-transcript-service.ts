@@ -3,6 +3,7 @@
 // may start after a mark an earlier read's last page gave, so a host that keeps the mark reads only
 // what came after it (ADR-0824).
 import type { HostedTranscriptItem } from "@lervo/adapter-contract";
+import { ANSWER_HELD, TURN_ENDED } from "@lervo/session-host-contract";
 
 import {
   openWorkspaceTranscript,
@@ -29,6 +30,8 @@ export interface TranscriptRead {
   readonly after?: string;
   /** A session the workspace ran before, read instead of its own (ADR-0821). */
   readonly sessionId?: string;
+  /** Whether the reader knows the `answer_held` notice, which the pages leave out otherwise. */
+  readonly heldAnswers?: boolean;
 }
 
 interface Cursor {
@@ -36,6 +39,7 @@ interface Cursor {
   /** The session read, when not the workspace's own. */
   readonly sessionId: string | undefined;
   readonly after: string | undefined;
+  readonly heldAnswers: boolean;
   readonly items: AsyncIterator<HostedTranscriptItem>;
   /** An item read past the previous page's bound. */
   held: HostedTranscriptItem | undefined;
@@ -70,27 +74,39 @@ function textBytes(item: HostedTranscriptItem): number {
   );
 }
 
+/** The code of the notice that follows `item`, or null when its marks lead to none. */
+function noticeAfter(
+  { content, endsTurn, answerHeld }: HostedTranscriptItem,
+  heldAnswers: boolean,
+): string | null {
+  if (content.kind === "lervo_notice") return null;
+  if (endsTurn === true) return TURN_ENDED;
+  return answerHeld === true && heldAnswers ? ANSWER_HELD : null;
+}
+
 /**
- * The session host's `turn_ended` mark, which it records live where the agent stopped: the
- * transcript places it after the item its turn ended with, so a rebuilt conversation keeps where
- * each turn ended and a reply sent mid-turn stays inside its turn (pli_f6518b82). The item's mark
- * moves to the notice, so a read that resumes there does not add it twice. A cursor forgotten
+ * The notices that the live conversation records after an item, where the transcript marks the item
+ * instead: the session host's `turn_ended` where the agent stopped, so a rebuilt conversation keeps
+ * where each turn ended and a reply sent mid-turn stays inside its turn (pli_f6518b82), and
+ * `answer_held` after an answer a hook held, only with `heldAnswers` (ADR-0985). The item's resume
+ * mark moves to the notice, so a read that resumes there does not add it twice. A cursor forgotten
  * mid-read closes the reader through it, so the reader's file does not stay open.
  */
-async function* withTurnEnds(
+async function* withNotices(
   items: AsyncIterable<HostedTranscriptItem>,
+  heldAnswers: boolean,
 ): AsyncGenerator<HostedTranscriptItem, void, undefined> {
   for await (const next of items) {
-    const { content, createdAtMs, endsTurn } = next;
-    if (endsTurn !== true || content.kind === "lervo_notice") {
+    const code = noticeAfter(next, heldAnswers);
+    if (code === null) {
       yield next;
       continue;
     }
     const { resumeAfter, ...item } = next;
     yield item;
     yield {
-      content: { kind: "lervo_notice", code: "turn_ended", parameters: {} },
-      createdAtMs,
+      content: { kind: "lervo_notice", code, parameters: {} },
+      createdAtMs: next.createdAtMs,
       ...(resumeAfter === undefined ? {} : { resumeAfter }),
     };
   }
@@ -158,23 +174,25 @@ export class WorkspaceTranscripts {
 
   private async cursor(
     workspaceId: string,
-    { offset, after, sessionId }: TranscriptRead,
+    { offset, after, sessionId, heldAnswers = false }: TranscriptRead,
   ): Promise<Cursor | "none" | "lost"> {
     const kept = this.cursors.find(
       (cursor) =>
         cursor.workspaceId === workspaceId &&
         cursor.sessionId === sessionId &&
         cursor.after === after &&
+        cursor.heldAnswers === heldAnswers &&
         cursor.offset === offset,
     );
     if (kept !== undefined) return kept;
     const opening = await this.open(workspaceId, { sessionId, after });
     if (opening.kind !== "open") return opening.kind;
-    const items = withTurnEnds(opening.items);
+    const items = withNotices(opening.items, heldAnswers);
     const cursor: Cursor = {
       workspaceId,
       sessionId,
       after,
+      heldAnswers,
       items,
       held: undefined,
       offset: 0,

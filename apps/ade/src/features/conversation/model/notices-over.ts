@@ -9,6 +9,8 @@ type Notice = Extract<ConversationItem, { kind: "lervo_notice" }>;
 /** Lines that say that a stop is not saved yet; the one that says the most stays. */
 const UNSAVED = new Set(["stop_unsaved", "work_stop_unsaved", "stop_unkept"]);
 const UNKEPT = "stop_unkept";
+/** The line that the agent's next turn waits for the computer's memory. */
+const MEMORY_WAIT = "work_waits_for_memory";
 
 /** Whether the conversation stops showing `item` once it is over. */
 export const goesWhenOver = (item: ConversationItem): boolean =>
@@ -16,7 +18,8 @@ export const goesWhenOver = (item: ConversationItem): boolean =>
   (UNSAVED.has(item.code) ||
     item.code === "turns_waiting" ||
     item.code === "work_message_unsure" ||
-    item.code === "work_inactive");
+    item.code === "work_inactive" ||
+    item.code === MEMORY_WAIT);
 
 /** What one session's items showed so far. */
 interface Lane {
@@ -28,6 +31,8 @@ interface Lane {
   readonly unsure: Map<unknown, string>;
   /** The line that the repository has no work records. */
   inactive: string | null;
+  /** The line that the agent's next turn waits for memory, until a turn shows something. */
+  memory: string | null;
 }
 
 /** The notices of `items` that are over, by item. */
@@ -41,6 +46,7 @@ export function noticesOver(items: readonly ConversationItem[]): ReadonlySet<str
       stop: null,
       unsure: new Map<unknown, string>(),
       inactive: null,
+      memory: null,
     };
     lanes.set(name, lane);
     if (item.kind === "lervo_notice") follow(lane, item, over);
@@ -48,6 +54,9 @@ export function noticesOver(items: readonly ConversationItem[]): ReadonlySet<str
       // The core decoded it, so it answers.
       if (lane.waiting !== null) over.add(lane.waiting);
       lane.waiting = null;
+      // A turn runs, so none waits to start: what waited goes to the turn that runs.
+      if (lane.memory !== null) over.add(lane.memory);
+      lane.memory = null;
       if (item.kind !== "user_message") continue;
       lane.stop = null;
       for (const itemId of lane.unsure.values()) over.add(itemId);
@@ -79,5 +88,9 @@ function follow(lane: Lane, item: Notice, over: Set<string>): void {
     // Only the newest shows.
     if (lane.inactive !== null) over.add(lane.inactive);
     lane.inactive = itemId;
+  } else if (code === MEMORY_WAIT) {
+    // The core says it once for each call; the agent has one next turn, so the newest shows.
+    if (lane.memory !== null) over.add(lane.memory);
+    lane.memory = itemId;
   }
 }

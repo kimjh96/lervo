@@ -3,6 +3,7 @@ import {
   validRestatedWords,
   type DurableInstructionRestatedWords,
 } from "./durable-instruction-restated-words.js";
+import { MAXIMUM_REPLACED_RULES } from "./durable-instruction-replacement.js";
 import { sha256, stableId } from "./integrity.js";
 import {
   validKnowledgeRuleHeldKept,
@@ -186,7 +187,7 @@ function validReplaces(value: unknown): boolean {
   return (
     value === undefined ||
     (Array.isArray(value) &&
-      value.length <= 16 &&
+      value.length <= MAXIMUM_REPLACED_RULES &&
       value.every((path) => typeof path === "string" && safeScopePath(path)) &&
       new Set(value).size === value.length)
   );

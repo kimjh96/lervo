@@ -7,7 +7,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   coverCall,
   lessonComparisonArm,
-  lessonTrialRuns,
   MAXIMUM_LESSON_HOLDS,
   withoutUnsentHold,
   withRefusedAnswer,
@@ -17,13 +16,14 @@ import {
 } from "../src/lesson-comparison.js";
 import {
   countUnnamedTurnCall,
-  LessonComparisonUnreadableError,
   readLessonComparisonTrial,
   readLessonComparisonTurns,
   startLessonComparisonTrial,
   updateLessonComparisonTurn,
   writeLessonComparisonTrial,
 } from "../src/lesson-comparison-store.js";
+import { turnTrialRuns } from "../src/turn-trial.js";
+import { TurnTrialUnreadableError } from "../src/turn-trial-store.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -198,8 +198,8 @@ describe("where a lesson comparison trial is kept (ADR-0928)", () => {
     const path = await root();
     await writeLessonComparisonTrial(path, trial);
     expect(await readLessonComparisonTrial(path)).toEqual(trial);
-    expect(lessonTrialRuns(trial, now)).toBe(true);
-    expect(lessonTrialRuns(trial, new Date(trial.endsAt))).toBe(false);
+    expect(turnTrialRuns(trial, now)).toBe(true);
+    expect(turnTrialRuns(trial, new Date(trial.endsAt))).toBe(false);
   });
 
   it("keeps every turn of a session, however many it has", async () => {
@@ -249,7 +249,7 @@ describe("where a lesson comparison trial is kept (ADR-0928)", () => {
     await record(path, "evt_1");
     const [name] = await readdir(directory(path));
     await writeFile(resolve(directory(path), name!), "{");
-    await expect(record(path, "evt_1")).rejects.toBeInstanceOf(LessonComparisonUnreadableError);
+    await expect(record(path, "evt_1")).rejects.toBeInstanceOf(TurnTrialUnreadableError);
     expect(await readLessonComparisonTurns(path, TRIAL)).toMatchObject({
       turns: [],
       unreadable: 1,

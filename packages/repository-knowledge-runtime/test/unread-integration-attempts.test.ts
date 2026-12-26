@@ -117,3 +117,19 @@ it(
     expect(await compactConvergenceWorkspaces(f.storage)).toBe(2);
   },
 );
+
+it(
+  "keeps the checkouts of an attempt that did not reach integrated, though its stage is recorded",
+  { timeout: 60_000 },
+  async () => {
+    const { f, attempt, states } = await integrated();
+    const bytes = await readFile(attempt, "utf8");
+    // An advancing attempt holds the same fields, so the record reads.
+    await writeFile(attempt, bytes.replace('"integrated"', '"advancing"'));
+    expect(await compactConvergenceWorkspaces(f.storage)).toBe(0);
+    expect(await states()).toEqual(["integrated", "integrated"]);
+    expect(await readUnreadIntegrationAttempts(f.root)).toBeNull();
+    await writeFile(attempt, bytes);
+    expect(await compactConvergenceWorkspaces(f.storage)).toBe(2);
+  },
+);

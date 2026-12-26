@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_b4fc47dd6d8bf27ee239c39d"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Keep the tests of two Rust modules in their packages' tests folders; the app does not change."

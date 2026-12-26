@@ -24,25 +24,13 @@
   will-change: opacity;
 }
 
-/* Under the pointer the accent takes a step of the primary text color, and another while held
+/* Under the pointer the accent takes a step of the primary text color, and keeps it while held
    down: lighter in dark mode and darker in light (ADE design system, "States"). */
 .button:hover:not(:disabled) {
   background: color-mix(
     in srgb,
     var(--color-text-primary) calc(var(--opacity-tint-hover) * 100%),
     var(--color-accent)
-  );
-}
-
-.button:active:not(:disabled) {
-  background: color-mix(
-    in srgb,
-    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
-    color-mix(
-      in srgb,
-      var(--color-text-primary) calc(var(--opacity-tint-hover) * 100%),
-      var(--color-accent)
-    )
   );
 }
 

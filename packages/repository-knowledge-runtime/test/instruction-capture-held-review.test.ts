@@ -2,10 +2,8 @@
 // of work's choice (ADR-0702 decision 2), close with a named reason after one governed review, and
 // are never held or reviewed again. The held texts mirror lervo's of 2026-12-03: three rephrasings
 // of one stored rule and the color of one mention pill.
-import { execFile } from "node:child_process";
-import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { promisify } from "node:util";
 
 import {
   defaultRepositoryKnowledgePolicy,
@@ -36,8 +34,8 @@ import {
   type HeldCapture,
 } from "../src/instruction-capture-state.js";
 import { fixture } from "./fixture.js";
+import { installInstructionCaptureProvider } from "./instruction-capture-provider.js";
 
-const execute = promisify(execFile);
 const opened: Array<{ storage: { close(): Promise<void> }; directory: string }> = [];
 afterEach(async () => {
   for (const f of opened.splice(0)) {
@@ -59,16 +57,7 @@ async function reviewFixture(plan: Record<string, unknown>) {
   const base = await fixture(true, false, false, 0, 4);
   opened.push(base);
   const providerDirectory = resolve(base.directory, "capture-provider");
-  await mkdir(providerDirectory, { recursive: true });
-  const executable = resolve(providerDirectory, "claude");
-  await copyFile(
-    resolve(
-      import.meta.dirname,
-      "../../../scripts/distribution/fixtures/instruction-capture-claude.mjs",
-    ),
-    executable,
-  );
-  await execute("chmod", ["0700", executable]);
+  const executable = await installInstructionCaptureProvider(providerDirectory);
   await writeFile(
     resolve(providerDirectory, "held-capture-review-plan.json"),
     JSON.stringify(plan),

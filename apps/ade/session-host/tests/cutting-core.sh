@@ -15,8 +15,8 @@ mode=$(cat "$directory/mode")
 turn='{"deliveryId":"wrk_cut_1","workspaceId":"wsp_1","agentId":"agt_arin","sessionId":null,"text":"Review the fix."}'
 reader="while read line; do printf '%s\\\\n' \\\"\$line\\\" >> $directory/provider.log; done"
 # The first turn runs until `go` is there; the provider says its number with each line it reads.
-[ "$mode" = next ] && reader="while read line; do printf '%s %s\\\\n' \\\"\$line\\\" \$\$ >> $directory/provider.log; while [ ! -e $directory/go ]; do sleep 0.1; done; echo done; done"
-[ "$mode" = full ] && reader="sleep 600"
+[ "$mode" = next ] && reader="while read line; do printf '%s %s\\\\n' \\\"\$line\\\" \$\$ >> $directory/provider.log; while [ -d $directory ] && [ ! -e $directory/go ]; do sleep 0.1; done; echo done; done"
+[ "$mode" = full ] && reader="while [ -d $directory ]; do sleep 1; done"
 [ "$mode" = own ] && reader="exec sh $directory/provider.sh"
 while IFS= read -r line; do
   printf '%s\n' "$line" >> "$directory/core.log"

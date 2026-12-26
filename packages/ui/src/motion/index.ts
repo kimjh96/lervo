@@ -21,6 +21,7 @@ export {
   closedMargins,
   holdSpace,
   marginsOf,
+  movesItsSpace,
   moveSpace,
   sizeOf,
   type SpaceAxis,

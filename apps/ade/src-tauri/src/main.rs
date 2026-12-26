@@ -13,9 +13,13 @@ mod login_path;
 mod material;
 mod measure;
 mod notifications;
+mod record_lines;
+mod scroll_record;
 #[cfg(all(test, unix))]
 mod test_program;
 mod view_moves;
+#[cfg(target_os = "macos")]
+mod web_view;
 mod window;
 
 use std::process::ExitCode;
@@ -42,6 +46,7 @@ fn main() -> ExitCode {
         .plugin(measure::plugin(measurement.as_ref()))
         .manage(relay)
         .manage(view_moves::ViewMoveLog::new(Layout::for_user()))
+        .manage(scroll_record::ScrollRecord::new(Layout::for_user()))
         .manage(measurement.clone())
         .manage(focus)
         .manage(app_update::Relaunch::new(focus))
@@ -75,7 +80,8 @@ fn main() -> ExitCode {
             files::read_image_file,
             files::reveal_file,
             files::open_folder,
-            view_moves::record_view_moves
+            view_moves::record_view_moves,
+            scroll_record::record_page_scroll
         ])
         .run(tauri::generate_context!());
     match result {
