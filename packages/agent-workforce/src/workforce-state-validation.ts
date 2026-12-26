@@ -54,8 +54,6 @@ export const MINIMUM_LEASE_MS = 5_000;
 
 export const MAXIMUM_LEASE_MS = 30 * 60_000;
 
-export const STALE_LOCK_MS = 60_000;
-
 export function fail(
   code: ConstructorParameters<typeof AgentWorkforceError>[0],
   message: string,

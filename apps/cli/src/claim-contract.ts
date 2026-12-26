@@ -107,6 +107,8 @@ export type ClaimDecision =
   | {
       readonly decision: "defer";
       readonly code: string;
+      /** What to do instead, when the failure said that trying again alone cannot succeed. */
+      readonly remedy?: string;
       readonly notice?: string;
       readonly branches?: readonly ClaimBranch[];
     };

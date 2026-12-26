@@ -94,6 +94,18 @@ it("leaves a turn unverified when finding its conversation fails or never ends",
     });
 });
 
+it("says the remedy a failure names when it kept the turn's conversation from being found", async () => {
+  const remedy = "Remove the file at the lock's path and try again.";
+  const ports = {
+    ...defaultClaimingConversationPorts,
+    launchOfSession: () =>
+      Promise.reject(Object.assign(new Error(remedy), { code: "workforce_lock_left", remedy })),
+  };
+  const { blockReason } = await turn(false, { ports });
+  expect(blockReason).toContain("workforce_lock_left");
+  expect(blockReason).toContain(remedy);
+});
+
 it("takes an unreadable launch file for a failure, and a session without a launch for none", async () => {
   expect(await reconcileWaitingSession("unknown")).toEqual(NOTHING);
   expect(await reconcileExitedSession("unknown")).toEqual(NOTHING);

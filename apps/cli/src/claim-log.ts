@@ -3,12 +3,12 @@
 // its room lines and reconciliation keeps its bookkeeping. It is a projection, never evidence: a
 // refusal's evidence is the core's `assignment.claim.refused` event, which shares the tool use ID.
 import { randomBytes } from "node:crypto";
-import { constants, lstatSync } from "node:fs";
-import { mkdir, open } from "node:fs/promises";
+import { lstatSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
-import { openSqliteDatabase } from "@lervo/sqlite-connection";
+import { createPrivateSqliteFile, openSqliteDatabase } from "@lervo/sqlite-connection";
 
 import type { ClaimBranch } from "./claim-contract.js";
 
@@ -128,13 +128,7 @@ export class ClaimLog {
    */
   static async open(path = claimLogPath()): Promise<ClaimLog> {
     await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-    // Created owner-only before SQLite opens it; its journal files take the same mode.
-    const file = await open(
-      path,
-      constants.O_CREAT | constants.O_RDWR | constants.O_NOFOLLOW,
-      0o600,
-    );
-    await file.close();
+    createPrivateSqliteFile(path);
     const database = openSqliteDatabase(path, { busyTimeoutMs: CLAIM_LOG_BUSY_MS });
     try {
       database.exec(`
