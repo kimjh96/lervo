@@ -7,6 +7,7 @@ import {
   openRecords,
   handedWaitEnded,
   heldLandedWaits,
+  landedRanges,
   landingCommits,
   resultsLanded,
   type WorkLedger,
@@ -21,7 +22,7 @@ import type { WorkRoomPorts } from "./work-room-port-contract.js";
  * reviewer whose word holds a landed result is given a review of what landed, once.
  */
 export async function closeLanded(
-  ports: Pick<WorkRoomPorts, "ledger" | "landed" | "move" | "onMain" | "now">,
+  ports: Pick<WorkRoomPorts, "ledger" | "landed" | "landedFollows" | "move" | "onMain" | "now">,
   root: string,
   ledger: WorkLedger,
 ): Promise<WorkLedger> {
@@ -36,8 +37,12 @@ export async function closeLanded(
     .filter(({ result }) => onMain.has(result?.commit ?? ""))
     .map(({ itemId }) => itemId);
   const landed = (await ports.landed(root, [...onMain], approvedCommitsOf(ledger, judged))).landed;
+  // Asked only for the reviews this look starts, so a look that starts none asks Git nothing more.
+  const ranges = landedRanges(ledger, onMain, landed);
+  const follows = ranges.length === 0 ? undefined : await ports.landedFollows?.(root, ranges);
+  const look = { landed, ...(follows === undefined ? {} : { follows }) };
   const moved = await ports
-    .move(root, (latest) => resultsLanded(latest, onMain, { landed, now: ports.now() }))
+    .move(root, (latest) => resultsLanded(latest, onMain, { ...look, now: ports.now() }))
     .catch(() => null);
   return moved?.ok === true && moved.events.length > 0 ? ports.ledger(root) : ledger;
 }

@@ -5,6 +5,7 @@
 import {
   answeredKey,
   partyName,
+  problemStands,
   sameParty,
   type WorkAgent,
   type WorkLedger,
@@ -80,6 +81,7 @@ export interface ProblemStanding {
  * none, even beside another's. A wait, a question, or a step under the record answers nothing, so
  * it hides no problem. Not the call's floor, the last revision that reached the session: once a
  * call reaches it, a session that lost the call's words would read none of the reasons it carried.
+ * A problem its reviewer later approved is left out: it no longer stands (pli_d1b5974c).
  */
 export async function problemsOf(
   ledger: WorkLedger,
@@ -91,13 +93,24 @@ export async function problemsOf(
     records.map(async (record): Promise<ProblemStanding | null> => {
       const exchanges = await readWorkWords(record.itemId, directory);
       const answered = ledger.answered.get(answeredKey(record.itemId, to)) ?? 0;
-      const reasons = keptReasonsSince(exchanges, answered, to);
+      // A reason is kept at the time its verdict was said, so the two are matched by it.
+      const unapproved = exchanges.filter(
+        ({ reason, cause, by, at }) =>
+          !(reason === true && cause === "problem") ||
+          problemStands(ledger, record, { agentId: by.agentId, at }),
+      );
+      const reasons = keptReasonsSince(unapproved, answered, to);
       const kept = new Set(exchanges.flatMap((words) => (words.reason ? [words.revision] : [])));
       const given = (ledger.problemsGiven.get(record.itemId) ?? []).filter(
         ({ revision, by }) => revision > answered && !sameParty(by, to),
       );
       const lost = given
-        .filter(({ revision }) => !kept.has(revision))
+        .filter(
+          ({ revision, by }) =>
+            !kept.has(revision) &&
+            (by.kind !== "agent" ||
+              problemStands(ledger, record, { agentId: by.agentId, at: null })),
+        )
         .map(({ by }) => by)
         .filter((by, index, all) => all.findIndex((other) => sameParty(other, by)) === index);
       return reasons.length > 0 || lost.length > 0

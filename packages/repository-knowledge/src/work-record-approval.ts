@@ -1,6 +1,6 @@
 import { type WorkAgent, type WorkLedger, type WorkParty, type WorkRecord } from "./work-record.js";
 import { refuseWork, type WorkMove } from "./work-record-draft.js";
-import { partyGone, reviewsOf } from "./work-record-links.js";
+import { childrenOf, partyGone, reviewsOf } from "./work-record-links.js";
 import { openReviews } from "./work-record-shown.js";
 
 /**
@@ -23,7 +23,6 @@ interface Word {
   readonly commit: string | null;
   /** The number of the record's result the verdict speaks of ({@link WorkLedger.resultOfVerdict}). */
   readonly about: number;
-  readonly at: string;
   readonly itemId: string;
 }
 
@@ -38,27 +37,74 @@ export type WorkLanded = ReadonlyMap<string, readonly string[]>;
 
 const NOTHING_LANDED: WorkLanded = new Map();
 
+/** One verdict said on a review of the record, and its place among that review's verdicts. */
+interface Said {
+  readonly review: WorkRecord;
+  readonly index: number;
+  readonly verdict: WorkRecord["verdicts"][number];
+}
+
+/** Every verdict that counts on the record, oldest first: a dropped review's approval says nothing. */
+function said(ledger: WorkLedger, itemId: string): Said[] {
+  const all = reviewsOf(ledger, itemId).flatMap((review) => {
+    const dropped = review.state === "cancelled" || review.state === "aside";
+    return review.verdicts.flatMap((verdict, index) =>
+      dropped && verdict.verdict === "approve" ? [] : [{ review, index, verdict }],
+    );
+  });
+  return all.sort((left, right) => left.verdict.at.localeCompare(right.verdict.at));
+}
+
 /** Each reviewer's last word on the record. */
 function words(ledger: WorkLedger, record: WorkRecord): Word[] {
   const latest = new Map<string, Word>();
-  for (const review of reviewsOf(ledger, record.itemId)) {
-    const dropped = review.state === "cancelled" || review.state === "aside";
-    const about = ledger.resultOfVerdict.get(review.itemId) ?? [];
-    for (const [index, { by, verdict, commit, at }] of review.verdicts.entries()) {
-      if (dropped && verdict === "approve") continue;
-      if (at < (latest.get(by.agentId)?.at ?? "")) continue;
-      latest.set(by.agentId, {
-        by,
-        gone: partyGone(ledger, by),
-        approves: verdict === "approve",
-        commit,
-        about: about[index] ?? 0,
-        at,
-        itemId: review.itemId,
-      });
-    }
+  for (const { review, index, verdict } of said(ledger, record.itemId)) {
+    const { by, commit } = verdict;
+    latest.set(by.agentId, {
+      by,
+      gone: partyGone(ledger, by),
+      approves: verdict.verdict === "approve",
+      commit,
+      about: ledger.resultOfVerdict.get(review.itemId)?.[index] ?? 0,
+      itemId: review.itemId,
+    });
   }
   return [...latest.values()];
+}
+
+/** The reviews whose problem verdict may have called the record, as `callWaiting` calls. */
+function reviewsCalling(ledger: WorkLedger, record: WorkRecord): WorkRecord[] {
+  const under = childrenOf(ledger, record.itemId);
+  const before = record.after.flatMap((itemId) => ledger.records.get(itemId) ?? []);
+  const reviews = reviewsOf(ledger, record.itemId, ...under.map(({ itemId }) => itemId));
+  const all = [record, ...under, ...before, ...reviews].filter(({ reviews }) => reviews !== null);
+  return [...new Map(all.map((review) => [review.itemId, review])).values()];
+}
+
+/**
+ * Whether a problem that an agent gave and that called `record` still stands. It stands until the same
+ * reviewer later approves the work it was said on, in that review or another one, since nobody
+ * else's approval answers it. `at` is when the problem was said; null when its reason was lost, and
+ * then it stands while any problem of theirs that may have called the record does. A problem whose
+ * review is not found stands: a list shows one too many rather than hide one (pli_d1b5974c).
+ */
+export function problemStands(
+  ledger: WorkLedger,
+  record: WorkRecord,
+  problem: { readonly agentId: string; readonly at: string | null },
+): boolean {
+  const { agentId } = problem;
+  const works = new Set(reviewsCalling(ledger, record).map(({ reviews }) => reviews!));
+  const given = [...works].flatMap((work) => {
+    const theirs = said(ledger, work).filter(({ verdict }) => verdict.by.agentId === agentId);
+    const approved = theirs.findLastIndex(({ verdict }) => verdict.verdict === "approve");
+    return theirs.flatMap(({ verdict: { verdict, at } }, index) =>
+      verdict === "problem" && (problem.at === null || at === problem.at)
+        ? [{ stands: index > approved }]
+        : [],
+    );
+  });
+  return given.length === 0 || given.some(({ stands }) => stands);
 }
 
 /** Whether `word` approves result number `number` of the record, whose commit is `commit`. */
