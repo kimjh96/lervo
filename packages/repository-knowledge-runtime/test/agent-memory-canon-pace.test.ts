@@ -166,6 +166,37 @@ function paced(storage: ProjectStorage, callMilliseconds = 0) {
   return { run, waits, startedAt };
 }
 
+/** One clock for several passes: it moves to the next wake-up once every pass still running sleeps. */
+function sharedClock(passes: number) {
+  let at = Date.parse(start);
+  let awake = passes;
+  const sleeping: { until: number; wake: () => void }[] = [];
+  const move = () => {
+    if (awake > 0 || sleeping.length === 0) return;
+    const next = Math.min(...sleeping.map((one) => one.until));
+    const [first] = sleeping.splice(
+      sleeping.findIndex((one) => one.until === next),
+      1,
+    );
+    at = next;
+    awake += 1;
+    first!.wake();
+  };
+  return {
+    now: () => new Date(at),
+    sleep: (milliseconds: number) =>
+      new Promise<void>((wake) => {
+        sleeping.push({ until: at + milliseconds, wake });
+        awake -= 1;
+        move();
+      }),
+    leave: () => {
+      awake -= 1;
+      move();
+    },
+  };
+}
+
 /** A pass whose waits between calls end at once. */
 const check = (input: InstructionCaptureContext, storage: ProjectStorage) =>
   checkAgentMemoryAgainstCanon(input, storage, async () => undefined);
@@ -173,34 +204,85 @@ const check = (input: InstructionCaptureContext, storage: ProjectStorage) =>
 const reachedFile = (storage: ProjectStorage) =>
   resolve(storage.paths.repositoryRoot, ".lervo/state/knowledge/agent-memory/reached.json");
 
-describe("the pace of the check against canon (ADR-0973)", () => {
-  it("starts one call every 30 seconds, whatever each call takes, until none is due", async () => {
+describe("the pace of the check against canon (ADR-0973, ADR-0991)", () => {
+  it("rests as long as each answer took, until none is due", async () => {
     const storage = await project();
     await lessons(storage, ["a", "b", "c"]);
     const pass = paced(storage, 12_000);
     expect(await pass.run()).toMatchObject({ calls: 6, checked: 3, due: 0, ended: "none_due" });
-    expect(pass.startedAt).toEqual([0, 30, 60, 90, 120, 150]);
+    expect(pass.startedAt).toEqual([0, 24, 48, 72, 96, 120]);
     // Nothing follows the last answer, so the pass does not wait after it.
-    expect(pass.waits).toEqual([18_000, 18_000, 18_000, 18_000, 18_000]);
+    expect(pass.waits).toEqual([12_000, 12_000, 12_000, 12_000, 12_000]);
   });
 
-  it("does not wait after a call that took longer than the spacing", async () => {
+  it("rests four seconds after an answer that came sooner", async () => {
     const storage = await project();
     await lessons(storage, ["a"]);
-    const pass = paced(storage, 45_000);
+    const pass = paced(storage, 1_000);
     expect(await pass.run()).toMatchObject({ calls: 2, checked: 1 });
-    expect(pass.waits).toEqual([]);
+    expect(pass.waits).toEqual([4_000]);
+  });
+
+  it("rests thirty seconds after a call that gave no answer to read, or longer if it took longer", async () => {
+    const storage = await project();
+    await lessons(storage, ["a", "b", "c"]);
+    const quick = paced(storage, 1_000);
+    governed.mockResolvedValueOnce({ status: "failed" });
+    expect(await quick.run()).toMatchObject({ calls: 5, checked: 2, failed: 1 });
+    expect(quick.waits).toEqual([30_000, 4_000, 4_000, 4_000]);
+
+    const other = await project();
+    await lessons(other, ["a", "b"]);
+    const slow = paced(other, 45_000);
+    const answer = governed.getMockImplementation()!;
+    governed.mockImplementationOnce(async (input) => {
+      await answer(input);
+      return { status: "failed" };
+    });
+    expect(await slow.run()).toMatchObject({ failed: 1 });
+    expect(slow.waits[0]).toBe(45_000);
   });
 
   it("ends a pass after five minutes, and the next goes on where it stopped", async () => {
     const storage = await project();
     await lessons(storage, ["a", "b", "c", "d", "e", "f"]);
-    const pass = paced(storage);
+    const pass = paced(storage, 15_000);
     expect(await pass.run()).toMatchObject({ calls: 10, checked: 5, due: 1, ended: "time_spent" });
     expect(await pass.run()).toMatchObject({ calls: 2, checked: 1, due: 0, ended: "none_due" });
   });
 
-  it("asks the same call again after ten seconds when another background call runs", async () => {
+  it.each([1_000, 4_200, 20_000])(
+    "shares the host's one gap between two repositories when an answer takes %i ms",
+    async (callMilliseconds) => {
+      const subjects = ["a", "b", "c", "d", "e", "f", "g", "h"];
+      const storages = [await project(), await project()];
+      for (const storage of storages) await lessons(storage, subjects);
+      const clock = sharedClock(storages.length);
+      const callers: number[] = [];
+      let taken = false;
+      const answer = governed.getMockImplementation()!;
+      governed.mockImplementation(async (input) => {
+        if (taken) return { status: "deferred", reason: "knowledge_foreground_yield" };
+        taken = true;
+        callers.push(storages.findIndex((storage) => storage === input.context.storage));
+        await clock.sleep(callMilliseconds);
+        taken = false;
+        return answer(input);
+      });
+      await Promise.all(
+        storages.map(async (storage) => {
+          await checkAgentMemoryAgainstCanon(context(storage, clock.now), storage, clock.sleep);
+          clock.leave();
+        }),
+      );
+      // Neither waits for the other to run out of entries: each has its share of the first calls.
+      const first = callers.slice(0, 10);
+      expect(first).toHaveLength(10);
+      expect(Math.abs(first.filter((caller) => caller === 0).length - 5)).toBeLessThanOrEqual(1);
+    },
+  );
+
+  it("asks the same call again after three seconds when another background call runs", async () => {
     const storage = await project();
     await lessons(storage, ["a"]);
     const pass = paced(storage);
@@ -209,7 +291,7 @@ describe("the pace of the check against canon (ADR-0973)", () => {
       ...{ calls: 2, noGap: 1, checked: 1, failed: 0 },
       deferral: null,
     });
-    expect(pass.waits).toEqual([10_000, 30_000]);
+    expect(pass.waits).toEqual([3_000, 4_000]);
     const ids = governed.mock.calls.map(([input]) => input.call.captureId);
     expect(ids[1]).toBe(ids[0]);
     expect(ids[2]).not.toBe(ids[0]);
@@ -220,7 +302,7 @@ describe("the pace of the check against canon (ADR-0973)", () => {
     await lessons(storage, ["a"]);
     governed.mockResolvedValue({ status: "deferred", reason: "knowledge_foreground_yield" });
     expect(await paced(storage).run()).toMatchObject({
-      ...{ calls: 0, noGap: 30, due: 1 },
+      ...{ calls: 0, noGap: 100, due: 1 },
       ended: "time_spent",
     });
   });
