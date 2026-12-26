@@ -1,91 +1,29 @@
 // The knowledge store view of a repository where nobody committed the Lervo setup (ADR-0987).
-import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, rm, symlink } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { rm, symlink } from "node:fs/promises";
+import { join } from "node:path";
 
-import { applyInitPlan, createInitPlan } from "@lervo/project";
-import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
-import {
-  applyKnowledgeInstructionBridgePlan,
-  createKnowledgeInstructionBridgePlan,
-  loadRepositoryKnowledgeAuthority,
-} from "@lervo/repository-knowledge";
-import { inspectDocumentProposals } from "@lervo/repository-knowledge-runtime";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { loadRepositoryKnowledgeAuthority } from "@lervo/repository-knowledge";
+import { describe, expect, it } from "vitest";
 
 import { viewChangedPaths } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-view-git.js";
-import { harvestKnowledgeStoreView } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-view-harvest.js";
-import { syncKnowledgeStoreView } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-view-sync.js";
-import { runKnowledgeProposal } from "../src/knowledge-proposal-command.js";
-import { onboardKnowledgeStore } from "../src/knowledge-store-onboarding.js";
 import { git, write } from "./knowledge-store-fixture.js";
+import {
+  bridge,
+  COMMITTED,
+  DELEGATION,
+  GUIDE,
+  IGNORE,
+  isolateUncommittedSetups,
+  LAYOUT,
+  POLICY,
+  project,
+  sync,
+  text,
+  viewText,
+} from "./knowledge-uncommitted-setup-fixture.js";
 
-const roots: string[] = [];
-const configured = process.env.LERVO_USER_STATE_DIRECTORY;
-beforeEach(async () => {
-  const state = await mkdtemp(resolve(tmpdir(), "lervo-uncommitted-setup-state-"));
-  roots.push(state);
-  process.env.LERVO_USER_STATE_DIRECTORY = state;
-});
-afterEach(async () => {
-  if (configured === undefined) delete process.env.LERVO_USER_STATE_DIRECTORY;
-  else process.env.LERVO_USER_STATE_DIRECTORY = configured;
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
-});
+isolateUncommittedSetups();
 
-const POLICY = ".lervo/knowledge/policy.yaml";
-const LAYOUT = ".lervo/knowledge/document-layout.yaml";
-const DELEGATION = ".lervo/knowledge/convergence-delegation.json";
-const IGNORE = ".lervo/.gitignore";
-const GUIDE = "docs/guide.md";
-const COMMITTED = "# Guide\n\nCommitted line.\n";
-
-/** A repository with one committed document, where `lervo init` then ran and nobody committed. */
-async function project(): Promise<string> {
-  const root = await mkdtemp(resolve(tmpdir(), "lervo-uncommitted-setup-"));
-  roots.push(root);
-  execFileSync("git", ["init", "--quiet", "--initial-branch=main"], { cwd: root });
-  await write(root, GUIDE, COMMITTED);
-  git(root, "add", "-A");
-  git(root, "commit", "--quiet", "-m", "docs: add the guide");
-  await applyInitPlan(await createInitPlan({ root, projectId: "prj_uncommitted_setup" }));
-  await onboardKnowledgeStore(root, { policyCreated: true });
-  return root;
-}
-
-async function withStore<T>(root: string, use: (storage: KnowledgeStoreStorage) => Promise<T>) {
-  const storage = await openKnowledgeStoreStorage(root);
-  try {
-    return await use(storage);
-  } finally {
-    await storage.close();
-  }
-}
-
-const sync = (root: string) => withStore(root, (store) => syncKnowledgeStoreView(root, store));
-
-/** Binds `AGENTS.md` and `CLAUDE.md` in the checkout and returns the record's path. */
-async function bridge(root: string): Promise<string> {
-  const now = new Date("2026-12-26T00:00:00.000Z");
-  const plan = await createKnowledgeInstructionBridgePlan({
-    repositoryRoot: root,
-    provider: "claude",
-  });
-  await applyKnowledgeInstructionBridgePlan({
-    plan,
-    approvedOperationId: plan.operationId,
-    approvedHash: plan.approvalHash,
-    now,
-    recordApplied: () => undefined,
-  });
-  const files = git(root, "ls-files", "--others", ".lervo/knowledge/instruction-bridges").trim();
-  expect(files).toMatch(/^\S+\.yaml$/u);
-  return files;
-}
-
-const text = (root: string, path: string) => readFile(join(root, path), "utf8");
-const viewText = async (root: string, path: string) => text((await sync(root)).viewRoot, path);
 const viewPaths = async (root: string) =>
   git((await sync(root)).viewRoot, "ls-files")
     .trim()
@@ -172,29 +110,46 @@ describe("the knowledge store view where nobody committed the Lervo setup", () =
     expect(await viewText(root, record)).toBe(await text(root, record));
   });
 
-  it("proposes a changed setup file and never replaces the owner's own with it", async () => {
+  it("leaves out a bridge record that binds an uncommitted edit of a committed entrypoint", async () => {
     const root = await project();
-    const own = await text(root, LAYOUT);
-    const location = await sync(root);
-    await write(location.viewRoot, LAYOUT, `${own}# Changed by Lervo.\n`);
-    const now = () => new Date("2026-12-26T00:00:00.000Z");
-    const harvested = await withStore(root, (storage) =>
-      harvestKnowledgeStoreView({ location, storage, now }),
-    );
-    expect(harvested).toMatchObject({ status: "stored", proposals: 1 });
-    const { proposals } = await withStore(root, (store) => inspectDocumentProposals(store, root));
-    expect(proposals.map((proposal) => proposal.path)).toEqual([LAYOUT]);
-    expect(await viewText(root, LAYOUT)).toContain("Changed by Lervo.");
-    const refused: string[] = [];
-    const applied = await runKnowledgeProposal(["apply", proposals[0]!.proposalId], {
-      cwd: root,
-      stdin: async () => "",
-      stdout: () => undefined,
-      stderr: (message) => refused.push(message),
-    });
-    expect(applied).toBe(1);
-    expect(refused.join("")).toContain("knowledge_proposal_conflict");
-    expect(await text(root, LAYOUT)).toBe(own);
+    await write(root, "AGENTS.md", "# Agents\n");
+    await write(root, "CLAUDE.md", "@AGENTS.md\n");
+    git(root, "add", "AGENTS.md", "CLAUDE.md");
+    git(root, "commit", "--quiet", "-m", "docs: add the entrypoints");
+    await write(root, "AGENTS.md", "# Agents\n\nAn unfinished line.\n");
+    const record = await bridge(root);
+    expect(await viewPaths(root)).not.toContain(record);
+  });
+
+  it("reads a setup that is staged, without a file that is gone from the working tree", async () => {
+    const root = await project();
+    git(root, "add", ".lervo");
+    await rm(join(root, LAYOUT));
+    const held = await viewPaths(root);
+    expect(held).toContain(POLICY);
+    expect(held).not.toContain(LAYOUT);
+  });
+
+  it("keeps the committed bytes of a setup file that alone is committed", async () => {
+    const root = await project();
+    const ignore = await text(root, IGNORE);
+    git(root, "add", IGNORE);
+    git(root, "commit", "--quiet", "-m", "chore: ignore Lervo state");
+    await write(root, IGNORE, `${ignore}unfinished/\n`);
+    expect(await viewText(root, IGNORE)).toBe(ignore);
+    expect(await viewText(root, LAYOUT)).toBe(await text(root, LAYOUT));
+  });
+
+  it("fails a cycle that reads a policy half written, and runs the next one", async () => {
+    const root = await project();
+    const policy = await text(root, POLICY);
+    for (const part of ["", policy.slice(0, policy.indexOf("publication:"))]) {
+      await write(root, POLICY, part);
+      await expect(sync(root)).rejects.toMatchObject({ code: "knowledge_source_unsafe" });
+    }
+    await write(root, POLICY, policy);
+    const { viewRoot } = await sync(root);
+    expect(await loadRepositoryKnowledgeAuthority(viewRoot)).toBe("repository");
   });
 
   it("still stops where Git ignores the setup, whose results the view could not see", async () => {

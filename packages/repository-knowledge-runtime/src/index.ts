@@ -768,6 +768,7 @@ export {
   recordDocumentProposalOffered,
   settleAppliedDocumentProposal,
   type DocumentProposalDeclineReason,
+  type InspectedDocumentProposal,
   type TimedDocumentProposal,
 } from "./knowledge-proposal-lifecycle.js";
 export {

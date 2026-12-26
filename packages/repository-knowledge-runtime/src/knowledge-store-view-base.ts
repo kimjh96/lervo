@@ -3,8 +3,9 @@
 // proposal still pending against those committed bytes applied, and the repository policy at
 // `repository` authority. Convergence there reads exactly what a repository-authority checkout
 // would hold, so every reader, lint, and suite works unchanged. Uncommitted edits in the checkout
-// never enter the view, except the Lervo setup of a repository where nobody committed one
-// (ADR-0987): a proposal's base is always committed bytes.
+// never enter the view, except the Lervo setup of a repository where nobody committed one: the sync
+// commits that beside the checkout first and hands it over as `head` (ADR-0987). A proposal's base is
+// always the bytes of `head`.
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   canonicalJson,
@@ -101,19 +102,14 @@ async function rebindInstructionBridges(
   return rebindings;
 }
 
-/**
- * The entries a view's base sets over `head`, a commit of the checkout's repository. `setup` is the
- * Lervo setup that `head` lacks, by path: empty when `head` holds it. What the store holds or a
- * pending proposal sets goes over it.
- */
+/** The entries a view's base sets over `head`, a commit of the checkout's repository. */
 export async function knowledgeStoreViewBase(
   checkoutRoot: string,
   storage: KnowledgeStoreStorage,
   head: string,
-  setup: ReadonlyMap<string, Uint8Array>,
 ): Promise<KnowledgeStoreViewBase> {
   const ledger = readKnowledgeStore(storage);
-  const entries = new Map<string, Uint8Array | null>(setup);
+  const entries = new Map<string, Uint8Array | null>();
   for (const [itemId, path] of await readKnowledgeItemPaths(storage, ledger))
     entries.set(path, await readKnowledgeContent(storage, ledger.items.get(itemId)!.contentHash));
   for (const [path, bytes] of await ruleFiles(storage, ledger)) entries.set(path, bytes);
@@ -136,13 +132,11 @@ export async function knowledgeStoreViewBase(
     `${GENERATED_DURABLE_INSTRUCTION_DIRECTORY}/`,
   ]))
     if (!entries.has(path)) entries.set(path, null);
-  const policy = committed.get(KNOWLEDGE_POLICY_PATH) ?? setup.get(KNOWLEDGE_POLICY_PATH);
+  const policy = committed.get(KNOWLEDGE_POLICY_PATH);
   if (policy !== undefined)
     entries.set(
       KNOWLEDGE_POLICY_PATH,
-      new TextEncoder().encode(
-        withPolicyKnowledgeAuthority(new TextDecoder().decode(policy), "repository"),
-      ),
+      new TextEncoder().encode(withPolicyKnowledgeAuthority(policy.toString("utf8"), "repository")),
     );
   // The applied proposal items name the base too: another writer can rewrite one with the same
   // content, and harvest compares against the item hashes the base recorded, so they must be read

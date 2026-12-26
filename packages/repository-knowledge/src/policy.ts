@@ -188,6 +188,25 @@ export function validateRepositoryKnowledgePolicy(value: unknown): RepositoryKno
   };
 }
 
+/** The policy that `text` holds. `source` names it in a failure. */
+export function parseRepositoryKnowledgePolicy(
+  text: string,
+  source = ".lervo/knowledge/policy.yaml",
+): RepositoryKnowledgePolicy {
+  let value: unknown;
+  try {
+    value = parse(text);
+  } catch (error) {
+    throw new RepositoryKnowledgeError(
+      "knowledge_source_unsafe",
+      `${source} is not valid YAML.`,
+      undefined,
+      { cause: error },
+    );
+  }
+  return validateRepositoryKnowledgePolicy(value);
+}
+
 export async function loadRepositoryKnowledgePolicy(
   root: string,
 ): Promise<RepositoryKnowledgePolicy> {
@@ -203,17 +222,7 @@ export async function loadRepositoryKnowledgePolicy(
       { cause: error },
     );
   }
-  try {
-    return validateRepositoryKnowledgePolicy(parse(bytes));
-  } catch (error) {
-    if (error instanceof RepositoryKnowledgeError) throw error;
-    throw new RepositoryKnowledgeError(
-      "knowledge_source_unsafe",
-      `${path} is not valid YAML.`,
-      undefined,
-      { cause: error },
-    );
-  }
+  return parseRepositoryKnowledgePolicy(bytes, path);
 }
 
 /**

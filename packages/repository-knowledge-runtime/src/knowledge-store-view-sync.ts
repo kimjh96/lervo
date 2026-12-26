@@ -6,7 +6,7 @@ import { mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
-import { canonicalJson, sha256 } from "@lervo/repository-knowledge";
+import { canonicalJson, parseRepositoryKnowledgePolicy, sha256 } from "@lervo/repository-knowledge";
 
 import { CONVERGENCE_DELEGATION_PATH } from "./delegation-contract.js";
 import { loadConvergenceDelegation } from "./delegation.js";
@@ -20,14 +20,19 @@ import {
   knowledgeStoreViewBase,
   writeKnowledgeStoreViewBase,
 } from "./knowledge-store-view-base.js";
-import { revision, viewChangedPaths, viewGit } from "./knowledge-store-view-git.js";
+import {
+  revision,
+  viewChangedPaths,
+  viewGit,
+  writeBaseCommit,
+} from "./knowledge-store-view-git.js";
 import {
   knowledgeStoreViewLocation,
   readKnowledgeStoreViewRegistration,
   type KnowledgeStoreViewLocation,
   type KnowledgeStoreViewRegistration,
 } from "./knowledge-store-view-location.js";
-import { uncommittedKnowledgeSetup } from "./uncommitted-knowledge-setup.js";
+import { setupBoundToCommit, uncommittedKnowledgeSetup } from "./uncommitted-knowledge-setup.js";
 import { recordVerificationBase } from "./verification-base.js";
 
 /** The failure code a cycle leaves when the view finds no Lervo setup to run with. */
@@ -105,18 +110,19 @@ async function resetIntegrationRef(
 }
 
 /**
- * The Lervo setup the view's base adds to `head`: none when `head` holds it, else the checkout's
- * uncommitted one. A setup that origin's default branch already holds is pulled, not read here.
+ * The commit the view's base is built on: `head` when it holds the Lervo setup, else a commit on
+ * `head` that adds the checkout's uncommitted one, which no branch names. Its files are then read,
+ * proposed for, and compared exactly as committed ones. A setup that origin's default branch already
+ * holds is pulled, not read here. A policy caught half written fails this cycle, and the next one
+ * reads it again.
  */
-async function setupBeside(
-  checkoutRoot: string,
-  head: string,
-): Promise<ReadonlyMap<string, Uint8Array>> {
-  if (await holdsKnowledgeSetup(checkoutRoot, head)) return new Map();
+async function commitWithSetup(checkoutRoot: string, head: string): Promise<string> {
+  if (await holdsKnowledgeSetup(checkoutRoot, head)) return head;
   const originHoldsSetup = await originHoldsKnowledgeSetup(checkoutRoot);
   const setup = originHoldsSetup ? null : await uncommittedKnowledgeSetup(checkoutRoot, head);
   if (setup === null) throw new KnowledgeStoreViewSetupUncommitted(head, originHoldsSetup);
-  return setup;
+  parseRepositoryKnowledgePolicy(new TextDecoder().decode(setup.get(KNOWLEDGE_POLICY_PATH)));
+  return writeBaseCommit(checkoutRoot, head, await setupBoundToCommit(checkoutRoot, head, setup));
 }
 
 /**
@@ -130,8 +136,11 @@ export async function syncKnowledgeStoreView(
   const location = knowledgeStoreViewLocation(await realpath(checkoutRoot));
   const head = await knowledgeStoreViewHead(location.checkoutRoot, storage);
   if (head === null) throw new Error("The checkout has no commit to build a convergence view on.");
-  const setup = await setupBeside(location.checkoutRoot, head);
-  const base = await knowledgeStoreViewBase(location.checkoutRoot, storage, head, setup);
+  const base = await knowledgeStoreViewBase(
+    location.checkoutRoot,
+    storage,
+    await commitWithSetup(location.checkoutRoot, head),
+  );
   const registration = await readKnowledgeStoreViewRegistration(location);
   const exists = await viewExists(location);
   if (exists && registration?.baseDigest === base.digest && registration.baseCommit !== null) {

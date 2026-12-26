@@ -1,7 +1,8 @@
 // The Lervo setup of a checkout whose owner has not committed it (ADR-0987): the `.lervo` files that
 // stay in a repository, as the working tree holds them. A knowledge store view reads them beside the
-// committed documents, so upkeep does not wait for a commit nobody asked the owner to make. It reads
-// the checkout and writes nothing.
+// committed documents, so upkeep does not wait for a commit nobody asked the owner to make, and a
+// proposal for one of them is judged against the same bytes. It reads the checkout and writes
+// nothing.
 import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -19,10 +20,10 @@ import { KNOWLEDGE_POLICY_PATH } from "./knowledge-store-view-base.js";
 import { committedFiles, committedPaths, viewGit } from "./knowledge-store-view-git.js";
 
 /**
- * Whether `path` is a file of the setup. One checkout's own events and state, the view included,
+ * Whether `path` can be a file of the setup. One checkout's own events and state, the view included,
  * never are, also where no `.gitignore` names them, and knowledge that moved is the store's.
  */
-function setupPath(path: string): boolean {
+export function isKnowledgeSetupPath(path: string): boolean {
   return !isLervoCheckoutLocal(path) && knowledgeStoreMigrationDecision(path)?.decision === "stays";
 }
 
@@ -60,16 +61,34 @@ async function bindsCommittedEntrypoints(
   );
 }
 
+/** `setup` as a view can start from it: without a bridge record `head`'s entrypoints do not match. */
+export async function setupBoundToCommit(
+  checkoutRoot: string,
+  head: string,
+  setup: ReadonlyMap<string, Uint8Array>,
+): Promise<Map<string, Uint8Array>> {
+  const bound = new Map(setup);
+  for (const [path, bytes] of setup)
+    if (
+      isInstructionBridgeRecordPath(path) &&
+      !(await bindsCommittedEntrypoints(checkoutRoot, head, bytes))
+    )
+      bound.delete(path);
+  return bound;
+}
+
 /**
  * The setup files of `checkoutRoot` that `head` lacks, by path, or null when the working tree holds
- * no policy, or when the checked-out commit holds it: then the setup is committed on a branch the
- * view may not start from, and only a merge brings it (ADR-0942). Ignored files are not setup.
+ * no policy, when `head` holds one, or when the checked-out commit does: then the setup is committed
+ * on a branch the view may not start from, and only a merge brings it (ADR-0942). Ignored files are
+ * not setup.
  */
 export async function uncommittedKnowledgeSetup(
   checkoutRoot: string,
   head: string,
 ): Promise<Map<string, Uint8Array> | null> {
-  if (await holdsKnowledgeSetup(checkoutRoot, "HEAD")) return null;
+  for (const commit of [head, "HEAD"])
+    if (await holdsKnowledgeSetup(checkoutRoot, commit)) return null;
   const listed = await viewGit(
     checkoutRoot,
     ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", lervoRelativePaths.root],
@@ -80,15 +99,9 @@ export async function uncommittedKnowledgeSetup(
   );
   const setup = new Map<string, Uint8Array>();
   for (const path of new Set(listed.toString("utf8").split("\0"))) {
-    if (!setupPath(path) || committed.has(path)) continue;
+    if (!isKnowledgeSetupPath(path) || committed.has(path)) continue;
     const bytes = await fileBytes(checkoutRoot, path);
-    if (bytes === null) continue;
-    if (
-      isInstructionBridgeRecordPath(path) &&
-      !(await bindsCommittedEntrypoints(checkoutRoot, head, bytes))
-    )
-      continue;
-    setup.set(path, bytes);
+    if (bytes !== null) setup.set(path, bytes);
   }
   return setup.has(KNOWLEDGE_POLICY_PATH) ? setup : null;
 }
