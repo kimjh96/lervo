@@ -99,7 +99,10 @@ async function endedObligation() {
         sessionId: `ses_${"c".repeat(32)}`,
         recordEvent,
       }),
-    /** Holds the workforce lock as a process killed before it wrote its name leaves it. */
+    /**
+     * Holds the workforce lock as a process killed before it wrote its name leaves it. The file name
+     * is what such a process left on disk, so the test states it instead of taking it from the code.
+     */
     lockWorkforce: async () => {
       const home = await resolveRepositoryCoordinationHome(f.root, { readOnly: true });
       const path = resolve(home.workforce, "scheduler.lock");
@@ -176,6 +179,9 @@ it("cancels sixteen in one cycle and the rest in the next", async () => {
   }
 }, 60_000);
 
+/** More assignments than retention keeps before it archives; the exact bound is its own. */
+const ENOUGH_TO_ARCHIVE = 400;
+
 const busy = (assignmentId: string) => ({
   schemaVersion: 1,
   assignments: [{ assignmentId, code: "workforce_busy" }],
@@ -241,8 +247,7 @@ it("leaves old finished assignments while the workforce lock is held, then archi
     await f.end((await f.stage(ENDED, "normalization_apply", "one")).assignmentId);
     await f.end((await f.stage(ENDED, "assessment", "two")).assignmentId);
     const [first] = await listAssignments(f.root);
-    // The archival bound is 256 projections, of which the latest 128 stay.
-    workforce.beside = Array.from({ length: 256 }, (_, index) => ({
+    workforce.beside = Array.from({ length: ENOUGH_TO_ARCHIVE }, (_, index) => ({
       ...first!,
       assignmentId: `asg_beside_${index}`,
       convergence: null,

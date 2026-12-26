@@ -23,6 +23,9 @@ import { recordConvergenceWorkforceEvent } from "./workforce-event.js";
 
 /** The most assignments one cycle cancels, and the most it archives. */
 const MAXIMUM_PER_CYCLE = 16;
+/** Archival starts when a repository holds this many assignments, and keeps the latest ones. */
+const ARCHIVE_FROM = 256;
+const KEPT_RECENT = 128;
 
 /** The event that ended the obligation, or null while it is open. */
 function obligationEnd(storage: ProjectStorage, obligationId: string) {
@@ -111,7 +114,7 @@ async function archiveOldAssignments(
   assignments: readonly WorkforceAssignment[],
   transitions: RetentionTransitions,
 ): Promise<number> {
-  if (assignments.length < 256) return 0;
+  if (assignments.length < ARCHIVE_FROM) return 0;
   const root = storage.paths.repositoryRoot;
   const recent = new Set(
     assignments
@@ -119,7 +122,7 @@ async function archiveOldAssignments(
         (a, b) =>
           b.updatedAt.localeCompare(a.updatedAt) || a.assignmentId.localeCompare(b.assignmentId),
       )
-      .slice(0, 128)
+      .slice(0, KEPT_RECENT)
       .map((item) => item.assignmentId),
   );
   const workspaces = await listWorkspaces(root);
