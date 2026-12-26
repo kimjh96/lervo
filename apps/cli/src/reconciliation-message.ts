@@ -5,6 +5,7 @@
 import { MAX_CLAIM_REASON_CHARACTERS } from "@lervo/adapter-contract";
 
 import type { ClaimHolder } from "./claim-contract.js";
+import type { DeferralCause } from "./claim-deferral.js";
 import { changedSentence, CONFLICT_REASON, holderLabel, listedPaths } from "./claim-message.js";
 import type { ReconciliationConflict } from "./conversation-reconciliation.js";
 
@@ -77,15 +78,16 @@ export function reconciliationMessage(conflicts: readonly ReconciliationConflict
 
 /**
  * The `Stop` block's reason when Lervo could not finish checking the turn's changes, with the
- * failure's `code`. The turn's next `Stop` checks again, and when the turn still ends unchecked,
+ * failure's code and its remedy when it names one. The turn's next `Stop` checks again, and when the turn still ends unchecked,
  * the resident checks once more and resumes the agent, so the agent never waits on it (#819).
  */
-export function unverifiedReconciliationMessage(code: string): string {
+export function unverifiedReconciliationMessage(cause: DeferralCause): string {
   return (
     `Lervo could not finish checking this turn's changes against other conversations' work ` +
-    `(${code}), so they are unchecked. Do not stop to wait for it: Lervo checks again when this ` +
+    `(${cause.code}), so they are unchecked. Do not stop to wait for it: Lervo checks again when this ` +
     `turn ends, and after it, and tells you here what it finds. Commit the work that is finished ` +
     `now, since a commit needs no check. If work stays uncommitted, put it on a record of yours ` +
-    `with \`lervo work assign\` that names its files and that it waits on Lervo's check.`
+    `with \`lervo work assign\` that names its files and that it waits on Lervo's check.` +
+    (cause.remedy === undefined ? "" : ` ${cause.remedy}`)
   );
 }

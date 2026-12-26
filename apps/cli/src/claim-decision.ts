@@ -17,13 +17,12 @@ import { openProjectStorage } from "@lervo/project-storage";
 
 import { decideBranchClaim } from "./branch-claim.js";
 import {
-  CLAIM_DEFERRED,
   type ClaimDecision,
   type ClaimRefusalGroup,
   type WriteClaimRequest,
 } from "./claim-contract.js";
 import { claimWriterSessionId, type ClaimingConversation } from "./claim-conversation.js";
-import { CLAIM_STORE_BUSY_MS, deferralCode, guardBeforeLock } from "./claim-deferral.js";
+import { CLAIM_STORE_BUSY_MS, deferredBy, guardBeforeLock } from "./claim-deferral.js";
 import { holderConversationId, resolveClaimHolder } from "./claim-holder.js";
 import { claimRefusalMessage } from "./claim-message.js";
 import { reviewHeldChanges } from "./held-change-review.js";
@@ -212,12 +211,7 @@ async function widen(
         workspaces,
         shellWordsOf(request.intent),
       );
-    return result.status === "deferred"
-      ? {
-          decision: "defer",
-          code: eventFailure === null ? CLAIM_DEFERRED : deferralCode(eventFailure),
-        }
-      : ALLOW;
+    return result.status === "deferred" ? deferredBy(eventFailure) : ALLOW;
   } finally {
     await storage.close();
   }
@@ -267,6 +261,6 @@ export async function decideClaim(
   try {
     return await decide(request, now());
   } catch (error) {
-    return { decision: "defer", code: deferralCode(error) };
+    return deferredBy(error);
   }
 }

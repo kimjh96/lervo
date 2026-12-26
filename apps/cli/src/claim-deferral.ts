@@ -48,15 +48,39 @@ export function deferralCode(error: unknown): string {
   return typeof code === "string" && /^[a-z][a-z0-9_]{0,63}$/u.test(code) ? code : CLAIM_DEFERRED;
 }
 
+/** Why Lervo could not decide or check. */
+export interface DeferralCause {
+  readonly code: string;
+  /** What stands in the way and what to do, when trying again alone cannot succeed. */
+  readonly remedy?: string;
+}
+
+/** A failure as a deferral carries it: its code and the remedy the error itself names. */
+export function deferralCause(error: unknown): DeferralCause {
+  const remedy = (error as { remedy?: unknown } | null)?.remedy;
+  return { code: deferralCode(error), ...(typeof remedy === "string" ? { remedy } : {}) };
+}
+
+/** The deferral of a claim that failed with `error`. */
+export function deferredBy(error: unknown): Extract<ClaimDecision, { decision: "defer" }> {
+  return { decision: "defer", ...deferralCause(error) };
+}
+
+/** The advice when nothing says why the claim could not be decided, so a retry may succeed. */
+const TRY_AGAIN =
+  "Try the same write again. If Lervo keeps stopping it, continue with other paths and tell the " +
+  "owner which paths Lervo could not check.";
+
 /** How many paths an unverified refusal's message names before it counts the rest. */
 const NAMED_PATHS = 3;
 
 /**
- * The refusal of a write whose claim could not be decided, with `cause`, such as `workforce_busy`
- * or `claim_deferred` for a deadline, in its message. It names no holder: none was found.
+ * The refusal of a write whose claim could not be decided, with its cause's code, such as
+ * `workforce_busy` or `claim_deferred` for a deadline, in its message, and the cause's own remedy
+ * when it has one. It names no holder of the paths: none was found.
  */
 export function unverifiedClaim(
-  cause: string,
+  cause: DeferralCause,
   paths: readonly string[],
   /** What the message says Lervo could not check, when the call writes a branch and no path. */
   unnamed = "the paths this write changes are",
@@ -73,9 +97,8 @@ export function unverifiedClaim(
     paths: [...paths],
     holder: null,
     message:
-      `Lervo stopped this write because it could not check in time whether ${subject} free of ` +
-      `other conversations' work (${cause}). Nothing was written. Try the same write again. If ` +
-      `Lervo keeps stopping it, continue with other paths and tell the owner which paths Lervo ` +
-      `could not check.`,
+      `Lervo stopped this write because it could not check ${cause.remedy === undefined ? "in time " : ""}` +
+      `whether ${subject} free of other conversations' work (${cause.code}). Nothing was ` +
+      `written. ${cause.remedy ?? TRY_AGAIN}`,
   };
 }

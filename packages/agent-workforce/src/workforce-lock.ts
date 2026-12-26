@@ -2,7 +2,8 @@
 // the lock file, and drops it when its holder dies, so no crash, reused process number, or changed
 // host name leaves it held (ADR-0986). The lock file itself stays for Lervo versions from before
 // that, which know no other lock and still run in open sessions after an upgrade.
-import { link, lstat, readFile, rm, writeFile } from "node:fs/promises";
+import { constants, type BigIntStats } from "node:fs";
+import { link, lstat, open, rename, rm, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 
 import {
@@ -11,6 +12,7 @@ import {
   OWNER_ONLY_FILE_MODE,
 } from "@lervo/sqlite-connection";
 
+import { AgentWorkforceError } from "./types.js";
 import { fail, validTime } from "./workforce-state-validation.js";
 
 /** In a lock file, says that its writer holds the kernel lock for as long as the file is held. */
@@ -26,7 +28,8 @@ const MESSAGES = {
   busy: "Another workforce transition is in progress.",
   unsafe: "The workforce lock file is unsafe.",
   unnamedHolder: "a process it does not name",
-  holder: (pid: number, host: string) => `process ${pid} on ${host}`,
+  holder: (pid: number, host: string) =>
+    host === hostname() ? `process ${pid}` : `process ${pid} on ${host}`,
   left: (since: Date, holder: string, path: string) =>
     `An earlier Lervo version's lock from ${since.toISOString()} is still there, held by ${holder}. ` +
     `If no Lervo process from before the last upgrade is at work, remove ${path} and try again.`,
@@ -36,27 +39,51 @@ interface LockFile {
   /** What the file says of its writer; empty when it is empty or unreadable. */
   written: { pid?: unknown; hostname?: unknown; createdAt?: unknown; heldBy?: unknown };
   modifiedAt: number;
+  /** Tells this file from any other that takes its name later; a rename keeps it. */
+  identity: string;
 }
+
+/** Beside the lock file, where only the holder of the kernel lock puts a file in or out of place. */
+const sparePath = (path: string) => `${path}.next`;
+
+const identityOf = (info: BigIntStats) => [info.dev, info.ino, info.mtimeNs, info.size].join(":");
 
 const busy = (cause?: unknown): never => fail("workforce_busy", MESSAGES.busy, cause);
 
+/** Reads the lock file through one handle, so what is judged and its identity are one file's. */
 async function readLockFile(path: string): Promise<LockFile | null> {
-  let text: string;
-  let modifiedAt: number;
+  let handle;
   try {
-    const info = await lstat(path);
-    if (!info.isFile() || info.size > MAXIMUM_LOCK_FILE_BYTES)
-      fail("workforce_state_invalid", MESSAGES.unsafe);
-    modifiedAt = info.mtimeMs;
-    text = await readFile(path, "utf8");
+    // Without waiting: a pipe at this path would otherwise hold the open until someone writes it.
+    handle = await open(
+      path,
+      constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
+    );
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === "ENOENT") return null;
+    if (code === "ELOOP") fail("workforce_state_invalid", MESSAGES.unsafe, error);
     throw error;
   }
   try {
-    return { written: (JSON.parse(text) as LockFile["written"] | null) ?? {}, modifiedAt };
+    const info = await handle.stat({ bigint: true });
+    if (!info.isFile() || info.size > MAXIMUM_LOCK_FILE_BYTES)
+      fail("workforce_state_invalid", MESSAGES.unsafe);
+    return {
+      written: parseWritten(await handle.readFile("utf8")),
+      modifiedAt: Number(info.mtimeMs),
+      identity: identityOf(info),
+    };
+  } finally {
+    await handle.close();
+  }
+}
+
+function parseWritten(text: string): LockFile["written"] {
+  try {
+    return (JSON.parse(text) as LockFile["written"] | null) ?? {};
   } catch {
-    return { written: {}, modifiedAt };
+    return {};
   }
 }
 
@@ -83,22 +110,49 @@ async function clearLeftover(path: string, now: Date): Promise<void> {
   if (heldBy !== KERNEL_HELD) {
     const since = validTime(createdAt) ? Date.parse(createdAt) : file.modifiedAt;
     if (now.getTime() - since <= EARLIER_LOCK_LEFT_MS) busy();
-    if (host !== hostname() || !processEnded(pid))
-      fail(
-        "workforce_lock_left",
-        MESSAGES.left(
-          new Date(since),
-          typeof pid === "number" ? MESSAGES.holder(pid, String(host)) : MESSAGES.unnamedHolder,
-          path,
-        ),
+    if (host !== hostname() || !processEnded(pid)) {
+      const remedy = MESSAGES.left(
+        new Date(since),
+        typeof pid === "number" ? MESSAGES.holder(pid, String(host)) : MESSAGES.unnamedHolder,
+        path,
       );
+      throw new AgentWorkforceError("workforce_lock_left", remedy, { remedy });
+    }
   }
-  await rm(path, { force: true });
+  await removeJudged(path, file);
+}
+
+/**
+ * Removes the lock file that was judged and no other. An earlier version, which does not know the
+ * kernel lock, may have cleared that file and taken the lock with its own since, so the name alone
+ * says nothing: the file is moved aside in one step and looked at there. Another file is put back,
+ * never over a newer one, and the lock reads as held.
+ */
+async function removeJudged(path: string, judged: LockFile): Promise<void> {
+  const aside = sparePath(path);
+  // A crash between the link and its cleanup leaves two names of one file, and a rename between
+  // those does nothing and reports success.
+  await rm(aside, { force: true });
+  try {
+    await rename(path, aside);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
+  try {
+    if (identityOf(await lstat(aside, { bigint: true })) === judged.identity) return;
+    await link(aside, path).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "EEXIST") throw error;
+    });
+    busy();
+  } finally {
+    await rm(aside, { force: true });
+  }
 }
 
 /** Puts the whole lock file in place at once, so no crash leaves an empty one. */
 async function publish(path: string, now: Date): Promise<void> {
-  const next = `${path}.next`;
+  const next = sparePath(path);
   await rm(next, { force: true });
   try {
     await writeFile(

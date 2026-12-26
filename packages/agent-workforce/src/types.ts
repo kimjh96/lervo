@@ -283,6 +283,9 @@ export interface WorkforceEvent {
 export type WorkforceEventRecorder = (event: WorkforceEvent) => void | Promise<void>;
 
 export class AgentWorkforceError extends Error {
+  /** What stands in the way and what to do about it, when trying again alone cannot succeed. */
+  readonly remedy: string | undefined;
+
   constructor(
     readonly code:
       | "agent_invalid"
@@ -308,9 +311,10 @@ export class AgentWorkforceError extends Error {
       | "workforce_state_invalid"
       | "workforce_write_failed",
     message: string,
-    options?: ErrorOptions,
+    options?: ErrorOptions & { readonly remedy?: string },
   ) {
     super(message, options);
     this.name = "AgentWorkforceError";
+    this.remedy = options?.remedy;
   }
 }

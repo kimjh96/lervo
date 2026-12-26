@@ -40,17 +40,20 @@ export function undecidedClaim(input: {
   const branches = intent.branches ?? [];
   const branchOnly =
     branches.length !== 0 && intent.targets.length === 0 && intent.detection !== "undetected";
-  if (!branchOnly) return unverifiedClaim(decided.code, input.paths);
+  if (!branchOnly) return unverifiedClaim(decided, input.paths);
   if (!input.conversationFound || snapshot === null || snapshot === undefined)
-    return unverifiedClaim(decided.code, [], "the branch this command writes is");
+    return unverifiedClaim(decided, [], "the branch this command writes is");
   if (snapshot.length === 0) return { decision: "allow" };
   return {
     decision: "defer",
     code: decided.code,
-    notice: deferredBranchNotice(
-      decided.code,
-      snapshot.map((branch) => branch.target.operand),
-    ),
+    notice: [
+      deferredBranchNotice(
+        decided.code,
+        snapshot.map((branch) => branch.target.operand),
+      ),
+      ...(decided.remedy === undefined ? [] : [decided.remedy]),
+    ].join(" "),
     branches: snapshot,
   };
 }

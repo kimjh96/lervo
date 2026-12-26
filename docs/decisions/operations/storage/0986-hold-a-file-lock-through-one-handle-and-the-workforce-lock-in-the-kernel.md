@@ -15,7 +15,7 @@ Two defects made Lervo's locks untrue in opposite directions.
 
 ## Decision
 
-1. **A SQLite file is created only when it is missing, and never opened beside SQLite.** `createPrivateSqliteFile` and `createMissingSqliteFile` in `packages/sqlite-connection/src/private-file.ts` own this. The creation is synchronous, so no lock can be taken in the process before its handle closes. An existing file is only looked at. The file lock, the terminal runtime lock, the relation web, the decision comparisons, the node work admission, and the repository source gate use them.
+1. **A SQLite file is created only when it is missing, and never opened beside SQLite.** `createPrivateSqliteFile` and `createMissingSqliteFile` in `packages/sqlite-connection/src/private-file.ts` own this. The creation is synchronous, so no lock can be taken in the process before its handle closes. An existing file is only looked at. The file lock, the terminal runtime lock, the relation web, the decision comparisons, the node work admission, the repository source gate, the supervision leases, and the claim log use them.
 2. **The kernel holds the workforce lock.** `packages/agent-workforce/src/workforce-lock.ts` takes a SQLite lock on `<lock>.sqlite` through `acquireSqliteFileLock`. The kernel lets it go when its holder dies, whatever the file beside it says.
 3. **The JSON lock file stays, for earlier versions.** A session or resident that started before an upgrade knows only that file. The holder of the kernel lock publishes it whole, by linking a finished file into place, with `heldBy: "kernel"`. It can go one release after no process of a version without this decision runs on the host any more; until then it costs what the Consequences state.
 4. **What a leftover file means follows from who wrote it.** The judge already holds the kernel lock.
@@ -27,12 +27,14 @@ Two defects made Lervo's locks untrue in opposite directions.
    | is an earlier version's, older, and names an ended process on this host            | A leftover: removed.                          |
    | is an earlier version's, older, and is empty, names a live process or another host | Not judged: stays, and `workforce_lock_left`. |
 
-5. **`workforce_lock_left` is a failure of its own.** Its message names the holder, the time, the path, and the next step: remove the file when no Lervo process from before the last upgrade is at work. Lervo never takes such a file itself, because a live holder may have it.
+5. **Only the file that was judged is removed.** An earlier version may clear the same leftover and take the lock with its own file while this version decides. So the judge reads the file through one handle, moves whatever has the name aside in one step, and compares device, inode, modification time, and size. A different file is put back, never over a newer one, and the caller ends `workforce_busy`.
+6. **`workforce_lock_left` is a failure of its own.** Its message names the holder, the time, the path, and the next step: remove the file when no Lervo process from before the last upgrade is at work. Lervo never takes such a file itself, because a live holder may have it. The error carries that text as its `remedy`, a field for any failure that trying again alone cannot lift, and a write hook's refusal shows it in place of the advice to try again. The `Stop` hook and the notice of an unchecked branch command add it to what they say. `apps/cli/src/claim-contract.ts` carries the remedy in a deferred decision, and `apps/cli/src/branch-claim-deferral.ts` writes the branch notice.
 
 ## Consequences
 
-- A crash of this version leaves no lock that needs a person, and a live holder's lock is not taken.
-- A write a hook refuses for this reason shows the code `workforce_lock_left`. The full message is in the CLI command that takes the lock.
+- A crash of this version leaves no lock that needs a person. Among processes of this version, a live holder's lock is not taken.
+- **Beside an earlier version that still runs, two gaps stay.** The earlier version removes a leftover by name, so it can remove this version's live file; no change here can stop that. And when this version moved an earlier version's live file aside, the name is free until the file is put back a moment later: another earlier version can take the lock then, and a holder that lets go then leaves its file behind. That file is a leftover like any other. Measured with two separate processes that both ask at once for an hour-old leftover: an earlier version and this change without point 5 held the lock together in 90 of 600 rounds, with point 5 in 0 of 600, and two earlier versions in 5 of 300. The rounds do not show that the two gaps are closed, only that they were not hit. Both end when no earlier version runs.
+- **An earlier version that takes the lock without a rest starves this one.** In 6 seconds the earlier one took it 386 times and this one 18; two against two, 414 and 9. Four of this version alone took it 473 times. Product code does not take the lock without a rest; how often the two versions meet in the installed product is unknown.
 - **Taking and letting go of the workforce lock costs more.** On the owner's Mac under load (load average 21 to 29), two runs of 380 alternating pairs each: before, 4.9 and 5.1 ms at p50 and 12.2 and 13.2 ms at p95; after, 8.8 and 8.4 ms at p50 and 23.7 and 22.6 ms at p95. The regression is accepted because the earlier lock was cheaper by leaving out the recovery. It ends in part when the JSON file goes under point 3.
 - One small `.sqlite` file stays beside each of the two locks. It holds no data.
 - Kernel locks do not reach across hosts or a virtual machine's file share. Lervo runs on one local host.
@@ -42,5 +44,7 @@ Two defects made Lervo's locks untrue in opposite directions.
 
 - `packages/agent-workforce/test/workforce-lock.test.ts` covers each row of the table, an interrupted publication, a holder in another process that is asked twice and then killed, and a second caller in one process.
 - `packages/sqlite-connection/test/sqlite-connection.test.ts` holds a lock, asks for it again in the same process, and checks from another process that it is still held.
-- 14 faults were planted one at a time, such as the open and close put back, a live process's file taken, and the kernel lock left out. The tests caught 12 at first and all 14 after two cases were added.
+- `apps/cli/test/write-claims.test.ts`, `apps/cli/test/branch-claim.test.ts`, and `apps/cli/test/conversation-reconciliation.test.ts` check that a refusal, a branch notice, and a held `Stop` show the remedy, and that a busy lock still advises a retry.
+- A holder was killed 50 times at a random moment. Its file stayed 10 times, and the next call took the lock at once every time.
+- 14 faults were planted one at a time, such as the open and close put back, a live process's file taken, and the kernel lock left out. The tests caught 12 at first and all 14 after two cases were added. 16 more were planted for point 5, the remedy, and the two files added to point 1, and the tests caught all 16.
 - Not measured: any count in the installed product.

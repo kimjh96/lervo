@@ -9,7 +9,7 @@ import {
   findClaimingConversation,
   type ClaimingConversationPorts,
 } from "./claim-conversation.js";
-import { deferralCode } from "./claim-deferral.js";
+import { deferralCause, type DeferralCause } from "./claim-deferral.js";
 import { recordedRefusalsOf, turnRefusals } from "./claim-turn-refusals.js";
 import { readPendingClaims, settleReconciledClaims } from "./conversation-claim-settlement.js";
 import {
@@ -123,12 +123,12 @@ export async function reconcileConversationTurn(
     }).catch(() => undefined);
   };
   const unverified = async (
-    code: string,
+    cause: DeferralCause,
     reconciliation: ConversationReconciliation | null,
   ): Promise<TurnReconciliation> => {
-    if (input.final) await waitOnLervo(code, reconciliation);
+    if (input.final) await waitOnLervo(cause.code, reconciliation);
     return {
-      blockReason: input.final ? null : unverifiedReconciliationMessage(code),
+      blockReason: input.final ? null : unverifiedReconciliationMessage(cause),
       reconciliation,
     };
   };
@@ -160,7 +160,7 @@ export async function reconcileConversationTurn(
     });
     if (reconciliation.status === "deferred") {
       if (leftTurnUnchecked(reconciliation) && !deferredUntilResumed(reconciliation))
-        return await unverified(reconciliation.code, reconciliation);
+        return await unverified(reconciliation, reconciliation);
       // Nothing is unchecked, or only resuming the agent lets the check run, so blocking asks the
       // agent for nothing it can do and no second `Stop` follows. The lease was not narrowed, and
       // the changes may be unchecked, so this `Stop` leaves the wait with its code and paths.
@@ -190,7 +190,7 @@ export async function reconcileConversationTurn(
     };
   } catch (error) {
     // Only a conversation's turn has changes to check; elsewhere a failure blocks nothing.
-    return conversationFound ? unverified(deferralCode(error), null) : NOTHING;
+    return conversationFound ? unverified(deferralCause(error), null) : NOTHING;
   }
 }
 
