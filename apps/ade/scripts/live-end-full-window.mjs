@@ -24,6 +24,24 @@ const FIRST_ARRIVAL = 70_000;
 const ROOMY = 100;
 /** Up a little and back down. The browser dropped both, so neither moves the view. */
 const DROPPED_WHEELS = [-1, 1];
+/** How many items arrive together, as after a busy Mac caught up: more than a view of them. */
+const TOGETHER = 24;
+/** For how many frames each lot is left before the next one. */
+const FRAMES_BETWEEN = 3;
+/** What arrives together, how often, and how long each frame is held meanwhile. */
+const LOTS = [
+  /**
+   * The list writes farther than the view to reach them. The rows measured in the same frame then
+   * correct it back up by more than half as far, which `4c064b6c2` read as the place the write
+   * began at (pli_dc29302e).
+   */
+  { name: "messages", kinds: ["message"], times: 4, heldMs: 100 },
+  /**
+   * The list becomes shorter and longer again before the following is judged, and a view held at
+   * the shorter end was judged against the longer one (pli_dc29302e).
+   */
+  { name: "items of every kind", kinds: ["tool", "message", "reply"], times: 6, heldMs: 0 },
+];
 
 /** Brings an item in every `ARRIVES_MS`, each frame held, for `count` items or until told to stop. */
 const startArrivals = (page, count) =>
@@ -47,6 +65,36 @@ const startArrivals = (page, count) =>
       requestAnimationFrame(hold);
     },
     [KINDS, HELD_MS, ARRIVES_MS, FIRST_ARRIVAL, count],
+  );
+
+/**
+ * Brings `TOGETHER` items in at once, as often as the lot tells. Answers after each time whether
+ * the view still follows its live end.
+ */
+const arriveTogether = (page, { kinds, times, heldMs }) =>
+  page.evaluate(
+    async ([shown, together, times, between, held, first]) => {
+      const log = document.querySelector('[role="log"]');
+      const heldFrame = () =>
+        new Promise((resolve) => {
+          requestAnimationFrame(() => {
+            const from = performance.now();
+            while (performance.now() - from < held);
+            resolve();
+          });
+        });
+      const followed = [];
+      for (let lot = 0; lot < times; lot += 1) {
+        for (let each = 0; each < together; each += 1) {
+          const at = lot * together + each;
+          globalThis.__mainArea.arrive(shown[at % shown.length], first + at);
+        }
+        for (let frames = 0; frames < between; frames += 1) await heldFrame();
+        followed.push(log.dataset.live !== undefined);
+      }
+      return followed;
+    },
+    [kinds, TOGETHER, times, FRAMES_BETWEEN, heldMs, FIRST_ARRIVAL],
   );
 
 /** Whether the view still follows its live end, and how far above that end it stands. */
@@ -94,6 +142,18 @@ export const fullWindowChecks = (theme) => [
       assert.ok(above < 1, `${theme}: the view rests ${above} px above the end`);
     },
   ],
+  ...LOTS.map((lot) => [
+    `a full window stays at its live end with nobody scrolling as many ${lot.name} arrive at once, in ${theme}`,
+    async (page) => {
+      await openWith(page, NEARLY_FULL, theme);
+      const followed = await arriveTogether(page, lot);
+      await page.waitForTimeout(FOLLOWED_MS);
+      const { above } = await endOf(page);
+      const lost = followed.filter((follows) => !follows).length;
+      assert.equal(lost, 0, `${theme}: not followed after ${lost} of ${lot.times} arrivals`);
+      assert.ok(above < 1, `${theme}: the view rests ${above} px above the end`);
+    },
+  ]),
   [
     `a reader who wheels up ${SLOW_WHEEL_PX} px at a time leaves a full window that keeps taking items, in ${theme}`,
     async (page) => {

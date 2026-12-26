@@ -70,6 +70,11 @@ describe("readersScroll", () => {
       wentUp: () => reader.wentUp(element as HTMLElement),
       place: () => reader.placeOf(element as HTMLElement),
       kept: () => reader.placeKept(element as HTMLElement),
+      dueEnd: () => reader.dueEnd(),
+      /** The list is laid out as long as it is. */
+      lay: () => {
+        reader.laidOut(element as HTMLElement, element.scrollHeight - element.clientHeight);
+      },
       stands: () => {
         reader.standsAt(element.scrollTop);
       },
@@ -114,6 +119,85 @@ describe("readersScroll", () => {
     expect(wentUp()).toBe(false);
     element.scrollTop -= 1;
     expect(wentUp()).toBe(true);
+  });
+
+  it("counts a view held at a shorter list's laid out end as no scroll up in a longer one", () => {
+    const { element, wentUp, lay } = atEnd();
+    element.scrollHeight -= 60;
+    element.scrollTop -= 60;
+    lay();
+    element.scrollHeight += 55;
+    expect(wentUp()).toBe(false);
+  });
+
+  it("keeps a reader's scroll up as the list is laid out shorter, then longer", () => {
+    const { element, hear, wentUp, lay } = atEnd();
+    element.scrollTop -= 100;
+    hear();
+    element.scrollHeight -= 160;
+    element.scrollTop = END - 160;
+    lay();
+    element.scrollHeight += 100;
+    expect(wentUp()).toBe(true);
+  });
+
+  it("has a view stand at the shorter end the list wrote it to, until it is laid out again", () => {
+    const { element, correct, dueEnd, lay } = atEnd();
+    lay();
+    element.scrollHeight -= 26;
+    element.scrollTop -= 26;
+    correct(0);
+    element.scrollHeight += 66;
+    expect(dueEnd()).toBe(END - 26);
+    lay();
+    expect(dueEnd()).toBe(END + 40);
+  });
+
+  it("has a reader who scrolled up stand at the end laid out, not a shorter one", () => {
+    const { element, correct, dueEnd, lay } = atEnd();
+    lay();
+    element.scrollTop -= 100;
+    element.scrollHeight -= 26;
+    correct(0);
+    expect(dueEnd()).toBe(END);
+  });
+
+  it("keeps a reader above the end of a list that became shorter than where they stood", () => {
+    const { element, hear, wentUp, place, kept } = atEnd();
+    element.scrollTop -= 120;
+    hear();
+    // The browser takes them up to the new end, and no scroll has told it yet.
+    element.scrollHeight -= 200;
+    element.scrollTop = END - 200;
+    expect(wentUp()).toBe(true);
+    expect(place()).toBe(END - 320);
+    expect(kept()).toBe(END - 320);
+    hear();
+    expect(wentUp()).toBe(false);
+    expect(place()).toBe(END - 200);
+  });
+
+  it("counts what corrections took the view up as no reader's distance once the list is shorter", () => {
+    const { element, correct, wentUp, place, kept } = atEnd();
+    // Nobody scrolls: a row above measures 7 px less, and then the list lets go of 30 px.
+    correct(-7);
+    element.scrollHeight -= 30;
+    element.scrollTop = END - 30;
+    expect(wentUp()).toBe(false);
+    expect(place()).toBe(END - 30);
+    expect(standsAtEnd(kept(), END - 30)).toBe(true);
+  });
+
+  it("takes the list's write of a reader's place in a shorter list as that place", () => {
+    const { element, hear, correct, wentUp, place, kept } = atEnd();
+    element.scrollTop -= 120;
+    hear();
+    element.scrollHeight -= 200;
+    element.scrollTop = END - 200;
+    correct(-120);
+    expect(wentUp()).toBe(true);
+    expect(place()).toBe(END - 320);
+    expect(kept()).toBe(END - 320);
   });
 
   it("takes a place told from before the list's write as the list's, in the frames it can come", () => {
