@@ -1,9 +1,9 @@
 # ADR-0695: Close finished conversations from the core
 
-Status: `proposed`
+Status: `superseded` by [ADR-0700](../../work-records/0700-call-agents-only-when-work-changes.md)
 Decision date: 2026-12-01
-Amends: [ADR-0666](0666-let-a-conversation-hold-sub-conversations.md) (sub-conversations close when their work is done)
-Applies: [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (cross-check, reversible effect, notice)
+Amends: [ADR-0666](0666-let-a-conversation-hold-sub-conversations.md)
+Applies: [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md)
 
 ## Context
 

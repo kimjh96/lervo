@@ -1,6 +1,6 @@
 # ADR-0950: Keep each work ledger fold before a new release runs
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-25
 Amends: [ADR-0571](../0571-install-the-verified-cli-on-each-host-and-roll-back-by-activation-id.md) (a step before the links switch)
 Related: [ADR-0830](../../coordination/work-records/0830-keep-each-codes-work-ledger-fold-in-its-own-file.md) (one fold file for each code), [ADR-0873](../../coordination/work-records/0873-look-at-the-work-records-in-parts-so-a-turns-end-waits-for-one.md) (what a turn's end waits for), [ADR-0897](0897-ask-the-previous-cli-before-an-automatic-rollback.md) (another install asked by its own CLI), [host release follower contract](../../../distribution/host-release-follower.md), `pli_8dca1c5b`

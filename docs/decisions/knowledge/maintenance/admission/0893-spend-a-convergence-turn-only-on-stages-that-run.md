@@ -1,6 +1,6 @@
 # ADR-0893: Spend a convergence turn only on stages that run
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-23
 Amends: [ADR-0493](../0493-schedule-knowledge-maintenance-by-ready-work-and-safe-effects.md) (when the 30 seconds of deterministic work start), [ADR-0752](0752-claim-a-convergence-stage-only-while-the-turn-has-its-provider-call.md) (what counts as a stage between two yield checks)
 Amended by: [ADR-0901](0901-give-way-before-a-convergence-turn-repeats-a-stage.md) (a turn gives way before it repeats a stage), [ADR-0978](0978-let-convergence-finish-one-batch-in-a-turn.md) (convergence may make three provider calls in one resident turn, not one)

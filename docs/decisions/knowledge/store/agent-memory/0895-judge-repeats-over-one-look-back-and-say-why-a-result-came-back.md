@@ -1,6 +1,6 @@
 # ADR-0895: Judge repeats over one look-back, and say why a result came back
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-22
 Amends: [ADR-0885](0885-keep-why-a-review-sent-work-back-as-its-authors-lesson.md) (returns, evidence, and the repeat measure)
 Amended by: [ADR-0896](0896-keep-a-failed-check-as-the-lesson-of-the-agent-that-pushed-it.md) (failed checks are kept)

@@ -1,6 +1,6 @@
 # ADR-0788: Tag the ADE release before it merges and drop the merge command hooks
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-08
 Amends: [ADR-0767](0767-tag-a-pinned-release-candidate-before-it-merges-and-never-hold-main.md) (decision 2 and the ADE limit: the ADE is tagged before it merges too, and no hook reads a merge), [ADR-0746](0746-wait-for-current-main-only-on-pull-requests-that-carry-a-release.md) and [ADR-0749](../../../release/packaging/0749-prepare-the-ade-release-inside-its-pull-request-as-the-release-bot.md) (the bot's ADE preparation is judged as it is)
 Supersedes: [ADR-0712](0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md) decision 5 (the hold between a release merge and its tag), [ADR-0725](0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) decision 3 (the up-to-date release merge and its window)

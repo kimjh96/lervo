@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-12
 Amends: [ADR-0562 core loop](0562-one-relation-web-one-context-assembler-and-a-stop-ledger.md) (context assembler)
+Amended by: [ADR-0700](../coordination/work-records/0700-call-agents-only-when-work-changes.md)
 Related: [ADR-0561 decide without the owner](0561-decide-without-the-owner-cross-check-reversible-effect-notice.md), [core loop roadmap](../../roadmap/core-loop.md)
 
 ## Context

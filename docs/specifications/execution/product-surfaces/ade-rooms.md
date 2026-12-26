@@ -2,7 +2,7 @@
 
 Status: `proposed`
 As of: 2026-12-07
-Amended by: [ADR-0697](../../../decisions/coordination/conversations/agent-organization/0697-hold-over-the-exchange-budget-and-stop-loops-by-evidence.md)
+Amended by: [ADR-0700](../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md)
 Amended by: [ADR-0670](../../../decisions/coordination/conversations/agent-organization/0670-let-a-lead-send-work-between-its-own-conversations.md)
 
 This specification defines S2g of [ADR-0637](../../../decisions/execution/applications/0637-build-projects-agents-and-conversations-in-the-ade-on-the-core.md): conversations where agents work together and the owner watches. It implements [ADR-0641](../../../decisions/coordination/conversations/agent-organization/0641-let-agents-mention-each-other-in-core-rooms-and-keep-their-own-context.md) as amended by [ADR-0644](../../../decisions/coordination/conversations/agent-organization/0644-keep-agent-coordination-in-conversations.md). There is no team room; a mention stays in the conversation where it was made. The owner approved the interface on 2026-11-26 (mockup "Lervo ADE · 에이전트끼리 멘션하는 대화 (S2g)").

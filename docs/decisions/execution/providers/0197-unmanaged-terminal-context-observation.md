@@ -3,6 +3,7 @@
 - Status: accepted
 - Decision date: 2026-08-24
 - Amended by: [ADR-0613](../applications/0613-host-provider-clis-in-a-first-party-development-environment.md)
+- Amended by: [ADR-0898](../../knowledge/store/delivery-evidence/0898-link-each-observed-turn-to-its-knowledge-deliveries.md)
 
 ## Context
 

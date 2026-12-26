@@ -1,6 +1,6 @@
 # ADR-0924: Show how often a confirmed violation is wrong beside its count
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-24
 Amends: [ADR-0738](0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) (the attention report, the audit view), [ADR-0744](../0744-escalate-repeated-owner-rule-violations-and-check-lines-at-the-next-tool-call.md) (the prompt line of a repeat), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md) (Visible)
 Related: [ADR-0854](0854-send-every-confirmed-owner-rule-break-back-at-the-next-tool-call.md), [how often a confirmed turn violation is wrong](../../../../evidence/quality/owner-rule-turn-judge-error.md)

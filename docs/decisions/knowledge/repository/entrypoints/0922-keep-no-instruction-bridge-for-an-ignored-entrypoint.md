@@ -1,6 +1,6 @@
 # ADR-0922: Keep no instruction bridge for an entrypoint Git ignores
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-24
 Amends: [ADR-0185](../0185-profiled-provider-instruction-bridge.md) (which repositories have a bridge)
 Related: [ADR-0433](../canonicalization/0433-own-background-knowledge-for-every-repository-change.md), [ADR-0610](../../maintenance/0610-write-lervo-effects-only-on-the-base-branch-as-commits.md), [ADR-0872](0872-plan-the-instruction-bridge-after-migration-creates-agents.md), [ADR-0912](0912-rebind-the-instruction-bridge-in-the-change-that-rewrites-its-entrypoint.md), `pli_5038b96300dd27b467aac70f`

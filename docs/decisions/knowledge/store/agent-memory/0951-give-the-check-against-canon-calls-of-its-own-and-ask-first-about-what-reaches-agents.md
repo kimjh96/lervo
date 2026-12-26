@@ -1,6 +1,6 @@
 # ADR-0951: Give the check against canon calls of its own, and ask first about what reaches agents
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-25
 Amends: [ADR-0925](0925-check-every-memory-entry-against-each-owner-rule-once.md) (the order of the check, its limit in effect, and a bound on its time), [ADR-0881](../../maintenance/admission/0881-give-owner-turn-work-its-own-provider-call.md) (the check does not spend the one call of owner-turn work)
 Amended by: [ADR-0973](0973-check-agents-memory-against-the-owner-rules-beside-the-cycles.md) (the check runs beside the cycles, one call every 30 seconds; decisions 1, 2, 4 and the upgrade part of 6)
