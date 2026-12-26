@@ -7,7 +7,7 @@ import { TerminalHookFailure, terminalHookFailureReason } from "./terminal-hook-
 import type { TerminalLifecycleInspection } from "./terminal-hook-contract.js";
 import { REPOSITORY_REPLICA_SERVICE_INSPECTION_FAILED } from "./terminal-repository-replica-service-inspection.js";
 import { failureIdentity } from "./work-save-failures.js";
-import { isWorkstreamProblemCode } from "./workstream-problem.js";
+import { isWorkstreamProblemCode, WORKSTREAM_STATE_INVALID } from "./workstream-problem.js";
 
 /** Why a hook failed, as its stage observation records it. */
 export interface TerminalHookFailureRecord {
@@ -51,7 +51,7 @@ type LifecycleIssue = TerminalLifecycleInspection["issues"][number];
 function lifecycleFailureReason({ code }: LifecycleIssue): TerminalHookFailureReason | null {
   if (
     code === REPOSITORY_REPLICA_SERVICE_INSPECTION_FAILED ||
-    code === "workstream_state_invalid" ||
+    code === WORKSTREAM_STATE_INVALID ||
     isWorkstreamProblemCode(code)
   )
     return "lifecycle_inspection_failed";

@@ -25,6 +25,9 @@ const WORKSTREAM_PROBLEMS = {
   workstream_origin_missing: "The current workstream origin artifact is missing or invalid.",
 } as const;
 
+/** The lifecycle issue of a workstream that could not be read for a reason no problem above names. */
+export const WORKSTREAM_STATE_INVALID = "workstream_state_invalid";
+
 export type WorkstreamProblemCode = keyof typeof WORKSTREAM_PROBLEMS;
 
 /** The checkout's workstream could not be verified; the code says which check failed. */
