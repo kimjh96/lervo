@@ -7,7 +7,6 @@ import { constants } from "node:fs";
 import { lstat, mkdir, open, readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { replaceFile } from "@lervo/filesystem-durability";
 import { withSqliteFileLock } from "@lervo/sqlite-connection";
 
 import {
@@ -16,6 +15,7 @@ import {
   type LessonComparisonTurn,
 } from "./lesson-comparison.js";
 import { TURN_JUDGMENT_STATE_ROOT } from "./owner-rule-turn-judgments.js";
+import { replacePrivateFile } from "./private-file-replace.js";
 
 const DIRECTORY = `${TURN_JUDGMENT_STATE_ROOT}/lesson-comparison`;
 const LOCK = `${TURN_JUDGMENT_STATE_ROOT}/lesson-comparison.lock`;
@@ -138,8 +138,10 @@ async function stateDirectory(root: string, trialId?: string): Promise<string> {
   return directory;
 }
 
-const write = (path: string, value: unknown) =>
-  replaceFile(path, `${JSON.stringify(value)}\n`, { mode: 0o600, syncDirectory: false });
+const trialDirectory = (trialId: string) => `${DIRECTORY}/${trialId}`;
+
+const write = (root: string, directory: string, name: string, value: unknown) =>
+  replacePrivateFile(root, directory, name, `${JSON.stringify(value)}\n`);
 
 /** The trial last started here, ended or not; null when there is none. */
 export function readLessonComparisonTrial(root: string): Promise<LessonComparisonTrial | null> {
@@ -151,7 +153,7 @@ export async function writeLessonComparisonTrial(
   root: string,
   trial: LessonComparisonTrial,
 ): Promise<void> {
-  await write(resolve(await stateDirectory(root), TRIAL), trial);
+  await write(root, DIRECTORY, TRIAL, trial);
 }
 
 /** Starts `trial`, and removes the turns of trials whose readers have had their time. */
@@ -172,10 +174,15 @@ export async function startLessonComparisonTrial(
 const NOTHING_OUTSIDE: LessonComparisonOutside = { unnamedTurn: 0, trialFull: 0 };
 
 /** Counts one call that is in no turn; the lock is held. */
-async function countOutside(directory: string, why: keyof LessonComparisonOutside): Promise<void> {
-  const path = resolve(directory, OUTSIDE);
-  const counted = (await readFileAs(path, isOutside)) ?? NOTHING_OUTSIDE;
-  await write(path, { ...counted, [why]: counted[why] + 1 });
+async function countOutside(
+  root: string,
+  trialId: string,
+  why: keyof LessonComparisonOutside,
+): Promise<void> {
+  const directory = trialDirectory(trialId);
+  const counted =
+    (await readFileAs(resolve(root, directory, OUTSIDE), isOutside)) ?? NOTHING_OUTSIDE;
+  await write(root, directory, OUTSIDE, { ...counted, [why]: counted[why] + 1 });
 }
 
 const locked = <T>(root: string, waitMs: number, work: () => Promise<T>) =>
@@ -187,8 +194,8 @@ export async function countUnnamedTurnCall(
   trialId: string,
   { waitMs }: { waitMs: number },
 ): Promise<void> {
-  const directory = await stateDirectory(root, trialId);
-  await locked(root, waitMs, () => countOutside(directory, "unnamedTurn"));
+  await stateDirectory(root, trialId);
+  await locked(root, waitMs, () => countOutside(root, trialId, "unnamedTurn"));
 }
 
 /**
@@ -207,19 +214,19 @@ export async function updateLessonComparisonTurn<T>(
   { waitMs }: { waitMs: number },
 ): Promise<T | null> {
   const directory = await stateDirectory(root, trialId);
-  const path = resolve(directory, turnFile(key));
+  const name = turnFile(key);
   return locked(root, waitMs, async () => {
-    const current = await readFileAs(path, isTurn);
+    const current = await readFileAs(resolve(directory, name), isTurn);
     const { turn, result } = change(current);
     if (turn === null) return result;
     if (
       current === null &&
       (await readdir(directory)).filter((name) => TURN_FILE.test(name)).length >= MAXIMUM_TURNS
     ) {
-      await countOutside(directory, "trialFull");
+      await countOutside(root, trialId, "trialFull");
       return null;
     }
-    await write(path, turn);
+    await write(root, trialDirectory(trialId), name, turn);
     return result;
   });
 }
