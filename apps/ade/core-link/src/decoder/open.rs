@@ -12,7 +12,10 @@ use base64::engine::general_purpose::STANDARD;
 use super::LinkDecoder;
 use crate::advertised::Ask;
 use crate::link::{LinkError, Route};
-use crate::names::{DECODER_IN_TURN, DECODER_PEER_ORIGIN, DECODER_PEER_SENDER, DECODER_STOP_INPUT};
+use crate::names::{
+    DECODER_HELD_ANSWERS, DECODER_IN_TURN, DECODER_PEER_ORIGIN, DECODER_PEER_SENDER,
+    DECODER_STOP_INPUT,
+};
 use crate::{
     DECODE_DEADLINE, DECODER_DELIVERIES, DECODER_SESSION, SESSION_ACTIVITY, SESSION_BACKGROUND,
     failures,
@@ -187,6 +190,7 @@ impl LinkDecoder {
                 (DECODER_STOP_INPUT, "stopInput"),
                 (DECODER_PEER_ORIGIN, "peerOrigin"),
                 (DECODER_PEER_SENDER, "peerSender"),
+                (DECODER_HELD_ANSWERS, "heldAnswers"),
             ] {
                 if self.core.advertised_by(generation, name) {
                     opening[field] = Value::from(true);

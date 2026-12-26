@@ -22,7 +22,10 @@ import {
   refusedDurableInstruction,
   type DurableInstructionIntakeResult,
 } from "./durable-instruction-intake.js";
-import { EMPTY_INTAKE_RESULT } from "./durable-instruction-intake-outcomes.js";
+import {
+  ALREADY_STATED_FROM_SAME_WORDS,
+  EMPTY_INTAKE_RESULT,
+} from "./durable-instruction-intake-outcomes.js";
 import { correctionNextSteps } from "./durable-instruction-correction.js";
 import {
   parseCorrects,
@@ -114,6 +117,8 @@ export function formatIntake(
   fullFolder: GeneratedInstructionCapacity | null,
 ): string {
   const reasons = `reasons: ${result.reasonIds.join(", ") || "none"}`;
+  if (result.reasonIds.includes(ALREADY_STATED_FROM_SAME_WORDS))
+    return `Stored no new rule: ${result.ruleId}, from the same message, already states this one${result.status === "stored" ? " and waits to be applied" : ""}.\nrule: ${result.ruleId}\ntarget: ${result.targetPath}\n${reasons}\n`;
   if (result.status === "applied" || result.status === "current" || result.status === "stored") {
     const replaced =
       result.replacedPaths.length === 0 ? "" : `replaced: ${result.replacedPaths.join(", ")}\n`;

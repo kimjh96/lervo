@@ -68,6 +68,20 @@ function text(value: unknown): string | undefined {
 }
 
 /**
+ * What a `stop_hook_summary` line says of the turn. A hook that sends the agent on leaves its
+ * reason among `hookErrors`, and so does a hook that only failed, which `failedHookErrorIndexes`
+ * lists and which changes nothing: 0 of 724 turns whose errors were all listed went on, and 185 of
+ * 185 with another one did (Claude Code 2.1.354, 2026-12-25). Without that list, errors tell
+ * nothing.
+ */
+function stopHooksOutcome(line: Line): "ended" | "held" | "unknown" {
+  if (!Array.isArray(line.hookErrors)) return "unknown";
+  if (line.hookErrors.length === 0) return "ended";
+  if (!Array.isArray(line.failedHookErrorIndexes)) return "unknown";
+  return line.hookErrors.length > line.failedHookErrorIndexes.length ? "held" : "ended";
+}
+
+/**
  * Decodes Claude Code's transcript into the items the native conversation shows, as the stream
  * decoder does for a live session: the person's messages, the agent's text, and one tool-activity
  * item per tool result with the same detail, and the `context_compacted` notice where Claude Code
@@ -89,8 +103,9 @@ export class ClaudeTranscriptDecoder {
   /**
    * The items of one transcript line, oldest first. A message that may have ended its turn is
    * held back until a later line decides: it leaves marked as the turn's end once Claude Code
-   * records that its Stop hooks ran and none sent the agent on, and unmarked before anything
-   * else the conversation shows. {@link end} releases one still held when the transcript ends.
+   * records that its Stop hooks ran and none sent the agent on, marked as held once it records
+   * that one did, and unmarked before anything else the conversation shows. {@link end} releases
+   * one still held when the transcript ends.
    * `place` gives where the line lies, with its check, so a call it makes can be found again
    * ({@link pending}); it is asked only for a line that makes a call.
    */
@@ -105,9 +120,9 @@ export class ClaudeTranscriptDecoder {
     const held = this.closing;
     if (held !== undefined && line?.isSidechain !== true && line?.subtype === "stop_hook_summary") {
       this.closing = undefined;
-      // A hook that sent the agent on leaves its error here, and the turn goes on.
-      const stopped = Array.isArray(line.hookErrors) && line.hookErrors.length === 0;
-      return [stopped && line.type === "system" ? { ...held, endsTurn: true } : held];
+      const outcome = line.type === "system" ? stopHooksOutcome(line) : "unknown";
+      if (outcome === "ended") return [{ ...held, endsTurn: true }];
+      return [outcome === "held" ? { ...held, answerHeld: true } : held];
     }
     const items = this.items(line, place);
     if (items.length === 0) return [];

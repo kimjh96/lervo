@@ -12,7 +12,7 @@ import type {
   ReplacedRuleText,
   RuleComparison,
 } from "@lervo/repository-knowledge";
-import { recordOwnerTurn } from "@lervo/repository-knowledge-runtime";
+import { recordOwnerTurn, type KnowledgeRuleScopeAsk } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 
 import type { DurableInstructionIntakeResult } from "../src/durable-instruction-intake.js";
@@ -131,6 +131,8 @@ export async function intake(
   body: Record<string, unknown>,
   grounded: GroundedDurableInstruction,
   crossCheck: () => Promise<Verdict> = async () => ({ verdict: "agree", reasonIds: [] }),
+  /** Answers the checks intake asks of a model besides that one; none is available without it. */
+  askRules?: KnowledgeRuleScopeAsk,
 ) {
   const stdout: string[] = [];
   const stderr: string[] = [];
@@ -178,12 +180,17 @@ export async function intake(
         checked.push(input);
         return crossCheck();
       },
+      ...(askRules === undefined ? {} : { askKnowledgeRuleScope: () => askRules }),
     },
   );
   const result =
     stdout.length === 0 ? null : (JSON.parse(stdout.join("")) as DurableInstructionIntakeResult);
   return { exitCode, stderr: stderr.join(""), notes, checked, result };
 }
+
+/** The ID of the message the owner sent at that time, in the shape the queue accepts. */
+export const messageIdAt = (saidAt: Date) =>
+  `msg_${saidAt.getTime().toString(16).padStart(24, "0")}`;
 
 /** Stores a rule from words the owner said at `saidAt`, and returns to today. */
 export async function storedRule(
@@ -200,7 +207,7 @@ export async function storedRule(
   await recordOwnerTurn(root, {
     turn: words,
     precedingAgentTurn: null,
-    messageId: `message-${saidAt.getTime()}`,
+    messageId: messageIdAt(saidAt),
     ...(addressedAgentId === undefined ? {} : { addressedAgentId }),
     now: saidAt,
   });

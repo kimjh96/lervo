@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_4bb56d443223f948f4026379"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A tool call reads the role, the plan ledger, and the check against canon only for the memory it selects, so choosing memory no longer costs time for entries the call does not use."
