@@ -12,7 +12,7 @@ lervo work assign <item-id> --to <agent-id> [--message <text>] [--in <workspace-
 lervo work done [<item-id>] [--commit <sha> [--branch <name>]] [--approve | --problem <reason>] [--message <text>] [--rule-kept <rule-id>]... [--rule-violated <rule-id>]...
 lervo work ask [<item-id>] --question <text> [--to <agent-id>]
 lervo work ask [<item-id>] --to owner --title <text> [--question <text>] [--done-when <text>]
-lervo work return <item-id> [--answer <text> | --reason <text> | --message <text>] [--commit <sha> [--branch <name>]]
+lervo work return <item-id> [--answer <text> | --reason <text>] [--message <text>] [--commit <sha> [--branch <name>]]
 lervo work drop <item-id> [--aside] [--message <text>]
 lervo work wait [<item-id>] --run [--within <duration>] -- <program> [<argument>...]
 lervo work wait [<item-id>] --until <time>
@@ -47,14 +47,14 @@ Each field appears only when it has something to say.
 
 A change that calls another agent says what that agent needs to know ([ADR-1005](../../../decisions/coordination/work-records/call-words/1005-start-a-called-agent-with-the-words-of-the-change-that-calls-it.md), pli_50ee5baf). The called agent may start while the turn that made the change still runs, so that turn's last message does not go with it.
 
-- **`--message <text>`**, 1 to 8,000 characters after trimming, on `assign`, `done`, `return`, and `drop`. `--problem`, `--answer`, `--reason`, and `ask`'s `--question` say it already, and a command takes one of them.
-- **Needed when it calls.** The planned change decides, not the command: a change that calls an agent other than the caller and says nothing is `work_usage`, names the called agent and the record, and changes nothing. A `drop` that readies another agent's work needs a message too. Work for oneself, a result the requester takes, and a change that calls only the owner need none.
-- **Kept before the change is written**, in this host's work words (`work-words/<item-id>.json`), as an exchange with `message: true` for each record that calls another agent, at the revision the change leaves it. When the change is decided again or refused, the words kept for it are taken back.
+- **`--message <text>`**, 1 to 8,000 characters after trimming, on `assign`, `done`, `return`, and `drop`. `--problem`, `--answer`, `--reason`, and `ask`'s `--question` say it already for the records they are about: the review and the work its problem calls for, the question and the work its answer readies, the result sent back, and the record asked about.
+- **Needed for each record that calls.** The planned change decides, not the command: a change that calls an agent other than the caller on a record none of its words reach is `work_usage`, names each such agent and record, and changes nothing. So `done --problem` that also readies another agent's work, assigned `--after` the review, needs `--message` beside it. A `--message` beside words that already reach every called record is `work_usage` too, since nobody would read it. A `drop` that readies another agent's work needs a message too. Work for oneself, a result the requester takes, and a change that calls only the owner need none.
+- **Kept before the change is written**, in this host's work words (`work-words/<item-id>.json`), as an exchange with `message: true` for each called record that no other words of the change reach, at the revision the change leaves it. When the change is decided again or refused, the words kept for it are taken back.
 - **Read** in the call, as "Message from `<name>`:" and the text. A record made ready by another change carries both the message it was given with and the one of the change that made it ready. The turn's own last message goes with no record whose change carried words.
 - **What is said when it is not sent.** A message on a change that calls no other agent, or on work already open as it is, answers with a warning that says so. When the words cannot be kept, the change stands, the command says so, and the call waits for the turn's last message as a change without words does.
 - **An earlier command** keeps no words, and a core that reads its change waits for the turn to end, as before. Privacy: the text stays in the 0600 file on this host, never in an event. No event, field of an event, or cause is new.
 
-The code is `apps/cli/src/work-own-words.ts` (which change needs words, and keeping them) and `apps/cli/src/work-call-made.ts` (which words let a call go). The tests are `apps/cli/test/work-own-words.test.ts`.
+The code is `apps/cli/src/work-own-words.ts` (which called record needs words, and keeping them) and `apps/cli/src/work-call-made.ts` (which words let a call go). The tests are `apps/cli/test/work-own-words.test.ts`, `apps/cli/test/work-own-words-taken-back.test.ts` (a change that is not written), and `apps/cli/test/work-move-words.test.ts` (which words count).
 
 ## Commits
 

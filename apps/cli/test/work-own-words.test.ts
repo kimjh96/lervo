@@ -3,152 +3,36 @@
 // and work room show that a change with its own words starts its agent while that turn runs on.
 import { rm } from "node:fs/promises";
 
-import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
-import {
-  EMPTY_WORK_LEDGER,
-  ownerWrote,
-  sha256,
-  type WorkAgent,
-  type WorkRecord,
-} from "@lervo/repository-knowledge";
-import { moveWork, readWorkLedger } from "@lervo/repository-knowledge-runtime";
+import { EMPTY_WORK_LEDGER } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
-import type { RoomContext, RoomDelivery } from "../src/room-delivery.js";
-import { runWorkCommand } from "../src/work-command.js";
-import { residentRoomPorts } from "../src/work-link-resident.js";
+import { runAgentCommand } from "../src/agent-command.js";
 import { OwnWords } from "../src/work-own-words.js";
-import { WorkRoom } from "../src/work-room.js";
 import {
   EXCHANGE_CHARACTERS,
+  forgetOwnWords,
   persistWorkWords,
-  readWorkWords,
   workWordsDirectory,
 } from "../src/work-words-store.js";
 import {
   caller,
-  CONVERSATION,
   io,
-  repository,
+  launchSession,
   sessionOf,
   useSessionFixture,
 } from "./agent-session-fixture.js";
+import {
+  assign,
+  NEXT_TERMS,
+  party,
+  reviewed,
+  ROOT,
+  setup,
+  shipAfter,
+  TERMS,
+} from "./work-own-words-fixture.js";
 
 useSessionFixture();
-
-const party = (agentId: string): WorkAgent => ({
-  kind: "agent",
-  agentId,
-  workspaceId: CONVERSATION,
-});
-/** The record of the owner's message, which Juno's turn is for. */
-const ROOT = `pli_${"1".repeat(24)}`;
-const TERMS = ["--title", "Review the parser", "--done-when", "A verdict"];
-const NEXT_TERMS = ["--title", "Review the printer", "--done-when", "A verdict"];
-
-/** Juno's turn for the owner's words runs, and Orin rests. */
-async function setup() {
-  const { root, juno, orin, joined } = await repository(22);
-  const haru = await joined();
-  const store = async <T>(use: (storage: ProjectStorage) => T): Promise<T> => {
-    const storage = await openProjectStorage(root);
-    try {
-      return use(storage);
-    } finally {
-      await storage.close();
-    }
-  };
-  await store((storage) =>
-    moveWork(
-      storage,
-      (ledger) =>
-        ownerWrote(ledger, {
-          agent: party(juno),
-          itemId: ROOT,
-          title: "The owner's message",
-          startsTurn: true,
-          now: new Date().toISOString(),
-        }),
-      {
-        now: new Date().toISOString(),
-        providerSessionDigest: sha256(`claude\0${sessionOf(juno)}`),
-      },
-    ),
-  );
-  const running = new Set([sessionOf(juno)]);
-  const traces: string[] = [];
-  const { memory: _memory, ...ports } = residentRoomPorts(
-    () => ({
-      runs: (sessionId) => running.has(sessionId),
-      judging: () => false,
-      stopUnsaved: () => false,
-      handsOut: () => true,
-    }),
-    (line) => traces.push(line),
-    () => undefined,
-  );
-  const context = (agentId: string): RoomContext => ({
-    workspaceId: CONVERSATION,
-    projectId: "prj_sessionfixture1",
-    repositoryRoot: root,
-    provider: "claude",
-    agentId,
-    leadAgentId: juno,
-    team: [juno, orin, haru].map((each) => ({
-      agentId: each,
-      displayName: each === juno ? "Juno" : each === orin ? "Orin" : "Haru",
-      role: "Engineer",
-    })) as unknown as RoomContext["team"],
-    sessions: new Map([juno, orin, haru].map((each) => [each, sessionOf(each)])),
-  });
-  const room = new WorkRoom({
-    ...ports,
-    roots: async () => [root],
-    contextOf: async () => context(juno),
-  });
-  return {
-    root,
-    juno,
-    orin,
-    haru,
-    running,
-    traces,
-    room,
-    /** The called agent's turn begins. */
-    began: async (turn: RoomDelivery) => {
-      await room.began(context(turn.agentId), sessionOf(turn.agentId), turn.deliveryId);
-      running.add(sessionOf(turn.agentId));
-    },
-    /** The agent's turn ends in these words; what the look after it gives out. */
-    ended: async (agentId: string, text: string) => {
-      running.delete(sessionOf(agentId));
-      await room.ended(context(agentId), sessionOf(agentId), {
-        end: { kind: "normal" },
-        text,
-        said: [],
-        shown: [],
-        background: false,
-        startedMs: null,
-      });
-      return room.due();
-    },
-    ledger: () => store((storage) => readWorkLedger(storage)),
-    words: (itemId: string) => readWorkWords(itemId, workWordsDirectory(caller(juno))),
-    run: async (agentId: string, ...args: string[]) => {
-      const session = io(root);
-      const code = await runWorkCommand([...args, "--json"], session.value, caller(agentId));
-      const answer = JSON.parse(session.stdout.join("")) as {
-        record?: WorkRecord;
-        warnings?: string[];
-        error?: { code: string; message: string };
-      };
-      return { code, ...answer };
-    },
-  };
-}
-type At = Awaited<ReturnType<typeof setup>>;
-const assign = (at: At, ...words: string[]) =>
-  at.run(at.juno, "assign", "--to", at.orin, ...TERMS, "--parent", ROOT, ...words);
 
 describe("a change says its own words (pli_50ee5baf)", () => {
   it("starts the rested agent with the message while the turn that handed the work over runs on", async () => {
@@ -212,20 +96,12 @@ describe("a change says its own words (pli_50ee5baf)", () => {
     expect(own.code).toBe(0);
   }, 60_000);
 
-  it("refuses a message that says nothing, is too long, or comes beside other words", async () => {
+  it("refuses a message that says nothing or is too long", async () => {
     const at = await setup();
     const refused = async (...args: string[]) => (await assign(at, ...args)).error?.message;
     const bounds = `1 to ${EXCHANGE_CHARACTERS} characters`;
     expect(await refused("--message", "  ")).toContain(bounds);
     expect(await refused("--message", "x".repeat(EXCHANGE_CHARACTERS + 1))).toContain(bounds);
-    for (const [action, other] of [
-      ["done", "--problem"],
-      ["return", "--answer"],
-      ["return", "--reason"],
-    ] as const) {
-      const both = await at.run(at.orin, action, ROOT, other, "why", "--message", "also");
-      expect(both.error?.message).toContain(`Give one of --message and ${other}.`);
-    }
     expect((await at.ledger()).records.size).toBe(1);
   }, 60_000);
 
@@ -323,4 +199,78 @@ describe("a change says its own words (pli_50ee5baf)", () => {
     await words.forget();
     expect((await kept()).map(([text]) => text)).toEqual(["Look first.", "My turn's last words."]);
   }, 30_000);
+});
+
+describe("each agent a change calls reads words of it (Bora, #2558)", () => {
+  it("refuses a problem that also readies another agent's work, until a message says why", async () => {
+    const { at, review, ship } = await reviewed();
+    const problem = ["done", review, "--problem", "It drops a line."];
+    const before = [...(await at.ledger()).records.values()];
+    const refused = await at.run(at.orin, ...problem);
+    expect(refused).toMatchObject({ code: 1, error: { code: "work_usage" } });
+    expect(refused.error!.message).toContain(`${at.haru} on ${ship}, which --problem does not`);
+    expect(refused.error!.message).toContain("--message <text>");
+    expect([...(await at.ledger()).records.values()]).toEqual(before);
+
+    const said = await at.run(at.orin, ...problem, "--message", "Ship without the empty line.");
+    expect(said.code, said.error?.message).toBe(0);
+    // Each record keeps the words that reach it: the reason with the review, the message with the next.
+    const newest = async (itemId: string) => (await at.words(itemId)).at(-1);
+    expect(await newest(review)).toMatchObject({ reason: true, text: "It drops a line." });
+    expect(await newest(ship)).toMatchObject({
+      message: true,
+      text: "Ship without the empty line.",
+    });
+    const turns = (await at.room.due()).filter(({ agentId }) => agentId === at.haru);
+    const called = turns.map(({ text }) => text).join("\n");
+    expect(called, at.traces.join("\n")).toContain("Ship without the empty line.");
+    expect(called).toContain("Ship after the verdict.");
+    expect(at.traces.join("\n")).not.toContain("reason=writing");
+  }, 60_000);
+
+  it("waits for the verdict's turn when only an earlier change of the record has words", async () => {
+    const { at, review, ship } = await reviewed();
+    const problem = ["done", review, "--problem", "It drops a line.", "--message", "Go on."];
+    expect((await at.run(at.orin, ...problem)).code).toBe(0);
+    // An earlier command kept no words with the work its verdict made ready.
+    const { at: when } = (await at.words(ship)).at(-1)!;
+    const kept = { by: party(at.orin), at: when };
+    await forgetOwnWords([ship], kept, workWordsDirectory(caller(at.orin)));
+    expect((await at.words(ship)).map(({ text }) => text)).toEqual(["Ship after the verdict."]);
+    for (const turn of await at.room.due()) expect(turn.text).not.toContain("Ship it");
+    expect(at.traces.join("\n")).toContain(`reason=writing item=${ship}`);
+    const turns = await at.ended(at.orin, "Ship it without the empty line.");
+    const called = turns.map(({ text }) => text).join("\n");
+    expect(called).toContain("Ship it without the empty line.");
+  }, 60_000);
+
+  it("carries an answer to the work that waits for it, and takes no message beside it", async () => {
+    const at = await setup();
+    const asked = await at.run(at.juno, "ask", "--to", "owner", "--title", "Publish now?");
+    expect(asked.code, asked.error?.message).toBe(0);
+    const question = asked.record!.itemId;
+    const ship = await shipAfter(at, question);
+    expect(ship.code, ship.error?.message).toBe(0);
+    const hired = io(at.root);
+    await runAgentCommand(["hire", "--role", "product-owner", "--write", "--json"], hired.value);
+    const { agentId: delegate } = JSON.parse(hired.stdout.join("")) as { agentId: string };
+    await launchSession(delegate);
+    const answer = ["return", question, "--answer", "Publish after the fix."];
+    const both = await at.run(delegate, ...answer, "--message", "Also this.");
+    expect(both.error?.message).toContain("--answer reaches everyone this change calls");
+    expect((await at.run(delegate, ...answer)).code).toBe(0);
+    const turn = (await at.room.due()).find(({ agentId }) => agentId === at.haru);
+    expect(turn?.text, at.traces.join("\n")).toContain("Publish after the fix.");
+  }, 60_000);
+
+  it("refuses a message beside a reason that reaches everyone it calls", async () => {
+    const at = await setup();
+    const { itemId } = (await assign(at, "--message", "Look first.")).record!;
+    const done = await at.run(at.orin, "done", itemId, "--message", "It is fine.");
+    expect(done.code, done.error?.message).toBe(0);
+    const back = ["return", itemId, "--reason", "The empty line is still dropped."];
+    const both = await at.run(at.juno, ...back, "--message", "Also this.");
+    expect(both.error?.message).toContain("--reason reaches everyone this change calls");
+    expect((await at.run(at.juno, ...back)).code).toBe(0);
+  }, 60_000);
 });

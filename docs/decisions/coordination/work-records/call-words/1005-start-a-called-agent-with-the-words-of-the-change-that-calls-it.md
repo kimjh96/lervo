@@ -17,8 +17,9 @@ The core log of about 34 hours up to 2026-12-26T14:35Z (CLI 0.106.x, every proje
 
 **A change that calls another agent carries its own words, and its call goes out with them at once.**
 
-- `assign`, `done`, `return`, and `drop` take `--message <text>`. `--problem`, `--answer`, `--reason`, and `ask`'s `--question` are already the words of their change.
-- A change that calls another agent and says nothing is refused before anything changes. The planned change decides whether it calls, so no command or role is listed.
+- `assign`, `done`, `return`, and `drop` take `--message <text>`. `--problem`, `--answer`, `--reason`, and `ask`'s `--question` are already the words of the records they are about.
+- Each record the change calls another agent on is judged by itself. When no words of the change reach one of them, the change is refused before anything changes. The planned change decides which records call, so no command or role is listed.
+- One change can call for two reasons: a verdict's `--problem` also ends the review that another agent's work waits for. The reason reaches the records of the problem, and `--message` beside it reaches the others. A `--message` that no called record is left for is refused, so no one believes it was read.
 - The words are kept before the change is written, so a call never goes out in between without them. A change that is refused or decided again takes its words back.
 - The call carries exactly these words, whether or not the turn has ended. The turn's last message no longer goes with a record whose change had its own.
 - A change without words of its own waits for the end of its turn, as before: a change of an earlier command, a change a turn's end makes, and one whose words could not be kept. So no call starts an agent with less than it got before.
@@ -38,13 +39,15 @@ The contract is in [the words of a change](../../../../specifications/knowledge/
 
 - An agent writes what the called agent needs in the command. What it says only in its last message does not reach that agent.
 - A reviewer's other words of the turn no longer go with a reason, an answer, or a question. What the worker must know belongs in it.
-- A command that calls another agent and has no words fails once with the option's name. Agents used to the old form will meet this after the upgrade.
+- A command that calls another agent and has no words for it fails once with the option's name. Agents used to the old form will meet this after the upgrade.
+- A command that dies after its words are kept and before its change is written leaves them behind. They then go out beside the words of the record's next change. A refused or failed change takes them back.
 - A call still waits while the called agent works, while another call of that agent goes first, and while the computer is critically short of memory.
 - The agent may start before the sender's turn ends, so it can read a branch the sender still changes. The sender names a commit, as a review already does.
 
 ## Verification
 
-- `apps/cli/test/work-own-words.test.ts` runs the real command, records, and work room: the rested agent starts while the sender's turn runs, a change without words waits, and a silent change is refused with nothing changed.
+- `apps/cli/test/work-own-words.test.ts` runs the real command, records, and work room: the rested agent starts while the sender's turn runs, a change without words waits, and a silent change is refused with nothing changed. A problem that also readies another agent's work is refused until `--message` says what that agent needs, and an answer goes with the work that waited for it.
+- `apps/cli/test/work-own-words-taken-back.test.ts` changes the records while the words are kept: a change refused for it, and one that gives up after every try, leave no words. `apps/cli/test/work-move-words.test.ts` holds which kept words count as a change's own.
 - The same scenes on the code before and after, from source: eight kinds of call (work assigned, a review assigned, work made ready, a result, a problem, a question, an answer, a send-back), one run each, the called agent at rest and the sender's turn still running. Before, 8 of 8 were held as `writing` and went out only at the turn's end. After, 8 of 8 went out at the first look, and none was held as `writing`.
 - What that means for the 265 matched holds of the log, calculated and not measured: together they waited 92,407 s as `writing` (median 58 s, p95 1,636 s, at most 5,299 s). With words in the change none of them waits for this reason. How long each would then have waited for its agent's own turn is unknown.
 - Not measured yet: the installed product. After release, `work_call_held reason=writing` and its hold times are counted over a day against the log above.
