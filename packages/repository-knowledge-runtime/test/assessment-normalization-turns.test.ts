@@ -11,6 +11,10 @@ import { CONVERGENCE_DELEGATION_PATH } from "../src/delegation-contract.js";
 import { convergenceDelegationPlanHash } from "../src/delegation.js";
 import { settleRefusedAnswer } from "../src/normalization-answer-settlement.js";
 import {
+  chooseNormalizationTurn,
+  giveTurnToCarriedNormalization,
+} from "../src/normalization-batch-carry.js";
+import {
   documentsReadyForTurn,
   MAXIMUM_FAILED_NORMALIZATION_TURNS,
   normalizationTurn,
@@ -406,4 +410,67 @@ it("gives a batch that comes back after a failed turn its own call budget", asyn
   };
   expect(new Set([batchId(), batchId(1), batchId(2)]).size).toBe(3);
   expect(batchId(1)).toBe(batchId(1));
+});
+
+/** The documents of a batch an earlier obligation finished, as this one was handed them (ADR-0992). */
+const carriedInto = ({ state }: Awaited<ReturnType<typeof obligation>>, ...paths: string[]) => {
+  const documents = state.baseline.sources
+    .filter(({ path }) => paths.includes(path))
+    .map(({ path, contentHash }) => ({ path, contentHash }));
+  state.stageData.carriedNormalization = { documents, turns: 1 };
+  return documents;
+};
+const GENERATED = {
+  stage: "normalization_generation",
+  artifactHash: sha256("proof"),
+  snapshotHash: sha256("snapshot"),
+} as const;
+
+it("gives the turn before an assessment to a handed-over batch, without its unassessed documents", async () => {
+  const opened = await obligation(1);
+  const give = () => giveTurnToCarriedNormalization(opened.context, opened.state);
+  expect(await give()).toBeNull();
+  carriedInto(opened, SECOND);
+  expect(await give()).toBeNull();
+  const [first] = carriedInto(opened, FIRST, SECOND);
+  const given = (await give())!;
+  expect(given).toMatchObject({ state: "current", nextStage: "normalization_generation" });
+  expect(await opened.proof(given, "assessment")).toEqual({
+    status: "turn_given_to_carried_batch",
+    documents: [first],
+    turns: 1,
+  });
+  // Only once: after a generation the turn is the assessment's.
+  opened.state.receipts = [GENERATED];
+  expect(await give()).toBeNull();
+});
+
+/** What the next generation would take, as `generateNormalizationBatch` asks for it. */
+const choice = (state: KnowledgeConvergenceInput) =>
+  chooseNormalizationTurn({
+    repositoryRoot: "/repository",
+    state,
+    normalizationRoots: ["docs"],
+    fresh: [FIRST, SECOND],
+    regenerate: new Map(),
+  });
+
+it("takes the handed-over documents first and counts the obligations that took them over", async () => {
+  const opened = await obligation(2);
+  carriedInto(opened, SECOND);
+  expect(await choice(opened.state)).toMatchObject({ paths: [SECOND], carriedTurns: 2 });
+});
+
+it.each([
+  ["another writer holds them", () => void (holds.paths = [SECOND]), [FIRST]],
+  [
+    "a generation already ran",
+    (state: KnowledgeConvergenceInput) => void (state.receipts = [GENERATED]),
+    [FIRST, SECOND],
+  ],
+])("makes an ordinary choice when %s", async (_what, change, paths) => {
+  const opened = await obligation(2);
+  carriedInto(opened, SECOND);
+  change(opened.state);
+  expect(await choice(opened.state)).toMatchObject({ paths, carriedTurns: 0 });
 });

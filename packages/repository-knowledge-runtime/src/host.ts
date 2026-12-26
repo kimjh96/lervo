@@ -34,6 +34,7 @@ import { assessCanonicalBaseline } from "./canonical-assessment.js";
 import { carriedConvergenceProgress } from "./convergence-progress-carry.js";
 import { reviewCanonicalBaseline } from "./canonical-review.js";
 import { integrateCanonicalBaseline } from "./canonical-integration-stage.js";
+import { giveTurnToCarriedNormalization } from "./normalization-batch-carry.js";
 import { generateNormalizationBatch } from "./normalization-generation.js";
 import { normalizationBatchPaths, normalizationTurn } from "./normalization-failed-turn.js";
 import { reviewNormalizationBatch } from "./normalization-review-stage.js";
@@ -349,6 +350,7 @@ export function createConvergenceRuntimeHost(
           case "assessment":
             return (
               (await prepareConvergenceLifecycle(stageContext, state, assertLease)) ??
+              (await giveTurnToCarriedNormalization(stageContext, state)) ??
               (await assessCanonicalBaseline(stageContext, state, assertLease))
             );
           case "canonical_review":

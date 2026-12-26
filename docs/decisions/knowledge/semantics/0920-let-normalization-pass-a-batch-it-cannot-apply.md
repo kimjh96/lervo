@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-24
 Amends: [ADR-0479](0479-park-rejected-semantic-candidates-and-settle-opaque-assets-by-the-delegation-suite.md) (a failed verification at apply can reject a normalization batch), [ADR-0847](canonical-review/0847-carry-canonical-review-progress-to-the-obligation-that-supersedes-it.md) (the successor also carries the normalization cursor and rejections), [ADR-0485](0485-reevaluate-settled-semantic-candidates-once-per-evaluation-contract.md) (new logic also readmits documents that verification refused)
-Amended by: [ADR-0952](normalization/0952-go-on-past-a-document-whose-answers-the-contract-refuses.md) (answers that Lervo's contract refused are counted and readmitted the same way; the reopening proof is now `refusal_parking_reopened`), [ADR-0958](normalization/0958-take-turns-between-canonical-assessment-and-normalization.md) (while assessments remain, a held batch is left also when no other document is free)
+Amended by: [ADR-0952](normalization/0952-go-on-past-a-document-whose-answers-the-contract-refuses.md) (answers that Lervo's contract refused are counted and readmitted the same way; the reopening proof is now `refusal_parking_reopened`), [ADR-0958](normalization/0958-take-turns-between-canonical-assessment-and-normalization.md) (while assessments remain, a held batch is left also when no other document is free), [ADR-0992](normalization/0992-let-the-next-obligation-review-a-finished-batch.md) (the successor also learns which documents a finished batch rewrote)
 Related: [ADR-0435](../repository/canonicalization/0435-continue-normalization-after-canonical-rejection.md), [ADR-0902](../maintenance/admission/0902-open-another-obligation-when-a-repository-returns-to-superseded-bytes.md)
 
 ## Context
