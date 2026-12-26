@@ -14,6 +14,9 @@ import {
 /** Fewer answers than this are reported but not judged. */
 const HOOK_TIMES_MINIMUM_SAMPLES = 30;
 
+/** What the report says of a p95 that rests on too few answers to be judged. */
+const TOO_FEW_ANSWERS = `fewer than ${HOOK_TIMES_MINIMUM_SAMPLES} answers`;
+
 /** The range, in milliseconds, of the bucket that holds a percentile: above `over`, at most `atMost`. */
 export interface HookTimeRange {
   readonly over: number;
@@ -228,8 +231,7 @@ const range = (times: HookTimeRange) => `${times.over} to ${times.atMost} ms`;
 
 function targetText(target: NonNullable<HookKindTimes["target"]>): string {
   const head = `target p95 at most ${target.p95AtMostMs} ms`;
-  if (target.judgment === "not_judged")
-    return `${head}: not judged, fewer than ${HOOK_TIMES_MINIMUM_SAMPLES} answers`;
+  if (target.judgment === "not_judged") return `${head}: not judged, ${TOO_FEW_ANSWERS}`;
   if (target.judgment === "unknown") return `${head}: unknown, a file could not be read`;
   return `${head}: ${target.judgment}`;
 }
@@ -254,10 +256,7 @@ const share = (times: HookTimeBand) =>
 
 function bandText(times: HookTimeBand): string {
   if (times.p95 === null) return `${times.band}: none answered`;
-  const few =
-    times.answered < HOOK_TIMES_MINIMUM_SAMPLES
-      ? `; fewer than ${HOOK_TIMES_MINIMUM_SAMPLES} answers`
-      : "";
+  const few = times.answered < HOOK_TIMES_MINIMUM_SAMPLES ? `; ${TOO_FEW_ANSWERS}` : "";
   return `${times.band}: ${times.answered} answered; p95 ${range(times.p95)}; ${share(times)}${few}`;
 }
 
