@@ -41,7 +41,7 @@ These rules were written before the trial. The grading is the one Noel's experim
 - **Denominator:** every turn of the trial with a covered call. In the sampled week 225 of 251 and 285 of 300 turns had one, about 265 a day in the two repositories.
 - **Main measure:** the share of those turns with a confirmed break of a held lesson at or after the first covered call. A held draft that was never sent is not a break. The share over the whole turn is given beside it.
 - **Grading:** the grader does not see the arm. Held drafts and Lervo's refusals are taken out of the text first. Two separate gradings must agree; otherwise the answer is unknown, which stays in the denominator. Nari reads a share again by hand. An agent's own words about the hold can still give the arm away; such turns are counted.
-- **Interval:** 95%, from 10,000 resamples of whole sessions. For the days another trial of the same turns runs, the main measure is stratified by that trial's arm (ADR-0974).
+- **Interval:** 95%, from 10,000 resamples of whole sessions. When another trial runs on the same turns, the main measure is stratified by that trial's arm, and turns outside it are a stratum of their own. ADR-0974 says how the strata are combined, what is taken out before grading, and when strata that disagree keep the hold off.
 - **Harm:** the share of turns with a confirmed owner rule break, by arm, from the turn judgments. Turns not judged are given as unknown.
 - **Cost:** added seconds, requests, and tokens per turn, by arm, from the transcripts.
 

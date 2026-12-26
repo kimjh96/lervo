@@ -2182,6 +2182,9 @@
         "peerSender": {
           "type": "boolean"
         },
+        "heldAnswers": {
+          "type": "boolean"
+        },
         "sessionId": {
           "$ref": "#/$defs/Identifier"
         },
@@ -2538,6 +2541,9 @@
           "type": "boolean"
         },
         "peerSender": {
+          "type": "boolean"
+        },
+        "heldAnswers": {
           "type": "boolean"
         },
         "background": {

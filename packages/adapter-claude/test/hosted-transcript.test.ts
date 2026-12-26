@@ -330,11 +330,13 @@ describe("Claude Code transcripts", () => {
         timestamp: at(second),
         message: { stop_reason: stop, content: [{ type: "text", text: value }] },
       });
-      const hooks = (second: number, hookErrors: string[]) => ({
+      // Claude Code lists a hook that merely failed among the errors too, and names its index.
+      const hooks = (second: number, hookErrors: string[], failed: number[] | null = []) => ({
         type: "system",
         subtype: "stop_hook_summary",
         timestamp: at(second),
         hookErrors,
+        ...(failed === null ? {} : { failedHookErrorIndexes: failed }),
         preventedContinuation: false,
       });
       const turns = [
@@ -354,13 +356,21 @@ describe("Claude Code transcripts", () => {
           isMeta: true,
           message: { content: "Stop hook feedback" },
         },
-        hooks(5, ["Record the workstream first."]),
+        hooks(5, ["Cannot find module", "Record the workstream first."], [0]),
         said(6, "end_turn", "Recorded. All 12 tests pass."),
         { type: "attachment", timestamp: at(7), attachment: { type: "hook_success" } },
         hooks(7, []),
         { type: "user", timestamp: at(8), message: { role: "user", content: "Thanks." } },
         // The model stopped, and the transcript ends before the hooks' line.
         said(9, "end_turn", "You are welcome."),
+        { type: "user", timestamp: at(10), message: { role: "user", content: "And now?" } },
+        // A hook that failed held nothing: the turn ended here.
+        said(11, "end_turn", "All is quiet."),
+        hooks(12, ["Cannot find module"], [0]),
+        { type: "user", timestamp: at(13), message: { role: "user", content: "Again?" } },
+        // Errors with no index of the failed ones do not say whether one held the turn.
+        said(14, "end_turn", "Still quiet."),
+        hooks(15, ["Cannot find module"], null),
       ];
       await writeFile(path, turns.map((line) => JSON.stringify(line)).join("\n"));
       const items = [];
@@ -379,10 +389,14 @@ describe("Claude Code transcripts", () => {
         },
         agent(2, "Running them now."),
         // Each message the model stopped with ended an answer, held by a hook or not (pli_f04ac257).
-        { ...agent(4, "All 12 tests pass."), endsAnswer: true },
+        { ...agent(4, "All 12 tests pass."), endsAnswer: true, answerHeld: true },
         { ...agent(6, "Recorded. All 12 tests pass."), endsAnswer: true, endsTurn: true },
         { content: { kind: "user_message", text: "Thanks." }, createdAtMs: Date.parse(at(8)) },
         { ...agent(9, "You are welcome."), endsAnswer: true },
+        { content: { kind: "user_message", text: "And now?" }, createdAtMs: Date.parse(at(10)) },
+        { ...agent(11, "All is quiet."), endsAnswer: true, endsTurn: true },
+        { content: { kind: "user_message", text: "Again?" }, createdAtMs: Date.parse(at(13)) },
+        { ...agent(14, "Still quiet."), endsAnswer: true },
       ]);
     } finally {
       await rm(configuration, { recursive: true, force: true });
