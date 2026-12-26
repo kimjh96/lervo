@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_7f1379506a351b51d51b18fe"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Knowledge queries search a stored inverted index instead of rebuilding one from every document on each run."
