@@ -300,9 +300,7 @@ describe("lervo repository knowledge CLI", () => {
     ).toBe(0);
     const { undo } = (JSON.parse(messages.join("")) as { notice: { undo: string } }).notice;
     await expect(access(resolve(root, documentPath))).rejects.toMatchObject({ code: "ENOENT" });
-    expect(await runCli(["state", "restore", undo.split(" ").at(-1)!], io), errors.join("")).toBe(
-      0,
-    );
+    expect(await runCli(undo.split(" ").slice(1), io), errors.join("")).toBe(0);
     // The document was never committed, so only the backup held its bytes.
     expect(await readFile(resolve(root, documentPath))).toEqual(before);
     expect(git("log", "--format=%s", "-1")).toBe("chore: start");
@@ -343,7 +341,7 @@ describe("lervo repository knowledge CLI", () => {
     };
     expect(applied.notice.effect).toMatchObject({ status: "working_tree" });
     expect(applied.notice.effect.changedPaths).toContain(documentPath);
-    expect(applied.notice.undo).toMatch(/^lervo state restore lbk_[a-f0-9]{24}$/u);
+    expect(applied.notice.undo).toMatch(/^lervo state restore lbk_[a-f0-9]{24} --root \/\S+$/u);
 
     messages.length = 0;
     expect(await runCli(["knowledge", "lint", "--json"], io)).toBe(0);
