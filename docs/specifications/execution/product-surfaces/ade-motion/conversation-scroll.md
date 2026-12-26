@@ -253,21 +253,6 @@ Some rows had not changed at all. A row's box on screen is read from where the r
 
 A height now holds only for the width of the view it was measured at (`useViewWidth`), in the list and in a page that waits. A new width takes every height at once, so the rows above the view are measured again four a frame, the nearest first, also away from the live end: measured in one frame, a full window laid 292 rows aside at once. A row below the view waits in the same way once a jump down puts it above. The first version (`63b12f9fe`) made only the rows above the view wait, so a jump down after the resize measured 383 rows in one frame, which took 63 to 67 ms in 5 runs; now a frame measures four at most. A reader who wheels up before they are measured still meets the old heights. This was not measured in a real window.
 
-## A step of the scroll draws the rows it mounts
-
-WebKit tells the page of a refresh 8.4 to 9.4 ms after it on a 60 Hz screen, so a page has about 7 ms to draw its frame before the next one. In the owner's window a frame that put in a row took 4.1 to 7.6 ms on average, and one that put in none 1.2 to 2.3 ms (pli_60caf0c9). A part of that was work for rows that had not changed: each step of the scroll drew every mounted row again, and worked out what every row above the view shows, as text, to tell whether its height still held.
-
-A row now draws when what it was given changed (`ConversationRow`), and the reply card is drawn when the conversation around it draws, not for each step. What a row shows, and the marks it takes from the rows around it, are worked out once for a set of items (`rowRooms` in `row-marks.ts`) and looked up after that.
-
-One frame's time in the page, in Playwright's WebKit on a busy Mac (load 31 to 45), up to after its paint, as the median and p95 of two runs each in turn:
-
-| 600 rows in the list       | Before                        | After                         |
-| -------------------------- | ----------------------------- | ----------------------------- |
-| A step that puts in rows   | 2.84 to 2.86, 4.96 to 5.08 ms | 2.26 to 2.30, 3.58 to 4.20 ms |
-| A step that puts in no row | 1.52 to 1.66, 3.28 to 3.42 ms | 0.98 to 1.00, 1.78 to 2.26 ms |
-
-Limits: this leaves out what the window's compositor does, and neither a real window nor the installed app was measured. What is left of a step that puts in rows is mostly the rows' own first draw and layout.
-
 With the fixes before that one, in the release shell in a 1,920 × 985 window on the same room, light, no row was corrected during the wheel in 6 of 6 runs: 3 of fast flicks through up to 1,171 rows, and one each of slow wheeling, a held scroll, and swipes. In the last three the rows moved exactly as far as the wheel did, with no write to the scroll. Dark and a real trackpad were not measured.
 
 **The frame a page landed in was long.** It measured the whole page, 121 to 136 rows. A page now waits beside the list and lands measured (`usePageLanding`). In the release shell, light, fast flicks up the same room at 1,920 × 983, the longest frame within 400 ms of a landing (pli_3376eb5c):
@@ -355,6 +340,30 @@ That showed a second cause of a move. The room over the first row, 62 px, closed
 **The virtualizer's own measure gave wrong heights.** It rounds a row that mounts to whole pixels, half a pixel on each of 600 rows, and answers a row it already knows with the height it had, so a row laid aside to be measured again was not. A row is now read as it is laid out (`useGrowthInFrame`). In Playwright's WebKit, a wheel through a full window of 600 rows changed the list's length by 54 px in the app's font and 42 px in Verdana before, and by nothing after. With two agents joined it was 665 and 653 px before, and nothing after. Each was run once after the change and at least once before it.
 
 A closer estimate is not the fix. One was tried and removed on 2026-12-23: it repeated the style sheets' sizes, the shapes of Markdown, and WebKit's line breaking in a second place, took five commits to follow them, and missed again with another font.
+
+## A step of the scroll draws the rows it mounts
+
+WebKit tells the page of a refresh 8.4 to 9.4 ms after it on a 60 Hz screen, so a page has about 7 ms to draw its frame before the next one. In the owner's window a frame that put in a row took 4.1 to 7.6 ms on average, and one that put in none 1.2 to 2.3 ms (pli_60caf0c9). A part of that was work for rows that had not changed: each step of the scroll drew every mounted row again, and worked out what every row above the view shows, as text, to tell whether its height still held.
+
+A row now draws when what it was given changed (`ConversationRow`), and the reply card is drawn when the conversation around it draws, not for each step. What a row shows, and the marks it takes from the rows around it, are worked out once for a set of items (`rowRooms` in `row-marks.ts`) and looked up after that.
+
+One frame's time in the page, in Playwright's WebKit on a busy Mac (load 31 to 45), up to after its paint, as the median and p95 of two runs each in turn:
+
+| 600 rows in the list       | Before                        | After                         |
+| -------------------------- | ----------------------------- | ----------------------------- |
+| A step that puts in rows   | 2.84 to 2.86, 4.96 to 5.08 ms | 2.26 to 2.30, 3.58 to 4.20 ms |
+| A step that puts in no row | 1.52 to 1.66, 3.28 to 3.42 ms | 0.98 to 1.00, 1.78 to 2.26 ms |
+
+In the release shell on the same Mac, with 12 driven flicks a run, the builds in turn, the page's own record gave (pli_4077827d):
+
+| Rows in the list                     | Page frames over 7 ms, before | After      | Mean of a frame that mounts rows, each run, before | After               |
+| ------------------------------------ | ----------------------------- | ---------- | -------------------------------------------------- | ------------------- |
+| Short replies, 3 runs, load 17 to 31 | 7 of 1,151                    | 0 of 1,162 | 2.62, 3.54, 2.85 ms                                | 2.33, 2.13, 2.10 ms |
+| Long replies, 2 runs, load 22 to 36  | 12 of 732                     | 2 of 717   | 5.86, 5.29 ms                                      | 3.36, 4.92 ms       |
+
+**The frames in which the window stood still did not show the change.** With short replies they fell from 96 of 457 to 64 of 530, but a list beside it without this code, flicked in the same runs, fell from 99 of 618 to 53 of 738. The machine's load moved both.
+
+Limits: the flicks were driven by a program, and a trackpad, an idle Mac, and the installed app were not measured. What is left of a step that puts in rows is mostly one fixed cost for the step, about 0.8 ms, for the forced layout and the second draw after measuring.
 
 ## A place told from before the write
 
