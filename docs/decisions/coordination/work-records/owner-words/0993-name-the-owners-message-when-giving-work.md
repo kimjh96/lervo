@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-26
-Amends: [ADR-0882](../0882-carry-the-owners-words-with-handed-work.md) (where new work's origin comes from, and what a record without one shows), [work records](../../../../specifications/knowledge/work-records.md), [work commands](../../../../specifications/knowledge/work-records/commands.md), [Lervo rooms](../../../../specifications/execution/product-surfaces/ade-rooms.md)
+Amends: [ADR-0882](../0882-carry-the-owners-words-with-handed-work.md) (where new work's origin comes from, and what a record without one shows), [ADR-0657](../../conversations/agent-organization/0657-let-an-agent-hand-work-to-a-teammates-own-conversation.md) (`lervo workspace start --started-by` also needs `--from`), [ADR-0700](../0700-call-agents-only-when-work-changes.md) (an identical request is shown the open record only when it names the same message), [work records](../../../../specifications/knowledge/work-records.md), [work commands](../../../../specifications/knowledge/work-records/commands.md), [Lervo rooms](../../../../specifications/execution/product-surfaces/ade-rooms.md)
 Related: [ADR-0826](../0826-keep-the-work-ledger-fold-as-rows-read-by-key.md), pli_62ef8d1cf98041f1f9c19baa, pli_9c0d8fed169757226d507229
 
 ## Context
