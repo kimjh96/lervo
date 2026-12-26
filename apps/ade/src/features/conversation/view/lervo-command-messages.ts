@@ -77,6 +77,7 @@ export const lervoCommandMessages: Readonly<Record<LervoCommandId, MessageDescri
   },
   "knowledge decisions": { id: "lervo.command.knowledge.decisions" },
   "knowledge decisions keep": { id: "lervo.command.knowledge.decisions.keep" },
+  "knowledge duties": { id: "lervo.command.knowledge.duties" },
   "knowledge freshness acknowledge": { id: "lervo.command.knowledge.freshness.acknowledge" },
   "knowledge freshness confirm": { id: "lervo.command.knowledge.freshness.confirm" },
   "knowledge freshness revert": { id: "lervo.command.knowledge.freshness.revert" },
