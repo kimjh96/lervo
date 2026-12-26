@@ -166,8 +166,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/conversations/agent-organization/0421-separate-real-agent-discussion-from-policy-coverage.md
 # sha256:be255d879fad93da6991bdbdf5768c01de256a17d8b7a7dd8a42ea6eecf2f0fd
 /docs/decisions/coordination/conversations/agent-organization/0453-act-for-the-owner-through-a-principal-mandate.md
-# sha256:9ff85946ee64b272bc0fdcf1a4b15297c5b1cbd4ec67c17e1532302f49140381
-/docs/decisions/coordination/conversations/agent-organization/0454-open-multi-responder-rooms-and-natural-staffing.md
 # sha256:6e3ccf0d01ec954e092b8093072735537792a66c30dbef26970868c31b11b4e7
 /docs/decisions/coordination/conversations/delivery/0424-bound-delivery-uncertainty-and-reconciliation.md
 # sha256:50ca210aaa93a540a6a7d91acdd6c660b93a3d21fb619154a57da67a74312b68
@@ -1684,8 +1682,6 @@ apps/ade/src/i18n/generated/
 /docs/roadmap/onboarding/provider-entrypoint-bootstrap.md
 # sha256:40ea42e94d23e6c9b72fcaf120ec90eb7658262229becfb9bdb818943e4e87d0
 /docs/roadmap/open-collaboration-platform.md
-# sha256:7d836a9666fda992f5789558245a39f0df84c5e2b373ff230afb90e4f1b7e50a
-/docs/roadmap/open-collaboration-platform/delivery-sequence.md
 # sha256:0eb33c51d3d168b7dc1356e86e8b52869b7601d87d873af7e7cea9f4f2911790
 /docs/roadmap/open-collaboration-platform/slice-0-delivery-notes.md
 # sha256:19041477ab06c77d86baecbdda1edfdad425455814b15543f8356de83e9d09be
@@ -1694,8 +1690,6 @@ apps/ade/src/i18n/generated/
 /docs/roadmap/open-collaboration-platform/strengths-matrix/paperclip-audit.md
 # sha256:d720bfc15e6e45cb85833ef0b42e9778fc99f074ace969d9ca51a35cf9550014
 /docs/roadmap/open-collaboration-platform/strengths-matrix/rejected-behaviours.md
-# sha256:e2230544467e4d05e6d04f8a180a370dd0b68918af0aefdcaf90babe2ca1ea35
-/docs/roadmap/open-collaboration-platform/strengths-matrix/strengths.md
 # sha256:e7fceb9912d4affd3c865db52de79ad53a700727d274a97cde87ac50969191db
 /docs/roadmap/operations/organization-deployment-policy.md
 # sha256:15f25c192098926de122322558232ce044a611147c881c6361f2db097098d20f

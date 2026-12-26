@@ -166,7 +166,7 @@ A repository that is created from, or moved from, another one imports the other 
 An agent's memory follows the same principle: it keeps what later work needs and nothing that only fills context. [Agent memory](agent-memory.md) sets its directions, and [ADR-0693](../../../decisions/knowledge/store/0693-keep-agent-memory-as-merged-entries-in-the-knowledge-store.md) (proposed) sets how entries are written, delivered, measured, and raised to the team.
 
 - It keeps results, decisions, feedback, and commitments, each once, keyed by subject. A repeat merges into the existing entry.
-- The per-turn conversation notes of ADR-0648 are removed. The knowledge resident captures an entry from the agent's turn only when the turn produced one.
+- The per-turn conversation notes of ADR-0648 are removed. An agent writes an entry itself when it changes a work record, and no AI reads its turn for one.
 - It is delivered like a rule: before an action its scope matches, once per session, within the same budget.
 - Its dormancy, superseding, restore, and retirement follow this page's decisions. Dormancy for an unused entry waits for the same citation measurement as for rules.
 

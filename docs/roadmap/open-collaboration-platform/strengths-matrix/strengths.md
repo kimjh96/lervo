@@ -111,7 +111,7 @@ Buzz and Paperclip have agents argue in rooms; Prime Agent provides subagent cro
 ### Immediate memory and adaptation
 
 - Current: `wired`; `work_outcome` memory only, read-only replies.
-- Target: `conversation_note` and `decision_rationale` per agent from every turn, agent-scoped and non-canonical; repository facts still reviewed.
+- Target: memory entries (ADR-0726, in place of the removed `conversation_note`) and `decision_rationale` per agent, agent-scoped and non-canonical; repository facts still reviewed.
 - Mechanism: ADR-0454; ADR-0457.
 - Installed proof: ADR-0454 item 5.
 
