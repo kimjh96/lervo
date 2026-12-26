@@ -106,6 +106,7 @@ function begin(storage: ProjectStorage): string {
         title: "Write the store",
         doneWhen: "Its tests pass",
         after: [],
+        origin: id(1),
         now,
       }),
     { now },

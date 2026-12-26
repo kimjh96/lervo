@@ -1,6 +1,6 @@
 // What a work call shows of the owner's words its work comes from (ADR-0882): the message first,
 // then what the owner wrote before it in that conversation, each with its time, and what is left out.
-import type { WorkRecord } from "@lervo/repository-knowledge";
+import { originUnknown, type WorkRecord } from "@lervo/repository-knowledge";
 
 import type { OriginWords, OriginWordsUnknown } from "./work-origin-words.js";
 
@@ -16,24 +16,38 @@ const UNKNOWN: Record<OriginWordsUnknown, string> = {
   owner_words_unread: "this process has no reader of the owner's words",
 };
 
+/** One message of the owner's, with the records of the call that come from it. */
+interface OriginOfRecords {
+  readonly origin: string;
+  readonly records: readonly string[];
+}
+
+/** Where the records of one call come from, each record in one of the three. */
+interface CallOrigins {
+  readonly shown: readonly OriginOfRecords[];
+  readonly left: readonly OriginOfRecords[];
+  /** The records an agent gave that name no message (ADR-0993). */
+  readonly unknown: readonly string[];
+}
+
 /** The distinct messages the records come from, the called record's first. */
-export function originsOf(records: readonly WorkRecord[]): {
-  readonly shown: readonly string[];
-  readonly left: number;
-} {
-  const origins = [
-    ...new Set(records.flatMap(({ origin }) => (origin === undefined ? [] : [origin]))),
-  ];
+export function originsOf(records: readonly WorkRecord[]): CallOrigins {
+  const byOrigin = new Map<string, string[]>();
+  for (const { origin, itemId } of records)
+    if (origin !== undefined) byOrigin.set(origin, [...(byOrigin.get(origin) ?? []), itemId]);
+  const origins = [...byOrigin].map(([origin, from]) => ({ origin, records: from }));
   return {
     shown: origins.slice(0, MAXIMUM_ORIGINS_SHOWN),
-    left: Math.max(0, origins.length - MAXIMUM_ORIGINS_SHOWN),
+    left: origins.slice(MAXIMUM_ORIGINS_SHOWN),
+    unknown: records.filter(originUnknown).map(({ itemId }) => itemId),
   };
 }
 
-function oneText(words: OriginWords): string {
+function oneText(words: OriginWords, records: readonly string[]): string {
+  const from = records.join(", ");
   const message = words.origin.replace(/^pli_/u, "msg_");
   if ("unknown" in words)
-    return `${MARK} Lervo could not show the owner's words this work comes from (${message}, ${words.unknown}): ${UNKNOWN[words.unknown]}.`;
+    return `${MARK} ${words.unknown}: Lervo could not show the owner's words behind ${from} (${message}): ${UNKNOWN[words.unknown]}.`;
   const { turns, beyondBound, unreadable, unaddressed } = words.reading;
   const said = turns.map(
     ({ saidAt, words: text, cut }, index) =>
@@ -45,16 +59,31 @@ function oneText(words: OriginWords): string {
     unaddressed > 0 ? `${unaddressed} kept without the agent they went to` : null,
   ].filter((part) => part !== null);
   return [
-    `${MARK} The owner's words this work comes from, newest first; the first is the message it started from:`,
+    `${MARK} The owner's words behind ${from}, newest first; the first is the message that started it:`,
     ...said,
     ...(left.length === 0 ? [] : [`Not shown: ${left.join("; ")}.`]),
   ].join("\n");
 }
 
-/** The lines a call shows, one block per message, and how many messages it leaves out. */
-export function originWordsText(words: readonly OriginWords[], left: number): string | null {
-  if (words.length === 0) return null;
-  const blocks = words.map(oneText);
-  if (left > 0) blocks.push(`${MARK} ${left} more messages this work comes from are not shown.`);
-  return blocks.join("\n\n");
+/** ADR-0993: what a call says of the records whose message nobody named. */
+const originUnknownText = (records: readonly string[]): string =>
+  `${MARK} owner_words_origin_unknown: Lervo does not know which of the owner's messages is behind ${records.join(", ")}, because no message is named there. Take no other message of the owner's for it.`;
+
+/**
+ * The lines a call shows: the records of no known message, then one block per message. Each names
+ * its records, so words of a result are never read as the called work's (Nari on #2516).
+ */
+export function originWordsText(
+  { shown, left, unknown }: CallOrigins,
+  words: readonly OriginWords[],
+): string | null {
+  const blocks = [
+    ...(unknown.length === 0 ? [] : [originUnknownText(unknown)]),
+    ...words.map((read, index) => oneText(read, shown[index]!.records)),
+  ];
+  if (left.length > 0)
+    blocks.push(
+      `${MARK} ${left.length} more of the owner's messages are not shown, behind ${left.flatMap(({ records }) => records).join(", ")}.`,
+    );
+  return blocks.length === 0 ? null : blocks.join("\n\n");
 }

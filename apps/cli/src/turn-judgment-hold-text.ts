@@ -67,7 +67,7 @@ export function turnJudgmentHoldText(turns: readonly HeldTurnViolations[]): stri
     ...parts,
     ...(promised
       ? [
-          "For each promise with no record: give the work a record with `lervo work assign --to <agent ID> --title <text> --done-when <text>` (your own agent ID for your own work) and name it with `lervo work next <item-id>`.",
+          "For each promise with no record: give the work a record with `lervo work assign --to <agent ID> --title <text> --done-when <text> --from <message-id>|none` (your own agent ID for your own work) and name it with `lervo work next <item-id>`.",
         ]
       : []),
     "Put it right before you end by acting: do what the rule asks that the turn left undone, or give that work a record. Then end the turn; the next Stop lets it end.",

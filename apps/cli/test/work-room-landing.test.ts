@@ -25,6 +25,7 @@ import {
   useSessionFixture,
 } from "./agent-session-fixture.js";
 import { withLearned } from "./work-learned-fixture.js";
+import { withOrigin } from "./work-origin-fixture.js";
 
 useSessionFixture();
 
@@ -74,7 +75,7 @@ async function approvedChild(landing: "child" | "result alone" | "after the appr
   const run = async (agentId: string, ...args: string[]): Promise<WorkRecord> => {
     const session = io(root);
     const code = await runWorkCommand(
-      [...withLearned(args), "--json"],
+      [...withOrigin(withLearned(args)), "--json"],
       session.value,
       caller(agentId),
     );

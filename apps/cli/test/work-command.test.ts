@@ -42,6 +42,7 @@ import { readJson, requestPath, type HandedRunRequest } from "../src/work-wait-f
 import { writeHandedRunEnd } from "../src/work-wait-end.js";
 import { runHandedProgram } from "../src/work-wait-runner.js";
 import { withLearned } from "./work-learned-fixture.js";
+import { withOrigin } from "./work-origin-fixture.js";
 import { ownWorkText } from "../src/work-command-text.js";
 import { keptWordsFor } from "../src/work-move-words.js";
 import { problemsOf } from "../src/work-problem-reason.js";
@@ -122,7 +123,7 @@ async function setup() {
   const run = async (agentId: string, ...args: string[]): Promise<Answer> => {
     const session = io(root);
     const code = await runWorkCommand(
-      [...withLearned(args), "--json"],
+      [...withOrigin(withLearned(args)), "--json"],
       session.value,
       caller(agentId),
     );
@@ -2181,7 +2182,7 @@ describe("lervo work (ADR-0700)", () => {
     const refused = async (agentId: string, ...args: string[]) => {
       const session = io(at.root);
       const code = await runWorkCommand(
-        [...withLearned(args), "--json"],
+        [...withOrigin(withLearned(args)), "--json"],
         session.value,
         caller(agentId),
       );

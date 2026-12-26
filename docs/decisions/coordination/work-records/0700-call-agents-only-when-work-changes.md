@@ -7,6 +7,7 @@ Amends, once accepted: [ADR-0563](../../foundation/0563-keep-the-plan-in-a-ledge
 Amended by: [ADR-0703](0703-let-nothing-of-lervos-keep-a-finished-worktree.md), [ADR-0716](../../knowledge/documents/freshness/0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md), [ADR-0731](0731-name-the-record-behind-every-next-step-at-turn-end.md), [ADR-0737](0737-judge-work-records-by-what-they-wait-for.md), [ADR-0747](0747-hold-a-turn-whose-last-message-promises-work-no-record-covers.md), [ADR-0765](0765-let-the-owners-delegate-act-on-what-the-owner-holds.md), [ADR-0768](0768-call-the-owners-delegate-on-what-the-owner-holds.md), [ADR-0771](0771-close-orphaned-work-on-the-approved-commit-main-holds.md), [ADR-0896](../../knowledge/store/agent-memory/0896-keep-a-failed-check-as-the-lesson-of-the-agent-that-pushed-it.md) (a pushed commit's checks are read once, for a lesson), [ADR-0905](send-backs/0905-send-a-new-result-without-a-commit-back-to-its-worker.md) (a new result without a commit goes back to its worker, up to a bound)
 Amended by: [ADR-0980](looks/0980-read-only-the-repositories-where-something-may-have-moved.md) (one more timer, while a skipped repository waits)
 Amended by: [ADR-0984](../../execution/providers/resource-limits/0984-start-no-turn-while-the-computer-is-critically-short-of-memory.md) (one more timer, while a turn waits for memory)
+Amended by: [ADR-0993](owner-words/0993-name-the-owners-message-when-giving-work.md) (an identical request names the same message)
 
 ## Context
 

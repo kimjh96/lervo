@@ -34,6 +34,7 @@ import { runWorkCommand } from "../src/work-command.js";
 import { questionAsked } from "../src/work-question-words.js";
 import { readWorkWords } from "../src/work-words-store.js";
 import { withLearned } from "./work-learned-fixture.js";
+import { withOrigin } from "./work-origin-fixture.js";
 import {
   caller,
   CONVERSATION,
@@ -152,7 +153,7 @@ async function team() {
     run: async (agentId: string, ...args: string[]) => {
       const session = io(root);
       const code = await runWorkCommand(
-        [...withLearned(args), "--json"],
+        [...withOrigin(withLearned(args)), "--json"],
         session.value,
         caller(agentId),
       );

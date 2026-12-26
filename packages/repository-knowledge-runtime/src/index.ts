@@ -22,7 +22,12 @@ export {
 export { readWorkLedgerFoldNote } from "./work-ledger-fold-file.js";
 export { readKnowledgeStoreFoldNote } from "./knowledge-store-fold-file.js";
 export type { KeptFoldNote } from "./kept-fold-file.js";
-export { moveWork, recordWorkCalled, WorkRecordsInactiveError } from "./work-record-store.js";
+export {
+  moveWork,
+  readActiveWorkLedger,
+  recordWorkCalled,
+  WorkRecordsInactiveError,
+} from "./work-record-store.js";
 export {
   workClosedSince,
   workOpenAtTurnEnd,

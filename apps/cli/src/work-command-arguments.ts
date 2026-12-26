@@ -8,7 +8,7 @@ import { EXCHANGE_CHARACTERS } from "./work-words-store.js";
 
 export const workUsage = [
   "  lervo work list [--root <path>] [--json]",
-  "  lervo work assign --to <agent-id> --title <text> --done-when <text> [--parent <item-id>] [--after <item-id>]... [--reviews <item-id>] [--in <workspace-id>] [--root <path>] [--json]",
+  "  lervo work assign --to <agent-id> --title <text> --done-when <text> --from <message-id>|none [--parent <item-id>] [--after <item-id>]... [--reviews <item-id>] [--in <workspace-id>] [--root <path>] [--json]",
   "  lervo work assign <item-id> --to <agent-id> [--in <workspace-id>] [--root <path>] [--json]   (hands the work over)",
   "  lervo work done [<item-id>] [--commit <sha> [--branch <name>]] [--approve | --problem <reason>] [--rule-kept <rule-id>...] [--rule-violated <rule-id>...] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
   "  lervo work ask [<item-id>] --question <text> [--to <agent-id>] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
@@ -24,6 +24,7 @@ export const workUsage = [
   "  lervo work tested [<item-id>] --check <check-id> [--root <path>] -- <program> [<argument>...]",
   "    The caller is the session's agent, never a flag. Without <item-id>, done and ask mean the work this turn is for; such a done says what came of it with --commit, --approve, --problem, or --learned.",
   "    New work goes under --parent, or under your record that --reviews or --after names; otherwise it is work of its own.",
+  "    --from names the owner's message the new work comes from, the one whose words ask for it, so whoever does the work reads them; none says it comes from no message, or you cannot tell which. Without --from nothing is given, and the refusal lists the messages near the work.",
   "    ask --to owner on your own work makes a question record; work assigned --after it starts when the owner answers.",
   "    next names the records that bring you back for each next step your last message states: work you hold, or work you gave out whose result comes back. Every move takes the same as --next <item-id>|none, and an assign with --title takes --next new for the work it creates; a turn that names none is held once at its end.",
   "    wait hands your work a wait that outlives your session: Lervo runs the program apart from it, such as a long",
@@ -96,6 +97,7 @@ function parseOptions(args: string[]) {
       in: { type: "string" },
       title: { type: "string" },
       "done-when": { type: "string" },
+      from: { type: "string" },
       parent: { type: "string" },
       after: { type: "string", multiple: true },
       reviews: { type: "string" },
@@ -145,7 +147,7 @@ const LEARNED: readonly Option[] = [
 
 const OPTIONS: Readonly<Record<WorkAction | "list", readonly Option[]>> = {
   list: [],
-  assign: ["to", "in", "title", "done-when", "parent", "after", "reviews", "next"],
+  assign: ["to", "in", "title", "done-when", "from", "parent", "after", "reviews", "next"],
   done: [
     "commit",
     "branch",
