@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { access, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 
 import {
   applyKnowledgeMigrationPlan,
@@ -13,11 +13,13 @@ import {
 } from "@lervo/repository-knowledge";
 import { openProjectStorage } from "@lervo/project-storage";
 import {
+  enqueueInstructionCapture,
   holdOwnerRule,
   listQueuedInstructionCaptures,
   pruneHeldOwnerRules,
   readRuleSource,
   recordOwnerTurn,
+  UNREAD_OWNER_TURNS_PATH,
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -961,6 +963,43 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
       unassessed: null,
     });
     expect(JSON.stringify(items)).not.toContain("길어요");
+  });
+
+  it("shows how many owner messages left the full queue unread, never their words", async () => {
+    const root = await repository();
+    const start = Date.now();
+    const said = 300;
+    for (let index = 0; index < said; index += 1)
+      await enqueueInstructionCapture({
+        repositoryRoot: root,
+        source: "conversation",
+        provider: "claude",
+        ownerTurn: `말씀 ${index}이에요.`,
+        precedingAgentTurn: null,
+        messageId: `msg_${index.toString(16).padStart(24, "0")}`,
+        now: new Date(start + index),
+      });
+    const items = instructionCaptureAttentionItems(await readInstructionCaptureAttention(root));
+    expect(items.find((entry) => entry.kind === "owner_turns_unread")).toMatchObject({
+      state: "informational",
+      // Every message either still waits or is counted.
+      count: said - (await listQueuedInstructionCaptures(root)).length,
+      requiresUserAction: false,
+    });
+    expect(JSON.stringify(items)).not.toContain("말씀 0이에요");
+  });
+
+  it("shows an unknown number, never none, when the unread count cannot be opened", async () => {
+    const root = await repository();
+    const path = resolve(root, UNREAD_OWNER_TURNS_PATH);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, "{}", { mode: 0o000 });
+    const items = instructionCaptureAttentionItems(await readInstructionCaptureAttention(root));
+    expect(items.find((entry) => entry.kind === "owner_turns_unread")).toMatchObject({
+      count: null,
+      since: null,
+      instruction: expect.stringContaining("unread_owner_turns_unreadable") as string,
+    });
   });
 
   it("names no unconfirmed rule in an agent's prompt, only how many there are", async () => {

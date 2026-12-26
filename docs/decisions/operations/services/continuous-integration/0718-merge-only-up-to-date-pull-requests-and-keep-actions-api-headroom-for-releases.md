@@ -1,6 +1,6 @@
 # ADR-0718: Merge only up-to-date pull requests and keep Actions API headroom for releases
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-04
 Amended by: [ADR-0725](0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) (decision 1: `strict` stays off)
 Amends: [ADR-0704](0704-check-a-push-on-the-host-first-integrate-on-github-main-and-run-the-full-suite-once-per-tree.md) (step 3: an up-to-date branch no longer waits for step 4's measurement; the host runs scoped checks only)

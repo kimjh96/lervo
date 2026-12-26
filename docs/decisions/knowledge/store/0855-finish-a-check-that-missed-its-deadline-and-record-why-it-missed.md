@@ -1,6 +1,6 @@
 # ADR-0855: Finish a check that missed its deadline, and record why it missed
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-19
 Amends: [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md#enforcement-points) (what a `failed_open` action check records, and what a late check does)
 Amended by: [ADR-0857](../../execution/verification/0857-load-the-terminal-runtimes-validators-from-members-beside-it.md). The terminal hook runtime bound is 8 MiB again.

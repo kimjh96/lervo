@@ -11,7 +11,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { countLongOwnerTurn } from "./instruction-capture-long-turns.js";
-import { recordOwnerTurn } from "./instruction-capture-owner-turn.js";
+import { MAXIMUM_OWNER_TURNS, recordOwnerTurn } from "./instruction-capture-owner-turn.js";
 import {
   CAPTURE_ID,
   validCapture,
@@ -23,6 +23,7 @@ import {
   readPrivate,
   writePrivate,
 } from "./instruction-capture-private-file.js";
+import { countUnreadOwnerTurns } from "./instruction-capture-unread-turns.js";
 
 // Stable facade: callers keep importing the capture root, text bound, and agent-turn store here.
 export { boundedUtf8Tail, INSTRUCTION_CAPTURE_ROOT } from "./instruction-capture-private-file.js";
@@ -41,7 +42,11 @@ export {
  */
 export const INSTRUCTION_CAPTURE_QUEUE_ROOT = `${INSTRUCTION_CAPTURE_ROOT}/queue`;
 
-export const MAXIMUM_QUEUED_CAPTURES = 32;
+/**
+ * As many as the owner's turns kept for quoting, so a message never leaves the queue unread while
+ * its words are still kept (ADR-1006).
+ */
+export const MAXIMUM_QUEUED_CAPTURES = MAXIMUM_OWNER_TURNS;
 export const MAXIMUM_RETAINED_CAPTURES = 32;
 export const CAPTURE_RETENTION_MILLISECONDS = 24 * 3_600_000;
 const MAXIMUM_RETRY_DELAY_MILLISECONDS = 24 * 3_600_000;
@@ -55,8 +60,8 @@ export type InstructionCaptureEnqueueResult =
 
 /**
  * Queues one owner turn for semantic assessment. It performs only bounded local file work, so it
- * fits the ADR-0451 hook budget; when the queue is full the oldest record is evicted, because a
- * newer owner turn is the more relevant one.
+ * fits the ADR-0451 hook budget. Past the bound the oldest ordinary record is given up and counted
+ * where the owner sees it.
  */
 export async function enqueueInstructionCapture(input: {
   repositoryRoot: string;
@@ -145,19 +150,13 @@ export async function enqueueInstructionCapture(input: {
       captureId,
       ...(same.waitsForRoom === undefined ? {} : { waitsForRoom: true }),
     };
-  const all = await listQueuedInstructionCaptures(input.repositoryRoot);
   if (
     input.retained === true &&
-    all.filter((capture) => capture.retained === true).length >= MAXIMUM_RETAINED_CAPTURES
+    (await listQueuedInstructionCaptures(input.repositoryRoot)).filter(
+      (capture) => capture.retained === true,
+    ).length >= MAXIMUM_RETAINED_CAPTURES
   )
     return { status: "skipped", reason: "retained_queue_full" };
-  const existing = all.filter((capture) => capture.retained !== true);
-  if (input.retained !== true)
-    for (const evicted of existing.slice(
-      0,
-      Math.max(0, existing.length - MAXIMUM_QUEUED_CAPTURES + 1),
-    ))
-      await removeQueuedInstructionCapture(input.repositoryRoot, evicted.captureId);
   const record: QueuedInstructionCapture = {
     schemaVersion: 1,
     captureId,
@@ -193,26 +192,60 @@ export async function enqueueInstructionCapture(input: {
     ...(restates === undefined ? {} : { restates }),
   };
   await writePrivate(input.repositoryRoot, INSTRUCTION_CAPTURE_QUEUE_ROOT, name, record);
+  if (input.retained !== true) await giveUpOverflow(input.repositoryRoot, input.now);
   return { status: "queued", captureId };
 }
 
-/** Readable queued captures, oldest first; malformed records are skipped, never repaired. */
-export async function listQueuedInstructionCaptures(
-  repositoryRoot: string,
-): Promise<QueuedInstructionCapture[]> {
+/**
+ * Gives up the oldest ordinary records past the bound. They are counted before they are removed, so
+ * a failed count leaves them waiting for the next try. The names alone tell whether there can be
+ * too many, so a queue within its bound is not read.
+ */
+async function giveUpOverflow(repositoryRoot: string, now: Date): Promise<void> {
+  if ((await queuedNames(repositoryRoot)).length <= MAXIMUM_QUEUED_CAPTURES) return;
+  const ordinary = (await listQueuedInstructionCaptures(repositoryRoot)).filter(
+    (capture) => capture.retained !== true,
+  );
+  const overflow = ordinary.slice(0, Math.max(0, ordinary.length - MAXIMUM_QUEUED_CAPTURES));
+  if (overflow.length === 0) return;
+  await countUnreadOwnerTurns(repositoryRoot, overflow.length, now);
+  for (const { captureId } of overflow)
+    await removeQueuedInstructionCapture(repositoryRoot, captureId);
+}
+
+async function queuedNames(repositoryRoot: string): Promise<string[]> {
   const directory = resolve(repositoryRoot, INSTRUCTION_CAPTURE_QUEUE_ROOT);
-  let names: string[];
   try {
-    names = (await readdir(directory)).filter((name) => /^kcap_[a-f0-9]{24}\.json$/u.test(name));
+    return (await readdir(directory)).filter((name) => /^kcap_[a-f0-9]{24}\.json$/u.test(name));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw error;
   }
-  const records: QueuedInstructionCapture[] = [];
-  for (const name of names) {
+}
+
+/** The queued captures in no order; malformed records are skipped, never repaired. */
+async function* readQueued(repositoryRoot: string): AsyncGenerator<QueuedInstructionCapture> {
+  for (const name of await queuedNames(repositoryRoot)) {
     const value = await readPrivate(repositoryRoot, INSTRUCTION_CAPTURE_QUEUE_ROOT, name);
-    if (validCapture(value) && `${value.captureId}.json` === name) records.push(value);
+    if (validCapture(value) && `${value.captureId}.json` === name) yield value;
   }
+}
+
+/** Whether a queued capture is one `wanted` takes; reads only until it finds one. */
+export async function someQueuedInstructionCapture(
+  repositoryRoot: string,
+  wanted: (capture: QueuedInstructionCapture) => boolean,
+): Promise<boolean> {
+  for await (const capture of readQueued(repositoryRoot)) if (wanted(capture)) return true;
+  return false;
+}
+
+/** The queued captures, oldest first. */
+export async function listQueuedInstructionCaptures(
+  repositoryRoot: string,
+): Promise<QueuedInstructionCapture[]> {
+  const records: QueuedInstructionCapture[] = [];
+  for await (const capture of readQueued(repositoryRoot)) records.push(capture);
   return records.sort(
     (left, right) =>
       left.enqueuedAt.localeCompare(right.enqueuedAt) ||

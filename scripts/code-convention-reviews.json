@@ -81,7 +81,7 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:e21cfde71719385aff9ce084fdf58dba59b76c55367e3c6fe9719e6cd95d2d18",
+      "contentHash": "sha256:0503e0ade71511d4558edc344cbfa6b6cb1d2f20dde7a3a099d63ccece098439",
       "responsibility": "Operating attention report V1 contract",
       "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together. It holds no logic. Item families with their own lifecycle, such as the conversation sweep's, sent work's, the turn judgment's, the denial effect audit's, the unchecked turns', agent memory's, the knowledge cycle slot's, the knowledge stops', the set-aside private records, the owner-turn steps, and the work items live in their own modules and join by import.",
       "disposition": "cohesive"
@@ -200,9 +200,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/types.ts",
-      "contentHash": "sha256:9c11db4281d39b8f5170d5e961e38a54274caa159f6ff7e0179db04bcdb426a8",
+      "contentHash": "sha256:9f09e28cfa2321ac0a67797d5509c4366a19e129b81af8c0487117a00558b8c9",
       "responsibility": "Repository knowledge public contract types",
-      "rationale": "Declarative contracts for scan, source, projection, query, lint, impact, and migration: coverage, incomplete scans, retention markers (ADR-0544, ADR-0831), ranker entries' projection keys (ADR-0843), knowledge authority (ADR-0687), conversation language (ADR-0726), the scan's abort signal (ADR-0825), preparation caches (ADR-0831, ADR-0837, ADR-0839), a cached scan's unit identity (ADR-0842), unsearched documents (ADR-0906), and replaced Lervo bytes (ADR-0933). No runtime decisions or effects.",
+      "rationale": "Declarative contracts for scan, source, projection, query, lint, impact, and migration: coverage, incomplete scans, retention markers (ADR-0544, ADR-0831), ranker entries' projection keys (ADR-0843), knowledge authority (ADR-0687), conversation language (ADR-0726), the scan's abort signal (ADR-0825), preparation caches (ADR-0831, ADR-0837, ADR-0839, ADR-0990), a cached scan's unit identity (ADR-0842), unsearched documents (ADR-0906), and replaced Lervo bytes (ADR-0933). No decisions or effects.",
       "disposition": "cohesive"
     },
     {

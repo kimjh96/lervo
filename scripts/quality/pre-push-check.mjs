@@ -4,7 +4,7 @@
 import { resolve } from "node:path";
 
 import { checkPush } from "./lib/pre-push-check.mjs";
-import { gitPort } from "./lib/pre-push-git.mjs";
+import { MAIN_REMOTE, gitPort } from "./lib/pre-push-git.mjs";
 import { recordPrePushRun } from "./lib/pre-push-ledger.mjs";
 
 const report = (text) => process.stderr.write(text);
@@ -25,7 +25,7 @@ const repositoryRoot = resolve(".");
 const started = performance.now();
 const result = await checkPush({
   repositoryRoot,
-  remote: process.argv[2] ?? "origin",
+  remote: process.argv[2] ?? MAIN_REMOTE,
   input: await readInput(),
   report,
 }).catch((error) => ({

@@ -10,7 +10,9 @@ import {
   useState,
 } from "react";
 
+import type { KeyScroll } from "./key-scroll";
 import { endOf, type ReadersScroll, standsAtEnd } from "./live-end";
+import { turnOfKey } from "./turn-of-key";
 import { wheelTaker } from "./wheel-taker";
 
 /**
@@ -47,45 +49,52 @@ import { wheelTaker } from "./wheel-taker";
  *
  * It is read at each commit, not only told by the virtualizer: that answers once the end has held
  * still for two frames, so a conversation opened on a reply that grew each frame stayed hidden for
- * as long as the reply grew (pli_4b6e6082).
+ * as long as the reply grew (pli_4b6e6082). Neither settles a list that rows still to land would
+ * push down (`staysPut`): an end that held still showed the last rows of an opened window far above
+ * their place for two frames (pli_3c036421). The rows' landing goes to the end again.
  */
 export function useEndInView(input: {
   scroller: RefObject<HTMLDivElement | null>;
   virtualizer: Virtualizer<HTMLDivElement, Element>;
   /** What the reader scrolled, apart from what the list wrote. */
   reader: ReadersScroll;
+  /** What scroll a key asked for that none has told yet. */
+  keyed: KeyScroll;
   /** Whether the window's last row is the conversation's. */
   reachesEnd: boolean;
+  /** Whether no row waits to land above the list's first (`usePageLanding`). */
+  whole: boolean;
   rows: readonly ConversationItem[];
   endRoom: number;
   onAtEnd: (atEnd: boolean) => void;
 }): boolean {
-  const { scroller, virtualizer, reader, reachesEnd, rows, endRoom, onAtEnd } = input;
+  const { scroller, virtualizer, reader, keyed, reachesEnd, whole, rows, endRoom, onAtEnd } = input;
   const [settled, setSettled] = useState(false);
   const [taker] = useState(wheelTaker);
   const length = virtualizer.getTotalSize();
   /**
-   * The list as last laid out: the length that commit gave it, not one that rows measured since
-   * then make, and the end the view last had to stand at, which is the farthest its element
-   * scrolled at the height the observer last answered. A commit can come
-   * between a new height and the observer's word of it, or between a row's growth and the
-   * virtualizer's following it, and the end there is one the view has not gone to yet.
+   * The length the last commit gave the list, not one that rows measured since then make. The
+   * reader's scroll keeps the end the view had to stand at then (`dueEnd`), which is the farthest its
+   * element scrolled at the height the observer last answered. A commit can come between a new
+   * height and the observer's word of it, or between a row's growth and the virtualizer's following
+   * it, and the end there is one the view has not gone to yet.
    */
-  const laidOut = useRef({ length: 0, end: 0 });
+  const laidLength = useRef(0);
   const heard = useRef(0);
   const stood = useRef(true);
   const rests = useCallback(
     (element: HTMLElement) =>
-      standsAtEnd(reader.placeKept(element), Math.min(laidOut.current.end, endOf(element))),
+      standsAtEnd(reader.placeKept(element), Math.min(reader.dueEnd(), endOf(element))),
     [reader],
   );
   const follows = useCallback(
     (element: HTMLElement) => {
-      if (!rests(element) || (virtualizer.isScrolling && reader.wentUp(element))) return false;
+      const scrolls = virtualizer.isScrolling || keyed.awaited();
+      if (!rests(element) || (scrolls && reader.wentUp(element))) return false;
       reader.standsAt(reader.placeOf(element));
       return true;
     },
-    [rests, virtualizer, reader],
+    [rests, virtualizer, reader, keyed],
   );
   const goes = useRef(0);
   const goToEnd = useCallback(() => {
@@ -93,12 +102,14 @@ export function useEndInView(input: {
     const go = goes.current;
     // One that a later one replaced has settled nothing, nor has one made before any row.
     const onSettled = () => {
-      if (go === goes.current && virtualizer.options.count > 0) setSettled(true);
+      const element = virtualizer.scrollElement;
+      if (go !== goes.current || element === null || virtualizer.options.count === 0) return;
+      if (staysPut(virtualizer, element, whole)) setSettled(true);
     };
     virtualizer.scrollToEnd({ onSettled });
-  }, [virtualizer]);
+  }, [virtualizer, whole]);
   const changed = useEffectEvent(() => {
-    const longer = virtualizer.getTotalSize() !== laidOut.current.length;
+    const longer = virtualizer.getTotalSize() !== laidLength.current;
     if (!settled || (stood.current && longer)) goToEnd();
   });
   useLayoutEffect(() => {
@@ -113,7 +124,14 @@ export function useEndInView(input: {
       onAtEnd(rests(element));
     };
     const wheeled = (event: WheelEvent) => {
-      reader.wheeled(element, event, () => taker.isLists(event, element));
+      reader.turns(element, event, () => taker.isLists(event, element));
+      if (stood.current && reader.wentUp(element)) virtualizer.cancelScroll();
+    };
+    const pressed = (event: KeyboardEvent) => {
+      const turn = turnOfKey(event, element);
+      if (turn === null) return;
+      keyed.asks(element, turn.deltaY);
+      reader.turns(element, turn, () => true);
       if (stood.current && reader.wentUp(element)) virtualizer.cancelScroll();
     };
     // A block's scroll does not bubble, so it is heard on its way down.
@@ -122,28 +140,32 @@ export function useEndInView(input: {
     };
     onAtEnd(rests(element));
     element.addEventListener("wheel", wheeled, { passive: true });
+    // React runs the handlers of what stands in the list at the page's root, after any listener here.
+    // Only the window hears a key once they have taken it or left it to the browser.
+    window.addEventListener("keydown", pressed);
     element.addEventListener("scroll", scrolled, { passive: true });
     element.addEventListener("scroll", blockScrolled, { capture: true, passive: true });
     return () => {
       element.removeEventListener("wheel", wheeled);
+      window.removeEventListener("keydown", pressed);
       element.removeEventListener("scroll", scrolled);
       element.removeEventListener("scroll", blockScrolled, { capture: true });
     };
-  }, [scroller, virtualizer, reader, taker, rests, onAtEnd, settled]);
+  }, [scroller, virtualizer, reader, keyed, taker, rests, onAtEnd, settled]);
   useEffect(() => {
     const element = scroller.current;
     if (element === null) return;
     const observer = new ResizeObserver(() => {
       if (reachesEnd && follows(element)) goToEnd();
       heard.current = element.clientHeight;
-      laidOut.current.end = endOf(element);
+      reader.laidOut(element, endOf(element));
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [scroller, goToEnd, follows, reachesEnd]);
+  }, [scroller, reader, goToEnd, follows, reachesEnd]);
   // Read from the layout each commit made, so the list shows before that commit paints.
   const laid = useEffectEvent((element: HTMLElement) => {
-    if (!settled && showsItsEnd(virtualizer, element)) setSettled(true);
+    if (!settled && showsItsEnd(virtualizer, element, whole)) setSettled(true);
   });
   useLayoutEffect(() => {
     // Only a commit's layout tells it, and it settles once.
@@ -156,10 +178,8 @@ export function useEndInView(input: {
     if (element === null) return;
     const end = element.scrollHeight - heard.current;
     const behind = stood.current && !standsAtEnd(reader.placeOf(element), end);
-    laidOut.current = {
-      length,
-      end: behind ? Math.min(laidOut.current.end, end) : end,
-    };
+    laidLength.current = length;
+    reader.laidOut(element, behind ? Math.min(reader.dueEnd(), end) : end);
     // Rows that grow under a reader who left the end are heard by no scroll.
     if (settled && !stood.current) onAtEnd(rests(element));
     // A cleanup runs before the next commit's refs and effects, so before anything there scrolls.
@@ -177,14 +197,29 @@ export function useEndInView(input: {
 function showsItsEnd(
   virtualizer: Virtualizer<HTMLDivElement, Element>,
   element: HTMLElement,
+  whole: boolean,
 ): boolean {
   const rows = virtualizer.getVirtualItems();
   const first = rows[0];
   return (
     first !== undefined &&
     (first.index === 0 || first.start <= element.scrollTop) &&
+    staysPut(virtualizer, element, whole) &&
     rows.at(-1)?.index === virtualizer.options.count - 1 &&
     rows.every(({ key }) => virtualizer.itemSizeCache.has(key)) &&
     standsAtEnd(element.scrollTop, virtualizer.getTotalSize() - element.clientHeight)
   );
+}
+
+/**
+ * Whether the rows at the list's end stay where they are as more land above. A list shorter than the
+ * view stands at its top, so rows still to land push it down: only one that is `whole` stays.
+ */
+function staysPut(
+  virtualizer: Virtualizer<HTMLDivElement, Element>,
+  element: HTMLElement,
+  whole: boolean,
+): boolean {
+  const rows = virtualizer.getTotalSize() - virtualizer.options.paddingStart;
+  return whole || rows >= element.clientHeight;
 }

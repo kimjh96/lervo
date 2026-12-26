@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-26
 Amends: [ADR-0205](../../execution/orchestration/0205-conflict-safe-repository-agent-workforce.md) (what holds the scheduler lock, and how a lock left behind is recovered), [ADR-0652](../../execution/providers/hooks/0652-refuse-a-write-lervo-could-not-check.md) (its decision 1: a refusal whose failure names a remedy shows the remedy instead of asking for a retry)
+Amended by: [ADR-1002](crash-leftovers/1002-recover-the-initialization-and-organization-locks-and-staged-workforce-writes.md) (the lock's code is shared from `packages/project-storage`, and a leftover of this version is known by its second name)
 Related: [ADR-0509](0509-install-the-sqlite-busy-handler-before-any-other-statement.md) (the connection every SQLite lock uses)
 
 ## Context

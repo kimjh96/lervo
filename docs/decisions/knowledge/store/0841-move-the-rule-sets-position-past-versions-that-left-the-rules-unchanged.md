@@ -1,6 +1,6 @@
 # ADR-0841: Move the rule set's position past versions that left the rules unchanged
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-19
 Amends: [ADR-0719](0719-deliver-every-repository-wide-owner-rule-in-full-from-a-set-built-once.md) (freshness of the built set)
 Related: [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md), `pli_22a1946f`, owner rule `rule_e340d7b83554658ffcdc362f`

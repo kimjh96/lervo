@@ -15,6 +15,7 @@ use lervo_session_stream::StreamProcess;
 use sha2::{Digest, Sha256};
 
 use super::Native;
+use crate::diagnostics::Field;
 use crate::images;
 use crate::messages;
 use crate::rooms::{MESSAGE, NOT_WRITTEN, RoomWork};
@@ -139,16 +140,24 @@ impl<D: StreamDecoder> Native<D> {
         }
         let since = self.brake.asked();
         self.runs_ahead();
+        // A stop during the save found no turn to give up. The core takes a message as the end of
+        // a stop, so it is not asked for this one. A later stop finds the turn, and gives it up.
+        if self.room.turns.stopped_since(&session, arrived) {
+            self.runs_after_all();
+            self.report_message(&message.id, Phase::Returned).await;
+            return Err(after_stop());
+        }
         // Kept beside the index first, so the message's marks name images `image.read` returns.
         if !images.is_empty() {
-            images::keep(&self.directory, images);
+            self.keep_images(images);
         }
         let brake = self.brake.clone();
         let encoded = tokio::select! {
             biased;
-            encoded = self.decoder.send_message(text, images, &message) => encoded,
             // The owner pressed Stop while the core was asked; the provider has nothing to stop.
+            // First, so a stop that came while the images were kept leaves the core unasked.
             () = brake.abandoned(since) => Err(Failure::new(FailureCode::ApplicationTimeout)),
+            encoded = self.decoder.send_message(text, images, &message) => encoded,
             _ = brake.forced() => Err(Failure::new(FailureCode::ApplicationTimeout)),
         };
         self.brake.arm(self.decoder.stop_input());
@@ -173,6 +182,18 @@ impl<D: StreamDecoder> Native<D> {
             self.report_message(&message.id, Phase::Returned).await;
         }
         given
+    }
+
+    /// Keeps a message's images, and records each that is not kept: it will not show, and the
+    /// message goes all the same.
+    fn keep_images(&self, images: &[SentImage]) {
+        for reason in images::keep(&self.directory, images) {
+            let fields = [
+                ("session", Field::Code(self.fanout.session().as_str())),
+                ("reason", Field::Code(&reason)),
+            ];
+            self.diagnostics.record("session.image_unkept", &fields);
+        }
     }
 
     async fn write_message(

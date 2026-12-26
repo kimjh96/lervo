@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_93c82e244660e9f4d6680853"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Keep the reader's place when a long conversation read back lets go of its oldest messages while they scroll up from its end"

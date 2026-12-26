@@ -3,6 +3,7 @@ import type {
   DurableKnowledgeMoveUpdateOperation,
 } from "./durable-apply.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
+import { INSTRUCTION_ENTRYPOINT_PATH } from "./recorded-entrypoints.js";
 import type { RepositoryLayoutCandidate } from "./repository-layout-candidates.js";
 import type { RepositoryLayoutMove } from "./repository-layout-plan.js";
 import type { RepositoryLayoutReferenceChange } from "./repository-layout-references.js";
@@ -175,7 +176,7 @@ export function planRepositoryLayoutDocumentMoves(input: {
       .map((change) => ({ path: change.source.path, content: change.content })),
     ...(managedAgentRouteOperation?.content === undefined
       ? []
-      : [{ path: "AGENTS.md", content: managedAgentRouteOperation.content }]),
+      : [{ path: INSTRUCTION_ENTRYPOINT_PATH, content: managedAgentRouteOperation.content }]),
   ]);
   const relocations: Array<{ fromPath: string; toPath: string }> = [];
   const moves: RepositoryLayoutMove[] = [];

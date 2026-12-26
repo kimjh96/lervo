@@ -18,7 +18,8 @@ import {
   activeRunBeside,
   headRuns,
 } from "./ci-main-moved-head-runs.mjs";
-import { holdsOf, refuseHolds } from "./ci-main-moved-holds.mjs";
+import { giveWay, givesWay } from "./ci-main-moved-give-way.mjs";
+import { refuseHolds, requiredChecksOf } from "./ci-main-moved-holds.mjs";
 
 export const MAIN_MOVED_WORKFLOW = "code-quality-main-moved.yml";
 // A run whose verification job has started ends within its last job, about 2.5 minutes on
@@ -71,10 +72,11 @@ function attemptOf(run) {
 /**
  * What one head needs, with nothing written. `finishing` marks a running run whose verification job
  * has started, and `verifyingAgain` a run past its first attempt that has not ended. A head to
- * rerun carries its `run` and its `holds`.
+ * rerun carries its `run` and its `holds`. A running run a newer `main` made stale has the decision
+ * `gives_way` and carries its `run` and the `hold` it gives way to (ADR-0997).
  */
 async function readHead({ api, repository, headSha, draft, log }) {
-  const holds = await holdsOf(api, repository, headSha);
+  const { holds, passed } = await requiredChecksOf(api, repository, headSha);
   const newest = newestOpenHold(holds);
   const run = newest ? await namedRun(api, repository, headSha, holdRequest(newest)) : null;
   const decision = sweepDecision({ holds, run, headSha });
@@ -82,11 +84,13 @@ async function readHead({ api, repository, headSha, draft, log }) {
     const { jobs, total_count: totalCount } = await api(
       `repos/${repository}/actions/runs/${run.id}/jobs?per_page=100`,
     );
-    return {
-      decision,
-      finishing: verificationMayHaveSettled(run, jobs, totalCount),
-      verifyingAgain: attemptOf(run) > 1,
-    };
+    const finishing = verificationMayHaveSettled(run, jobs, totalCount);
+    if (
+      !finishing &&
+      (await givesWay({ api, repository, run, jobs: jobs ?? [], hold: newest, passed }))
+    )
+      return { decision: "gives_way", run, hold: newest };
+    return { decision, finishing, verifyingAgain: attemptOf(run) > 1 };
   }
   if (decision === "stays")
     log(
@@ -168,7 +172,7 @@ async function rerunWithinLimit({ api, repository, waiting, verifyingAgain, outc
  * ended with the hold open, `HELD_RERUN_LIMIT` at once. `pullRequests` is the open list `hold`
  * already read; otherwise it is read here. A head whose calls fail is reported as `error` and the
  * others go on. A run in its last job is looked at again a few times, so a hold opened as that job
- * read the holds needs no other sweep.
+ * read the holds needs no other sweep. A run a newer `main` made stale is cancelled as it is read.
  */
 export async function sweep({
   api,
@@ -186,9 +190,12 @@ export async function sweep({
   for (let round = 0; pending.length > 0; round += 1) {
     if (round > 0) await sleep(SWEEP_GRACE_MS);
     for (const { number, head: headSha, draft } of pending) {
-      const result = await orError(number, log, { decision: "error" }, () =>
-        readHead({ api, repository, headSha, draft, log }),
-      );
+      const result = await orError(number, log, { decision: "error" }, async () => {
+        const found = await readHead({ api, repository, headSha, draft, log });
+        if (found.decision !== "gives_way") return found;
+        const { run, hold } = found;
+        return { decision: await giveWay({ api, repository, headSha, run, hold, log }) };
+      });
       read.set(number, result);
     }
     pending =

@@ -20,6 +20,19 @@ export function canonicalJson(value: unknown): string {
   return JSON.stringify(canonical(value));
 }
 
-export function stableId(prefix: string, value: unknown, length = 24): string {
-  return `${prefix}_${sha256(canonicalJson(value)).slice("sha256:".length, "sha256:".length + length)}`;
+const STABLE_ID_DIGITS = 24;
+
+export function stableId(prefix: string, value: unknown, length = STABLE_ID_DIGITS): string {
+  return stableIdOfJson(prefix, [canonicalJson(value)], length);
+}
+
+/** The id `stableId` gives the value whose canonical JSON is these parts, one after another. */
+export function stableIdOfJson(
+  prefix: string,
+  canonicalParts: Iterable<string | Uint8Array>,
+  length = STABLE_ID_DIGITS,
+): string {
+  const hash = createHash("sha256");
+  for (const part of canonicalParts) hash.update(part);
+  return `${prefix}_${hash.digest("hex").slice(0, length)}`;
 }
