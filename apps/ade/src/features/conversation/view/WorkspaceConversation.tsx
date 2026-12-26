@@ -172,7 +172,7 @@ export function WorkspaceConversation(props: {
 }
 
 /**
- * The reply the card holds until the agent takes it, as the working line words it (Orin and Yuna,
+ * The reply on its way until the agent takes it, as the working line words it (Orin and Yuna,
  * 2026-12-02): one written during a stop waits for the agent to start, one the card held when the
  * app ended is asked after, and any other is being sent.
  */

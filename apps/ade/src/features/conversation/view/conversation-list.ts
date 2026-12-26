@@ -54,6 +54,8 @@ const PREFETCH_VIEWPORTS = 1.5;
 export function useConversationList<W extends ShownWindow>(input: {
   scroller: RefObject<HTMLDivElement | null>;
   window: W;
+  /** The rows of sent replies that the session's copies stand in, by item ID, to the row's key. */
+  sentRows: ReadonlyMap<string, string>;
   /** The items whose rows show nothing, now or once they are over. */
   over: ReadonlySet<string>;
   startRoom: number;
@@ -88,12 +90,16 @@ export function useConversationList<W extends ShownWindow>(input: {
   const startsConversation = !window.hasEarlier;
   const count = shown.length;
   // The conversation's first item keeps one key, so the session's copy of the first message
-  // replaces the stand-in of work just sent in place instead of mounting its row again.
+  // replaces the stand-in of work just sent in place instead of mounting its row again. The copy of
+  // a reply sent from the card takes that reply's row the same way.
+  const { sentRows } = input;
   const getItemKey = useCallback(
     (index: number) => {
-      return index === 0 && startsConversation ? FIRST_ROW : (shown[index]?.itemId ?? index);
+      if (index === 0 && startsConversation) return FIRST_ROW;
+      const itemId = shown[index]?.itemId;
+      return itemId === undefined ? index : (sentRows.get(itemId) ?? itemId);
     },
-    [shown, startsConversation],
+    [shown, startsConversation, sentRows],
   );
   const [atEnd, setAtEnd] = useState(true);
   const live = atEnd && !window.hasLater;

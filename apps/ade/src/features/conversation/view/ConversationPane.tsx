@@ -1,11 +1,12 @@
-import { type ReactNode, useCallback, useLayoutEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
 import { Presence, Waiting } from "@lervo/ui";
 
-import type { PreparedImage } from "../../../ports";
+import { type PreparedImage, useDrafts } from "../../../ports";
 import type { BackgroundLine } from "../model/background-line";
 import type { LineAgent } from "../model/working-line";
 import { sentImages } from "../model/images";
+import { outboxFor } from "../model/reply-outbox";
 import type { MessageNumbering, ReplyOutcome } from "../model/reply-sending";
 import { NO_SESSION, shownSession } from "../model/shown-session";
 import type { ConversationSource } from "../model/source";
@@ -64,7 +65,7 @@ export function ConversationPane(props: {
         numbering?: MessageNumbering,
       ) => Promise<void>)
     | undefined;
-  /** Asks what became of a reply the card held when the app ended; the source's own when absent. */
+  /** Asks what became of a reply on its way when the app ended; the source's own when absent. */
   onCheck?: ((messageId: string) => Promise<ReplyOutcome>) | undefined;
   /** Whether the session host and the core carry images in a reply. */
   acceptsImages?: boolean | undefined;
@@ -102,6 +103,11 @@ export function ConversationPane(props: {
     props.onSend ?? ((text, images, numbering) => source.send(text, sentImages(images), numbering));
   const ownCheck = useCallback((messageId: string) => source.checkMessage(messageId), [source]);
   const checkMessage = props.onCheck ?? ownCheck;
+  const drafts = useDrafts();
+  const { draftKey } = props;
+  const outbox = useMemo(() => outboxFor(drafts, draftKey), [drafts, draftKey]);
+  // The outbox outlives this view, and sends what waits in it as the view last knew how.
+  useEffect(() => outbox.connect({ send, check: readsMessages ? checkMessage : undefined }));
   const line = props.line;
   // A turn is open while an agent on the line works; one waiting on the owner holds no turn.
   const working = line.some((agent) => !agent.needsYou);
@@ -140,6 +146,7 @@ export function ConversationPane(props: {
                 continues={props.continues === true || conversation !== NO_SESSION.key}
                 lead={props.notice}
                 queuedSince={props.queuedSince}
+                outbox={outbox}
                 sends={sends}
                 dock={(live) => (
                   <>
@@ -152,12 +159,8 @@ export function ConversationPane(props: {
                     <QuestionDock replyWriting={writing} />
                     <Composer
                       draftKey={props.draftKey}
-                      onCheck={readsMessages ? checkMessage : undefined}
-                      onSend={(text, images, numbering) => {
-                        const sent = send(text, images, numbering);
-                        setSends((count) => count + 1);
-                        return sent;
-                      }}
+                      outbox={outbox}
+                      onSent={() => setSends((count) => count + 1)}
                       acceptsImages={props.acceptsImages}
                       mentionables={props.mentionables}
                       onWriting={setWriting}

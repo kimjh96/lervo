@@ -20,6 +20,7 @@ import { MainView } from "../../src/app/MainView";
 import { useAgentStore } from "../../src/features/agents";
 import { useConversationStore } from "../../src/features/conversation/model/store";
 import { useRoomStore } from "../../src/features/conversation/model/room-store";
+import type { ReplyOutcome } from "../../src/features/conversation/model/reply-sending";
 import type { ConversationSource } from "../../src/features/conversation/model/source";
 import type { LineAgent } from "../../src/features/conversation/model/working-line";
 import { ConversationPane } from "../../src/features/conversation/view/ConversationPane";
@@ -196,11 +197,8 @@ const windowOf = (items: ConversationItem[]) => ({ items, hasEarlier: false, has
 const SOURCE: ConversationSource = {
   open: () => Promise.resolve(),
   close: () => undefined,
-  send: (text: string, images: readonly unknown[]) => {
-    replyCard.replies.push({ text, images: images.length });
-    return Promise.resolve();
-  },
-  checkMessage: () => Promise.resolve("absent"),
+  send: (text: string, images: readonly unknown[]) => replyCard.take(text, images.length),
+  checkMessage: () => Promise.resolve(replyCard.outcome()),
   interrupt: () => Promise.resolve(),
   readImage: () => Promise.reject(new Error("no images")),
   readMessage: () => Promise.reject(new Error("no messages")),
@@ -212,9 +210,8 @@ const SOURCE: ConversationSource = {
 } as unknown as ConversationSource;
 
 /**
- * Adapters that do nothing: the reply card asks them for its draft and its attachments, and the
- * harness sends nothing anywhere. Each call answers an empty string, which is a draft's empty text
- * and resolves as a promise does.
+ * Adapters that do nothing beside the reply card's own: the harness sends nothing anywhere. Each
+ * call answers an empty string, which resolves as a promise does.
  */
 const quiet: unknown = new Proxy(() => "", {
   get: (_target, key) => (key === "then" ? undefined : quiet),
@@ -222,7 +219,14 @@ const quiet: unknown = new Proxy(() => "", {
 });
 
 const ADAPTERS = new Proxy({} as Adapters, {
-  get: (_target, key) => (key === "files" ? FILES : key === "images" ? IMAGES : quiet),
+  get: (_target, key) =>
+    key === "files"
+      ? FILES
+      : key === "images"
+        ? IMAGES
+        : key === "drafts"
+          ? replyCard.drafts()
+          : quiet,
 });
 
 /** The answers the card sent, for the driver to read. */
@@ -249,6 +253,8 @@ function needs(agentId: string, name: string, lead: boolean): LineAgent {
 
 let shownScene: Scene = "B";
 let shownTheme: "light" | "dark" = "light";
+/** Counts the app's starts: each mounts the conversation afresh. */
+let starts = 0;
 
 /** Shows a scene in a theme. */
 function show(scene: Scene, theme: "light" | "dark"): void {
@@ -308,12 +314,13 @@ function render(line: readonly LineAgent[]): void {
               <MainView background="native">
                 <PaneHeader title={TITLE} />
                 <ConversationPane
-                  key={`${scene}-${theme}`}
+                  key={`${scene}-${theme}-${starts}`}
                   source={SOURCE}
                   line={line}
                   continues={false}
                   draftKey="harness"
                   acceptsImages
+                  readsMessages
                   onStop={replyCard.onStop()}
                   onAnswer={(itemId, _questionId, answers) => {
                     sent.push({ itemId, answers });
@@ -367,6 +374,26 @@ function ask(): void {
   });
 }
 
+/** The session's own copy of the last reply arrives, live. */
+function land(): void {
+  const lead = useConversationStore.getState().window.items;
+  const copy = {
+    ...owner(Date.now(), replyCard.replies.at(-1)?.text ?? ""),
+    itemId: `live_${lead.length}`,
+  };
+  useConversationStore.setState({
+    window: windowOf([...lead, copy]),
+    arrived: new Set([copy.itemId]),
+  });
+}
+
+/** The app ends with a reply on its way and starts again in the same conversation. */
+function restart(outcome: ReplyOutcome): void {
+  replyCard.restart(outcome);
+  starts += 1;
+  render([]);
+}
+
 (
   globalThis as {
     __questions?: {
@@ -378,6 +405,11 @@ function ask(): void {
       stops: typeof replyCard.stops;
       stoppable: (can: boolean) => void;
       drop: typeof replyCard.drop;
+      hold: typeof replyCard.hold;
+      answer: typeof replyCard.answer;
+      refuse: typeof replyCard.refuse;
+      land: typeof land;
+      restart: typeof restart;
     };
   }
 ).__questions = {
@@ -392,4 +424,9 @@ function ask(): void {
     render([]);
   },
   drop: replyCard.drop,
+  hold: replyCard.hold,
+  answer: replyCard.answer,
+  refuse: replyCard.refuse,
+  land,
+  restart,
 };

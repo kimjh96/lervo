@@ -49,6 +49,13 @@ describe("drafts in local storage", () => {
     expect(store.read("reply:wks_1")).toBe("");
   });
 
+  it("stores at once when asked, for words that leave the card before typing pauses", () => {
+    const { store, storage } = drafts();
+    store.write("reply:wks_1", "Hello");
+    store.save();
+    expect(drafts(storage).store.read("reply:wks_1")).toBe("Hello");
+  });
+
   it("stores unsaved drafts when the page hides, and survives a reload", () => {
     const first = drafts();
     first.store.write("start", "Fix the login page");

@@ -62,11 +62,21 @@ const route = (input: {
   host: SessionHost;
   commands: ApplicationCommands;
   room: RoomMembers | null;
-}) => routeTurn({ ...input, workspaceId: "wsp_1", leadAgentId: "agt_lead", text: "@Arin look" });
+  text?: string;
+}) => routeTurn({ text: "@Arin look", ...input, workspaceId: "wsp_1", leadAgentId: "agt_lead" });
 
 afterEach(() => useRoomStore.setState({ unrouted: null }));
 
 describe("routing the owner's turn to the agents it mentions", () => {
+  it("sends a turn without a mention to the lead, and waits for no answer of the core's", async () => {
+    const { commands, calls } = core({ failing: "application_timeout" });
+    const { room: fakeRoom } = room({});
+    const routed = await route({ host: host([]).host, commands, room: fakeRoom, text: "go on" });
+    expect(routed).toBeNull();
+    expect(calls).toEqual([]);
+    expect(useRoomStore.getState().unrouted).toBeNull();
+  });
+
   it("gives a mentioned agent's running session the turn, and not the lead", async () => {
     const { commands } = core({ agents: ["agt_arin"] });
     const session = host(["ses_arin"]);

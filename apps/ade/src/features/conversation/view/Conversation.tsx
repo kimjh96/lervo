@@ -20,7 +20,8 @@ import styles from "./Conversation.module.css";
 import { NoticesOver } from "./notices-over-context";
 import { Questions, type QuestionsView } from "./questions-context";
 import { ConversationItemView } from "./renderers";
-import { NOTHING_QUEUED, queuedReplies, type QueuedSince } from "../model/turns";
+import type { ReplyOutbox } from "../model/reply-outbox";
+import { NOTHING_QUEUED, type QueuedSince } from "../model/turns";
 import { MentionJudgmentProvider } from "./mention-judgment";
 import { SpeakerLine } from "./SpeakerLine";
 import { BackedMention } from "./BackedMention";
@@ -35,6 +36,7 @@ import { EarlierFailureLine } from "./EarlierFailureLine";
 import { LatestFailureCard } from "./LatestFailureCard";
 import { useBoxHeight } from "./box-height";
 import { useOver } from "./shown-rows";
+import { useOutgoing } from "./outgoing";
 import { useViewMoves } from "./view-moves";
 import { useLeadRows, useMemberRows } from "./window-rows";
 
@@ -188,13 +190,20 @@ export function Conversation(props: {
   lead?: ReactNode;
   /** Since when each agent's replies wait; such replies say they wait until it answers. */
   queuedSince?: QueuedSince | undefined;
+  /** The replies the card sent, which show at the end until the session's copies arrive. */
+  outbox?: ReplyOutbox | undefined;
   /** Counts the messages the person sent; each returns the view to the end, where it lands. */
   sends?: number | undefined;
 }) {
   const room = useTimeline();
   const scroller = useRef<HTMLDivElement>(null);
   const flow = useRef<HTMLDivElement>(null);
-  const { window } = room;
+  // A reply sent while the agent worked says it waits until that agent's next item arrives.
+  const { window, sentRows, queued, arriving } = useOutgoing(
+    props.outbox,
+    room,
+    props.queuedSince ?? NOTHING_QUEUED,
+  );
   // A streaming reply's row continues its pace when the list mounts it again.
   const [paces] = useState(listPaces);
   const arrived = useConversationStore((store) => store.arrived);
@@ -208,6 +217,7 @@ export function Conversation(props: {
   const { shown, behind, virtualizer, live, placed, follow } = useConversationList({
     scroller,
     window,
+    sentRows,
     over,
     startRoom: earlierHeight,
     dock,
@@ -219,9 +229,6 @@ export function Conversation(props: {
     onLiveEnd: (atLive) => props.onLiveEnd(atLive),
   });
   useLayoutEffect(() => rowsShown(shown), [rowsShown, shown]);
-  // A reply sent while the agent worked says it waits until that agent's next item arrives.
-  const queuedSince = props.queuedSince ?? NOTHING_QUEUED;
-  const queued = useMemo(() => queuedReplies(room, queuedSince), [room, queuedSince]);
   const jump = useJumpToLatest(props.sends ?? 0, props.onJumpToLatest, follow);
   const questions = useQuestionsView(room, !window.hasLater, (itemId) => {
     const index = shown.findIndex((item) => item.itemId === itemId);
@@ -263,7 +270,11 @@ export function Conversation(props: {
                       at={row.index}
                       measure={virtualizer.measureElement}
                       marks={rowMarks(window.items, row.index + behind, over)}
-                      arrived={arrived.has(item.itemId) || roomArrived.has(item.itemId)}
+                      arrived={
+                        arrived.has(item.itemId) ||
+                        roomArrived.has(item.itemId) ||
+                        arriving.has(item.itemId)
+                      }
                       room={room}
                       over={over}
                       history={window.items[0]?.itemId}
