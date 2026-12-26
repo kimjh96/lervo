@@ -8,6 +8,23 @@
   line-height: var(--type-meta-line-height);
 }
 
+/* The line starts where its words do, so actions that wrap under them start there too, a small
+   space below (Mira, pli_0e366464). */
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-8);
+  min-width: 0;
+  padding-inline-start: calc(var(--size-mark-sm) + var(--space-8));
+}
+
+/* The caret stands before the words. */
+.press {
+  min-width: 0;
+  margin-inline-start: calc((var(--size-mark-sm) + var(--space-8)) * -1);
+}
+
 .caret {
   display: inline-flex;
   flex: none;

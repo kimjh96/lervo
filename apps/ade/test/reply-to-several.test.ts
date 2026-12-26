@@ -1,0 +1,321 @@
+// A reply that mentions several agents (ADE design patterns, "Sending"): one that reached some of
+// them says so, and goes to the others alone when it is sent again. The outbox, the routing, and
+// the room's timeline are the app's own (Bora, pli_ab6c604d).
+import type { ConversationItem } from "@lervo/session-host-contract";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { readHeld, writeHeld } from "../src/features/conversation/model/held-replies";
+import { arrivedCopies, standingRows } from "../src/features/conversation/model/outgoing-rows";
+import { type Carrier, ReplyOutbox } from "../src/features/conversation/model/reply-outbox";
+import type { ReplyOutcome } from "../src/features/conversation/model/reply-sending";
+import { roomView } from "../src/features/conversation/model/room";
+import type { RoomMembers } from "../src/features/conversation/model/room-members";
+import { routeTurn } from "../src/features/conversation/model/room-routing";
+import { useRoomStore } from "../src/features/conversation/model/room-store";
+import type { ConversationWindow } from "../src/features/conversation/model/window";
+import { type ApplicationCommands, RequestFailure, type SessionHost } from "../src/ports";
+
+const CARD = "reply:wsp_1";
+const LEAD = "agt_lead";
+const REMI = "agt_remi";
+const JUNO = "agt_juno";
+
+/** The app's drafts, with what a restart would find: only what was stored by `save`. */
+function drafts(stored = new Map<string, string>()) {
+  const live = new Map(stored);
+  return {
+    stored,
+    read: (key: string) => live.get(key) ?? "",
+    write: (key: string, text: string) =>
+      void (text === "" ? live.delete(key) : live.set(key, text)),
+    save: () => {
+      stored.clear();
+      for (const [key, text] of live) stored.set(key, text);
+    },
+  };
+}
+
+const clock = { now: () => 10_000, after: () => undefined };
+const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+const said = (itemId: string, text: string, createdAtMs = 10_050): ConversationItem => ({
+  kind: "user_message",
+  itemId,
+  createdAtMs,
+  state: "complete",
+  text,
+});
+
+const reply = (words: string, key = `sending_${words}`) => ({
+  key,
+  text: words,
+  marks: [],
+  card: { words, images: [], files: [] },
+});
+
+const windowOf = (items: ConversationItem[]) => ({ items }) as unknown as ConversationWindow;
+
+/** Draws the conversation as the view does: each reply's row goes to the copy that arrived. */
+function draw(
+  outbox: ReplyOutbox,
+  lead: ConversationItem[],
+  members: [string, ConversationItem[]][],
+) {
+  const { replies, rows } = outbox.store.getState();
+  const view = roomView(
+    windowOf(lead),
+    LEAD,
+    members.map(([agentId, items]) => ({
+      agentId,
+      sessionId: `ses_${agentId}`,
+      window: windowOf(items),
+    })),
+  );
+  outbox.land(arrivedCopies(view.window.items, replies, standingRows(rows, view.copies)));
+}
+
+/** A conversation whose core routes each `@` turn to `agents`; those in `fails` take nothing. */
+function conversation(outbox: ReplyOutbox, agents: string[], fails: Set<string>) {
+  const lead: ConversationItem[] = [];
+  const remi: ConversationItem[] = [];
+  const got: string[] = [];
+  const take = async (agentId: string, lane: ConversationItem[] | null, text: string) => {
+    await settled();
+    if (fails.has(agentId)) throw new RequestFailure("application_timeout");
+    got.push(`${agentId}: ${text}`);
+    lane?.push(said(`itm_${got.length}`, text));
+    draw(outbox, lead, [[REMI, remi]]);
+  };
+  const host = {
+    request: ({ text }: { text: string }) => take(REMI, remi, text),
+  } as unknown as SessionHost;
+  const commands = {
+    run: async (name: string, input: { agentId: string; instruction: string }) => {
+      if (name === "room.route") return { agents };
+      await take(input.agentId, null, input.instruction);
+      return { sessionId: `ses_${input.agentId}` };
+    },
+  } as unknown as ApplicationCommands;
+  const room = {
+    sessionOf: (agentId: string) => (agentId === REMI ? "ses_remi" : undefined),
+    follow: () => undefined,
+  } as unknown as RoomMembers;
+  const send: Carrier["send"] = async (text, _images, _numbering, handing) => {
+    const input = { host, commands, room, workspaceId: "wsp_1", leadAgentId: LEAD, text, handing };
+    if ((await routeTurn(input)) === null) await take(LEAD, lead, text);
+  };
+  return { send, got };
+}
+
+const rest = async () => {
+  for (let turn = 0; turn < 8; turn += 1) await settled();
+};
+const stages = (outbox: ReplyOutbox) =>
+  outbox.store.getState().replies.map((held) => [held.text, held.stage]);
+const cameBack = (outbox: ReplyOutbox) =>
+  outbox.store.getState().returned?.replies.map((held) => held.text) ?? [];
+
+afterEach(() => useRoomStore.setState({ unrouted: null }));
+
+describe("a reply to several agents", () => {
+  it.each([
+    ["another agent", [REMI, JUNO], JUNO],
+    ["the lead", [REMI, LEAD], LEAD],
+  ])("that %s did not take says so, and goes to that one alone again", async (_, agents, last) => {
+    const saved = drafts();
+    const outbox = new ReplyOutbox(saved, CARD, clock);
+    const fails = new Set([last]);
+    const { send, got } = conversation(outbox, agents, fails);
+    outbox.connect({ send, check: undefined });
+    outbox.post(reply("@all ship it"));
+    await rest();
+    expect(got).toEqual([`${REMI}: @all ship it`]);
+    expect(stages(outbox)).toEqual([["@all ship it", "partly"]]);
+    expect(outbox.store.getState().replies[0]?.cause?.kind).toBe("failed");
+    expect(cameBack(outbox)).toEqual([]);
+    expect(readHeld(saved, CARD)[0]).toMatchObject({ to: agents, has: [REMI] });
+
+    outbox.retry("sending_@all ship it");
+    await rest();
+    expect(stages(outbox)).toEqual([["@all ship it", "partly"]]);
+
+    fails.clear();
+    outbox.retry("sending_@all ship it");
+    await rest();
+    expect(got).toEqual([`${REMI}: @all ship it`, `${last}: @all ship it`]);
+    expect(stages(outbox)).toEqual([]);
+    expect(readHeld(saved, CARD)).toEqual([]);
+  });
+
+  it("goes to the lead alone again, not to one that joined with it", async () => {
+    const outbox = new ReplyOutbox(drafts(), CARD, clock);
+    const fails = new Set([LEAD]);
+    const { send, got } = conversation(outbox, [REMI, JUNO, LEAD], fails);
+    outbox.connect({ send, check: undefined });
+    outbox.post(reply("@all go"));
+    await rest();
+    fails.clear();
+    outbox.retry("sending_@all go");
+    await rest();
+    expect(got).toEqual([`${REMI}: @all go`, `${JUNO}: @all go`, `${LEAD}: @all go`]);
+  });
+
+  it("goes again once, under another number, however often the person presses", async () => {
+    const outbox = new ReplyOutbox(drafts(), CARD, clock);
+    const fails = new Set([JUNO]);
+    const { send, got } = conversation(outbox, [REMI, JUNO], fails);
+    outbox.connect({ send, check: () => Promise.resolve("absent") });
+    outbox.post(reply("@all go"));
+    await rest();
+    const number = () => outbox.store.getState().replies[0]?.messageId;
+    const first = number();
+    fails.clear();
+    for (let press = 0; press < 3; press += 1) outbox.retry("sending_@all go");
+    expect(number()).toMatch(/^msg_[0-9a-f]{24}$/u);
+    expect(number()).not.toBe(first);
+    // Nor does a late press on Dismiss let go of a reply that is on its way.
+    outbox.letBe("sending_@all go");
+    expect(stages(outbox)).toEqual([["@all go", "going"]]);
+    await rest();
+    expect(got).toEqual([`${REMI}: @all go`, `${JUNO}: @all go`]);
+  });
+
+  it("that no agent took comes back to the card", async () => {
+    const outbox = new ReplyOutbox(drafts(), CARD, clock);
+    const { send, got } = conversation(outbox, [REMI, JUNO], new Set([REMI]));
+    outbox.connect({ send, check: undefined });
+    outbox.post(reply("@all ship it"));
+    await rest();
+    expect([got, stages(outbox), cameBack(outbox)]).toEqual([[], [], ["@all ship it"]]);
+  });
+
+  it("that failed unanswered after its first agent's copy arrived is with that agent", async () => {
+    const outbox = new ReplyOutbox(drafts(), CARD, clock);
+    outbox.connect({
+      send: async (_text, _images, _numbering, handing) => {
+        handing.to([REMI, JUNO]);
+        await settled();
+        throw new RequestFailure("application_timeout");
+      },
+      check: undefined,
+    });
+    outbox.post(reply("@all go"));
+    draw(outbox, [], [[REMI, [said("itm_1", "@all go")]]]);
+    await rest();
+    expect(outbox.store.getState().replies[0]).toMatchObject({ stage: "partly", has: [REMI] });
+    expect(cameBack(outbox)).toEqual([]);
+  });
+
+  it("brings those behind it back to the card, in order, and stays itself", async () => {
+    const outbox = new ReplyOutbox(drafts(), CARD, clock);
+    const { send, got } = conversation(outbox, [REMI, JUNO], new Set([JUNO]));
+    outbox.connect({ send, check: undefined });
+    for (const words of ["@all one", "two", "three"]) outbox.post(reply(words));
+    await rest();
+    expect(got).toEqual([`${REMI}: @all one`]);
+    expect(stages(outbox)).toEqual([["@all one", "partly"]]);
+    expect(cameBack(outbox)).toEqual(["two", "three"]);
+    expect(outbox.store.getState().returned?.cause).toEqual({ kind: "behind" });
+  });
+
+  it("is left with those that have it when the person dismisses it", async () => {
+    const saved = drafts();
+    const outbox = new ReplyOutbox(saved, CARD, clock);
+    const { send, got } = conversation(outbox, [REMI, JUNO], new Set([JUNO]));
+    outbox.connect({ send, check: undefined });
+    outbox.post(reply("@all go"));
+    await rest();
+    outbox.letBe("sending_@all go");
+    await rest();
+    expect([got.length, stages(outbox), readHeld(saved, CARD)]).toEqual([1, [], []]);
+  });
+
+  it("keeps its row when an earlier copy arrives later, and leaves an equal reply its own", async () => {
+    const outbox = new ReplyOutbox(drafts(), CARD, clock);
+    const answers: { yes: () => void; no: (failure: Error) => void }[] = [];
+    outbox.connect({
+      send: () => new Promise((yes, no) => answers.push({ yes, no })),
+      check: undefined,
+    });
+    const remi: ConversationItem[] = [];
+    const lanes: [string, ConversationItem[]][] = [
+      [REMI, remi],
+      [JUNO, [said("itm_2", "@all go", 10_090)]],
+    ];
+    outbox.post(reply("@all go", "sending_a"));
+    draw(outbox, [], lanes);
+    answers[0]?.yes();
+    await settled();
+    outbox.post(reply("@all go", "sending_b"));
+    remi.push(said("itm_1", "@all go", 10_050));
+    draw(outbox, [], lanes);
+    answers[1]?.no(new RequestFailure("application_timeout"));
+    await settled();
+    expect(cameBack(outbox)).toEqual(["@all go"]);
+  });
+});
+
+describe("a reply to several agents on its way when the app ended", () => {
+  /** The outbox of an app started after one that ended once `took` had the reply. */
+  const again = async (took: string[], outcome: ReplyOutcome, behind: string[] = []) => {
+    const saved = drafts();
+    const before = new ReplyOutbox(saved, CARD, clock);
+    before.connect({
+      send: (_text, _images, _numbering, handing) => {
+        handing.to([REMI, JUNO, LEAD]);
+        for (const agentId of took) handing.took(agentId);
+        return new Promise(() => undefined);
+      },
+      check: () => Promise.resolve(outcome),
+    });
+    for (const words of ["@all go", ...behind]) before.post(reply(words));
+    const outbox = new ReplyOutbox(drafts(saved.stored), CARD, clock);
+    const has: (readonly string[])[] = [];
+    outbox.connect({
+      send: async (_text, _images, _numbering, handing) => void has.push(handing.has),
+      check: () => Promise.resolve(outcome),
+    });
+    await rest();
+    return { outbox, has };
+  };
+
+  it("comes back unsure when nobody is known to have it", async () => {
+    const { outbox } = await again([], "absent");
+    expect(cameBack(outbox)).toEqual(["@all go"]);
+    expect(outbox.store.getState().returned?.cause).toEqual({ kind: "unsure" });
+  });
+
+  it("goes to the others alone once the person sends it again", async () => {
+    const { outbox, has } = await again([REMI], "absent", ["and then rest"]);
+    expect(stages(outbox)).toEqual([["@all go", "partly"]]);
+    expect(cameBack(outbox)).toEqual(["and then rest"]);
+    expect(has).toEqual([]);
+    outbox.retry(outbox.store.getState().replies[0]?.key ?? "");
+    await rest();
+    expect(has).toEqual([[REMI]]);
+  });
+
+  it("does not bring back the one after it before asking what became of that one", async () => {
+    const saved = drafts();
+    const stored = { sentAtMs: 10_000, images: 0 };
+    const [first, second] = ["a", "b"].map((digit) => `msg_${digit.repeat(24)}`);
+    writeHeld(saved, CARD, [
+      { ...stored, messageId: first, text: "@all go", to: [REMI, LEAD], has: [REMI] },
+      { ...stored, messageId: second, text: "and rest", to: [], has: [] },
+    ]);
+    const outbox = new ReplyOutbox(saved, CARD, clock);
+    outbox.connect({
+      send: () => new Promise(() => undefined),
+      check: (messageId) => Promise.resolve(messageId === second ? "written" : "absent"),
+    });
+    await rest();
+    expect(cameBack(outbox)).toEqual([]);
+    expect(stages(outbox)).toContainEqual(["@all go", "partly"]);
+  });
+
+  it("does not come back when the lead, whom it reaches last, has it", async () => {
+    const { outbox } = await again([REMI, JUNO], "written");
+    expect(cameBack(outbox)).toEqual([]);
+    expect(stages(outbox)).not.toContainEqual(["@all go", "partly"]);
+  });
+});

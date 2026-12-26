@@ -12,10 +12,10 @@ import { Arriving } from "@lervo/ui";
 import { questionThreads } from "../model/question-fates";
 import type { RoomView } from "../model/room";
 import { useRoomStore } from "../model/room-store";
-import { useConversationStore } from "../model/store";
 import styles from "./Conversation.module.css";
 import { Questions, type QuestionsView } from "./questions-context";
-import { NOTHING_QUEUED, queuedReplies, type QueuedSince } from "../model/turns";
+import type { ReplyOutbox } from "../model/reply-outbox";
+import { NOTHING_QUEUED, type QueuedSince } from "../model/turns";
 import { useConversationList } from "./conversation-list";
 import { useJumpToLatest } from "./jump-to-latest";
 import { ListPaces } from "./paced";
@@ -25,6 +25,8 @@ import { ConversationRow } from "./ConversationRow/ConversationRow";
 import { EarlierFailureLine } from "./EarlierFailureLine";
 import { useBoxHeight } from "./box-height";
 import { useOver } from "./shown-rows";
+import { useArrivals } from "./arrivals";
+import { useOutgoing } from "./outgoing";
 import { useTimeline } from "./timeline";
 import { useViewMoves } from "./view-moves";
 
@@ -61,18 +63,25 @@ export function Conversation(props: {
   lead?: ReactNode;
   /** Since when each agent's replies wait; such replies say they wait until it answers. */
   queuedSince?: QueuedSince | undefined;
+  /** The replies the card sent, which show at the end until the session's copies arrive. */
+  outbox?: ReplyOutbox | undefined;
   /** Counts the messages the person sent; each returns the view to the end, where it lands. */
   sends?: number | undefined;
 }) {
-  const room = useTimeline(props.opening === true);
+  const opening = props.opening === true;
+  const room = useTimeline(opening);
   const scroller = useRef<HTMLDivElement>(null);
   const flow = useRef<HTMLDivElement>(null);
-  const { window } = room;
+  // A reply sent while the agent worked says it waits until that agent's next item arrives.
+  const { window, sentRows, queued, arriving } = useOutgoing(
+    props.outbox,
+    room,
+    props.queuedSince ?? NOTHING_QUEUED,
+    opening,
+  );
   // A streaming reply's row continues its pace when the list mounts it again.
   const [paces] = useState(listPaces);
-  const arrived = useConversationStore((store) => store.arrived);
-  // A joined agent's items enter as the lead's do (ADE motion, "A message arrives live").
-  const roomArrived = useRoomStore((store) => store.arrived);
+  const arrives = useArrivals(arriving);
   const dock = useRef<HTMLDivElement>(null);
   const earlier = useRef<HTMLDivElement>(null);
   const earlierHeight = useBoxHeight(earlier);
@@ -81,6 +90,7 @@ export function Conversation(props: {
   const list = useConversationList({
     scroller,
     window,
+    sentRows,
     over,
     changes: room.changes,
     failureHeight: earlierHeight,
@@ -107,9 +117,6 @@ export function Conversation(props: {
   const flowStart = rows.find(({ index }) => lies(index) === "flow")?.start ?? 0;
   const history = [shown[0]?.itemId, ...room.listed].join(" ");
   useLayoutEffect(() => rowsShown(shown), [rowsShown, shown]);
-  // A reply sent while the agent worked says it waits until that agent's next item arrives.
-  const queuedSince = props.queuedSince ?? NOTHING_QUEUED;
-  const queued = useMemo(() => queuedReplies(room, queuedSince), [room, queuedSince]);
   const jump = useJumpToLatest(scroller, props.sends ?? 0, props.onJumpToLatest, follow);
   const questions = useQuestionsView(room, !window.hasLater, (itemId) => {
     const index = shown.findIndex((item) => item.itemId === itemId);
@@ -152,7 +159,7 @@ export function Conversation(props: {
                       fromFlow={at === "apart" ? (row.start ?? 0) - flowStart : undefined}
                       measure={row.index < 0 ? list.measureWaiting : list.measure}
                       marks={marks(row.index)}
-                      arrived={arrived.has(item.itemId) || roomArrived.has(item.itemId)}
+                      arrived={arrives(item.itemId)}
                       live={live}
                       room={room}
                       over={over}
