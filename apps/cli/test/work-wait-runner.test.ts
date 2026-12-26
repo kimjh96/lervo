@@ -362,10 +362,13 @@ describe("the runner of a wait the agent handed Lervo (ADR-0730)", () => {
     vi.stubEnv("PATH", `${root}${delimiter}${process.env.PATH ?? ""}`);
     onTestFinished(() => void vi.unstubAllEnvs());
     const identity = localProcessIdentity();
-    await writeJson(runnerPath(at), { identity, startedAt: "2026-12-05T09:30:00.400Z" });
-    expect(await readHandedRun(root, itemId, since)).toEqual({ exit: null, alive: true });
-    await writeJson(runnerPath(at), { identity, startedAt: "2026-12-05T09:29:50.000Z" });
-    expect(await readHandedRun(root, itemId, since)).toEqual({ exit: null, alive: false });
+    // A runner of an earlier version kept no start of its process; one that could not read it, null.
+    for (const kept of [{}, { processStartedAt: null }]) {
+      await writeJson(runnerPath(at), { identity, startedAt: "2026-12-05T09:30:00.400Z", ...kept });
+      expect(await readHandedRun(root, itemId, since)).toEqual({ exit: null, alive: true });
+      await writeJson(runnerPath(at), { identity, startedAt: "2026-12-05T09:29:50.000Z", ...kept });
+      expect(await readHandedRun(root, itemId, since)).toEqual({ exit: null, alive: false });
+    }
   });
 
   it("tells a runner from a later process of its number after the clock was set back", async () => {
