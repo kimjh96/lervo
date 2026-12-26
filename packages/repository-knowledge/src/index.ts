@@ -33,7 +33,20 @@ export * from "./agent-memory-ref.js";
 export * from "./agent-memory-delivery.js";
 export * from "./agent-memory-corrections.js";
 export * from "./agent-memory-targets.js";
-export * from "./agent-memory-canon-contract.js";
+export {
+  agentMemoryCanonInstruction,
+  agentMemoryCanonRequest,
+  agentMemoryCanonRuleParts,
+  parseAgentMemoryCanonResponse,
+  type AgentMemoryCanonRule,
+  type AgentMemoryCanonVerdict,
+} from "./agent-memory-canon-contract.js";
+export {
+  AGENT_MEMORY_CANON_ENTRIES,
+  agentMemoryCanonOneRuleInstruction,
+  agentMemoryCanonOneRuleRequest,
+  parseAgentMemoryCanonOneRuleResponse,
+} from "./agent-memory-canon-one-rule.js";
 export * from "./agent-memory-rise-contract.js";
 export * from "./agent-artifact-summary.js";
 export * from "./apply.js";
