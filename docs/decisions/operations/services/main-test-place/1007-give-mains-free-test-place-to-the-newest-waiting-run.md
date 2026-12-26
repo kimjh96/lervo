@@ -3,7 +3,7 @@
 Status: `proposed`
 Decision date: 2026-12-27
 Amends: [ADR-0983](0983-keep-one-main-run-testing-while-merges-continue.md), decisions 1, 2 and 5; [Code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md), "The main guard"
-Related: [ADR-0741](0741-run-main-checks-within-the-runner-cap.md), [ADR-0712](0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md), `pli_2f37387bcc0882d2c1bebcc2`, `pli_98740582404d483f985a614c`
+Related: [ADR-0741](../continuous-integration/0741-run-main-checks-within-the-runner-cap.md), [ADR-0712](../continuous-integration/0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md), `pli_2f37387bcc0882d2c1bebcc2`, `pli_98740582404d483f985a614c`
 
 ## Context
 
