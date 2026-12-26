@@ -919,6 +919,8 @@ export { readDecisionLanding, type DecisionLanding } from "./decision-landing-ch
 export {
   checkoutChangedDocuments,
   checkoutRange,
+  checkoutRangeBefore,
+  defaultBranchHeads,
   readDefaultBranchFiles,
   type CheckoutRange,
 } from "./decision-merged-records.js";
