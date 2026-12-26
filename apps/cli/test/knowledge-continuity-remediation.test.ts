@@ -14,7 +14,7 @@ describe("continuity remediation for resident admission (ADR-0470)", () => {
     expect(remedy).toContain("lastFailure");
   });
 
-  it("names what ends a stop for a missing Lervo setup, which no retry ends (ADR-0983)", () => {
+  it("names what ends a stop for a missing Lervo setup, which no retry ends (ADR-0987)", () => {
     const remedy = continuityRemediation({
       code: "resident_cycle_failed",
       severity: "attention",

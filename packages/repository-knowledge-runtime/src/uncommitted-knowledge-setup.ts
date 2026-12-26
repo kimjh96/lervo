@@ -1,4 +1,4 @@
-// The Lervo setup of a checkout whose owner has not committed it (ADR-0983): the `.lervo` files that
+// The Lervo setup of a checkout whose owner has not committed it (ADR-0987): the `.lervo` files that
 // stay in a repository, as the working tree holds them. A knowledge store view reads them beside the
 // committed documents, so upkeep does not wait for a commit nobody asked the owner to make. It reads
 // the checkout and writes nothing.

@@ -35,7 +35,7 @@ export const KNOWLEDGE_STORE_VIEW_SETUP_UNCOMMITTED = "knowledge_store_view_setu
 
 /**
  * No branch the view may start from holds the repository's Lervo setup, and the checkout holds no
- * uncommitted one to read instead (ADR-0983), such as when only a feature branch committed it. The
+ * uncommitted one to read instead (ADR-0987), such as when only a feature branch committed it. The
  * next step differs when origin's default branch already holds it: then the checkout needs a pull.
  */
 export class KnowledgeStoreViewSetupUncommitted extends Error {

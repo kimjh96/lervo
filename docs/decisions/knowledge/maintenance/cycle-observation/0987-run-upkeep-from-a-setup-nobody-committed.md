@@ -1,4 +1,4 @@
-# ADR-0983: Run upkeep from a Lervo setup nobody committed
+# ADR-0987: Run upkeep from a Lervo setup nobody committed
 
 Status: `accepted`
 Decision date: 2026-12-26

@@ -1,4 +1,4 @@
-// The knowledge store view of a repository where nobody committed the Lervo setup (ADR-0983).
+// The knowledge store view of a repository where nobody committed the Lervo setup (ADR-0987).
 import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
