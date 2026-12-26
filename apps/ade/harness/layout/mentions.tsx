@@ -9,7 +9,7 @@ import { type IntlShape, RawIntlProvider } from "react-intl";
 import { Composer } from "../../src/features/conversation/view/Composer";
 import { ConversationImagesProvider } from "../../src/features/conversation/view/ConversationImages";
 import type { Mentionable } from "../../src/features/conversation/model/mentionables";
-import { outboxFor } from "../../src/features/conversation/model/reply-outbox";
+import { outboxFor } from "../../src/features/conversation/model/outboxes";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 
 /**

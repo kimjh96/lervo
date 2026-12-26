@@ -32,6 +32,8 @@ export interface OutgoingReply {
   /** Its images as its row shows them. */
   readonly marks: readonly ImageMark[];
   readonly card: CardContent;
+  /** How many images it left the card with, also once the app that had them ended. */
+  readonly images: number;
   readonly sentAtMs: number;
   /** Whether the app ended while it was on its way, so it is asked after instead of sent. */
   readonly held: boolean;
@@ -148,6 +150,7 @@ export class ReplyOutbox {
         ...state.replies,
         {
           ...reply,
+          images: reply.card.images.length,
           messageId: this.newNumber(),
           sentAtMs: this.clock.now(),
           to: [],
@@ -163,8 +166,12 @@ export class ReplyOutbox {
     this.next();
   }
 
-  /** Sends a reply that reached some of its agents to the others. */
+  /**
+   * Sends a reply that reached some of its agents to the others. A second press on a line that is
+   * still leaving finds the reply on its way again, and sends nothing.
+   */
   retry(key: string): void {
+    if (!this.isPartly(key)) return;
     this.change(key, { stage: "waiting", held: false, messageId: this.newNumber() });
     this.keepNow();
     this.next();
@@ -172,6 +179,7 @@ export class ReplyOutbox {
 
   /** Leaves a reply with the agents that have it. */
   letBe(key: string): void {
+    if (!this.isPartly(key)) return;
     this.finish(key);
     this.keepNow();
   }
@@ -307,6 +315,11 @@ export class ReplyOutbox {
     this.clock.after(() => this.forget(key), LANDS_WITHIN_MS);
   }
 
+  private isPartly(key: string): boolean {
+    const { replies } = this.store.getState();
+    return replies.some((reply) => reply.key === key && reply.stage === "partly");
+  }
+
   private forget(key: string): void {
     if (!this.store.getState().replies.some((reply) => reply.key === key)) return;
     this.set((state) => ({ replies: state.replies.filter((reply) => reply.key !== key) }));
@@ -347,6 +360,9 @@ export class ReplyOutbox {
 /** Whether the outbox still has something to do for a reply: hear its answer, or see it land. */
 const unsettled = (reply: OutgoingReply): boolean => !(reply.landed && reply.stage === "sent");
 
+/** How many of a reply's images are gone: those the app held when it ended. */
+export const lostImages = ({ images, card }: OutgoingReply): number => images - card.images.length;
+
 /** The agents that have a reply. The first it went to has it when its copy arrived unanswered. */
 const holders = (reply: OutgoingReply): readonly string[] =>
   reply.landed && reply.has.length === 0 ? reply.to.slice(0, 1) : reply.has;
@@ -374,16 +390,3 @@ function outgoing(held: HeldReply): OutgoingReply {
 
 /** A new reply's row key. It holds no colon, which names a joined agent's session in an item ID. */
 export const replyKey = (): string => `sending_${newMessageNumber()}`;
-
-/** Each conversation's outbox, for as long as the app that keeps its drafts runs. */
-const outboxes = new WeakMap<Drafts, Map<string, ReplyOutbox>>();
-
-/** The outbox of the conversation whose card keeps its draft under `draftKey`. */
-export function outboxFor(drafts: Drafts, draftKey: string | undefined): ReplyOutbox {
-  if (draftKey === undefined) return new ReplyOutbox(drafts, undefined);
-  const known = outboxes.get(drafts) ?? new Map<string, ReplyOutbox>();
-  outboxes.set(drafts, known);
-  const outbox = known.get(draftKey) ?? new ReplyOutbox(drafts, draftKey);
-  known.set(draftKey, outbox);
-  return outbox;
-}

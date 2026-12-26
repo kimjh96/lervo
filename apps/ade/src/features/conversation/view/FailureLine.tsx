@@ -9,6 +9,8 @@ export interface CommandFailure {
   readonly id: string;
   readonly code: string;
   readonly parameters: Readonly<Record<string, string | number | boolean>>;
+  /** What its sentence says besides the code, such as a count. */
+  readonly values?: Readonly<Record<string, number>>;
   /** Tells this failure from an earlier one of the same command, so its line starts closed. */
   readonly key: string;
 }
@@ -39,7 +41,7 @@ export function FailureLine(props: {
             <DisclosureCaret open={opened} turn="end-down" />
           </span>
           <span className={styles.sentence}>
-            <FormattedMessage id={failure.id} values={{ code: failure.code }} />
+            <FormattedMessage id={failure.id} values={{ ...failure.values, code: failure.code }} />
           </span>
         </LineButton>
         {props.actions}

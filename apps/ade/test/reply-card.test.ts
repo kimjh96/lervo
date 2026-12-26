@@ -79,6 +79,15 @@ describe("the reply card's words (Mira's words.md, \"Reply card while a message 
     );
     expect(failed).toBe("Your message did not reach the agent, so it is back here. Send it again.");
   });
+
+  it.each([
+    ["conversation.reply.images_lost", "its image.", "its 2 images."],
+    ["conversation.reply.unsure.images_lost", "its image.", "its 2 images."],
+    ["conversation.reply.partly.images_lost", "its image is", "its 2 images are"],
+  ])("says that images are gone, one or more: %s", (id, one, more) => {
+    expect(intl.formatMessage({ id }, { images: 1 })).toContain(one);
+    expect(intl.formatMessage({ id }, { images: 2 })).toContain(more);
+  });
 });
 
 describe('a failed reply\'s line (ADE convention, "Core failures stay visible")', () => {
