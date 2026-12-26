@@ -22,21 +22,12 @@ import {
   runKnowledgeRuleEnforcementCycle,
   type KnowledgeRuleEnforcementCycleResult,
 } from "./knowledge-rule-enforcement-cycle.js";
-import { readKnowledgeRuleCiChecks } from "./knowledge-rule-enforcement-place.js";
 import {
   runKnowledgeRuleScopeCycle,
   type KnowledgeRuleScopeCycleResult,
 } from "./knowledge-rule-scope-cycle.js";
-import { judgmentCostSection } from "./judgment-cost-section.js";
-import { readRuleDeliveries } from "./rule-delivery-reads.js";
-import { ruleDeliverySection } from "./rule-delivery-section.js";
-import { readActionCheckRecords } from "./owner-rule-action-check-reads.js";
-import { recordOwnerRuleCiResults } from "./owner-rule-ci-results.js";
-import { readOwnerRuleDayReport, readReportedRules } from "./owner-rule-day-report.js";
-import {
-  runOwnerRuleDayReportCycle,
-  type OwnerRuleDayReportCycleResult,
-} from "./owner-rule-day-report-cycle.js";
+import type { OwnerRuleDayReportCycleResult } from "./owner-rule-day-report-cycle.js";
+import { reportPreviousOwnerRuleDay } from "./owner-rule-day-report-sources.js";
 import {
   runOwnerRuleDenialEffectCycle,
   type OwnerRuleDenialEffectCycleResult,
@@ -45,14 +36,11 @@ import {
   runOwnerRuleRepeatCycle,
   type OwnerRuleRepeatCycleResult,
 } from "./owner-rule-repeat-cycle.js";
-import { ruleSendBackSection } from "./owner-rule-send-back-section.js";
-import { readSendBackRecords } from "./owner-rule-send-back-store.js";
 import {
   drainOwnerRuleTurnRejudges,
   type OwnerRuleTurnRejudgeDrainResult,
 } from "./owner-rule-turn-rejudge-drain.js";
 import { pruneLeftPrivateWrites } from "./private-file-replace.js";
-import { scanSessionUsage } from "./session-usage-reads.js";
 import { upgradePreemptionError } from "./upgrade-preemption.js";
 
 export interface OwnerTurnCaptureWorkResult {
@@ -212,40 +200,9 @@ export async function runOwnerTurnCaptureWork(input: {
   await beforeNextPart();
   // ADR-0743: no provider call, so it runs whether or not a turn runs. The day's CI jobs come from
   // the runs the resident read outside the cycle (ADR-0962); until then the report waits.
-  const ruleReport = await step("rule_report", () => {
-    const root = input.storage.paths.repositoryRoot;
-    const now = context.now();
-    return runOwnerRuleDayReportCycle({
-      root,
-      now,
-      rules: () => readReportedRules(root),
-      ci: (day, rules) =>
-        recordOwnerRuleCiResults({
-          root,
-          day,
-          now,
-          rules,
-          ciChecks: () => readKnowledgeRuleCiChecks(root),
-        }),
-      actionChecks: (window) => readActionCheckRecords(root, window),
-      judgmentCost: (day, entries) =>
-        judgmentCostSection({
-          root,
-          day,
-          entries,
-          earlierReport: (earlier) => readOwnerRuleDayReport(root, earlier),
-          scan: async (window) => scanSessionUsage(input.storage, window),
-        }),
-      ruleDeliveries: (day) =>
-        ruleDeliverySection({
-          day,
-          earlierReport: (earlier) => readOwnerRuleDayReport(root, earlier),
-          scan: (window) => readRuleDeliveries(root, window),
-        }),
-      sendBacks: (day, entries) =>
-        ruleSendBackSection({ day, entries, read: (since) => readSendBackRecords(root, since) }),
-    });
-  });
+  const ruleReport = await step("rule_report", () =>
+    reportPreviousOwnerRuleDay(input.storage, context.now()),
+  );
   await beforeNextPart();
   // ADR-0744: no provider call; it writes rule profiles, so only the host that applies the rules.
   const ruleRepeats: OwnerTurnCaptureWorkResult["ruleRepeats"] =
