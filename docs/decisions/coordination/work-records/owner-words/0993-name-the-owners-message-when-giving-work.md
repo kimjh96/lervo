@@ -20,7 +20,7 @@ An agent's turn often gives work that the turn's record is not about, and a pare
 - `none` leaves the record without an origin.
 - The same request from another message is refused with `work_open_other_origin`, so a retry never passes on a record that shows other words.
 
-**An unknown origin is said.** A call for work an agent gave without an origin says `owner_words_origin_unknown` and tells the receiver to take no other message for it. It showed nothing before, which read as if there were nothing to know.
+**An unknown origin is said, and words name their records.** A call shows the called record and the results that came back, which can come from different messages. Each block of the owner's words names its records by number. Records an agent gave without an origin, the called one or a result, are named with `owner_words_origin_unknown`, and the receiver is told to take no other message for them. It showed nothing before, which read as if there were nothing to know.
 
 No event, field, or schema is new: a record without an origin was always valid.
 
@@ -46,5 +46,5 @@ No model call and no hook work. A command with `--from` reads the owner's record
 - `packages/repository-knowledge/test/work-record-origin.test.ts`: a named origin stays through a hand-over; none is copied from a parent, a reviewed record, or one the work waits for; the same work under another message is refused.
 - `apps/cli/test/work-named-origin.test.ts`: each refusal and what it lists, each way a message is known, and `none`.
 - `apps/cli/test/workspace-start-work.test.ts` and `workspace-start-command.test.ts`: the same for a started conversation, before anything is made.
-- `apps/cli/test/work-origin-words.test.ts` and `work-room.test.ts`: the unknown line, and which records show it.
+- `apps/cli/test/work-origin-words.test.ts` and `work-room.test.ts`: the unknown line and the words name their own records, both when the called record has no origin and when a result has none.
 - Installed: work given after the release that holds this change is checked by the same criteria as the 123 records, giving the wrong, the unknown, and the total. Until then the effect is unknown.

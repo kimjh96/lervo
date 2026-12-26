@@ -1,7 +1,6 @@
 // What a work call says as it goes out (ADR-0700): the record as it is, the last words of the turn
 // that made its change, and who sent them; or the session it still waits for while that turn writes.
 import {
-  originUnknown,
   sameParty,
   shownResults,
   type WorkCall,
@@ -70,16 +69,16 @@ export class CallTexts {
 
   /** ADR-0882: the owner's words the records come from, the called one first, as text. */
   private async ownerWordsOf(root: string, records: readonly WorkRecord[]): Promise<string | null> {
-    const { shown, left } = originsOf(records);
+    const origins = originsOf(records);
     const read = this.ports.ownerWords;
     const words = await Promise.all(
-      shown.map((origin): Promise<OriginWords> =>
+      origins.shown.map(({ origin }): Promise<OriginWords> =>
         read === undefined
           ? Promise.resolve({ origin, unknown: "owner_words_unread", unreadable: 0 })
           : read(root, origin),
       ),
     );
-    return originWordsText(words, left, originUnknown(records[0]!));
+    return originWordsText(origins, words);
   }
 
   /**
