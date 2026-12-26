@@ -3,7 +3,7 @@ import type { ProviderCliCache } from "./provider-cli-store.js";
 /** How long a detection stands whatever comes of it, and the first wait of a re-probe. */
 export const PROVIDER_CLI_REFRESH_MS = 60_000;
 /**
- * ADR-1008: how long a detection stands for a resolution that selects a CLI from it. Detection
+ * ADR-1009: how long a detection stands for a resolution that selects a CLI from it. Detection
  * starts the owner's interactive login shell under the host-wide lock every background call passes,
  * so this bounds what looking for another CLI costs the calls that already have one.
  */

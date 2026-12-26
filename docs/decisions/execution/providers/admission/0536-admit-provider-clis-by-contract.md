@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-10-31
 Amends: [ADR-0470](../../../operations/services/0470-admit-every-knowledge-resident-and-run-one-host-resident-service.md) (service tool directories)
-Amended by: [ADR-0612](0612-choose-models-by-role-from-one-selection.md), [ADR-0762](0762-ask-the-owners-interactive-login-shell-for-the-tool-path.md), [ADR-0849](0849-close-the-admission-probe-budget-by-time.md), [ADR-0863](0863-keep-admission-results-for-identities-a-resolution-did-not-see.md), [ADR-1008](1008-use-a-detection-longer-while-it-gives-a-cli.md)
+Amended by: [ADR-0612](0612-choose-models-by-role-from-one-selection.md), [ADR-0762](0762-ask-the-owners-interactive-login-shell-for-the-tool-path.md), [ADR-0849](0849-close-the-admission-probe-budget-by-time.md), [ADR-0863](0863-keep-admission-results-for-identities-a-resolution-did-not-see.md), [ADR-1009](1009-use-a-detection-longer-while-it-gives-a-cli.md)
 
 ## Context
 

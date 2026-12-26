@@ -1,4 +1,4 @@
-# ADR-1008: Use a detection longer while it gives a CLI
+# ADR-1009: Use a detection longer while it gives a CLI
 
 Status: `accepted`
 Decision date: 2026-12-27

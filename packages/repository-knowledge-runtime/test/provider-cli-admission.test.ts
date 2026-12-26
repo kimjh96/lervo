@@ -240,7 +240,7 @@ it("keeps an admitted result while detection alternates between two login PATHs"
         },
   );
   const input = { ...f.input, preferred: "claude" as const, allowed: ["claude"] as const };
-  // Far enough apart that each resolution asks the login shell again (ADR-1008).
+  // Far enough apart that each resolution asks the login shell again (ADR-1009).
   const at = (minutes: number) => new Date(Date.parse("2026-10-31T00:00:00Z") + minutes * 60_000);
   const resolveAt = async (minutes: number) =>
     (await resolveAdmittedProviderCli({ ...input, now: at(minutes) })).selected?.provider;

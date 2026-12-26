@@ -83,7 +83,7 @@ async function host() {
   return { home, executable, shell, admitted, probe, at };
 }
 
-it("starts no login shell for ten minutes while the last detection gives a CLI (ADR-1008)", async () => {
+it("starts no login shell for ten minutes while the last detection gives a CLI (ADR-1009)", async () => {
   const { at, probe } = await host();
   expect(await at(0)).toEqual({ selected: "claude", lookups: 1 });
   expect(await at(61)).toEqual({ selected: "claude", lookups: 0 });

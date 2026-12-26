@@ -144,7 +144,7 @@ type ProviderCliDetection = Pick<
   "detectedAt" | "paths" | "environment" | "detectionFailure" | "interactiveLogin"
 >;
 
-/** ADR-1008: looks for the CLIs again only when the last detection no longer serves this caller. */
+/** ADR-1009: looks for the CLIs again only when the last detection no longer serves this caller. */
 async function admitProviderCli(input: ResolveProviderCliInput) {
   const ports = input.ports ?? defaultProviderCliDetectionPorts();
   const now = input.now ?? new Date();
