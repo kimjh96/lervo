@@ -154,6 +154,21 @@ describe("one candidate or hold that does not read", () => {
     expect(text).toEqual({ [candidatePath("b")]: "{broken", [holdPath("2")]: "{broken hold" });
   });
 
+  it("does not read a candidate that names another than its file does", async () => {
+    const root = await repository();
+    const text = JSON.stringify(candidateOf("a"));
+    await put(root, candidatePath("b"), text);
+    await expect(readFreshnessCandidate(root, candidateOf("b").candidateId)).rejects.toMatchObject({
+      code: "freshness_state_unreadable",
+      message: expect.stringContaining(`${candidatePath("b")} is there and did not read (shape)`),
+    });
+    expect(await listFreshnessCandidates(root, "set_aside")).toEqual([]);
+    const [record, ...rest] = await kept(root);
+    expect(rest).toEqual([]);
+    expect(record).toMatchObject({ path: candidatePath("b"), reason: "shape" });
+    expect(await bytes(root, record!.keptAt)).toBe(text);
+  });
+
   it("is kept aside, never written over, when its own next write comes first", async () => {
     const root = await repository();
     await put(root, candidatePath("a"), "{broken");

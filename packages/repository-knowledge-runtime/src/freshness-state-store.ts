@@ -108,12 +108,15 @@ export function emptyFreshnessCycleState(): FreshnessCycleState {
   };
 }
 
-/** A record a reader that only shows it could not read; the next cycle moves it aside whole. */
+/**
+ * A record a reader that only shows it could not read. The stage moves it aside whole when it next
+ * runs, which it does not while the repository's policy turns freshness off (pli_eab4a2b1).
+ */
 class FreshnessStateUnreadableError extends Error {
   readonly code = "freshness_state_unreadable";
   constructor(path: string, reason: SetAsideReason) {
     super(
-      `freshness_state_unreadable: ${path} is there and did not read (${reason}). The next freshness cycle keeps it aside whole and starts again without it; lervo application attention then names it.`,
+      `freshness_state_unreadable: ${path} is there and did not read (${reason}). The next freshness cycle that runs here keeps it aside whole and starts again without it, and lervo application attention then names it. While the knowledge policy turns freshness off, none runs and the file can stay as it is.`,
     );
     this.name = "FreshnessStateUnreadableError";
   }
