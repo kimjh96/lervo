@@ -64,6 +64,22 @@ async function identityAt(path: string): Promise<string | null> {
   }
 }
 
+/**
+ * What a lock file that did not open means: null when it went meanwhile, the lock's own failure when
+ * what is there can never be read as one, and the system's error when it may open another time.
+ */
+async function unopened(lock: PublishedFileLock, error: unknown): Promise<null> {
+  let info;
+  try {
+    info = await lstat(lock.path);
+  } catch (missing) {
+    if (hasCode(missing, "ENOENT")) return null;
+    throw missing;
+  }
+  if (!info.isFile() || hasCode(error, "EACCES")) throw lock.unsafe(error);
+  throw error;
+}
+
 /** Reads the lock file through one handle, so what is judged and its identity are one file's. */
 async function readLockFile(
   lock: PublishedFileLock,
@@ -76,9 +92,7 @@ async function readLockFile(
       constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
     );
   } catch (error) {
-    if (hasCode(error, "ENOENT")) return null;
-    if (hasCode(error, "ELOOP")) throw lock.unsafe(error);
-    throw error;
+    return unopened(lock, error);
   }
   try {
     const info = await handle.stat({ bigint: true });

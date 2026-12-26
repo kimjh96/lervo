@@ -3,6 +3,8 @@ import {
   chmodSync,
   existsSync,
   linkSync,
+  lstatSync,
+  mkdirSync,
   readFileSync,
   readdirSync,
   renameSync,
@@ -13,6 +15,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
+import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -194,5 +197,48 @@ describe.skipIf(process.platform === "win32")("an unsafe initialization lock", (
     symlinkSync(target, path);
     await refused("coordination_home_invalid");
     expect(readFileSync(target, "utf8")).toBe("kept");
+  });
+
+  it("is refused when it is over the size of any lock file, and stays", async () => {
+    // Its process has ended, so only its size keeps it.
+    const content = earlier(endedPid(), ago(HOUR_MS)).padEnd(4_097);
+    leave(content, ago(HOUR_MS));
+    expect(await refused("coordination_home_invalid")).toContain(path);
+    expect(readFileSync(path, "utf8")).toBe(content);
+  });
+
+  it("is refused when it is a folder, and stays", async () => {
+    mkdirSync(path, { mode: 0o700 });
+    expect(await refused("coordination_home_invalid")).toContain(path);
+    expect(lstatSync(path).isDirectory()).toBe(true);
+  });
+
+  it("is refused at once when it is a pipe nobody writes, and stays", async () => {
+    expect(spawnSync("mkfifo", ["-m", "600", path]).status).toBe(0);
+    expect(await refused("coordination_home_invalid")).toContain(path);
+    expect(lstatSync(path).isFIFO()).toBe(true);
+  });
+
+  it("is refused when it is a socket, and stays", async () => {
+    // A socket's path has a short limit, so it is made under a short name and moved.
+    const made = resolve(home, "s");
+    const server = await new Promise<Server>((listening) => {
+      const created = createServer().listen(made, () => listening(created));
+    });
+    try {
+      renameSync(made, path);
+      expect(await refused("coordination_home_invalid")).toContain(path);
+      expect(lstatSync(path).isSocket()).toBe(true);
+    } finally {
+      await new Promise((closed) => server.close(closed));
+    }
+  });
+
+  // The superuser can read a file whatever its mode says.
+  it.skipIf(process.getuid?.() === 0)("is refused when it may not be read, and stays", async () => {
+    leave(earlier(endedPid(), ago(HOUR_MS)), ago(HOUR_MS));
+    chmodSync(path, 0o000);
+    expect(await refused("coordination_home_invalid")).toContain(path);
+    expect(existsSync(path)).toBe(true);
   });
 });

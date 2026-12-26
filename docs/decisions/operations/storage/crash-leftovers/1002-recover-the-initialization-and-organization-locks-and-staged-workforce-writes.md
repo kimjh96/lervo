@@ -22,12 +22,12 @@ How often a crash left one of the two locks in the installed product is unknown.
 3. **A file that a crash left aside goes back and is judged again.** ADR-0986 moves a judged file to `<lock>.aside` before removing it. A crash at that moment could hide an earlier version's live lock.
 4. **What an earlier version's initialization lock means:**
 
-   | The lock file                                                          | Result                                               |
-   | ---------------------------------------------------------------------- | ---------------------------------------------------- |
-   | Names a process that has ended                                         | A leftover: removed at once                          |
-   | Names a running process, or none, and is less than 15 seconds old      | Waited for, up to 15 seconds; then as below, or busy |
-   | Names a running process, or none, and is older or dated later than now | Stays; `coordination_lock_left`                      |
-   | Is open to other users, is not a plain file, or is over 4,096 bytes    | Stays; `coordination_home_invalid`, with the path    |
+   | The lock file                                                               | Result                                               |
+   | --------------------------------------------------------------------------- | ---------------------------------------------------- |
+   | Names a process that has ended                                              | A leftover: removed at once                          |
+   | Names a running process, or none, and is less than 15 seconds old           | Waited for, up to 15 seconds; then as below, or busy |
+   | Names a running process, or none, and is older or dated later than now      | Stays; `coordination_lock_left`                      |
+   | Is open to other users, not readable, not a plain file, or over 4,096 bytes | Stays; `coordination_home_invalid`, with the path    |
 
    The organization lock follows the table of ADR-0986, with `coordination_busy` and `coordination_lock_left`. The message of a lock that is left names the holder, the time, the path, and the next step. The error carries that text as its `remedy`, as ADR-0986 has it, so a write hook's refusal shows it instead of advising a retry. The locks of ADR-1001 do the same.
 
@@ -51,7 +51,7 @@ How often a crash left one of the two locks in the installed product is unknown.
 
 ## Verification
 
-- `packages/project-storage/test/coordination-initialization-lock.test.ts` covers each row of the table, both names a crash can leave, a file that changes hands before its removal, and eight callers at once. `agent-organization-mutation.test.ts` covers the organization lock, and the cases of `packages/agent-workforce/test/workforce-lock.test.ts` cover the shared lock, with a holder that is killed.
+- `packages/project-storage/test/coordination-initialization-lock.test.ts` covers each row of the table, each case of its last row (another user's access, no read access, a link, a folder, a pipe, a socket, and the size), both names a crash can leave, a file that changes hands before its removal, and eight callers at once. `agent-organization-mutation.test.ts` covers the organization lock, and the cases of `packages/agent-workforce/test/workforce-lock.test.ts` cover the shared lock, with a holder that is killed.
 - `packages/filesystem-durability/test/staged-file.test.ts` and `apps/cli/test/upgrade-abandoned-writes.test.ts` cover the sweep and its receipt.
-- 30 faults were planted one at a time, such as a live process's lock taken, the second name ignored, and a failed sweep kept silent. The tests caught 29 at first and all 30 after one case was added: an earlier version's empty file that is newer than the clock by a fraction of a millisecond.
+- 30 faults were planted one at a time, such as a live process's lock taken, the second name ignored, and a failed sweep kept silent. The tests caught 29 at first and all 30 after one case was added: an earlier version's empty file that is newer than the clock by a fraction of a millisecond. Five more were planted later, one for each guard behind the last row of the table, and each failed a test.
 - Not measured: any count or time in the installed product.
