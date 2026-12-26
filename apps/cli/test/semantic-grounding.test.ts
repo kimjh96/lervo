@@ -116,7 +116,7 @@ describe("production semantic grounding adapter", () => {
     expect((observedInput as { instruction: string }).instruction).toContain(
       "temporary only when the user's words end it with the current task",
     );
-    // ADR-1010: grounding draws the line the independent check draws.
+    // ADR-1013: grounding draws the line the independent check draws.
     expect(
       (observedInput as { instruction: string }).instruction.split(STANDING_ORDER_LINE),
     ).toHaveLength(2);

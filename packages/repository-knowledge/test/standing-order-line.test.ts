@@ -7,7 +7,7 @@ import {
   STANDING_ORDER_LINE,
 } from "../src/index.js";
 
-describe("the line between a standing order and a choice for one piece of work (ADR-1010)", () => {
+describe("the line between a standing order and a choice for one piece of work (ADR-1013)", () => {
   it.each([
     ["background capture", instructionCaptureAssessmentInstruction],
     ["the independent check", durableInstructionCrossCheckInstruction],
