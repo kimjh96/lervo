@@ -2,7 +2,19 @@ import { accessSync, constants, lstatSync, writeFileSync } from "node:fs";
 
 /** Lervo's private files are read and written by their owner only. */
 export const OWNER_ONLY_FILE_MODE = 0o600;
-const NOT_A_REGULAR_FILE = "A SQLite database path is not a regular file.";
+const NOT_REGULAR_FILE_CODE = "sqlite_path_not_regular_file";
+
+/** Something else, such as a directory or a link, stands where a private SQLite file belongs. */
+class SqlitePathNotRegularFileError extends Error {
+  override readonly name = "SqlitePathNotRegularFileError";
+  readonly code = NOT_REGULAR_FILE_CODE;
+
+  constructor(readonly path: string) {
+    // Like a system error's, the message starts with its code and ends without a period, so a
+    // sentence that carries it as its reason stays one sentence.
+    super(`${NOT_REGULAR_FILE_CODE}: '${path}' is not a regular file; move it away and try again`);
+  }
+}
 
 /**
  * Creates the file of a SQLite database owner-only when it is missing, before SQLite opens it; its
@@ -21,11 +33,12 @@ export function createMissingSqliteFile(path: string): void {
 }
 
 /**
- * Creates the file when it is missing, and refuses a path that is not a regular file or that this
- * process may not read and write, the latter with the system's own code, such as `EACCES`.
+ * Creates the file when it is missing. It refuses a path that is not a regular file with
+ * `sqlite_path_not_regular_file`, and one this process may not read and write with the system's
+ * own code, such as `EACCES`; both name the path.
  */
 export function createPrivateSqliteFile(path: string): void {
   createMissingSqliteFile(path);
-  if (!lstatSync(path).isFile()) throw new Error(NOT_A_REGULAR_FILE);
+  if (!lstatSync(path).isFile()) throw new SqlitePathNotRegularFileError(path);
   accessSync(path, constants.R_OK | constants.W_OK);
 }

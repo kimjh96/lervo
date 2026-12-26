@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
@@ -160,9 +160,24 @@ describe("a file lock", () => {
     const path = resolve(root, "state.lock");
     createPrivateSqliteFile(path);
     expect(statSync(path).mode & 0o777).toBe(0o600);
-    symlinkSync(path, resolve(root, "link.lock"));
-    expect(() => createPrivateSqliteFile(resolve(root, "link.lock"))).toThrow("not a regular file");
     chmodSync(path, 0o400);
     expect(() => createPrivateSqliteFile(path)).toThrow("EACCES");
+  });
+
+  it.each([
+    ["directory", (path: string) => mkdirSync(path)],
+    ["link", (path: string) => symlinkSync(`${path}.target`, path)],
+  ])("names the code, the path, and the next step when a %s is in the way", async (_, put) => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-file-lock-"));
+    roots.push(root);
+    const path = resolve(root, "state.lock");
+    put(path);
+    const refusal = {
+      code: "sqlite_path_not_regular_file",
+      path,
+      message: `sqlite_path_not_regular_file: '${path}' is not a regular file; move it away and try again`,
+    };
+    expect(() => createPrivateSqliteFile(path)).toThrow(expect.objectContaining(refusal));
+    await expect(acquireSqliteFileLock(path)).rejects.toMatchObject(refusal);
   });
 });
