@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_4b70228de1dc3db184b7fbf5"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Hold a stop pressed while a message or a turn is still being saved: it goes back, and the core is not asked for it."

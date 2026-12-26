@@ -139,6 +139,13 @@ impl<D: StreamDecoder> Native<D> {
         }
         let since = self.brake.asked();
         self.runs_ahead();
+        // A stop during the save found no turn to give up. The core takes a message as the end of
+        // a stop, so it is not asked for this one. A later stop finds the turn, and gives it up.
+        if self.room.turns.stopped_since(&session, arrived) {
+            self.runs_after_all();
+            self.report_message(&message.id, Phase::Returned).await;
+            return Err(after_stop());
+        }
         // Kept beside the index first, so the message's marks name images `image.read` returns.
         if !images.is_empty() {
             images::keep(&self.directory, images);
@@ -146,9 +153,10 @@ impl<D: StreamDecoder> Native<D> {
         let brake = self.brake.clone();
         let encoded = tokio::select! {
             biased;
-            encoded = self.decoder.send_message(text, images, &message) => encoded,
             // The owner pressed Stop while the core was asked; the provider has nothing to stop.
+            // First, so a stop that came while the images were kept leaves the core unasked.
             () = brake.abandoned(since) => Err(Failure::new(FailureCode::ApplicationTimeout)),
+            encoded = self.decoder.send_message(text, images, &message) => encoded,
             _ = brake.forced() => Err(Failure::new(FailureCode::ApplicationTimeout)),
         };
         self.brake.arm(self.decoder.stop_input());
