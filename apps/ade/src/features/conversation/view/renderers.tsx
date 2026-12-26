@@ -4,6 +4,7 @@ import { FormattedMessage, FormattedTime, type MessageDescriptor } from "react-i
 import { Presence, TextButton } from "@lervo/ui";
 
 import { attachedFiles } from "../model/files";
+import { laneOf } from "../model/questions";
 import { useRoomStore } from "../model/room-store";
 import { useConversationStore } from "../model/store";
 import { AgentText } from "./agent-text";
@@ -24,7 +25,7 @@ import { Notice } from "./Notice";
 import { noticeSentenceOf } from "./notice-sentences";
 import { MentionText } from "../../agents";
 import { useWorkspaceStore } from "../../workspaces";
-import { goesWhenOver } from "../model/notices-over";
+import { goesWhenOver, UNSURE_MESSAGE } from "../model/notices-over";
 import { showsNothing } from "../model/shown-items";
 import { useNoticeOver } from "./notices-over-context";
 import { UnsureMessage } from "./UnsureMessage";
@@ -63,7 +64,11 @@ function UserMessage({ item }: { item: Extract<ConversationItem, { kind: "user_m
     <div className={styles.user}>
       {/* motion: A message arrives live */}
       {images.length === 0 ? null : (
-        <MessageImages images={images} alone={text.length === 0 && paths.length === 0} />
+        <MessageImages
+          images={images}
+          lane={laneOf(item.itemId)}
+          alone={text.length === 0 && paths.length === 0}
+        />
       )}
       {/* motion: A message arrives live */}
       {paths.length === 0 ? null : <MessageFiles paths={paths} />}
@@ -216,7 +221,7 @@ function NoticeLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_n
         <FormattedMessage {...roomMessages[item.code]} values={{ ...item.parameters }} />
       </p>
     );
-  if (item.code === "work_message_unsure")
+  if (item.code === UNSURE_MESSAGE)
     return (
       <UnsureMessage
         line={item.itemId}

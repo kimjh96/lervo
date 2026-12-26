@@ -2,6 +2,7 @@ import type { ClientMessage, ConversationItem, HostMessage } from "@lervo/sessio
 import { describe, expect, it } from "vitest";
 
 import { ConversationController } from "../src/features/conversation/model/controller";
+import { laneOf } from "../src/features/conversation/model/questions";
 import { RecentWindows } from "../src/features/conversation/model/recent";
 import {
   earlierRetryable,
@@ -237,6 +238,22 @@ describe("the conversation controller", () => {
       expect(host.sent.filter((message) => message.kind === "session.open")).toHaveLength(1);
       controller.close();
     }
+  });
+
+  it("reads an image from the session of the agent whose message carries it", async () => {
+    const host = await scriptedHost();
+    const controller = new ConversationController(
+      host.client,
+      { pagesNameSequence: () => false, workspaceId: "wsp_1", sessionId: "ses_new" },
+      () => undefined,
+    );
+    await controller.open();
+    void controller.readImage("img", laneOf("i1")).catch(() => undefined);
+    void controller.readImage("img", laneOf("ses_joined:i1")).catch(() => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const read = host.sent.flatMap((sent) => (sent.kind === "image.read" ? [sent.sessionId] : []));
+    expect(read).toEqual(["ses_new", "ses_joined"]);
+    controller.close();
   });
 
   it("opens a session that ended and sends the reply it did not take once", async () => {

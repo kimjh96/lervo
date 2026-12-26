@@ -1,11 +1,14 @@
 // The conversation's agents beyond its lead, as the conversation view uses them (Lervo ADE rooms).
 import { useLayoutEffect, useMemo, useRef } from "react";
 
+import type { SentImage } from "@lervo/session-host-contract";
+
 import type { ApplicationCommands, SessionHost } from "../../../ports";
 import { useAgentStore } from "../../agents";
 import { useAskHostKnows } from "../../connection";
 import { useWorkspaceStore } from "../../workspaces";
 import { mentionablesOf } from "../model/mentionables";
+import type { HandingOver } from "../model/reply-sending";
 import { RoomMembers } from "../model/room-members";
 import { roomPause } from "../model/room-pause";
 import { routeTurn } from "../model/room-routing";
@@ -55,6 +58,7 @@ export function useRoom(input: {
   const room = useRef<RoomMembers | null>(null);
   const follows = useAskHostKnows("follows");
   const pagesNameSequence = useAskHostKnows("pageSequence");
+  const joinTakesImages = useAskHostKnows("joinImages");
   // Both run before paint: the conversation knows whose pages it opens with before it first shows.
   useLayoutEffect(() => {
     if (workspaceId === null || sessionId === null || !followsMembers) return;
@@ -97,9 +101,23 @@ export function useRoom(input: {
     mentionables,
     pause,
     /** The agents the owner's turn went to instead of the lead, or null when the lead takes it. */
-    route: (text: string): Promise<readonly string[] | null> =>
+    route: (
+      text: string,
+      images: readonly SentImage[],
+      handing: HandingOver,
+    ): Promise<readonly string[] | null> =>
       workspaceId === null || sessionId === null || !coreRooms || leadAgentId === null
         ? Promise.resolve(null)
-        : routeTurn({ host, commands, room: room.current, workspaceId, leadAgentId, text }),
+        : routeTurn({
+            host,
+            commands,
+            room: room.current,
+            workspaceId,
+            leadAgentId,
+            text,
+            images,
+            joinTakesImages: joinTakesImages(),
+            handing,
+          }),
   };
 }

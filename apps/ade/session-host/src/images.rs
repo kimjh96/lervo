@@ -34,9 +34,9 @@ fn extension(media_type: &str) -> Option<&'static str> {
 const MAX_IMAGES: usize = 3;
 const MAX_IMAGE_CHARACTERS: usize = 240_000;
 
-/// Takes the images pasted with `workspace.start`'s instruction out of its arguments, so the core
-/// receives the text alone and the session host sends the images with the first message. Images
-/// outside the protocol's bounds are dropped.
+/// Takes the images pasted with the instruction of `workspace.start` or `room.join` out of its
+/// arguments, so the core receives the text alone and the session host sends the images with the
+/// message. Images outside the protocol's bounds are dropped.
 pub(crate) fn take(arguments: &mut Map<String, Value>) -> Vec<SentImage> {
     let Some(Value::Array(images)) = arguments.remove("images") else {
         return Vec::new();

@@ -72,7 +72,7 @@ export function replyCardChecks(theme, { show, settle }) {
       await pressReplyButton(page, theme, "Send", settle);
       assert.deepEqual(
         await page.evaluate(() => globalThis.__questions.replies),
-        [{ text: "", images: 1 }],
+        [{ text: "", images: 1, has: [] }],
         `${theme}: the image did not go`,
       );
     },

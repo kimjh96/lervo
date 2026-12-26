@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d79ecfc2de938eb874d9e09f"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A message leaves the reply card the moment you press Enter and shows in the conversation at once, so pressing Enter again on a busy Mac never sends it twice. One that cannot be sent comes back to the card, and one on its way when the app closes is not lost."

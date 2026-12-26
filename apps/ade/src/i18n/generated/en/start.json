@@ -776,6 +776,20 @@
       "value": "This agent cannot run here yet."
     }
   ],
+  "start.error.join_images_unsupported": [
+    {
+      "type": 0,
+      "value": "Lervo could not send the images to the agents you mention. Restart Lervo to send them, or start without them ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
   "start.error.other": [
     {
       "type": 0,

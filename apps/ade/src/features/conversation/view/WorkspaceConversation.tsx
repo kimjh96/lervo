@@ -12,6 +12,7 @@ import { laneOf, LEAD_LANE } from "../model/questions";
 import {
   checkHeld,
   type Holding,
+  type HandingOver,
   type MessageNumbering,
   replyTaken,
   type SentReply,
@@ -95,7 +96,8 @@ export function WorkspaceConversation(props: {
   const send = async (
     text: string,
     images: readonly PreparedImage[],
-    numbering?: MessageNumbering,
+    numbering: MessageNumbering | undefined,
+    handing: HandingOver,
   ) => {
     markQueued();
     const release = hold(stopping ? "starting" : "sending");
@@ -104,7 +106,7 @@ export function WorkspaceConversation(props: {
       await remember(images);
       // A turn routed to other agents is sent too: the line holds it until one of them works,
       // instead of dropping it between the send and their status.
-      const routed = await room.route(text);
+      const routed = await room.route(text, sentImages(images), handing);
       if (routed !== null) {
         markSent(routed);
         return;
@@ -172,7 +174,7 @@ export function WorkspaceConversation(props: {
 }
 
 /**
- * The reply the card holds until the agent takes it, as the working line words it (Orin and Yuna,
+ * The reply on its way until the agent takes it, as the working line words it (Orin and Yuna,
  * 2026-12-02): one written during a stop waits for the agent to start, one the card held when the
  * app ended is asked after, and any other is being sent.
  */

@@ -130,6 +130,10 @@ fn carry_transcript(session: Option<&str>, after: Option<&str>) -> TranscriptPag
 /// The messages of the owner's the fake cores heard, by number, with their words.
 static NUMBERED: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
 
+/// The images the decoders that take them got with the owner's words, by session and words.
+static IMAGED: std::sync::Mutex<Vec<(String, String, Vec<String>)>> =
+    std::sync::Mutex::new(Vec::new());
+
 /// The `room.join` arguments the fake core received: workspace, agent, and instruction.
 static JOINS: std::sync::Mutex<Vec<(String, String, String)>> = std::sync::Mutex::new(Vec::new());
 
@@ -302,7 +306,11 @@ impl StreamDecoder for LineDecoder {
         let waited = now_ms().saturating_sub(message.pressed_at_ms);
         assert!(waited < 60_000, "{waited}");
         let message_id = message.id.as_str();
-        if !images.is_empty() {
+        if self.id.starts_with("dec_ses_call_msg_seen") {
+            let data = images.iter().map(|image| image.data.clone()).collect();
+            let got = (self.id.clone(), text.to_owned(), data);
+            IMAGED.lock().unwrap().push(got);
+        } else if !images.is_empty() {
             return Err(Failure::new(FailureCode::ImagesUnsupported));
         }
         let numbered = (message_id.to_owned(), text.to_owned());
@@ -4072,6 +4080,37 @@ async fn numbers_what_the_owner_wrote_in_the_app_and_nothing_else() {
         assert_eq!(numbers_of(words), Vec::<String>::new());
     }
     assert_eq!(told("left words"), ["asked:left words:true"]);
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gives_a_joining_agent_the_images_of_the_owners_turn() {
+    let directory = tempfile::tempdir().unwrap();
+    let core = FakeCore::default();
+    let (layout, stop, serving) = started_with(directory.path().join("host"), core).await;
+    let mut client = Client::connect(&layout).await;
+    let join = |words: &str, data: &str| {
+        json!({
+            "workspaceId": "wks_call_msg_seen",
+            "agentId": "agt_arin",
+            "instruction": words,
+            "images": [{"mediaType": "image/png", "data": data}],
+        })
+    };
+    // The first starts the agent's session; the second finds it running.
+    let turns = [("look at this", "iVBO"), ("and at this", "iVBP")];
+    for (number, (words, data)) in turns.into_iter().enumerate() {
+        let request = format!("req_{number}");
+        opens(&mut client, &request, "room.join", join(words, data)).await;
+        assert_eq!(told_with(words, 2).await.len(), 2);
+    }
+    let got = IMAGED.lock().unwrap().clone();
+    let expected = turns.map(|(words, data)| {
+        let session = "dec_ses_call_msg_seen".to_owned();
+        (session, words.to_owned(), vec![data.to_owned()])
+    });
+    assert_eq!(got, expected);
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();
 }

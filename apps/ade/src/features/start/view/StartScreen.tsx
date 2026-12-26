@@ -147,6 +147,7 @@ function StartForm() {
   // Images go only through a session host that knows them, to a core that carries them (Lervo ADE
   // sessions, "Images in a message").
   const hostTakesImages = useHostKnows("images");
+  const joinTakesImages = useHostKnows("joinImages");
   const coreTakesImages = useWorkspaceStore(
     (store) => store.advertisedCommands?.includes("decoder.images") === true,
   );
@@ -195,7 +196,7 @@ function StartForm() {
       participants,
     };
     const taken = attachments.take();
-    void startWork(commands, chosen, name, taken.images, taken.files);
+    void startWork(commands, chosen, name, taken.images, taken.files, joinTakesImages);
   };
 
   return (
