@@ -21,7 +21,7 @@ On 2026-12-26, 81 of this repository's 958 decision records on `main` said `prop
 
 The branch is what `HEAD` adds since it left the default branch. The check reads that difference, the file names of the cited numbers, and the records the branch edits or cites. Its cost follows the change, not the number of records.
 
-`packages/repository-knowledge/src/decision-status-notice.ts` owns which records are named and the words. `packages/repository-knowledge-runtime/src/decision-landing-change.ts` reads the branch. `apps/cli/src/decision-status-checkout.ts` connects them to the provider hook, the `Stop`, and the command, and `apps/cli/src/decision-status-unfinished.ts` keeps the unfinished checks.
+`packages/repository-knowledge/src/decision-status-notice.ts` owns which records are named and the words. `packages/repository-knowledge-runtime/src/decision-landing-change.ts` reads the branch. `apps/cli/src/decision-status-checkout.ts` connects them to the provider hook, the `Stop`, and the command, and `apps/cli/src/decision-status-unfinished.ts` keeps the unfinished checks. `apps/cli/src/decision-status-text.ts` owns the words about them.
 
 ## States, privacy, and failure meaning
 

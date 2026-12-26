@@ -12,8 +12,6 @@ import { gitMarkerPath, markerGone } from "./git-directory-markers.js";
 const MARKERS = "decision-status-unfinished";
 /** The name of a check whose commits Git could not say. */
 const NO_COMMIT = "unknown";
-/** How many a checkout keeps. One that can never be made would otherwise stay for every push. */
-const UNFINISHED_STATUS_CHECKS_KEPT = 20;
 const MARKER_FILE = /^(?:[0-9a-f]{40,64}|unknown)\.json$/u;
 
 export type DecisionStatusFailureCode = "decision_status_timeout" | "decision_status_unreadable";
@@ -37,22 +35,16 @@ async function markersDirectory(checkout: string): Promise<string> {
 
 const markerName = (range: CheckoutRange | null) => `${range?.head ?? NO_COMMIT}.json`;
 
-/**
- * Keeps a check for later; one kept about the same commit is replaced. Past the limit the oldest
- * are dropped, and they are returned so that the caller can say so.
- */
+/** Keeps a check for later; one kept about the same commit is replaced. */
 export async function keepUnfinishedStatusCheck(
   checkout: string,
   check: UnfinishedStatusCheck,
-): Promise<UnfinishedStatusCheck[]> {
+): Promise<void> {
   const path = resolve(await markersDirectory(checkout), markerName(check.range));
   await mkdir(dirname(path), { recursive: true });
   const draft = `${path}.${process.pid}.${randomBytes(8).toString("hex")}`;
   await writeFile(draft, `${JSON.stringify(check)}\n`, { mode: 0o600 });
   await rename(draft, path);
-  const dropped = (await unfinishedStatusChecks(checkout)).slice(0, -UNFINISHED_STATUS_CHECKS_KEPT);
-  await Promise.all(dropped.map(({ range }) => endUnfinishedStatusCheck(checkout, range)));
-  return dropped;
 }
 
 /** Forgets the check about that commit. */

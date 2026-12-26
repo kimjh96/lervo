@@ -10,11 +10,11 @@ import {
   type CheckoutRange,
 } from "@lervo/repository-knowledge-runtime";
 
+import { decisionStatusText, type DecisionStatusFailure } from "./decision-status-text.js";
 import {
   endUnfinishedStatusCheck,
   keepUnfinishedStatusCheck,
   unfinishedStatusChecks,
-  type DecisionStatusFailureCode,
   type UnfinishedStatusCheck,
 } from "./decision-status-unfinished.js";
 import { TerminalHookFailure, withinTerminalDeadline } from "./terminal-hook-budget.js";
@@ -27,31 +27,19 @@ const DECISION_STATUS_MS = 500;
 const KEEP_UNFINISHED_MS = 1_000;
 /** What each later try may take, at a Stop or in the command. */
 const LATER_STATUS_MS = 5_000;
+/** How many a checkout keeps. One that can never be made would otherwise stay for every push. */
+const UNFINISHED_STATUS_CHECKS_KEPT = 20;
 
-const UNKNOWN =
-  "Whether this branch carries code for a decision record that still says `proposed` is unknown.";
-const LATER = "This turn's end checks it again.";
-const BY_HAND =
-  "Check the `Status:` line of the records this branch implements, or run `lervo knowledge decisions` in this checkout to check again.";
-
-interface StatusFailure {
-  code: DecisionStatusFailureCode;
-  reason: string;
-}
-
-type StatusCheck = { text: string | null; failure: null } | { failure: StatusFailure };
+type StatusCheck = { text: string | null; failure: null } | { failure: DecisionStatusFailure };
 
 /** Why a check did not finish: out of time, or what Git or the file system said. */
-function statusFailure(error: unknown, limitMs: number, outOfTime: boolean): StatusFailure {
+function statusFailure(error: unknown, limitMs: number, outOfTime: boolean): DecisionStatusFailure {
   if (outOfTime)
-    return { code: "decision_status_timeout", reason: `It took longer than ${limitMs} ms.` };
+    return { code: "decision_status_timeout", reason: decisionStatusText.outOfTime(limitMs) };
   // A failed Git command puts what Git said on the last line of its message.
   const reason = (error instanceof Error ? error.message : String(error)).trim().split("\n").at(-1);
   return { code: "decision_status_unreadable", reason: reason ?? "" };
 }
-
-const failureText = ({ code, reason }: StatusFailure, next: string) =>
-  `[${code}] ${reason} ${UNKNOWN} ${next}`;
 
 /** Runs `check` within `limitMs` and turns what stops it into a failure with its code. */
 async function finishedWithin(
@@ -76,15 +64,18 @@ async function rangeText(root: string, range: CheckoutRange, limitMs: number) {
   return decisionsLeftProposedText(decisionsLeftProposed(records, change));
 }
 
-/** What is said of an older check that made room for a new one. */
-const droppedText = ({ at, code, range }: UnfinishedStatusCheck) =>
-  `The check of ${range?.head ?? "an unknown commit"} from ${at} is no longer kept and stays unknown (${code}).`;
+/** Drops the oldest checks past the limit, and returns them so that the caller can say so. */
+async function droppedStatusChecks(root: string): Promise<UnfinishedStatusCheck[]> {
+  const dropped = (await unfinishedStatusChecks(root)).slice(0, -UNFINISHED_STATUS_CHECKS_KEPT);
+  await Promise.all(dropped.map(({ range }) => endUnfinishedStatusCheck(root, range)));
+  return dropped;
+}
 
 /** Keeps a check the push or the merge goes on without, and says what follows. */
 async function keptText(
   root: string,
   range: CheckoutRange | null,
-  failure: StatusFailure,
+  failure: DecisionStatusFailure,
   now: Date,
 ): Promise<string> {
   try {
@@ -94,12 +85,13 @@ async function keptText(
       async () => {
         const named = range ?? (await checkoutRange(root).catch(() => null));
         const check = { at: now.toISOString(), ...failure, range: named, told: false };
-        return keepUnfinishedStatusCheck(root, check);
+        await keepUnfinishedStatusCheck(root, check);
+        return droppedStatusChecks(root);
       },
     );
-    return failureText(failure, [LATER, ...dropped.map(droppedText)].join(" "));
+    return decisionStatusText.kept(failure, dropped);
   } catch {
-    return failureText(failure, `Lervo could not keep it for later either. ${BY_HAND}`);
+    return decisionStatusText.notKept(failure);
   }
 }
 
@@ -119,7 +111,7 @@ async function leftProposedText(directory: string, now: Date): Promise<string | 
   });
   if (checked.failure === null) return checked.text;
   // Without a repository found there is no checkout to keep the check in.
-  if (found.root === null) return failureText(checked.failure, BY_HAND);
+  if (found.root === null) return decisionStatusText.unanswered(checked.failure);
   return keptText(found.root, found.range, checked.failure, now);
 }
 
@@ -154,7 +146,7 @@ async function checkedAgain(root: string, kept: UnfinishedStatusCheck): Promise<
   );
   if (checked.failure !== null) {
     await keepUnfinishedStatusCheck(root, { ...kept, ...checked.failure, told: true });
-    return failureText(checked.failure, `A push or a merge at ${kept.at} went on. ${BY_HAND}`);
+    return decisionStatusText.failedAgain(checked.failure, kept.at);
   }
   await endUnfinishedStatusCheck(root, kept.range);
   return checked.text;
@@ -177,6 +169,6 @@ export async function retriedStatusChecks(
     );
     return joined(await Promise.all(kept.map((check) => checkedAgain(root, check))));
   } catch (error) {
-    return failureText(statusFailure(error, LATER_STATUS_MS, false), BY_HAND);
+    return decisionStatusText.unanswered(statusFailure(error, LATER_STATUS_MS, false));
   }
 }

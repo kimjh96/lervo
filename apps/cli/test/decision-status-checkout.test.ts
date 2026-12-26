@@ -176,7 +176,7 @@ describe("a decision left proposed, before a push or a merge (ADR-0990)", () => 
     partFromMain(git);
     const oldest = "0".repeat(40);
     expect(await before(root, "git push")).toContain(
-      `The check of ${oldest} from 2026-12-26T05:40`,
+      `\n[decision_status_timeout] The check of ${oldest} from 2026-12-26T05:40`,
     );
     const names = await kept(root);
     expect(names).toHaveLength(20);
