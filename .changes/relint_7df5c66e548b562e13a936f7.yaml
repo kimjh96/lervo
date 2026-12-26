@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_7df5c66e548b562e13a936f7"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The knowledge host starts fewer git processes for each check of the repository's sources, and its closing status takes no lock on the index."
