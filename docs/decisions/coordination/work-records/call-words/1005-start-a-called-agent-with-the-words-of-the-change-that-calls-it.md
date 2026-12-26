@@ -1,6 +1,6 @@
 # ADR-1005: Start a called agent with the words of the change that calls it
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-27
 Amends: [ADR-0700](../0700-call-agents-only-when-work-changes.md) (a change that calls another agent carries its own words)
 Related: [ADR-0882](../0882-carry-the-owners-words-with-handed-work.md)
