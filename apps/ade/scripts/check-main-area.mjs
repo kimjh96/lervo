@@ -16,10 +16,10 @@
 // It opens a conversation whose first window lands before the wait for it is named, and after
 // (`opening-checks.mjs`), and runs the live end's checks (`live-end-checks.mjs`), the growing text's
 // checks (`grown-text-checks.mjs`), the list's layer checks (`list-layer-checks.mjs`), the reading
-// checks (`reading-checks.mjs`), the check that a view that left leaves memory too
-// (`left-view-checks.mjs`), the check that a sent message keeps the rows before it
-// (`sent-message-checks.mjs`), the checks that a room's failed reads say why
-// (`failed-read-checks.mjs`), the check that a reply in a room waits for its own agent
+// checks (`reading-checks.mjs`), the check of which rows a scroll draws (`drawn-rows-checks.mjs`),
+// the check that a view that left leaves memory too (`left-view-checks.mjs`), the check that a sent
+// message keeps the rows before it (`sent-message-checks.mjs`), the checks that a room's failed
+// reads say why (`failed-read-checks.mjs`), the check that a reply in a room waits for its own agent
 // (`waiting-reply-checks.mjs`), and the checks of the record of the view's moves
 // (`view-move-checks.mjs`).
 //
@@ -31,6 +31,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { drawnRowsChecks } from "./drawn-rows-checks.mjs";
 import { failedReadChecks } from "./failed-read-checks.mjs";
 import { grownTextChecks } from "./grown-text-checks.mjs";
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
@@ -284,6 +285,7 @@ function assertPlacedOnItsHoldersClock(frames, scene) {
 
 const checks = Object.fromEntries([
   ...readingChecks(settle),
+  ...drawnRowsChecks(settle),
   ...resizeChecks(settle),
   ...["light", "dark"].flatMap((theme) => [
     [

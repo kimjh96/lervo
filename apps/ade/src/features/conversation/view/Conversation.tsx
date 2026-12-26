@@ -1,5 +1,6 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import {
+  memo,
   type ReactNode,
   useCallback,
   useContext,
@@ -32,7 +33,7 @@ import { useConversationList } from "./conversation-list";
 import { useJumpToLatest } from "./jump-to-latest";
 import { ListPaces } from "./paced";
 import { listPaces } from "../model/pacing";
-import { type RowMarks, rowMarks } from "./row-marks";
+import type { RowMarks } from "./row-marks";
 import { ArrivingRow } from "./ArrivingRow";
 import { EarlierFailureLine } from "./EarlierFailureLine";
 import { LatestFailureCard } from "./LatestFailureCard";
@@ -65,7 +66,7 @@ function useTimeline(opening: boolean) {
     return { ...view, judgments };
   }, [lead, leadAgentId, members]);
   const changes = useMemo(() => namedChanges(view, listed), [view, listed]);
-  return { ...view, changes, listed };
+  return useMemo(() => ({ ...view, changes, listed }), [view, changes, listed]);
 }
 
 /**
@@ -103,14 +104,17 @@ function RowItem(props: {
 /**
  * One row of the conversation: its item, the mark of a reply that waits, and the Lervo notice under
  * the first message.
+ *
+ * It is drawn again only when something it is given changes. Each step of a scroll renders the list,
+ * and drew every mounted row again in the frame that mounts the next ones (pli_4077827d).
  */
-function ConversationRow(props: {
+const ConversationRow = memo(function ConversationRow(props: {
   item: ConversationItem;
   /** The row's index in the virtual list. */
   at: number;
-  /** Where the row lies, and how far it stands from where the flow of those in view starts. */
   lies: RowLies;
-  fromFlow: number;
+  /** How far a row that lies apart stands from where the flow of those in view starts. */
+  fromFlow: number | undefined;
   measure: (node: HTMLDivElement | null) => void;
   marks: RowMarks | undefined;
   arrived: boolean;
@@ -147,7 +151,7 @@ function ConversationRow(props: {
       ) : null}
     </ArrivingRow>
   );
-}
+});
 
 /**
  * An item's speaker line. It comes and goes with its space when agents join or a joined agent's
@@ -246,7 +250,21 @@ export function Conversation(props: {
     onLoadLater: () => props.onLoadLater(),
     onLiveEnd: (atLive) => props.onLiveEnd(atLive),
   });
-  const { shown, behind, startsConversation, virtualizer, rows, lies, live, placed, follow } = list;
+  const {
+    shown,
+    behind,
+    marks,
+    startsConversation,
+    virtualizer,
+    rows,
+    lies,
+    live,
+    placed,
+    follow,
+  } = list;
+  // Drawn again as the view leaves or reaches the live end, never for a step of a scroll.
+  const { dock: dockAt } = props;
+  const docked = useMemo(() => dockAt(live), [dockAt, live]);
   const flowStart = rows.find(({ index }) => lies(index) === "flow")?.start ?? 0;
   const history = [shown[0]?.itemId, ...room.listed].join(" ");
   useLayoutEffect(() => rowsShown(shown), [rowsShown, shown]);
@@ -288,23 +306,25 @@ export function Conversation(props: {
                 {rows.map((row) => {
                   const item = window.items[row.index + behind];
                   if (item === undefined) return null;
+                  const at = lies(row.index);
+                  const leads = row.index === 0 && startsConversation;
                   return (
                     <ConversationRow
                       key={row.key}
                       item={item}
                       at={row.index}
-                      lies={lies(row.index)}
-                      fromFlow={(row.start ?? 0) - flowStart}
+                      lies={at}
+                      fromFlow={at === "apart" ? (row.start ?? 0) - flowStart : undefined}
                       measure={row.index < 0 ? list.measureWaiting : list.measure}
-                      marks={rowMarks(window.items, row.index + behind, over)}
+                      marks={marks(row.index)}
                       arrived={arrived.has(item.itemId) || roomArrived.has(item.itemId)}
                       live={live}
                       room={room}
                       over={over}
                       history={history}
                       queued={queued.has(item.itemId)}
-                      leads={row.index === 0 && startsConversation}
-                      lead={props.lead}
+                      leads={leads}
+                      lead={leads ? props.lead : undefined}
                     />
                   );
                 })}
@@ -332,7 +352,7 @@ export function Conversation(props: {
               )}
             </Presence>
           </div>
-          {props.dock(live)}
+          {docked}
         </div>
       </div>
     </Questions>

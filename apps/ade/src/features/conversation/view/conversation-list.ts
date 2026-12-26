@@ -7,6 +7,7 @@ import {
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -21,7 +22,7 @@ import { useMeasuredAbove } from "./measure-above";
 import { useEdges } from "./page-edges";
 import { usePageLanding, type WaitingRow } from "./page-landing";
 import { estimatedRowHeight } from "./row-estimate";
-import { rowRoom } from "./row-marks";
+import { type RowRooms, rowRooms } from "./row-marks";
 import { firstInFlow, OVERSCAN_ROWS, type RowLies, rowLies, withRowsTold } from "./rows-to-mount";
 import { rowsInView, useToldPlace } from "./told-place";
 import type { useViewMoves } from "./view-moves";
@@ -101,6 +102,8 @@ export function useConversationList<W extends ShownWindow>(input: {
   /** The rows to mount, and where each of them lies. */
   rows: readonly ListRow[];
   lies: (index: number) => RowLies;
+  /** The marks of a row (`rowMarks`), the same while they stay. */
+  marks: RowRooms["marks"];
   /** Measures a row of the list, and one of a page that waits to land. */
   measure: (node: HTMLDivElement | null) => void;
   measureWaiting: (node: HTMLElement | null) => void;
@@ -114,8 +117,10 @@ export function useConversationList<W extends ShownWindow>(input: {
   const [atEnd, setAtEnd] = useState(true);
   const live = atEnd && !window.hasLater;
   const width = useViewWidth(scroller);
-  const shows = (at: number) => `${width} ${rowRoom(window.items, at, input.over, input.changes)}`;
-  const landing = usePageLanding(window, live, input.over, shows);
+  const { items } = window;
+  const { over, changes } = input;
+  const rooms = useMemo(() => rowRooms(items, over, changes, width), [items, over, changes, width]);
+  const landing = usePageLanding(window, live, over, rooms.shows);
   const { behind, shown } = landing;
   const startsConversation = !window.hasEarlier && behind === 0;
   const count = shown.length;
@@ -139,7 +144,7 @@ export function useConversationList<W extends ShownWindow>(input: {
     live,
     count,
     getItemKey,
-    (index) => shows(index + behind),
+    (index) => rooms.shows(index + behind),
     (index) => measureNow(virtualizer, index),
     (index) => landing.holds(index + behind),
   );
@@ -154,7 +159,7 @@ export function useConversationList<W extends ShownWindow>(input: {
     estimateSize: (index) => {
       const item = shown[index];
       if (item === undefined) return 0;
-      return landing.heightOf(item.itemId) ?? estimatedRowHeight(item, input.over);
+      return landing.heightOf(item.itemId) ?? estimatedRowHeight(item, over);
     },
     getItemKey,
     overscan: OVERSCAN_ROWS,
@@ -210,6 +215,7 @@ export function useConversationList<W extends ShownWindow>(input: {
     measure,
     measureWaiting: landing.measure,
     lies: (index) => rowLies(index, range, OVERSCAN_ROWS, told),
+    marks: (index) => rooms.marks(index + behind),
     live,
     placed,
     follow,
