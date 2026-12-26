@@ -1,6 +1,6 @@
 # ADR-0971: Rerun a few held heads at a time
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-25
 Amended by: [ADR-0997](0997-let-a-stale-run-of-a-passed-head-give-way.md) (decision 2: the sweep also cancels a stale run of a head that passed before)
 Amends: [ADR-0786](0786-verify-open-pull-requests-again-when-main-changes-what-they-touch.md), decisions 2 and 3; [ADR-0802](0802-let-a-hold-name-its-run-and-sweep-ended-runs-instead-of-waiting-on-a-runner.md), decision 3; [ADR-0899](0899-never-rerun-a-held-head-beside-its-other-verification.md), decisions 1 and 2; [Code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md), "The merge a pull request run verifies"
@@ -42,4 +42,14 @@ Measured on 2026-12-25 from 00:00Z to 15:40Z, over 1,651 runs and their 8,739 jo
 - `scripts/quality/test/ci-main-moved.test.mjs` pushes to `main` with three affected heads: all three are held before any rerun, and two are rerun. Sweeps of three heads cover the order, a head on attempt 26, the count of reruns already queued or running, a first run that does not count, a head someone else reran since the first reading, a draft, and a refused rerun whose place the next head takes.
 - A head that a push replaced between the two readings is not rerun.
 - The settle step asks for a sweep after a verdict, and a failed request leaves the verdict in place.
-- Not shown yet on GitHub: the wait for a runner and the hold's delay after this change. Both are measured again with the same method over a period with as many pull requests, under `pli_98740582404d483f985a614c`.
+- On GitHub, from the runs of 2026-12-25 00:00Z to 15:40Z and the first eight hours after the merge, 17:47Z to 2026-12-26 01:50Z:
+
+  | Reruns of pull request heads             | Before | After |
+  | ---------------------------------------- | ------ | ----- |
+  | Started by CI                            | 44     | 3     |
+  | Of those, most unfinished at once        | 8      | 2     |
+  | Of those, minutes with more than two     | 212    | 0     |
+  | Started by hand, most unfinished at once | 1      | 9     |
+
+- One rerun of the first period is not counted, because a later attempt overwrote its times. The 18 reruns by hand are `pli_3dea38be89d3f1aad81d62c0`.
+- The queue as a whole did not get shorter. A job waited a median of 1.4 minutes for a runner before and 5.5 after, and 11.8 and 20.9 at the 90th percentile. A hold ended a median of 1.8 minutes after its push before and 5.3 after. The periods differ in length and load, so this does not say what the limit itself changed. That shortage stays with `pli_98740582404d483f985a614c`.
