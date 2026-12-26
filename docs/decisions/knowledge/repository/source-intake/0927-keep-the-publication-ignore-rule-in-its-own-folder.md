@@ -1,6 +1,6 @@
 # ADR-0927: Keep the publication ignore rule in its own folder
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-24
 Amends: [ADR-0303](../canonicalization/0303-branch-safe-knowledge-reconciliation-and-canonicalization.md) (where the publication ignore rule is written)
 Related: [ADR-0524](0524-keep-user-documents-out-of-the-generated-publication-root.md), [ADR-0525](../../maintenance/0525-bootstrap-knowledge-in-a-fresh-clone.md), [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md), [ADR-0610](../../maintenance/0610-write-lervo-effects-only-on-the-base-branch-as-commits.md), [ADR-0775](../../../execution/orchestration/capability-packages/0775-keep-project-capability-packages-out-of-git.md), [ADR-0922](../entrypoints/0922-keep-no-instruction-bridge-for-an-ignored-entrypoint.md), `pli_4f570376e67c9ed5a2fad2f9`

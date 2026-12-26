@@ -1,6 +1,6 @@
 # Hub removal: the CLI and the ADE
 
-Status: `proposed`
+Status: `accepted`
 As of: 2026-12-02, checked against `main` at `e6b82403c`
 Part of: [Hub removal](../hub-removal.md). It explains the decision, undo, and proof codes.
 
@@ -33,11 +33,15 @@ Part of: [Hub removal](../hub-removal.md). It explains the decision, undo, and p
 | `event-writer-activation-plan.ts`                              | Change. Today a Node reader with `hubSyncEnabled: false` is `unexpected_remote_reader`. It cannot read the registry itself, because `repository-registry` depends on `project`. **So the CLI passes in what the registry says, every time**, and the plan expects `local` alone, or `local,node`. Without a Node, the saved evidence keeps its form | U1   | P4    |
 | `event-writer-evidence.ts`, `event-writer-coordinate-store.ts` | Keep. `hubSyncEnabled` is part of a saved hash                                                                                                                                                                                                                                                                                                      | —    | P4    |
 
-**Four tests:** `hubSyncEnabled` true and false, each with and without a registered Node. Each runs through `lervo upgrade` and through `event-contract activate`, with target 2 as well as 3 or higher. With a registered Node, the raise must always check it. A registry that cannot be read refuses the raise, in all four.
+**Four tests:** `hubSyncEnabled` true and false, each with and without a registered Node.
+
+- Each runs through `lervo upgrade` and through `event-contract activate`, with target 2 as well as 3 or higher.
+- With a registered Node, the raise must always check it.
+- A registry that cannot be read refuses the raise, in all four.
 
 ## `apps/ade`
 
-Own pull request, before the removal (D9). Nothing produces `hubUnreachable` today: `notices.ts` says so.
+Own pull request (D9). It was removed on 2026-12-26, after the Hub code. Nothing produced `hubUnreachable`.
 
 | File                                               | Decision                        | Undo | Proof     |
 | -------------------------------------------------- | ------------------------------- | ---- | --------- |

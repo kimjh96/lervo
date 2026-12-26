@@ -1,6 +1,6 @@
 # ADR-0900: Settle every delivery that waits to be observed
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-23
 Amends: [ADR-0687](../0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md) (how `injected` is observed)
 Amended by: [ADR-0931](0931-observe-the-rules-that-end-every-answer.md) (the rules that end every answer wait too, and what settles a prompt's)

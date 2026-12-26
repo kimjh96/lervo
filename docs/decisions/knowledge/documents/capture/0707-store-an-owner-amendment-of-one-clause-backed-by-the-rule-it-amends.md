@@ -1,9 +1,10 @@
 # ADR-0707: Store an owner's amendment of one clause, backed by the rule it amends
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-04
 Amends: [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (the fidelity check compares a rule with the owner's words alone)
 Amended by: [ADR-0953](0953-read-what-the-owner-was-talking-about-before-writing-the-rule.md) (the check also reads the owner's earlier messages, so it no longer reads the new words alone)
+Amended by: [ADR-0938](0938-correct-an-owner-rule-from-the-words-kept-beside-it.md)
 Related: [durable-instruction intake](../../../../specifications/execution/events-and-privacy/knowledge-and-terminal-integration/durable-instruction-intake.md), issue #830 (a classifier's `replaces` list deleted unrelated rules)
 
 ## Context

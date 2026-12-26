@@ -66,8 +66,6 @@ apps/ade/src/i18n/generated/
 /docs/architecture/system/agent-organization/coordination-and-authority/product-owner-delegation.md
 # sha256:e0940841cc3d239b5c0ed62f8b8ce6f87a7706d4000565a9545db2960c30f99f
 /docs/architecture/system/agent-organization/identity-and-deployment.md
-# sha256:0361d41c2beb0394477d38b96c6ca5ee37059b061740cfecb28ef2b8f997e19f
-/docs/architecture/system/agent-organization/reviewed-agent-context.md
 # sha256:1e48d4d4d2b7ce4de2a125738fae600d07bc4d5f3d6e4b9c2834b3ccabc3759f
 /docs/architecture/system/hub-and-nodes.md
 # sha256:9c69fc6328ed3c10295c816e28b1eaf9621f6acd1d82d3ac54089a81aeb58d98
@@ -140,7 +138,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/conversations/0388-realtime-conversation-effects-and-lifecycle.md
 # sha256:40202a543a9fd2bb1f21925d1825018583525030ddaa6fde1207b7a8b6f79ef3
 /docs/decisions/coordination/conversations/0389-single-managed-conversation-turn.md
-# sha256:590ec7e19cc20e703e91289232110b098980522b4abcf230fac1fe91bc6898bf
+# sha256:05d333596a2c229ccc4d99d2a66ef8262b20ab74ab60fec770346a08f0b7ecac
 /docs/decisions/coordination/conversations/0390-project-reviewed-agent-context-and-headless-organization-control.md
 # sha256:a7cdbea5ccd36585dde1d6b8fab7ed7a85825eb84b624420f7a4055ef1a39062
 /docs/decisions/coordination/conversations/0391-deterministic-multi-agent-turn-ownership.md
@@ -158,7 +156,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/conversations/0415-natural-deliberation-and-consistent-failure-evidence.md
 # sha256:ee31156d11db089566107965aefedac4798debea5bd19665f0a3b6a099a2d80d
 /docs/decisions/coordination/conversations/0419-preserve-human-focus-and-real-agent-authorship.md
-# sha256:da8f19cba66533745d7c8d9d234739a7124917550528c6b0d057deb16627803d
+# sha256:7902fc417031b735c70f40a4dda8298e52de436d8504049db2d6dd5c3455d387
 /docs/decisions/coordination/conversations/agent-organization/0411-governed-agent-memory-and-autonomous-participation.md
 # sha256:01eef458d0fe1372fe9fd6ebf946c6fbe5891c681157bb3b5f0335f6803142e5
 /docs/decisions/coordination/conversations/agent-organization/0412-expand-the-owner-proxy-ceo-through-installed-capabilities.md
@@ -390,8 +388,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/execution/orchestration/governed-work/node-composition/0439-project-complete-scoped-supervision-history.md
 # sha256:229d2728438e6dea8c8a6218c39992e920af841d0cc5804f75cbf863415f4dfc
 /docs/decisions/execution/orchestration/governed-work/owner-recovery/0430-reconcile-terminal-read-only-owner-interruptions.md
-# sha256:9a08e737648e8d156a3966c2d34fb1be51d6cdf93cebb41479a5ab563cdb35e0
-/docs/decisions/execution/orchestration/governed-work/owner-recovery/0431-fence-repeated-preflight-and-owner-spend.md
 # sha256:a49dfc003591b49485ba79781c13ddd92dd031ef0ede1568c880c17b86f9ef3b
 /docs/decisions/execution/orchestration/governed-work/request-intake/0428-bind-prior-conversation-evidence-to-supervision-goals.md
 # sha256:6f3b4ff6d4f30fba32395e0ab20e30c628ce1af625b25abba42c5688cb5beb87
@@ -450,8 +446,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/execution/providers/0187-review-gated-cross-provider-exact-merge.md
 # sha256:979736e27500017b439c0c0678e4fd5386f3bec2bc0554c198a2886a54eb3d62
 /docs/decisions/execution/providers/0196-fail-closed-provider-terminal-integration.md
-# sha256:f787798083ae06b5755592d37595c86cfa6c2a7818d37d4898d7220deb33c6df
-/docs/decisions/execution/providers/0197-unmanaged-terminal-context-observation.md
 # sha256:efdfacc0334dc059d308ae3136701d0dd468569d897e19c453ed0f9611c558bd
 /docs/decisions/execution/providers/0198-managed-context-grounding-and-coverage.md
 # sha256:16c3c6c93a73a076ecf117d233916a786bf983d02b60d6f3fcb26d376b27c4fd
@@ -549,8 +543,6 @@ apps/ade/src/i18n/generated/
 # sha256:8104b917bc3ed802075870ce1e6ac1c0b19a1ba61a6791468c85d2f65bd38b28
 /docs/decisions/knowledge/documents/0474-name-normalization-documents-outside-the-delegation.md
 # sha256:554a43561f3e1b65e8ba9277f58571a6dae441cd6f794b30483c018970679777
-# sha256:133b62cd28130dd2e30405c755d4708c47bb8ba9dbb802df6140cd73494f2bb1
-/docs/decisions/knowledge/maintenance/0495-separate-fast-maintenance-status-from-expensive-verification.md
 # sha256:8c1a7b6769560cd6de750cdf2c6850df6935cdb05d5bc29137f3bcbb9fab6fd7
 /docs/decisions/knowledge/repository/0144-explicit-project-identity-migration.md
 # sha256:06a318bcac4aed7f78c2f6d5c70309fabc209020f5d3d83dc8e991178854c845
@@ -575,7 +567,7 @@ apps/ade/src/i18n/generated/
 # sha256:1959f5187c4a5276c5129d62bc656ce98a9fe47687a7de68eed197606d205742
 # sha256:052e43545271557e62a16791199a9c576475078298328ca61311bc426842186a
 /docs/decisions/knowledge/repository/0192-repository-scoped-decision-taxonomy.md
-# sha256:8f5e0b0bf4c997e1f59c46f67d1a26204040acfdb87bb5de382d08024e6d2ed0
+# sha256:62a28e82cac82a920e111e72dfabf4a9cf3f2a3f95efaf9c2b8bb66aed758933
 /docs/decisions/knowledge/repository/0199-structured-workstream-continuation-state.md
 # sha256:73e288bc48ada7bfebd14c625b23d97ff014a4ad41ac8a5d5060451d8a3d616d
 /docs/decisions/knowledge/repository/0218-content-bound-provider-entrypoint-bootstrap.md
@@ -637,8 +629,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/knowledge/semantics/0227-approval-gated-cross-provider-fuzzy-merge.md
 # sha256:9bd673283d5d254a381945ca9e20477835695d5d13006d0d6d0f6cc1db77b0b2
 /docs/decisions/knowledge/semantics/0304-bounded-instruction-registry-and-semantic-durable-rule-intake.md
-# sha256:edba8109fec0b2b3424cf8c1b4e80d1e803845cccd48b96746f5443e51a9d812
-/docs/decisions/knowledge/semantics/0376-install-reviewed-durable-instruction-intake.md
 # sha256:067061edaac8b019fd79cee8f2334fac11157de8f15b4a317aca81cbdfafa58d
 # sha256:9a446a3b2e6c52673ae5b7dd21c8d36dde7cd0831cfcac573cb85a84c9fb7e40
 /docs/decisions/knowledge/semantics/0481-bind-generated-projections-by-hash-in-lifecycle-plan-review.md
@@ -1692,8 +1682,6 @@ apps/ade/src/i18n/generated/
 /docs/roadmap/onboarding/provider-entrypoint-bootstrap.md
 # sha256:40ea42e94d23e6c9b72fcaf120ec90eb7658262229becfb9bdb818943e4e87d0
 /docs/roadmap/open-collaboration-platform.md
-# sha256:73a005a51b930b217effff119b78ead9f42de2394f9e6aefefdb6bdc207fae4c
-/docs/roadmap/open-collaboration-platform/acceptance-and-evidence.md
 # sha256:7d836a9666fda992f5789558245a39f0df84c5e2b373ff230afb90e4f1b7e50a
 /docs/roadmap/open-collaboration-platform/delivery-sequence.md
 # sha256:0eb33c51d3d168b7dc1356e86e8b52869b7601d87d873af7e7cea9f4f2911790
@@ -1926,8 +1914,6 @@ apps/ade/src/i18n/generated/
 /docs/roadmap/v0-acceptance-gates.md
 # sha256:55e3f202cc96cdfabb51a16352d1a0f1b7bc301afb415c56858b191d404cd558
 /docs/roadmap/v0.md
-# sha256:02eb5af67be1b8458401912ab5e85fa4ebc9430c7b31cb36ed29ad93f20f1831
-/docs/roadmap/v0/active-and-future-scope.md
 # sha256:7848be514d9512bdf242e08e62a040d88e5bb819cdd9b6988e0a1eeed77c988e
 /docs/roadmap/v0/completed-follow-up.md
 # sha256:3a21a686613a30abe8e2ded1b9601232397ccf20304c8cd568aa987eb7de35bd
@@ -1960,7 +1946,7 @@ apps/ade/src/i18n/generated/
 /docs/specifications/coordination/conversation-runtime-composition/change-loop.md
 # sha256:c4c885198a34cbe3a3a290d2c6ad517b27d8774c8fc233ad478f99ebdbf700fc
 /docs/specifications/coordination/hub-and-node.md
-# sha256:d97a5396462883e584120d7942fe374394336e9570bed4409f8d50da96f40d96
+# sha256:56ff71abcde4cfd7dde2ed539d6ae3065a9671400330150532a5350890eb681a
 /docs/specifications/coordination/hub-and-node/agent-workspaces.md
 # sha256:3a89a0f1fa446b194df96a8032710f15f59e7976d360f9a10e2215a6a14c79b2
 /docs/specifications/coordination/hub-and-node/authentication.md
@@ -2020,11 +2006,11 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/adverse-condition-safety/security.md
 # sha256:2b8fdbd4bf5653d64d0b4fd59eac6dcc68de8bf246269ec6b51e425f577ae79e
 /docs/specifications/execution/adverse-condition-safety/verification.md
-# sha256:54781fa1b0ee1bef728538f5709cf8c5eec709cd414ddd7301a04ab5abfb51b0
+# sha256:2dd20e23b0c5b4cab608073237ec7338598431a605b840dc6336d4df92634d49
 /docs/specifications/execution/agent-workspaces.md
 # sha256:8f2205f43bf743d18cca80f4b392af98a822ac9b4946ac2d98d00ab8a67ef702
 /docs/specifications/execution/agent-workspaces/cleanup.md
-# sha256:195641fde562ff235bb4b6937723f641f2f1d492b16fbbf0a7590c28d990d3d0
+# sha256:18a8412e3f29cc747e612594e9e59b06df80e0e1c1a1de01fde37790fbe0c379
 /docs/specifications/execution/agent-workspaces/coordination-and-verification.md
 # sha256:1a4a2751281e7a44f526cddca83a6dd77dbe9d86202db4e6ddc55136e86097ff
 /docs/specifications/execution/agent-workspaces/integration.md

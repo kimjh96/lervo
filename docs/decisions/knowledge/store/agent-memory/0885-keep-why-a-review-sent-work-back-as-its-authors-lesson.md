@@ -1,6 +1,6 @@
 # ADR-0885: Keep why a review sent work back as its author's lesson
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-22
 Amends: [ADR-0726](../0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) (what a `problem` verdict leaves in memory), [ADR-0852](../0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (why lessons miss where they apply)
 Amended by: [ADR-0895](0895-judge-repeats-over-one-look-back-and-say-why-a-result-came-back.md) (returns, evidence, and the repeat measure)

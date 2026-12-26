@@ -309,12 +309,6 @@
       "value": "Connecting to Lervo"
     }
   ],
-  "connection.notice.hubUnreachable": [
-    {
-      "type": 0,
-      "value": "Hub unreachable"
-    }
-  ],
   "connection.notice.knowledgeEmpty": [
     {
       "type": 0,

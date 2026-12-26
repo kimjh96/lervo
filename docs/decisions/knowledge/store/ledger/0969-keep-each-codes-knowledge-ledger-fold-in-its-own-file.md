@@ -1,6 +1,6 @@
 # ADR-0969: Keep each code's knowledge ledger fold in its own file
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-25
 Related: [ADR-0830](../../../coordination/work-records/0830-keep-each-codes-work-ledger-fold-in-its-own-file.md) (the same rule for the work ledger), [ADR-0716](../../documents/freshness/0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md) (the document check at the commit), [ADR-0855](../0855-finish-a-check-that-missed-its-deadline-and-record-why-it-missed.md) (what a late check records), [the Git hook gate](../../../../specifications/knowledge/knowledge-store/agent-memory-performance.md#the-git-hook-gate), `pli_a46381fb`
 

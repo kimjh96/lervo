@@ -1,12 +1,11 @@
 # ADR-0700: Call agents only when work changes
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-02
-Replaces, once accepted: [ADR-0696](../conversations/agent-organization/0696-let-agents-finish-what-they-take-without-being-woken.md), [ADR-0697](../conversations/agent-organization/0697-hold-over-the-exchange-budget-and-stop-loops-by-evidence.md)
-Amends, once accepted: [ADR-0563](../../foundation/0563-keep-the-plan-in-a-ledger-lervo-owns-and-check-it-at-every-stop.md), ADR-0693 (commitments), ADR-0695 (cleanup), ADR-0698 (send limits; sent work becomes a record in the other conversation), [ADR-0648](../conversations/agent-organization/0648-attest-a-conversation-note-by-its-delivery-receipt.md) (the agent's own result attests its note), [Lervo ADE rooms](../../../specifications/execution/product-surfaces/ade-rooms.md) "Routing" and "Bounds"
-Amended by: [ADR-0703](0703-let-nothing-of-lervos-keep-a-finished-worktree.md), [ADR-0716](../../knowledge/documents/freshness/0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md), [ADR-0731](0731-name-the-record-behind-every-next-step-at-turn-end.md), [ADR-0737](0737-judge-work-records-by-what-they-wait-for.md), [ADR-0747](0747-hold-a-turn-whose-last-message-promises-work-no-record-covers.md), [ADR-0765](0765-let-the-owners-delegate-act-on-what-the-owner-holds.md), [ADR-0768](0768-call-the-owners-delegate-on-what-the-owner-holds.md), [ADR-0771](0771-close-orphaned-work-on-the-approved-commit-main-holds.md), [ADR-0896](../../knowledge/store/agent-memory/0896-keep-a-failed-check-as-the-lesson-of-the-agent-that-pushed-it.md) (a pushed commit's checks are read once, for a lesson), [ADR-0905](send-backs/0905-send-a-new-result-without-a-commit-back-to-its-worker.md) (a new result without a commit goes back to its worker, up to a bound)
-Amended by: [ADR-0980](looks/0980-read-only-the-repositories-where-something-may-have-moved.md) (one more timer, while a skipped repository waits)
-Amended by: [ADR-0984](../../execution/providers/resource-limits/0984-start-no-turn-while-the-computer-is-critically-short-of-memory.md) (one more timer, while a turn waits for memory)
+Supersedes: [ADR-0695](../conversations/agent-organization/0695-close-finished-conversations-from-the-core.md), [ADR-0696](../conversations/agent-organization/0696-let-agents-finish-what-they-take-without-being-woken.md), [ADR-0697](../conversations/agent-organization/0697-hold-over-the-exchange-budget-and-stop-loops-by-evidence.md), [ADR-0698](../conversations/agent-organization/0698-hold-sends-over-a-limit-and-never-lose-one.md)
+Amends: [ADR-0563](../../foundation/0563-keep-the-plan-in-a-ledger-lervo-owns-and-check-it-at-every-stop.md), [ADR-0693](../../knowledge/store/0693-keep-agent-memory-as-merged-entries-in-the-knowledge-store.md) (commitments), [ADR-0648](../conversations/agent-organization/0648-attest-a-conversation-note-by-its-delivery-receipt.md) (the agent's own result attests its note), [Lervo ADE rooms](../../../specifications/execution/product-surfaces/ade-rooms.md) "Routing" and "Bounds"
+Amended by: [ADR-0703](0703-let-nothing-of-lervos-keep-a-finished-worktree.md), [ADR-0716](../../knowledge/documents/freshness/0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md), [ADR-0731](0731-name-the-record-behind-every-next-step-at-turn-end.md), [ADR-0737](0737-judge-work-records-by-what-they-wait-for.md), [ADR-0747](0747-hold-a-turn-whose-last-message-promises-work-no-record-covers.md), [ADR-0765](0765-let-the-owners-delegate-act-on-what-the-owner-holds.md), [ADR-0768](0768-call-the-owners-delegate-on-what-the-owner-holds.md), [ADR-0771](0771-close-orphaned-work-on-the-approved-commit-main-holds.md), [ADR-0896](../../knowledge/store/agent-memory/0896-keep-a-failed-check-as-the-lesson-of-the-agent-that-pushed-it.md) (a pushed commit's checks are read once), [ADR-0905](send-backs/0905-send-a-new-result-without-a-commit-back-to-its-worker.md) (a new result without a commit goes back)
+Amended by: [ADR-0730](0730-let-an-agent-hand-lervo-a-wait-that-outlives-its-session.md), [ADR-0826](0826-keep-the-work-ledger-fold-as-rows-read-by-key.md), [ADR-0789](0789-land-a-record-by-the-heads-its-agent-pushed.md) (a merged result calls its worker), [ADR-0980](looks/0980-read-only-the-repositories-where-something-may-have-moved.md) (one more timer), [ADR-0984](../../execution/providers/resource-limits/0984-start-no-turn-while-the-computer-is-critically-short-of-memory.md) (one more timer)
 
 ## Context
 
@@ -43,7 +42,14 @@ The owner's words are the pass conditions.
 
 **One message of the owner starts one turn.** That turn shows everything of that agent that waits for the owner. The agent takes up again, with `return`, only the records the message answers. The others stay in the owner's list.
 
-**Rule 2. Work that does not move goes one step up.** When a turn ends without a result or is cut off, the same agent gets the record once more. If that brings no new commit and no result either, the record goes to whoever asked for it. If they do not move it, it goes to whoever asked them. What it carries, a result or a question, goes with it, and each of them may send it back to the worker once. At the top it stays in the owner's list and calls nobody. Asking again, sending back again, or handing over again with nothing new since the last time also goes one step up. For sending back, only a new commit is new: otherwise a result and its return could go on forever. Since [ADR-0905](send-backs/0905-send-a-new-result-without-a-commit-back-to-its-worker.md), a new result that names no commit goes back to its worker too, at most three times for each sender. There are only so many steps, so nothing else is counted.
+**Rule 2. Work that does not move goes one step up.**
+
+- When a turn ends without a result or is cut off, the same agent gets the record once more. If that brings no new commit and no result either, the record goes to whoever asked for it. If they do not move it, it goes to whoever asked them.
+- What the record carries, a result or a question, goes with it, and each of them may send it back to the worker once.
+- At the top it stays in the owner's list and calls nobody.
+- Asking again, sending back again, or handing over again with nothing new since the last time also goes one step up.
+- For sending back, only a new commit is new: otherwise a result and its return could go on forever. Since [ADR-0905](send-backs/0905-send-a-new-result-without-a-commit-back-to-its-worker.md), a new result that names no commit goes back to its worker too, at most three times for each sender.
+- There are only so many steps, so nothing else is counted.
 
 A commit of the agent's own that changes files, a result, or a result from work under the record is "new". An empty commit or a merge is not. A record that waits for work under it has not stopped. Neither has a turn whose command still runs in the background.
 
@@ -66,7 +72,11 @@ It is today's plan item, made wider, in the same event store.
 | `after`               | Finished work cannot start the next                                 |
 | `result`              | An approval is not tied to one commit                               |
 
-`requester` and `worker` name an agent **and its conversation**, so two conversations of one agent never do the same work. `result` holds `commit`, `branch`, and `verdict` in fields of their own; nothing is read out of text. A record is open, done, or cancelled. There are no kinds: a review is work assigned to the reviewer, and its result has a verdict. Work put aside goes back to a plain plan item with no worker.
+- `requester` and `worker` name an agent **and its conversation**, so two conversations of one agent never do the same work.
+- `result` holds `commit`, `branch`, and `verdict` in fields of their own; nothing is read out of text.
+- A record is open, done, or cancelled.
+- There are no kinds: a review is work assigned to the reviewer, and its result has a verdict.
+- Work put aside goes back to a plain plan item with no worker.
 
 **One turn is for one record.** Lervo starts a turn because it is that agent's move, and knows for which record. Work assigned as a step of the agent's record goes under it, so a record with open work under it waits; other work is a record of its own. An agent with several records gets them one by one, as they fell due.
 
@@ -82,15 +92,27 @@ The agent writes its message as always; the command says only what changed.
 
 Lervo never refuses a turn's end for work left. The overlap check may refuse it, when two conversations changed one file or the check could not finish, and so may an unbacked `@Name`, once.
 
-**Reviewed work** may give any result, such as a fix. It closes once no review is open and each reviewer's last word [approves it](../../../specifications/knowledge/work-records/approvals.md). A reviewer's problem stays until that reviewer approves, also when the review is sent back, handed on, or dropped. A review ends only with a verdict. Another reviewer may speak only for one that is gone. While a review is open, the result waits with its requester, who is called when the last review has ended, or at once for a problem. A review names an open record, never of the reviewer's own work. Landing it is a separate record.
+**Reviewed work** may give any result, such as a fix.
+
+- It closes once no review is open and each reviewer's last word [approves it](../../../specifications/knowledge/work-records/approvals.md).
+- A reviewer's problem stays until that reviewer approves, also when the review is sent back, handed on, or dropped.
+- A review ends only with a verdict. Another reviewer may speak only for one that is gone.
+- While a review is open, the result waits with its requester, who is called when the last review has ended, or at once for a problem.
+- A review names an open record, never of the reviewer's own work.
+- Landing it is a separate record.
 
 **Checks outside Lervo.** Nothing waits for them. An agent ends its work before the check, having run what it can here. A check that fails later is new work.
 
 **Late messages.** A call shows the record as it is now, above the text.
 
-**Work that changes during a turn.** A turn is never cut off for it. When somebody else drops, puts aside, closes, hands on, or stops the record a turn is for, the agent's next tool call names it, once, beside its rules; added later, as a dropped worker went on to the end of its turn. An answer on that record is named there with its words. Nobody is called for the line.
+**Work that changes during a turn.** A turn is never cut off for it. When somebody else drops, puts aside, closes, hands on, or stops the record a turn is for, the agent's next tool call names it, once, beside its rules. This was added later: a dropped worker went on to its turn's end. An answer on that record is named there with its words. Nobody is called for the line.
 
-A call that falls due for an agent while its turn runs in that conversation, such as a result of work it gave out or an answer on another of its records, used to wait for the turn's end, so the turn worked on without it. It is now offered to that turn: the next tool call shows the text the call would have started a turn with, once per revision, before the other lines. The turn's end counts the call as delivered and judges the results it showed as the called turn would have. A call the turn never took, or one the records changed before it was taken, still comes after the turn, as before. A call for the record the turn is for, or for the agent's own change, is never offered ([reach](../../../specifications/knowledge/work-records/reach.md#a-call-reaches-the-turn-that-runs), pli_e6d6146a).
+**Calls that fall due during a turn.** A call for an agent whose turn runs in that conversation, such as a result of work it gave out or an answer on another of its records, used to wait for the turn's end, so the turn worked on without it. It is now offered to that turn ([reach](../../../specifications/knowledge/work-records/reach.md#a-call-reaches-the-turn-that-runs), pli_e6d6146a):
+
+- The next tool call shows the text the call would have started a turn with, once per revision, before the other lines.
+- The turn's end counts the call as delivered and judges the results it showed as the called turn would have.
+- A call the turn never took, or one the records changed before it was taken, still comes after the turn.
+- A call for the record the turn is for, or for the agent's own change, is never offered.
 
 ### Why talk cannot loop
 

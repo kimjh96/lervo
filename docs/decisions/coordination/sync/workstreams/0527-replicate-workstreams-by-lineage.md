@@ -1,18 +1,17 @@
 # ADR-0527: Replicate workstreams by lineage
 
-Status: `proposed`
+Status: `superseded` by [ADR-0694](../../hosts/0694-retire-the-hub-and-work-on-one-mac.md) (the Hub it replicates through is retired)
 Decision date: 2026-10-21
-Amends: [ADR-0201](../0201-repository-scoped-workstream-replication.md) (head scope), [ADR-0526](../../../execution/orchestration/governed-work/workstream-concurrency/0526-bind-workstreams-to-branches.md) (branch-bound replication)
+Amends: [ADR-0201](../0201-repository-scoped-workstream-replication.md) (head scope), [ADR-0526](../../../execution/orchestration/governed-work/workstream-concurrency/0526-bind-workstreams-to-branches.md) (branch-bound replication), [ADR-0199](../../../knowledge/repository/0199-structured-workstream-continuation-state.md) (Replication: every bound branch, not only the default one)
 
 ## Context
 
-ADR-0526 binds each branch to its own workstream. Hub replication still carries one lineage per repository: the workstream bound to the default branch. Branch-bound workstreams stay on the host that started them. When a branch moves between the Mac host and the WSL Hub host, the second host starts with no state for that branch.
+ADR-0526 binds each branch to its own workstream, but Hub replication still carries one lineage per repository: the workstream bound to the default branch. Branch-bound workstreams stay on the host that started them. When a branch moves between the Mac host and the WSL Hub host, the second host starts with no state for it.
 
-Two facts of the current Hub contract block replicating branch workstreams.
+Two facts of the current Hub contract block replicating branch workstreams:
 
-First, head state spans the whole repository. `hub_workstream_revisions` already stores `workstream_id` and `previous_snapshot_content_hash` for every revision, but the `is_head` flag is maintained per `(project_id, repository_identity_hash)`. A second unrelated root creates a second head. The read endpoint then answers `divergent` for the whole repository and returns no snapshot, so every Node stops importing.
-
-Second, a Node has no way to find another host's workstream for a branch. Branch names never reach the Hub.
+1. **Head state spans the whole repository.** `hub_workstream_revisions` already stores `workstream_id` and `previous_snapshot_content_hash` for every revision, but the `is_head` flag is maintained per `(project_id, repository_identity_hash)`. A second unrelated root creates a second head. The read endpoint then answers `divergent` for the whole repository and returns no snapshot, so every Node stops importing.
+2. **A Node cannot find another host's workstream for a branch.** Branch names never reach the Hub.
 
 [ADR-0423](../../../execution/orchestration/governed-work/workstream-concurrency/0423-parallel-bound-workstreams.md) deferred this as "a separately reviewed multi-head replication protocol". The repository owner rule requires Lervo to behave identically on Mac and WSL and to resolve cross-host conflicts through coordination, never by restricting a feature to one host.
 
@@ -45,7 +44,7 @@ Each repository has exactly one default lineage, recorded at migration and moved
 
 ### Protocol version 2
 
-Version 1 requests and responses stay valid and address the default lineage. This keeps a mixed fleet working while Mac and WSL upgrade at different times.
+Version 1 requests and responses stay valid and address the default lineage, so a mixed fleet keeps working while Mac and WSL upgrade at different times.
 
 | Operation     | Request                                                                               | Response                                                                                                           |
 | ------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
@@ -67,14 +66,14 @@ Two hosts can start different workstreams on the same branch before either publi
 
 The losing Node keeps its local workstream, records attention item `workstream_branch_claim_conflict`, and stops publishing that branch's claim. The item carries the branch digest, the local and remote lineage IDs, and both head revisions. It never carries objective or action text. It is not blocking and needs no user action.
 
-The agent resolves the conflict with one of two exact operations. The agent picks one; Lervo never merges prose on its own.
+The agent resolves the conflict by picking one of two exact operations; Lervo never merges prose on its own.
 
 - `lervo workstream adopt --lineage <remote>` rebinds the branch to the remote lineage and leaves the local lineage unbound in history.
 - `lervo workstream reconcile` creates a reconciliation revision that names both heads. It is valid only when both heads already belong to one lineage. Different lineages are first settled by adopting one and cancelling the other.
 
 ### Migration
 
-A Hub migration adds `lineage_id` to `hub_workstream_revisions` and creates `hub_workstream_lineages`. The new table holds `project_id`, `repository_identity_hash`, `lineage_id`, nullable `branch_digest`, `is_default`, `created_at`, and `settled_at`. The migration backfills lineages by walking each repository's ancestry in insertion order. The append-only and immutability triggers extend to the new column.
+A Hub migration adds `lineage_id` to `hub_workstream_revisions` and creates `hub_workstream_lineages` with `project_id`, `repository_identity_hash`, `lineage_id`, nullable `branch_digest`, `is_default`, `created_at`, and `settled_at`. It backfills lineages by walking each repository's ancestry in insertion order. The append-only and immutability triggers extend to the new column.
 
 The default lineage is the one that holds the repository's unique current head. If a repository is already divergent across two unrelated roots, the migration marks the lineage of the earliest root as default. The integrity audit then reports the others as branchless open lineages, which the owner can cancel or claim.
 
@@ -91,9 +90,11 @@ Hosts deploy reader-first: the Hub, then Nodes. A version 1 Node keeps replicati
 
 ## Consequences
 
-A session on the WSL host continues the Mac host's workstream for the same branch, and the reverse, with identical behavior on both hosts. One host's branch can no longer make the whole repository divergent. The default lineage keeps the ADR-0201 and ADR-0526 behavior for version 1 clients.
-
-The Hub gains one table, one column, and three request forms. Nodes publish one chain per bound branch, so publication cost grows with the number of active branches up to the 64-lineage cap.
+- A session on the WSL host continues the Mac host's workstream for the same branch, and the reverse, with identical behavior on both hosts.
+- One host's branch can no longer make the whole repository divergent.
+- The default lineage keeps the ADR-0201 and ADR-0526 behavior for version 1 clients.
+- The Hub gains one table, one column, and three request forms.
+- Nodes publish one chain per bound branch, so publication cost grows with the number of active branches up to the 64-lineage cap.
 
 ## Acceptance
 

@@ -2,9 +2,9 @@
 
 Status: `accepted`
 Decision date: 2026-11-27
-Amends: [ADR-0454](0454-open-multi-responder-rooms-and-natural-staffing.md) (how a `conversation_note` is attested)
-Related: [ADR-0641](0641-let-agents-mention-each-other-in-core-rooms-and-keep-their-own-context.md), [Lervo ADE rooms](../../../../specifications/execution/product-surfaces/ade-rooms.md)
-Amended by: [ADR-0693](../../../knowledge/store/0693-keep-agent-memory-as-merged-entries-in-the-knowledge-store.md) (proposed: the per-turn note is removed for merged memory entries), [ADR-0700](../../work-records/0700-call-agents-only-when-work-changes.md) (proposed: the agent's own result attests a note)
+Amends: [ADR-0454](0454-open-multi-responder-rooms-and-natural-staffing.md) (how a `conversation_note` is attested), [ADR-0390](../0390-project-reviewed-agent-context-and-headless-organization-control.md) (a note enters without a review), [ADR-0411](0411-governed-agent-memory-and-autonomous-participation.md) (a note needs no review of its summary hash), [ADR-0641](0641-let-agents-mention-each-other-in-core-rooms-and-keep-their-own-context.md) (only an agent-to-agent turn writes a note)
+Related: [Lervo ADE rooms](../../../../specifications/execution/product-surfaces/ade-rooms.md)
+Amended by: [ADR-0693](../../../knowledge/store/0693-keep-agent-memory-as-merged-entries-in-the-knowledge-store.md) (proposed: the per-turn note is removed for merged memory entries), [ADR-0700](../../work-records/0700-call-agents-only-when-work-changes.md) (the agent's own result attests a note)
 
 ## Context
 
@@ -33,7 +33,7 @@ A `conversation_note` is attested by provenance, not by a review of its content.
 - **Branch scope.** Only `memoryKind: conversation_note` takes this path. Every other kind still needs a review that binds its exact summary, even when its review is a receipt.
 - **v1 records notes for agent-to-agent turns only.** A turn an agent took because another agent mentioned it has a receipt. An owner's direct turn to a conversation's lead has none and writes no note.
 - **Schema.** Notes and receipts need event schema 16 and 15. Writers record nothing until the repository's writer selects them.
-- **Writers check before they append.** The projection refuses a note it cannot attest. It refuses by throwing, as for every context entry, so one bad note would fail the agent's whole context. A writer therefore projects the agent's context with the note and appends it only when the projection accepts it, through one storage handle with nothing awaited between the check and the append.
+- **Writers check before they append.** The projection refuses a note it cannot attest by throwing, as for every context entry, so one bad note would fail the agent's whole context. A writer therefore projects the agent's context with the note and appends it only when the projection accepts it, through one storage handle with nothing awaited between the check and the append.
 
 ## Consequences
 

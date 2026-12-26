@@ -1,6 +1,6 @@
 # ADR-0755: Keep a capture's assessment across a deferred cross-check and alternate the foreground share
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-07
 Amended: 2026-12-08 (the cross-check runs outside the share, `pli_08f5e775`)
 Amended by: [ADR-0787](0787-assess-owner-turns-outside-the-foreground-share.md) (the assessment runs outside the share too), [ADR-0810](0810-run-background-knowledge-one-call-at-a-time-while-turns-run.md) (a refusal keeps a class waiting for five minutes)

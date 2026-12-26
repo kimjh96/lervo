@@ -1,6 +1,6 @@
 # ADR-0431: Fence repeated preflight and owner reasoning spend
 
-Status: proposed
+Status: `proposed` (no writer for the reviewed source-change repair event; no installed proof that a conversation stays responsive during a blocked preflight)
 Decision date: 2026-09-24
 Amended by: [ADR-0459](../../improvement/0459-measure-context-hits-and-usage-on-every-channel.md)
 

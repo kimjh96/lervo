@@ -68,17 +68,16 @@ The owner's rule for the ADE is to build on the core's mechanisms and to give a 
 
 ## The conversation's assignment and workspace
 
-`lervo workspace start` with a lead (S2c) gains a coordination stage after its workstream stage. When the registered repository's writer selects schema 16 and the repository is not Hub-coordinated, the stage:
+`lervo workspace start` with a lead (S2c) gains a coordination stage after its workstream stage. When the registered repository's writer selects schema 16, the stage:
 
 1. Creates the conversation assignment: the lead's role, version, and contract hash, `accessMode: write`, no expected paths, the workspace's workstream, priority 50, the acceptance criterion "The conversation's sealed change passes its verification.", and the suite that `resolveAutomaticVerificationSuite` selects, or none when the project configures none.
 2. Claims it for the lead with the lead session's writer session ID (`ses_terminal_` and 24 hex from the provider session) and a 10-minute lease.
 3. Records workspace generation 1 in state `ready`, bound to the marker the start wrote. Its base is the branch head after the replay, so carried knowledge commits are not part of the conversation's change. Its integration target is the open batch branch, or the default branch when no batch is open.
 4. Writes the claim handler into the worktree's local provider settings (below).
 
-The events are the existing `assignment.created`, `assignment.claimed`, and `agent.workspace.provisioned`, and `agent.workspace.state.changed` for the move to `ready`. The start result gains `coordination`: `active`, `inactive` with a code (`coordination_inactive` below schema 16 or while the gate under "Delivery" is closed, `hook_runtime_stale` when the host's hook runtime does not declare `conversation-workspace-v1`, `hub_coordinated_unsupported` for a Hub-coordinated repository), or `unavailable` with the code `coordination_unavailable` and the failed step's code as `cause`, lowercase. In the last two cases the conversation writes without claims, as it does today, and `unavailable` shows one line. A start without a lead has no stage and no `coordination`. The session-host contract keeps `status`, `code`, and `cause` open strings, so a later CLI's value never fails an older ADE's start.
+The events are the existing `assignment.created`, `assignment.claimed`, and `agent.workspace.provisioned`, and `agent.workspace.state.changed` for the move to `ready`. The start result gains `coordination`: `active`, `inactive` with a code (`coordination_inactive` below schema 16 or while the gate under "Delivery" is closed, `hook_runtime_stale` when the host's hook runtime does not declare `conversation-workspace-v1`), or `unavailable` with the code `coordination_unavailable` and the failed step's code as `cause`, lowercase. In the last two cases the conversation writes without claims, as it does today, and `unavailable` shows one line. A start without a lead has no stage and no `coordination`. The session-host contract keeps `status`, `code`, and `cause` open strings, so a later CLI's value never fails an older ADE's start.
 
 - **Order.** The stage runs after the launch is prepared and recorded, so no later stage's failure has to give back a lease or a workspace record. Its failure never fails the start.
-- **Hub coordination.** A repository is Hub-coordinated when its project enables Hub sync and a Node of this host is registered for it whose configuration sets `workspaceCoordination`. A repository without Hub sync, or without a Node here, is local-first. A Node whose configuration cannot be read makes the stage `unavailable`.
 - **Reads before writes.** The stage first reads the marker the start wrote, the active lead, a clean checkout bound to that marker at its post-replay head, the integration target, and the suite. A failure there writes nothing. Then it creates the assignment, claims it, and records the generation, in that order. A failed claim cancels the still-queued assignment (`assignment.cancelled`, reason `requested`); when that cancellation fails too, the cause is `coordination_assignment_stranded` and the queued assignment, with no paths, remains. A failed record leaves the claimed assignment, which holds no path and whose lease lapses within 10 minutes, with nothing referring to it. A failed move to `ready` also leaves generation 1's record in `provisioning`, which root resolution reads as the conversation's.
 - **The suite.** A project with no `.lervo/verifications` suite gets an assignment with no suite, which only a conversation assignment may have. A project whose suites leave the automatic choice ambiguous makes the stage `unavailable`.
 - **The target.** Until slice 3 opens batches, the integration target digest is that of `refs/heads/<default branch>`.
@@ -458,7 +457,7 @@ How slice 1 reconciles:
 
   The sweep runs whatever the gate says, retires at most 64 conversations per run, and is idempotent; the next upgrade finishes the rest. A repository without a coordination home pays one read-only inspection. Its receipt lists `conversation_worktree_sweep` as applied when it retired a conversation, and as skipped with the failure's code when it stopped; a failed sweep never fails the upgrade. Until a sweep runs, such a conversation's changes files hold nothing, since their worktree is gone (under "Reconciliation"), and its lease expires within 10 minutes of its last renewal.
 
-- **Across hosts.** A lease coordinates one repository instance through its Git common directory. A Hub-coordinated repository reserves paths at the Hub before a local claim (ADR-0222), which a growing lease would break, so its conversations stay `inactive` (`hub_coordinated_unsupported`) until Hub reservations grow with the lease.
+- **Across hosts.** A lease coordinates one repository instance through its Git common directory. Nothing coordinates two hosts: Hub reservations (ADR-0222) went with the Hub ([ADR-0694](../../../decisions/coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md)).
 - **Archiving.** A completed or cancelled conversation assignment whose generation integrated or was removed is archived as convergence's assignments are, so finished conversations never push the workforce toward its 10,000-assignment bound or slow the claims that read every assignment.
 
 ## Sealing
@@ -533,7 +532,6 @@ The [craft rules](ade-craft.md) apply: finished work shows nothing, and only wha
 | `claim_unverified`                | Lervo could not decide a claim in time or failed. The write was refused, nothing was written, and the agent may retry. |
 | `claim_unresolved`                | A changed path still conflicted after `Stop`'s second run. Sealing refuses until it resolves.                          |
 | `coordination_inactive`           | The writer selects a schema below 16, or the stage's gate is closed. Nothing is claimed.                               |
-| `hub_coordinated_unsupported`     | The repository is Hub-coordinated. The conversation writes without claims.                                             |
 | `hook_runtime_stale`              | The host's installed hook runtime does not read conversation workspaces. Nothing is claimed.                           |
 | `coordination_unavailable`        | The start could not create the assignment or the workspace record. The conversation writes without claims.             |
 | `seal_checkout_not_clean`         | The worktree holds uncommitted changes or untracked files. Nothing was sealed.                                         |
@@ -577,7 +575,6 @@ Each check reads the core's records, not only what the conversation shows.
 - `gh pr checkout`, `git checkout -b <new> <remote>/<b>`, and `git switch -c <new> <remote>/<b>` start a branch that tracks another conversation's branch without claiming it; the push claim refuses their first push.
 - The Codex adapter reads no claims yet, so a Codex session claims no branch.
 
-- Hub-coordinated growing leases: widening a Hub reservation as the local lease grows, so clones on two hosts coordinate through the Hub, and two hosts pushing one batch branch.
 - A claim on a path that an integrated change touched after the workspace's base is allowed. Whether a claim should first require the branch to include the batch is open.
 - ADR-0632's S2c check says each session holds its own lease. This specification gives a read-access participant none, because a read-only lease grants and blocks nothing. Whether that check should name only the writer's lease is open.
 - The same suite runs at the seal and at integration. Whether the seal can run a lighter one is open, and so is how a project without a suite integrates at all.

@@ -1,6 +1,6 @@
 # ADR-0902: Open another obligation when a repository returns to superseded bytes
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-23
 Amends: [ADR-0600](../0600-rewind-an-obligation-whose-own-commits-were-undone.md) (what discovery does when the obligation of the observed baseline was superseded, and what the cap of three counts)
 Related: [ADR-0434](../../repository/canonicalization/0434-converge-background-canonicalization-normalization-and-knowledge.md), [ADR-0847](../../semantics/canonical-review/0847-carry-canonical-review-progress-to-the-obligation-that-supersedes-it.md), [discovery](../../../../specs/background-knowledge-convergence/runtime/discovery-and-progress/discovery-and-stages/discovery.md), `pli_2e21c40b`

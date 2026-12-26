@@ -1,6 +1,6 @@
 # Hub removal: related work
 
-Status: `proposed`
+Status: `accepted`
 As of: 2026-12-02
 Part of: [Hub removal](../hub-removal.md). It explains the decisions named here, such as D7.
 
@@ -11,7 +11,7 @@ Checked by file name on 2026-12-02. The removal starts from a fresh `main` after
 | Pull request                                                           | Shared files                                                                                                                                                                 |
 | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | #958                                                                   | `operating-attention-ownership.ts` and its test, `application-contract/src/operating-attention.ts`, `report-contract.md`, `code-convention-reviews.json`, `messages.en.json` |
-| #907                                                                   | The same, without `messages.en.json`                                                                                                                                         |
+| #907                                                                   | The same as #958, without `messages.en.json`                                                                                                                                 |
 | #957                                                                   | `pnpm-lock.yaml` only                                                                                                                                                        |
 | #967                                                                   | `messages.en.json`                                                                                                                                                           |
 | #968                                                                   | `code-quality-and-commit-ci.md`                                                                                                                                              |
