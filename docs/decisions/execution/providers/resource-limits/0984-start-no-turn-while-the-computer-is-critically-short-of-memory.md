@@ -2,7 +2,9 @@
 
 Status: `accepted`
 Decision date: 2026-12-26
-Related: [ADR-0956](../../../coordination/work-records/left-programs/0956-end-a-command-that-takes-half-of-the-computers-memory.md), [ADR-0873](../../../coordination/work-records/0873-look-at-the-work-records-in-parts-so-a-turns-end-waits-for-one.md), [turns the core starts](../../../../specifications/execution/product-surfaces/ade-core-link/turns-the-core-starts.md), [report contract](../../../../specifications/execution/operating-attention/report-contract.md)
+Amends: [ADR-0700](../../../coordination/work-records/0700-call-agents-only-when-work-changes.md) ("the only timer": one more, while a turn waits for memory)
+Amends: [ADR-0873](../../../coordination/work-records/0873-look-at-the-work-records-in-parts-so-a-turns-end-waits-for-one.md) (a repository that does not read can hold others for 15 seconds at most)
+Related: [ADR-0956](../../../coordination/work-records/left-programs/0956-end-a-command-that-takes-half-of-the-computers-memory.md), [turns the core starts](../../../../specifications/execution/product-surfaces/ade-core-link/turns-the-core-starts.md), [report contract](../../../../specifications/execution/operating-attention/report-contract.md)
 
 ## Context
 
