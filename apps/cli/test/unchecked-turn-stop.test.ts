@@ -153,3 +153,49 @@ it("keeps one turn per session for seven days and never reads a broken record as
     expect(await readFile(record, "utf8")).toBe(broken);
   }
 }, 60_000);
+
+it("names the checkout and not the session, and a checked turn drops only its own session's", async () => {
+  const at = new Date();
+  const unchecked = { code: "workforce_busy", unrecorded: "EISDIR" };
+  // A hook may run in any folder of the checkout, and the whole checkout is unchecked.
+  const folder = resolve(app.second.worktree, "src");
+  await keepUncheckedTurn(folder, { sessionId: "another-session", ...unchecked }, at);
+  await keepUncheckedTurn(folder, { sessionId: app.second.sessionId, ...unchecked }, at);
+  const both = await shown();
+  expect(both).toMatchObject([{ path: app.second.worktree }, { path: app.second.worktree }]);
+  expect(new Set(both.map(({ itemId }) => itemId)).size).toBe(2);
+  expect(JSON.stringify(both)).not.toContain("another-session");
+  expect(JSON.stringify(both)).not.toContain(app.second.sessionId);
+  await stop(false);
+  expect((await shown()).map(({ itemId }) => itemId)).toEqual([both[0]?.itemId]);
+}, 60_000);
+
+it("drops the oldest turn past 64", async () => {
+  const at = new Date("2026-12-26T00:00:00.000Z");
+  const record = resolve(app.repository, UNCHECKED_TURNS);
+  const turns = Array.from({ length: 64 }, (_, index) => ({
+    sessionId: `session-${index}`,
+    path: app.second.worktree,
+    code: "workforce_busy",
+    unrecorded: "EISDIR",
+    recordedAt: at.toISOString(),
+  }));
+  await mkdir(dirname(record), { recursive: true });
+  await writeFile(record, JSON.stringify({ schemaVersion: 1, turns }));
+  const newest = { sessionId: "newest", code: "workforce_busy", unrecorded: "EISDIR" };
+  await keepUncheckedTurn(app.second.worktree, newest, at);
+  const reading = await readUncheckedTurns(app.repository, at);
+  const sessions = reading.status === "read" ? reading.turns.map((turn) => turn.sessionId) : [];
+  expect(sessions).toEqual([...turns.slice(1).map((turn) => turn.sessionId), "newest"]);
+}, 60_000);
+
+it("shows a record it is not allowed to open as unreadable", async () => {
+  const folder = dirname(resolve(app.repository, UNCHECKED_TURNS));
+  await mkdir(folder, { recursive: true });
+  await chmod(folder, 0o000);
+  try {
+    expect(await shown()).toMatchObject([{ kind: "unchecked_turns_unreadable" }]);
+  } finally {
+    await chmod(folder, 0o700);
+  }
+}, 60_000);

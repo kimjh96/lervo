@@ -150,7 +150,7 @@ async function readBackgroundStepAttention(repositoryRoot: string, observedAt: D
     readAgentMemoryStepFailures(repositoryRoot).catch(() => null),
     readKnowledgeObserverFailures(repositoryRoot).catch(() => null),
     terminalTurnSettlementFailures.read(repositoryRoot).catch(() => null),
-    readUncheckedTurns(repositoryRoot, observedAt).catch(() => ({ status: "unreadable" }) as const),
+    readUncheckedTurns(repositoryRoot, observedAt),
   ]);
   return {
     agentMemoryUnattributed,
