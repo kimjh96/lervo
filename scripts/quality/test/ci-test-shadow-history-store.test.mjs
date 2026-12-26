@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { ciTestLedgerArtifact } from "../lib/ci-test-ledger-artifacts.mjs";
 import { loadCiTestShadowHistory } from "../lib/ci-test-shadow-history.mjs";
+import { CI_TEST_INPUT_INDEX_ARTIFACT } from "../lib/ci-test-shadow-index.mjs";
 import { GITHUB_API_RELEASE_RESERVE } from "../lib/github-api-budget.mjs";
 import { fullBudget, repository, runOf, shardJobs } from "./fixtures/ci-test-shadow-github.mjs";
 import { shadowLedger, writeShadowLedger } from "./fixtures/ci-test-shadow-ledgers.mjs";
@@ -260,7 +261,7 @@ describe("history store", () => {
   it("is incomplete when the input index a run published is missing", async () => {
     github.state.runs = [runOf(1)];
     const [ledger] = ledgerArtifacts.artifacts;
-    github.state.artifacts = { artifacts: [ledger, { name: "lervo-ci-test-input-index" }] };
+    github.state.artifacts = { artifacts: [ledger, { name: CI_TEST_INPUT_INDEX_ARTIFACT }] };
     expect(await github.shadow(2)).toMatchObject({
       complete: false,
       entries: [],

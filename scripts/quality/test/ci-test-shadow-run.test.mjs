@@ -5,7 +5,10 @@ import { resolve } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { createCiTestInputIndex } from "../lib/ci-test-shadow-index.mjs";
+import {
+  CI_TEST_INPUT_INDEX_ARTIFACT,
+  createCiTestInputIndex,
+} from "../lib/ci-test-shadow-index.mjs";
 import { createCiTestInputSnapshot } from "../lib/ci-test-shadow-inputs.mjs";
 import { readCiTestLedgerFiles } from "../lib/ci-test-ledger-read.mjs";
 import { runCiTestShadow } from "../lib/ci-test-shadow-run.mjs";
@@ -86,7 +89,7 @@ describe("shadow comparison", () => {
       [`repos/${repository}/actions/runs/9/jobs?filter=latest&per_page=100`, { jobs: shardJobs() }],
       [
         `repos/${repository}/actions/runs/8/artifacts?per_page=100`,
-        { artifacts: [{ name: "lervo-ci-test-ledger-1" }, { name: "lervo-ci-test-input-index" }] },
+        { artifacts: [{ name: "lervo-ci-test-ledger-1" }, { name: CI_TEST_INPUT_INDEX_ARTIFACT }] },
       ],
       [
         `repos/${repository}/actions/runs/8/jobs?filter=latest&per_page=100`,
@@ -116,9 +119,9 @@ describe("shadow comparison", () => {
         ...earlier,
         run: { ...earlier.run, id: String(runId) },
       });
-      await mkdir(resolve(directory, "lervo-ci-test-input-index"), { recursive: true });
+      await mkdir(resolve(directory, CI_TEST_INPUT_INDEX_ARTIFACT), { recursive: true });
       await writeFile(
-        resolve(directory, "lervo-ci-test-input-index/input-index.json"),
+        resolve(directory, `${CI_TEST_INPUT_INDEX_ARTIFACT}/input-index.json`),
         JSON.stringify({ ...index, run: { ...index.run, id: String(runId) } }),
       );
     };

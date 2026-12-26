@@ -20,7 +20,7 @@ import {
   readCiTestHistoryApi,
 } from "./ci-test-shadow-history-github.mjs";
 import { openCiTestHistoryStore } from "./ci-test-shadow-history-store.mjs";
-import { readCiTestInputIndex } from "./ci-test-shadow-index.mjs";
+import { CI_TEST_INPUT_INDEX_ARTIFACT, readCiTestInputIndex } from "./ci-test-shadow-index.mjs";
 import {
   CI_TEST_SHARD_JOB,
   CI_TEST_SHARD_STEP,
@@ -42,7 +42,6 @@ import { readGitHubApiBudget } from "./github-api-budget.mjs";
  * result only ever comes from a trusted run. Any API or download failure makes the whole history
  * incomplete, so every file reruns.
  */
-const inputIndexArtifact = "lervo-ci-test-input-index";
 const unavailableCode = "ci_test_history_unavailable";
 const missingLedgerCode = "ci_test_history_ledger_missing";
 const budgetCode = "ci_test_history_api_budget";
@@ -152,13 +151,13 @@ async function inspectRun({ run, repository, request }) {
   const shards = live.map(ciTestLedgerArtifactShard).filter((shard) => shard !== null);
   if (shardsThatRanTests(jobs).some((shard) => !shards.includes(shard)))
     throw new Error(missingLedgerCode);
-  const index = shards.length > 0 && trusted && live.includes(inputIndexArtifact);
+  const index = shards.length > 0 && trusted && live.includes(CI_TEST_INPUT_INDEX_ARTIFACT);
   return { trusted, shards, index };
 }
 
 const artifactNames = ({ shards, index }) => [
   ...shards.map(ciTestLedgerArtifact),
-  ...(index ? [inputIndexArtifact] : []),
+  ...(index ? [CI_TEST_INPUT_INDEX_ARTIFACT] : []),
 ];
 
 /** Passes GitHub reads through and counts them; a retried read counts once. */
