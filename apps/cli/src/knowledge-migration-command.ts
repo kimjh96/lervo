@@ -46,8 +46,7 @@ import { crossCheckPlan } from "./plan-cross-check.js";
 import { REMOVED_APPROVE_ITEM, REMOVED_LAYOUT_DECISION } from "./removed-approval-options.js";
 import {
   formatTerminalIntegrationPlan,
-  formatTerminalIntegrationReceipt,
-  terminalActivation,
+  terminalIntegrationAppliedOutput,
 } from "./terminal-integration-format.js";
 import {
   expectedInstructionBridgeTransitions,
@@ -256,16 +255,12 @@ export async function runKnowledgeMigration(input: {
             "The requested plan ID does not match the current terminal integration plan.",
           );
         await assertNoOwnerHold(repositoryRoot, terminal.planId);
-        const { receipt, backupId } = await applyTerminalIntegrationStage({
+        const applied = await applyTerminalIntegrationStage({
           repositoryRoot,
           prepared,
           now: new Date(),
         });
-        io.stdout(
-          values.json
-            ? `${JSON.stringify({ ...receipt, backupId, activation: terminalActivation }, null, 2)}\n`
-            : formatTerminalIntegrationReceipt(receipt, backupId),
-        );
+        io.stdout(terminalIntegrationAppliedOutput(applied, repositoryRoot, values.json === true));
         return 0;
       }
     }

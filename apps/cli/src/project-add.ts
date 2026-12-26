@@ -101,6 +101,18 @@ async function commitFirst(root: string): Promise<boolean> {
   return true;
 }
 
+/** Those of `paths` that the project's last commit holds. */
+async function committedPaths(root: string, paths: readonly string[]): Promise<string[]> {
+  if (paths.length === 0) return [];
+  const listed = await runGit(
+    root,
+    ["ls-tree", "-r", "-z", "--name-only", "HEAD", "--", ...paths],
+    { timeout: GIT_TIMEOUT_MS },
+  );
+  const held = new Set(listed.split("\0"));
+  return paths.filter((path) => held.has(path));
+}
+
 const FIRST_COMMIT_MESSAGE = "Start the project with Lervo";
 
 const locationFile = () => join(dirname(defaultRepositoryRegistryPath()), "projects-location.json");
@@ -310,6 +322,11 @@ async function adopt(root: string, name: string, created?: { displayName: string
   // Last, so the first commit holds what onboarding wrote, such as the default verification suite.
   const firstCommit =
     created === undefined ? false : await commitFirst(registration.repositoryRoot);
+  if (firstCommit && terminalHooks?.status === "installed")
+    terminalHooks = {
+      ...terminalHooks,
+      committedPaths: await committedPaths(registration.repositoryRoot, terminalHooks.changedPaths),
+    };
   return {
     registration,
     gitInitialized,

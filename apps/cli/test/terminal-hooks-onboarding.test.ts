@@ -78,8 +78,9 @@ describe("the provider hooks at a project's start", () => {
     expect(merged).toContain("echo theirs");
     expect(merged).toContain("UserPromptSubmit");
 
+    // The undo works from any folder, as someone who added the project from elsewhere runs it.
     const undo = /^Undo: lervo (?<command>.+)$/mu.exec(said)?.groups?.command;
-    const silent = { cwd: root, stdout: () => undefined, stderr: () => undefined };
+    const silent = { cwd: tmpdir(), stdout: () => undefined, stderr: () => undefined };
     expect(await runCli(undo!.split(" "), silent)).toBe(0);
     expect(await text(root, CLAUDE_SETTINGS)).toBe(theirs);
     // The owner undid it, so another start says so and leaves the file alone.
@@ -107,9 +108,32 @@ describe("the provider hooks at a project's start", () => {
       code: "knowledge_source_unsafe",
       detail: "A terminal integration file cannot be read safely.",
       blockers: [],
+      ownerRelease: null,
+      upgrade: `lervo upgrade --root ${root}`,
     });
     expect(await text(root, ".codex")).toBe("a file\n");
     await expect(text(root, CLAUDE_SETTINGS)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("stay out of a repository the owner holds, and say what ends the hold", async () => {
+    const root = await temporary("lervo-hooks onboarding-");
+    const theirs = `${JSON.stringify({ model: "theirs" }, null, 2)}\n`;
+    await put(root, CLAUDE_SETTINGS, theirs);
+    const silent = { cwd: tmpdir(), stdout: () => undefined, stderr: () => undefined };
+    expect(await runCli(["repository", "hold", "--root", root], silent)).toBe(0);
+    const said = await start(root);
+    expect(await text(root, CLAUDE_SETTINGS)).toBe(theirs);
+    await expect(text(root, CODEX_HOOKS)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(said).toContain("terminal hooks: not installed [owner_hold]");
+    expect(said).toContain(`lervo repository release --root '${root}'`);
+    expect(said).toContain(`lervo upgrade --root '${root}' --apply`);
+    expect(said).toContain(
+      `pending: knowledge (the owner holds it: owner_hold; lervo repository release --root '${root}' ends the hold)`,
+    );
+    expect(said).not.toContain("no owner action");
+
+    expect(await runCli(["repository", "release", "--root", root], silent)).toBe(0);
+    expect(await start(root)).toContain("terminal hooks: installed, not committed: ");
   });
 
   it("stay out while the owner's undo holds them", async () => {
@@ -126,6 +150,8 @@ describe("the provider hooks at a project's start", () => {
       code: "owner_restored",
       detail: null,
       blockers: [],
+      ownerRelease: `lervo repository release --root ${root}`,
+      upgrade: `lervo upgrade --root ${root}`,
     });
     await expect(text(root, CLAUDE_SETTINGS)).rejects.toMatchObject({ code: "ENOENT" });
   });

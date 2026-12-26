@@ -24,6 +24,7 @@ import {
 import { undoFailedEffect } from "./effect-backup-undo.js";
 import { noticeEffect } from "./effect-notice.js";
 import { TERMINAL_HOOK_STUB } from "./terminal-hook-stub.js";
+import { backupNotSealed, type UnfinishedTerminalStep } from "./terminal-integration-unfinished.js";
 import { rememberTerminalWorkerEntry } from "./terminal-worker-entry.js";
 
 export interface PreparedTerminalIntegration {
@@ -85,7 +86,15 @@ export interface TerminalIntegrationApplication {
    * command to commit; Lervo commits nothing on its own.
    */
   changedPaths: string[];
+  /** Steps after the verified write that failed; the write stands. */
+  unfinished: UnfinishedTerminalStep[];
 }
+
+/** The provider hook files a plan writes. */
+const hookTargets = (plan: TerminalIntegrationPlan) =>
+  plan.targets.filter((target) => target.action === "create" || target.action === "update");
+
+const hookPaths = (plan: TerminalIntegrationPlan) => hookTargets(plan).map((target) => target.path);
 
 /** Why the applied integration is not current, or null when it verifies. */
 export type TerminalIntegrationVerifier = (repositoryRoot: string) => Promise<string | null>;
@@ -100,6 +109,25 @@ const verifyTerminalIntegration: TerminalIntegrationVerifier = async (repository
           : ` (${inspection.blockers.map((item) => `${item.provider} ${item.code}`).join(", ")})`
       }`;
 };
+
+/** The failure of an apply whose files could not be put back: both causes, and the way back. */
+function undoFailure(input: {
+  repositoryRoot: string;
+  plan: TerminalIntegrationPlan;
+  backup: EffectBackup;
+  error: unknown;
+  undoError: unknown;
+}): CommandFailure {
+  const { plan, backup, error, undoError } = input;
+  const said = (value: unknown) => (value instanceof Error ? value.message : String(value));
+  const undo = effectBackupUndoCommand(backup.backupId, input.repositoryRoot);
+  return new CommandFailure(
+    "terminal_integration_undo_failed",
+    `The terminal integration failed (${said(error)}), and Lervo could not put the provider hook files back (${said(undoError)}). These files may hold the Lervo hooks: ${hookPaths(plan).join(", ")}. Undo: ${undo}`,
+    { planId: plan.planId, backupId: backup.backupId },
+    { cause: new AggregateError([error, undoError]) },
+  );
+}
 
 /**
  * Applies an exact terminal integration plan and records its canonical event (ADR-0561). Provider
@@ -117,9 +145,10 @@ export async function applyTerminalIntegrationStage(input: {
 }): Promise<TerminalIntegrationApplication> {
   const { plan, runtimeContent, runtimeAssets } = input.prepared;
   const hookWrites = new Map(
-    plan.targets
-      .filter((target) => target.action === "create" || target.action === "update")
-      .map((target) => [resolve(plan.repositoryRoot, target.path), target.afterHash]),
+    hookTargets(plan).map((target) => [
+      resolve(plan.repositoryRoot, target.path),
+      target.afterHash,
+    ]),
   );
   const storage = await openProjectStorage(input.repositoryRoot);
   try {
@@ -147,8 +176,21 @@ export async function applyTerminalIntegrationStage(input: {
           });
     const identity = randomUUID().replaceAll("-", "");
     // ADR-0561: an apply that throws part-way leaves no merged hook file behind.
-    const undo = async () =>
-      backup === null ? [] : undoFailedEffect(input.repositoryRoot, backup);
+    const undo = async (error: unknown) =>
+      backup === null
+        ? []
+        : undoFailedEffect(input.repositoryRoot, backup).catch((undoError: unknown) => {
+            throw undoFailure({
+              repositoryRoot: input.repositoryRoot,
+              plan,
+              backup,
+              error,
+              undoError,
+            });
+          });
+    const undoAndRethrow = async (error: unknown): Promise<never> => {
+      throw withNewerSaves(error, await undo(error));
+    };
     const receipt = await applyTerminalIntegrationPlan({
       plan,
       runtimeContent,
@@ -180,15 +222,16 @@ export async function applyTerminalIntegrationStage(input: {
           },
         });
       },
-    }).catch(async (error: unknown) => {
-      throw withNewerSaves(error, await undo());
-    });
-    const problem = await (input.verify ?? verifyTerminalIntegration)(input.repositoryRoot);
+    }).catch(undoAndRethrow);
+    const problem = await (input.verify ?? verifyTerminalIntegration)(input.repositoryRoot).catch(
+      undoAndRethrow,
+    );
     if (problem !== null) {
-      const newer = await undo();
+      const unverified = `The applied terminal integration did not verify: ${problem}.`;
+      const newer = await undo(unverified);
       throw new CommandFailure(
         "terminal_integration_verification_failed",
-        `The applied terminal integration did not verify: ${problem}. ${
+        `${unverified} ${
           backup === null
             ? "No provider hook file was changed."
             : `The provider hook files were restored from their backup.${newerSavesSentence(newer)}`
@@ -196,19 +239,20 @@ export async function applyTerminalIntegrationStage(input: {
         { planId: plan.planId },
       );
     }
+    const unfinished: UnfinishedTerminalStep[] = [];
     if (backup !== null) {
-      await sealEffectBackup(input.repositoryRoot, backup);
+      await sealEffectBackup(input.repositoryRoot, backup).catch((error: unknown) => {
+        unfinished.push(backupNotSealed(backup.backupId, error));
+      });
       await noticeEffect({
         repositoryRoot: input.repositoryRoot,
         effect: "terminal_integration",
         subject: backup.backupId,
-        targets: plan.targets
-          .filter((target) => target.action === "create" || target.action === "update")
-          .map((target) => target.path),
+        targets: hookPaths(plan),
         reason: `merged the Lervo hooks of plan ${plan.planId} into the provider hook files; the backup is kept until ${effectBackupKeptUntil(input.now)}`,
         reviewers: ["post-apply verification"],
         verdict: "verified",
-        undo: effectBackupUndoCommand(backup.backupId),
+        undo: effectBackupUndoCommand(backup.backupId, input.repositoryRoot),
         now: input.now,
       });
     }
@@ -217,6 +261,7 @@ export async function applyTerminalIntegrationStage(input: {
       receipt,
       backupId: backup?.backupId ?? null,
       changedPaths: plan.operations.map((operation) => operation.path),
+      unfinished,
     };
   } finally {
     await storage.close();

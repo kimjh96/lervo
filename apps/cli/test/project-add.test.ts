@@ -166,6 +166,28 @@ describe("adding a project", () => {
     expect(git(created, "status", "--porcelain")).toBe("");
   });
 
+  it("says which hook files a new project's first commit holds, and what their undo leaves", async () => {
+    const root = await workspace();
+    const output: string[] = [];
+    const io = {
+      cwd: root,
+      stdout: (message: string) => output.push(message),
+      stderr: (message: string) => output.push(message),
+    };
+    vi.stubEnv("NODE_ENV", "production");
+    expect(
+      await runCli(["project", "add", "--new", "Hook demo", "--into", root, "--write"], io),
+    ).toBe(0);
+    const said = output.join("");
+    const created = join(root, "hook-demo");
+    const line = /^terminal hooks: installed, in the first commit: (?<paths>.+)$/mu.exec(said);
+    const paths = line!.groups!.paths!.split(", ");
+    expect(paths).toContain(".claude/settings.json");
+    for (const path of paths) expect(git(created, "ls-files", path)).toBe(path);
+    expect(said).not.toContain("not committed");
+    expect(said).toContain("leaves the committed files as changes for you to commit");
+  }, 120_000);
+
   it("removes a new project's folder when adding it fails", async () => {
     const root = await workspace();
     const into = join(root, "projects");

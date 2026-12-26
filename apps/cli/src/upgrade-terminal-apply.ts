@@ -5,6 +5,7 @@
 import { effectBackupUndoCommand } from "./effect-backup.js";
 import { settleTerminalIntegration } from "./terminal-integration-settlement.js";
 import type { UpgradeReceipt } from "./upgrade-format.js";
+import { unfinishedTerminalStepLines } from "./terminal-integration-unfinished.js";
 import { installKnowledgeGitHooks } from "./upgrade-knowledge-git-hooks.js";
 import type { RepositoryUpgradePlan } from "./upgrade-plan.js";
 import { inspectTerminalIntegration } from "./upgrade-stage-inspection.js";
@@ -50,20 +51,23 @@ export async function applyTerminalStages(
     if (settled.status !== "applied")
       skippedStages.push({ stage: "terminal_integration", reason: settled.status });
     else {
-      const { backupId, changedPaths } = settled;
+      const { backupId, changedPaths, unfinished } = settled;
       appliedStages.push("terminal_integration");
       // ADR-0708: Lervo commits nothing on its own; whoever ran the upgrade commits the change.
+      const after = unfinishedTerminalStepLines(unfinished)
+        .map((line) => ` ${line}`)
+        .join("");
       const left = `left in the working tree for you to commit: ${changedPaths.join(", ")}`;
       if (backupId !== null)
         notices.push({
           stage: "terminal_integration",
-          summary: `Merged the Lervo hooks into the provider hook files after backing them up; the result verified current and is ${left}.`,
-          undo: effectBackupUndoCommand(backupId),
+          summary: `Merged the Lervo hooks into the provider hook files after backing them up; the result verified current and is ${left}.${after}`,
+          undo: effectBackupUndoCommand(backupId, root),
         });
       else if (changedPaths.length > 0)
         notices.push({
           stage: "terminal_integration",
-          summary: `Refreshed the tracked hook launcher; it is ${left}.`,
+          summary: `Refreshed the tracked hook launcher; it is ${left}.${after}`,
           undo: "git restore -- .lervo/generated/terminal-hooks",
         });
     }

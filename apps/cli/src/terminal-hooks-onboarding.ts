@@ -1,7 +1,11 @@
+import { repositoryReleaseCommand, shellWord } from "@lervo/repository-registry";
+
 import { errorCode } from "./command-error-output.js";
 import { effectBackupUndoCommand } from "./effect-backup.js";
+import { isOwnerHold } from "./held-effect-debt.js";
 import { terminalActivation } from "./terminal-integration-format.js";
 import { settleTerminalIntegration } from "./terminal-integration-settlement.js";
+import type { UnfinishedTerminalStep } from "./terminal-integration-unfinished.js";
 import { inspectTerminalIntegration } from "./upgrade-terminal-inspection.js";
 
 /** What the start of a project did with the provider hooks that carry Lervo's rules. */
@@ -9,12 +13,16 @@ export type TerminalHooksOnboarding =
   | { status: "current" }
   | {
       status: "installed";
-      /** Files Lervo wrote or merged into; they stay uncommitted (ADR-0708). */
+      /** Files Lervo wrote or merged into; it commits them only in a new project's first commit. */
       changedPaths: string[];
+      /** Those of `changedPaths` that a new project's first commit holds. */
+      committedPaths: string[];
       /** Puts the provider hook files back, or null when only the launcher changed. */
       undo: string | null;
       /** The one review Codex asks of the person before it runs project hooks. */
       activation: typeof terminalActivation;
+      /** Steps after the write that failed; the hooks are in place. */
+      unfinished: UnfinishedTerminalStep[];
     }
   | {
       status: "not_installed";
@@ -22,7 +30,13 @@ export type TerminalHooksOnboarding =
       code: string;
       detail: string | null;
       blockers: Array<{ code: string; path: string }>;
+      /** Ends the owner's hold that keeps the hooks out, or null when the owner holds nothing. */
+      ownerRelease: string | null;
+      /** Shows the stage; with `--apply` it tries again. */
+      upgrade: string;
     };
+
+type NotInstalled = Extract<TerminalHooksOnboarding, { status: "not_installed" }>;
 
 /**
  * Installs the provider hooks when a project starts with Lervo. The stage depends on no knowledge
@@ -35,31 +49,40 @@ export async function onboardTerminalHooks(
   repositoryRoot: string,
   now: Date,
 ): Promise<TerminalHooksOnboarding> {
+  const notInstalled = (
+    code: string,
+    found: Partial<Pick<NotInstalled, "detail" | "blockers">> = {},
+  ): NotInstalled => ({
+    status: "not_installed",
+    code,
+    detail: found.detail ?? null,
+    blockers: found.blockers ?? [],
+    ownerRelease: isOwnerHold(code) ? repositoryReleaseCommand(repositoryRoot) : null,
+    upgrade: `lervo upgrade --root ${shellWord(repositoryRoot)}`,
+  });
   try {
     const { stage, prepared } = await inspectTerminalIntegration(repositoryRoot);
     if (stage.disposition === "current") return { status: "current" };
     if (stage.disposition !== "safe_apply")
-      return {
-        status: "not_installed",
-        code: stage.reason,
-        detail: null,
+      return notInstalled(stage.reason, {
         blockers: prepared.plan.blockers.map(({ code, path }) => ({ code, path })),
-      };
+      });
     const settled = await settleTerminalIntegration({ repositoryRoot, prepared, now });
-    if (settled.status !== "applied")
-      return { status: "not_installed", code: settled.status, detail: null, blockers: [] };
+    if (settled.status !== "applied") return notInstalled(settled.status);
     return {
       status: "installed",
       changedPaths: settled.changedPaths,
-      undo: settled.backupId === null ? null : effectBackupUndoCommand(settled.backupId),
+      committedPaths: [],
+      undo:
+        settled.backupId === null
+          ? null
+          : effectBackupUndoCommand(settled.backupId, repositoryRoot),
       activation: terminalActivation,
+      unfinished: settled.unfinished,
     };
   } catch (error) {
-    return {
-      status: "not_installed",
-      code: errorCode(error),
+    return notInstalled(errorCode(error), {
       detail: error instanceof Error ? error.message : String(error),
-      blockers: [],
-    };
+    });
   }
 }

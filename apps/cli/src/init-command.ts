@@ -5,6 +5,7 @@ import { applyInitPlan, createInitPlan, type InitOperation, type InitPlan } from
 
 import type { CliIo } from "./types.js";
 import { bootstrapOnboarding } from "./init-onboarding.js";
+import { onboardingText } from "./init-onboarding-text.js";
 import { knowledgeContinuityText } from "./knowledge-continuity-onboarding-text.js";
 import { onboardKnowledgeContinuity } from "./knowledge-continuity-onboarding.js";
 import { KNOWLEDGE_POLICY_PATH, onboardKnowledgeStore } from "./knowledge-store-onboarding.js";
@@ -156,9 +157,7 @@ export async function runInitCommand(args: string[], io: CliIo): Promise<number>
         );
       if (terminalHooks !== null) io.stdout(terminalHooksText(terminalHooks));
       if (onboarding !== null) {
-        io.stdout(
-          `Onboarding: ${onboarding.status}\ncompleted: ${onboarding.completedStages.join(", ")}\n${onboarding.pendingStage === null ? "" : `pending: ${onboarding.pendingStage}${onboarding.debtReason === undefined ? "" : ` (Lervo debt: ${onboarding.debtReason}; lervo upgrade --apply retries it, no owner action)`}\n`}`,
-        );
+        io.stdout(onboardingText(onboarding, root));
         if (knowledgeContinuity !== null) io.stdout(knowledgeContinuityText(knowledgeContinuity));
       }
     }

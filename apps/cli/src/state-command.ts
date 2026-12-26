@@ -371,7 +371,8 @@ export async function runStateCommand(
       removedFiles: current.fileCount,
       removedBytes: current.totalBytes,
       backupId: backup?.backupId ?? null,
-      undo: backup === null ? null : effectBackupUndoCommand(backup.backupId),
+      undo:
+        backup === null ? null : effectBackupUndoCommand(backup.backupId, current.repositoryRoot),
     };
     if (backup !== null && receipt.undo !== null)
       await noticeEffect({
