@@ -7,7 +7,7 @@ import {
   type PlannedWrites,
 } from "@lervo/repository-knowledge";
 
-import { obligationParkedSources } from "./convergence-parking.js";
+import { obligationParkedSources, type ParkedConvergenceSource } from "./convergence-parking.js";
 import { loadConvergenceDelegation } from "./delegation.js";
 import { userContentOutsideRoots } from "./lifecycle-plan-scope.js";
 import {
@@ -21,39 +21,37 @@ import type { ConvergenceRuntimeContext } from "./stage-context.js";
 import { completeConvergenceStage, waitingConvergenceStage } from "./stage-receipt.js";
 import { convergenceSourceObservation } from "./source-observation.js";
 
+/** The most user-owned paths a parked plan's rationale names. */
+const RATIONALE_PATH_LIMIT = 4;
+
+function userOwnedPlanRationale(planId: string, userOwned: readonly string[]): string {
+  const paths = userOwned.slice(0, RATIONALE_PATH_LIMIT).join(", ");
+  return `The plan rewrites user-owned bytes outside the delegated roots (${paths}); Lervo never applies that on its own, and lervo migrate knowledge --apply ${planId} applies it for the owner.`;
+}
+
 /**
  * AGENTS.md invariant 5 under ADR-0561: a reviewed lifecycle plan that would rewrite user-owned
  * bytes outside the delegated roots is parked by its exact hash as Lervo debt. The owner can apply
  * it with `lervo migrate knowledge --apply <plan-id>`; a changed plan is considered again.
  */
-export function parkUserOwnedLifecyclePlan(input: {
-  context: ConvergenceRuntimeContext;
-  state: KnowledgeConvergenceInput;
-  stage: "assessment" | "lifecycle_verification";
-  kind: LifecyclePlanKind;
-  planId: string;
-  planHash: string;
-  userOwned: readonly string[];
-}): Promise<KnowledgeConvergenceStageResult> {
-  return completeConvergenceStage({
-    sources: convergenceSourceObservation(input.context),
-    artifacts: input.context.storage.artifacts,
-    state: input.state,
-    stage: input.stage,
-    nextStage: input.stage,
-    stageData: {
-      parkedSources: parkLifecyclePlan(
-        obligationParkedSources(input.state),
-        input.kind,
-        {
-          planHash: input.planHash,
-          rationale: `The plan rewrites user-owned bytes outside the delegated roots (${input.userOwned.slice(0, 4).join(", ")}); Lervo never applies that on its own, and lervo migrate knowledge --apply ${input.planId} applies it for the owner.`,
-        },
-        "user_owned_content",
-      ),
+export function parkedWithUserOwnedPlan(
+  state: KnowledgeConvergenceInput,
+  plan: {
+    kind: LifecyclePlanKind;
+    planId: string;
+    planHash: string;
+    userOwned: readonly string[];
+  },
+): ParkedConvergenceSource[] {
+  return parkLifecyclePlan(
+    obligationParkedSources(state),
+    plan.kind,
+    {
+      planHash: plan.planHash,
+      rationale: userOwnedPlanRationale(plan.planId, plan.userOwned),
     },
-    proof: { status: "lifecycle_plan_parked", planKind: input.kind, planHash: input.planHash },
-  });
+    "user_owned_content",
+  );
 }
 
 /**
@@ -81,13 +79,12 @@ export function waitForLifecycleEffect(input: {
 }
 
 /**
- * Parks a reviewed plan that rewrites user-owned bytes outside the roots the owner delegated, or
- * returns null when it stays inside them.
+ * Ends the final stage by parking a reviewed plan that rewrites user-owned bytes outside the roots
+ * the owner delegated, or returns null when it stays inside them.
  */
 export async function parkedForUserOwnedContent(input: {
   context: ConvergenceRuntimeContext;
   state: KnowledgeConvergenceInput;
-  stage: "assessment" | "lifecycle_verification";
   kind: LifecyclePlanKind;
   plan: {
     planId: string;
@@ -107,11 +104,22 @@ export async function parkedForUserOwnedContent(input: {
     ...(delegated?.delegation.normalizationRoots ?? []),
   ]);
   if (userOwned.length === 0) return null;
-  return parkUserOwnedLifecyclePlan({
-    ...input,
-    planId: input.plan.planId,
-    planHash: sha256(canonicalJson(input.plan)),
-    userOwned,
+  const planHash = sha256(canonicalJson(input.plan));
+  return completeConvergenceStage({
+    sources: convergenceSourceObservation(input.context),
+    artifacts: input.context.storage.artifacts,
+    state: input.state,
+    stage: "lifecycle_verification",
+    nextStage: "lifecycle_verification",
+    stageData: {
+      parkedSources: parkedWithUserOwnedPlan(input.state, {
+        kind: input.kind,
+        planId: input.plan.planId,
+        planHash,
+        userOwned,
+      }),
+    },
+    proof: { status: "lifecycle_plan_parked", planKind: input.kind, planHash },
   });
 }
 
