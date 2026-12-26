@@ -575,7 +575,7 @@ apps/ade/src/i18n/generated/
 # sha256:1959f5187c4a5276c5129d62bc656ce98a9fe47687a7de68eed197606d205742
 # sha256:052e43545271557e62a16791199a9c576475078298328ca61311bc426842186a
 /docs/decisions/knowledge/repository/0192-repository-scoped-decision-taxonomy.md
-# sha256:8f5e0b0bf4c997e1f59c46f67d1a26204040acfdb87bb5de382d08024e6d2ed0
+# sha256:2be3d45f129c5beaf7ca0310261459a2fe0047dc58566e8217cfbc6698f4dc8d
 /docs/decisions/knowledge/repository/0199-structured-workstream-continuation-state.md
 # sha256:73e288bc48ada7bfebd14c625b23d97ff014a4ad41ac8a5d5060451d8a3d616d
 /docs/decisions/knowledge/repository/0218-content-bound-provider-entrypoint-bootstrap.md
@@ -2576,7 +2576,7 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/stage-observation-and-performance.md
 # sha256:599753cf27ffafbad4321c857a6658b70e7f8a5e1aad743142af9476b1d9eb44
 /docs/specifications/execution/stage-observation-and-performance/compact-terminal-context.md
-# sha256:fb5f6f4d168cad3e9d20e3981412fdc1fb6a3339d3153c33f25b9aab65b4e2db
+# sha256:5b6d80ed5bccc10c5ae3283251b7a0386ab6ff514f2ef3286256cc6ea0c7af7a
 /docs/specifications/execution/stage-observation-and-performance/compact-terminal-context/compact-assembly.md
 # sha256:827ae391911498187a6ba5b49600a9f9e108f0c63522f8186f63348b2f0c5874
 /docs/specifications/execution/stage-observation-and-performance/compact-terminal-context/knowledge-snapshot-cache.md

@@ -42,7 +42,7 @@ import {
 import { readRepositoryReplicaDivergence } from "./repository-replica-divergence-source.js";
 import { inspectTerminalLifecycle } from "./terminal-lifecycle-inspection.js";
 import { observeWorkstreamFreshness } from "./workstream-repository-head.js";
-import { verifiedCurrentWorkstream } from "./workstream-services.js";
+import { inspectCurrentWorkstream } from "./workstream-services.js";
 import { readHealthWorkstream } from "./repository-health-workstream.js";
 import { captureTerminalRepositorySnapshot } from "./terminal-repository-snapshot.js";
 import { readRecordedKnowledgeLifecycle } from "./terminal-knowledge-lifecycle-cache.js";
@@ -225,9 +225,14 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
     ] = await Promise.all([
       input.cachedSourcesOnly
         ? readHealthWorkstream(storage)
-        : verifiedCurrentWorkstream(storage, checkoutRoot).then((snapshot) => ({
+        : inspectCurrentWorkstream(storage, checkoutRoot).then(({ snapshot, problem }) => ({
             snapshot,
-            coverage: snapshot === null ? ("missing" as const) : ("current" as const),
+            coverage:
+              problem !== null
+                ? ("unavailable" as const)
+                : snapshot === null
+                  ? ("missing" as const)
+                  : ("current" as const),
           })),
       listCanonicalizationCandidates(input.repositoryRoot).then(
         (candidates) => ({ coverage: "complete" as const, candidates }),

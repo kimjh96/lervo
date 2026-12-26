@@ -214,7 +214,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/workstream.ts",
-      "contentHash": "sha256:adadc2b11f9a37b893758753f6a083186888eebf6c688652d4709f5e4fc5b863",
+      "contentHash": "sha256:2d4a8947295fc018d745bb3142a3e5ae75db3b3e76a4fd03252713b743ce7db7",
       "responsibility": "Revisioned workstream snapshot lifecycle",
       "rationale": "Current state, continuation import, start, and update preserve one WorkstreamSnapshot aggregate, origin and predecessor invariants, CAS binding, plan identity, plan admission such as the ADR-0561 refusal of new approvals and the ADR-0866 refusal of retired notes, and the durable apply protocol. Snapshot construction, bookkeeping, revisions, freshness, branch bindings, and context rendering live in sibling modules.",
       "disposition": "cohesive"

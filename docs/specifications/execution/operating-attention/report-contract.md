@@ -203,7 +203,8 @@ cannot grant those effects. Other failures do not establish owner authority. The
 `unavailable` coverage is not an empty success: aggregate status remains `action_required`, even when no item could be read. The background health path reports missing or unverifiable workstream state as
 `unavailable`, without recovery, and records freshness/capture/convergence source
 coverage separately. A missing workstream on the existing full inspection path
-is reported as missing without inventing a blocker; a repository may legitimately have no current continuation.
+is reported as missing without inventing a blocker, and one that cannot be
+verified as `unavailable`; a repository may legitimately have no current continuation.
 
 ## Privacy and failure meaning
 
