@@ -18,10 +18,16 @@ import { collectEventReaderActivationEvidence } from "./event-reader-inventory.j
 import type { CliIo } from "./types.js";
 import {
   readableEventSchemaVersions,
+  writableEventSchemaVersion,
   type ActivatableEventSchemaVersion,
 } from "@lervo/event-contract";
 
 const maximumEvidenceBytes = 64 * 1024;
+
+/** The versions `activate` accepts: version 1 needs no activation. */
+const activationVersions = readableEventSchemaVersions.filter(
+  (version) => version !== writableEventSchemaVersion,
+);
 
 export interface EventContractCommandPorts {
   collectEvidence?: typeof collectEventReaderActivationEvidence;
@@ -29,7 +35,7 @@ export interface EventContractCommandPorts {
 
 export const eventContractUsage = `  lervo event-contract status [--root <path>] [--json]
   lervo event-contract evidence [--root <path>] [--json]
-  lervo event-contract activate (--from <path> | --stdin) [--schema-version <2-32>] [--apply <plan-id>] [--root <path>] [--json]
+  lervo event-contract activate (--from <path> | --stdin) [--schema-version <${activationVersions[0]}-${activationVersions.at(-1)}>] [--apply <plan-id>] [--root <path>] [--json]
   lervo event-contract rollback [--apply <plan-id>] [--root <path>] [--json]
   lervo event-contract recover [--root <path>] [--json]`;
 
@@ -95,11 +101,8 @@ export async function runEventContractCommand(
     if (parsed.positionals.length !== 1) throw new Error("Specify one event-contract action.");
     const action = parsed.positionals[0];
     const selectedVersion = parsed.values["schema-version"] ?? "2";
-    const activationVersions = readableEventSchemaVersions
-      .filter((version) => version > 1)
-      .map(String);
     if (
-      !activationVersions.includes(selectedVersion) ||
+      !activationVersions.map(String).includes(selectedVersion) ||
       (parsed.values["schema-version"] !== undefined && action !== "activate")
     ) {
       throw new Error(

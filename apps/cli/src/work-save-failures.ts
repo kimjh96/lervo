@@ -17,9 +17,9 @@ const IDENTIFIER = /^[A-Za-z0-9_.-]{1,64}$/u;
  * `ERR_SQLITE_ERROR`, so only this number tells a busy lock (5) from a missing table (1) or a file
  * that is no database (26) (Bora, pli_985efd86). A number carries no path or words.
  */
-function sqliteResult(error: Error): string {
+function sqliteResultCode(error: Error): number | undefined {
   const errcode = "errcode" in error ? error.errcode : undefined;
-  return Number.isSafeInteger(errcode) ? `:${String(errcode)}` : "";
+  return typeof errcode === "number" && Number.isSafeInteger(errcode) ? errcode : undefined;
 }
 
 /** `<name>[:<code>][:<SQLite result code>]`, each kept only as an identifier or a number. */
@@ -29,7 +29,8 @@ function errorKind(error: Error): string {
     "code" in error && (typeof error.code === "string" || typeof error.code === "number")
       ? String(error.code)
       : "";
-  return `${IDENTIFIER.test(code) ? `${name}:${code}` : name}${sqliteResult(error)}`;
+  const result = sqliteResultCode(error);
+  return `${IDENTIFIER.test(code) ? `${name}:${code}` : name}${result === undefined ? "" : `:${result}`}`;
 }
 
 function oneError(error: unknown, withMessage: boolean): string {
@@ -51,6 +52,17 @@ function errorParts(error: unknown, withMessage: boolean): string[] {
   return parts;
 }
 
+/** The first error along `error` and its causes, as deep as {@link CAUSES}, with an identifier code. */
+function codedError(error: unknown): { readonly error: Error; readonly code: string } | null {
+  let current = error;
+  for (let depth = 0; current instanceof Error && depth <= CAUSES; depth += 1) {
+    const code = "code" in current ? current.code : undefined;
+    if (typeof code === "string" && IDENTIFIER.test(code)) return { error: current, code };
+    current = current.cause;
+  }
+  return null;
+}
+
 /**
  * The fixed code of why something could not be saved, for the person's line (pli_c7cb2628): the
  * first `code` along the error and its causes, as deep as {@link CAUSES}, that is an identifier.
@@ -58,13 +70,38 @@ function errorParts(error: unknown, withMessage: boolean): string[] {
  * no Lervo code and stays in the log.
  */
 export function failureCode(error: unknown): string | null {
-  let current = error;
-  for (let depth = 0; current instanceof Error && depth <= CAUSES; depth += 1) {
-    const code = "code" in current ? current.code : undefined;
-    if (typeof code === "string" && IDENTIFIER.test(code)) return code;
-    current = current.cause;
-  }
-  return null;
+  return codedError(error)?.code ?? null;
+}
+
+/** What a stored record may keep of an error: names and numbers, never its message or a path. */
+export interface FailureIdentity {
+  /** Null when neither the error nor a cause under it carried one: the failure is unknown. */
+  code: string | null;
+  errorName?: string;
+  /** SQLite's own result code, which tells apart errors that share `ERR_SQLITE_ERROR`. */
+  resultCode?: number;
+}
+
+/** Where an error whose code many places share says it failed, or undefined when it does not. */
+function faultOf(error: Error): string | undefined {
+  const fault = "fault" in error ? error.fault : undefined;
+  return typeof fault === "string" && IDENTIFIER.test(fault) ? fault : undefined;
+}
+
+/**
+ * The identity of the first error that carries a code, or of `error` itself when none does. An
+ * error that names its own place is known by it, since its code alone does not tell places apart.
+ */
+export function failureIdentity(error: unknown): FailureIdentity {
+  const coded = codedError(error);
+  const named = coded?.error ?? error;
+  if (!(named instanceof Error)) return { code: null };
+  const resultCode = sqliteResultCode(named);
+  return {
+    code: faultOf(named) ?? coded?.code ?? null,
+    ...(IDENTIFIER.test(named.name) ? { errorName: named.name } : {}),
+    ...(resultCode === undefined ? {} : { resultCode }),
+  };
 }
 
 /** What a line that something was not saved shows: its fixed code, when the error carries one. */
