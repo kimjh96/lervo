@@ -59,7 +59,6 @@ export class LexicalV2IndexSegments {
   private readonly positions = new Map<string, { key: string; source: number }[]>();
   private parts: StoredPart[] = [];
   private readonly readable: boolean;
-  readonly statistics = { reusedSources: 0, analyzedSources: 0 };
 
   constructor(loaded: unknown = null) {
     const projection = loaded as { header?: { build?: unknown }; entries?: unknown } | null;
@@ -127,8 +126,6 @@ export class LexicalV2IndexSegments {
       }
       sources[position.source] = corpusSource;
     });
-    this.statistics.reusedSources += taken.size;
-    this.statistics.analyzedSources += addedSources.length;
     this.parts = [...placed].map(([key, sources]) =>
       storedPart(key, { segment: this.stored.get(key)!, sources }),
     );

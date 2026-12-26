@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { SearchSourceInput } from "@lervo/search";
 
 import { LexicalV2IndexSegments, LexicalV2SearchIndex } from "../src/index.js";
+import { LexicalV2SegmentBuilder } from "../src/index-segment.js";
 
 const HASH = `sha256:${"a".repeat(64)}`;
 const WORDS = ["runtime", "recovery", "SearchAdapterBuildId", "adapter", "규칙을", "규칙", "run"];
@@ -32,10 +33,16 @@ const queries = [
 
 type Snapshot = NonNullable<ReturnType<LexicalV2IndexSegments["snapshot"]>>;
 
+/** The index of `input` over a stored one, and how many sources it had to analyze. */
 function indexed(input: readonly SearchSourceInput[], stored: unknown = null) {
-  const segments = new LexicalV2IndexSegments(structuredClone(stored));
-  const index = new LexicalV2SearchIndex(input, { segments });
-  return { index, segments, snapshot: segments.snapshot() };
+  const added = vi.spyOn(LexicalV2SegmentBuilder.prototype, "add");
+  try {
+    const segments = new LexicalV2IndexSegments(structuredClone(stored));
+    const index = new LexicalV2SearchIndex(input, { segments });
+    return { index, analyzed: added.mock.calls.length, snapshot: segments.snapshot() };
+  } finally {
+    added.mockRestore();
+  }
 }
 
 function expectSameAnswers(
@@ -55,8 +62,8 @@ const stored = indexed(sources).snapshot!;
 
 describe("a search over stored index segments", () => {
   it("answers from the stored index alone and has nothing to store again", () => {
-    const { index, segments, snapshot } = indexed(sources, stored);
-    expect(segments.statistics).toEqual({ reusedSources: 40, analyzedSources: 0 });
+    const { index, analyzed, snapshot } = indexed(sources, stored);
+    expect(analyzed).toBe(0);
     expect(snapshot).toBeNull();
     expectSameAnswers(index, sources);
   });
@@ -67,8 +74,8 @@ describe("a search over stored index segments", () => {
 
   it("analyzes only an edited source and adds it as a segment, keeping the large one", () => {
     const input = sources.with(3, edited(3));
-    const { index, segments, snapshot } = indexed(input, stored);
-    expect(segments.statistics).toEqual({ reusedSources: 39, analyzedSources: 1 });
+    const { index, analyzed, snapshot } = indexed(input, stored);
+    expect(analyzed).toBe(1);
     expect(snapshot!.entries).toHaveLength(2);
     expect(snapshot!.entries[0]).toEqual(stored.entries[0]);
     expect(snapshot!.entries[1]![1].keys).toHaveLength(1);
@@ -78,27 +85,27 @@ describe("a search over stored index segments", () => {
 
   it("finds nothing of a removed source", () => {
     const input = sources.filter((_, index) => index % 9 !== 0);
-    const { index, segments } = indexed(input, stored);
-    expect(segments.statistics.analyzedSources).toBe(0);
+    const { index, analyzed } = indexed(input, stored);
+    expect(analyzed).toBe(0);
     expectSameAnswers(index, input);
   });
 
   it("merges segments so that each stays at least twice the next, through many edits", () => {
     let input = sources.slice(0, 20);
     let snapshot: Snapshot = indexed(input).snapshot!;
-    let analyzed = 0;
+    let analyzedInAll = 0;
     for (let step = 0; step < 20; step++) {
       input = [...input.with(step, edited(step)), sources[20 + step]!];
       const next = indexed(input, snapshot);
-      analyzed += next.segments.statistics.analyzedSources;
+      analyzedInAll += next.analyzed;
       snapshot = next.snapshot!;
       const sizes = snapshot.entries.map(([, { lengths }]) => lengths.reduce((a, b) => a + b, 0));
       sizes.slice(1).forEach((size, at) => expect(sizes[at]).toBeGreaterThanOrEqual(2 * size));
       expectSameAnswers(next.index, input, queries.slice(0, 4));
     }
-    expect(analyzed).toBe(40);
-    const { index, segments } = indexed(input, snapshot);
-    expect(segments.statistics.analyzedSources).toBe(0);
+    expect(analyzedInAll).toBe(40);
+    const { index, analyzed } = indexed(input, snapshot);
+    expect(analyzed).toBe(0);
     expectSameAnswers(index, input);
   });
 
@@ -123,10 +130,10 @@ describe("a search over stored index segments", () => {
     const twin = { ...sources[1]!, sourceId: "doc_twin" };
     const input = [...sources, twin];
     const first = indexed(input, stored);
-    expect(first.segments.statistics).toEqual({ reusedSources: 40, analyzedSources: 1 });
+    expect(first.analyzed).toBe(1);
     expectSameAnswers(first.index, input);
     const second = indexed(input, first.snapshot);
-    expect(second.segments.statistics).toEqual({ reusedSources: 41, analyzedSources: 0 });
+    expect(second.analyzed).toBe(0);
     expectSameAnswers(second.index, input);
   });
 
@@ -158,7 +165,7 @@ describe("a search over stored index segments", () => {
     ];
     for (const [name, snapshot] of broken) {
       const recovered = indexed(sources, snapshot);
-      expect(recovered.segments.statistics.analyzedSources, name).toBe(40);
+      expect(recovered.analyzed, name).toBe(40);
       expect(recovered.snapshot, name).toEqual(stored);
       expectSameAnswers(recovered.index, sources, queries.slice(0, 1));
     }
@@ -173,8 +180,8 @@ describe("a source with a projection key", () => {
     expect(new LexicalV2IndexSegments().recall("key-0")).toBeUndefined();
     expect(new LexicalV2IndexSegments(snapshot).recall("key-0")).toMatch(/^sha256:/u);
     const unread = keyed.map((source) => ({ ...source, text: "\u0001" }));
-    const { index, segments } = indexed(unread, snapshot);
-    expect(segments.statistics.analyzedSources).toBe(0);
+    const { index, analyzed } = indexed(unread, snapshot);
+    expect(analyzed).toBe(0);
     expect(index.indexId).toBe(new LexicalV2SearchIndex(sources).indexId);
     // One word is its own phrase, so no text is read to rank it.
     const fresh = new LexicalV2SearchIndex(sources);
@@ -184,8 +191,8 @@ describe("a source with a projection key", () => {
 
   it("is analyzed again when its key changes, and checked when its key is unknown", () => {
     const input = keyed.with(0, { ...edited(0), projectionKey: "key-0-edited" });
-    const { index, segments } = indexed(input, snapshot);
-    expect(segments.statistics.analyzedSources).toBe(1);
+    const { index, analyzed } = indexed(input, snapshot);
+    expect(analyzed).toBe(1);
     expectSameAnswers(index, sources.with(0, edited(0)));
     const unknown = [{ ...keyed[0]!, projectionKey: "key-unknown", text: "\u0001" }];
     expect(() => indexed(unknown, snapshot)).toThrow("content contract");
@@ -193,8 +200,8 @@ describe("a source with a projection key", () => {
 
   it("is analyzed again when its key was held with another number of fields", () => {
     const input = keyed.with(1, { ...keyed[1]!, labels: [] });
-    const { index, segments } = indexed(input, snapshot);
-    expect(segments.statistics.analyzedSources).toBe(1);
+    const { index, analyzed } = indexed(input, snapshot);
+    expect(analyzed).toBe(1);
     expect(index.search("recovery").hits).toEqual(
       new LexicalV2SearchIndex(sources.with(1, { ...sources[1]!, labels: [] })).search("recovery")
         .hits,

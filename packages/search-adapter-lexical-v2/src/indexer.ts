@@ -29,11 +29,26 @@ import {
   type RankedSource,
   type WeightedBranch,
 } from "./rank-fusion.js";
-import { fuzzyAliases, vocabularyGrams, type VocabularyGrams } from "./vocabulary-grams.js";
+import {
+  insideWordFrequency,
+  inverseDocumentFrequency,
+  lengthNormalization,
+  phraseFrequency,
+  termContribution,
+} from "./term-scoring.js";
+import {
+  fuzzyAliases,
+  SIMILARITY_BASIS_POINTS,
+  vocabularyGrams,
+  type VocabularyGrams,
+} from "./vocabulary-grams.js";
+
 export const LEXICAL_V2_SEARCH_ENGINE = { id: "lexical", version: 2 } as const;
 const LEXICAL_V2_ADAPTER_IMPLEMENTATION_REVISION = 7;
 // v4: the phrase branch weighs terms by rarity and document length (ADR-0852 §8).
 const LEXICAL_V2_SCORING = "bm25f-identifier-component-trigram-rrf-v4";
+/** How much each branch counts when the branches are joined. */
+const BRANCH_WEIGHTS = { phrase: 3, exact: 1, expanded: 1, identifiers: 1, fuzzy: 1 } as const;
 
 export const LEXICAL_V2_ADAPTER_BUILD_ID = contentId("sebuild", {
   package: "@lervo/search-adapter-lexical-v2",
@@ -44,16 +59,6 @@ export const LEXICAL_V2_ADAPTER_BUILD_ID = contentId("sebuild", {
 
 function compareText(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
-}
-
-function inverseDocumentFrequency(total: number, matching: number): number {
-  return Math.max(1, Math.floor(((total + 1) * 1_000_000) / (matching + 1)));
-}
-
-/** A term's share of a source's score: its rarity times its frequency saturated by length. */
-function termContribution(frequency: number, rarity: number, lengthNormalization: number): number {
-  const saturation = Math.floor((frequency * 2_000) / (frequency + lengthNormalization));
-  return Math.floor((rarity * saturation) / 1_000);
 }
 
 interface PhraseCandidate {
@@ -117,7 +122,7 @@ export class LexicalV2SearchIndex implements SearchEvaluationIndexPort {
   }
 
   private lengthNormalization(sourceIndex: number): number {
-    return 8 + Math.floor((4 * this.postings.lengths[sourceIndex]!) / this.averageLength);
+    return lengthNormalization(this.postings.lengths[sourceIndex]!, this.averageLength);
   }
 
   private rankTerms(
@@ -181,7 +186,7 @@ export class LexicalV2SearchIndex implements SearchEvaluationIndexPort {
         const candidate = candidates.get(sourceOf[field]!);
         if (candidate === undefined || holdersOf[index]!.has(field)) return;
         holdersOf[index]!.add(field);
-        addFrequency(candidate, term, Math.max(1, Math.floor(fields[field]!.weight / 2)));
+        addFrequency(candidate, term, insideWordFrequency(fields[field]!.weight));
       });
     });
     // Only a field that holds every term can hold the phrase, and one term is its own phrase.
@@ -190,7 +195,7 @@ export class LexicalV2SearchIndex implements SearchEvaluationIndexPort {
       if (!others.every((other) => other.has(field))) continue;
       const { value, weight } = fields[field]!;
       if (phrase === terms[0] || normalizeLexicalV2Field(value).includes(phrase))
-        candidates.get(sourceOf[field]!)!.phraseFrequency += weight * 2;
+        candidates.get(sourceOf[field]!)!.phraseFrequency += phraseFrequency(weight);
     }
     const holding = new Map<string, number>();
     for (const { frequencies } of candidates.values()) {
@@ -202,10 +207,9 @@ export class LexicalV2SearchIndex implements SearchEvaluationIndexPort {
       ...terms.map((term) => inverseDocumentFrequency(total, holding.get(term) ?? 0)),
     );
     const sorted = [...candidates]
-      .map(([sourceIndex, { frequencies, phraseFrequency }]) => {
+      .map(([sourceIndex, { frequencies, phraseFrequency: phraseCount }]) => {
         const length = this.lengthNormalization(sourceIndex);
-        let score =
-          phraseFrequency > 0 ? termContribution(phraseFrequency, phraseRarity, length) : 0;
+        let score = phraseCount > 0 ? termContribution(phraseCount, phraseRarity, length) : 0;
         for (const [term, frequency] of frequencies)
           score += termContribution(
             frequency,
@@ -247,7 +251,7 @@ export class LexicalV2SearchIndex implements SearchEvaluationIndexPort {
                 holders[index]!.has(item.sourceIndex) ? aliases.get(term)! : 0,
               ),
             )) /
-            10_000,
+            SIMILARITY_BASIS_POINTS,
         ),
       ),
     }));
@@ -291,11 +295,17 @@ export class LexicalV2SearchIndex implements SearchEvaluationIndexPort {
     const aliases = this.fuzzyAliases(unmatchedTerms);
     const fusion = new RankFusion(this.identities, scope);
     const branches: WeightedBranch[] = [
-      { ranks: this.rankPhrase(exactTerms, normalizeSearchText(query), fusion), weight: 3 },
-      { ranks: this.rankTerms(exactTerms, "exact", fusion), weight: 1 },
-      { ranks: this.rankTerms(expandedTerms, "exact", fusion), weight: 1 },
-      { ranks: this.rankTerms(expandedTerms, "identifiers", fusion), weight: 1 },
-      { ranks: this.rankFuzzy(aliases, fusion), weight: 1 },
+      {
+        ranks: this.rankPhrase(exactTerms, normalizeSearchText(query), fusion),
+        weight: BRANCH_WEIGHTS.phrase,
+      },
+      { ranks: this.rankTerms(exactTerms, "exact", fusion), weight: BRANCH_WEIGHTS.exact },
+      { ranks: this.rankTerms(expandedTerms, "exact", fusion), weight: BRANCH_WEIGHTS.expanded },
+      {
+        ranks: this.rankTerms(expandedTerms, "identifiers", fusion),
+        weight: BRANCH_WEIGHTS.identifiers,
+      },
+      { ranks: this.rankFuzzy(aliases, fusion), weight: BRANCH_WEIGHTS.fuzzy },
     ].filter((branch) => branch.ranks.length > 0);
     const scored = fusion
       .fuse(branches)
