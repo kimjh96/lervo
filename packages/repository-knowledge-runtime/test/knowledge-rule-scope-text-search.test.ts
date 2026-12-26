@@ -60,6 +60,17 @@ describe("finding a proposal's texts in a commit (ADR-1010)", () => {
     ]);
   });
 
+  it.each(["color.ui", "color.grep"])(
+    "finds the same texts when the user has Git always color its output (%s)",
+    async (setting) => {
+      const { root, head } = await repositoryWith({ "src/a.ts": "Lervo could not\n" });
+      await run("git", ["-C", root, "config", setting, "always"]);
+      expect(await knowledgeRuleScopeTextSearchAt(root, head)(["Lervo could not"])).toEqual([
+        { text: "Lervo could not", path: "src/a.ts", lines: 1 },
+      ]);
+    },
+  );
+
   it("rejects when Git fails, and searches a found text once", async () => {
     const { root, head } = await repositoryWith({ "a.ts": "text\n" });
     await expect(knowledgeRuleScopeTextSearchAt(root, "0".repeat(40))(["text"])).rejects.toThrow();

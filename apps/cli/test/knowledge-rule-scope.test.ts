@@ -84,7 +84,7 @@ function provider(calls: string[]): (rule: { ruleId: string }) => KnowledgeRuleS
           documents: everyReply ? [] : [{ path: designSystem, quote: "the ADE design system" }],
           language: everyReply ? { tag: "ko", quote: "Respond to the owner in Korean" } : null,
           confidence: "high",
-          probes: [],
+          probes: everyReply ? [] : ["ADE surface"],
         },
       };
     };
@@ -750,8 +750,57 @@ describe("deriving owner rule scope in the store (rule lifecycle, Deriving scope
       { repository },
     );
     expect(sent).toEqual([[]]);
-    // The craft rule has paths and named no text.
-    expect(searched).toEqual([[]]);
+    // Only the craft rule has paths, so only its text is searched.
+    expect(searched).toEqual([["ADE surface"]]);
+  });
+
+  it("keeps a scope whose proposal named nothing to search for, says so, and derives it again after 7 days (ADR-1010)", async () => {
+    const root = await stored();
+    const sent: unknown[] = [];
+    const naming =
+      (calls: string[], probes: string[]): ((rule: { ruleId: string }) => KnowledgeRuleScopeAsk) =>
+      (rule) =>
+      async (call) => {
+        const answer = await provider(calls)(rule)(call);
+        if (rule.ruleId !== craftId) return answer;
+        if (call.stage === "check") sent.push(call.request.probeHits);
+        if (answer.status !== "answered" || call.stage === "check") return answer;
+        return { ...answer, value: { ...(answer.value as object), probes } };
+      };
+    const profile = () =>
+      store(root, async (storage) =>
+        readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), craftId),
+      );
+    const calls: string[] = [];
+    const derivations = () => calls.filter((call) => call === "aaa:derive").length;
+    // The only text is too long to search, so nothing is searched and the proposal still stands.
+    await cycle(root, naming(calls, ["x".repeat(81)]), { now: "2026-12-04T00:00:00.000Z" });
+    expect(sent).toEqual([null]);
+    const unsearched = await profile();
+    expect(unsearched.scope.paths).toEqual(["apps/ade/**"]);
+    expect(unsearched.scopeDerivation).toMatchObject({
+      outcome: "derived",
+      leftOutUnsearched: true,
+    });
+    const notice = "whether this rule also governs files outside these paths is unknown";
+    expect(formatRuleScope(craftId, unsearched)).toContain(notice);
+
+    await cycle(root, naming(calls, []), { now: "2026-12-10T23:59:00.000Z" });
+    expect(derivations()).toBe(1);
+    // The same decision again stores no version, and still waits 7 days before the next.
+    await cycle(root, naming(calls, []), { now: "2026-12-11T00:00:00.000Z" });
+    expect(derivations()).toBe(2);
+    await cycle(root, naming(calls, []), { now: "2026-12-11T00:01:00.000Z" });
+    expect(derivations()).toBe(2);
+    await cycle(root, naming(calls, ["ADE surface"]), { now: "2026-12-18T00:00:00.000Z" });
+    expect(derivations()).toBe(3);
+    // Searched and found nowhere: a list with nothing in it, and no notice.
+    expect(sent).toEqual([null, null, []]);
+    const searched = await profile();
+    expect(searched.scopeDerivation?.leftOutUnsearched).toBeUndefined();
+    expect(formatRuleScope(craftId, searched)).not.toContain(notice);
+    await cycle(root, naming(calls, []), { now: "2027-01-18T00:00:00.000Z" });
+    expect(derivations()).toBe(3);
   });
 
   it("stores the probe scheme when a scope derived again is the same, and then idles (ADR-1010)", async () => {

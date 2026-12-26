@@ -26,7 +26,8 @@ async function search(
   try {
     ({ stdout: output } = await run(
       "git",
-      ["-C", root, "grep", "-F", "-I", "-c", "-z", "--full-name", "-e", text, commit],
+      // `--no-color`: a user whose Git colors all output would get color codes in the names.
+      ["-C", root, "grep", "--no-color", "-F", "-I", "-c", "-z", "--full-name", "-e", text, commit],
       { encoding: "utf8", maxBuffer: OUTPUT_BYTES },
     ));
   } catch (error) {

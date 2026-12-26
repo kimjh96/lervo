@@ -150,8 +150,9 @@ const ORDER = {
   map_scheme: 4,
   action_scheme: 5,
   probe_scheme: 6,
-  retry_on_inputs: 7,
-  retry_transient: 8,
+  retry_unsearched: 7,
+  retry_on_inputs: 8,
+  retry_transient: 9,
 } as const;
 
 /**
@@ -162,8 +163,8 @@ const ORDER = {
  * search of what they leave out (ADR-1010), then retries.
  * No rule goes first by what it says: derivation judges meaning, so it cannot know which rule is
  * about language before it judges it.
- * A retry runs only when its attempt record allows: a passing failure after 7 days, a judgment
- * after 7 days and only once its inputs changed. The record keeps a retry whose result changed
+ * A retry runs only when its attempt record allows: a passing failure or a scope whose proposal
+ * named nothing to search for after 7 days, a judgment after 7 days and only once its inputs changed. The record keeps a retry whose result changed
  * nothing from repeating.
  */
 async function dueRules(

@@ -53,6 +53,10 @@ export function formatKnowledgeRules(listing: KnowledgeRuleListing): string {
   return `${lines.join("\n")}\n`;
 }
 
+/** A derived scope whose proposal named nothing to search for (ADR-1010). */
+const LEFT_OUT_UNSEARCHED_NOTICE =
+  "Notice: Lervo had no text to search for, so whether this rule also governs files outside these paths is unknown. Lervo tries again after 7 days.";
+
 /** When Lervo derives an unsure rule again (rule lifecycle, "Deriving scope"). */
 function unsureRetry(reasonIds: readonly string[]): string {
   if (reasonIds.includes(KNOWLEDGE_RULE_SCOPE_GONE))
@@ -99,6 +103,7 @@ export function formatRuleScope(ruleId: string, profile: StoredKnowledgeRuleProf
       }, ${derivation.decidedAt.slice(0, 16).replace("T", " ")}Z · ${undo}`,
     );
     for (const ground of derivation.grounds) lines.push(`  ${ground.target}: "${ground.quote}"`);
+    if (derivation.leftOutUnsearched === true) lines.push(LEFT_OUT_UNSEARCHED_NOTICE);
   } else if (derivation.outcome === "unsure")
     lines.push(
       `Notice: the derivation was unsure (${derivation.reasonIds.join(", ")}), so the rule keeps the scope its text names. ${unsureRetry(derivation.reasonIds)}`,

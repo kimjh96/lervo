@@ -87,12 +87,23 @@ describe("the texts a proposal names (ADR-1010)", () => {
   });
 
   it.each([
-    ["none given", undefined],
-    ["thirteen", Array.from({ length: 13 }, (_, index) => `text ${index}`)],
-    ["too short", ["abc"]],
-    ["too long", ["x".repeat(81)]],
-    ["two lines", ["first\nsecond"]],
-    ["not a text", [1234]],
+    ["too short", "abc"],
+    ["too long", "x".repeat(81)],
+    ["two lines", "first\nsecond"],
+    ["not a text", 1234],
+  ])("leaves out one that is %s, and keeps the proposal and its other texts", (_name, probe) => {
+    expect(parse([probe, "four"])).toEqual(["four"]);
+    expect(parse([probe])).toEqual([]);
+  });
+
+  it("keeps the first twelve it can search", () => {
+    const texts = Array.from({ length: 13 }, (_, index) => `text ${index}`);
+    expect(parse(["abc", "text 0", ...texts])).toEqual(texts.slice(0, 12));
+  });
+
+  it.each([
+    ["no list", undefined],
+    ["a text instead of a list", "Lervo could not"],
   ])("refuses %s", (_name, probes) => {
     expect(() => parse(probes)).toThrow(TypeError);
   });
@@ -106,6 +117,14 @@ describe("the texts a proposal names (ADR-1010)", () => {
       probeHits,
     });
     expect(request.probeHits).toEqual(probeHits);
+    const unsearched = knowledgeRuleScopeCheckRequest({
+      rule: { ruleId: "rule_x", title: "Interface text", text: "Interface text" },
+      map: { areas: [], documents: [] },
+      proposal: { ...proposal, probes: [] },
+      probeHits: null,
+    });
+    // Nothing searched reaches the check as null, never as a list with nothing found.
+    expect(unsearched.probeHits).toBeNull();
     const { confidence: _confidence, probes: _probes, ...scope } = proposal;
     expect(request.proposedScope).toEqual(scope);
   });

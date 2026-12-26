@@ -288,7 +288,8 @@ export function knowledgeRuleScopeCheckRequest(input: {
   rule: KnowledgeRuleScopeSubject;
   map: KnowledgeRuleScopeMap;
   proposal: KnowledgeRuleScopeProposal;
-  probeHits: readonly KnowledgeRuleScopeProbeHit[];
+  /** Null when nothing was searched, which is not the same as nothing found. */
+  probeHits: readonly KnowledgeRuleScopeProbeHit[] | null;
 }): ProviderJsonRequest {
   const { confidence: _confidence, probes: _probes, ...proposedScope } = input.proposal;
   return {

@@ -77,7 +77,7 @@ export function knowledgeRuleScopeRunsNow(input: {
     .map((at) => (at === undefined ? 0 : Date.parse(at)))
     .reduce((latest, at) => Math.max(latest, at), 0);
   if (input.now.getTime() - tried < KNOWLEDGE_RULE_UNSURE_RETRY_MS) return false;
-  if (why === "retry_transient") return true;
+  if (why === "retry_transient" || why === "retry_unsearched") return true;
   const current = knowledgeRuleScopeInputsDigest({
     ruleContentHash: rule.contentHash,
     map: input.repository.map,

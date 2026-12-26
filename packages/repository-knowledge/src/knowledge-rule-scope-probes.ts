@@ -30,7 +30,7 @@ export const knowledgeRuleScopeProbesSchema = {
 export const KNOWLEDGE_RULE_SCOPE_PROBES_ASK = `File names cannot show all the work an area does. So also list in probes up to ${MAXIMUM_PROBES} literal texts, matched exactly and with letter case, that a file is likely to contain when it does work a clause of the rule governs, such as words the rule itself fixes or names the code would use. Prefer texts that rarely occur elsewhere, and give each clause that could govern work in several areas a probe. Each is one line of ${MINIMUM_PROBE_CHARACTERS} to ${MAXIMUM_PROBE_CHARACTERS} characters. They are searched in the files your paths leave out, and the check sees where they occur. List none for every_reply reach or actions.`;
 
 export const KNOWLEDGE_RULE_SCOPE_PROBES_CHECK =
-  "probeHits lists, for areas the scope leaves out, how many lines contain each text the proposing session expected in governed work, and some of the files, relative to the area. A hit is evidence to weigh, not proof: a text can occur for another reason. When the files named and the text show that an area does work a clause governs, that area is missed governed work, and missedPaths names it whole.";
+  "probeHits lists, for areas the scope leaves out, how many lines contain each text the proposing session expected in governed work, and some of the files, relative to the area. A hit is evidence to weigh, not proof: a text can occur for another reason. When the files named and the text show that an area does work a clause governs, that area is missed governed work, and missedPaths names it whole. An empty list for a scope of paths means the texts were searched and occur in no area it leaves out. null means the proposal named no text that could be searched, so what those areas contain is unknown, not absent.";
 
 /** The files of one commit that contain a text, with how many of their lines do. */
 export interface KnowledgeRuleScopeTextMatch {
@@ -48,21 +48,20 @@ export interface KnowledgeRuleScopeProbeHit {
   files: string[];
 }
 
-/** The proposal's probes, each once; any deviation from the contract is a `TypeError`. */
+const searchable = (probe: unknown): probe is string =>
+  typeof probe === "string" &&
+  probe.length >= MINIMUM_PROBE_CHARACTERS &&
+  probe.length <= MAXIMUM_PROBE_CHARACTERS &&
+  PROBE_TEXT.test(probe);
+
+/**
+ * The proposal's probes that can be searched, each once, the first of them up to the limit. A probe
+ * is a search text and no part of the scope, so one outside the limits is left out and the scope is
+ * still judged. An answer with no list of probes breaks the contract and is a `TypeError`.
+ */
 export function parseKnowledgeRuleScopeProbes(value: unknown): string[] {
-  if (
-    !Array.isArray(value) ||
-    value.length > MAXIMUM_PROBES ||
-    value.some(
-      (probe) =>
-        typeof probe !== "string" ||
-        probe.length < MINIMUM_PROBE_CHARACTERS ||
-        probe.length > MAXIMUM_PROBE_CHARACTERS ||
-        !PROBE_TEXT.test(probe),
-    )
-  )
-    throw new TypeError("invalid probes");
-  return [...new Set(value as string[])];
+  if (!Array.isArray(value)) throw new TypeError("invalid probes");
+  return [...new Set(value.filter(searchable))].slice(0, MAXIMUM_PROBES);
 }
 
 /**

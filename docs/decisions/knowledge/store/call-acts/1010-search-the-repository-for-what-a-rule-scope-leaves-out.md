@@ -16,16 +16,17 @@ On 2026-12-24 two owner rules were set back to every action by hand, because the
 
 ## Decision
 
-1. **The proposal says what to look for.** Beside its paths, the proposal lists up to 12 `probes`: literal texts of 4 to 80 characters, on one line, that governed work would contain. A probe is a search text, not a scope.
+1. **The proposal says what to look for.** Beside its paths, the proposal lists up to 12 `probes`: literal texts of 4 to 80 characters, on one line, that governed work would contain. A probe is a search text, not a scope, so one outside these limits is left out and the proposal is still judged.
 2. **Lervo searches; no session does.** Lervo looks for each probe with `git grep` at the commit of the map, in the tracked files the proposed paths leave out. Markdown files are not searched, because a document that quotes a rule is not work the rule governs.
 3. **The check sees where they occur.** For each area with an occurrence, the check gets the area, the probe, the number of lines and files, and up to 4 file names. No file content is sent, so ADR-0739's boundary stands. The check names an area that is really governed through ADR-0891's `missedPaths`, and code applies the same tests to the completed scope as before.
 4. **A count never widens a scope.** An occurrence is a question to the check, not an answer. A common word occurs in areas the rule does not govern.
-5. **A search that fails is not an empty search.** The proposal is kept, no check runs, nothing is decided, and the failure is reported. The next cycle searches again and runs only the check.
+5. **A search that fails is not an empty search.** The proposal is kept, no check runs, nothing is decided, and the failure is reported. The next cycle searches again and runs only the check. The search does not depend on the user's Git color settings.
 6. **Path scopes decided without the search are due once.** A derived scope of paths that lacks `probeScheme: 2` is due at once (`probe_scheme`), after every other reason except retries. It keeps its scope until the new decision. Scopes of actions, `every_reply`, unsure, and taken-back decisions are not due for this reason: the search looks only for what paths leave out.
+7. **Nothing searched is not nothing found.** When a proposal of paths names no usable probe, the check gets `probeHits: null` instead of an empty list. A scope it then agrees with is stored with `leftOutUnsearched: true`, and `lervo knowledge rules show` says that what lies outside the paths is unknown. The rule keeps that scope and is derived again after the 7-day retry wait (`retry_unsearched`).
 
 ## Consequences
 
-- On 2026-12-27, 25 of 69 rules in lervo and 28 of 63 in axli had a derived scope of paths. Each takes 2 calls once. A call read about 132,600 input tokens in the trials, so the 53 rules read about 14 million input tokens in all, at the background route and under its existing spacing. No rule is derived twice for this reason.
+- On 2026-12-27, 25 of 69 rules in lervo and 28 of 63 in axli had a derived scope of paths. Each takes 2 calls once. A call read about 132,600 input tokens in the trials, so the 53 rules read about 14 million input tokens in all, at the background route and under its existing spacing. No rule is derived twice for this reason. A rule whose proposals keep naming no usable probe takes 2 calls a week until one does.
 - A rule whose new decision is `unsure` returns to every action, as with any derivation. That delivers more, never less.
 - A search took 1.7 to 6.2 seconds for 9 to 12 probes in this repository. It runs once per proposal, in a child process.
 - The search can only find what a probe names. In the trials the diagnostics package stayed out of `rule_60478b8d` in 2 of 2 runs, and `packages/node-work-admission` stayed out of `rule_c0f3ce29` in 2 of 2.

@@ -474,6 +474,17 @@ describe("when a rule's scope is derived, and what it keeps", () => {
     expect(
       due({ ...decided, scopeDerivation: { ...decided.scopeDerivation, probeScheme: 2 } }),
     ).toBeNull();
+    // Nothing was searched, so what the paths leave out is unknown: a retry, not due at once.
+    expect(
+      due({
+        ...decided,
+        scopeDerivation: {
+          ...decided.scopeDerivation,
+          probeScheme: 2,
+          leftOutUnsearched: true,
+        },
+      }),
+    ).toBe("retry_unsearched");
     expect(due(derived("withdrawn"))).toBeNull();
     // A judgment waits for new inputs; only a call that failed in passing is tried on a timer.
     expect(due(derived("unsure", ["check_disagreed", "check_misses_governed_work"]))).toBe(

@@ -83,6 +83,7 @@ export function knowledgeRuleScopeWrite(
           reach: decision.reach,
           reasonIds: [],
           grounds: decision.grounds,
+          ...(derived.leftOutUnsearched === true ? { leftOutUnsearched: true as const } : {}),
         },
       }
     : {
@@ -115,6 +116,7 @@ function unchanged(current: StoredKnowledgeRuleProfile, write: KnowledgeRuleScop
     before.mapScheme === write.derivation.mapScheme &&
     before.actionScheme === write.derivation.actionScheme &&
     before.probeScheme === write.derivation.probeScheme &&
+    before.leftOutUnsearched === write.derivation.leftOutUnsearched &&
     before.reach === write.derivation.reach &&
     canonicalJson(languageGrounds(before)) === canonicalJson(languageGrounds(write.derivation)) &&
     canonicalJson(before.reasonIds) === canonicalJson(write.derivation.reasonIds) &&

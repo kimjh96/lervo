@@ -66,6 +66,8 @@ export interface KnowledgeRuleScopeOutcome {
   answeredBy: KnowledgeRuleScopeAnsweredBy[];
   /** What the derivation read (`knowledgeRuleScopeInputsDigest`). */
   inputsDigest: string;
+  /** The proposal has paths but named no text to search for, so what they leave out is unknown. */
+  leftOutUnsearched?: true;
 }
 
 /**
@@ -85,12 +87,16 @@ export type KnowledgeRuleScopeStep =
     }
   | { status: "waiting" };
 
-/** What the check sees of the areas a scope of paths leaves out; a scope without paths leaves none. */
+/**
+ * What the check sees of the areas a scope of paths leaves out; a scope without paths leaves none.
+ * Null when the proposal named no text to search for: nothing was searched, so nothing is known.
+ */
 async function occurrencesOutsideScope(
   repository: KnowledgeRuleScopeRepository,
   proposal: KnowledgeRuleScopeProposal,
-): Promise<KnowledgeRuleScopeProbeHit[]> {
+): Promise<KnowledgeRuleScopeProbeHit[] | null> {
   if (proposal.paths.length === 0) return [];
+  if (proposal.probes.length === 0) return null;
   return knowledgeRuleScopeProbeHits({
     matches: await repository.findTexts(proposal.probes),
     globs: proposal.paths.map((path) => path.glob),
@@ -169,7 +175,7 @@ export async function deriveKnowledgeRuleScope(input: {
     },
     inputsDigest,
   };
-  let probeHits: KnowledgeRuleScopeProbeHit[];
+  let probeHits: KnowledgeRuleScopeProbeHit[] | null;
   try {
     probeHits = await occurrencesOutsideScope(repository, proposal);
   } catch (error) {
@@ -207,6 +213,7 @@ export async function deriveKnowledgeRuleScope(input: {
       evidenceRefs,
       answeredBy,
       inputsDigest,
+      ...(probeHits === null ? { leftOutUnsearched: true as const } : {}),
     },
   };
 }
