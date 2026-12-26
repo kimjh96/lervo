@@ -91,7 +91,7 @@ export async function readPrecedingAgentTurn(input: {
 export async function pruneExpiredAgentTurns(repositoryRoot: string, now: Date): Promise<void> {
   const slots = resolve(repositoryRoot, AGENT_TURN_ROOT);
   const recordedAtOf = async (name: string): Promise<number> => {
-    // A slot still being written, or left so by a stopped process, has another name and only a time.
+    // What a process of a release that wrote its slots in place left has another name and only a time.
     if (!name.endsWith(".json"))
       return stat(resolve(slots, name)).then(
         ({ mtimeMs }) => mtimeMs,

@@ -1,6 +1,6 @@
 // ADR-0772 through the real hook path: a prompt and its `Stop` run through the CLI, and the
 // recorded stage observations name each `Stop` operation, or fold them for an older writer.
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import type { ExecutionStagesObservedEventPayload } from "@lervo/schemas";
@@ -72,14 +72,17 @@ it("records the same Stop as catalog 2 below writer schema 25", async () => {
   for (const stageId of terminalStopStageIds) expect(stop.stageIds).not.toContain(stageId);
 }, 60_000);
 
-it("records the governance stage as failed when its record cannot be kept", async () => {
-  // A directory where the record belongs, and a file where one that does not read is kept: the check
-  // can neither read it, move it aside, nor write it.
+it("records the governance stage as failed and leaves its record alone when it cannot be read or kept", async () => {
+  // A record that is not JSON, and a file where one that does not read is kept: the check can neither
+  // read it nor move it aside, and writing over it, which nothing here blocks, would lose it.
+  const record = ".lervo/state/turn-governance.json";
+  let repository = "";
   const { stop } = await promptAndStop(25, async (root) => {
+    repository = root;
     await writeGoverningIndex(root, { documents: ["AGENTS.md"], entries: {}, truncated: [] });
     await writeFile(resolve(root, "login.ts"), "export const maximum = 128;\n");
-    await mkdir(resolve(root, ".lervo/state/turn-governance.json"), { recursive: true });
     await mkdir(resolve(root, ".lervo/state/knowledge"), { recursive: true });
+    await writeFile(resolve(root, record), "{broken");
     await writeFile(resolve(root, ".lervo/state/knowledge/set-aside"), "not a folder");
   });
   const failed = stop.payload.stages.filter((item) => item.outcome !== "completed");
@@ -88,4 +91,5 @@ it("records the governance stage as failed when its record cannot be kept", asyn
     // A hook with a failed stage did not finish all its work, so its total says so too.
     ["total", "failed"],
   ]);
+  expect(await readFile(resolve(repository, record), "utf8")).toBe("{broken");
 }, 60_000);

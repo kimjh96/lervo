@@ -649,6 +649,35 @@ describe("health projection from recorded sources", () => {
     });
   });
 
+  it("says Find is partial, and why, when the governing index is over its bound", () => {
+    const input = sources();
+    const web = {
+      observedAt: healthNow.toISOString(),
+      brokenCount: 2,
+      missingBacklinkCount: 0,
+      orphanCount: 0,
+    };
+    input.linkWeb = web;
+    expect(projectRepositoryHealth(input).measures.find.reason).not.toBe(
+      "governing_index_too_large",
+    );
+    input.linkWeb = { ...web, governingIndexTooLargeBytes: 4_512_988 };
+    const projection = projectRepositoryHealth(input);
+    expect(projection.measures.find).toMatchObject({
+      coverage: "partial",
+      reason: "governing_index_too_large",
+      source: expect.arrayContaining([".lervo/state/link-web.json"]) as unknown,
+    });
+    expect(projection.measures.brokenLinks).toMatchObject({
+      coverage: "complete",
+      value: { count: 2 },
+    });
+    expect(validHealthProjection(projection)).toBe(true);
+    expect(formatRepositoryHealth(projection, healthNow)).toContain(
+      "find: governing_index_too_large",
+    );
+  });
+
   it("accepts the governance counts and rejects a stored projection with any of them invalid", () => {
     const input = sources();
     input.governance = {

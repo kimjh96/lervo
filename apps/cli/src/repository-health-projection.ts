@@ -27,6 +27,7 @@ import { convergenceRecovery } from "./repository-health-recovery.js";
 import type { TurnGovernanceSummary } from "./turn-governance-tally.js";
 
 const DAY = 86_400_000;
+const LINK_WEB = ".lervo/state/link-web.json";
 const MAINTENANCE = ".lervo/state/knowledge/maintenance-observation.json";
 const EVENTS = ".lervo/data/events.sqlite";
 
@@ -64,7 +65,12 @@ export interface HealthProjectionSources {
   /** ADR-0551 link web over current Markdown, rebuilt when tracked Markdown changes. */
   linkWeb?: Pick<
     LinkWebSummary,
-    "observedAt" | "brokenCount" | "missingBacklinkCount" | "orphanCount" | "truncatedCount"
+    | "observedAt"
+    | "brokenCount"
+    | "missingBacklinkCount"
+    | "orphanCount"
+    | "truncatedCount"
+    | "governingIndexTooLargeBytes"
   > | null;
   /** ADR-0852 section 5 seven-day governance check summary. */
   governance?: TurnGovernanceSummary | null;
@@ -318,7 +324,7 @@ function find(input: HealthProjectionSources): RepositoryHealthProjectionV1["mea
   const managedProven =
     lastInjectedAt !== null && Date.parse(lastInjectedAt) >= start && value.referencedCount > 0;
   const terminalProven = value.selectedTurnCount > 0 && value.pathMentionCount > 0;
-  return observed(
+  const measure = observed(
     value,
     input.now.toISOString(),
     20 * 60_000,
@@ -326,9 +332,14 @@ function find(input: HealthProjectionSources): RepositoryHealthProjectionV1["mea
     !managedProven && !terminalProven,
     input.now,
   );
+  // ADR-0552: with no index to judge by, the check of each turn records nothing.
+  if (input.linkWeb?.governingIndexTooLargeBytes !== undefined && measure.value !== null) {
+    measure.source.push(LINK_WEB);
+    measure.coverage = "partial";
+    measure.reason = "governing_index_too_large";
+  }
+  return measure;
 }
-
-const LINK_WEB = ".lervo/state/link-web.json";
 
 /**
  * ADR-0551: broken links and missing amendment back-links are gaps; documents without inbound

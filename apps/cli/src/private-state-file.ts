@@ -28,6 +28,18 @@ export async function readPrivateStateView(
   }
 }
 
+/** A view over the bound its reader names. Nothing was written, and the view before it stays. */
+export class PrivateViewTooLargeError extends Error {
+  constructor(
+    file: string,
+    readonly bytes: number,
+    maximumBytes: number,
+  ) {
+    super(`private_view_too_large: ${file} would hold ${bytes} bytes, over ${maximumBytes}`);
+    this.name = "PrivateViewTooLargeError";
+  }
+}
+
 /**
  * Replaces one private view atomically with mode 0600, refusing a linked directory. One over
  * `maximumBytes`, the bound its reader names, is refused: it would never read, and its writer
@@ -41,10 +53,7 @@ export async function writePrivateStateView(
 ): Promise<void> {
   const text = `${JSON.stringify(value)}\n`;
   const bytes = Buffer.byteLength(text);
-  if (bytes > maximumBytes)
-    throw new Error(
-      `private_view_too_large: ${file} would hold ${bytes} bytes, over ${maximumBytes}`,
-    );
+  if (bytes > maximumBytes) throw new PrivateViewTooLargeError(file, bytes, maximumBytes);
   const directory = resolve(root, PRIVATE_STATE_DIRECTORY);
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const stats = await lstat(directory);

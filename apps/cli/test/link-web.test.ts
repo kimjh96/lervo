@@ -98,6 +98,61 @@ describe("link web projection", () => {
     expect(await readLinkWeb(root)).toEqual(idle);
   });
 
+  it("keeps the links and says why when the governing index is over its bound", async () => {
+    const { execFileSync } = await import("node:child_process");
+    const { mkdir, mkdtemp, readFile, rm, writeFile } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { serializeDecisionTaxonomy } = await import("@lervo/project");
+    const { readLinkWeb, refreshLinkWeb } = await import("../src/link-web-projection.js");
+    const { readGoverningIndex } = await import("../src/turn-governance.js");
+    const root = await mkdtemp(join(tmpdir(), "lervo-link-web-"));
+    execFileSync("git", ["-C", root, "init", "-q"]);
+    const decisions = join(root, "docs/decisions");
+    await mkdir(decisions, { recursive: true });
+    await mkdir(join(root, ".lervo/knowledge"), { recursive: true });
+    await writeFile(
+      join(root, ".lervo/knowledge/document-layout.yaml"),
+      serializeDecisionTaxonomy(),
+    );
+    const document = (paths: readonly string[]) =>
+      `# ADR: D\n\nStatus: \`accepted\`\n\n[gone](gone.md)\n\n${paths.map((path) => `\`${path}\``).join("\n\n")}\n`;
+    await writeFile(join(decisions, "0001-small.md"), document(["packages/a/src/one.ts"]));
+    const small = await refreshLinkWeb(root, new Date("2026-11-01T00:00:00Z"));
+    expect(small.governingIndexTooLargeBytes).toBeUndefined();
+    expect((await readGoverningIndex(root))?.entries).toHaveProperty("packages/a/src/one.ts");
+
+    // Sixty documents of a thousand long paths each make an index over its 4 MiB.
+    const long = "long-directory-name/".repeat(6);
+    const large = Array.from({ length: 60 }, (_, at) => join(decisions, `1${at + 100}-large.md`));
+    for (const [at, path] of large.entries())
+      await writeFile(
+        path,
+        document(Array.from({ length: 1000 }, (_, i) => `packages/p-${at}/src/${long}m-${i}.ts`)),
+      );
+    const over = await refreshLinkWeb(root, new Date("2026-11-01T00:10:00Z"));
+    expect(over).toMatchObject({ documentCount: 61, brokenCount: 61 });
+    expect(over.governingIndexTooLargeBytes).toBeGreaterThan(4 * 1024 * 1024);
+    expect(await readLinkWeb(root)).toEqual(over);
+    // The earlier, smaller index no longer matches the documents, so it is not read as current.
+    expect(await readGoverningIndex(root)).toBeNull();
+    // The same documents would give the same answer, so the next look makes nothing again.
+    expect(await refreshLinkWeb(root, new Date("2026-11-01T00:20:00Z"))).toEqual(over);
+    // A release with another bound judges the size again instead of trusting the note.
+    const file = join(root, ".lervo/state/governing-index.json");
+    const note = JSON.parse(await readFile(file, "utf8")) as { tooLarge: object };
+    await writeFile(file, JSON.stringify({ ...note, tooLarge: { bytes: 2, maximumBytes: 1 } }));
+    expect((await refreshLinkWeb(root, new Date("2026-11-01T00:30:00Z"))).observedAt).toBe(
+      "2026-11-01T00:30:00.000Z",
+    );
+
+    for (const path of large) await rm(path);
+    const again = await refreshLinkWeb(root, new Date("2026-11-01T00:40:00Z"));
+    expect(again.governingIndexTooLargeBytes).toBeUndefined();
+    expect((await readGoverningIndex(root))?.entries).toHaveProperty("packages/a/src/one.ts");
+    await rm(root, { recursive: true, force: true });
+  }, 60_000);
+
   it("counts amendments from the relation web, and leaves them unknown when it cannot refresh", async () => {
     const { execFileSync } = await import("node:child_process");
     const { mkdir, mkdtemp, readFile, rm, writeFile } = await import("node:fs/promises");

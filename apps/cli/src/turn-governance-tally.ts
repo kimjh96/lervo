@@ -2,16 +2,18 @@ import type { TurnQueryRuns } from "./knowledge-query-answered.js";
 import type { UntoldCheckout } from "./terminal-turn-changes.js";
 
 const HOUR_MS = 3_600_000;
-/** The period the counts are for, and after which a turn or an unshown check is dropped. */
+/** The period the counts are for, and after which an unshown check is dropped. */
 export const TURN_GOVERNANCE_WINDOW_MS = 7 * 24 * HOUR_MS;
-/** Turns kept one by one; older ones of the window are kept as the sums of their hour. */
+/** Turns kept one by one; older ones are kept as the sums of their hour. */
 const MAXIMUM_TURNS = 500;
+/** Hours kept: the 169 the window can touch, and room for those a wrong clock stamped ahead. */
+const MAXIMUM_HOURS = 8 * 24;
 
 /**
  * One repository-changing turn: the changed paths canon names, the selected canon that governs them,
  * what it missed, and whether it queried (ADR-0852, section 5). A record without `namedCount` was
  * written by the ADR-0552 check, which counted every naming document as governing; it is kept until
- * it ages out but no longer counted.
+ * newer turns push it out but no longer counted.
  */
 export interface TurnGovernanceRecord {
   /** The prepared context event of the turn; a retried Stop for it records nothing new. */
@@ -124,22 +126,15 @@ const hourReaches = (hour: TurnGovernanceHour, windowStart: number) =>
 
 /**
  * The counts with one more turn. The turns past the bound are added to the sums of their hour, so a
- * busy week is counted whole while what each Stop reads and writes stays bounded.
+ * busy week is counted whole while what each Stop reads and writes stays bounded. What is dropped
+ * goes by count, not by the new turn's own time: a clock days ahead would drop the whole week.
  */
 export function countTurn(
   previous: TurnGovernanceCounts | null,
   turn: TurnGovernanceRecord,
 ): TurnGovernanceCounts {
-  const windowStart = Date.parse(turn.at) - TURN_GOVERNANCE_WINDOW_MS;
-  const turns = [
-    ...(previous?.turns ?? []).filter((kept) => Date.parse(kept.at) >= windowStart),
-    turn,
-  ];
-  const hours = new Map(
-    (previous?.hours ?? [])
-      .filter((hour) => hourReaches(hour, windowStart))
-      .map((hour) => [hour.startedAt, hour]),
-  );
+  const turns = [...(previous?.turns ?? []), turn];
+  const hours = new Map((previous?.hours ?? []).map((hour) => [hour.startedAt, hour]));
   for (const folded of turns.slice(0, -MAXIMUM_TURNS)) {
     const startedAt = new Date(Math.floor(Date.parse(folded.at) / HOUR_MS) * HOUR_MS).toISOString();
     hours.set(startedAt, {
@@ -147,11 +142,36 @@ export function countTurn(
       ...plus(hours.get(startedAt) ?? NO_TURNS, tallyOf(folded)),
     });
   }
+  const inOrder = [...hours.values()].sort(
+    (left, right) => Date.parse(left.startedAt) - Date.parse(right.startedAt),
+  );
+  const newestDropped = inOrder.slice(0, -MAXIMUM_HOURS).at(-1);
+  const since = previous?.countedSince ?? turn.at;
   return {
     turns: turns.slice(-MAXIMUM_TURNS),
-    hours: [...hours.values()],
-    countedSince: previous?.countedSince ?? turn.at,
+    hours: inOrder.slice(-MAXIMUM_HOURS),
+    countedSince:
+      newestDropped === undefined
+        ? since
+        : new Date(
+            Math.max(Date.parse(since), Date.parse(newestDropped.startedAt) + HOUR_MS),
+          ).toISOString(),
   };
+}
+
+/**
+ * The moment the counts reach back to, as `now` sees it. One that a clock ahead stamped vouches for
+ * nothing yet; the oldest turn or hour already past is then what is known.
+ */
+function reachesBackTo(counts: TurnGovernanceCounts, now: number): number | null {
+  if (counts.countedSince === null) return null;
+  const since = Date.parse(counts.countedSince);
+  if (since <= now) return since;
+  const past = [
+    ...counts.hours.map((hour) => Date.parse(hour.startedAt)),
+    ...counts.turns.map((turn) => Date.parse(turn.at)),
+  ].filter((time) => time <= now);
+  return past.length === 0 ? now : Math.min(...past);
 }
 
 export function turnGovernanceSummary(
@@ -168,10 +188,11 @@ export function turnGovernanceSummary(
       .filter((turn) => Date.parse(turn.at) >= windowStart && Date.parse(turn.at) <= now.getTime())
       .map(tallyOf),
   ].reduce(plus, NO_TURNS);
+  const since = reachesBackTo(counts, now.getTime());
   return {
     ...tally,
-    ...(counts.countedSince !== null && Date.parse(counts.countedSince) > windowStart
-      ? { countedSince: counts.countedSince }
+    ...(since !== null && since > windowStart
+      ? { countedSince: new Date(since).toISOString() }
       : {}),
   };
 }

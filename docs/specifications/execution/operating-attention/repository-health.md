@@ -189,7 +189,8 @@ checked); see lervo knowledge convergence status.`
   ([ADR-0852](../../../decisions/knowledge/store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md)
   section 5, amending [ADR-0552](../../../decisions/execution/grounding/0552-check-changes-against-the-canon-that-names-them.md)).
   When those counts began less than seven days ago, `countedSince` and the Find line say how far
-  back they reach. Future events are
+  back they reach. When the governing index is over its 4 MiB bound the check records nothing, so Find
+  is partial with `governing_index_too_large`; `.lervo/state/link-web.json` holds the size. Future events are
   excluded. No local injection event means `last recorded injection unknown`; it
   cannot prove no injection occurred. Complete recorded counts may be zero.
   Prepared, injected, referenced and used remain distinct.
