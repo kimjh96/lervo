@@ -1,6 +1,14 @@
 // The reply card's side of the questions harness: a files adapter the driver drops files through,
-// an images adapter that prepares them, the replies the card sent, and a stop it counts, so the
-// checks can press the card's button as the person would (Orin, pli_c8cb2628).
+// an images adapter that prepares them, the drafts a restart finds, the replies the card sent and
+// how they are answered, and a stop it counts, so the checks can press the card's button as the
+// person would (Orin, pli_c8cb2628).
+import type {
+  HandingOver,
+  ReplyOutcome,
+} from "../../src/features/conversation/model/reply-sending";
+import { LEAD_LANE } from "../../src/features/conversation/model/questions";
+import { NOTHING_QUEUED } from "../../src/features/conversation/model/turns";
+import type { Drafts } from "../../src/ports";
 import type { FileDrag } from "../../src/ports/files";
 
 /** The reply card's drag listener, which the driver feeds as Finder would. */
@@ -38,12 +46,62 @@ export const IMAGES = {
   prepare: () => Promise.resolve({ mediaType: "image/png", data: "", width: 64, height: 64 }),
 };
 
+/** What an app that ends at once leaves behind: the drafts stored before typing paused. */
+let stored: ReadonlyMap<string, string> = new Map();
+
+/** An app's drafts, from what the one before it stored. */
+function draftsFrom(before: ReadonlyMap<string, string>): Drafts {
+  const live = new Map(before);
+  return {
+    read: (key) => live.get(key) ?? "",
+    write: (key, text) => void (text === "" ? live.delete(key) : live.set(key, text)),
+    save: () => {
+      stored = new Map(live);
+    },
+  };
+}
+
+let drafts = draftsFrom(stored);
+/** The replies whose answer the driver gives, once it holds them. */
+let held: { answer: () => void; refuse: (failure: Error) => void }[] | null = null;
+/** The agents a reply goes to, the first of which takes it at once; none when the lead takes it. */
+let mentioned: readonly string[] = [];
+let outcome: ReplyOutcome = "unknown";
+
 let stopped = 0;
 let stoppable = false;
+/** Since when a reply waits for the lead's next step, as while its turn runs. */
+let queuedSince = NOTHING_QUEUED;
 
 /** What the reply card sent and how often it stopped the turn, for the driver to read. */
 export const replyCard = {
-  replies: [] as { text: string; images: number }[],
+  replies: [] as { text: string; images: number; has: readonly string[] }[],
+  /** Takes a reply as the session host does: at once, or as the driver answers it. */
+  take: (text: string, images: number, handing: HandingOver) => {
+    replyCard.replies.push({ text, images, has: handing.has });
+    const [first] = mentioned.filter((agentId) => !handing.has.includes(agentId));
+    if (first !== undefined) {
+      handing.to(mentioned);
+      if (handing.has.length === 0) handing.took(first);
+    }
+    if (held === null) return Promise.resolve();
+    const answers = held;
+    return new Promise<void>((answer, refuse) => answers.push({ answer, refuse }));
+  },
+  /** Leaves each reply without an answer until the driver gives one. */
+  hold: (agentIds: readonly string[] = []) => {
+    held = [];
+    mentioned = agentIds;
+  },
+  answer: () => held?.shift()?.answer(),
+  refuse: () => held?.shift()?.refuse(new Error("session_ended")),
+  drafts: () => drafts,
+  /** Ends the app and starts it again; the session host then says `next` of a reply on its way. */
+  restart: (next: ReplyOutcome) => {
+    outcome = next;
+    drafts = draftsFrom(stored);
+  },
+  outcome: () => outcome,
   stops: () => stopped,
   /** The stop the card offers while the lead's turn can be stopped, as while it works. */
   onStop: () =>
@@ -55,7 +113,9 @@ export const replyCard = {
       : undefined,
   setStoppable: (can: boolean) => {
     stoppable = can;
+    queuedSince = can ? new Map([[LEAD_LANE, Date.now()]]) : NOTHING_QUEUED;
   },
+  queuedSince: () => queuedSince,
   /** Drops files on the window, as Finder would. */
   drop: (paths: readonly string[]) => drags?.({ kind: "drop", paths }),
 };

@@ -24,7 +24,7 @@ import { Notice } from "./Notice";
 import { noticeSentenceOf } from "./notice-sentences";
 import { MentionText } from "../../agents";
 import { useWorkspaceStore } from "../../workspaces";
-import { goesWhenOver } from "../model/notices-over";
+import { goesWhenOver, UNSURE_MESSAGE } from "../model/notices-over";
 import { showsNothing } from "../model/shown-items";
 import { useNoticeOver } from "./notices-over-context";
 import { UnsureMessage } from "./UnsureMessage";
@@ -216,7 +216,7 @@ function NoticeLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_n
         <FormattedMessage {...roomMessages[item.code]} values={{ ...item.parameters }} />
       </p>
     );
-  if (item.code === "work_message_unsure")
+  if (item.code === UNSURE_MESSAGE)
     return (
       <UnsureMessage
         line={item.itemId}

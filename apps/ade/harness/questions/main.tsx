@@ -7,7 +7,7 @@
 //
 // It lives outside `src`, as the catalog does, and reaches the conversation's internals on
 // purpose: the app's own bundle never includes it.
-import type { AgentSummary, Choices, ConversationItem } from "@lervo/session-host-contract";
+import type { ConversationItem } from "@lervo/session-host-contract";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { createIntl, RawIntlProvider } from "react-intl";
@@ -20,6 +20,7 @@ import { MainView } from "../../src/app/MainView";
 import { useAgentStore } from "../../src/features/agents";
 import { useConversationStore } from "../../src/features/conversation/model/store";
 import { useRoomStore } from "../../src/features/conversation/model/room-store";
+import type { ReplyOutcome } from "../../src/features/conversation/model/reply-sending";
 import type { ConversationSource } from "../../src/features/conversation/model/source";
 import type { LineAgent } from "../../src/features/conversation/model/working-line";
 import { ConversationPane } from "../../src/features/conversation/view/ConversationPane";
@@ -27,169 +28,12 @@ import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 import { noPageScrolls } from "../page-scrolls";
 import { FILES, IMAGES, replyCard } from "./reply-card";
+import { AGENTS, asked, lanesOf, NOW, owner, said, type Scene, YUNA } from "./scenes";
 
 /** The words the harness shows outside the conversation; a harness has no catalog of its own. */
 const TITLE = "Batch release";
 const NEEDS_YOU = "Needs you";
 const CONVERSATIONS = [TITLE, "Owner questions", "ADE audit", "README rewrite", "Agent choice UI"];
-
-const HOUR = 3_600_000;
-const NOW = Date.now();
-
-const agent = (agentId: string, displayName: string, roleName: string): AgentSummary => ({
-  agentId,
-  displayName,
-  roleId: "builtin:product-owner",
-  roleName,
-  status: "active",
-  origin: "team",
-  revision: 1,
-  mark: null,
-});
-
-const AGENTS = [
-  agent("agt_yuna", "Yuna", "Product Owner"),
-  agent("agt_eren", "Eren", "ADE Engineer"),
-  agent("agt_sena", "Sena", "Release and Host Operations"),
-];
-
-let order = 0;
-const at = (ms: number) => ({
-  itemId: `i${(order += 1)}`,
-  createdAtMs: ms,
-  state: "complete" as const,
-});
-const said = (ms: number, text: string): ConversationItem => ({
-  kind: "agent_message",
-  ...at(ms),
-  text,
-});
-const owner = (ms: number, text: string): ConversationItem => ({
-  kind: "user_message",
-  ...at(ms),
-  text,
-});
-const asked = (ms: number, choices: Choices): ConversationItem => ({
-  kind: "question",
-  ...at(ms),
-  text: choices.questions.map((each) => each.question).join("\n"),
-  choices,
-});
-
-const YUNA: Choices = {
-  requestId: "req_yuna",
-  questions: [
-    {
-      question: "묶음 출시를 언제 할까요?",
-      header: "Release",
-      multiSelect: false,
-      options: [
-        { label: "지금 바로", description: "남은 PR 없이 지금 main으로 내요" },
-        { label: "#1163 머지 뒤", description: "10분쯤 뒤예요" },
-        { label: "내일 아침", description: "오늘 밤 머지를 다 모아서 내요" },
-      ],
-    },
-    {
-      question: "재시작은 언제가 좋으세요?",
-      header: "Restart",
-      multiSelect: false,
-      options: [
-        { label: "출시 직후", description: "진행 중인 차례가 멈춰요" },
-        { label: "에이전트 차례가 끝난 뒤", description: "멈추는 차례가 없어요" },
-        { label: "제가 직접 누를게요", description: "사이드바의 Restart를 쓰세요" },
-      ],
-    },
-    {
-      question: "출시 노트에 무엇을 넣을까요? 여러 개 골라도 돼요.",
-      header: "Notes",
-      multiSelect: true,
-      options: [
-        { label: "CLI 변경", description: "" },
-        { label: "ADE 변경", description: "" },
-        { label: "알려진 문제", description: "" },
-      ],
-    },
-  ],
-};
-
-const SENA: Choices = {
-  requestId: "req_sena",
-  questions: [
-    {
-      question: "출시하고 나서 재시작 안내를 어디로 보낼까요?",
-      header: "Notice",
-      multiSelect: false,
-      options: [
-        { label: "이 대화", description: "" },
-        { label: "Owner questions", description: "" },
-      ],
-    },
-  ],
-};
-
-type Scene = "B" | "L1" | "L2" | "L3";
-
-interface Lanes {
-  lead: ConversationItem[];
-  eren: ConversationItem[];
-  sena: ConversationItem[];
-}
-
-/** Each scene's sessions, as the mockup draws them. */
-function lanesOf(scene: Scene): Lanes {
-  order = 0;
-  const start = scene === "B" ? NOW - 10 * 60_000 : NOW - 2 * HOUR - 10 * 60_000;
-  const lanes: Lanes = {
-    eren: [said(start, "#1163 검사가 거의 끝났어요. 초록이 되면 바로 합칠게요.")],
-    sena: [
-      said(
-        start + 30_000,
-        "출시 준비 PR은 main 검사가 통과하면 저절로 열려요. 열리면 알려드릴게요.",
-      ),
-    ],
-    lead: [
-      owner(start + 60_000, "좋아. 남은 PR 다 넣고 한 번에 내자."),
-      said(
-        start + 90_000,
-        "네, 남은 PR은 #1163, #1156, #1102 세 개예요. 셋 다 리뷰는 끝났고 검사만 남았어요.\n\n#1102는 #1098 위에 있어서 마지막에 합쳐요.",
-      ),
-    ],
-  };
-  lanes.eren.push(said(start + 120_000, '#1163은 표의 "창" 줄까지 고쳐서 다시 올렸어요.'));
-  lanes.sena.push(said(start + 150_000, "출시하고 나서 재시작 안내를 어디로 보낼까요?"));
-  lanes.sena.push(asked(start + 151_000, SENA));
-  if (scene !== "B") lanes.sena.push(owner(start + 160_000, "이 대화"));
-  lanes.lead.push(said(start + 180_000, "출시 전에 세 가지만 정해 주세요."));
-  lanes.lead.push(asked(start + 181_000, YUNA));
-  if (scene === "B") return lanes;
-  const later = start + 181_000;
-  lanes.eren.push(said(later + 20 * 60_000, "#1163 합쳤어요(`eed4134`)."));
-  lanes.sena.push(
-    said(later + 25 * 60_000, "main 검사가 돌고 있어요. 끝나면 출시 준비 PR이 열려요."),
-  );
-  if (scene === "L2") {
-    lanes.lead.push(
-      owner(
-        later + 2 * HOUR + 60_000,
-        "#1163 머지 뒤\nSena가 알려 주면 제가 누를게요\nCLI 변경, ADE 변경",
-      ),
-    );
-    lanes.lead.push(
-      said(
-        later + 2 * HOUR + 90_000,
-        "고마워요. #1163이 들어갔으니 main 검사가 끝나는 대로 낼게요.",
-      ),
-    );
-  }
-  if (scene === "L3")
-    lanes.lead.push(
-      said(
-        later + 2 * HOUR,
-        "#1163까지 다 들어와서 남은 걸 기다릴 필요가 없어졌어요. 질문은 거둘게요. 재시작은 출시 뒤에 따로 여쭐게요.",
-      ),
-    );
-  return lanes;
-}
 
 const windowOf = (items: ConversationItem[]) => ({ items, hasEarlier: false, hasLater: false });
 
@@ -197,11 +41,7 @@ const windowOf = (items: ConversationItem[]) => ({ items, hasEarlier: false, has
 const SOURCE: ConversationSource = {
   open: () => Promise.resolve(),
   close: () => undefined,
-  send: (text: string, images: readonly unknown[]) => {
-    replyCard.replies.push({ text, images: images.length });
-    return Promise.resolve();
-  },
-  checkMessage: () => Promise.resolve("absent"),
+  checkMessage: () => Promise.resolve(replyCard.outcome()),
   interrupt: () => Promise.resolve(),
   readImage: () => Promise.reject(new Error("no images")),
   readMessage: () => Promise.reject(new Error("no messages")),
@@ -213,16 +53,23 @@ const SOURCE: ConversationSource = {
 } as unknown as ConversationSource;
 
 /**
- * Adapters that do nothing: the reply card asks them for its draft and its attachments, and the
- * harness sends nothing anywhere. Each call answers an empty string, which is a draft's empty text
- * and resolves as a promise does.
+ * Adapters that do nothing beside the reply card's own: the harness sends nothing anywhere. Each
+ * call answers an empty string, which resolves as a promise does.
  */
 const quiet: unknown = new Proxy(() => "", {
   get: (_target, key) => (key === "then" ? undefined : quiet),
   apply: () => "",
 });
 
-const KNOWN = { files: FILES, images: IMAGES, pageScrolls: noPageScrolls };
+const KNOWN = {
+  files: FILES,
+  images: IMAGES,
+  pageScrolls: noPageScrolls,
+  /** Asked at each read, since a scene may start the card with other drafts. */
+  get drafts() {
+    return replyCard.drafts();
+  },
+};
 const ADAPTERS = new Proxy(KNOWN as object, {
   get: (known, key) => (Reflect.get(known, key) as unknown) ?? quiet,
 }) as Adapters;
@@ -251,6 +98,8 @@ function needs(agentId: string, name: string, lead: boolean): LineAgent {
 
 let shownScene: Scene = "B";
 let shownTheme: "light" | "dark" = "light";
+/** Counts the app's starts: each mounts the conversation afresh. */
+let starts = 0;
 
 /** Shows a scene in a theme. */
 function show(scene: Scene, theme: "light" | "dark"): void {
@@ -272,6 +121,7 @@ function show(scene: Scene, theme: "light" | "dark"): void {
       ses_sena: { agentId: "agt_sena", sessionId: "ses_sena", window: windowOf(lanes.sena) },
     },
     arrived: new Set(),
+    unrouted: null,
   });
   const line =
     scene === "B"
@@ -310,13 +160,18 @@ function render(line: readonly LineAgent[]): void {
               <MainView background="native">
                 <PaneHeader title={TITLE} />
                 <ConversationPane
-                  key={`${scene}-${theme}`}
+                  key={`${scene}-${theme}-${starts}`}
                   source={SOURCE}
                   line={line}
                   continues={false}
                   draftKey="harness"
                   acceptsImages
+                  readsMessages
+                  onSend={(text, images, _numbering, handing) =>
+                    replyCard.take(text, images.length, handing)
+                  }
                   onStop={replyCard.onStop()}
+                  queuedSince={replyCard.queuedSince()}
                   onAnswer={(itemId, _questionId, answers) => {
                     sent.push({ itemId, answers });
                     return Promise.resolve();
@@ -369,6 +224,31 @@ function ask(): void {
   });
 }
 
+/** The session's own copy of the last reply arrives, live. */
+function land(): void {
+  const lead = useConversationStore.getState().window.items;
+  const copy = {
+    ...owner(Date.now(), replyCard.replies.at(-1)?.text ?? ""),
+    itemId: `live_${lead.length}`,
+  };
+  useConversationStore.setState({
+    window: windowOf([...lead, copy]),
+    arrived: new Set([copy.itemId]),
+  });
+}
+
+/** The core could not route the last reply, so it went to the lead alone. */
+function unroute(code: string): void {
+  useRoomStore.setState({ unrouted: code });
+}
+
+/** The app ends with a reply on its way and starts again in the same conversation. */
+function restart(outcome: ReplyOutcome): void {
+  replyCard.restart(outcome);
+  starts += 1;
+  render([]);
+}
+
 (
   globalThis as {
     __questions?: {
@@ -380,6 +260,12 @@ function ask(): void {
       stops: typeof replyCard.stops;
       stoppable: (can: boolean) => void;
       drop: typeof replyCard.drop;
+      hold: typeof replyCard.hold;
+      answer: typeof replyCard.answer;
+      refuse: typeof replyCard.refuse;
+      land: typeof land;
+      restart: typeof restart;
+      unroute: typeof unroute;
     };
   }
 ).__questions = {
@@ -394,4 +280,10 @@ function ask(): void {
     render([]);
   },
   drop: replyCard.drop,
+  hold: replyCard.hold,
+  answer: replyCard.answer,
+  refuse: replyCard.refuse,
+  land,
+  restart,
+  unroute,
 };

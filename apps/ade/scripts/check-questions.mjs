@@ -5,7 +5,8 @@
 // a time, send nothing until the last question's "Send answers", then send all of an agent's
 // answers at once; and the conversation must keep one line where each agent asked. The reply card
 // under it must stay open while the pointer presses its button with the caret in its field, so the
-// press reaches stop, or send for an image alone (Orin, pli_c8cb2628).
+// press reaches stop, or send for an image alone (Orin, pli_c8cb2628). A reply sent from it must
+// leave it at once, go out once, and never be lost (pli_fb1cfe3a).
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-questions.mjs [--shots <directory>]
@@ -21,7 +22,9 @@ import { join, resolve } from "node:path";
 import { assertGlass } from "./glass-on-page.mjs";
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 import { settle, watchTimers } from "./page-settle.mjs";
+import { questionFocusChecks } from "./question-focus-checks.mjs";
 import { replyCardChecks } from "./reply-card-checks.mjs";
+import { replySendingChecks } from "./reply-sending-checks.mjs";
 
 const at = process.argv.indexOf("--shots");
 const shots = at === -1 ? null : resolve(process.argv[at + 1] ?? "questions-shots");
@@ -279,83 +282,10 @@ const checks = Object.fromEntries(
   ]),
 );
 
-/** The focused element: its role, whether it fades out, and the text of its row. */
-const focused = (page) =>
-  page.evaluate(() => {
-    const element = document.activeElement;
-    return {
-      tag: element?.tagName,
-      role: element?.getAttribute("role"),
-      leaving: element?.closest("[data-leaving]") !== null,
-      text: (element?.closest("[role=radiogroup],[role=group],[role=tablist]") ?? element)
-        ?.textContent,
-    };
-  });
-
 for (const theme of ["light", "dark"]) {
-  checks[`"Answer below" moves the focus to another agent's options, in ${theme}`] = async (
-    page,
-  ) => {
-    await show(page, "B", theme);
-    await page.getByRole("button", { name: /3 questions · Answer below/u }).click();
-    await settle(page);
-    const at = await focused(page);
-    assert.equal(at.role, "radio", `${theme}: the focus stayed on ${at.tag} ${at.role}`);
-    assert.ok(!at.leaving, `${theme}: the focus went to the questions that fade out`);
-    assert.ok(
-      at.text.includes("지금 바로"),
-      `${theme}: the focus went to other options: ${at.text}`,
-    );
-  };
-  checks[`an arrow key moves to the next asker's tab and keeps the focus there, in ${theme}`] =
-    async (page) => {
-      await show(page, "B", theme);
-      await card(page).getByRole("tab", { name: /Sena/u }).focus();
-      await page.keyboard.press("ArrowRight");
-      await settle(page);
-      const at = await focused(page);
-      assert.equal(at.role, "tab", `${theme}: the focus left the tabs for ${at.tag} ${at.role}`);
-      assert.ok(!at.leaving, `${theme}: the focus stayed on a tab that fades out`);
-      assert.equal(
-        await card(page).getByRole("tab", { name: /Yuna/u }).getAttribute("aria-selected"),
-        "true",
-      );
-    };
-  for (const key of ["Enter", "Space"])
-    checks[
-      `"Back" by ${key} at the second question leaves the focus on the first's options, in ${theme}`
-    ] = async (page) => {
-      await show(page, "L1", theme);
-      const shown = card(page);
-      await shown.getByRole("radio", { name: /#1163 머지 뒤/u }).click();
-      await shown.getByRole("button", { name: "Next" }).click();
-      await settle(page);
-      await shown.getByRole("button", { name: "Back" }).focus();
-      await page.keyboard.press(key);
-      await settle(page);
-      const at = await focused(page);
-      assert.equal(at.role, "radio", `${theme}: the focus went to ${at.tag} ${at.role}`);
-      assert.ok(!at.leaving, `${theme}: the focus stayed on what fades out`);
-      assert.ok(at.text.includes("지금 바로"), `${theme}: the focus went elsewhere: ${at.text}`);
-    };
+  Object.assign(checks, questionFocusChecks(theme, { show, settle, card }));
   Object.assign(checks, replyCardChecks(theme, { show, settle }));
-  checks[`a card that arrives leaves the focus in the reply card, in ${theme}`] = async (page) => {
-    await show(page, "L1", theme);
-    // An earlier ask to see questions must not move the focus when a later card arrives.
-    await page.getByRole("button", { name: /3 questions · Answer below/u }).click();
-    await page.evaluate(() => globalThis.__questions.settle("withdraw"));
-    await settle(page);
-    const field = page.locator("textarea");
-    await field.click();
-    await page.keyboard.type("ab");
-    await page.evaluate(() => globalThis.__questions.ask());
-    await page.keyboard.type("c");
-    await settle(page);
-    const at = await focused(page);
-    assert.equal(at.tag, "TEXTAREA", `${theme}: the arriving card took the focus to ${at.role}`);
-    assert.equal(await field.inputValue(), "abc", `${theme}: typing broke off`);
-    assert.equal(await card(page).count(), 1, `${theme}: the new questions show no card`);
-  };
+  Object.assign(checks, replySendingChecks(theme, { show, settle, shoot }));
 }
 
 const directory = mkdtempSync(join(tmpdir(), "lervo-questions-"));

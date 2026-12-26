@@ -1,15 +1,16 @@
-import { useEffect, useRef, useState } from "react";
-import { FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
-import { AttachmentTray, InlineAlert, InputCard, InputField, Presence } from "@lervo/ui";
-
 import {
-  type Drafts,
-  failureCode,
-  type PreparedImage,
-  RequestFailure,
-  useDrafts,
-  useFiles,
-} from "../../../ports";
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
+import { useStore } from "zustand";
+import { AttachmentTray, Button, InlineAlert, InputCard, InputField, Presence } from "@lervo/ui";
+
+import { failureCode, RequestFailure, useFiles } from "../../../ports";
 import { MentionText } from "../../agents";
 import styles from "./Composer.module.css";
 import { withAttachedFiles } from "../model/files";
@@ -20,12 +21,15 @@ import { type CommandFailure, FailureLine } from "./FailureLine";
 import { useFileDrop } from "./file-drop";
 import type { Mentionable } from "../model/mentionables";
 import { useRoomStore } from "../model/room-store";
+import { outgoingMarks } from "../model/images";
+import { UNSURE_MESSAGE } from "../model/notices-over";
 import {
-  type MessageNumbering,
-  numberReply,
-  type ReplyOutcome,
-  ReplySending,
-} from "../model/reply-sending";
+  IMAGES_LOST,
+  lostImages,
+  type ReplyOutbox,
+  replyKey,
+  type ReturnCause,
+} from "../model/reply-outbox";
 import { useMentions } from "./mentions";
 import { ReplyButton } from "./ReplyButton";
 
@@ -37,10 +41,11 @@ const MAX_LINES = 8;
  * alone at rest, and stays one line while the person types: it grows only when the text wraps or
  * the person starts a new line, with its button at the end of the last line, as before 0.24.0
  * (owner, 2026-12-06). Enter sends; Shift+Enter starts a new line; composition is respected. The
- * input grows with its text, keeps it as a draft under
- * `draftKey`, and a failed send puts the text back. While the agent's turn can be stopped, the
- * empty card's button stops it and Escape does too; typed text turns the button back into send, so
- * a reply can still go. Pasted images wait as thumbnails above the field and go with the next
+ * input grows with its text and keeps it as a draft under `draftKey`. Sending empties the card in
+ * the press itself, and a reply that comes back puts its words and attachments back. While the
+ * agent's turn can be stopped, the empty card's button stops it and Escape does too; typed text
+ * turns the button back into send, so a reply can still go. Pasted images wait as thumbnails above
+ * the field and go with the next
  * reply, which may be images alone (image mockup, "1"). Other files, pasted or dropped anywhere on
  * the window, wait as chips beside them and go as their paths at the end of the text (file mockup,
  * "A"). What waits takes its own line above the field, at rest too, where send shows at the end of
@@ -48,13 +53,10 @@ const MAX_LINES = 8;
  */
 /** What the reply card takes. */
 interface ComposerProps {
-  onSend: (
-    text: string,
-    images: readonly PreparedImage[],
-    numbering?: MessageNumbering,
-  ) => Promise<void>;
-  /** What became of a reply the card held when the app ended, by its number. */
-  onCheck?: ((messageId: string) => Promise<ReplyOutcome>) | undefined;
+  /** Where a reply goes in the press that sends it, and where one that comes back waits. */
+  outbox: ReplyOutbox;
+  /** Hears that a reply left the card. */
+  onSent?: (() => void) | undefined;
   /** Stops the agent's running turn, while it can be stopped. */
   onStop?: (() => Promise<void>) | undefined;
   draftKey?: string | undefined;
@@ -86,20 +88,25 @@ export function Composer(props: ComposerProps) {
     mentionables: props.mentionables ?? [],
   });
   const [failure, setFailure] = useState<ReplyFailure | null>(null);
-  const { busy, replies, keepNumber } = useReplies({
-    draftKey: props.draftKey,
-    onCheck: props.onCheck,
-    setText,
-    setFailure,
-  });
   // A reply whose mentions the core could not route went to the lead only, and says so.
   const unrouted = useRoomStore((store) => store.unrouted);
+  const partly = usePartlyReached(props.outbox);
   const alert =
-    failure ?? (unrouted === null ? null : { id: "conversation.route.failed", code: unrouted });
+    failure ??
+    partly ??
+    (unrouted === null
+      ? null
+      : { id: "conversation.route.failed", code: unrouted, parameters: {}, key: unrouted });
   const files = useFiles();
   const attachments = useAttachments({
     acceptsImages: props.acceptsImages === true,
     resetKey: props.draftKey,
+  });
+  useReturnedReplies(props.outbox, {
+    // What the person typed since stays, after the words that come back.
+    words: (words) => setText([...words, text].filter((part) => part !== "").join("\n\n")),
+    restore: attachments.restore,
+    failed: setFailure,
   });
   const dragging = useFileDrop(attachments.drop);
   const { onStop } = props;
@@ -109,42 +116,38 @@ export function Composer(props: ComposerProps) {
       : () => {
           setFailure(null);
           onStop().catch((error: unknown) => {
-            setFailure(commandFailure({ id: "conversation.stop.failed" }, error));
+            setFailure({
+              id: "conversation.stop.failed",
+              ...refusalOf(error),
+              key: failureKey(),
+            });
           });
         };
   const empty = text.trim().length === 0 && !attachments.holds;
-  // The words on their way stay in the card, so Stop shows for them as for an empty card.
-  const stops = stop !== undefined && (empty || busy) && !attachments.preparing;
+  const stops = stop !== undefined && empty && !attachments.preparing;
   const send = () => {
-    const value = text.trim();
-    if (empty || attachments.preparing || replies.sending) return;
-    const sending = attachments.take();
+    const words = text.trim();
+    if (empty || attachments.preparing) return;
+    const { images, files: attached } = attachments.take();
+    const paths = attached.map((file) => file.path);
+    const key = replyKey();
+    // The field empties in this press, and React draws it before the next one, so no press finds
+    // the words again.
+    setText("");
     setFailure(null);
     attachments.clearNotice();
-    const message = withAttachedFiles(
-      value,
-      sending.files.map((file) => file.path),
-    );
-    // The number goes beside the draft before anything is sent, so an app that ends at once still
-    // asks after it when it starts again. Only a session host that answers `message.check` takes it.
-    const numbering = numberReply(props.onCheck === undefined ? undefined : keepNumber);
-    replies.send(
-      () => props.onSend(message, sending.images, numbering),
-      () => {
-        setText("");
-        keepNumber("");
-      },
-      (error: unknown) => {
-        keepNumber("");
-        attachments.restore(sending);
-        setFailure(commandFailure({ id: "conversation.reply.failed" }, error));
-      },
-    );
+    props.outbox.post({
+      key,
+      text: withAttachedFiles(words, paths),
+      marks: outgoingMarks(key, images),
+      card: { words, images, files: attached },
+    });
+    props.onSent?.();
   };
   const tray = attachments.tray(intl);
   // The button shows only when it can act: there is text or what waits to send, or a turn to stop.
   // A press on the empty card moves nothing (mockup ade-owner-feedback-0606, item 1).
-  const acts = text !== "" || busy || stops || attachments.holds;
+  const acts = text !== "" || stops || attachments.holds;
   return (
     // Paste reaches the card from its field, where the person pastes.
     <div className={styles.composer} onPaste={attachments.paste} onBlur={mentions.close}>
@@ -178,7 +181,6 @@ export function Composer(props: ComposerProps) {
             props.waiting ?? intl.formatMessage({ id: "conversation.reply.placeholder" })
           }
           disabled={props.waiting !== undefined}
-          readOnly={busy}
           value={text}
           onChange={(value) => {
             setText(value);
@@ -199,7 +201,7 @@ export function Composer(props: ComposerProps) {
         <ReplyButton
           shown={acts}
           stops={stops}
-          disabled={!stops && (empty || attachments.preparing || busy)}
+          disabled={!stops && (empty || attachments.preparing)}
           onStop={stop}
         />
       </InputCard>
@@ -208,19 +210,62 @@ export function Composer(props: ComposerProps) {
   );
 }
 
-/**
- * What failed under the reply card: a command the session host or the core refused, which opens to
- * its code, or a line that says what it is in its own words, such as a reply the core could not
- * route or one nobody can tell about.
- */
-type ReplyFailure = CommandFailure | { readonly id: string; readonly code: string };
+/** What failed under the reply card: a line that opens to its code, with its ways on beside it. */
+type ReplyFailure = CommandFailure & { readonly actions?: ReactNode };
 
-/** A sending or stopping that failed, with the code and parameters it opens to. */
-function commandFailure(message: { id: string }, error: unknown): CommandFailure {
-  const parameters = error instanceof RequestFailure ? error.parameters : {};
+/** Tells a failure from an earlier one with the same sentence. */
+const failureKey = () =>
   // As message numbers are drawn: `getRandomValues` works where `randomUUID` needs a secure origin.
-  const key = crypto.getRandomValues(new Uint32Array(2)).join("-");
-  return { id: message.id, code: failureCode(error), parameters, key };
+  crypto.getRandomValues(new Uint32Array(2)).join("-");
+
+/** The code and parameters a failed request opens to. */
+const refusalOf = (error: unknown): Pick<CommandFailure, "code" | "parameters"> => ({
+  code: failureCode(error),
+  parameters: error instanceof RequestFailure ? error.parameters : {},
+});
+
+/** The code and parameters a reply that its agents may not have opens to. */
+function causeOf(
+  cause: ReturnCause | null,
+  images: number,
+): Pick<CommandFailure, "code" | "parameters"> {
+  if (cause?.kind === "failed") return refusalOf(cause.failure);
+  return {
+    code: cause === null || cause.kind === "unsure" ? UNSURE_MESSAGE : IMAGES_LOST,
+    parameters: images > 0 ? { images } : {},
+  };
+}
+
+/**
+ * The first reply that some of the agents it mentions may not have, with its way on: sending it to
+ * those alone, or leaving it. It stays in the conversation, so the card takes no words back. When
+ * the app ended since, its images are gone, and the line says so before it is sent without them.
+ */
+function usePartlyReached(outbox: ReplyOutbox): ReplyFailure | null {
+  const reply = useStore(outbox.store, (state) =>
+    state.replies.find((candidate) => candidate.stage === "partly"),
+  );
+  if (reply === undefined) return null;
+  const { key, cause } = reply;
+  const images = lostImages(reply);
+  return {
+    ...(images > 0
+      ? { id: "conversation.reply.partly.images_lost" }
+      : { id: "conversation.reply.partly" }),
+    ...causeOf(cause, images),
+    values: { images },
+    key,
+    actions: (
+      <>
+        <Button variant="secondary" size="sm" onClick={() => outbox.retry(key)}>
+          <FormattedMessage id="conversation.reply.partly.retry" />
+        </Button>
+        <Button variant="quiet" size="sm" onClick={() => outbox.letBe(key)}>
+          <FormattedMessage id="conversation.reply.partly.dismiss" />
+        </Button>
+      </>
+    ),
+  };
 }
 
 /**
@@ -241,65 +286,57 @@ function ReplyAlert(props: { alert: ReplyFailure | null; notice: MessageDescript
             <FormattedMessage {...notice} values={attachmentNoticeValues} />
           </InlineAlert>
         )
-      ) : "parameters" in alert ? (
-        // Each failure starts closed, also when the one before it was opened.
-        <FailureLine key={alert.key} failure={alert} />
       ) : (
-        <InlineAlert size="meta">
-          <FormattedMessage id={alert.id} values={{ code: alert.code }} />
-        </InlineAlert>
+        // Each failure starts closed, also when the one before it was opened.
+        <FailureLine key={alert.key} failure={alert} actions={alert.actions} />
       )}
     </Presence>
   );
 }
 
-/**
- * A reply on its way keeps its words in the card, which reads only until the agent has them. Its
- * number is kept beside the draft, so a restart can ask after it.
- */
-function useReplies(input: {
-  draftKey: string | undefined;
-  onCheck: ((messageId: string) => Promise<ReplyOutcome>) | undefined;
-  setText: (text: string) => void;
-  setFailure: (failure: ReplyFailure | null) => void;
-}) {
-  const [busy, setBusy] = useState(false);
-  const [replies] = useState(() => new ReplySending(setBusy));
-  const drafts = useDrafts();
-  const numberKey = input.draftKey === undefined ? undefined : `${input.draftKey}\u0000sending`;
-  const keepNumber = (messageId: string) => {
-    if (numberKey !== undefined) drafts.write(numberKey, messageId);
-  };
-  const { onCheck, setText, setFailure } = input;
-  useResumedReply({ numberKey, drafts, replies, onCheck, setText, setFailure });
-  return { busy, replies, keepNumber };
+/** Puts replies that came back into the card, in the frame they leave the conversation. */
+function useReturnedReplies(
+  outbox: ReplyOutbox,
+  card: {
+    words: (words: readonly string[]) => void;
+    restore: ReturnType<typeof useAttachments>["restore"];
+    failed: (failure: ReplyFailure | null) => void;
+  },
+) {
+  const returned = useStore(outbox.store, (state) => state.returned);
+  const take = useEffectEvent(() => {
+    const back = outbox.takeReturned();
+    if (back === null) return;
+    const contents = back.replies.map((reply) => reply.card);
+    card.words(contents.map((content) => content.words));
+    card.restore({
+      images: contents.flatMap((content) => content.images),
+      files: contents.flatMap((content) => content.files),
+    });
+    const lost = back.replies.reduce((sum, reply) => sum + lostImages(reply), 0);
+    card.failed(returnFailure(back.cause, lost));
+  });
+  useLayoutEffect(() => {
+    if (returned !== null) take();
+  }, [returned]);
 }
 
 /**
- * Asks after the reply the card held when the app ended, once, and reads only until the answer:
- * one its agent has leaves the card, one that came back is the person's to send again, and one
- * nobody can tell about says so.
+ * Why replies came back, under the card, and that `images` of theirs did not. One nothing was sent
+ * of, with all it had, needs no words.
  */
-function useResumedReply(input: {
-  numberKey: string | undefined;
-  drafts: Drafts;
-  replies: ReplySending;
-  onCheck: ((messageId: string) => Promise<ReplyOutcome>) | undefined;
-  setText: (text: string) => void;
-  setFailure: (failure: ReplyFailure | null) => void;
-}) {
-  const { numberKey, drafts, replies, onCheck, setText, setFailure } = input;
-  useEffect(() => {
-    if (numberKey === undefined || onCheck === undefined) return;
-    const messageId = drafts.read(numberKey);
-    if (messageId === "") return;
-    replies.resume(
-      () => onCheck(messageId),
-      (outcome) => {
-        drafts.write(numberKey, "");
-        if (outcome === "written") setText("");
-        if (outcome === "unknown") setFailure({ id: "notice.work_message_unsure", code: outcome });
-      },
-    );
-  }, [numberKey, drafts, replies, onCheck, setText, setFailure]);
+function returnFailure(cause: ReturnCause, images: number): ReplyFailure | null {
+  const message = returnMessage(cause, images);
+  return message === null
+    ? null
+    : { ...message, ...causeOf(cause, images), values: { images }, key: failureKey() };
+}
+
+function returnMessage(cause: ReturnCause, images: number): { readonly id: string } | null {
+  if (cause.kind === "failed") return { id: "conversation.reply.failed" };
+  if (cause.kind === "unsure")
+    return images > 0
+      ? { id: "conversation.reply.unsure.images_lost" }
+      : { id: "notice.work_message_unsure" };
+  return images > 0 ? { id: "conversation.reply.images_lost" } : null;
 }

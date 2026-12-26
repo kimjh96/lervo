@@ -10,7 +10,7 @@ The owner named the core, structure, performance, cloud readiness, localization,
 ## Reliability and data integrity
 
 - A UI crash never affects a session. A session host crash ends only its own processes. A supervisor restarts the session host, and conversations recover from the provider transcript.
-- No user input is lost. The composer keeps its draft across reloads and restarts.
+- No user input is lost. The composer keeps its draft across reloads and restarts, and a reply on its way is stored until the agent has it.
 - Every state the ADE needs can be rebuilt from canonical sources. Presentation state is only a cache.
 - Failures carry typed codes from end to end. The UI never shows a raw stack trace.
 

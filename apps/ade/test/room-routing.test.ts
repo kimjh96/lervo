@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { mentionablesOf } from "../src/features/conversation/model/mentionables";
 import { routeFirstTurn } from "../src/features/conversation/model/room-first-turn";
+import type { HandingOver } from "../src/features/conversation/model/reply-sending";
 import type { RoomMembers } from "../src/features/conversation/model/room-members";
 import { routeTurn } from "../src/features/conversation/model/room-routing";
 import { useRoomStore } from "../src/features/conversation/model/room-store";
@@ -62,11 +63,67 @@ const route = (input: {
   host: SessionHost;
   commands: ApplicationCommands;
   room: RoomMembers | null;
-}) => routeTurn({ ...input, workspaceId: "wsp_1", leadAgentId: "agt_lead", text: "@Arin look" });
+  text?: string;
+  handing?: HandingOver;
+}) =>
+  routeTurn({
+    text: "@Arin look",
+    handing: hearing().handing,
+    ...input,
+    workspaceId: "wsp_1",
+    leadAgentId: "agt_lead",
+  });
+
+/** Hears whom a turn goes to and who took it, when the agents in `has` have it already. */
+function hearing(has: readonly string[] = []) {
+  const heard: { to: readonly string[]; took: string[] } = { to: [], took: [] };
+  const handing: HandingOver = {
+    has,
+    to: (agentIds) => void (heard.to = agentIds),
+    took: (agentId) => void heard.took.push(agentId),
+  };
+  return { handing, heard };
+}
 
 afterEach(() => useRoomStore.setState({ unrouted: null }));
 
 describe("routing the owner's turn to the agents it mentions", () => {
+  it("says whom the turn goes to and who took it, up to the agent that failed", async () => {
+    const { host: fakeHost } = host(["ses_a"], "application_timeout");
+    const { commands } = core({ agents: ["agt_a", "agt_b", "agt_lead"] });
+    const { room: fakeRoom } = room({ agt_a: "ses_a", agt_b: "ses_b" });
+    const { handing, heard } = hearing();
+    const sending = route({ host: fakeHost, commands, room: fakeRoom, handing });
+    await expect(sending).rejects.toThrow("application_timeout");
+    expect(heard).toEqual({ to: ["agt_a", "agt_b", "agt_lead"], took: ["agt_a"] });
+  });
+
+  it("passes over an agent that has the turn, and goes to the lead when it is named", async () => {
+    const { host: fakeHost, sent } = host(["ses_a", "ses_b"]);
+    const { commands } = core({ agents: ["agt_a", "agt_b", "agt_lead"] });
+    const { room: fakeRoom } = room({ agt_a: "ses_a", agt_b: "ses_b" });
+    const { handing } = hearing(["agt_a"]);
+    expect(await route({ host: fakeHost, commands, room: fakeRoom, handing })).toBeNull();
+    expect(sent).toEqual(["ses_b"]);
+  });
+
+  it("fails a turn some agents have when it cannot be routed, and spares the lead", async () => {
+    const { commands } = core({ failing: "application_timeout" });
+    const { handing } = hearing(["agt_a"]);
+    const sending = route({ host: host([]).host, commands, room: null, handing });
+    await expect(sending).rejects.toThrow("application_timeout");
+    expect(useRoomStore.getState().unrouted).toBeNull();
+  });
+
+  it("sends a turn without a mention to the lead, and waits for no answer of the core's", async () => {
+    const { commands, calls } = core({ failing: "application_timeout" });
+    const { room: fakeRoom } = room({});
+    const routed = await route({ host: host([]).host, commands, room: fakeRoom, text: "go on" });
+    expect(routed).toBeNull();
+    expect(calls).toEqual([]);
+    expect(useRoomStore.getState().unrouted).toBeNull();
+  });
+
   it("gives a mentioned agent's running session the turn, and not the lead", async () => {
     const { commands } = core({ agents: ["agt_arin"] });
     const session = host(["ses_arin"]);

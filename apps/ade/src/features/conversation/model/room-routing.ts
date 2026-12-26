@@ -6,6 +6,7 @@ import {
   RequestFailure,
   type SessionHost,
 } from "../../../ports";
+import type { HandingOver } from "./reply-sending";
 import type { RoomMembers } from "./room-members";
 import { mentionedAgents } from "./room-mention-check";
 import { useRoomStore } from "./room-store";
@@ -18,6 +19,9 @@ import { useRoomStore } from "./room-store";
  * When the core cannot route the turn, also not when asked again (`mentionedAgents`), the lead
  * receives it, and the room store keeps the core's code, so the reply card says that the mentions
  * went unrouted (ADE convention, "Core failures stay visible"). A later routed turn clears it.
+ *
+ * `handing` hears whom the turn goes to and each agent that took it. One sent again passes over the
+ * agents that have it, and fails when the core cannot route it: the lead may be none of the others.
  */
 export async function routeTurn(input: {
   host: SessionHost;
@@ -26,26 +30,36 @@ export async function routeTurn(input: {
   workspaceId: string;
   leadAgentId: string;
   text: string;
+  handing: HandingOver;
 }): Promise<readonly string[] | null> {
-  const { host, commands, room, workspaceId, leadAgentId, text } = input;
+  const { host, commands, room, workspaceId, leadAgentId, text, handing } = input;
   let agents: readonly string[];
   try {
     agents = await mentionedAgents(commands, workspaceId, text);
   } catch (failure) {
+    if (handing.has.length > 0) throw failure;
     useRoomStore.setState({ unrouted: failureCode(failure) });
     return null;
   }
   useRoomStore.setState({ unrouted: null });
   const others = agents.filter((agentId) => agentId !== leadAgentId);
+  const toLead = agents.includes(leadAgentId);
+  // The lead takes the turn last, once this answers.
+  if (others.length > 0) handing.to(toLead ? [...others, leadAgentId] : others);
   for (const agentId of others) {
+    if (handing.has.includes(agentId)) continue;
     const member = room?.sessionOf(agentId);
-    if (member !== undefined && (await delivered(host, member, text))) continue;
+    if (member !== undefined && (await delivered(host, member, text))) {
+      handing.took(agentId);
+      continue;
+    }
     // An agent without a running session, such as after the session host restarted, joins with
     // the turn as its instruction; a failure to join reaches the reply card.
     const joined = await commands.run("room.join", { workspaceId, agentId, instruction: text });
+    handing.took(agentId);
     room?.follow([{ agentId, sessionId: joined.sessionId }]);
   }
-  return others.length > 0 && !agents.includes(leadAgentId) ? others : null;
+  return others.length > 0 && !toLead ? others : null;
 }
 
 /** Failures of a session that took nothing, because it does not run. */
