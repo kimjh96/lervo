@@ -19,6 +19,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import {
+  AGENT_MEMORY_TURN_EVENT_PREFIX,
   AgentMemoryError,
   readAgentMemory,
   recordAgentMemory,
@@ -104,7 +105,7 @@ async function agreedGroups(
   const identity = (stage: string, prefix: string) => ({
     captureId: `kcap_${sha256(`${stage}\0${key}`).slice(7, 31)}`,
     runPrefix: prefix,
-    turnEventPrefix: "kmem",
+    turnEventPrefix: AGENT_MEMORY_TURN_EVENT_PREFIX,
     stage,
   });
   const proposed = await runGovernedCaptureCall({
