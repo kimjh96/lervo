@@ -1,6 +1,6 @@
 import { canonicalJson, reusablePracticeSchema } from "@lervo/repository-knowledge";
 import type { InstructionCaptureContext } from "./instruction-capture-assessment.js";
-import { listAssessableInstructionCaptures } from "./instruction-capture-assessable.js";
+import { assessableInstructionCaptureWaits } from "./instruction-capture-assessable.js";
 import { compactPracticeState, readPracticeState, writePracticeState } from "./practice-store.js";
 import { loadConvergenceDelegation } from "./delegation.js";
 import { practiceFunnel, practiceShapeSupport } from "./practice-state.js";
@@ -57,7 +57,7 @@ export async function runPracticeLearningCycle(
   try {
     if (
       (context.providerQuantum !== undefined && context.providerQuantum.remaining <= 0) ||
-      (await listAssessableInstructionCaptures(root)).length ||
+      (await assessableInstructionCaptureWaits(root)) ||
       (await context.liveWorkPending())
     )
       return;

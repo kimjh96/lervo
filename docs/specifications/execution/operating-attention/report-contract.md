@@ -60,6 +60,8 @@ Under [ADR-0561](../../../decisions/foundation/0561-decide-without-the-owner-cro
 
 `terminal_texts_unread` (`informational`) appears while texts given to sessions in a terminal were read for no rule in the last day ([turns the core starts](../product-surfaces/ade-core-link/turns-the-core-starts.md)). It carries `count` and `since`, never a word of them, and requires nothing.
 
+`owner_turns_unread` (`informational`) appears for 7 days after a message of the owner's left the full capture queue before Lervo read it for rules ([ADR-1006](../../../decisions/knowledge/documents/capture/1006-keep-an-owner-message-waiting-as-long-as-its-words-are-kept.md)). It holds `count` and `since`, never the text; both are null when the count cannot be opened (`unread_owner_turns_unreadable`). Its actor is the knowledge resident, and nothing waits on the owner.
+
 `owner_words_dropped` (`informational`) appears while words of the owner's were given up in the last day before the app said whether their agent got them, past seven days or 64 held, or of a message the app reported as `unknown` ([turns the core starts](../product-surfaces/ade-core-link/turns-the-core-starts.md)). Words the capture queue turned away as too large are counted only in `owner_turns_too_long`. It carries `count` and `since`, never a word of them, and requires nothing: the owner writes a rule again if it still holds.
 
 `instruction_capture_blocked` (`lervo_debt`) appears once per host while owner turns are queued but the host lacks delegation to assess them. It carries the queued count and since when, and never requires owner action.
