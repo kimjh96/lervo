@@ -8,7 +8,7 @@ import type { Root } from "react-dom/client";
 import { type IntlShape, RawIntlProvider } from "react-intl";
 
 import { roomView } from "../../src/features/conversation/model/room";
-import { SpeakerPlace } from "../../src/features/conversation/view/SpeakerPlace/SpeakerPlace";
+import { SpeakerPlace } from "../../src/features/conversation/view/Conversation";
 import rowStyles from "../../src/features/conversation/view/Conversation.module.css";
 import { NoticesOver } from "../../src/features/conversation/view/notices-over-context";
 import { ConversationItemView } from "../../src/features/conversation/view/renderers";
