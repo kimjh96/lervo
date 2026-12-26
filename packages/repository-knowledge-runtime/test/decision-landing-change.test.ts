@@ -5,7 +5,7 @@ import { dirname, resolve } from "node:path";
 
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { checkoutChangedDocuments, readDecisionLanding } from "../src/index.js";
+import { checkoutChangedDocuments, checkoutRange, readDecisionLanding } from "../src/index.js";
 
 const RECORD = "docs/decisions/0001-wait.md";
 const TEXT = "# ADR-0001: Wait\n\nStatus: `proposed`\n\n## Decision\n\nA caller waits.\n";
@@ -30,7 +30,8 @@ async function branch() {
   git("config", "user.email", "someone@example.com");
   await commit({ [RECORD]: TEXT, "src/old.ts": "// ADR-0001\nexport const old = 1;\n" });
   git("switch", "-q", "-c", "work");
-  return { root, git, commit, read: () => readDecisionLanding(root, TIMEOUT_MS) };
+  const read = async () => readDecisionLanding(root, await checkoutRange(root), TIMEOUT_MS);
+  return { root, git, commit, read };
 }
 
 describe("what a branch adds beyond the default branch (ADR-0990)", () => {
@@ -90,10 +91,20 @@ describe("what a branch adds beyond the default branch (ADR-0990)", () => {
     ]);
   });
 
+  it("reads a range noted earlier after the checkout moved to another branch", async () => {
+    const { root, git, commit } = await branch();
+    await commit({ "src/wait.ts": "// ADR-0001: waits.\n" });
+    const noted = await checkoutRange(root);
+    git("switch", "-q", "main");
+    const { change, records } = await readDecisionLanding(root, noted, TIMEOUT_MS);
+    expect([...change.cited]).toEqual([["0001", "src/wait.ts"]]);
+    expect(records.map(({ path }) => path)).toEqual([RECORD]);
+  });
+
   it("fails when the branch shares no history with the default branch", async () => {
     const { git, commit, read } = await branch();
     git("switch", "-q", "--orphan", "apart");
     await commit({ "src/wait.ts": "// ADR-0001\n" });
-    await expect(read()).rejects.toThrow("shares no commit");
+    await expect(read()).rejects.toThrow("no merge base");
   });
 });

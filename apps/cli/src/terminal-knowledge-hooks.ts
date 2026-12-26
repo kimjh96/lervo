@@ -199,7 +199,7 @@ async function knowledgeHookAnswer(
   const [freshness, decisions, decisionStatus] = await Promise.all([
     freshnessContextBeforeCommit({ workingDirectory, calls, now }),
     decisionContextBeforeAction({ workingDirectory, calls, now }),
-    decisionStatusBeforeAction({ workingDirectory, calls }),
+    decisionStatusBeforeAction({ workingDirectory, calls, now }),
   ]);
   const present = (texts: readonly (string | null | undefined)[]) =>
     texts.filter((text): text is string => typeof text === "string" && text !== "");

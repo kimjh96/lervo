@@ -72,6 +72,19 @@ async function defaultBranchCommit(root: string): Promise<string> {
   return (await git(root, ["rev-parse", "--verify", `${ref}^{commit}`])).trim();
 }
 
+/** The default branch's commit and the checkout's own, by which a branch can be compared later. */
+export interface CheckoutRange {
+  base: string;
+  head: string;
+}
+
+export async function checkoutRange(checkout: string): Promise<CheckoutRange> {
+  const ref = await defaultBranchRef(checkout);
+  const named = await git(checkout, ["rev-parse", `${ref}^{commit}`, "HEAD^{commit}"]);
+  const [base, head] = named.trim().split("\n") as [string, string];
+  return { base, head };
+}
+
 /** The blob of every document in `revision` the relation web reads; links are not documents. */
 async function documentBlobs(root: string, revision: string): Promise<Map<string, string>> {
   const blobs = new Map<string, string>();
@@ -215,10 +228,7 @@ export async function readDefaultBranchFiles(
  * The commit where `HEAD` left the default branch. Where the two merged each other there is more
  * than one, and `git diff --merge-base` refuses to choose; this takes the one Git names first.
  */
-export async function checkoutStartCommit(
-  checkout: string,
-  timeoutMs = GIT_TIMEOUT_MS,
-): Promise<string> {
+async function checkoutStartCommit(checkout: string, timeoutMs: number): Promise<string> {
   const deadline = performance.now() + timeoutMs;
   const base = await defaultBranchCommit(checkout);
   const left = Math.max(1, Math.floor(deadline - performance.now()));

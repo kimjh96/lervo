@@ -12,7 +12,7 @@ import {
   type DecisionRecordIdentity,
 } from "@lervo/repository-knowledge";
 
-import { checkoutStartCommit } from "./decision-merged-records.js";
+import type { CheckoutRange } from "./decision-merged-records.js";
 import { readRevisionFiles } from "./knowledge-output-format-scope.js";
 
 const execute = promisify(execFile);
@@ -24,7 +24,7 @@ const FILE_LINE = "+++ b/";
 
 export interface DecisionLanding {
   change: DecisionLandingChange;
-  /** The records the change edits or cites, as `HEAD` holds them. */
+  /** The records the change edits or cites, as the branch's commit holds them. */
   records: DecisionRecordIdentity[];
 }
 
@@ -47,9 +47,14 @@ function landingChange(diff: string): DecisionLandingChange {
   return { paths, code, cited };
 }
 
-/** Reads the change `HEAD` would bring to the default branch, within `timeoutMs`. */
+/**
+ * Reads the change `head` would bring to the default branch at `base`, within `timeoutMs`. Where the
+ * two merged each other there is more than one commit they parted at; `base...head` takes the one
+ * Git names first.
+ */
 export async function readDecisionLanding(
   checkout: string,
+  { base, head }: CheckoutRange,
   timeoutMs: number,
 ): Promise<DecisionLanding> {
   const deadline = performance.now() + timeoutMs;
@@ -58,7 +63,6 @@ export async function readDecisionLanding(
     const options = { cwd: checkout, timeout, maxBuffer: MAXIMUM_OUTPUT_BYTES };
     return (await execute("git", ["-c", "core.quotePath=false", ...args], options)).stdout;
   };
-  const base = await checkoutStartCommit(checkout, timeoutMs);
   const change = landingChange(
     await git([
       "diff",
@@ -70,8 +74,7 @@ export async function readDecisionLanding(
       "--src-prefix=a/",
       "--dst-prefix=b/",
       `--output-indicator-new=${ADDED}`,
-      base,
-      "HEAD",
+      `${base}...${head}`,
       "--",
     ]),
   );
@@ -84,7 +87,7 @@ export async function readDecisionLanding(
   const candidates = new Set(
     [...change.paths, ...listed.split("\0")].filter(relationWebReadsDocument),
   );
-  const contents = await readRevisionFiles(checkout, "HEAD", [...candidates]);
+  const contents = await readRevisionFiles(checkout, head, [...candidates]);
   const records = [...contents]
     .map(([path, content]) => ({ path, adr: documentAdr(path, content), content }))
     .filter(({ adr }) => adr !== null);

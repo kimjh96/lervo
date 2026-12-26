@@ -26,6 +26,7 @@ import {
   restoreDecisionRequests,
   type DecisionRequestsState,
 } from "./decision-comparison-checkout.js";
+import { retriedStatusChecks } from "./decision-status-checkout.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
@@ -135,9 +136,14 @@ export async function runKnowledgeDecisions(
       );
       return 0;
     }
+    // ADR-0990: the branch checks that pushes and merges here went on without, made again now.
+    const statusChecks = await retriedStatusChecks(executionRoot, "all");
+    if (statusChecks !== null && !json) io.stdout(`${statusChecks}\n`);
     if (store === null) {
       io.stdout(
-        json ? `${JSON.stringify({ schemaVersion: 1, status: "not_compared" })}\n` : NOTHING,
+        json
+          ? `${JSON.stringify({ schemaVersion: 1, status: "not_compared", statusChecks })}\n`
+          : NOTHING,
       );
       return 0;
     }
@@ -159,7 +165,7 @@ export async function runKnowledgeDecisions(
     };
     io.stdout(
       json
-        ? `${JSON.stringify({ schemaVersion: 1, status: "compared", ...report, checkout }, null, 2)}\n`
+        ? `${JSON.stringify({ schemaVersion: 1, status: "compared", ...report, checkout, statusChecks }, null, 2)}\n`
         : reportText(report, checkout),
     );
     return 0;
