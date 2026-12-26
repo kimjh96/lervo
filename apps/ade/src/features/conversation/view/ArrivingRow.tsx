@@ -1,27 +1,39 @@
-import { type HTMLAttributes, useCallback } from "react";
-import { useItemFade } from "@lervo/ui";
+import { type HTMLAttributes, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useItemFade, useItemSpace } from "@lervo/ui";
 
 /**
- * A row of the conversation, which its virtual list places and measures. A row that arrives while
- * the person watches fades in and rises through the shared item fade, and earlier rows stay still
- * (ADE motion, "A message arrives live").
+ * A row of the conversation, which its virtual list places and measures (ADE motion, "A message
+ * arrives live"). A row that arrives at the live end while the person watches opens its space as it
+ * fades in, as a row of any other list does, and the list follows it as it follows a reply that
+ * grows. Away from the live end it takes its space at once, below what is read, and fades in.
  */
 export function ArrivingRow({
   arrived,
+  opens,
   measure,
   ...props
 }: HTMLAttributes<HTMLDivElement> & {
   arrived: boolean;
+  /** Whether a row that arrives opens its space; read as the row mounts. */
+  opens: boolean;
   /** The virtual list's measuring ref. */
   measure: (node: HTMLDivElement | null) => void;
 }) {
-  const fadeRef = useItemFade<HTMLDivElement>(arrived);
+  const [opening] = useState(arrived && opens);
+  const row = useRef<HTMLDivElement>(null);
+  const spaceRef = useItemSpace<HTMLDivElement>(opening, false);
+  const fadeRef = useItemFade<HTMLDivElement>(arrived && !opening);
   const ref = useCallback(
     (node: HTMLDivElement | null) => {
-      fadeRef.current = node;
-      measure(node);
+      row.current = spaceRef.current = fadeRef.current = node;
     },
-    [fadeRef, measure],
+    [spaceRef, fadeRef],
   );
+  // After the space started to open, so the list never takes the row's whole height first. Measured
+  // as the row was attached, it went that far down and came back in the same frame.
+  useLayoutEffect(() => {
+    measure(row.current);
+    return () => measure(null);
+  }, [measure]);
   return <div ref={ref} {...props} />;
 }

@@ -12,7 +12,7 @@ import {
 import { reserveFreshnessPreparation } from "../src/maintenance-schedule.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
 import { freshnessFixture, type FreshnessFixture } from "./freshness-fixture.js";
-import { testNow } from "./utc-day-clock.js";
+import { minutesAhead, testNow } from "./utc-day-clock.js";
 
 // The route, the view's registration, and its sync are the store's own contracts, tested with the
 // store. Here the fixture repository stands in for the view the store would hand out.
@@ -96,14 +96,13 @@ async function setup(entry: { crossCheck?: "agree" | "disagree" } = {}) {
   await f.plan({ "README.md": { operation: "edit", hunks: [LINK, STATEMENT], ...entry } });
   return f;
 }
-const minutes = (count: number) => new Date(testNow() + count * 60_000);
 
 describe("user-owned freshness edits in the knowledge store view (ADR-0687)", () => {
   it("applies the edit once its cross-checks agree", { timeout: 120_000 }, async () => {
     store.view = true;
     const f = await setup();
-    await f.cycle(minutes(1));
-    await f.cycle(minutes(2));
+    await f.cycle(minutesAhead(1));
+    await f.cycle(minutesAhead(2));
     const [candidate] = await listFreshnessCandidates(f.root);
     expect(candidate).toMatchObject({ state: "applied", crossCheck: "agreement" });
     expect(await f.read("README.md")).toBe(EDITED);
@@ -118,10 +117,10 @@ describe("user-owned freshness edits in the knowledge store view (ADR-0687)", ()
   it("rests once nothing in the view changed", { timeout: 120_000 }, async () => {
     store.view = true;
     const f = await setup();
-    await f.cycle(minutes(1));
-    await f.cycle(minutes(2));
-    await f.cycle(minutes(3));
-    expect(await f.cycle(minutes(4))).toEqual({ status: "unchanged" });
+    await f.cycle(minutesAhead(1));
+    await f.cycle(minutesAhead(2));
+    await f.cycle(minutesAhead(3));
+    expect(await f.cycle(minutesAhead(4))).toEqual({ status: "unchanged" });
   });
 
   it(
@@ -130,7 +129,7 @@ describe("user-owned freshness edits in the knowledge store view (ADR-0687)", ()
     async () => {
       store.view = true;
       const f = await setup();
-      await f.cycle(minutes(1), "prepare");
+      await f.cycle(minutesAhead(1), "prepare");
       const [prepared] = await listFreshnessCandidates(f.root);
       expect(prepared).toMatchObject({
         state: "verified",
@@ -139,7 +138,7 @@ describe("user-owned freshness edits in the knowledge store view (ADR-0687)", ()
       });
       // What a version before ADR-0909 stores for it: it keeps the field it does not know.
       await writeFreshnessCandidate(f.root, { ...prepared!, state: "suggested" });
-      await f.cycle(minutes(2));
+      await f.cycle(minutesAhead(2));
       expect(await listFreshnessCandidates(f.root)).toEqual([
         expect.objectContaining({ candidateId: prepared!.candidateId, state: "applied" }),
       ]);
@@ -150,7 +149,7 @@ describe("user-owned freshness edits in the knowledge store view (ADR-0687)", ()
   it("writes nothing when the cross-check disagrees", { timeout: 120_000 }, async () => {
     store.view = true;
     const f = await setup({ crossCheck: "disagree" });
-    await f.cycle(minutes(1));
+    await f.cycle(minutesAhead(1));
     expect(await listFreshnessCandidates(f.root)).toEqual([
       expect.objectContaining({ state: "rejected" }),
     ]);
@@ -162,13 +161,13 @@ describe("user-owned freshness edits in the knowledge store view (ADR-0687)", ()
     { timeout: 120_000 },
     async () => {
       const f = await setup();
-      await f.cycle(minutes(1));
+      await f.cycle(minutesAhead(1));
       const [stored] = await listFreshnessCandidates(f.root);
       expect(stored).toMatchObject({ state: "suggested" });
       expect(await f.read("README.md")).toBe(README);
       store.view = true;
-      await f.cycle(minutes(2));
-      await f.cycle(minutes(3));
+      await f.cycle(minutesAhead(2));
+      await f.cycle(minutesAhead(3));
       // The suggestion was never checked, so it kept no check input to retry with.
       const candidates = await listFreshnessCandidates(f.root);
       expect(candidates.find((item) => item.candidateId === stored!.candidateId)).toMatchObject({

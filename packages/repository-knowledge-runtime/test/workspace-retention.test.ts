@@ -70,14 +70,14 @@ describe("convergence workspace retirement decision", () => {
         true,
       ),
     ).toBe("integration_recorded");
-    expect(
-      decide(
-        integrated,
-        assignment({ status: "leased", lease: { generation: 1 } } as never),
-        false,
-        true,
-      ),
-    ).toBeNull();
+  });
+
+  it.each([
+    ["is not completed", { status: "failed", lease: null }],
+    ["still holds a lease", { status: "completed", lease: { generation: 1 } }],
+  ])("keeps an integrated checkout whose assignment %s", (_name, state) => {
+    const integrated = workspace({ state: "integrated", sealedResult: {} as never });
+    expect(decide(integrated, assignment(state as never), false, true)).toBeNull();
   });
 
   it("retires a checkout convergence made in the checkout's view under store authority", () => {

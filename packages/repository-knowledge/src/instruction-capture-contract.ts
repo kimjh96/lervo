@@ -4,6 +4,7 @@ import {
   reusablePracticeSchema,
   type ReusablePractice,
 } from "./practice-contract.js";
+import { MAXIMUM_REPLACED_RULES } from "./durable-instruction-replacement.js";
 import { providerOutputSchema } from "@lervo/schemas";
 
 import {
@@ -291,7 +292,8 @@ function durableInstruction(value: unknown): GroundedDurableInstruction {
     conflict: oneOf(item.conflict, ["none", "covered", "possible", "unknown"], "conflict"),
     confidence: oneOf(item.confidence, ["high", "medium", "low"], "confidence"),
     reasonIds: identifiers(item.reasonIds, 8, "durableInstruction.reasonIds"),
-    replaces: replaces === undefined ? [] : textList(replaces, 16, 500, "replaces"),
+    replaces:
+      replaces === undefined ? [] : textList(replaces, MAXIMUM_REPLACED_RULES, 500, "replaces"),
   };
 }
 

@@ -2,7 +2,7 @@ import type { ImageMark } from "@lervo/session-host-contract";
 import { type CSSProperties, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { sizes } from "@lervo/design-tokens";
-import { Presence } from "@lervo/ui";
+import { ImageButton } from "@lervo/ui";
 
 import { imageCache } from "../model/images";
 import { useImageUrl, useOpenImages } from "./ConversationImages";
@@ -51,20 +51,16 @@ function MessageImage(props: {
       </span>
     );
   return (
-    // The button carries the image's text, so it is named while the image loads too.
-    <button
-      type="button"
-      className={styles.open}
-      style={box}
-      aria-label={props.alt}
+    // The button holds the image's place, so only the image fades in (ADE motion, "A message
+    // arrives live").
+    <ImageButton
+      src={url}
+      alt={props.alt}
+      fadeIn={!readAtFirst}
+      width={props.size.width}
+      height={props.size.height}
       onClick={props.onOpen}
-    >
-      {/* The button holds the image's place, so only the image fades. */}
-      {/* motion: A message arrives live */}
-      <Presence as="span" held fill enterOnMount={!readAtFirst} className={styles.place}>
-        {url === undefined ? null : <img className={styles.image} src={url} alt={props.alt} />}
-      </Presence>
-    </button>
+    />
   );
 }
 

@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-08-26
 
-Amended by: [ADR-0533](../../knowledge/repository/canonicalization/patterns/0533-remove-the-development-pattern-pipeline.md). Pattern-specific intake and command behavior is retired; shared contracts remain.
+Amended by: [ADR-0533](../../knowledge/repository/canonicalization/patterns/0533-remove-the-development-pattern-pipeline.md) (pattern-specific intake and command behavior is retired; shared contracts remain), [ADR-0964](../../coordination/work-records/workspace-folders/0964-close-the-worktrees-agents-made-inside-their-places.md) (finished worktrees agents made inside a Lervo place close without repository policy or an ownership marker, and a copy of each change in the default branch counts as landed)
 
 ## Context
 

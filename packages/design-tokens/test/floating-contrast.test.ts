@@ -95,33 +95,22 @@ describe("the cap of floating glass", () => {
   });
 
   // A menu's rows lay a fill over the cap: its faint words take the secondary color on the row the
-  // pointer chose, and the primary color while it is held down (`PopoverMenu`).
+  // pointer chose, which keeps its fill while held (`PopoverMenu`).
   it.each(["light", "dark"] as const)("keeps the words of a chosen row readable, %s", (mode) => {
     const cap = color(["surface", "floatingCap"], mode);
-    const primary = color(["text", "primary"], mode);
     const chosen = color(["surface", "selected"], mode);
-    const pressed = mix(primary, tokens.opacity.tint.pressed.$value, chosen);
-    expect(
-      contrast(color(["text", "secondary"], mode), over(chosen, cap)),
-      "chosen",
-    ).toBeGreaterThanOrEqual(TEXT);
-    expect(contrast(primary, over(pressed, cap)), "held down").toBeGreaterThanOrEqual(TEXT);
-  });
-
-  // The floating button's cap takes a step of the primary color under the pointer and one more while
-  // it is held down, so its words take the primary color then (`FloatingButton`).
-  it.each(["light", "dark"] as const)("keeps the floating button's words readable, %s", (mode) => {
-    const primary = color(["text", "primary"], mode);
-    const { hover, pressed } = tokens.opacity.tint;
-    const pointed = mix(primary, hover.$value, color(["surface", "floatingCap"], mode));
-    const held = mix(primary, pressed.$value, pointed);
-    expect(
-      contrast(color(["text", "secondary"], mode), pointed),
-      "under the pointer",
-    ).toBeGreaterThanOrEqual(TEXT);
-    expect(contrast(color(["text", "primary"], mode), held), "held down").toBeGreaterThanOrEqual(
+    expect(contrast(color(["text", "secondary"], mode), over(chosen, cap))).toBeGreaterThanOrEqual(
       TEXT,
     );
+  });
+
+  // The floating button's cap takes a step of the primary color under the pointer and keeps it while
+  // it is held (`FloatingButton`).
+  it.each(["light", "dark"] as const)("keeps the floating button's words readable, %s", (mode) => {
+    const primary = color(["text", "primary"], mode);
+    const step = tokens.opacity.tint.hover.$value;
+    const pointed = mix(primary, step, color(["surface", "floatingCap"], mode));
+    expect(contrast(color(["text", "secondary"], mode), pointed)).toBeGreaterThanOrEqual(TEXT);
   });
 
   // While files are dragged over the window, the reply card's cap takes the accent under its hint in

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_3d217cb596a544ba91fa4bf5"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Keep rows moving with the reader on a hard scroll up through earlier messages that load late. They no longer drop back at the top."

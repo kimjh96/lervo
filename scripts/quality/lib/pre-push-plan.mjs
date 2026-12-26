@@ -2,6 +2,8 @@
 // limited to what the pushed branch changed where a check can be limited. Pure: Git and processes
 // stay with the caller.
 
+import { ADE_RELEASE_CHECKER } from "./ci-ade-scope.mjs";
+
 const ZERO_SHA = /^0+$/u;
 
 /**
@@ -21,13 +23,12 @@ const isLintInput = (path) => LINT_INPUTS.has(path) || LINT_INPUT_PATTERN.test(p
 
 /**
  * What `check-ade-release.mjs` reads (ADR-0615): the ADE's intents and release notes, every file that
- * carries its version, and the checker with every release module, since it imports five of them and
- * a broken export fails it on import. CI runs the check only in the ADE workflow, which a change
- * under `scripts/release/` does not start, so a bad intent or module would otherwise pass this hook
- * and fail in a later ADE pull request.
+ * carries its version, and the checker with every release module. CI runs it in Code quality's "ADE
+ * checks" job (ADR-0800); this hook reports a bad intent or module before the push.
  */
 const ADE_RELEASE_INPUT =
-  /^(?:\.changes\/ade\/|apps\/ade\/(?:.*\/)?(?:package\.json|Cargo\.toml|Cargo\.lock|tauri\.conf\.json)$|scripts\/release\/(?:lib\/[^/]+|commands\/check-ade-release)\.mjs$)/u;
+  /^(?:\.changes\/ade\/|apps\/ade\/(?:.*\/)?(?:package\.json|Cargo\.toml|Cargo\.lock|tauri\.conf\.json)$)/u;
+const isAdeReleaseInput = (path) => ADE_RELEASE_INPUT.test(path) || ADE_RELEASE_CHECKER.test(path);
 
 const LINTED = /\.(?:[cm]?js|[cm]?ts|jsx|tsx)$/u;
 // No ESLint cache: it reuses a file's result while that file and the config are unchanged, but the
@@ -92,7 +93,7 @@ export function planPrePushChecks({ base, head, changedPaths, existing }) {
   );
   if (!onlyMarkdown)
     checks.push({ id: "typecheck", command: ["pnpm", "run", "--silent", "typecheck"] });
-  if (changedPaths.some((path) => ADE_RELEASE_INPUT.test(path)))
+  if (changedPaths.some(isAdeReleaseInput))
     checks.push({
       id: "ade-release",
       command: ["node", "scripts/release/commands/check-ade-release.mjs"],

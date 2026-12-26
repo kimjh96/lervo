@@ -201,9 +201,9 @@ describe("the surface check", () => {
   it("keeps a radio option's ring, a glyph it names with its reason", () => {
     const ring =
       ".mark { box-shadow: inset 0 0 0 var(--size-ring-width) var(--color-text-tertiary); }";
-    expect(
-      stylesheetViolations(ring, "apps/ade/src/features/conversation/view/QuestionCard.module.css"),
-    ).toEqual([]);
+    expect(stylesheetViolations(ring, "packages/ui/src/OptionList/OptionList.module.css")).toEqual(
+      [],
+    );
     expect(stylesheetViolations(ring, "apps/ade/src/features/a/view/A.module.css")).toHaveLength(1);
   });
 
@@ -214,7 +214,7 @@ describe("the surface check", () => {
     await mkdir(join(root, "packages/ui/src"), { recursive: true });
     expect(await checkSurfaces(root)).toEqual([
       "apps/ade/src/app/launch.css: named by the surface check but missing; move the check with it",
-      "apps/ade/src/features/conversation/view/QuestionCard.module.css: named by the surface check but missing; move the check with it",
+      "packages/ui/src/OptionList/OptionList.module.css: named by the surface check but missing; move the check with it",
     ]);
   });
 });
