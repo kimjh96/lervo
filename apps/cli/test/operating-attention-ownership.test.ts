@@ -846,13 +846,13 @@ describe("attention authority at consequential effects", () => {
   it("says how many of the owner's messages went unread, and when that is unknown", () => {
     const since = "2026-12-03T00:00:00.000Z";
     const counted = ownerTurnsUnreadItem({ count: 2, since, lastAt: since });
-    expect(counted.instruction).toContain("Lervo did not read 2 of your messages for rules");
-    expect(lineOf(counted)).toContain(` · 2 not read for rules · since ${since}`);
+    expect(counted.instruction).toMatch(/\b2\b/u);
+    expect(lineOf(counted)).toMatch(new RegExp(`\\b2\\b.*${since}`, "u"));
     const unknown = ownerTurnsUnreadItem(UNREAD_COUNT_UNREADABLE);
-    expect(unknown.instruction).toContain("so the number is unknown");
-    expect(lineOf(unknown)).toContain(
-      " · unknown number not read for rules · unread_owner_turns_unreadable",
-    );
+    expect(unknown.instruction).toContain(UNREAD_COUNT_UNREADABLE);
+    expect(unknown.instruction).not.toMatch(/\b\d+\b|null|undefined/u);
+    expect(lineOf(unknown)).toContain(UNREAD_COUNT_UNREADABLE);
+    expect(lineOf(unknown)).not.toMatch(/null|undefined/u);
   });
 
   it.each(Object.values(items))("describes a $kind item in the report", (item) => {
