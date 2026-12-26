@@ -39,6 +39,8 @@ export interface ProviderCliCache {
   detectedAt: string;
   paths: Record<BackgroundProvider, string[]>;
   detectionFailure: "login_shell_failed" | "login_shell_timed_out" | null;
+  /** Whether the interactive login shell gave the paths. A build that does not know it ignores it. */
+  interactiveLogin?: boolean;
   identities: ProviderCliIdentity[];
   entries: {
     identityHash: string;

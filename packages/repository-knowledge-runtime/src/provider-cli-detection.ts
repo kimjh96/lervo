@@ -43,8 +43,8 @@ export const PROVIDER_CLI_LOOKUP =
  * fails or hangs without a terminal falls back to the login shell alone.
  */
 export const LOGIN_SHELL_LOOKUPS = [
-  { flags: "-ilc", timeoutMs: 5_000 },
-  { flags: "-lc", timeoutMs: 3_000 },
+  { flags: "-ilc", timeoutMs: 5_000, interactive: true },
+  { flags: "-lc", timeoutMs: 3_000, interactive: false },
 ] as const;
 
 /** One shell's lookup: its fields when it printed a usable PATH, otherwise null. */
@@ -77,6 +77,7 @@ export async function detectProviderCliPaths(ports: ProviderCliDetectionPorts): 
   paths: Record<BackgroundProvider, string[]>;
   environment: NodeJS.ProcessEnv;
   failure: "login_shell_failed" | "login_shell_timed_out" | null;
+  interactiveLogin: boolean;
 }> {
   const paths: Record<BackgroundProvider, string[]> = { codex: [], claude: [] };
   const bins = await providerCliBins(ports.home, ports.prefixes);
@@ -90,9 +91,11 @@ export async function detectProviderCliPaths(ports: ProviderCliDetectionPorts): 
     status: "failed",
     fields: null,
   };
+  let interactiveLogin = false;
   if (shell !== null)
-    for (const { flags, timeoutMs } of LOGIN_SHELL_LOOKUPS) {
+    for (const { flags, timeoutMs, interactive } of LOGIN_SHELL_LOOKUPS) {
       lookup = await lookUpLoginShell(ports, shell, flags, timeoutMs, environment);
+      interactiveLogin = interactive && lookup.fields !== null;
       if (lookup.fields !== null) break;
     }
   const fields = lookup.fields;
@@ -119,5 +122,6 @@ export async function detectProviderCliPaths(ports: ProviderCliDetectionPorts): 
     },
     environment,
     failure,
+    interactiveLogin,
   };
 }

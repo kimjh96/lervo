@@ -96,7 +96,7 @@ async function pass(f: Fixture): Promise<void> {
       await discoverConvergenceBaseline(f.root, f.events, f.artifacts),
     );
   const prefix = await prepareConvergenceLifecycle(context, await state(), () => undefined);
-  if (prefix !== null) expect(prefix).toMatchObject({ failureCode: null });
+  if ("recorded" in prefix) expect(prefix.recorded).toMatchObject({ failureCode: null });
   while ((await nextLifecyclePlan(context, await state())) !== null)
     expect(await verifyConvergenceLifecycle(context, await state(), () => undefined)).toMatchObject(
       {

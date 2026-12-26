@@ -33,7 +33,7 @@ import { readInstructionCaptureAttention } from "../src/instruction-capture-atte
 import { inspectInstructionCatalog } from "../src/instruction-catalog.js";
 import { runCli } from "../src/main.js";
 import { prefetchRepositoryHealth } from "../src/repository-health-prefetch.js";
-import { countTerminalText } from "../src/terminal-instruction-capture.js";
+import { countTerminalText, settleTerminalAgentTurn } from "../src/terminal-instruction-capture.js";
 
 const roots: string[] = [];
 const runtimeContent = "#!/usr/bin/env node\nprocess.stdout.write('{}\\n');\n";
@@ -179,6 +179,37 @@ describe("terminal owner-turn capture (ADR-0467)", () => {
       now: new Date(),
     });
     expect(await readUnreadTerminalTexts(root, new Date())).toBeNull();
+  });
+
+  it("asks for a capture cycle at Stop only while a message of the owner's waits", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-instruction-capture-"));
+    roots.push(root);
+    const now = new Date("2026-12-02T10:00:00.000Z");
+    const settle = () =>
+      settleTerminalAgentTurn({
+        root,
+        provider: "claude",
+        providerSessionId: "settle-session",
+        lastAssistantMessage: agentReply,
+        workspaceBinding: null,
+        now,
+      });
+    const queue = (messageId?: string) =>
+      enqueueInstructionCapture({
+        repositoryRoot: root,
+        source: "conversation",
+        provider: "claude",
+        ownerTurn: ownerRule,
+        precedingAgentTurn: null,
+        ...(messageId === undefined ? {} : { messageId }),
+        now,
+      });
+    expect(await settle()).toEqual({ capturePending: false });
+    // A turn without the app's number may not be the owner's, so no cycle would assess it.
+    expect(await queue()).toMatchObject({ status: "queued" });
+    expect(await settle()).toEqual({ capturePending: false });
+    expect(await queue("msg_0123456789abcdef01234567")).toMatchObject({ status: "queued" });
+    expect(await settle()).toEqual({ capturePending: true });
   });
 
   it("shows captured candidates and applied owner rules to Claude and Codex prompts alike", async () => {

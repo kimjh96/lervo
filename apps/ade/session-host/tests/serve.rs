@@ -211,7 +211,9 @@ fn force_script(session: &str) -> &'static str {
             "trap '' TERM; {note}{command}read line; printf 'working\\n'; while read line; do :; done"
         ),
         // Its commands write nowhere, so its output closes as it ends: one of the agent's, and
-        // one that Lervo runs behind it. It ends when asked to, or after its turn when it quits.
+        // one that Lervo runs behind it. It ends when asked to. When it quits, it ends after its
+        // turn, once both run their program: until then a command is still a copy of the shell,
+        // whose environment the system hides, and the host leaves such a one to run and says so.
         "spares" | "quits" => {
             let program = std::env::current_exe().unwrap();
             let program = format!(
@@ -219,9 +221,11 @@ fn force_script(session: &str) -> &'static str {
                 program.display()
             );
             let then = if session.ends_with("quits") {
-                "exit 0"
+                format!(
+                    "for each in $(tail -n +2 {marker}); do while [ \"$(ps -o comm= -p $each)\" = \"$(ps -o comm= -p $$)\" ]; do sleep 0.05; done; done; exit 0"
+                )
             } else {
-                "while read line; do :; done"
+                "while read line; do :; done".to_owned()
             };
             format!(
                 "{note}{program} & echo $! >> {marker}; LERVO_BACKGROUND=1 {program} & echo $! >> {marker}; read line; printf 'working\\n'; {then}"

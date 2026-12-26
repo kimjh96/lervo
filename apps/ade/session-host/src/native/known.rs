@@ -238,12 +238,27 @@ impl Known {
         carried.await.ok().flatten()
     }
 
-    /// Goes on from what the last program found, with a look at what changed since.
-    pub(super) fn resume(&self, carried: Option<CarriedFamily>) {
+    /// Goes on from what the last program found, with a look at what changed since. What a program
+    /// with start times `in_host_zone` found may tell nothing now; then nothing is known, as before
+    /// a first look. Blocking for what such a program found.
+    pub(super) fn resume(
+        &self,
+        carried: Option<CarriedFamily>,
+        in_host_zone: Option<CarriedFamily>,
+    ) {
+        let carried = carried.or_else(|| self.read_anew(in_host_zone?));
         if let (Some(root), Some(carried)) = (&self.root, carried) {
             self.state().family = Some(Family::carried(root, carried));
         }
         self.command_ended();
+    }
+
+    fn read_anew(&self, in_host_zone: CarriedFamily) -> Option<CarriedFamily> {
+        let read = in_host_zone.from_host_zone(self.root.as_ref()?);
+        if read.is_none() {
+            self.record("session.programs_unread", &[]);
+        }
+        read
     }
 
     /// Asks the provider and what it started to end; nothing is looked at after that. `None`

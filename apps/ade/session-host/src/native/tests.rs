@@ -27,6 +27,8 @@ mod commands;
 #[path = "../../tests/unit/native/image_unkept.rs"]
 mod image_unkept;
 mod index;
+#[cfg(unix)]
+mod resumed;
 mod standing;
 mod stopped;
 mod stopped_while_saving;
