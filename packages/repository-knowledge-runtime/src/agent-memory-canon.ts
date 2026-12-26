@@ -15,6 +15,7 @@ import {
   type AgentMemoryCanonDue,
 } from "./agent-memory-canon-due.js";
 import {
+  agentMemoryCanonCarried,
   agentMemoryCanonMostEntries,
   agentMemoryCanonWording,
   nextAgentMemoryCanonQuestion,
@@ -247,20 +248,21 @@ async function takeVerdict(
 /**
  * Takes an answer in; returns the entries this pass asks nothing more about. A call without a verdict
  * tells no entry from another, so none of several is put off: the next call carries fewer,
- * until the entry that costs the others their answer is asked alone and put off by itself.
+ * until the entry that costs the others their answer is the only one in a call and is put off by
+ * itself. That holds for a call about one rule too: it may find a single entry that misses the rule.
  */
 async function takeAnswer(
   pass: CanonPass,
   question: AgentMemoryCanonQuestion,
   judged: Extract<Judged, { status: "judged" | "unanswered" }>,
 ): Promise<Set<AgentMemoryCanonDue>> {
-  const alone = question.kind === "one_entry";
+  const entries = agentMemoryCanonCarried(question);
   const answered = judged.status === "judged";
   noteAgentMemoryCanonMostEntries(pass.state, question, answered);
   if (!answered) pass.result.unanswered += 1;
-  if (!answered && !alone) return new Set();
-  const entries = alone ? [question.entry] : question.entries;
-  const asked = (alone ? question.rules : [question.rule]).map(agentMemoryCanonRuleKey);
+  if (!answered && entries.length > 1) return new Set();
+  const rules = question.kind === "one_entry" ? question.rules : [question.rule];
+  const asked = rules.map(agentMemoryCanonRuleKey);
   const over = new Set<AgentMemoryCanonDue>();
   const verdicts = answered ? judged.verdicts : [null];
   for (const [index, verdict] of verdicts.entries()) {

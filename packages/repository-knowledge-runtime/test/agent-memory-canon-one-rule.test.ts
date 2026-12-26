@@ -272,6 +272,8 @@ describe("a changed owner rule asked about several entries at once (ADR-0996)", 
         sent.some((subject) => subjects.includes(subject)) ? "failed" : undefined,
       );
   };
+  const statePath = (storage: ProjectStorage, name: string) =>
+    resolve(storage.paths.repositoryRoot, ".lervo/state/knowledge/agent-memory", name);
   const carried = () => asked.map((call) => call.subjects.length);
   /** The settled entries in the order a call carries them. */
   const inOrder = async (storage: ProjectStorage) => {
@@ -317,6 +319,33 @@ describe("a changed owner rule asked about several entries at once (ADR-0996)", 
     expect(await check(storage)).toMatchObject({ checked: ENTRIES - 2, failed: 2, due: 0 });
   });
 
+  it("puts off the only entry of a call about one rule, and goes on to the others", async () => {
+    const storage = await settled(ENTRIES + 1);
+    await writeRule(storage, second, LONG);
+    await writeRule(storage, third, LONG);
+    // One entry more than a call carries is left over, and then its text reaches an agent.
+    answers.push(
+      () => undefined,
+      () => "deferred",
+    );
+    await check(storage);
+    const [shared] = asked.splice(0) as [Asked];
+    const { entries } = await readAgentMemory(storage, agentId);
+    const left = entries.find(({ entry }) => !shared.subjects.includes(entry.subject))!;
+    const path = statePath(storage, "reached.json");
+    const kept = JSON.parse(await readFile(path, "utf8")) as { at: Record<string, string> };
+    clock += 60_000;
+    const at = { ...kept.at, [left.itemId]: new Date(clock).toISOString() };
+    await writeFile(path, JSON.stringify({ ...kept, at }));
+    // Every call that carries it fails, up to more calls than a pass that goes on would take.
+    failing([left.entry.subject]);
+    answers.length = 5;
+    answers.push(() => "deferred");
+    expect(await check(storage)).toMatchObject({ checked: ENTRIES, failed: 1, due: 0 });
+    expect(asked[0]).toMatchObject({ subjects: [left.entry.subject], oneRule: true });
+    expect(carried()).toEqual([1, ENTRIES]);
+  });
+
   it("goes on from the number it had reached when a pass ends or a deferral cuts it", async () => {
     const storage = await settled(ENTRIES);
     await writeRule(storage, second, "Keep paragraphs short.");
@@ -342,10 +371,7 @@ describe("a changed owner rule asked about several entries at once (ADR-0996)", 
     [1000, ENTRIES + 1, [ENTRIES, 1]],
   ])("reads a record that allows %i entries", async (mostEntries, count, sizes) => {
     const storage = await settled(count);
-    const path = resolve(
-      storage.paths.repositoryRoot,
-      ".lervo/state/knowledge/agent-memory/canon-checks.json",
-    );
+    const path = statePath(storage, "canon-checks.json");
     const kept = JSON.parse(await readFile(path, "utf8")) as object;
     expect(kept).not.toHaveProperty("mostEntries");
     await writeFile(path, JSON.stringify({ ...kept, mostEntries }));

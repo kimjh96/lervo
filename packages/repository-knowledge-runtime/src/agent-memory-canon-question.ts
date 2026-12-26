@@ -55,6 +55,12 @@ export function nextAgentMemoryCanonQuestion(
   return { kind: "one_rule", entries, rule: rules.get(key)! };
 }
 
+/** The entries one call carries, whichever way it asks about them. */
+export const agentMemoryCanonCarried = (
+  question: AgentMemoryCanonQuestion,
+): readonly AgentMemoryCanonDue[] =>
+  question.kind === "one_entry" ? [question.entry] : question.entries;
+
 /** The most entries the next call may carry. */
 export const agentMemoryCanonMostEntries = ({ mostEntries }: AgentMemoryCanonState): number =>
   Math.min(mostEntries ?? AGENT_MEMORY_CANON_ENTRIES, AGENT_MEMORY_CANON_ENTRIES);
@@ -69,7 +75,7 @@ export function noteAgentMemoryCanonMostEntries(
   question: AgentMemoryCanonQuestion,
   answered: boolean,
 ): void {
-  const carried = question.kind === "one_entry" ? 1 : question.entries.length;
+  const carried = agentMemoryCanonCarried(question).length;
   if (answered) state.mostEntries = Math.max(agentMemoryCanonMostEntries(state), carried * 2);
   else if (carried > 1) state.mostEntries = Math.floor(carried / 2);
   if (agentMemoryCanonMostEntries(state) === AGENT_MEMORY_CANON_ENTRIES) delete state.mostEntries;
