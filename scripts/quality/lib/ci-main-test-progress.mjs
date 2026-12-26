@@ -10,7 +10,7 @@ const MAIN_BRANCH = "main";
 const DECIDING_JOB = "Release manifest and SBOM";
 const passing = new Set(["success", "skipped", "neutral"]);
 
-/** What another `main` push run does with the one place for the full tests (ADR-0983, ADR-1007). */
+/** What another `main` push run does with the one place for the full tests (ADR-0983, ADR-1011). */
 export const MAIN_TEST_PLACE = Object.freeze({
   taken: "taken",
   promised: "promised",

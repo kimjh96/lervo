@@ -141,7 +141,7 @@ describe("superseded main push gate", () => {
     expect((await decide({ head: commits.code })).calls).not.toContain("main runs");
   });
 
-  it("leaves a promised place to the newer waiting run, whatever the head changes (ADR-1007)", async () => {
+  it("leaves a promised place to the newer waiting run, whatever the head changes (ADR-1011)", async () => {
     const testPlace = async () => MAIN_TEST_PLACE.promised;
     for (const head of [commits["later code"], commits.documentation, commits.intent])
       expect(await decide({ head, testPlace })).toMatchObject({
@@ -401,7 +401,7 @@ describe("the place for main's full tests", () => {
       });
   });
 
-  // ADR-1007: the newest run that was waiting when the place came free takes it.
+  // ADR-1011: the newest run that was waiting when the place came free takes it.
   describe("once the last testing run has ended", () => {
     const at = (minute) => new Date(Date.UTC(2026, 11, 26, 12, minute)).toISOString();
     const endedAt = (minute, conclusion = "success") =>

@@ -1,4 +1,4 @@
-# ADR-1007: Give main's free test place to the newest waiting run
+# ADR-1011: Give main's free test place to the newest waiting run
 
 Status: `accepted`
 Decision date: 2026-12-27
