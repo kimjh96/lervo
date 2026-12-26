@@ -12,8 +12,10 @@ const ZERO = "0".repeat(40);
 const A = "a".repeat(40);
 const B = "b".repeat(40);
 
+const DEFAULT_BRANCH = { remote: "origin", tracking: "refs/remotes/origin/main" };
+
 const plan = (changedPaths, existing = () => true) =>
-  planPrePushChecks({ base: A, head: B, changedPaths, existing });
+  planPrePushChecks({ base: A, head: B, changedPaths, existing, defaultBranch: DEFAULT_BRANCH });
 const ids = (checks) => checks.map((check) => check.id);
 const command = (checks, id) => checks.find((check) => check.id === id)?.command;
 
@@ -59,6 +61,22 @@ describe("the checks planned for a pushed branch", () => {
       "release-completion",
       "ade-release-intent",
     ]);
+  });
+
+  it("checks decision numbers only when a record that is still there changed", () => {
+    const record = "docs/decisions/x/0002-alpha.md";
+    assert.deepEqual(command(plan([record]), "decision-number").slice(2), [
+      ...["--base", A, "--head", B],
+      ...["--remote", "origin", "--default-branch", "refs/remotes/origin/main"],
+    ]);
+    assert.equal(
+      command(
+        plan([record], () => false),
+        "decision-number",
+      ),
+      undefined,
+    );
+    assert.equal(command(plan(["docs/a.md"]), "decision-number"), undefined);
   });
 
   it("lints the whole repository when the lint inputs change", () => {
