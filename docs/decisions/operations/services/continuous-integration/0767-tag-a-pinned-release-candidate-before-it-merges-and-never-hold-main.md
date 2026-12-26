@@ -1,6 +1,6 @@
 # ADR-0767: Tag a pinned release candidate before it merges and never hold main
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-08
 Amended by: [ADR-0788](0788-tag-the-ade-release-before-it-merges-and-drop-the-merge-command-hooks.md) (decision 2 and the ADE limit: the ADE is tagged before it merges, and no hook reads a merge), [ADR-1003](../../../release/packaging/1003-keep-every-waiting-tag-request-and-end-its-wait-when-it-ends.md) (a waiting pinned request is never replaced)
 Amends: [ADR-0712](0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md) (decision 4: the tag step can read a pinned release pull request), [ADR-0725](0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) (decision 3: a tagged CLI release merges behind the base and opens no window), [ADR-0746](0746-wait-for-current-main-only-on-pull-requests-that-carry-a-release.md) (the bot's CLI preparation is judged without current `main`)

@@ -1,6 +1,6 @@
 # ADR-0899: Never rerun a held head beside its other verification
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-23
 Amended by: [ADR-0971](0971-rerun-a-few-held-heads-at-a-time.md) (decisions 1 and 2: a hold asks for no rerun and no longer reads the head's other runs)
 Amends: [ADR-0786](0786-verify-open-pull-requests-again-when-main-changes-what-they-touch.md), decision 1; [ADR-0802](0802-let-a-hold-name-its-run-and-sweep-ended-runs-instead-of-waiting-on-a-runner.md), decision 3; [Code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md), "The merge a pull request run verifies"

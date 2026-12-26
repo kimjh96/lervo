@@ -1,6 +1,6 @@
 # ADR-0718: Merge only up-to-date pull requests and keep Actions API headroom for releases
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-04
 Amended by: [ADR-0725](0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) (decision 1: `strict` stays off)
 Amended by: [ADR-0998](0998-read-each-ci-run-into-the-shadow-history-once.md) (decision 2: the shadow reads each run once and loads what its share pays for)

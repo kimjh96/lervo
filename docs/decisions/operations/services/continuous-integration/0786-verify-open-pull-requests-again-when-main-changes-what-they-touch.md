@@ -1,6 +1,6 @@
 # ADR-0786: Verify open pull requests again when main changes what they touch
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-08
 Amended by: [ADR-0802](0802-let-a-hold-name-its-run-and-sweep-ended-runs-instead-of-waiting-on-a-runner.md) (decisions 3, 4, and 6: a hold names its run, and a sweep reruns ended runs instead of a `wait` on a runner); [ADR-0889](0889-hold-only-the-pull-requests-a-list-entry-names.md) (decision 1: a change to list entries selects by their paths); [ADR-0971](0971-rerun-a-few-held-heads-at-a-time.md) (decisions 2 and 3: a hold asks for no rerun, and the sweep reruns a few held heads at a time); [ADR-0800](0800-verify-the-ade-inside-the-required-check.md) (decision 1 holds ADE pull requests for `ade_input`); [ADR-0997](0997-let-a-stale-run-of-a-passed-head-give-way.md); [ADR-1000](../merge-admission/1000-refuse-the-merge-of-a-held-head-with-a-commit-status.md)
 Amends: [Code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md), "The base change's verdict is the required check"; [ADR-0746](0746-wait-for-current-main-only-on-pull-requests-that-carry-a-release.md), Consequences

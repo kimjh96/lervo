@@ -1,6 +1,6 @@
 # ADR-0802: Let a hold name its run and sweep ended runs instead of waiting on a runner
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-09
 Amended by: [ADR-0971](0971-rerun-a-few-held-heads-at-a-time.md) (decision 3: the sweep reruns a few held heads at a time); [ADR-0997](0997-let-a-stale-run-of-a-passed-head-give-way.md) (decisions 3 and 7: a stale run of a passed head is cancelled, and its hold is swept at once); [ADR-1000](../merge-admission/1000-refuse-the-merge-of-a-held-head-with-a-commit-status.md) (decision 3: the sweep also corrects commit statuses)
 Amends: [ADR-0786](0786-verify-open-pull-requests-again-when-main-changes-what-they-touch.md), decisions 3, 4, and 6; [Code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md), "A push to `main` holds the pull requests it can turn red"
