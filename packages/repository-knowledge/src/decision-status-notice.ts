@@ -14,27 +14,12 @@ export interface DecisionLandingChange {
   cited: ReadonlyMap<string, string>;
 }
 
-/** A decision record that says `proposed`. */
-export interface ProposedDecision {
-  path: string;
-  /** What its `Status:` line says is missing, or null when it does not say. */
-  missing: string | null;
-}
-
 /** A record that says `proposed` although the change carries code for it. */
 export interface DecisionLeftProposed {
   path: string;
   /** The code path that connects the two, and which of them names the other. */
   code: string;
   by: "code_cites_record" | "record_names_code";
-}
-
-/** Of `records`, the proposed ones, by path, with what each says is missing. */
-export function proposedDecisions(records: readonly DecisionRecordIdentity[]): ProposedDecision[] {
-  return records
-    .filter(({ adr, content }) => adr !== null && documentHeaderStatus(content) === "proposed")
-    .map(({ path, content }) => ({ path, missing: documentHeaderStatusNote(content) }))
-    .sort((left, right) => left.path.localeCompare(right.path));
 }
 
 /**
@@ -46,16 +31,16 @@ export function decisionsLeftProposed(
   records: readonly DecisionRecordIdentity[],
   change: DecisionLandingChange,
 ): DecisionLeftProposed[] {
-  const byPath = new Map(records.map((record) => [record.path, record]));
-  return proposedDecisions(records).flatMap(({ path, missing }): DecisionLeftProposed[] => {
-    if (missing !== null) return [];
-    const { adr, content } = byPath.get(path)!;
-    const citing = change.cited.get(adr!);
+  const left = records.flatMap(({ path, adr, content }): DecisionLeftProposed[] => {
+    if (adr === null || documentHeaderStatus(content) !== "proposed") return [];
+    if (documentHeaderStatusNote(content) !== null) return [];
+    const citing = change.cited.get(adr);
     if (citing !== undefined) return [{ path, code: citing, by: "code_cites_record" }];
     if (!change.paths.has(path)) return [];
     const named = [...change.code].find((code) => content.includes(code));
     return named === undefined ? [] : [{ path, code: named, by: "record_names_code" }];
   });
+  return left.sort((one, other) => one.path.localeCompare(other.path));
 }
 
 /** The words an agent reads about them, or null without one. */

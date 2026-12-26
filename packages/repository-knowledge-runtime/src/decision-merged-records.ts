@@ -67,7 +67,7 @@ async function defaultBranchRef(root: string): Promise<string> {
 }
 
 /** The commit of that branch. */
-export async function defaultBranchCommit(root: string): Promise<string> {
+async function defaultBranchCommit(root: string): Promise<string> {
   const ref = await defaultBranchRef(root);
   return (await git(root, ["rev-parse", "--verify", `${ref}^{commit}`])).trim();
 }
@@ -212,6 +212,26 @@ export async function readDefaultBranchFiles(
 }
 
 /**
+ * The commit where `HEAD` left the default branch. Where the two merged each other there is more
+ * than one, and `git diff --merge-base` refuses to choose; this takes the one Git names first.
+ */
+export async function checkoutStartCommit(
+  checkout: string,
+  timeoutMs = GIT_TIMEOUT_MS,
+): Promise<string> {
+  const deadline = performance.now() + timeoutMs;
+  const base = await defaultBranchCommit(checkout);
+  const left = Math.max(1, Math.floor(deadline - performance.now()));
+  try {
+    return (await git(checkout, ["merge-base", base, "HEAD"], left)).trim();
+  } catch (error) {
+    // Git exits 1 without a word when there is none.
+    if ((error as { code?: unknown }).code !== 1) throw error;
+    throw new Error("The checkout shares no commit with the default branch.", { cause: error });
+  }
+}
+
+/**
  * The documents a checkout holds that the default branch did not have when they parted, with the
  * blob of each: what its commits added or changed, and for `staged` its staged changes too.
  */
@@ -221,9 +241,9 @@ export async function checkoutChangedDocuments(
   timeoutMs = GIT_TIMEOUT_MS,
 ): Promise<{ path: string; blob: string }[]> {
   const deadline = performance.now() + timeoutMs;
-  const base = await defaultBranchCommit(checkout);
+  const base = await checkoutStartCommit(checkout, timeoutMs);
   const left = Math.max(1, Math.floor(deadline - performance.now()));
-  const args = ["diff", "--raw", "--no-abbrev", "--no-renames", "-z", "--merge-base"];
+  const args = ["diff", "--raw", "--no-abbrev", "--no-renames", "-z"];
   const compared = upTo === "staged" ? ["--cached", base] : [base, "HEAD"];
   const fields = (await git(checkout, [...args, ...compared, "--"], left)).split("\0");
   const documents: { path: string; blob: string }[] = [];

@@ -12,7 +12,7 @@ import {
   type DecisionRecordIdentity,
 } from "@lervo/repository-knowledge";
 
-import { defaultBranchCommit } from "./decision-merged-records.js";
+import { checkoutStartCommit } from "./decision-merged-records.js";
 import { readRevisionFiles } from "./knowledge-output-format-scope.js";
 
 const execute = promisify(execFile);
@@ -58,7 +58,7 @@ export async function readDecisionLanding(
     const options = { cwd: checkout, timeout, maxBuffer: MAXIMUM_OUTPUT_BYTES };
     return (await execute("git", ["-c", "core.quotePath=false", ...args], options)).stdout;
   };
-  const base = await defaultBranchCommit(checkout);
+  const base = await checkoutStartCommit(checkout, timeoutMs);
   const change = landingChange(
     await git([
       "diff",
@@ -70,9 +70,8 @@ export async function readDecisionLanding(
       "--src-prefix=a/",
       "--dst-prefix=b/",
       `--output-indicator-new=${ADDED}`,
-      // Not `--merge-base`: that one fails where a branch and main merged each other, which leaves
-      // more than one merge base. This form takes one of them.
-      `${base}...HEAD`,
+      base,
+      "HEAD",
       "--",
     ]),
   );

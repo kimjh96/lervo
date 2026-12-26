@@ -17,7 +17,6 @@ On 2026-12-26, 81 of this repository's 958 decision records on `main` said `prop
    - the branch changes the record, and the record names the path of a file that is not a document and that the branch also changes.
 2. **The author settles it in the header.** The status becomes `accepted`, or the `Status:` line says what is missing in parentheses after the word, such as `Status: proposed (step 2 is not built)`. A record that says so is not named again.
 3. **It refuses nothing and changes no record.** Only the author knows whether the code is the whole decision.
-4. **`lervo knowledge decisions` lists every merged record that still says `proposed`,** with what each says is missing, and counts those that do not say.
 
 The branch is what `HEAD` adds since it left the default branch. The check reads that difference, the file names of the cited numbers, and the records the branch edits or cites. Its cost follows the change, not the number of records.
 
@@ -26,7 +25,7 @@ The branch is what `HEAD` adds since it left the default branch. The check reads
 ## States, privacy, and failure meaning
 
 - `decision_left_proposed` marks the message. It names record paths and code paths of the checkout. It stores no state and records no event.
-- `decision_status_unreadable` means that the check failed or took more than 500 ms, so whether a record was left proposed is unknown. The message says so and the command goes on. The next push or merge checks again.
+- `decision_status_timeout` means that the check did not finish within 500 ms, and `decision_status_unreadable` that it failed, with Git's or the file system's reason. In both cases whether a record was left proposed is unknown. The message says so and the command goes on. The next push or merge checks again.
 
 ## Evidence
 
@@ -39,17 +38,18 @@ Reading the branch for each of the newest 400 merges, one run each in a clone on
 - **Accept a record automatically when its code merges.** A record often merges with the first of several steps, and the status would then claim more than the code does.
 - **Refuse the push or the merge.** A cited number does not prove that the decision is complete, so a refusal would stop correct work.
 - **Name every `proposed` record a branch changes.** In the replay 64 of 211 had no code that belongs to them.
+- **List every merged record that says `proposed` in `lervo knowledge decisions`.** Each run would read all records again, so its cost would grow with the history. Searching the `Status:` lines gives the same list when someone wants it.
 - **Read a `proposed` record as if it were accepted.** A real proposal would then change what other documents say.
 
 ## Consequences
 
-- A record that says what is missing stays `proposed` until someone edits it. The list in `lervo knowledge decisions` shows it.
+- A record that says what is missing stays `proposed` until someone edits it. Nothing names it again.
 - Not covered: a push or merge outside a provider session; a branch merged without being checked out in the session's folder; a record that is neither cited nor names a changed path; a cited record whose file name does not hold its number; and a commit and push in one command, which is checked at the next push or merge.
 - A branch and the default branch that merged each other have more than one merge base. Git compares with one of them, so a change that is already on the default branch can count as the branch's own and name a record once more than needed.
 - Only Git's own difference is read, so an uncommitted status edit does not count.
 
 ## Verification
 
-- `packages/repository-knowledge/test/decision-status-notice.test.ts`: the two signals, the note after the status, the list, and the words.
+- `packages/repository-knowledge/test/decision-status-notice.test.ts`: the two signals, the note after the status, and the words.
 - `packages/repository-knowledge-runtime/test/decision-landing-change.test.ts`: what counts as added, with deleted files, later merges, merges both ways, uncommitted files, and unrelated histories.
-- `apps/cli/test/decision-status-checkout.test.ts`: the push, the merge, the settled header, the unreadable branch, and the command.
+- `apps/cli/test/decision-status-checkout.test.ts`: the push, the merge, the settled header, what could not be read, and a check that ran out of time.

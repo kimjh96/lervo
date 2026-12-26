@@ -4,7 +4,6 @@ import {
   citedDecisionNumbers,
   decisionsLeftProposed,
   decisionsLeftProposedText,
-  proposedDecisions,
   type DecisionLandingChange,
 } from "../src/index.js";
 import { documentHeaderStatusNote } from "../src/document-header-grammar.js";
@@ -89,17 +88,19 @@ describe("decision records left proposed (ADR-0990)", () => {
     expect(decisionsLeftProposedText([])).toBeNull();
   });
 
-  it("lists the proposed decision records with what each says is missing", () => {
-    expect(
-      proposedDecisions([
-        record(text("`proposed` (step 2)"), "docs/decisions/0002-b.md", "0002"),
+  it("names records by path, and no document that is not a decision record", () => {
+    const cited: [string, string][] = [
+      ["0001", CODE],
+      ["0002", CODE],
+    ];
+    const left = decisionsLeftProposed(
+      [
+        record(text("`proposed`"), "docs/decisions/0002-b.md", "0002"),
         record(text("`proposed`")),
-        record(text("`accepted`"), "docs/decisions/0003-c.md", "0003"),
-        record(text("`proposed`"), "docs/plan.md", null),
-      ]),
-    ).toEqual([
-      { path: PATH, missing: null },
-      { path: "docs/decisions/0002-b.md", missing: "step 2" },
-    ]);
+        record(text("`proposed`", CODE), "docs/plan.md", null),
+      ],
+      change(["docs/plan.md", CODE], cited),
+    );
+    expect(left.map(({ path }) => path)).toEqual([PATH, "docs/decisions/0002-b.md"]);
   });
 });

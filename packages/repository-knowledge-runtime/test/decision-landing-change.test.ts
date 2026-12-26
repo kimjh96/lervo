@@ -5,7 +5,7 @@ import { dirname, resolve } from "node:path";
 
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { readDecisionLanding } from "../src/index.js";
+import { checkoutChangedDocuments, readDecisionLanding } from "../src/index.js";
 
 const RECORD = "docs/decisions/0001-wait.md";
 const TEXT = "# ADR-0001: Wait\n\nStatus: `proposed`\n\n## Decision\n\nA caller waits.\n";
@@ -73,7 +73,7 @@ describe("what a branch adds beyond the default branch (ADR-0990)", () => {
   });
 
   it("reads the branch after it and main merged each other", async () => {
-    const { git, commit, read } = await branch();
+    const { root, git, commit, read } = await branch();
     await commit({ "src/wait.ts": "// ADR-0001\n" });
     git("switch", "-q", "main");
     await commit({ "src/main.ts": "export const main = 1;\n" });
@@ -81,15 +81,19 @@ describe("what a branch adds beyond the default branch (ADR-0990)", () => {
     git("merge", "-q", "--no-ff", "-m", "chore: merge work", work);
     git("switch", "-q", "work");
     git("merge", "-q", "--no-ff", "-m", "chore: merge main", main);
-    await commit({ "src/later.ts": "// ADR-0001\n" });
+    await commit({ "src/later.ts": "// ADR-0001\n", "docs/later.md": "Later.\n" });
     expect(git("merge-base", "--all", "main", "HEAD").split("\n")).toHaveLength(2);
     expect([...(await read()).change.paths]).toContain("src/later.ts");
+    // The comparison of new decision records starts at the same commit.
+    expect(await checkoutChangedDocuments(root, "committed")).toEqual([
+      { path: "docs/later.md", blob: git("rev-parse", "HEAD:docs/later.md") },
+    ]);
   });
 
   it("fails when the branch shares no history with the default branch", async () => {
     const { git, commit, read } = await branch();
     git("switch", "-q", "--orphan", "apart");
     await commit({ "src/wait.ts": "// ADR-0001\n" });
-    await expect(read()).rejects.toThrow();
+    await expect(read()).rejects.toThrow("shares no commit");
   });
 });
