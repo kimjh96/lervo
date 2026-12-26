@@ -33,15 +33,17 @@ The owner asked for the root cause to be fixed.
   - Without `--lead`, the caller leads, as before.
 - **Every agent can start one.** A read-access session's allowlist admits `lervo workspace start`. The command changes no worktree file: it records a pending start and prepares a new workspace.
 - **A backstop, not a gate.** An agent starts at most 12 conversations an hour. The guard only catches a runaway loop.
-- **Work for a teammate's existing conversation.** Work that belongs in a conversation the teammate already leads goes there, not to a new one. `lervo workspace send --workspace <id> --from <caller>` delivers the request to that conversation's lead when the caller's turn ends, as the caller's message. Each agent's room block lists the open conversations its teammates lead. A lead whose session stopped resumes as the conversation's own session to receive it. An agent sends at most 24 times an hour, as a backstop.
+- **Work for a teammate's existing conversation.** Work that belongs in a conversation the teammate already leads goes there, not to a new one.
+  - `lervo workspace send --workspace <id> --from <caller>` delivers the request to that conversation's lead when the caller's turn ends, as the caller's message.
+  - Each agent's room block lists the open conversations its teammates lead.
+  - A lead whose session stopped resumes as the conversation's own session to receive it.
+  - An agent sends at most 24 times an hour, as a backstop.
 - **Lervo's channels only.** The room block tells every agent:
   - hand work over with these commands;
   - ask and answer by mention;
   - never message another session through a provider's own tools;
   - never stop a process that Lervo runs.
-
-  A conversation whose session still runs is retired from the ADE, or by its lead once its work is done.
-
+- **Retiring.** A conversation whose session still runs is retired from the ADE, or by its lead once its work is done.
 - **Reporting back stays as ADR-0644 sets it.** The lead mentions its requester, the requester joins and answers there, and the requester's own conversation shows one quiet line pointing to that answer.
 
 ## State, events, privacy, and failure meaning
