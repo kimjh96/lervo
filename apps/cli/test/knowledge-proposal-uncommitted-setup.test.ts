@@ -1,5 +1,8 @@
 // Document proposals for a Lervo setup nobody committed (ADR-0987): each is judged against the file
 // the view read, which only the working tree holds.
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
+
 import {
   inspectDocumentProposals,
   type InspectedDocumentProposal,
@@ -30,10 +33,11 @@ isolateUncommittedSetups();
 const STORED = new Date("2026-12-26T00:00:00.000Z");
 const AGED = new Date("2027-01-10T00:00:00.000Z");
 
-/** Changes `path` in the view as upkeep would, and stores what it proposes. */
-async function propose(root: string, path: string, content: string): Promise<void> {
+/** Changes `path` in the view as upkeep would, or removes it for null, and stores the proposal. */
+async function propose(root: string, path: string, content: string | null): Promise<void> {
   const location = await sync(root);
-  await write(location.viewRoot, path, content);
+  if (content === null) await rm(join(location.viewRoot, path));
+  else await write(location.viewRoot, path, content);
   const harvested = await withStore(root, (storage) =>
     harvestKnowledgeStoreView({ location, storage, now: () => STORED }),
   );
@@ -94,6 +98,16 @@ describe("a proposal for a Lervo setup nobody committed", () => {
     expect(await pending(root)).toEqual([]);
     expect(await offered(root, "after")).toBeNull();
     expect(await viewText(root, LAYOUT)).toBe(changed);
+  });
+
+  it("offers the removal of a file no branch holds, until it is applied", async () => {
+    const root = await project();
+    await propose(root, LAYOUT, null);
+    expect(await pending(root)).toEqual([LAYOUT]);
+    expect(await offered(root, "before")).toContain("applies cleanly over the uncommitted file");
+    expect(await apply(root, (await inspect(root))[0]!)).toEqual({ code: 0, errors: [] });
+    await expect(text(root, LAYOUT)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await offered(root, "after")).toBeNull();
   });
 
   it("gives way to an edit the owner makes later, which the view then shows", async () => {
