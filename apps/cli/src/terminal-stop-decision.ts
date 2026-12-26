@@ -10,6 +10,7 @@ import { terminalProviderSessionDigest } from "./terminal-event-coordinates.js";
 import { reconcileAtStop } from "./conversation-turn-reconciliation.js";
 import { recordCachedBaseTurnAtStop } from "./terminal-cached-base-turn-record.js";
 import { decisionDifferencesAtStop } from "./decision-comparison-checkout.js";
+import { decisionStatusAtStop } from "./decision-status-checkout.js";
 import {
   freshnessBlockAtStop,
   settleFreshnessAtReenteredStop,
@@ -58,11 +59,13 @@ export async function answerStopWithoutContext(
  * it, named or not, as the provider reports the answer it ended (`callWords` in room-turn.ts).
  * Until pli_f04ac257 each record check told the agent to end with the same message, and until
  * ADR-0770 a broken rule asked for the message written again, so the conversation showed it twice.
- * Until ADR-0878 it also allowed one short line after the actions; that line became the last
- * message the owner read, below the answer, in 176 of 182 held turns (pli_e1dc60cb).
+ * ADR-0878 asked for no words after the actions, but a provider may give the model no way to end
+ * without any: Claude Code asked again for visible output in 125 of 180 held turns, and every one
+ * still ended with words (pli_9c3ed322). So it asks for one short line that holds nothing the owner
+ * must read, and the adapter marks the answer the hold followed (`answerHeld`, ADR-0985).
  */
 export const HELD_MESSAGE_SHOWN =
-  "Your last message is already shown and stays the last message the owner and the team read; work you hand over now carries it with the turn's other messages that name an agent with `@`. Whatever this hold is for, take the actions it names, then end without any more words: a line after the actions would become the last message, below your answer.";
+  "Your last message is already shown and stays the answer the owner and the team read; work you hand over now carries it with the turn's other messages that name an agent with `@`. Whatever this hold is for, take the actions it names, then end with one short line that says they are done. That line stands below your answer and is not part of it: put nothing in it that the owner must read, and ask the owner what only they can decide with `lervo work ask --to owner`.";
 
 /**
  * The one rule of a `Stop` block (ADR-0770): the reasons of the turn-end checks that keep the turn
@@ -104,7 +107,8 @@ export function reconcileStop(
  * The first `Stop`'s block: the reconciliation's reason, the names in the turn's messages that
  * no work change of the turn reached (pli_e3e1ed02, pli_b1b8f789), the living documents the turn's
  * own change left suspect (ADR-0716), and the differences between the checkout's new decisions and
- * older ones (ADR-0930), in one answer; null to let the turn end. The turn starts when
+ * older ones (ADR-0930), and what the branch checks find that its pushes and merges went on without
+ * (ADR-0995), in one answer; null to let the turn end. The turn starts when
  * its prompt's context was prepared; a turn without one, or a call without the session's
  * checkout, is not checked for documents.
  */
@@ -145,6 +149,13 @@ export async function stopBlockReason(
     io === undefined
       ? null
       : await decisionDifferencesAtStop({ workingDirectory: io.cwd, now: new Date() });
+  const statusBlock =
+    io === undefined
+      ? null
+      : await decisionStatusAtStop(
+          io.cwd,
+          expectation === null ? null : new Date(expectation.preparedAt),
+        );
   // pli_a0cabb24: every turn names the records behind its next steps, or none.
   const nextBlock = await nextStepsAtStop({
     root,
@@ -159,6 +170,7 @@ export async function stopBlockReason(
     nextBlock,
     freshnessBlock,
     decisionBlock,
+    statusBlock,
   );
 }
 

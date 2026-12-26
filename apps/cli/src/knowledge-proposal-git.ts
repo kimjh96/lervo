@@ -1,11 +1,12 @@
 // The Git boundary of document proposals at the commit gate, at Stop, and in `lervo knowledge
-// proposal`: what a session's branch and index change, the bytes it staged, the commit that last
-// changed a path, and a three-way merge of a proposal's base, the session's bytes, and the
-// proposal. It reads the checkout and writes only temporary files outside it.
+// proposal`: what a session's branch and index change, the bytes it staged or has in the working
+// tree, the commit that last changed a path, and a three-way merge of a proposal's base, the
+// session's bytes, and the proposal. It reads the checkout and writes only temporary files
+// outside it.
 import { execFile } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 function git(
   root: string,
@@ -45,6 +46,14 @@ export async function stagedBytes(root: string, path: string): Promise<Buffer | 
   const entry = await git(root, ["ls-files", "--cached", "-z", "--", path]);
   if (entry.stdout.length === 0) return null;
   return (await git(root, ["show", `:${path}`])).stdout;
+}
+
+/** The working tree's bytes of `path`, or `null` when it is absent. */
+export async function workingBytes(root: string, path: string): Promise<Buffer | null> {
+  return readFile(resolve(root, path)).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
 }
 
 /**

@@ -25,7 +25,7 @@ import type { ProviderJsonRequest } from "@lervo/schemas";
 
 export const INSTRUCTION_CAPTURE_STAGE = "instruction_capture";
 /** Background assessment never blocks a hook, so it may wait for a slow provider start. */
-const ASSESSMENT_TIMEOUT_MILLISECONDS = 120_000;
+export const ASSESSMENT_TIMEOUT_MILLISECONDS = 120_000;
 const nativeCounterSemantics = {
   codex: "codex.exec-json.turn-completed.usage",
   claude: "claude.json.result.model-usage",
@@ -287,15 +287,22 @@ async function admitAndCall<Unneeded extends null>(
       usage: ProviderJsonUsage | null;
       source?: ProviderJsonAnswerSource;
     };
+    let runner: Awaited<ReturnType<typeof createNoCapabilityProviderJsonRunner>>;
     try {
-      called = true;
-      if (!outsideQuantum && context.providerQuantum !== undefined)
-        context.providerQuantum.remaining -= 1;
-      const runner = await createNoCapabilityProviderJsonRunner({
+      runner = await createNoCapabilityProviderJsonRunner({
         ...backgroundProviderOptions(context),
         systemPrompt: input.systemPrompt,
         timeoutMs: ASSESSMENT_TIMEOUT_MILLISECONDS,
       });
+    } catch {
+      // The version check and the no-tools check run before anything is sent. Their failure says
+      // nothing about these words, so it is no failed attempt: three of those drop an owner turn.
+      return { status: "deferred", reason: "provider_not_admitted" };
+    }
+    try {
+      called = true;
+      if (!outsideQuantum && context.providerQuantum !== undefined)
+        context.providerQuantum.remaining -= 1;
       const request = await inputs.request();
       result =
         runner.resolveObserved === undefined

@@ -33,7 +33,20 @@ export * from "./agent-memory-ref.js";
 export * from "./agent-memory-delivery.js";
 export * from "./agent-memory-corrections.js";
 export * from "./agent-memory-targets.js";
-export * from "./agent-memory-canon-contract.js";
+export {
+  agentMemoryCanonInstruction,
+  agentMemoryCanonRequest,
+  agentMemoryCanonRuleParts,
+  parseAgentMemoryCanonResponse,
+  type AgentMemoryCanonRule,
+  type AgentMemoryCanonVerdict,
+} from "./agent-memory-canon-contract.js";
+export {
+  AGENT_MEMORY_CANON_ENTRIES,
+  agentMemoryCanonOneRuleInstruction,
+  agentMemoryCanonOneRuleRequest,
+  parseAgentMemoryCanonOneRuleResponse,
+} from "./agent-memory-canon-one-rule.js";
 export * from "./agent-memory-rise-contract.js";
 export * from "./agent-artifact-summary.js";
 export * from "./apply.js";
@@ -66,6 +79,7 @@ export * from "./document-route-classification-contract.js";
 export * from "./review-references.js";
 export * from "./document-route-classification-store.js";
 export * from "./document-route-classification-violations.js";
+export type { DocumentRouteStateFiles } from "./document-route-state-files.js";
 export { documentRouteDeferralResolution } from "./document-route-resolution.js";
 export type {
   DocumentRouteDeferralResolution,
@@ -89,10 +103,8 @@ export * from "./document-normalization-record-source.js";
 export * from "./document-format-ownership.js";
 export { documentNormalizationRecordsForSources } from "./document-normalization-record-retirement.js";
 export type { DocumentToolOwnershipEvidence } from "./document-tool-ownership.js";
-export {
-  LERVO_KNOWLEDGE_COMMIT_EMAIL,
-  observeToolGeneratedDocuments,
-} from "./document-tool-ownership-observation.js";
+export { LERVO_KNOWLEDGE_COMMIT_EMAIL } from "./document-author-history.js";
+export { observeToolGeneratedDocuments } from "./document-tool-ownership-observation.js";
 export * from "./document-normalization-procedure.js";
 export * from "./document-rewriter-adapters.js";
 export * from "./document-structure-delete.js";
@@ -138,10 +150,14 @@ export * from "./materialization-settlement.js";
 export * from "./durable-instruction.js";
 export * from "./durable-instruction-catalog.js";
 export * from "./durable-instruction-amendment.js";
-export { generatedRuleScopePaths } from "./durable-instruction-replacement.js";
+export {
+  generatedRuleScopePaths,
+  MAXIMUM_REPLACED_RULES,
+} from "./durable-instruction-replacement.js";
 export * from "./cited-document-section.js";
 export * from "./durable-instruction-comparison.js";
 export * from "./durable-instruction-cross-check.js";
+export * from "./durable-instruction-same-words.js";
 export * from "./held-capture-review.js";
 export * from "./generated-durable-instructions.js";
 export * from "./instruction-capture-contract.js";
@@ -272,6 +288,8 @@ export * from "./decision-comparison-older-records.js";
 export * from "./decision-comparison-report.js";
 export * from "./decision-comparison-store.js";
 export * from "./decision-record-text.js";
+export * from "./decision-status-notice.js";
+export { citedDecisionNumbers } from "./relation-web-mentions.js";
 export {
   reverseHeaderCandidate,
   reverseHeaderFindingDigest,
@@ -350,6 +368,7 @@ export {
 } from "./knowledge-convergence-failure.js";
 export {
   replayKnowledgeConvergence,
+  replayOpenKnowledgeConvergenceObligation,
   resumeKnowledgeConvergenceReplay,
   type KnowledgeConvergenceProjection,
   type KnowledgeConvergenceReplay,
@@ -377,7 +396,7 @@ export * from "./knowledge-memory-change.js";
 export * from "./knowledge-delivery-scope.js";
 export { KNOWLEDGE_NAMED_DELIVERY } from "./knowledge-delivery-candidates.js";
 export * from "./knowledge-delivery-selection.js";
-export { repositoryRuleTooLongLine } from "./knowledge-delivery-lines.js";
+export { repositoryRuleTooLongLine, writtenFilesLine } from "./knowledge-delivery-lines.js";
 export * from "./knowledge-repository-rule-set.js";
 export * from "./knowledge-every-reply-rules.js";
 export * from "./knowledge-rule-conflict.js";
@@ -460,6 +479,11 @@ export * from "./work-record-told.js";
 export * from "./work-record-waits.js";
 export * from "./work-record-wait-of.js";
 export * from "./work-record-landed.js";
+export {
+  type LandedFollows,
+  type LandedRange,
+  landedRangeKey,
+} from "./work-record-landed-review.js";
 export * from "./plan-item-capture-contract.js";
 export * from "./practice-privacy.js";
 export * from "./document-governing-index.js";

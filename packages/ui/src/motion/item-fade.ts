@@ -53,8 +53,8 @@ export function fadeItem(
 }
 
 /**
- * The fade of an item that takes no space of its own to open, such as a conversation's message,
- * which a virtual list places: it fades in and rises `motion.rise` when it mounts as an arrival or
+ * The fade of an item that takes no space of its own to open, such as a conversation's message
+ * that arrives away from its live end: it fades in and rises `motion.rise` when it mounts as an arrival or
  * becomes one while shown (ADE motion, "A message arrives live"). The rise moves `translate`, so
  * it adds to the transform that places the item instead of replacing it.
  */

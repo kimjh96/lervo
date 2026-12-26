@@ -4,6 +4,8 @@
 import {
   turnEndingEventSchemaVersion,
   turnKnowledgeLinkEventSchemaVersion,
+  writerEventSchemaVersion,
+  repositoryChangeEventSchemaVersion,
 } from "@lervo/event-contract";
 import type { RepositorySnapshot } from "@lervo/orchestrator";
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
@@ -13,11 +15,11 @@ import {
   sha256,
 } from "@lervo/repository-knowledge";
 import {
+  detachedRunFailureCode,
   enqueueTerminalSkillTurn,
   readRepositoryKnowledgeJobAdmission,
 } from "@lervo/repository-knowledge-runtime";
 
-import { detachedRunFailureCode } from "./detached-run-failures.js";
 import { terminalEventDraft } from "./terminal-event-coordinates.js";
 import { inspectTerminalLifecycle } from "./terminal-lifecycle-inspection.js";
 import { readPreparedRepositorySnapshot } from "./terminal-prepared-snapshot.js";
@@ -126,7 +128,7 @@ async function settleTurn(
   const binding = expectation.workspaceBinding;
   const knowledgeLink = writableTurnKnowledgeLink(
     request.knowledgeLink ?? null,
-    storage.writableEventSchemaVersion ?? 1,
+    writerEventSchemaVersion(storage.writableEventSchemaVersion),
   );
   storage.events.transact((transaction) => {
     const draft = terminalEventDraft({
@@ -218,7 +220,8 @@ async function storedRepositoryChange(input: {
     before === null ||
     after === null ||
     before.revision === after.revision ||
-    (storage.writableEventSchemaVersion ?? 1) < 3
+    writerEventSchemaVersion(storage.writableEventSchemaVersion) <
+      repositoryChangeEventSchemaVersion
   )
     return null;
   const change = await planRepositoryChangeInRepository({
@@ -296,7 +299,9 @@ async function settleAsTheWorker(root: string, now: () => Date): Promise<number 
     }
     const storage = await openProjectStorage(root);
     try {
-      if ((storage.writableEventSchemaVersion ?? 1) < turnEndingEventSchemaVersion) {
+      if (
+        writerEventSchemaVersion(storage.writableEventSchemaVersion) < turnEndingEventSchemaVersion
+      ) {
         for (const request of requests)
           await removeTerminalTurnSettlement(root, request.contextEventId);
         await countTerminalTurnSettlementDrops(root, "writer_below_schema_12", requests.length);

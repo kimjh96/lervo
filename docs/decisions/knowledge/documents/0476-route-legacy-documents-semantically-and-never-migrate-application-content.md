@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-10-06
-Amends: [ADR-0199](../repository/0199-structured-workstream-continuation-state.md) (continuation discovery), [ADR-0192](../repository/0192-repository-scoped-decision-taxonomy.md) (route selection), [ADR-0193](../repository/0193-semantic-repository-and-agent-surface-migration.md) (document candidacy), [ADR-0620](../repository/0620-bounded-role-based-document-layout.md)
+Amends: [ADR-0188](../repository/0188-command-driven-repository-layout-migration.md) (root role recognition), [ADR-0191](../repository/0191-bounded-hierarchical-repository-layout.md) (ungrouped flat ADRs), [ADR-0199](../repository/0199-structured-workstream-continuation-state.md) (continuation discovery), [ADR-0192](../repository/0192-repository-scoped-decision-taxonomy.md) (route selection), [ADR-0193](../repository/0193-semantic-repository-and-agent-surface-migration.md) (document candidacy), [ADR-0620](../repository/0620-bounded-role-based-document-layout.md), [ADR-0214](../../operations/services/0214-bounded-repository-upgrade-orchestration.md) (unclassified documents block the knowledge stage), [ADR-0195](../repository/0195-reviewed-document-content-normalization.md) (handoff profile selection), [ADR-0242](../repository/0242-refine-search-rollout-decision-route.md) (route selection by title term), [ADR-0275](../repository/0275-refine-provider-shadow-decision-route.md) (route selection by title evidence)
 Amended by: [ADR-0559](routing/0559-ask-one-owner-decision-for-a-reviewed-layout-plan.md)
 
 ## Context
@@ -65,18 +65,18 @@ CLI 0.20.0 and earlier require `titleTerms` and reject rewritten layouts. Every 
 
 A plan is a pure function of scanned bytes, the layout, and recorded classifications. Each semantic move records `classificationId`, `recordDigest`, the provider, `requestDigest`, `responseDigest`, and the observation artifact hash. The materialization receipt records each destination digest with its basis and record digest. Records bind exact bytes and the route-set digest; edited content or changed routes return a document to `pending`.
 
-Records live in host-private `.lervo/state/knowledge/document-route-classifications.json`, bounded to 4,096 records and pruned to those a current plan relies on or awaits. They are evidence, not canonical state. Each host's resident may classify; enabled moves are published like other lifecycle changes. With Hub coordination, the single convergence owner from [ADR-0466](../../coordination/sync/0466-coordinate-cross-host-knowledge-convergence-with-a-hub-owner-lease.md) still applies, so Mac and WSL behave the same way.
+Records live in host-private `.lervo/state/knowledge/document-route-classifications.json`, bounded to 4,096 records and pruned to those a current plan relies on or awaits. They are evidence, not canonical state. A file that does not read is kept aside whole before the next batch is paid for, never replaced as if it were empty. Each host's resident may classify; enabled moves are published like other lifecycle changes. With Hub coordination, the single convergence owner from [ADR-0466](../../coordination/sync/0466-coordinate-cross-host-knowledge-convergence-with-a-hub-owner-lease.md) still applies, so Mac and WSL behave the same way.
 
 ## Failure and privacy
 
 This decision adds no event type. It removes the `unclassified_document`, `ambiguous_document_route`, `unclassified_decision`, and `ambiguous_decision_route` blockers. The following plan fields, blocker, and advisory apply:
 
-| Name | Kind | Required fields | Failure meaning |
-| --- | --- | --- | --- |
-| `deferredDocuments[]` | plan field | `classificationId`, `subject`, `path`, `contentHash`, `reason`, `workspacePackage` | None. The document awaits a semantic route and blocks nothing. |
-| `unknown_document_role` | plan blocker | `code`, `path`, `candidateRouteIds` (the declared role) | Explicit `lervo.document.role` names no catalog role. |
-| `retainedDocuments[]` | plan field | `path`, `basis`, and `evidence` or `semanticClassification` | None. The document remains in place for the recorded reason. |
-| `document_route_classification_deferred` | lifecycle advisory | `code`, `command`, `detail` (`<path>: <reason>`) | Agent-owned attention; never a lifecycle gate. |
+| Name                                     | Kind               | Required fields                                                                    | Failure meaning                                                |
+| ---------------------------------------- | ------------------ | ---------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `deferredDocuments[]`                    | plan field         | `classificationId`, `subject`, `path`, `contentHash`, `reason`, `workspacePackage` | None. The document awaits a semantic route and blocks nothing. |
+| `unknown_document_role`                  | plan blocker       | `code`, `path`, `candidateRouteIds` (the declared role)                            | Explicit `lervo.document.role` names no catalog role.          |
+| `retainedDocuments[]`                    | plan field         | `path`, `basis`, and `evidence` or `semanticClassification`                        | None. The document remains in place for the recorded reason.   |
+| `document_route_classification_deferred` | lifecycle advisory | `code`, `command`, `detail` (`<path>: <reason>`)                                   | Agent-owned attention; never a lifecycle gate.                 |
 
 Provider requests carry only the route catalog and each document's path, workspace package, content hash, and an excerpt of at most 8 KiB. Content is marked untrusted. Records and plans hold paths, hashes, outcomes, and a rationale of at most 1,024 characters, never document bodies. Provider unavailability, a paused provider, or a missing delegation leaves documents `pending`; it never routes or blocks them.
 

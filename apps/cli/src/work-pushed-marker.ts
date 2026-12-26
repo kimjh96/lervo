@@ -45,14 +45,15 @@ export type PushReached = (directory: string, line: PushedLine) => Promise<boole
  * The branch heads one claimed marker file names, in the order the hook appended them. It rejects
  * when the file is there but could not be read, so the file stays for the next end (pli_9fdc9c26).
  */
-async function markerLines(path: string): Promise<PushedLine[]> {
+async function markerLines(path: string): Promise<(PushedLine & { readonly at: string })[]> {
   const stats = await lstat(path).catch(markerGone);
   if (stats === null || !stats.isFile() || stats.size > MAXIMUM_MARKER_BYTES) return [];
   const text = await readFile(path, "utf8").catch(markerGone);
   return (text ?? "").split("\n").flatMap((line) => {
     const parsed = LINE.exec(line.trim());
     if (parsed === null) return [];
-    return [{ commit: parsed[1]!, ref: parsed[2]!, remote: parsed[4] ?? LEGACY_REMOTE }];
+    const [, commit, ref, at, remote = LEGACY_REMOTE] = parsed;
+    return [{ commit: commit!, ref: ref!, at: at!, remote }];
   });
 }
 
@@ -131,6 +132,44 @@ export async function sessionPushes(
 ): Promise<ClaimedPushes | null> {
   const worktree = await worktreeOf(sessionId);
   return worktree === null ? null : claimPushedHeads(worktree, reached);
+}
+
+/** A head the hook named for a push, and when that head was first pushed to its branch. */
+export interface PushedHead {
+  commit: string;
+  at: string;
+}
+
+/** What a turn pushed to one branch: the newest head, and the other heads before it. */
+export interface BranchPushes {
+  newest: PushedHead;
+  earlier: PushedHead[];
+}
+
+/**
+ * The heads the hook named for each branch since `since`, read without claiming the marker, so the
+ * turn's end still keeps it (ADR-0995). A marker nothing was appended to since then is not opened:
+ * one that cannot be read concerns only the turn that pushed.
+ */
+export async function branchPushesSince(directory: string, since: Date): Promise<BranchPushes[]> {
+  const marker = await gitMarkerPath(directory, MARKER);
+  const stats = marker === null ? null : await lstat(marker).catch(markerGone);
+  // The hook writes whole seconds.
+  const from = Math.floor(since.getTime() / 1_000) * 1_000;
+  if (marker === null || stats === null || stats.mtimeMs < from) return [];
+  const branches = new Map<string, { newest: string; heads: Map<string, PushedHead> }>();
+  for (const { commit, ref, remote, at } of await markerLines(marker)) {
+    if (Date.parse(at) < from) continue;
+    const name = `${remote} ${ref}`;
+    const heads = branches.get(name)?.heads ?? new Map<string, PushedHead>();
+    // A head pushed again brought its commits the first time.
+    if (!heads.has(commit)) heads.set(commit, { commit, at });
+    branches.set(name, { newest: commit, heads });
+  }
+  return [...branches.values()].map(({ newest, heads }) => ({
+    newest: heads.get(newest)!,
+    earlier: [...heads.values()].filter(({ commit }) => commit !== newest),
+  }));
 }
 
 /** A turn end whose pushed heads could not be read: the record it was for, its agent, and why. */

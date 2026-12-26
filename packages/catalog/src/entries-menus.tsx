@@ -1,7 +1,7 @@
 // The catalog's entries for menus and suggestions: lists that hang from a control or the caret and
 // stay in the window.
 import { LongMenuDemo, PopoverMenuDemo, SuggestionListDemo } from "./demos";
-import { FloatingCardDemo, PopoverDemo } from "./demos-floating";
+import { FloatingCardDemo, PopoverDemo, PopoverScrollDemo } from "./demos-floating";
 import type { Entry } from "./entries";
 
 export const menuEntries: readonly Entry[] = [
@@ -46,6 +46,18 @@ export const menuEntries: readonly Entry[] = [
     variants: [
       { name: "Below its opener", render: () => <PopoverDemo /> },
       { name: "Above its opener", render: () => <PopoverDemo side="above" /> },
+    ],
+  },
+  {
+    module: "PopoverScroll",
+    name: "Popover scroll",
+    purpose:
+      "The lists a popover holds, which scroll inside its glass once they are longer than an overlay may be, and then take the focus so the keys scroll them.",
+    use: ["The lists above the working line"],
+    avoid: ["A menu's rows, which the menu scrolls itself", "Short text in a popover"],
+    variants: [
+      { name: "Short", render: () => <PopoverScrollDemo rows={3} /> },
+      { name: "Longer than an overlay", render: () => <PopoverScrollDemo rows={60} /> },
     ],
   },
   {

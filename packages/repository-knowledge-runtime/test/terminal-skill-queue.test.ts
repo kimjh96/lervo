@@ -1,4 +1,5 @@
 import {
+  chmod,
   mkdir,
   mkdtemp,
   readFile,
@@ -13,10 +14,12 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { sha256 } from "@lervo/repository-knowledge";
+import { readSetAsidePrivateRecords } from "../src/private-record-set-aside.js";
 import { KNOWLEDGE_RESIDENT_REQUEST_NAME } from "../src/repository-change-classification.js";
 import {
   enqueueTerminalSkillTurn,
   queuedTerminalSkillTurns,
+  terminalSkillQueueDueAt,
   terminalTranscriptPosition,
   TERMINAL_SKILL_QUEUE,
   type QueuedTerminalSkillTurn,
@@ -133,4 +136,56 @@ it("asks a resting resident for a cycle when a record starts a batch, not when o
   await rm(request);
   await enqueueTerminalSkillTurn(path, record(2));
   await expect(stat(request)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+/** Puts one file into the queue as it stood before the resident's snapshot. */
+async function put(path: string, name: string, text: string): Promise<string> {
+  const file = resolve(path, TERMINAL_SKILL_QUEUE, name);
+  await mkdir(resolve(path, TERMINAL_SKILL_QUEUE), { recursive: true });
+  await writeFile(file, text);
+  const before = new Date(now.getTime() - 60_000);
+  await utimes(file, before, before);
+  return file;
+}
+
+it.each([
+  ["json", "{broken"],
+  ["size", JSON.stringify({ ...record(2), more: "x".repeat(64 * 1024) })],
+  ["shape", JSON.stringify(record(3))],
+])("keeps a record that does not read by %s whole, out of the queue", async (reason, text) => {
+  const path = await root();
+  await enqueueTerminalSkillTurn(path, record(1));
+  const name = `${record(2).contextEventId}.json`;
+  await put(path, name, text);
+  expect(await queuedTerminalSkillTurns(path, now)).toEqual([record(1)]);
+  const kept = await readSetAsidePrivateRecords(path, now);
+  expect(kept).toEqual([
+    expect.objectContaining({ path: `${TERMINAL_SKILL_QUEUE}/${name}`, reason }),
+  ]);
+  expect(await readFile(resolve(path, kept[0]!.keptAt), "utf8")).toBe(text);
+  await rm(resolve(path, TERMINAL_SKILL_QUEUE, `${record(1).contextEventId}.json`));
+  expect(terminalSkillQueueDueAt(path)).toBeNull();
+});
+
+it.skipIf(process.getuid?.() === 0)(
+  "keeps a record no permission opens, and still gives the others",
+  async () => {
+    const path = await root();
+    await enqueueTerminalSkillTurn(path, record(1));
+    const name = `${record(2).contextEventId}.json`;
+    await chmod(await put(path, name, JSON.stringify(record(2))), 0o000);
+    expect(await queuedTerminalSkillTurns(path, now)).toEqual([record(1)]);
+    expect(await readSetAsidePrivateRecords(path, now)).toEqual([
+      expect.objectContaining({ path: `${TERMINAL_SKILL_QUEUE}/${name}`, reason: "access" }),
+    ]);
+  },
+);
+
+it("keeps nothing of an expired record, which it deletes by design", async () => {
+  const path = await root();
+  const expired = { ...record(1), enqueuedAt: "2000-01-01T00:00:00.000Z" };
+  await put(path, `${expired.contextEventId}.json`, JSON.stringify(expired));
+  expect(await queuedTerminalSkillTurns(path, now)).toEqual([]);
+  expect(await readdir(resolve(path, TERMINAL_SKILL_QUEUE))).toEqual([]);
+  expect(await readSetAsidePrivateRecords(path, now)).toEqual([]);
 });

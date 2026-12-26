@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Date: 2026-08-25
+Amends: [ADR-0204](../../execution/providers/0204-self-contained-repository-terminal-hook-runtime.md) (as amended by ADR-0561, the upgrade applies provider hook changes without an owner approval), [ADR-0193](../../knowledge/repository/0193-semantic-repository-and-agent-surface-migration.md) (as amended by ADR-0561, the upgrade applies its semantic migration without an owner approval)
 
 Amended by:
 
@@ -14,6 +15,7 @@ Amended by:
 - [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md): no stage waits for an owner approval. `--apply` alone plans and applies in one exclusive window; `--approval` and `--approve-role-binding` are removed.
 
 Amended by: [ADR-0475](0475-judge-node-replacement-readiness-by-regression.md)
+Amended by: [ADR-0476](../../knowledge/documents/0476-route-legacy-documents-semantically-and-never-migrate-application-content.md)
 
 > **Amended (2026-11-02).** Under ADR-0561, `pending_authority` is gone. A reviewed knowledge plan is cross-checked by a fresh no-capability session and lands as a `Lervo Knowledge` commit; provider hook files are backed up, applied, verified, and restored on failure; repository role bindings refresh like built-in ones; Node and host services keep their backup, transaction, readiness check, and rollback. A stage Lervo cannot finish, such as a rejected plan or a plan no provider could check, is `lervo_debt`, never owner work. Each stage still plans again and compares before it writes, so the stale-plan guard is internal. The receipt's `notices` name each change and its undo.
 
@@ -55,8 +57,8 @@ The plan publishes `policy.stageDependencies`. Apply follows capabilities, workf
 | `knowledge`            | Capabilities applied first                                                                                                                                                                                     |
 | `node`                 | Ordered after knowledge; a blocked knowledge stage does not defer it ([ADR-0547](../../knowledge/repository/layout/0547-block-only-layout-overflow-a-write-creates-or-grows.md)). Knowledge lint runs after it |
 | `event_writer`         | `terminal_integration` and `node` applied first                                                                                                                                                                |
-| `knowledge_upkeep`     | Nothing |
-| `host_service`         | Ordered after `knowledge_upkeep`, which never defers it                                                                                                                                                                                                        |
+| `knowledge_upkeep`     | Nothing                                                                                                                                                                                                        |
+| `host_service`         | Ordered after `knowledge_upkeep`, which never defers it                                                                                                                                                        |
 | `replica_service`      | Runs last, after `node`; a stage deferred behind an applying `node` stage is re-observed during apply                                                                                                          |
 
 Event writer activation retains ADR-0470's reader-evidence, backup, and exact-plan requirements. A stage deferred behind terminal integration or Node applies only if it becomes ready in the same run; otherwise it is skipped with its blockers. Host service depends on no repository stage; when `knowledge_upkeep` adopts the policy, apply inspects it again. The replica service stage retains ADR-0483's applicability, pointer, migration, service replacement, and stale-plan checks. These requirements do not establish installed activation or fleet acceptance.

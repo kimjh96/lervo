@@ -19,6 +19,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { formatRuleChecks } from "./knowledge-rule-check-format.js";
+import { SCOPE_TAKEN_BACK } from "./knowledge-rule-scope-taken-back.js";
 
 /** Shown wherever this host holds none of a moved repository's knowledge (ADR-0687, "A fresh host"). */
 export const EMPTY_KNOWLEDGE_STORE_NOTICE = KNOWLEDGE_STORE_EMPTY_HOST_NOTICE;
@@ -102,7 +103,12 @@ export function formatRuleScope(ruleId: string, profile: StoredKnowledgeRuleProf
     lines.push(
       `Notice: the derivation was unsure (${derivation.reasonIds.join(", ")}), so the rule keeps the scope its text names. ${unsureRetry(derivation.reasonIds)}`,
     );
-  else lines.push("How: a derived scope was taken back; this text is not derived again.");
+  else
+    lines.push(
+      derivation.by === "owner"
+        ? SCOPE_TAKEN_BACK.byOwner
+        : SCOPE_TAKEN_BACK.byLervo(ruleId, derivation.decidedAt),
+    );
   for (const answer of derivation?.answeredBy ?? []) lines.push(`  ${ruleScopeAnswerLine(answer)}`);
   // ADR-0743: where the rule is checked, decided on this text.
   const enforcement =

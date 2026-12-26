@@ -65,8 +65,8 @@ describe("code-quality workflow", () => {
   });
 
   it("runs every ADE WebKit check in one of the layout job's suites", async () => {
-    // The checks took about 383 s of the job's 15 minutes in one runner, so they run as two
-    // suites on two runners (pli_48f21e6b); a split must not drop a check.
+    // The checks took about 383 s of the job's 15 minutes in one runner, so they run as suites
+    // on a runner each (pli_48f21e6b); a split must not drop a check.
     const workflow = parse(await readFile(workflowPath, "utf8"));
     const { scripts } = JSON.parse(
       await readFile(resolve(repositoryRoot, "apps/ade/package.json"), "utf8"),
@@ -271,16 +271,16 @@ it("verifies a pull request merged into its base as it is when the run starts", 
   );
   // Every job that checks out after the plan rebuilds the same merge right after its checkout.
   for (const [name, job] of Object.entries(workflow.jobs)) {
-    // The gate runs only on a main push, whose plan verifies the run's own commit; it checks out
-    // only to read main's head (ADR-0741).
-    if (name === "plan" || name === "release-matrix" || name === "gate") continue;
+    if (name === "plan" || name === "release-matrix") continue;
     const steps = job.steps ?? [];
     const checkout = steps.findIndex(({ uses }) => uses?.startsWith("actions/checkout@"));
     if (checkout < 0) continue;
     const align = steps[checkout + 1];
     assert.equal(align?.run, "node scripts/quality/ci-current-merge.mjs align", name);
     assert.match(align.if, /needs\.plan\.outputs\.revision != github\.sha/u, name);
-    if (steps[checkout].if) assert.ok(align.if.startsWith(`${steps[checkout].if} && `), name);
+    // A main push may check out for its test decision alone (ADR-0983); it merges nothing.
+    const condition = steps[checkout].if?.replace(" || env.MAIN_PUSH == 'true'", "");
+    if (condition) assert.ok(align.if.startsWith(`${condition} && `), name);
     assert.ok([job.needs].flat().includes("plan"), name);
   }
 });
@@ -535,7 +535,6 @@ it("keeps a full daily/manual fallback and rejects stale explicit candidates", a
     "plan",
     "quality",
     "release-artifacts",
-    "gate",
     "supersede",
     "test",
     "distribution",
@@ -579,7 +578,9 @@ it("reuses only components that an earlier run executed for identical content", 
     // The build job first names its release metadata mode, which tag admission reads.
     const [reuse, ...rest] = definition.steps.slice(job === "release-artifacts" ? 1 : 0);
     assert.equal(reuse.if, "env.REUSED_RUN != ''");
-    for (const step of rest) assert.match(step.if, /^env\.REUSED_RUN == ''/u);
+    // Beside the reused steps, a main push still checks out and decides on its tests (ADR-0983).
+    for (const step of rest)
+      if (step.id !== "head") assert.match(step.if, /^env\.REUSED_RUN == ''/u, step.name);
   }
   const metadata = workflow.jobs["release-artifacts"].steps.find((step) =>
     step.run?.includes("scripts/release/test"),
@@ -698,10 +699,9 @@ it("starts the build and shards beside lint while distribution and the aggregate
   assert.equal(workflow.jobs["native-runtime-reuse"].needs, "plan");
   assert.ok(!workflow.jobs["release-artifacts"].needs.includes("quality"));
   assert.doesNotMatch(JSON.stringify(workflow.jobs["release-artifacts"]), /needs\.quality\./u);
-  // Lint takes longer than the build, so shards no longer wait for it (ADR-0725), nor does the gate
-  // that may skip them (ADR-0741).
-  assert.deepEqual(workflow.jobs.test.needs, ["plan", "release-artifacts", "gate"]);
-  assert.deepEqual(workflow.jobs.gate.needs, ["plan", "release-artifacts"]);
+  // Lint takes longer than the build, so shards no longer wait for it (ADR-0725). The
+  // build job decides whether they start, so they wait for no runner in between (ADR-0983).
+  assert.deepEqual(workflow.jobs.test.needs, ["plan", "release-artifacts"]);
   assert.doesNotMatch(workflow.jobs.test.if, /needs\.quality\./u);
   assert.ok(workflow.jobs.distribution.needs.includes("quality"));
   assert.match(workflow.jobs.distribution.if, /needs\.quality\.result == 'success'/u);
@@ -1076,46 +1076,42 @@ const holds = (condition, context) =>
 
 it("skips the tests of a main push that is no longer main's head (ADR-0741)", async () => {
   const workflow = parse(await readFile(workflowPath, "utf8"));
-  const { gate, supersede, test, distribution, verification } = workflow.jobs;
-  const built = {
-    needs: { plan: { outputs: { coverage: "full" } }, "release-artifacts": { result: "success" } },
-  };
-  const push = { ...built, github: { event_name: "push", ref: "refs/heads/main" } };
-  assert.equal(holds(gate.if, push), true);
-  // A dispatched run, the daily audit, and a pull request never reach the gate.
+  const { supersede, test, distribution, verification } = workflow.jobs;
+  const build = workflow.jobs["release-artifacts"];
+  // Only a main push decides: a dispatched run, the daily audit, and a pull request never do.
+  const mainPush = (github) => String(holds(build.env.MAIN_PUSH, { github }));
+  assert.equal(mainPush({ event_name: "push", ref: "refs/heads/main" }), "true");
   for (const event_name of ["workflow_dispatch", "schedule", "pull_request"])
+    assert.equal(mainPush({ event_name, ref: "refs/heads/main" }), "false");
+  assert.equal(mainPush({ event_name: "push", ref: "refs/heads/other" }), "false");
+  // It decides last, once the build is shared, and has a checkout and Node even in a run that
+  // reuses a verified build (ADR-0983).
+  const decide = build.steps.at(-1);
+  assert.equal(decide.id, "head");
+  assert.equal(build.steps.at(-2).name, "Share exact build with test consumers");
+  assert.equal(decide.if, "env.MAIN_PUSH == 'true'");
+  for (const action of ["actions/checkout@", "actions/setup-node@"])
     assert.equal(
-      holds(gate.if, { ...built, github: { event_name, ref: "refs/heads/main" } }),
-      false,
+      build.steps.find(({ uses }) => uses?.startsWith(action)).if,
+      "env.REUSED_RUN == '' || env.MAIN_PUSH == 'true'",
     );
-  assert.equal(
-    holds(gate.if, {
-      ...push,
-      needs: { ...push.needs, "release-artifacts": { result: "failure" } },
-    }),
-    false,
-  );
-  // A documentation-only push runs no shards, so there is nothing to skip.
-  assert.equal(
-    holds(gate.if, {
-      ...push,
-      needs: { ...push.needs, plan: { outputs: { coverage: "documentation_only" } } },
-    }),
-    false,
-  );
-  // The gate reads the head with Git and writes nothing to Actions; its module decides, with the
-  // plan's distribution requirement (ci-supersede-gate.test.mjs).
-  assert.equal(gate.permissions, undefined);
-  assert.equal(gate.outputs.superseded, "${{ steps.head.outputs.superseded }}");
-  const decide = gate.steps.find(({ id }) => id === "head");
+  // A decision that fails or hangs leaves no output, so the tests run and the build still passes.
+  assert.equal(decide["continue-on-error"], true);
+  assert.ok(decide["timeout-minutes"] < build["timeout-minutes"]);
+  // It reads the head and the main runs, and writes nothing to Actions; its module decides, with
+  // the plan's distribution requirement (ci-supersede-gate.test.mjs).
+  assert.equal(build.permissions, undefined);
+  assert.equal(build.outputs.superseded, "${{ steps.head.outputs.superseded }}");
   assert.equal(decide.run, "node scripts/quality/ci-supersede-gate.mjs");
   assert.deepEqual(decide.env, {
+    GH_TOKEN: "${{ github.token }}",
     REPOSITORY: "${{ github.repository }}",
     DISTRIBUTION_REQUIRED: "${{ needs.plan.outputs.distribution }}",
   });
-  assert.equal(gate.steps[0].with["persist-credentials"], false);
+  const checkout = build.steps.find(({ uses }) => uses?.startsWith("actions/checkout@"));
+  assert.equal(checkout.with["persist-credentials"], false);
 
-  // The shards and the distribution checks skip only on the gate's word; a gate that was skipped
+  // The shards and the distribution checks skip only on that decision; a step that was skipped
   // or failed leaves no output, so they run.
   const ready = {
     needs: {
@@ -1125,10 +1121,10 @@ it("skips the tests of a main push that is no longer main's head (ADR-0741)", as
     },
   };
   for (const job of [test, distribution]) {
-    assert.ok(job.needs.includes("gate"));
+    assert.ok(job.needs.includes("release-artifacts"));
     assert.equal(holds(job.if, ready), true);
     const superseded = structuredClone(ready);
-    superseded.needs.gate = { outputs: { superseded: "true" } };
+    superseded.needs["release-artifacts"].outputs = { superseded: "true" };
     assert.equal(holds(job.if, superseded), false);
   }
 
@@ -1136,18 +1132,20 @@ it("skips the tests of a main push that is no longer main's head (ADR-0741)", as
   try {
     const bin = resolve(root, "bin");
     await mkdir(bin);
-    // The cancel waits for lint, runs only on the gate's word after lint passed, and makes one
+    // The cancel waits for lint, runs only on that decision after lint passed, and makes one
     // request; a lint failure fails the run instead of hiding in a cancelled one.
-    assert.deepEqual(supersede.needs, ["gate", "quality"]);
+    assert.deepEqual(supersede.needs, ["release-artifacts", "quality"]);
     assert.deepEqual(supersede.permissions, { actions: "write" });
     const gated = (quality, superseded = "true") => ({
-      needs: { gate: { outputs: { superseded } }, quality: { result: quality } },
+      needs: { "release-artifacts": { outputs: { superseded } }, quality: { result: quality } },
     });
     assert.equal(holds(supersede.if, gated("success")), true);
     for (const quality of ["failure", "cancelled", "skipped"])
       assert.equal(holds(supersede.if, gated(quality)), false);
     assert.equal(
-      holds(supersede.if, { needs: { gate: { outputs: {} }, quality: { result: "success" } } }),
+      holds(supersede.if, {
+        needs: { "release-artifacts": { outputs: {} }, quality: { result: "success" } },
+      }),
       false,
     );
     await writeFile(resolve(bin, "gh"), `#!/bin/bash\nprintf '%s\\n' "$*" >>"${root}/gh.log"\n`, {
@@ -1174,7 +1172,7 @@ it("skips the tests of a main push that is no longer main's head (ADR-0741)", as
   // The verification job waits for the cancel, so a superseded run never ends uncancelled, and
   // names the run for release admission under the step name it reads (its own test holds the
   // name to the admission's constant).
-  assert.ok(["gate", "supersede"].every((job) => verification.needs.includes(job)));
+  assert.ok(["release-artifacts", "supersede"].every((job) => verification.needs.includes(job)));
   const named = verification.steps.find(
     ({ name }) => name === "Superseded: a newer main commit runs the tests",
   );
@@ -1227,8 +1225,7 @@ it("records a superseded run's receipt as superseded, and a failed cancel as fai
           outputs: { coverage: "full", testSelection: "full", distribution: "true" },
         },
         quality: { result: quality },
-        "release-artifacts": { result: "success" },
-        gate: { result: "success", outputs: { superseded: "true" } },
+        "release-artifacts": { result: "success", outputs: { superseded: "true" } },
         supersede: { result: supersede },
         test: { result: "skipped" },
         distribution: { result: "skipped" },
@@ -1278,7 +1275,6 @@ it("records a superseded run's receipt as superseded, and a failed cancel as fai
     const cancelledByPerson = {
       quality: { result: "cancelled" },
       "release-artifacts": { result: "cancelled" },
-      gate: { result: "skipped", outputs: {} },
       test: { result: "cancelled" },
       distribution: { result: "cancelled" },
     };

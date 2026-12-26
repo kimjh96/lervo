@@ -4,7 +4,7 @@
   "reviews": [
     {
       "path": "apps/cli/src/core-link-server.ts",
-      "contentHash": "sha256:c812bf1d33fab333cb9138cbc14ae231b34729face62a0082f861a5cc7ef0a3f",
+      "contentHash": "sha256:b882bde09ef537bcde922cb5c3bbb38ed580b1ae54aad2ab974e1e56aa029e52",
       "responsibility": "The resident process's reader of the core link: one validation, one dispatch, and one write order for every request.",
       "rationale": "Each method dispatches a validated request to its owner or keeps the link's order: commands run concurrently, decoder requests run at once and in order, and every answer goes through one write. Commands, decoded answers, the decoder table, rooms, list changes, turn pushes, work records, pages, waits, and usage live in their own modules; splitting out the decoder requests would split the ordering they share with that one write.",
       "disposition": "cohesive"
@@ -32,16 +32,9 @@
     },
     {
       "path": "apps/cli/src/work-link.ts",
-      "contentHash": "sha256:46e9740c9731a7d986d613d08c7dbd690d69e48484e75a5a6a6d5f82f26ce33d",
+      "contentHash": "sha256:0b89c7df8acbd1c0d20cf2f3e5a13be9b1f376ac316a6db9499fbcbb54bee35c",
       "responsibility": "The core link's side of work records: what sessions do passes to the work room in one order, and the room's turns go to the app.",
-      "rationale": "One reason to change (the order between session events and the work room), one port (WorkLinkRoom), one fixture (work-link.test.ts); owner messages and passing live in work-messages.ts and work-link-pass.ts, unjudged ends in work-session-ends.ts. The queue, its steps counted by kind, the parts of the one look, the reports passed on together, the watch, and whether the process still gives calls out (turns.unwatch and turns.watch) share the one order, so splitting them would split that invariant.",
-      "disposition": "cohesive"
-    },
-    {
-      "path": "apps/cli/src/work-room.ts",
-      "contentHash": "sha256:40befdef01aa595cd3b65b2896099cc0e04faec40a3986e6e2e13aaa3887b99d",
-      "responsibility": "Ordering a conversation's arrivals into work ledger moves",
-      "rationale": "Every method puts one arrival (an owner's message, a turn's start or end, a stop, a host report, a look for due calls) through one in-order queue and one map of what each session's turn is for, so no arrival acts on a turn an earlier one has not settled. It decides nothing itself: owner acts, turn ends, held ends, cut-offs, deliveries, host reports read together, a look's parts and timing, turn-end timing, waits, words, and record reads are in their own modules.",
+      "rationale": "One reason to change (the order between session events and the work room), one port (WorkLinkRoom), one fixture (work-link.test.ts); owner messages and passing live in work-messages.ts and work-link-pass.ts, unjudged ends in work-session-ends.ts. The queue, its steps counted by kind, the one look with its parts and cause, reports passed on together, the watch, and whether calls still go out (turns.unwatch and turns.watch) share the one order, so splitting them would split that invariant.",
       "disposition": "cohesive"
     },
     {
@@ -67,7 +60,7 @@
     },
     {
       "path": "packages/adapter-claude/src/hosted-stream.ts",
-      "contentHash": "sha256:091c656442bb503e5b3d66eaac3c8309140b169858789be828d5bbc8ad5d9a12",
+      "contentHash": "sha256:adb46d66b24e0dc91005df6f9be925b331c2b3f682500c30b52da5ab2eee4d30",
       "responsibility": "Decoding Claude Code's stream-json conversation",
       "rationale": "The module is one stateful decoder: every method reads or changes the same turn, streaming block, and partial line. Line reading, items, tool details, questions, background signals, answer ends, uptakes, and usage live in linked modules. Resuming a turn after the session host moved the decoder sets the same turn and streaming state.",
       "disposition": "cohesive"
@@ -88,9 +81,9 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:afed433962e3cf01a37d6e1992ffea15b9e51d2acdae23d35d5ce3fa44ce9ba5",
+      "contentHash": "sha256:e21cfde71719385aff9ce084fdf58dba59b76c55367e3c6fe9719e6cd95d2d18",
       "responsibility": "Operating attention report V1 contract",
-      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle, such as the conversation sweep's, the launch records', sent work's, the turn judgment's, the denial effect audit's, agent memory's, the knowledge stops', the knowledge cycle slot's, and the work items live in their own contract modules and join the union by import.",
+      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together. It holds no logic. Item families with their own lifecycle, such as the conversation sweep's, sent work's, the turn judgment's, the denial effect audit's, the unchecked turns', agent memory's, the knowledge cycle slot's, the knowledge stops', the set-aside private records, the owner-turn steps, and the work items live in their own modules and join by import.",
       "disposition": "cohesive"
     },
     {
@@ -109,7 +102,7 @@
     },
     {
       "path": "packages/event-store-sqlite/src/event-store.ts",
-      "contentHash": "sha256:442139545e84266fe19eb8bad73e32197766a6f5fd5cd1821b884f005cdee1ed",
+      "contentHash": "sha256:f90ef499ddb5697b37b6b0670c99bb4f5850d215d7663a1673c70ddcd70d0900",
       "responsibility": "SQLite event store facade implementing the EventStore and outbox contracts",
       "rationale": "One class owns opening, binding verification, transactions, appends, and the closed-state guard; every read delegates in a few lines to the event and outbox repositories, which hold the queries. The ADR-0680 history-move gate is one call into its own module, at writable open and under each transaction's write lock, where every writer already passes. Splitting the delegation out would duplicate the open-and-transaction guard each method shares.",
       "disposition": "cohesive"
@@ -137,9 +130,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/compiler.ts",
-      "contentHash": "sha256:5b29caa079173472798eb6336bf48275493d8a91021e51c25d760b6d1a16d477",
+      "contentHash": "sha256:bb0b52ff19396cb6361f721ecbb6dcd9b72f343e0a365bc0ce7ff2cdbec4870e",
       "responsibility": "Deterministic structural knowledge compiler",
-      "rationale": "Publication rendering, historical-document grouping, desired output construction, recorded-output comparison, and plan creation are phases of one deterministic compilation contract; historical markers and document concept identity live in their own modules. The common builder leaves host evidence out of each scan (scan-without-evidence.ts) and refuses an incomplete one (scan-coverage.ts), virtual scans included.",
+      "rationale": "Publication rendering, historical-document grouping, desired output construction, recorded-output comparison, and plan creation are phases of one deterministic compilation contract; historical markers, document concept identity, and reading what earlier generations recorded (recorded-generations.ts) live in their own modules. The common builder leaves host evidence out of each scan (scan-without-evidence.ts) and refuses an incomplete one (scan-coverage.ts), virtual scans included.",
       "disposition": "cohesive"
     },
     {
@@ -165,14 +158,14 @@
     },
     {
       "path": "packages/repository-knowledge/src/document-structure-move.ts",
-      "contentHash": "sha256:0c6b22e29f1ce2200fc4b833a57925094b1555713a858cb52083ea551296b54d",
+      "contentHash": "sha256:3c6884e014e28a9415c49616ad97bd75a98f945071ce591b74c53b1bab32d1ce",
       "responsibility": "Exact-approved document move operation",
       "rationale": "One exact-approved move binds destination safety, serialization, lineage, normalization record relocation and atomic apply. Shared modules retain record mechanics and layout policy. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713); the module only names its own source document for that check. No independent responsibility is added.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/document-structure-split.ts",
-      "contentHash": "sha256:04986a378f4e5ef9872d4c72e0481b01bd38d4c1f28d168a0cf6c8f8019fa00f",
+      "contentHash": "sha256:351b9afdc2d69e6f109757cb117836369645b11a0236ff3bc8f7ffb731da7e74",
       "responsibility": "Exact-approved document split operation",
       "rationale": "One exact-approved split binds source and destination validation, byte-preserving partition, lineage, structural refresh and atomic apply. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713); the module only names its own source document for that check. No independent responsibility is added.",
       "disposition": "cohesive"

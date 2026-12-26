@@ -8,7 +8,10 @@ import { newSessionTurn, type SessionTurn, type TurnMessages } from "./room-turn
  */
 export interface SessionEnd<End> extends TurnMessages {
   readonly end: End;
+  /** A command or a subagent the turn started still runs, so the turn has not ended yet. */
   readonly background: boolean;
+  /** When the turn began ({@link WorkSession.since}); null when this process did not see that. */
+  readonly startedMs: number | null;
 }
 
 interface Given {

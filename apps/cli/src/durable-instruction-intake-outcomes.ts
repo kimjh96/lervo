@@ -64,6 +64,12 @@ export interface DurableInstructionIntakeResult {
   enforcement: IntakeEnforcementReport | null;
 }
 
+/** The rule is in force, but the outcome of its `placement_mark` step could not be recorded. */
+export const PLACEMENT_MARK_UNKEPT_REASON = "placement_mark_unkept";
+
+/** ADR-0979: nothing was stored, because the named rule from the same words already states this one. */
+export const ALREADY_STATED_FROM_SAME_WORDS = "already_stated_from_same_words";
+
 export const EMPTY_INTAKE_RESULT = {
   schemaVersion: 1 as const,
   planId: null,

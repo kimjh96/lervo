@@ -92,7 +92,7 @@ it("reevaluates a dependency settled by earlier logic once, then keeps the new s
     signal: new AbortController().signal,
     liveWorkPending: async () => false,
     assertSourceExact: () => {},
-    assertSourceCurrent: () => {},
+    assertSourceCurrent: async () => {},
   });
   expect(host.evaluationContract).toBe(convergenceEvaluationContract());
   const baseline = await discoverConvergenceBaseline(f.root, f.events, f.artifacts);
@@ -219,7 +219,7 @@ it("queues a stage whose turn spent its call again while host admission still ho
     signal: new AbortController().signal,
     liveWorkPending: live,
     assertSourceExact: () => {},
-    assertSourceCurrent: () => {},
+    assertSourceCurrent: async () => {},
   });
   const baseline = await discoverConvergenceBaseline(f.root, f.events, f.artifacts);
   const settled = async (code: string) =>

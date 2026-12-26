@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import { constants, lstatSync, readdirSync } from "node:fs";
 import { link, lstat, mkdir, open, readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
+import { inspectPrivate } from "./instruction-capture-private-file.js";
 import { requestKnowledgeResidentCycle } from "./knowledge-resident-request.js";
+import { setAsidePrivateRecord } from "./private-record-set-aside.js";
 import {
   validTranscriptPosition,
   type TranscriptPosition,
@@ -69,7 +71,15 @@ function validRecord(value: unknown): value is QueuedTerminalSkillTurn {
   );
 }
 
-/** Expired and malformed records are deleted, including after an interrupted resident. */
+/** Whether JSON is the record of the turn its file is named for. */
+const recordOf = (name: string) => (value: unknown) =>
+  validRecord(value) && name === `${value.contextEventId}.json`;
+
+/**
+ * The turns waiting in the queue, oldest first. An expired record is deleted, by design a day old
+ * and no longer evidence. One that does not read is not taken for an expired one: it is moved
+ * aside whole with its reason, so it leaves the queue without being lost (pli_da04f0ef).
+ */
 export async function queuedTerminalSkillTurns(
   root: string,
   now: Date,
@@ -92,41 +102,29 @@ export async function queuedTerminalSkillTurns(
     }
     if (!/^evt_[A-Za-z0-9_-]+\.json$/u.test(name)) continue;
     const path = resolve(base, name);
-    let value: unknown = null;
-    try {
-      const handle = await open(
-        path,
-        constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | constants.O_NONBLOCK,
-      );
-      try {
-        const metadata = await handle.stat();
-        if (metadata.isFile() && metadata.size <= MAXIMUM_RECORD_BYTES) {
-          const bytes = Buffer.alloc(MAXIMUM_RECORD_BYTES + 1);
-          const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
-          if (bytesRead <= MAXIMUM_RECORD_BYTES)
-            value = JSON.parse(bytes.subarray(0, bytesRead).toString("utf8"));
-        }
-      } finally {
-        await handle.close();
-      }
-    } catch {
-      /* Invalid local queue data provides no evidence. */
-    }
+    const seen = await inspectPrivate(
+      root,
+      TERMINAL_SKILL_QUEUE,
+      name,
+      MAXIMUM_RECORD_BYTES,
+      recordOf(name),
+    );
+    if (seen.state === "absent") continue;
+    const turn = seen.state === "read" ? (seen.value as QueuedTerminalSkillTurn) : null;
     // A producer can finish after the resident captured `now`. Leave future records untouched.
-    if (validRecord(value) && Date.parse(value.enqueuedAt) > now.getTime()) continue;
+    if (turn !== null && Date.parse(turn.enqueuedAt) > now.getTime()) continue;
     const metadata = await lstat(path).catch(() => null);
-    if (metadata !== null && metadata.mtimeMs > now.getTime()) continue;
-    if (
-      validRecord(value) &&
-      name === `${value.contextEventId}.json` &&
-      now.getTime() >= Date.parse(value.enqueuedAt) &&
-      now.getTime() - Date.parse(value.enqueuedAt) < RETENTION_MS
-    )
-      result.push(value);
-    else {
-      const metadata = await lstat(path).catch(() => null);
-      if (metadata !== null && metadata.mtimeMs <= now.getTime()) await rm(path, { force: true });
-    }
+    if (metadata === null || metadata.mtimeMs > now.getTime()) continue;
+    if (seen.state === "unreadable")
+      await setAsidePrivateRecord({
+        root,
+        directory: TERMINAL_SKILL_QUEUE,
+        name,
+        reason: seen.reason,
+        inode: seen.inode,
+      });
+    else if (now.getTime() - Date.parse(turn!.enqueuedAt) < RETENTION_MS) result.push(turn!);
+    else await rm(path, { force: true });
   }
   result.sort(
     (a, b) =>
@@ -146,7 +144,7 @@ export const TERMINAL_SKILL_BATCH_MILLISECONDS = 10 * 60_000;
 /**
  * When the queue is due: the oldest record's write time plus the batch delay, or null when the
  * queue is empty or absent. Reads names and metadata only, so the fence can call it at every wake.
- * A record the drain will delete as invalid still counts, so it is removed on time.
+ * A record that does not read still counts, so the drain moves it aside on time.
  */
 export function terminalSkillQueueDueAt(root: string): number | null {
   let names: string[];

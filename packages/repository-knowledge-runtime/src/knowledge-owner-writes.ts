@@ -27,7 +27,10 @@ import {
   type OwnerRuleReplacement,
   type PendingRuleChange,
 } from "./knowledge-owner-replacements.js";
-import type { KnowledgeRuleScopeWrite } from "./knowledge-rule-scope-write.js";
+import {
+  knowledgeRuleScopeTakenBackSince,
+  type KnowledgeRuleScopeWrite,
+} from "./knowledge-rule-scope-write.js";
 import { KnowledgeStoreError, readKnowledgeStore, writeKnowledge } from "./knowledge-store.js";
 
 export interface OwnerKnowledgeRuleWrite extends OwnerRuleReplacement {
@@ -104,6 +107,8 @@ async function withHeldDecisions(
  */
 export type OwnerKnowledgeRuleWritten = KnowledgeWriteDecision & {
   enforcementCarried: boolean;
+  /** The scope given was left out: the text's scope was taken back while it was derived. */
+  scopeTakenBack: boolean;
   /** The checked rules the published version superseded; empty when it published nothing. */
   checkedSupersededRuleIds: string[];
   /**
@@ -160,11 +165,14 @@ async function attemptOwnerKnowledgeRule(
   const previous = await currentRuleProfile(storage, ledger, input.ruleId);
   const stated = ownerStatedKnowledgeRuleProfile(rule, previous);
   const { scope } = input;
+  // The same text can lose its scope to a take-back while intake derives it; that stands.
+  const scopeTakenBack = scope !== undefined && knowledgeRuleScopeTakenBackSince(previous, scope);
   const scoped: StoredKnowledgeRuleProfile =
     scope !== undefined &&
     scope.ruleId === input.ruleId &&
     scope.derivation.basedOn === contentHash &&
-    rule.scopeStated !== true
+    rule.scopeStated !== true &&
+    !scopeTakenBack
       ? {
           ...stated.profile,
           scope: scope.scope,
@@ -243,6 +251,7 @@ async function attemptOwnerKnowledgeRule(
   return {
     ...decision,
     enforcementCarried,
+    scopeTakenBack,
     checkedSupersededRuleIds: decision.outcome === "publish" ? replaced.checkedRuleIds : [],
     heldKept,
   };

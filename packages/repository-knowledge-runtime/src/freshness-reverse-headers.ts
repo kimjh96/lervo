@@ -219,15 +219,19 @@ export async function applyReverseHeaderEdits(input: {
   const limit = input.maximumDocuments ?? MAXIMUM_REVERSE_HEADER_DOCUMENTS_PER_CYCLE;
   let attempts = 0;
   let appliedCount = 0;
-  for (const candidate of await listFreshnessCandidates(root)) {
+  for (const candidate of await listFreshnessCandidates(root, "set_aside")) {
     if (candidate.state !== "verified" || candidate.mechanical?.kind !== "reverse_header") continue;
     if (attempts >= limit) return { appliedCount, remaining: true };
     attempts += 1;
     if (await settleReverseHeaderCandidate(input.context, candidate)) appliedCount += 1;
   }
-  const candidates = await listFreshnessCandidates(root);
+  const candidates = await listFreshnessCandidates(root, "set_aside");
   const compared = comparedLines(root, input.comparisons, web, candidates);
-  const proposed = proposedLines(candidates, await listFreshnessHolds(root), input.context.now());
+  const proposed = proposedLines(
+    candidates,
+    await listFreshnessHolds(root, "set_aside"),
+    input.context.now(),
+  );
   const ownershipOf = await documentFreshnessOwnershipResolver(root);
   const oracle = filesystemDocumentFreshnessOracle(root);
   for (const document of [...web.documents.values()].sort((left, right) =>

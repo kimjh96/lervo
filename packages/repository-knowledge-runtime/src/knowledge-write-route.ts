@@ -3,6 +3,7 @@
 // checkout's event writer is older than the store's schema. A repository that has not moved is
 // `repository`: Lervo commits none of its own work there (ADR-0708). Every owner-knowledge writer
 // asks here before it writes.
+import { writerEventSchemaVersion } from "@lervo/event-contract";
 import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
 import { knowledgeAuthority } from "@lervo/repository-knowledge";
 
@@ -44,7 +45,7 @@ export function knowledgeOwnerWriteRoute(storage: KnowledgeStoreStorage): Knowle
   return {
     route: "held",
     reason: "knowledge_writer_upgrade_pending",
-    writableEventSchemaVersion: storage.writableEventSchemaVersion ?? 1,
+    writableEventSchemaVersion: writerEventSchemaVersion(storage.writableEventSchemaVersion),
   };
 }
 

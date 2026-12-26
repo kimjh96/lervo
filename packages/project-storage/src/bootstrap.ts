@@ -1,3 +1,4 @@
+import { reportStorageEventSchemaVersion } from "@lervo/event-contract";
 import type { EventSchemaVersion } from "@lervo/event-contract";
 import { FileSystemCas } from "@lervo/cas";
 import { mkdir } from "node:fs/promises";
@@ -90,8 +91,8 @@ export function createProjectStorageOpener(
       mkdir(paths.state, { recursive: true, mode: 0o700 }),
     ]);
     await validateProjectStorageLayout(paths);
-    await migrateLegacyDurableState(paths, manifest.projectId);
-    await validateProjectStorageLayout(paths);
+    if (await migrateLegacyDurableState(paths, manifest.projectId))
+      await validateProjectStorageLayout(paths);
     const { writer: writerCoordinate, reports: reportSelection } =
       await inspectProjectStorageCoordinates(paths.repositoryRoot);
     assertOpeningProject(manifest.projectId, writerCoordinate.projectId);
@@ -100,14 +101,15 @@ export function createProjectStorageOpener(
       projectId: manifest.projectId,
       writableEventSchemaVersion: writerCoordinate.coordinate.selectedEventSchemaVersion,
       ...(options.busyTimeoutMs === undefined ? {} : { busyTimeoutMs: options.busyTimeoutMs }),
-      ...(reportSelection.coordinate && writerCoordinate.coordinate.selectedEventSchemaVersion >= 6
+      ...(reportSelection.coordinate &&
+      writerCoordinate.coordinate.selectedEventSchemaVersion >= reportStorageEventSchemaVersion
         ? { reportStorage: "sqlite_v1" as const }
         : {}),
     });
     try {
       if (
         reportSelection.coordinate &&
-        writerCoordinate.coordinate.selectedEventSchemaVersion >= 6 &&
+        writerCoordinate.coordinate.selectedEventSchemaVersion >= reportStorageEventSchemaVersion &&
         !events.reportWriter
       )
         throw new ProjectStorageError(
@@ -148,7 +150,8 @@ export const openPooledProjectStorage = createProjectStorageOpener({
     SQLiteEventStore.open({
       ...options,
       checkpointPolicy: "report_batches",
-      ...(!options.reportStorage && options.writableEventSchemaVersion >= 6
+      ...(!options.reportStorage &&
+      options.writableEventSchemaVersion >= reportStorageEventSchemaVersion
         ? { reportStorage: "existing_sqlite_v1" as const }
         : {}),
     }),

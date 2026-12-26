@@ -12,7 +12,7 @@ import {
 } from "../src/work-default-branch-answers.js";
 import { DEFAULT_TRACKING_REF } from "../src/work-default-branch.js";
 import { LandedJudgments } from "../src/work-landed-judgments.js";
-import { landedBy, type LandedKept, onDefaultBranch } from "../src/work-landed.js";
+import { landedBy, landedFollows, type LandedKept, onDefaultBranch } from "../src/work-landed.js";
 
 /** What the code under test asked Git, by subcommand. */
 const asked = vi.hoisted(() => [] as string[]);
@@ -280,6 +280,67 @@ describe("onDefaultBranch (ADR-0737)", () => {
       held: new Set([first]),
       unknown: new Set(),
     });
+  });
+});
+
+describe("whether a landed head has the approved commit in its history (pli_c1c632c0)", () => {
+  it("answers yes or no as Git does, and leaves out a pair Git gave no answer for", async () => {
+    const first = await gitIn(root, "rev-parse", "HEAD");
+    const work = await commitIn(own, "a\nb\nc\nd\n");
+    const unread = "f".repeat(40);
+    const pairs = [
+      { approved: first, head: work },
+      { approved: work, head: first },
+      { approved: unread, head: work },
+      { approved: "--all", head: work },
+    ];
+    expect(await landedFollows(root, pairs)).toEqual(
+      new Map([
+        [`${first}..${work}`, true],
+        [`${work}..${first}`, false],
+      ]),
+    );
+  });
+
+  // pli_9cb455fb: the approved commit, fetched on its own, lies past the shallow boundary.
+  it("leaves out a no in a shallow clone, where the walk stops at the boundary", async () => {
+    const approved = await commitIn(root, "approved");
+    await commitIn(root, "between");
+    const parent = await commitIn(root, "parent");
+    const head = await commitIn(root, "head");
+    const shallow = resolve(base, "shallow");
+    await execute("git", ["clone", "-q", "--depth", "2", `file://${root}`, shallow]);
+    await gitIn(shallow, "fetch", "-q", "--depth", "1", "origin", approved);
+    const past = { approved, head };
+    const inside = { approved: parent, head };
+    const kept = new Map([[`${parent}..${head}`, true]]);
+    expect(await landedFollows(shallow, [past, inside])).toEqual(kept);
+    // The whole history has the commit the shallow walk did not reach.
+    await gitIn(shallow, "fetch", "-q", "--unshallow", "origin");
+    expect(await landedFollows(shallow, [past])).toEqual(new Map([[`${approved}..${head}`, true]]));
+  });
+
+  it("leaves out a no when Git does not say whether the history is whole", async () => {
+    const first = await gitIn(root, "rev-parse", "HEAD");
+    const work = await commitIn(own, "a\nb\nc\nd\n");
+    failOnce.next = (args) => args[0] === "rev-parse";
+    expect(await landedFollows(root, [{ approved: work, head: first }])).toEqual(new Map());
+    expect(failOnce.next).toBeNull();
+  });
+
+  it("asks whether the history is whole once, and only after a no", async () => {
+    const first = await gitIn(root, "rev-parse", "HEAD");
+    const work = await commitIn(own, "a\nb\nc\nd\n");
+    const more = await commitIn(own, "a\nb\nc\nd\ne\n");
+    asked.length = 0;
+    await landedFollows(root, [{ approved: first, head: work }]);
+    expect(asked).toEqual(["merge-base"]);
+    asked.length = 0;
+    await landedFollows(root, [
+      { approved: work, head: first },
+      { approved: more, head: first },
+    ]);
+    expect(asked).toEqual(["merge-base", "merge-base", "rev-parse"]);
   });
 });
 

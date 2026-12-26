@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-10-09
 Amends: [ADR-0413](../../search/engines/0413-close-product-default-lexical-v2-surface-gaps.md)
+Amended by: [ADR-0831](preparation/0831-store-query-preparation-caches-as-keyed-shards.md) (an unchanged file is not read again, and readings are kept on disk)
 
 ## Context
 

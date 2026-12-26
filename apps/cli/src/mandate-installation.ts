@@ -4,6 +4,7 @@ import {
   openRepositorySupervisionLeases,
   SupervisionMandateJournal,
 } from "@lervo/agent-workforce";
+import { writerEventSchemaVersion, supervisionEventSchemaVersion } from "@lervo/event-contract";
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import { readCurrentWorkstreamState } from "@lervo/repository-knowledge";
 import { loadProjectManifest } from "@lervo/project";
@@ -18,6 +19,10 @@ import {
   selectOperatingWorkScope,
 } from "@lervo/work-controller";
 import { observeMandateInstallationSource } from "./mandate-installation-source.js";
+
+const preflightWriterTooOldMessage = `Preflight resolution requires event writer version ${supervisionEventSchemaVersion}.`;
+
+const revocationWriterTooOldMessage = `Mandate revocation requires event writer version ${supervisionEventSchemaVersion}.`;
 
 /** Bounds the work-scope events retained, never the length of project history. */
 const maximumWorkScopeEvents = 32_768;
@@ -208,8 +213,10 @@ export async function revokeRepositoryMandate(input: {
 }) {
   const storage = await openProjectStorage(input.root);
   try {
-    if ((storage.writableEventSchemaVersion ?? 1) < 3)
-      throw new Error("Mandate revocation requires event writer version 3.");
+    if (
+      writerEventSchemaVersion(storage.writableEventSchemaVersion) < supervisionEventSchemaVersion
+    )
+      throw new Error(revocationWriterTooOldMessage);
     const inspected = await journal(
       storage,
       input.supervisionId,
@@ -266,8 +273,10 @@ export async function resolveRepositoryPreflight(input: {
 }) {
   const storage = await openProjectStorage(input.root);
   try {
-    if ((storage.writableEventSchemaVersion ?? 1) < 3)
-      throw new Error("Preflight resolution requires event writer version 3.");
+    if (
+      writerEventSchemaVersion(storage.writableEventSchemaVersion) < supervisionEventSchemaVersion
+    )
+      throw new Error(preflightWriterTooOldMessage);
     const inspected = await journal(
       storage,
       input.supervisionId,

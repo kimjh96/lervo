@@ -57,8 +57,9 @@ const ASKS_AGAIN =
 const NEGATES_NEXT = /(?:\b(?:not|never)|n't)\s+(?:\w+\s+)?$/iu;
 
 /**
- * ADR-0878: an ask for words after the actions, which would become the last message below the
- * answer: end the turn saying something, mention an agent, or add a short line or a brief sentence.
+ * ADR-0878: an ask for words after the actions, which stand below the answer: end the turn saying
+ * something, mention an agent, or add a short line or a brief sentence. Only the closing text asks
+ * for the one line a provider wants at a turn's end (ADR-0985).
  */
 const ASKS_WORDS =
   /\bend(?:s|ing)? (?:your|the|its) turn (?:by )?saying\b|\bmention\b[^.;:!?]*\bwith\b|\b(?:add|write|leave)(?:s|ing)? (?:a|one) (?:short |brief )?(?:line|sentence)\b|\b(?:one|a) (?:short|brief) (?:line|sentence)\b/giu;
@@ -156,22 +157,26 @@ describe("the Stop hold contract (ADR-0770)", () => {
       asksWords("End with nothing more, or with one short line on what you did."),
     ).toHaveLength(1);
     expect(asksWords("Give @Arin the change you need with `lervo work assign`.")).toEqual([]);
-    expect(asksWords(HELD_MESSAGE_SHOWN)).toEqual([]);
+    expect(asksWords(HELD_MESSAGE_SHOWN)).toHaveLength(1);
   });
 
-  it("has no hold source that asks for words after the actions (ADR-0878)", () => {
+  it("has no hold source but the closing text that asks for words after the actions", () => {
     const asks = HOLD_SOURCES.flatMap((path) =>
-      literals(path).flatMap((text) => asksWords(text).map((clause) => `${path}: ${clause}`)),
+      literals(path)
+        .filter((text) => text !== HELD_MESSAGE_SHOWN)
+        .flatMap((text) => asksWords(text).map((clause) => `${path}: ${clause}`)),
     );
     expect(asks).toEqual([]);
   });
 
-  it("ends every hold with no words after the actions, so the answer stays last (ADR-0878)", () => {
-    // Until ADR-0878 the hold allowed "one short line on what you did", and that line, not the
-    // answer, became the last message the owner read in 176 of 182 held turns.
-    expect(HELD_MESSAGE_SHOWN).not.toMatch(/\b(?:short|one|a) line on\b|\bnothing more, or\b/iu);
-    expect(HELD_MESSAGE_SHOWN).toMatch(/\bend without any more words\b/u);
-    expect(HELD_MESSAGE_SHOWN).toMatch(/\bstays the last message\b/u);
+  it("asks for one short line that holds nothing the owner must read (ADR-0985)", () => {
+    // ADR-0878 asked for no words at all. Claude Code then asked for visible output in 125 of 180
+    // held turns, one more model call each, and words stood below the answer in all 180.
+    expect(HELD_MESSAGE_SHOWN).not.toMatch(/\bwithout any more words\b|\bnothing more\b/u);
+    expect(HELD_MESSAGE_SHOWN).toMatch(/\bend with one short line\b/u);
+    expect(HELD_MESSAGE_SHOWN).toMatch(/\bstays the answer\b/u);
+    expect(HELD_MESSAGE_SHOWN).toMatch(/\bput nothing in it that the owner must read\b/u);
+    expect(HELD_MESSAGE_SHOWN).toContain("`lervo work ask --to owner`");
   });
 
   it("joins every block with the shown message said once, at the end", () => {

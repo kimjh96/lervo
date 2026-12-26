@@ -112,6 +112,33 @@ describe("workspace transcripts in pages", () => {
     ]);
     expect(read.items[2]?.createdAtMs).toBe(2);
   });
+
+  it("marks a held answer only for a host that asks, and settles the mark with it (ADR-0985)", async () => {
+    const held: HostedTranscriptItem = {
+      ...message("answer", 1),
+      answerHeld: true,
+      resumeAfter: "A",
+    };
+    const ended: HostedTranscriptItem = { ...message("done", 2), endsTurn: true };
+    const transcripts = new WorkspaceTranscripts(source([held, ended]).open);
+    const codes = (items: readonly HostedTranscriptItem[]) =>
+      items.map(({ content }) => (content.kind === "lervo_notice" ? content.code : "message"));
+    // One reader each: the same offset with and without the marks is another read.
+    const plain = await transcripts.read("wsp_1", page(0, 1));
+    const marked = await transcripts.read("wsp_1", { ...page(0, 2), heldAnswers: true });
+    expect(codes(plain.items)).toEqual(["message"]);
+    expect(codes(marked.items)).toEqual(["message", "answer_held"]);
+    expect(marked.items[1]).toMatchObject({ createdAtMs: 1, resumeAfter: "A" });
+    expect(marked.items[0]?.resumeAfter).toBeUndefined();
+    const plainRest = await transcripts.read("wsp_1", page(1, 5));
+    const markedRest = await transcripts.read("wsp_1", { ...page(2, 5), heldAnswers: true });
+    expect(codes(plainRest.items)).toEqual(["message", "turn_ended"]);
+    expect(codes(markedRest.items)).toEqual(["message", "turn_ended"]);
+    // At the offset a plain reader waits at, a read that asks for the marks still gets them.
+    await transcripts.read("wsp_1", page(0, 1));
+    const crossed = await transcripts.read("wsp_1", { ...page(1, 5), heldAnswers: true });
+    expect(codes(crossed.items)).toEqual(["answer_held", "message", "turn_ended"]);
+  });
 });
 
 describe("a transcript read that resumes after a mark (ADR-0824)", () => {

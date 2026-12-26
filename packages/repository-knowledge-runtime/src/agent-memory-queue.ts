@@ -112,7 +112,7 @@ export async function listAgentMemoryTurns(
   const turns: QueuedAgentMemoryTurn[] = [];
   let expired = 0;
   for (const name of names) {
-    const value = await readPrivate(resolve(directory, name));
+    const value = await readPrivate(root, AGENT_MEMORY_QUEUE, name);
     const age = validTurn(value) ? now.getTime() - Date.parse(value.enqueuedAt) : Infinity;
     if (validTurn(value) && name === `${value.contextEventId}.json` && age < RETENTION_MS)
       turns.push(value);

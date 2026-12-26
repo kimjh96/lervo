@@ -4,7 +4,7 @@ import type {
 } from "@lervo/application-contract";
 
 import { detachedRunFailuresOf } from "./detached-run-attention.js";
-import type { DetachedRunReading } from "./detached-run-failures.js";
+import type { DetachedRunReading } from "@lervo/repository-knowledge-runtime";
 import type { TerminalTurnSettlementFailure } from "./terminal-turn-settlement-failures.js";
 
 /** What each failed part left unrecorded, for the item's instruction. */

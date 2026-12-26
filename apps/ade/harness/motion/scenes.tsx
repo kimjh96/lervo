@@ -284,7 +284,7 @@ export const SCENES: Record<string, Scene> = {
     states: [
       () => null,
       () => (
-        <ArrivingRow arrived={false} measure={() => undefined}>
+        <ArrivingRow arrived={false} opens measure={() => undefined}>
           <p>{EARLIER}</p>
         </ArrivingRow>
       ),

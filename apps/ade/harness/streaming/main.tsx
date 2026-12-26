@@ -20,6 +20,7 @@ import { Conversation } from "../../src/features/conversation/view/Conversation"
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
 import { defaultLocale, messagesFor } from "../../src/i18n/catalog";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
+import { noPageScrolls } from "../page-scrolls";
 import { type Piece, pieces, reply } from "./reply";
 
 const FRAME_MS = 1000 / 60;
@@ -307,6 +308,7 @@ const conversation = {};
 const nothing = () => undefined;
 const ADAPTERS = {
   viewMoves: { record: nothing },
+  pageScrolls: noPageScrolls,
 } satisfies Partial<Adapters> as unknown as Adapters;
 
 startMotionsOnTheirFrame(document);

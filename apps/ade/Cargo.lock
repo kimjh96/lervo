@@ -2222,11 +2222,12 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
 name = "lervo-ade"
-version = "0.27.25"
+version = "0.27.26"
 dependencies = [
  "block2",
  "fd-lock",
  "lervo-bounded-log",
+ "lervo-scroll-frames",
  "lervo-session-protocol",
  "lervo-session-transport",
  "lervo-webview-occlusion",
@@ -2266,6 +2267,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "lervo-scroll-frames"
+version = "0.0.0"
+dependencies = [
+ "block2",
+ "libc",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "objc2-quartz-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "lervo-session-core"
 version = "0.0.0"
 dependencies = [
@@ -2276,7 +2291,7 @@ dependencies = [
 
 [[package]]
 name = "lervo-session-host"
-version = "0.27.25"
+version = "0.27.26"
 dependencies = [
  "base64 0.22.1",
  "fd-lock",

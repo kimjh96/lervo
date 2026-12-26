@@ -1,10 +1,9 @@
 import { open, readFile } from "node:fs/promises";
 import { posix, resolve } from "node:path";
-import { promisify } from "node:util";
 
-import { execFile } from "@lervo/bounded-process";
 import { loadDecisionTaxonomy, type RepositoryDocumentRole } from "@lervo/project";
 
+import { authorHistory } from "./document-author-history.js";
 import {
   declaredPackageManager,
   documentToolOwnership,
@@ -14,35 +13,12 @@ import {
   releasePleaseChangelogPaths,
   type DocumentToolOwnershipEvidence,
 } from "./document-tool-ownership.js";
+import { optionalGitRead } from "./optional-git-read.js";
 import { withProcessCostScope } from "./process-cost-observation.js";
 
-const execute = promisify(execFile);
-
-/** The identity Lervo commits its own knowledge outputs with; its commits never prove ownership. */
-export const LERVO_KNOWLEDGE_COMMIT_EMAIL = "knowledge@lervo.invalid";
-
 const MAXIMUM_PATHS = 4096;
-const PATHSPEC_CHUNK = 256;
-const HISTORY_COMMITS = 512;
 const LEADING_BYTES = 1024;
 const CONFIGURATION_BYTES = 256 * 1024;
-
-async function git(root: string, args: string[], input?: string): Promise<string | null> {
-  try {
-    const running = execute("git", ["-C", root, ...args], {
-      maxBuffer: 16 * 1024 * 1024,
-      timeout: 60_000,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
-    });
-    // Git may exit before reading its input, for example outside a repository; a broken pipe
-    // then fails only this probe, through the rejected result below.
-    running.child.stdin?.on("error", () => undefined);
-    running.child.stdin?.end(input ?? "");
-    return (await running).stdout;
-  } catch {
-    return null;
-  }
-}
 
 async function json(root: string, path: string): Promise<unknown> {
   try {
@@ -124,7 +100,7 @@ async function generatorOutputs(
 /** Paths whose `linguist-generated` attribute is set by the repository's `.gitattributes`. */
 async function generatedAttributes(root: string, paths: readonly string[]): Promise<Set<string>> {
   const generated = new Set<string>();
-  const output = await git(
+  const output = await optionalGitRead(
     root,
     ["check-attr", "-z", "--stdin", "linguist-generated"],
     paths.map((path) => `${path}\0`).join(""),
@@ -134,40 +110,6 @@ async function generatedAttributes(root: string, paths: readonly string[]): Prom
   for (let index = 0; index + 2 < fields.length; index += 3)
     if (fields[index + 2] === "set" || fields[index + 2] === "true") generated.add(fields[index]!);
   return generated;
-}
-
-/** The authors of recent non-merge, non-Lervo commits that touched each path, newest first. */
-async function authorHistory(
-  root: string,
-  paths: readonly string[],
-): Promise<Map<string, { name: string; email: string }[]>> {
-  const history = new Map<string, { name: string; email: string }[]>();
-  for (let start = 0; start < paths.length; start += PATHSPEC_CHUNK) {
-    const chunk = paths.slice(start, start + PATHSPEC_CHUNK);
-    const output = await git(root, [
-      "-c",
-      "core.quotePath=false",
-      "log",
-      "--no-merges",
-      `--max-count=${HISTORY_COMMITS}`,
-      "--format=%x1e%an%x00%ae",
-      "--name-only",
-      "--",
-      ...chunk.map((path) => `:(literal)${path}`),
-    ]);
-    if (output === null) continue;
-    const wanted = new Set(chunk);
-    for (const entry of output.split("\x1e")) {
-      const [identity, ...files] = entry.split("\n");
-      const [name, email] = (identity ?? "").split("\0");
-      if (name === undefined || email === undefined || email === LERVO_KNOWLEDGE_COMMIT_EMAIL)
-        continue;
-      for (const file of files)
-        if (wanted.has(file))
-          history.set(file, [...(history.get(file) ?? []), { name: name.trim(), email }]);
-    }
-  }
-  return history;
 }
 
 /**

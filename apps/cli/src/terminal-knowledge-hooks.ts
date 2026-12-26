@@ -11,12 +11,14 @@ import { readCallForDenials } from "@lervo/repository-knowledge-runtime";
 
 import type { ParsedPreToolUseInput } from "./terminal-hook-contract.js";
 import type { CliIo } from "./types.js";
+import { dutyCheckAfterAnswer } from "./duty-check-delivery.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-delivery.js";
 import { checkedKnowledgeAnswer } from "./terminal-knowledge-checked-answer.js";
 import { noteReachedCheckouts } from "./terminal-turn-reached-checkouts.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import { decisionContextBeforeAction } from "./decision-comparison-checkout.js";
+import { decisionStatusBeforeAction } from "./decision-status-checkout.js";
 import { freshnessContextBeforeCommit } from "./knowledge-freshness-gate.js";
 import { proposalContextBeforeTool } from "./terminal-proposal-gate.js";
 import {
@@ -161,7 +163,22 @@ async function knowledgeHookAnswer(
     ending,
     call: { calls, classified, namedPaths, home },
   });
-  if (answer?.decision === "deny") return deny(answer.text);
+  // ADR-0974: after the delivery, so what it asks about was given; a refused call's next step is
+  // the same call, sent again.
+  const duties = await dutyCheckAfterAnswer(input, provider, {
+    answer,
+    session,
+    now,
+    room: async (text) =>
+      contextRoom(
+        reading.contextCharacterLimit,
+        answer?.decision === "deny" ? { kind: "none" } : rewrite,
+        [text],
+        (await ending)?.text ?? null,
+      ),
+  });
+  if (answer?.decision === "deny")
+    return deny(duties === null ? answer.text : `${answer.text}\n\n${duties}`);
   // Before the call runs, so whatever it changes in another checkout comes after its note.
   await noteReachedCheckouts({
     provider,
@@ -179,9 +196,10 @@ async function knowledgeHookAnswer(
     calls: classified ? calls : "unclassified",
     now,
   });
-  const [freshness, decisions] = await Promise.all([
+  const [freshness, decisions, decisionStatus] = await Promise.all([
     freshnessContextBeforeCommit({ workingDirectory, calls, now }),
     decisionContextBeforeAction({ workingDirectory, calls, now }),
+    decisionStatusBeforeAction({ workingDirectory, calls, now }),
   ]);
   const present = (texts: readonly (string | null | undefined)[]) =>
     texts.filter((text): text is string => typeof text === "string" && text !== "");
@@ -193,7 +211,7 @@ async function knowledgeHookAnswer(
     contextRoom(
       reading.contextCharacterLimit,
       rewrite,
-      present([knowledge, outgrown, proposals.text, freshness, decisions]),
+      present([knowledge, duties, outgrown, proposals.text, freshness, decisions, decisionStatus]),
       endingText,
     );
   const outgrown = await outgrownCommandLines(
@@ -205,11 +223,13 @@ async function knowledgeHookAnswer(
   const work = await workChangeWithin(session, provider, input, now, room);
   const context = present([
     knowledge,
+    duties,
     outgrown?.text,
     proposals.text,
     work?.text,
     freshness,
     decisions,
+    decisionStatus,
   ]);
   const answerText = answerWithHeavyCheck(reading, input.toolInput, rewrite, context, endingText);
   return context.length === 0

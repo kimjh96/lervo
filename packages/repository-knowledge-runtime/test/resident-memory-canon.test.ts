@@ -1,7 +1,12 @@
-import { expect, it, vi } from "vitest";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+
+import { expect, it, onTestFinished, vi } from "vitest";
 
 import type { AgentMemoryCanonResult } from "../src/agent-memory-canon.js";
-import { residentMemoryCanon } from "../src/resident-memory-canon.js";
+import { residentMemoryCanon, startResidentMemoryCanon } from "../src/resident-memory-canon.js";
+import type { AutonomousKnowledgeWorkerInput } from "../src/loop-options.js";
 
 const START = 1_000_000;
 const DELAY = 45_000;
@@ -12,6 +17,8 @@ const result = (change: Partial<AgentMemoryCanonResult>): AgentMemoryCanonResult
   released: 0,
   failed: 0,
   calls: 0,
+  oneRuleCalls: 0,
+  oneRuleEntries: 0,
   noGap: 0,
   due: 0,
   ended: "none_due",
@@ -121,4 +128,26 @@ it("checks nothing for a held repository, and arms nothing once the resident sto
   expect(r.deadlines).toEqual([]);
   // What the stop broke is no failure to report.
   expect(r.failures).toEqual([]);
+});
+
+it("reports a pass whose outcome its record could not keep, beside the pass's own failure", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-canon-unkept-"));
+  onTestFinished(() => rm(root, { recursive: true, force: true }));
+  const state = resolve(root, ".lervo/state/knowledge");
+  await mkdir(resolve(state, "agent-memory"), { recursive: true });
+  await writeFile(resolve(state, "agent-memory/steps.json"), "{");
+  await writeFile(resolve(state, "set-aside"), "");
+  const failures: string[] = [];
+  const canon = startResidentMemoryCanon(
+    {
+      // No project is here, so the pass fails when it opens the store.
+      storage: { paths: { repositoryRoot: root } },
+      onFailure: (error: unknown) => void failures.push(String(error)),
+    } as unknown as AutonomousKnowledgeWorkerInput,
+    { signal: new AbortController().signal, held: async () => false, setDeadline: () => undefined },
+  );
+  await canon.run();
+  expect(failures).toHaveLength(2);
+  expect(failures[0]).toMatch(/agent_memory_step_unkept: canon: .*\(step .+\)$/u);
+  expect(failures[1]).not.toContain("agent_memory_step_unkept");
 });

@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-07
 Amends: [ADR-0742](0742-move-the-ade-design-system-into-design-tokens-and-ui-packages.md) (the catalog stays in `apps/ade/catalog/`)
+Amended by: [ADR-0800](../../operations/services/continuous-integration/0800-verify-the-ade-inside-the-required-check.md) (the catalog's check and accessibility pass run in Code quality, not on the `paths` filter of `ade.yml`)
 Related: [ADR-0615](../../release/packaging/0615-version-the-ade-apart-from-the-cli.md)
 
 ## Context
@@ -52,7 +53,7 @@ The introduction site will show the catalog's entries as live examples (ADR-0742
 - **Comparison.** ADR-0742 required comparing the catalog with `main` in headless WebKit, and no script did it. `pnpm --filter @lervo/catalog compare` does it now:
   - It builds this tree's catalog. For the base, it builds the catalog of `--base <ref>` (`origin/main` by default), or it reads a catalog built before with `--base-build <directory>`.
   - It builds a revision's catalog from that revision's own `packages/catalog`, `packages/ui`, and `packages/design-tokens`, which it extracts with `git archive`. An alias for each entry of those packages' `exports` maps points the build at them.
-  - It takes a screenshot of every section in light and dark with animations disabled. A section that differs by one byte, or that the base shows and this tree does not, fails the run, and both shots are written for review. A section only this tree shows is listed as new.
+  - It takes a screenshot of every section in light and dark with animations disabled. A section is one of the catalog's own, known by its id; a section that a component draws inside one is part of that shot. A section that differs by one byte, or that the base shows and this tree does not, fails the run, and both shots are written for review. A section only this tree shows is listed as new.
   - It fails when it took no shot at all, so a page that does not draw never passes.
   - It stays local, as ADR-0742 decided: no regression it would have caught has reached `main`.
 - A revision before this decision has no `packages/catalog`. For such a revision, the comparison says so and asks for `--base-build`.

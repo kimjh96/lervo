@@ -332,6 +332,20 @@ export default defineConfig(
             "Program:has(ImportDeclaration[source.value='node:child_process'] ImportSpecifier[imported.name='execFile']) Property[key.name='timeout']",
           message: "Run a process with a time limit through execFile from @lervo/bounded-process.",
         },
+        {
+          // The default writer version has one owner; a copied literal would outlive a change to it.
+          selector:
+            "LogicalExpression[operator='??'][right.type='Literal']:matches([left.property.name='writableEventSchemaVersion'], [left.expression.property.name='writableEventSchemaVersion'], [left.name='writableEventSchemaVersion'])",
+          message:
+            "Read the default event writer version with writerEventSchemaVersion from @lervo/event-contract.",
+        },
+        {
+          // The version a feature starts at has a name in the contract; a bare number hides which one.
+          selector:
+            "BinaryExpression[operator=/^[<>]=?$/]:matches([left.type='Literal'], [right.type='Literal']):matches([left.callee.name='writerEventSchemaVersion'], [right.callee.name='writerEventSchemaVersion'], [left.property.name='selectedEventSchemaVersion'], [right.property.name='selectedEventSchemaVersion'])",
+          message:
+            "Compare the event writer version with the named version from @lervo/event-contract.",
+        },
       ],
     },
   },
@@ -419,8 +433,7 @@ export default defineConfig(
     // shrinks: a view leaves it in the change that moves its last control.
     name: "lervo/ade-controls-pending",
     files: [
-      // The disclosure row (pli_a62f7f35).
-      "apps/ade/src/features/conversation/view/StatusLine.tsx",
+      // The disclosure row (pli_87b5af03).
       "apps/ade/src/features/conversation/view/ToolLine.tsx",
     ],
     rules: { "lervo-design-system/no-raw-control": "off" },
