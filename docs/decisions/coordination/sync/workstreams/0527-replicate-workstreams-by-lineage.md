@@ -2,7 +2,7 @@
 
 Status: `superseded` by [ADR-0694](../../hosts/0694-retire-the-hub-and-work-on-one-mac.md) (the Hub it replicates through is retired)
 Decision date: 2026-10-21
-Amends: [ADR-0201](../0201-repository-scoped-workstream-replication.md) (head scope), [ADR-0526](../../../execution/orchestration/governed-work/workstream-concurrency/0526-bind-workstreams-to-branches.md) (branch-bound replication)
+Amends: [ADR-0201](../0201-repository-scoped-workstream-replication.md) (head scope), [ADR-0526](../../../execution/orchestration/governed-work/workstream-concurrency/0526-bind-workstreams-to-branches.md) (branch-bound replication), [ADR-0199](../../../knowledge/repository/0199-structured-workstream-continuation-state.md) (Replication: every bound branch, not only the default one)
 
 ## Context
 

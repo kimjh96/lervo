@@ -124,7 +124,7 @@ it(
       signal: new AbortController().signal,
       liveWorkPending: async () => false,
       assertSourceExact: () => {},
-      assertSourceCurrent: () => {},
+      assertSourceCurrent: async () => {},
     });
     // The overlapping holder still holds the stage.
     expect(await host.dependencyCurrent(dependencyHash)).toBe(true);

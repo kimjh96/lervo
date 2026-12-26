@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-06
-Amended by: [ADR-0733](0733-place-a-new-owner-rule-outside-the-foreground-share.md) (a captured rule's wait)
+Amended by: [ADR-0733](0733-place-a-new-owner-rule-outside-the-foreground-share.md) (a captured rule's wait), [ADR-0994](call-acts/0994-let-the-derive-command-decide-a-scope-lervo-took-back.md) (`rules derive` on a scope Lervo took back)
 Amends: [ADR-0729](0729-narrow-owner-rules-to-the-actions-they-govern-and-check-the-conversation-language.md) (who derives a rule's scope, and when), [rule lifecycle](../../../specifications/knowledge/knowledge-store/rule-lifecycle.md#deriving-scope) (one derivation, placed where the rule is written), [durable-instruction intake](../../../specifications/execution/events-and-privacy/knowledge-and-terminal-integration/durable-instruction-intake.md) (the `scope` result)
 Related: [ADR-0675](../maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md), [resident cycle cost](../../../specs/background-knowledge-convergence/runtime/discovery-and-progress/resident-cycle/cycle-cost.md)
 

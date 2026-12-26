@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_dd6c0e8876c3c030da06a908"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Try having an agent record each duty of a rule or lesson, with its evidence, before its next step: `lervo knowledge duties start --days <1-14>` starts the trial, and half of its turns are left as they were."

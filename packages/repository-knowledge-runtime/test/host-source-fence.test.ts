@@ -7,17 +7,34 @@ import type { KnowledgeConvergenceInput } from "@lervo/repository-knowledge";
 import { discoverConvergenceBaseline } from "../src/baseline.js";
 import { CONVERGENCE_DELEGATION_PATH } from "../src/delegation.js";
 import { createConvergenceRuntimeHost } from "../src/host.js";
-import { captureConvergenceSources } from "../src/source-capture.js";
+import {
+  captureConvergenceSources,
+  captureConvergenceSourcesWithChangedPaths,
+} from "../src/source-capture.js";
 import { fixture } from "./fixture.js";
 
 vi.mock("../src/source-capture.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/source-capture.js")>();
-  return { ...actual, captureConvergenceSources: vi.fn(actual.captureConvergenceSources) };
+  return {
+    ...actual,
+    captureConvergenceSources: vi.fn(actual.captureConvergenceSources),
+    captureConvergenceSourcesWithChangedPaths: vi.fn(
+      actual.captureConvergenceSourcesWithChangedPaths,
+    ),
+  };
 });
+
+/** An exact fence and an awaited check capture through different functions; both count. */
+const captureSpies = () => [
+  vi.mocked(captureConvergenceSources),
+  vi.mocked(captureConvergenceSourcesWithChangedPaths),
+];
+const forgetCaptures = () => captureSpies().forEach((spy) => spy.mockClear());
+const captures = () => captureSpies().reduce((sum, spy) => sum + spy.mock.calls.length, 0);
 
 const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
 afterEach(async () => {
-  vi.mocked(captureConvergenceSources).mockClear();
+  forgetCaptures();
   for (const f of fixtures.splice(0)) {
     await f.storage.close();
     await rm(f.directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
@@ -45,13 +62,11 @@ async function currentState(delegated = false) {
     signal: new AbortController().signal,
     liveWorkPending: async () => false,
     assertSourceExact: () => {},
-    assertSourceCurrent: () => {},
+    assertSourceCurrent: async () => {},
   });
-  vi.mocked(captureConvergenceSources).mockClear();
+  forgetCaptures();
   return { f, state, host };
 }
-
-const captures = () => vi.mocked(captureConvergenceSources).mock.calls.length;
 
 it("reuses the pre-stage capture for the owner's immediately following currency check", async () => {
   const { state, host } = await currentState();
@@ -89,7 +104,7 @@ it("answers a settlement's source fence and its authority apart, the authority w
   const receipt = { stage: "assessment" as const, artifactHash: state.snapshotHash };
   const settling = { ...state, receipts: [{ ...receipt, snapshotHash: state.snapshotHash }] };
   await host.assertCurrent(settling);
-  vi.mocked(captureConvergenceSources).mockClear();
+  forgetCaptures();
 
   host.assertSettlement(settling);
   expect(captures()).toBe(1);

@@ -28,7 +28,7 @@ Reading takes no turn, asks no holder to yield, and creates nothing on a host th
 ## Consequences
 
 - A step shorter than 5 seconds may never be shown, and the step shown is usually at most about 5 seconds old. It gets older while other processes keep the database locked each time the holder tries to write.
-- This shows a long hold and does not end it. Giving the slot back while others wait, and reporting a hold past its bound, is the third change.
+- This shows a long hold and does not end it. Giving the slot back while others wait, and reporting a hold past its bound, is the third change ([ADR-0982](0982-bound-how-long-one-cycle-holds-the-slot-while-others-wait.md)).
 
 ## Verification
 

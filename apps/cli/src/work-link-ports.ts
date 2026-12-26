@@ -3,6 +3,7 @@ import type { TurnReport, WatchedSessions } from "./core-link-turn-push.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import type { WorkArrival, WorkArrivals } from "./work-arrivals.js";
 import type { PartedLook } from "./work-room-look.js";
+import type { LookCause } from "./work-room-resting.js";
 import type { DeliverySender, EndedWorkTurn, MessageRead, OwnerMessage } from "./work-room.js";
 
 /** What the link asks of the work room. */
@@ -29,8 +30,8 @@ export interface WorkLinkRoom {
   reported(reports: readonly TurnReport[]): Promise<readonly PromiseSettledResult<boolean>[]>;
   /** Every call due now, found in one step: for what rides an answer, before an app asks. */
   due(): Promise<readonly RoomDelivery[]>;
-  /** A look at the records in parts, each run when it is asked for. */
-  look(): PartedLook;
+  /** A look at the records in parts, each run when it is asked for; `cause`: why it was asked for. */
+  look(cause: LookCause): PartedLook;
   /** Of an agent's sessions in a conversation, the one whose turn was recorded last. */
   lastWorked(
     workspaceId: string,
@@ -71,7 +72,8 @@ export interface WorkLinkPorts {
 /**
  * What could not be saved, or cannot be recorded in this repository yet. `work_turn_late`: a turn's
  * end took the records past the core link's bound, so its names and the turns it starts come late
- * (rule_71ba2fb3). `work_message_unsure`: nobody
+ * (rule_71ba2fb3). `work_waits_for_memory`: the agent's next turn waits for this computer's memory, for
+ * the reason it carries (pli_e350d104). `work_message_unsure`: nobody
  * knows whether the agent got the owner's message, which the line shows. `work_mentions` shows no
  * line: it says which names of the turn's messages a record backs (rule_5a63f674); nor does
  * `work_next`, which says which records the turn named as its next steps (ADR-0731).
@@ -83,6 +85,7 @@ export type WorkNotice =
   | "work_call_unrecorded"
   | "work_turn_unrecorded"
   | "work_turn_late"
+  | "work_waits_for_memory"
   | "owner_words_unsaved"
   | "work_inactive"
   | "work_mentions"
@@ -90,7 +93,8 @@ export type WorkNotice =
 
 /**
  * What a line shows: the beginning of a message of the owner's with its number, by which the same
- * message is one line however often it is told, why a repository's records are not active, or the
+ * message is one line however often it is told, why a repository's records are not active or a turn
+ * waits for memory, or the
  * backed names of a turn, each as `<agent ID> <item ID>`, or the fixed code of why something could
  * not be saved.
  */

@@ -71,6 +71,7 @@ Now the resident core logs what became of each call at each look, each time that
 - `held_end`: an ended turn of the agent still waits for what it started, and the records hold no wait for it. Such an end is judged before the look when its session runs no turn ([above](#a-call-reaches-a-session-that-waits-for-what-it-started)), so this reason means the judgment did not release it.
 - `end_unjudged`: a turn of the agent's session ended, and that end waits in the core's ordered queue to be judged. The look asked for by the step that judges it gives the call out (pli_3c0801e7). Before, the session counted as free as soon as its end arrived, while the judgment waited behind the looks already queued. On 2026-12-18, with CLI 0.101.1, Bora's turn end at 02:37:23Z waited that way; a look ahead of it gave Bora the call on pli_f30fd1cb at 03:24:06Z, and when the end was judged at 03:24:53Z it read the calls that new turn had been told as its own and moved pli_f30fd1cb to `again` with the words of the 02:37Z end. The mark is kept by session ID, not on the session the core follows: when a session's process exits, the core stops following it before its cut-off end is judged, and the next call may still go to that ID, so the cut-off end holds it too (Orin, #1823). Limit: the mark lives in the core's memory, so a look of another core, such as one draining during an upgrade, does not see it.
 - `stop_unsaved`: the owner stopped the agent, and the stop could not be saved. Nothing starts for the agent from this core until the owner writes to it. The look decides this before it logs the call as given. Before, the core logged `work_call_given` and then dropped the call on its way to the app, so the log said the call went out while no turn started (Bora, #1740). A call is decided and goes out in one ordered step, a part of a look, so a stop's step comes wholly before it, and holds the call, or wholly after it. A stop pressed after a turn's end and before that part holds the calls the end set off ([ADR-0873](../../../decisions/coordination/work-records/0873-look-at-the-work-records-in-parts-so-a-turns-end-waits-for-one.md)).
+- `memory`: the computer is critically short of memory, its level could not be read, or turns that waited for either go first ([turns the core starts](../../execution/product-surfaces/ade-core-link/turns-the-core-starts.md), rule 15). It is asked last, so a call logged with it would have gone out otherwise.
 - `writing`: the turn that made the change, or another agent's turn that changed the record, still runs, and its last words go with the call. The session named is that turn's.
 - `failed`: the look of this call threw, for example while it read the call's conversation or team, or wrote an offer's record. The line ends with `error=` and its causes. The look goes on with the next call, and the call is looked at again at the next look.
 
@@ -104,29 +105,53 @@ The causes split as follows. A run wait on one record of an agent held back noth
 
 ### What a look costs
 
-A look reads every repository's records on every record change, and nothing said how long that took (pli_0f27aa00). pli_f3a66916 could only infer 17 to 23 seconds for each queued step. Now the resident core logs one line for each look, after its last part. A look runs in parts, two for each repository: the waits that ended, then the calls due ([ADR-0873](../../../decisions/coordination/work-records/0873-look-at-the-work-records-in-parts-so-a-turns-end-waits-for-one.md)). Other steps of the work link may run between two parts, and no time here counts them.
+A look read every repository's records on every record change, and nothing said how long that took (pli_0f27aa00). pli_f3a66916 could only infer 17 to 23 seconds for each queued step. Now the resident core logs one line for each look, after its last part. A look runs in parts, two for each repository it reads: the waits that ended, then the calls due ([ADR-0873](../../../decisions/coordination/work-records/0873-look-at-the-work-records-in-parts-so-a-turns-end-waits-for-one.md)). Other steps of the work link may run between two parts, and no time here counts them.
 
-- Log line: `work_look took_ms=<n> settle_ms=<n|failed> longest_ms=<n> repositories=<n> held=<n> given=<n> slowest_ms=<n> read_ms=<n> landed_waits_ms=<n> waits_run_out_ms=<n> handed_runs_ms=<n> runners_ms=<n> close_landed_ms=<n> delegate_ms=<n> calls_ms=<n>`, in the core's error log.
+- Log line: `work_look took_ms=<n> settle_ms=<n|failed> longest_ms=<n> repositories=<n> resting=<n> held=<n> given=<n> slowest_ms=<n> read_ms=<n> landed_waits_ms=<n> waits_run_out_ms=<n> handed_runs_ms=<n> runners_ms=<n> close_landed_ms=<n> delegate_ms=<n> calls_ms=<n> pending=<n> call_conversations_ms=<n> call_sessions_ms=<n> call_offers_ms=<n> call_texts_ms=<n>`, in the core's error log.
   - `took_ms`: the time of the look's parts together.
   - `settle_ms`: the time the parts took to list the repositories, judge held ends, and settle turns cut off before, or `failed` when one of these failed. `work_look_failed` says why. A look that could not list the repositories reads none and gives out nothing.
   - `longest_ms`: the time of the longest part, which is the longest a turn's end can wait for this look.
   - `repositories`: the repositories whose records the look read. One whose records cannot be read is not counted, and `work_records_unreadable` names it.
+  - `resting`: the repositories the look did not read because nothing in them may have moved, as described below. A core from before that change has no such field.
   - `held`: the repositories that gave out nothing because their cut-off turns are not settled yet.
   - `given`: the calls the look gave out.
   - `slowest_ms`: the time of the steps of the repository whose steps took longest.
   - `<step>_ms`: each step's time, summed over the repositories the look read, so the step that costs is named (pli_48ffcee4). `read` reads a repository's records, and counts a read that failed. `landed_waits` ends landed waits whose commit main holds, `waits_run_out` ends waits that ran out, `handed_runs` ends run waits, `runners` stops runners no wait holds, `close_landed` closes results that landed, `delegate` reads the owner's delegate, and `calls` decides each pending call. A step that fails is timed too. Time outside these steps, such as listing the repositories, counts only in `took_ms`.
+  - `pending`: the calls pending in the repositories the look read, held back or given out.
+  - `call_<part>_ms`: what deciding those calls waited for, inside `calls_ms` (pli_f3c31bcc). `conversations` loads the calls' conversations, `sessions` reads launch records and the agents' room starts, `offers` reads and writes the calls offered to running turns, and `texts` puts a call's words together. The rest of `calls_ms` is outside these four.
 - Privacy: counts and milliseconds only. Never a path, an ID, or words.
 - Bound: one line for each look, in the same log as the call lines above.
-- Failure meaning: times come from the clock the room is given, so a clock that moves backward can make a time negative. A core from before this change logs no look.
+- Failure meaning: times come from the clock the room is given, so a clock that moves backward can make a time negative. A core from before this change logs no look, and one from before pli_f3c31bcc logs no `pending` and no `call_<part>_ms`: for its looks they are unknown, not 0.
 - Test: `apps/cli/test/work-room-look-cost.test.ts` reads two repositories twice at one second each and checks the time, the longest part, the repositories read, and the calls given. It checks that a repository whose cut-off turns cannot be settled is held, not read, and that the settling time is counted. It checks that a look whose settling failed is still logged, with every step at 0, and the resident's line. It checks that a conversation load of 300 ms counts in `calls`, that a repository whose read fails counts in `read` but not toward the repository before it, and that `slowest_ms` is the slower repository's read and calls.
 
-Whether a look should read only the repositories whose records changed is decided from a day of these lines on the installed build.
+A look reads only the repositories where something may have moved ([ADR-0980](../../../decisions/coordination/work-records/looks/0980-read-only-the-repositories-where-something-may-have-moved.md)). On 2026-12-25, 5,709 looks read eight repositories each, and 10% of them gave out a call. A repository now rests after a look read it, until one of these comes:
+
+- Its work events moved, or a time its records name came, such as the deadline of a wait.
+- It waits for something its records do not say, and the look asks about that: a busy session, a commit that is to land, a runner, the owner's delegate, or a wait that could not be ended. A look asks when anything but the records asked for it, such as a turn that ended, or when 30 seconds passed since a look last asked. A look that skips such a repository sets the one timer for that time. The look that asks sets none, so nothing looks on a cadence.
+
+A repository whose records or work events do not read, or whose cut-off turns are not settled, or with a turn that waits for the computer's memory, does not rest.
+
+- Test: `apps/cli/test/work-room-resting.test.ts` checks each reason a repository is read again, and `apps/cli/test/work-room-look-parts.test.ts` checks which repositories a look reads and the time it answers.
 
 On 0.102.3 these lines showed where the time went (pli_d9f2fa68). A look took 7.7 to 23.6 seconds, about 11 seconds most of the time, while settling took 0.2 to 0.5 seconds. Calls waited behind it, with a median of 66 ahead. The records themselves read in milliseconds once warm. The rest went to the calls. A look loaded the conversation of each call it looked at, once or more for each call, and loading one reads the project's team: 20 to 300 milliseconds. A call held back, for example because its agent's turn runs, stays due and does not take its agent's place, so each look loaded the conversation again for every call still waiting. On 12-19, 124 waiting calls in 5 conversations took 6.4 to 10.5 seconds to load this way, and loading each of the 5 conversations once took 0.3 to 1.2 seconds, at a load average of 23.5 on this Mac.
 
 A look now loads each conversation once and uses it for every call it looks at (`apps/cli/src/work-look-contexts.ts`). The next look loads it again, so a change to the team or the sessions is seen at the next look, as before. A load that fails is not kept: that call is held back as `failed`, and the next call of the same look loads the conversation again.
 
 - Test: `apps/cli/test/work-room-look-cost.test.ts` holds three calls behind a running turn and checks that a look loads their conversation once and the next look once more. It fails a load once and checks that the next call loads it again and goes out. Loading for every call, keeping the loads across looks, and keeping a failed load each fail at least one test.
+
+The same held for the other files a call is decided by (pli_f3c31bcc). Each pending call read its session's launch record, its agent's room start, and its session's offers again. The calls of one repository now read each of them once (`LookSessions` in `apps/cli/src/work-look-sessions.ts`, on `ReadOnce` in `apps/cli/src/work-look-once.ts`), and the next look reads them again. A read that fails is not kept, as with a conversation.
+
+Measured on 2026-12-26 from source, over this Mac's records: 8 repositories with 107 to 110 pending calls, three interleaved runs before and after, load average 19 to 24. The first look of a run is left out, which leaves 6 looks on each side.
+
+| Every agent's turn runs    | Before   | After  |
+| -------------------------- | -------- | ------ |
+| Deciding the calls, median | 634.5 ms | 279 ms |
+| File calls, median         | 2,296.5  | 1,752  |
+| Read, median               | 52 MB    | 13 MB  |
+
+With no agent running, the change made no difference that could be measured: the median went from 1,632.5 to 1,964 ms while both sides made 6,842 file calls at the median, and the spread of single looks (897 to 3,551 ms) is wider than that. There the owner's words of the calls that go out take longest: 10 to 12 calls read them again for each call, about 5,000 file calls and 0.4 to 1.6 seconds. Whether that is worth a change is decided from `call_texts_ms` of an installed day. What the installed looks of 10 seconds and more waited for is not known, because their lines came before these fields.
+
+- Test: `apps/cli/test/work-room-look-cost.test.ts` holds three calls behind a running turn and checks that the session, the room start, and the offers are read once at each look, and that `pending` and each part's time are counted. It checks a second agent's room start is read apart, and that a read that failed is made again for the next call.
 
 ### What a turn's end costs
 
