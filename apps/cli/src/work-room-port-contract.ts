@@ -158,9 +158,9 @@ export interface WorkRoomPorts {
   ): Promise<LandedReading>;
   /**
    * Whether each landed head has the commit its reviewer approved in its history, as Git says; a
-   * pair without an answer is left out. Absent where nothing reads Git, so no review calls it.
+   * pair without an answer is left out.
    */
-  landedFollows?(root: string, ranges: readonly LandedRange[]): Promise<LandedFollows>;
+  landedFollows(root: string, ranges: readonly LandedRange[]): Promise<LandedFollows>;
   /**
    * Which commits the default branch holds, and which Git gave no answer for (ADR-0737); absent
    * where nothing reads Git, so no result has the landing wait and none closes by landing.

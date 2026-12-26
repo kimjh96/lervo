@@ -55,6 +55,7 @@ class Host {
   readonly room = new WorkRoom({
     roots: async () => ["/repo"],
     ledger: async () => this.ledger,
+    landedFollows: async () => new Map(),
     unreadable: () => undefined,
     move: async (_root, decide) => {
       const move = decide(this.ledger);

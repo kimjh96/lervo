@@ -39,7 +39,7 @@ export async function closeLanded(
   const landed = (await ports.landed(root, [...onMain], approvedCommitsOf(ledger, judged))).landed;
   // Asked only for the reviews this look starts, so a look that starts none asks Git nothing more.
   const ranges = landedRanges(ledger, onMain, landed);
-  const follows = ranges.length === 0 ? undefined : await ports.landedFollows?.(root, ranges);
+  const follows = ranges.length === 0 ? undefined : await ports.landedFollows(root, ranges);
   const look = { landed, ...(follows === undefined ? {} : { follows }) };
   const moved = await ports
     .move(root, (latest) => resultsLanded(latest, onMain, { ...look, now: ports.now() }))
