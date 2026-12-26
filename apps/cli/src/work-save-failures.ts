@@ -82,14 +82,23 @@ export interface FailureIdentity {
   resultCode?: number;
 }
 
-/** The identity of the first error that carries a code, or of `error` itself when none does. */
+/** Where an error whose code many places share says it failed, or undefined when it does not. */
+function faultOf(error: Error): string | undefined {
+  const fault = "fault" in error ? error.fault : undefined;
+  return typeof fault === "string" && IDENTIFIER.test(fault) ? fault : undefined;
+}
+
+/**
+ * The identity of the first error that carries a code, or of `error` itself when none does. An
+ * error that names its own place is known by it, since its code alone does not tell places apart.
+ */
 export function failureIdentity(error: unknown): FailureIdentity {
   const coded = codedError(error);
   const named = coded?.error ?? error;
   if (!(named instanceof Error)) return { code: null };
   const resultCode = sqliteResultCode(named);
   return {
-    code: coded?.code ?? null,
+    code: faultOf(named) ?? coded?.code ?? null,
     ...(IDENTIFIER.test(named.name) ? { errorName: named.name } : {}),
     ...(resultCode === undefined ? {} : { resultCode }),
   };

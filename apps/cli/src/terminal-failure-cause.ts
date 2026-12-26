@@ -12,26 +12,35 @@ import { isWorkstreamProblemCode, WORKSTREAM_STATE_INVALID } from "./workstream-
 /** Why a hook failed, as its stage observation records it. */
 export interface TerminalHookFailureRecord {
   failureReason: TerminalHookFailureReason;
-  /** Absent when no error lay under the reason, as for a deadline. */
+  /** Absent when the reason is the whole failure, as for a deadline or a limit. */
   failureCause?: TerminalHookFailureCause;
 }
 
-function failureCause(error: unknown): TerminalHookFailureCause | undefined {
+/** The snapshot code many places share, so alone it names no cause. */
+const SHARED_SNAPSHOT_CODE = "repository_snapshot_failed";
+
+function failureCause(
+  error: unknown,
+  reason: TerminalHookFailureReason,
+): TerminalHookFailureCause | undefined {
   // The first of several errors, as `terminalHookFailureReason` reads them.
   if (error instanceof AggregateError && error.errors.length > 0)
-    return failureCause(error.errors[0]);
-  // Their code is the reason itself, so only what lies under them is a cause.
-  if (error instanceof TerminalHookFailure || error instanceof RepositorySnapshotError)
-    return error.cause === undefined ? undefined : failureCause(error.cause);
-  return failureIdentity(error);
+    return failureCause(error.errors[0], reason);
+  const saysReason =
+    (error instanceof TerminalHookFailure || error instanceof RepositorySnapshotError) &&
+    error.code === reason;
+  // Any other code, as of a snapshot that failed under a storage reason, is itself the cause.
+  if (!saysReason) return failureIdentity(error);
+  if (error instanceof RepositorySnapshotError && error.fault !== undefined)
+    return failureIdentity(error);
+  if (error.cause !== undefined) return failureCause(error.cause, reason);
+  return reason === SHARED_SNAPSHOT_CODE ? { ...failureIdentity(error), code: null } : undefined;
 }
 
 export function terminalHookFailureRecord(error: unknown): TerminalHookFailureRecord {
-  const cause = failureCause(error);
-  return {
-    failureReason: terminalHookFailureReason(error),
-    ...(cause === undefined ? {} : { failureCause: cause }),
-  };
+  const failureReason = terminalHookFailureReason(error);
+  const cause = failureCause(error, failureReason);
+  return { failureReason, ...(cause === undefined ? {} : { failureCause: cause }) };
 }
 
 /** A `Stop` step that could not store what it had to; the `Stop` itself goes on. */

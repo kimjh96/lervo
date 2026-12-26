@@ -14,12 +14,16 @@ From 2026-12-20 to 2026-12-26, one repository on this Mac recorded 168 `knowledg
 ## Decision
 
 1. **A failure carries the identity of the error under its reason.** `execution.stages.observed` gains an optional `failureCause` beside `failureReason`:
-   - `code`: the first identifier code along the error and its causes, or `null` when none of them carried one. `null` means the cause is unknown.
+   - `code`: the first identifier code along the error and its causes, or the place a snapshot failure names (decision 3). `null` means the cause is unknown.
    - `errorName`: the class name of the error that carried the code, or of the outer error when none did.
    - `resultCode`: SQLite's own result code, because every SQLite error shares `ERR_SQLITE_ERROR`.
    - `inspection`: on a `Stop`, the code of the lifecycle issue that reported the failure.
 2. **It holds names and numbers only.** A name or code outside `[A-Za-z0-9_.-]{1,64}` is left out. No message, path, stack, prompt, or credential is recorded, as ADR-0531 requires of the reason.
-3. **No error, no cause.** A deadline has no error under it, and a snapshot error's code already is the reason. Both record the reason alone.
+3. **The reason stands alone only when it is the whole failure.** That is a deadline or a limit.
+   - Many places of a repository snapshot share `repository_snapshot_failed`, and six Git misses share `git_ignored_paths_unavailable`. Each place names itself in the error's `fault`, followed by the system's code when there is one: `file_unreadable.EACCES`, `git_head_unreadable`, `git_ignored_timed_out`. That name is recorded as `code`.
+   - A `repository_snapshot_failed` without a place records `code: null`.
+   - An inner code that differs from the reason is kept, as when a snapshot deadline ends a step whose reason is `event_persistence_failed`.
+   - Git's own text stays out, as ADR-0465 requires.
 4. **The reasons do not change.** `failureReason` keeps its codes and its meaning, so earlier counts stay comparable, and a hook's answer stays the same.
 5. **Each refusal of hook input has its own code.** The checks of ADR-0635 throw `TerminalHookInputError`, whose code names the check. The reason stays `hook_input_invalid`.
 6. **Event schema 33 carries the field.** Schemas 1 through 32 refuse it. A writer below 33 records the reason alone. Under ADR-0759, the release that ships the readers of 33 raises the writer target.
@@ -40,7 +44,8 @@ From 2026-12-20 to 2026-12-26, one repository on this Mac recorded 168 `knowledg
 ## Verification
 
 - `apps/cli/test/terminal-hook-failure-cause.test.ts`: planted errors under one reason stay apart through the hook command, and every refused input has its own code.
-- `apps/cli/test/terminal-stop-hook-failures.test.ts`: the inspection, checkpoint, and capture failures of a `Stop`.
+- `packages/orchestrator/test/repository-snapshot-faults.test.ts`: real file and Git failures of a capture each name their own place. How Git ends without an answer is planted.
+- `apps/cli/test/terminal-stop-hook-failures.test.ts`: the inspection, checkpoint, and capture failures of a `Stop`, and which inspection is named when two fail.
 - `apps/cli/test/terminal-stage-persistence-delivery.test.ts`: the writer boundary at schema 33.
 - `packages/schemas/test/hook-failure-cause.test.ts`: the field's shape, and the envelope versions that refuse it.
 

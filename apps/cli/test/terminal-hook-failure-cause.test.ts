@@ -1,6 +1,12 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import { execFileSync } from "node:child_process";
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+import { beforeEach, expect, it, onTestFinished, vi } from "vitest";
 
-import { RepositorySnapshotError } from "@lervo/orchestrator";
+import { captureRepositorySnapshot, RepositorySnapshotError } from "@lervo/orchestrator";
+
+import { storageFailureRecord } from "../src/terminal-failure-cause.js";
 
 import {
   budgetTerminalStages,
@@ -121,12 +127,16 @@ it("keeps the first of several errors, as the reason does", async () => {
 });
 
 it("names no cause where the reason is the whole failure", async () => {
-  const snapshot = new RepositorySnapshotError("x", undefined, "git_ignored_paths_unavailable");
-  expect(await failing(snapshot)).toEqual({
-    failureReason: "git_ignored_paths_unavailable",
-    failureCause: undefined,
-  });
-  ports.record.mockClear();
+  for (const code of [
+    "repository_snapshot_limit_exceeded",
+    "repository_snapshot_deadline_exceeded",
+  ] as const) {
+    expect(await failing(new RepositorySnapshotError("x", undefined, code))).toEqual({
+      failureReason: code,
+      failureCause: undefined,
+    });
+    ports.record.mockClear();
+  }
   expect(await failing(new TerminalHookFailure("hook_deadline_exceeded"))).toEqual({
     failureReason: "hook_deadline_exceeded",
     failureCause: undefined,
@@ -138,6 +148,60 @@ it("names no cause where the reason is the whole failure", async () => {
   const error = await late.measure("query_projection", async () => 1).catch((thrown) => thrown);
   expect(error).toMatchObject({ code: "hook_deadline_exceeded" });
   expect(error.cause).toBeUndefined();
+});
+
+it("tells real snapshot failures of one reason apart by the place each names", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-hook-cause-"));
+  onTestFinished(() => rm(root, { recursive: true, force: true }));
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...args], { cwd: root });
+  git("init", "--quiet", "-b", "main");
+  await writeFile(resolve(root, "a.txt"), "a");
+  git("commit", "--quiet", "--no-gpg-sign", "--allow-empty", "-m", "a");
+  const captured = async () => {
+    ports.record.mockClear();
+    return failing(await captureRepositorySnapshot(root).catch((error: unknown) => error));
+  };
+  const cause = (code: string) => ({ code, errorName: "RepositorySnapshotError" });
+  await chmod(resolve(root, "a.txt"), 0);
+  expect(await captured()).toEqual({
+    failureReason: "repository_snapshot_failed",
+    failureCause: cause("file_unreadable.EACCES"),
+  });
+  await writeFile(resolve(root, ".git", "refs", "heads", "main"), "garbage");
+  expect(await captured()).toEqual({
+    failureReason: "repository_snapshot_failed",
+    failureCause: cause("git_head_unreadable"),
+  });
+  await writeFile(resolve(root, ".git", "HEAD"), "garbage");
+  expect(await captured()).toEqual({
+    failureReason: "repository_snapshot_failed",
+    failureCause: cause("git_repository_unreadable"),
+  });
+});
+
+it("records a shared snapshot code without a place as unknown", async () => {
+  expect(await failing(new RepositorySnapshotError("private/path"))).toEqual({
+    failureReason: "repository_snapshot_failed",
+    failureCause: { code: null, errorName: "RepositorySnapshotError" },
+  });
+});
+
+it("keeps the inner code where a storage failure's reason does not say it", () => {
+  const under = (error: unknown) => storageFailureRecord(error).failureCause;
+  expect(
+    under(new RepositorySnapshotError("x", undefined, "repository_snapshot_deadline_exceeded")),
+  ).toEqual({
+    code: "repository_snapshot_deadline_exceeded",
+    errorName: "RepositorySnapshotError",
+  });
+  expect(under(new RepositorySnapshotError("x", { fault: "git_head_changed" }))).toEqual({
+    code: "git_head_changed",
+    errorName: "RepositorySnapshotError",
+  });
+  expect(under(new TerminalHookFailure("hook_deadline_exceeded"))).toMatchObject({
+    code: "hook_deadline_exceeded",
+  });
 });
 
 const input = (fields: object) => JSON.stringify({ session_id: "s", ...fields });

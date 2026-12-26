@@ -181,6 +181,22 @@ describe("Stop failure versus isolation rejection", () => {
     expect(ports.stages.mock.lastCall![0]).toMatchObject({ failureCause: scene.failureCause });
   });
 
+  it("records a failed knowledge inspection before a failed lifecycle one", async () => {
+    const command = "lervo workspace inspect --json";
+    const issues = [
+      { code: "workstream_projection_diverged", command },
+      { code: "repository_knowledge_inspection_failed", command },
+    ];
+    for (const order of [issues, [...issues].reverse()]) {
+      ports.inspect.mockResolvedValue({ status: "action_required", issues: order, workspace: {} });
+      await invoke(false).pending;
+      expect(ports.stages.mock.lastCall![0]).toMatchObject({
+        failureReason: "knowledge_inspection_failed",
+        failureCause: { inspection: "repository_knowledge_inspection_failed" },
+      });
+    }
+  });
+
   it.each(["checkpoint", "capture"] as const)(
     "names the error under a failed %s, never its words",
     async (port) => {
