@@ -30,6 +30,8 @@
 //           rerun in its turn (ADR-0997). It also brings each held head's commit status in line
 //           with its holds: a hold alone stops refusing the merge once its workflow runs there
 //           again (ADR-1000).
+//   report  After a dispatched run: writes its verdict as the commit status of the commit it
+//           verified, or `pending` while a hold is open there (ADR-1000).
 import { appendFileSync } from "node:fs";
 
 import {
@@ -50,6 +52,7 @@ import {
 import { holdBaseChanges } from "./lib/ci-main-moved-base-changes.mjs";
 import { holdOne, lazySettleSince } from "./lib/ci-main-moved-hold-one.mjs";
 import { settle } from "./lib/ci-main-moved-settle.mjs";
+import { reportVerdict } from "./lib/ci-main-moved-gate.mjs";
 import { holdSummary } from "./lib/ci-main-moved-holds.mjs";
 import { changedListEntries } from "./lib/ci-main-moved-list-inputs.mjs";
 import { notice } from "./lib/ci-main-moved-notices.mjs";
@@ -192,6 +195,18 @@ async function main() {
     // publishes the job's verdict as the required check, must not publish it as a pass.
     if (["rerun", "unknown", "cancelled", "gave_way"].includes(action) && process.env.GITHUB_OUTPUT)
       appendFileSync(process.env.GITHUB_OUTPUT, "hold-open=true\n");
+    return;
+  }
+  if (mode === "report") {
+    const reported = await reportVerdict({
+      api: githubApi(),
+      repository,
+      headSha: process.env.EXPECTED_SHA,
+      verification: process.env.VERIFICATION,
+      runId: process.env.GITHUB_RUN_ID,
+      runUrl,
+    });
+    if (!reported) process.exitCode = 1;
     return;
   }
   // Both stop before the release reserve (ADR-0718); `settle` runs in a pull request's own job.

@@ -5,14 +5,20 @@
 // `pending` status refuses the merge until something here writes another state.
 //
 // The holds stay the record. The status follows them, so a head no hold ever named has none.
-import { BudgetSpentError, GitHubCallError } from "./ci-github-rest.mjs";
+import { BudgetSpentError, GitHubCallError, retryTransient } from "./ci-github-rest.mjs";
 import { requiredChecksOf } from "./ci-main-moved-holds.mjs";
 import { notice } from "./ci-main-moved-notices.mjs";
-import { MAIN_MOVED_HOLD_TITLE, REQUIRED_CHECK } from "./ci-main-moved.mjs";
+import { MAIN_MOVED_HOLD_TITLE, REQUIRED_CHECK, isRevision } from "./ci-main-moved.mjs";
 import { openPullRequestNodes } from "./ci-open-pull-requests.mjs";
 
 /** The title of the hold `code-quality-base-change.yml` opens on the head. */
 export const BASE_CHANGE_HOLD_TITLE = "Verification on the new base";
+/**
+ * What a head shows while that hold is open, in the workflow's `HOLD_TEXT` too. Only that run
+ * completes its hold: no sweep reruns it, so the text says how to go on when it ended without that.
+ */
+export const BASE_CHANGE_HOLD_TEXT =
+  "The base changed; Code quality is verifying it. If the linked run has ended, run its failed jobs again, or push.";
 const HOLD_TITLES = [MAIN_MOVED_HOLD_TITLE, BASE_CHANGE_HOLD_TITLE];
 // GitHub refuses a description longer than 140 characters.
 const DESCRIPTIONS = {
@@ -26,7 +32,7 @@ const isHold = (run) => HOLD_TITLES.includes(run.output?.title);
 const isOpen = (run) => run.status !== "completed";
 
 /**
- * The state and link the status of a head with `checkRuns` of the required name should have, or
+ * The state, link and any own description the status of a head with `checkRuns` of the required name should have, or
  * null when no hold ever named the head, or when its newest check run still goes on and so refuses
  * the merge itself.
  */
@@ -34,7 +40,14 @@ export function owedGate(checkRuns) {
   const holds = checkRuns.filter(isHold);
   if (holds.length === 0) return null;
   const open = holds.find(isOpen);
-  if (open) return { state: "pending", url: open.details_url };
+  if (open)
+    return {
+      state: "pending",
+      url: open.details_url,
+      ...(open.output.title === BASE_CHANGE_HOLD_TITLE
+        ? { description: BASE_CHANGE_HOLD_TEXT }
+        : {}),
+    };
   const newest = checkRuns.toSorted(
     (left, right) =>
       Date.parse(right.started_at) - Date.parse(left.started_at) || right.id - left.id,
@@ -47,13 +60,13 @@ export function owedGate(checkRuns) {
 }
 
 /** Writes the status of `headSha`. */
-async function writeGate(api, repository, headSha, { state, url }) {
+async function writeGate(api, repository, headSha, { state, url, description }) {
   await api(`repos/${repository}/statuses/${headSha}`, {
     method: "POST",
     body: {
       state,
       context: REQUIRED_CHECK,
-      description: DESCRIPTIONS[state],
+      description: description ?? DESCRIPTIONS[state],
       ...(url ? { target_url: url } : {}),
     },
   });
@@ -109,6 +122,43 @@ export async function settleGate({
   if (state === "success" && (await recheckGate(api, repository, headSha)))
     log(`${headSha}: a hold opened as its verdict was written; its status is pending again`);
   return true;
+}
+
+/**
+ * Writes the verdict of a dispatched run on the commit it verified, which may be the head of a pull
+ * request. A pass does not answer for an open hold, so the status is `pending` beside one, whether
+ * it was open before the write or opened during it.
+ *
+ * Returns false when a call failed for good. The job's own check run refuses no merge, so the holds
+ * are read before `success` is written too: an unreadable list then leaves the status as it was.
+ */
+export async function reportVerdict({
+  api: givenApi,
+  repository,
+  headSha,
+  verification,
+  runId,
+  runUrl,
+  sleep,
+  log = console.log,
+}) {
+  const api = retryTransient(givenApi, { sleep });
+  const state = verification === "success" ? "success" : "failure";
+  const held = async () => state === "success" && (await recheckGate(api, repository, headSha));
+  try {
+    if (!isRevision(headSha)) throw new Error("ci_revision_invalid");
+    let pending = await held();
+    if (!pending) {
+      const description = `Code quality run ${runId}: ${verification}`;
+      await writeGate(api, repository, headSha, { state, url: runUrl, description });
+      pending = await held();
+    }
+    log(`${headSha}: status ${pending ? "pending, since a hold is open" : state}`);
+    return true;
+  } catch (error) {
+    log(notice("verdictUnreported", { head: headSha, cause: error.message }));
+    return false;
+  }
 }
 
 /** Each open head's status of the required name, or null for a head that has none. */

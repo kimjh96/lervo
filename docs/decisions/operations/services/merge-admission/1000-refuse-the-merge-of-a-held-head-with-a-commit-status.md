@@ -2,7 +2,7 @@
 
 Status: `proposed`
 Decision date: 2026-12-26
-Amends: [ADR-0786](../continuous-integration/0786-verify-open-pull-requests-again-when-main-changes-what-they-touch.md), decisions 2 and 4; [ADR-0802](../continuous-integration/0802-let-a-hold-name-its-run-and-sweep-ended-runs-instead-of-waiting-on-a-runner.md), decision 3; [Code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md), "The merge a pull request run verifies"
+Amends: [ADR-0564](../0564-prepare-the-release-inside-the-feature-pull-request.md), the permissions and the status of `dispatched-status`; [ADR-0786](../continuous-integration/0786-verify-open-pull-requests-again-when-main-changes-what-they-touch.md), decisions 2 and 4; [ADR-0802](../continuous-integration/0802-let-a-hold-name-its-run-and-sweep-ended-runs-instead-of-waiting-on-a-runner.md), decision 3; [Code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md), "The merge a pull request run verifies"
 Related: [ADR-0725](../continuous-integration/0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md), [ADR-0828](../continuous-integration/0828-verify-a-pull-request-on-its-current-base-and-hold-base-changes-no-event-reported.md), [ADR-0997](../continuous-integration/0997-let-a-stale-run-of-a-passed-head-give-way.md), `pli_cdaad07a0530e3e2adb499e4`
 
 ## Context
@@ -22,7 +22,7 @@ ADR-0786 holds a head by opening a check run with the required name. It assumed 
    - otherwise the verdict of the check run that started last, where anything but `success` is `failure`;
    - nothing for a head that no hold ever named, or whose newest check run still goes on and so refuses the merge itself.
 3. **The verification job writes the verdict.** After `settle` completes the holds its tested base contains, it writes `success` or `failure`. A run that was cancelled, gave way, or left a hold open writes nothing.
-4. **A pass is checked again after it is written.** A push may hold the head just before `success` overwrites its `pending`. Every writer of `success` therefore reads the check runs again and writes `pending` when a hold is open. A hold is opened before its `pending` is written, so one of the two always sees the other. If `settle` cannot read them, its job fails, and that newest check run refuses the merge.
+4. **A pass is checked again after it is written.** A push may hold the head just before `success` overwrites its `pending`. Every writer of `success` therefore reads the check runs again and writes `pending` when a hold is open. A hold is opened before its `pending` is written, so one of the two always sees the other. If `settle` cannot read them, its job fails, and that newest check run refuses the merge. The `dispatched-status` job of Code quality, which reports a dispatched run on the commit it verified, reads them before its write as well: its own check run refuses no merge, so a list it cannot read must leave the status as it was.
 5. **The sweep corrects every status.** Each sweep compares the status of each open head with what decision 2 gives and writes only where they differ. It writes the verdict of a base change too: that workflow's `settle` asks for a sweep. A verified head without a status needs none, so it costs no write. A status the sweep cannot read or write is reported as `error` and fails the sweep's run.
 6. **A refused status leaves the merge refused.** When GitHub refuses the write in `settle`, the job warns and asks for a sweep. The old `pending` stays until then.
 
@@ -34,12 +34,13 @@ Two alternatives were not taken. Opening the hold again after each new run would
 - **A missed status blocks, never admits.** When a verdict is not written, the head stays blocked until the next sweep, at most about 15 minutes later when GitHub starts the schedule on time.
 - **The time before a hold lands stays open.** A push's hold job waits for a runner first, and until it writes, the old pass admits the merge. This decision does not shorten that.
 - **More calls.** A hold and a verdict each cost one more write, a pass one more read, and a sweep one list query for each 100 open pull requests or fewer. The first sweep after this lands also writes a status for each head already held.
+- **A base-change hold can outlive its run.** Only the `settle` job of `code-quality-base-change.yml` completes it. When that job fails, no sweep reruns it, and the status stays `pending`. Its text then says what settles it: run the failed jobs of the linked run again, or push.
 - **Runs older than this decision settle without the status.** GitHub reruns a run with its old workflow definition, whose token may not write statuses. The sweep writes the verdict instead.
 - **Only the first 100 check runs of the name are read for a head.** The holds already had this limit. A head beyond it could get a wrong status, and a push to the pull request starts a new head.
 - **A person can still write the status by hand.** Anyone who may push can write a commit status of this name. The next sweep corrects it.
 
 ## Verification
 
-- `scripts/quality/test/ci-main-moved-gate.test.mjs` covers what each set of check runs owes, a hold that opens while a pass is written, a refused write, and the sweep's reconciliation. `ci-main-moved.test.mjs`, `ci-main-moved-give-way.test.mjs`, and `code-quality-workflow.test.mjs` cover the callers and the base-change workflow.
+- `scripts/quality/test/ci-main-moved-gate.test.mjs` covers what each set of check runs owes, a hold that opens while a pass is written, a refused write, and the sweep's reconciliation. `ci-main-moved.test.mjs`, `ci-main-moved-give-way.test.mjs`, and `code-quality-workflow.test.mjs` cover the callers, the base-change workflow, and a dispatched run's status.
 - 42 conditions, values, and permissions were each changed in turn, and the tests failed every time.
 - Not shown yet: a refused merge of a held head after this change lands.

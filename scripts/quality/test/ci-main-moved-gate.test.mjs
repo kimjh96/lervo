@@ -4,10 +4,12 @@ import { describe, it } from "vitest";
 
 import { BudgetSpentError, GitHubCallError } from "../lib/ci-github-rest.mjs";
 import {
+  BASE_CHANGE_HOLD_TEXT,
   BASE_CHANGE_HOLD_TITLE,
   closeGate,
   owedGate,
   reconcileGates,
+  reportVerdict,
   settleGate,
 } from "../lib/ci-main-moved-gate.mjs";
 import { MAIN_MOVED_HOLD_TITLE, REQUIRED_CHECK } from "../lib/ci-main-moved.mjs";
@@ -46,6 +48,7 @@ const baseHold = (id, at, conclusion) => check(id, at, conclusion, BASE_CHANGE_H
  */
 function gitHub(pullRequests, { refuse = {} } = {}) {
   const written = [];
+  const descriptions = [];
   const logs = [];
   const nodes = pullRequests.map(({ sha = head, status, ...rest }) => ({
     number: 1,
@@ -67,12 +70,15 @@ function gitHub(pullRequests, { refuse = {} } = {}) {
     assert.ok(body.description.length <= DESCRIPTION_LIMIT);
     named(path).statuses[REQUIRED_CHECK] = body.state.toUpperCase();
     written.push(body.state);
+    descriptions.push(body.description);
     return {};
   };
   return {
     api,
     logs,
     written,
+    descriptions,
+    nodes,
     statuses: () => nodes.map(({ statuses }) => statuses[REQUIRED_CHECK] ?? null),
     shared: { api, repository, log: (line) => logs.push(line) },
   };
@@ -103,6 +109,76 @@ describe("the status a head's check runs owe (ADR-1000)", () => {
     const pass = check(2, 2, "success");
     assert.equal(owedGate([hold(1, 1), pass]).url, checkUrl(1));
     assert.equal(owedGate([hold(1, 1, "success"), pass]).url, checkUrl(2));
+  });
+});
+
+it("says how to settle a base-change hold, which no sweep reruns", async () => {
+  assert.equal(owedGate([baseHold(1, 1)]).description, BASE_CHANGE_HOLD_TEXT);
+  assert.equal(owedGate([hold(1, 1)]).description, undefined);
+  const github = gitHub([{ status: "SUCCESS" }]);
+  const heads = [{ number: 1, head, gate: owedGate([baseHold(1, 1)]) }];
+  await reconcileGates({ ...github.shared, heads });
+  assert.deepEqual(github.descriptions, [BASE_CHANGE_HOLD_TEXT]);
+});
+
+describe("reporting a dispatched run's verdict", () => {
+  const report = (github, overrides = {}) =>
+    reportVerdict({
+      ...github.shared,
+      headSha: head,
+      verification: "success",
+      runId: "42",
+      runUrl,
+      sleep: async () => {},
+      ...overrides,
+    });
+  const unread = () => new GitHubCallError("HTTP 403", 403);
+
+  it("writes the verdict on a commit no hold is open on", async () => {
+    for (const checkRuns of [[], [hold(1, 1, "success"), check(2, 2, "success")]]) {
+      const github = gitHub([{ checkRuns }]);
+      assert.equal(await report(github), true);
+      assert.deepEqual(github.written, ["success"]);
+      assert.deepEqual(github.descriptions, ["Code quality run 42: success"]);
+    }
+  });
+
+  it("keeps the status pending beside a hold that was open before", async () => {
+    const github = gitHub([{ checkRuns: [hold(1, 1), check(2, 2, "success")], status: "PENDING" }]);
+    assert.equal(await report(github), true);
+    assert.deepEqual(github.written, ["pending"]);
+  });
+
+  it("takes a pass back when a hold opened while it was being written", async () => {
+    const github = gitHub([{}]);
+    const api = async (path, options) => {
+      const answer = await github.api(path, options);
+      if (options?.body?.state === "success") github.nodes[0].checkRuns.push(hold(1, 1));
+      return answer;
+    };
+    assert.equal(await report(github, { api }), true);
+    assert.deepEqual(github.written, ["success", "pending"]);
+  });
+
+  it("writes a failure beside an open hold, as it refuses the merge too", async () => {
+    const github = gitHub([{ checkRuns: [hold(1, 1)], status: "PENDING" }]);
+    assert.equal(await report(github, { verification: "failure" }), true);
+    assert.deepEqual(github.written, ["failure"]);
+  });
+
+  it("writes no pass when the holds cannot be read, and fails", async () => {
+    const github = gitHub([{ status: "PENDING" }], { refuse: { [READ_CHECKS]: [unread()] } });
+    assert.equal(await report(github), false);
+    assert.deepEqual(github.written, []);
+    assert.match(github.logs[0], /^::error::ci_main_moved_verdict_unreported: .*HTTP 403/u);
+  });
+
+  it("tries a transient failure again", async () => {
+    const github = gitHub([{}], {
+      refuse: { [READ_CHECKS]: [new GitHubCallError("HTTP 502", 502)] },
+    });
+    assert.equal(await report(github), true);
+    assert.deepEqual(github.written, ["success"]);
   });
 });
 

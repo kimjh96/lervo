@@ -47,7 +47,7 @@ env:
   BASE_REF: ${{ github.event.pull_request.base.ref }}
   MAIN_BRANCH: main
   # What a held head shows, in its check run and in its commit status.
-  HOLD_TEXT: The base changed; Code quality is verifying the pull request on it.
+  HOLD_TEXT: The base changed; Code quality is verifying it. If the linked run has ended, run its failed jobs again, or push.
 
 jobs:
   hold:

@@ -43,6 +43,12 @@ const NOTICES = {
     text: ({ subject, cause }) =>
       `${subject}: the commit status was not written (${cause}). Nothing to do: the next sweep writes it.`,
   },
+  verdictUnreported: {
+    level: "error",
+    code: "ci_main_moved_verdict_unreported",
+    text: ({ head, cause }) =>
+      `The verdict on ${head} was not fully reported as its commit status (${cause}). Run this job again to report it.`,
+  },
   statusesUnread: {
     level: "warning",
     code: "ci_main_moved_statuses_unread",

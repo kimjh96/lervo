@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, relative, resolve } from "node:path";
 
 import { describe, it } from "vitest";
 import { parse } from "yaml";
 
-import { BASE_CHANGE_HOLD_TITLE } from "../lib/ci-main-moved-gate.mjs";
+import { BASE_CHANGE_HOLD_TEXT, BASE_CHANGE_HOLD_TITLE } from "../lib/ci-main-moved-gate.mjs";
 import { MAIN_MOVED_WORKFLOW } from "../lib/ci-main-moved-sweep.mjs";
 import { MAIN_BRANCH } from "../lib/ci-main-moved.mjs";
 import { CI_TEST_SHARD_COUNT, ciTestShardJobName } from "../lib/ci-test-shard-jobs.mjs";
@@ -276,7 +277,8 @@ it("verifies a pull request merged into its base as it is when the run starts", 
   for (const [name, job] of Object.entries(workflow.jobs)) {
     // The gate runs only on a main push, whose plan verifies the run's own commit; it checks out
     // only to read main's head (ADR-0741).
-    if (name === "plan" || name === "release-matrix" || name === "gate") continue;
+    // The dispatched status runs only on a dispatch, whose plan makes no merge.
+    if (["plan", "release-matrix", "gate", "dispatched-status"].includes(name)) continue;
     const steps = job.steps ?? [];
     const checkout = steps.findIndex(({ uses }) => uses?.startsWith("actions/checkout@"));
     if (checkout < 0) continue;
@@ -464,6 +466,9 @@ describe("base-change required check steps", () => {
         "u",
       ),
     );
+    // Both show the text the sweep would write, which says how a hold nobody completed is settled.
+    assert.equal(caller.env.HOLD_TEXT, BASE_CHANGE_HOLD_TEXT);
+    assert.ok(held.calls[1].endsWith(` -f description=${BASE_CHANGE_HOLD_TEXT}`));
     // Only `main` requires the check, and no sweep would settle the status of another base's head.
     const stacked = await runStep(step, caller, { env: { BASE_REF: "sena/parent" } });
     assert.equal(stacked.status, 0);
@@ -982,54 +987,78 @@ it("shows a dispatched verification on its exact commit as a commit status", asy
   const workflow = parse(await readFile(workflowPath, "utf8"));
   const job = workflow.jobs["dispatched-status"];
   assert.deepEqual(job.needs, ["verification"]);
-  assert.deepEqual(job.permissions, { statuses: "write" });
+  // It reads the commit's holds, so a pass cannot admit a held head (ADR-1000).
+  assert.deepEqual(job.permissions, { contents: "read", statuses: "write", checks: "read" });
   assert.match(job.if, /always\(\)/u);
   assert.match(job.if, /github\.event_name == 'workflow_dispatch'/u);
   assert.match(job.if, /inputs\.expected_sha != ''/u);
-  const [step] = job.steps;
+  const step = job.steps.at(-1);
   assert.equal(step.env.EXPECTED_SHA, "${{ inputs.expected_sha }}");
   assert.equal(step.env.VERIFICATION, "${{ needs.verification.result }}");
-  const root = await mkdtemp(resolve(tmpdir(), "lervo-ci-status-"));
-  try {
-    const trace = resolve(root, "trace.log");
-    await writeFile(resolve(root, "gh"), `#!/bin/bash\nprintf '%s\\n' "$*" >>"${trace}"\n`, {
-      mode: 0o755,
+  const sha = "c".repeat(40);
+  const report = async (env, checkRuns = []) => {
+    const calls = [];
+    const server = createServer(async (request, response) => {
+      let body = "";
+      for await (const chunk of request) body += chunk;
+      calls.push([request.method, request.url.split("?")[0], body && JSON.parse(body)]);
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ check_runs: checkRuns }));
     });
-    const post = async (env) => {
-      await writeFile(trace, "");
-      const result = spawnSync("bash", ["-e", "-c", step.run], {
+    await new Promise((done) => server.listen(0, "127.0.0.1", done));
+    try {
+      const child = spawn("bash", ["-e", "-c", step.run], {
+        cwd: repositoryRoot,
         env: {
           ...process.env,
-          PATH: `${root}:${process.env.PATH}`,
+          GH_TOKEN: "t",
+          GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`,
           GITHUB_REPOSITORY: "owner/lervo",
           GITHUB_RUN_ID: "42",
-          GITHUB_SERVER_URL: "https://github.com",
+          RUN_URL: "https://github.com/owner/lervo/actions/runs/42",
+          EXPECTED_SHA: sha,
           ...env,
         },
-        encoding: "utf8",
+        stdio: "ignore",
       });
-      return { status: result.status, calls: await readFile(trace, "utf8") };
-    };
-    const sha = "c".repeat(40);
-    const passed = await post({ EXPECTED_SHA: sha, VERIFICATION: "success" });
-    assert.equal(passed.status, 0);
-    assert.match(passed.calls, new RegExp(`--method POST repos/owner/lervo/statuses/${sha}`, "u"));
-    assert.match(passed.calls, /-f state=success -f context=CI verification \(lervo-ci-v1\)/u);
-    assert.match(
-      passed.calls,
-      /target_url=https:\/\/github\.com\/owner\/lervo\/actions\/runs\/42/u,
-    );
-    for (const result of ["failure", "cancelled"])
-      assert.match(
-        (await post({ EXPECTED_SHA: sha, VERIFICATION: result })).calls,
-        /-f state=failure /u,
-      );
-    const invalid = await post({ EXPECTED_SHA: "main", VERIFICATION: "success" });
-    assert.equal(invalid.status, 1);
-    assert.equal(invalid.calls, "");
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
+      const status = await new Promise((done) => child.on("close", done));
+      return { status, calls, written: calls.filter(([method]) => method === "POST") };
+    } finally {
+      await new Promise((done) => server.close(done));
+    }
+  };
+  const passed = await report({ VERIFICATION: "success" });
+  assert.equal(passed.status, 0);
+  assert.deepEqual(passed.written, [
+    [
+      "POST",
+      `/repos/owner/lervo/statuses/${sha}`,
+      {
+        state: "success",
+        context: "CI verification (lervo-ci-v1)",
+        description: "Code quality run 42: success",
+        target_url: "https://github.com/owner/lervo/actions/runs/42",
+      },
+    ],
+  ]);
+  for (const VERIFICATION of ["failure", "cancelled"])
+    assert.equal((await report({ VERIFICATION })).written[0][2].state, "failure");
+  const held = await report({ VERIFICATION: "success" }, [
+    {
+      id: 1,
+      name: "CI verification (lervo-ci-v1)",
+      status: "in_progress",
+      output: { title: BASE_CHANGE_HOLD_TITLE },
+    },
+  ]);
+  assert.equal(held.status, 0);
+  assert.deepEqual(
+    held.written.map(([, , { state }]) => state),
+    ["pending"],
+  );
+  const invalid = await report({ EXPECTED_SHA: "main", VERIFICATION: "success" });
+  assert.equal(invalid.status, 1);
+  assert.deepEqual(invalid.calls, []);
 });
 
 it("starts the CLI release matrix only after verifying a release-preparation commit", async () => {
