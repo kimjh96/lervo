@@ -36,6 +36,13 @@ case "$1 $2" in
       # A rerun replaces the run state the next poll reads.
       *cli-release-matrix.yml*) cat "$FAKE_TRACE.rerun" 2>/dev/null || echo "$FAKE_MATRIX" ;;
       *"CLI release matrix"*) cat "$FAKE_TRACE.rerun" 2>/dev/null || echo "$FAKE_TAG_MATRIX" ;;
+      *displayTitle*)
+        # FAKE_TAG_REQUESTS holds the run list of each read, one JSON array per line; the last
+        # line repeats. jq evaluates the script's own filter on it.
+        reads=$(( $(cat "$FAKE_TRACE.requests" 2>/dev/null || echo 0) + 1 ))
+        echo "$reads" >"$FAKE_TRACE.requests"
+        while [ "$1" != --jq ]; do shift; done
+        printf '%s\\n' "\${FAKE_TAG_REQUESTS:-[]}" | head -n "$reads" | tail -n 1 | jq -r "$2" ;;
       *"CLI release preparation"*) echo "$FAKE_RELEASE_PREPARATION" ;;
       *name,status,conclusion,createdAt*) cat "$FAKE_TRACE.rerun" 2>/dev/null || echo "$FAKE_CANDIDATE" ;;
     esac ;;
@@ -85,6 +92,7 @@ case "$1 $2" in
     echo "$reads" >"$FAKE_TRACE.commits"
     [ "$reads" -le "\${FAKE_COMMITS_FAILURES:-0}" ] && { echo 'HTTP 502: Bad Gateway' >&2; exit 1; }
     echo "$FAKE_AUTHOR" ;;
+  api\\ *contents/apps/cli/package.json?ref=c*) echo 1.2.2 ;;
   api\\ *contents/apps/cli/package.json*) echo "\${FAKE_MAIN_VERSION:-1.2.3}" ;;
   api\\ *contents/.changes*) echo "\${FAKE_INTENTS:-0}" ;;
   *) exit 2 ;;
@@ -815,6 +823,81 @@ describe("deploy-lervo-release wait with an unavailable GitHub", () => {
     assert.match(untagged.stdout, /v1\.2\.3 not pushed yet/u);
     for (const result of [none, untagged])
       assert.doesNotMatch(result.stdout + result.stderr, /unavailable|query failure/u);
+  });
+
+  // On 2026-12-26 a newer run cancelled the waiting request of v0.106.3 (run 51950427681), and the
+  // wait went on without it (ADR-1003).
+  describe("while the tag is absent", () => {
+    const request = (databaseId, conclusion, { sha = head, pull = 7 } = {}) => ({
+      databaseId,
+      displayTitle: `CLI release preparation pinned to PR #${pull} at ${sha}`,
+      status: conclusion ? "completed" : "queued",
+      conclusion: conclusion ?? "",
+    });
+    const absent = (reads, timeout = "10", state = {}) =>
+      wait(
+        {
+          FAKE_GIT_STATUS: "2",
+          FAKE_TAG_REQUESTS: reads.map((runs) => JSON.stringify(runs)).join("\n"),
+          ...state,
+        },
+        timeout,
+        ["tag", "1.2.3"],
+      );
+
+    it("ends with the reason once its request ended without the tag", async () => {
+      for (const conclusion of ["cancelled", "failure", "skipped", "timed_out"]) {
+        const ended = await absent([[request(31, conclusion)]]);
+        assert.equal(ended.status, 1, ended.stdout);
+        assert.match(ended.stdout, /^release_tag_request_ended: v1\.2\.3 has no tag/u);
+        assert.match(ended.stdout, new RegExp(`run 31, ended as ${conclusion}\\.`, "u"));
+        assert.ok(ended.stdout.includes(`-f pull_request=7 -f head=${head}`), ended.stdout);
+      }
+    });
+
+    it("keeps waiting while the request waits, runs, or passed", async () => {
+      for (const conclusion of [undefined, "success"]) {
+        const waiting = await absent([[request(31, conclusion)]], "1");
+        assert.equal(waiting.status, 2, waiting.stdout);
+        assert.match(waiting.stdout, /its request, run 31, is (queued\/|completed\/success)/u);
+      }
+    });
+
+    it("follows a request sent again that is listed after the ended one", async () => {
+      const again = await absent(
+        [[request(31, "cancelled")], [request(32), request(31, "cancelled")]],
+        "1",
+      );
+      assert.equal(again.status, 2, again.stdout);
+      assert.match(again.stdout, /its request, run 32, is queued/u);
+      const once = await absent([[request(31, "cancelled")]], "0");
+      assert.equal(once.status, 2, once.stdout);
+      assert.match(once.stdout, /run 31, is completed\/cancelled/u);
+    });
+
+    it("ignores ordinary runs and requests for another version, read once each", async () => {
+      const other = "c".repeat(40);
+      const ordinary = { ...request(33, "failure"), displayTitle: "CLI release preparation" };
+      const result = await absent(
+        [[ordinary, request(32, "cancelled", { sha: other }), request(31, undefined)]],
+        "1",
+      );
+      assert.equal(result.status, 2, result.stdout);
+      assert.match(result.stdout, /its request, run 31, is queued/u);
+      assert.equal(result.trace.split(`ref=${other}`).length - 1, 1);
+      const none = await absent([[ordinary]], "1");
+      assert.equal(none.status, 2, none.stdout);
+      assert.match(none.stdout, /no tag request for it is listed/u);
+    });
+
+    it("concludes nothing from requests it could not read", async () => {
+      const unread = await absent([[request(31, "cancelled")]], "0", { FAKE_GH_FAILURES: "1" });
+      assert.equal(unread.status, 2, unread.stdout);
+      assert.match(
+        unread.stdout,
+        /its tag request is unknown; last query failure: gh_unavailable/u,
+      );
+    });
   });
 
   it("does not fail a cancelled matrix whose jobs could not be read", async () => {

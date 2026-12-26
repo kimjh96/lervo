@@ -1,4 +1,6 @@
 name: CLI release preparation
+# `wait-release.sh tag` finds a pinned tag request by this name (ADR-1003).
+run-name: "CLI release preparation${{ inputs.pull_request && format(' pinned to PR #{0} at {1}', inputs.pull_request, inputs.head) || '' }}"
 
 on:
   workflow_run:
@@ -25,8 +27,12 @@ permissions:
   contents: write
   pull-requests: write
 
+# One run at a time, because a candidate refresh must not move a head while its tag is made. By
+# default GitHub keeps one pending run per group and cancels the one before it, so a check of `main`
+# that ended while a tag request waited cancelled the request. `max` keeps up to 100 (ADR-1003).
 concurrency:
   group: cli-release-preparation
+  queue: max
   cancel-in-progress: false
 
 env:

@@ -10,7 +10,9 @@
 #   wait-release.sh release-pr [timeout-seconds]     fallback lervo/release-cli PR and its candidate CI,
 #                                                   judged as it is and tagged before it merges
 #   wait-release.sh tag <version> [timeout-seconds]  tag v<version>, its CLI release matrix (any event), and the GitHub Release
-#                                                   with its verified release subjects attached
+#                                                   with its verified release subjects attached; a
+#                                                   pinned request that ended without the tag fails
+#                                                   it with release_tag_request_ended (ADR-1003)
 # In every stage, a run whose only unsuccessful jobs are ones GitHub cancelled before any runner took
 # them is rerun up to WAIT_RELEASE_RERUNS (default 3) times per wait instead of failing it.
 # Every stage is judged at least once, so a timeout of 0 judges it exactly once.
@@ -179,6 +181,8 @@ pr_fresh() {
 # The release-pr stage lives beside this file; it shares the helpers above.
 # shellcheck source=wait-release-candidate.sh
 source "$(dirname "${BASH_SOURCE[0]}")/wait-release-candidate.sh" || { echo "cannot load wait-release-candidate.sh"; exit 1; }
+# shellcheck source=wait-release-tag-request.sh
+source "$(dirname "${BASH_SOURCE[0]}")/wait-release-tag-request.sh" || { echo "cannot load wait-release-tag-request.sh"; exit 1; }
 
 pr_prepared() {
   # A release-in-pull-request workflow's own commit; its verification is a dispatched run. 0 the CLI
@@ -372,7 +376,7 @@ while [ -z "$judged" ] || [ "$(date +%s)" -lt "$deadline" ]; do
             esac;;
         esac
       elif [ $code -eq 2 ]; then
-        last="$tag not pushed yet"
+        tag_request_round
       else
         unavailable git_unavailable "$code" "$round_errors.stderr"
         last="$tag on origin unknown"

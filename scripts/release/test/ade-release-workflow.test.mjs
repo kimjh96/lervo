@@ -121,6 +121,14 @@ describe("ADE release workflow", () => {
     });
   });
 
+  it("never cancels a request that waits for another run (ADR-1003)", async () => {
+    expect((await workflow()).concurrency).toEqual({
+      group: "ade-release",
+      queue: "max",
+      "cancel-in-progress": false,
+    });
+  });
+
   it("tags the preparation commit even when ADE intent merged after it", async () => {
     const { git, write, commit, checkOut } = await clone();
     await write("apps/ade/package.json", '{"version":"0.1.0"}\n');

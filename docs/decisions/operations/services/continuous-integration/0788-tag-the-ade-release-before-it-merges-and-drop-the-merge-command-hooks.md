@@ -3,6 +3,7 @@
 Status: `proposed`
 Decision date: 2026-12-08
 Amends: [ADR-0767](0767-tag-a-pinned-release-candidate-before-it-merges-and-never-hold-main.md) (decision 2 and the ADE limit: the ADE is tagged before it merges too, and no hook reads a merge), [ADR-0746](0746-wait-for-current-main-only-on-pull-requests-that-carry-a-release.md) and [ADR-0749](../../../release/packaging/0749-prepare-the-ade-release-inside-its-pull-request-as-the-release-bot.md) (the bot's ADE preparation is judged as it is)
+Amended by: [ADR-1003](../../../release/packaging/1003-keep-every-waiting-tag-request-and-end-its-wait-when-it-ends.md) (a waiting pinned request is never replaced)
 Supersedes: [ADR-0712](0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md) decision 5 (the hold between a release merge and its tag), [ADR-0725](0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) decision 3 (the up-to-date release merge and its window)
 Related: [ADR-0588](../../../release/packaging/0588-generate-release-metadata-for-pull-requests-before-the-release-tag.md), [ADR-0686](../../../knowledge/maintenance/publication/0686-hold-knowledge-publication-merges-while-a-cli-release-is-in-flight.md), [ADR-0748](../../../coordination/work-records/0748-hold-a-turn-that-merged-while-its-record-has-no-result-commit.md) (superseded by [ADR-0789](../../../coordination/work-records/0789-land-a-record-by-the-heads-its-agent-pushed.md)), `pli_74f5686d`
 
