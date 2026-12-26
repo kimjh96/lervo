@@ -37,15 +37,15 @@ export function guardBeforeLock(input: {
 const SQLITE_BUSY_CODES = new Set([5, 6]);
 
 /**
- * A failure's code as a deferral carries it, such as `workforce_busy`, or `claim_deferred`. A
- * store another writer held past the claim's short wait is `workforce_busy` too.
+ * A failure's code as a deferral carries it, such as `workforce_busy`, or `unnamed` when it has
+ * none of its own. A store another writer held past the claim's short wait is `workforce_busy` too.
  */
-export function deferralCode(error: unknown): string {
+export function deferralCode(error: unknown, unnamed: string = CLAIM_DEFERRED): string {
   const failure = error as { code?: unknown; errcode?: unknown } | null;
   if (typeof failure?.errcode === "number" && SQLITE_BUSY_CODES.has(failure.errcode & 0xff))
     return "workforce_busy";
   const code = failure?.code;
-  return typeof code === "string" && /^[a-z][a-z0-9_]{0,63}$/u.test(code) ? code : CLAIM_DEFERRED;
+  return typeof code === "string" && /^[a-z][a-z0-9_]{0,63}$/u.test(code) ? code : unnamed;
 }
 
 /** How many paths an unverified refusal's message names before it counts the rest. */

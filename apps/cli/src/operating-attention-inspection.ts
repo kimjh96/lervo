@@ -28,6 +28,7 @@ import { readStaleGitIndexLock } from "./git-index-lock-attention.js";
 import { readKnowledgeProposalAttention } from "./knowledge-proposal-attention.js";
 import { readKnowledgeObserverFailures } from "./knowledge-observer-failures.js";
 import { terminalTurnSettlementFailures } from "./terminal-turn-settlement-failures.js";
+import { readUncheckedTurns } from "./unchecked-turn-record.js";
 import { readAgentMemoryUnattributed } from "./memory-session-agent.js";
 import { readCheckSlotSnapshot } from "./check-slot-attention.js";
 import { readKnowledgeCycleSlot } from "./knowledge-cycle-slot.js";
@@ -141,7 +142,7 @@ async function readOwnerRuleAttention(repositoryRoot: string, observedAt: Date) 
   return { everyReply, ownerRuleTurns, ownerRuleUnenforced, denialEffects };
 }
 
-/** What attention reads of the background steps that keep a record of their own failures. */
+/** What attention reads of the steps nobody watches, which keep a record of their own failures. */
 async function readBackgroundStepAttention(repositoryRoot: string, observedAt: Date) {
   const [
     agentMemoryUnattributed,
@@ -150,6 +151,7 @@ async function readBackgroundStepAttention(repositoryRoot: string, observedAt: D
     knowledgeObserverFailures,
     turnSettlementFailures,
     ownerTurnStepFailures,
+    uncheckedTurns,
   ] = await Promise.all([
     readAgentMemoryUnattributed(repositoryRoot).catch(() => null),
     readAgentMemoryStepFailures(repositoryRoot).catch(() => null),
@@ -157,6 +159,7 @@ async function readBackgroundStepAttention(repositoryRoot: string, observedAt: D
     readKnowledgeObserverFailures(repositoryRoot).catch(() => null),
     terminalTurnSettlementFailures.read(repositoryRoot).catch(() => null),
     readOwnerTurnStepFailures(repositoryRoot).catch(() => null),
+    readUncheckedTurns(repositoryRoot, observedAt).catch(() => ({ status: "unreadable" }) as const),
   ]);
   return {
     agentMemoryUnattributed,
@@ -165,6 +168,7 @@ async function readBackgroundStepAttention(repositoryRoot: string, observedAt: D
     knowledgeObserverFailures,
     turnSettlementFailures,
     ownerTurnStepFailures,
+    uncheckedTurns,
   };
 }
 

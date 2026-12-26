@@ -74,6 +74,9 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.step} · ${item.code} · failed ${item.failures} time${item.failures === 1 ? "" : "s"} · from ${item.firstAt} · latest ${item.since}`,
   private_records_set_aside: (item) =>
     `${item.count} kept aside · ${item.records.map((record) => `${record.path} (${record.reason})`).join(", ")} · since ${item.since}`,
+  turn_left_unchecked: (item) =>
+    `${item.path} · ${item.code} · not kept for later: ${item.unrecorded} · since ${item.since}`,
+  unchecked_turns_unreadable: (item) => `${item.path} · unchecked turns unknown`,
   detached_run_record_unreadable: (item) =>
     `${item.worker} · ${item.path} · ${item.reason} · failures unknown`,
   workspace_worktree_foreign: (item) =>

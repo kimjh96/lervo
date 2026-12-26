@@ -17,6 +17,7 @@ import { openWorkspace } from "./workspace-open-service.js";
 import { WorkspaceTranscripts } from "./workspace-transcript-service.js";
 import { recordHostedTurnUsage } from "./hosted-turn-usage-events.js";
 import { reconcileExitedSession } from "./conversation-turn-reconciliation.js";
+import { uncheckedExitMessage } from "./reconciliation-message.js";
 import { recordOutgrownCommand } from "./hosted-outgrown-command.js";
 import { recordHostedSessionExit } from "./hosted-session-exit.js";
 import { readLeftWorktrees } from "./hosted-workspace-left-worktrees.js";
@@ -95,7 +96,9 @@ export const coreLinkHandlers: CoreLinkHandlers = {
       return await recordHostedSessionExit(sessionId, exitCode);
     } finally {
       // A crash runs no `Stop`, so the lead's exit reconciles its conversation's claims.
-      await reconcileExitedSession(sessionId);
+      const { unverified, unrecorded } = await reconcileExitedSession(sessionId);
+      if (unverified !== undefined)
+        process.stderr.write(`${uncheckedExitMessage(sessionId, unverified, unrecorded)}\n`);
     }
   },
   recordOutgrownCommand: (sessionId, command) => recordOutgrownCommand(sessionId, command),
