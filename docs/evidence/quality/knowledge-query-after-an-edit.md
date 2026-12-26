@@ -28,7 +28,7 @@ All 64 runs exited 0, and in all 32 pairs both builds gave the same digest.
 
 The CPU p50 of full is 188 ms above small, where it was 629 ms above it. The growth is smaller and not zero.
 
-Four pairs on full ran earlier under a load of 13.4 to 16.7. CPU p50 fell from 2,184 to 868 ms and wall p50 from 2,180 to 688 ms; the highest wall time was 2,384 ms before and 758 ms after. That is under the 1 second target, in four runs and on a host that was not idle.
+Four pairs on full ran earlier under a load of 13.4 to 16.7. CPU p50 fell from 2,184 to 868 ms and wall p50 from 2,180 to 688 ms; the highest wall time was 2,384 ms before and 758 ms after. Four runs of a built CLI do not show whether the 1 second target is met: that target is a p95 of the installed CLI, which was not measured.
 
 ## Unchanged repository
 
