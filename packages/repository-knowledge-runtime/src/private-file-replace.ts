@@ -2,7 +2,11 @@ import { randomUUID } from "node:crypto";
 import { chmod, rename, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { ensurePrivateDirectories, listPrivateFiles, UUID_PATTERN } from "./private-directory.js";
+import {
+  ensurePrivateDirectories,
+  removeExpiredPrivateFiles,
+  UUID_PATTERN,
+} from "./private-directory.js";
 
 /**
  * Where a private file is written before it takes its record's place. All of them share this one
@@ -43,7 +47,10 @@ export async function replacePrivateFile(
  * record under another name; those are not looked for here.
  */
 export async function pruneLeftPrivateWrites(root: string, now: Date): Promise<void> {
-  for (const { name, modifiedAt } of await listPrivateFiles(root, WRITING_ROOT, WRITTEN))
-    if (now.getTime() - modifiedAt >= LEFT_BEHIND_MS)
-      await rm(resolve(root, WRITING_ROOT, name), { force: true });
+  await removeExpiredPrivateFiles(
+    root,
+    WRITING_ROOT,
+    WRITTEN,
+    ({ modifiedAt }) => now.getTime() - modifiedAt >= LEFT_BEHIND_MS,
+  );
 }

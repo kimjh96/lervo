@@ -9,7 +9,7 @@ import {
   readPrivate,
   writePrivate,
 } from "./instruction-capture-private-file.js";
-import { listPrivateFiles, UUID_PATTERN } from "./private-directory.js";
+import { listPrivateFiles, removeExpiredPrivateFiles, UUID_PATTERN } from "./private-directory.js";
 
 const AGENT_TURN_ROOT = `${INSTRUCTION_CAPTURE_ROOT}/agent-turns`;
 const MAXIMUM_AGENT_TURN_SLOTS = 16;
@@ -77,8 +77,8 @@ export async function readPrecedingAgentTurn(input: {
 }
 
 /**
- * Removes agent-turn slots older than their retention, or unreadable ones. One that fails does not
- * keep the others; the first failure is thrown after them.
+ * Removes agent-turn slots older than their retention, or with no time in them. One that fails
+ * does not keep the others; the error after them counts each.
  */
 export async function pruneExpiredAgentTurns(repositoryRoot: string, now: Date): Promise<void> {
   const recordedAtOf = async (name: string): Promise<number> => {
@@ -87,15 +87,8 @@ export async function pruneExpiredAgentTurns(repositoryRoot: string, now: Date):
     } | null;
     return typeof value?.recordedAt === "string" ? Date.parse(value.recordedAt) : NaN;
   };
-  const failures: unknown[] = [];
-  for (const slot of await listPrivateFiles(repositoryRoot, AGENT_TURN_ROOT, SLOT_FILE)) {
-    try {
-      const at = slot.name.endsWith(".json") ? await recordedAtOf(slot.name) : slot.modifiedAt;
-      if (!(now.getTime() - at < AGENT_TURN_RETENTION_MILLISECONDS))
-        await rm(resolve(repositoryRoot, AGENT_TURN_ROOT, slot.name), { force: true });
-    } catch (error) {
-      failures.push(error);
-    }
-  }
-  if (failures.length > 0) throw failures[0];
+  await removeExpiredPrivateFiles(repositoryRoot, AGENT_TURN_ROOT, SLOT_FILE, async (slot) => {
+    const at = slot.name.endsWith(".json") ? await recordedAtOf(slot.name) : slot.modifiedAt;
+    return !(now.getTime() - at < AGENT_TURN_RETENTION_MILLISECONDS);
+  });
 }

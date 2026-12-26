@@ -45,9 +45,15 @@ vi.mock("../src/knowledge-rule-scope-cycle.js", () => ({
     }),
   ),
 }));
-vi.mock("../src/private-cleanup.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../src/private-cleanup.js")>();
-  return { runPrivateCleanup: marked("private_cleanup", actual.runPrivateCleanup) };
+vi.mock("../src/instruction-capture-agent-turn.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/instruction-capture-agent-turn.js")>();
+  const pruneExpiredAgentTurns = marked("agent_turn_cleanup", actual.pruneExpiredAgentTurns);
+  return { ...actual, pruneExpiredAgentTurns };
+});
+vi.mock("../src/private-file-replace.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/private-file-replace.js")>();
+  const pruneLeftPrivateWrites = marked("private_write_cleanup", actual.pruneLeftPrivateWrites);
+  return { ...actual, pruneLeftPrivateWrites };
 });
 vi.mock("../src/agent-memory-cycle.js", () => ({
   runAgentMemoryCycle: vi.fn(
@@ -123,7 +129,8 @@ describe("owner-turn work of a resident cycle (ADR-0732)", () => {
   it("runs each step's own work in its own cost scope, so a host log names the step that spent the CPU", async () => {
     const steps = [
       "instruction_capture",
-      "private_cleanup",
+      "agent_turn_cleanup",
+      "private_write_cleanup",
       "rule_scope",
       "rule_enforcement",
       "turn_judgment",
@@ -236,7 +243,7 @@ describe("owner-turn work of a resident cycle (ADR-0732)", () => {
     expect((await kept()).map(({ step }) => step)).not.toContain("apply_rules");
   });
 
-  it("goes on and says why when a link stands where the cleanup looks", async () => {
+  it("goes on and says why for each cleanup that finds a link where it looks", async () => {
     const [linked, outside] = await Promise.all(
       ["linked", "outside"].map((name) => mkdtemp(resolve(tmpdir(), `lervo-cleanup-${name}-`))),
     );
@@ -244,7 +251,9 @@ describe("owner-turn work of a resident cycle (ADR-0732)", () => {
       for (const each of [linked!, outside!]) await rm(each, { recursive: true, force: true });
     });
     await mkdir(resolve(linked!, lervoRelativePaths.knowledgeState), { recursive: true });
-    await symlink(outside!, resolve(linked!, lervoRelativePaths.knowledgeState, "writing"));
+    await mkdir(resolve(linked!, lervoRelativePaths.knowledgeState, "instruction-capture"));
+    for (const link of ["writing", "instruction-capture/agent-turns"])
+      await symlink(outside!, resolve(linked!, lervoRelativePaths.knowledgeState, link));
     order.length = 0;
     await runOwnerTurnCaptureWork({
       ...input,
@@ -252,15 +261,16 @@ describe("owner-turn work of a resident cycle (ADR-0732)", () => {
     });
     expect(order).toEqual(["capture", "scope", "memory"]);
     const reading = await readOwnerTurnStepFailures(linked!);
-    expect(reading).toMatchObject({
-      status: "read",
-      failures: expect.arrayContaining([
-        expect.objectContaining({
-          step: "private_cleanup",
-          code: expect.stringContaining("private_state_directory_invalid"),
-        }),
-      ]),
-    });
+    for (const step of ["agent_turn_cleanup", "private_write_cleanup"])
+      expect(reading).toMatchObject({
+        status: "read",
+        failures: expect.arrayContaining([
+          expect.objectContaining({
+            step,
+            code: expect.stringContaining("private_state_directory_invalid"),
+          }),
+        ]),
+      });
   });
 
   it("says in its result which outcomes could not be kept, and still runs every step", async () => {

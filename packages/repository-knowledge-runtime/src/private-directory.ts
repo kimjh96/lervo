@@ -1,4 +1,4 @@
-import { lstat, mkdir, readdir } from "node:fs/promises";
+import { lstat, mkdir, readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
 /** The name `randomUUID` gives, as a pattern for the names Lervo's own writers use. */
@@ -69,4 +69,42 @@ export async function listPrivateFiles(
     if (observed?.isFile() === true) files.push({ name, modifiedAt: observed.mtimeMs });
   }
   return files;
+}
+
+/** How many of the failures had each code, or each error name where there is no code. */
+function countedCodes(failures: readonly unknown[]): string {
+  const counts = new Map<string, number>();
+  for (const failure of failures) {
+    const code = codeOf(failure) ?? (failure instanceof Error ? failure.name : "unknown");
+    counts.set(code, (counts.get(code) ?? 0) + 1);
+  }
+  return [...counts].map(([code, count]) => `${count} ${code}`).join(", ");
+}
+
+/**
+ * Removes those of `listPrivateFiles` that `expired` picks. One that cannot be judged or removed
+ * does not keep the others; after them the error counts every such file by its code.
+ */
+export async function removeExpiredPrivateFiles(
+  root: string,
+  relative: string,
+  mine: RegExp,
+  expired: (file: PrivateFile) => boolean | Promise<boolean>,
+): Promise<void> {
+  const failures: unknown[] = [];
+  for (const file of await listPrivateFiles(root, relative, mine)) {
+    try {
+      if (await expired(file)) await rm(resolve(root, relative, file.name), { force: true });
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (failures.length > 0)
+    throw Object.assign(
+      new AggregateError(
+        failures,
+        `private_files_not_removed: ${failures.length} in ${relative} (${countedCodes(failures)})`,
+      ),
+      { code: "private_files_not_removed" },
+    );
 }

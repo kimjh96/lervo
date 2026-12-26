@@ -16,9 +16,11 @@ import { resolve } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { recordPrecedingAgentTurn } from "../src/instruction-capture-agent-turn.js";
-import { runPrivateCleanup } from "../src/private-cleanup.js";
-import { replacePrivateFile } from "../src/private-file-replace.js";
+import {
+  pruneExpiredAgentTurns,
+  recordPrecedingAgentTurn,
+} from "../src/instruction-capture-agent-turn.js";
+import { pruneLeftPrivateWrites, replacePrivateFile } from "../src/private-file-replace.js";
 
 // pli_8bbe11f4: a process killed while it wrote a private record left its file for good.
 
@@ -79,7 +81,7 @@ describe("replacing a private file", () => {
   it("removes only its own files left a day ago", async () => {
     const root = await repository();
     const now = new Date();
-    await runPrivateCleanup(root, now);
+    await pruneLeftPrivateWrites(root, now);
     await replacePrivateFile(root, ".lervo/state", "record.json", "whole");
     const writing = resolve(root, WRITING);
     const [left, fresh, folder] = [1, 2, 3].map(() => `${randomUUID()}.tmp`);
@@ -88,7 +90,7 @@ describe("replacing a private file", () => {
     for (const name of [left!, "note.tmp"]) await writeFile(resolve(writing, name), "x");
     for (const name of [left!, folder!, "note.tmp"]) await age(resolve(writing, name), now);
     await age(resolve(writing, fresh!), now, DAY_MS - 60_000);
-    await runPrivateCleanup(root, now);
+    await pruneLeftPrivateWrites(root, now);
     expect((await readdir(writing)).sort()).toEqual([folder!, fresh!, "note.tmp"].sort());
     expect(await readFile(resolve(root, ".lervo/state/record.json"), "utf8")).toBe("whole");
   });
@@ -98,17 +100,19 @@ describe("replacing a private file", () => {
     const now = new Date();
     const slots = resolve(root, AGENT_TURNS);
     await mkdir(resolve(slots, `${"b".repeat(24)}.json`), { recursive: true });
-    const denied = `${"a".repeat(24)}.json`;
+    const [denied, alsoDenied] = ["a", "d"].map((each) => `${each.repeat(24)}.json`);
     const fresh = `${"f".repeat(24)}.json`;
-    for (const name of [denied, fresh, `${"c".repeat(24)}.json`, "note.txt"])
+    for (const name of [denied!, alsoDenied!, fresh, `${"c".repeat(24)}.json`, "note.txt"])
       await writeFile(resolve(slots, name), "{}");
-    await chmod(resolve(slots, denied), 0);
+    for (const name of [denied!, alsoDenied!]) await chmod(resolve(slots, name), 0);
     for (const name of await readdir(slots)) await age(resolve(slots, name), now);
     const recordedAt = new Date(now.getTime() - SLOT_RETENTION_MS + 60_000).toISOString();
     await writeFile(resolve(slots, fresh), JSON.stringify({ recordedAt }));
-    await expect(runPrivateCleanup(root, now)).rejects.toThrow("EACCES");
+    await expect(pruneExpiredAgentTurns(root, now)).rejects.toThrow(
+      `private_files_not_removed: 2 in ${AGENT_TURNS} (2 EACCES)`,
+    );
     expect((await readdir(slots)).sort()).toEqual(
-      [denied, fresh, `${"b".repeat(24)}.json`, "note.txt"].sort(),
+      [denied!, alsoDenied!, fresh, `${"b".repeat(24)}.json`, "note.txt"].sort(),
     );
   });
 
@@ -134,9 +138,14 @@ describe("replacing a private file", () => {
       await age(resolve(root, other, leftBehind), now);
       await mkdir(resolve(root, linked, ".."), { recursive: true });
       await symlink(outside, resolve(root, linked));
-      await expect(runPrivateCleanup(root, now)).rejects.toMatchObject({
-        code: "private_state_directory_invalid",
-      });
+      const cleanups: Record<string, typeof pruneExpiredAgentTurns> = {
+        [AGENT_TURNS]: pruneExpiredAgentTurns,
+        [WRITING]: pruneLeftPrivateWrites,
+      };
+      await cleanups[other]!(root, now);
+      await expect(
+        cleanups[linked === WRITING ? WRITING : AGENT_TURNS]!(root, now),
+      ).rejects.toMatchObject({ code: "private_state_directory_invalid" });
       // A session's own turn is written, or removed, beside the same check.
       const turn = {
         repositoryRoot: root,
