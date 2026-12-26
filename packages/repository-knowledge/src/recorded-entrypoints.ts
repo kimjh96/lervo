@@ -3,8 +3,11 @@ import { resolve } from "node:path";
 
 import { sha256 } from "./integrity.js";
 
+/** The root file every agent reads its instructions from; provider entrypoints import it. */
+export const INSTRUCTION_ENTRYPOINT_PATH = "AGENTS.md";
+
 /** The root entrypoints a structural generation may write, which people edit as well. */
-const rootEntrypointPaths = ["README.md", "AGENTS.md"] as const;
+const rootEntrypointPaths = ["README.md", INSTRUCTION_ENTRYPOINT_PATH] as const;
 
 /**
  * The recorded root entrypoints that are no longer Lervo's (ADR-0975): their bytes equal none of
