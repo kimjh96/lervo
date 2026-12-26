@@ -124,6 +124,7 @@ class Host {
       newItemId,
       sessionDigest: async (sessionId) => `sha256:${sessionId}`,
       now: () => new Date(this.now).toISOString(),
+      landedFollows: async () => new Map(),
       unreadable: () => undefined,
     } as WorkRoomPorts;
     const room = new WorkRoom(ports);

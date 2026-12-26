@@ -63,6 +63,7 @@ class Host {
       if (this.locked.has(root)) throw new Error("unreadable");
       return this.ledgers.get(root)!;
     },
+    landedFollows: async () => new Map(),
     unreadable: () => undefined,
     move: async (root, decide, digest = null) => {
       this.ms += this.moveMs;

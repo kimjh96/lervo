@@ -1,6 +1,8 @@
 // What Git says of the default branch for some commits (ADR-0737): which of them a ref of `main`
 // holds, locally or in the remote's copy as of the last fetch, and for which Git gave no answer.
 // The work records' rules decide what holding means; this reads it, and keeps nothing itself.
+import { type LandedFollows, type LandedRange, landedRangeKey } from "@lervo/repository-knowledge";
+
 import type { RefAnswersAt, DefaultBranchAnswers } from "./work-default-branch-answers.js";
 import { GitRunError, runGit } from "./workspace-base-git.js";
 
@@ -13,6 +15,24 @@ export async function within(root: string, older: string, newer: string): Promis
     () => true,
     (error: unknown) => (error instanceof GitRunError && error.code === 1 ? false : null),
   );
+}
+
+/**
+ * Whether each landed head has the commit its reviewer approved in its history (pli_c1c632c0), for
+ * the review of what landed to name. A pair Git gave no answer for is left out, never guessed.
+ */
+export async function landedFollows(
+  root: string,
+  ranges: readonly LandedRange[],
+): Promise<LandedFollows> {
+  const follows = new Map<string, boolean>();
+  for (const range of ranges) {
+    const { approved, head } = range;
+    const answer =
+      COMMIT_ID.test(approved) && COMMIT_ID.test(head) ? await within(root, approved, head) : null;
+    if (answer !== null) follows.set(landedRangeKey(range), answer);
+  }
+  return follows;
 }
 
 /** The remote's copy of the default branch as last fetched; nothing here fetches it. */

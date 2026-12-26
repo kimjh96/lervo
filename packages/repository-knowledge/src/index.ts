@@ -465,6 +465,11 @@ export * from "./work-record-told.js";
 export * from "./work-record-waits.js";
 export * from "./work-record-wait-of.js";
 export * from "./work-record-landed.js";
+export {
+  type LandedFollows,
+  type LandedRange,
+  landedRangeKey,
+} from "./work-record-landed-review.js";
 export * from "./plan-item-capture-contract.js";
 export * from "./practice-privacy.js";
 export * from "./document-governing-index.js";
