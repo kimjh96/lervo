@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 
-import { canonicalJson, sha256 } from "./integrity.js";
+import { assertMovedSourceBindings } from "./moved-source-bindings.js";
 import { withProcessCostScope } from "./process-cost-observation.js";
 import { RepositoryScanFingerprintRecorder, repositoryScanWalkable } from "./scan-fingerprint.js";
 import { repositoryScanSignal } from "./scan-abandonment.js";
@@ -131,24 +131,7 @@ async function scanRepositoryKnowledgeOnce<Unit extends RepositorySourceUnitIden
       codeUnitOrder(left.unitId, right.unitId) ||
       codeUnitOrder(left.unitVersionId, right.unitVersionId),
   );
-  for (const lineage of sourceLineages.records.filter((item) => item.activeTerminal)) {
-    const source = included.find((item) => item.path === lineage.value.toPath);
-    if (source?.contentHash !== lineage.value.sourceContentHash) continue;
-    const sourceUnitIds = units
-      .filter((item) => item.sourceId === source.sourceId)
-      .map((item) => item.unitId)
-      .sort();
-    const bindingDigest = sha256(canonicalJson(sourceUnitIds));
-    if (
-      sourceUnitIds.length !== lineage.value.sourceUnitCount ||
-      bindingDigest !== lineage.value.sourceUnitBindingDigest
-    ) {
-      throw new RepositoryKnowledgeError(
-        "knowledge_source_unsafe",
-        `The document move lineage ${lineage.value.lineageId} source-unit binding differs from the current exact moved bytes (${sourceUnitIds.length}/${lineage.value.sourceUnitCount}, ${bindingDigest}/${lineage.value.sourceUnitBindingDigest}).`,
-      );
-    }
-  }
+  assertMovedSourceBindings(sourceLineages.records, included, units);
   return {
     schemaVersion: 1,
     projectId: input.projectId,

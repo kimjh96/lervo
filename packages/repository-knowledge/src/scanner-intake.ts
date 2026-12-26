@@ -1,13 +1,7 @@
-import { extname, resolve } from "node:path";
+import { resolve } from "node:path";
 
 import type { DecisionTaxonomy } from "@lervo/project";
 
-import {
-  agentArtifactFields,
-  binaryExtensions,
-  repositorySourceKindForPath,
-  secretCandidatePath,
-} from "./repository-source-classification.js";
 import { compileKnowledgeScannerExclusion } from "./knowledge-intake-policy.js";
 import { sha256, stableId } from "./integrity.js";
 import { loadDocumentMoveLineages } from "./source-lineage.js";
@@ -21,9 +15,9 @@ import {
   GIT_REVISION_SOURCE_PATH,
   observeGitHeadRevision,
   type GitRevisionObservation,
+  type ObservedGitRevision,
   type ObserveGitRevision,
 } from "./git-revision-source.js";
-import { repositoryAgentArtifactForPath } from "./agent-artifact-profile.js";
 import type { ObserveGitIgnoredPaths } from "./git-ignored-paths.js";
 import {
   scanDocumentTaxonomy,
@@ -34,6 +28,7 @@ import { admitRetainedContent, type ScanRetentionCandidate } from "./scan-retent
 import type { RepositoryFileReadCache } from "./file-read-cache.js";
 import type { RepositoryScanObservations } from "./scan-observations.js";
 import { walkRepositoryScanTree } from "./scan-walk.js";
+import { walkedFileSource, walkedPathFields } from "./walked-file-source.js";
 import {
   supplementalRepositorySource,
   supplementalSourceMalformed,
@@ -121,15 +116,10 @@ export async function readRepositoryKnowledgeSources(
     }
     const path = step.path;
     const identityPath = sourceLineages.identityPathByCurrentPath.get(path);
-    const identityFields = identityPath === undefined ? {} : { identityPath };
-    const sourceId = stableId("src", { projectId: input.projectId, path: identityPath ?? path });
+    const fields = walkedPathFields({ projectId: input.projectId, path, identityPath });
     if (step.kind === "excluded") {
       sources.push({
-        sourceId,
-        path,
-        ...identityFields,
-        kind: repositorySourceKindForPath(path),
-        ...agentArtifactFields(path),
+        ...fields,
         status: "excluded",
         classification: "ordinary",
         byteCount: 0,
@@ -140,11 +130,7 @@ export async function readRepositoryKnowledgeSources(
     }
     if (step.kind === "symbolic_link") {
       sources.push({
-        sourceId,
-        path,
-        ...identityFields,
-        kind: repositorySourceKindForPath(path),
-        ...agentArtifactFields(path),
+        ...fields,
         status: "unsupported",
         classification: "unsupported",
         byteCount: 0,
@@ -162,62 +148,26 @@ export async function readRepositoryKnowledgeSources(
     }
     const absolute = step.absolute;
     const exactStats = step.stat.stats;
-    const stats = { size: Number(exactStats.size) };
-    const id = sourceId;
     if (input.generatedPaths?.has(path)) {
       continue;
     }
     fingerprint?.file(path, absolute, exactStats, step.stat.observedAtMilliseconds);
-    if (secretCandidatePath(path)) {
-      sources.push({
-        sourceId: id,
-        path,
-        ...identityFields,
-        kind: repositorySourceKindForPath(path),
-        ...agentArtifactFields(path),
-        status: "excluded",
-        classification: "secret_candidate",
-        byteCount: stats.size,
-        contentHash: null,
-        reason: "secret_candidate_bytes_not_read",
-      });
-      continue;
-    }
-    const artifactProfile = repositoryAgentArtifactForPath(path);
-    const boundedOpaqueResource = artifactProfile?.contentHandling === "opaque_resource";
-    if (stats.size > input.policy.limits.maxFileBytes && !boundedOpaqueResource) {
-      sources.push({
-        sourceId: id,
-        path,
-        ...identityFields,
-        kind: repositorySourceKindForPath(path),
-        ...agentArtifactFields(path),
-        status: "unsupported",
-        classification: "unsupported",
-        byteCount: stats.size,
-        contentHash: null,
-        reason: "file_size_limit",
-      });
-      continue;
-    }
-    const source: RepositorySource = {
-      sourceId: id,
+    const byteCount = Number(exactStats.size);
+    const walkedFile = walkedFileSource({
+      projectId: input.projectId,
       path,
-      ...identityFields,
-      kind: repositorySourceKindForPath(path),
-      ...agentArtifactFields(path),
-      status: "unsupported",
-      classification: "unsupported",
-      byteCount: stats.size,
-      contentHash: null,
-    };
-    if (binaryExtensions.has(extname(path).toLowerCase()) && !boundedOpaqueResource) {
-      sources.push({ ...source, kind: "other", reason: "binary_file" });
+      identityPath,
+      byteCount,
+      limits: input.policy.limits,
+    });
+    if ("decided" in walkedFile) {
+      sources.push(walkedFile.decided);
       continue;
     }
+    const source = walkedFile.unread;
     candidates.push({
       path,
-      byteCount: stats.size,
+      byteCount,
       priority: repositoryScanPriority(path, taxonomy),
       read: abandonable(input.signal, () =>
         fileReadCache === undefined
@@ -277,11 +227,10 @@ function gitRevisionScanInput(
   revision: GitRevisionObservation,
   taxonomy: DecisionTaxonomy,
 ): { candidate: ScanRetentionCandidate } | { source: RepositorySource } {
-  const sourceId = stableId("src", { projectId, path: GIT_REVISION_SOURCE_PATH });
   if (revision.status !== "observed")
     return {
       source: {
-        sourceId,
+        sourceId: stableId("src", { projectId, path: GIT_REVISION_SOURCE_PATH }),
         path: GIT_REVISION_SOURCE_PATH,
         kind: "revision_metadata",
         status: "unsupported",
@@ -292,25 +241,32 @@ function gitRevisionScanInput(
         origin: "git_revision_adapter",
       },
     };
-  const byteCount = Buffer.byteLength(revision.content);
-  const source: RepositorySource = {
-    sourceId,
+  const source = gitRevisionSource(projectId, revision);
+  return {
+    candidate: {
+      path: source.path,
+      byteCount: source.byteCount,
+      priority: repositoryScanPriority(source.path, taxonomy),
+      read: async () => source,
+    },
+  };
+}
+
+/** An observed Git revision as the source every scan holds: its bytes are the revision. */
+export function gitRevisionSource(
+  projectId: string,
+  revision: ObservedGitRevision,
+): RepositorySource & { content: string; contentHash: string } {
+  return {
+    sourceId: stableId("src", { projectId, path: GIT_REVISION_SOURCE_PATH }),
     path: GIT_REVISION_SOURCE_PATH,
     kind: "revision_metadata",
     status: "included",
     classification: "ordinary",
-    byteCount,
+    byteCount: Buffer.byteLength(revision.content),
     contentHash: sha256(revision.content),
     content: revision.content,
     origin: "git_revision_adapter",
-  };
-  return {
-    candidate: {
-      path: source.path,
-      byteCount,
-      priority: repositoryScanPriority(source.path, taxonomy),
-      read: async () => source,
-    },
   };
 }
 

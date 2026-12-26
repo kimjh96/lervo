@@ -6,7 +6,7 @@ Amends: [ADR-0833](0833-prepare-a-query-from-its-own-terms-and-reusable-sidecars
 Amended by: [ADR-0839](0839-keep-a-querys-concept-and-publication-reads-across-edits.md) (the stored corpus and the edited case)
 Amended by: [ADR-0840](0840-read-the-evidence-window-apart-from-a-querys-scan.md)
 Amended by: [ADR-0906](0906-search-every-current-document.md) (every current document is in the corpus)
-Amended by: [ADR-0988](0988-search-a-stored-inverted-index.md) (field hashing is gone)
+Amended by: [ADR-0988](0988-search-a-stored-inverted-index.md) (field hashing is gone), [ADR-0990](0990-prepare-only-what-an-edit-changed.md) (the edited case)
 Related: [ADR-0829](0829-reuse-an-unchanged-files-reading-across-query-processes.md), [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md), [ADR-0835](0835-walk-a-querys-repository-concurrently-in-recorded-order.md)
 
 ## Context

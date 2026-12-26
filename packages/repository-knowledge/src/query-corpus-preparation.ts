@@ -6,6 +6,7 @@ import { currentDocumentConcepts } from "./current-document-concepts.js";
 import { RepositoryFileReadCache } from "./file-read-cache.js";
 import { archiveScopes } from "./historical-documents.js";
 import { analyzeRepositoryKnowledgeImpact } from "./impact.js";
+import { KeptScanIndex } from "./kept-scan-index.js";
 import type { PreparationCacheStore } from "./preparation-cache-shards.js";
 import { PreparedConceptReads, type ConceptReadStamps } from "./prepared-concept-reads.js";
 import type { PreparedCorpus, PreparedCorpusKey } from "./prepared-corpus.js";
@@ -205,7 +206,13 @@ export async function prepareKnowledgeQueryCorpus(input: {
             judgment,
           ]),
     // The concept reads are stored before any witness names them.
-    caches: [["corpus", kept?.snapshot()]],
+    caches:
+      kept === undefined
+        ? []
+        : [
+            ["corpus", kept.snapshot()],
+            ["scan-index", KeptScanIndex.of(scan)?.projection()],
+          ],
     unstoredScanCaches,
     // A read that failed after the scan may succeed next time, so no witness keeps its absence.
     fingerprint: unsearched.some(({ reason }) => reason === "unreadable") ? null : fingerprint,
