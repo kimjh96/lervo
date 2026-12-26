@@ -11,6 +11,11 @@ import {
   type KnowledgeConvergenceBaseline,
 } from "@lervo/repository-knowledge";
 
+import {
+  CHANGED_SINCE_HEAD_ARGUMENTS,
+  CLOSING_OBSERVATION_ARGUMENTS,
+  readClosingObservation,
+} from "./closing-observation.js";
 import { KnowledgeConvergenceRuntimeError } from "./failure.js";
 import {
   convergenceSourceCaptureSettings,
@@ -155,17 +160,21 @@ function observeConvergenceSource(
 
 /** Current working-tree obligations; the complete capture still fences every repository source. */
 export function captureConvergenceChangedPaths(root: string): string[] {
-  return captureNow(root, changedPathSteps());
+  return captureNow(root, closingSteps(null));
 }
 
-function* changedPathSteps(): CaptureSteps<string[]> {
-  const changed = yield* git("diff", "--name-only", "-z", "--diff-filter=ACMRTUXB", "HEAD");
-  const untracked = yield* git("ls-files", "--others", "--exclude-standard", "-z");
+/** Observes afresh on every call, and refuses when HEAD is no longer the expected one. */
+function* closingSteps(expectedHead: string | null): CaptureSteps<string[]> {
+  const observation = readClosingObservation(yield* git(...CLOSING_OBSERVATION_ARGUMENTS));
+  if (observation.head === null) throw sourceUnavailable(undefined);
+  if (expectedHead !== null && observation.head !== expectedHead)
+    throw new KnowledgeConvergenceRuntimeError("source_bytes_changed");
+  const changed = observation.changed ?? (yield* git(...CHANGED_SINCE_HEAD_ARGUMENTS)).split("\0");
   return [
     ...new Set(
-      [changed, untracked]
-        .flatMap((output) => output.split("\0"))
-        .filter((path) => path.length > 0 && convergenceSourcePath(path)),
+      [...changed, ...observation.untracked].filter(
+        (path) => path.length > 0 && convergenceSourcePath(path),
+      ),
     ),
   ].sort();
 }
@@ -246,9 +255,7 @@ function* sourceCaptureSteps(
       settings.delegationContentHash
   )
     throw new KnowledgeConvergenceRuntimeError("source_bytes_changed");
-  if ((yield* git("rev-parse", "HEAD")).trim() !== head)
-    throw new KnowledgeConvergenceRuntimeError("source_bytes_changed");
-  const changedPaths = yield* changedPathSteps();
+  const changedPaths = yield* closingSteps(head);
   const snapshotHash = sha256(canonicalJson({ head, policyHash, sources, changedPaths }));
   return {
     capture: { head, snapshotId: `ksnap_${snapshotHash.slice(7, 31)}`, snapshotHash, sources },

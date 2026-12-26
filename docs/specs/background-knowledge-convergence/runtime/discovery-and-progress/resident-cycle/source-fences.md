@@ -30,7 +30,7 @@ A capture takes as long as reading the repository, 44.6 seconds once on a loaded
 
 ## What an exact fence proves
 
-The snapshot hash binds HEAD, the policy hash, the path, content hash and kind of every captured source, and the changed-path set (`diff HEAD` names plus untracked sources). An exact fence therefore proves that source bytes, HEAD and the changed-path set equal the state's snapshot. It does not cover refs other than HEAD, the index, Git config, or ignore rules that match no current file.
+The snapshot hash binds HEAD, the policy hash, the path, content hash and kind of every captured source, and the changed-path set (`diff HEAD` names plus untracked sources). An exact fence therefore proves that source bytes, HEAD and the changed-path set equal the state's snapshot. Every capture asks Git for HEAD and the file list before it reads the sources, and closes with one `git status` that reads HEAD, the changed paths and the untracked files again. A status compares HEAD with the index and the index with the working tree, and it can call a file modified from its size alone, although Git would store the same bytes for it (CRLF under an `eol` attribute). So a file modified in the working tree, a path that differs in both, a submodule, a merge conflict and an intent to add are left to `git diff HEAD`, one process more. The status takes no lock on the index and does not refresh it: a file with a new time and the same content is read again by each capture until another Git command refreshes the index. It does not cover refs other than HEAD, the index, Git config, or ignore rules that match no current file.
 
 No effect depends on those:
 
