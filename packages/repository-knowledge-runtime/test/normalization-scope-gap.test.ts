@@ -97,7 +97,7 @@ it("names the normalization roots a delegation excludes instead of an opaque aut
       signal: new AbortController().signal,
       liveWorkPending: async () => false,
       assertSourceExact: () => undefined,
-      assertSourceCurrent: () => undefined,
+      assertSourceCurrent: async () => undefined,
     },
     state,
     () => undefined,
