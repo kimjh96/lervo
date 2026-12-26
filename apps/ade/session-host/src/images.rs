@@ -1,7 +1,8 @@
 //! The images a session's messages carried, kept beside its conversation index under their
 //! identity, the SHA-256 of their bytes (sessions specification, "Images in a message"). The
 //! index keeps only each image's mark; `image.read` returns the bytes. A rebuild of the index keeps
-//! them, and the cap on all indexes counts them.
+//! them, and the cap on all indexes counts them. An image that could not be kept leaves a note of why
+//! under the same identity, so `image.read` tells it from one this session host was never given.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -19,9 +20,39 @@ pub(crate) const PREFIX: &str = "img-";
 /// image overwrites; without the prefix, no join of indexes carries it on.
 const STAGED: &str = "image.staged";
 
+/// The extension of the note an image that is not kept leaves: it holds the reason alone. With the
+/// prefix, a rebuild of the index keeps it and a join of indexes carries it on.
+const NOTE: &str = "unkept";
+
 /// Why an image is not kept, besides the kind of a file error.
 const UNKNOWN_FORMAT: &str = "unknown_format";
 const NOT_BASE64: &str = "not_base64";
+
+/// The reason of a note that holds none, as when the system ended while it was written.
+const UNKNOWN_REASON: &str = "unknown";
+/// The longest reason a note is read for; the names of file errors are far shorter.
+const MAX_REASON_BYTES: usize = 64;
+
+/// An image that is not kept; its message still goes.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Unkept {
+    /// Why, as a code.
+    pub(crate) reason: String,
+    /// Whether the note of it was written, so `read` can tell it. Without one, as on a disk with no
+    /// room at all, `read` answers as for an image never given.
+    pub(crate) noted: bool,
+}
+
+/// What a directory holds of an image.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Held {
+    /// The image, as its media type and Base64 bytes.
+    Kept(&'static str, String),
+    /// The image was given and could not be kept, for this reason.
+    Unkept(String),
+    /// Nothing says the image was ever given.
+    Unknown,
+}
 
 const FORMATS: [(&str, &str); 4] = [
     ("image/png", "png"),
@@ -93,41 +124,80 @@ pub(crate) fn whole(path: &Path) -> bool {
 }
 
 /// Keeps each image in `directory` under its identity, which it gets once it is written whole. An
-/// image already kept is left as it is, and one cut short earlier is replaced. Answers why each
-/// image that is not kept is not, as a code for the diagnostics log; its message still goes.
+/// image already kept is left as it is, and one cut short earlier is replaced. Each image that is
+/// not kept leaves a note of why, which goes once the image is kept after all.
 #[must_use]
-pub(crate) fn keep(directory: &Path, images: &[SentImage]) -> Vec<String> {
+pub(crate) fn keep(directory: &Path, images: &[SentImage]) -> Vec<Unkept> {
     images
         .iter()
         .filter_map(|image| keep_one(directory, image).err())
         .collect()
 }
 
-fn keep_one(directory: &Path, image: &SentImage) -> Result<(), String> {
-    let extension = extension(&image.media_type).ok_or(UNKNOWN_FORMAT)?;
-    let decoded = STANDARD.decode(image.data.as_bytes());
-    let bytes = decoded.map_err(|_| NOT_BASE64)?;
-    let target = path(directory, &identity(&bytes), extension);
-    if holds(&target, &bytes) {
+fn keep_one(directory: &Path, image: &SentImage) -> Result<(), Unkept> {
+    let Ok(bytes) = STANDARD.decode(image.data.as_bytes()) else {
+        // Without bytes there is no identity to ask for it by, so there is nothing to note.
+        return Err(Unkept {
+            reason: NOT_BASE64.to_owned(),
+            noted: false,
+        });
+    };
+    let id = identity(&bytes);
+    let note = path(directory, &id, NOTE);
+    match write(directory, &id, &image.media_type, &bytes) {
+        Ok(()) => {
+            // A note that stays does no harm: `read` looks for the image first.
+            let _ = fs::remove_file(note);
+            Ok(())
+        }
+        Err(reason) => {
+            let noted = fs::write(note, &reason).is_ok();
+            Err(Unkept { reason, noted })
+        }
+    }
+}
+
+/// Writes an image's file, or answers why it could not.
+fn write(directory: &Path, id: &str, media_type: &str, bytes: &[u8]) -> Result<(), String> {
+    let extension = extension(media_type).ok_or(UNKNOWN_FORMAT)?;
+    let target = path(directory, id, extension);
+    if holds(&target, bytes) {
         return Ok(());
     }
     let staged = directory.join(STAGED);
-    fs::write(&staged, &bytes)
+    fs::write(&staged, bytes)
         .and_then(|()| fs::rename(&staged, &target))
-        .map_err(|error| format!("{:?}", error.kind()))
+        .map_err(|error| {
+            // What was written of it gives its room back, which the note may need.
+            let _ = fs::remove_file(&staged);
+            format!("{:?}", error.kind())
+        })
 }
 
-/// The media type and Base64 bytes of the image `id` kept in `directory`, if any. `id` is the
-/// protocol's 64 hex digits, so it never leaves the directory.
-pub(crate) fn read(directory: &Path, id: &str) -> Option<(&'static str, String)> {
+/// What `directory` holds of the image `id`. `id` is the protocol's 64 hex digits, so it never
+/// leaves the directory.
+pub(crate) fn read(directory: &Path, id: &str) -> Held {
     if id.len() != 64 || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return None;
+        return Held::Unknown;
     }
-    FORMATS.iter().find_map(|(media, extension)| {
+    let kept = FORMATS.iter().find_map(|(media, extension)| {
         fs::read(path(directory, id, extension))
             .ok()
-            .map(|bytes| (*media, STANDARD.encode(bytes)))
+            .map(|bytes| Held::Kept(media, STANDARD.encode(bytes)))
+    });
+    kept.unwrap_or_else(|| {
+        fs::read_to_string(path(directory, id, NOTE))
+            .map_or(Held::Unknown, |note| Held::Unkept(reason_in(&note)))
     })
+}
+
+/// The reason a note holds, as a code.
+fn reason_in(note: &str) -> String {
+    let code = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
+    if note.is_empty() || note.len() > MAX_REASON_BYTES || !note.bytes().all(code) {
+        return UNKNOWN_REASON.to_owned();
+    }
+    note.to_owned()
 }
 
 #[cfg(test)]

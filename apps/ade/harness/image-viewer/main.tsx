@@ -1,20 +1,23 @@
 // The image viewer harness's page (Lervo ADE sessions, "Images in a message"; ADE motion, rule 3).
 // It mounts the real image viewer over three images, so a driver can move between them and sample
 // each frame of the crossing. It also mounts the conversation's image provider, whose viewer loads
-// as its own chunk, so a driver can open an image the way a message does. `scripts/
-// check-image-viewer.mjs` drives it in WebKit through `__viewer`.
+// as its own chunk, so a driver can open an image the way a message does, and messages whose images
+// the session host cannot give. `scripts/check-image-viewer.mjs` drives it in WebKit through
+// `__viewer`.
 //
 // It lives outside `src`, as the catalog does: the app's own bundle never includes it.
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { createIntl, RawIntlProvider } from "react-intl";
+import { createIntl, type MessageFormatElement, RawIntlProvider } from "react-intl";
 
 import { ImageViewer, startMotionsOnTheirFrame, type ViewedImage } from "@lervo/ui";
 import {
   ConversationImagesProvider,
   useOpenImages,
 } from "../../src/features/conversation/view/ConversationImages";
-import { defaultLocale, messagesFor } from "../../src/i18n/catalog";
+import { ConversationItemView } from "../../src/features/conversation/view/renderers";
+import { RequestFailure } from "../../src/ports";
+import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import "../../src/app/global.css";
 import "@lervo/ui/motion.css";
 
@@ -85,8 +88,62 @@ function conversation(): void {
   });
 }
 
-(
-  globalThis as {
-    __viewer?: { show: typeof show; conversation: typeof conversation };
-  }
-).__viewer = { show, conversation };
+/** An image the harness's messages name, by its identity, with its size in pixels. */
+interface NamedImage {
+  imageId: string;
+  width: number;
+  height: number;
+}
+
+/** The failures the session host refuses each image with, by the image's identity. */
+let failures: Readonly<Record<string, { code: string; reason?: string }>> = {};
+
+/** One function for every mount, as a conversation has, so its provider stays. */
+const refuse = (imageId: string): Promise<string> => {
+  const { code, reason } = failures[imageId]!;
+  return Promise.reject(new RequestFailure(code, reason === undefined ? {} : { reason }));
+};
+
+/** Resolves once the conversation's own words are loaded, which `refused` shows. */
+const words = () => withMessages("conversation", () => Promise.resolve());
+
+/**
+ * Mounts a message of images for each list, on an opaque ground, whose images the session host
+ * refuses as `answers` says. Mounted again, the conversation's provider stays. `sentence` stands in for the words of an image it did not keep.
+ */
+function refused(
+  messages: readonly (readonly NamedImage[])[],
+  answers: typeof failures,
+  sentence?: string,
+): void {
+  failures = answers;
+  const shown: Record<string, MessageFormatElement[]> = { ...messagesFor(defaultLocale) };
+  if (sentence !== undefined) shown["conversation.images.unkept"] = [{ type: 0, value: sentence }];
+  flushSync(() => {
+    root.render(
+      <RawIntlProvider value={createIntl({ locale: defaultLocale, messages: shown })}>
+        <ConversationImagesProvider read={refuse}>
+          <div style={{ background: "var(--color-surface-opaque)" }}>
+            {messages.map((images, index) => (
+              <div key={index} data-message="" style={{ display: "flex" }}>
+                <ConversationItemView
+                  item={{
+                    kind: "user_message",
+                    itemId: `i${index}`,
+                    createdAtMs: 0,
+                    state: "complete",
+                    text: "",
+                    images: images.map((image) => ({ mediaType: "image/png", ...image })),
+                  }}
+                />
+              </div>
+            ))}
+          </div>
+        </ConversationImagesProvider>
+      </RawIntlProvider>,
+    );
+  });
+}
+
+const driven = { show, conversation, words, refused };
+(globalThis as { __viewer?: typeof driven }).__viewer = driven;

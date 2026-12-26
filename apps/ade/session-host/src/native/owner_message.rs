@@ -184,13 +184,17 @@ impl<D: StreamDecoder> Native<D> {
         given
     }
 
-    /// Keeps a message's images, and records each that is not kept: it will not show, and the
-    /// message goes all the same.
+    /// Keeps a message's images, and records each that is not kept, with whether its place can say
+    /// so: it will not show, and the message goes all the same.
     fn keep_images(&self, images: &[SentImage]) {
-        for reason in images::keep(&self.directory, images) {
+        for unkept in images::keep(&self.directory, images) {
             let fields = [
                 ("session", Field::Code(self.fanout.session().as_str())),
-                ("reason", Field::Code(&reason)),
+                ("reason", Field::Code(&unkept.reason)),
+                (
+                    "noted",
+                    Field::Code(if unkept.noted { "yes" } else { "no" }),
+                ),
             ];
             self.diagnostics.record("session.image_unkept", &fields);
         }

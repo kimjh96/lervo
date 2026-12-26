@@ -95,8 +95,7 @@ impl<C: Core> Host<C> {
                         let id = id.clone();
                         tokio::task::spawn_blocking(move || images::read(&directory, &id))
                             .await
-                            .ok()
-                            .flatten()
+                            .unwrap_or(images::Held::Unknown)
                     };
                     reply.send(messages::image_data(
                         &read.request_id,

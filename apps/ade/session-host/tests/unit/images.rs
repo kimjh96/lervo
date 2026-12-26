@@ -1,4 +1,4 @@
-use super::{STAGED, identity, keep, path, read, take};
+use super::{Held, NOTE, STAGED, Unkept, identity, keep, path, read, take};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use lervo_session_core::ports::SentImage;
@@ -12,6 +12,14 @@ fn sent() -> (SentImage, String) {
         data: STANDARD.encode(bytes),
     };
     (image, identity(&bytes))
+}
+
+/// What `keep` answers for an image whose note says why it is not kept.
+fn noted(reason: &str) -> Unkept {
+    Unkept {
+        reason: reason.to_owned(),
+        noted: true,
+    }
 }
 
 #[test]
@@ -43,13 +51,13 @@ fn keeps_an_image_under_its_identity_and_reads_it_back() {
         data: data.clone(),
     };
     let kept = keep(directory.path(), &[image.clone(), image]);
-    assert_eq!(kept, Vec::<String>::new());
+    assert_eq!(kept, []);
     let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, &data).unwrap();
     let id = identity(&bytes);
-    assert_eq!(read(directory.path(), &id), Some(("image/png", data)));
+    assert_eq!(read(directory.path(), &id), Held::Kept("image/png", data));
     assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
-    assert_eq!(read(directory.path(), &"0".repeat(64)), None);
-    assert_eq!(read(directory.path(), "../../etc/passwd"), None);
+    assert_eq!(read(directory.path(), &"0".repeat(64)), Held::Unknown);
+    assert_eq!(read(directory.path(), "../../etc/passwd"), Held::Unknown);
 }
 
 #[test]
@@ -62,7 +70,7 @@ fn repairs_an_image_cut_short_when_it_is_sent_again() {
     let linked = directory.path().join("linked");
     std::fs::hard_link(&target, &linked).unwrap();
     assert!(keep(directory.path(), std::slice::from_ref(&image)).is_empty());
-    let whole = Some(("image/png", image.data));
+    let whole = Held::Kept("image/png", image.data);
     assert_eq!(read(directory.path(), &id), whole);
     // Replaced, not written over: an end meanwhile would have left the name with part of it.
     assert_eq!(std::fs::read(linked).unwrap(), b"cut");
@@ -75,13 +83,14 @@ fn gives_an_image_its_name_only_once_it_is_whole() {
     let staged = directory.path().join(STAGED);
     std::fs::create_dir(&staged).unwrap();
     let unkept = keep(directory.path(), std::slice::from_ref(&image));
-    assert_eq!(unkept, ["IsADirectory"]);
+    assert_eq!(unkept, [noted("IsADirectory")]);
     assert!(!path(directory.path(), &id, "png").exists());
     // What an end left under the staged name does not stop the next one.
     std::fs::remove_dir(&staged).unwrap();
     std::fs::write(&staged, b"cut").unwrap();
     assert!(keep(directory.path(), std::slice::from_ref(&image)).is_empty());
-    assert_eq!(read(directory.path(), &id), Some(("image/png", image.data)));
+    let whole = Held::Kept("image/png", image.data);
+    assert_eq!(read(directory.path(), &id), whole);
     assert!(!staged.exists());
 }
 
@@ -95,6 +104,54 @@ fn tells_why_each_image_is_not_kept_and_keeps_the_rest() {
     };
     let images = [of("image/tiff", "AAAA"), of("image/png", "no!"), whole];
     let unkept = keep(directory.path(), &images);
-    assert_eq!(unkept, ["unknown_format", "not_base64"]);
-    assert!(read(directory.path(), &id).is_some());
+    let not_base64 = Unkept {
+        reason: "not_base64".to_owned(),
+        noted: false,
+    };
+    assert_eq!(unkept, [noted("unknown_format"), not_base64]);
+    assert!(matches!(read(directory.path(), &id), Held::Kept(..)));
+}
+
+#[test]
+fn tells_an_image_it_could_not_keep_from_one_it_was_never_given() {
+    let directory = tempfile::tempdir().unwrap();
+    let (image, id) = sent();
+    assert_eq!(read(directory.path(), &id), Held::Unknown);
+    let staged = directory.path().join(STAGED);
+    std::fs::create_dir(&staged).unwrap();
+    let _ = keep(directory.path(), std::slice::from_ref(&image));
+    let unkept = Held::Unkept("IsADirectory".to_owned());
+    assert_eq!(read(directory.path(), &id), unkept);
+    // Sent again and kept, the image shows and nothing says it was not kept.
+    std::fs::remove_dir(&staged).unwrap();
+    assert!(keep(directory.path(), std::slice::from_ref(&image)).is_empty());
+    let whole = Held::Kept("image/png", image.data);
+    assert_eq!(read(directory.path(), &id), whole);
+    assert!(!path(directory.path(), &id, NOTE).exists());
+}
+
+#[test]
+fn says_when_an_unkept_image_left_no_note() {
+    let directory = tempfile::tempdir().unwrap();
+    let (image, id) = sent();
+    // The directory is gone, so neither the image nor its note can be written.
+    let gone = directory.path().join("gone");
+    let unkept = keep(&gone, std::slice::from_ref(&image));
+    let unnoted = Unkept {
+        reason: "NotFound".to_owned(),
+        noted: false,
+    };
+    assert_eq!(unkept, [unnoted]);
+    assert_eq!(read(&gone, &id), Held::Unknown);
+}
+
+#[test]
+fn still_tells_an_unkept_image_whose_note_was_cut_short() {
+    let directory = tempfile::tempdir().unwrap();
+    let (_, id) = sent();
+    for cut in ["", "not a code"] {
+        std::fs::write(path(directory.path(), &id, NOTE), cut).unwrap();
+        let unkept = Held::Unkept("unknown".to_owned());
+        assert_eq!(read(directory.path(), &id), unkept);
+    }
 }

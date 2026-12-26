@@ -1,6 +1,22 @@
 import type { ImageMark, SentImage } from "@lervo/session-host-contract";
 
-import type { PreparedImage } from "../../../ports";
+import { type PreparedImage, RequestFailure } from "../../../ports";
+
+/** The code of an image that was sent and that the session host could not save. */
+export const IMAGE_NOT_KEPT = "image_not_kept";
+
+/** The reason of a failure that names none. */
+const UNKNOWN_REASON = "unknown";
+
+/**
+ * Why the image a read failed for was not kept, or `null` when the failure says anything else, such
+ * as `image_not_found` for an image the session host was never given.
+ */
+export function unkeptReason(failure: unknown): string | null {
+  if (!(failure instanceof RequestFailure) || failure.code !== IMAGE_NOT_KEPT) return null;
+  const { reason } = failure.parameters;
+  return typeof reason === "string" ? reason : UNKNOWN_REASON;
+}
 
 /** The protocol's images for prepared ones: format and bytes, without the size the card shows. */
 export function sentImages(images: readonly PreparedImage[]): SentImage[] {

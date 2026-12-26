@@ -5,8 +5,9 @@ import { sizes } from "@lervo/design-tokens";
 import { ImageButton } from "@lervo/ui";
 
 import { imageCache } from "../model/images";
-import { useImageUrl, useOpenImages } from "./ConversationImages";
+import { useOpenImages, useShownImage } from "./ConversationImages";
 import styles from "./MessageImages.module.css";
+import { UnkeptImage } from "./UnkeptImage/UnkeptImage";
 
 /** The longest a lone image shows in a bubble; several show as square tiles. */
 const ONE_WIDTH = sizes.image.single;
@@ -32,12 +33,14 @@ function MessageImage(props: {
   alt: string;
   onOpen: () => void;
 }) {
-  const { url, missing } = useImageUrl(props.mark.imageId);
+  const shown = useShownImage(props.mark.imageId);
   // An image already read, as in loaded history, shows with its row; one read after its place
   // painted fades in (ADE motion, principle 8).
-  const [readAtFirst] = useState(url !== undefined);
+  const [readAtFirst] = useState(shown.kind === "read");
   const box: CSSProperties = { width: props.size.width, height: props.size.height };
-  if (missing)
+  if (shown.kind === "unkept")
+    return <UnkeptImage alt={props.alt} reason={shown.reason} size={props.size} />;
+  if (shown.kind === "missing")
     return (
       <span className={styles.ghost} style={box} role="img" aria-label={props.alt}>
         <FormattedMessage
@@ -54,7 +57,7 @@ function MessageImage(props: {
     // The button holds the image's place, so only the image fades in (ADE motion, "A message
     // arrives live").
     <ImageButton
-      src={url}
+      src={shown.kind === "read" ? shown.url : undefined}
       alt={props.alt}
       fadeIn={!readAtFirst}
       width={props.size.width}
@@ -67,7 +70,8 @@ function MessageImage(props: {
 /**
  * The images a user message carried, inside its bubble above the text (image mockup,
  * "A"): a lone image in its own shape, several as square tiles. Each opens at full size; an image
- * the session host does not keep shows as a quiet tile with its size.
+ * the session host was never given shows as a quiet tile with its size, and one it could not save
+ * says so there.
  */
 export function MessageImages(props: { images: readonly ImageMark[]; alone: boolean }) {
   const intl = useIntl();

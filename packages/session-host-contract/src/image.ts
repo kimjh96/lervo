@@ -64,8 +64,9 @@ export const imageMarksSchema = {
 
 /**
  * Asks for the bytes of an image a session's message carried. The session host answers with
- * `image.data`, or `request.failed` with `image_not_found` when it keeps no such image, such as
- * one read back from the provider's transcript that this session host never sent.
+ * `image.data`, or `request.failed`: `image_not_kept`, with a `reason`, when the image was sent
+ * here and could not be saved, and `image_not_found` when nothing says it ever was, such as one
+ * read back from the provider's transcript that this session host never sent.
  */
 export const imageReadMessageSchema = {
   title: "ImageReadMessage",

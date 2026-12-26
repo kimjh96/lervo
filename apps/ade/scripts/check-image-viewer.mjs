@@ -9,6 +9,10 @@
 // It also opens an image through the conversation's provider, whose viewer loads as its own chunk
 // so the start screen stays within its budget (ADE performance, "Size"), and sees the viewer open.
 //
+// It also mounts messages whose images the session host cannot give, and tells an image that was
+// sent and not saved, which says so with its code, from one the session host was never given, which
+// stays a quiet tile (Lervo ADE sessions, "Kept images").
+//
 // It seeks the page's animations to each time instead of waiting for frames, so a slow runner reads
 // the same values as a fast one.
 //
@@ -20,6 +24,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { colorsOf, contrastOf, LEAST_CONTRAST } from "./contrast.mjs";
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 
 /** The times of a crossing to read, in milliseconds from the last move. */
@@ -83,7 +88,117 @@ function showsOneImage(samples, holds) {
     );
 }
 
+/** The side of a tile, in pixels (`sizes.image.tile`). */
+const TILE = 112;
+
+/** An image no save kept, one never sent here, and a small one no save kept, by identity. */
+const UNKEPT = { imageId: "a".repeat(64), width: 1568, height: 980 };
+const NEVER_SENT = { imageId: "b".repeat(64), width: 1568, height: 980 };
+const SMALL_UNKEPT = { imageId: "c".repeat(64), width: 40, height: 24 };
+const FAILURES = {
+  [UNKEPT.imageId]: { code: "image_not_kept", reason: "StorageFull" },
+  [NEVER_SENT.imageId]: { code: "image_not_found" },
+  [SMALL_UNKEPT.imageId]: { code: "image_not_kept", reason: "PermissionDenied" },
+};
+
+/** What each message shows for its images, once every read has been refused. */
+async function refusedImages(page, messages, sentence) {
+  await page.evaluate(() => globalThis.__viewer.words());
+  await page.evaluate(
+    ([lists, failures, words]) => globalThis.__viewer.refused(lists, failures, words),
+    [messages, FAILURES, sentence],
+  );
+  await page.waitForFunction(() => document.querySelector("[data-message] button") === null);
+  return page.evaluate(() =>
+    [...document.querySelectorAll("[data-message]")].map((message) =>
+      [...message.querySelectorAll("[role=img], [role=group]")].map((tile) => {
+        const { width, height } = tile.getBoundingClientRect();
+        return {
+          name: tile.getAttribute("aria-label"),
+          words: [...tile.querySelectorAll("p, code")].map((line) => line.textContent),
+          text: tile.textContent,
+          width,
+          height,
+          overflows: tile.scrollWidth > tile.clientWidth || tile.scrollHeight > tile.clientHeight,
+        };
+      }),
+    ),
+  );
+}
+
 const checks = {
+  "an image that was not saved says so with its code, and one never sent stays quiet": async (
+    page,
+  ) => {
+    const [[unkept], [quiet], [small]] = await refusedImages(page, [
+      [UNKEPT],
+      [NEVER_SENT],
+      [SMALL_UNKEPT],
+    ]);
+    assert.deepEqual(unkept, {
+      name: "Image 1 of 1, 1568 × 980",
+      words: [
+        "Lervo could not keep this image: the disk was full.",
+        "image_not_kept",
+        "StorageFull",
+      ],
+      text: unkept.text,
+      width: 280,
+      height: 175,
+      overflows: false,
+    });
+    assert.deepEqual(quiet.words, []);
+    assert.doesNotMatch(quiet.text, /could not|image_not/u);
+    assert.equal(quiet.height, 175, "the quiet tile left the image's own shape");
+    // An image smaller than a tile takes a tile's width, so its words have room.
+    assert.equal(small.width, TILE);
+    assert.equal(small.words[2], "PermissionDenied");
+    assert.equal(small.overflows, false);
+  },
+
+  "an unsaved image's words stand at once when its message comes back into view": async (page) => {
+    await refusedImages(page, [[UNKEPT]]);
+    const words = await page.evaluate(
+      ([lists, failures]) => {
+        globalThis.__viewer.refused([], failures);
+        const gone = document.querySelector("[role=group]") === null;
+        globalThis.__viewer.refused(lists, failures);
+        return [gone, document.querySelector("[role=group] code")?.textContent];
+      },
+      [[[UNKEPT]], FAILURES],
+    );
+    assert.deepEqual(words, [true, "image_not_kept"]);
+  },
+
+  "an unsaved image's words fit its tile, and text 40% longer": async (page) => {
+    const said = "Lervo could not keep this image: the disk was full.";
+    for (const sentence of [
+      undefined,
+      said + " ".padEnd(Math.ceil(said.length * 0.4), "longer "),
+    ]) {
+      const [[unkept, quiet]] = await refusedImages(page, [[UNKEPT, NEVER_SENT]], sentence);
+      assert.equal(unkept.width, TILE);
+      assert.equal(unkept.overflows, false, "the words leave their tile");
+      if (sentence === undefined)
+        assert.equal(unkept.height, TILE, "the words are taller than the tile, so the row moves");
+      assert.equal(quiet.height, TILE, "the quiet tile beside it was stretched");
+    }
+  },
+
+  ...Object.fromEntries(
+    ["light", "dark"].map((scheme) => [
+      `an unsaved image's words stand at ${LEAST_CONTRAST}:1 or more in ${scheme}`,
+      async (page) => {
+        await page.emulateMedia({ colorScheme: scheme });
+        await refusedImages(page, [[UNKEPT]]);
+        for (const selector of ["[role=group] p", "[role=group] code"]) {
+          const contrast = contrastOf(await colorsOf(page, selector));
+          assert.ok(contrast >= LEAST_CONTRAST, `${selector} is at ${contrast.toFixed(2)}:1`);
+        }
+      },
+    ]),
+  ),
+
   "an image opened through the conversation shows its viewer in the next frame": async (page) => {
     await page.evaluate(() => globalThis.__viewer.conversation());
     // The viewer's chunk has loaded once its module has run. Importing the same chunk again

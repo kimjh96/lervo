@@ -24,7 +24,8 @@ export interface ConversationSource {
   interrupt(): Promise<void>;
   /**
    * The bytes of an image a message in this conversation carried, as a data URL; it rejects with
-   * `image_not_found` when the session host keeps no such image.
+   * `image_not_kept` when the session host could not save the image, and with `image_not_found`
+   * when it was never given it.
    */
   readImage(imageId: string): Promise<string>;
   /** The whole of a message of the owner's that Lervo keeps, by its number; rejects without it. */

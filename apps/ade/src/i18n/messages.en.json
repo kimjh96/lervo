@@ -357,7 +357,11 @@
   },
   "conversation.images.missing": {
     "defaultMessage": "{sized, select, yes {{width} × {height}} other {Image}}",
-    "description": "Inside the quiet tile that stands in a bubble for an image the session host does not keep, such as one read back from Claude Code's transcript: its size when known."
+    "description": "Inside the quiet tile that stands in a bubble for an image the session host was never given, such as one read back from Claude Code's transcript: its size when known."
+  },
+  "conversation.images.unkept": {
+    "defaultMessage": "{reason, select, StorageFull {Lervo could not keep this image: the disk was full.} PermissionDenied {Lervo could not keep this image: its folder refused it.} other {Lervo could not keep this image.}}",
+    "description": "In a bubble, in the place of an image that was sent and could not be saved, so it cannot show again. The agent received it. The code image_not_kept and the system's reason stand under it. reason is the kind of the file error; StorageFull is a full disk and PermissionDenied a folder Lervo may not write in. Keep it short: it stands in a 112 px wide tile."
   },
   "conversation.images.drawingUnavailable": {
     "defaultMessage": "Lervo could not open its image drawing. Paste the image again to try once more.",
