@@ -633,6 +633,74 @@ describe("placing an owner rule's scope where it is written (ADR-0732)", () => {
         by: "owner",
       });
     });
+
+    const takeBack = (root: string, by: "lervo" | "owner") =>
+      store(root, (storage) =>
+        withdrawKnowledgeRuleScope(storage, {
+          ruleId: koreanId,
+          restorer: by === "lervo" ? { by, evidenceRefs: [`sha256:${"f".repeat(64)}`] } : { by },
+        }),
+      );
+    /** Answers like `every`, after `meanwhile` ran once while the check was asked. */
+    const during =
+      (meanwhile: () => Promise<unknown>): KnowledgeRuleScopeAsk =>
+      async (call) => {
+        if (call.stage === "check") await meanwhile();
+        return every([])(call);
+      };
+
+    it("becomes the owner's decision when the owner takes back what Lervo did, and Lervo never takes it over (Bora, A)", async () => {
+      const root = await takenBack("lervo");
+      expect((await takeBack(root, "owner"))?.version).toEqual(expect.any(Number));
+      const owners = (await profileOf(root, koreanId)).scopeDerivation;
+      expect(owners).toMatchObject({ outcome: "withdrawn", by: "owner" });
+      expect(await takeBack(root, "owner")).toBeNull();
+      expect(await takeBack(root, "lervo")).toBeNull();
+      const calls: string[] = [];
+      expect((await derive(root, calls)).placement).toEqual({ status: "kept", due: null });
+      expect(calls).toEqual([]);
+      expect((await profileOf(root, koreanId)).scopeDerivation).toEqual(owners);
+    });
+
+    it("stands over a decision rules derive was still making when it was taken back (Bora, B)", async () => {
+      const root = await takenBack("lervo");
+      const attempt = (await readKnowledgeRuleScopeState(root)).attempts[koreanId];
+      const io = storeCommandIo(root);
+      expect(
+        await runKnowledgeCommand(["rules", "derive", koreanId, "--provider", "claude"], io.value, {
+          askKnowledgeRuleScope: () => during(() => takeBack(root, "owner")),
+        }),
+      ).toBe(1);
+      expect(io.stdout.join("")).toContain("was taken back while it was derived");
+      const profile = await profileOf(root, koreanId);
+      expect(profile.scopeDerivation).toMatchObject({ outcome: "withdrawn", by: "owner" });
+      expect(profile.documents).toEqual([]);
+      // Nothing was stored, so no attempt is recorded for the decision that was left out.
+      expect((await readKnowledgeRuleScopeState(root)).attempts[koreanId]).toEqual(attempt);
+    });
+
+    it.each(["owner", "lervo"] as const)(
+      "stands over a decision the resident was still making when the %s took it back",
+      async (by) => {
+        const root = await stored();
+        let raced = false;
+        const racing = (rule: { ruleId: string }) =>
+          rule.ruleId === koreanId
+            ? during(async () => {
+                raced = true;
+                await derive(root, []);
+                await takeBack(root, by);
+              })
+            : every([]);
+        const result = await scopeCycle(root, racing);
+        expect(raced).toBe(true);
+        expect(result).toMatchObject({ status: "completed", dropped: 1 });
+        expect((await profileOf(root, koreanId)).scopeDerivation).toMatchObject({
+          outcome: "withdrawn",
+          by,
+        });
+      },
+    );
   });
 
   it("keeps a mark for a rule stored while rules derive read the store (Bora, #1260 at 3754ddf99)", async () => {

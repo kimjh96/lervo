@@ -47,18 +47,24 @@ export async function placeIntakeRuleScope(input: {
 
 /**
  * What intake reports: the placement, except a decision no store version carried. `carried` is
- * whether the apply stored the decision with the rule, or null when intake did not apply the rule
- * itself. Such a rule is not placed, and the resident derives it.
+ * whether the apply stored the decision with the rule, `scope_taken_back` when a take-back made
+ * meanwhile stands instead, or null when intake did not apply the rule itself. A rule not placed is
+ * derived by the resident, except one whose scope was taken back.
  */
 export function intakeScopeReport(
   placement: KnowledgeRuleScopePlacement | null,
-  carried: boolean | null,
+  carried: boolean | "scope_taken_back" | null,
 ): KnowledgeRuleScopePlacementReport | null {
   if (placement === null) return null;
   if (placement.status === "placed" && carried !== true)
     return knowledgeRuleScopePlacementReport({
       status: "not_placed",
-      reason: carried === null ? "not_applied" : "rule_changed",
+      reason:
+        carried === null
+          ? "not_applied"
+          : carried === "scope_taken_back"
+            ? carried
+            : "rule_changed",
     });
   return knowledgeRuleScopePlacementReport(placement);
 }
@@ -79,6 +85,8 @@ export function formatIntakeScope(scope: KnowledgeRuleScopePlacementReport | nul
     case "kept":
       return "scope: kept from the decision this text already has\n";
     case "not_placed":
+      if (scope.reasonIds?.includes("scope_taken_back"))
+        return `scope: not placed${reasons}; the scope was taken back while it was derived, so the rule applies where its text says\n`;
       return `scope: not placed${reasons}; no decision is stored, so the rule applies to every action until the knowledge resident derives it\n`;
     default:
       return scope.status satisfies never;

@@ -41,6 +41,8 @@ function describe(
         ? `Owner rule ${ruleId} already has a current scope decision. Nothing changed.\n`
         : `Owner rule ${ruleId} was derived before (${placement.due}); it is derived again only 7 days after its last attempt, and a judgment only once its inputs change. Nothing changed.\n`;
     case "not_placed":
+      if (placement.reason === "scope_taken_back")
+        return `The scope of owner rule ${ruleId} was taken back while it was derived, so the new decision was not stored. The rule applies where its text says; lervo knowledge rules show ${ruleId} says who took the scope back.\n`;
       return placement.reason === "rule_changed"
         ? `Owner rule ${ruleId} changed or left the store while it was derived, so its decision was not stored. Nothing changed; the knowledge resident derives its current text.\n`
         : `The derivation of owner rule ${ruleId} gave no answer. Nothing changed; the knowledge resident derives it.\n`;
