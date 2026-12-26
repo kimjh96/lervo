@@ -16,11 +16,14 @@ import {
 /** The most entries one call carries. */
 export const AGENT_MEMORY_CANON_ENTRIES = 20;
 
+/** The version of the answer about several entries; the answer about one entry has its own. */
+const ONE_RULE_RESPONSE_VERSION = 2;
+
 const agentMemoryCanonOneRuleResponseSchema = providerOutputSchema({
   type: "object",
   additionalProperties: false,
   properties: {
-    schemaVersion: { const: 2 },
+    schemaVersion: { const: ONE_RULE_RESPONSE_VERSION },
     verdicts: {
       type: "array",
       maxItems: AGENT_MEMORY_CANON_ENTRIES,
@@ -77,7 +80,7 @@ export function parseAgentMemoryCanonOneRuleResponse(
   ruleId: string,
 ): (AgentMemoryCanonVerdict | null)[] {
   const body = value as { schemaVersion?: unknown; verdicts?: unknown } | null;
-  if (body?.schemaVersion !== 2 || !Array.isArray(body.verdicts))
+  if (body?.schemaVersion !== ONE_RULE_RESPONSE_VERSION || !Array.isArray(body.verdicts))
     throw new TypeError("The agent memory canon response is invalid.");
   const known = new Set([ruleId]);
   const answers = Array.from({ length: count }, (): (AgentMemoryCanonVerdict | null)[] => []);

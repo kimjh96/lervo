@@ -10,11 +10,14 @@ export const AGENT_MEMORY_CANON_TASK = "agent_memory_canon_check";
 /** The most rule text one call carries; a longer set goes in parts, cut by rule, never mid-rule. */
 export const AGENT_MEMORY_CANON_RULE_CHARACTERS = 24_000;
 
+/** The version of the answer about one entry. */
+const ONE_ENTRY_RESPONSE_VERSION = 1;
+
 export const agentMemoryCanonResponseSchema = providerOutputSchema({
   type: "object",
   additionalProperties: false,
   properties: {
-    schemaVersion: { const: 1 },
+    schemaVersion: { const: ONE_ENTRY_RESPONSE_VERSION },
     verdict: { type: "string", enum: ["consistent", "contradicts"] },
     ruleIds: {
       type: "array",
@@ -116,7 +119,7 @@ export function parseAgentMemoryCanonResponse(
   ruleIds: ReadonlySet<string>,
 ): AgentMemoryCanonVerdict {
   const verdict =
-    (value as { schemaVersion?: unknown } | null)?.schemaVersion === 1
+    (value as { schemaVersion?: unknown } | null)?.schemaVersion === ONE_ENTRY_RESPONSE_VERSION
       ? agentMemoryCanonVerdict(value, ruleIds)
       : null;
   if (verdict === null) throw new TypeError("The agent memory canon response is invalid.");
