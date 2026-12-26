@@ -2,8 +2,9 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { laidOutHeight } from "./growth-in-frame";
+import { estimatedRowHeight } from "./row-estimate";
 import { firstSettledRow } from "./shown-rows";
-import { pageStep } from "./waiting-page";
+import { opensFrom, pageStep, standsFrom } from "./waiting-page";
 
 /** A row of a waiting page, mounted to be measured: `index` counts back from the first row shown. */
 export interface WaitingRow {
@@ -13,14 +14,20 @@ export interface WaitingRow {
 }
 
 /**
- * Holds an earlier page beside the list until it can land unnoticed. Measured in the frame it lands
- * in, its rows made that frame 32 to 60 ms long, often while the wheel ran (pli_3376eb5c).
+ * Holds rows that come above the list beside it until they are measured, so the list holds no
+ * estimate above the reader. WebKit takes no correction of one while the wheel runs, and the
+ * virtualizer wrote their sum at the top, which pulled the rows back (pli_32ab2aa4).
  *
- * So a page that comes while the reader is away from the live end waits. Its rows are measured a few
- * a frame, laid aside, and it lands once they are and the scroll rests. A reader who comes near the
- * top first gets every row measured by then, the nearest ones, at once (`pageStep`); the rest wait on. No row lands unmeasured: the whole page did there, and the frame that measured its 166 and
- * 256 rows took 65 and 103 ms (pli_efba0c62). At the live end a page lands at once: the view holds
- * the end, and the list paces the measuring itself (`useMeasuredAbove`).
+ * An earlier page waits so. Measured in the frame it landed in, its rows made that frame 32 to 60 ms
+ * long, often while the wheel ran (pli_3376eb5c). Its rows are measured a few a frame, laid aside,
+ * and it lands once they are and the scroll rests. A reader who comes near the top first gets every
+ * row measured by then, the nearest ones, at once (`pageStep`); the rest wait on. No row lands
+ * unmeasured: the whole page did there, and the frame that measured its 166 and 256 rows took 65 and
+ * 103 ms (pli_efba0c62).
+ *
+ * The window a list opens with waits too, but for the rows around the view (`opensFrom`): it can hold
+ * 600, which take 2.5 s to measure, and a reader who wheeled up before then met their estimates. At
+ * the live end what is measured lands each time the scroll rests.
  *
  * A row's height holds for the width it was measured at too (`shows`). A page measured before the
  * window was resized landed with the heights of the old width, and each was corrected as the reader
@@ -30,8 +37,14 @@ export interface WaitingRow {
  * page's items with those the window keeps only as context.
  */
 export function usePageLanding(
-  window: { readonly items: readonly ConversationItem[]; readonly hasEarlier: boolean },
+  window: {
+    readonly items: readonly ConversationItem[];
+    readonly hasEarlier: boolean;
+    readonly hasLater: boolean;
+  },
   live: boolean,
+  /** How tall the view is: 0 before it mounts, when no list opens yet. */
+  viewHeight: number,
   /** The items that show nothing any more (`useOver`). */
   over: ReadonlySet<string>,
   /** What the row of `items[at]` shows and at what width, which its height holds for. */
@@ -39,29 +52,36 @@ export function usePageLanding(
 ): {
   shown: readonly ConversationItem[];
   behind: number;
-  /** Whether a page waits. */
+  /** Whether rows wait. */
   waits: boolean;
   /** The waiting page's rows to mount now. */
   rows: readonly WaitingRow[];
   measure: (node: HTMLElement | null) => void;
   /** The height measured of an item before it landed, until the list measures it itself. */
   heightOf: (itemId: string) => number | undefined;
-  /** Whether that height is still that of what the row of `items[at]` shows. */
-  holds: (at: number) => boolean;
+  /** Whether that height is still that of what the row of `items[at]` shows, or null without one. */
+  landed: (at: number) => "holds" | "stale" | null;
   /** Told of each item the list measures itself. */
   taken: (itemId: string | undefined) => void;
   /** Told after each commit whether the scroll rests, and how many rows are above the view. */
   committed: (rests: boolean, above: number) => void;
 } {
-  const { items } = window;
+  const { items, hasLater } = window;
   const start = useMemo(() => firstSettledRow(window, over), [window, over]);
-  const [top, setTop] = useState<string | undefined>(undefined);
-  const stood = useMemo(() => items.findIndex(({ itemId }) => itemId === top), [items, top]);
-  const waits = !live && stood > start;
-  const behind = waits ? stood : start;
-  const first = items[behind]?.itemId;
-  if (first !== top) setTop(first);
+  const [last, setLast] = useState<readonly ConversationItem[]>(NO_ITEMS);
+  const begins = useMemo(() => {
+    const stood = standsFrom(items, last);
+    if (stood !== -1 || hasLater) return stood;
+    const estimate = (at: number) => {
+      const item = items[at];
+      return item === undefined ? 0 : estimatedRowHeight(item, over);
+    };
+    return opensFrom({ start, count: items.length, viewHeight, estimate });
+  }, [items, last, hasLater, start, viewHeight, over]);
+  const behind = Math.max(start, begins);
+  const waits = behind > start;
   const shown = useMemo(() => items.slice(behind), [items, behind]);
+  if (viewHeight > 0 && shown !== last) setLast(shown);
 
   const [mounts, setMounts] = useState<ReadonlySet<string>>(NO_ROWS);
   const ahead = useRef(new Map<string, { height: number; shows: string }>());
@@ -73,9 +93,10 @@ export function usePageLanding(
     },
     [],
   );
-  const holds = (at: number) => {
+  const landed = (at: number) => {
     const known = ahead.current.get(items[at]?.itemId ?? "");
-    return known !== undefined && known.shows === shows(at);
+    if (known === undefined) return null;
+    return known.shows === shows(at) ? "holds" : "stale";
   };
   const rows: WaitingRow[] = [];
   if (waits)
@@ -95,7 +116,7 @@ export function usePageLanding(
         ahead.current.set(itemId, { height: laidOutHeight(node), shows: shows(at) });
     },
     heightOf: (itemId) => ahead.current.get(itemId)?.height,
-    holds,
+    landed,
     taken: (itemId) => {
       if (itemId !== undefined) ahead.current.delete(itemId);
     },
@@ -105,11 +126,12 @@ export function usePageLanding(
         start,
         behind,
         heightOf: (at) =>
-          holds(at) ? ahead.current.get(items[at]?.itemId ?? "")?.height : undefined,
+          landed(at) === "holds" ? ahead.current.get(items[at]?.itemId ?? "")?.height : undefined,
         rests,
+        live,
         above,
       });
-      if (step.kind === "land") setTop(items[step.from]?.itemId);
+      if (step.kind === "land") setLast(items.slice(step.from));
       if (step.kind !== "measure") return;
       const next = new Set(step.rows.flatMap((at) => items[at]?.itemId ?? []));
       frame.current ??= requestAnimationFrame(() => {
@@ -120,5 +142,7 @@ export function usePageLanding(
   };
 }
 
+/** No item, as before the list opens. */
+const NO_ITEMS: readonly ConversationItem[] = [];
 /** No row. */
 const NO_ROWS: ReadonlySet<string> = new Set();
