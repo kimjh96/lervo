@@ -10,6 +10,7 @@ import type { DecisionComparisonStepResult } from "./decision-comparison-step.js
 import type { DocumentFreshnessCycleResult } from "./freshness-stage.js";
 import type { OwnerTurnCaptureWorkResult } from "./owner-turn-capture-work.js";
 import type { ConvergenceSourceObservation } from "./source-observation.js";
+import type { OwnerRuleApply } from "./owner-turn-step-failures.js";
 
 /** What one knowledge worker cycle is composed from: the resident and detached CLI calls. */
 export interface KnowledgeWorkerCycleInput {
@@ -53,7 +54,7 @@ export interface KnowledgeWorkerCycleInput {
    * ADR-0545, ADR-0561: applies every stored owner-rule candidate. It runs only on the convergence
    * owner, after capture; absent leaves candidates stored.
    */
-  applyOwnerStatedInstructions?: () => Promise<unknown>;
+  applyOwnerStatedInstructions?: OwnerRuleApply;
   /** How convergence observes repository sources; absent, every observation is a full capture. */
   sourceObservation?: ConvergenceSourceObservation;
 }
@@ -63,6 +64,8 @@ export type KnowledgeWorkerCycleOutcome =
   | {
       status: "busy";
       reason?: "knowledge_cycle_yielded_to_upgrade" | "repository_owner_hold";
+      /** As in a processed cycle. */
+      terminalSkillsUnkept?: string;
       freshnessPreparation?: DocumentFreshnessCycleResult;
       /** ADR-0930: kept when the cycle ended after the comparisons a commit asked for. */
       comparedRequests?: DecisionComparisonStepResult;
@@ -73,6 +76,8 @@ export type KnowledgeWorkerCycleOutcome =
       convergence: KnowledgeConvergenceStatus;
       /** Owner-turn work runs on every host; null when there was nothing to do or the lock was held. */
       ownerTurns: OwnerTurnCaptureWorkResult | null;
+      /** As in a processed cycle. */
+      terminalSkillsUnkept?: string;
     }
   | {
       status: "processed";
@@ -94,4 +99,19 @@ export type KnowledgeWorkerCycleOutcome =
        */
       freshnessPreparation?: DocumentFreshnessCycleResult;
       ownerTurns?: OwnerTurnCaptureWorkResult;
+      /**
+       * Why this cycle could not keep how its skill observation ended, so no attention item shows it
+       * (pli_eab4a2b1); absent when it was kept.
+       */
+      terminalSkillsUnkept?: string;
     };
+
+/**
+ * What a cycle's earlier steps found, once each finished: why the outcome of the skill observation
+ * could not be kept, the freshness preparation, and the comparisons a commit asked for. Every
+ * outcome after them carries this; a cycle that a later stage fails has no outcome, only its error.
+ */
+export type KeptFindings = Pick<
+  Extract<KnowledgeWorkerCycleOutcome, { status: "processed" }>,
+  "terminalSkillsUnkept" | "freshnessPreparation" | "comparedRequests"
+>;

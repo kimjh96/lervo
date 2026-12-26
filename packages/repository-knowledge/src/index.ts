@@ -66,6 +66,7 @@ export * from "./document-route-classification-contract.js";
 export * from "./review-references.js";
 export * from "./document-route-classification-store.js";
 export * from "./document-route-classification-violations.js";
+export type { DocumentRouteStateFiles } from "./document-route-state-files.js";
 export { documentRouteDeferralResolution } from "./document-route-resolution.js";
 export type {
   DocumentRouteDeferralResolution,
@@ -276,6 +277,8 @@ export * from "./decision-comparison-older-records.js";
 export * from "./decision-comparison-report.js";
 export * from "./decision-comparison-store.js";
 export * from "./decision-record-text.js";
+export * from "./decision-status-notice.js";
+export { citedDecisionNumbers } from "./relation-web-mentions.js";
 export {
   reverseHeaderCandidate,
   reverseHeaderFindingDigest,
@@ -464,6 +467,11 @@ export * from "./work-record-told.js";
 export * from "./work-record-waits.js";
 export * from "./work-record-wait-of.js";
 export * from "./work-record-landed.js";
+export {
+  type LandedFollows,
+  type LandedRange,
+  landedRangeKey,
+} from "./work-record-landed-review.js";
 export * from "./plan-item-capture-contract.js";
 export * from "./practice-privacy.js";
 export * from "./document-governing-index.js";

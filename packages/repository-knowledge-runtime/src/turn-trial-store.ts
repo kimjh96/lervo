@@ -8,10 +8,10 @@ import { constants } from "node:fs";
 import { lstat, mkdir, open, readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { replaceFile } from "@lervo/filesystem-durability";
 import { withSqliteFileLock } from "@lervo/sqlite-connection";
 
 import { TURN_JUDGMENT_STATE_ROOT } from "./owner-rule-turn-judgments.js";
+import { replacePrivateFile } from "./private-file-replace.js";
 import type { TurnTrial, TurnTrialTurn } from "./turn-trial.js";
 
 const TRIAL = "trial.json";
@@ -109,16 +109,20 @@ async function readFileAs<T>(
   }
 }
 
-const write = (path: string, value: unknown) =>
-  replaceFile(path, `${JSON.stringify(value)}\n`, { mode: 0o600, syncDirectory: false });
+const write = (root: string, directory: string, name: string, value: unknown) =>
+  replacePrivateFile(root, directory, name, `${JSON.stringify(value)}\n`);
 
 const NOTHING_OUTSIDE: TurnTrialOutside = { unnamedTurn: 0, trialFull: 0 };
 
 /** Counts one call that is in no turn; the lock is held. */
-async function countOutside(directory: string, why: keyof TurnTrialOutside): Promise<void> {
-  const path = resolve(directory, OUTSIDE);
-  const counted = (await readFileAs(path, isOutside)) ?? NOTHING_OUTSIDE;
-  await write(path, { ...counted, [why]: counted[why] + 1 });
+async function countOutside(
+  root: string,
+  directory: string,
+  why: keyof TurnTrialOutside,
+): Promise<void> {
+  const counted =
+    (await readFileAs(resolve(root, directory, OUTSIDE), isOutside)) ?? NOTHING_OUTSIDE;
+  await write(root, directory, OUTSIDE, { ...counted, [why]: counted[why] + 1 });
 }
 
 /** One kind of trial's state under a repository's root. */
@@ -176,7 +180,7 @@ export function turnTrialStore<Turn extends TurnTrialTurn>(
   }
 
   const writeTrial = async (root: string, trial: TurnTrial): Promise<void> => {
-    await write(resolve(await stateDirectory(root), TRIAL), trial);
+    await write(root, base, TRIAL, trial);
   };
 
   return {
@@ -193,24 +197,24 @@ export function turnTrialStore<Turn extends TurnTrialTurn>(
       }
     },
     async countUnnamedTurn(root, trialId, { waitMs }) {
-      const directory = await stateDirectory(root, trialId);
-      await locked(root, waitMs, () => countOutside(directory, "unnamedTurn"));
+      await stateDirectory(root, trialId);
+      await locked(root, waitMs, () => countOutside(root, `${base}/${trialId}`, "unnamedTurn"));
     },
     async updateTurn(root, { trialId, key }, change, { waitMs }) {
       const directory = await stateDirectory(root, trialId);
-      const path = resolve(directory, turnFile(key));
+      const file = turnFile(key);
       return locked(root, waitMs, async () => {
-        const current = await readFileAs(path, isTurn);
+        const current = await readFileAs(resolve(directory, file), isTurn);
         const { turn, result } = change(current);
         if (turn === null) return result;
         if (
           current === null &&
-          (await readdir(directory)).filter((file) => TURN_FILE.test(file)).length >= MAXIMUM_TURNS
+          (await readdir(directory)).filter((item) => TURN_FILE.test(item)).length >= MAXIMUM_TURNS
         ) {
-          await countOutside(directory, "trialFull");
+          await countOutside(root, `${base}/${trialId}`, "trialFull");
           return null;
         }
-        await write(path, turn);
+        await write(root, `${base}/${trialId}`, file, turn);
         return result;
       });
     },

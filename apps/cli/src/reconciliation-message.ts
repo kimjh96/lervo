@@ -92,3 +92,37 @@ export function unverifiedReconciliationMessage(cause: DeferralCause): string {
     (cause.remedy === undefined ? "" : ` ${cause.remedy}`)
   );
 }
+
+/**
+ * The session host's log line for an exit whose changes Lervo could not check, with the failure's
+ * `code`. `unrecorded` is why the later check could not be kept either, so nothing repeats it.
+ */
+export function uncheckedExitMessage(
+  sessionId: string,
+  code: string,
+  unrecorded: string | undefined,
+): string {
+  const next =
+    unrecorded === undefined
+      ? "It checks again when the session is opened."
+      : `It could not record that check for later either (${unrecorded}), so look at the uncommitted changes in its worktree with \`git status\`.`;
+  return `session_exit_unchecked (${code}): Lervo could not check what session ${sessionId} changed before it exited. ${next}`;
+}
+
+/**
+ * The hook's error output for a `Stop` whose turn ended unchecked when neither its wait nor the
+ * repository's record of such turns could be written, so no other place says it.
+ */
+export function unkeptTurnMessage(
+  sessionId: string,
+  code: string,
+  unrecorded: string,
+  unkept: string,
+): string {
+  return `turn_left_unchecked (${code}): Lervo could not check what session ${sessionId} changed before its turn ended, and could not record that (${unrecorded}, ${unkept}). Look at the uncommitted changes in its worktree with \`git status\`.`;
+}
+
+/** The hook's error output for a checked `Stop` that could not drop the session's kept turn. */
+export function undroppedTurnMessage(sessionId: string, code: string): string {
+  return `unchecked_turn_not_dropped (${code}): Lervo checked the turn session ${sessionId} just ended, but could not look for or drop an earlier unchecked turn of it, so the attention report may still show one. The session's next checked turn drops it.`;
+}

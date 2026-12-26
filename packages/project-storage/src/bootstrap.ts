@@ -90,8 +90,8 @@ export function createProjectStorageOpener(
       mkdir(paths.state, { recursive: true, mode: 0o700 }),
     ]);
     await validateProjectStorageLayout(paths);
-    await migrateLegacyDurableState(paths, manifest.projectId);
-    await validateProjectStorageLayout(paths);
+    if (await migrateLegacyDurableState(paths, manifest.projectId))
+      await validateProjectStorageLayout(paths);
     const { writer: writerCoordinate, reports: reportSelection } =
       await inspectProjectStorageCoordinates(paths.repositoryRoot);
     assertOpeningProject(manifest.projectId, writerCoordinate.projectId);

@@ -37,7 +37,17 @@ export interface PageScroll {
   readonly uncounted: number;
 }
 
+/** When a scroll is over and how much of it is kept, as in the shell's own record of it. */
+export interface ScrollLimits {
+  /** How long after its last wheel event a scroll is over. */
+  readonly restMs: number;
+  /** The most frames, and the most wheel events, one scroll holds. */
+  readonly most: number;
+}
+
 /** Keeps what the page did during each scroll on this computer. */
 export interface PageScrollLog {
+  /** The limits every scroll is recorded within, or null when they cannot be had. */
+  limits(): Promise<ScrollLimits | null>;
   record(scroll: PageScroll): void;
 }

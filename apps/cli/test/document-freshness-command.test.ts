@@ -177,6 +177,7 @@ describe("document freshness surfaces without the owner (ADR-0561)", () => {
     });
     expect(report.summary).toMatchObject({ totalCount: 6, userActionCount: 0, blockingCount: 0 });
     expect(report.items.every((item) => item.requiresUserAction === false)).toBe(true);
+    expect(formatOperatingAttention(report)).toContain(" · freshness complete\n");
     expect(formatOperatingAttention(report)).toContain(
       "document_freshness_candidate document_freshness_kfresh_aaaaaaaaaaaaaaaaaaaaaaaa · owner resident freshness cycle · lervo_debt · README.md · entrypoint · factual_reference · hunks 1 · cross_check_response_invalid",
     );

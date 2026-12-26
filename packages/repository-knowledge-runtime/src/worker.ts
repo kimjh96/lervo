@@ -27,13 +27,14 @@ import { runNonOwnerCycle } from "./non-owner-cycle.js";
 import { runOwnerTurnCaptureWork } from "./owner-turn-capture-work.js";
 import { materializationTransactionState } from "./materialization-transaction.js";
 import { inspectConvergenceDebt } from "./status.js";
-import { isUpgradePreemption, withUpgradeSignal } from "./upgrade-preemption.js";
+import { isUpgradePreemption } from "./upgrade-preemption.js";
 import {
   readMaintenanceObservation,
   recordMaintenanceObservation,
 } from "./maintenance-observation.js";
 import { reserveFreshnessPreparation } from "./maintenance-schedule.js";
 import type {
+  KeptFindings,
   KnowledgeWorkerCycleInput,
   KnowledgeWorkerCycleOutcome,
 } from "./worker-cycle-contract.js";
@@ -51,6 +52,8 @@ import { compactConvergenceWorkspaces } from "./workspace-retention.js";
 import { withStopCauseStatus } from "./stage-failure-cause.js";
 import { workerCycleBoundaries } from "./worker-cycle-boundaries.js";
 import { runConvergenceTurn } from "./convergence-turn.js";
+import type { OwnerRuleApply } from "./owner-turn-step-failures.js";
+import { observeTerminalSkillsUnlessUpgradeWaits } from "./terminal-skill-observation.js";
 
 /**
  * Startup, idle timer, event wakeups and detached CLI calls compose this same owner.
@@ -65,10 +68,14 @@ import { runConvergenceTurn } from "./convergence-turn.js";
 export async function runAutonomousKnowledgeWorker(
   input: KnowledgeWorkerCycleInput,
 ): Promise<KnowledgeWorkerCycleOutcome> {
-  // Held outside the cycle, so a stage an upgrade abandons does not take the result with it.
+  // Held outside the cycle, so a stage an upgrade abandons does not take the result with it, and
+  // added here alone, so no way a cycle ends can leave it out.
   const kept: KeptFindings = {};
   try {
-    return await withRepositoryKnowledgeScanReuse(() => runKnowledgeWorkerCycle(input, kept));
+    const outcome = await withRepositoryKnowledgeScanReuse(() =>
+      runKnowledgeWorkerCycle(input, kept),
+    );
+    return { ...outcome, ...kept };
   } catch (error) {
     if (isUpgradePreemption(error)) return { ...yieldedToUpgrade, ...kept };
     throw error;
@@ -83,13 +90,13 @@ export async function runAutonomousKnowledgeWorker(
  * (ADR-0574).
  */
 function ownerRuleApply(
-  apply: (() => Promise<unknown>) | undefined,
+  apply: OwnerRuleApply | undefined,
   upgradeWaiting: () => Promise<boolean>,
-): (() => Promise<void>) | undefined {
+): OwnerRuleApply | undefined {
   if (apply === undefined) return undefined;
   return async () => {
     if (await upgradeWaiting()) return;
-    await withProcessCostScope("owner_rules", async () => apply());
+    return withProcessCostScope("owner_rules", async () => apply());
   };
 }
 /** Why a convergence pass stopped before its stages settled; any other failure propagates. */
@@ -102,28 +109,6 @@ async function convergenceStopReason(
   return (await materializationTransactionState(root)) === "recovery_required"
     ? "recovery_required"
     : "busy";
-}
-
-/**
- * Transcript evidence is host-local observation; it requires no provider call or convergence
- * authority. ADR-0832: a waiting upgrade stops it between turns and the rest stay queued; the
- * answer is whether it ran to its end.
- */
-function observeTerminalSkillsUnlessUpgradeWaits(input: KnowledgeWorkerCycleInput) {
-  return withProcessCostScope("terminal_skills", () =>
-    withUpgradeSignal(input, async (upgrade) => {
-      await withRepositoryKnowledgeWorkerLock(input.storage.paths.repositoryRoot, async () => {
-        // Keep resident parsing lazy: hooks import the package's observation-only queue exports.
-        const { runTerminalSkillObservationCycle } = await import("./terminal-skill-stage.js");
-        return runTerminalSkillObservationCycle({
-          storage: input.storage,
-          now: new Date(),
-          signal: upgrade,
-        });
-      }).catch(() => {});
-      return !upgrade.aborted;
-    }),
-  );
 }
 
 /**
@@ -201,16 +186,6 @@ function providerCallContext(
   };
 }
 
-/**
- * What this cycle's earlier steps found, once each finished: its freshness preparation and the
- * comparisons a commit asked for. Every outcome after them carries this; a cycle that a later
- * stage fails has no outcome, only its error.
- */
-type KeptFindings = Pick<
-  Extract<KnowledgeWorkerCycleOutcome, { status: "processed" }>,
-  "freshnessPreparation" | "comparedRequests"
->;
-
 async function runKnowledgeWorkerCycle(
   input: KnowledgeWorkerCycleInput,
   kept: KeptFindings,
@@ -220,7 +195,7 @@ async function runKnowledgeWorkerCycle(
   // lost: queued owner turns and pending stages stay due until the owner releases the hold.
   if ((await readRepositoryHold(root)) !== null)
     return { status: "busy", reason: "repository_owner_hold" };
-  if (!(await observeTerminalSkillsUnlessUpgradeWaits(input))) return yieldedToUpgrade;
+  if (!(await observeTerminalSkillsUnlessUpgradeWaits(input, kept))) return yieldedToUpgrade;
   const signal = input.signal ?? new AbortController().signal;
   const liveWorkPending = input.liveWorkPending ?? foregroundWorkPending(root);
   const boundaries = workerCycleBoundaries(input);
@@ -234,7 +209,7 @@ async function runKnowledgeWorkerCycle(
   const practiceContext = { ...callContext, providerQuantum, now: () => new Date() };
   const upgradePreemption =
     input.yieldToUpgrade === undefined ? {} : { yieldToUpgrade: input.yieldToUpgrade };
-  const ownerTurnWork = (applyOwnerStatedInstructions?: () => Promise<unknown>) =>
+  const ownerTurnWork = (applyOwnerStatedInstructions?: OwnerRuleApply) =>
     withProcessCostScope("owner_turns", () =>
       runOwnerTurnCaptureWork({
         ...callContext,
@@ -344,9 +319,8 @@ async function runKnowledgeWorkerCycle(
     if (upkeep === null) return YIELDED_TO_UPGRADE;
     return { outcomes, convergence, ...upkeep, ownerTurns };
   });
-  if (result.status === "busy" || result.result === MATERIALIZATION_BUSY)
-    return { status: "busy", ...kept };
-  if (result.result === YIELDED_TO_UPGRADE) return { ...yieldedToUpgrade, ...kept };
+  if (result.status === "busy" || result.result === MATERIALIZATION_BUSY) return { status: "busy" };
+  if (result.result === YIELDED_TO_UPGRADE) return yieldedToUpgrade;
   // ADR-0562 section 3: the recorded stop names its cause, such as the failed verification command.
   const convergence = result.result.convergence;
   await recordMaintenanceObservation({
@@ -356,5 +330,5 @@ async function runKnowledgeWorkerCycle(
     owner,
     source: "worker",
   });
-  return { status: "processed", ...result.result, ...kept };
+  return { status: "processed", ...result.result };
 }

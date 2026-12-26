@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 
 import { afterEach, expect, it } from "vitest";
 
@@ -45,7 +45,13 @@ it("raises a broken classifier answer as named route attention (ADR-0604)", asyn
     ],
   });
   await recordDocumentRouteClassificationViolation({
-    repositoryRoot: root,
+    files: {
+      read: async () => null,
+      replace: async (path, _maximumBytes, value) => {
+        await mkdir(dirname(resolve(root, path)), { recursive: true });
+        await writeFile(resolve(root, path), JSON.stringify(value));
+      },
+    },
     request,
     requestDigest,
     liveClassificationIds: new Set(before.semanticClassificationIds),

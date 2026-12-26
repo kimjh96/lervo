@@ -29,6 +29,7 @@ import {
 import { resolveClaimHolder } from "./claim-holder.js";
 import { groupPaths, refusalGroups } from "./claim-refusal-groups.js";
 import { reviewHeldChanges } from "./held-change-review.js";
+import { reconciliationSteps, type ReconciliationSteps } from "./reconciliation-steps.js";
 import {
   conversationLeaseEventRecorder,
   conversationLeaseEventsWritable,
@@ -88,7 +89,10 @@ export interface ReconcileConversationInput {
    * and an earlier `Stop`'s conflicts, which record no event again.
    */
   readonly recordedRefusals: readonly RecordedClaimRefusal[];
-  /** On the `performance.now()` clock: no scheduler lock is taken within 500 ms of it. */
+  /**
+   * On the `performance.now()` clock: no step starts after it, and no scheduler lock is taken
+   * within 500 ms of it.
+   */
   readonly deadline: number;
   readonly signal?: AbortSignal;
   readonly now?: Date;
@@ -135,23 +139,28 @@ async function reconcile(
 ): Promise<ConversationReconciliation> {
   const { conversation } = input;
   const { repositoryRoot } = conversation;
-  const workspaces = await listWorkspaces(repositoryRoot);
+  const steps = reconciliationSteps(input.deadline);
+  const workspaces = await steps.read(() => listWorkspaces(repositoryRoot));
   const generation = newestConversationWorkspace(workspaces, conversation.workspaceId);
   if (generation === null || generation.assignmentId !== conversation.assignmentId)
     return { status: "skipped", code: "workspace_not_found" };
   if (!OPEN_STATES.has(generation.state)) return { status: "skipped", code: "workspace_not_open" };
   // Read before Git lists the changes: a claim that widens the lease after this may write a path
   // the listing misses, so its revision keeps the lease from narrowing this time.
-  const assignment = await readAssignment(repositoryRoot, conversation.assignmentId);
-  const changed = await (input.ports ?? defaultPorts).changedPaths(conversation.worktree, {
-    baseCommit: generation.baseCommit,
-    integrationTargetDigest: generation.integrationTargetDigest,
-    deadline: input.deadline,
-  });
+  const assignment = await steps.read(() =>
+    readAssignment(repositoryRoot, conversation.assignmentId),
+  );
+  const changed = await steps.read(() =>
+    (input.ports ?? defaultPorts).changedPaths(conversation.worktree, {
+      baseCommit: generation.baseCommit,
+      integrationTargetDigest: generation.integrationTargetDigest,
+      deadline: input.deadline,
+    }),
+  );
   if (changed === null) return { status: "deferred", code: "reconcile_unavailable" };
   // What waits on a check that failed past the listing is known, so the turn's end can name it.
   const listed = { uncommittedPaths: changed.uncommittedPaths };
-  return claimChanges(input, now, generation, assignment, workspaces, changed).catch(
+  return claimChanges(input, now, steps, generation, assignment, workspaces, changed).catch(
     (error: unknown) => ({ status: "deferred", ...deferralCause(error), ...listed }),
   );
 }
@@ -159,6 +168,7 @@ async function reconcile(
 async function claimChanges(
   input: ReconcileConversationInput,
   now: Date,
+  steps: ReconciliationSteps,
   generation: AgentWorkspace,
   assignment: Awaited<ReturnType<typeof readAssignment>>,
   workspaces: readonly AgentWorkspace[],
@@ -167,34 +177,42 @@ async function claimChanges(
   const { conversation } = input;
   const { repositoryRoot } = conversation;
   const listed = { uncommittedPaths: changed.uncommittedPaths };
-  const storage = await openProjectStorage(repositoryRoot, { busyTimeoutMs: CLAIM_STORE_BUSY_MS });
+  const storage = await steps.write(() =>
+    openProjectStorage(repositoryRoot, { busyTimeoutMs: CLAIM_STORE_BUSY_MS }),
+  );
   try {
     if (!conversationLeaseEventsWritable(storage))
       return { status: "skipped", code: "coordination_inactive" };
-    const recorded = await recordConversationChangedPaths({
-      repositoryRoot,
-      workspace: generation,
-      changedPaths: changed.paths,
-      uncommittedPaths: changed.uncommittedPaths,
-      measuredFrom: changed.measuredFrom,
-      workspaces,
-      now,
-    });
+    const recorded = await steps.write(() =>
+      recordConversationChangedPaths({
+        repositoryRoot,
+        workspace: generation,
+        changedPaths: changed.paths,
+        uncommittedPaths: changed.uncommittedPaths,
+        measuredFrom: changed.measuredFrom,
+        workspaces,
+        now,
+      }),
+    );
     // Only uncommitted paths hold, so only they are claimed and kept in the lease (ADR-0679). A
     // set past its bound holds only top-level entries and cannot tell what still changes.
     const held = heldUncommittedPaths(recorded);
     const judged = !recorded.overflow && !held.overflow;
     // Other holders' worktrees are looked at before the lock, as a claim does (#811).
     const heldChangeReviews = judged
-      ? await reviewHeldChanges({
-          repositoryRoot,
-          claimantConversationId: conversation.workspaceId,
-          claimantAgentId: conversation.agentId,
-          paths: held.paths,
-          deadline: input.deadline,
-          now,
-        })
+      ? await steps.read(() =>
+          reviewHeldChanges({
+            repositoryRoot,
+            claimantConversationId: conversation.workspaceId,
+            claimantAgentId: conversation.agentId,
+            paths: held.paths,
+            deadline: input.deadline,
+            now,
+          }),
+        )
       : [];
+    const claimPathKey = await steps.write(() => readOrCreateClaimPathKey(repositoryRoot));
+    // `beforeLock` keeps the lease from being taken too late.
     const result = await widenConversationLease({
       repositoryRoot,
       assignmentId: conversation.assignmentId,
@@ -209,7 +227,7 @@ async function claimChanges(
       ...(judged ? { narrowing: { changedPaths: held.paths, revision: assignment.revision } } : {}),
       leaseHolderWorkspaceIds: conversationLeaseHolderWorkspaceIds(workspaces),
       recordedRefusals: input.recordedRefusals,
-      claimPathKey: await readOrCreateClaimPathKey(repositoryRoot),
+      claimPathKey,
       recordEvent: conversationLeaseEventRecorder(storage),
       ...(input.signal === undefined ? {} : { signal: input.signal }),
       beforeLock: guardBeforeLock(input),

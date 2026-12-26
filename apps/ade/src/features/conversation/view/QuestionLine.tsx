@@ -1,11 +1,10 @@
 import type { ReactNode } from "react";
 import { FormattedMessage } from "react-intl";
-import { Presence, TextButton } from "@lervo/ui";
+import { MetaLine, MetaWords, Presence, StatusDot, TextButton } from "@lervo/ui";
 
 import { useAgentStore } from "../../agents";
 import type { ChoiceQuestion, QuestionFate } from "../model/question-fates";
 import { SpanText } from "./question-time";
-import styles from "./QuestionLine.module.css";
 import { useQuestions } from "./questions-context";
 
 /** The name of the agent that asked, or null in a conversation without agents. */
@@ -26,13 +25,13 @@ function FateWords(props: { question: ChoiceQuestion; fate: QuestionFate }) {
     case "waiting":
       return (
         <TextButton tone="quiet" onClick={() => show(question.itemId, "options")}>
-          <span className={styles.dot} aria-hidden="true" />
+          <StatusDot label={null} />
           <FormattedMessage id="conversation.question.waiting" values={{ count }} />
         </TextButton>
       );
     case "answered":
       return fate.late ? (
-        <span className={styles.settled}>
+        <MetaWords tone="quiet">
           <FormattedMessage
             id="conversation.question.answeredLater"
             values={{
@@ -44,32 +43,32 @@ function FateWords(props: { question: ChoiceQuestion; fate: QuestionFate }) {
               ),
             }}
           />
-        </span>
+        </MetaWords>
       ) : (
-        <span className={styles.settled}>
+        <MetaWords tone="quiet">
           <FormattedMessage id="conversation.question.answered" />
-        </span>
+        </MetaWords>
       );
     case "withdrawn":
       return (
-        <span className={styles.settled}>
+        <MetaWords tone="quiet">
           <FormattedMessage
             id="conversation.question.withdrawn"
             values={{ count, name: name ?? <FormattedMessage id="conversation.question.agent" /> }}
           />
-        </span>
+        </MetaWords>
       );
     case "closed":
       return (
-        <span className={styles.settled}>
+        <MetaWords tone="quiet">
           <FormattedMessage id="conversation.question.unanswered" values={{ count }} />
-        </span>
+        </MetaWords>
       );
     case "unknown":
       return (
-        <span className={styles.settled}>
+        <MetaWords tone="quiet">
           <FormattedMessage id="conversation.question.asked" values={{ count }} />
-        </span>
+        </MetaWords>
       );
   }
 }
@@ -85,8 +84,10 @@ export function QuestionLine(props: { question: ChoiceQuestion }) {
     kind: "unknown" as const,
   };
   return (
-    <Presence className={styles.line} contentKey={fate.kind} enterOnMount={false}>
-      <FateWords question={props.question} fate={fate} />
-    </Presence>
+    <MetaLine>
+      <Presence contentKey={fate.kind} enterOnMount={false}>
+        <FateWords question={props.question} fate={fate} />
+      </Presence>
+    </MetaLine>
   );
 }

@@ -23,27 +23,7 @@
   align-items: center;
   height: var(--size-mark-sm);
   min-width: 0;
-  font-size: var(--type-meta-size);
-  line-height: var(--type-meta-line-height);
   white-space: nowrap;
-}
-
-/* Pressing the line opens who is on it. The control covers the row, so the row's parts keep their
-   places whether or not the line opens; its ring sits inside the row, which nothing clips. */
-.press {
-  position: absolute;
-  inset: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
-  cursor: pointer;
-}
-
-.press:focus-visible {
-  outline: var(--focus-ring-width) solid var(--color-accent);
-  outline-offset: var(--focus-ring-inset);
 }
 
 /* The dot's place: the ring's extent on its start, so the dot stands where an agent's ring would,
@@ -136,36 +116,10 @@
   width: max-content;
 }
 
-.needs {
-  color: var(--color-status-needs-you);
-}
-
-.background,
-.paused,
-.comma {
-  color: var(--color-text-tertiary);
-}
-
 /* One list for everyone on the line, on the shared popover's glass (ADE craft rules, 1 and
    14). Who works comes first, then whose work runs on. A long list scrolls within the window. It
    is a menu's width where the line has room, and never wider than the place the popover gives it
    within the line, since a minimum width would win over that limit. */
 .opened {
   min-width: min(var(--layout-menu-width), 100%);
-}
-
-/* The lists scroll inside the glass, cut by its corner. */
-.lists {
-  box-sizing: border-box;
-  max-height: var(--layout-overlay-max-height);
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: var(--space-6);
-  border-radius: inherit;
-}
-
-/* A long list takes the focus, so the keys scroll it, with its ring inside its edge. */
-.lists:focus-visible {
-  outline: var(--focus-ring-width) solid var(--color-accent);
-  outline-offset: var(--focus-ring-inset);
 }

@@ -4,7 +4,13 @@
 // each record its move calls for the problem, and the call to that record's worker carries it.
 import {
   answeredKey,
+  type GivenProblem,
+  NO_PROBLEM_ANSWERS,
   partyName,
+  type ProblemAnswers,
+  type ProblemQuestion,
+  problemQuestions,
+  problemStands,
   sameParty,
   type WorkAgent,
   type WorkLedger,
@@ -73,6 +79,38 @@ export interface ProblemStanding {
   readonly lost: readonly WorkParty[];
 }
 
+/** One record of the list, with the reasons kept and the problems whose reason is gone. */
+interface RecordProblems {
+  readonly record: WorkRecord;
+  readonly exchanges: readonly WorkExchange[];
+  readonly lost: readonly WorkParty[];
+}
+
+/** The kept problem of an exchange, by the time its verdict was said; null for any other words. */
+const problemKept = ({ reason, cause, by, at }: WorkExchange): GivenProblem | null =>
+  reason === true && cause === "problem" ? { agentId: by.agentId, at } : null;
+
+/** The problem of a giver whose reason is gone, so its time is not known. */
+const problemLost = (by: WorkParty): GivenProblem | null =>
+  by.kind === "agent" ? { agentId: by.agentId, at: null } : null;
+
+/** What was given on the record by another since `to`'s last answer to it. */
+async function givenSinceAnswer(
+  ledger: WorkLedger,
+  record: WorkRecord,
+  to: WorkAgent,
+  directory: string | undefined,
+): Promise<RecordProblems> {
+  const answered = ledger.answered.get(answeredKey(record.itemId, to)) ?? 0;
+  const all = await readWorkWords(record.itemId, directory);
+  const kept = new Set(all.flatMap((words) => (words.reason ? [words.revision] : [])));
+  const lost = (ledger.problemsGiven.get(record.itemId) ?? [])
+    .filter(({ revision, by }) => revision > answered && !sameParty(by, to) && !kept.has(revision))
+    .map(({ by }) => by)
+    .filter((by, index, givers) => givers.findIndex((other) => sameParty(other, by)) === index);
+  return { record, exchanges: all.filter(({ revision }) => revision > answered), lost };
+}
+
 /**
  * The problems standing on these records of `to`'s move, in their order: each given by another
  * after `to`'s last answer to the record (a result given or sent back), with the reasons kept since
@@ -80,32 +118,38 @@ export interface ProblemStanding {
  * none, even beside another's. A wait, a question, or a step under the record answers nothing, so
  * it hides no problem. Not the call's floor, the last revision that reached the session: once a
  * call reaches it, a session that lost the call's words would read none of the reasons it carried.
+ * A problem its reviewer later approved is left out: it no longer stands (pli_d1b5974c). `ask` reads
+ * Git once for the whole list, and only when the ledger alone cannot decide.
  */
 export async function problemsOf(
   ledger: WorkLedger,
   records: readonly WorkRecord[],
   to: WorkAgent,
+  ask: (questions: readonly ProblemQuestion[]) => Promise<ProblemAnswers>,
   directory?: string,
 ): Promise<ProblemStanding[]> {
-  const standing = await Promise.all(
-    records.map(async (record): Promise<ProblemStanding | null> => {
-      const exchanges = await readWorkWords(record.itemId, directory);
-      const answered = ledger.answered.get(answeredKey(record.itemId, to)) ?? 0;
-      const reasons = keptReasonsSince(exchanges, answered, to);
-      const kept = new Set(exchanges.flatMap((words) => (words.reason ? [words.revision] : [])));
-      const given = (ledger.problemsGiven.get(record.itemId) ?? []).filter(
-        ({ revision, by }) => revision > answered && !sameParty(by, to),
-      );
-      const lost = given
-        .filter(({ revision }) => !kept.has(revision))
-        .map(({ by }) => by)
-        .filter((by, index, all) => all.findIndex((other) => sameParty(other, by)) === index);
-      return reasons.length > 0 || lost.length > 0
-        ? { itemId: record.itemId, reasons, lost }
-        : null;
-    }),
+  const all = await Promise.all(
+    records.map((record) => givenSinceAnswer(ledger, record, to, directory)),
   );
-  return standing.filter((problem) => problem !== null);
+  const questions = all.flatMap(({ record, exchanges, lost }) =>
+    [...exchanges.map(problemKept), ...lost.map(problemLost)].flatMap((problem) =>
+      problem === null ? [] : problemQuestions(ledger, record, problem),
+    ),
+  );
+  const answers = questions.length === 0 ? NO_PROBLEM_ANSWERS : await ask(questions);
+  return all.flatMap(({ record, exchanges, lost }) => {
+    const stands = (problem: GivenProblem | null) =>
+      problem === null || problemStands(ledger, record, problem, answers);
+    const reasons = keptReasonsSince(
+      exchanges.filter((words) => stands(problemKept(words))),
+      0,
+      to,
+    );
+    const gone = lost.filter((by) => stands(problemLost(by)));
+    return reasons.length > 0 || gone.length > 0
+      ? [{ itemId: record.itemId, reasons, lost: gone }]
+      : [];
+  });
 }
 
 /** A standing problem as a list line says it: each reason's giver and words, then each lost one. */

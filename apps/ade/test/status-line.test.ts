@@ -398,11 +398,9 @@ describe("how the sentence changes", () => {
 });
 
 describe("the status line's surfaces", () => {
-  const css = (name: string) =>
-    readFileSync(
-      join(import.meta.dirname, "../src/features/conversation/view", name),
-      "utf8",
-    ).replace(/\/\*[\s\S]*?\*\//gu, "");
+  const stylesheet = (path: string) =>
+    readFileSync(join(import.meta.dirname, path), "utf8").replace(/\/\*[\s\S]*?\*\//gu, "");
+  const css = (name: string) => stylesheet(`../src/features/conversation/view/${name}`);
   const rule = (text: string, selector: string) =>
     new RegExp(`(?:^|\\})\\s*${selector}\\s*\\{([^}]*)\\}`, "u").exec(text)?.[1] ?? "";
 
@@ -420,7 +418,10 @@ describe("the status line's surfaces", () => {
     expect(source).toContain('{ side: "above", gap: sizes.space["8"], withinOpener: true }');
     expect(source).toContain("<Popover");
     // The lists hold only their contents' room; the popover alone draws the glass and its shadow.
-    const lists = rule(css("StatusLine.module.css"), "\\.lists");
+    const lists = rule(
+      stylesheet("../../../packages/ui/src/PopoverScroll/PopoverScroll.module.css"),
+      "\\.scroll",
+    );
     const opened = rule(css("StatusLine.module.css"), "\\.opened");
     expect(lists).toContain("max-height: var(--layout-overlay-max-height);");
     expect(lists).toContain("overflow: auto;");

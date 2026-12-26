@@ -632,11 +632,50 @@ describe("health projection from recorded sources", () => {
     expect(formatRepositoryHealth(projectRepositoryHealth(input), healthNow)).toContain(
       "3/4 turns missed the canon they selected, 1 unknown; 41/192 changed code paths named by canon",
     );
+    // pli_ae97be49: counts that began later than the seven days say how far back they reach.
+    expect(formatRepositoryHealth(projectRepositoryHealth(input), healthNow)).not.toContain(
+      "turn checks counted only",
+    );
+    const countedSince = new Date(healthNow.getTime() - 61 * 3_600_000).toISOString();
+    const shorter = { ...input, governance: { ...input.governance, countedSince } };
+    expect(validHealthProjection(projectRepositoryHealth(shorter))).toBe(true);
+    expect(formatRepositoryHealth(projectRepositoryHealth(shorter), healthNow)).toContain(
+      "; turn checks counted only for the last 2d; 2/6 turns changed canon-named paths",
+    );
     input.history!.activity.push(turn(4, 1, 1));
     expect(projectRepositoryHealth(input).measures.find).toMatchObject({
       status: "within_target",
       value: { turnCount: 4, selectedTurnCount: 2, pathMentionCount: 1 },
     });
+  });
+
+  it("says Find is partial, and why, when the governing index is over its bound", () => {
+    const input = sources();
+    const web = {
+      observedAt: healthNow.toISOString(),
+      brokenCount: 2,
+      missingBacklinkCount: 0,
+      orphanCount: 0,
+    };
+    input.linkWeb = web;
+    expect(projectRepositoryHealth(input).measures.find.reason).not.toBe(
+      "governing_index_too_large",
+    );
+    input.linkWeb = { ...web, governingIndexTooLargeBytes: 4_512_988 };
+    const projection = projectRepositoryHealth(input);
+    expect(projection.measures.find).toMatchObject({
+      coverage: "partial",
+      reason: "governing_index_too_large",
+      source: expect.arrayContaining([".lervo/state/link-web.json"]) as unknown,
+    });
+    expect(projection.measures.brokenLinks).toMatchObject({
+      coverage: "complete",
+      value: { count: 2 },
+    });
+    expect(validHealthProjection(projection)).toBe(true);
+    expect(formatRepositoryHealth(projection, healthNow)).toContain(
+      "find: governing_index_too_large",
+    );
   });
 
   it("accepts the governance counts and rejects a stored projection with any of them invalid", () => {
@@ -659,6 +698,14 @@ describe("health projection from recorded sources", () => {
         corrupt.measures.find = { ...find, value: { ...find.value!, [field]: invalid } };
         expect(validHealthProjection(corrupt), `${field}: ${String(invalid)}`).toBe(false);
       }
+    for (const [countedSince, valid] of [
+      ["2026-10-30T00:00:00.000Z", true],
+      ["unknown", false],
+    ] as const) {
+      const dated = structuredClone(projection);
+      dated.measures.find = { ...find, value: { ...find.value!, countedSince } };
+      expect(validHealthProjection(dated), countedSince).toBe(valid);
+    }
   });
 
   it("keeps whole stage history but only the recent turn window, so volume stays complete", () => {

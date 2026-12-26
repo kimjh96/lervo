@@ -2,17 +2,21 @@ import { randomUUID } from "node:crypto";
 import { chmod, link, lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
+import { PRIVATE_DIRECTORY_INVALID } from "./private-directory.js";
+
 /**
  * Owner-only JSON files for ADR-0469 continuity state. Writes are atomic (temporary file plus
  * rename) with mode 0600 inside 0700 directories; symbolic links are refused at every level the
- * writer creates.
+ * writer creates. Their paths are absolute and some lie in the owner's Lervo home, outside every
+ * repository, so they cannot be written by `private-file-replace.ts`, whose place for files being
+ * written is one directory of the repository.
  */
 export async function ensurePrivateDirectory(directory: string): Promise<void> {
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const stat = await lstat(directory);
   if (!stat.isDirectory() || stat.isSymbolicLink())
     throw Object.assign(new Error("A private state directory is invalid."), {
-      code: "private_state_directory_invalid",
+      code: PRIVATE_DIRECTORY_INVALID,
     });
 }
 

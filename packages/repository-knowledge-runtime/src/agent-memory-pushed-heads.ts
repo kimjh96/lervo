@@ -96,7 +96,7 @@ export async function listPushedHeads(
   const heads: PushedHead[] = [];
   let givenUp = 0;
   for (const name of names) {
-    const value = await readPrivate(resolve(directory, name));
+    const value = await readPrivate(root, PUSHED_HEADS, name);
     const kept = validHead(value) && name === `${value.commit}.json` ? value : null;
     if (kept !== null && now.getTime() - Date.parse(kept.pushedAt) < RETENTION_MS) heads.push(kept);
     else {

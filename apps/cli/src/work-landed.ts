@@ -337,5 +337,6 @@ export {
   DEFAULT_BRANCH_REFS,
   DEFAULT_TRACKING_REF,
   type DefaultBranchReading,
+  landedFollows,
   onDefaultBranch,
 } from "./work-default-branch.js";
