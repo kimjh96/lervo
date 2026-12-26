@@ -84,14 +84,18 @@ function extractedPaths() {
   return vi.mocked(extractUnitsWithOutcome).mock.calls.map((call) => call[1].path);
 }
 
-/** Completes one query, then changes the named specifications, as the next query sees them. */
+/**
+ * Completes one query, then changes the named specifications and adds one, as the next query sees
+ * them. The added file makes that query scan: files that were only edited are patched (ADR-0990).
+ */
 async function changedAfterCompleteQuery(root: string, names: string[]) {
   await RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot: root });
   for (const name of names) {
     await appendFile(resolve(root, `docs/specifications/${name}.md`), `\nChanged ${name}.\n`);
   }
+  await writeFile(resolve(root, "docs/specifications/added.md"), "# added\n\nNew cobaltkeep.\n");
   nextQuery();
-  return names.map((name) => `docs/specifications/${name}.md`);
+  return [...names, "added"].map((name) => `docs/specifications/${name}.md`);
 }
 
 /** Clears what the stopped query did and moves the clock on, as the next query sees it. */
@@ -169,7 +173,8 @@ it("extracts again only the sources a scan that failed did not finish", async ()
 });
 
 // A stopped attempt sees only part of what the stored caches hold; what it did not reach stays
-// stored, so a scan stopped after a complete one costs the next query only the changed files.
+// stored, so a scan stopped after a complete one costs the next query only the changed
+// and added files.
 it("keeps the readings a scan stopped while reading did not reach after a complete query", async () => {
   const root = await registeredRepository();
   const changed = await changedAfterCompleteQuery(root, ["alpha", "beta", "gamma"]);

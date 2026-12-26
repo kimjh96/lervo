@@ -18,6 +18,14 @@ import type {
 import { RepositoryKnowledgeError } from "./types.js";
 import { observedOnlySource } from "./scan-retention.js";
 
+/** What impact analysis reads of a scan; its units are read once, and only when one is cited. */
+export interface ImpactScan extends Pick<
+  RepositoryKnowledgeScan,
+  "projectId" | "snapshotId" | "coverage" | "skippedForBudget" | "sources"
+> {
+  units: Iterable<Pick<RepositorySourceUnitIdentity, "unitId" | "unitVersionId">>;
+}
+
 interface EvidenceSubject {
   subjectKind: "claim" | "relation";
   subjectId: string;
@@ -88,10 +96,7 @@ export interface EvidenceOutsideScan {
  * every unit of the repository (172,600 in this one), so an index of all units would cost the
  * repository's size on each query; with no subject it reads no unit at all (rule_e340).
  */
-function citedUnitsInScan(
-  subjects: readonly EvidenceSubject[],
-  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>,
-): CitedUnits {
+function citedUnitsInScan(subjects: readonly EvidenceSubject[], scan: ImpactScan): CitedUnits {
   const current: CitedUnits = { versionIds: new Set(), unitIds: new Set() };
   const citedVersionIds = new Set(subjects.flatMap((subject) => subject.evidenceUnitVersionIds));
   const citedUnitIds = new Set(subjects.flatMap((subject) => subject.evidenceUnitIds ?? []));
@@ -131,7 +136,7 @@ function subjectForRelation(relation: StoredRelation): EvidenceSubject {
  */
 function citedUnitsWithEvidence(
   subjects: readonly EvidenceSubject[],
-  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>,
+  scan: ImpactScan,
   evidence: EvidenceOutsideScan | undefined,
 ): CitedUnits {
   const current = citedUnitsInScan(subjects, scan);
@@ -158,7 +163,7 @@ function citedUnitsWithEvidence(
 
 export async function analyzeRepositoryKnowledgeImpact(input: {
   repositoryRoot: string;
-  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
+  scan: ImpactScan;
   /** Evidence a citation may name apart from the scan; without it the scan holds all evidence. */
   evidence?: EvidenceOutsideScan;
 }): Promise<KnowledgeImpactReport> {
