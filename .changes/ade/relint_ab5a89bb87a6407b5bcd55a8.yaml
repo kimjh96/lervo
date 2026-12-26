@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_ab5a89bb87a6407b5bcd55a8"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A conversation now opens once with the messages of every agent in it, and no longer shows older messages that then move."

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_2d0f0efed84e5eb26ec78b33"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "When the system does not say whether a program is the provider or something it started, what a finished command left is judged by the next look that can tell, and the diagnostics log says why it stayed until then."
