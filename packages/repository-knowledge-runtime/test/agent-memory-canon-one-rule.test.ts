@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -263,18 +263,111 @@ describe("a changed owner rule asked about several entries at once (ADR-0996)", 
     expect(asked.find((call) => call.oneRule)?.subjects).not.toContain(missed);
   });
 
-  it.each(["failed", "unreadable"])("puts off only the first entry of a %s call", async (kind) => {
-    const storage = await settled(4);
+  const ENTRIES = AGENT_MEMORY_CANON_ENTRIES;
+  /** Every call that carries one of these entries gives no answer; `carried` keeps the calls' sizes. */
+  const failing = (subjects: readonly string[]) => {
+    answers.length = 0;
+    for (let call = 0; call < 10 * ENTRIES; call += 1)
+      answers.push(({ subjects: sent }) =>
+        sent.some((subject) => subjects.includes(subject)) ? "failed" : undefined,
+      );
+  };
+  const carried = () => asked.map((call) => call.subjects.length);
+  /** The settled entries in the order a call carries them. */
+  const inOrder = async (storage: ProjectStorage) => {
     await writeRule(storage, second, "Keep paragraphs short.");
-    answers.push(() => (kind === "failed" ? "failed" : listed("none")));
-    expect(await check(storage)).toMatchObject({ calls: 2, checked: 3, failed: 1, due: 0 });
-    const [putOff, ...others] = asked[0]!.subjects;
-    expect(asked[1]!.subjects).toEqual(others);
-    asked.length = 0;
-    await writeRule(storage, second, "Keep every paragraph short.");
-    clock += DAY;
+    answers.push(() => "deferred");
     await check(storage);
-    expect(asked.map((call) => call.subjects)).toEqual([[putOff], others]);
+    return asked.splice(0)[0]!.subjects;
+  };
+
+  it.each([
+    ["failed", () => "failed"],
+    ["unreadable", () => listed("none")],
+    ["empty", () => listed([])],
+  ])("puts off no entry of a shared %s call, and asks half as many next", async (_, answer) => {
+    const storage = await settled(8);
+    await writeRule(storage, second, "Keep paragraphs short.");
+    answers.push(answer);
+    const result = await check(storage);
+    expect(result).toMatchObject({ calls: 3, unanswered: 1, checked: 8, failed: 0, due: 0 });
+    expect(carried()).toEqual([8, 4, 4]);
+  });
+
+  it.each([
+    ["first", 0, [20, 10, 5, 2, 1, 1, 2, 4, 8, 4]],
+    ["middle", 10, [20, 10, 10, 5, 2, 1, 1, 2, 4, 2]],
+    ["last", 19, [20, 10, 10, 5, 5, 2, 3, 1, 2, 1, 1]],
+  ])("puts off only the entry that fails, when it is the %s", async (_, at, sizes) => {
+    const storage = await settled(ENTRIES);
+    const poison = (await inOrder(storage))[at]!;
+    failing([poison]);
+    expect(await check(storage)).toMatchObject({ checked: ENTRIES - 1, failed: 1, due: 0 });
+    expect(carried()).toEqual(sizes);
+    asked.length = 0;
+    clock += DAY;
+    expect(await check(storage)).toMatchObject({ calls: 1, failed: 1, unanswered: 1 });
+    expect(asked[0]).toMatchObject({ subjects: [poison], oneRule: false });
+  });
+
+  it("puts off each of two entries that fail, and no other", async () => {
+    const storage = await settled(ENTRIES);
+    const order = await inOrder(storage);
+    failing([order[3]!, order[15]!]);
+    expect(await check(storage)).toMatchObject({ checked: ENTRIES - 2, failed: 2, due: 0 });
+  });
+
+  it("goes on from the number it had reached when a pass ends or a deferral cuts it", async () => {
+    const storage = await settled(ENTRIES);
+    await writeRule(storage, second, "Keep paragraphs short.");
+    answers.push(
+      () => "failed",
+      () => "failed",
+      () => "deferred",
+    );
+    expect(await check(storage)).toMatchObject({ unanswered: 2, failed: 0, ended: "deferred" });
+    asked.length = 0;
+    expect(await check(storage)).toMatchObject({ checked: ENTRIES, due: 0 });
+    expect(carried()).toEqual([5, 10, 5]);
+    // The calls are answered again, so the next changed rule starts from the most.
+    asked.length = 0;
+    await writeRule(storage, third, "Keep files short.");
+    await check(storage);
+    expect(carried()).toEqual([ENTRIES]);
+  });
+
+  it.each([
+    [2, 3, [2, 1]],
+    // A build that carried more wrote it: the most this one carries stands, and no judgment is lost.
+    [1000, ENTRIES + 1, [ENTRIES, 1]],
+  ])("reads a record that allows %i entries", async (mostEntries, count, sizes) => {
+    const storage = await settled(count);
+    const path = resolve(
+      storage.paths.repositoryRoot,
+      ".lervo/state/knowledge/agent-memory/canon-checks.json",
+    );
+    const kept = JSON.parse(await readFile(path, "utf8")) as object;
+    expect(kept).not.toHaveProperty("mostEntries");
+    await writeFile(path, JSON.stringify({ ...kept, mostEntries }));
+    await writeRule(storage, second, "Keep paragraphs short.");
+    expect(await check(storage)).toMatchObject({ checked: count, due: 0 });
+    expect(carried()).toEqual(sizes);
+    expect(asked[0]!.rules).toEqual([second]);
+  });
+
+  it("does not let an answer about a new entry end the search", async () => {
+    const storage = await settled(ENTRIES);
+    await writeRule(storage, second, "Keep paragraphs short.");
+    answers.push(
+      () => "failed",
+      () => "failed",
+      () => "deferred",
+    );
+    await check(storage);
+    await record(storage, ["merge/new"]);
+    asked.length = 0;
+    await check(storage);
+    expect(carried().filter((size) => size > 1)[0]).toBe(5);
   });
 
   it("asks a deferred question again as itself, and another under another name", async () => {

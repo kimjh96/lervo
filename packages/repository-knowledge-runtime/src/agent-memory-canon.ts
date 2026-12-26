@@ -2,13 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
-  agentMemoryCanonInstruction,
-  agentMemoryCanonOneRuleInstruction,
-  agentMemoryCanonOneRuleRequest,
-  agentMemoryCanonRequest,
   agentMemoryCanonRuleParts,
-  parseAgentMemoryCanonOneRuleResponse,
-  parseAgentMemoryCanonResponse,
   sha256,
   type AgentMemoryCanonRule,
   type AgentMemoryCanonVerdict,
@@ -21,7 +15,10 @@ import {
   type AgentMemoryCanonDue,
 } from "./agent-memory-canon-due.js";
 import {
+  agentMemoryCanonMostEntries,
+  agentMemoryCanonWording,
   nextAgentMemoryCanonQuestion,
+  noteAgentMemoryCanonMostEntries,
   type AgentMemoryCanonQuestion,
 } from "./agent-memory-canon-question.js";
 import { restBeforeNextCall, type AgentMemoryCanonCallEnd } from "./agent-memory-canon-pace.js";
@@ -85,6 +82,8 @@ export interface AgentMemoryCanonResult {
   /** Those of `calls` that asked about one rule for several entries, and the entries they carried. */
   oneRuleCalls: number;
   oneRuleEntries: number;
+  /** Those of `calls` that gave no verdict on any entry they carried. */
+  unanswered: number;
   /** Times a call was refused because another background call ran, and was asked again. */
   noGap: number;
   /** Entries still due a call when the pass ended. */
@@ -150,45 +149,17 @@ interface CanonPass {
 type Judged =
   /** One verdict for each entry asked about, null where the answer gave none for it. */
   | { status: "judged"; verdicts: (AgentMemoryCanonVerdict | null)[] }
-  /** The call gave nothing to read about any entry. */
+  /** The call gave no verdict on any entry. */
   | { status: "unanswered" }
   | { status: "deferred"; reason: GovernedCallDeferral }
   | { status: "stopped" };
-
-const askedText = ({ stored: { entry } }: AgentMemoryCanonDue) => ({
-  kind: entry.kind,
-  subject: entry.subject,
-  text: entry.text,
-});
-
-/** A question as its call sends and reads it. */
-function wording(question: AgentMemoryCanonQuestion) {
-  if (question.kind === "one_entry") {
-    const { entry, rules } = question;
-    const known = new Set(rules.map((rule) => rule.ruleId));
-    return {
-      asks: [entry.key, rules.map(agentMemoryCanonRuleKey)],
-      systemPrompt: agentMemoryCanonInstruction,
-      request: () => agentMemoryCanonRequest({ entry: askedText(entry), rules }),
-      read: (value: unknown) => [parseAgentMemoryCanonResponse(value, known)],
-    };
-  }
-  const { entries, rule } = question;
-  return {
-    asks: [entries.map((item) => item.key), agentMemoryCanonRuleKey(rule)],
-    systemPrompt: agentMemoryCanonOneRuleInstruction,
-    request: () => agentMemoryCanonOneRuleRequest({ entries: entries.map(askedText), rule }),
-    read: (value: unknown) =>
-      parseAgentMemoryCanonOneRuleResponse(value, entries.length, rule.ruleId),
-  };
-}
 
 /**
  * Asks one question. A call the resident's stop cut short says nothing about its entries, so it is
  * told apart from one that failed.
  */
 async function judge(pass: CanonPass, question: AgentMemoryCanonQuestion): Promise<Judged> {
-  const { asks, systemPrompt, request, read } = wording(question);
+  const { asks, systemPrompt, request, read } = agentMemoryCanonWording(question);
   const call = await runGovernedCaptureCall({
     context: pass.context,
     call: {
@@ -208,7 +179,9 @@ async function judge(pass: CanonPass, question: AgentMemoryCanonQuestion): Promi
   if (call.status !== "assessed")
     return { status: pass.context.signal.aborted ? "stopped" : "unanswered" };
   try {
-    return { status: "judged", verdicts: read(call.value) };
+    const verdicts = read(call.value);
+    const nothing = verdicts.every((verdict) => verdict === null);
+    return nothing ? { status: "unanswered" } : { status: "judged", verdicts };
   } catch {
     return { status: "unanswered" };
   }
@@ -272,9 +245,9 @@ async function takeVerdict(
 }
 
 /**
- * Takes an answer in; returns the entries this pass asks nothing more about. An answer with nothing
- * to read tells no entry from another, so only the first of several is put off: the next call asks
- * about the others without it, and it is asked alone once its wait is over.
+ * Takes an answer in; returns the entries this pass asks nothing more about. A call without a verdict
+ * tells no entry from another, so none of several is put off: the next call carries fewer,
+ * until the entry that costs the others their answer is asked alone and put off by itself.
  */
 async function takeAnswer(
   pass: CanonPass,
@@ -282,10 +255,14 @@ async function takeAnswer(
   judged: Extract<Judged, { status: "judged" | "unanswered" }>,
 ): Promise<Set<AgentMemoryCanonDue>> {
   const alone = question.kind === "one_entry";
+  const answered = judged.status === "judged";
+  noteAgentMemoryCanonMostEntries(pass.state, question, answered);
+  if (!answered) pass.result.unanswered += 1;
+  if (!answered && !alone) return new Set();
   const entries = alone ? [question.entry] : question.entries;
   const asked = (alone ? question.rules : [question.rule]).map(agentMemoryCanonRuleKey);
   const over = new Set<AgentMemoryCanonDue>();
-  const verdicts = judged.status === "judged" ? judged.verdicts : [null];
+  const verdicts = answered ? judged.verdicts : [null];
   for (const [index, verdict] of verdicts.entries()) {
     const item = entries[index]!;
     if (!(await takeVerdict(pass, item, asked, verdict))) over.add(item);
@@ -345,6 +322,7 @@ export async function checkAgentMemoryAgainstCanon(
     calls: 0,
     oneRuleCalls: 0,
     oneRuleEntries: 0,
+    unanswered: 0,
     noGap: 0,
     due: 0,
     ended: "none_due",
@@ -372,7 +350,7 @@ export async function checkAgentMemoryAgainstCanon(
   await keep();
   let ended = endBeforeCall(pass, due.length);
   while (ended === null) {
-    const question = nextAgentMemoryCanonQuestion(due, rules);
+    const question = nextAgentMemoryCanonQuestion(due, rules, agentMemoryCanonMostEntries(state));
     const askedAt = context.now().getTime();
     const judged = await judge(pass, question);
     const took = context.now().getTime() - askedAt;
