@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-26
 Amended by: [ADR-0644](0644-keep-agent-coordination-in-conversations.md) (no team room; a mention stays in the conversation where it was made), [ADR-0646](team-staffing/0646-lead-conversations-with-a-product-owner.md) (a product owner leads by default, hired when the team has none)
-Amended by: [ADR-0661](0661-let-every-member-of-a-conversation-work-in-it-from-its-own-worktree.md)
+Amended by: [ADR-0661](0661-let-every-member-of-a-conversation-work-in-it-from-its-own-worktree.md), [ADR-0648](0648-attest-a-conversation-note-by-its-delivery-receipt.md) (only an agent-to-agent turn writes a note), [ADR-0697](0697-hold-over-the-exchange-budget-and-stop-loops-by-evidence.md) (a send over the budget is held, with no closing summary)
 Part of: [ADR-0637](../../../execution/applications/0637-build-projects-agents-and-conversations-in-the-ade-on-the-core.md)
 Related: [ADR-0386](../0386-organization-teams-and-agent-identities.md), [ADR-0454](0454-open-multi-responder-rooms-and-natural-staffing.md), [ADR-0632](../../../execution/applications/0632-build-the-ade-as-the-platform-where-the-core-works.md)
 

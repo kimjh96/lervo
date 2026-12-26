@@ -6,6 +6,7 @@ Amends: the foreground admission rule of [background convergence admission](../.
 Amended by: [ADR-0733](../store/0733-place-a-new-owner-rule-outside-the-foreground-share.md), ADR-0810
 Amended by: [ADR-0745](../store/turn-judgment/0745-judge-unchecked-turns-while-turns-run.md)
 Amended by: [ADR-0738](../store/turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md)
+Amended by: [ADR-0755](admission/0755-keep-a-captures-assessment-across-a-deferred-cross-check-and-alternate-the-foreground-share.md), [ADR-0973](../store/agent-memory/0973-check-agents-memory-against-the-owner-rules-beside-the-cycles.md)
 Related: [ADR-0669](../../execution/providers/hooks/0669-keep-turn-evidence-for-cached-base-and-stop-less-turns.md) (open-turn markers), [ADR-0587](../../distribution/0587-abandon-a-background-provider-call-for-a-waiting-upgrade.md), owner rule `rule_304aa2496fe08f7935fb1c8c` (replaced by `rule_93b79e19827b42f069c5eaee`)
 
 ## Context

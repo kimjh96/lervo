@@ -1,6 +1,6 @@
 # ADR-0752: Claim a convergence stage only while the turn has its provider call
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-07
 Amends: [ADR-0493](../0493-schedule-knowledge-maintenance-by-ready-work-and-safe-effects.md) (a scheduling quantum holds one provider call)
 Amended by: [ADR-0881](0881-give-owner-turn-work-its-own-provider-call.md) (owner-turn work no longer spends the call convergence needs), [ADR-0893](0893-spend-a-convergence-turn-only-on-stages-that-run.md) (clearing an ended obligation is not a stage), [ADR-0901](0901-give-way-before-a-convergence-turn-repeats-a-stage.md) (stages that make no call need none left), [ADR-0978](0978-let-convergence-finish-one-batch-in-a-turn.md) (convergence may make three calls while the shared one is left)

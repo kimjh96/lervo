@@ -1,6 +1,6 @@
 # ADR-0931: Observe the rules that end every answer
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-24
 Amends: [ADR-0900](0900-settle-every-delivery-that-waits-to-be-observed.md) (which deliveries wait to be observed, and what settles a prompt's)
 Related: [ADR-0728](../0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md) (the rules for every reply), [ADR-0822](../0822-end-tool-answers-with-the-every-reply-rules-by-title.md) (titles on a tool answer), [ADR-0853](../0853-record-what-each-rule-delivery-carried-and-for-which-call.md) (the recorded forms), [ADR-0898](0898-link-each-observed-turn-to-its-knowledge-deliveries.md) (what a turn shows), [delivery](../../../../specifications/knowledge/knowledge-store/delivery.md#observing-injection-and-use), pli_b303caaabe3eb0c9d3a077e8
