@@ -152,8 +152,10 @@ export async function discoverKnowledgeConvergenceObligation(
   );
   const artifact = await putConvergenceInput(input.artifacts, state);
   await input.host.assertCurrent(state);
+  // Before the write lock, with no await in between: the capture reads the whole repository.
+  input.host.assertSettlement(state);
   input.events.transact((transaction) => {
-    input.host.assertSettlement(state);
+    input.host.assertSettlementAuthority(state);
     const opened = transaction.append({
       eventId,
       projectId: baseline.projectId,

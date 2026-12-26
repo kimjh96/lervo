@@ -81,6 +81,7 @@ fn main() -> ExitCode {
             files::reveal_file,
             files::open_folder,
             view_moves::record_view_moves,
+            scroll_record::page_scroll_limits,
             scroll_record::record_page_scroll
         ])
         .run(tauri::generate_context!());

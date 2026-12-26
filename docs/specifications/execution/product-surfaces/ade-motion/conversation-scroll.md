@@ -418,6 +418,7 @@ Wheel events made by a program arrive late by themselves, so they cannot show wh
 
 - **What the display showed.** The shell reads it in its own process (`apps/ade/scroll-frames`). On macOS WebKit keeps the page's layers in the app, and the layer named `scroll container` stands where the page is scrolled. From the first wheel event until 400 ms after the last, each frame reads that place, when the frame was due, how long the app's main thread left the display waiting for it, and the CPU time the app and the page's process used and waited for since the frame before. Each wheel event is kept with its age: from when the system made it until the app took it.
 - **What the page did.** `ViewWatch` (`apps/ade/src/features/conversation/view/view-moves.ts`) already reads each painted frame of a scroll. `PageScrollRun` (`apps/ade/src/features/conversation/model/page-scroll.ts`) gathers those frames and the wheel events the page took, also until 400 ms after the last one, so a reply that grows meanwhile neither holds a scroll open nor joins two.
+- **When it is over, and how much is kept.** The shell alone sets both (`LIMITS` in `apps/ade/src-tauri/src/scroll_record.rs`). It hands them to its own reader, and the page asks for them with `page_scroll_limits` as a conversation opens.
 - **Where it is kept.** The shell appends one JSON line for each to `scrolls.log` in the [host state directory](../ade-session-host-protocol.md#host-state-directory) (`apps/ade/src-tauri/src/scroll_record.rs`), off the main thread, under `scrolls.lock`. The two lines of one scroll are matched by the time of day.
 
 | Event          | Fields                                                | Meaning                                                                                                                                              |
@@ -435,7 +436,7 @@ Wheel events made by a program arrive late by themselves, so they cannot show wh
 
 **Privacy.** Every field is a number, or the one flag `momentum`. The shell refuses any other field from the page, so no conversation text or identifier can reach the file. Nothing sends the file anywhere.
 
-**Failure.** A window whose view or wheel events the shell cannot reach prints `scroll_unwatched` and leaves no `scroll.shown`. A line that cannot be written prints `scroll_unwritten`, and the page's `scroll.page` is refused under the same code. A missing line means the scroll was not recorded, never that it was smooth.
+**Failure.** A window whose view or wheel events the shell cannot reach prints `scroll_unwatched` and leaves no `scroll.shown`. A line that cannot be written prints `scroll_unwritten`, and the page's `scroll.page` is refused under the same code. A page that cannot get the limits warns `page_scroll_limits` in its console and records no scroll, and a scroll made before they arrive has no `scroll.page` or one that begins late. A missing line means the scroll was not recorded, never that it was smooth.
 
 **Limits.**
 

@@ -25,6 +25,7 @@ import type { LineAgent } from "../../src/features/conversation/model/working-li
 import { ConversationPane } from "../../src/features/conversation/view/ConversationPane";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
+import { noPageScrolls } from "../page-scrolls";
 import { FILES, IMAGES, replyCard } from "./reply-card";
 
 /** The words the harness shows outside the conversation; a harness has no catalog of its own. */
@@ -221,9 +222,10 @@ const quiet: unknown = new Proxy(() => "", {
   apply: () => "",
 });
 
-const ADAPTERS = new Proxy({} as Adapters, {
-  get: (_target, key) => (key === "files" ? FILES : key === "images" ? IMAGES : quiet),
-});
+const KNOWN = { files: FILES, images: IMAGES, pageScrolls: noPageScrolls };
+const ADAPTERS = new Proxy(KNOWN as object, {
+  get: (known, key) => (Reflect.get(known, key) as unknown) ?? quiet,
+}) as Adapters;
 
 /** The answers the card sent, for the driver to read. */
 const sent: { itemId: string; answers: Readonly<Record<string, string>> }[] = [];
