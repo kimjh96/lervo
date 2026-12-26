@@ -53,6 +53,7 @@ import {
 } from "./owner-rule-turn-rejudge-drain.js";
 import { pruneLeftPrivateWrites } from "./private-file-replace.js";
 import { scanSessionUsage } from "./session-usage-reads.js";
+import { upgradePreemptionError } from "./upgrade-preemption.js";
 
 export interface OwnerTurnCaptureWorkResult {
   instructionCapture: InstructionCaptureCycleResult;
@@ -128,9 +129,19 @@ export async function runOwnerTurnCaptureWork(input: {
    * host passes it; a failure leaves every candidate stored.
    */
   applyOwnerStatedInstructions?: OwnerRuleApply | undefined;
+  /** ADR-0982: asked between the parts; once it answers true, the parts left stay due. */
+  mustYield?: () => Promise<boolean>;
+  /** Gets `unkeptOutcomes` when the work gives way, since no result carries them then. */
+  leftUnkept?: (outcomes: OwnerTurnCaptureWorkResult["unkeptOutcomes"]) => void;
 }): Promise<OwnerTurnCaptureWorkResult> {
   const deferredCalls: DeferredCalls = {};
   const unkeptOutcomes: OwnerTurnCaptureWorkResult["unkeptOutcomes"] = {};
+  // Each part has settled its own writes before the next, so the cycle can end between any two.
+  const beforeNextPart = async () => {
+    if ((await input.mustYield?.()) !== true) return;
+    if (Object.keys(unkeptOutcomes).length > 0) input.leftUnkept?.(unkeptOutcomes);
+    throw upgradePreemptionError();
+  };
   const context = {
     storage: input.storage,
     provider: input.provider,
@@ -173,14 +184,17 @@ export async function runOwnerTurnCaptureWork(input: {
   const root = () => input.storage.paths.repositoryRoot;
   await step("agent_turn_cleanup", () => pruneExpiredAgentTurns(root(), context.now()));
   await step("private_write_cleanup", () => pruneLeftPrivateWrites(root(), context.now()));
+  await beforeNextPart();
   if (input.applyOwnerStatedInstructions !== undefined) {
     const applied = await kept("apply_rules", input.applyOwnerStatedInstructions);
     if (applied?.placementMarkUnkept !== undefined)
       unkeptOutcomes.placement_mark = applied.placementMarkUnkept;
   }
+  await beforeNextPart();
   // Rule lifecycle, "Deriving scope": a rule this cycle captured and applied is due in the same
   // cycle, through the path every earlier rule takes.
   const ruleScope = await step("rule_scope", () => runKnowledgeRuleScopeCycle(context));
+  await beforeNextPart();
   // ADR-0743: after scope, so a rule this cycle applied is placed through the same path as every
   // rule intake could not place. It writes rule profiles, so only the host that applies the rules.
   const ruleEnforcement: OwnerTurnCaptureWorkResult["ruleEnforcement"] =
@@ -191,9 +205,11 @@ export async function runOwnerTurnCaptureWork(input: {
           () => runKnowledgeRuleEnforcementCycle(context),
           enforcementFailure,
         )) ?? UNAVAILABLE);
+  await beforeNextPart();
   // ADR-0745: admitted while a turn runs, one call at a time, never spending the share. ADR-0773:
   // every due turn in the cycle, so the judged keep pace with the turns a team ends.
   const turnJudgment = await step("turn_judgment", () => drainOwnerRuleTurnRejudges(context));
+  await beforeNextPart();
   // ADR-0743: no provider call, so it runs whether or not a turn runs. The day's CI jobs come from
   // the runs the resident read outside the cycle (ADR-0962); until then the report waits.
   const ruleReport = await step("rule_report", () => {
@@ -230,6 +246,7 @@ export async function runOwnerTurnCaptureWork(input: {
         ruleSendBackSection({ day, entries, read: (since) => readSendBackRecords(root, since) }),
     });
   });
+  await beforeNextPart();
   // ADR-0744: no provider call; it writes rule profiles, so only the host that applies the rules.
   const ruleRepeats: OwnerTurnCaptureWorkResult["ruleRepeats"] =
     input.applyOwnerStatedInstructions === undefined
@@ -240,10 +257,12 @@ export async function runOwnerTurnCaptureWork(input: {
             now: context.now(),
           }),
         )) ?? UNAVAILABLE);
+  await beforeNextPart();
   // ADR-0761: no provider call and no forge read; it writes only this checkout's audit record.
   const denialEffects = await step("denial_effects", () =>
     runOwnerRuleDenialEffectCycle({ root: input.storage.paths.repositoryRoot, now: context.now() }),
   );
+  await beforeNextPart();
   // ADR-0693 upkeep: no AI reads an agent's turn (ADR-0701).
   const agentMemory = await withProcessCostScope("agent_memory", async () =>
     runAgentMemoryUpkeep(context, (name, why) => {

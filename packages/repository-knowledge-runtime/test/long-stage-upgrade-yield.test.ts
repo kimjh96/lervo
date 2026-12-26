@@ -23,8 +23,12 @@ const stage = vi.hoisted(() => ({
   freshnessScans: 0,
   /** Called as each freshness observation starts. */
   onFreshnessObservation: null as (() => void) | null,
-  /** Lets the cycle's last freshness stage run whatever state convergence parks in. */
-  freshnessMayRun: false,
+  /**
+   * Whether the cycle's last freshness stage runs, whatever state convergence ends in; null asks
+   * the real gate. On a busy host the provider's identity check may not finish in time, and
+   * convergence then parks instead of keeping work, so a test that is not about the gate sets it.
+   */
+  freshnessMayRun: null as boolean | null,
   /** Called after a terminal skill turn left the queue; `removals` counts them. */
   onTurnRemoved: null as ((removals: number) => Promise<void> | void) | null,
   removals: 0,
@@ -55,7 +59,7 @@ vi.mock("../src/freshness-convergence-gate.js", async (importOriginal) => {
   return {
     ...actual,
     documentFreshnessMayRun: (...args: Parameters<typeof actual.documentFreshnessMayRun>) =>
-      stage.freshnessMayRun || actual.documentFreshnessMayRun(...args),
+      stage.freshnessMayRun ?? actual.documentFreshnessMayRun(...args),
   };
 });
 
@@ -76,7 +80,7 @@ afterEach(async () => {
   stage.holdFreshnessObservation = false;
   stage.freshnessScans = 0;
   stage.onFreshnessObservation = null;
-  stage.freshnessMayRun = false;
+  stage.freshnessMayRun = null;
   stage.onTurnRemoved = null;
   stage.removals = 0;
   for (const f of fixtures.splice(0)) {
@@ -105,6 +109,16 @@ async function queueTurns(root: string): Promise<Date> {
   // A second ahead, so the last records written are not left as written in the future.
   return new Date(Date.now() + 1_000);
 }
+
+/** Keeps a failure of an earlier observation, which only one that reaches the queue's end clears. */
+const failedEarlier = (root: string, now: Date) =>
+  runOwnerTurnStep({
+    root: () => root,
+    step: "terminal_skills",
+    now,
+    run: () => Promise.reject(new Error("the_last_turn_does_not_read")),
+    unkept: (why) => expect.unreachable(why),
+  });
 
 describe("terminal skill observation for a waiting upgrade (ADR-0832)", () => {
   it(
@@ -136,13 +150,7 @@ describe("terminal skill observation for a waiting upgrade (ADR-0832)", () => {
       const f = await fixture(true);
       fixtures.push(f);
       const now = await queueTurns(f.root);
-      await runOwnerTurnStep({
-        root: () => f.root,
-        step: "terminal_skills",
-        now,
-        run: () => Promise.reject(new Error("the_last_turn_does_not_read")),
-        unkept: (why) => expect.unreachable(why),
-      });
+      await failedEarlier(f.root, now);
       // Each turn takes 50 ms, so the 40 turns outlast the first upgrade check a second in.
       stage.onTurnRemoved = () => new Promise((resolveDelay) => setTimeout(resolveDelay, 50));
       const result = await runAutonomousKnowledgeWorker({
@@ -162,6 +170,55 @@ describe("terminal skill observation for a waiting upgrade (ADR-0832)", () => {
       });
     },
   );
+});
+
+describe("terminal skill observation while another repository waits (ADR-0982)", () => {
+  /** Runs a cycle whose clock moves two minutes on with every turn the observation takes. */
+  const cycle = async (othersWait: boolean) => {
+    const f = await fixture(true);
+    fixtures.push(f);
+    const now = await queueTurns(f.root);
+    await failedEarlier(f.root, now);
+    const real = Date.now;
+    const clock = vi.spyOn(Date, "now");
+    clock.mockImplementation(() => real() + stage.removals * 120_000);
+    try {
+      const result = await runAutonomousKnowledgeWorker({
+        storage: f.storage,
+        workerId: "resident",
+        provider: "claude",
+        executable: f.executable,
+        admissionDirectory: f.admissionDirectory,
+        shouldYield: async () => othersWait,
+      });
+      return {
+        result,
+        left: await queuedTerminalSkillTurns(f.root, now),
+        failures: await readOwnerTurnStepFailures(f.root),
+      };
+    } finally {
+      clock.mockRestore();
+    }
+  };
+
+  it("takes five minutes, leaves the rest queued, and goes on", { timeout: 60_000 }, async () => {
+    const { result, left, failures } = await cycle(true);
+    // Two minutes a turn: the third ends past five minutes.
+    expect(stage.removals).toBe(3);
+    expect(left).toHaveLength(TURNS - 3);
+    expect(result).toMatchObject({ status: "processed" });
+    // As for an upgrade, it says nothing of the turns it did not reach.
+    expect(failures).toMatchObject({
+      failures: [{ step: "terminal_skills", code: "the_last_turn_does_not_read", failures: 1 }],
+    });
+  });
+
+  it("drains the queue while nothing waits", { timeout: 60_000 }, async () => {
+    const { left, failures } = await cycle(false);
+    expect(stage.removals).toBe(TURNS);
+    expect(left).toEqual([]);
+    expect(failures).toEqual({ status: "read", failures: [] });
+  });
 });
 
 describe("freshness preparation for a waiting upgrade (ADR-0832)", () => {
@@ -219,6 +276,61 @@ describe("freshness preparation for a waiting upgrade (ADR-0832)", () => {
     },
   );
   it(
+    "names a waiting repository when the hold's bound abandons the observation (ADR-0982)",
+    { timeout: 60_000 },
+    async () => {
+      const f = await fixture(true);
+      fixtures.push(f);
+      await reserveFreshnessPreparation(f.root);
+      await reserveFreshnessPreparation(f.root);
+      stage.holdFreshnessObservation = true;
+      const result = await runAutonomousKnowledgeWorker({
+        storage: f.storage,
+        workerId: "resident",
+        provider: "claude",
+        executable: f.executable,
+        admissionDirectory: f.admissionDirectory,
+        shouldYield: async () => true,
+        mustYield: async () => false,
+        yieldToUpgrade: async () => stage.freshnessScans > 0,
+        yieldReason: () => "knowledge_cycle_yielded_to_waiting_repository",
+      });
+      expect(result).toEqual({
+        status: "busy",
+        reason: "knowledge_cycle_yielded_to_waiting_repository",
+      });
+      expect(stage.freshnessScans).toBeLessThan(200);
+    },
+  );
+  it(
+    "starts no step once the hold's share is spent, though work in flight may go on (ADR-0982)",
+    { timeout: 60_000 },
+    async () => {
+      const f = await fixture(true);
+      fixtures.push(f);
+      await reserveFreshnessPreparation(f.root);
+      await reserveFreshnessPreparation(f.root);
+      const result = await runAutonomousKnowledgeWorker({
+        storage: f.storage,
+        workerId: "resident",
+        provider: "claude",
+        executable: f.executable,
+        admissionDirectory: f.admissionDirectory,
+        shouldYield: async () => true,
+        mustYield: async () => true,
+        yieldToUpgrade: async () => false,
+        yieldReason: () => "knowledge_cycle_yielded_to_waiting_repository",
+      });
+      expect(result).toEqual({
+        status: "busy",
+        reason: "knowledge_cycle_yielded_to_waiting_repository",
+      });
+      expect(f.events.list({ limit: 100, types: ["document.freshness.cycle.completed"] })).toEqual(
+        [],
+      );
+    },
+  );
+  it(
     "abandons the repository observation, records no freshness cycle, and yields the cycle",
     { timeout: 60_000 },
     async () => {
@@ -269,6 +381,7 @@ describe("what a cycle says about its freshness preparation", () => {
     async () => {
       const f = await fixture(true);
       fixtures.push(f);
+      stage.freshnessMayRun = false;
       const first = await cycle(f);
       expect(first).toMatchObject({ status: "processed", freshness: { status: "yielded" } });
       expect(first).not.toHaveProperty("freshnessPreparation");

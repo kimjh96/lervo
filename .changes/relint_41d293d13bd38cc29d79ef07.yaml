@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_41d293d13bd38cc29d79ef07"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Bound how long one knowledge cycle holds the host's slot while other repositories wait"

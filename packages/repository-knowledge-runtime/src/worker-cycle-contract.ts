@@ -12,6 +12,12 @@ import type { OwnerTurnCaptureWorkResult } from "./owner-turn-capture-work.js";
 import type { ConvergenceSourceObservation } from "./source-observation.js";
 import type { OwnerRuleApply } from "./owner-turn-step-failures.js";
 
+/** Whom a cycle gave way to before its work was done; what is left stays due. */
+export type KnowledgeCycleYieldReason =
+  | "knowledge_cycle_yielded_to_upgrade"
+  /** ADR-0982: another repository waited while this cycle's time with the slot was spent. */
+  | "knowledge_cycle_yielded_to_waiting_repository";
+
 /** What one knowledge worker cycle is composed from: the resident and detached CLI calls. */
 export interface KnowledgeWorkerCycleInput {
   storage: ProjectStorage;
@@ -38,8 +44,19 @@ export interface KnowledgeWorkerCycleInput {
    * ADR-0574: an upgrade waits for the host's full-cycle admission. Asked before each stage of
    * the cycle; each stage finishes its own durable writes first, and the rest stays due.
    * ADR-0587: a convergence, freshness, or change-review provider call in flight is abandoned.
+   * ADR-0982: a resident answers true as well once its hold is past its bound while others wait;
+   * whether it abandons a call in flight is then `abandonCall`.
    */
   yieldToUpgrade?: () => Promise<boolean>;
+  /** ADR-0982: whether a provider call in flight is abandoned; absent, `yieldToUpgrade` answers. */
+  abandonCall?: () => Promise<boolean>;
+  /**
+   * ADR-0982: asked before each step instead of `yieldToUpgrade` when present. It ends the cycle
+   * sooner than work in flight is abandoned, for which `yieldToUpgrade` then answers.
+   */
+  mustYield?: () => Promise<boolean>;
+  /** ADR-0982: whom the cycle gave way to; absent, always an upgrade. */
+  yieldReason?: () => KnowledgeCycleYieldReason;
   /**
    * Called at each boundary between the cycle's steps. `yieldToUpgrade` is no such sign: it is also
    * polled while a provider call is in flight.
@@ -63,9 +80,14 @@ export interface KnowledgeWorkerCycleInput {
 export type KnowledgeWorkerCycleOutcome =
   | {
       status: "busy";
-      reason?: "knowledge_cycle_yielded_to_upgrade" | "repository_owner_hold";
+      reason?: KnowledgeCycleYieldReason | "repository_owner_hold";
       /** As in a processed cycle. */
       terminalSkillsUnkept?: string;
+      /**
+       * `unkeptOutcomes` of owner-turn work that gave way between two parts; a cycle that ran it to
+       * its end carries them in `ownerTurns`.
+       */
+      ownerTurnsUnkept?: OwnerTurnCaptureWorkResult["unkeptOutcomes"];
       freshnessPreparation?: DocumentFreshnessCycleResult;
       /** ADR-0930: kept when the cycle ended after the comparisons a commit asked for. */
       comparedRequests?: DecisionComparisonStepResult;
@@ -108,10 +130,12 @@ export type KnowledgeWorkerCycleOutcome =
 
 /**
  * What a cycle's earlier steps found, once each finished: why the outcome of the skill observation
- * could not be kept, the freshness preparation, and the comparisons a commit asked for. Every
- * outcome after them carries this; a cycle that a later stage fails has no outcome, only its error.
+ * could not be kept, the freshness preparation, the comparisons a commit asked for, and the outcomes
+ * owner-turn work could not keep before it gave way. Every outcome after them carries this; a cycle
+ * that a later stage fails has no outcome, only its error.
  */
 export type KeptFindings = Pick<
   Extract<KnowledgeWorkerCycleOutcome, { status: "processed" }>,
   "terminalSkillsUnkept" | "freshnessPreparation" | "comparedRequests"
->;
+> &
+  Pick<Extract<KnowledgeWorkerCycleOutcome, { status: "busy" }>, "ownerTurnsUnkept">;

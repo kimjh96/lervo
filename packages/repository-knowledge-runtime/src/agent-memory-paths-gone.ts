@@ -6,12 +6,7 @@ import {
   type AgentMemoryEntry,
 } from "@lervo/repository-knowledge";
 
-import {
-  AGENT_MEMORY_STATE_BYTES,
-  AGENT_MEMORY_STATE_ROOT,
-  baseRef,
-  git,
-} from "./agent-memory-git.js";
+import { AGENT_MEMORY_STATE_ROOT, baseRef, git } from "./agent-memory-git.js";
 import { heldPathReader, keptNeverHeld, type HeldPathReader } from "./agent-memory-held-paths.js";
 import {
   AgentMemoryError,
