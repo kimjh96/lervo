@@ -16,6 +16,20 @@ export const read = (index: number) =>
     detail: { subject: { kind: "path", text: `file_${index}.ts` } },
   }) as const;
 
+/** A tool line that ran one command, named by its place, and opens to the whole of it. */
+export const ran = (index: number) =>
+  ({
+    name: "Bash",
+    status: "succeeded",
+    calls: 1,
+    detail: {
+      subject: {
+        kind: "command",
+        text: `pnpm exec vitest run --maxWorkers=3 test/file_${index}.ts`,
+      },
+    },
+  }) as const;
+
 /** A conversation of `count` items: the owner's messages and the agent's replies in turn. */
 export function itemsOf(count: number): ConversationItem[] {
   return Array.from({ length: count }, (_, index) =>

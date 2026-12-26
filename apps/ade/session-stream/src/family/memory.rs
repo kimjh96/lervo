@@ -259,9 +259,12 @@ impl Outgrown {
         }
     }
 
-    /// Adds what the members started since, by their parents or by the kernel session one led.
+    /// Adds what the members started since, by their parents or by the kernel session one led, and
+    /// lets go of what turned out to be Lervo's own. A program that Lervo runs behind a session is
+    /// a plain fork of the command until it runs its own program, which carries the mark.
     fn join(&mut self, now: &Table) {
         let spared = background(now, &BTreeSet::new());
+        self.seen.retain(|pid, _| !spared.contains(pid));
         let own = std::process::id();
         while let Some((pid, started)) = now.iter().find_map(|(pid, process)| {
             let session = process.session;

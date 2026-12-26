@@ -9,6 +9,7 @@ import {
   carriedCanonicalApproval,
   carriedCanonicalAssessment,
 } from "./canonical-assessment-carry.js";
+import { carriedNormalization } from "./normalization-batch-carry.js";
 import { boundNormalizationRejections } from "./normalization-rejection.js";
 
 /** The exact bytes a canonical review span judged, recorded with the span. */
@@ -112,7 +113,8 @@ export function boundHeldSources(
  * again at the first documents and forgot why they failed (pli_e9fd6a48). A finished
  * assessment that was not used yet goes along over unchanged bytes, with its review approval
  * when it has one (ADR-0852 §6). A source held back from an approved batch stays held, so the
- * successor still judges it alone (ADR-0858).
+ * successor still judges it alone (ADR-0858). The documents of a finished batch without a review go
+ * along too, so that the successor has them reviewed first (ADR-0992).
  */
 export async function carriedConvergenceProgress(
   repositoryRoot: string,
@@ -131,6 +133,7 @@ export async function carriedConvergenceProgress(
   const assessment = carriedCanonicalAssessment(predecessor, baseline, scope);
   const approval = assessment === null ? null : carriedCanonicalApproval(predecessor);
   const cursor = predecessor.stageData.normalizationCursor;
+  const normalization = carriedNormalization(predecessor, baseline);
   const rejections = boundNormalizationRejections(predecessor, baseline.sources);
   return {
     ...(retry === null ? {} : { canonicalReviewRetry: retry }),
@@ -140,6 +143,7 @@ export async function carriedConvergenceProgress(
     ...(parked.length === 0 ? {} : { parkedSources: parked }),
     ...(held.length === 0 ? {} : { canonicalHeldSources: held }),
     ...(typeof cursor === "string" && cursor !== "" ? { normalizationCursor: cursor } : {}),
+    ...(normalization === null ? {} : { carriedNormalization: normalization }),
     ...(Object.keys(rejections).length === 0 ? {} : { normalizationRejections: rejections }),
   };
 }
