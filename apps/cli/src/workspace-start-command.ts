@@ -4,6 +4,7 @@ import { CommandFailure, writeCommandError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
 import { isWorkLine, ITEM_ID, MAXIMUM_WORK_LINE } from "./work-command-arguments.js";
 import { isNamedOrigin } from "./work-named-origin.js";
+import { ORIGIN_FORM_TEXT } from "./work-named-origin-text.js";
 import { startAgentConversation } from "./workspace-agent-start.js";
 import {
   parseConversationMode,
@@ -53,10 +54,7 @@ async function runStart(args: string[], io: CliIo): Promise<number> {
   if (startedBy === undefined && values.from !== undefined)
     throw new CommandFailure("launch_intent_invalid", "--from needs --started-by.");
   if (values.from !== undefined && !isNamedOrigin(values.from))
-    throw new CommandFailure(
-      "launch_intent_invalid",
-      "--from takes the ID of a message of the owner's, or none.",
-    );
+    throw new CommandFailure("launch_intent_invalid", ORIGIN_FORM_TEXT);
   const doneWhen = values["done-when"]?.trim() ?? "";
   if (startedBy !== undefined && !isWorkLine(doneWhen))
     throw new CommandFailure(

@@ -1,11 +1,23 @@
 import { describe, expect, it } from "vitest";
 
+import type { WorkRecord } from "../src/work-record.js";
+import { originUnknown } from "../src/work-record-origin.js";
 import { ownerWrote } from "../src/work-record-owner-acts.js";
 
 import { at, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
 /** ADR-0882, ADR-0992: the owner's message a record comes from, as its giver names it. */
 describe("the owner's message a work record comes from", () => {
+  it("is unknown only where work an agent gave names none", () => {
+    const by = (kind: string, origin?: string) =>
+      ({ requester: { kind }, ...(origin === undefined ? {} : { origin }) }) as WorkRecord;
+    expect(originUnknown(by("agent"))).toBe(true);
+    expect(originUnknown(by("agent", "pli_1"))).toBe(false);
+    expect(originUnknown(by("owner"))).toBe(false);
+    expect(originUnknown(by("lervo"))).toBe(false);
+    expect(originUnknown({ ...by("agent"), question: true })).toBe(false);
+  });
+
   it("names the owner's latest message on the owner's record", () => {
     const room = new Room();
     const first = room.owner(yuna);

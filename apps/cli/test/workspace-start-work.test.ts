@@ -55,7 +55,7 @@ async function setup(schema: 21 | 30 = 30) {
     parentId: string | null = ROOT_ITEM,
     title = "Port it",
     provider?: string,
-    from: string | undefined = OWNERS_MESSAGE,
+    from: string | null = OWNERS_MESSAGE,
   ) =>
     givesWorkThere(
       {
@@ -64,7 +64,7 @@ async function setup(schema: 21 | 30 = 30) {
         title,
         doneWhen: "It is ported.",
         parentId,
-        from,
+        from: from ?? undefined,
         ...(provider === undefined ? {} : { provider }),
         now,
       },
@@ -120,6 +120,10 @@ describe("the work of a conversation an agent starts (ADR-0700)", () => {
     await expect(give(orin, null, "Port it", undefined, unknown)).rejects.toMatchObject({
       code: "work_origin_unknown",
     });
+    // Without a name, the refusal offers the message the parent comes from.
+    const unnamed = give(orin, ROOT_ITEM, "Port it", undefined, null);
+    await expect(unnamed).rejects.toMatchObject({ code: "work_origin_needed" });
+    await expect(unnamed).rejects.toThrow(`${OWNERS_MESSAGE} (what ${ROOT_ITEM} comes from)`);
     expect(await store((storage) => readWorkLedger(storage).records.size)).toBe(1);
     await (
       await give(orin, ROOT_ITEM, "Port it", undefined, "none")

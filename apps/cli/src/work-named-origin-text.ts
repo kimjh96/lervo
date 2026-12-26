@@ -14,6 +14,9 @@ export interface OriginChoice {
 /** How much of a message's words one line shows, enough to tell the messages apart. */
 const SHOWN_CHARACTERS = 200;
 
+/** For a `--from` that names nothing a message can have. */
+export const ORIGIN_FORM_TEXT = "--from takes the ID of a message of the owner's, or none.";
+
 const NONE =
   "use --from none when it comes from no message of the owner's, or you cannot tell which";
 

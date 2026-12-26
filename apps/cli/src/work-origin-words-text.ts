@@ -54,10 +54,6 @@ function oneText(words: OriginWords): string {
 /** ADR-0992: what a call says when nobody named the message the called record comes from. */
 const ORIGIN_UNKNOWN = `${MARK} Lervo does not know which of the owner's messages this work comes from (owner_words_origin_unknown): its record names none. Take no other message of the owner's for it.`;
 
-/** Whether the called record is work an agent gave that names no message of the owner's. */
-export const originUnknown = (record: WorkRecord): boolean =>
-  record.origin === undefined && record.requester.kind === "agent" && record.question !== true;
-
 /** The lines a call shows, one block per message, and how many messages it leaves out. */
 export function originWordsText(
   words: readonly OriginWords[],

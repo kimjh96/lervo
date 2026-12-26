@@ -120,6 +120,34 @@ describe("the owner's message new work names", () => {
     expect(given.record).toMatchObject({ origin: item("1") });
   });
 
+  it("may be one only a record near the work names, and no other record's number", async () => {
+    const at = await setup();
+    await at.owner(at.juno, "1");
+    // Work that names a kept message keeps that name after its words are gone.
+    await at.said(at.juno, "2", "Fix the parser first.");
+    const parent = (await at.assign("The parser", "--from", message("2"))).record!.itemId;
+    await rm(join(at.root, TURNS), { recursive: true, force: true });
+    const near = await at.assign("Test it", "--after", parent, "--from", message("2"));
+    expect(near.record).toMatchObject({ origin: item("2") });
+    expect(await at.assign("Elsewhere", "--from", message("2"))).toMatchObject({
+      error: { code: "work_origin_unknown" },
+    });
+    // The number of work an agent gave is no message of the owner's.
+    const agents = parent.replace("pli_", "msg_");
+    expect(await at.assign("Elsewhere", "--from", agents)).toMatchObject({
+      error: { code: "work_origin_unknown" },
+    });
+  });
+
+  it("is offered from the 5 newest messages", async () => {
+    const at = await setup();
+    await at.owner(at.juno, "a");
+    for (const digit of ["1", "2", "3", "4", "5", "6"])
+      await at.said(at.juno, digit, `Words ${digit}.`);
+    const text = (await at.assign("Fix it")).error!.message;
+    expect(text.match(/Words \d\./gu)).toEqual([6, 5, 4, 3, 2].map((digit) => `Words ${digit}.`));
+  });
+
   it("is absent with none, whatever the turn and the parent come from", async () => {
     const at = await setup();
     await at.owner(at.juno, "1");

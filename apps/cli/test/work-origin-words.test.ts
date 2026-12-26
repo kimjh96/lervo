@@ -8,7 +8,6 @@ import { readOriginWords, type OriginWords } from "../src/work-origin-words.js";
 import {
   MAXIMUM_ORIGINS_SHOWN,
   originsOf,
-  originUnknown,
   originWordsText,
 } from "../src/work-origin-words-text.js";
 
@@ -116,16 +115,6 @@ describe("the text of the owner's words", () => {
     const text = originWordsText([read([{ n: 1, words: "Go on.", cut: 0 }])], 0, true)!;
     expect(text.startsWith(unknown)).toBe(true);
     expect(text).toContain(`- ${message(1)}, said ${at}:\nGo on.`);
-  });
-
-  it("takes only work an agent gave without a message for unknown", () => {
-    const by = (kind: string, origin?: string) =>
-      ({ ...recordFrom(origin), requester: { kind } }) as WorkRecord;
-    expect(originUnknown(by("agent"))).toBe(true);
-    expect(originUnknown(by("agent", item(1)))).toBe(false);
-    expect(originUnknown(by("owner"))).toBe(false);
-    expect(originUnknown(by("lervo"))).toBe(false);
-    expect(originUnknown({ ...by("agent"), question: true })).toBe(false);
   });
 });
 

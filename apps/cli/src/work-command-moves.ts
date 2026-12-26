@@ -34,6 +34,7 @@ import { readDoneLanded, type RefusalMisses } from "./work-done-landed.js";
 import { readTakeOnMain } from "./work-main-holds.js";
 import { receiverOf, resultCommit } from "./work-named-inputs.js";
 import { isNamedOrigin, namedOrigin } from "./work-named-origin.js";
+import { ORIGIN_FORM_TEXT } from "./work-named-origin-text.js";
 import { broughtChanges, sentBackCommit } from "./work-newness.js";
 import { decideWithSteps, nameNextSteps, type NextStepsCaller } from "./work-next-steps.js";
 import { ownerDelegateFor } from "./work-owner-delegate.js";
@@ -123,7 +124,7 @@ const assign: Action = async (context, ledger) => {
   if (!named.every((value) => ITEM_ID.test(value)))
     throw new WorkUsageError("--parent, --after, and --reviews take the ID of work.");
   if (values.from !== undefined && !isNamedOrigin(values.from))
-    throw new WorkUsageError("--from takes the ID of a message of the owner's, or none.");
+    throw new WorkUsageError(ORIGIN_FORM_TEXT);
   const turnItem = turnItemOf(context, ledger);
   const origin = await namedOrigin({
     root: context.repositoryRoot,

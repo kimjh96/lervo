@@ -1,6 +1,7 @@
 // What a work call says as it goes out (ADR-0700): the record as it is, the last words of the turn
 // that made its change, and who sent them; or the session it still waits for while that turn writes.
 import {
+  originUnknown,
   sameParty,
   shownResults,
   type WorkCall,
@@ -19,7 +20,7 @@ import type { LookContexts } from "./work-look-contexts.js";
 import { wordsBeforeClose } from "./work-closed-words.js";
 import { keptWordsFor } from "./work-move-words.js";
 import type { OriginWords } from "./work-origin-words.js";
-import { originsOf, originUnknown, originWordsText } from "./work-origin-words-text.js";
+import { originsOf, originWordsText } from "./work-origin-words-text.js";
 import { questionAsked } from "./work-question-words.js";
 import type { WorkRoomPorts } from "./work-room-port-contract.js";
 import { resultCommits } from "./work-room-records.js";
