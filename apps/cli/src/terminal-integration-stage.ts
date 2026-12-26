@@ -24,6 +24,7 @@ import {
 import { undoFailedEffect } from "./effect-backup-undo.js";
 import { noticeEffect } from "./effect-notice.js";
 import { TERMINAL_HOOK_STUB } from "./terminal-hook-stub.js";
+import { terminalIntegrationUndoFailedText } from "./terminal-integration-failure-text.js";
 import { backupNotSealed, type UnfinishedTerminalStep } from "./terminal-integration-unfinished.js";
 import { rememberTerminalWorkerEntry } from "./terminal-worker-entry.js";
 
@@ -119,11 +120,14 @@ function undoFailure(input: {
   undoError: unknown;
 }): CommandFailure {
   const { plan, backup, error, undoError } = input;
-  const said = (value: unknown) => (value instanceof Error ? value.message : String(value));
-  const undo = effectBackupUndoCommand(backup.backupId, input.repositoryRoot);
   return new CommandFailure(
     "terminal_integration_undo_failed",
-    `The terminal integration failed (${said(error)}), and Lervo could not put the provider hook files back (${said(undoError)}). These files may hold the Lervo hooks: ${hookPaths(plan).join(", ")}. Undo: ${undo}`,
+    terminalIntegrationUndoFailedText({
+      error,
+      undoError,
+      hookPaths: hookPaths(plan),
+      undo: effectBackupUndoCommand(backup.backupId, input.repositoryRoot),
+    }),
     { planId: plan.planId, backupId: backup.backupId },
     { cause: new AggregateError([error, undoError]) },
   );
