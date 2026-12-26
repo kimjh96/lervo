@@ -1,0 +1,30 @@
+// Finished background knowledge work whose assignments Lervo could not close, as one attention issue.
+import { readLeftAssignments } from "@lervo/repository-knowledge-runtime";
+
+import type { TerminalLifecycleInspection } from "./terminal-hook-contract.js";
+
+type Issue = TerminalLifecycleInspection["issues"][number];
+
+/** One issue while the last knowledge cycle left an assignment it should have closed, or none. */
+export async function readLeftAssignmentsAttention(root: string): Promise<Issue[]> {
+  const note = await readLeftAssignments(root);
+  if (note === null) return [];
+  const detail =
+    note === "unreadable"
+      ? "how many is unknown: the record of them does not read"
+      : `${note.total} left: ${note.assignments
+          .map((item) => `${item.assignmentId} (${item.code})`)
+          .join(", ")}${
+          note.total > note.assignments.length
+            ? ` and ${note.total - note.assignments.length} more`
+            : ""
+        }`;
+  return [
+    {
+      code: "stage_assignment_left",
+      command:
+        "nothing for one cycle: the next knowledge cycle tries again, and this notice goes when it succeeds. If workforce_busy stays, the scheduler.lock file in the workforce folder of Lervo's coordination records names the process that holds the lock; assignments after the first were then not tried",
+      detail,
+    },
+  ];
+}

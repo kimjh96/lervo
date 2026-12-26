@@ -153,6 +153,7 @@ export {
   knowledgeStoreViewOf,
 } from "./knowledge-store-view-location.js";
 export { readKnowledgeStoreViewSkips } from "./knowledge-store-view-skips.js";
+export { readLeftAssignments } from "./left-assignments.js";
 export { readUnreadIntegrationAttempts } from "./unread-integration-attempts.js";
 export {
   knowledgeStoreViewInspection,
