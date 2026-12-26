@@ -355,6 +355,7 @@ export {
 } from "./knowledge-convergence-failure.js";
 export {
   replayKnowledgeConvergence,
+  replayOpenKnowledgeConvergenceObligation,
   resumeKnowledgeConvergenceReplay,
   type KnowledgeConvergenceProjection,
   type KnowledgeConvergenceReplay,
@@ -382,7 +383,7 @@ export * from "./knowledge-memory-change.js";
 export * from "./knowledge-delivery-scope.js";
 export { KNOWLEDGE_NAMED_DELIVERY } from "./knowledge-delivery-candidates.js";
 export * from "./knowledge-delivery-selection.js";
-export { repositoryRuleTooLongLine } from "./knowledge-delivery-lines.js";
+export { repositoryRuleTooLongLine, writtenFilesLine } from "./knowledge-delivery-lines.js";
 export * from "./knowledge-repository-rule-set.js";
 export * from "./knowledge-every-reply-rules.js";
 export * from "./knowledge-rule-conflict.js";

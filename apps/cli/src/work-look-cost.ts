@@ -43,6 +43,8 @@ export interface WorkLook {
   readonly longestMs: number;
   /** The repositories whose records the look read. */
   readonly repositories: number;
+  /** The repositories it did not read, because they rested (ADR-0980). */
+  readonly resting: number;
   /** The repositories it gave nothing for, because their cut-off turns were not settled yet. */
   readonly held: number;
   /** The calls it gave out. */
@@ -142,12 +144,24 @@ export class LookCost {
 
 /** The resident log's line for one look: counts and times only, never a path or a record. */
 export function workLookLine(look: WorkLook): string {
-  const { tookMs, settleMs, longestMs, repositories, held, given, steps, slowestMs, calls } = look;
+  const {
+    tookMs,
+    settleMs,
+    longestMs,
+    repositories,
+    resting,
+    held,
+    given,
+    steps,
+    slowestMs,
+    calls,
+  } = look;
   return [
     `work_look took_ms=${tookMs}`,
     `settle_ms=${settleMs ?? "failed"}`,
     `longest_ms=${longestMs}`,
     `repositories=${repositories}`,
+    `resting=${resting}`,
     `held=${held}`,
     `given=${given}`,
     `slowest_ms=${slowestMs}`,

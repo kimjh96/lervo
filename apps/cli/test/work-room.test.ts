@@ -99,7 +99,9 @@ class Host {
   readonly began = new Map<string, string>();
   readonly committed = new Set<string>();
   /** Each read of a session's commits, with the time it counted them from. */
-  readonly commitsRead: [string, number][] = [];
+  readonly commitsRead: [string, number | null][] = [];
+  /** When a session's one commit was made, for a test of from when commits count. */
+  readonly committedAt = new Map<string, number>();
   readonly background = new Set<string>();
   now = at;
   /** Each merge commit, with the commits it merged in. */
@@ -236,6 +238,8 @@ class Host {
         this.joinFailures.take(workspaceId, agentId, code),
       changedFiles: async (sessionId, sinceMs) => {
         this.commitsRead.push([sessionId, sinceMs]);
+        const madeMs = this.committedAt.get(sessionId);
+        if (madeMs !== undefined && sinceMs !== null) return madeMs >= sinceMs;
         return this.committed.delete(sessionId);
       },
       lastMessage: async (sessionId, since) => `(read back) ${sessionId}, the turn at ${since}`,
@@ -332,7 +336,7 @@ class Host {
   }
   /** When records next move by themselves, as a whole look reads it. */
   async nextReset(): Promise<string | null> {
-    const look = this.room.look();
+    const look = this.room.look("sessions");
     for (;;) {
       const { over } = await look.next();
       if (over !== null) return over.nextAt;
@@ -357,6 +361,7 @@ class Host {
       said: [...earlier, ...(text.includes("@") ? [text] : [])],
       shown,
       background: this.background.has(session(name)),
+      startedMs: null,
     });
   }
   async deliver(turns: readonly RoomDelivery[]): Promise<void> {
@@ -749,6 +754,7 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
       said: [],
       shown: [],
       background: false,
+      startedMs: null,
     });
     host.now = until;
     await host.room.due();
@@ -778,6 +784,7 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
       said: [],
       shown: [],
       background: false,
+      startedMs: null,
     });
     // While the limit holds, Yuna hands the parent to Noel: the second call's record moves to its
     // next revision, stamped with that time as the store stamps it, and calls nobody anew.
@@ -1308,6 +1315,47 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
   });
 });
 
+describe("a turn this process did not call, ended with when it began (pli_8fc41267)", () => {
+  const beganMs = Date.parse("2026-12-02T10:05:00.000Z");
+  /** Juno's called work, followed by a process that did not see the call. */
+  async function takenOver() {
+    const host = new Host();
+    await host.owner("yuna");
+    const work = host.assign("yuna", "juno", [...host.ledger.records.keys()][0]!);
+    await host.deliver(await host.end("yuna"));
+    host.restart();
+    const end = (startedMs: number | null, background = false) =>
+      host.ended(context("juno"), session("juno"), {
+        ...{ end: { kind: "normal" }, text: "I looked.", said: [], shown: [] },
+        ...{ background, startedMs },
+      });
+    return { host, work, end };
+  }
+
+  it.each([
+    ["a commit from before it is not the turn's", beganMs, beganMs - 1, true],
+    ["a commit of the turn counts", beganMs, beganMs + 1, false],
+  ])("%s", async (_name, startedMs, madeMs, again) => {
+    const { host, work, end } = await takenOver();
+    host.committedAt.set(session("juno"), madeMs);
+    await end(startedMs);
+    expect(host.commitsRead).toContainEqual([session("juno"), startedMs]);
+    expect(host.ledger.records.get(work)).toMatchObject({ state: "open", again });
+  });
+
+  it.each([[beganMs], [null]])(
+    "goes on from the end held before it, which began at %s",
+    async (startedMs) => {
+      const { host, end } = await takenOver();
+      await end(startedMs, true);
+      await end(beganMs + 60_000, true);
+      await end(beganMs + 120_000);
+      const read = host.commitsRead.filter(([id]) => id === session("juno"));
+      expect(read.map(([, sinceMs]) => sinceMs)).toEqual(Array(3).fill(startedMs));
+    },
+  );
+});
+
 describe("who sent a delivered turn (pli_79b5ffe8)", () => {
   it("is kept with the record of its call, and read back by the turn's text alone", async () => {
     const host = new Host();
@@ -1562,6 +1610,7 @@ describe("a usage limit (ADR-0700)", () => {
       said: [],
       shown: [],
       background: false,
+      startedMs: null,
     });
     expect(await host.room.due()).toEqual([]);
     expect(await host.nextReset()).toBe(until);
@@ -1583,6 +1632,7 @@ describe("a usage limit (ADR-0700)", () => {
       said: [],
       shown: [],
       background: false,
+      startedMs: null,
     });
     expect([...host.ledger.holds.values()]).toMatchObject([
       { agentId: "agt_yuna", reason: "limited", until, provider: "claude" },
@@ -1804,6 +1854,7 @@ describe("which session a call goes to (ADR-0700)", () => {
       said: [],
       shown: [],
       background: false,
+      startedMs: null,
     });
     host.restart();
     const item = [...host.ledger.records.values()].find(
@@ -1839,6 +1890,7 @@ describe("which session a call goes to (ADR-0700)", () => {
         said: [],
         shown: [],
         background: false,
+        startedMs: null,
       });
     }
     const visible = ["older", session("juno")];

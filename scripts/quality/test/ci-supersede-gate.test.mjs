@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { mainTestsElsewhere } from "../lib/ci-main-test-progress.mjs";
 import { decideSupersede } from "../lib/ci-supersede-gate.mjs";
 
 const repositoryRoot = resolve(import.meta.dirname, "../../..");
@@ -51,7 +52,14 @@ describe("superseded main push gate", () => {
   });
   afterAll(async () => rm(root, { recursive: true, force: true }));
 
-  const decide = ({ head, push = "code", distributionRequired = true, listed, fail = {} }) => {
+  const decide = async ({
+    head,
+    push = "code",
+    distributionRequired = true,
+    listed,
+    fail = {},
+    testedElsewhere = async () => true,
+  }) => {
     const calls = [];
     const git = (args) => {
       calls.push(args.slice(0, 2).join(" "));
@@ -63,76 +71,112 @@ describe("superseded main push gate", () => {
       if (args[0] === "fetch") return "";
       return execFileSync("git", args, { cwd: root, encoding: "utf8" });
     };
-    const decision = decideSupersede({
+    const decision = await decideSupersede({
       repository: "owner/lervo",
       revision: commits[push],
       commits: listed ?? [{ author: { name: "Author" }, message: "feat: x\n\nbody" }],
       distributionRequired,
       git,
+      testedElsewhere: () => {
+        calls.push("main runs");
+        return testedElsewhere();
+      },
     });
     return { ...decision, calls };
   };
 
-  it("runs a code push's tests when the newer head changes only documentation", () => {
+  it("runs a code push's tests when the newer head changes only documentation", async () => {
     // Bora's case (pli_8f0ea657): B runs no shards, so skipping A would leave its code untested.
-    expect(decide({ head: commits.documentation })).toMatchObject({
+    expect(await decide({ head: commits.documentation })).toMatchObject({
       superseded: false,
       reason: "head_runs_no_tests",
     });
-    expect(decide({ head: commits["merge documentation"] })).toMatchObject({
+    expect(await decide({ head: commits["merge documentation"] })).toMatchObject({
       superseded: false,
       reason: "head_runs_no_tests",
     });
     // The documentation push that follows is the head's predecessor in turn: it is skipped only
     // for a code head, whose full run tests the code before it.
-    expect(decide({ head: commits["later code"], push: "documentation" })).toMatchObject({
+    expect(await decide({ head: commits["later code"], push: "documentation" })).toMatchObject({
       superseded: true,
       reason: "head_runs_the_checks",
     });
   });
 
-  it("skips for a newer head whose own run tests the code, and reads it with Git only", () => {
-    expect(decide({ head: commits["later code"] })).toEqual({
+  it("skips for a newer head whose own run tests the code, and reads the main runs last", async () => {
+    expect(await decide({ head: commits["later code"] })).toEqual({
       superseded: true,
       reason: "head_runs_the_checks",
       head: commits["later code"],
-      calls: ["ls-remote --exit-code", "fetch --quiet", "diff --no-renames", "ls-tree --name-only"],
+      calls: [
+        "ls-remote --exit-code",
+        "fetch --quiet",
+        "diff --no-renames",
+        "ls-tree --name-only",
+        "main runs",
+      ],
     });
-    expect(decide({ head: commits.code })).toMatchObject({ superseded: false, reason: "head" });
+    expect(await decide({ head: commits.code })).toMatchObject({
+      superseded: false,
+      reason: "head",
+    });
   });
 
-  it("runs the distribution checks when the newer head's pending intent skips them", () => {
-    expect(decide({ head: commits.intent })).toMatchObject({
+  it("runs the tests when no other main run carries them, or GitHub cannot say (ADR-0983)", async () => {
+    // Merges that keep coming would otherwise supersede every run before its tests.
+    expect(
+      await decide({ head: commits["later code"], testedElsewhere: async () => false }),
+    ).toMatchObject({ superseded: false, reason: "no_other_run_tests" });
+    expect(
+      await decide({
+        head: commits["later code"],
+        testedElsewhere: async () => {
+          throw new Error("github_call_failed");
+        },
+      }),
+    ).toMatchObject({ superseded: false, reason: "main_runs_unreadable" });
+    // A head that would not test this code settles it without a request.
+    expect((await decide({ head: commits.documentation })).calls).not.toContain("main runs");
+    expect((await decide({ head: commits.code })).calls).not.toContain("main runs");
+  });
+
+  it("runs the distribution checks when the newer head's pending intent skips them", async () => {
+    expect(await decide({ head: commits.intent })).toMatchObject({
       superseded: false,
       reason: "head_skips_distribution",
     });
     // A run that skips distribution itself loses nothing to that head.
-    expect(decide({ head: commits.intent, distributionRequired: false })).toMatchObject({
+    expect(await decide({ head: commits.intent, distributionRequired: false })).toMatchObject({
       superseded: true,
     });
     // The plan's `.changes/*.yaml` glob does not match a hidden file.
-    expect(decide({ head: commits["hidden intent"] })).toMatchObject({ superseded: true });
+    expect(await decide({ head: commits["hidden intent"] })).toMatchObject({ superseded: true });
   });
 
-  it("runs the tests whenever a read fails", () => {
+  it("runs the tests whenever a read fails", async () => {
     for (const fail of [
       { "ls-remote": true },
       { fetch: true },
       { diff: true },
       { "ls-tree": true },
     ])
-      expect(decide({ head: commits["later code"], fail })).toMatchObject({ superseded: false });
+      expect(await decide({ head: commits["later code"], fail })).toMatchObject({
+        superseded: false,
+      });
     for (const head of ["", "main", "a".repeat(39)])
-      expect(decide({ head })).toMatchObject({ superseded: false, reason: "head_unreadable" });
+      expect(await decide({ head })).toMatchObject({
+        superseded: false,
+        reason: "head_unreadable",
+      });
   });
 
-  it("never skips a push that may bring a release preparation, and does not read the head", () => {
+  it("never skips a push that may bring a release preparation, and does not read the head", async () => {
     const feature = { author: { name: "A" }, message: "feat: y" };
     for (const prepared of [
       { author: { name: "lervo-release[bot]" }, message: "chore(cli): prepare release" },
       { author: { name: "Someone" }, message: "chore(ade): prepare release\n\nbody" },
     ])
-      expect(decide({ head: commits["later code"], listed: [feature, prepared] })).toEqual({
+      expect(await decide({ head: commits["later code"], listed: [feature, prepared] })).toEqual({
         superseded: false,
         reason: "release_preparation_possible",
         head: null,
@@ -141,13 +185,16 @@ describe("superseded main push gate", () => {
     // Only the release bot prepares the CLI; GitHub lists at most 2,048 commits, so a list that
     // long may hide a preparation.
     expect(
-      decide({
+      await decide({
         head: commits["later code"],
         listed: [{ author: { name: "Someone" }, message: "chore(cli): prepare release" }],
       }),
     ).toMatchObject({ superseded: true });
     expect(
-      decide({ head: commits["later code"], listed: Array.from({ length: 2048 }, () => feature) }),
+      await decide({
+        head: commits["later code"],
+        listed: Array.from({ length: 2048 }, () => feature),
+      }),
     ).toMatchObject({ superseded: false, reason: "release_preparation_possible" });
   });
 
@@ -171,5 +218,91 @@ describe("superseded main push gate", () => {
     expect(result.status).toBe(0);
     expect(result.stdout).toContain("::warning title=Superseded gate::gate_failed");
     expect(await readFile(output, "utf8")).toBe("");
+  });
+});
+
+// ADR-0983: at least one main push run carries the tests while merges keep coming.
+describe("main tests elsewhere", () => {
+  const shards = (status, conclusion = null) =>
+    Array.from({ length: 6 }, (_, index) => ({
+      name: `Tests (shard ${index + 1}/6)`,
+      status,
+      conclusion,
+    }));
+  const built = { name: "Release manifest and SBOM", status: "completed", conclusion: "success" };
+  const skipped = {
+    name: "Tests (shard ${{ matrix.shard }}/6)",
+    status: "completed",
+    conclusion: "skipped",
+  };
+  const ask = async (runs) => {
+    const calls = [];
+    const api = async (path) => {
+      calls.push(path);
+      const run = runs.find(({ id }) => path.includes(`/runs/${id}/jobs?`));
+      return run ? { jobs: run.jobs } : { workflow_runs: runs };
+    };
+    const elsewhere = await mainTestsElsewhere({
+      api,
+      repository: "owner/lervo",
+      runId: "5",
+      runNumber: 50,
+    });
+    return { elsewhere, requests: calls.length };
+  };
+  const run = (id, status, jobs, conclusion = null) => ({
+    id,
+    run_number: id * 10,
+    status,
+    conclusion,
+    jobs,
+  });
+
+  it("counts an unfinished run whose shards exist, queued or running, older or newer", async () => {
+    for (const id of [4, 6])
+      for (const status of ["queued", "in_progress"])
+        expect(await ask([run(id, "queued", [built, ...shards(status)])])).toEqual({
+          elsewhere: true,
+          requests: 2,
+        });
+  });
+
+  it("does not count its own run, or runs that have not reached their shards", async () => {
+    // Four main runs of 2026-12-25 at once, each still before its shards.
+    const waiting = [6, 4, 3].map((id) => run(id, "queued", [built]));
+    expect(await ask([run(5, "in_progress", shards("queued")), ...waiting])).toEqual({
+      elsewhere: false,
+      requests: 4,
+    });
+    expect(await ask([run(6, "in_progress", [built, skipped])])).toMatchObject({
+      elsewhere: false,
+    });
+  });
+
+  it("does not count a testing run in which a job has failed", async () => {
+    for (const conclusion of ["failure", "cancelled", "timed_out"]) {
+      const jobs = [built, ...shards("in_progress")];
+      jobs[2] = { ...jobs[2], status: "completed", conclusion };
+      expect(await ask([run(6, "in_progress", jobs)])).toMatchObject({ elsewhere: false });
+    }
+  });
+
+  it("counts a finished run only when it is newer and passed with its shards", async () => {
+    const passed = shards("completed", "success");
+    expect(await ask([run(6, "completed", passed, "success")])).toMatchObject({ elsewhere: true });
+    // An older pass does not hold this run's commit, and is not even read.
+    expect(await ask([run(4, "completed", passed, "success")])).toEqual({
+      elsewhere: false,
+      requests: 1,
+    });
+    // A documentation-only head passes without its shards.
+    expect(await ask([run(6, "completed", [skipped], "success")])).toMatchObject({
+      elsewhere: false,
+    });
+    for (const conclusion of ["cancelled", "failure"])
+      expect(await ask([run(6, "completed", passed, conclusion)])).toEqual({
+        elsewhere: false,
+        requests: 1,
+      });
   });
 });

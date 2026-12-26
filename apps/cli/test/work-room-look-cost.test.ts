@@ -21,8 +21,8 @@ import {
 import { WorkRoom, type WorkRoomPorts } from "../src/work-room.js";
 
 /**
- * pli_0f27aa00: a look reads every repository's records on every record change, and nothing said
- * how long that took or how much it read. Each look now says both, and a failed look too.
+ * pli_0f27aa00: a look read every repository's records on every record change, and nothing said how
+ * long that took or how much it read. Each look now says both, and a failed look too.
  */
 const id = (n: number) => `pli_${n.toString(16).padStart(24, "0")}`;
 const agent = (name: string): WorkAgent => ({
@@ -189,6 +189,7 @@ describe("what each look of the work room cost (pli_0f27aa00)", () => {
         settleMs: 0,
         longestMs: READ_MS,
         repositories: 2,
+        resting: 0,
         held: 0,
         given: 1,
         steps: steps({ read: 4 * READ_MS }),
@@ -213,6 +214,7 @@ describe("what each look of the work room cost (pli_0f27aa00)", () => {
         settleMs: 0,
         longestMs: READ_MS + 300,
         repositories: 1,
+        resting: 0,
         held: 0,
         given: 1,
         steps: steps({ read: 3 * READ_MS, calls: 300 }),
@@ -235,6 +237,7 @@ describe("what each look of the work room cost (pli_0f27aa00)", () => {
         settleMs: 2 * READ_MS,
         longestMs: 2 * READ_MS,
         repositories: 1,
+        resting: 0,
         held: 1,
         given: 1,
         steps: steps({ read: 2 * READ_MS }),
@@ -257,6 +260,7 @@ describe("what each look of the work room cost (pli_0f27aa00)", () => {
         settleMs: null,
         longestMs: 0,
         repositories: 0,
+        resting: 0,
         held: 0,
         given: 0,
         steps: steps(),
@@ -340,6 +344,7 @@ describe("what each look of the work room cost (pli_0f27aa00)", () => {
       settleMs: 56,
       longestMs: 400,
       repositories: 7,
+      resting: 3,
       held: 1,
       given: 2,
       ...read,
@@ -350,6 +355,7 @@ describe("what each look of the work room cost (pli_0f27aa00)", () => {
       settleMs: null,
       longestMs: 9,
       repositories: 0,
+      resting: 0,
       held: 0,
       given: 0,
       steps: steps(),
@@ -360,11 +366,11 @@ describe("what each look of the work room cost (pli_0f27aa00)", () => {
     const undecided =
       "pending=0 call_conversations_ms=0 call_sessions_ms=0 call_offers_ms=0 call_texts_ms=0";
     expect(lines).toEqual([
-      "work_look took_ms=1234 settle_ms=56 longest_ms=400 repositories=7 held=1 given=2 slowest_ms=900 " +
+      "work_look took_ms=1234 settle_ms=56 longest_ms=400 repositories=7 resting=3 held=1 given=2 slowest_ms=900 " +
         "read_ms=800 landed_waits_ms=0 waits_run_out_ms=0 handed_runs_ms=0 runners_ms=0 " +
         "close_landed_ms=300 delegate_ms=0 calls_ms=70 pending=9 " +
         "call_conversations_ms=40 call_sessions_ms=5 call_offers_ms=6 call_texts_ms=7",
-      "work_look took_ms=9 settle_ms=failed longest_ms=9 repositories=0 held=0 given=0 slowest_ms=0 " +
+      "work_look took_ms=9 settle_ms=failed longest_ms=9 repositories=0 resting=0 held=0 given=0 slowest_ms=0 " +
         `${none} close_landed_ms=0 delegate_ms=0 calls_ms=0 ${undecided}`,
     ]);
     expect(
@@ -373,6 +379,7 @@ describe("what each look of the work room cost (pli_0f27aa00)", () => {
         settleMs: 0,
         longestMs: 0,
         repositories: 0,
+        resting: 0,
         held: 0,
         given: 0,
         steps: steps(),
@@ -380,7 +387,7 @@ describe("what each look of the work room cost (pli_0f27aa00)", () => {
         calls: calls(),
       }),
     ).toBe(
-      "work_look took_ms=0 settle_ms=0 longest_ms=0 repositories=0 held=0 given=0 slowest_ms=0 " +
+      "work_look took_ms=0 settle_ms=0 longest_ms=0 repositories=0 resting=0 held=0 given=0 slowest_ms=0 " +
         `${none} close_landed_ms=0 delegate_ms=0 calls_ms=0 ${undecided}`,
     );
   });

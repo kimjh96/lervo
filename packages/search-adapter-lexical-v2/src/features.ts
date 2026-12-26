@@ -2,13 +2,17 @@ import type { SearchHit, SearchSourceInput } from "@lervo/search";
 
 export type LexicalV2FieldName = SearchHit["matchedFields"][number];
 
-export interface LexicalV2IndexedField {
+/** One field of a source, as given. */
+export interface LexicalV2SourceField {
   name: LexicalV2FieldName;
-  /** The field as given; a search normalizes it only when the field's source is a candidate. */
   value: string;
+  weight: number;
+}
+
+/** How often a field holds each term, and each part of its compound identifiers. */
+export interface LexicalV2FieldAnalysis {
   exactFrequencies: ReadonlyMap<string, number>;
   identifierFrequencies: ReadonlyMap<string, number>;
-  weight: number;
 }
 
 function frequencyMap(terms: readonly string[]): ReadonlyMap<string, number> {
@@ -43,34 +47,31 @@ export function lexicalV2IdentifierTerms(
   return identifierTerms(value.normalize("NFKC"), excludedTerms);
 }
 
+/** How much one term of a field counts, by the field that holds it. */
+const FIELD_WEIGHTS = { title: 12, path: 8, label: 10, text: 2 } as const;
+
 /** The fields a source is indexed under, with their weights; an empty field is not indexed. */
-export function lexicalV2SourceFields(
-  source: SearchSourceInput,
-): Array<{ name: LexicalV2FieldName; value: string; weight: number }> {
+export function lexicalV2SourceFields(source: SearchSourceInput): LexicalV2SourceField[] {
   return [
-    { name: "title" as const, value: source.title ?? "", weight: 12 },
-    { name: "path" as const, value: source.path ?? "", weight: 8 },
-    ...source.labels.map((label) => ({ name: "label" as const, value: label, weight: 10 })),
-    { name: "text" as const, value: source.text, weight: 2 },
+    { name: "title" as const, value: source.title ?? "", weight: FIELD_WEIGHTS.title },
+    { name: "path" as const, value: source.path ?? "", weight: FIELD_WEIGHTS.path },
+    ...source.labels.map((label) => ({
+      name: "label" as const,
+      value: label,
+      weight: FIELD_WEIGHTS.label,
+    })),
+    { name: "text" as const, value: source.text, weight: FIELD_WEIGHTS.text },
   ].filter((field) => field.value.length > 0);
 }
 
-export function analyzeLexicalV2Field(
-  name: LexicalV2FieldName,
-  value: string,
-  weight: number,
-): LexicalV2IndexedField | null {
-  if (value.length === 0) return null;
+export function analyzeLexicalV2Field(value: string): LexicalV2FieldAnalysis {
   const canonical = value.normalize("NFKC");
   const normalized = normalizeCanonicalField(canonical);
   const exactTerms = normalized.match(TERM_PATTERN) ?? [];
   const exactTermSet = new Set(exactTerms);
   return {
-    name,
-    value,
     exactFrequencies: frequencyMap(exactTerms),
     identifierFrequencies: frequencyMap(identifierTerms(canonical, exactTermSet)),
-    weight,
   };
 }
 
@@ -82,19 +83,24 @@ function normalizeCanonicalField(canonical: string): string {
   return canonical.toLocaleLowerCase("und").replace(/\s+/gu, " ").trim();
 }
 
+const GRAM_LENGTH = 3;
+/** Terms outside these lengths have too few grams to compare, or are not words. */
+const MINIMUM_GRAM_TERM_LENGTH = 4;
+const MAXIMUM_GRAM_TERM_LENGTH = 48;
+
 export function lexicalV2Trigrams(term: string): string[] {
   const characters = [...term];
   if (
-    characters.length < 4 ||
-    characters.length > 48 ||
+    characters.length < MINIMUM_GRAM_TERM_LENGTH ||
+    characters.length > MAXIMUM_GRAM_TERM_LENGTH ||
     !/^[a-z0-9]+$/u.test(term) ||
     /^\p{N}+$/u.test(term)
   ) {
     return [];
   }
   const grams = new Set<string>();
-  for (let index = 0; index <= characters.length - 3; index += 1) {
-    grams.add(characters.slice(index, index + 3).join(""));
+  for (let index = 0; index <= characters.length - GRAM_LENGTH; index += 1) {
+    grams.add(characters.slice(index, index + GRAM_LENGTH).join(""));
   }
   return [...grams].sort();
 }

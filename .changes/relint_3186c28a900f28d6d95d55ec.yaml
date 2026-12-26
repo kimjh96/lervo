@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_3186c28a900f28d6d95d55ec"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Print the rules for the files a turn wrote at the start that emptied its context, before the next write"

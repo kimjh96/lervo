@@ -16,7 +16,10 @@ import {
 import { afterEach, expect, it, vi } from "vitest";
 
 import { classifyDeferredDocumentRoutes } from "../src/document-route-classification.js";
-import { assertConvergenceSourceCurrent, assertConvergenceSourceExact } from "../src/host.js";
+import {
+  assertConvergenceSourceCurrent,
+  assertConvergenceSourceExact,
+} from "../src/convergence-source-fence.js";
 import { captureConvergenceSources } from "../src/source-capture.js";
 import { lyingSourceObservation } from "./lying-source-observation.js";
 import type { ConvergenceRuntimeContext } from "../src/stage-context.js";
@@ -127,7 +130,7 @@ it("classifies outside delegation roots and never queries uncertain bytes twice"
     storage: { paths: { repositoryRoot: root } },
     provider: "codex",
     assertSourceExact: () => {},
-    assertSourceCurrent: () => {},
+    assertSourceCurrent: async () => {},
   } as unknown as ConvergenceRuntimeContext;
   const state = {
     obligationId: "kobl_fixture",
@@ -232,7 +235,7 @@ it("records nothing for a garbled answer and never keeps it as a verdict (ADR-06
     storage: { paths: { repositoryRoot: root } },
     provider: "codex",
     assertSourceExact: () => {},
-    assertSourceCurrent: () => {},
+    assertSourceCurrent: async () => {},
   } as unknown as ConvergenceRuntimeContext;
   const state = {
     obligationId: "kobl_fixture",
