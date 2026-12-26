@@ -24,9 +24,12 @@ use crate::turns::Turns;
 
 mod beside;
 mod commands;
+#[path = "../../tests/unit/native/image_unkept.rs"]
+mod image_unkept;
 mod index;
 mod standing;
 mod stopped;
+mod stopped_while_saving;
 
 /// How long a step of the provider may take to show in the session.
 const STEP: Duration = Duration::from_secs(5);
