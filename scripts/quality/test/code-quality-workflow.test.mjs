@@ -13,6 +13,7 @@ import { MAIN_MOVED_WORKFLOW } from "../lib/ci-main-moved-sweep.mjs";
 import { MAIN_BRANCH } from "../lib/ci-main-moved.mjs";
 import { CI_TEST_SHARD_COUNT, ciTestShardJobName } from "../lib/ci-test-shard-jobs.mjs";
 import { CI_VERIFICATION_CONTRACT } from "../lib/ci-verification-plan.mjs";
+import { STATUS_DESCRIPTION_LIMIT } from "./fixtures/github-commit-status.mjs";
 import { workflowConditionHolds } from "./fixtures/workflow-expression.mjs";
 
 const repositoryRoot = resolve(import.meta.dirname, "../../..");
@@ -467,10 +468,10 @@ describe("base-change required check steps", () => {
       ),
     );
     // The sweep repeats the hold's summary as the status, so that summary says how a hold nobody
-    // completed is settled, within the 140 characters GitHub allows a status.
+    // completed is settled, within the length GitHub allows a status.
     const { HOLD_TEXT } = caller.env;
     assert.match(HOLD_TEXT, /run its failed jobs again, or push/u);
-    assert.ok(HOLD_TEXT.length <= 140);
+    assert.ok(HOLD_TEXT.length <= STATUS_DESCRIPTION_LIMIT);
     assert.ok(held.calls[0].includes(` -f output[summary]=${HOLD_TEXT} `));
     assert.ok(held.calls[1].endsWith(` -f description=${HOLD_TEXT}`));
     // Only `main` requires the check, and no sweep would settle the status of another base's head.

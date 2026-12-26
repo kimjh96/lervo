@@ -12,6 +12,7 @@ import {
   settleGate,
 } from "../lib/ci-main-moved-gate.mjs";
 import { MAIN_MOVED_HOLD_TITLE, REQUIRED_CHECK } from "../lib/ci-main-moved.mjs";
+import { STATUS_DESCRIPTION_LIMIT } from "./fixtures/github-commit-status.mjs";
 import { pullRequestTimelines } from "./fixtures/github-pull-request-timelines.mjs";
 
 const repository = "owner/lervo";
@@ -19,11 +20,9 @@ const head = "a".repeat(40);
 const otherHead = "b".repeat(40);
 const runUrl = "run-url";
 const checkUrl = (id) => `check-url-${id}`;
-// GitHub refuses a status whose description is longer.
-const DESCRIPTION_LIMIT = 140;
 // A main-moved hold explains itself at more length than a status may.
 const SUMMARIES = {
-  [MAIN_MOVED_HOLD_TITLE]: "x".repeat(DESCRIPTION_LIMIT + 1),
+  [MAIN_MOVED_HOLD_TITLE]: "x".repeat(STATUS_DESCRIPTION_LIMIT + 1),
   [BASE_CHANGE_HOLD_TITLE]: "The base changed. Run the failed jobs again, or push.",
 };
 // The starts of the calls these tests let GitHub refuse.
@@ -71,7 +70,7 @@ function gitHub(pullRequests, { refuse = {} } = {}) {
       return { check_runs: structuredClone(named(path).checkRuns) };
     assert.equal(call, `POST repos/${repository}/statuses/${named(path)?.headRefOid}`);
     assert.equal(body.context, REQUIRED_CHECK);
-    assert.ok(body.description.length <= DESCRIPTION_LIMIT);
+    assert.ok(body.description.length <= STATUS_DESCRIPTION_LIMIT);
     named(path).statuses[REQUIRED_CHECK] = body.state.toUpperCase();
     written.push(body.state);
     descriptions.push(body.description);
