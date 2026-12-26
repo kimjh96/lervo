@@ -5,9 +5,7 @@ Decision date: 2026-12-02
 Supersedes: [ADR-0695](../conversations/agent-organization/0695-close-finished-conversations-from-the-core.md), [ADR-0696](../conversations/agent-organization/0696-let-agents-finish-what-they-take-without-being-woken.md), [ADR-0697](../conversations/agent-organization/0697-hold-over-the-exchange-budget-and-stop-loops-by-evidence.md), [ADR-0698](../conversations/agent-organization/0698-hold-sends-over-a-limit-and-never-lose-one.md)
 Amends: [ADR-0563](../../foundation/0563-keep-the-plan-in-a-ledger-lervo-owns-and-check-it-at-every-stop.md), [ADR-0693](../../knowledge/store/0693-keep-agent-memory-as-merged-entries-in-the-knowledge-store.md) (commitments), [ADR-0648](../conversations/agent-organization/0648-attest-a-conversation-note-by-its-delivery-receipt.md) (the agent's own result attests its note), [Lervo ADE rooms](../../../specifications/execution/product-surfaces/ade-rooms.md) "Routing" and "Bounds"
 Amended by: [ADR-0703](0703-let-nothing-of-lervos-keep-a-finished-worktree.md), [ADR-0716](../../knowledge/documents/freshness/0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md), [ADR-0731](0731-name-the-record-behind-every-next-step-at-turn-end.md), [ADR-0737](0737-judge-work-records-by-what-they-wait-for.md), [ADR-0747](0747-hold-a-turn-whose-last-message-promises-work-no-record-covers.md), [ADR-0765](0765-let-the-owners-delegate-act-on-what-the-owner-holds.md), [ADR-0768](0768-call-the-owners-delegate-on-what-the-owner-holds.md), [ADR-0771](0771-close-orphaned-work-on-the-approved-commit-main-holds.md), [ADR-0896](../../knowledge/store/agent-memory/0896-keep-a-failed-check-as-the-lesson-of-the-agent-that-pushed-it.md) (a pushed commit's checks are read once, for a lesson), [ADR-0905](send-backs/0905-send-a-new-result-without-a-commit-back-to-its-worker.md) (a new result without a commit goes back to its worker, up to a bound)
-Amended by: [ADR-0730](0730-let-an-agent-hand-lervo-a-wait-that-outlives-its-session.md), [ADR-0826](0826-keep-the-work-ledger-fold-as-rows-read-by-key.md)
-Amended by: [ADR-0980](looks/0980-read-only-the-repositories-where-something-may-have-moved.md) (one more timer, while a skipped repository waits)
-Amended by: [ADR-0984](../../execution/providers/resource-limits/0984-start-no-turn-while-the-computer-is-critically-short-of-memory.md) (one more timer, while a turn waits for memory)
+Amended by: [ADR-0730](0730-let-an-agent-hand-lervo-a-wait-that-outlives-its-session.md), [ADR-0826](0826-keep-the-work-ledger-fold-as-rows-read-by-key.md), [ADR-0980](looks/0980-read-only-the-repositories-where-something-may-have-moved.md) (one more timer, while a skipped repository waits), [ADR-0984](../../execution/providers/resource-limits/0984-start-no-turn-while-the-computer-is-critically-short-of-memory.md) (one more timer, while a turn waits for memory)
 
 ## Context
 
@@ -107,13 +105,13 @@ Lervo never refuses a turn's end for work left. The overlap check may refuse it,
 
 **Late messages.** A call shows the record as it is now, above the text.
 
-**Work that changes during a turn.** A turn is never cut off for it. When somebody else drops, puts aside, closes, hands on, or stops the record a turn is for, the agent's next tool call names it, once, beside its rules. This was added later, because a dropped worker went on to the end of its turn. An answer on that record is named there with its words. Nobody is called for the line.
+**Work that changes during a turn.** A turn is never cut off for it. When somebody else drops, puts aside, closes, hands on, or stops the record a turn is for, the agent's next tool call names it, once, beside its rules. This was added later: a dropped worker went on to its turn's end. An answer on that record is named there with its words. Nobody is called for the line.
 
 **Calls that fall due during a turn.** A call for an agent whose turn runs in that conversation, such as a result of work it gave out or an answer on another of its records, used to wait for the turn's end, so the turn worked on without it. It is now offered to that turn ([reach](../../../specifications/knowledge/work-records/reach.md#a-call-reaches-the-turn-that-runs), pli_e6d6146a):
 
 - The next tool call shows the text the call would have started a turn with, once per revision, before the other lines.
 - The turn's end counts the call as delivered and judges the results it showed as the called turn would have.
-- A call the turn never took, or one the records changed before it was taken, still comes after the turn, as before.
+- A call the turn never took, or one the records changed before it was taken, still comes after the turn.
 - A call for the record the turn is for, or for the agent's own change, is never offered.
 
 ### Why talk cannot loop
