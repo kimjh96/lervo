@@ -21,6 +21,7 @@ import {
   withdrawKnowledgeRuleScope,
   writeOwnerKnowledgeRule,
   type KnowledgeRuleScopeAsk,
+  type KnowledgeRuleScopeNotPlacedReason,
   type KnowledgeRuleScopeRepository,
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -35,6 +36,7 @@ import { acquireKnowledgeProviderAdmission } from "../../../packages/repository-
 
 import { placeIntakeRuleScope } from "../src/durable-instruction-scope.js";
 import { runKnowledgeCommand } from "../src/knowledge-command.js";
+import { describeKnowledgeRuleScopeNotPlaced } from "../src/knowledge-rule-scope-not-placed.js";
 import { runKnowledgeRules } from "../src/knowledge-store-command.js";
 import {
   migrateRulesToStore,
@@ -255,10 +257,31 @@ describe("placing an owner rule's scope where it is written (ADR-0732)", () => {
       }),
     );
     expect(exitCode).toBe(1);
-    expect(io.stdout.join("") + io.stderr.join("")).toContain(
-      `Lervo could not search the repository for what the scope of owner rule ${craftId} leaves out (search_failed). Nothing changed; the knowledge resident derives it.`,
+    expect(io.stdout.join("")).toBe(
+      `search_failed: Lervo could not search the repository for what the scope of owner rule ${craftId} leaves out. Nothing changed; the knowledge resident derives it.\n`,
     );
     expect((await profileOf(root, craftId)).scopeDerivation).toBeUndefined();
+  });
+
+  it("`rules derive` starts each reason it stored nothing with that reason's code, in its own words", () => {
+    const reasons: Record<KnowledgeRuleScopeNotPlacedReason, true> = {
+      no_answer: true,
+      search_failed: true,
+      repository_unreadable: true,
+      rule_changed: true,
+      scope_taken_back: true,
+      not_applied: true,
+    };
+    const said = Object.keys(reasons).map((reason) => {
+      const text = describeKnowledgeRuleScopeNotPlaced(
+        reason as KnowledgeRuleScopeNotPlacedReason,
+        craftId,
+      );
+      expect(text.startsWith(`${reason}: `)).toBe(true);
+      expect(text).toContain(craftId);
+      return text.slice(reason.length);
+    });
+    expect(new Set(said).size).toBe(said.length);
   });
 
   it("derives only a text with no current decision, and reports an unsure or unanswered derivation", async () => {

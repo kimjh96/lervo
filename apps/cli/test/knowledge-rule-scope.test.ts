@@ -884,7 +884,7 @@ describe("deriving owner rule scope in the store (rule lifecycle, Deriving scope
       },
     };
     await expect(cycle(root, probing(calls, []), { repository: failing })).rejects.toThrow(
-      "Lervo could not search the repository for a rule's scope.",
+      searchFailed,
     );
     // No check ran on a search that did not finish, and nothing was decided.
     expect(calls).toEqual(["aaa:derive"]);
@@ -902,7 +902,7 @@ describe("deriving owner rule scope in the store (rule lifecycle, Deriving scope
         throw new Error("git stopped");
       },
     };
-    const failure = "Lervo could not search the repository for a rule's scope.";
+    const failure = searchFailed;
     await expect(cycle(root, provider(calls), { repository: failing })).rejects.toThrow(failure);
     expect(calls).toEqual(["aaa:derive", "bbb:derive", "bbb:check"]);
     const placed = await store(root, (storage) =>
