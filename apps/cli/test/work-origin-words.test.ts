@@ -107,7 +107,7 @@ describe("the text of the owner's words", () => {
     expect(originWordsText([], 0, false)).toBeNull();
   });
 
-  // ADR-0992: nothing shown would read as if the owner had said nothing.
+  // ADR-0993: nothing shown would read as if the owner had said nothing.
   it("says the origin is unknown, with its code, before the words of the results", () => {
     const unknown =
       "[Lervo room] Lervo does not know which of the owner's messages this work comes from (owner_words_origin_unknown)";

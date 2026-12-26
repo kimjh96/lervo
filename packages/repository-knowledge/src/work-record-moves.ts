@@ -116,7 +116,7 @@ export function assignWork(
     requester: input.by,
     worker: input.to,
     with: input.to,
-    // ADR-0992: only what the caller named; a record near the work may come from another message.
+    // ADR-0993: only what the caller named; a record near the work may come from another message.
     ...(input.origin == null ? {} : { origin: input.origin }),
     parentId: parent?.itemId ?? null,
     after: input.after,

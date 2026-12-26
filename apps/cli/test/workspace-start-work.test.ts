@@ -112,7 +112,7 @@ describe("the work of a conversation an agent starts (ADR-0700)", () => {
     expect(pendingWorkCalls(ledger, now.toISOString()).map(({ agent }) => agent)).toEqual([worker]);
   });
 
-  // ADR-0992: the starter names the owner's message as an assign does, before anything is made.
+  // ADR-0993: the starter names the owner's message as an assign does, before anything is made.
   it("is refused before a conversation is made when it names no message, or one Lervo does not know", async () => {
     const { orin, store, give, owner } = await setup();
     await owner();

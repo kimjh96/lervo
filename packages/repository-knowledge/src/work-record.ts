@@ -112,7 +112,7 @@ export interface WorkRecord {
   /**
    * ADR-0882: the owner's message this work comes from, by the item ID its message took. The
    * owner's record names its latest message, and work an agent gives names the one the agent named
-   * (ADR-0992). Absent where that is unknown, as on every record made before.
+   * (ADR-0993). Absent where that is unknown, as on every record made before.
    */
   readonly origin?: string;
 }

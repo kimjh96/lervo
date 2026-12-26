@@ -1,5 +1,5 @@
 // What `lervo work assign` and `lervo workspace start` say when new work names no message of the
-// owner's, or one Lervo does not know (ADR-0992).
+// owner's, or one Lervo does not know (ADR-0993).
 
 /** One message a refusal offers. */
 export interface OriginChoice {

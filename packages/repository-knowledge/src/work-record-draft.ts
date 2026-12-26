@@ -32,7 +32,7 @@ export type WorkRefusalCode =
   | "work_same_worker"
   | "work_parent_not_yours"
   | "work_open_elsewhere"
-  /** The same work is open and names another of the owner's messages, or none (ADR-0992). */
+  /** The same work is open and names another of the owner's messages, or none (ADR-0993). */
   | "work_open_other_origin"
   | "work_own_review"
   /**

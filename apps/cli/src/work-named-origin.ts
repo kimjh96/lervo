@@ -1,4 +1,4 @@
-// Which of the owner's messages new work comes from (ADR-0992): the agent that gives the work names
+// Which of the owner's messages new work comes from (ADR-0993): the agent that gives the work names
 // it, or says that it can name none. Nothing is copied from the record the turn or the work is for.
 import type { WorkLedger } from "@lervo/repository-knowledge";
 import {

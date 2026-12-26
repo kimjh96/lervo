@@ -51,7 +51,7 @@ function oneText(words: OriginWords): string {
   ].join("\n");
 }
 
-/** ADR-0992: what a call says when nobody named the message the called record comes from. */
+/** ADR-0993: what a call says when nobody named the message the called record comes from. */
 const ORIGIN_UNKNOWN = `${MARK} Lervo does not know which of the owner's messages this work comes from (owner_words_origin_unknown): its record names none. Take no other message of the owner's for it.`;
 
 /** The lines a call shows, one block per message, and how many messages it leaves out. */

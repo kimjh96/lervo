@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-22
 Amends: [work records](../../../specifications/knowledge/work-records.md) ("The owner's words a call carries"), [instruction capture runtime](../../../specifications/knowledge/instruction-capture/runtime.md) (`owner-turns`), [event envelope compatibility](../../../specifications/execution/events-and-privacy/event-envelope-compatibility.md) (schema 30)
-Amended by: [ADR-0992](owner-words/0992-name-the-owners-message-when-giving-work.md) (new work names its message; no origin is said to be unknown)
+Amended by: [ADR-0993](owner-words/0993-name-the-owners-message-when-giving-work.md) (new work names its message; no origin is said to be unknown)
 Related: [ADR-0700](0700-call-agents-only-when-work-changes.md), pli_0ebaa290d75be299cc1387d2, pli_8a8d77a186051189d5b4e00e, pli_fa274b1acd68b95338bd29a9
 
 ## Context
@@ -19,7 +19,7 @@ The owner's numbered messages are already kept, privately, in `owner-turns` (192
 A work record has an optional `origin`: the item ID of an owner's message (`pli_<24 hex>` for `msg_<24 hex>`).
 
 - The record of an owner's message names itself, and the newest message when another one joins it.
-- New work takes the message its giver names. Until [ADR-0992](owner-words/0992-name-the-owners-message-when-giving-work.md) it took its parent's origin, or that of the record the assigning turn was for.
+- New work takes the message its giver names. Until [ADR-0993](owner-words/0993-name-the-owners-message-when-giving-work.md) it took its parent's origin, or that of the record the assigning turn was for.
 - Every later move keeps the origin: hand-over, return, and results.
 
 ### A store writes the origin from event schema 30
@@ -52,7 +52,7 @@ A call says "Lervo could not show the owner's words this work comes from" with t
 - `owner_words_unreadable`: the store did not list or the turn did not read;
 - `owner_words_unread`: the process that made the call has no reader of the owner's words.
 
-A record an agent gave with no origin says `owner_words_origin_unknown` ([ADR-0992](owner-words/0992-name-the-owners-message-when-giving-work.md)). A record of the owner's or of Lervo's shows nothing.
+A record an agent gave with no origin says `owner_words_origin_unknown` ([ADR-0993](owner-words/0993-name-the-owners-message-when-giving-work.md)). A record of the owner's or of Lervo's shows nothing.
 
 ### Another reader takes the same store
 

@@ -22,7 +22,7 @@ import {
 
 useSessionFixture();
 
-// ADR-0992: new work names the owner's message it comes from, or that it can name none.
+// ADR-0993: new work names the owner's message it comes from, or that it can name none.
 const item = (digit: string) => `pli_${digit.repeat(24)}`;
 const message = (digit: string) => `msg_${digit.repeat(24)}`;
 const TURNS = ".lervo/state/knowledge/instruction-capture/owner-turns";

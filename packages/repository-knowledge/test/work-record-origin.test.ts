@@ -6,7 +6,7 @@ import { ownerWrote } from "../src/work-record-owner-acts.js";
 
 import { at, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
-/** ADR-0882, ADR-0992: the owner's message a record comes from, as its giver names it. */
+/** ADR-0882, ADR-0993: the owner's message a record comes from, as its giver names it. */
 describe("the owner's message a work record comes from", () => {
   it("is unknown only where work an agent gave names none", () => {
     const by = (kind: string, origin?: string) =>
@@ -38,7 +38,7 @@ describe("the owner's message a work record comes from", () => {
     expect(room.record(first).origin).toBe(late);
   });
 
-  // ADR-0992: a parent's message, or the turn's, may be another one than the work comes from.
+  // ADR-0993: a parent's message, or the turn's, may be another one than the work comes from.
   it("is the one the giver names, and stays through a hand-over", () => {
     const room = new Room();
     const older = room.owner(yuna);

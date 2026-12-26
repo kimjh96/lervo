@@ -2322,7 +2322,7 @@ describe("a name that shows a hand-over (rule_5a63f674)", () => {
     expect(host.ledger.records.get(root)).toMatchObject({ again: true });
   });
 
-  // pli_809926fe, pli_f4f22d8d: on 2026-12-04 the room sessions of Haru, Orin, and Bora got no new
+  // pli_809936fe, pli_f4f22d8d: on 2026-12-04 the room sessions of Haru, Orin, and Bora got no new
   // work after a turn end that could not be saved (work_turn_unrecorded), though they were idle.
   it("keeps no agent from its next work when its held end could not be saved", async () => {
     const host = new Host();
@@ -3050,7 +3050,7 @@ describe("the owner's words a call carries (ADR-0882)", () => {
     );
   });
 
-  it("says the origin is unknown for work that names no message, and reads nothing (ADR-0992)", async () => {
+  it("says the origin is unknown for work that names no message, and reads nothing (ADR-0993)", async () => {
     const host = new Host();
     host.ownerWords = async () => {
       throw new Error("no record names a message, so nothing is read");
