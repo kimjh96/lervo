@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_af83bacbd5ee009823061897"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A look at the work records reads only the repositories where something may have moved since the last look, and work_look says how many rested."

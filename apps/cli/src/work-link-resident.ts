@@ -1,16 +1,9 @@
-// The work link of the resident process (ADR-0700): the host's repositories, the wake each event store
-// gives its readers, and one timer for a usage limit's reset. Nothing here runs on a cadence.
-import { openProjectStorage, watchProjectEventChanges } from "@lervo/project-storage";
-import { WORK_LEDGER_EVENT_TYPES } from "@lervo/repository-knowledge-runtime";
-import {
-  defaultRepositoryRegistryPath,
-  listRegisteredRepositories,
-} from "@lervo/repository-registry";
-import type { EventStore } from "@lervo/storage-contract";
-
+// The work link of the resident process (ADR-0700): the room's ports with each failure said, the
+// watched records, and one timer for a usage limit's reset. Nothing here runs on a cadence.
 import { WorkArrivals, workArrivalsPath } from "./work-arrivals.js";
 import { workCallTraceLine } from "./work-call-traces.js";
 import { workLookLine } from "./work-look-cost.js";
+import { WatchedRecords } from "./work-records-watch.js";
 import { workTurnEndLine } from "./work-turn-end-cost.js";
 import { readWorkContext } from "./work-context.js";
 import { type NoticeShown, WorkLink, type WorkNotice } from "./work-link.js";
@@ -30,64 +23,6 @@ const LONGEST_TIMER_MS = 2 ** 31 - 1;
 function schedule(run: () => void, delayMs: number): () => void {
   const timer = setTimeout(run, Math.min(delayMs, LONGEST_TIMER_MS));
   return () => clearTimeout(timer);
-}
-
-/**
- * What a repository's event head wakes: `changed` when a work event came since the last look, and
- * nothing for other events. A read that throws is logged once until one reads again, and the look
- * starts from the same place, so what it missed wakes the next one. The wake runs in a timer, where
- * an uncaught throw ends the process: on 2026-12-08 at 15:32:59Z the core of 0.95.1 met an event of
- * schema 25 that 0.96.0 had written, and that throw ended it (pli_873e1cb3).
- */
-export function recordsWake(
-  events: Pick<EventStore, "latest" | "list">,
-  changed: () => void,
-  report: (message: string) => void,
-): () => void {
-  let seen = events.latest()?.seq ?? 0;
-  let failing = false;
-  return () => {
-    try {
-      const [first] = events.list({ afterSeq: seen, limit: 1, types: WORK_LEDGER_EVENT_TYPES });
-      seen = events.latest()?.seq ?? seen;
-      failing = false;
-      if (first !== undefined) changed();
-    } catch (error) {
-      if (!failing) report(readFailureLine("work_records_unreadable", error));
-      failing = true;
-    }
-  };
-}
-
-/** Tells `changed` when a repository's work records changed, and not for its other events. */
-async function watchRecords(
-  changed: () => void,
-  report: (message: string) => void,
-): Promise<() => void> {
-  const stops: (() => void)[] = [];
-  for (const { repositoryRoot } of await listRegisteredRepositories(
-    defaultRepositoryRegistryPath(),
-  ))
-    try {
-      const storage = await openProjectStorage(repositoryRoot);
-      const { events } = storage;
-      const stop = watchProjectEventChanges(
-        {
-          path: storage.paths.eventDatabase,
-          latest: () => events.latest(),
-        },
-        recordsWake(events, changed, report),
-      );
-      stops.push(() => {
-        stop();
-        void storage.close().catch(() => undefined);
-      });
-    } catch {
-      report("work_records_unwatched");
-    }
-  return () => {
-    for (const stop of stops) stop();
-  };
 }
 
 /**
@@ -140,7 +75,12 @@ export function residentWorkLink(
 ): WorkLink {
   let link: WorkLink | undefined;
   let notRaised: readonly RepositoryNotRaised[] = [];
-  const room = new WorkRoom(residentRoomPorts(() => link, report, notice, joinFailures));
+  // One watch of the records wakes the link and tells each look which of them changed (ADR-0980).
+  const records = new WatchedRecords(report);
+  const room = new WorkRoom({
+    ...residentRoomPorts(() => link, report, notice, joinFailures),
+    recordsHead: (root) => records.head(root),
+  });
   // Before anything is recorded or given out, every repository gets records, and the old ones become
   // records (ADR-0700). The old file is copied before anything can write it again. A repository that
   // moved before is looked at again meanwhile, and no turn's end waits for that (pli_4f552d28).
@@ -155,7 +95,7 @@ export function residentWorkLink(
     notice,
     failed: (code, tries, error) => report(saveFailureLine(code, tries, error)),
     notRaised: (root) => notRaised.find((left) => left.root === root)?.code ?? null,
-    watchRecords: (changed) => watchRecords(changed, report),
+    watchRecords: (changed) => records.watch(changed),
     arrivals: new WorkArrivals(workArrivalsPath(), newWorkItemId, report),
     newItemId: newWorkItemId,
     given: messageInTranscript,

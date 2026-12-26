@@ -1,7 +1,8 @@
 // One look of the work room at every repository's records, in parts (ADR-0873). A look took 0.6
 // seconds at the median and up to 26, and a turn's end that came meanwhile waited for all of it. Now
 // each repository is two parts, its waits and then its calls, and the core link runs each in its own
-// place in the order, so an end waits for one part at most.
+// place in the order, so an end waits for one part at most. A repository that rests has no part
+// (ADR-0980).
 import { nextRecordTimeOf } from "./work-room-records.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { LookContexts } from "./work-look-contexts.js";
@@ -11,6 +12,7 @@ import type { WorkDeliveries } from "./work-room-deliveries.js";
 import { judgeHeldEndsBehindCalls, type JudgeHeldEnd } from "./work-room-held-calls.js";
 import type { HeldEnds } from "./work-room-held-ends.js";
 import type { WorkRoomPorts } from "./work-room-port-contract.js";
+import { type LookCause, RestingRepositories } from "./work-room-resting.js";
 import type { WorkLedger } from "@lervo/repository-knowledge";
 
 /** What one part of a look found due, and whether the look is over. */
@@ -36,7 +38,34 @@ export interface LookRoom {
 
 type Part = () => Promise<readonly RoomDelivery[]>;
 
-export class RoomLook implements PartedLook {
+/** How a repository's first part went: its records did not read, or its waits left more to ask. */
+type Settled = "unread" | "asks_again" | "settled";
+
+/** The looks of one work room, which share what each repository was left with. */
+export class RoomLooks {
+  private readonly resting: RestingRepositories;
+
+  constructor(private readonly room: LookRoom) {
+    this.resting = new RestingRepositories(room.ports);
+  }
+
+  begin(cause: LookCause): PartedLook {
+    return new RoomLook(this.room, this.resting, cause);
+  }
+
+  /** A whole look at once: every call that may go out now. */
+  async whole(): Promise<RoomDelivery[]> {
+    const look = this.begin("sessions");
+    const due: RoomDelivery[] = [];
+    for (;;) {
+      const { calls, over } = await look.next();
+      due.push(...calls);
+      if (over !== null) return due;
+    }
+  }
+}
+
+class RoomLook implements PartedLook {
   /** The parts left; null until the repositories are listed. */
   private parts: Part[] | null = null;
   private readonly cost: LookCost;
@@ -44,10 +73,15 @@ export class RoomLook implements PartedLook {
   /** The repositories whose cut-off turns are not settled: they give out nothing at this look. */
   private readonly owed = new Set<string>();
   private repositories = 0;
+  private unread = 0;
   private given = 0;
   private nextAt: string | null = null;
 
-  constructor(private readonly room: LookRoom) {
+  constructor(
+    private readonly room: LookRoom,
+    private readonly resting: RestingRepositories,
+    private readonly cause: LookCause,
+  ) {
     this.cost = new LookCost(() => room.ports.now());
     this.contexts = new LookContexts((id): Promise<RoomContext | null> => room.ports.contextOf(id));
   }
@@ -81,6 +115,7 @@ export class RoomLook implements PartedLook {
       this.room.ports.looked?.({
         ...this.cost.read(),
         repositories: this.repositories,
+        resting: this.unread,
         held: this.owed.size,
         given: this.given,
       });
@@ -90,18 +125,26 @@ export class RoomLook implements PartedLook {
   private async listed(): Promise<Part[]> {
     const roots = await this.room.ports.roots();
     this.room.cutOffs.among(roots);
+    this.resting.look(this.cause);
     return roots.flatMap((root): Part[] => {
-      let read = false;
+      const rest = this.room.cutOffs.owes(root) ? null : this.resting.of(root);
+      if (rest !== null) {
+        this.unread += 1;
+        this.sooner(rest.until);
+        return [];
+      }
+      let settled: Settled = "unread";
       // Both parts go by the time the first began, so a time that passes between them is not lost.
       let since = "";
       return [
         async () => {
           since = this.room.ports.now();
-          read = await this.settleWaits(root);
+          settled = await this.settleWaits(root);
           return [];
         },
         // Records that did not read a moment ago were reported then.
-        async () => (read ? this.calls(root, since) : this.timeOfOwed(root, since)),
+        async () =>
+          settled === "unread" ? this.timeOfOwed(root, since) : this.calls(root, since, settled),
       ];
     });
   }
@@ -131,27 +174,41 @@ export class RoomLook implements PartedLook {
     }
   }
 
-  /** The first part of a repository: the waits that ended. Answers whether its records read. */
-  private async settleWaits(root: string): Promise<boolean> {
-    if (!(await this.ready(root))) return false;
+  /** The first part of a repository: the waits that ended. */
+  private async settleWaits(root: string): Promise<Settled> {
+    if (!(await this.ready(root))) return "unread";
     const ledger = await this.read(root);
-    if (ledger === null) return false;
+    if (ledger === null) return "unread";
     this.repositories += 1;
-    await this.room.deliveries
-      .settleWaits(root, ledger, (step, run) => this.cost.time(root, step, run))
-      .catch((error: unknown) => this.room.ports.lookFailed?.(error));
-    return true;
+    try {
+      const runnersLeft = await this.room.deliveries.settleWaits(root, ledger, (step, run) =>
+        this.cost.time(root, step, run),
+      );
+      return runnersLeft ? "asks_again" : "settled";
+    } catch (error) {
+      this.room.ports.lookFailed?.(error);
+      return "asks_again";
+    }
   }
 
   /** The second part: its calls due now, on the records as they are after what came between. */
-  private async calls(root: string, since: string): Promise<readonly RoomDelivery[]> {
+  private async calls(
+    root: string,
+    since: string,
+    settled: Exclude<Settled, "unread">,
+  ): Promise<readonly RoomDelivery[]> {
     if (!(await this.ready(root))) return this.timeOfOwed(root, since);
+    // Taken before the read, so a change that comes with it is read again and never missed.
+    const head = this.resting.headOf(root);
     const ledger = await this.read(root);
     if (ledger === null) return [];
-    this.timed(ledger, since);
-    return this.room.deliveries.due(root, ledger, this.contexts, (step, run) =>
+    const nextAt = nextRecordTimeOf(ledger, since);
+    this.sooner(nextAt);
+    const due = await this.room.deliveries.due(root, ledger, this.contexts, (step, run) =>
       this.cost.time(root, step, run),
     );
+    this.resting.read(root, head, ledger, { nextAt, asksAgain: settled === "asks_again" });
+    return due;
   }
 
   /** A repository still owed gives out nothing, but its next time may be what settles it. */
@@ -159,12 +216,11 @@ export class RoomLook implements PartedLook {
     const ledger = this.owed.has(root)
       ? await this.room.ports.ledger(root).catch(() => null)
       : null;
-    if (ledger !== null) this.timed(ledger, since);
+    if (ledger !== null) this.sooner(nextRecordTimeOf(ledger, since));
     return [];
   }
 
-  private timed(ledger: WorkLedger, since: string): void {
-    const at = nextRecordTimeOf(ledger, since);
+  private sooner(at: string | null): void {
     if (at !== null && (this.nextAt === null || at < this.nextAt)) this.nextAt = at;
   }
 }

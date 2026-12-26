@@ -14,6 +14,7 @@ import { beginning, isInactive, keyOf, OwnerMessages } from "./work-messages.js"
 import { failureShown } from "./work-save-failures.js";
 import { callOf } from "./work-room-deliveries.js";
 import type { PartedLook } from "./work-room-look.js";
+import type { LookCause } from "./work-room-resting.js";
 import { type SessionEnd, WorkSession } from "./work-session.js";
 import { UnjudgedEnds } from "./work-session-ends.js";
 
@@ -80,6 +81,8 @@ export class WorkLink {
    * the steps queued after it ({@link inOrder}).
    */
   private waitingLook: Promise<void> | null = null;
+  /** What the look that begins next is for: `sessions` once anything but the records asked for it. */
+  private nextCause: LookCause = "sessions";
   /**
    * The look whose parts run now. One runs at a time, and the next is queued once it is over, so no
    * two parts wait in the order together and an end waits for one at most (ADR-0873).
@@ -548,7 +551,9 @@ export class WorkLink {
       const running = [...new Set([...sessions.running, ...known])];
       await this.room.cutOff({ running, unknown: sessions.unknown });
       if (this.push !== push) return;
-      this.stopWatch = await this.ports.watchRecords(() => void this.look().catch(() => undefined));
+      this.stopWatch = await this.ports.watchRecords(
+        () => void this.look("records").catch(() => undefined),
+      );
       // It settles the turns cut off before, then gives out what is due, in parts of its own.
       void this.look().catch(() => undefined);
     }).catch(() => undefined);
@@ -578,8 +583,9 @@ export class WorkLink {
     return this.handing;
   }
 
-  /** The records changed, or a limit was reset: what is due now goes to the app. */
-  private look(): Promise<void> {
+  /** What is due now goes to the app. A look that has not begun is the look for every cause. */
+  private look(cause: LookCause = "sessions"): Promise<void> {
+    if (cause === "sessions") this.nextCause = cause;
     if (this.waitingLook !== null) return this.waitingLook;
     const begun = (): void => {
       this.waitingLook = null;
@@ -599,12 +605,14 @@ export class WorkLink {
    * calls of each in the step that found them.
    */
   private async lookInParts(begun: () => void): Promise<void> {
-    const look = this.room.look();
-    let left = await this.inOrder("look", () => {
+    const look = await this.inOrder("look", async () => {
       begun();
-      return this.lookPart(look);
+      const begins = this.room.look(this.nextCause);
+      this.nextCause = "records";
+      return (await this.lookPart(begins)) ? begins : null;
     });
-    while (left) left = await this.inOrder("look", () => this.lookPart(look));
+    let left = look !== null;
+    while (left) left = await this.inOrder("look", () => this.lookPart(look!));
   }
 
   /** Runs one part of a look; answers whether parts are left. */
@@ -622,7 +630,10 @@ export class WorkLink {
     this.stopTimer = null;
     if (reset === null || this.push === null) return;
     const delay = Math.max(0, Date.parse(reset) - this.ports.now());
-    this.stopTimer = this.ports.schedule(() => void this.look().catch(() => undefined), delay);
+    this.stopTimer = this.ports.schedule(
+      () => void this.look("records").catch(() => undefined),
+      delay,
+    );
   }
 
   private give(turns: readonly RoomDelivery[]): void {
