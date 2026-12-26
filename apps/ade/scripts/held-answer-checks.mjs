@@ -1,7 +1,7 @@
 // The checks of the words after an answer a hook held (ADR-0985), which `check-main-area.mjs` runs:
 // they stand behind one line, so the answer stays the last full message; the line opens each word at
 // its own place, by pointer and by key, and closes them again; and words that arrive live join the
-// line without a row of their own.
+// line without a row of their own. Messages read before the held mark's page lands stay unfolded.
 /* global document, getComputedStyle -- handed to the page */
 import assert from "node:assert/strict";
 
@@ -116,6 +116,20 @@ export const heldAnswerChecks = (theme, open) => [
       const [kept, joined] = await heights(page, 2);
       assert.ok(Math.abs(kept - before) <= TOLERANCE, `${theme}: ${before} px became ${kept} px`);
       assert.equal(joined, 0, `${theme}: the repeated message holds ${joined} px of its own`);
+    },
+  ],
+  [
+    `messages already read stay unfolded when an earlier page brings the held mark, in ${theme}`,
+    async (page) => {
+      await open(page);
+      await drive(page, "showAfterHold");
+      assert.equal(await seen(page, FIRST), 1, `${theme}: the first message does not show`);
+      assert.equal(await seen(page, ANSWER), 0, `${theme}: the answer shows before its page`);
+      await drive(page, "heldPageLands");
+      await page.getByText(ANSWER).filter({ visible: true }).waitFor();
+      assert.equal(await seen(page, FIRST), 1, `${theme}: the page folded the first message`);
+      assert.equal(await seen(page, SECOND), 1, `${theme}: the page folded the second message`);
+      assert.equal(await line(page, 2).count(), 0, `${theme}: the page made a line of read words`);
     },
   ],
 ];

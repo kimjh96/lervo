@@ -76,6 +76,34 @@ export function showHeldAnswer(): void {
   );
 }
 
+/**
+ * Shows a window that starts after the hold, whose answer and mark lie on an earlier page. Its first
+ * item is a call: the list keeps the first row of such a window as context and does not show it.
+ */
+export function showAfterHold(): void {
+  flushSync(() =>
+    useConversationStore.setState(({ window }) => ({
+      sessionId: "ses_held_page",
+      window: { ...window, items: [...AFTER], hasEarlier: true },
+      arrived: new Set(),
+      grownAt: {},
+    })),
+  );
+}
+
+/** Lands the earlier page, which holds the answer and its mark. */
+export function heldPageLands(): void {
+  flushSync(() =>
+    useConversationStore.setState(({ window }) => ({
+      window: {
+        ...window,
+        items: [...HELD, ...window.items],
+        hasEarlier: false,
+      },
+    })),
+  );
+}
+
 /** Appends the turn up to its held answer, as it arrives live. */
 export const answerIsHeld = (): void => append([...HELD]);
 
