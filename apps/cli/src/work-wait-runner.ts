@@ -10,6 +10,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { open } from "node:fs/promises";
 
+import { hostProcessStartedAt } from "./check-slot-host.js";
 import {
   exitPath,
   outputPath,
@@ -96,10 +97,11 @@ export async function runHandedProgram(directory: string, ports: RunnerPorts): P
     ports.tell("failed work_wait_request_unreadable");
     return 1;
   }
-  // This time tells it from a later process of the same number, before anyone signals it.
+  // These times tell it from a later process of the same number, before anyone signals it.
   await writeJson(runnerPath(directory), {
     identity: { ...request.host, pid: process.pid },
     startedAt: ports.now().toISOString(),
+    processStartedAt: hostProcessStartedAt(process.pid),
   });
   const output = await open(outputPath(directory), "a", 0o600);
   const child = spawn(program, args, {

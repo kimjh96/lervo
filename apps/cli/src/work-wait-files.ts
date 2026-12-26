@@ -82,15 +82,27 @@ interface RunnerRecord {
   readonly identity: LocalProcessIdentity;
   /** When the runner wrote this, just after it started. */
   readonly startedAt?: string;
+  /** When the runner's process started, as this host gives it; null when it could not say. */
+  readonly processStartedAt?: string | null;
 }
 
 /** `ps` gives whole seconds, so a start may read a little later than it was. */
 const START_ROUNDING_MS = 2_000;
 
 /**
+ * Whether the process that started at `started` is the runner that wrote `runner`. The start the
+ * runner kept of itself decides, also after the host's clock was set back. Without one, a process
+ * that took the number later started after the file was written.
+ */
+function startedAsRunner(started: string, runner: RunnerRecord): boolean {
+  if (typeof runner.processStartedAt === "string") return started === runner.processStartedAt;
+  if (runner.startedAt === undefined) return true;
+  return Date.parse(started) <= Date.parse(runner.startedAt) + START_ROUNDING_MS;
+}
+
+/**
  * Whether the runner that wrote `runner.json` is alive: its number runs on this boot, and the
- * process of that number started before the file was written. A process that took the number later
- * started after it, so a reused number reads as gone.
+ * process of that number started when the runner did, so a reused number reads as gone.
  * False without the file: a wait starts only after its runner wrote it. Null when this host cannot
  * tell.
  */
@@ -101,10 +113,10 @@ async function runnerAlive(
   if (runner?.identity === undefined) return { alive: false, pid: null };
   const { pid } = runner.identity;
   const alive = localProcessAlive(runner.identity);
-  if (alive !== true || runner.startedAt === undefined) return { alive, pid };
+  if (alive !== true) return { alive, pid };
   const started = hostProcessStartedAt(pid);
   if (started === null) return { alive: null, pid };
-  return { alive: Date.parse(started) <= Date.parse(runner.startedAt) + START_ROUNDING_MS, pid };
+  return { alive: startedAsRunner(started, runner), pid };
 }
 
 async function exitOf(directory: string): Promise<HandedRunExit | null> {

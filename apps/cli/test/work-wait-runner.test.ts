@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { localProcessIdentity } from "@lervo/project-storage";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { hostProcessStartedAt } from "../src/check-slot-host.js";
 import {
   exitPath,
   handedWaitDirectory,
@@ -148,9 +149,14 @@ describe("the runner of a wait the agent handed Lervo (ADR-0730)", () => {
     expect(runner.ended).toEqual([exit]);
     expect(await readFile(outputPath(path), "utf8")).toContain("measured 2h");
     // Its identity is its starter's host with its own number: it opens no store to read the host.
-    const kept = await readJson<{ identity: unknown; startedAt: string }>(runnerPath(path));
+    const kept = await readJson<{
+      identity: unknown;
+      startedAt: string;
+      processStartedAt: string | null;
+    }>(runnerPath(path));
     // The time tells the runner from a later process of its number.
     expect(Date.parse(kept!.startedAt)).toBeGreaterThanOrEqual(before);
+    expect(kept?.processStartedAt).toBe(hostProcessStartedAt(process.pid));
     expect(kept?.identity).toEqual({
       host: "a1b2c3d4e5f6",
       boot: "t1",
@@ -360,6 +366,54 @@ describe("the runner of a wait the agent handed Lervo (ADR-0730)", () => {
     expect(await readHandedRun(root, itemId, since)).toEqual({ exit: null, alive: true });
     await writeJson(runnerPath(at), { identity, startedAt: "2026-12-05T09:29:50.000Z" });
     expect(await readHandedRun(root, itemId, since)).toEqual({ exit: null, alive: false });
+  });
+
+  it("tells a runner from a later process of its number after the clock was set back", async () => {
+    const root = await directory();
+    const files = { itemId: `pli_${"a".repeat(24)}`, sinceMs: Date.now() };
+    const since = new Date(files.sinceMs).toISOString();
+    const at = handedWaitDirectory(root, files.itemId, since);
+    const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], {
+      stdio: "ignore",
+    });
+    onTestFinished(() => void child.kill("SIGKILL"));
+    await new Promise((settle) => child.once("spawn", settle));
+    const identity = { ...localProcessIdentity(), pid: child.pid! };
+    const read = () => readHandedRun(root, files.itemId, since);
+    for (const back of [60_000, 3_600_000]) {
+      // The runner ended, and the clock went back, before the process that has its number started.
+      const runnerStart = new Date(Date.now() + back).toISOString();
+      const runner = { identity, startedAt: runnerStart, processStartedAt: runnerStart };
+      await writeJson(runnerPath(at), runner);
+      expect(await read()).toEqual({ exit: null, alive: false });
+      expect(await stopHandedRunner(root, files)).toBe("not_signalled");
+    }
+    // The runner itself stays alive when the clock went back after it wrote its start, or before.
+    const processStartedAt = hostProcessStartedAt(child.pid!);
+    for (const moved of [-3_600_000, 3_600_000]) {
+      const startedAt = new Date(Date.now() + moved).toISOString();
+      await writeJson(runnerPath(at), { identity, startedAt, processStartedAt });
+      expect(await read()).toEqual({ exit: null, alive: true });
+    }
+  });
+
+  it("does not know or signal a runner whose start `ps` does not give", async () => {
+    const root = await directory();
+    const files = { itemId: `pli_${"9".repeat(24)}`, sinceMs: Date.now() };
+    const since = new Date(files.sinceMs).toISOString();
+    const at = handedWaitDirectory(root, files.itemId, since);
+    const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], {
+      stdio: "ignore",
+    });
+    onTestFinished(() => void child.kill("SIGKILL"));
+    await new Promise((settle) => child.once("spawn", settle));
+    const identity = { ...localProcessIdentity(), pid: child.pid! };
+    await writeJson(runnerPath(at), { identity, startedAt: since });
+    await writeFile(join(root, "ps"), "#!/bin/sh\nexit 1\n", { mode: 0o700 });
+    vi.stubEnv("PATH", `${root}${delimiter}${process.env.PATH ?? ""}`);
+    onTestFinished(() => void vi.unstubAllEnvs());
+    expect(await readHandedRun(root, files.itemId, since)).toEqual({ exit: null, alive: null });
+    expect(await stopHandedRunner(root, files)).toBe("not_signalled");
   });
 
   it("keeps a wait's files a week after they last changed, and no longer", async () => {
