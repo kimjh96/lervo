@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { sha256 } from "@lervo/repository-knowledge";
 import { dutyCheckStore } from "@lervo/repository-knowledge-runtime";
 import { withSqliteFileLock } from "@lervo/sqlite-connection";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { dutyCheckAfterAnswer, dutyCheckRequest } from "../src/duty-check-delivery.js";
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
@@ -22,6 +22,26 @@ import {
   tool,
 } from "./knowledge-delivery-fixture.js";
 
+/**
+ * What a test adds to the time the record may take. A busy host can need more than the real budget,
+ * so only the test of that budget runs with it.
+ */
+const AMPLE_MS = 60_000;
+const budget = vi.hoisted(() => ({ addedMs: 0 }));
+vi.mock("../src/terminal-hook-budget.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/terminal-hook-budget.js")>();
+  const withinTerminalDeadline: typeof real.withinTerminalDeadline = (deadlineMs, name, ...rest) =>
+    real.withinTerminalDeadline(
+      name === "duty_check" ? deadlineMs + budget.addedMs : deadlineMs,
+      name,
+      ...rest,
+    );
+  return { ...real, withinTerminalDeadline };
+});
+beforeEach(() => {
+  budget.addedMs = AMPLE_MS;
+});
+
 const SESSION = "session-1";
 const AGENT = `agt_${"d".repeat(24)}`;
 /** A turn the trial `trial-1` puts in each arm. */
@@ -31,6 +51,8 @@ const TITLES: Record<string, string> = {
   [commitRule]: "Follow the commit convention",
 };
 const STATE = ".lervo/state/knowledge/duty-check";
+/** Longer than the 300 ms the record may add to a hook. */
+const PAST_BUDGET_MS = 400;
 
 interface Setting {
   arm?: keyof typeof TURNS | null;
@@ -231,6 +253,33 @@ describe("the request beside an answer", () => {
     );
     expect((await read()).turns).toEqual([]);
   });
+
+  it.each(["ask", "control"] as const)(
+    "takes the place back in the %s arm when its record ends past the budget",
+    async (arm) => {
+      budget.addedMs = 0;
+      const { root, read } = await agentSession({ arm });
+      const { updateTurn } = dutyCheckStore;
+      let placed = -1;
+      const slow = vi.spyOn(dutyCheckStore, "updateTurn").mockImplementationOnce((async (
+        ...args: Parameters<typeof updateTurn>
+      ) => {
+        const result = await updateTurn(...args);
+        placed = (await read()).turns[0]!.places.length;
+        await new Promise((resume) => setTimeout(resume, PAST_BUDGET_MS));
+        return result;
+      }) as typeof updateTurn);
+      try {
+        expect(await ask(root, 10_000)).toBeNull();
+        await vi.waitFor(() => expect(slow).toHaveBeenCalledTimes(2), { timeout: 5_000 });
+        await slow.mock.results[1]!.value;
+      } finally {
+        slow.mockRestore();
+      }
+      expect(placed).toBe(1);
+      expect((await read()).turns).toMatchObject([{ arm, places: [] }]);
+    },
+  );
 });
 
 describe("lervo knowledge duties <entry-id> (ADR-0974)", () => {
