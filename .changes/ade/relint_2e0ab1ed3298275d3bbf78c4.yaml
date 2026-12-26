@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_2e0ab1ed3298275d3bbf78c4"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The line that tells of a command ended for its memory is written as soon as the command is gone, not always a second later, so it stays beside the failed command."
