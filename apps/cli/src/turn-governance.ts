@@ -6,7 +6,11 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { codePathsNamedByEditedCanon } from "./turn-governance-edited-canon.js";
-import { readPrivateStateView, writePrivateStateView } from "./private-state-file.js";
+import {
+  PrivateViewTooLargeError,
+  readPrivateStateView,
+  writePrivateStateView,
+} from "./private-state-file.js";
 import type { CheckoutChange, TurnChanges } from "./terminal-turn-changes.js";
 import type { TurnFileSteps } from "./terminal-turn-reads.js";
 import type { TurnQueryRuns } from "./knowledge-query-answered.js";
@@ -23,14 +27,50 @@ const MAXIMUM_SHOWN_CHANGES = 3;
 /** Provider sessions whose unshown check is kept; the oldest go first. */
 const MAXIMUM_PENDING_SESSIONS = 64;
 
-export async function writeGoverningIndex(root: string, index: GoverningIndex): Promise<void> {
-  await writePrivateStateView(root, INDEX, { schemaVersion: 1, ...index }, MAXIMUM_INDEX_BYTES);
+/** What stands in the index's place when the index is over its bound. */
+interface GoverningIndexTooLarge {
+  schemaVersion: 1;
+  tooLarge: { bytes: number; maximumBytes: number };
 }
 
-export async function governingIndexPresent(root: string): Promise<boolean> {
-  return (await readGoverningIndex(root)) !== null;
+/**
+ * Keeps the index, or says how large it is when it is over its bound. The note then takes the
+ * index's place, so the one before it, which no longer matches the documents, is not read as
+ * current. Any other failure throws.
+ */
+export async function writeGoverningIndex(
+  root: string,
+  index: GoverningIndex,
+): Promise<{ tooLargeBytes: number | null }> {
+  try {
+    await writePrivateStateView(root, INDEX, { schemaVersion: 1, ...index }, MAXIMUM_INDEX_BYTES);
+    return { tooLargeBytes: null };
+  } catch (error) {
+    if (!(error instanceof PrivateViewTooLargeError)) throw error;
+    const note: GoverningIndexTooLarge = {
+      schemaVersion: 1,
+      tooLarge: { bytes: error.bytes, maximumBytes: MAXIMUM_INDEX_BYTES },
+    };
+    await writePrivateStateView(root, INDEX, note, MAXIMUM_INDEX_BYTES);
+    return { tooLargeBytes: error.bytes };
+  }
 }
 
+/**
+ * Whether the last write left its answer: the index, or the note that it is over this bound. The
+ * same documents would give the same answer, so neither is made again until they change.
+ */
+export async function governingIndexSettled(root: string): Promise<boolean> {
+  if ((await readGoverningIndex(root)) !== null) return true;
+  const value = (await readPrivateStateView(
+    root,
+    INDEX,
+    MAXIMUM_INDEX_BYTES,
+  )) as Partial<GoverningIndexTooLarge> | null;
+  return value?.schemaVersion === 1 && value.tooLarge?.maximumBytes === MAXIMUM_INDEX_BYTES;
+}
+
+/** The index, or null when there is none to judge by: absent, not readable, or over its bound. */
 export async function readGoverningIndex(root: string): Promise<GoverningIndex | null> {
   const value = (await readPrivateStateView(root, INDEX, MAXIMUM_INDEX_BYTES)) as
     (GoverningIndex & { schemaVersion?: unknown }) | null;
