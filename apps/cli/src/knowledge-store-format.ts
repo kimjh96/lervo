@@ -26,6 +26,13 @@ export const EMPTY_KNOWLEDGE_STORE_NOTICE = KNOWLEDGE_STORE_EMPTY_HOST_NOTICE;
 /** A repository that moved to the store with no owner rule, as flemo, shiflo, and plen do. */
 export const NO_OWNER_RULES_NOTICE = "This repository has no owner rules in the Lervo store.";
 
+/** What `rules show` says about a derived scope taken back, by who took it (ADR-0994). */
+const SCOPE_TAKEN_BACK = {
+  byOwner: "How: the owner took a derived scope back; this text is not derived again.",
+  byLervo: (ruleId: string, decidedAt: string) =>
+    `How: Lervo took a derived scope back, ${decidedAt.slice(0, 16).replace("T", " ")}Z; its resident does not derive this text again. Decide it again with lervo knowledge rules derive ${ruleId} --provider <codex|claude>.`,
+} as const;
+
 function versionLine(listing: KnowledgeRuleListing): string {
   return listing.authority === "repository"
     ? "Lervo knowledge: this repository still holds its owner rules (not migrated to the store)."
@@ -105,8 +112,8 @@ export function formatRuleScope(ruleId: string, profile: StoredKnowledgeRuleProf
   else
     lines.push(
       derivation.by === "owner"
-        ? "How: the owner took a derived scope back; this text is not derived again."
-        : `How: Lervo took a derived scope back, ${derivation.decidedAt.slice(0, 16).replace("T", " ")}Z; its resident does not derive this text again. Decide it again with lervo knowledge rules derive ${ruleId} --provider <codex|claude>.`,
+        ? SCOPE_TAKEN_BACK.byOwner
+        : SCOPE_TAKEN_BACK.byLervo(ruleId, derivation.decidedAt),
     );
   for (const answer of derivation?.answeredBy ?? []) lines.push(`  ${ruleScopeAnswerLine(answer)}`);
   // ADR-0743: where the rule is checked, decided on this text.
