@@ -19,19 +19,13 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { formatRuleChecks } from "./knowledge-rule-check-format.js";
+import { SCOPE_TAKEN_BACK } from "./knowledge-rule-scope-taken-back.js";
 
 /** Shown wherever this host holds none of a moved repository's knowledge (ADR-0687, "A fresh host"). */
 export const EMPTY_KNOWLEDGE_STORE_NOTICE = KNOWLEDGE_STORE_EMPTY_HOST_NOTICE;
 
 /** A repository that moved to the store with no owner rule, as flemo, shiflo, and plen do. */
 export const NO_OWNER_RULES_NOTICE = "This repository has no owner rules in the Lervo store.";
-
-/** What `rules show` says about a derived scope taken back, by who took it (ADR-0994). */
-const SCOPE_TAKEN_BACK = {
-  byOwner: "How: the owner took a derived scope back; this text is not derived again.",
-  byLervo: (ruleId: string, decidedAt: string) =>
-    `How: Lervo took a derived scope back, ${decidedAt.slice(0, 16).replace("T", " ")}Z; its resident does not derive this text again. Decide it again with lervo knowledge rules derive ${ruleId} --provider <codex|claude>.`,
-} as const;
 
 function versionLine(listing: KnowledgeRuleListing): string {
   return listing.authority === "repository"

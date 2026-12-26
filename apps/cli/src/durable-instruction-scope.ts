@@ -11,6 +11,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import type { AskKnowledgeRuleScope } from "./knowledge-rule-scope-ask.js";
+import { SCOPE_TAKEN_BACK } from "./knowledge-rule-scope-taken-back.js";
 
 /**
  * The placement of a ready plan's rule, or null when nothing can be placed here: another host
@@ -86,7 +87,7 @@ export function formatIntakeScope(scope: KnowledgeRuleScopePlacementReport | nul
       return "scope: kept from the decision this text already has\n";
     case "not_placed":
       if (scope.reasonIds?.includes("scope_taken_back"))
-        return `scope: not placed${reasons}; the scope was taken back while it was derived, so the rule applies where its text says\n`;
+        return SCOPE_TAKEN_BACK.duringIntake(reasons);
       return `scope: not placed${reasons}; no decision is stored, so the rule applies to every action until the knowledge resident derives it\n`;
     default:
       return scope.status satisfies never;
