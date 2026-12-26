@@ -21,11 +21,13 @@ import { useAgentStore } from "../../src/features/agents";
 import { useConversationStore } from "../../src/features/conversation/model/store";
 import { useRoomStore } from "../../src/features/conversation/model/room-store";
 import type { ReplyOutcome } from "../../src/features/conversation/model/reply-sending";
+import { LEAD_LANE } from "../../src/features/conversation/model/questions";
 import type { ConversationSource } from "../../src/features/conversation/model/source";
 import type { LineAgent } from "../../src/features/conversation/model/working-line";
 import { ConversationPane } from "../../src/features/conversation/view/ConversationPane";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
+import { pictured, readImage } from "./message-images";
 import { FILES, IMAGES, replyCard } from "./reply-card";
 import { AGENTS, asked, lanesOf, NOW, owner, said, type Scene, YUNA } from "./scenes";
 
@@ -42,7 +44,7 @@ const SOURCE: ConversationSource = {
   close: () => undefined,
   checkMessage: () => Promise.resolve(replyCard.outcome()),
   interrupt: () => Promise.resolve(),
-  readImage: () => Promise.reject(new Error("no images")),
+  readImage,
   readMessage: () => Promise.reject(new Error("no messages")),
   loadEarlier: () => Promise.resolve(),
   retryEarlier: () => Promise.resolve(),
@@ -234,6 +236,23 @@ function land(): void {
   });
 }
 
+/** The lead and Sena each received a message with an image, which only their own sessions keep. */
+function picture(): void {
+  const lead = useConversationStore.getState().window.items;
+  const { members } = useRoomStore.getState();
+  const sena = members.ses_sena!;
+  const forSena = pictured("ses_sena", Date.now(), "Sena, this one is for you.");
+  useConversationStore.setState({
+    window: windowOf([...lead, pictured(LEAD_LANE, Date.now(), "Yuna, this one is for you.")]),
+  });
+  useRoomStore.setState({
+    members: {
+      ...members,
+      ses_sena: { ...sena, window: windowOf([...sena.window.items, forSena]) },
+    },
+  });
+}
+
 /** The core could not route the last reply, so it went to the lead alone. */
 function unroute(code: string): void {
   useRoomStore.setState({ unrouted: code });
@@ -261,6 +280,7 @@ function restart(outcome: ReplyOutcome): void {
       answer: typeof replyCard.answer;
       refuse: typeof replyCard.refuse;
       land: typeof land;
+      picture: typeof picture;
       restart: typeof restart;
       unroute: typeof unroute;
     };
@@ -281,6 +301,7 @@ function restart(outcome: ReplyOutcome): void {
   answer: replyCard.answer,
   refuse: replyCard.refuse,
   land,
+  picture,
   restart,
   unroute,
 };

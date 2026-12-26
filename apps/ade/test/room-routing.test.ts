@@ -264,6 +264,18 @@ describe("the images of a turn that mentions agents", () => {
     expect(await route({ ...input, joinTakesImages: false })).toEqual(["agt_arin", "agt_iris"]);
   });
 
+  it("go again to the others when an agent that has the turn no longer runs", async () => {
+    const { commands, calls } = core({ agents: ["agt_arin", "agt_iris"] });
+    const session = host(["ses_iris"]);
+    // Arin took the turn and ended: nothing joins, so no join can drop the images.
+    const { room: members } = room({ agt_iris: "ses_iris" });
+    const { handing } = hearing(["agt_arin"]);
+    const input = { host: session.host, commands, room: members, handing, images: [PICTURE] };
+    expect(await route({ ...input, joinTakesImages: false })).toEqual(["agt_arin", "agt_iris"]);
+    expect(session.images).toEqual([[PICTURE]]);
+    expect(calls.map(({ command }) => command)).toEqual(["room.route"]);
+  });
+
   it("go to running agents through a host that would drop them from a join", async () => {
     const { commands } = core({ agents: ["agt_arin"] });
     const session = host(["ses_arin"]);

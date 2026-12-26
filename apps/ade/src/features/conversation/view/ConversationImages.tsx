@@ -62,8 +62,8 @@ export function useOpenImages(): Images["open"] {
 }
 
 /**
- * The image `imageId` names in a message of `lane`, as a URL once it is read, or `missing` when the session host keeps
- * no such image or the mark names none.
+ * The image `imageId` names in a message of `lane`, as a URL once it is read, or `missing` when the
+ * session host keeps no such image or the mark names none.
  */
 export function useImageUrl(
   imageId: string | undefined,
