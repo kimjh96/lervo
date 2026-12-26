@@ -28,7 +28,8 @@ export function arrivedCopies(
         item.kind === "user_message" &&
         item.createdAtMs >= reply.sentAtMs - SKEW_MS &&
         item.text === reply.text &&
-        // What the app held when it ended knows its words alone.
+        // What the app held when it ended knows its words alone, and an agent it was routed to has
+        // a copy without its images.
         (reply.held || (item.images?.length ?? 0) === reply.marks.length) &&
         !rows.has(item.itemId) &&
         !found.has(item.itemId),

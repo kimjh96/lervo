@@ -4,7 +4,7 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { readHeld } from "../src/features/conversation/model/held-replies";
+import { readHeld, writeHeld } from "../src/features/conversation/model/held-replies";
 import { arrivedCopies, standingRows } from "../src/features/conversation/model/outgoing-rows";
 import { type Carrier, ReplyOutbox } from "../src/features/conversation/model/reply-outbox";
 import type { ReplyOutcome } from "../src/features/conversation/model/reply-sending";
@@ -147,6 +147,39 @@ describe("a reply to several agents", () => {
     expect(readHeld(saved, CARD)).toEqual([]);
   });
 
+  it("goes to the lead alone again, not to one that joined with it", async () => {
+    const outbox = new ReplyOutbox(drafts(), CARD, clock);
+    const fails = new Set([LEAD]);
+    const { send, got } = conversation(outbox, [REMI, JUNO, LEAD], fails);
+    outbox.connect({ send, check: undefined });
+    outbox.post(reply("@all go"));
+    await rest();
+    fails.clear();
+    outbox.retry("sending_@all go");
+    await rest();
+    expect(got).toEqual([`${REMI}: @all go`, `${JUNO}: @all go`, `${LEAD}: @all go`]);
+  });
+
+  it("goes again once, under another number, however often the person presses", async () => {
+    const outbox = new ReplyOutbox(drafts(), CARD, clock);
+    const fails = new Set([JUNO]);
+    const { send, got } = conversation(outbox, [REMI, JUNO], fails);
+    outbox.connect({ send, check: () => Promise.resolve("absent") });
+    outbox.post(reply("@all go"));
+    await rest();
+    const number = () => outbox.store.getState().replies[0]?.messageId;
+    const first = number();
+    fails.clear();
+    for (let press = 0; press < 3; press += 1) outbox.retry("sending_@all go");
+    expect(number()).toMatch(/^msg_[0-9a-f]{24}$/u);
+    expect(number()).not.toBe(first);
+    // Nor does a late press on Dismiss let go of a reply that is on its way.
+    outbox.letBe("sending_@all go");
+    expect(stages(outbox)).toEqual([["@all go", "going"]]);
+    await rest();
+    expect(got).toEqual([`${REMI}: @all go`, `${JUNO}: @all go`]);
+  });
+
   it("that no agent took comes back to the card", async () => {
     const outbox = new ReplyOutbox(drafts(), CARD, clock);
     const { send, got } = conversation(outbox, [REMI, JUNO], new Set([REMI]));
@@ -260,6 +293,24 @@ describe("a reply to several agents on its way when the app ended", () => {
     outbox.retry(outbox.store.getState().replies[0]?.key ?? "");
     await rest();
     expect(has).toEqual([[REMI]]);
+  });
+
+  it("does not bring back the one after it before asking what became of that one", async () => {
+    const saved = drafts();
+    const stored = { sentAtMs: 10_000, images: 0 };
+    const [first, second] = ["a", "b"].map((digit) => `msg_${digit.repeat(24)}`);
+    writeHeld(saved, CARD, [
+      { ...stored, messageId: first, text: "@all go", to: [REMI, LEAD], has: [REMI] },
+      { ...stored, messageId: second, text: "and rest", to: [], has: [] },
+    ]);
+    const outbox = new ReplyOutbox(saved, CARD, clock);
+    outbox.connect({
+      send: () => new Promise(() => undefined),
+      check: (messageId) => Promise.resolve(messageId === second ? "written" : "absent"),
+    });
+    await rest();
+    expect(cameBack(outbox)).toEqual([]);
+    expect(stages(outbox)).toContainEqual(["@all go", "partly"]);
   });
 
   it("does not come back when the lead, whom it reaches last, has it", async () => {

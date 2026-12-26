@@ -4,9 +4,10 @@ import { describe, expect, it } from "vitest";
 
 import { readHeld, writeHeld } from "../src/features/conversation/model/held-replies";
 import { arrivedCopies, outgoingRows } from "../src/features/conversation/model/outgoing-rows";
+import { outboxFor } from "../src/features/conversation/model/outboxes";
 import {
   type Carrier,
-  outboxFor,
+  lostImages,
   ReplyOutbox,
 } from "../src/features/conversation/model/reply-outbox";
 
@@ -176,7 +177,9 @@ describe("a reply on its way when the app ended", () => {
   const number = `msg_${"a".repeat(24)}`;
   const ended = (messageId: string | undefined) => {
     const saved = drafts();
-    writeHeld(saved, CARD, [{ messageId, sentAtMs: 10_000, text: "go on", to: [], has: [] }]);
+    writeHeld(saved, CARD, [
+      { messageId, sentAtMs: 10_000, text: "go on", to: [], has: [], images: 0 },
+    ]);
     return saved;
   };
 
@@ -232,10 +235,30 @@ describe("a reply on its way when the app ended", () => {
     }
   });
 
+  it("comes back with how many of its images are gone", async () => {
+    const saved = drafts();
+    const image = { mediaType: "image/png" as const, data: "", width: 1, height: 1 };
+    const before = new ReplyOutbox(saved, CARD, clock());
+    before.connect({ send: agent().send, check: () => Promise.resolve("absent") });
+    before.post({ ...reply("look"), card: { words: "look", images: [image, image], files: [] } });
+    expect(before.store.getState().replies.map(lostImages)).toEqual([0]);
+
+    const outbox = new ReplyOutbox(drafts(saved.stored), CARD, clock());
+    outbox.connect({ send: agent().send, check: () => Promise.resolve("absent") });
+    await settled();
+    expect(outbox.store.getState().returned?.replies.map(lostImages)).toEqual([2]);
+  });
+
   it("keeps its words whole, line breaks and all, and drops those stored before", () => {
     const saved = drafts();
-    const three = { messageId: undefined, sentAtMs: 2, text: "three", to: [], has: [] };
-    const one = { ...three, messageId: number, text: "one\n\ntwo", to: ["agt_a", "agt_b"] };
+    const three = { messageId: undefined, sentAtMs: 2, text: "three", to: [], has: [], images: 0 };
+    const one = {
+      ...three,
+      messageId: number,
+      text: "one\n\ntwo",
+      to: ["agt_a", "agt_b"],
+      images: 2,
+    };
     writeHeld(saved, CARD, [{ ...one, has: ["agt_a"] }, three]);
     expect(readHeld(saved, CARD)).toEqual([{ ...one, has: ["agt_a"] }, three]);
     writeHeld(saved, CARD, [three]);
@@ -294,5 +317,15 @@ describe("a reply on its way in the conversation", () => {
     expect(arrivedCopies([said("itm_1", "look")], pictured, new Map()).size).toBe(0);
     const copy = { ...said("itm_2", "look"), images: [mark] };
     expect([...arrivedCopies([copy], pictured, new Map())]).toEqual([["itm_2", "sending_1"]]);
+  });
+
+  it("knows a held reply by its words, whether its copy has the images or not", () => {
+    const [reply] = going("look", "sending_1");
+    const mark = { imageId: "a".repeat(64), mediaType: "image/png" as const };
+    const held = [{ ...reply!, held: true, images: 1 }];
+    const bare = said("itm_1", "look");
+    const pictured = { ...said("itm_2", "look"), images: [mark] };
+    for (const copy of [bare, pictured])
+      expect([...arrivedCopies([copy], held, new Map())]).toEqual([[copy.itemId, "sending_1"]]);
   });
 });

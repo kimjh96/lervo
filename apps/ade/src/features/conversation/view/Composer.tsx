@@ -22,7 +22,7 @@ import { useFileDrop } from "./file-drop";
 import type { Mentionable } from "../model/mentionables";
 import { useRoomStore } from "../model/room-store";
 import { outgoingMarks } from "../model/images";
-import { type ReplyOutbox, replyKey, type ReturnCause } from "../model/reply-outbox";
+import { lostImages, type ReplyOutbox, replyKey, type ReturnCause } from "../model/reply-outbox";
 import { useMentions } from "./mentions";
 import { ReplyButton } from "./ReplyButton";
 
@@ -204,7 +204,11 @@ export function Composer(props: ComposerProps) {
  */
 type ReplyFailure =
   | (CommandFailure & { readonly actions?: ReactNode })
-  | { readonly id: string; readonly code: string };
+  | {
+      readonly id: string;
+      readonly code: string;
+      readonly values?: Readonly<Record<string, number>>;
+    };
 
 /** A sending or stopping that failed, with the code and parameters it opens to. */
 function commandFailure(message: { id: string }, error: unknown): CommandFailure {
@@ -218,7 +222,8 @@ const parametersOf = (error: unknown): CommandFailure["parameters"] =>
 
 /**
  * The first reply that some of the agents it mentions may not have, with its way on: sending it to
- * those alone, or leaving it. It stays in the conversation, so the card takes no words back.
+ * those alone, or leaving it. It stays in the conversation, so the card takes no words back. When
+ * the app ended since, its images are gone, and the line says so before it is sent without them.
  */
 function usePartlyReached(outbox: ReplyOutbox): ReplyFailure | null {
   const reply = useStore(outbox.store, (state) =>
@@ -227,8 +232,12 @@ function usePartlyReached(outbox: ReplyOutbox): ReplyFailure | null {
   if (reply === undefined) return null;
   const { key, cause } = reply;
   const error = cause?.kind === "failed" ? cause.failure : null;
+  const images = lostImages(reply);
   return {
-    id: "conversation.reply.partly",
+    ...(images > 0
+      ? { id: "conversation.reply.partly.images_lost" }
+      : { id: "conversation.reply.partly" }),
+    values: { images },
     code: error === null ? "unknown" : failureCode(error),
     parameters: parametersOf(error),
     key,
@@ -268,7 +277,7 @@ function ReplyAlert(props: { alert: ReplyFailure | null; notice: MessageDescript
         <FailureLine key={alert.key} failure={alert} actions={alert.actions} />
       ) : (
         <InlineAlert size="meta">
-          <FormattedMessage id={alert.id} values={{ code: alert.code }} />
+          <FormattedMessage id={alert.id} values={{ ...alert.values, code: alert.code }} />
         </InlineAlert>
       )}
     </Presence>
@@ -294,16 +303,27 @@ function useReturnedReplies(
       images: contents.flatMap((content) => content.images),
       files: contents.flatMap((content) => content.files),
     });
-    card.failed(returnFailure(back.cause));
+    const lost = back.replies.reduce((sum, reply) => sum + lostImages(reply), 0);
+    card.failed(returnFailure(back.cause, lost));
   });
   useLayoutEffect(() => {
     if (returned !== null) take();
   }, [returned]);
 }
 
-/** Why replies came back, under the card. One nothing was sent of needs no words. */
-function returnFailure(cause: ReturnCause): ReplyFailure | null {
+/**
+ * Why replies came back, under the card, and that `images` of theirs did not. One nothing was sent
+ * of, with all it had, needs no words.
+ */
+function returnFailure(cause: ReturnCause, images: number): ReplyFailure | null {
   if (cause.kind === "failed")
     return commandFailure({ id: "conversation.reply.failed" }, cause.failure);
+  if (images > 0) {
+    const message =
+      cause.kind === "unsure"
+        ? { id: "conversation.reply.unsure.images_lost" }
+        : { id: "conversation.reply.images_lost" };
+    return { ...message, code: cause.kind, values: { images } };
+  }
   return cause.kind === "unsure" ? { id: "notice.work_message_unsure", code: "unknown" } : null;
 }

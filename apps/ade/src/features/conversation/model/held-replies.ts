@@ -10,13 +10,18 @@ export interface HeldReply {
   readonly to: readonly string[];
   /** Those of them that have it. */
   readonly has: readonly string[];
+  /** How many images it has. They are not stored, so the app can say that they are gone. */
+  readonly images: number;
 }
 
 /**
  * A stored reply's first line: its number, or `-` without one, when it left the card, whom it goes
- * to, and who has it.
+ * to, who has it, and how many images it has.
  */
-const FIRST_LINE = /^(msg_[0-9a-f]{24}|-) (\d+) to=([\w,]*) has=([\w,]*)\n/u;
+const FIRST_LINE = /^(msg_[0-9a-f]{24}|-) (\d+) to=([\w,]*) has=([\w,]*) images=(\d+)\n/u;
+
+const firstLine = ({ messageId, sentAtMs, to, has, images }: HeldReply) =>
+  `${messageId ?? "-"} ${sentAtMs} to=${to.join()} has=${has.join()} images=${images}`;
 
 const agentsIn = (list: string | undefined) => (list ?? "").split(",").filter((id) => id !== "");
 
@@ -32,7 +37,7 @@ export function readHeld(drafts: Drafts, draftKey: string): HeldReply[] {
   const held: HeldReply[] = [];
   for (let index = 0; ; index += 1) {
     const stored = drafts.read(placeOf(draftKey, index));
-    const [line, messageId, sentAt, to, has] = FIRST_LINE.exec(stored) ?? [];
+    const [line, messageId, sentAt, to, has, images] = FIRST_LINE.exec(stored) ?? [];
     if (line === undefined) return held;
     held.push({
       messageId: messageId === "-" ? undefined : messageId,
@@ -40,6 +45,7 @@ export function readHeld(drafts: Drafts, draftKey: string): HeldReply[] {
       text: stored.slice(line.length),
       to: agentsIn(to),
       has: agentsIn(has),
+      images: Number(images),
     });
   }
 }
@@ -47,10 +53,7 @@ export function readHeld(drafts: Drafts, draftKey: string): HeldReply[] {
 /** Stores `replies` in place of the ones stored before. */
 export function writeHeld(drafts: Drafts, draftKey: string, replies: readonly HeldReply[]): void {
   replies.forEach((reply, index) =>
-    drafts.write(
-      placeOf(draftKey, index),
-      `${reply.messageId ?? "-"} ${reply.sentAtMs} to=${reply.to.join()} has=${reply.has.join()}\n${reply.text}`,
-    ),
+    drafts.write(placeOf(draftKey, index), `${firstLine(reply)}\n${reply.text}`),
   );
   for (
     let index = replies.length;

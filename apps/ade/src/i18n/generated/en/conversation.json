@@ -1382,6 +1382,39 @@
       "value": "Your message did not reach the agent, so it is back here. Send it again."
     }
   ],
+  "conversation.reply.images_lost": [
+    {
+      "type": 6,
+      "value": "images",
+      "options": {
+        "one": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Your message was not sent, and Lervo could not keep its image. Add the image again."
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Your message was not sent, and Lervo could not keep its "
+            },
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " images. Add the images again."
+            }
+          ]
+        }
+      },
+      "offset": 0,
+      "pluralType": "cardinal"
+    }
+  ],
   "conversation.reply.label": [
     {
       "type": 0,
@@ -1398,6 +1431,39 @@
     {
       "type": 0,
       "value": "Dismiss"
+    }
+  ],
+  "conversation.reply.partly.images_lost": [
+    {
+      "type": 6,
+      "value": "images",
+      "options": {
+        "one": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo could not confirm that every agent you mentioned has your message, and its image is no longer here. Try again sends the words alone."
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo could not confirm that every agent you mentioned has your message, and its "
+            },
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " images are no longer here. Try again sends the words alone."
+            }
+          ]
+        }
+      },
+      "offset": 0,
+      "pluralType": "cardinal"
     }
   ],
   "conversation.reply.partly.retry": [
@@ -1422,6 +1488,39 @@
     {
       "type": 0,
       "value": "The agent starts in a moment"
+    }
+  ],
+  "conversation.reply.unsure.images_lost": [
+    {
+      "type": 6,
+      "value": "images",
+      "options": {
+        "one": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo does not know if the agent got this message, and could not keep its image. If the agent has not acted on it, add the image and send it again."
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo does not know if the agent got this message, and could not keep its "
+            },
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " images. If the agent has not acted on it, add the images and send it again."
+            }
+          ]
+        }
+      },
+      "offset": 0,
+      "pluralType": "cardinal"
     }
   ],
   "conversation.route.failed": [
