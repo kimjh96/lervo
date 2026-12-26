@@ -36,7 +36,10 @@ import {
   applyKnowledgeInstructionBridgePlan,
   inspectConfiguredDocumentNormalization,
   inspectRepositoryKnowledgeCurrency,
+  type KnowledgeLintResult,
+  KnowledgeStageLintError,
   lintRepositoryKnowledge,
+  requireCompleteRepositoryKnowledgeCoverage,
   type KnowledgeConvergenceInput,
   type KnowledgeConvergenceStageResult,
 } from "@lervo/repository-knowledge";
@@ -164,12 +167,10 @@ export async function verifyConvergenceLifecycle(
         context.assertSourceExact(state);
         const record = async (receipt: unknown) => {
           await authority.assertCurrent();
-          const validation = await lintRepositoryKnowledge(
+          const validation = await cleanLifecycleLint(
             root,
             bridgePlan ? { allowTransactionPlanId: plan.planId } : {},
           );
-          if (validation.coverage !== "complete" || !validation.valid)
-            throw new KnowledgeConvergenceRuntimeError("knowledge_lint_invalid");
           const verification = await verifyConvergenceEffect(
             context,
             authority,
@@ -368,4 +369,19 @@ async function currentParkedSources(
         ? assessed.get(item.path) === item.contentHash
         : pending.has(item.path) && captured.get(item.path) === item.contentHash,
   );
+}
+
+/** The lint of the applied plan; its error findings are named in the failure that undoes the plan. */
+async function cleanLifecycleLint(
+  root: string,
+  options: Parameters<typeof lintRepositoryKnowledge>[1],
+): Promise<KnowledgeLintResult> {
+  const validation = await lintRepositoryKnowledge(root, options);
+  requireCompleteRepositoryKnowledgeCoverage(validation);
+  if (!validation.valid)
+    throw new KnowledgeStageLintError(
+      "Deterministic lint failed after the lifecycle plan. Its bytes were rolled back.",
+      validation.issues.filter((issue) => issue.severity === "error"),
+    );
+  return validation;
 }
