@@ -447,7 +447,7 @@ export interface KeyedPreparationProjection {
 
 /** The rebuildable projections a query preparation keeps between processes. */
 export type PreparationCacheName =
-  "file-reads" | "source-units" | "ranker" | "corpus" | "corpus-witness";
+  "file-reads" | "source-units" | "ranker" | "scan-index" | "corpus" | "corpus-witness";
 
 /**
  * A projection this preparation computed but did not store. The answer is unaffected; the next
