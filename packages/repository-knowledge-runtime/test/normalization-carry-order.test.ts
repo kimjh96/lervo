@@ -18,6 +18,7 @@ import { fixture } from "./fixture.js";
 
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 const WAITING = "docs/specs/runtime.md";
+const SECOND = "docs/specs/second.md";
 const REVIEW = "independent_normalization_review";
 
 async function repository(): Promise<Fixture> {
@@ -70,7 +71,9 @@ async function takenOver(f: Fixture) {
 async function calls(f: Fixture) {
   return (await providerRequests(f)).flatMap((request) => {
     if (request.envelope !== undefined)
-      return request.envelope.documents.some(({ path }) => path === WAITING) ? ["rewrite"] : [];
+      return request.envelope.documents.some(({ path }) => path === WAITING || path === SECOND)
+        ? ["rewrite"]
+        : [];
     if (request.task === "canonical_baseline_assessment") return ["assess"];
     return request.task === REVIEW ? ["review"] : [];
   });
@@ -125,4 +128,26 @@ it("assesses what changed although the review of the finished batch never succee
   await edit(f, 1);
   await runUntil(f, "assess", 2);
   expect(await calls(f)).toEqual(["assess", "rewrite", "review", "assess"]);
+}, 300_000);
+
+it("settles a finished batch although nothing is left to assess after it", async () => {
+  const f = await repository();
+  await settleParking(f);
+  await writeFile(
+    resolve(f.root, SECOND),
+    "# Second\n\nThe second document says that runtime works locally without a Hub.\n",
+  );
+  await runUntil(f, "rewrite", 2);
+  const before = await calls(f);
+  // The successor holds no source to assess: what changed is gone, and the document is settled.
+  await rm(resolve(f.root, "src/one.ts"));
+  expect(await settleParking(f)).toMatchObject({
+    convergence: { state: "idle", lastVerifiedCurrency: expect.any(Object) },
+  });
+  expect((await calls(f)).slice(before.length)).toEqual(["review"]);
+  expect((await reviewedBatches(f)).at(-1)).toEqual([SECOND]);
+  expect((await takenOver(f)).at(-1)).toBe(1);
+  expect(
+    (await inspectConfiguredDocumentNormalization({ repositoryRoot: f.root })).pendingDocuments,
+  ).toEqual([]);
 }, 300_000);

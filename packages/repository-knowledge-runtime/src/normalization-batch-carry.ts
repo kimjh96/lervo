@@ -5,7 +5,7 @@ import type {
   KnowledgeConvergenceStageResult,
 } from "@lervo/repository-knowledge";
 
-import { pathsAwaitingAssessment } from "./assessment-normalization-turns.js";
+import { assessmentRemains, pathsAwaitingAssessment } from "./assessment-normalization-turns.js";
 import { obligationParkedSources } from "./convergence-parking.js";
 import { currentSourceHashes, normalizationBatchPaths } from "./normalization-failed-turn.js";
 import { chooseNormalizationWork, type NormalizationWork } from "./normalization-pending.js";
@@ -94,12 +94,15 @@ function awaitedNormalization(state: KnowledgeConvergenceInput): CarriedNormaliz
 
 /**
  * Hands the turn to normalization before the first assessment when a finished batch waits for its
- * review. Assessment gets the turn back after that one batch, whatever becomes of it.
+ * review. Assessment gets the turn back after that one batch, whatever becomes of it. With nothing
+ * left to assess, no turn would come back to the canonical stages and their receipts would never be
+ * written; there the ordinary order reaches the batch without another assessment call before it.
  */
 export async function giveTurnToCarriedNormalization(
   context: ConvergenceRuntimeContext,
   state: KnowledgeConvergenceInput,
 ): Promise<KnowledgeConvergenceStageResult | null> {
+  if (!assessmentRemains(state)) return null;
   const carried = awaitedNormalization(state);
   if (carried === null) return null;
   return completeConvergenceStage({

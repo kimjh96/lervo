@@ -29,7 +29,7 @@ The rewrites themselves were not lost. The answer cache keeps one accepted answe
 
 1. **A superseded obligation hands over the documents of its finished batch.** The successor gets their paths and content hashes when the policy and the delegation are the same and the bytes did not change. Documents that the review of the batch rejected are left out; they carry as rejections (ADR-0920).
 2. **An approval is not handed over.** The successor builds the batch from the cached answers, so it is validated against the new snapshot, and an independent reviewer sees it again.
-3. **A handed-over batch has its turn before the first assessment.** Assessment goes on after that one batch, whatever becomes of it. A document that waits for its own assessment is not taken early; decision 2 of ADR-0958 stays.
+3. **A handed-over batch has its turn before the first assessment.** Assessment goes on after that one batch, whatever becomes of it. A document that waits for its own assessment is not taken early; decision 2 of ADR-0958 stays. An obligation with nothing left to assess keeps the ordinary order: its assessment, canonical review, and canonical integration end without a source, and the batch follows them. Given the turn first, it would never return to those stages, and the obligation could not end.
 4. **An obligation that never reached the handed-over batch passes it on.** Once a generation ran in an obligation, what it was handed is spent.
 5. **At most three obligations in a row take over one batch.** After that its documents wait for an ordinary turn, so a batch whose review never ends cannot keep the first place.
 
@@ -52,6 +52,6 @@ An earlier version ignores both fields and starts with an assessment, as before.
 ## Verification
 
 - `packages/repository-knowledge-runtime/test/normalization-batch-carry.test.ts`: what is handed over after a changed document, another policy or delegation, a review, an unused hand-over, and three turns.
-- `packages/repository-knowledge-runtime/test/normalization-carry-order.test.ts`: through the real worker, another source changes after a generation. The batch is reviewed before the second assessment, without a second generation call, and applied, and the batch records that it was taken over once. When its review fails, the second assessment follows.
+- `packages/repository-knowledge-runtime/test/normalization-carry-order.test.ts`: through the real worker, another source changes after a generation. The batch is reviewed before the second assessment, without a second generation call, and applied, and the batch records that it was taken over once. When its review fails, the second assessment follows. When the changed source is deleted and nothing is left to assess, the batch is reviewed once and the obligation ends.
 - `packages/repository-knowledge-runtime/test/assessment-normalization-turns.test.ts`: the turn before the first assessment, given once and without a document that waits for its assessment; the handed-over documents come first and are counted; an ordinary choice when they are held or a generation already ran.
 - On the owner's Mac, after the release is installed: finished, reviewed, and applied batches of one day in both repositories. Not measured yet.
