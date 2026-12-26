@@ -1,5 +1,7 @@
 // Which decision record a number belongs to (ADR-0999). Pure: Git stays with the caller.
 
+import { numbersSpentText, titleUnusableText } from "./decision-number-text.mjs";
+
 const RECORD = /^docs\/decisions\/(?:.+\/)?(\d{4})-([^/]+)\.md$/u;
 const HIGHEST_NUMBER = 9999;
 
@@ -18,15 +20,14 @@ export function recordSlug(title) {
     .replaceAll(/['’`]/gu, "")
     .replaceAll(/[^a-z0-9]+/gu, "-")
     .replaceAll(/^-+|-+$/gu, "");
-  if (slug === "") throw new Error("The record's title has no letter or digit to name a file by.");
+  if (slug === "") throw new Error(titleUnusableText);
   return slug;
 }
 
 /** The first number above all of `numbers`. A gap is never filled: something may cite it. */
 export function nextNumber(numbers) {
   const next = numbers.reduce((highest, number) => Math.max(highest, Number(number)), 0) + 1;
-  if (next > HIGHEST_NUMBER)
-    throw new Error(`Decision numbers have four digits, and ${HIGHEST_NUMBER} is taken.`);
+  if (next > HIGHEST_NUMBER) throw new Error(numbersSpentText(HIGHEST_NUMBER));
   return String(next).padStart(4, "0");
 }
 

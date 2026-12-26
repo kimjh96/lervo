@@ -131,6 +131,13 @@ describe("checking the decision numbers a push brings", () => {
     assert.deepEqual(checkIn(one), { status: 0, stderr: "" });
   });
 
+  it("says what it needs when the range is missing", async () => {
+    const { one } = await scratch();
+    const ran = spawnSync(process.execPath, [check], { cwd: one, encoding: "utf8" });
+    assert.equal(ran.status, 1);
+    assert.match(ran.stderr, /^decision_check_range_missing: /u);
+  });
+
   it("refuses a number a branch pushed before numbers were claimed", async () => {
     const { one, two } = await scratch();
     await commitRecord(one, "0002-alpha.md");

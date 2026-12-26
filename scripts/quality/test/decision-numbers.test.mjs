@@ -31,12 +31,12 @@ describe("a decision record's number", () => {
   it("follows the highest one and never fills a gap or passes four digits", () => {
     assert.equal(nextNumber(["0003", "0010"]), "0011");
     assert.equal(nextNumber([]), "0001");
-    assert.throws(() => nextNumber(["9999"]), /four digits/u);
+    assert.throws(() => nextNumber(["9999"]), /^Error: decision_numbers_spent: /u);
   });
 
   it("names a file the way the records do, and refuses a title that names none", () => {
     assert.equal(recordSlug("Keep Lervo's log, once (again)."), "keep-lervos-log-once-again");
-    assert.throws(() => recordSlug("결정"), /no letter or digit/u);
+    assert.throws(() => recordSlug("결정"), /^Error: decision_title_unusable: /u);
   });
 });
 
