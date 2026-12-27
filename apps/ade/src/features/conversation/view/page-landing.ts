@@ -1,6 +1,7 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import type { HeldWords } from "../model/held-words";
 import { laidOutHeight } from "./growth-in-frame";
 import { estimatedRowHeight } from "./row-estimate";
 import { firstSettledRow } from "./shown-rows";
@@ -47,6 +48,8 @@ export function usePageLanding(
   viewHeight: number,
   /** The items that show nothing any more (`useOver`). */
   over: ReadonlySet<string>,
+  /** The words that fold under a held answer. */
+  held: HeldWords,
   /** What the row of `items[at]` shows and at what width, which its height holds for. */
   shows: (at: number) => string,
 ): {
@@ -74,10 +77,10 @@ export function usePageLanding(
     if (stood !== -1 || hasLater) return stood;
     const estimate = (at: number) => {
       const item = items[at];
-      return item === undefined ? 0 : estimatedRowHeight(item, over);
+      return item === undefined ? 0 : estimatedRowHeight(item, over, held);
     };
     return opensFrom({ start, count: items.length, viewHeight, estimate });
-  }, [items, last, hasLater, start, viewHeight, over]);
+  }, [items, last, hasLater, start, viewHeight, over, held]);
   const behind = Math.max(start, begins);
   const waits = behind > start;
   const shown = useMemo(() => items.slice(behind), [items, behind]);
