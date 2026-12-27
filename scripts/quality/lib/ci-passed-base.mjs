@@ -36,9 +36,11 @@ export async function readPassedBase({ api, repository, runId, attempt }) {
     } catch (error) {
       return { status: "unread", detail: error.message };
     }
-    const base = passedBase(page?.jobs);
+    if (!Array.isArray(page?.jobs))
+      return { status: "unread", detail: `the answer for attempt ${earlier} holds no job list` };
+    const base = passedBase(page.jobs);
     if (base) return { status: "read", base };
-    if (!Array.isArray(page?.jobs) || page.total_count > page.jobs.length)
+    if (page.total_count > page.jobs.length)
       return { status: "unread", detail: `attempt ${earlier} lists more jobs than one page` };
   }
   return { status: "none" };

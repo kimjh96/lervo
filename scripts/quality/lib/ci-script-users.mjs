@@ -14,6 +14,9 @@ const COMMENT_LINE = /^[ \t]*(?:\/\/|\/\*|\*(?=[\s/]|$)|#(?!!|[\w$])).*$/gmu;
 /** A file name with its extension, as code writes it. */
 const FILE_NAME = /[\w.-]*\.\w+/gu;
 
+/** Room for the list of every tracked path; Node's default output limit of 1 MiB is too small. */
+const TRACKED_PATHS_LIMIT_BYTES = 64 * 1024 * 1024;
+
 /** Whether `path` is a test file or a file under a `test/` folder. */
 export function testCode(path) {
   return TEST_CODE.test(path);
@@ -30,7 +33,7 @@ export function readFileUsers(repositoryRoot) {
   const tracked = execFileSync(
     "git",
     ["ls-files", "-z", "--", "apps", "packages", "scripts", ":(glob)*"],
-    { cwd: repositoryRoot, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+    { cwd: repositoryRoot, encoding: "utf8", maxBuffer: TRACKED_PATHS_LIMIT_BYTES },
   ).split("\0");
   const users = new Map();
   for (const path of tracked) {

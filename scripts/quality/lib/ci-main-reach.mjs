@@ -3,6 +3,9 @@
 // verifies only what reaches its head (ADR-1035), so both read the rule here.
 import { adeInput } from "./ci-ade-scope.mjs";
 
+/** Folders whose every file takes part in each pull request's verification: CI checks, workflows. */
+const SHARED_FOLDERS = ["scripts/quality/", ".github/workflows/"];
+
 /**
  * Whether a change to `path` can turn any pull request's verification red, whatever that pull
  * request changed: a repository root file other than Markdown (package manifests, the lockfile,
@@ -10,7 +13,7 @@ import { adeInput } from "./ci-ade-scope.mjs";
  */
 export function sharedInput(path) {
   if (!path.includes("/")) return !path.endsWith(".md");
-  return path.startsWith("scripts/quality/") || path.startsWith(".github/workflows/");
+  return SHARED_FOLDERS.some((folder) => path.startsWith(folder));
 }
 
 /** Whether two paths are the same, or one is a folder above the other. */

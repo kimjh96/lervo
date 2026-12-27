@@ -67,7 +67,10 @@ describe("the base an earlier attempt passed on (ADR-1035)", () => {
   it("says unread instead of falling back to an older pass", async () => {
     const attempts = { 1: [verification(base)], 2: new Error("HTTP 502") };
     expect((await read(attempts, 3)).result).toEqual({ status: "unread", detail: "HTTP 502" });
-    expect((await read({ 1: [verification(base)] }, 3)).result.status).toBe("unread");
+    expect((await read({ 1: [verification(base)] }, 3)).result).toEqual({
+      status: "unread",
+      detail: "the answer for attempt 2 holds no job list",
+    });
     const partial = await readPassedBase({
       api: async () => ({ total_count: 101, jobs: [{ name: "Tests" }] }),
       repository: "o/r",
