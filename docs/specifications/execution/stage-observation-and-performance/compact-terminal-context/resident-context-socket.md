@@ -25,7 +25,7 @@ ADR-0562 sets the target: a prompt hook p95 under 200 milliseconds end to end. A
   - The server keeps its own copy of a passed connection until the lane says it received one, then closes it and tells the lane, with any bytes it read meanwhile. The lane writes `A` only after that, so no process but the lane can read the client's `G`. The server takes one more turn of its event loop for this before `A`.
   - A connection nobody will answer is closed, so its client falls back before committing: when the lane dies before it held the connection, when the client leaves before then (the server tells the lane to drop it), and when the channel closes while the lane still waits for the server's release.
   - A lane whose server exited finishes the hook it holds and that hook's records, then exits. It passes a callback to every message it sends, so a closed channel does not end it.
-  - No lane runs on an idle host. A request that finds the server and every running lane busy is declined as `busy`, and starts the next lane for the hooks after it. While a lane that an overflow started is loading, further declines start no other.
+  - No lane runs on an idle host. A request that finds the server and every running lane busy starts the next lane for the hooks after it. A tool hook or a Stop is then declined as `busy`. A prompt waits up to 350 ms for a slot, within the 500 ms its client waits for `A`, and is declined when none became free; the prompt that waited longest goes first ([ADR-1046](../../../../decisions/knowledge/store/delivery-evidence/1046-end-every-prompt-answer-with-the-owner-rules-for-every-reply.md), `apps/cli/src/terminal-context-waiting-prompts.ts`, `apps/cli/src/terminal-context-server.ts`, `apps/cli/src/terminal-context-lanes.ts`). While a lane that an overflow started is loading, further declines start no other.
   - A lane is told to finish once no request reached it for five minutes.
   - A lane that exits with code 75 after a request reached it did so by design, to drop abandoned work. The server starts a fresh one at once, with no delay, and a lane loading that way stops no overflow from starting the other lane.
   - Any other exit is a failure: before any request reached the lane, or with another code, as after a crash on the hook it ran. Nothing restarts a failed lane; the next overflow starts it again, and not before 200 milliseconds, doubling up to a minute until the lane serves a request to its end or retires unused.
@@ -61,7 +61,7 @@ ADR-0562 sets the target: a prompt hook p95 under 200 milliseconds end to end. A
 - **Decline reasons** (closed for version 1):
   - `runtime_mismatch`: the server's runtime hash differs from the request's, as during an upgrade.
   - `environment_mismatch`: a value in `environment` differs from the server's.
-  - `busy`: the server and every running lane hold a request. The decline starts the next lane when fewer than two run.
+  - `busy`: the server and every running lane hold a request, for a prompt until its wait for a slot was over. The decline starts the next lane when fewer than two run.
   - `request_too_large` and `invalid_request`.
 
 ## Session environment
@@ -140,7 +140,7 @@ Lervo ADE coordination (S2h, [ADR-0640](../../../../decisions/execution/orchestr
 
 - Prompt text, a Stop's final message, and the session's carried variables cross the socket in memory only. The host never writes a request to disk and logs no request body. The events it records are the ones the in-process hook already records. Provider credentials and other variables outside the session list never cross it: a launch gets them from the client's own environment.
 - On Unix, only processes of this user can connect, because the socket and its directory are owner-only.
-- A cached base holds what the base context already shows: the AGENTS.md pointer, publication policy, and the workstream headline. Owner rules reach each session through knowledge delivery, not the base. It sits in the owner-only store as an owner-only file. Delivery markers hold a closed reason and an age; turn files are empty and named by a digest of the provider session ID.
+- A cached base holds what the base context already shows: the AGENTS.md pointer, publication policy, and the workstream headline, then the owner rules for every reply in full (ADR-1046). The other owner rules reach each session through knowledge delivery, not the base. It sits in the owner-only store as an owner-only file. Delivery markers hold a closed reason and an age; turn files are empty and named by a digest of the provider session ID.
 
 ## Failure meaning
 

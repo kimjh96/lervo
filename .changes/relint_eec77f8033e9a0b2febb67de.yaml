@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_eec77f8033e9a0b2febb67de"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Prompts whose hook failed or was not served now end with the owner rules for every reply, and a prompt waits briefly for a free context server slot."

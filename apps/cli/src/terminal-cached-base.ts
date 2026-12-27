@@ -9,10 +9,12 @@ import { replaceFile } from "@lervo/filesystem-durability";
 import { openProjectStorage } from "@lervo/project-storage";
 
 import { capContextBytes, MAXIMUM_COMPACT_CONTEXT_BYTES } from "./terminal-context-budget.js";
+import { fallbackOwnerRulesLine, prepareTerminalBaseParts } from "./terminal-degraded-context.js";
 import {
-  DEGRADED_OWNER_RULES_LINE,
-  prepareTerminalBaseParts,
-} from "./terminal-degraded-context.js";
+  endedWithEveryReplyRules,
+  everyReplyEndingFor,
+  type LoadedEveryReplyEnding,
+} from "./terminal-every-reply-rules.js";
 import {
   baseDeliveryMarkerNames,
   recordBaseDeliveries,
@@ -52,15 +54,27 @@ export function terminalCachedBaseKey(
   return terminalCachedBaseNameDigest([cwd, ...args, values].join("\0"));
 }
 
-/** The prompt answer the launcher prints, saying it is the cached base and when it was made. */
-export function formatTerminalCachedBase(lines: readonly string[], preparedAt: Date): string {
+/**
+ * The prompt answer the launcher prints, saying it is the cached base and when it was made. The
+ * rules for every reply end it whole, after the bound of the other lines, as they end every prompt
+ * (ADR-0728). A rule changed since `preparedAt` still reads as it did then; the next action's own
+ * delivery brings the change.
+ */
+export function formatTerminalCachedBase(
+  lines: readonly string[],
+  preparedAt: Date,
+  everyReply: LoadedEveryReplyEnding | null,
+): string {
   const [pointer, ...rest] = lines;
   const notice = `Lervo cached base context, prepared ${preparedAt.toISOString()}: the context server could not take this prompt, so no documents, repository state, or knowledge health were inspected and this turn records no context.`;
-  const additionalContext = capContextBytes(
-    [pointer, notice, DEGRADED_OWNER_RULES_LINE, ...rest]
-      .filter((line) => line !== undefined)
-      .join("\n\n"),
-    MAXIMUM_COMPACT_CONTEXT_BYTES,
+  const additionalContext = endedWithEveryReplyRules(
+    capContextBytes(
+      [pointer, notice, fallbackOwnerRulesLine(everyReply), ...rest]
+        .filter((line) => line !== undefined)
+        .join("\n\n"),
+      MAXIMUM_COMPACT_CONTEXT_BYTES,
+    ),
+    everyReply,
   );
   return `${JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext } })}\n`;
 }
@@ -104,13 +118,20 @@ export interface TerminalCachedBasePorts {
   /**
    * Prepares the base by `deadline`, a `performance.now()` time. `complete` says every read
    * finished in time; `abandoned` says a read reached the deadline and may still be running, and
-   * `reads` resolves once every read ended.
+   * `reads` resolves once every read ended. `everyReply` is what ends every prompt there, or null
+   * when no rule is placed so or they could not be read.
    */
   prepare: (
     evidenceRoot: string,
     executionRoot: string,
     deadline: number,
-  ) => Promise<{ lines: string[]; abandoned: boolean; complete: boolean; reads: Promise<void> }>;
+  ) => Promise<{
+    lines: string[];
+    abandoned: boolean;
+    complete: boolean;
+    reads: Promise<void>;
+    everyReply: LoadedEveryReplyEnding | null;
+  }>;
   openStorage: (evidenceRoot: string) => Promise<BaseDeliveryStorage>;
 }
 
@@ -123,9 +144,21 @@ const defaultPorts: TerminalCachedBasePorts = {
     );
     return newest !== null && !isConversationWorkspace(newest);
   },
-  prepare: (evidenceRoot, executionRoot, deadline) =>
-    // ADR-0687: a prompt's rules come from knowledge delivery, per session, not the shared base.
-    prepareTerminalBaseParts(evidenceRoot, deadline, executionRoot),
+  prepare: async (evidenceRoot, executionRoot, deadline) => {
+    // ADR-0687: the rules a session selects come from its own delivery. The rules for every reply
+    // are the same for each session of the checkout, so the shared base can carry them.
+    const [base, everyReply] = await Promise.all([
+      prepareTerminalBaseParts(evidenceRoot, deadline, executionRoot),
+      everyReplyEndingFor({
+        evidenceRoot,
+        executionRoot,
+        hook: "prompt",
+        form: "full",
+        now: new Date(),
+      }),
+    ]);
+    return { ...base, everyReply };
+  },
   openStorage: openProjectStorage,
 };
 
@@ -252,7 +285,7 @@ async function keepHeldCheckout(input: {
   const waited = await ageMilliseconds(retry, now());
   if (waited !== null && waited > -1_000 && waited < REFRESH_AFTER_MS)
     return { recorded, refreshed: false, settled: true };
-  const { lines, abandoned, complete, reads } = await ports.prepare(
+  const { lines, abandoned, complete, reads, everyReply } = await ports.prepare(
     evidenceRoot,
     executionRoot,
     performance.now() + PREPARATION_MS,
@@ -262,7 +295,6 @@ async function keepHeldCheckout(input: {
   const settled =
     !abandoned || (await endsWithin(reads, input.abandonedReadsMs ?? ABANDONED_READS_MS));
   // A base missing a read would stand for half an hour without it; a prompt after the wait retries.
-  // Owner rules are no part of it: knowledge delivery brings them to each session (ADR-0687).
   if (!complete) {
     await writeAtomically(retry, "").catch(() => undefined);
     return { recorded, refreshed: false, settled };
@@ -270,7 +302,7 @@ async function keepHeldCheckout(input: {
   // A base that cannot be written leaves the old one to expire and waits as after a failure.
   const written = await writeAtomically(
     file,
-    formatTerminalCachedBase(lines, new Date(now())),
+    formatTerminalCachedBase(lines, new Date(now()), everyReply),
   ).then(
     () => true,
     () => false,

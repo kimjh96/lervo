@@ -39,7 +39,8 @@ const lines = [
   "Repository publication policy: en.",
   "Lervo workstream: Ship the fix (revision 2).",
 ];
-const prepared = { lines, abandoned: false, complete: true, reads: Promise.resolve() };
+const everyReply = null;
+const prepared = { lines, abandoned: false, complete: true, reads: Promise.resolve(), everyReply };
 
 async function store() {
   const path = await mkdtemp(resolve(tmpdir(), "lervo-cached-base-"));
@@ -114,7 +115,7 @@ it("keeps no base for a checkout a workspace claims, and removes one found there
   expect(value.prepare).not.toHaveBeenCalled();
 });
 
-it("writes the base a real preparation gives, which holds no owner rules (ADR-0687)", async () => {
+it("writes the base a real preparation gives, with no rule placed for every reply", async () => {
   // From 2026-12-01 the base was never written: it waited for an owner-rule line that the
   // preparation no longer gives, so every checkout only collected `.retry` files.
   const path = await store();
@@ -145,6 +146,7 @@ it("writes no base when a read did not finish in time, so the next prompt retrie
       abandoned: false,
       complete: false,
       reads: Promise.resolve(),
+      everyReply,
     })),
   });
   expect((await keep(path, value)).refreshed).toBe(false);
@@ -305,9 +307,13 @@ it("tells a Stop when the session's latest prompt was answered from the cached b
   expect(await answeredFromCachedBaseSince("session-1", since, directory)).toBe(false);
 });
 
-it("says a prompt the context server could not take carries no owner rule, never part (ADR-0719)", () => {
+it("says that a cached base carries no owner rule where those for every reply were not read (ADR-0719)", () => {
   const answer = JSON.parse(
-    formatTerminalCachedBase(["Read AGENTS.md.", "Lervo workstream: W (revision 1)."], new Date(0)),
+    formatTerminalCachedBase(
+      ["Read AGENTS.md.", "Lervo workstream: W (revision 1)."],
+      new Date(0),
+      null,
+    ),
   );
   const context = answer.hookSpecificOutput.additionalContext as string;
   expect(context).toContain("the context server could not take this prompt");
@@ -315,10 +321,17 @@ it("says a prompt the context server could not take carries no owner rule, never
   expect(context).not.toContain("complete clauses prepared");
 });
 
-it("caps the cached context like any compact context", () => {
+it("caps the cached context like any compact context, and never the rules that end it", () => {
   const long = ["Read AGENTS.md.", "x".repeat(10_000)];
-  const answer = JSON.parse(formatTerminalCachedBase(long, new Date(0)));
-  expect(Buffer.byteLength(answer.hookSpecificOutput.additionalContext)).toBeLessThanOrEqual(4096);
+  const context = (ending: Parameters<typeof formatTerminalCachedBase>[2]) =>
+    JSON.parse(formatTerminalCachedBase(long, new Date(0), ending)).hookSpecificOutput
+      .additionalContext as string;
+  expect(Buffer.byteLength(context(null))).toBeLessThanOrEqual(4096);
+  const text = `Owner rules for every reply\n\n${"rule ".repeat(1_000)}whole`;
+  const ended = context({ text, version: 9, ruleForms: [], fullRules: [] });
+  expect(ended.endsWith(`\n\n${text}`)).toBe(true);
+  expect(Buffer.byteLength(ended.slice(0, -text.length - 2))).toBeLessThanOrEqual(4096);
+  expect(ended).toContain("in full, as Lervo knowledge v9 has them");
 });
 
 it("waits for reads the deadline abandoned instead of leaving them running", async () => {
@@ -330,6 +343,7 @@ it("waits for reads the deadline abandoned instead of leaving them running", asy
       abandoned: true,
       complete: false,
       reads: new Promise<void>((done) => setTimeout(done, 20)),
+      everyReply,
     }),
   });
   expect(await keep(path, value)).toEqual({ recorded: 0, refreshed: false, settled: true });
@@ -343,6 +357,7 @@ it("reports reads still running after the wait, so the process exits as after an
       abandoned: true,
       complete: false,
       reads: new Promise<void>(() => undefined),
+      everyReply,
     }),
   });
   expect(

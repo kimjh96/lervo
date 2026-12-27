@@ -16,7 +16,7 @@ import {
   type RepositoryRuleSetPorts,
 } from "./terminal-repository-rule-set.js";
 
-/** How long reading the endings may take; the set is one file read on the usual path. */
+/** How long an answer waits for its ending; the set is one file read on the usual path. */
 export const EVERY_REPLY_ENDING_BUDGET_MS = 1500;
 
 /** An answer's ending and the knowledge version its rules were read at, which its record names. */
@@ -26,7 +26,8 @@ export interface LoadedEveryReplyEnding extends EveryReplyEnding {
 
 /**
  * What ends an answer of `hook` in the checkout at `executionRoot`, in `form`, or null
- * when no rule is placed in `every_reply` or the set could not be read in time. Never throws.
+ * when no rule is placed in `every_reply` or the set could not be read in time: by `deadline`, on
+ * the clock of `performance.now()`, or within the ending's own budget. Never throws.
  */
 export function everyReplyEndingFor(
   input: {
@@ -35,17 +36,33 @@ export function everyReplyEndingFor(
     hook: string;
     form: EveryReplyEndingForm;
     now: Date;
+    deadline?: number;
   },
   ports?: RepositoryRuleSetPorts,
 ): Promise<LoadedEveryReplyEnding | null> {
   return withinTerminalDeadline(
-    performance.now() + EVERY_REPLY_ENDING_BUDGET_MS,
+    input.deadline ?? performance.now() + EVERY_REPLY_ENDING_BUDGET_MS,
     "every_reply_rules",
     async () => {
       const { set } = await loadRepositoryRuleSet(input, ports);
       const ending = set === null ? null : everyReplyEnding(set, input.form);
       return ending === null ? null : { ...ending, version: set!.version };
     },
+  ).catch(() => null);
+}
+
+/**
+ * The ending `reading` brings, for an answer that is otherwise ready: it waits the ending's own
+ * budget and no longer. A prompt's rules are read from its start until its hook's deadline, so an
+ * answer that comes late, prepared or not, has them even where the read took longer than that.
+ */
+export function everyReplyEndingInTime(
+  reading: Promise<LoadedEveryReplyEnding | null>,
+): Promise<LoadedEveryReplyEnding | null> {
+  return withinTerminalDeadline(
+    performance.now() + EVERY_REPLY_ENDING_BUDGET_MS,
+    "every_reply_rules",
+    () => reading,
   ).catch(() => null);
 }
 
