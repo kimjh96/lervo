@@ -4,13 +4,13 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { Attachments } from "../src/features/conversation/model/attachments";
 import { bindStartDraft } from "../src/features/start/model/draft";
+import { going, placeOf, setGoing, START_CARD } from "../src/features/start/model/held-start";
 import { startWork } from "../src/features/start/model/start";
 import { useStartStore } from "../src/features/start/model/store";
 import { useWorkspaceStore } from "../src/features/workspaces";
 import { type AttachedFile, type Drafts, type PreparedImage, RequestFailure } from "../src/ports";
 import { storageCutAtEachPlace, type Stored, storedDrafts } from "./stored-drafts";
 
-const START = "start";
 const picture = (data: string): PreparedImage => ({
   mediaType: "image/png",
   data,
@@ -52,9 +52,9 @@ async function app(drafts: Drafts) {
       drafts,
       adding: async () => null,
     },
-    { key: START },
+    { key: START_CARD },
   );
-  ends.push(attachments.follow(START));
+  ends.push(attachments.follow(START_CARD));
   await settled();
   const type = (instruction: string) =>
     useStartStore.setState((store) => ({ draft: { ...store.draft, instruction }, error: null }));
@@ -63,7 +63,7 @@ async function app(drafts: Drafts) {
     type,
     /** Presses Start, with a core that does what `answer` does. */
     start: (answer: () => Promise<unknown>) => {
-      const taken = attachments.take(START);
+      const taken = attachments.take(START_CARD);
       const commands = {
         run: (name: string) =>
           name === "workspace.start"
@@ -81,7 +81,7 @@ async function app(drafts: Drafts) {
       );
     },
     shown: () => {
-      const { images, files } = attachments.held(START);
+      const { images, files } = attachments.held(START_CARD);
       const { draft, error } = useStartStore.getState();
       return {
         words: draft.instruction,
@@ -116,7 +116,10 @@ const SENT = {
 async function written<Kept extends Drafts>(drafts: Kept) {
   const card = await app(drafts);
   card.type(SENT.words);
-  card.attachments.restore(START, { images: [picture("aaaa"), picture("bbbb")], files: [NOTES] });
+  card.attachments.restore(START_CARD, {
+    images: [picture("aaaa"), picture("bbbb")],
+    files: [NOTES],
+  });
   await settled();
   return { drafts, card };
 }
@@ -167,7 +170,7 @@ it("comes back with every other start cut off, and what was written since", asyn
   void card.start(never);
   await settled();
   card.type("Then the header");
-  card.attachments.restore(START, { images: [picture("cccc")], files: [NOTES] });
+  card.attachments.restore(START_CARD, { images: [picture("cccc")], files: [NOTES] });
   await settled();
   void card.start(never);
   await settled();
@@ -197,7 +200,7 @@ it("returns from a start that failed once, without that code", async () => {
   const { returnedImages, returnedFiles, returnedHold, error } = useStartStore.getState();
   expect(error?.code).toBe("application_timeout");
   // What the start screen does with a start that came back.
-  card.attachments.restore(START, { images: returnedImages, files: returnedFiles }, [
+  card.attachments.restore(START_CARD, { images: returnedImages, files: returnedFiles }, [
     returnedHold!.lent,
   ]);
   await settled();
@@ -211,9 +214,9 @@ it("does not bring back an image the person removed after it returned", async ()
   const { drafts, card } = await written(storedDrafts());
   void card.start(never);
   const next = await again(drafts);
-  const [first] = next.attachments.held(START).images;
-  next.attachments.remove(START, `image-${first!.id}`);
-  next.attachments.restore(START, { images: [picture("neww")], files: [] });
+  const [first] = next.attachments.held(START_CARD).images;
+  next.attachments.remove(START_CARD, `image-${first!.id}`);
+  next.attachments.restore(START_CARD, { images: [picture("neww")], files: [] });
   await settled();
   const last = await again(next.drafts);
   expect(last.shown().images).toEqual(["neww", "bbbb"]);
@@ -225,7 +228,7 @@ it("says that images are gone when the Mac had not stored them yet", async () =>
   const slow = { ...drafts, writeImages: () => new Promise<never>(() => undefined) };
   const card = await app(slow);
   card.type(SENT.words);
-  card.attachments.restore(START, { images: [picture("aaaa")], files: [NOTES] });
+  card.attachments.restore(START_CARD, { images: [picture("aaaa")], files: [NOTES] });
   await settled();
   void card.start(never);
   const next = await again(drafts);
@@ -274,7 +277,8 @@ describe("an app that ends between two places it writes", () => {
     expect(cuts.length).toBeGreaterThan(4);
     for (const shown of await shownAfter(cuts)) expect(shown).toEqual(SENT);
     // No place is left that nothing names.
-    expect([...cuts.at(-1)!.words.keys()].filter((key) => key.includes("going\u0000"))).toEqual([]);
+    const places = [...cuts.at(-1)!.words.keys()].filter((key) => key.includes(placeOf("")));
+    expect(places).toEqual([]);
   });
 
   it("has it in a storage too full to hold it twice", async () => {
@@ -321,8 +325,9 @@ describe("an app that ends between two places it writes", () => {
     const refusing = { ...storedDrafts({ words: new Map(words), images }), save: () => false };
     await app(refusing);
     // Everything stays where it was, but for the list of starts, which is written by itself.
-    const list = "start\u0000going";
-    const next = storedDrafts({ words: new Map(words).set(list, refusing.read(list)), images });
+    const next = storedDrafts({ words: new Map(words), images });
+    setGoing(next, going(refusing));
+    next.save();
     reset();
     expect((await app(next)).shown()).toMatchObject(WHOLE);
   });

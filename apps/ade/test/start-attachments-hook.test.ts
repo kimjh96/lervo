@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { recordedImages } from "../src/features/conversation/model";
+import { placeOf } from "../src/features/start/model/held-start";
 import { holdStart } from "../src/features/start/model/hold-start";
 import { useStartStore } from "../src/features/start/model/store";
 import { useStartAttachments } from "../src/features/start/view/StartScreen/start-attachments";
@@ -21,7 +22,8 @@ it("records what came back under the card and ends the start's own record", asyn
   const image: PreparedImage = { mediaType: "image/png", data: "aaaa", width: 8, height: 8 };
   const lent = lentImages(drafts, [image]);
   const returnedHold = holdStart(drafts, { id: 1, words: "Fix the login", files: [], lent });
-  const startPlaces = () => [...drafts.stored.words.keys()].filter((key) => key.includes("going"));
+  const startPlaces = () =>
+    [...drafts.stored.words.keys()].filter((key) => key.includes(placeOf("")));
   expect(startPlaces()).not.toEqual([]);
   useStartStore.setState({ returnedImages: [image], returnedFiles: [], returnedHold });
   const Card = () => {
