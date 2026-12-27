@@ -20,7 +20,7 @@ Code quality and its base-change workflow shared one concurrency group for each 
 - **What is cancelled.** `scripts/quality/ci-older-runs.mjs` runs early in the plan job of a pull request or dispatched run. It cancels each unfinished run of `code-quality.yml` and `code-quality-base-change.yml` that has a lower run identifier, the same event, and the same branch. A pull request run must also name exactly this pull request. A rerun keeps its identifier, so an old run never cancels a newer one.
 - **A refused cancel is a warning.** `ci_older_runs_not_cancelled` names the call, and the new run goes on. An older run left alone only uses runners. The step has two minutes.
 - **What stays the same.** A push to `main` is never cancelled by another run. Only its own gate cancels it. The daily run keeps its one group. The cancelled run still reports its result.
-- **The base-change verdict comes last.** A cancelled run gives way with a pass, and that pass can now land after the hold. `settle` therefore publishes its verdict only after every older Code quality run of the head has ended. If one has not ended after 45 minutes, or its list cannot be read four times in a row, it publishes `failure` with `ci_base_change_older_run_unended`.
+- **The base-change verdict comes last.** A cancelled run gives way with a pass, and that pass can now land after the hold. `settle` therefore publishes its verdict only after every older Code quality run of the head has ended. If one has not ended after 45 minutes, it publishes `failure` with `ci_base_change_older_run_unended`. If GitHub refuses the list four times in a row, or at that limit, the code is `ci_base_change_older_runs_unread`.
 - **The commit status follows the verdict given last.** `owedGate` used the check run that started last. It now uses the one completed last, and a hold decides a tie. An open hold still makes the status `pending`.
 - **A replaced dispatched run leaves the status alone.** `dispatched-status` writes nothing when a newer dispatched run of the same commit exists.
 
@@ -41,4 +41,4 @@ Three alternatives were not taken. A concurrency group on the called job would r
 - `scripts/quality/test/ci-older-runs.test.mjs`: which runs are cancelled, an ended run, and refused calls.
 - `scripts/quality/test/code-quality-workflow.test.mjs`: the groups, the permissions, `settle` waiting for an older run and failing when it cannot, and a replaced dispatched run.
 - `scripts/quality/test/ci-main-moved-gate.test.mjs`: the verdict completed last, the tie, and the open hold.
-- 12 conditions, permissions, and orders were each broken in turn, and the tests failed every time.
+- 13 conditions, permissions, codes, and orders were each broken in turn, and the tests failed every time.

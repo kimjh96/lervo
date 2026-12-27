@@ -6,7 +6,7 @@
 // state.
 //
 // The holds stay the record. The status follows them, so a head no hold ever named has none.
-import { BudgetSpentError, GitHubCallError, retryTransient } from "./ci-github-rest.mjs";
+import { BudgetSpentError, GitHubCallError, PAGE_SIZE, retryTransient } from "./ci-github-rest.mjs";
 import { CODE_QUALITY_WORKFLOW } from "./ci-main-moved-head-runs.mjs";
 import { requiredChecksOf } from "./ci-main-moved-holds.mjs";
 import { notice } from "./ci-main-moved-notices.mjs";
@@ -140,7 +140,7 @@ export async function settleGate({
 /** The newest dispatched run of `headSha` after `runId`, whose verdict replaces that run's, or null. */
 async function newerDispatchedRun(api, repository, headSha, runId) {
   const { workflow_runs: runs } = await api(
-    `repos/${repository}/actions/workflows/${CODE_QUALITY_WORKFLOW}/runs?event=workflow_dispatch&head_sha=${headSha}&per_page=100`,
+    `repos/${repository}/actions/workflows/${CODE_QUALITY_WORKFLOW}/runs?event=workflow_dispatch&head_sha=${headSha}&per_page=${PAGE_SIZE}`,
   );
   return runs.find(({ id }) => id > Number(runId)) ?? null;
 }

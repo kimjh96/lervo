@@ -642,14 +642,14 @@ describe("base-change required check steps", () => {
       waits(unended),
       Number(caller.env.OLDER_RUN_WAIT_SECONDS) / Number(caller.env.OLDER_RUN_POLL_SECONDS),
     );
-    for (const refused of [unread, unended]) {
+    for (const [refused, code] of [
+      [unread, "ci_base_change_older_runs_unread"],
+      [unended, "ci_base_change_older_run_unended"],
+    ]) {
       assert.equal(refused.status, 0);
       assert.equal(published(refused).length, 1);
-      assert.match(
-        published(refused)[0],
-        / -f conclusion=failure .*ci_base_change_older_run_unended: /u,
-      );
-      assert.match(refused.stdout, /^::error::ci_base_change_older_run_unended: /mu);
+      assert.match(published(refused)[0], new RegExp(` -f conclusion=failure .*${code}: `, "u"));
+      assert.match(refused.stdout, new RegExp(`^::error::${code}: `, "mu"));
     }
     // The job outlives both of its waits.
     assert.ok(

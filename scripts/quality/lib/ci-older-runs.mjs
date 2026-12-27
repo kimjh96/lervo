@@ -1,7 +1,7 @@
 // Ends the runs a newer run of the same pull request or dispatched branch replaces (ADR-1033). A
 // concurrency group did that until then, but GitHub holds a new run back until every job of the
 // cancelled one has ended, its report jobs too, and those can wait for a runner.
-import { retryTransient } from "./ci-github-rest.mjs";
+import { PAGE_SIZE, retryTransient } from "./ci-github-rest.mjs";
 import { VERIFYING_WORKFLOWS } from "./ci-main-moved-head-runs.mjs";
 
 /** GitHub refuses to cancel a run that ended meanwhile with this status. */
@@ -33,7 +33,7 @@ export function olderRuns(runs, current) {
  */
 export async function cancelOlderRuns({ api: givenApi, repository, current, sleep }) {
   const api = retryTransient(givenApi, { attempts: ATTEMPTS, sleep });
-  const query = `branch=${encodeURIComponent(current.branch)}&event=${current.event}&per_page=100`;
+  const query = `branch=${encodeURIComponent(current.branch)}&event=${current.event}&per_page=${PAGE_SIZE}`;
   const cancelled = [];
   const failed = [];
   const attempt = async (call) => {

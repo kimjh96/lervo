@@ -1,6 +1,9 @@
 // GitHub REST calls with an Actions job's token, for CI scripts that must stop before they spend
 // the hourly budget kept for releases (ADR-0718).
 
+/** The most entries GitHub returns on one page of a list. */
+export const PAGE_SIZE = 100;
+
 /** A GitHub REST call that failed; `status` is the HTTP status, or 0 when none arrived. */
 export class GitHubCallError extends Error {
   constructor(message, status) {
@@ -80,7 +83,9 @@ export async function allPages(api, path, pick = (page) => page, { pageLimit = 3
   const items = [];
   for (let page = 1; page <= pageLimit; page += 1) {
     const batch =
-      pick(await api(`${path}${path.includes("?") ? "&" : "?"}per_page=100&page=${page}`)) ?? [];
+      pick(
+        await api(`${path}${path.includes("?") ? "&" : "?"}per_page=${PAGE_SIZE}&page=${page}`),
+      ) ?? [];
     items.push(...batch);
     if (batch.length < 100) return items;
   }
