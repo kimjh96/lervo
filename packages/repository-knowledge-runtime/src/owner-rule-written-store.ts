@@ -107,6 +107,7 @@ const isBreak = (value: unknown) =>
     value.unseenAt,
     value.goneAt,
     value.toldAgainAt,
+    value.disputeRefusedAt,
   ].every(isTextOrAbsent) &&
   (value.lines === undefined || isTexts(value.lines)) &&
   (value.tellAgain === undefined || TELL_AGAIN.has(value.tellAgain)) &&

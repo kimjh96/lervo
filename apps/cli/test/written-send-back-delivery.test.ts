@@ -9,11 +9,13 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 import { describe, expect, it } from "vitest";
 
+import { OWNER_RULE_MAY_HAVE_ENDED } from "../src/ended-owner-rules.js";
 import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
 import { writtenTextAtStop } from "../src/written-text-stop.js";
 import { writtenTextRules } from "../src/written-check-rules.js";
 import {
   settleWrittenBreaksAtStop,
+  unansweredBreaksAtStop,
   writtenSendBackWithinHook,
 } from "../src/written-send-back-delivery.js";
 import { git, write } from "./knowledge-store-fixture.js";
@@ -92,7 +94,9 @@ describe("a tool call that delivers a break in a committed file (ADR-0968)", () 
       tellAgain: "upheld" as const,
       upheld: { kind, reason: "It still is.", at: now.toISOString() },
     });
-    expect(await again({ tellAgain: "record_closed" })).toContain("the work record that held it");
+    expect(await again({ tellAgain: "record_closed" })).toContain(
+      "no open work record holds it any more",
+    );
     expect(await again(upheld("not_a_break"))).toContain("An earlier answer was reviewed");
     const changed = await again(upheld("changed"));
     expect(changed).toContain("The line was changed since");
@@ -259,6 +263,17 @@ describe("a turn's end after a delivery (ADR-0968)", () => {
     await writeFile(resolve(root, "src/a.ts"), "wait(SETTLE_MS);\n");
     await settleWrittenBreaksAtStop(checkout, false, new Date(now.getTime() + 1));
     expect(await states(root)).toEqual(["corrected_later"]);
+  });
+
+  it("asks about a break, and does not end it, where nobody can read whether its rule stands", async () => {
+    const { root, checkout } = await broken();
+    await writtenSendBackWithinHook(checkout, now, () => true);
+    const empty = await mkdtemp(resolve(tmpdir(), "lervo-no-rules-"));
+    removedAfterTest(empty);
+    process.env.LERVO_USER_STATE_DIRECTORY = empty;
+    const asked = await unansweredBreaksAtStop(checkout, new Date(now.getTime() + 1));
+    expect(asked).toContain(OWNER_RULE_MAY_HAVE_ENDED);
+    expect(await states(root)).toEqual(["delivered"]);
   });
 
   it("looks at the delivered breaks in any process, one that ends with its answer included", async () => {

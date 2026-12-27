@@ -29,7 +29,7 @@ type StandingOf = (ruleId: string) => OwnerRuleStanding;
 /** Why a break is told once more; empty the first time. */
 function toldAgainBecause({ tellAgain, upheld }: WrittenBreak): string {
   if (tellAgain === "record_closed")
-    return " Told once more: the work record that held it has closed, and the line still stands.";
+    return " Told once more: no open work record holds it any more, and the line still stands.";
   if (upheld === undefined) return "";
   if (upheld.kind === "changed")
     return ` The line was changed since, and a review found that the place still breaks the rule: ${upheld.reason}`;
