@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_4b5b748dd80de155d5e657cc"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Words an agent says after an answer a hook held fold behind one line under the answer, which opens each at its own place."

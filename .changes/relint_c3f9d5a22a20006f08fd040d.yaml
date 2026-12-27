@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c3f9d5a22a20006f08fd040d"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The check at a turn's end stores only the document relations that changed and asks Git once for the same facts, so it ends sooner in a large repository."

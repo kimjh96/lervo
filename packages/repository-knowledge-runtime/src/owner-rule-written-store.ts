@@ -41,14 +41,15 @@ const isTextOrNull = (value: unknown) => value === null || isText(value);
 const isTextOrAbsent = (value: unknown) => value === undefined || isText(value);
 const isCount = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0;
 const isTexts = (value: unknown) => Array.isArray(value) && value.every(isText);
-const COMMIT_STATES = new Set<unknown>(["waiting", "checking", "done"]);
+/** A commit's judgment and an answer's review go through the same states. */
+const CHECK_STATES = new Set<unknown>(["waiting", "checking", "done"]);
 
 const isCommit = (value: unknown) =>
   isObject(value) &&
   isText(value.hash) &&
   isTextOrNull(value.previous) &&
   isTextOrNull(value.branch) &&
-  COMMIT_STATES.has(value.state) &&
+  CHECK_STATES.has(value.state) &&
   isText(value.seenAt) &&
   (value.state === "checking" ? isText(value.since) : isTextOrAbsent(value.since)) &&
   (value.only === undefined || isTexts(value.only)) &&
@@ -57,6 +58,32 @@ const isCommit = (value: unknown) =>
   isTexts(value.unchecked.named) &&
   typeof value.unread === "boolean" &&
   [value.attempts, value.cleared, value.undecided].every(isCount);
+
+const ANSWER_KINDS = new Set<unknown>(["not_a_break", "corrected", "changed", "later"]);
+const REVIEW_VERDICTS = new Set<unknown>(["break", "no_break", "cannot_tell", "unread"]);
+const TELL_AGAIN = new Set<unknown>(["upheld", "record_closed"]);
+
+const isAnswer = (value: unknown) =>
+  isObject(value) &&
+  ANSWER_KINDS.has(value.kind) &&
+  isText(value.at) &&
+  [value.words, value.lookedAt].every(isTextOrAbsent) &&
+  (value.kind === "later" ? isText(value.item) : value.item === undefined) &&
+  [value.see, value.rules].every((named) => named === undefined || isTexts(named));
+
+const isReview = (value: unknown) =>
+  isObject(value) &&
+  CHECK_STATES.has(value.state) &&
+  isCount(value.attempts) &&
+  (value.state === "checking" ? isText(value.since) : isTextOrAbsent(value.since)) &&
+  (value.state === "done" ? REVIEW_VERDICTS.has(value.verdict) : value.verdict === undefined) &&
+  isTextOrAbsent(value.reason);
+
+const isUpheld = (value: unknown) =>
+  isObject(value) &&
+  ANSWER_KINDS.has(value.kind) &&
+  [value.reason, value.at].every(isText) &&
+  isTextOrAbsent(value.words);
 
 const isBreak = (value: unknown) =>
   isObject(value) &&
@@ -72,11 +99,26 @@ const isBreak = (value: unknown) =>
     value.foundAt,
   ].every(isText) &&
   isTextOrNull(value.branch) &&
-  [value.deliveredAt, value.endedAt, value.turnEndedAt, value.goneAt].every(isTextOrAbsent);
+  [
+    value.deliveredAt,
+    value.endedAt,
+    value.askedAt,
+    value.turnEndedAt,
+    value.unseenAt,
+    value.goneAt,
+    value.toldAgainAt,
+    value.disputeRefusedAt,
+  ].every(isTextOrAbsent) &&
+  (value.lines === undefined || isTexts(value.lines)) &&
+  (value.tellAgain === undefined || TELL_AGAIN.has(value.tellAgain)) &&
+  (value.answer === undefined || isAnswer(value.answer)) &&
+  (value.review === undefined || (value.answer !== undefined && isReview(value.review))) &&
+  (value.upheld === undefined || isUpheld(value.upheld));
 
 const isDropped = (value: unknown) =>
   isObject(value) &&
   [value.commits, value.breaks, value.untold].every(isCount) &&
+  (value.open === undefined || isCount(value.open)) &&
   isText(value.newestAt);
 
 const isOutside = (value: unknown) =>
@@ -87,6 +129,7 @@ const isRecord = (value: unknown): value is WrittenRecord =>
   value.schemaVersion === 1 &&
   [value.checkout, value.head, value.lookedAt, value.updatedAt].every(isText) &&
   isTextOrAbsent(value.unlistedSince) &&
+  isTextOrAbsent(value.postponedUnreadSince) &&
   Array.isArray(value.commits) &&
   value.commits.every(isCommit) &&
   Array.isArray(value.breaks) &&

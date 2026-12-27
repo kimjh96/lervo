@@ -3,6 +3,8 @@
 Status: `accepted`
 Decision date: 2026-12-26
 Amends: [ADR-0925](0925-check-every-memory-entry-against-each-owner-rule-once.md) (decision 3, one entry in a call, for a rule that changed after an entry was settled)
+Amends: [ADR-0991](0991-let-the-check-against-canon-follow-its-answers.md) (one entry in a call, for a changed rule)
+Amends: [ADR-0973](0973-check-agents-memory-against-the-owner-rules-beside-the-cycles.md) (one entry in a call, for a changed rule)
 Related: [ADR-0991](0991-let-the-check-against-canon-follow-its-answers.md) (the pace, which stays), [agent memory entries](../../../../specifications/knowledge/knowledge-store/agent-memory-entries.md), pli_7ca4f28ac6b799a98748dfb7, pli_523f7997bf42d2b4dba840b0
 
 ## Context

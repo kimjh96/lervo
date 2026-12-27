@@ -6,7 +6,9 @@ use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use super::super::MemoryWatch;
-use super::{BEHIND, MEGABYTE, Table, children, outgrown, python, session, table};
+use super::{
+    BEHIND, MEGABYTE, TOUCHED, TOUCHES, Table, children, outgrown, python, session, table,
+};
 
 #[test]
 fn kills_what_ignores_the_request_with_what_it_starts_meanwhile_and_spares_lervos_own() {
@@ -15,9 +17,9 @@ fn kills_what_ignores_the_request_with_what_it_starts_meanwhile_and_spares_lervo
     let mut provider = python(&format!(
         "{behind}signal.signal(signal.SIGTERM, lambda *_: \
          subprocess.Popen([sys.executable, '-c', '{sleeps}']))\n\
-         held = b'x' * 60_000_000\nfor _ in range(60): time.sleep(1)",
+         held = b'x' * 60_000_000\n{TOUCHES}",
     ));
-    let command = provider.holding(60 * MEGABYTE);
+    let command = provider.holding(TOUCHED);
     let before = session(command);
     let outgrown = outgrown(&mut MemoryWatch::new(40 * MEGABYTE), provider.id());
     let asked = Instant::now();
@@ -29,11 +31,13 @@ fn kills_what_ignores_the_request_with_what_it_starts_meanwhile_and_spares_lervo
 }
 
 /// A command that holds about 60 MB and ends when it is asked to.
-const ENDS_WHEN_ASKED: &str = "held = b'x' * 60_000_000\ntime.sleep(60)";
+fn ends_when_asked() -> String {
+    format!("held = b'x' * 60_000_000\n{TOUCHES}")
+}
 
 #[test]
 fn waits_for_a_command_that_ends_when_asked_no_longer_than_it_runs() {
-    let provider = python(ENDS_WHEN_ASKED);
+    let provider = python(&ends_when_asked());
     let outgrown = outgrown(&mut MemoryWatch::new(40 * MEGABYTE), provider.id());
     let asked = Instant::now();
     assert!(outgrown.end(Duration::from_secs(20)));
@@ -44,7 +48,7 @@ fn waits_for_a_command_that_ends_when_asked_no_longer_than_it_runs() {
 #[test]
 fn takes_no_command_for_ended_while_nobody_reads_the_processes() {
     static LOOKS: AtomicUsize = AtomicUsize::new(0);
-    let provider = python(ENDS_WHEN_ASKED);
+    let provider = python(&ends_when_asked());
     let mut outgrown = outgrown(&mut MemoryWatch::new(40 * MEGABYTE), provider.id());
     outgrown.table = || match LOOKS.fetch_add(1, Ordering::Relaxed) {
         0 => None,
@@ -56,9 +60,9 @@ fn takes_no_command_for_ended_while_nobody_reads_the_processes() {
 
 #[test]
 fn says_that_a_command_may_still_run_when_nobody_reads_the_processes_in_time() {
-    let provider = python(
-        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\nheld = b'x' * 60_000_000\ntime.sleep(60)",
-    );
+    let provider = python(&format!(
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\nheld = b'x' * 60_000_000\n{TOUCHES}",
+    ));
     let mut outgrown = outgrown(&mut MemoryWatch::new(40 * MEGABYTE), provider.id());
     outgrown.table = || None;
     let grace = Duration::from_millis(300);
@@ -71,14 +75,13 @@ fn says_that_a_command_may_still_run_when_nobody_reads_the_processes_in_time() {
 #[test]
 fn spares_a_program_of_lervos_whose_mark_shows_late() {
     // The fork is seen as the command's own until it becomes the program that carries the mark.
-    let mut provider = python(
+    let mut provider = python(&format!(
         "def start(*_):\n    if os.fork() == 0:\n        time.sleep(0.4)\n        \
          os.execve(sys.executable, [sys.executable, '-c', 'import time; time.sleep(60)'], \
          behind)\n\
-         signal.signal(signal.SIGTERM, start)\nheld = b'x' * 60_000_000\n\
-         for _ in range(60): time.sleep(1)",
-    );
-    let command = provider.holding(60 * MEGABYTE);
+         signal.signal(signal.SIGTERM, start)\nheld = b'x' * 60_000_000\n{TOUCHES}",
+    ));
+    let command = provider.holding(TOUCHED);
     let outgrown = outgrown(&mut MemoryWatch::new(40 * MEGABYTE), provider.id());
     assert!(outgrown.end(Duration::from_secs(2)));
     let left = session(command);
@@ -87,10 +90,10 @@ fn spares_a_program_of_lervos_whose_mark_shows_late() {
 
 #[test]
 fn looks_again_soon_at_a_command_that_ends_a_while_after_it_was_asked() {
-    let provider = python(
+    let provider = python(&format!(
         "signal.signal(signal.SIGTERM, lambda *_: (time.sleep(0.5), os._exit(0)))\n\
-         held = b'x' * 60_000_000\ntime.sleep(60)",
-    );
+         held = b'x' * 60_000_000\n{TOUCHES}",
+    ));
     let outgrown = outgrown(&mut MemoryWatch::new(40 * MEGABYTE), provider.id());
     let asked = Instant::now();
     assert!(outgrown.end(Duration::from_secs(20)));
@@ -101,11 +104,11 @@ fn looks_again_soon_at_a_command_that_ends_a_while_after_it_was_asked() {
 #[test]
 fn kills_again_what_shows_only_after_the_first_kill() {
     static COMMAND: AtomicU32 = AtomicU32::new(0);
-    let mut provider = python(
+    let mut provider = python(&format!(
         "signal.signal(signal.SIGTERM, signal.SIG_IGN)\nos.fork()\n\
-         held = b'x' * 60_000_000\ntime.sleep(60)",
-    );
-    let command = provider.holding(110 * MEGABYTE);
+         held = b'x' * 60_000_000\n{TOUCHES}",
+    ));
+    let command = provider.holding(2 * TOUCHED);
     assert_eq!(session(command).len(), 2);
     COMMAND.store(command, Ordering::Relaxed);
     let mut outgrown = outgrown(&mut MemoryWatch::new(40 * MEGABYTE), provider.id());
@@ -125,7 +128,7 @@ fn kills_again_what_shows_only_after_the_first_kill() {
 fn gives_up_on_a_command_that_no_kill_ends() {
     static BEFORE: OnceLock<Table> = OnceLock::new();
     static LOOKS: AtomicUsize = AtomicUsize::new(0);
-    let provider = python(ENDS_WHEN_ASKED);
+    let provider = python(&ends_when_asked());
     let mut outgrown = outgrown(&mut MemoryWatch::new(40 * MEGABYTE), provider.id());
     BEFORE.set(table().unwrap()).ok().unwrap();
     // It shows as running for far more looks than there are rounds, and then as it is.

@@ -6,7 +6,9 @@ import {
   RequestFailure,
 } from "../../../ports";
 import {
+  goesToLead,
   imageMarks,
+  keepJoiningImages,
   remember,
   routeFirstTurn,
   sentImages,
@@ -72,7 +74,9 @@ async function withHiredOwner(
  * the new workspace takes its place when it exists, with the core's notice when it started without
  * something, such as the upstream it could not fetch. A failure returns to the start screen with
  * the instruction, its images and files, and the failure's code and stage, unchanged. Files go as
- * their paths at the end of the instruction. Nothing is selected if the user moved on meanwhile.
+ * their paths at the end of the instruction. An instruction with images that may bring other agents
+ * in fails before anything starts when the session host would drop them (`joinTakesImages`). Nothing
+ * is selected if the user moved on meanwhile.
  */
 export async function startWork(
   commands: ApplicationCommands,
@@ -80,6 +84,7 @@ export async function startWork(
   repositoryName: string,
   images: readonly PreparedImage[] = [],
   files: readonly AttachedFile[] = [],
+  joinTakesImages = false,
 ): Promise<void> {
   starts += 1;
   const id = starts;
@@ -111,8 +116,12 @@ export async function startWork(
     returnedFiles: [],
   });
   try {
-    // Only a hire waits; work with chosen agents asks the core at once.
+    const routes = useWorkspaceStore.getState().advertisedCommands?.includes("room.route") === true;
     const chosen = draft.participants ?? [];
+    // Which agents the first turn mentions is the core's to say, and only once the work exists.
+    if (chosen.length > 0 && routes && !goesToLead(instruction))
+      keepJoiningImages(images, joinTakesImages);
+    // Only a hire waits; work with chosen agents asks the core at once.
     const { participants, hireFailure } = chosen.includes(HIRE_PRODUCT_OWNER)
       ? await withHiredOwner(commands, draft.repository, chosen)
       : { participants: chosen, hireFailure: null };
@@ -146,9 +155,14 @@ export async function startWork(
       }));
     // The first turn reaches the agents it mentions, as every turn of the owner's does.
     const lead = participants[0];
-    const routes = useWorkspaceStore.getState().advertisedCommands?.includes("room.route") === true;
     if (lead !== undefined && routes)
-      await routeFirstTurn({ commands, workspaceId, leadAgentId: lead, text: instruction });
+      await routeFirstTurn({
+        commands,
+        workspaceId,
+        leadAgentId: lead,
+        text: instruction,
+        images: sentImages(images),
+      });
     await reloadWorkspaces(commands);
     if (workspaceId !== null && current()) useWorkspaceStore.getState().select(workspaceId);
   } catch (failure) {

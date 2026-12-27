@@ -15,8 +15,9 @@ import {
 
 /**
  * The module files whose code decides what a fold holds: this one and the ledger rules it applies.
- * A fold kept beside a store is reused only by the code that made it, so a change to either file,
- * or an install of another bundle, which holds both, folds the store again.
+ * A fold kept beside a store is reused only by code that folds the same way. A bundle is known by a
+ * digest of what these files hold (`knowledge-ledger-fold-rules.mjs` lists the same two); code that
+ * runs from the files themselves is known by the files.
  */
 export const KNOWLEDGE_STORE_FOLD_MODULES: readonly string[] = [
   KNOWLEDGE_STORE_LEDGER_MODULE,
