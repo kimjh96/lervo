@@ -27,7 +27,8 @@ Every resource the ADE uses must be at its best: CPU, memory, GPU, disk, energy,
 
 ## Memory
 
-- Caches are least-recently-used by bytes, with a fixed limit per cache.
+- Caches are least-recently-used by bytes, with a fixed limit per cache. The bytes count everything a value holds, never only the fields that seem to matter.
+  - The windows of closed conversations (`apps/ade/src/features/conversation/model/recent.ts`, 8 MB) counted only the text of messages until 2026-12-28. In an agents' conversation almost all text is tool output previews and commands: a window of 600 real items was estimated at about 0.2 MB and held 2.08 MB, so 39 windows held 81 MB. The estimate now walks the whole item and gives 2.10 MB for that window. The cache then keeps about 4 such conversations, and only those show their last rows when reopening one fails.
 - Closing a workspace releases its UI state, its decoded segments, and its renderer resources.
 - The session host keeps large text as shared byte buffers and offsets, not as copies. Terminal output passes from the PTY to the protocol frame without re-encoding, and the fan-out, the scrollback, and every replay share one buffer per chunk. A broadcast encodes its message once for all subscribers.
 - Listeners, subscriptions, and workers are released with their owner.
