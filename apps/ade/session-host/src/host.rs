@@ -83,6 +83,7 @@ impl<C: Core> Host<C> {
             room: Room {
                 work,
                 turns: Arc::new(kept.turns),
+                unnoted: Arc::default(),
             },
             delivered: Mutex::new(Some(delivered)),
         }

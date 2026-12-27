@@ -14,13 +14,8 @@ export {
   visibleStatus,
   workspaceStatus,
 } from "./decisions";
-export {
-  type KeptSentence,
-  keptNotice,
-  restoreKeptChanges,
-  restoreRetryable,
-  useKeptChanges,
-} from "./kept-changes";
+export { type KeptSentence, keptNotice, useKeptChanges } from "./kept-changes";
+export { restoreKeptChanges, restoreRetryable } from "./restore-changes";
 export { checkLeftFoldersAgain, unreadNotice, useLeftFolders } from "./left-folders";
 export { coalescedReload } from "./reloading";
 export { type RetireStep, retireWorkspace } from "./retire";

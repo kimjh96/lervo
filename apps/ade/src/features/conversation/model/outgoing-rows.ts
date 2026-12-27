@@ -1,7 +1,7 @@
 // The replies on their way as rows of the conversation (ADE design patterns, "Sending").
 import type { ConversationItem } from "@lervo/session-host-contract";
 
-import type { OutgoingReply } from "./reply-outbox";
+import type { OutgoingReply } from "./outgoing-reply";
 import type { RoomView } from "./room";
 
 /** How far before the press a reply's copy may be stamped, by the core's clock. */

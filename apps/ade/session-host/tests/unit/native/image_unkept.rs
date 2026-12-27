@@ -74,6 +74,7 @@ async fn records_an_image_it_could_not_keep_and_sends_its_message() {
             entry["event"] == "session.image_unkept"
                 && entry["session"] == "ses_1"
                 && entry["reason"] == "IsADirectory"
+                && entry["noted"] == "yes"
         })
     })
     .await;

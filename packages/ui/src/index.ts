@@ -4,6 +4,7 @@ export * from "./Chip";
 export * from "./ChoiceCard";
 export * from "./ChoiceField";
 export * from "./DisclosureCaret";
+export * from "./FailedImage";
 export * from "./FileChip";
 export * from "./FloatingButton";
 export * from "./FloatingCard";

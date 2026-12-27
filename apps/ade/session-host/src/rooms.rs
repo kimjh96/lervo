@@ -14,6 +14,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::diagnostics::Field;
 use crate::host::Host;
+use crate::images::Unnoted;
 use crate::lifecycle::Role;
 use crate::messages;
 use crate::native::{FirstInput, Outcome};
@@ -37,11 +38,13 @@ use starts::Starts;
 /// Running sessions a `room.join` names, the newest first.
 const NAMED_RUNNING_SESSIONS: usize = 256;
 
-/// What a native session holds of its host's delivery worker and turns.
+/// What a native session shares with its host: the delivery worker, the turns, and unkept images.
 #[derive(Clone)]
 pub(crate) struct Room {
     pub(crate) work: mpsc::UnboundedSender<RoomWork>,
     pub(crate) turns: Arc<Turns>,
+    /// Images no session could keep or note, which `image.read` still answers for.
+    pub(crate) unnoted: Arc<Unnoted>,
 }
 
 /// What a native session, or the core itself, sends the delivery worker.
