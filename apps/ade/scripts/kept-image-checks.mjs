@@ -6,9 +6,9 @@ import assert from "node:assert/strict";
 
 const WORDS = "Look at these.";
 const IMAGES = ["/Users/me/Pictures/a.png", "/Users/me/Pictures/b.png"];
-const LOST = /Lervo could not keep every image you added.*\(draft_images_lost\)/u;
-const UNREADABLE = /Lervo could not read the images.*\(draft_images_unreadable\)/u;
-const UNKEPT = /Lervo could not save these images.*\(draft_images_unkept\)/u;
+const LOST = /draft_images_lost: Lervo could not keep every image you added/u;
+const UNREADABLE = /draft_images_unreadable: Lervo could not read the images/u;
+const UNKEPT = /draft_images_unkept: Lervo could not save these images/u;
 const DRAFT_UNKEPT = /^draft_unkept: Lervo could not save this draft/u;
 
 /** Fills the webview's storage of drafts to its last character, as many long drafts do. */
