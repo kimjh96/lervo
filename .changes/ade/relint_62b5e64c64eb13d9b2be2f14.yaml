@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_62b5e64c64eb13d9b2be2f14"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The conversation's sentence for the lervo knowledge lesson-comparison command is removed together with the command."
