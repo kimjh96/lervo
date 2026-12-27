@@ -42,7 +42,7 @@ describe("a footer notice's detail whose chunk failed to load (pli_6e6faee6)", (
           ),
         ),
       ).replace(/<[^>]+>/gu, "");
-    const failure = "Lervo could not load this part of the window (view_unavailable).Restart";
+    const failure = "view_unavailable: Lervo could not load this part of the window.Restart";
 
     // The footer opens the line once this settles, so a failed load must not reject.
     await expect(loadNoticeDetails()).resolves.toBeUndefined();

@@ -11,7 +11,7 @@ import { everyMessage } from "./every-message";
 // the added project's notice, and the hire menu. A chunk whose request was cut off must leave a failed state that the place
 // it opens shows, never a rejection nobody handles and a place that stays blank.
 
-const FAILED_TEXT = "Lervo could not load this part of the window (view_unavailable).Restart";
+const FAILED_TEXT = "view_unavailable: Lervo could not load this part of the window.Restart";
 
 /** Adapters that hold only an application whose restart never answers, as a relaunch. */
 function onlyApplication(): Adapters {

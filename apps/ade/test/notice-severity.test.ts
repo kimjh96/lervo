@@ -111,7 +111,7 @@ describe("a notice's severity (ADE design patterns, \"Severity is the sentence's
     );
     expect(coded).toContain('data-severity="warning"');
     expect(coded).toContain(
-      "Lervo could not record that this turn ended (event_writer_coordinate_invalid)",
+      "event_writer_coordinate_invalid: Lervo could not record that this turn ended,",
     );
     const uncoded = render(notice("work_turn_unrecorded"));
     expect(uncoded).toContain('data-severity="warning"');
@@ -119,10 +119,13 @@ describe("a notice's severity (ADE design patterns, \"Severity is the sentence's
   });
 
   it.each([
-    ["owner_words_unsaved", "could not keep it to learn your rules from (ENOSPC)"],
-    ["work_call_unrecorded", "Lervo could not record that (ENOSPC)"],
-    ["work_message_unrecorded", "Lervo could not record your message yet (ENOSPC)"],
-    ["work_stop_unsaved", "Lervo could not save your stop yet (ENOSPC)"],
+    [
+      "owner_words_unsaved",
+      "ENOSPC: Your message went to the agent, but Lervo could not keep it to learn",
+    ],
+    ["work_call_unrecorded", "ENOSPC: The agent started its work, but Lervo could not record that"],
+    ["work_message_unrecorded", "ENOSPC: Lervo could not record your message yet"],
+    ["work_stop_unsaved", "ENOSPC: Lervo could not save your stop yet"],
   ])(
     "shows the core's code in %s's words, and says when none came (pli_13092416)",
     (code, words) => {
@@ -150,7 +153,7 @@ describe("a notice's severity (ADE design patterns, \"Severity is the sentence's
     const all = outgrown(true);
     expect(all).toContain('data-severity="failure"');
     expect(all).toContain(
-      "Lervo ended a command that took too much memory (command_outgrew_memory)",
+      "command_outgrew_memory: Lervo ended a command that took too much memory",
     );
     expect(all).toContain(
       "python3.13 and what it started held 13.6 GB, and one command may take 12.0 GB",
@@ -158,7 +161,9 @@ describe("a notice's severity (ADE design patterns, \"Severity is the sentence's
     expect(all).toContain("Lervo stopped nothing else.");
     const left = outgrown(false);
     expect(left).toContain('data-severity="failure"');
-    expect(left).toContain("some of it may still run (command_outgrew_memory)");
+    expect(left).toContain(
+      "command_outgrew_memory: Lervo ended a command that took too much memory, but some of it may still run",
+    );
     expect(left).toContain("quit python3.13 in Activity Monitor");
   });
 

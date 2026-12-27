@@ -87,7 +87,7 @@ export const addedHooksChecks = {
       await show(page, { added: NOT_INSTALLED });
       const seen = await notice(page);
       const where = `at ${String(width)} px`;
-      assert.ok(seen.text.includes(`(${code})`), where);
+      assert.ok(seen.text.includes(`${code}: `), where);
       assert.deepEqual(
         seen.files,
         blockers.map(({ path }) => `${NOT_INSTALLED.root}/${path}`),

@@ -6,13 +6,17 @@
     },
     {
       "type": 0,
-      "value": ": Lervo could not save this draft, so it is lost if Lervo closes. Send or clear a draft to make room."
+      "value": ": Lervo could not save this draft, so it is lost if Lervo closes. Send it, or clear another draft to make room."
     }
   ],
   "conversation.files.gone": [
     {
+      "type": 1,
+      "value": "code"
+    },
+    {
       "type": 0,
-      "value": "Lervo could not find "
+      "value": ": Lervo could not find "
     },
     {
       "type": 1,
@@ -20,15 +24,7 @@
     },
     {
       "type": 0,
-      "value": " ("
-    },
-    {
-      "type": 1,
-      "value": "code"
-    },
-    {
-      "type": 0,
-      "value": "). "
+      "value": ". "
     },
     {
       "type": 6,
@@ -71,16 +67,12 @@
   ],
   "conversation.files.unchecked": [
     {
-      "type": 0,
-      "value": "Lervo could not check your attached files ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": "). They stay attached, but may have been moved or deleted."
+      "value": ": Lervo could not check your attached files. They stay attached, but may have been moved or deleted."
     }
   ],
   "conversation.images.drawingUnavailable": [
@@ -91,44 +83,32 @@
   ],
   "conversation.images.keptUnreadable": [
     {
-      "type": 0,
-      "value": "Lervo could not read the images that waited here. Restart Lervo to try once more, or add them again ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
+      "value": ": Lervo could not read the images that waited here. Restart Lervo to try once more, or add them again."
     }
   ],
   "conversation.images.lost": [
     {
-      "type": 0,
-      "value": "Lervo could not keep every image you added. Add the missing ones again ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
+      "value": ": Lervo could not keep every image you added. Add the missing ones again."
     }
   ],
   "conversation.images.notSaved": [
     {
-      "type": 0,
-      "value": "Lervo could not save these images. They still go with your message, but not if Lervo closes first ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
+      "value": ": Lervo could not save these images. They still go with your message, but not if Lervo closes first."
     }
   ],
   "conversation.images.tooLarge": [

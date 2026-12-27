@@ -61,7 +61,7 @@ async function partsFailing(failing: { markdown: boolean; viewer: boolean; attac
   return { AgentLine, AgentText, failure, render };
 }
 
-const partLine = "could not load this part of the window (view_unavailable)";
+const partLine = "view_unavailable: Lervo could not load this part of the window";
 
 describe("a conversation part whose chunk failed to load (pli_a94c365f)", () => {
   afterEach(() => {

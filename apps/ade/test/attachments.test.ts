@@ -708,7 +708,7 @@ describe("files that wait in a card", () => {
     expect(notice()).toBe("draft_files_gone");
     const { files } = card.held("reply:1");
     expect(said("draft_files_gone", files)).toMatch(
-      /^Lervo could not find a\.ts \(draft_files_gone\)\. It /u,
+      /^draft_files_gone: Lervo could not find a\.ts\. It /u,
     );
     card.remove("reply:1", `file-${files[0]?.id}`);
     expect(notice()).toBeNull();
@@ -720,7 +720,7 @@ describe("files that wait in a card", () => {
     const { stored } = await dropped("reply:1", "/w/a.ts", "/w/b.ts", "/w/c.ts");
     const { card } = await start(stored, mac("/w/a.ts", "/w/c.ts"));
     expect(said("draft_files_gone", card.held("reply:1").files)).toMatch(
-      /^Lervo could not find a\.ts and c\.ts \(draft_files_gone\)\. They /u,
+      /^draft_files_gone: Lervo could not find a\.ts and c\.ts\. They /u,
     );
   });
 

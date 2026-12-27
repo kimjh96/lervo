@@ -1,16 +1,12 @@
 {
   "agents.failed": [
     {
-      "type": 0,
-      "value": "Lervo could not list or hire the agents ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
+      "value": ": Lervo could not list or hire the agents."
     }
   ],
   "agents.hire": [
@@ -181,16 +177,12 @@
   ],
   "chunk.failed": [
     {
-      "type": 0,
-      "value": "Lervo could not load this part of the window ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
+      "value": ": Lervo could not load this part of the window."
     }
   ],
   "chunk.restart": [
@@ -201,16 +193,12 @@
   ],
   "chunk.restartFailed": [
     {
-      "type": 0,
-      "value": "Lervo could not restart ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
+      "value": ": Lervo could not restart."
     }
   ],
   "connection.notice.attention.agent_memory_unattributed": [
@@ -646,16 +634,12 @@
   ],
   "projects.addFailed": [
     {
-      "type": 0,
-      "value": "Lervo could not add the project ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
+      "value": ": Lervo could not add the project."
     }
   ],
   "projects.current": [
@@ -670,16 +654,12 @@
   ],
   "projects.failed": [
     {
-      "type": 0,
-      "value": "The project could not change ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
+      "value": ": Lervo could not change the project."
     }
   ],
   "projects.label": [
@@ -796,16 +776,12 @@
   ],
   "workspaces.changeFailed": [
     {
-      "type": 0,
-      "value": "Lervo could not change the conversation ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
+      "value": ": Lervo could not change the conversation."
     }
   ],
   "workspaces.conversations": [
@@ -882,16 +858,12 @@
   ],
   "workspaces.unavailable": [
     {
-      "type": 0,
-      "value": "Lervo could not load the workspaces ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": "). It tries again on the next connection."
+      "value": ": Lervo could not load the workspaces. It tries again on the next connection."
     }
   ]
 }

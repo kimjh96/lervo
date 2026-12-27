@@ -323,16 +323,12 @@
   ],
   "conversation.earlierFailed": [
     {
-      "type": 0,
-      "value": "Lervo could not read the earlier messages ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
+      "value": ": Lervo could not read the earlier messages."
     }
   ],
   "conversation.earlierRetry": [
@@ -348,6 +344,14 @@
     }
   ],
   "conversation.heldElsewhere": [
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ": "
+    },
     {
       "type": 5,
       "value": "step",
@@ -380,15 +384,7 @@
     },
     {
       "type": 0,
-      "value": " ("
-    },
-    {
-      "type": 1,
-      "value": "code"
-    },
-    {
-      "type": 0,
-      "value": "). "
+      "value": ". "
     },
     {
       "type": 5,
@@ -552,16 +548,12 @@
   ],
   "conversation.latestFailed": [
     {
-      "type": 0,
-      "value": "Lervo could not show the latest messages ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
+      "value": ": Lervo could not show the latest messages."
     }
   ],
   "conversation.lervo.found": [
@@ -1172,16 +1164,12 @@
   ],
   "conversation.question.failed": [
     {
-      "type": 0,
-      "value": "The answer did not reach the agent ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
+      "value": ": Lervo could not deliver the answer to the agent."
     }
   ],
   "conversation.question.next": [
@@ -2316,6 +2304,14 @@
   ],
   "conversation.unavailable": [
     {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ": "
+    },
+    {
       "type": 5,
       "value": "step",
       "options": {
@@ -2323,15 +2319,7 @@
           "value": [
             {
               "type": 0,
-              "value": "Lervo could not reconnect this conversation ("
-            },
-            {
-              "type": 1,
-              "value": "code"
-            },
-            {
-              "type": 0,
-              "value": "). Messages since it was last connected may not show."
+              "value": "Lervo could not reconnect this conversation. Messages since it was last connected may not show."
             }
           ]
         },
@@ -2339,15 +2327,7 @@
           "value": [
             {
               "type": 0,
-              "value": "Lervo could not resume this conversation ("
-            },
-            {
-              "type": 1,
-              "value": "code"
-            },
-            {
-              "type": 0,
-              "value": "). It shows the messages saved before it stopped."
+              "value": "Lervo could not resume this conversation. It shows the messages saved before it stopped."
             }
           ]
         },
@@ -2355,15 +2335,7 @@
           "value": [
             {
               "type": 0,
-              "value": "Lervo could not open this conversation ("
-            },
-            {
-              "type": 1,
-              "value": "code"
-            },
-            {
-              "type": 0,
-              "value": ")."
+              "value": "Lervo could not open this conversation."
             }
           ]
         }
@@ -2500,16 +2472,12 @@
   ],
   "conversation.work.unreadable": [
     {
-      "type": 0,
-      "value": "Lervo could not open this work ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
+      "value": ": Lervo could not open this work."
     }
   ],
   "conversation.work.withCommit": [
@@ -3898,16 +3866,12 @@
   ],
   "notice.command_outgrew_memory": [
     {
-      "type": 0,
-      "value": "Lervo ended a command that took too much memory ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": "). "
+      "value": ": Lervo ended a command that took too much memory. "
     },
     {
       "type": 1,
@@ -3936,16 +3900,12 @@
   ],
   "notice.command_outgrew_memory.left": [
     {
-      "type": 0,
-      "value": "Lervo ended a command that took too much memory, but some of it may still run ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": "). "
+      "value": ": Lervo ended a command that took too much memory, but some of it may still run. "
     },
     {
       "type": 1,
@@ -4012,16 +3972,12 @@
   ],
   "notice.owner_words_unsaved": [
     {
-      "type": 0,
-      "value": "Your message went to the agent, but Lervo could not keep it to learn your rules from ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": "). If it sets a rule, say that rule again."
+      "value": ": Your message went to the agent, but Lervo could not keep it to learn your rules from. If it sets a rule, say that rule again."
     }
   ],
   "notice.owner_words_unsaved.uncoded": [
@@ -4046,30 +4002,22 @@
   ],
   "notice.start.coordination_unavailable": [
     {
-      "type": 0,
-      "value": "This work writes without claiming its paths, because Lervo could not set up its coordination ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
+      "value": ": This work writes without claiming its paths, because Lervo could not set up its coordination."
     }
   ],
   "notice.start.hire_failed": [
     {
-      "type": 0,
-      "value": "This work started without a Product Owner, because Lervo could not hire one ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
+      "value": ": This work started without a Product Owner, because Lervo could not hire one."
     }
   ],
   "notice.stop_unkept": [
@@ -4126,16 +4074,12 @@
   ],
   "notice.work_call_unrecorded": [
     {
-      "type": 0,
-      "value": "The agent started its work, but Lervo could not record that ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": "). If the same work starts again, press Stop."
+      "value": ": The agent started its work, but Lervo could not record that. If the same work starts again, press Stop."
     }
   ],
   "notice.work_call_unrecorded.uncoded": [
@@ -4224,16 +4168,12 @@
   ],
   "notice.work_message_unrecorded": [
     {
-      "type": 0,
-      "value": "Lervo could not record your message yet ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ") and tries again when it next starts. If waiting work does not continue, send another message."
+      "value": ": Lervo could not record your message yet and tries again when it next starts. If waiting work does not continue, send another message."
     }
   ],
   "notice.work_message_unrecorded.uncoded": [
@@ -4256,16 +4196,12 @@
   ],
   "notice.work_stop_unsaved": [
     {
-      "type": 0,
-      "value": "Lervo could not save your stop yet ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ") and tries again when it reconnects. No new work starts for this agent until you send a message."
+      "value": ": Lervo could not save your stop yet and tries again when it reconnects. No new work starts for this agent until you send a message."
     }
   ],
   "notice.work_stop_unsaved.uncoded": [
@@ -4282,16 +4218,12 @@
   ],
   "notice.work_turn_unrecorded": [
     {
-      "type": 0,
-      "value": "Lervo could not record that this turn ended ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": "), so work that waits for it may not start. If nothing starts, write to the agent."
+      "value": ": Lervo could not record that this turn ended, so work that waits for it may not start. If nothing starts, write to the agent."
     }
   ],
   "notice.work_turn_unrecorded.uncoded": [
@@ -4778,16 +4710,12 @@
   ],
   "room.deliveryFailed": [
     {
-      "type": 0,
-      "value": "Lervo could not deliver a mention ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
+      "value": ": Lervo could not deliver a mention."
     }
   ],
   "room.exchangeHeld": [
@@ -5175,52 +5103,48 @@
   ],
   "room.rejoinFailed": [
     {
-      "type": 0,
-      "value": "Lervo could not reopen an agent's session here ("
-    },
-    {
       "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
+      "value": ": Lervo could not reopen an agent's session here."
     }
   ],
   "room.startFailed": [
     {
       "type": 1,
-      "value": "agent"
-    },
-    {
-      "type": 0,
-      "value": " could not start ("
-    },
-    {
-      "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ")."
+      "value": ": "
+    },
+    {
+      "type": 1,
+      "value": "agent"
+    },
+    {
+      "type": 0,
+      "value": " could not start."
     }
   ],
   "room.startFailedAgain": [
     {
       "type": 1,
-      "value": "agent"
-    },
-    {
-      "type": 0,
-      "value": " could not start again ("
-    },
-    {
-      "type": 1,
       "value": "code"
     },
     {
       "type": 0,
-      "value": ", "
+      "value": ": "
+    },
+    {
+      "type": 1,
+      "value": "agent"
+    },
+    {
+      "type": 0,
+      "value": " could not start, "
     },
     {
       "type": 1,
@@ -5228,7 +5152,7 @@
     },
     {
       "type": 0,
-      "value": " times in a row)."
+      "value": " times in a row."
     }
   ],
   "room.workHeld": [
