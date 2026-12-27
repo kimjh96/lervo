@@ -12,7 +12,7 @@ Related: [ADR-0852](../0852-name-why-owner-discipline-goes-unchecked-and-rebuild
 The cause is that two parts of Lervo disagree about when a rule applies:
 
 - **Delivery** follows the rule's scope. That rule names `assign` and `review`, so it came only at those acts. `knowledgeRuleRepositoryWide` left every rule with a scope out of the set each session receives at its start.
-- **The judgment** follows the rule's enforcement points ([ADR-0743](../0743-give-every-owner-rule-an-enforcement-point.md)). The rule has a `turn_words` point, so every message of every turn was judged against it.
+- **The judgment** follows the rule's enforcement points ([ADR-0743](../0743-give-every-owner-rule-an-enforcement-point.md)). The rule has a `turn_words` point, so the line check at each tool call judged the agent's messages against it, whatever the call did. It also has a `tool_call` point, so `Stop` judged a turn against it only when the turn ran a command or one of its acts selected the rule.
 
 A sentence has no act before it at which the rule could arrive. ADR-0856 knew this and left such a decision to the judgment at `Stop`, which is after the break. On 2026-12-27, 46 of the 69 active rules had a narrower scope, and 6 of the 46 were judged in words. Any of the 6 could be broken the same way.
 
@@ -36,13 +36,14 @@ Read from the `lervo` project's records of ADR-0853 and the turn judgments of AD
 
 | Measure                                     | 0.106.7                      | 0.107.0, first 64 minutes | Target |
 | ------------------------------------------- | ---------------------------- | ------------------------- | ------ |
-| Confirmed owner rule breaks, rule not held  | 3 of 19; 1 more unknown      | 0 of 2                    | 0      |
+| Confirmed owner rule breaks, rule not held  | 3 of 19; 1 more unknown      | 0 of 1                    | 0      |
 | Breaks found by grading writes made earlier | 8 graded, 5 stand on reading | 0 graded, to 21:28Z       | 0      |
 | Writing turns with a rule recorded missing  | 53 of 186                    | 4 of 21                   | falls  |
 | Rules brought whole outside their scope     | 0 of 4,470                   | 0 of 426                  | 0      |
 
 Limits of these numbers:
 
+- **One break** is one rule in one turn, however many of its sentences or calls broke it. The one break of the 0.107.0 window was found in a call and in a message. The reviewer counted the unknown break of 0.106.7 as received; this record keeps it unknown.
 - **Graded writes.** In 0.106.7, 50 turns gave 771 pairs of a write and a rule that came after it: 8 broken, 702 not, 61 unknown. In 0.107.0, 3 turns gave 50 pairs: 0 broken, 49 not, 1 unknown. Two votes of the same model graded each pair. This record's author read the 8 and kept 5, one of them arguable. Neither proves a break or a lower bound.
 - **Outside scope.** Lervo itself gives each call its kind, so 0 shows that selection follows the classification, not that the classification is right. In 0.106.7 the kind was unknown for 8 of the rules.
 - **Not in the 19.** 14 other breaks of the 0.106.7 window were not of owner rules: 10 of Lervo's requirement to record promises and 4 of agent instructions. Lines found broken in a commit, 186 in 0.106.7 and 12 in 0.107.0, carry no record of whether the rule was held, so that is unknown.
@@ -58,7 +59,7 @@ The target of 0 is not met. This decision removes the cause of the first row. Th
 - A session's start grows by the 6 rules: 2,939 characters beside the 11,915 of the 23 rules with no narrower scope, as counted on 2026-12-27. By that count the set still fits in two of the four parts.
 - The parts' heading says the rules apply to every action. For these 6 the rule's own text says when it applies.
 - A hosted session and Codex receive the same set by the routes ADR-0719 and ADR-0728 give them, so the change reaches them without a provider branch.
-- A rule that also has a `tool_call` point is still judged at `Stop` only in a turn whose calls or writes delivered it. That is the judgment's choice and is unchanged.
+- `Stop` judges one more kind of turn against a rule that has both a `turn_words` and a `tool_call` point: a turn whose only acts are file tool writes outside the rule's scope. The judgment counts the whole set as delivered once a turn acted, and the rule is now in the set. The session holds the rule by then, so the judgment is fair. Two of the 6 rules have both points, `rule_4506ba89347d1c01582d2042` and `rule_d098c545283181c154148998`. A turn with no act is still not judged against such a rule at `Stop`, and a turn that ran a command still is.
 - A new rule judged in words joins the set when its profile is stored. Until then it is delivered by its scope.
 
 ## Alternatives not taken
@@ -72,6 +73,7 @@ The target of 0 is not met. This decision removes the cause of the first row. Th
 - `packages/repository-knowledge/test/knowledge-repository-rule-set.test.ts`: which rules belong to the set.
 - `packages/repository-knowledge/test/knowledge-delivery-selection.test.ts`: the start sends such a rule in full; an act or a write its scope selects is held until the session has it; a read, a dormant rule, and a reference rule hold nothing.
 - `packages/repository-knowledge-runtime/test/repository-rule-set-file.test.ts`: a set of the earlier version is not read as current.
+- `apps/cli/test/turn-judgment-rules.test.ts`: a turn whose only act is a file tool write outside such a rule's scope is judged against it at `Stop`; a turn with no act is not.
 - `apps/cli/test/terminal-turn-rules.test.ts`, `apps/cli/test/written-rules-at-start.test.ts`, `apps/cli/test/terminal-rule-part-hook.test.ts`, and `apps/cli/test/hosted-session-block.test.ts`: the turn's record, the start's parts, and the hosted block.
 - Twelve defects were planted in the changed code. The first tests missed 4 of them, all in which acts hold; with the added tests all 12 fail a test.
 - **Not measured yet:** the installed build. `pli_1c40903628c2a994cca0294b` counts one installed day after the release that carries this change, by the first row of the table above.
