@@ -968,8 +968,8 @@
     "description": "What Lervo did when the agent ran `lervo agent list`, as a quiet line in the conversation."
   },
   "lervo.command.agent.mandate.host": {
-    "defaultMessage": "Set the host of an agent's mandate",
-    "description": "What Lervo did when the agent ran `lervo agent mandate host`, as a quiet line in the conversation."
+    "defaultMessage": "Checked this computer's identity for mandates",
+    "description": "What Lervo did when the agent ran `lervo agent mandate host`, as a quiet line in the conversation. The command can succeed without a change, so a translation claims none."
   },
   "lervo.command.agent.mandate.inspect": {
     "defaultMessage": "Inspected an agent's mandate",
@@ -992,8 +992,8 @@
     "description": "What Lervo did when the agent ran `lervo agent mandate revoke`, as a quiet line in the conversation."
   },
   "lervo.command.agent.mandate.scope": {
-    "defaultMessage": "Set the scope of an agent's mandate",
-    "description": "What Lervo did when the agent ran `lervo agent mandate scope`, as a quiet line in the conversation."
+    "defaultMessage": "Checked which work a mandate would cover",
+    "description": "What Lervo did when the agent ran `lervo agent mandate scope`, as a quiet line in the conversation. The command can succeed without a change, so a translation claims none."
   },
   "lervo.command.agent.mark": {
     "defaultMessage": "Changed an agent's image",
@@ -1008,8 +1008,8 @@
     "description": "What Lervo did when the agent ran `lervo agent memory recall`, as a quiet line in the conversation."
   },
   "lervo.command.agent.memory.record": {
-    "defaultMessage": "Recorded to an agent's memory",
-    "description": "What Lervo did when the agent ran `lervo agent memory record`, as a quiet line in the conversation."
+    "defaultMessage": "Kept an entry in an agent's memory",
+    "description": "What Lervo did when the agent ran `lervo agent memory record`, as a quiet line in the conversation. The command can succeed without a change, so a translation claims none."
   },
   "lervo.command.agent.memory.report": {
     "defaultMessage": "Measured whether agents' memory works",
@@ -1056,8 +1056,8 @@
     "description": "What Lervo did when the agent ran `lervo assignment acknowledge`, as a quiet line in the conversation."
   },
   "lervo.command.assignment.cancel": {
-    "defaultMessage": "Canceled an assignment",
-    "description": "What Lervo did when the agent ran `lervo assignment cancel`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied an assignment's cancellation",
+    "description": "What Lervo did when the agent ran `lervo assignment cancel`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.assignment.claim": {
     "defaultMessage": "Claimed an assignment",
@@ -1084,20 +1084,20 @@
     "description": "What Lervo did when the agent ran `lervo assignment renew`, as a quiet line in the conversation."
   },
   "lervo.command.capability.authorize_skill": {
-    "defaultMessage": "Authorized a skill",
-    "description": "What Lervo did when the agent ran `lervo capability authorize-skill`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied a skill's authorization",
+    "description": "What Lervo did when the agent ran `lervo capability authorize-skill`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.capability.install": {
-    "defaultMessage": "Installed a capability",
-    "description": "What Lervo did when the agent ran `lervo capability install`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied a capability's install",
+    "description": "What Lervo did when the agent ran `lervo capability install`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.capability.list": {
     "defaultMessage": "Listed the capabilities",
     "description": "What Lervo did when the agent ran `lervo capability list`, as a quiet line in the conversation."
   },
   "lervo.command.capability.migrate": {
-    "defaultMessage": "Migrated the capabilities",
-    "description": "What Lervo did when the agent ran `lervo capability migrate`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied a migration of the capabilities",
+    "description": "What Lervo did when the agent ran `lervo capability migrate`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.capability.resolve": {
     "defaultMessage": "Resolved a capability",
@@ -1132,20 +1132,20 @@
     "description": "What Lervo did when the agent ran `lervo environment resolve`, as a quiet line in the conversation."
   },
   "lervo.command.event_contract.activate": {
-    "defaultMessage": "Activated an event schema",
-    "description": "What Lervo did when the agent ran `lervo event-contract activate`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied an event schema's activation",
+    "description": "What Lervo did when the agent ran `lervo event-contract activate`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.event_contract.evidence": {
     "defaultMessage": "Gathered event schema evidence",
     "description": "What Lervo did when the agent ran `lervo event-contract evidence`, as a quiet line in the conversation."
   },
   "lervo.command.event_contract.recover": {
-    "defaultMessage": "Recovered the event schema",
-    "description": "What Lervo did when the agent ran `lervo event-contract recover`, as a quiet line in the conversation."
+    "defaultMessage": "Checked or recovered the event schema",
+    "description": "What Lervo did when the agent ran `lervo event-contract recover`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.event_contract.rollback": {
-    "defaultMessage": "Rolled back the event schema",
-    "description": "What Lervo did when the agent ran `lervo event-contract rollback`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied a rollback of the event schema",
+    "description": "What Lervo did when the agent ran `lervo event-contract rollback`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.event_contract.status": {
     "defaultMessage": "Checked the event schema",
@@ -1164,12 +1164,12 @@
     "description": "What Lervo did when the agent ran `lervo host check-slots status`, as a quiet line in the conversation."
   },
   "lervo.command.host.upgrade": {
-    "defaultMessage": "Upgraded the install on this Mac",
-    "description": "What Lervo did when the agent ran `lervo host upgrade`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied an upgrade of the install on this Mac",
+    "description": "What Lervo did when the agent ran `lervo host upgrade`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.init": {
-    "defaultMessage": "Set up the repository",
-    "description": "What Lervo did when the agent ran `lervo init`, as a quiet line in the conversation."
+    "defaultMessage": "Checked or set up the repository",
+    "description": "What Lervo did when the agent ran `lervo init`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.knowledge.canonicalization.reopen": {
     "defaultMessage": "Reopened a knowledge canonicalization",
@@ -1184,12 +1184,12 @@
     "description": "What Lervo did when the agent ran `lervo knowledge convergence`, as a quiet line in the conversation."
   },
   "lervo.command.knowledge.convergence.delegation": {
-    "defaultMessage": "Changed who keeps the knowledge up to date",
-    "description": "What Lervo did when the agent ran `lervo knowledge convergence delegation`, as a quiet line in the conversation."
+    "defaultMessage": "Checked or changed who keeps the knowledge up to date",
+    "description": "What Lervo did when the agent ran `lervo knowledge convergence delegation`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.knowledge.convergence.owner": {
-    "defaultMessage": "Changed which computer keeps the knowledge up to date",
-    "description": "What Lervo did when the agent ran `lervo knowledge convergence owner`, as a quiet line in the conversation."
+    "defaultMessage": "Checked or changed which computer keeps the knowledge up to date",
+    "description": "What Lervo did when the agent ran `lervo knowledge convergence owner`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.knowledge.convergence.provider_probe": {
     "defaultMessage": "Tested the provider for knowledge upkeep",
@@ -1232,16 +1232,16 @@
     "description": "What Lervo did when the agent ran `lervo knowledge freshness suspects`, as a quiet line in the conversation."
   },
   "lervo.command.knowledge.instruction.bridge": {
-    "defaultMessage": "Connected the instruction files",
-    "description": "What Lervo did when the agent ran `lervo knowledge instruction bridge`, as a quiet line in the conversation."
+    "defaultMessage": "Checked or connected the instruction files",
+    "description": "What Lervo did when the agent ran `lervo knowledge instruction bridge`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.knowledge.instruction.capture": {
-    "defaultMessage": "Captured rules from the conversation",
-    "description": "What Lervo did when the agent ran `lervo knowledge instruction capture`, as a quiet line in the conversation."
+    "defaultMessage": "Read or settled the rules captured from the conversation",
+    "description": "What Lervo did when the agent ran `lervo knowledge instruction capture`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.knowledge.instruction.intake": {
-    "defaultMessage": "Recorded a rule",
-    "description": "What Lervo did when the agent ran `lervo knowledge instruction intake`, as a quiet line in the conversation."
+    "defaultMessage": "Submitted a rule",
+    "description": "What Lervo did when the agent ran `lervo knowledge instruction intake`, as a quiet line in the conversation. The command can succeed without a change, so a translation claims none."
   },
   "lervo.command.knowledge.instruction.retire": {
     "defaultMessage": "Retired a rule",
@@ -1268,8 +1268,8 @@
     "description": "What Lervo did when the agent ran `lervo knowledge materialize`, as a quiet line in the conversation."
   },
   "lervo.command.knowledge.normalize": {
-    "defaultMessage": "Normalized the documents",
-    "description": "What Lervo did when the agent ran `lervo knowledge normalize`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied document normalization",
+    "description": "What Lervo did when the agent ran `lervo knowledge normalize`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.knowledge.ack": {
     "defaultMessage": "Acknowledged the owner's rules",
@@ -1288,8 +1288,8 @@
     "description": "What Lervo did when the agent ran `lervo knowledge query`, as a quiet line in the conversation. {subject} is the call's first quoted argument; {hasSubject} is yes when it has one."
   },
   "lervo.command.knowledge.refresh": {
-    "defaultMessage": "Refreshed the knowledge",
-    "description": "What Lervo did when the agent ran `lervo knowledge refresh`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied a knowledge refresh",
+    "description": "What Lervo did when the agent ran `lervo knowledge refresh`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.knowledge.revert": {
     "defaultMessage": "Reverted a knowledge change",
@@ -1304,8 +1304,8 @@
     "description": "What Lervo did when the agent ran `lervo knowledge rules answer`, recording what the agent says of a break found in text it committed: that it is no break, that it is corrected, or that an open work record will correct it. A quiet line in the conversation."
   },
   "lervo.command.knowledge.rules.derive": {
-    "defaultMessage": "Decided when an owner rule is shown",
-    "description": "What Lervo did when the agent ran `lervo knowledge rules derive`, deciding again which work an owner rule is shown before, as a quiet line in the conversation."
+    "defaultMessage": "Checked or decided when an owner rule is shown",
+    "description": "What Lervo did when the agent ran `lervo knowledge rules derive`, deciding again which work an owner rule is shown before, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.knowledge.rules.enforcement": {
     "defaultMessage": "Read or set how the owner's rules are enforced",
@@ -1352,20 +1352,20 @@
     "description": "What Lervo did when the agent ran `lervo knowledge store verify`, as a quiet line in the conversation."
   },
   "lervo.command.knowledge.structure.delete": {
-    "defaultMessage": "Deleted a document",
-    "description": "What Lervo did when the agent ran `lervo knowledge structure delete`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied a document's deletion",
+    "description": "What Lervo did when the agent ran `lervo knowledge structure delete`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.knowledge.structure.merge": {
-    "defaultMessage": "Merged documents",
-    "description": "What Lervo did when the agent ran `lervo knowledge structure merge`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied a merge of documents",
+    "description": "What Lervo did when the agent ran `lervo knowledge structure merge`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.knowledge.structure.move": {
-    "defaultMessage": "Moved a document",
-    "description": "What Lervo did when the agent ran `lervo knowledge structure move`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied a document's move",
+    "description": "What Lervo did when the agent ran `lervo knowledge structure move`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.knowledge.structure.split": {
-    "defaultMessage": "Split a document",
-    "description": "What Lervo did when the agent ran `lervo knowledge structure split`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied a document's split",
+    "description": "What Lervo did when the agent ran `lervo knowledge structure split`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.knowledge.web.stats": {
     "defaultMessage": "Measured the relation web",
@@ -1380,8 +1380,8 @@
     "description": "What Lervo did when the agent ran `lervo knowledge worker`, as a quiet line in the conversation."
   },
   "lervo.command.migrate.knowledge": {
-    "defaultMessage": "Migrated the repository's knowledge",
-    "description": "What Lervo did when the agent ran `lervo migrate knowledge`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied a migration of the repository's knowledge",
+    "description": "What Lervo did when the agent ran `lervo migrate knowledge`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.model.set": {
     "defaultMessage": "Set the model",
@@ -1552,12 +1552,12 @@
     "description": "What Lervo did when the agent ran `lervo state cas-retention`, as a quiet line in the conversation."
   },
   "lervo.command.state.prune": {
-    "defaultMessage": "Pruned the state",
-    "description": "What Lervo did when the agent ran `lervo state prune`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied a state cleanup",
+    "description": "What Lervo did when the agent ran `lervo state prune`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.state.reset": {
-    "defaultMessage": "Reset the state",
-    "description": "What Lervo did when the agent ran `lervo state reset`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied a state reset",
+    "description": "What Lervo did when the agent ran `lervo state reset`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.state.restore": {
     "defaultMessage": "Restored the state",
@@ -1600,8 +1600,8 @@
     "description": "What Lervo did when the agent ran `lervo trace`, as a quiet line in the conversation."
   },
   "lervo.command.upgrade": {
-    "defaultMessage": "Upgraded the repository",
-    "description": "What Lervo did when the agent ran `lervo upgrade`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied a repository upgrade",
+    "description": "What Lervo did when the agent ran `lervo upgrade`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.work.ask": {
     "defaultMessage": "Asked about its work",
@@ -1644,8 +1644,8 @@
     "description": "What Lervo did when the agent ran `lervo work wait`: Lervo holds a wait that outlives the agent's session, a program it runs apart from the session or a time, and starts the agent's next turn when it ends (ADR-0730). A quiet line in the conversation."
   },
   "lervo.command.workspace.cleanup": {
-    "defaultMessage": "Cleaned up workspaces",
-    "description": "What Lervo did when the agent ran `lervo workspace cleanup`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied a workspace's cleanup",
+    "description": "What Lervo did when the agent ran `lervo workspace cleanup`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.workspace.hook": {
     "defaultMessage": "Ran a workspace hook",
@@ -1688,12 +1688,12 @@
     "description": "What Lervo did when the agent ran `lervo workstream current`, as a quiet line in the conversation."
   },
   "lervo.command.workstream.start": {
-    "defaultMessage": "Started the workstream",
-    "description": "What Lervo did when the agent ran `lervo workstream start`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied the workstream's start",
+    "description": "What Lervo did when the agent ran `lervo workstream start`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.workstream.update": {
-    "defaultMessage": "Updated the workstream",
-    "description": "What Lervo did when the agent ran `lervo workstream update`, as a quiet line in the conversation."
+    "defaultMessage": "Planned or applied a workstream update",
+    "description": "What Lervo did when the agent ran `lervo workstream update`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "notice.command_outgrew_memory": {
     "defaultMessage": "Lervo ended a command that took too much memory ({code}). {program} and what it started held {held} GB, and one command may take {limit} GB on this computer. Lervo stopped nothing else.",
@@ -2628,8 +2628,8 @@
     "description": "What Lervo did when the agent ran `lervo role add`, as a quiet line in the conversation."
   },
   "lervo.command.role.edit": {
-    "defaultMessage": "Changed a role",
-    "description": "What Lervo did when the agent ran `lervo role edit`, as a quiet line in the conversation."
+    "defaultMessage": "Checked or changed a role",
+    "description": "What Lervo did when the agent ran `lervo role edit`, as a quiet line in the conversation. The command can succeed without a change, so a translation keeps both halves."
   },
   "lervo.command.role.remove": {
     "defaultMessage": "Removed a role",

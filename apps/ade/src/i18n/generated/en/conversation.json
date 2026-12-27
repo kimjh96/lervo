@@ -2572,7 +2572,7 @@
   "lervo.command.agent.mandate.host": [
     {
       "type": 0,
-      "value": "Set the host of an agent's mandate"
+      "value": "Checked this computer's identity for mandates"
     }
   ],
   "lervo.command.agent.mandate.inspect": [
@@ -2608,7 +2608,7 @@
   "lervo.command.agent.mandate.scope": [
     {
       "type": 0,
-      "value": "Set the scope of an agent's mandate"
+      "value": "Checked which work a mandate would cover"
     }
   ],
   "lervo.command.agent.mark": [
@@ -2632,7 +2632,7 @@
   "lervo.command.agent.memory.record": [
     {
       "type": 0,
-      "value": "Recorded to an agent's memory"
+      "value": "Kept an entry in an agent's memory"
     }
   ],
   "lervo.command.agent.memory.report": [
@@ -2704,7 +2704,7 @@
   "lervo.command.assignment.cancel": [
     {
       "type": 0,
-      "value": "Canceled an assignment"
+      "value": "Planned or applied an assignment's cancellation"
     }
   ],
   "lervo.command.assignment.claim": [
@@ -2746,13 +2746,13 @@
   "lervo.command.capability.authorize_skill": [
     {
       "type": 0,
-      "value": "Authorized a skill"
+      "value": "Planned or applied a skill's authorization"
     }
   ],
   "lervo.command.capability.install": [
     {
       "type": 0,
-      "value": "Installed a capability"
+      "value": "Planned or applied a capability's install"
     }
   ],
   "lervo.command.capability.list": [
@@ -2764,7 +2764,7 @@
   "lervo.command.capability.migrate": [
     {
       "type": 0,
-      "value": "Migrated the capabilities"
+      "value": "Planned or applied a migration of the capabilities"
     }
   ],
   "lervo.command.capability.resolve": [
@@ -2818,7 +2818,7 @@
   "lervo.command.event_contract.activate": [
     {
       "type": 0,
-      "value": "Activated an event schema"
+      "value": "Planned or applied an event schema's activation"
     }
   ],
   "lervo.command.event_contract.evidence": [
@@ -2830,13 +2830,13 @@
   "lervo.command.event_contract.recover": [
     {
       "type": 0,
-      "value": "Recovered the event schema"
+      "value": "Checked or recovered the event schema"
     }
   ],
   "lervo.command.event_contract.rollback": [
     {
       "type": 0,
-      "value": "Rolled back the event schema"
+      "value": "Planned or applied a rollback of the event schema"
     }
   ],
   "lervo.command.event_contract.status": [
@@ -2866,13 +2866,13 @@
   "lervo.command.host.upgrade": [
     {
       "type": 0,
-      "value": "Upgraded the install on this Mac"
+      "value": "Planned or applied an upgrade of the install on this Mac"
     }
   ],
   "lervo.command.init": [
     {
       "type": 0,
-      "value": "Set up the repository"
+      "value": "Checked or set up the repository"
     }
   ],
   "lervo.command.knowledge.ack": [
@@ -2902,13 +2902,13 @@
   "lervo.command.knowledge.convergence.delegation": [
     {
       "type": 0,
-      "value": "Changed who keeps the knowledge up to date"
+      "value": "Checked or changed who keeps the knowledge up to date"
     }
   ],
   "lervo.command.knowledge.convergence.owner": [
     {
       "type": 0,
-      "value": "Changed which computer keeps the knowledge up to date"
+      "value": "Checked or changed which computer keeps the knowledge up to date"
     }
   ],
   "lervo.command.knowledge.convergence.provider_probe": [
@@ -2980,19 +2980,19 @@
   "lervo.command.knowledge.instruction.bridge": [
     {
       "type": 0,
-      "value": "Connected the instruction files"
+      "value": "Checked or connected the instruction files"
     }
   ],
   "lervo.command.knowledge.instruction.capture": [
     {
       "type": 0,
-      "value": "Captured rules from the conversation"
+      "value": "Read or settled the rules captured from the conversation"
     }
   ],
   "lervo.command.knowledge.instruction.intake": [
     {
       "type": 0,
-      "value": "Recorded a rule"
+      "value": "Submitted a rule"
     }
   ],
   "lervo.command.knowledge.instruction.retire": [
@@ -3034,7 +3034,7 @@
   "lervo.command.knowledge.normalize": [
     {
       "type": 0,
-      "value": "Normalized the documents"
+      "value": "Planned or applied document normalization"
     }
   ],
   "lervo.command.knowledge.proposal": [
@@ -3078,7 +3078,7 @@
   "lervo.command.knowledge.refresh": [
     {
       "type": 0,
-      "value": "Refreshed the knowledge"
+      "value": "Planned or applied a knowledge refresh"
     }
   ],
   "lervo.command.knowledge.revert": [
@@ -3102,7 +3102,7 @@
   "lervo.command.knowledge.rules.derive": [
     {
       "type": 0,
-      "value": "Decided when an owner rule is shown"
+      "value": "Checked or decided when an owner rule is shown"
     }
   ],
   "lervo.command.knowledge.rules.enforcement": [
@@ -3174,25 +3174,25 @@
   "lervo.command.knowledge.structure.delete": [
     {
       "type": 0,
-      "value": "Deleted a document"
+      "value": "Planned or applied a document's deletion"
     }
   ],
   "lervo.command.knowledge.structure.merge": [
     {
       "type": 0,
-      "value": "Merged documents"
+      "value": "Planned or applied a merge of documents"
     }
   ],
   "lervo.command.knowledge.structure.move": [
     {
       "type": 0,
-      "value": "Moved a document"
+      "value": "Planned or applied a document's move"
     }
   ],
   "lervo.command.knowledge.structure.split": [
     {
       "type": 0,
-      "value": "Split a document"
+      "value": "Planned or applied a document's split"
     }
   ],
   "lervo.command.knowledge.web.stats": [
@@ -3216,7 +3216,7 @@
   "lervo.command.migrate.knowledge": [
     {
       "type": 0,
-      "value": "Migrated the repository's knowledge"
+      "value": "Planned or applied a migration of the repository's knowledge"
     }
   ],
   "lervo.command.model.set": [
@@ -3452,7 +3452,7 @@
   "lervo.command.role.edit": [
     {
       "type": 0,
-      "value": "Changed a role"
+      "value": "Checked or changed a role"
     }
   ],
   "lervo.command.role.list": [
@@ -3570,13 +3570,13 @@
   "lervo.command.state.prune": [
     {
       "type": 0,
-      "value": "Pruned the state"
+      "value": "Planned or applied a state cleanup"
     }
   ],
   "lervo.command.state.reset": [
     {
       "type": 0,
-      "value": "Reset the state"
+      "value": "Planned or applied a state reset"
     }
   ],
   "lervo.command.state.restore": [
@@ -3642,7 +3642,7 @@
   "lervo.command.upgrade": [
     {
       "type": 0,
-      "value": "Upgraded the repository"
+      "value": "Planned or applied a repository upgrade"
     }
   ],
   "lervo.command.work.ask": [
@@ -3708,7 +3708,7 @@
   "lervo.command.workspace.cleanup": [
     {
       "type": 0,
-      "value": "Cleaned up workspaces"
+      "value": "Planned or applied a workspace's cleanup"
     }
   ],
   "lervo.command.workspace.hook": [
@@ -3774,13 +3774,13 @@
   "lervo.command.workstream.start": [
     {
       "type": 0,
-      "value": "Started the workstream"
+      "value": "Planned or applied the workstream's start"
     }
   ],
   "lervo.command.workstream.update": [
     {
       "type": 0,
-      "value": "Updated the workstream"
+      "value": "Planned or applied a workstream update"
     }
   ],
   "notice.command_outgrew_memory": [
