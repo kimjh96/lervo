@@ -20,6 +20,8 @@ const STEP_PX = 150;
  * after the row mounts, and draws again to say so. A slow machine did that after a fixed two frames.
  */
 const QUIET_FRAMES = 4;
+/** The frames within which drawing comes to rest on any machine. Rows that draw in each never do. */
+const RESTS_WITHIN = 600;
 /** How long what a row shows dwells once it is whole. */
 const DWELL_MS = Number.parseInt(
   readTokensSync(REPOSITORY_ROOT, "drawn-rows-checks").motion.duration.dwell.$value,
@@ -66,10 +68,14 @@ async function noteDrawnRows(page) {
         before = now;
       },
     };
-    /** Waits until `frames` frames in a row have passed without a commit. */
-    globalThis.__drawingRests = async (frames) => {
-      for (quiet = 0; quiet < frames; quiet += 1)
+    /** Waits until `frames` frames in a row have passed without a commit, and fails past `within`. */
+    globalThis.__drawingRests = async (frames, within) => {
+      let passed = 0;
+      for (quiet = 0; quiet < frames; quiet += 1) {
+        if (passed === within) throw new Error(`the page still drew after ${within} frames`);
+        passed += 1;
         await new Promise((next) => requestAnimationFrame(next));
+      }
     };
     /**
      * Holds the timers set from now on that wait `ms` or longer, and answers how to set them after
@@ -109,20 +115,20 @@ async function noteDrawnRows(page) {
  */
 const scrollOn = (page) =>
   page.evaluate(
-    async ([leaves, steps, px, frames, dwellMs]) => {
+    async ([leaves, steps, px, frames, within, dwellMs]) => {
       const view = document.querySelector('[role="log"]');
       // The rows that stand set their timers before this one, so theirs end first.
       await new Promise((ended) => setTimeout(ended, dwellMs));
-      await globalThis.__drawingRests(frames);
+      await globalThis.__drawingRests(frames, within);
       const release = globalThis.__holdTimers(dwellMs);
       view.scrollBy(0, -leaves);
-      await globalThis.__drawingRests(frames);
+      await globalThis.__drawingRests(frames, within);
       let { standing } = globalThis.__takeRows();
       const seen = [];
       for (let step = 0; step < steps; step += 1) {
         const stood = new Set(standing);
         view.scrollBy(0, -px);
-        await globalThis.__drawingRests(frames);
+        await globalThis.__drawingRests(frames, within);
         const rows = globalThis.__takeRows();
         standing = rows.standing;
         const again = rows.drawn.filter((row) => stood.has(row)).length;
@@ -131,7 +137,7 @@ const scrollOn = (page) =>
       release();
       return seen;
     },
-    [LEAVES_END_PX, STEPS, STEP_PX, QUIET_FRAMES, DWELL_MS],
+    [LEAVES_END_PX, STEPS, STEP_PX, QUIET_FRAMES, RESTS_WITHIN, DWELL_MS],
   );
 
 /** Each check by its name. */
