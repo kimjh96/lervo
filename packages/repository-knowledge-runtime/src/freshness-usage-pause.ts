@@ -5,6 +5,7 @@ import type { FreshnessGenerationContext } from "./freshness-generation.js";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
+import type { RecordFreshnessSpend } from "./freshness-spend-record.js";
 import { FRESHNESS_CYCLE_PATH, type FreshnessCycleState } from "./freshness-state-store.js";
 
 /** Reviews in a row without usage after which a provider's reviews are not paid for. */
@@ -58,7 +59,12 @@ export async function reviewUnlessUsagePaused(
   context: FreshnessGenerationContext,
   state: FreshnessCycleState,
   candidate: DocumentFreshnessCandidateV1,
-  options: { now: Date; maximumTokens: number; tokensAvailable?: number },
+  options: {
+    now: Date;
+    maximumTokens: number;
+    tokensAvailable?: number;
+    recordSpend?: RecordFreshnessSpend;
+  },
 ): Promise<{
   candidate: DocumentFreshnessCandidateV1;
   tokensObserved: number;
@@ -78,6 +84,7 @@ export async function reviewUnlessUsagePaused(
     candidate,
     options.maximumTokens,
     options.tokensAvailable,
+    options.recordSpend,
   );
   state.usageUnavailable = nextUsageUnavailable(
     state.usageUnavailable,

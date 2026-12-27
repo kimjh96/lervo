@@ -1,4 +1,6 @@
-import { rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { chmod, rm, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -72,7 +74,14 @@ function turnsOver(f: FreshnessFixture) {
   return {
     f,
     async turn(
-      options: { calls?: number; shared?: number; mustYield?: () => Promise<boolean> } = {},
+      options: {
+        calls?: number;
+        shared?: number;
+        mustYield?: () => Promise<boolean>;
+        live?: () => Promise<boolean>;
+        signal?: AbortSignal;
+        executable?: string;
+      } = {},
     ) {
       // Two turns of the schedule pass, so this one is reserved for preparation.
       await reserveFreshnessPreparation(f.root);
@@ -84,10 +93,10 @@ function turnsOver(f: FreshnessFixture) {
         {
           storage: f.storage,
           provider: "claude",
-          executable: f.executable,
+          executable: options.executable ?? f.executable,
           admissionDirectory: f.admissionDirectory,
-          signal: new AbortController().signal,
-          liveWorkPending: async () => false,
+          signal: options.signal ?? new AbortController().signal,
+          liveWorkPending: options.live ?? (async () => false),
           now: () => now,
           providerQuantum: shared,
         },
@@ -100,6 +109,28 @@ function turnsOver(f: FreshnessFixture) {
     async moveLinkedDocument() {
       await f.write("docs/specs/linked.md", `# Linked\n\nWords ${++links}.\n`);
       await f.commit("change the linked document");
+    },
+    /** A provider that takes the call and never answers, and what says that it has the call. */
+    async silentProvider() {
+      const executable = resolve(f.directory, "silent-claude");
+      const asked = resolve(f.directory, "silent-claude-asked");
+      await writeFile(
+        executable,
+        [
+          "#!/bin/sh",
+          `case "$*" in *--version*) exec "${f.executable}" "$@";; esac`,
+          "request=$(cat)",
+          // The probe that admits the provider is answered; only a real request is not.
+          `case "$request" in *provider_cli_admission_probe*)`,
+          `  printf '%s' "$request" | "${f.executable}" "$@"; exit;;`,
+          "esac",
+          `: > "${asked}"`,
+          "exec sleep 120",
+          "",
+        ].join("\n"),
+      );
+      await chmod(executable, 0o700);
+      return { executable, asked: () => existsSync(asked) };
     },
     states: async () => (await listFreshnessCandidates(f.root)).map((item) => item.state),
     calls: async () => (await f.providerCalls()).length,
@@ -206,4 +237,73 @@ describe("the reserved freshness preparation of a resident turn (ADR-1025)", () 
     });
     expect(await calls()).toBe(0);
   });
+
+  // Three answers in, the fourth page waits to be asked; six in, the third page to be reviewed.
+  it.each([3, 6])(
+    "keeps every answer and its tokens when the turn dies after %i calls",
+    { timeout: 240_000 },
+    async (made) => {
+      const { f, turn, states, calls } = await reservedTurns();
+      const spent = async () => (await readFreshnessCycleState(f.root)).budget.tokensUsed;
+      const dies = async () => {
+        if ((await calls()) >= made) throw new Error("the turn died");
+        return false;
+      };
+      await expect(turn({ live: dies })).rejects.toThrow("the turn died");
+      expect([await calls(), await spent()]).toEqual([made, made * 9_300]);
+      await turn();
+      await turn();
+      expect([await states(), await calls(), await spent()]).toEqual([["verified"], 8, 8 * 9_300]);
+    },
+  );
+
+  // A stop before any call spends nothing; one before a later call keeps the answers so far.
+  it.each([0, 2, 6])(
+    "leaves the finding waiting when the turn is told to stop after %i calls",
+    { timeout: 240_000 },
+    async (made) => {
+      const { f, turn, states, calls } = await reservedTurns();
+      const spent = async () => (await readFreshnessCycleState(f.root)).budget.tokensUsed;
+      const stop = new AbortController();
+      const stops = async () => {
+        if ((await calls()) >= made) stop.abort();
+        return false;
+      };
+      expect(await turn({ live: stops, signal: stop.signal })).toMatchObject({
+        result: { deferred: "knowledge_capacity_unavailable", verifiedCount: 0 },
+      });
+      expect(await states()).toEqual(made < 4 ? [] : ["generated"]);
+      expect([await calls(), await spent()]).toEqual([made, made * 9_300]);
+      await turn();
+      await turn();
+      expect([await states(), await calls(), await spent()]).toEqual([["verified"], 8, 8 * 9_300]);
+    },
+  );
+
+  // The third page is being asked, then the second page is being reviewed.
+  it.each([2, 5])(
+    "leaves the finding waiting when the turn is told to stop inside the call after %i",
+    { timeout: 240_000 },
+    async (made) => {
+      const { f, turn, states, calls, silentProvider } = await reservedTurns();
+      const spent = async () => (await readFreshnessCycleState(f.root)).budget.tokensUsed;
+      await turn({ calls: made });
+      expect([await calls(), await spent()]).toEqual([made, made * 9_300]);
+      const silent = await silentProvider();
+      const stop = new AbortController();
+      const watch = setInterval(() => silent.asked() && stop.abort(), 20);
+      const stopped = await turn({ executable: silent.executable, signal: stop.signal });
+      clearInterval(watch);
+      expect(silent.asked()).toBe(true);
+      expect(stopped).toMatchObject({ result: { deferred: "knowledge_capacity_unavailable" } });
+      expect(await states()).toEqual(made < 4 ? [] : ["generated"]);
+      // The call may have spent tokens, so it is charged at the most it could have.
+      const charged = (await spent()) - made * 9_300;
+      expect(charged).toBeGreaterThanOrEqual(9_300);
+      await turn();
+      await turn();
+      expect([await states(), await calls()]).toEqual([["verified"], 8]);
+      expect(await spent()).toBe(8 * 9_300 + charged);
+    },
+  );
 });

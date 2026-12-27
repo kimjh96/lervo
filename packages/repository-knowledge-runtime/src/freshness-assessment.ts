@@ -27,6 +27,7 @@ import { recordFreshnessRejection, recordFreshnessCandidateOutcome } from "./fre
 import { freshnessGit } from "./freshness-git-evidence.js";
 import { freshnessRequestBytesBound } from "./freshness-request-bound.js";
 import { freshnessRequestPages } from "./freshness-request-pages.js";
+import type { RecordFreshnessSpend } from "./freshness-spend-record.js";
 
 async function documentCurrent(
   context: FreshnessGenerationContext,
@@ -132,6 +133,8 @@ export async function reviewPendingFreshnessAssessment(
   maximumTokens = 30_000,
   /** ADR-0791: the tokens today's budget has left; pages beyond them are reviewed on a later day. */
   tokensAvailable = Number.POSITIVE_INFINITY,
+  /** ADR-1025: stores each answered call's tokens, and the review so far on the candidate. */
+  recordSpend?: RecordFreshnessSpend,
 ): Promise<{
   candidate: DocumentFreshnessCandidateV1;
   tokensObserved: number;
@@ -202,6 +205,12 @@ export async function reviewPendingFreshnessAssessment(
     });
     return { candidate: rejected, tokensObserved: 0, deferred: null };
   }
+  // ADR-0791: pages agreed so far are kept on the candidate, which is charged for them.
+  const progressed = (observed: number, agreed: string[]): DocumentFreshnessCandidateV1 => ({
+    ...candidate,
+    tokensObserved: candidate.tokensObserved + observed,
+    ...(agreed.length === 0 ? {} : { reviewedPages: agreed }),
+  });
   const reviewed = await reviewOverPages({
     context,
     pages,
@@ -211,12 +220,18 @@ export async function reviewPendingFreshnessAssessment(
     maximumTokens,
     ...(candidate.reviewedPages === undefined ? {} : { reviewed: candidate.reviewedPages }),
     tokensAvailable,
-  });
-  // ADR-0791: pages agreed so far are kept on the candidate, which is charged for them.
-  const progressed = (observed: number, agreed: string[]): DocumentFreshnessCandidateV1 => ({
-    ...candidate,
-    tokensObserved: candidate.tokensObserved + observed,
-    ...(agreed.length === 0 ? {} : { reviewedPages: agreed }),
+    // The day's tokens first: a death between the two writes only asks this page again.
+    ...(recordSpend === undefined
+      ? {}
+      : {
+          onAnswer: async ({ tokens, observed, agreed }) => {
+            await recordSpend(tokens);
+            await writeFreshnessCandidate(root, {
+              ...progressed(observed, agreed),
+              updatedAt: context.now().toISOString(),
+            });
+          },
+        }),
   });
   if ("carried" in reviewed) {
     const charged = {

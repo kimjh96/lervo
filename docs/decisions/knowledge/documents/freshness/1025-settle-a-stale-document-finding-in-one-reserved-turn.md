@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-27
 Amends: [ADR-0972](0972-keep-answered-freshness-pages-when-the-next-call-waits.md) (a paged finding may not make all its calls in one turn), [ADR-0978](../../maintenance/admission/0978-let-convergence-finish-one-batch-in-a-turn.md) (only convergence has a bound of its own), [ADR-0881](../../maintenance/admission/0881-give-owner-turn-work-its-own-provider-call.md) (document upkeep shares a quantum of one call), [ADR-0493](../../maintenance/0493-schedule-knowledge-maintenance-by-ready-work-and-safe-effects.md) (a scheduling quantum holds one provider call)
-Related: [ADR-0909](0909-apply-freshness-edits-in-the-store-view-beside-queued-convergence.md), [ADR-0943](0943-depend-on-a-referenced-directory-existing-not-on-its-content.md), [ADR-0982](../../maintenance/admission/0982-bound-how-long-one-cycle-holds-the-slot-while-others-wait.md), [convergence budgets](../../../../specs/background-knowledge-convergence/runtime/discovery-and-progress/execution-and-admission/budgets.md), `pli_fb0aba18`
+Related: [ADR-0909](0909-apply-freshness-edits-in-the-store-view-beside-queued-convergence.md), [ADR-0943](0943-depend-on-a-referenced-directory-existing-not-on-its-content.md), [ADR-0982](../../maintenance/admission/0982-bound-how-long-one-cycle-holds-the-slot-while-others-wait.md), [convergence budgets](../../../../specs/background-knowledge-convergence/runtime/discovery-and-progress/execution-and-admission/budgets.md), `pli_fb0aba18`, `pli_0b265ef6`
 
 ## Context
 
@@ -32,6 +32,8 @@ ADR-0972 rejected all calls in one turn because of the slot, and left open how o
 2. **A proposal of no change is reviewed in the turn that made it.** After the first cycle, one more runs when a review is due that today's token budget can pay, calls are left, and nothing the turn must give way to is waiting. It reviews the waiting proposal and does not observe the repository again.
 3. **It gets calls only while the shared one is left, and what it spends is taken from it.** Convergence then makes no provider call in that turn. It still gets two turns of every three.
 4. **One finding is still admitted per reserved turn.** ADR-0909 stands in this.
+5. **Each answer is stored with its tokens before the next call.** One call a turn lost at most one answer when the process died. Eight calls would lose up to eight, with their tokens missing from the day's budget. A page's answer and its tokens go into the cycle state in one write. For a review, the day's tokens are written first and then the pages agreed so far on the candidate. `freshnessSpendRecord` in `packages/repository-knowledge-runtime/src/freshness-spend-record.ts` owns this, and the end of the cycle adds only what was not stored yet.
+6. **A turn told to stop leaves the finding waiting.** The stop used to read as a failed call, so the proposal was empty and the finding was rejected with `candidate_invalid`. Now no call starts after the stop, and a call cut short is deferred with `knowledge_capacity_unavailable`, as one abandoned for an upgrade is (ADR-0587). It may have spent tokens, so it is charged at its bound. The same holds for a second ask of a review page, which was not charged before.
 
 Each call still needs host admission, so one background call runs at a time while turns run (ADR-0810). ADR-0982 still bounds how long a cycle holds the slot while another repository waits, and a waiting upgrade still ends the turn. The daily and per-candidate token budgets do not change. No event, state, or reason code is added; the cycle's result gains `reviewDue`.
 
@@ -47,12 +49,15 @@ Each call still needs host admission, so one background call runs at a time whil
 - A four-page finding can settle in one reserved turn instead of eight, for the same number of calls.
 - A repository can hold the slot longer in a reserved turn. The two review-only turns suggest 30 to 45 seconds a call, so seven more calls add about four to five minutes at most. ADR-0978 gives the waits to compare with.
 - Convergence loses its provider call in a reserved turn where preparation makes one, as before.
+- The cycle state is written once more for each answered call.
 - The daily token budget is likely to be the next limit.
 
 ## Limits
 
 - Whether findings settle faster than new ones appear is not known until one day is measured on an installed build.
 - A finding of more than four pages still needs more than one turn.
+- A process that dies during a call, or before its answer is stored, still loses that one answer and its tokens. One that dies between the two writes of a review asks that page again, and both asks are counted.
+- How often a preparation turn dies or is told to stop is not known.
 - A provider pause stops this work as it stops all background calls. Six of the 18 reserved turns of `lervo` in the measured period ended with `provider_not_admitted`.
 
 ## Verification
@@ -64,6 +69,10 @@ Each call still needs host admission, so one background call runs at a time whil
 - The turn leaves the review for later when it must give way, says why when the calls run out inside the review, and makes no review call when the day's budget cannot pay one.
 - It admits one finding though calls are left and another finding waits.
 - It makes no call once the shared one is spent.
+- A turn that dies after three or six calls leaves their tokens stored, and the finding still settles with eight calls.
+- A turn told to stop before a call or inside one rejects nothing. The finding settles later, and a call cut short is charged.
+
+`packages/repository-knowledge-runtime/test/upgrade-preemption-review-calls.test.ts`: a stopped cycle starts no call, and an abandoned second ask of a review page is charged.
 
 `packages/repository-knowledge-runtime/test/loop-progress.test.ts`: the resident passes the bound.
 

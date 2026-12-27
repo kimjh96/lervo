@@ -145,12 +145,14 @@ export async function runDocumentFreshnessCycle(input: {
     freshnessReviewDue(candidate, state.budget.tokensUsed, policy),
   );
   if (pendingAssessment !== undefined) {
+    const spend = freshnessSpendRecord(root, state);
     const review = await reviewUnlessUsagePaused(context, state, pendingAssessment, {
       now,
       maximumTokens: policy.maximumTokensPerCandidate,
       tokensAvailable: policy.maximumTokensPerDay - state.budget.tokensUsed,
+      recordSpend: spend.record,
     });
-    state.budget.tokensUsed += review.tokensObserved;
+    spend.settle(review.tokensObserved);
     if (review.candidate.state === "verified") state.budget.verified += 1;
     const cycleId = stableId("kfcy", [pendingAssessment.candidateId, now.toISOString()]);
     const finalCandidates = await stageCandidates(root);
@@ -380,5 +382,6 @@ import {
 
 import { freshnessRecoveryKey, processFreshnessFindings } from "./freshness-finding-work.js";
 import { freshnessReviewDue } from "./freshness-request-pages.js";
+import { freshnessSpendRecord } from "./freshness-spend-record.js";
 import { knowledgeStoreViewBaseOf } from "./knowledge-store-view-location.js";
 import { isUpgradePreemption, observeUnlessUpgradeWaits } from "./upgrade-preemption.js";

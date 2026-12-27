@@ -39,6 +39,7 @@ import {
   type FreshnessFindingOutcome,
   type FreshnessPageAnswers,
 } from "./freshness-candidate-request.js";
+import type { RecordFreshnessSpend } from "./freshness-spend-record.js";
 
 export type {
   FreshnessFindingOutcome,
@@ -125,6 +126,7 @@ async function proposedFreshnessCandidate(
     maximumTokens: policy.maximumTokensPerCandidate,
     ...(input.pageAnswers === undefined ? {} : { carried: input.pageAnswers }),
     ...(input.tokensAvailable === undefined ? {} : { tokensAvailable: input.tokensAvailable }),
+    ...(input.recordSpend === undefined ? {} : { recordSpend: input.recordSpend }),
   });
   if ("deferred" in asked) return { outcome: asked.deferred };
   if ("carried" in asked)
@@ -202,6 +204,8 @@ export async function generateFreshnessCandidate(input: {
   tokensAvailable?: number;
   /** ADR-0791: the pages earlier days answered for this finding, used for the same bundle only. */
   pageAnswers?: FreshnessPageAnswers;
+  /** ADR-1025: stores each answered call's tokens at once. */
+  recordSpend?: RecordFreshnessSpend;
 }): Promise<FreshnessFindingOutcome> {
   const { context, entry } = input;
   const storage = context.storage;
@@ -269,6 +273,7 @@ export async function generateFreshnessCandidate(input: {
       ...(input.tokensAvailable === undefined
         ? {}
         : { dailyRemaining: Math.max(0, input.tokensAvailable - tokensObserved) }),
+      ...(input.recordSpend === undefined ? {} : { recordSpend: input.recordSpend }),
     });
     candidate = checked.candidate;
     tokensObserved += checked.tokensObserved;
