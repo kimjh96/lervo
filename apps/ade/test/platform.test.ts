@@ -67,18 +67,20 @@ describe("drafts in local storage", () => {
     expect(drafts(first.storage).store.read("start")).toBe("Fix the login page");
   });
 
-  it("keeps at most 64 drafts, forgetting the oldest, and at most 64 Ki code units each", () => {
+  it("keeps every draft whole, however many and however long they are", () => {
     const { store, storage, pause } = drafts();
-    for (let index = 0; index < 70; index += 1) {
-      store.write(`reply:wks_${index}`, `draft ${index}`);
+    const words = (index: number) => `draft ${index}`;
+    const all = Array.from({ length: 200 }, (_, index) => index);
+    for (const index of all) {
+      store.write(`reply:wks_${index}`, words(index));
       pause();
     }
-    expect(storage.length).toBe(64);
-    expect(store.read("reply:wks_0")).toBe("");
-    expect(store.read("reply:wks_69")).toBe("draft 69");
-    store.write("long", "x".repeat(70 * 1024));
+    const long = "x".repeat(300_000);
+    store.write("long", long);
     pause();
-    expect(store.read("long")).toHaveLength(64 * 1024);
+    const next = drafts(storage).store;
+    expect(all.map((index) => next.read(`reply:wks_${index}`))).toEqual(all.map(words));
+    expect(next.read("long")).toBe(long);
   });
 
   it("stores what is new before it forgets anything, whatever order they were written in", () => {
@@ -139,6 +141,44 @@ describe("drafts in a storage that is full", () => {
     store.write("card", "");
     expect(store.save()).toBe(true);
     expect([stored("card"), store.read("other")]).toEqual(["", `${LONG}${LONG}`]);
+  });
+
+  it("name the words that are not stored, until they are", () => {
+    const { store, stored } = full(400);
+    const changed = vi.fn();
+    const stop = store.watch(changed);
+    const unkept = () => ["card", "other"].filter(store.unkept);
+    store.write("other", LONG);
+    expect(unkept()).toEqual([]);
+    store.save();
+    expect(unkept()).toEqual(["other"]);
+    expect(changed).toHaveBeenCalledTimes(1);
+    // Typing on does not take the word back before a save has stored it.
+    store.write("other", `${LONG}!`);
+    expect(unkept()).toEqual(["other"]);
+    // Another draft that goes makes room in the same save.
+    store.write("card", "");
+    store.save();
+    expect(unkept()).toEqual([]);
+    expect(stored("other")).toBe(`${LONG}!`);
+    expect(changed).toHaveBeenCalledTimes(2);
+    stop();
+    store.write("other", `${LONG}${LONG}`);
+    store.save();
+    expect(changed).toHaveBeenCalledTimes(2);
+  });
+
+  it("take what was refused in the room a later save makes, and never name what only leaves", () => {
+    const { store, stored } = full(400);
+    store.write("other", LONG);
+    store.save();
+    store.write("card", "");
+    store.save();
+    expect([store.unkept("other"), stored("other")]).toEqual([false, LONG]);
+    store.write("sending", `${LONG}${LONG}`);
+    store.write("other", "");
+    store.save();
+    expect([store.unkept("other"), store.unkept("sending")]).toEqual([false, true]);
   });
 });
 

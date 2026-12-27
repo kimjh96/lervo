@@ -343,6 +343,10 @@
     "defaultMessage": "Lervo could not keep every image you added. Add the missing ones again ({code}).",
     "description": "Under a message's card when it opens again, such as after the app ended, and fewer images came back than waited there. {code} is the code."
   },
+  "conversation.draft.notSaved": {
+    "defaultMessage": "{code}: Lervo could not save this draft, so it is lost if Lervo closes. Send or clear a draft to make room.",
+    "description": "Under a message's card or the start card while the app's storage has no room for what the card holds. It stays in the card and can be sent. {code} is the code."
+  },
   "conversation.images.keptUnreadable": {
     "defaultMessage": "Lervo could not read the images that waited here. Restart Lervo to try once more, or add them again ({code}).",
     "description": "Under a message's card when it opens again, such as after the app ended, and the images kept for it could not be read. They stay kept until the person changes the card's images. {code} is the code."

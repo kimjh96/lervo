@@ -6,37 +6,15 @@ import {
   type AttachedFile,
   type Drafts,
   type Files,
-  type ImageFailure,
   type Images,
   type PreparedImage,
 } from "../../../ports";
 import type { Adding } from "./adding";
+import type { AttachmentNotice } from "./attachment-notice";
 import { dataUrl } from "./data-url";
 import { recordedFiles, recordFiles } from "./kept-files";
 import { KeptImages, type LentImages, recordImages } from "./kept-images";
 import { newMessageNumber } from "./message-number";
-
-/** Why something pasted or dropped was not added, as the line under the card says. */
-export type AttachmentNotice =
-  | "unsupported"
-  | "tooMany"
-  | ImageFailure["code"]
-  | "tooManyFiles"
-  | DraftImagesCode
-  | DraftFilesCode;
-
-/**
- * What went wrong with the images kept for a card: fewer came back than waited there, those kept
- * could not be read, or those in it now could not be stored.
- */
-export type DraftImagesCode =
-  "draft_images_lost" | "draft_images_unreadable" | "draft_images_unkept";
-
-/**
- * What went wrong with the files kept for a card: some are no longer where they were, or the Mac
- * could not say whether they are.
- */
-export type DraftFilesCode = "draft_files_gone" | "draft_files_unchecked";
 
 /**
  * An image in a card: its preview, and the prepared image once it is ready. One without a preview

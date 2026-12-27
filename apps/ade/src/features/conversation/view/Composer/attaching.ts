@@ -3,7 +3,8 @@
 import { MAX_SENT_IMAGES } from "@lervo/session-host-contract";
 import type { IntlShape, MessageDescriptor } from "react-intl";
 
-import { type AttachmentNotice, isGone, type WaitingFile } from "../../model/attachments";
+import type { AttachmentNotice } from "../../model/attachment-notice";
+import { isGone, type WaitingFile } from "../../model/attachments";
 import { MAX_ATTACHED_FILES } from "../../model/files";
 
 export { Adding } from "../../model/adding";
@@ -20,6 +21,7 @@ const notices = {
   draft_images_unreadable: { id: "conversation.images.keptUnreadable" },
   draft_images_unkept: { id: "conversation.images.notSaved" },
   draft_files_gone: { id: "conversation.files.gone" },
+  draft_unkept: { id: "conversation.draft.notSaved" },
   draft_files_unchecked: { id: "conversation.files.unchecked" },
 } as const satisfies Record<AttachmentNotice, MessageDescriptor>;
 

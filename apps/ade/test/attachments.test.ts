@@ -8,11 +8,15 @@ import { AttachmentTray } from "@lervo/ui";
 import { hostKnows } from "../src/features/connection/model/update";
 import {
   type AttachmentNotice,
+  draftUnkept,
+} from "../src/features/conversation/model/attachment-notice";
+import {
   type AttachmentPorts,
   Attachments,
   type Waiting,
 } from "../src/features/conversation/model/attachments";
-import { forgetImages } from "../src/features/conversation/model/kept-images";
+import { fileAt, recordFiles } from "../src/features/conversation/model/kept-files";
+import { forgetImages, recordImages } from "../src/features/conversation/model/kept-images";
 import { MAX_ATTACHED_FILES } from "../src/features/conversation/model/files";
 import { Adding, noticeWords } from "../src/features/conversation/view/Composer/attaching";
 import {
@@ -29,7 +33,7 @@ import {
   type PreparedImage,
 } from "../src/ports";
 import { everyMessage } from "./every-message";
-import { storedDrafts } from "./stored-drafts";
+import { storageCutAtEachPlace, storedDrafts } from "./stored-drafts";
 
 const prepared: PreparedImage = { mediaType: "image/png", data: "AAAA", width: 2, height: 1 };
 const file = (path: string, more: Partial<AttachedFile> = {}): AttachedFile => ({
@@ -878,4 +882,20 @@ describe("an image in the tray that cannot be opened yet", () => {
       expect(shown).not.toContain("Remove");
     }
   });
+});
+
+it("says that a draft is not saved whichever part of it the storage refused", () => {
+  const parts: Record<string, (drafts: Drafts) => void> = {
+    words: (drafts) => drafts.write("card", "Fix the login"),
+    images: (drafts) => recordImages(drafts, "card", ["0 card-1"]),
+    files: (drafts) => void recordFiles(drafts, "card", [fileAt("/Users/me/notes.md")]),
+  };
+  for (const [part, write] of Object.entries(parts)) {
+    const { drafts } = storageCutAtEachPlace(undefined, 0);
+    expect(draftUnkept(drafts, "card"), part).toBe(false);
+    write(drafts);
+    drafts.save();
+    expect(draftUnkept(drafts, "card"), part).toBe(true);
+    expect(draftUnkept(drafts, "other"), part).toBe(false);
+  }
 });

@@ -24,21 +24,21 @@ interface CardImage {
   readonly image?: PreparedImage;
 }
 
-/** The record is stored beside the card's words. */
-const recordPlace = (key: string) => `${key}\u0000images`;
+/** Where the record of `key`'s images is stored, beside the card's words. */
+export const imagesRecord = (key: string) => `${key}\u0000images`;
 
 const placeOf = (kept: Kept) => kept.slice(kept.indexOf(" ") + 1);
 
 /** The images recorded under `key`, in order. */
 export const recordedImages = (drafts: Drafts, key: string): Kept[] =>
   drafts
-    .read(recordPlace(key))
+    .read(imagesRecord(key))
     .split("\n")
     .filter((line) => line !== "");
 
 /** Records `kept` as the images under `key`, and no others. */
 export const recordImages = (drafts: Drafts, key: string, kept: readonly Kept[]): void =>
-  drafts.write(recordPlace(key), kept.join("\n"));
+  drafts.write(imagesRecord(key), kept.join("\n"));
 
 /** One stored image: null when it is gone, undefined when it could not be read. */
 export async function readKept(
@@ -182,7 +182,7 @@ export class KeptImages {
 
   /** Where the image is stored, or will be. */
   private keptAs(key: string, id: number): Kept {
-    const kept = this.places.get(id) ?? `0 ${recordPlace(key)}\u0000${this.name()}`;
+    const kept = this.places.get(id) ?? `0 ${imagesRecord(key)}\u0000${this.name()}`;
     this.places.set(id, kept);
     return kept;
   }

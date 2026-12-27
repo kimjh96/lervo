@@ -271,3 +271,21 @@ it("is found whole wherever the app ends while it is kept or opened", async () =
     expect(files, `cut ${at}`).toEqual(SENT.files);
   }
 });
+
+it("pushes out no draft and no older failure, however many are left unopened", async () => {
+  const replies = Array.from({ length: 20 }, (_, index) => `reply:wsp_${index}`);
+  const instructions = Array.from({ length: 25 }, (_, index) => `Work ${index}`);
+  const first = storageCutAtEachPlace();
+  for (const key of replies) first.drafts.write(key, key);
+  const card = await app(first.drafts);
+  for (const instruction of instructions) {
+    card.type(instruction);
+    await failAway(card);
+  }
+  first.drafts.save();
+  const { drafts } = storageCutAtEachPlace(first.cuts.at(-1));
+  expect(replies.map((key) => drafts.read(key))).toEqual(replies);
+  expect(storedFailures(drafts).map(({ draft }) => draft.instruction)).toEqual(
+    [...instructions].reverse(),
+  );
+});

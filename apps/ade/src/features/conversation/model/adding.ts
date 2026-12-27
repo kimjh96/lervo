@@ -4,7 +4,8 @@
 import { MAX_SENT_IMAGES } from "@lervo/session-host-contract";
 
 import { type AttachedFile, ImageFailure } from "../../../ports";
-import { type AttachmentNotice, type AttachmentPorts, isGone, type Waiting } from "./attachments";
+import type { AttachmentNotice } from "./attachment-notice";
+import { type AttachmentPorts, isGone, type Waiting } from "./attachments";
 import { isAttachablePath, isImagePath } from "./file-kinds";
 import { MAX_ATTACHED_FILES } from "./files";
 import { dataUrl } from "./data-url";

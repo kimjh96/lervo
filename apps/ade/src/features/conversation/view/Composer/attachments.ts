@@ -1,4 +1,4 @@
-import { type ClipboardEvent, useLayoutEffect, useState } from "react";
+import { type ClipboardEvent, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import type { IntlShape } from "react-intl";
 import { useStore } from "zustand";
 import type { TrayFile, TrayImage, ViewedImage } from "@lervo/ui";
@@ -11,6 +11,7 @@ import {
   useFiles,
   useImages,
 } from "../../../../ports";
+import { draftUnkept } from "../../model/attachment-notice";
 import {
   type AttachmentPorts,
   Attachments,
@@ -74,7 +75,11 @@ export function useAttachments(options: {
   useLayoutEffect(() => attachments.follow(cardKey), [attachments, cardKey]);
   const state = useStore(attachments.store);
   const part = useViewChunk(attachingChunk, false);
-  const notice = state.notice ?? (options.unkept === true ? "draft_images_unkept" : null);
+  const unkeptNow = () => cardKey !== undefined && draftUnkept(drafts, cardKey);
+  const draftLost = useSyncExternalStore(drafts.watch, unkeptNow, unkeptNow);
+  const notice =
+    state.notice ??
+    (options.unkept === true ? "draft_images_unkept" : draftLost ? "draft_unkept" : null);
   const waiting = state.key === cardKey ? state.waiting : nothing;
 
   const paste = (event: ClipboardEvent<HTMLElement>) => {

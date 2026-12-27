@@ -37,4 +37,11 @@ export interface Drafts extends DraftImages {
    * did not, the save forgets nothing, and the next one tries again.
    */
   save(): boolean;
+  /**
+   * Whether the last save could not store what is written under the key, so it is lost when the app
+   * ends before a later save can.
+   */
+  unkept(key: string): boolean;
+  /** Calls `changed` when what `unkept` answers may have changed, until the returned call. */
+  watch(changed: () => void): () => void;
 }

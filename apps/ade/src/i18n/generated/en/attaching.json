@@ -1,4 +1,14 @@
 {
+  "conversation.draft.notSaved": [
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ": Lervo could not save this draft, so it is lost if Lervo closes. Send or clear a draft to make room."
+    }
+  ],
   "conversation.files.gone": [
     {
       "type": 0,
