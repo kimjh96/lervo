@@ -64,7 +64,7 @@ function indexOf(
 }
 
 it("lets a current document govern the file it names in whatever folder it stands (ADR-1023)", () => {
-  const paths = ["docs/flat.md", "packages/x/README.md", "v8/notes/plan.md"];
+  const paths = ["docs/flat.md", "packages/x/README.md", "dated/notes/plan.md"];
   const built = indexOf(paths.map((path) => ({ path, role: "other_documents" })));
   expect(documentsNamingFile(built, FILE)).toEqual(paths);
   expect(documentsLeftOutAt(built, FILE)).toEqual([]);
