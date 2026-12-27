@@ -5,7 +5,9 @@ import { expect, it } from "vitest";
 
 import { governingDocumentsNotice } from "../src/terminal-governing-documents.js";
 import { writeSessionPromptEvidence } from "../src/session-prompt-evidence.js";
+import { checkedKnowledgeAnswer } from "../src/terminal-knowledge-checked-answer.js";
 import { deliverTerminalKnowledge } from "../src/terminal-knowledge-delivery.js";
+import { knowledgeReading } from "../src/terminal-knowledge-reading.js";
 import {
   emptiedKnowledgeSession,
   EMPTY_TERMINAL_KNOWLEDGE_SESSION,
@@ -229,4 +231,47 @@ it("neither gives nor remembers them past the hook's deadline", async () => {
   expect(late.text).not.toContain(NOTICE);
   expect((await kept(root, "late")).governingToldPaths).toBeUndefined();
   expect((await deliver(root, "late", "apps/a.ts")).text).toContain(notice("apps/a.ts"));
+});
+
+it("leaves the provider's answer room for the rules that end it and the lines the hook adds", async () => {
+  const root = await governed();
+  const reading = knowledgeReading("claude")!;
+  const answered = async (providerSessionId: string, endingCharacters: number) => {
+    const file = { file_path: resolve(root, "apps/a.ts") };
+    const { answer } = await checkedKnowledgeAnswer({
+      input: {
+        event: "PreToolUse",
+        providerSessionId,
+        toolName: "Read",
+        toolInput: file,
+        toolUseId: providerSessionId,
+        workingDirectory: root,
+      },
+      provider: "claude",
+      workingDirectory: root,
+      environment: {},
+      now: new Date(),
+      budgetMs: 60_000,
+      reading,
+      ending: Promise.resolve({
+        text: "e".repeat(endingCharacters),
+        version: 1,
+        ruleForms: [],
+        fullRules: [],
+      }),
+      call: {
+        calls: [{ kind: "read", paths: [file.file_path] }],
+        classified: true,
+        namedPaths: [file.file_path],
+        home: root,
+      },
+    });
+    return answer!.text;
+  };
+  const whole = await answered("short-ending", 1);
+  expect(whole.endsWith(notice("apps/a.ts"))).toBe(true);
+  // The hook's own lines after the knowledge, such as work changes, have 1,000 characters.
+  const longest = reading.contextCharacterLimit - 1_000 - whole.length;
+  expect(await answered("longest-ending", longest)).toBe(whole);
+  expect(await answered("longer-ending", longest + 1)).not.toContain(NOTICE);
 });
