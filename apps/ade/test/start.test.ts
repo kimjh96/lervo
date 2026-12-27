@@ -10,6 +10,9 @@ import { useStartStore } from "../src/features/start/model/store";
 import { useWorkspaceStore } from "../src/features/workspaces";
 import { type ApplicationCommands, type PreparedImage, RequestFailure } from "../src/ports";
 import { everyMessage } from "./every-message";
+import { storedDrafts } from "./stored-drafts";
+
+const portsOf = (commands: ApplicationCommands) => ({ commands, drafts: storedDrafts() });
 
 /** Commands whose `workspace.start` waits until `finish` resolves or rejects it. */
 function commands() {
@@ -41,7 +44,7 @@ beforeEach(() => {
 describe("starting work", () => {
   it("shows the pending workspace at once and selects the created one", async () => {
     const host = commands();
-    const started = startWork(host.fake, draft, "web");
+    const started = startWork(portsOf(host.fake), draft, "web");
     expect(useStartStore.getState().pending).toMatchObject({
       instruction: "Fix the build",
       repositoryName: "web",
@@ -56,7 +59,7 @@ describe("starting work", () => {
 
   it("keeps the core's notice when the work started without something", async () => {
     const host = commands();
-    const started = startWork(host.fake, draft, "web");
+    const started = startWork(portsOf(host.fake), draft, "web");
     host.finish()?.resolve({
       workspaceId: "wks_1",
       base: {
@@ -91,7 +94,7 @@ describe("starting work", () => {
       },
     ]) {
       const host = commands();
-      const started = startWork(host.fake, draft, "web");
+      const started = startWork(portsOf(host.fake), draft, "web");
       host.finish()?.resolve(result);
       await started;
       expect(useStartStore.getState().pending?.baseNotice).toBeNull();
@@ -100,7 +103,7 @@ describe("starting work", () => {
 
   it("returns to the start screen with the instruction and the failure", async () => {
     const host = commands();
-    const started = startWork(host.fake, draft, "web");
+    const started = startWork(portsOf(host.fake), draft, "web");
     host.finish()?.reject(new RequestFailure("provider_cli_unavailable"));
     await started;
     expect(useStartStore.getState()).toMatchObject({
@@ -112,7 +115,7 @@ describe("starting work", () => {
 
   it("keeps a code it has no message for and the core's stage", async () => {
     const host = commands();
-    const started = startWork(host.fake, draft, "web");
+    const started = startWork(portsOf(host.fake), draft, "web");
     host.finish()?.reject(new RequestFailure("worktree_locked", { stage: "worktree" }));
     await started;
     expect(useStartStore.getState().error).toEqual({ code: "worktree_locked", stage: "worktree" });
@@ -120,7 +123,7 @@ describe("starting work", () => {
 
   it("names the core's own code for a start it refused", async () => {
     const host = commands();
-    const started = startWork(host.fake, draft, "web");
+    const started = startWork(portsOf(host.fake), draft, "web");
     host
       .finish()
       ?.reject(new RequestFailure("application_failed", { coreCode: "participant_invalid" }));
@@ -130,7 +133,7 @@ describe("starting work", () => {
 
   it("selects nothing when the user moved on before the workspace existed", async () => {
     const host = commands();
-    const started = startWork(host.fake, draft, "web");
+    const started = startWork(portsOf(host.fake), draft, "web");
     useStartStore.setState({ pending: null });
     host.finish()?.resolve({ workspaceId: "wks_1" });
     await started;
@@ -159,7 +162,7 @@ describe("starting work with images that mentions another agent", () => {
   });
 
   it("brings that agent in with the images", async () => {
-    await startWork(fake, mentions, "web", [picture], [], true);
+    await startWork(portsOf(fake), mentions, "web", [picture], [], true);
     expect(asked.find(([command]) => command === "room.join")?.[1]).toMatchObject({
       agentId: "agt_dev",
       images: [{ mediaType: "image/png", data: "iVBO" }],
@@ -167,7 +170,7 @@ describe("starting work with images that mentions another agent", () => {
   });
 
   it("starts nothing when the session host would drop them, and gives them back", async () => {
-    await startWork(fake, mentions, "web", [picture], [], false);
+    await startWork(portsOf(fake), mentions, "web", [picture], [], false);
     expect(asked).toEqual([]);
     expect(useStartStore.getState()).toMatchObject({
       pending: null,
@@ -178,8 +181,15 @@ describe("starting work with images that mentions another agent", () => {
   });
 
   it("starts work that mentions nobody or carries no image on any session host", async () => {
-    await startWork(fake, { ...mentions, instruction: "Draw this" }, "web", [picture], [], false);
-    await startWork(fake, mentions, "web", [], [], false);
+    await startWork(
+      portsOf(fake),
+      { ...mentions, instruction: "Draw this" },
+      "web",
+      [picture],
+      [],
+      false,
+    );
+    await startWork(portsOf(fake), mentions, "web", [], [], false);
     expect(asked.filter(([command]) => command === "workspace.start")).toHaveLength(2);
   });
 });
@@ -199,7 +209,11 @@ describe("starting work in a team without a Product Owner", () => {
         return Promise.resolve({ repositories: [] });
       },
     } as unknown as ApplicationCommands;
-    await startWork(fake, { ...draft, participants: ["hire:product-owner", "agt_dev"] }, "web");
+    await startWork(
+      portsOf(fake),
+      { ...draft, participants: ["hire:product-owner", "agt_dev"] },
+      "web",
+    );
     expect(asked.find(([command]) => command === "agent.hire")?.[1]).toEqual({
       projectId: "prj_1",
       role: "product-owner",
@@ -223,7 +237,11 @@ describe("starting work in a team without a Product Owner", () => {
         return Promise.resolve({ repositories: [] });
       },
     } as unknown as ApplicationCommands;
-    await startWork(fake, { ...draft, participants: ["hire:product-owner", "agt_dev"] }, "web");
+    await startWork(
+      portsOf(fake),
+      { ...draft, participants: ["hire:product-owner", "agt_dev"] },
+      "web",
+    );
     expect(asked.find(([command]) => command === "workspace.start")?.[1]).toMatchObject({
       participants: ["agt_dev"],
     });
@@ -253,7 +271,7 @@ describe("starting work in a team without a Product Owner", () => {
 
   it("keeps the failed step when the core could not set up the work's coordination", async () => {
     const host = commands();
-    const started = startWork(host.fake, draft, "web");
+    const started = startWork(portsOf(host.fake), draft, "web");
     host.finish()?.resolve({
       workspaceId: "wks_1",
       coordination: { status: "unavailable", code: "coordination_unavailable", cause: "enoent" },
@@ -267,7 +285,7 @@ describe("starting work in a team without a Product Owner", () => {
       undefined,
     ]) {
       const again = commands();
-      const restarted = startWork(again.fake, draft, "web");
+      const restarted = startWork(portsOf(again.fake), draft, "web");
       again.finish()?.resolve({
         workspaceId: "wks_1",
         ...(coordination === undefined ? {} : { coordination }),

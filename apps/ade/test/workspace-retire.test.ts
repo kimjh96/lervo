@@ -1,17 +1,16 @@
 import type { HostMessage } from "@lervo/session-host-contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { keptNotice, useKeptChanges } from "../src/features/workspaces/model/kept-changes";
 import {
-  keptNotice,
   restoreKeptChanges,
   restoreRetryable,
-  useKeptChanges,
-} from "../src/features/workspaces/model/kept-changes";
+} from "../src/features/workspaces/model/restore-changes";
+import { useLeftFolders } from "../src/features/workspaces/model/left-folders";
 import {
   checkLeftFoldersAgain,
   unreadNotice,
-  useLeftFolders,
-} from "../src/features/workspaces/model/left-folders";
+} from "../src/features/workspaces/model/unread-folders";
 import { retireWorkspace } from "../src/features/workspaces/model/retire";
 import { useWorkspaceStore } from "../src/features/workspaces/model/store";
 import type { Workspace } from "../src/features/workspaces/model/types";
@@ -302,6 +301,36 @@ describe("retiring a workspace from the interface", () => {
     });
   });
 
+  it("opens the restored workspace and names a reload that failed as the lists' own", async () => {
+    useWorkspaceStore.setState({ listFailure: null, selected: null });
+    useKeptChanges.setState({ restore: "git …", workspaceId: "wsp_a", restoring: false });
+    await restoreKeptChanges(
+      {
+        async run(command) {
+          if (command === "workspace.restore") return { workspaceId: "wsp_b" } as never;
+          throw new RequestFailure("application_timeout");
+        },
+      },
+      lists,
+    );
+    expect(useWorkspaceStore.getState()).toMatchObject({
+      selected: "wsp_b",
+      listFailure: "application_timeout",
+    });
+    expect(useKeptChanges.getState()).toMatchObject({ restore: null, failure: null });
+    useWorkspaceStore.setState({ listFailure: null });
+  });
+
+  it("names a restore that failed in the app itself with its own code", async () => {
+    useKeptChanges.setState({ restore: "git …", workspaceId: "wsp_a", restoring: false });
+    await restoreKeptChanges({ run: () => Promise.reject(new Error("broken")) }, lists);
+    expect(useKeptChanges.getState()).toMatchObject({
+      restore: "git …",
+      restoring: false,
+      failure: "workspace_restore_failed",
+    });
+  });
+
   it("offers Restore again only after a refusal that trying again can fix", () => {
     expect(restoreRetryable("retired_changes_missing")).toBe(false);
     expect(restoreRetryable("workspace_not_retired")).toBe(false);
@@ -507,10 +536,14 @@ describe("the folders of a removal whose answer names none (ADR-0884)", () => {
     await expect(retireWorkspace(input)).rejects.toThrow();
     const later = { workspaceId: "wsp_a", code: "workspace_members_unknown" };
     await vi.waitFor(() => expect(useLeftFolders.getState().unread).toEqual([earlier, later]));
+    const dismissShown = () => {
+      const { unread, dismissUnread } = useLeftFolders.getState();
+      dismissUnread(unreadNotice(unread)?.code ?? "");
+    };
     // Dismiss takes what the notice said; the other reason was not shown yet, so it comes next.
-    useLeftFolders.getState().dismissUnread();
+    dismissShown();
     expect(useLeftFolders.getState().unread).toEqual([later]);
-    useLeftFolders.getState().dismissUnread();
+    dismissShown();
     expect(useLeftFolders.getState().unread).toEqual([]);
   });
 });

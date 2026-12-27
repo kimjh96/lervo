@@ -1,25 +1,49 @@
 // What waits in an input card to go with its text (Lervo ADE sessions, "Images in a message" and
 // "Files in a message").
-import { MAX_SENT_IMAGES } from "@lervo/session-host-contract";
 import { createStore, type StoreApi } from "zustand";
 
 import {
   type AttachedFile,
+  type Drafts,
   type Files,
-  ImageFailure,
+  type ImageFailure,
   type Images,
   type PreparedImage,
 } from "../../../ports";
-import { isAttachablePath, isImagePath, MAX_ATTACHED_FILES } from "./files";
-import { dataUrl } from "./images";
+import type { Adding } from "./adding";
+import { dataUrl } from "./data-url";
+import { recordedFiles, recordFiles } from "./kept-files";
+import { KeptImages, type LentImages } from "./kept-images";
 
 /** Why something pasted or dropped was not added, as the line under the card says. */
-export type AttachmentNotice = "unsupported" | "tooMany" | ImageFailure["code"] | "tooManyFiles";
+export type AttachmentNotice =
+  | "unsupported"
+  | "tooMany"
+  | ImageFailure["code"]
+  | "tooManyFiles"
+  | DraftImagesCode
+  | DraftFilesCode;
 
-/** An image in a card: its preview, and the prepared image once it is ready. */
+/**
+ * What went wrong with the images kept for a card: fewer came back than waited there, those kept
+ * could not be read, or those in it now could not be stored.
+ */
+export type DraftImagesCode =
+  "draft_images_lost" | "draft_images_unreadable" | "draft_images_unkept";
+
+/**
+ * What went wrong with the files kept for a card: some are no longer where they were, or the Mac
+ * could not say whether they are.
+ */
+export type DraftFilesCode = "draft_files_gone" | "draft_files_unchecked";
+
+/**
+ * An image in a card: its preview, and the prepared image once it is ready. One without a preview
+ * was kept from before and is being read.
+ */
 export interface WaitingImage {
   readonly id: number;
-  readonly preview: string;
+  readonly preview?: string;
   readonly image?: PreparedImage;
 }
 
@@ -54,21 +78,37 @@ export interface AttachmentPorts {
   readonly images: Pick<Images, "prepare">;
   readonly files: Pick<Files, "pasted" | "describe" | "readImage">;
   readonly preview: (blob: Blob) => { readonly url: string; readonly release: () => void };
+  readonly drafts: Drafts;
+  /** The part that adds, or null when it could not load, which the card's failure line says. */
+  readonly adding: () => Promise<typeof Adding | null>;
 }
 
 export const nothing: Waiting = { images: [], files: [] };
+
+/** Whether the Mac found nothing at a waiting file's path. */
+export const isGone = ({ file }: WaitingFile) => !file.exists;
+
+const isKept = (item: WaitingImage) => item.preview === undefined;
 
 /**
  * A card's attachments. A pasted or dropped image shows at once, faint while it is prepared, and
  * then as the image that will be sent. Any other file waits as a chip and goes as its path, which
  * the agent reads itself; a dropped image goes as a path too when the session takes no images.
- * Everything belongs to the card's key: another key starts empty, and work that ends after the
- * card turned to another key changes nothing.
+ * Everything belongs to the card's key: another key starts with what is kept under it, and work
+ * that ends after the card turned to another key changes nothing. Images, and the paths of files,
+ * are kept under the key until they are sent or removed, also when the app ends.
  */
 export class Attachments {
   readonly store: StoreApi<AttachmentsState>;
-  private current: string | undefined;
+  /** The key the card belongs to; null once the card is gone. */
+  private current: string | undefined | null;
   private added = 0;
+  private adding: Adding | null = null;
+  /** The key whose stored images could not be read. They stay stored until the card changes. */
+  private unread: string | null = null;
+  private readonly kept: KeptImages;
+  /** What the card says once its notice is gone, so of those that come together none is missed. */
+  private later: AttachmentNotice[] = [];
 
   constructor(
     private readonly ports: AttachmentPorts,
@@ -79,19 +119,42 @@ export class Attachments {
     },
   ) {
     this.current = initial.key;
+    this.kept = new KeptImages(ports.drafts, () => this.next());
     this.store = createStore<AttachmentsState>(() => ({
       key: initial.key,
       waiting: {
-        images: (initial.images ?? []).map((image) => this.ready(image)),
-        files: (initial.files ?? []).map((file) => ({ id: this.next(), file })),
+        images: [
+          ...(initial.images ?? []).map((image) => this.ready(image)),
+          ...this.places(initial.key),
+        ],
+        files: this.joined(initial.files ?? [], this.files(initial.key)),
       },
       notice: null,
     }));
   }
 
-  /** The card now belongs to `key`, such as after it moved to another conversation. */
-  follow(key: string | undefined): void {
+  /**
+   * The card now belongs to `key`, such as after it moved to another conversation, and reads the
+   * images and checks the files kept under it. Returns the function that ends this when the card goes.
+   */
+  follow(key: string | undefined): () => void {
     this.current = key;
+    void this.load(); // Ready before the first paste.
+    if (this.store.getState().key !== key) {
+      this.later = [];
+      const waiting = { images: this.places(key), files: this.files(key) };
+      this.store.setState({ key, waiting, notice: null });
+    }
+    const { images, files } = this.held(key);
+    this.keepFiles(key, files);
+    this.check(key);
+    if (images.length > 0) this.keep(key, images);
+    const reading = images.filter(isKept).map(({ id }) => id);
+    if (key !== undefined && reading.length > 0)
+      void this.kept.read(reading).then((kept) => this.fill(key, kept));
+    return () => {
+      this.current = null;
+    };
   }
 
   /** What the card holds under `key`. */
@@ -100,40 +163,35 @@ export class Attachments {
     return state.key === key ? state.waiting : nothing;
   }
 
+  /** Says `notice` now; null ends what the card says, and says what waited behind it. */
   notify(notice: AttachmentNotice | null): void {
-    this.store.setState({ notice });
+    this.store.setState({ notice: notice ?? this.later.shift() ?? null });
   }
 
-  /**
-   * Files and images pasted together. Images without a file, such as a screenshot, go only as
-   * images when the session takes them; otherwise the shell reads the clipboard's files, which
-   * are what Finder copied.
-   */
+  /** Says what happened to something kept, once what the card already says is gone. */
+  private tell(notice: AttachmentNotice): void {
+    const said = this.store.getState().notice;
+    if (said === null) this.notify(notice);
+    else if (said !== notice && !this.later.includes(notice)) this.later.push(notice);
+  }
+
+  /** Ends what the card says of files that it no longer holds, or that are back. */
+  private untell(files: readonly WaitingFile[]): void {
+    const over = (notice: AttachmentNotice | null) =>
+      (notice === "draft_files_gone" && !files.some(isGone)) ||
+      (notice === "draft_files_unchecked" && files.length === 0);
+    this.later = this.later.filter((notice) => !over(notice));
+    if (over(this.store.getState().notice)) this.notify(null);
+  }
+
+  /** Files and images pasted together, as `Adding` takes them. */
   paste(key: string | undefined, pasted: readonly File[], acceptsImages: boolean): void {
-    this.notify(null);
-    const images = pasted.filter((file) => file.type.startsWith("image/"));
-    const onlyImages = pasted.length === images.length;
-    if (images.length > 0 && !acceptsImages && onlyImages) {
-      void this.ports.files.pasted().then((described) => {
-        if (described.length === 0) this.notify("unsupported");
-        else this.addDescribed(key, described, new Set(), acceptsImages);
-      });
-      return;
-    }
-    if (acceptsImages) for (const image of images) this.addImage(key, image);
-    if (onlyImages && acceptsImages) return;
-    const named = new Set(acceptsImages ? images.map((image) => image.name) : []);
-    void this.ports.files
-      .pasted()
-      .then((described) => this.addDescribed(key, described, named, acceptsImages));
+    this.add((adding) => adding.paste(key, pasted, acceptsImages));
   }
 
   /** Paths dropped on the window. */
   drop(key: string | undefined, paths: readonly string[], acceptsImages: boolean): void {
-    this.notify(null);
-    void this.ports.files
-      .describe(paths)
-      .then((described) => this.addDescribed(key, described, new Set(), acceptsImages));
+    this.add((adding) => adding.drop(key, paths, acceptsImages));
   }
 
   remove(key: string | undefined, itemKey: string): void {
@@ -146,89 +204,159 @@ export class Attachments {
   /** Takes what is ready for sending; the card empties. */
   take(key: string | undefined): Taken {
     const held = this.held(key);
-    this.update(key, () => nothing);
+    this.update(key, () => nothing, true);
     return {
       images: held.images.flatMap((item) => (item.image === undefined ? [] : [item.image])),
       files: held.files.map((item) => item.file),
     };
   }
 
-  /** Puts back what a failed send took, before what was added since. */
-  restore(key: string | undefined, taken: Taken): void {
-    this.update(key, (held) => ({
-      images: [...taken.images.map((image) => this.ready(image)), ...held.images],
-      files: [...taken.files.map((file) => ({ id: this.next(), file })), ...held.files],
+  /**
+   * Puts back what a failed send took, before what was added since. Its images stay stored at `lent`.
+   * While some could not be read, the record still names those, so the next start reads them again.
+   */
+  restore(key: string | undefined, taken: Taken, lent: readonly LentImages[] = []): void {
+    if (key !== this.current) return;
+    const images = taken.images.map((image) => this.ready(image));
+    this.kept.take(
+      images.map(({ id }) => id),
+      lent,
+    );
+    const back = (held: Waiting): Waiting => ({
+      images: [...images, ...held.images],
+      files: this.joined(taken.files, held.files),
+    });
+    const unread = lent.filter((reply) => reply.unread);
+    if (key === undefined || (this.unread !== key && unread.length === 0)) this.update(key, back);
+    else {
+      this.leaveUnread(key, back(this.held(key)));
+      this.keepWith(key, this.held(key).images, unread);
+      this.keepFiles(key, this.held(key).files);
+    }
+    this.check(key);
+  }
+
+  /** Adds to the card, at once when the part that does it is loaded. */
+  private add(run: (adding: Adding) => void): void {
+    this.notify(null);
+    if (this.adding !== null) run(this.adding);
+    else void this.load().then((adding) => adding !== null && run(adding));
+  }
+
+  /** Loads the part that adds; the first screen is drawn without it. */
+  private async load(): Promise<Adding | null> {
+    const Part = await this.ports.adding();
+    if (Part === null) return null;
+    return (this.adding ??= new Part(this.ports, {
+      held: (key) => this.held(key),
+      update: (key, change) => this.update(key, change),
+      notify: (notice) => this.notify(notice),
+      tell: (notice) => this.tell(notice),
+      next: () => this.next(),
     }));
   }
 
-  /** Files the shell describes: images go as images when the session takes them. */
-  private addDescribed(
-    key: string | undefined,
-    described: readonly AttachedFile[],
-    skipImages: ReadonlySet<string>,
-    acceptsImages: boolean,
-  ): void {
-    for (const file of described) {
-      if (!file.exists) continue;
-      if (!file.directory && isImagePath(file.path) && acceptsImages) {
-        if (!skipImages.has(file.name)) this.addImage(key, this.ports.files.readImage(file.path));
-      } else this.addFile(key, file);
-    }
-  }
-
-  private addImage(key: string | undefined, source: Blob | Promise<Blob>): void {
-    Promise.resolve(source).then(
-      (blob) => {
-        if (this.held(key).images.length >= MAX_SENT_IMAGES) {
-          this.notify("tooMany");
-          return;
-        }
-        const id = this.next();
-        const preview = this.ports.preview(blob);
-        this.update(key, (held) => ({
-          ...held,
-          images: [...held.images, { id, preview: preview.url }],
-        }));
-        this.ports.images
-          .prepare(blob)
-          .then(
-            (image) =>
-              this.update(key, (held) => ({
-                ...held,
-                images: held.images.map((item) =>
-                  item.id === id
-                    ? { id, image, preview: dataUrl(image.mediaType, image.data) }
-                    : item,
-                ),
-              })),
-            (failure: unknown) => {
-              this.update(key, (held) => ({
-                ...held,
-                images: held.images.filter((item) => item.id !== id),
-              }));
-              this.notify(failure instanceof ImageFailure ? failure.code : "image_unreadable");
-            },
-          )
-          .finally(preview.release);
-      },
-      () => this.notify("image_unreadable"),
-    );
-  }
-
-  private addFile(key: string | undefined, file: AttachedFile): void {
-    const kept = this.held(key).files;
-    if (!isAttachablePath(file.path) || kept.some((item) => item.file.path === file.path)) return;
-    if (kept.length >= MAX_ATTACHED_FILES) {
-      this.notify("tooManyFiles");
-      return;
-    }
-    this.update(key, (held) => ({ ...held, files: [...held.files, { id: this.next(), file }] }));
-  }
-
-  /** Changes what the card holds under `key`, unless the card has turned to another key. */
-  private update(key: string | undefined, change: (held: Waiting) => Waiting): void {
+  /**
+   * Changes what the card holds under `key`, unless the card has turned to another key. `sent` says
+   * that all of it left, also the images that could not be read.
+   */
+  private update(key: string | undefined, change: (held: Waiting) => Waiting, sent = false): void {
     if (key !== this.current) return;
-    this.store.setState({ key, waiting: change(this.held(key)) });
+    const before = this.held(key);
+    const waiting = change(before);
+    this.store.setState({ key, waiting });
+    this.untell(waiting.files);
+    // Images that could not be read stay stored until the card's images change.
+    const changed =
+      waiting.images.length !== before.images.length ||
+      waiting.images.some((item, at) => item !== before.images[at]);
+    // A send stores what it takes as the reply's own before the card forgets it.
+    queueMicrotask(() => {
+      if (changed || (sent && this.unread === key)) this.keep(key, waiting.images);
+      this.keepFiles(key, waiting.files);
+    });
+  }
+
+  /** The files kept under `key`, as they were when the card last held them. */
+  private files(key: string | undefined): WaitingFile[] {
+    return key === undefined ? [] : this.joined(recordedFiles(this.ports.drafts, key), []);
+  }
+
+  /** `files` before those of `held`, each path once. */
+  private joined(files: readonly AttachedFile[], held: readonly WaitingFile[]): WaitingFile[] {
+    const paths = new Set(files.map(({ path }) => path));
+    return [
+      ...files.map((file) => ({ id: this.next(), file })),
+      ...held.filter(({ file }) => !paths.has(file.path)),
+    ];
+  }
+
+  /** Has the card's files checked, by the part that adds. */
+  private check(key: string | undefined): void {
+    if (this.held(key).files.length > 0) void this.load().then((adding) => adding?.check(key));
+  }
+
+  /** A place for each image kept under `key`, until it is read. */
+  private places(key: string | undefined): WaitingImage[] {
+    if (key === undefined) return [];
+    return this.kept.recorded(key).map((id) => ({ id }));
+  }
+
+  /** Puts the images read under `key` in their places, and says when some are gone. */
+  private fill(key: string, kept: Awaited<ReturnType<KeptImages["read"]>>): void {
+    const held = this.held(key);
+    if (!held.images.some(isKept)) return;
+    if (kept === null) return this.leaveUnread(key, held);
+    let lost = false;
+    this.update(key, ({ images, files }) => ({
+      files,
+      images: images.flatMap((item) => {
+        const image = isKept(item) ? kept.get(item.id) : undefined;
+        if (image === undefined) return [item];
+        lost ||= image === null;
+        return image === null ? [] : [{ ...this.ready(image), id: item.id }];
+      }),
+    }));
+    if (lost) this.tell("draft_images_lost");
+  }
+
+  /** Shows `held` without the images that could not be read, which stay stored, and says so. */
+  private leaveUnread(key: string, held: Waiting): void {
+    this.unread = key;
+    this.store.setState({
+      key,
+      waiting: { images: held.images.filter((item) => !isKept(item)), files: held.files },
+    });
+    this.tell("draft_images_unreadable");
+  }
+
+  /** Keeps the paths of the card's files, and no others. */
+  private keepFiles(key: string | undefined, files: readonly WaitingFile[]): void {
+    if (key === undefined) return;
+    const held = files.map(({ file }) => file);
+    recordFiles(this.ports.drafts, key, held);
+  }
+
+  /** Keeps the card's images, also those still prepared or read, and no others. */
+  private keep(key: string | undefined, images: readonly WaitingImage[]): void {
+    if (key === undefined) return;
+    if (this.unread === key) this.unread = null;
+    this.keepWith(key, images);
+  }
+
+  /**
+   * Stores the images. Those that could not be stored still go with the message, and the card says
+   * that they would not outlast the app.
+   */
+  private keepWith(
+    key: string,
+    images: readonly WaitingImage[],
+    unread?: readonly LentImages[],
+  ): void {
+    void this.kept.keep(key, images, unread).then((refused) => {
+      if (key === this.current && this.held(key).images.some(({ id }) => refused.includes(id)))
+        this.notify("draft_images_unkept");
+    });
   }
 
   private ready(image: PreparedImage): WaitingImage {

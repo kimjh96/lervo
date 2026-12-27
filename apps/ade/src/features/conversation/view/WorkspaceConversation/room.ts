@@ -12,6 +12,7 @@ import type { HandingOver } from "../../model/reply-sending";
 import { RoomMembers } from "../../model/room-members";
 import { roomPause } from "../../model/room-pause";
 import { routeTurn } from "../../model/room-routing";
+import { useRoomStore } from "../../model/room-store";
 import { useConversationStore } from "../../model/store";
 import { useMemberRows } from "../window-rows";
 
@@ -97,9 +98,15 @@ export function useRoom(input: {
     [coreRooms, leadItems, lanes],
   );
 
+  const unrouted = useRoomStore((store) =>
+    workspaceId === null ? null : (store.unrouted[workspaceId] ?? null),
+  );
+
   return {
     mentionables,
     pause,
+    /** The core's code when the conversation's last turn could not be routed, else null. */
+    unrouted,
     /** The agents the owner's turn went to instead of the lead, or null when the lead takes it. */
     route: (
       text: string,

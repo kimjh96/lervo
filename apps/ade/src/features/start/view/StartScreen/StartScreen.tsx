@@ -11,7 +11,7 @@ import {
   ViewPresence,
 } from "@lervo/ui";
 
-import { useApplicationCommands, useFiles } from "../../../../ports";
+import { useApplicationCommands, useDrafts, useFiles } from "../../../../ports";
 import {
   chosenParticipants,
   ParticipantsChip,
@@ -21,7 +21,13 @@ import {
   useAgentStore,
 } from "../../../agents";
 import { useHostKnows } from "../../../connection";
-import { ImageOpener, useAttachments, useFileDrop, useOpenImages } from "../../../conversation";
+import {
+  ImageOpener,
+  useAttachments,
+  useFileDrop,
+  useOpenImages,
+  viewable,
+} from "../../../conversation";
 import { useCurrentProject } from "../../../projects";
 import { chooseProvider, useProviderStore } from "../../../providers";
 import { useWorkspaceStore } from "../../../workspaces";
@@ -126,6 +132,7 @@ function StartForm() {
   const open = useOpenImages();
   const files = useFiles();
   const commands = useApplicationCommands();
+  const drafts = useDrafts();
   const repositories = useWorkspaceStore((store) => store.repositories);
   const newWork = useWorkspaceStore((store) => store.newWorkRequests);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -190,7 +197,7 @@ function StartForm() {
       participants,
     };
     const taken = attachments.take();
-    void startWork(commands, chosen, name, taken.images, taken.files, joinTakesImages);
+    void startWork({ commands, drafts }, chosen, name, taken.images, taken.files, joinTakesImages);
   };
 
   return (
@@ -212,7 +219,7 @@ function StartForm() {
                 images={tray.images}
                 files={tray.files}
                 onRemove={attachments.remove}
-                onOpenImage={(index) => open(tray.images, index)}
+                onOpenImage={(index) => open(...viewable(tray.images, index))}
                 onOpenFile={(key) => {
                   const path = attachments.pathOf(key);
                   if (path !== undefined) files.reveal(path);
@@ -261,7 +268,7 @@ function StartForm() {
           noRepository={repositories.length === 0 && !firstRun.managed}
           olderProvider={registry.status === "older"}
         />
-        <StartAlert error={error} notice={attachments.notice} className={styles.error} />
+        <StartAlert error={error} notice={attachments.notice(intl)} className={styles.error} />
       </div>
     </div>
   );

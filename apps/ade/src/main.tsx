@@ -40,7 +40,7 @@ const adapters = {
   replacement: host,
   application: shellApplication(),
   commands: new SessionHostCommands(host),
-  drafts: localDrafts(),
+  drafts: localDrafts(async () => (await import("./app/draft-images")).draftImages()),
   lists: localLists(),
   clipboard: webClipboard(),
   images: canvasImages(),

@@ -4,7 +4,7 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { readHeld, writeHeld } from "../src/features/conversation/model/held-replies";
+import { HeldReplies } from "../src/features/conversation/model/held-replies";
 import { sentImages } from "../src/features/conversation/model/images";
 import { arrivedCopies, standingRows } from "../src/features/conversation/model/outgoing-rows";
 import { type Carrier, ReplyOutbox } from "../src/features/conversation/model/reply-outbox";
@@ -15,26 +15,12 @@ import { routeTurn } from "../src/features/conversation/model/room-routing";
 import { useRoomStore } from "../src/features/conversation/model/room-store";
 import type { ConversationWindow } from "../src/features/conversation/model/window";
 import { type ApplicationCommands, RequestFailure, type SessionHost } from "../src/ports";
+import { storedDrafts } from "./stored-drafts";
 
 const CARD = "reply:wsp_1";
 const LEAD = "agt_lead";
 const REMI = "agt_remi";
 const JUNO = "agt_juno";
-
-/** The app's drafts, with what a restart would find: only what was stored by `save`. */
-function drafts(stored = new Map<string, string>()) {
-  const live = new Map(stored);
-  return {
-    stored,
-    read: (key: string) => live.get(key) ?? "",
-    write: (key: string, text: string) =>
-      void (text === "" ? live.delete(key) : live.set(key, text)),
-    save: () => {
-      stored.clear();
-      for (const [key, text] of live) stored.set(key, text);
-    },
-  };
-}
 
 const clock = { now: () => 10_000, after: () => undefined };
 const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
@@ -132,14 +118,14 @@ const stages = (outbox: ReplyOutbox) =>
 const cameBack = (outbox: ReplyOutbox) =>
   outbox.store.getState().returned?.replies.map((held) => held.text) ?? [];
 
-afterEach(() => useRoomStore.setState({ unrouted: null }));
+afterEach(() => useRoomStore.setState({ unrouted: {} }));
 
 describe("a reply to several agents", () => {
   it.each([
     ["another agent", [REMI, JUNO], JUNO],
     ["the lead", [REMI, LEAD], LEAD],
   ])("that %s did not take says so, and goes to that one alone again", async (_, agents, last) => {
-    const saved = drafts();
+    const saved = storedDrafts();
     const outbox = new ReplyOutbox(saved, CARD, clock);
     const fails = new Set([last]);
     const { send, got } = conversation(outbox, agents, fails);
@@ -150,7 +136,7 @@ describe("a reply to several agents", () => {
     expect(stages(outbox)).toEqual([["@all ship it", "partly"]]);
     expect(outbox.store.getState().replies[0]?.cause?.kind).toBe("failed");
     expect(cameBack(outbox)).toEqual([]);
-    expect(readHeld(saved, CARD)[0]).toMatchObject({ to: agents, has: [REMI] });
+    expect(new HeldReplies(saved, CARD).read()[0]).toMatchObject({ to: agents, has: [REMI] });
 
     outbox.retry("sending_@all ship it");
     await rest();
@@ -161,11 +147,11 @@ describe("a reply to several agents", () => {
     await rest();
     expect(got).toEqual([`${REMI}: @all ship it`, `${last}: @all ship it`]);
     expect(stages(outbox)).toEqual([]);
-    expect(readHeld(saved, CARD)).toEqual([]);
+    expect(new HeldReplies(saved, CARD).read()).toEqual([]);
   });
 
   it("goes to each with its image, and its row to the copy that shows it", async () => {
-    const outbox = new ReplyOutbox(drafts(), CARD, clock);
+    const outbox = new ReplyOutbox(storedDrafts(), CARD, clock);
     const { send, pictures } = conversation(outbox, [REMI, JUNO, LEAD], new Set([JUNO]));
     outbox.connect({ send, check: undefined });
     const card = { words: "@all look", images: [PICTURE], files: [] };
@@ -176,7 +162,7 @@ describe("a reply to several agents", () => {
   });
 
   it("goes to the lead alone again, not to one that joined with it", async () => {
-    const outbox = new ReplyOutbox(drafts(), CARD, clock);
+    const outbox = new ReplyOutbox(storedDrafts(), CARD, clock);
     const fails = new Set([LEAD]);
     const { send, got } = conversation(outbox, [REMI, JUNO, LEAD], fails);
     outbox.connect({ send, check: undefined });
@@ -189,7 +175,7 @@ describe("a reply to several agents", () => {
   });
 
   it("goes again once, under another number, however often the person presses", async () => {
-    const outbox = new ReplyOutbox(drafts(), CARD, clock);
+    const outbox = new ReplyOutbox(storedDrafts(), CARD, clock);
     const fails = new Set([JUNO]);
     const { send, got } = conversation(outbox, [REMI, JUNO], fails);
     outbox.connect({ send, check: () => Promise.resolve("absent") });
@@ -209,7 +195,7 @@ describe("a reply to several agents", () => {
   });
 
   it("that no agent took comes back to the card", async () => {
-    const outbox = new ReplyOutbox(drafts(), CARD, clock);
+    const outbox = new ReplyOutbox(storedDrafts(), CARD, clock);
     const { send, got } = conversation(outbox, [REMI, JUNO], new Set([REMI]));
     outbox.connect({ send, check: undefined });
     outbox.post(reply("@all ship it"));
@@ -218,7 +204,7 @@ describe("a reply to several agents", () => {
   });
 
   it("that failed unanswered after its first agent's copy arrived is with that agent", async () => {
-    const outbox = new ReplyOutbox(drafts(), CARD, clock);
+    const outbox = new ReplyOutbox(storedDrafts(), CARD, clock);
     outbox.connect({
       send: async (_text, _images, _numbering, handing) => {
         handing.to([REMI, JUNO]);
@@ -235,7 +221,7 @@ describe("a reply to several agents", () => {
   });
 
   it("brings those behind it back to the card, in order, and stays itself", async () => {
-    const outbox = new ReplyOutbox(drafts(), CARD, clock);
+    const outbox = new ReplyOutbox(storedDrafts(), CARD, clock);
     const { send, got } = conversation(outbox, [REMI, JUNO], new Set([JUNO]));
     outbox.connect({ send, check: undefined });
     for (const words of ["@all one", "two", "three"]) outbox.post(reply(words));
@@ -247,7 +233,7 @@ describe("a reply to several agents", () => {
   });
 
   it("is left with those that have it when the person dismisses it", async () => {
-    const saved = drafts();
+    const saved = storedDrafts();
     const outbox = new ReplyOutbox(saved, CARD, clock);
     const { send, got } = conversation(outbox, [REMI, JUNO], new Set([JUNO]));
     outbox.connect({ send, check: undefined });
@@ -255,11 +241,11 @@ describe("a reply to several agents", () => {
     await rest();
     outbox.letBe("sending_@all go");
     await rest();
-    expect([got.length, stages(outbox), readHeld(saved, CARD)]).toEqual([1, [], []]);
+    expect([got.length, stages(outbox), new HeldReplies(saved, CARD).read()]).toEqual([1, [], []]);
   });
 
   it("keeps its row when an earlier copy arrives later, and leaves an equal reply its own", async () => {
-    const outbox = new ReplyOutbox(drafts(), CARD, clock);
+    const outbox = new ReplyOutbox(storedDrafts(), CARD, clock);
     const answers: { yes: () => void; no: (failure: Error) => void }[] = [];
     outbox.connect({
       send: () => new Promise((yes, no) => answers.push({ yes, no })),
@@ -286,7 +272,7 @@ describe("a reply to several agents", () => {
 describe("a reply to several agents on its way when the app ended", () => {
   /** The outbox of an app started after one that ended once `took` had the reply. */
   const again = async (took: string[], outcome: ReplyOutcome, behind: string[] = []) => {
-    const saved = drafts();
+    const saved = storedDrafts();
     const before = new ReplyOutbox(saved, CARD, clock);
     before.connect({
       send: (_text, _images, _numbering, handing) => {
@@ -297,7 +283,7 @@ describe("a reply to several agents on its way when the app ended", () => {
       check: () => Promise.resolve(outcome),
     });
     for (const words of ["@all go", ...behind]) before.post(reply(words));
-    const outbox = new ReplyOutbox(drafts(saved.stored), CARD, clock);
+    const outbox = new ReplyOutbox(storedDrafts(saved.stored), CARD, clock);
     const has: (readonly string[])[] = [];
     outbox.connect({
       send: async (_text, _images, _numbering, handing) => void has.push(handing.has),
@@ -324,10 +310,10 @@ describe("a reply to several agents on its way when the app ended", () => {
   });
 
   it("does not bring back the one after it before asking what became of that one", async () => {
-    const saved = drafts();
+    const saved = storedDrafts();
     const stored = { sentAtMs: 10_000, images: 0 };
     const [first, second] = ["a", "b"].map((digit) => `msg_${digit.repeat(24)}`);
-    writeHeld(saved, CARD, [
+    new HeldReplies(saved, CARD).write([
       { ...stored, messageId: first, text: "@all go", to: [REMI, LEAD], has: [REMI] },
       { ...stored, messageId: second, text: "and rest", to: [], has: [] },
     ]);
