@@ -306,6 +306,42 @@ it("keeps the original and the save when a document moved with new links is save
   await expectNoTransaction();
 });
 
+describe("an update that writes the bytes its page already holds", () => {
+  const same: Operation = { ...update, content: BEFORE, desiredHash: sha256(BEFORE) };
+  const original = () => resolve(state(), "materialization-transaction/before-0");
+
+  // The journal names the operation before the move and says published after it. With the original
+  // back in its place, these are a kill just before the move and a recovery that was cut off.
+  it.each(["original_moved:0", "published:0"] as const)(
+    "recovers when its original is in its place and the journal stands at %s",
+    async (cut) => {
+      await expect(apply([same], cut, undefined, "interrupt")).rejects.toThrow();
+      await rename(original(), resolve(root, PAGE));
+      expect(await recover()).toMatchObject({ disposition: "rolled_back" });
+      expect(await at(PAGE)).toBe(BEFORE);
+      await expectNoTransaction();
+      await expect(apply([update])).resolves.toEqual({ ok: true });
+    },
+  );
+
+  it.each(["original_moved:0", "published:0"] as const)(
+    "recovers when it was killed at %s",
+    async (cut) => {
+      await expect(apply([same], cut, undefined, "interrupt")).rejects.toThrow();
+      expect(await recover()).toMatchObject({ disposition: "rolled_back" });
+      expect(await at(PAGE)).toBe(BEFORE);
+      await expectNoTransaction();
+    },
+  );
+
+  it("still refuses when the page is nowhere", async () => {
+    await expect(apply([same], "published:0", undefined, "interrupt")).rejects.toThrow();
+    await rm(original());
+    await rm(resolve(root, PAGE));
+    await expect(recover()).rejects.toMatchObject({ code: "knowledge_rollback_failed" });
+  });
+});
+
 it("refuses to undo an update whose original is gone", async () => {
   await expect(apply([update], "published:0", undefined, "interrupt")).rejects.toThrow();
   await rm(resolve(state(), "materialization-transaction/before-0"));
