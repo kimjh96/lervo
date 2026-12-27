@@ -144,6 +144,8 @@ async function undoOperation(
   if ((await fileHash(original)) === null) {
     if (operation.action === "move")
       return [await undoMove(root, transaction, index, operation, wasPublished)];
+    // The original never left, or is back: nothing to undo, also when the plan wrote the same bytes.
+    if ((await fileHash(source)) === operation.beforeHash) return [];
     const hasOutput =
       operation.afterHash !== null && (await fileHash(output)) === operation.afterHash;
     if (hasOutput || (wasPublished && (await fileHash(source)) === null))
