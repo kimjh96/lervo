@@ -396,9 +396,18 @@ Frames that stood still under one made wheel in the app's window, the conversati
 | The conversation    | 280 of 3,178 (8.8%) | 209 of 3,284 (6.4%) |
 | A plain list beside | 145 of 3,630 (4.0%) | 135 of 3,652 (3.7%) |
 
-The conversation still stands still more often than the plain list, by 2.7 points where it was 4.8. Of the page's samples in three runs, 1,022 fell inside the rendering update before and 467 after. What is left there is mostly the virtualizer's own work in the scroll's event. The rate moves with what else the Mac does, so only the two lists of one window compare. The wheel was made, not a trackpad's, and the owner's own scrolls with the change are not measured.
+With this change alone the conversation still stood still more often than the plain list, by 2.7 points where it was 4.8. Of the page's samples in three runs, 1,022 fell inside the rendering update before and 467 after. What was left there was mostly the virtualizer's own work in the scroll's event. The rate moves with what else the Mac does, so only the two lists of one window compare. The wheel was made, not a trackpad's, and the owner's own scrolls with the change are not measured.
 
 **Part of what was left was drawn for no change.** A row whose measured height is not the one the list lays it out with has grown, and the next change is then drawn in its frame ([What arrives at the live end](#what-arrives-at-the-live-end)). A row that mounts at exactly the height it had room for was marked as grown too. The virtualizer passes nothing on for such a row, so the mark stayed until the next scroll, which was then drawn inside its event. A row now counts as grown by the virtualizer's own test (`isNewHeight` in `first-height.ts`). Six made flicks of 426 scroll frames in Playwright's WebKit drew inside the scroll's event 54 times before and never after, in two runs each (pli_9ef49e03).
+
+In the app's window that work in the scroll's event fell from 0.37 to 0.11 ms a frame, and the draws inside it from 80 in 270 frames to none in 210 (one window of each build). Five windows of each build in turn, under the same made wheel and a load of 20 to 43:
+
+| List                | Without this part  | With it            |
+| ------------------- | ------------------ | ------------------ |
+| The conversation    | 17 of 2,749 (0.6%) | 37 of 2,712 (1.4%) |
+| A plain list beside | 7 of 2,788 (0.3%)  | 33 of 2,735 (1.2%) |
+
+The conversation now stands still about as often as the plain list beside it. The counts of the two builds do not compare: one window with it met the highest load and holds 30 of the 37 and 29 of the 33. Most of what is left, 53 of 63 in the conversation and 44 of 61 in the plain list in the window that was timed, falls in frames in which the page updated nothing.
 
 Drawn later, the rows could come too late. On flicks of up to 1,276 px a frame, the view showed a part without rows at 4 of 5,006 places before and at 3 of 5,084 after, 438 px and 30 ms at most.
 
