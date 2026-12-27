@@ -54,6 +54,15 @@ describe("RecentWindows", () => {
     expect(recent.get("third")).toBeDefined();
   });
 
+  it("counts a conversation that closed again as recent", () => {
+    const recent = new RecentWindows(BUDGET);
+    for (const session of ["first", "second", "first", "third"])
+      recent.remember(session, windowOf(message(TEXT)));
+    expect(recent.get("second")).toBeUndefined();
+    expect(recent.get("first")).toBeDefined();
+    expect(recent.get("third")).toBeDefined();
+  });
+
   it("keeps no window whose tool output alone is over the budget", () => {
     const recent = new RecentWindows(BUDGET);
     recent.remember("small", windowOf(message("Done")));
