@@ -74,7 +74,8 @@ describe("the steps of a landing (ADR-1047)", () => {
       assert.equal(double.state.main.length, 9, `culprit ${culprit}`);
       const { state, description } = double.state.statuses.get(`h${culprit}`);
       assert.equal(state, "failure");
-      assert.match(description, /^landing_checks_failed: .* run\/\d+$/u);
+      assert.match(description, /^landing_checks_failed: .* Fix it and ask again\. .*run\/\d+$/u);
+      assert.ok(description.length <= 140, description);
       assert.ok(double.state.runs.length <= 9, `${double.state.runs.length} runs`);
     }
   });

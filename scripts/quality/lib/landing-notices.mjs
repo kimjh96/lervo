@@ -15,12 +15,13 @@ const OUTCOMES = {
   reviewMissing: {
     code: "landing_review_missing",
     exitCode: EXIT.refused,
-    text: () => "Name the record that approved this exact head.",
+    text: () => "Name the record that approved this exact head with `--review <pli_...>`.",
   },
   notOpen: {
     code: "landing_not_open",
     exitCode: EXIT.refused,
-    text: ({ number }) => `#${number} is not an open, ready pull request into ${MAIN_BRANCH}.`,
+    text: ({ number }) =>
+      `#${number} is not an open, ready pull request into ${MAIN_BRANCH}. Open it or mark it ready, then ask again.`,
   },
   headMoved: {
     code: "landing_head_moved",
@@ -30,7 +31,7 @@ const OUTCOMES = {
   notPassed: {
     code: "landing_not_passed",
     exitCode: EXIT.refused,
-    text: ({ head }) => `Code quality has not passed on ${head} yet.`,
+    text: ({ head }) => `Code quality has not passed on ${head} yet. Ask again once it has.`,
   },
   landed: {
     code: "landing_landed",
@@ -59,7 +60,7 @@ const OUTCOMES = {
 const LEFT_QUEUE = {
   withdrawn: () => `${OUTCOMES.withdrawn.code}: ask again to land this head.`,
   checksFailed: ({ number, runUrl }) =>
-    `landing_checks_failed: it failed alone in #${number}. ${runUrl}`,
+    `landing_checks_failed: failed alone in #${number}. Fix it and ask again. ${runUrl}`,
   conflictsWithMain: () =>
     `landing_conflicts_with_main: merge ${MAIN_BRANCH} into the pull request, then ask again.`,
 };
