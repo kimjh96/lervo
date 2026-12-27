@@ -30,20 +30,25 @@ const READ_CHECKS = "GET repos/";
 const READ_STATUSES = "POST graphql";
 const WRITE_STATUS = "POST repos/";
 
-/** A check run of the required name that started at `at` minutes past nine; open without a verdict. */
-function check(id, at, conclusion = null, title = null) {
+/**
+ * A check run of the required name that started at `at` minutes past nine; open without a verdict.
+ * One with a verdict ended at `endedAt`, or as it started.
+ */
+function check(id, at, conclusion = null, title = null, endedAt = at) {
   return {
     id,
     name: REQUIRED_CHECK,
     status: conclusion ? "completed" : "in_progress",
     conclusion,
     started_at: `2026-12-26T09:0${at}:00Z`,
+    completed_at: conclusion ? `2026-12-26T09:0${endedAt}:00Z` : null,
     details_url: checkUrl(id),
     output: { title, summary: SUMMARIES[title] },
   };
 }
 const hold = (id, at, conclusion) => check(id, at, conclusion, MAIN_MOVED_HOLD_TITLE);
-const baseHold = (id, at, conclusion) => check(id, at, conclusion, BASE_CHANGE_HOLD_TITLE);
+const baseHold = (id, at, conclusion, endedAt) =>
+  check(id, at, conclusion, BASE_CHANGE_HOLD_TITLE, endedAt);
 
 /**
  * GitHub as open pull requests with their check runs and statuses. A written status is what the
@@ -51,6 +56,7 @@ const baseHold = (id, at, conclusion) => check(id, at, conclusion, BASE_CHANGE_H
  */
 function gitHub(pullRequests, { refuse = {} } = {}) {
   const written = [];
+  const dispatched = [];
   const descriptions = [];
   const logs = [];
   const nodes = pullRequests.map(({ sha = head, status, ...rest }) => ({
@@ -68,6 +74,10 @@ function gitHub(pullRequests, { refuse = {} } = {}) {
     if (path === "graphql") return pullRequestTimelines(nodes)({ body });
     if (path.includes("/check-runs?"))
       return { check_runs: structuredClone(named(path).checkRuns) };
+    if (path.includes("/runs?event=workflow_dispatch&")) {
+      assert.ok(path.includes(`/code-quality.yml/runs?event=workflow_dispatch&head_sha=${head}&`));
+      return { workflow_runs: dispatched };
+    }
     assert.equal(call, `POST repos/${repository}/statuses/${named(path)?.headRefOid}`);
     assert.equal(body.context, REQUIRED_CHECK);
     assert.ok(body.description.length <= STATUS_DESCRIPTION_LIMIT);
@@ -80,6 +90,7 @@ function gitHub(pullRequests, { refuse = {} } = {}) {
     api,
     logs,
     written,
+    dispatched,
     descriptions,
     nodes,
     statuses: () => nodes.map(({ statuses }) => statuses[REQUIRED_CHECK] ?? null),
@@ -99,10 +110,17 @@ describe("the status a head's check runs owe (ADR-1000)", () => {
     ["a hold that failed last", [check(1, 1, "success"), hold(2, 2, "failure")], "failure"],
     ["a cancelled newest run", [hold(1, 1, "success"), check(2, 2, "cancelled")], "failure"],
     ["a newest run still going", [hold(1, 1, "failure"), check(2, 2)], undefined],
-    // Neither GitHub's order of check runs nor their ids say which started last.
+    // Neither GitHub's order of check runs nor their ids say which ended last.
     ["a hold with the higher id", [hold(3, 1, "failure"), check(2, 2, "success")], "success"],
     ["the newest listed first", [check(2, 2, "success"), hold(1, 1, "failure")], "success"],
-    ["two that started together", [hold(3, 1, "failure"), check(4, 1, "success")], "success"],
+    ["two that ended together", [hold(3, 1, "failure"), check(4, 1, "success")], "failure"],
+    // The run a base change cancelled gives way with a pass, in a job that started after the hold
+    // and ended before the base-change run gave its verdict (ADR-1033).
+    [
+      "a run that gave way under a failed base-change hold",
+      [baseHold(1, 1, "failure", 5), check(2, 2, "success", null, 3)],
+      "failure",
+    ],
   ])
     it(`${name}: ${state ?? "none"}`, () => {
       assert.equal(owedGate(checkRuns)?.state, state);
@@ -112,6 +130,7 @@ describe("the status a head's check runs owe (ADR-1000)", () => {
     const pass = check(2, 2, "success");
     assert.equal(owedGate([hold(1, 1), pass]).url, checkUrl(1));
     assert.equal(owedGate([hold(1, 1, "success"), pass]).url, checkUrl(2));
+    assert.equal(owedGate([baseHold(1, 1, "failure", 5), pass]).url, checkUrl(1));
   });
 });
 
@@ -144,6 +163,26 @@ describe("reporting a dispatched run's verdict", () => {
       assert.deepEqual(github.written, ["success"]);
       assert.deepEqual(github.descriptions, ["Code quality run 42: success"]);
     }
+  });
+
+  it("leaves the status to a newer dispatched run of the commit (ADR-1033)", async () => {
+    // The run it replaced still reports, now at any time: its failure must not follow the pass.
+    const github = gitHub([{ status: "SUCCESS" }]);
+    github.dispatched.push({ id: 43 }, { id: 42 }, { id: 9 });
+    assert.equal(await report(github, { verification: "failure" }), true);
+    assert.deepEqual(github.written, []);
+    assert.match(github.logs[0], /left to run 43/u);
+    assert.equal(await report(github, { runId: "43" }), true);
+    assert.deepEqual(github.written, ["success"]);
+  });
+
+  it("writes nothing when the dispatched runs cannot be read, and fails", async () => {
+    const github = gitHub([{ status: "PENDING" }], {
+      refuse: { "GET repos/owner/lervo/actions/": [unread()] },
+    });
+    assert.equal(await report(github), false);
+    assert.deepEqual(github.written, []);
+    assert.match(github.logs[0], /^::error::ci_main_moved_verdict_unreported: .*HTTP 403/u);
   });
 
   it("keeps the status pending beside a hold that was open before", async () => {
