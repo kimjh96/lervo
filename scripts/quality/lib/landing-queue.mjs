@@ -1,0 +1,58 @@
+// The landing queue (ADR-1047): approved pull request heads that passed once wait here and reach
+// `main` together, through one pull request whose Code quality verifies them joined. A request is a
+// commit status on the exact head, so a later push is not in the queue until someone asks for it.
+
+/** The commit status that asks for a head to land. */
+export const LANDING_CONTEXT = "Landing (lervo-landing-v1)";
+/** The branches this queue builds. */
+export const LANDING_BRANCH_PREFIX = "landing/";
+/**
+ * How the branches start that nobody asks to land: a landing's own, a release candidate's,
+ * which its train merges (ADR-0767), and the main guard's reverts, which repair a red `main`.
+ */
+const SELF_MERGING_PREFIXES = [LANDING_BRANCH_PREFIX, "lervo/release-", "lervo/main-guard/"];
+/** How many heads one landing joins. Hand-made bundles joined 5 to 14 in the week before. */
+export const LANDING_SIZE = 10;
+
+const REVIEW_RECORD = /^pli_[0-9a-f]{24}$/u;
+const REQUEST = /^requested review=(pli_[0-9a-f]{24})(?: limit=([1-9][0-9]*))?$/u;
+
+export const isLandingBranch = (ref) => String(ref ?? "").startsWith(LANDING_BRANCH_PREFIX);
+
+/** Whether a head on `ref` merges on its own pass, so that a hold has to verify it again itself. */
+export const mergesItself = (ref) =>
+  SELF_MERGING_PREFIXES.some((prefix) => String(ref ?? "").startsWith(prefix));
+
+export const isReviewRecord = (value) => REVIEW_RECORD.test(value ?? "");
+
+/** The status description of a request; `limit` is the most heads its next landing may join. */
+export function requestDescription({ review, limit }) {
+  return `requested review=${review}${limit === undefined ? "" : ` limit=${limit}`}`;
+}
+
+/** The request a commit status makes, or null when the status asks for nothing. */
+export function parseRequest(status) {
+  if (String(status?.state).toLowerCase() !== "pending") return null;
+  const [, review, limit] = REQUEST.exec(status.description ?? "") ?? [];
+  if (!review) return null;
+  return { review, ...(limit === undefined ? {} : { limit: Number(limit) }) };
+}
+
+/**
+ * The requests the next landing joins, lowest number first. After a landing of several heads
+ * failed, each carries half its size as `limit`, so the failing head ends up alone.
+ */
+export function nextBatch(requests) {
+  const batch = [];
+  let room = LANDING_SIZE;
+  for (const request of requests.toSorted((left, right) => left.number - right.number)) {
+    const shared = Math.min(room, request.limit ?? LANDING_SIZE);
+    if (batch.length + 1 > shared) continue;
+    batch.push(request);
+    room = shared;
+  }
+  return batch;
+}
+
+/** The limit each head carries after a landing of `size` heads failed. */
+export const limitAfterFailure = (size) => Math.max(1, Math.floor(size / 2));
