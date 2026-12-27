@@ -71,14 +71,17 @@ it("finds a written file, every directory above it, and nothing beside it", () =
 });
 
 it("finds a file that was written and restored with its content, mode and times", () => {
-  const { atime, mtime, mode } = statSync(at("src/a.ts"));
+  // A whole second: utimes takes seconds as a double, which cannot hold every fraction.
+  const second = 1_700_000_000;
+  utimesSync(at("src/a.ts"), second, second);
+  const { mtimeMs, mode } = statSync(at("src/a.ts"));
   const changes = changesOf(() => {
     write("src/a.ts", "other");
     write("src/a.ts");
     chmodSync(at("src/a.ts"), mode);
-    utimesSync(at("src/a.ts"), atime, mtime);
+    utimesSync(at("src/a.ts"), second, second);
   });
-  expect(statSync(at("src/a.ts")).mtimeMs).toBe(mtime.getTime());
+  expect(statSync(at("src/a.ts")).mtimeMs).toBe(mtimeMs);
   expect(changes.path("src/a.ts")).toBe("src/a.ts");
 });
 
