@@ -130,10 +130,14 @@ function uncheckedAction(action: "commit" | "push"): string {
  * run refuses the action with the reason. A `pre-push` keeps Git's input in a file first, and once
  * the push is let run, appends each branch head it may send to the pushed-heads marker, which the
  * turn's end in the checkout keeps with its work record (ADR-0789).
+ *
+ * @reader program The shell runs it. Every line it shows a person or an agent is a catalog message.
  */
 export function knowledgeGitHookScript(hook: KnowledgeGitHookName): string {
   const action = hook === "pre-commit" ? "commit" : "push";
   const push = hook === "pre-push";
+  // `printf` puts the path of the repository's own hook where the message asks for one.
+  const notExecutable = messageText("knowledgeGate.hook.notExecutable", { action, hook: "%s" });
   return `#!/bin/sh
 ${KNOWLEDGE_GIT_HOOK_MARKER} v7 (${hook}). Lervo replaces this file on upgrade.
 # It holds an agent session's ${action} until the session acknowledges changed owner rules, and lets
@@ -154,7 +158,7 @@ ${uncheckedAction(action)}${push ? PUSHED_MARKER : ""}repository_hook() {
     top=$(git rev-parse --show-toplevel 2>/dev/null) &&
     own="$top/${REPOSITORY_GIT_HOOK_DIRECTORY}/${hook}" && [ -e "$own" ]; then
     if [ ! -f "$own" ] || [ ! -x "$own" ]; then
-      echo "lervo: $own is not an executable file, so the ${action} is refused." >&2
+      printf ${shellWord(`${notExecutable}\\n`)} "$own" >&2
       status=1
     elif [ -n "$input" ]; then
       "$own" "$@" <"$input"

@@ -175,10 +175,6 @@ export function knowledgeDeliveryRecorder(
   };
 }
 
-/** What an answer says when the store was busy, so what it gives is missing from the records. */
-export const DELIVERY_UNRECORDED_NOTICE =
-  "knowledge_delivery_unrecorded: Lervo could not record that it gave this text, because another process was writing to the knowledge store. The text applies all the same; no count of deliveries will hold it.";
-
 /**
  * What one call's selection records, or null when it chose no rule and no memory. A session start
  * that chose nothing still has one, since it may be where the context was emptied (ADR-0853).

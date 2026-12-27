@@ -1,6 +1,7 @@
 // Knowledge delivery through terminal hooks (ADR-0687, delivery): reads the owner rules of the
 // current authority and the session's delivered set, lets core choose what to deliver, then keeps
 // the session's state and records what was selected, loaded, and omitted.
+import { messageText } from "@lervo/message-catalog";
 import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   sha256,
@@ -31,7 +32,6 @@ import { toolAnswerRecorder, type TerminalToolAnswer } from "./terminal-answer-r
 import { sessionWorkPaths } from "./session-work-paths.js";
 import { applyCarriedRules } from "./terminal-carried-rules.js";
 import {
-  DELIVERY_UNRECORDED_NOTICE,
   knowledgeDeliveryRecorder,
   type ObservedKnowledgeCall,
 } from "./terminal-knowledge-delivery-record.js";
@@ -347,7 +347,7 @@ export async function deliverTerminalKnowledge(
     if (governing !== null && governing.text !== null && answering()) texts.push(governing.text);
     // ADR-0855: what the store refused to record is said last, so a refusal starts with its code.
     texts.push(...recordNotices);
-    if (missed.delivery) texts.push(DELIVERY_UNRECORDED_NOTICE);
+    if (missed.delivery) texts.push(messageText("knowledgeDelivery.unrecorded"));
     if (texts.length === 0) return NOTHING;
     return {
       decision: denied ? "deny" : "context",

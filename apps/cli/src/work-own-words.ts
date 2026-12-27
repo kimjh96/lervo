@@ -2,6 +2,7 @@
 // (pli_50ee5baf). The words of handed work used to be the last message of the turn that handed it,
 // so its call waited until that turn ended, while the called agent rested. A move that calls other
 // agents now says its words to each of them itself, and the calls go out with them at once.
+import { messageText } from "@lervo/message-catalog";
 import { calledAgent, type WorkLedger, type WorkRecord } from "@lervo/repository-knowledge";
 
 import { answerRecords, keepAnswerWords } from "./work-answer-words.js";
@@ -32,22 +33,7 @@ interface AddressedWords {
   readonly keep: (input: MoveWordsInput) => Promise<string>;
 }
 
-/** What a command says about its own words; each text is defined here once. */
-const OWN_WORDS_TEXT = {
-  /** The same work assigned again is the record already open, so no call goes out for it. */
-  unsent: "This work was already open as it is, so nothing changed and --message was not sent.",
-  reachedNobody: "This change called no other agent, so --message reached nobody.",
-  notKept: (missed: string) =>
-    `The work changed, but your message was not kept (${missed}). The called agent waits for your turn's last message instead: say it there.`,
-  leftBehind: (itemIds: readonly string[], why: string) =>
-    `work_words_left_behind: words kept for a change that was not written could not be taken back from ${itemIds.join(", ")} (${why}). A later call on that work may carry them.`,
-  wordless: (called: string, orReason: boolean) =>
-    `This calls ${called}, so say what they need to know with --message <text>${orReason ? ", or why it goes back with --reason <text>" : ""}: they may start with it before your turn ends. Nothing was changed.`,
-  unreached: (called: string, option: string) =>
-    `This also calls ${called}, which ${option} does not reach, so say what they need to know with --message <text> beside it: they may start with it before your turn ends. Nothing was changed.`,
-  unneeded: (option: string) =>
-    `${option} reaches everyone this change calls, so --message would reach nobody: say it all with ${option}. Nothing was changed.`,
-};
+const calledList = new Intl.ListFormat("en", { type: "conjunction" });
 
 const changedRecords = (move: Move): WorkRecord[] =>
   move.events.flatMap((event) =>
@@ -110,13 +96,19 @@ export class OwnWords implements MoveWords {
 
   /** The lines that say which words reached nobody, were not kept, or stayed; empty when none did. */
   note(move: Move): string {
-    if (move.events.length === 0 && this.message !== undefined) return OWN_WORDS_TEXT.unsent;
+    if (move.events.length === 0 && this.message !== undefined)
+      return messageText("workWords.unsent");
     return [...this.missed, this.leftBehind()].filter((line) => line !== "").join("\n");
   }
 
   /** The line that names the records whose words could not be taken back; empty when none are left. */
   leftBehind(): string {
-    return this.left === null ? "" : OWN_WORDS_TEXT.leftBehind(this.left.itemIds, this.left.why);
+    return this.left === null
+      ? ""
+      : messageText("workWords.leftBehind", {
+          itemIds: this.left.itemIds.join(", "),
+          why: this.left.why,
+        });
   }
 
   /** Runs before the move is written, again for a move that is decided again. */
@@ -160,17 +152,22 @@ export class OwnWords implements MoveWords {
   private check(calling: readonly WorkRecord[], unreached: readonly WorkRecord[]): void {
     const { message, addressed, action } = this;
     if (message === undefined && unreached.length > 0) {
-      const called = unreached
-        .map((record) => `${calledAgent(record, this.said.by)} on ${record.itemId}`)
-        .join(" and ");
+      const called = calledList.format(
+        unreached.map((record) =>
+          messageText("workWords.called", {
+            agentId: calledAgent(record, this.said.by) ?? "",
+            itemId: record.itemId,
+          }),
+        ),
+      );
       throw new WorkUsageError(
         addressed === null
-          ? OWN_WORDS_TEXT.wordless(called, action === "return")
-          : OWN_WORDS_TEXT.unreached(called, addressed.option),
+          ? messageText("workWords.wordless", { called, action })
+          : messageText("workWords.unreached", { called, option: addressed.option }),
       );
     }
     if (message !== undefined && addressed !== null && calling.length > 0 && unreached.length === 0)
-      throw new WorkUsageError(OWN_WORDS_TEXT.unneeded(addressed.option));
+      throw new WorkUsageError(messageText("workWords.unneeded", { option: addressed.option }));
   }
 
   /** Keeps the message with each called record no other words reach; the note says what was not. */
@@ -179,10 +176,10 @@ export class OwnWords implements MoveWords {
     input: MoveWordsInput,
   ): Promise<string> {
     if (this.message === undefined) return "";
-    if (unreached.length === 0) return OWN_WORDS_TEXT.reachedNobody;
+    if (unreached.length === 0) return messageText("workWords.reachedNobody");
     const itemIds = unreached.map(({ itemId }) => itemId);
     const words = { kind: "message", text: messageTextOf(this.message) } as const;
     const missed = await keepMoveWords(itemIds, input, words, this.environment);
-    return missed === null ? "" : OWN_WORDS_TEXT.notKept(missed);
+    return missed === null ? "" : messageText("workWords.notKept", { missed });
   }
 }

@@ -172,6 +172,17 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "workUsage.questionWords": { maximum: 2 },
   "workUsage.returnReason": { maximum: 2 },
   "workUsage.turnWithoutWork": {},
+  "knowledgeDelivery.unrecorded": {},
+  "knowledgeGate.hook.notExecutable": { action: "commit", hook: "h" },
+  "workWords.busy": {},
+  "workWords.called": { agentId: "a", itemId: "i" },
+  "workWords.leftBehind": { itemIds: "i", why: "w" },
+  "workWords.notKept": { missed: "m" },
+  "workWords.reachedNobody": {},
+  "workWords.unneeded": { option: "o" },
+  "workWords.unreached": { called: "c", option: "o" },
+  "workWords.unsent": {},
+  "workWords.wordless": { called: "c", action: "return" },
 };
 
 describe("messageText", () => {
