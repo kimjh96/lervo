@@ -16,6 +16,7 @@ import {
   UNREADABLE,
   type WindowSize,
 } from "./removal";
+import { waitingInReply, waitingInStart } from "./waiting-files";
 
 /** Stages one state, running the core's commands where the state needs them. */
 type Scene = (commands: ApplicationCommands) => Promise<Report>;
@@ -66,6 +67,10 @@ export const captureScenes: Record<string, Scene> = {
   "hooks-blocked-dark": shown(hooksBlocked),
   "hooks-undone-light": shown(hooksUndone),
   "hooks-undone-dark": shown(hooksUndone),
+  "waiting-start-light": shown(waitingInStart),
+  "waiting-start-dark": shown(waitingInStart),
+  "waiting-reply-light": shown(waitingInReply),
+  "waiting-reply-dark": shown(waitingInReply),
   ...everyWindow("removal-refused", (size) => removalRefused(HOLDS_ONLY_COPY, size)),
   ...everyWindow("partly-removed", (size) => removalRefused(PARTLY_REMOVED, size)),
   ...everyWindow("folder-left", folderLeft),

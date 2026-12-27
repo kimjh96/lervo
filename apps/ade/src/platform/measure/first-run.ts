@@ -1,7 +1,7 @@
 // The first run's capture scenes: the welcome over a core with no project
 // (`capture-window.mjs --core without-projects`), at rest and with a folder held over the window.
 
-import { dragFolder } from "./folder-drag";
+import { dragOver } from "./drag-over";
 import { nextPaint, waitFor, type Report } from "./page";
 
 /** The first run's choices: the group the welcome names after its own title. */
@@ -35,7 +35,7 @@ export async function firstRun(): Promise<Report> {
 /** The welcome with a folder held over the window. */
 export async function firstRunLit(): Promise<Report> {
   await firstRun();
-  await dragFolder("enter", HELD_FOLDER);
+  await dragOver("enter", HELD_FOLDER);
   await waitFor(litChoices);
   return rested();
 }
