@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_b024a9dffe74e8c3cb1fd59c"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A handed program whose end its runner could not write now ends its wait about 10 seconds later, also in a repository where nothing else changes."
