@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_b5ff6fd242af07bc20da303c"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Leave the notification plugin and the zbus releases RUSTSEC-2026-0724 names; macOS notifications are unchanged."
