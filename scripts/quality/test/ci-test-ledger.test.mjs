@@ -1,9 +1,15 @@
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+
 import { expect, it } from "vitest";
 
 import {
   readBundleMetafile,
   readSchemaValidatorManifest,
 } from "../lib/ci-test-build-output-map.mjs";
+import { compareCiTestTrees, readCiTestTree } from "../lib/ci-test-ledger-changes.mjs";
 import {
   CI_TEST_LEDGER_CONTRACT,
   CI_TEST_UNCACHEABLE_REASONS,
@@ -339,6 +345,34 @@ it("lets the compared trees decide instead of an unseen writer, and keeps every 
     strict.files.find(({ file }) => file === "bystander.test.ts").uncacheableReasons,
   ).toContain("shard_written_input");
   expect(strict.summary).toMatchObject({ changedPaths: null, changedPathSamples: [] });
+});
+
+it("marks a file read from a directory that an unseen child replaced and put back", () => {
+  const root = mkdtempSync(resolve(tmpdir(), "lervo-ci-ledger-"));
+  try {
+    mkdirSync(resolve(root, "src/deep"), { recursive: true });
+    const tracked = ["src/deep/b.ts", "a.ts", "reader.test.ts", "bystander.test.ts"];
+    for (const path of tracked) writeFileSync(resolve(root, path), "one");
+    const before = readCiTestTree(root);
+    const replace =
+      "mv src/deep held && mkdir src/deep && printf other > src/deep/b.ts && cat src/deep/b.ts" +
+      " && rm -r src/deep && mv held src/deep";
+    expect(spawnSync("sh", ["-c", replace], { cwd: root, encoding: "utf8" }).stdout).toBe("other");
+    const changes = compareCiTestTrees(root, before, readCiTestTree(root));
+    const reasons = reasonsOf(
+      [
+        worker("reader.test.ts", { pid: 1, inputs: ["src/deep/b.ts"] }),
+        worker("bystander.test.ts", { pid: 2, inputs: ["a.ts"] }),
+      ],
+      { changes, tracked },
+    );
+    expect(reasons).toEqual({
+      "reader.test.ts": ["shard_written_input"],
+      "bystander.test.ts": [],
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 it("treats a record that dropped writes as a process that could have written anything", () => {

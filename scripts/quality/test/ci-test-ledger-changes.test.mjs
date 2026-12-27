@@ -3,6 +3,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -102,6 +103,49 @@ it("finds a removed path and one that another file replaced", () => {
   expect(changes.path("src/a.ts")).toBe("src/a.ts");
 });
 
+/** Puts another directory in the place of `path` for a while, then puts the first one back. */
+function replaceForAWhile(path, file) {
+  renameSync(at(path), at("held"));
+  write(`${path}/${file}`, "other");
+  rmSync(at(path), { recursive: true });
+  renameSync(at("held"), at(path));
+}
+
+it("finds a file whose parent or grandparent was replaced for a while", () => {
+  write("src/deep/er/d.ts");
+  for (const [path, file] of [
+    ["src/deep", "b.ts"],
+    ["src", "deep/b.ts"],
+  ]) {
+    const changes = changesOf(() => replaceForAWhile(path, file));
+    expect(changes.changed).not.toContain("src/deep/b.ts");
+    for (const read of ["src/deep/b.ts", "src/deep/er/d.ts", "src/deep/none/x.ts"])
+      expect(changes.path("docs/c.md", read)).toBe(read);
+  }
+});
+
+it("keeps the files beside one that was added to their directory", () => {
+  const changes = changesOf(() => write("src/deep/new.ts"));
+  expect(changes.changed).toEqual(["src/deep", "src/deep/new.ts"]);
+  expect(changes.path("src/deep/b.ts", "src/a.ts")).toBeNull();
+});
+
+it("finds a replaced directory on the way through a link", () => {
+  write("packages/core/index.ts");
+  write("holder/keep");
+  symlinkSync("../packages/core", at("holder/direct"));
+  symlinkSync("holder/direct", at("chained"));
+  symlinkSync(realpathSync(at("packages/core")), at("docs/absolute"));
+  const reads = ["holder/direct/index.ts", "chained/index.ts", "docs/absolute/index.ts"];
+  const leading = changesOf(() => replaceForAWhile("packages", "core/index.ts"));
+  for (const read of reads) expect(leading.path("docs/c.md", read)).toBe(read);
+  // The directory that holds the second link of a chain is on the way too.
+  const between = changesOf(() => replaceForAWhile("holder", "direct/index.ts"));
+  for (const read of reads.slice(0, 2))
+    expect(between.path("docs/absolute/index.ts", read)).toBe(read);
+  expect(changesOf(() => {}).path(...reads)).toBeNull();
+});
+
 it("follows a workspace link to the files it leads to", () => {
   const changes = changesOf(() => write("core/index.ts", "other"));
   const linked = "app/node_modules/@lervo/core";
@@ -132,4 +176,11 @@ it("trusts only a store entry that is there once a package came or went", () => 
   });
   for (const key of ["package:passing", "package:zod", "pnpm:passing@1.0.0"])
     expect(changes.dependency("pnpm:zod@4.0.0", key)).toBe(key);
+});
+
+it("trusts no package whose container was replaced for a while", () => {
+  const store = changesOf(() => replaceForAWhile("node_modules", ".pnpm/zod@4.0.0/index.js"));
+  expect(store.dependency("pnpm:zod@4.0.0")).toBe("pnpm:zod@4.0.0");
+  const nested = changesOf(() => replaceForAWhile("app", "node_modules/zod/index.js"));
+  expect(nested.dependency("pnpm:zod@4.0.0", "package:zod")).toBe("package:zod");
 });
