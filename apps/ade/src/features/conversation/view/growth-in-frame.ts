@@ -3,6 +3,7 @@ import type { VirtualItem, Virtualizer } from "@tanstack/react-virtual";
 import { useReducer, useRef } from "react";
 import { flushSync } from "react-dom";
 
+import { isNewHeight } from "./first-height";
 import { drawnFor, type DrawnRows, OVERSCAN_ROWS } from "./rows-to-mount";
 
 type List = Virtualizer<HTMLDivElement, Element>;
@@ -57,6 +58,10 @@ export function measureMounted(list: List, node: HTMLDivElement | null): void {
  * it leaves the view to the scroll already asked for, and asks for none. A reply that grew then was
  * painted in a list still as long as before, so the rows under it came down by the growth and went
  * back up a frame later (pli_ea76bd83).
+ *
+ * A row that mounts at the height it had room for did not grow. The virtualizer passes nothing on for
+ * it, so counted as growth it waited for the next scroll, which was then drawn in its event for no
+ * change at all (pli_9ef49e03).
  */
 export function useDrawnInFrame(live: boolean): {
   options: {
@@ -84,8 +89,7 @@ export function useDrawnInFrame(live: boolean): {
       measureElement: (element, entry, list) => {
         const box = entry?.borderBoxSize[0];
         if (box === undefined) return laidOutHeight(element);
-        const key = list.options.getItemKey(list.indexFromElement(element));
-        if (list.itemSizeCache.get(key) !== box.blockSize) grew.current = true;
+        if (isNewHeight(list, element, box.blockSize)) grew.current = true;
         return box.blockSize;
       },
       // Any other change can come while React commits, where it cannot be drawn at once.

@@ -398,6 +398,8 @@ Frames that stood still under one made wheel in the app's window, the conversati
 
 The conversation still stands still more often than the plain list, by 2.7 points where it was 4.8. Of the page's samples in three runs, 1,022 fell inside the rendering update before and 467 after. What is left there is mostly the virtualizer's own work in the scroll's event. The rate moves with what else the Mac does, so only the two lists of one window compare. The wheel was made, not a trackpad's, and the owner's own scrolls with the change are not measured.
 
+**Part of what was left was drawn for no change.** A row whose measured height is not the one the list lays it out with has grown, and the next change is then drawn in its frame ([What arrives at the live end](#what-arrives-at-the-live-end)). A row that mounts at exactly the height it had room for was marked as grown too. The virtualizer passes nothing on for such a row, so the mark stayed until the next scroll, which was then drawn inside its event. A row now counts as grown by the virtualizer's own test (`isNewHeight` in `first-height.ts`). Six made flicks of 426 scroll frames in Playwright's WebKit drew inside the scroll's event 54 times before and never after, in two runs each (pli_9ef49e03).
+
 Drawn later, the rows could come too late. On flicks of up to 1,276 px a frame, the view showed a part without rows at 4 of 5,006 places before and at 3 of 5,084 after, 438 px and 30 ms at most.
 
 ## A place told from before the write
