@@ -12,27 +12,27 @@ import {
   readKnowledgeRuleProfile,
   readKnowledgeStore,
   runKnowledgeRuleEnforcementCycle,
-} from "@lervo/repository-knowledge-runtime";
+} from "../src/index.js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import {
   migrateRulesToStore,
   STORE_COMMAND_RULE_ID,
   storeCommandRepository,
-} from "./knowledge-store-command-fixture.js";
+} from "./rule-store-fixture.js";
 
 const seen = vi.hoisted(() => ({ purposes: [] as unknown[] }));
-vi.mock("../../../packages/repository-knowledge-runtime/src/provider-admission.js", () => ({
+vi.mock("../src/provider-admission.js", () => ({
   acquireKnowledgeProviderAdmission: vi.fn(async (input: { purpose?: unknown }) => {
     seen.purposes.push(input.purpose);
     return { observationHash: `sha256:${"0".repeat(64)}`, release: async () => {} };
   }),
 }));
-vi.mock("../../../packages/repository-knowledge-runtime/src/background-provider.js", () => ({
+vi.mock("../src/background-provider.js", () => ({
   admittedBackgroundContext: vi.fn(async (context: unknown) => context),
   backgroundProviderOptions: vi.fn(() => ({})),
 }));
-vi.mock("../../../packages/repository-knowledge-runtime/src/change-review-host.js", () => ({
+vi.mock("../src/change-review-host.js", () => ({
   knowledgeReviewCallCeiling: vi.fn(),
 }));
 vi.mock("@lervo/repository-knowledge-compiler", async (original) => ({

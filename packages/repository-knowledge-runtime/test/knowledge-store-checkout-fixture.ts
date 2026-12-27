@@ -41,7 +41,10 @@ export async function temporaryDirectory(prefix: string): Promise<string> {
 }
 
 /** Activates the checkout's event writer, as the follower does after an upgrade. */
-export async function activateEventWriter(root: string): Promise<void> {
+export async function activateEventWriter(
+  root: string,
+  targetEventSchemaVersion: 18 | 19 | 20 | 21 = EVENT_SCHEMA_VERSION,
+): Promise<void> {
   const { projectId } = await loadProjectManifest(root);
   const evidence = {
     schemaVersion: 1 as const,
@@ -59,7 +62,7 @@ export async function activateEventWriter(root: string): Promise<void> {
   const plan = await planEventWriterActivation({
     repositoryRoot: root,
     evidence,
-    targetEventSchemaVersion: EVENT_SCHEMA_VERSION,
+    targetEventSchemaVersion,
   });
   await applyEventWriterActivationPlan({ plan, approval: plan.planId, currentEvidence: evidence });
 }

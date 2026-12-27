@@ -14,22 +14,18 @@ import {
   readKnowledgeRuleProfile,
   readKnowledgeStore,
   writeKnowledge,
-} from "@lervo/repository-knowledge-runtime";
+} from "../src/index.js";
 
-import { applyDurableInstructionCandidate } from "../../../packages/repository-knowledge-runtime/src/durable-instruction-apply.js";
-import { applyDurableInstructionByRoute } from "../../../packages/repository-knowledge-runtime/src/durable-instruction-store-apply.js";
-import {
-  readRuleSource,
-  recordRuleSource,
-} from "../../../packages/repository-knowledge-runtime/src/instruction-capture-rule-source.js";
-import { enqueueInstructionCapture } from "../../../packages/repository-knowledge-runtime/src/instruction-capture-queue.js";
-import { readHeldCaptures } from "../../../packages/repository-knowledge-runtime/src/instruction-capture-held-rule.js";
-import { readInstructionCaptureState } from "../../../packages/repository-knowledge-runtime/src/instruction-capture-state.js";
-import { runInstructionCaptureCycle } from "../../../packages/repository-knowledge-runtime/src/instruction-capture-stage.js";
-import { checkoutFixture } from "../../../packages/repository-knowledge-runtime/test/fixture.js";
-import { runEventContractCommand } from "../src/event-contract-command.js";
-import type { CliIo } from "../src/types.js";
-import { ruleSourceCheck, type RuleCheckOccasion } from "@lervo/repository-knowledge-runtime";
+import { applyDurableInstructionCandidate } from "../src/durable-instruction-apply.js";
+import { applyDurableInstructionByRoute } from "../src/durable-instruction-store-apply.js";
+import { readRuleSource, recordRuleSource } from "../src/instruction-capture-rule-source.js";
+import { enqueueInstructionCapture } from "../src/instruction-capture-queue.js";
+import { readHeldCaptures } from "../src/instruction-capture-held-rule.js";
+import { readInstructionCaptureState } from "../src/instruction-capture-state.js";
+import { runInstructionCaptureCycle } from "../src/instruction-capture-stage.js";
+import { checkoutFixture } from "./fixture.js";
+import { activateEventWriter } from "./knowledge-store-checkout-fixture.js";
+import { ruleSourceCheck, type RuleCheckOccasion } from "../src/index.js";
 
 const agreed = (occasion: RuleCheckOccasion) =>
   ruleSourceCheck(
@@ -80,33 +76,6 @@ afterEach(async () => {
   await rm(state, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
-function io(root: string, stdin = "") {
-  const stdout: string[] = [];
-  const stderr: string[] = [];
-  const value: CliIo = {
-    cwd: root,
-    stdin: async () => stdin,
-    stdout: (message) => stdout.push(message),
-    stderr: (message) => stderr.push(message),
-  };
-  return { value, stdout, stderr };
-}
-
-/** Activates the checkout's event writer at schema 20, which the knowledge store writes. */
-async function activateStoreWriter(root: string): Promise<void> {
-  const evidence = io(root);
-  expect(await runEventContractCommand(["evidence", "--json"], evidence.value)).toBe(0);
-  const plan = io(root, evidence.stdout.join(""));
-  const arguments_ = ["activate", "--stdin", "--schema-version", "20", "--json"];
-  expect(await runEventContractCommand(arguments_, plan.value), plan.stderr.join("")).toBe(0);
-  const planId = JSON.parse(plan.stdout.join("")).planId as string;
-  const applied = io(root, evidence.stdout.join(""));
-  expect(
-    await runEventContractCommand([...arguments_, "--apply", planId], applied.value),
-    applied.stderr.join(""),
-  ).toBe(0);
-}
-
 /** What the fixture provider answers for one owner turn. */
 function planned(durableInstruction: Record<string, unknown>, coveredBy: string | null = null) {
   return {
@@ -150,7 +119,7 @@ async function storeCaptureFixture(
   const executable = resolve(providerDirectory, "claude");
   await copyFile(fixtureProvider, executable);
   await execute("chmod", ["0700", executable]);
-  await activateStoreWriter(base.root);
+  await activateEventWriter(base.root, 20);
   const store = await openKnowledgeStoreStorage(base.root);
   try {
     const rules = Object.entries({ [oldRuleId]: oldRule, ...more }).map(([itemId, text]) => {
