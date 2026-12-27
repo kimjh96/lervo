@@ -5,7 +5,11 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { knowledgeStoreDirectoryOf } from "@lervo/project-storage";
-import { REPOSITORY_RULE_PART_HANDLERS, writtenFilesLine } from "@lervo/repository-knowledge";
+import {
+  REPOSITORY_RULE_PART_HANDLERS,
+  REPOSITORY_RULE_SET_SCHEMA_VERSION,
+  writtenFilesLine,
+} from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { readTerminalKnowledgeSession } from "../src/terminal-knowledge-session.js";
@@ -173,7 +177,7 @@ describe("the parts of the rules for written files", () => {
     }));
   const loaded = (count: number) => ({
     set: {
-      schemaVersion: 1 as const,
+      schemaVersion: REPOSITORY_RULE_SET_SCHEMA_VERSION,
       authority: "store" as const,
       emptyHost: false,
       version: 9,

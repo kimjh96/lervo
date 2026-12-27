@@ -4,7 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-04
 Amends: [ADR-0687](0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md) (delivery of rules with no narrower scope)
 Amended by: [ADR-0728](0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md), [ADR-0729](0729-narrow-owner-rules-to-the-actions-they-govern-and-check-the-conversation-language.md), [ADR-0841](0841-move-the-rule-sets-position-past-versions-that-left-the-rules-unchanged.md), [ADR-0941](delivery-evidence/0941-keep-what-each-subagent-received-apart-from-its-session.md) (a start's parts count for the session, not its subagents), [ADR-0965](../../execution/grounding/0965-answer-a-query-with-documents-and-their-best-passages-first.md) (a query in an open turn points to the rules)
-Amended by: [ADR-0970](call-acts/0970-print-the-rules-for-written-files-at-the-start-that-emptied-them.md) (the start after an emptied context also prints the scoped rules for the files the turn wrote)
+Amended by: [ADR-0970](call-acts/0970-print-the-rules-for-written-files-at-the-start-that-emptied-them.md) (the start after an emptied context also prints the scoped rules for the files the turn wrote), [ADR-1050](call-acts/1050-give-every-session-the-rules-its-words-are-judged-by-whatever-act-their-scope-names.md) (the set also holds each narrower rule that is judged in the agent's words)
 Related: [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md), [ADR-0677](../../execution/providers/hooks/0677-serve-concurrent-hooks-in-context-server-lanes.md), [operating attention report contract](../../../specifications/execution/operating-attention/report-contract.md)
 
 ## Context
@@ -24,7 +24,7 @@ All 22 rules apply to every action. Their delivered text took 11,300 characters.
 
 ### One set, built when the rules change
 
-- **What is in it.** Every owner rule in force with no path, role, phase, or action scope, whatever its weight or dormancy. Each rule is delivered as its full text without the frontmatter, then the documents it names. The set is in rule ID order. The order only makes parts deterministic: every rule is delivered, so none ranks above another.
+- **What is in it.** Every owner rule in force with no path, role, phase, or action scope, whatever its weight or dormancy, and since [ADR-1050](call-acts/1050-give-every-session-the-rules-its-words-are-judged-by-whatever-act-their-scope-names.md) every other rule in force that is judged in the agent's words. Each rule is delivered as its full text without the frontmatter, then the documents it names. The set is in rule ID order. The order only makes parts deterministic: every rule is delivered, so none ranks above another.
 - **Where it lives.** One private file per project beside the knowledge store: `<store directory>/delivery/repository-rules.json`. Every checkout and worktree of the project on the host reads the same file, as they read one store version (`rule_73ebb907f72f2ffa9e369aae`). A file per checkout would let two checkouts deliver different sets. The file is a rebuildable projection of the store (invariant 4).
 - **When it is built.** The store's writer rebuilds it after each version that adds, changes, or removes an owner rule or its lifecycle profile. A failed rebuild leaves the old file, which the next hook finds stale.
 - **What it records.** The store version, its rule-set and delivery-set digests, the newest store event when the rules were read, the build time, the rules with their content hashes and delivered text, and any rule that could not be read.
