@@ -69,6 +69,7 @@ export const knowledgeStorePayloadAllowlists = {
     "ruleForms",
     "callKinds",
     "contextStartedAt",
+    "subagentDigest",
     "occurredAt",
   ],
   "knowledge.delivery.observed": [

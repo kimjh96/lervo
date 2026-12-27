@@ -6,6 +6,8 @@ import type { KnowledgeCallKind, KnowledgeRuleForm } from "@lervo/schemas";
 import { appendKnowledgeStoreEvent } from "./knowledge-store.js";
 import { draft } from "./knowledge-store-events.js";
 import {
+  DELIVERY_CONTEXT_EVENT_SCHEMA_VERSION,
+  deliveryContextWritable,
   LAUNCH_DELIVERY_EVENT_SCHEMA_VERSION,
   launchDeliveryWritable,
   MEMORY_DELIVERY_MEASURE_EVENT_SCHEMA_VERSION,
@@ -65,6 +67,12 @@ export interface KnowledgeDeliveryRecord {
   callKinds?: readonly KnowledgeCallKind[];
   /** When the session's context was last emptied, if known (ADR-0853); schema 31 only. */
   contextStartedAt?: string;
+  /**
+   * Whose context of the session the answer went to: the digest of the subagent's ID, or `null` for
+   * the session's own (ADR-1021); schema 34 only. Absent when the caller cannot tell. Below 34 a
+   * subagent's delivery goes without its `contextStartedAt` too, which would read as the session's.
+   */
+  subagentDigest?: string | null;
 }
 
 /** Wall and CPU time of one memory selection; CPU counts this process only, not Git children. */
@@ -77,8 +85,8 @@ export interface KnowledgeMemorySelectionTime {
  * Records what one delivery selected, loaded, and omitted. A delivery that chose nothing is
  * recorded only where it starts a context (ADR-0853); a turn without a record has an unknown delivery, never a delivered one. Memory fields
  * are schema 21's, so a delivery that carries memory needs a writer at 21. Memory measures are
- * schema 24's, and rule forms, call kinds, and the context start 31's: below it they are left out,
- * and the rest of the delivery is still recorded.
+ * schema 24's, rule forms, call kinds, and the context start 31's, and the subagent 34's: below it
+ * they are left out, and the rest of the delivery is still recorded.
  */
 export function recordKnowledgeDelivery(
   storage: KnowledgeStoreStorage,
@@ -92,7 +100,8 @@ export function recordKnowledgeDelivery(
     memorySelection,
     ruleForms,
     callKinds,
-    contextStartedAt,
+    contextStartedAt: startedAt,
+    subagentDigest,
     ...rules
   } = delivery;
   if (memory !== undefined || delivery.trigger === "recall") requireMemoryWritable(storage);
@@ -104,6 +113,10 @@ export function recordKnowledgeDelivery(
   const measured =
     (memoryCharacters !== undefined || memorySelection !== undefined) &&
     memoryDeliveryMeasureWritable(storage);
+  // ADR-1021: the subagent is schema 34's; below it the delivery goes without, and a subagent's
+  // start with it, since a reader would take that for the start of the session's own context.
+  const placed = subagentDigest !== undefined && deliveryContextWritable(storage);
+  const contextStartedAt = placed || !subagentDigest ? startedAt : undefined;
   // ADR-0853: the forms, call kinds, and context start are schema 31's; below it the delivery
   // goes without.
   const formed =
@@ -136,15 +149,18 @@ export function recordKnowledgeDelivery(
       : {}),
     ...(formed && callKinds !== undefined ? { callKinds: [...callKinds] } : {}),
     ...(formed && contextStartedAt !== undefined ? { contextStartedAt } : {}),
+    ...(placed ? { subagentDigest } : {}),
     occurredAt: now.toISOString(),
   };
-  const version = formed
-    ? RULE_DELIVERY_FORM_EVENT_SCHEMA_VERSION
-    : measured
-      ? MEMORY_DELIVERY_MEASURE_EVENT_SCHEMA_VERSION
-      : launched
-        ? LAUNCH_DELIVERY_EVENT_SCHEMA_VERSION
-        : undefined;
+  const version = placed
+    ? DELIVERY_CONTEXT_EVENT_SCHEMA_VERSION
+    : formed
+      ? RULE_DELIVERY_FORM_EVENT_SCHEMA_VERSION
+      : measured
+        ? MEMORY_DELIVERY_MEASURE_EVENT_SCHEMA_VERSION
+        : launched
+          ? LAUNCH_DELIVERY_EVENT_SCHEMA_VERSION
+          : undefined;
   return version === undefined
     ? appendKnowledgeStoreEvent(storage, "knowledge.delivery.recorded", payload)
     : appendKnowledgeStoreEvent(
