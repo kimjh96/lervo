@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { bindProfile, openProfile, useAgentStore } from "../src/features/agents";
-import { surfaceOf } from "../src/features/start/model/surface";
+import { showsNewWork, surfaceOf } from "../src/features/start/model/surface";
 import { useWorkspaceStore } from "../src/features/workspaces";
 
 const unbind: (() => void)[] = [];
@@ -15,6 +15,11 @@ describe("an agent's profile", () => {
   it("takes the main area while no conversation is chosen", () => {
     expect(surfaceOf(undefined, null, "agt_1")).toMatchObject({ kind: "agent", agentId: "agt_1" });
     expect(surfaceOf(undefined, null, null).kind).toBe("start");
+  });
+
+  it("leaves the agent's row the only current one: new work is not shown under it", () => {
+    expect(showsNewWork(surfaceOf(undefined, null, "agt_1"))).toBe(false);
+    expect(showsNewWork(surfaceOf(undefined, null, null))).toBe(true);
   });
 
   it("closes when the person turns to a conversation, new work, or another project", () => {

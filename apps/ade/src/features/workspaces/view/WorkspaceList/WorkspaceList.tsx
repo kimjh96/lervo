@@ -278,6 +278,8 @@ export function WorkspaceList(props: {
   projectId: string | null;
   /** Whether the session host is connected; until it is, the footer names the wait instead. */
   connected: boolean;
+  /** Whether the main area shows new work, so its row reads as current. */
+  newWorkShown: boolean;
   /** What sits directly under "New work", such as the starts that failed. */
   underNewWork?: ReactNode;
   /** What sits between "New work" and the conversations, such as the project's agents. */
@@ -318,7 +320,7 @@ export function WorkspaceList(props: {
       className={`${styles.list} ${scrollEdgesClass}`}
       aria-label={intl.formatMessage({ id: "workspaces.label" })}
     >
-      <NewWork />
+      <NewWork current={props.newWorkShown} />
       {props.underNewWork}
       <ListsWait connected={props.connected} />
       <Failures />

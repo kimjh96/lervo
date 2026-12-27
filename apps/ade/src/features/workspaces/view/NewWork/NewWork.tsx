@@ -5,9 +5,8 @@ import { commandModifier } from "../../../../platform/keyboard";
 import { useWorkspaceStore } from "../../model/store";
 
 /** "New work", the one row that starts a conversation, once the lists hold a project. */
-export function NewWork() {
+export function NewWork(props: { current: boolean }) {
   const intl = useIntl();
-  const selected = useWorkspaceStore((store) => store.selected);
   const newWork = useWorkspaceStore((store) => store.newWork);
   // Work starts in a project, so "New work" shows once the lists are known to hold one; with none,
   // the start screen offers adding the first (ADE craft rules, 13).
@@ -18,7 +17,7 @@ export function NewWork() {
     <Presence>
       {hasProject ? (
         <ListRow
-          current={selected === null}
+          current={props.current}
           onClick={newWork}
           leading={<PlusIcon size="md" />}
           label={<FormattedMessage id="workspaces.new" />}

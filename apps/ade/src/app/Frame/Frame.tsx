@@ -29,6 +29,7 @@ import {
   preloadFailedStarts,
   preloadFirstRunWelcome,
   preloadRemovalNotes,
+  showsNewWork,
   StartScreen,
   type Surface,
   useFirstRun,
@@ -192,6 +193,7 @@ export function Frame() {
         <WorkspaceList
           projectId={project?.projectId ?? null}
           connected={connected}
+          newWorkShown={showsNewWork(surface)}
           underNewWork={<FailedStarts />}
           beforeRows={<AgentList projectId={project?.projectId ?? null} />}
           rowSigns={(workspace, folded) => <WorkingMarks workspace={workspace} folded={folded} />}

@@ -157,7 +157,7 @@ export function AgentProfile(props: { agentId: string }) {
       </Presence>
       <Presence dwell={false}>
         {failure === null ? null : (
-          <InlineAlert size="meta">
+          <InlineAlert size="meta" className={styles.failure}>
             <FormattedMessage {...failedMessage(failure)} values={{ code: failure.code }} />
           </InlineAlert>
         )}

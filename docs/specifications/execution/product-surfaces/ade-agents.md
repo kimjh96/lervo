@@ -62,7 +62,7 @@ The built-in roles are Lervo's central templates. A project adds its own roles f
 
 ## The profile (slice 3)
 
-- **Opening.** Choosing an agent in the sidebar shows its profile in the main area, in place of a conversation or the start screen, and the agent's row reads as current. Choosing a conversation, new work, or another project closes it.
+- **Opening.** Choosing an agent in the sidebar shows its profile in the main area, in place of a conversation or the start screen, and the agent's row is the only one that reads as current: "New work" does so only while the start screen or work just sent shows (`showsNewWork`). Choosing a conversation, new work, or another project closes it.
 - **Role.** Under the identity, a menu of the project's roles moves the agent to another one through `agent.role`, and "Edit Role" opens the sheet of a role the project wrote itself. A line says that choosing another role pauses the agent for a moment and keeps its name and what it learned. A core that does not advertise `agent.role` shows the role as text only.
 - **Identity.** The agent's mark at its large size, its name, and its role. Pressing the name renames the agent in place through `agent.rename` (ADE craft rules, 12): the name becomes a field of the same type, Return or leaving the field renames, and Escape keeps the name.
 - **Model and effort.** Two menus, the model from `agents.list`'s `models` and the effort, change them through `agent.model`. A line under them says whether Lervo chose them for the role and that a change applies from the agent's next session. A core that does not advertise `agent.model` shows the model as text.
