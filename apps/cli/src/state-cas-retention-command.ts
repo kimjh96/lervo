@@ -7,6 +7,7 @@ import {
   type CasRetentionPlan,
 } from "@lervo/repository-knowledge-runtime";
 
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
 
 export const stateCasRetentionUsage = "  lervo state cas-retention --plan [--root <path>] [--json]";
@@ -44,7 +45,8 @@ export async function runStateCasRetentionCommand(args: string[], io: CliIo): Pr
         json: { type: "boolean" },
       },
     });
-    if (!parsed.values.plan) throw new Error("Specify --plan; retention runs only in the worker.");
+    if (!parsed.values.plan)
+      throw new CommandUsageError("Specify --plan; retention runs only in the worker.");
     const storage = await openReadOnlyProjectStorage(resolve(io.cwd, parsed.values.root ?? "."));
     let plan: CasRetentionPlan;
     try {
@@ -55,9 +57,7 @@ export async function runStateCasRetentionCommand(args: string[], io: CliIo): Pr
     io.stdout(parsed.values.json ? `${JSON.stringify(plan, null, 2)}\n` : renderPlan(plan));
     return plan.status === "planned" ? 0 : 1;
   } catch (error) {
-    io.stderr(
-      `${error instanceof Error ? error.message : String(error)}\n${stateCasRetentionUsage}\n`,
-    );
+    writeCommandError(io, error, { usage: stateCasRetentionUsage });
     return 1;
   }
 }

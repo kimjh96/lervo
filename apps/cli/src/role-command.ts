@@ -3,6 +3,7 @@ import { parseArgs } from "node:util";
 
 import { listRoleContracts, resolveRoleContract } from "@lervo/roles";
 
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import {
   roleAuthoringActions,
   roleAuthoringOptions,
@@ -21,7 +22,7 @@ type RoleAction = (values: RoleValues, root: string, io: CliIo) => Promise<void>
 
 /** Lists every role the repository resolves, built-in and its own. */
 async function listAction(values: RoleValues, root: string, io: CliIo): Promise<void> {
-  if (values.role !== undefined) throw new Error("Role list does not accept --role.");
+  if (values.role !== undefined) throw new CommandUsageError("Role list does not accept --role.");
   const roles = (await listRoleContracts(root)).map((contract) => ({
     roleId: contract.roleId,
     name: contract.definition.profile.name,
@@ -46,7 +47,7 @@ async function listAction(values: RoleValues, root: string, io: CliIo): Promise<
 
 /** Shows one role's resolved contract. */
 async function showAction(values: RoleValues, root: string, io: CliIo): Promise<void> {
-  if (values.role === undefined) throw new Error("Role show requires --role.");
+  if (values.role === undefined) throw new CommandUsageError("Role show requires --role.");
   const contract = await resolveRoleContract(root, values.role);
   io.stdout(
     values.json
@@ -102,23 +103,14 @@ export async function runRoleCommand(args: string[], io: CliIo): Promise<number>
       io.stdout(`${roleUsage}\n`);
       return 0;
     }
-    if (parsed.positionals.length !== 1) throw new Error("Specify one role action.");
+    if (parsed.positionals.length !== 1) throw new CommandUsageError("Specify one role action.");
     const action = roleActions[parsed.positionals[0]!];
     if (action === undefined || !Object.hasOwn(roleActions, parsed.positionals[0]!))
-      throw new Error("The role action is invalid.");
+      throw new CommandUsageError("The role action is invalid.");
     await action(parsed.values, resolve(io.cwd, parsed.values.root ?? "."), io);
     return 0;
   } catch (error) {
-    const code =
-      error !== null &&
-      typeof error === "object" &&
-      "code" in error &&
-      typeof error.code === "string"
-        ? ` (${error.code})`
-        : "";
-    io.stderr(
-      `Role command failed${code}: ${error instanceof Error ? error.message : String(error)}\n${roleUsage}\n`,
-    );
+    writeCommandError(io, error, { prefix: "Role command failed: ", usage: roleUsage });
     return 1;
   }
 }

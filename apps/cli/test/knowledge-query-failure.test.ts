@@ -143,5 +143,7 @@ it("answers a refused argument with the command usage", async () => {
     expect(text.code).toBe(1);
     expect(text.stderr.endsWith(`\n${knowledgeUsage}\n`)).toBe(true);
   }
-  expect((await query(root, [])).stderr).toBe(`A query sentence is required.\n${knowledgeUsage}\n`);
+  expect((await query(root, [])).stderr).toBe(
+    `command_arguments_invalid: A query sentence is required.\n${knowledgeUsage}\n`,
+  );
 });

@@ -54,6 +54,9 @@ export interface RelationWeb {
   inbound: ReadonlyMap<string, readonly RelationEdge[]>;
 }
 
+/** What the documents of a web say on their own, without the indexes over all of them. */
+export type RelationWebDocuments = Pick<RelationWeb, "documents">;
+
 export interface RelationWebBuild {
   web: RelationWeb;
   /** Documents extracted in this build. */

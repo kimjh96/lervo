@@ -12,7 +12,25 @@ A refresh covers every tracked or untracked, not ignored, Markdown file of at mo
 
 The write brings the stored web to the new one in one transaction and writes only the rows that differ: a document whose content hash, extractor version, and observed revision are the stored ones keeps its edges.
 
-The documents read and the rows written follow what changed. Some work still follows the size of the checkout: listing the files, one stat for each document, loading the stored web to compare the two, and, in the write, reading every stored document row, file stamp, and tracked path. The write compares them inside its transaction because another process may have stored a web since this refresh began. The code is in `packages/repository-knowledge/src/relation-web-documents.ts` (what is read), `packages/repository-knowledge/src/relation-web-store.ts`, and `packages/repository-knowledge/src/relation-web-store-update.ts` (what is written).
+The documents read and the rows written follow what changed. The code is in `packages/repository-knowledge/src/relation-web-documents.ts` (what is read), `packages/repository-knowledge/src/relation-web-store.ts`, and `packages/repository-knowledge/src/relation-web-store-update.ts` (what is written). A refresh takes the stored documents and commands without their indexes and assembles the indexes once, for the new web. A caller that only asks whether the stored web is at HEAD reads its revision and not the web.
+
+Some work still follows the size of the checkout:
+
+- **Listing the files.** Git must look at the tree to find untracked files.
+- **One stat for each document.** The stat is what shows that a document was not written since the last refresh.
+- **Loading the stored documents and edges, and assembling the indexes.** The callers of a refresh use the whole web, and every hook is a process of its own that starts with none.
+- **The role of each document.** The document layout can change while the documents do not.
+- **Comparing every stored document row, file stamp, and tracked path in the write.** The comparison is inside the transaction because another process may have stored a web since this refresh began.
+
+Medians of one refresh in milliseconds, before and after the indexes were assembled once and the role check stopped building a string for each route. Both versions took turns on the same checkout, 12 pairs at each size, on a busy Mac (load average 24 to 37). The larger checkouts hold copies of this repository's documents.
+
+| Documents | Code file edited, before | after | Document edited, before | after |
+| --------- | ------------------------ | ----- | ----------------------- | ----- |
+| 2,209     | 218                      | 207   | 265                     | 248   |
+| 4,487     | 686                      | 492   | 839                     | 661   |
+| 7,904     | 1,111                    | 941   | 954                     | 808   |
+
+At 7,904 documents the roles took 249 ms before and 98 ms after, 8 runs each. A refresh therefore still grows with the documents, more slowly than before. These are development measurements; the time in an installed hook is unknown.
 
 If the build or the write fails, the previous web stays in place and the refresh reports `relation_web_stale` with the failure message. A store that cannot be opened or has another schema version is deleted and created again.
 

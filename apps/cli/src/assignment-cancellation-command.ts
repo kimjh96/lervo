@@ -9,6 +9,7 @@ import {
 } from "@lervo/agent-workforce";
 import { openProjectStorage } from "@lervo/project-storage";
 
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
 import { recordWorkforceEvent } from "./workforce-events.js";
 
@@ -36,14 +37,14 @@ export async function runAssignmentCancellationCommand(args: string[], io: CliIo
       return 0;
     }
     if (parsed.positionals.length !== 1 || parsed.positionals[0] !== "cancel") {
-      throw new Error("The assignment cancellation action is invalid.");
+      throw new CommandUsageError("The assignment cancellation action is invalid.");
     }
     if (parsed.values.assignment === undefined) {
-      throw new Error("Assignment cancellation requires an assignment ID.");
+      throw new CommandUsageError("Assignment cancellation requires an assignment ID.");
     }
     const reason = parsed.values.reason ?? "requested";
     if (reason !== "requested" && reason !== "dependency_cancelled") {
-      throw new Error("Assignment cancellation reason is invalid.");
+      throw new CommandUsageError("Assignment cancellation reason is invalid.");
     }
     const repositoryRoot = resolve(io.cwd, parsed.values.root ?? ".");
     const plan = createAssignmentCancellationPlan({
@@ -53,7 +54,9 @@ export async function runAssignmentCancellationCommand(args: string[], io: CliIo
     });
     if (parsed.values.apply === undefined) {
       if (parsed.values.write) {
-        throw new Error("Cancellation planning is read-only; apply requires the exact plan ID.");
+        throw new CommandUsageError(
+          "Cancellation planning is read-only; apply requires the exact plan ID.",
+        );
       }
       io.stdout(
         parsed.values.json
@@ -63,7 +66,7 @@ export async function runAssignmentCancellationCommand(args: string[], io: CliIo
       return plan.status === "blocked" ? 1 : 0;
     }
     if (!parsed.values.write || parsed.values.apply !== plan.planId) {
-      throw new Error(
+      throw new CommandUsageError(
         "Assignment cancellation apply requires --write and the exact current plan ID.",
       );
     }
@@ -86,13 +89,11 @@ export async function runAssignmentCancellationCommand(args: string[], io: CliIo
       await storage.close();
     }
   } catch (error) {
-    const code =
-      typeof error === "object" && error !== null && "code" in error
-        ? String(error.code)
-        : "assignment_cancellation_failed";
-    io.stderr(
-      `Assignment cancellation failed (${code}): ${error instanceof Error ? error.message : String(error)}\n${assignmentCancellationUsage}\n`,
-    );
+    writeCommandError(io, error, {
+      prefix: "Assignment cancellation failed: ",
+      fallbackCode: "assignment_cancellation_failed",
+      usage: assignmentCancellationUsage,
+    });
     return 1;
   }
 }

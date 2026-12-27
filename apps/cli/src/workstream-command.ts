@@ -15,7 +15,7 @@ import {
   type WorkstreamBookkeeping,
 } from "@lervo/repository-knowledge";
 
-import { CommandFailure } from "./command-error-output.js";
+import { CommandFailure, CommandUsageError, writeCommandError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
 import {
   parseWorkstreamActor,
@@ -117,7 +117,8 @@ function startBindingBlocked(workstreamId: string): CommandFailure {
 
 function requireMatchingPlan(mode: WorkstreamApplyMode, planId: string, operation: string): void {
   if (mode.kind === "apply" && mode.planId !== planId)
-    throw new Error(
+    throw new CommandFailure(
+      "workstream_plan_changed",
       `The requested plan ID does not match the current workstream ${operation} plan.`,
     );
 }
@@ -130,7 +131,7 @@ async function runCurrent(args: string[], io: CliIo): Promise<number> {
     options: { root: { type: "string" }, context: { type: "boolean" }, json: { type: "boolean" } },
   });
   if (parsed.values.context && parsed.values.json)
-    throw new Error("Choose either --context or --json.");
+    throw new CommandUsageError("Choose either --context or --json.");
   // A linked worktree's workstream lives in its registered repository, bound to its branch.
   const roots = await resolveCommandRoots(resolve(io.cwd, parsed.values.root ?? "."));
   const root = roots.executionRoot;
@@ -291,7 +292,7 @@ export async function runWorkstreamCommand(args: string[], io: CliIo): Promise<n
   }
   try {
     if (subcommand === "sync" || subcommand === "reconcile")
-      throw new Error(RETIRED_HUB_SUBCOMMANDS);
+      throw new CommandUsageError(RETIRED_HUB_SUBCOMMANDS);
     if (
       (subcommand === "current" || subcommand === "start" || subcommand === "update") &&
       wantsHelp(args.slice(1))
@@ -302,9 +303,9 @@ export async function runWorkstreamCommand(args: string[], io: CliIo): Promise<n
     if (subcommand === "current") return await runCurrent(args.slice(1), io);
     if (subcommand === "start") return await runStart(args.slice(1), io);
     if (subcommand === "update") return await runUpdate(args.slice(1), io);
-    throw new Error("Specify a supported workstream subcommand.");
+    throw new CommandUsageError("Specify a supported workstream subcommand.");
   } catch (error) {
-    io.stderr(`${error instanceof Error ? error.message : String(error)}\n${workstreamUsage}\n`);
+    writeCommandError(io, error, { usage: workstreamUsage });
     return 1;
   }
 }
