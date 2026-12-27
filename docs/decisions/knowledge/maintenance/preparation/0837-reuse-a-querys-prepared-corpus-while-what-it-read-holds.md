@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-19
-Amends: [ADR-0833](0833-prepare-a-query-from-its-own-terms-and-reusable-sidecars.md)
+Amends: [ADR-0833](0833-prepare-a-query-from-its-own-terms-and-reusable-sidecars.md), [ADR-0499](../0499-reuse-content-bound-knowledge-preparation-projections.md) (a query that reuses its corpus skips the publication reads)
 Amended by: [ADR-0839](0839-keep-a-querys-concept-and-publication-reads-across-edits.md) (the stored corpus and the edited case)
 Amended by: [ADR-0840](0840-read-the-evidence-window-apart-from-a-querys-scan.md)
 Amended by: [ADR-0906](0906-search-every-current-document.md) (every current document is in the corpus)

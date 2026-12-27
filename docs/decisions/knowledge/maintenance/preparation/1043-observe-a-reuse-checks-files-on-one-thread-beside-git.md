@@ -22,7 +22,7 @@ A scan's own walk keeps the thread pool of ADR-0835. It observes what the check 
 
 ### Files a stamp cannot vouch for are read in groups
 
-A file written just before its stat was taken is compared by its bytes, as before. `packages/repository-knowledge/src/scan-fingerprint.ts` reads 64 of them at once. A repository just written or checked out has only such files, so reading them one after another would make its check slower than before this decision. Reading all of them at once would hold every file's bytes together.
+A file written just before its stat was taken is compared by its bytes, as before. `packages/repository-knowledge/src/scan-moved-files.ts` reads 64 of them at once. A repository just written or checked out has only such files, so reading them one after another would make its check slower than before this decision. Reading all of them at once would hold every file's bytes together.
 
 A check again in one process over 4,000 files of 4 KB, all just written, took these milliseconds. Each number is the median of nine checks, and the three versions ran in turns:
 
