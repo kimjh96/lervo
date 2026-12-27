@@ -1,10 +1,12 @@
-import { randomUUID } from "node:crypto";
-import { chmod, mkdir, rename, rm, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
-
 import type { InstructionCaptureSurface } from "@lervo/repository-knowledge";
 
-import { INSTRUCTION_CAPTURE_ROOT, readPrivate } from "./instruction-capture-private-file.js";
+import { HELD_RETENTION_MILLISECONDS, heldAt } from "./instruction-capture-held-time.js";
+import {
+  INSTRUCTION_CAPTURE_ROOT,
+  MAXIMUM_PER_ITEM_RECORD_BYTES,
+  readPrivate,
+  writePrivate,
+} from "./instruction-capture-private-file.js";
 
 /**
  * Rebuildable capture bookkeeping (ADR-0467): the hourly and daily budget windows, tombstones
@@ -27,10 +29,9 @@ export const MAXIMUM_CAPTURE_TOKENS_PER_DAY =
   MAXIMUM_ASSESSMENTS_PER_DAY * MAXIMUM_CAPTURE_TOKENS_PER_ASSESSMENT;
 const MAXIMUM_TOMBSTONES = 256;
 const TOMBSTONE_RETENTION_MILLISECONDS = 7 * 86_400_000;
-const MAXIMUM_HELD_ITEMS = 16;
-const HELD_RETENTION_MILLISECONDS = 30 * 86_400_000;
 const MAXIMUM_CLOSED_ITEMS = 64;
-const MAXIMUM_STATE_BYTES = 256 * 1024;
+/** The state keeps every held item, however many there are, so its size grows with them. */
+const MAXIMUM_STATE_BYTES = MAXIMUM_PER_ITEM_RECORD_BYTES;
 
 /**
  * Lervo's own unresolved capture work (ADR-0561); none of it waits for the owner. `decision`: a
@@ -54,7 +55,7 @@ export interface HeldCapture {
   reasonIds?: string[];
   /** ADR-0809: the rule this held restatement would replace; that rule stays in force. */
   restates?: string;
-  /** When an unconfirmed rule is removed unless it is stored or dismissed; set seven days before. */
+  /** When it is removed unless it is stored or dismissed; set seven days before (`heldAt`). */
   removeAfter?: string;
   /**
    * ADR-0710: the last held-capture review that left it held, against which rule catalog. `failed`:
@@ -160,14 +161,9 @@ export async function readInstructionCaptureState(root: string): Promise<Instruc
 }
 
 /**
- * When an item's 30 days as held began: when it was reopened, or else when it was captured. Its
- * `capturedAt` always stays when the owner's words were first captured.
+ * Applies retention before every write, so the file cannot grow with operation count. Held items are
+ * the owner's words: time alone takes one away, after a notice, and never the arrival of another.
  */
-export function heldSince(entry: HeldCapture): string {
-  return entry.reopenedAt ?? entry.capturedAt;
-}
-
-/** Applies retention bounds before every write so the file cannot grow with operation count. */
 export function compactInstructionCaptureState(
   state: InstructionCaptureState,
   now: Date,
@@ -178,9 +174,7 @@ export function compactInstructionCaptureState(
     assessed: state.assessed
       .filter((entry) => at - Date.parse(entry.at) < TOMBSTONE_RETENTION_MILLISECONDS)
       .slice(-MAXIMUM_TOMBSTONES),
-    held: state.held
-      .filter((entry) => at - Date.parse(heldSince(entry)) < HELD_RETENTION_MILLISECONDS)
-      .slice(-MAXIMUM_HELD_ITEMS),
+    held: state.held.flatMap((entry) => heldAt(entry, now) ?? []),
     ...(state.closed === undefined
       ? {}
       : {
@@ -195,30 +189,19 @@ export function compactInstructionCaptureState(
   };
 }
 
+/** Writes the state whole; one its reader would set aside for its size is refused. */
 export async function writeInstructionCaptureState(
   root: string,
   state: InstructionCaptureState,
   now: Date,
 ): Promise<void> {
-  let directory = resolve(root);
-  for (const part of INSTRUCTION_CAPTURE_ROOT.split("/")) {
-    directory = resolve(directory, part);
-    await mkdir(directory, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== "EEXIST") throw error;
-    });
-  }
-  const temporary = resolve(directory, `.state-${randomUUID()}.tmp`);
-  try {
-    await writeFile(temporary, `${JSON.stringify(compactInstructionCaptureState(state, now))}\n`, {
-      mode: 0o600,
-      flag: "wx",
-    });
-    await chmod(temporary, 0o600);
-    await rename(temporary, resolve(root, INSTRUCTION_CAPTURE_STATE_PATH));
-  } catch (error) {
-    await rm(temporary, { force: true });
-    throw error;
-  }
+  await writePrivate(
+    root,
+    INSTRUCTION_CAPTURE_ROOT,
+    STATE_FILE,
+    compactInstructionCaptureState(state, now),
+    MAXIMUM_STATE_BYTES,
+  );
 }
 
 /** Rolls the hourly and daily windows forward; counters reset when their window changes. */

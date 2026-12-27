@@ -12,7 +12,7 @@ import {
   measureProcessCost,
   readCitedSection,
 } from "@lervo/repository-knowledge";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ConvergenceOwnerVerdict } from "../src/convergence-owner-verdict.js";
 import {
@@ -61,6 +61,21 @@ import { admittedBackgroundContext } from "../src/background-provider.js";
 import { fixture } from "./fixture.js";
 import { installInstructionCaptureProvider } from "./instruction-capture-provider.js";
 
+/** Runs as a turn's words are about to leave the queue: what is not on disk by then can be lost. */
+const removal = vi.hoisted(() => ({
+  before: undefined as ((root: string, captureId: string) => Promise<void>) | undefined,
+}));
+vi.mock("../src/instruction-capture-queue.js", async (importOriginal) => {
+  const queue = await importOriginal<typeof import("../src/instruction-capture-queue.js")>();
+  return {
+    ...queue,
+    removeQueuedInstructionCapture: async (root: string, captureId: string) => {
+      await removal.before?.(root, captureId);
+      await queue.removeQueuedInstructionCapture(root, captureId);
+    },
+  };
+});
+
 const execute = promisify(execFile);
 const KEPT_ROOT = ".lervo/state/knowledge/instruction-capture/assessed";
 const digest = (value: string) => `sha256:${createHash("sha256").update(value).digest("hex")}`;
@@ -101,6 +116,7 @@ function canonicalRule(title: string, statement: string) {
 
 const fixtures: Array<{ storage: { close(): Promise<void> }; directory: string }> = [];
 afterEach(async () => {
+  removal.before = undefined;
   for (const f of fixtures.splice(0)) {
     await f.storage.close();
     await rm(f.directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
@@ -1891,6 +1907,49 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     });
     expect(inGap).toEqual([LONG_TITLE]);
     expect(await held(f.root)).toEqual([LONG_TITLE]);
+  });
+
+  it.each([
+    ["a decision", LONG_TITLE, { response: decided(LONG_TITLE) }],
+    [
+      "a rule the check rejected twice",
+      "Allow a single writer",
+      { response: ruled("Allow a single writer"), crossCheck: "disagree" as const },
+    ],
+  ])("has %s on disk at the moment its words leave the queue", async (_name, title, planned) => {
+    const f = await captureFixture();
+    await f.plan([{ ownerTurn: ENGLISH_RULE, ...planned }]);
+    await f.enqueue({ ownerTurn: ENGLISH_RULE });
+    const atRemoval: unknown[] = [];
+    removal.before = async (root) => void atRemoval.push(await held(root));
+    const start = Date.now();
+    for (const hours of [0, 1, 2]) await f.cycle(new Date(start + hours * 3_600_000));
+    expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
+    expect(atRemoval).toEqual([[title]]);
+  });
+
+  it("holds a seventeenth item beside the sixteen before it", async () => {
+    const f = await captureFixture();
+    const now = new Date();
+    const sixteen = Array.from({ length: 16 }, (_, index) => ({
+      captureId: `kcap_${String(index).padStart(24, "0")}`,
+      kind: "decision" as const,
+      source: "conversation" as const,
+      title: `Held ${index}`,
+      statement: `Statement ${index}.`,
+      subjectKey: null,
+      summaryHash: digest(String(index)),
+      capturedAt: now.toISOString(),
+    }));
+    const state = await readInstructionCaptureState(f.root);
+    await writeInstructionCaptureState(f.root, { ...state, held: sixteen }, now);
+    await f.plan([{ ownerTurn: ENGLISH_RULE, response: decided(LONG_TITLE) }]);
+    await f.enqueue({ ownerTurn: ENGLISH_RULE });
+    for (const hours of [0, 1, 2]) await f.cycle(new Date(now.getTime() + hours * 3_600_000));
+    expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
+    expect(new Set(await held(f.root))).toEqual(
+      new Set([...sixteen.map((entry) => entry.title), LONG_TITLE]),
+    );
   });
 
   it("keeps a decision dismissed that was held and dismissed in the same cycle", async () => {
