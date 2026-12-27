@@ -17,17 +17,25 @@ release_preparation_commit() {
 }
 
 # Proves the prepared HEAD against the completion base, changes nothing beyond release-owned paths
-# relative to its source, and leaves a clean worktree.
+# relative to its source, and leaves a clean worktree. Git's answers are read before they are judged:
+# a loop over `< <(git diff ...)` and a `test -z "$(git status ...)"` both take a failed read for no
+# change.
 release_preparation_verify() {
-  local source_sha="$1" completion_base="$2"
-  pnpm release:completion:check --base "${completion_base}"
+  local source_sha="$1" completion_base="$2" changed_paths uncommitted
+  pnpm release:completion:check --base "${completion_base}" || return 1
+  changed_paths="$(git diff --name-only "${source_sha}" HEAD)" ||
+    { echo "release_preparation_paths_unreadable: ${source_sha}" >&2; return 1; }
   while IFS= read -r changed_path; do
     case "${changed_path}" in
+      '') ;;
       apps/cli/package.json|apps/cli/release-artifact-manifest.json|apps/cli/release-sbom.cdx.json|pnpm-lock.yaml|.changes/current-release.md|.changes/relint_*.yaml) ;;
       *) echo "Unexpected release preparation path: ${changed_path}" >&2; return 1 ;;
     esac
-  done < <(git diff --name-only "${source_sha}" HEAD)
-  test -z "$(git status --porcelain)"
+  done <<<"${changed_paths}"
+  uncommitted="$(git status --porcelain)" ||
+    { echo 'release_preparation_status_unreadable' >&2; return 1; }
+  [ -z "${uncommitted}" ] ||
+    { printf 'release_preparation_uncommitted:\n%s\n' "${uncommitted}" >&2; return 1; }
 }
 
 # Prints the exact plan ID from `pnpm release:prepare --json` output and fails on anything else.
