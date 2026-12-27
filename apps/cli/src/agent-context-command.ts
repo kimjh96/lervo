@@ -2,15 +2,11 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { listAgents } from "@lervo/agent-workforce";
-import { mutateAgentOrganization, openProjectStorage } from "@lervo/project-storage";
-import type { AgentContextHandoffRecordedEventPayload } from "@lervo/schemas";
+import { openProjectStorage } from "@lervo/project-storage";
 
+import { handOffContext } from "./agent-context-handoff.js";
 import {
-  activeAgent,
   type AgentContextPromotion,
-  appendContextEvent,
-  artifactId,
-  contextCoordinate,
   contextProjection,
   promoteAgentContext,
 } from "./agent-context-promotion.js";
@@ -25,43 +21,6 @@ export const agentContextUsage = [
 
 function output(io: CliIo, value: unknown, json: boolean | undefined, message: string): void {
   io.stdout(json ? `${JSON.stringify(value, null, 2)}\n` : `${message}\n`);
-}
-
-async function handOffContext(
-  root: string,
-  handoff: { fromAgentId: string; toAgentId: string; contextEntryIds: string[] },
-) {
-  const { fromAgentId, toAgentId, contextEntryIds } = handoff;
-  return mutateAgentOrganization(root, async (storage) => {
-    const agents = await listAgents(root);
-    activeAgent(agents, toAgentId);
-    const source = contextProjection(storage, agents, fromAgentId);
-    if (
-      contextEntryIds.some(
-        (entryId) => !source.entries.some((entry) => entry.contextEntryId === entryId),
-      )
-    ) {
-      throw new Error("The handoff contains context not owned by the source agent.");
-    }
-    const recordedAt = new Date().toISOString();
-    const manifest = `${JSON.stringify({ schemaVersion: 1, fromAgentId, toAgentId, contextEntryIds, recordedAt }, null, 2)}\n`;
-    const artifact = await storage.artifacts.put(manifest);
-    const content = {
-      fromAgentId,
-      toAgentId,
-      contextEntryIds,
-      manifestArtifactId: artifactId(artifact.contentHash),
-      manifestContentHash: artifact.contentHash,
-      manifestByteCount: artifact.byteCount,
-      recordedAt,
-    };
-    const payload: AgentContextHandoffRecordedEventPayload = {
-      contextHandoffId: contextCoordinate("ach", content),
-      ...content,
-    };
-    appendContextEvent(storage, "agent.context.handoff.recorded", payload, recordedAt);
-    return contextProjection(storage, agents, toAgentId);
-  });
 }
 
 export async function runAgentContextCommand(args: string[], io: CliIo): Promise<number> {
