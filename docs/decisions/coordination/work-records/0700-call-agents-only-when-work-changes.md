@@ -83,7 +83,7 @@ It is today's plan item, made wider, in the same event store.
 
 ### The five commands
 
-The agent writes its message as always; the command says what changed and, since ADR-1005, what the called agent needs to know.
+The agent writes its message as always; the command says what changed and what the called agent needs to know (ADR-1005).
 
 - **`lervo work assign`** gives work to an agent, or to oneself. When the same requester gives the same agent, in the same conversation, work whose `title` and `doneWhen` match an open record letter for letter, the open record is shown and no second one is made. Anything less than identical is separate work.
 - **`lervo work done`** gives the result, with a commit or without. When the requester's turn **ends normally** and it did not send the result back, the record closes. A turn that failed, was interrupted, or was cut off closes nothing. A result for the owner closes at once. So does a result for oneself, and it calls nobody. `--problem` marks a result that found one, such as a review that asks for changes.
@@ -102,7 +102,7 @@ Lervo never refuses a turn's end for work left. The overlap check may refuse it,
 - A review names an open record, never of the reviewer's own work.
 - Landing it is a separate record.
 
-**Checks outside Lervo.** Nothing waits for them. An agent ends its work before the check, having run what it can here. A check that fails later is new work.
+**Checks outside Lervo.** Nothing waits for them. An agent runs what it can here and ends its work. A check that fails later is new work.
 
 **Late messages.** A call shows the record as it is now, above the text.
 
