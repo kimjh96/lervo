@@ -112,6 +112,8 @@ it("keeps a test's own repository apart from one a Git hook handed the run", () 
   git("-C", real, "commit", "--quiet", "--allow-empty", "-m", "real");
   const state = () => [
     git("-C", real, "for-each-ref"),
+    // A commit that is reset afterwards leaves every ref as it was, and only this tells of it.
+    git("-C", real, "reflog", "--all"),
     readFileSync(resolve(real, ".git/config"), "utf8"),
   ];
   const before = state();

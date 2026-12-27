@@ -11,7 +11,7 @@ import { useStore } from "zustand";
 import { AttachmentTray, Button, InlineAlert, InputCard, InputField, Presence } from "@lervo/ui";
 
 import { failureCode, RequestFailure, useFiles } from "../../../ports";
-import { MentionText } from "../../agents";
+import { MentionText, useAgentStore } from "../../agents";
 import styles from "./Composer.module.css";
 import { withAttachedFiles } from "../model/files";
 import type { NoticeWords } from "./attaching";
@@ -21,12 +21,12 @@ import { useDraft } from "./draft";
 import { type CommandFailure, FailureLine } from "./FailureLine";
 import { useFileDrop } from "./file-drop";
 import type { Mentionable } from "../model/mentionables";
-import { useRoomStore } from "../model/room-store";
 import { outgoingMarks } from "../model/outgoing-marks";
 import { JOIN_IMAGES_UNSUPPORTED } from "../model/joining-images";
 import { UNSURE_MESSAGE } from "../model/notices-over";
 import {
   IMAGES_LOST,
+  lacking,
   lostImages,
   replyKey,
   type ReturnCause,
@@ -69,6 +69,8 @@ interface ComposerProps {
   acceptsImages?: boolean | undefined;
   /** The agents `@` offers: the conversation's, then the rest of the team (Lervo ADE rooms). */
   mentionables?: readonly Mentionable[] | undefined;
+  /** The core's code when it could not route the conversation's last turn to its mentions. */
+  unrouted?: string | null | undefined;
   /**
    * Hears whether the card holds text, so the question card above it gives its accent to the
    * send that can go now (composer mockup v5).
@@ -91,8 +93,8 @@ export function Composer(props: ComposerProps) {
     mentionables: props.mentionables ?? [],
   });
   const [failure, setFailure] = useState<ReplyFailure | null>(null);
-  // A reply whose mentions the core could not route went to the lead only, and says so.
-  const unrouted = useRoomStore((store) => store.unrouted);
+  // A turn whose mentions the core could not route went to the lead only, and says so.
+  const unrouted = props.unrouted ?? null;
   const partly = usePartlyReached(props.outbox);
   const alert =
     failure ??
@@ -243,23 +245,28 @@ function causeOf(
 }
 
 /**
- * The first reply that some of the agents it mentions may not have, with its way on: sending it to
+ * The first reply that some of the agents it mentions may not have, named where the team list knows
+ * them, with its way on: sending it to
  * those alone, or leaving it. It stays in the conversation, so the card takes no words back. When
  * the app ended since, its images are gone, and the line says so before it is sent without them.
  */
 function usePartlyReached(outbox: ReplyOutbox): ReplyFailure | null {
+  const intl = useIntl();
+  const team = useAgentStore((store) => store.agents);
   const reply = useStore(outbox.store, (state) =>
     state.replies.find((candidate) => candidate.stage === "partly"),
   );
   if (reply === undefined) return null;
   const { key, cause } = reply;
   const images = lostImages(reply);
+  const names = lacking(reply).flatMap(
+    (agentId) => team.find((agent) => agent.agentId === agentId)?.displayName ?? [],
+  );
+  const named = names.length > 0 && names.length === lacking(reply).length;
   return {
-    ...(images > 0
-      ? { id: "conversation.reply.partly.images_lost" }
-      : { id: "conversation.reply.partly" }),
+    ...partlyMessage(named, images > 0),
     ...causeOf(cause, images),
-    values: { images },
+    values: { images, count: names.length, agents: intl.formatList(names) },
     key,
     actions: (
       <>
@@ -272,6 +279,16 @@ function usePartlyReached(outbox: ReplyOutbox): ReplyFailure | null {
       </>
     ),
   };
+}
+
+function partlyMessage(named: boolean, imagesLost: boolean): { readonly id: string } {
+  if (named)
+    return imagesLost
+      ? { id: "conversation.reply.partly.named.images_lost" }
+      : { id: "conversation.reply.partly.named" };
+  return imagesLost
+    ? { id: "conversation.reply.partly.images_lost" }
+    : { id: "conversation.reply.partly" };
 }
 
 /**

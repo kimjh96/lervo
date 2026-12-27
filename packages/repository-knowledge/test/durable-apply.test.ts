@@ -1,6 +1,6 @@
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { acquireRepositorySourceRead } from "@lervo/project-storage";
@@ -126,6 +126,55 @@ describe("durable semantic knowledge materialization", () => {
         access(resolve(root, ".lervo/state/knowledge/materialization-transaction")),
       ).rejects.toThrow();
     }
+  });
+
+  it.each<{ failure: string; kept: number; code: string }>([
+    { failure: "stale before", kept: 0, code: "knowledge_plan_stale" },
+    { failure: "event refused", kept: 0, code: "knowledge_apply_failed" },
+    { failure: "interrupted", kept: 1, code: "knowledge_recovery_required" },
+    { failure: "after the event", kept: 1, code: "knowledge_finalization_failed" },
+    { failure: "rollback failed", kept: 1, code: "knowledge_rollback_failed" },
+  ])("says its writes stay only when they do ($failure)", async ({ failure, kept, code }) => {
+    const root = await repository();
+    const operation = createOperation();
+    const target = resolve(root, operation.path);
+    const documentLayoutPermit = await authorizeCurrentRepositoryDocumentLayout({
+      repositoryRoot: root,
+      operations: [operation],
+    });
+    let calls = 0;
+    const applied = applyDurableKnowledgeOperations({
+      repositoryRoot: root,
+      projectId: "prj_durableknowledge",
+      planId: `ksmat_${"9".repeat(24)}`,
+      operations: [operation],
+      documentLayoutPermit,
+      receipt: { ok: true },
+      recordApplied: () => {
+        if (failure === "event refused") throw new Error("event unavailable");
+      },
+      onWritesKept: () => {
+        calls += 1;
+      },
+      failureInjector: async (checkpoint) => {
+        if (failure === "stale before" && checkpoint === "staged") {
+          await mkdir(dirname(target), { recursive: true });
+          await writeFile(target, "after\n");
+        }
+        if (failure === "interrupted" && checkpoint === "published:0") return "interrupt";
+        if (failure === "after the event" && checkpoint === "event_recorded")
+          throw new Error("no space");
+        if (failure === "rollback failed" && checkpoint === "published:0") {
+          // Nothing can be taken out of a folder that allows no write.
+          await chmod(dirname(target), 0o555);
+          throw new Error("no space");
+        }
+        return undefined;
+      },
+    });
+    await expect(applied).rejects.toMatchObject({ code });
+    await chmod(dirname(target), 0o755).catch(() => undefined);
+    expect(calls).toBe(kept);
   });
 
   it("restores an update interrupted after moving the original", async () => {

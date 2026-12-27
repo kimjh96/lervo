@@ -101,7 +101,7 @@
     "packages/repository-knowledge/src/document-structure-merge.ts:createKnowledgeDocumentMergePlan": 354,
     "packages/repository-knowledge/src/document-structure-move.ts:createKnowledgeDocumentMovePlan": 230,
     "packages/repository-knowledge/src/document-structure-split.ts:createKnowledgeDocumentSplitPlan": 277,
-    "packages/repository-knowledge/src/durable-apply.ts:applyOperationsUnderGate": 255,
+    "packages/repository-knowledge/src/durable-apply.ts:applyOperationsUnderGate": 238,
     "packages/repository-knowledge/src/instruction-bridge.ts:createKnowledgeInstructionBridgePlan": 229,
     "packages/repository-knowledge/src/knowledge-convergence-owner.ts:processKnowledgeConvergence": 157,
     "packages/repository-knowledge/src/lint-query.ts:lintRepositoryKnowledge": 367,
