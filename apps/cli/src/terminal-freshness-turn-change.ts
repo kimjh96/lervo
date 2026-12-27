@@ -14,7 +14,13 @@ import {
   readPreparedRepositorySnapshot,
   type PreparedRepositorySnapshot,
 } from "./terminal-prepared-snapshot.js";
-import { commitStarts, createdCommits, turnAuthoredFiles } from "./terminal-turn-authored-files.js";
+import {
+  commitStarts,
+  createdIn,
+  headSteps,
+  turnAuthoredFiles,
+  untrackedPaths,
+} from "./terminal-turn-authored-files.js";
 import {
   preparedCheckout,
   preparingCheckout,
@@ -75,12 +81,9 @@ export async function freshnessTurnChange(
     })
   ).trim();
   if (head === "") return null;
-  const created = await createdCommits(
-    executionRoot,
-    Math.floor(turnStartedAt.getTime() / 1000),
-    deadlineAt,
-  );
-  const createdHashes = new Set(created?.map((commit) => commit.hash));
+  const steps = await headSteps(executionRoot, deadlineAt);
+  const created = createdIn(steps ?? [], Math.floor(turnStartedAt.getTime() / 1000));
+  const createdHashes = new Set(created.map((commit) => commit.hash));
   // Oldest first, so the base is the first created commit's parent.
   const commits = (await git(["rev-list", "--reverse", "--parents", head, "-n", "512"]))
     .split("\n")
@@ -95,11 +98,10 @@ export async function freshnessTurnChange(
     ))
       candidates.add(path);
   }
-  for (const path of [
-    ...nulList(await git(["diff", "-z", "--name-only", "--no-renames", "HEAD"])),
-    ...nulList(await git(["ls-files", "-z", "--others", "--exclude-standard"])),
-  ])
+  for (const path of nulList(await git(["diff", "-z", "--name-only", "--no-renames", "HEAD"])))
     candidates.add(path);
+  const untracked = await untrackedPaths(executionRoot, deadlineAt);
+  for (const path of untracked) candidates.add(path);
   const current: Record<string, string> = {};
   for (const path of candidates) {
     stopPastDeadline(deadlineAt);
@@ -124,6 +126,7 @@ export async function freshnessTurnChange(
     turnStartedAt,
     beforeFiles: before.files,
     afterFiles,
+    live: { head, steps, untracked },
     ...(deadlineAt === undefined ? {} : { deadlineAt }),
   });
   const authored = [...candidates].filter((path) => turnFiles[path] !== before.files[path]);
@@ -132,7 +135,7 @@ export async function freshnessTurnChange(
     headRevision: head,
     authoredPaths: authored.sort(),
     createdCommits: commits.map(([commit]) => commit!),
-    commitStarts: commitStarts(created ?? []),
+    commitStarts: commitStarts(created),
   };
 }
 
