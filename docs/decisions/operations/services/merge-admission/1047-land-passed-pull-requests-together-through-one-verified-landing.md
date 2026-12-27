@@ -23,10 +23,15 @@ GitHub offers a merge queue only to repositories an organization owns. This one 
 
 1. **An agent asks for an exact head.** `node scripts/quality/landing.mjs land --pull-request <n> --head <sha> --review <pli_...>` writes the commit status `Landing (lervo-landing-v1)` on the head. It refuses a head that is not the pull request's current one, a draft, a head Code quality never passed, and a request that names no review record. A later push is not in the queue until someone asks again.
 2. **Every requester drives the same queue.** All state is on GitHub: the requests are statuses, and a landing is an open pull request on a `landing/` branch whose body names its heads. Each driver takes one step every two minutes, so another goes on where one stopped. When two landings open at once, the lower number stays.
-3. **A landing joins up to `LANDING_SIZE` (10) heads.** GitHub's merges API joins them in number order on a branch from the tip of `main`. A head that conflicts with an earlier one waits for the next landing. A head that conflicts with `main` itself leaves the queue with `landing_conflicts_with_main`.
+3. **A landing joins up to `LANDING_SIZE` (10) heads.** GitHub's merges API joins them in number order on a branch from the tip of `main`. A head that conflicts with an earlier one waits for the next landing. A head that conflicts with `main` itself leaves the queue with `landing_conflicts_with_main`. When GitHub refuses a head for another reason twice, while it still answers for the branch, only that head leaves, with `landing_join_refused`.
 4. **The required checks decide.** The landing is an ordinary pull request with every check of one. It merges only when GitHub allows it, at exactly the verified head. GitHub then marks each joined pull request as merged, because its head is on `main`.
-5. **A failed landing is halved.** Its heads go back with half its size as their limit, until the failing head is alone and leaves the queue with `landing_checks_failed`. If `main` is red, the landing closes and blames no head, and none opens until `main` is repaired.
-6. **The sweep leaves a passed held head to a landing.** Its outcome is `awaits_landing`. The hold stays open, so the head still cannot merge on its old pass. The sweep still reruns heads that never passed, and heads that merge themselves: landings, release candidates, and the main guard's reverts. A landing goes first.
+5. **Every landing ends.** The end is read from the newest run together with every check GitHub requires for the landing, not from Code quality alone (`landing-verdict.mjs`):
+   - A run that is queued or running is waited for.
+   - A required check that failed ends the landing, with `landing_checks_failed` for Code quality and `landing_required_check_failed` for any other.
+   - A run that stopped without a verdict, and that no open hold leaves to the sweep, starts again. After `RUN_ATTEMPTS_LIMIT` (3) attempts the landing ends with `landing_checks_stopped`.
+   - When no run goes on and nothing moved for `SILENCE_LIMIT_HOURS` (2), the landing ends with `landing_checks_silent`. This covers a run that never started.
+6. **A landing that ended without a pass is halved.** Its heads go back with half its size as their limit, until the head that causes it is alone and leaves the queue with the code of decision 5. If `main` is red, the landing closes and blames no head, and none opens until `main` is repaired.
+7. **The sweep leaves a passed held head to a landing.** Its outcome is `awaits_landing`. The hold stays open, so the head still cannot merge on its old pass. The sweep still reruns heads that never passed, and heads that merge themselves: landings, release candidates, and the main guard's reverts. A landing goes first.
 
 The driver uses the agent's own `gh` login, because GitHub starts no workflow for a push or a merge made with an Actions token.
 
@@ -37,6 +42,8 @@ Three alternatives were not taken. More reruns at once need runners the account 
 - **Reruns follow landings, not waiting pull requests.** Ten waiting heads need one run instead of ten. A direct merge that holds an open landing costs one rerun of that landing.
 - **A held passed head no longer reaches `main` by waiting.** Someone has to ask for it. The hold's summary names the command.
 - **A failure costs more runs.** One failing head among ten took at most nine runs in the tests. A flaky failure or a lost runner halves the landing too.
+- **A GitHub outage empties the queue slowly.** If no run starts at all, each landing waits two hours before it is halved, and each head then leaves with `landing_checks_silent`. Someone asks again once GitHub works.
+- **A refused merge does not stay silent.** When GitHub refuses 15 merges in a row that the checks allow, the driver ends with `landing_merge_refused`. The request stays in the queue.
 - **The tool does not check the approval.** The requester names the review record, and the landing's body shows it.
 - **A fix for a red `main` merges on its own pass.** If it is held, run its Code quality again by hand, as ADR-0971 decision 7 allows. When such a run is cancelled for a newer `main`, nothing reruns it.
 - **An unheld passed head can still merge directly.** While a landing is open, asking to join the next one avoids overtaking it.
@@ -45,7 +52,9 @@ Three alternatives were not taken. More reruns at once need runners the account 
 
 ## Verification
 
-- `scripts/quality/test/landing-step.test.mjs` runs the queue on a GitHub double. Ten heads need 1 run and 35 heads need 4. With one failing head at position 1, 4, or 10 of ten, the other nine land and only that head leaves the queue. It also covers a conflict, a red `main`, a pushed head, two drivers, and each refusal code.
+- `scripts/quality/test/landing-step.test.mjs` runs the queue on a GitHub double. Ten heads need 1 run and 35 heads need 4. With one failing head at position 1, 4, or 10 of ten, the other nine land and only that head leaves the queue. It also covers a conflict, a red `main`, a pushed head, two drivers, each refusal code, and the ends of decision 5.
+- `landing-verdict.test.mjs` covers each end and its limit without GitHub. `landing-required-checks.test.mjs` covers how GitHub's check results are read.
+- **One simulated day, before and after decision 5.** 720 steps of two minutes ran on the double with three heads. Before it, none of the three landed in four cases: another required check failed, the run was cancelled without a hold, the run never started, or GitHub refused one head with HTTP 404. With it, the cancelled run and the run that did not start the first time land all three. A head that another check fails, or that GitHub refuses, leaves alone and the other two land.
 - `landing-github.test.mjs` checks each GitHub call, and `landing-queue.test.mjs` the batches and the pull request body against the repository's own title and ADE review checks.
 - `ci-main-moved.test.mjs` and `ci-main-moved-give-way.test.mjs` cover which held heads the sweep still reruns and that a landing goes first.
 - **Not proved yet:** a landing on GitHub. After one day on `main`, the attempts after a pass are counted again in the same way. The time from the first pass to the merge has no number yet. It will be read for both periods with one script.

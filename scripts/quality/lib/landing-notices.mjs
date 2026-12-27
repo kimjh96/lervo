@@ -1,9 +1,10 @@
 // What the landing queue tells a requester (ADR-1047): each outcome's fixed code first, then what
 // happened and what to do next. Outcomes also carry the exit code of `landing.mjs`.
 import { MAIN_BRANCH } from "./ci-main-moved.mjs";
+import { RUN_ATTEMPTS_LIMIT, SILENCE_LIMIT_HOURS } from "./landing-verdict.mjs";
 
 /** The exit codes of `landing.mjs`. */
-const EXIT = { done: 0, refused: 2, leftQueue: 3, headReplaced: 4 };
+const EXIT = { done: 0, refused: 2, leftQueue: 3, headReplaced: 4, mergeRefused: 5 };
 
 const OUTCOMES = {
   badArguments: {
@@ -49,6 +50,12 @@ const OUTCOMES = {
     text: ({ number }) =>
       `#${number} closed or moved on. Ask again for the new head once it is approved.`,
   },
+  mergeRefused: {
+    code: "landing_merge_refused",
+    exitCode: EXIT.mergeRefused,
+    text: ({ landing, times }) =>
+      `GitHub refused to merge #${landing} ${times} times in a row, though its checks allow it. The request stays in the queue. Read the reason on the pull request, then ask again.`,
+  },
   withdrawn: {
     code: "landing_withdrawn",
     exitCode: EXIT.done,
@@ -61,6 +68,14 @@ const LEFT_QUEUE = {
   withdrawn: () => `${OUTCOMES.withdrawn.code}: ask again to land this head.`,
   checksFailed: ({ number, runUrl }) =>
     `landing_checks_failed: failed alone in #${number}. Fix it and ask again. ${runUrl}`,
+  requiredCheckFailed: ({ number, name }) =>
+    `landing_required_check_failed: "${name}" failed alone in #${number}. Fix it and ask again.`,
+  checksStopped: ({ number, runUrl }) =>
+    `landing_checks_stopped: #${number} stopped ${RUN_ATTEMPTS_LIMIT} times without a verdict. Ask again. ${runUrl}`,
+  checksSilent: ({ number }) =>
+    `landing_checks_silent: no check of #${number} moved for ${SILENCE_LIMIT_HOURS} hours. Read its checks, then ask again.`,
+  joinRefused: ({ status }) =>
+    `landing_join_refused: GitHub did not merge this head (HTTP ${status}). Check it and the scopes of \`gh\`, then ask again.`,
   conflictsWithMain: () =>
     `landing_conflicts_with_main: merge ${MAIN_BRANCH} into the pull request, then ask again.`,
 };

@@ -92,11 +92,39 @@ describe("building and merging a landing", () => {
   it("tells joined, contained and conflicting heads apart", async () => {
     const joinOn = (answer) =>
       adapter({ "POST merges": answer }).github.join("landing/1-a", sha(1), "Merge");
-    assert.equal(await joinOn({ sha: sha(2) }), "joined");
+    assert.deepEqual(await joinOn({ sha: sha(2) }), { outcome: "joined" });
     // GitHub answers 204 without a body when the branch holds the head already.
-    assert.equal(await joinOn(null), "contained");
-    assert.equal(await joinOn(409), "conflicts");
-    await assert.rejects(joinOn(403), /HTTP 403/u);
+    assert.deepEqual(await joinOn(null), { outcome: "contained" });
+    assert.deepEqual(await joinOn(409), { outcome: "conflicts" });
+  });
+
+  it("calls a head refused only while GitHub still answers for the branch", async () => {
+    const branch = "GET git/ref/heads/landing/1-a";
+    const joinOn = (answers) => adapter(answers).github.join("landing/1-a", sha(1), "Merge");
+    for (const status of [403, 404, 422])
+      assert.deepEqual(await joinOn({ "POST merges": status, [branch]: {} }), {
+        outcome: "refused",
+        status,
+      });
+    // The branch is gone, the login is refused everywhere, or GitHub is down: not the head's doing.
+    await assert.rejects(joinOn({ "POST merges": 404, [branch]: 404 }), /HTTP 404 *$/u);
+    await assert.rejects(joinOn({ "POST merges": 403, [branch]: 403 }), /HTTP 403/u);
+    for (const status of [0, 429, 502])
+      await assert.rejects(joinOn({ "POST merges": status }), new RegExp(`HTTP ${status}`, "u"));
+    let calls = 0;
+    const once = () => {
+      calls += 1;
+      if (calls === 1) throw new GitHubCallError("HTTP 404", 404);
+      return { sha: sha(2) };
+    };
+    assert.deepEqual(await joinOn({ "POST merges": once, [branch]: {} }), { outcome: "joined" });
+  });
+
+  it("starts a run again, and tells a refusal from a failed call", async () => {
+    const rerun = (answer) => adapter({ "POST actions/runs/5/rerun": answer }).github.rerun(5);
+    assert.equal(await rerun({}), true);
+    assert.equal(await rerun(403), false);
+    await assert.rejects(rerun(502), /HTTP 502/u);
   });
 
   it("merges exactly the verified head, and reports a refusal", async () => {

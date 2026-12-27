@@ -7,6 +7,7 @@ import { landingMembers } from "../lib/landing-pull-request.mjs";
 import { parseRequest, requestDescription } from "../lib/landing-queue.mjs";
 import { requestAndDrive, withdraw } from "../lib/landing-request.mjs";
 import { landingStep } from "../lib/landing-step.mjs";
+import { RUN_ATTEMPTS_LIMIT, SILENCE_LIMIT_HOURS } from "../lib/landing-verdict.mjs";
 import { landingGitHubDouble } from "./fixtures/landing-github-double.mjs";
 
 const review = `pli_${"c".repeat(24)}`;
@@ -14,7 +15,7 @@ const template = "## Summary\n\n## Risk and recovery\n";
 
 /** The double with `count` heads that ask to land, h1 first. */
 function queueOf(count, options) {
-  const double = landingGitHubDouble(options);
+  const double = landingGitHubDouble({ now: () => clock, ...options });
   for (let number = 1; number <= count; number += 1) {
     double.add(number);
     ask(double, number);
@@ -160,11 +161,75 @@ describe("the steps of a landing (ADR-1047)", () => {
     assert.equal(await step(double), "verifying");
   });
 
-  it("leaves a cancelled run to the sweep", async () => {
-    const double = queueOf(2);
+  const cancel = (double) =>
+    Object.assign(double.state.runs.at(-1), { status: "completed", conclusion: "cancelled" });
+
+  it("starts a cancelled run again, which no hold asks the sweep to do", async () => {
+    const double = queueOf(3);
     await step(double);
-    Object.assign(double.state.runs[0], { status: "completed", conclusion: "cancelled" });
+    cancel(double);
+    assert.equal(await step(double), "reran");
     assert.equal(await step(double), "verifying");
+    double.finishRuns();
+    assert.equal(await step(double), "merged");
+    assert.equal(double.state.main.length, 3);
+  });
+
+  it("splits a landing whose run keeps stopping, and says so to a head alone", async () => {
+    const double = queueOf(1);
+    await step(double);
+    for (let attempt = 1; attempt < RUN_ATTEMPTS_LIMIT; attempt += 1) {
+      cancel(double);
+      assert.equal(await step(double), "reran");
+    }
+    cancel(double);
+    assert.equal(await step(double), "split");
+    assert.match(double.state.statuses.get("h1").description, /^landing_checks_stopped: /u);
+  });
+
+  it("finds the head another required check fails, and lands the others", async () => {
+    const double = queueOf(3, { leaks: (heads) => heads.includes("h2") });
+    await drain(double);
+    assert.deepEqual(double.state.main.toSorted(), ["h1", "h3"]);
+    const { state, description } = double.state.statuses.get("h2");
+    assert.equal(state, "failure");
+    assert.match(description, /^landing_required_check_failed: "GitGuardian Security Checks" /u);
+    assert.ok(description.length <= 140, description);
+  });
+
+  it("closes a landing whose checks never start, or do not start again, once it is silent", async () => {
+    const scenes = {
+      "never started": [{ starts: false }, () => {}],
+      "not started again": [{ reruns: false }, cancel],
+    };
+    for (const [name, [options, end]] of Object.entries(scenes)) {
+      const double = queueOf(2, options);
+      await step(double);
+      end(double);
+      assert.equal(await step(double), "verifying", name);
+      clock += SILENCE_LIMIT_HOURS * 3_600_000;
+      assert.equal(await step(double), "split", name);
+      assert.equal(parseRequest(double.state.statuses.get("h1")).limit, 1, name);
+      await step(double);
+      end(double);
+      clock += SILENCE_LIMIT_HOURS * 3_600_000;
+      assert.equal(await step(double), "split", name);
+      const { description } = double.state.statuses.get("h1");
+      assert.match(description, /^landing_checks_silent: /u, name);
+      assert.ok(description.length <= 140, description);
+    }
+  });
+
+  it("takes only the head GitHub refuses to join out of the queue", async () => {
+    for (const refused of ["h1", "h2", "h3"]) {
+      const double = queueOf(3, { refuses: [refused] });
+      assert.deepEqual(await drain(double), ["opened", "merged", "empty"]);
+      assert.equal(double.state.main.length, 2, refused);
+      const { state, description } = double.state.statuses.get(refused);
+      assert.equal(state, "failure");
+      assert.match(description, /^landing_join_refused: .*HTTP 404/u);
+      assert.ok(description.length <= 140, description);
+    }
   });
 
   it("opens nothing on a red main, and blames no head for a failure there", async () => {
@@ -252,6 +317,15 @@ describe("asking for a head to land", () => {
     const other = `pli_${"d".repeat(24)}`;
     await drive(double, { review: other });
     assert.deepEqual(parseRequest(double.state.statuses.get("h1")), { review: other, limit: 2 });
+  });
+
+  it("says so when GitHub keeps refusing a merge the checks allow", async () => {
+    const double = landingGitHubDouble({ held: 100 });
+    double.add(1);
+    const { code, exitCode, text } = await drive(double);
+    assert.deepEqual([code, exitCode], ["landing_merge_refused", 5]);
+    assert.match(text, /#1001 15 times in a row/u);
+    assert.deepEqual(parseRequest(double.state.statuses.get("h1")), { review });
   });
 
   it("goes on after a failed call, gives up after fifteen in a row, and hides no other error", async () => {

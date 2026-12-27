@@ -11,21 +11,24 @@ import {
 } from "./landing-queue.mjs";
 import { leftQueueDescription } from "./landing-notices.mjs";
 import { landingBody, landingMembers, landingTitle } from "./landing-pull-request.mjs";
+import { landingVerdict } from "./landing-verdict.mjs";
 
 // GitHub's merge states. `BLOCKED` covers a required check that is missing, running, failed, or
 // held; `UNSTABLE` a failed check that `main` does not require; `UNKNOWN` one still being computed.
 const MERGEABLE = new Set(["CLEAN", "UNSTABLE", "HAS_HOOKS"]);
 const CONFLICTING = "DIRTY";
 const NOT_COMPUTED = "UNKNOWN";
-const FAILED = new Set(["failure", "timed_out", "startup_failure"]);
 
-/** After a failed landing: a head that was alone leaves the queue, the others land in smaller groups. */
-async function splitFailed({ github, landing, members, runUrl }) {
+/**
+ * After a landing whose checks ended without a pass: a head that was alone leaves the queue for
+ * `reason`, the others land in smaller groups.
+ */
+async function splitEnded({ github, landing, members, reason, values }) {
   if (members.length === 1) {
     await github.writeStatus(
       members[0].head,
       "failure",
-      leftQueueDescription("checksFailed", { number: landing.number, runUrl }),
+      leftQueueDescription(reason, { number: landing.number, ...values }),
     );
   } else {
     const limit = limitAfterFailure(members.length);
@@ -36,8 +39,9 @@ async function splitFailed({ github, landing, members, runUrl }) {
 }
 
 /** Moves the open `landing` on; returns what happened. */
-async function advance({ github, landing, requests, readMainRed }) {
-  const members = landingMembers((await github.pullRequest(landing.number)).body);
+async function advance({ github, landing, requests, readMainRed, now }) {
+  const { body, created_at: openedAt } = await github.pullRequest(landing.number);
+  const members = landingMembers(body);
   const waiting = new Set(requests.map(({ head }) => head));
   if (!members?.length || members.some(({ head }) => !waiting.has(head))) {
     // A push, a withdrawal, or a merge of its own took a head out of the queue.
@@ -53,27 +57,36 @@ async function advance({ github, landing, requests, readMainRed }) {
   // A run also fails when `main` conflicts, so the failure is read only once GitHub ruled that out.
   if (landing.mergeState === NOT_COMPUTED) return "verifying";
   const run = await github.newestRun(landing.head);
-  if (run?.status !== "completed" || !FAILED.has(run.conclusion)) return "verifying";
+  const checks = await github.requiredChecks(landing.number);
+  let verdict = landingVerdict({ run, checks, openedAt, now: now() });
+  if (verdict.state === "stopped") {
+    if (await github.rerun(run.id)) return "reran";
+    verdict = verdict.refused;
+  }
+  if (verdict.state === "verifying") return "verifying";
   if (mainMayBeRed(readMainRed())) {
-    // The failure may be `main`'s own, so it says nothing about these heads.
+    // The end may be `main`'s own, so it says nothing about these heads.
     await github.close(landing.number, landing.branch);
     return "main_red";
   }
-  await splitFailed({ github, landing, members, runUrl: run.html_url });
+  const { reason, values } = verdict;
+  await splitEnded({ github, landing, members, reason, values });
   return "split";
 }
 
-/** Joins `batch` on `branch`; a head that conflicts with `main` itself leaves the queue. */
+/** Joins `batch` on `branch`; a head GitHub cannot merge into `main` itself leaves the queue. */
 async function joinBatch({ github, branch, batch }) {
   const members = [];
   const leftOut = [];
   for (const request of batch) {
     const { number, head, title, branch: source } = request;
     const message = `Merge pull request #${number} from ${source}\n\n${title}`;
-    const joined = await github.join(branch, head, message);
-    if (joined === "joined") members.push(request);
-    else if (joined === "conflicts" && members.length > 0) leftOut.push(request);
-    else if (joined === "conflicts")
+    const { outcome, status } = await github.join(branch, head, message);
+    if (outcome === "joined") members.push(request);
+    else if (outcome === "refused")
+      await github.writeStatus(head, "failure", leftQueueDescription("joinRefused", { status }));
+    else if (outcome === "conflicts" && members.length > 0) leftOut.push(request);
+    else if (outcome === "conflicts")
       await github.writeStatus(head, "failure", leftQueueDescription("conflictsWithMain"));
   }
   return { members, leftOut };
@@ -109,7 +122,7 @@ export async function landingStep({ github, readMainRed, template, now = Date.no
   const [landing, ...later] = landings;
   for (const { number, branch } of later) await github.close(number, branch);
   if (landing) {
-    const step = await advance({ github, landing, requests, readMainRed });
+    const step = await advance({ github, landing, requests, readMainRed, now });
     return { step, landing: landing.number };
   }
   if (requests.length === 0) return { step: "empty" };

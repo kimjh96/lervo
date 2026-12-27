@@ -6,6 +6,7 @@ import { requiredChecksOf } from "./ci-main-moved-holds.mjs";
 import { MAIN_BRANCH } from "./ci-main-moved.mjs";
 import { openPullRequestNodes } from "./ci-open-pull-requests.mjs";
 import { LANDING_CONTEXT } from "./landing-queue.mjs";
+import { requiredChecksOfPullRequest } from "./landing-required-checks.mjs";
 
 const QUEUE_FIELDS = `number title isDraft isCrossRepository headRefName headRefOid mergeStateStatus commits(last: 1) { nodes { commit { oid status { context(name: ${JSON.stringify(LANDING_CONTEXT)}) { state description } } } } }`;
 // GitHub refuses a description longer than 140 characters.
@@ -14,6 +15,12 @@ const DESCRIPTION_LIMIT = 140;
 const STATUSES_PER_PAGE = 100;
 const refused = (error, ...statuses) =>
   error instanceof GitHubCallError && statuses.includes(error.status);
+/** A refusal of this one call: no network failure, no HTTP 5xx, and no spent rate limit. */
+const refusedCall = (error) =>
+  error instanceof GitHubCallError &&
+  error.status >= 400 &&
+  error.status < 500 &&
+  error.status !== 429;
 
 export function landingGitHub({ api, repository }) {
   const at = (path) => `repos/${repository}/${path}`;
@@ -24,6 +31,17 @@ export function landingGitHub({ api, repository }) {
     } catch (error) {
       // GitHub deletes a merged branch itself, and another driver may have been first.
       if (!refused(error, 404, 422)) throw error;
+    }
+  };
+
+  /** GitHub's merge of `head` into `branch`, as the outcome of `join`; anything else throws. */
+  const mergeInto = async (branch, head, message) => {
+    try {
+      const merge = await post("merges", { base: branch, head, commit_message: message });
+      return { outcome: merge === null ? "contained" : "joined" };
+    } catch (error) {
+      if (refused(error, 409)) return { outcome: "conflicts" };
+      throw error;
     }
   };
 
@@ -74,6 +92,20 @@ export function landingGitHub({ api, repository }) {
       return runs.toSorted((left, right) => right.id - left.id)[0] ?? null;
     },
 
+    /** The checks GitHub requires of pull request `number`, each with its state. */
+    requiredChecks: (number) => requiredChecksOfPullRequest(api, repository, number),
+
+    /** Starts the ended run `runId` again; false when GitHub refuses it. */
+    async rerun(runId) {
+      try {
+        await post(`actions/runs/${runId}/rerun`);
+        return true;
+      } catch (error) {
+        if (refusedCall(error)) return false;
+        throw error;
+      }
+    },
+
     /** The commit `main` is on. */
     async mainHead() {
       return (await api(at(`git/ref/heads/${MAIN_BRANCH}`))).object.sha;
@@ -83,14 +115,23 @@ export function landingGitHub({ api, repository }) {
       await post("git/refs", { ref: `refs/heads/${branch}`, sha });
     },
 
-    /** Merges `head` into `branch`: `joined`, `contained` when it is already there, or `conflicts`. */
+    /**
+     * Merges `head` into `branch`. The `outcome` is `joined`, `contained` when it is already there,
+     * `conflicts`, or `refused` with GitHub's HTTP `status`: GitHub refused this head twice while it
+     * still answered for the branch, so neither the branch nor the login's limits are the reason.
+     */
     async join(branch, head, message) {
       try {
-        const merge = await post("merges", { base: branch, head, commit_message: message });
-        return merge === null ? "contained" : "joined";
+        return await mergeInto(branch, head, message);
       } catch (error) {
-        if (refused(error, 409)) return "conflicts";
-        throw error;
+        if (!refusedCall(error)) throw error;
+      }
+      await api(at(`git/ref/heads/${branch}`));
+      try {
+        return await mergeInto(branch, head, message);
+      } catch (error) {
+        if (!refusedCall(error)) throw error;
+        return { outcome: "refused", status: error.status };
       }
     },
 

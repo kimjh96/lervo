@@ -15,6 +15,8 @@ import { landingStep } from "./landing-step.mjs";
 const STEP_MS = 120_000;
 /** How many steps in a row may fail before the driver gives up; the request stays in the queue. */
 const FAILED_STEPS_LIMIT = 15;
+/** How many steps in a row GitHub may refuse a merge the checks allow before the driver says so. */
+const REFUSED_MERGES_LIMIT = 15;
 const defaultSleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 /** Why `head` cannot be asked for, or null. */
@@ -62,12 +64,16 @@ export async function requestAndDrive({
       "pending",
       requestDescription({ review, limit: standing?.limit }),
     );
-  for (let failed = 0; ; await sleep(STEP_MS)) {
+  for (let failed = 0, refusedMerges = 0; ; await sleep(STEP_MS)) {
     try {
       const outcome = await settled({ github, number, head });
       if (outcome) return outcome;
-      log(stepLine(await landingStep({ github, readMainRed, template })));
+      const taken = await landingStep({ github, readMainRed, template });
+      log(stepLine(taken));
       failed = 0;
+      refusedMerges = taken.step === "merge_refused" ? refusedMerges + 1 : 0;
+      if (refusedMerges >= REFUSED_MERGES_LIMIT)
+        return landingOutcome("mergeRefused", { landing: taken.landing, times: refusedMerges });
     } catch (error) {
       if (!(error instanceof GitHubCallError) || (failed += 1) >= FAILED_STEPS_LIMIT) throw error;
       log(failedStepLine(error.message));
