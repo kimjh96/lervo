@@ -1,7 +1,7 @@
 // Reads which folders a removal left on disk, and words what it could not read. It is apart from
 // what was left (`left-folders.ts`), so the first screen, which only asks whether there is any,
 // loads without it.
-import { type ApplicationCommands, failureCode, RequestFailure } from "../../../ports";
+import { type ApplicationCommands, failureCode } from "../../../ports";
 import {
   noteChecking,
   noteLeftFolders,
@@ -31,8 +31,7 @@ export async function readLeftFolders(
     const { leftWorktrees } = await commands.run("workspace.left", { workspaceId });
     noteLeftFolders(workspaceId, leftWorktrees);
   } catch (failure) {
-    const core = failure instanceof RequestFailure ? failure.parameters.coreCode : undefined;
-    unknown(typeof core === "string" ? core : failureCode(failure));
+    unknown(failureCode(failure));
   }
 }
 

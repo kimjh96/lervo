@@ -13,9 +13,9 @@ import {
   Waiting,
 } from "@lervo/ui";
 
-import { useApplicationCommands } from "../../../../ports";
+import { failureCode, useApplicationCommands } from "../../../../ports";
 import { useWorkspaceStore } from "../../../workspaces";
-import { changeFailureCode, hireWithRole, NEW_ROLE, ownRole } from "../../model/roles";
+import { hireWithRole, NEW_ROLE, ownRole } from "../../model/roles";
 import { closeAgentSheet, openRoleSheet } from "../../model/sheets";
 import { useAgentStore } from "../../model/store";
 import { RoleFields } from "../RoleFields/RoleFields";
@@ -68,7 +68,7 @@ export function HireSheet(props: {
       : roleId;
     hireWithRole(commands, projectId, { name, role }, setRoleId)
       .then(closeAgentSheet)
-      .catch((error: unknown) => setFailure(changeFailureCode(error)))
+      .catch((error: unknown) => setFailure(failureCode(error)))
       .finally(() => setHiring(false));
   };
 

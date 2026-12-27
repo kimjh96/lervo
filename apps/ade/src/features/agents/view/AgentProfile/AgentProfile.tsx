@@ -12,11 +12,10 @@ import {
   useItemSpace,
 } from "@lervo/ui";
 
-import { useApplicationCommands } from "../../../../ports";
+import { failureCode, useApplicationCommands } from "../../../../ports";
 import { useWorkspaceStore } from "../../../workspaces";
 import { renameAgent, setAgentStatus } from "../../model/controller";
 import { tierChangeable } from "../../model/model-choices";
-import { changeFailureCode } from "../../model/roles";
 import { useAgentStore } from "../../model/store";
 import styles from "./AgentProfile.module.css";
 import { ModelSection } from "../ModelSection/ModelSection";
@@ -87,7 +86,7 @@ export function AgentProfile(props: { agentId: string }) {
   /** Runs a change and shows the core's own code if it fails; `auto` when it asked for Auto. */
   const run = (change: () => Promise<void>, auto = false) => {
     setFailure(null);
-    change().catch((error: unknown) => setFailure({ code: changeFailureCode(error), auto }));
+    change().catch((error: unknown) => setFailure({ code: failureCode(error), auto }));
   };
   const renames = advertised?.includes("agent.rename") === true;
   const pauses = advertised?.includes("agent.status") === true;

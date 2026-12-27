@@ -1,6 +1,11 @@
 // Bringing back the changes a removal kept. Only the notice that offers it uses this, so the start
 // screen loads without it (ADE performance, "Size").
-import { type ApplicationCommands, type ListCache, RequestFailure } from "../../../ports";
+import {
+  type ApplicationCommands,
+  failureCode,
+  type ListCache,
+  RequestFailure,
+} from "../../../ports";
 import { reloadWorkspaces } from "./controller";
 import { useKeptChanges } from "./kept-changes";
 import { useWorkspaceStore } from "./store";
@@ -49,13 +54,7 @@ export async function restoreKeptChanges(
       restoring: false,
     });
   } catch (failure) {
-    const core = failure instanceof RequestFailure ? failure.parameters.coreCode : undefined;
-    const code =
-      typeof core === "string"
-        ? core
-        : failure instanceof RequestFailure
-          ? failure.code
-          : RESTORE_FAILED;
+    const code = failure instanceof RequestFailure ? failureCode(failure) : RESTORE_FAILED;
     useKeptChanges.setState({ restoring: false, failure: code });
   }
 }

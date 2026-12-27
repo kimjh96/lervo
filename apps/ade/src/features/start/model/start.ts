@@ -241,9 +241,9 @@ export async function startWork(
 /** The core's code and stage for a start it refused, else the session host's own code. */
 function startFailure(failure: unknown): StartFailure {
   if (!(failure instanceof RequestFailure)) return { code: "workspace_start_failed", stage: null };
-  const { coreCode, stage } = failure.parameters;
+  const { stage } = failure.parameters;
   return {
-    code: typeof coreCode === "string" ? coreCode : failure.code,
+    code: failureCode(failure),
     stage: typeof stage === "string" ? stage : null,
     ...(mayBeDone(failure) && { unconfirmed: true }),
   };
