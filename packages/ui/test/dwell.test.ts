@@ -1,6 +1,6 @@
 // When the end of a dwell draws a place again, and when a change takes its place (ADE motion, "The
 // six motion rules", 2).
-import { act, createElement, useState } from "react";
+import { act, createElement, useLayoutEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { motion } from "@lervo/design-tokens";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -21,9 +21,10 @@ function emptyPage(): HTMLElement {
   } as unknown as HTMLElement;
 }
 
-/** A place that shows "Saving" whole from its first commit, and what each of its renders showed. */
+/** A place that shows "Saving" whole from its first commit, and what each of its renders and commits showed. */
 async function place() {
   const renders: (string | undefined)[] = [];
+  const commits: (string | undefined)[] = [];
   const Place = ({ name }: { name: string }) => {
     const wanted = { key: name, node: name };
     const [state, setState] = useState(() => {
@@ -32,11 +33,20 @@ async function place() {
     });
     const standing = useDwell(state, setState);
     if (differs(state, wanted)) setState(want(standing(state), wanted, false));
-    renders.push(shownLayer(state)?.key);
+    const shown = shownLayer(state)?.key;
+    renders.push(shown);
+    useLayoutEffect(() => {
+      commits.push(shown);
+    });
     return null;
   };
   const root = createRoot(emptyPage());
-  const show = (name: string) => act(async () => root.render(createElement(Place, { name })));
+  /** Asks for `name`, and tells what the commits that followed showed. */
+  const show = async (name: string) => {
+    const before = commits.length;
+    await act(async () => root.render(createElement(Place, { name })));
+    return commits.slice(before);
+  };
   await show("Saving");
   return {
     show,
@@ -71,8 +81,7 @@ it("shows the change that waits at the end of the dwell, and not before", async 
 });
 
 it("shows a change that comes after the dwell in the commit that asks for it", async () => {
-  const { show, pass, shown } = await place();
+  const { show, pass } = await place();
   await pass(motion.dwellMs);
-  await show("Saved");
-  expect(shown()).toBe("Saved");
+  expect(await show("Saved")).toEqual(["Saved"]);
 });
