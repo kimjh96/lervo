@@ -14,11 +14,14 @@ describe("holdingRecords", () => {
     const work = async (...args: string[]) => {
       const session = io(root);
       const code = await runWorkCommand([...args, "--json"], session.value, caller(juno));
-      expect(code, session.stderr.join("")).toBe(0);
+      expect(code, [...session.stdout, ...session.stderr].join("")).toBe(0);
       return (JSON.parse(session.stdout.join("")) as { record: { itemId: string } }).record.itemId;
     };
     const step = (title: string) =>
-      work("assign", "--to", juno, "--title", title, "--done-when", "It is corrected.");
+      work(
+        ...["assign", "--to", juno, "--title", title, "--done-when", "It is corrected."],
+        ...["--from", "none"],
+      );
     const open = await step("Name the wait.");
     const closed = await step("Name the bound.");
     await work("done", closed, "--commit", commit, "--learned", "none");
