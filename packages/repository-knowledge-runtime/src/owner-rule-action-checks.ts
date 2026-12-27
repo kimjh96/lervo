@@ -42,8 +42,9 @@ export interface OwnerRuleActionCheckRow {
   /** Actions a check decided, `allowed` or `held`, before its deadline. */
   decidedInTime: number;
   /**
-   * Actions no check decided in time. A commit, push, or merge ran unchecked; an assignment claim
-   * was refused, or went ahead when a CLI without that refusal, such as 0.106.5, recorded it.
+   * Actions no check decided in time. A commit, push, or merge ran unchecked, except one whose
+   * cause is `session_unreadable`, which was refused. An assignment claim was refused. A CLI
+   * without those refusals, such as 0.106.5, let the action go ahead and recorded the same.
    */
   missed: number;
   /** The missed actions by the cause of their first missed check. */
@@ -102,8 +103,13 @@ function addRecord(check: Check, record: ActionCheckRecord): void {
     check.late = laterOutcome(check.late, record.lateOutcome);
     return;
   }
-  // A late gate whose launch records did not read records under the deadline's check ID.
-  if (check.cause === "deadline" && record.failedOpenCause === "session_unreadable") {
+  // A late check whose launch records did not read records under the deadline's check ID. Either
+  // record can carry the earlier time: a gate records the time it started, and the hook the time it
+  // gave up. A check with both ran its action; one with `session_unreadable` alone was refused.
+  const causes = [check.cause, record.failedOpenCause];
+  if (causes.includes("deadline") && causes.includes("session_unreadable")) {
+    check.missed = true;
+    check.cause = "deadline";
     check.late = laterOutcome(check.late, "unidentified");
     return;
   }

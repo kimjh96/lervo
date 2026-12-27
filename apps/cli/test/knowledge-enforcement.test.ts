@@ -423,15 +423,22 @@ describe("who acts, as only the launch records say (ADR-0696 part 1)", () => {
     ["claim", `lervo assignment claim --assignment asg_${"1".repeat(24)} --write`],
   ] as const;
 
-  it("records each action of a session whose launch records do not read as unchecked, never a person's", async () => {
+  it("refuses each action of a session whose launch records do not read, and never records it as a person's", async () => {
     const root = await repository();
     await sessionBeforeChange(root);
     await changePathRule(root);
     await corruptLaunchRecords();
-    for (const [, command] of actions) {
-      const answer = await tool(root, "Bash", { command });
-      expect(answer.hookSpecificOutput?.permissionDecisionReason ?? "").not.toContain("Held:");
+    for (const [action, command] of actions) {
+      const answer = (await tool(root, "Bash", { command })).hookSpecificOutput!;
+      expect(answer.permissionDecision).toBe("deny");
+      expect(answer.permissionDecisionReason).toMatch(
+        /^knowledge_gate_session_unreadable: Lervo could not read the launch records/u,
+      );
+      expect(answer.permissionDecisionReason).toContain(`The ${action} did not run. Run it again;`);
     }
+    // A call that takes no such action runs.
+    const status = await tool(root, "Bash", { command: "git status" });
+    expect(status.hookSpecificOutput?.permissionDecision).not.toBe("deny");
     const providerChecks = (await checks(root)).filter(
       (check) => check.enforcementPoint === "provider_hook",
     );
@@ -454,7 +461,7 @@ describe("who acts, as only the launch records say (ADR-0696 part 1)", () => {
     expect((await checks(root)).some((check) => check.outcome === "allowed")).toBe(false);
   });
 
-  it("lets the Git hook run unchecked, refuses the claim, and records both misses", async () => {
+  it("refuses at the Git hook and at the claim, and records both misses", async () => {
     const root = await repository();
     await corruptLaunchRecords();
     for (const [action, enforcementPoint] of [
@@ -471,8 +478,10 @@ describe("who acts, as only the launch records say (ADR-0696 part 1)", () => {
           now,
         }),
       ).toEqual({
-        outcome: "failed_open",
-        reason: null,
+        outcome: "refused",
+        reason: expect.stringMatching(
+          new RegExp(`^knowledge_gate_session_unreadable: .*The ${action} did not run\\.`, "u"),
+        ),
         recorded: true,
         kept: null,
         replayFailure: null,
@@ -565,7 +574,7 @@ describe("who acts, as only the launch records say (ADR-0696 part 1)", () => {
     expect(stderr.join("")).toContain("(knowledge_gate_unrecorded, no_git_directory)");
   });
 
-  it("says only that the replay failed when the gates also let the action run unchecked (pli_05498a90)", async () => {
+  it("says the refusal first and then that the replay failed (pli_05498a90)", async () => {
     const root = await repository();
     await corruptLaunchRecords();
     await leaveFailedOpenMarker(
@@ -597,9 +606,11 @@ describe("who acts, as only the launch records say (ADR-0696 part 1)", () => {
     } finally {
       await chmod(directory, 0o700);
     }
-    // The push ran unchecked; the notice claims nothing about it.
-    expect(status).toBe(0);
-    expect(gate.stderr).toEqual([`${replayFailed}\n`]);
+    // The notice about earlier records claims nothing about this push.
+    expect(status).toBe(GATE_HELD_EXIT);
+    expect(gate.stderr).toHaveLength(2);
+    expect(gate.stderr[0]).toMatch(/^knowledge_gate_session_unreadable: .*The push did not run\./u);
+    expect(gate.stderr[1]).toBe(`${replayFailed}\n`);
     expect(replayFailed).not.toMatch(/\b(checked|allowed|held)\b/u);
     expect(claim).toEqual([`${replayFailed}\n`]);
     expect(refused.code).toBe("knowledge_claim_session_unreadable");
@@ -855,8 +866,9 @@ describe("the failed-open marker (Orin's condition 4)", () => {
       await chmod(directory, 0o700);
     }
     expect(status).toBe(GATE_HELD_EXIT);
-    expect(gate.stderr[0]).toBe(`${markersUnreadable}\n`);
-    expect(gate.stderr[1]).toContain("The push did not run.");
+    expect(gate.stderr).toHaveLength(2);
+    expect(gate.stderr[0]).toContain("The push did not run.");
+    expect(gate.stderr[1]).toBe(`${markersUnreadable}\n`);
   });
 
   it("tells the claimant when the claim gate could not replay the marker (pli_9d2785db)", async () => {
@@ -1369,11 +1381,45 @@ describe("a Git hook's gate that finishes after the hook stopped waiting (ADR-08
     expect(await readTerminalKnowledgeSession(root, "claude", session)).not.toEqual(before);
   });
 
+  it("refuses in time a commit whose launch records do not read, with its code, once", async () => {
+    const root = await repository(29);
+    await corruptLaunchRecords();
+    const ran = await gate(root, false);
+    expect(ran.status).toBe(GATE_HELD_EXIT);
+    expect(await readlink(ran.claim)).toBe("held");
+    expect(ran.stderr).toHaveLength(1);
+    expect(ran.stderr[0]).toMatch(
+      /^knowledge_gate_session_unreadable: .*The commit did not run\. Run it again;/u,
+    );
+    expect(await checks(root)).toMatchObject([
+      { outcome: "failed_open", failedOpenCause: "session_unreadable", checkId: CHECK_ID },
+    ]);
+    // The commit did not run, so no document check applies to it.
+    expect(await readDocumentFreshnessUncheckedChanges(root)).toEqual([]);
+  });
+
+  it("lets a person's commit run while the launch records do not read", async () => {
+    const root = await repository(29);
+    await corruptLaunchRecords();
+    const output = io(root);
+    expect(
+      await runKnowledgeGate(
+        ["--action", "commit", "--root", root],
+        output.value,
+        agentEnvironment({}),
+        now,
+      ),
+    ).toBe(0);
+    expect(output.stderr.join("")).not.toContain("knowledge_gate_session_unreadable");
+    expect(await checks(root)).toMatchObject([{ actor: "unmanaged", outcome: "allowed" }]);
+  });
+
   it("records a late check whose launch records do not read under the hook's check ID", async () => {
     const root = await repository(29);
     await corruptLaunchRecords();
     const ran = await gate(root, true);
     expect(ran.status).toBe(0);
+    expect(ran.stderr.join("")).not.toContain("did not run");
     await expect(readlink(ran.claim)).rejects.toThrow();
     // Finished late without deciding: counted as finished, not as a check that never did.
     expect(await checks(root)).toMatchObject([

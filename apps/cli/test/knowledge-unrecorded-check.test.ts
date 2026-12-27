@@ -193,7 +193,7 @@ describe("what runs before the record, which waits for the store's one writer (p
     ]);
   }, 30_000);
 
-  it("runs before both when the launch records that name the agent do not read", async () => {
+  it("runs before both when a late check finds that the launch records do not read", async () => {
     const root = await repository(29);
     await launched();
     await sessionStart(root, "startup");
@@ -201,7 +201,8 @@ describe("what runs before the record, which waits for the store's one writer (p
     const records = hostedLaunchRecordsPath();
     const readable = await readFile(records);
     await writeFile(records, "{ not json");
-    const release = await lockedStore(root);
+    // The hook stopped waiting, so the commit runs; in time it would be refused.
+    const { claim, release } = await claimThatLocksTheStore(root, "hook");
     let ran = 0;
     try {
       const checked = await checkKnowledgeAction({
@@ -210,6 +211,7 @@ describe("what runs before the record, which waits for the store's one writer (p
         enforcementPoint: "git_hook",
         environment: agentEnvironment(),
         now: nextCallAt,
+        claim,
         // A replay or a record tried first would wait the other writer out and fail.
         beforeRecord: async () => {
           ran += 1;
@@ -217,7 +219,7 @@ describe("what runs before the record, which waits for the store's one writer (p
         },
       });
       expect(checked).toMatchObject({
-        outcome: "failed_open",
+        outcome: "late",
         recorded: true,
         kept: null,
         replayFailure: null,

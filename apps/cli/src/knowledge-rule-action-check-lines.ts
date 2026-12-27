@@ -1,7 +1,7 @@
 // ADR-0855 section 6: the day report's lines for consequential actions per agent. A report written
 // before Lervo counted them says so, and a store that could not be read names its code; neither is
-// shown as a day without actions. A miss does not say whether the action ran: a commit, push, or merge
-// did, and a refused assignment claim did not.
+// shown as a day without actions. A miss does not say whether the action ran: a refused assignment
+// claim did not, nor did a commit, push, or merge refused for `session_unreadable`; the others did.
 import type { OwnerRuleDayReport } from "@lervo/repository-knowledge-runtime";
 
 type Section = NonNullable<OwnerRuleDayReport["actionChecks"]>;

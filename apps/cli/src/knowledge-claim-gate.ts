@@ -78,7 +78,7 @@ export async function assertClaimAcknowledged(
   if (checked.replayFailure !== null)
     io.stderr(`${gateMarkerReplayNotice(checked.replayFailure)}\n`);
   if (checked.kept !== null) io.stderr(`${keptCheckNotice(checked.kept.error)}\n`);
-  if (checked.outcome === "failed_open")
+  if (checked.outcome === "refused")
     throw new KnowledgeClaimUncheckedError(
       "knowledge_claim_session_unreadable",
       CLAIM_SESSION_UNREADABLE_REASON,
