@@ -69,7 +69,7 @@
   },
   "agents.profile.failed": {
     "defaultMessage": "{code}: Lervo could not change the agent.",
-    "description": "A rename or a model change failed; {code} is the protocol code."
+    "description": "A rename or a model change failed; {code} is the code."
   },
   "agents.profile.failed.autoTier": {
     "defaultMessage": "{code}: Lervo could not choose Auto effort, because it runs only on the role's model. Choose that model first.",
@@ -645,7 +645,7 @@
   },
   "conversation.question.failed": {
     "defaultMessage": "{code}: Lervo could not deliver the answer to the agent.",
-    "description": "An answer to an agent's question failed; {code} is the protocol code."
+    "description": "An answer to an agent's question failed; {code} is the code."
   },
   "conversation.question.next": {
     "defaultMessage": "Next",
@@ -1741,7 +1741,7 @@
   },
   "notice.start.hire_failed": {
     "defaultMessage": "{code}: This work started without a Product Owner, because Lervo could not hire one.",
-    "description": "A Lervo notice at the top of new work when the Product Owner the start card proposed could not be hired; {code} is the protocol code."
+    "description": "A Lervo notice at the top of new work when the Product Owner the start card proposed could not be hired; {code} is the code."
   },
   "notice.stop_unkept": {
     "defaultMessage": "Lervo could not save your stop. If Lervo restarts, this agent may start again.",
@@ -1889,7 +1889,7 @@
   },
   "projects.failed": {
     "defaultMessage": "{code}: Lervo could not change the project.",
-    "description": "A project change failed; {code} is the protocol code."
+    "description": "A project change failed; {code} is the code."
   },
   "projects.label": {
     "defaultMessage": "Projects",
@@ -1969,7 +1969,7 @@
   },
   "projects.sheet.failed": {
     "defaultMessage": "{code}: Lervo could not add the project.",
-    "description": "Adding a project failed; {code} is the protocol code."
+    "description": "Adding a project failed; {code} is the code."
   },
   "projects.sheet.location": {
     "defaultMessage": "Location",
@@ -2085,7 +2085,7 @@
   },
   "room.rejoinFailed": {
     "defaultMessage": "{code}: Lervo could not reopen an agent's session here.",
-    "description": "A room line: a joined agent's session could not be resumed when the conversation opened; {code} is the protocol code."
+    "description": "A room line: a joined agent's session could not be resumed when the conversation opened; {code} is the code."
   },
   "room.workHeld": {
     "defaultMessage": "{reason, select, loop {Work for <link>{title}</link> is held because these conversations keep answering each other. It goes out by itself, not before {time}.} other {Work for <link>{title}</link> is held because {agent} sent a lot this hour. It goes out by itself, not before {time}.}}",
@@ -2105,7 +2105,7 @@
   },
   "start.error.other": {
     "defaultMessage": "{code}: Lervo could not start the work.",
-    "description": "A start failure without its own message; {code} is the protocol code."
+    "description": "A start failure without its own message; {code} is the code."
   },
   "start.error.provider_cli_unavailable": {
     "defaultMessage": "{code}: Lervo could not start the work, because the agent's CLI was not found on this computer. Install the CLI, then start the work again.",
@@ -2169,7 +2169,7 @@
   },
   "start.firstRun.failed": {
     "defaultMessage": "{code}: Lervo could not add the project.",
-    "description": "Adding the first project failed; {code} is the protocol code."
+    "description": "Adding the first project failed; {code} is the code."
   },
   "start.firstRun.folder.detail": {
     "defaultMessage": "A project already on this Mac",
@@ -2509,7 +2509,7 @@
   },
   "workspaces.unavailable": {
     "defaultMessage": "{code}: Lervo could not load the workspaces. It tries again on the next connection.",
-    "description": "The workspace list could not reload; {code} is the protocol code."
+    "description": "The workspace list could not reload; {code} is the code."
   },
   "workspaces.changeFailed": {
     "defaultMessage": "{code}: Lervo could not change the conversation.",

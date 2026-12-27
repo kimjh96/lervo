@@ -3,8 +3,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { IntlProvider } from "react-intl";
 import { describe, expect, it } from "vitest";
 
-import type { OpenStep } from "../src/features/conversation/model/open-failure";
+import { openFailed, type OpenStep } from "../src/features/conversation/model/open-failure";
 import { OpenFailure } from "../src/features/conversation/view/OpenFailure/OpenFailure";
+import { RequestFailure } from "../src/ports";
 import { everyMessage } from "./every-message";
 
 const shown = (code: string, process: string | null = null, step: OpenStep = "open") =>
@@ -50,5 +51,27 @@ describe("what a conversation that could not open says", () => {
     expect(shown("session_held_elsewhere", null, "resume")).toBe(
       "session_held_elsewhere: Lervo could not resume this conversation. Another Lervo app or session host runs it. Stop it there, then open it here again.",
     );
+  });
+});
+
+describe("the code an open that failed shows", () => {
+  it("is the core's own when the core refused, else the protocol's", () => {
+    const refused = new RequestFailure("application_failed", {
+      coreCode: "hosted_launches_unreadable",
+    });
+    expect(openFailed(refused, "open").code).toBe("hosted_launches_unreadable");
+    expect(openFailed(new RequestFailure("request_timeout"), "open").code).toBe("request_timeout");
+  });
+
+  it("is the holder's for a session that another session host runs", () => {
+    const held = new RequestFailure("session_start_failed", {
+      reason: "session_held_elsewhere",
+      process: "60414",
+    });
+    expect(openFailed(held, "resume")).toEqual({
+      code: "session_held_elsewhere",
+      process: "60414",
+      step: "resume",
+    });
   });
 });

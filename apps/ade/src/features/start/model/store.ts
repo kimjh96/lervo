@@ -88,7 +88,7 @@ type ReturnedHold = Pick<HeldStart, "lent" | "release">;
 interface StartStore {
   readonly draft: StartDraft;
   readonly pending: PendingStart | null;
-  /** The failure of the last start: the protocol code and, when the core named it, the stage. */
+  /** The failure of the last start: its code and, when the core named it, the stage. */
   readonly error: StartFailure | null;
   /** The images of a start that failed, which the start screen puts back with the instruction. */
   readonly returnedImages: readonly PreparedImage[];
