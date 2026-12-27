@@ -8,8 +8,12 @@
 /** The start of the error a refusal raises. */
 export const REFUSED = "content_refused";
 
-/** An address no policy of the app's window allows; `.invalid` never resolves (RFC 2606). */
+/**
+ * Addresses no policy of the app's window allows; `.invalid` never resolves (RFC 2606). The first
+ * marks the wait's own requests, and the second those of the checks that must fail.
+ */
 const LAST_ASKED = "https://last-asked.invalid/";
+const REFUSED_AT_THE_END = "https://refused-at-the-end.invalid/";
 
 /**
  * A request of each kind the policy reports late, by the directive that refuses it. Each reaches
@@ -62,6 +66,6 @@ export async function refusalsRaised(page) {
 export const refusedAtTheEnd = Object.fromEntries(
   KINDS.map((kind) => [
     `a check fails by what the policy refuses at its very end, ${kind}`,
-    (page) => askRefused(page, "https://refused-at-the-end.invalid/", [kind]),
+    (page) => askRefused(page, REFUSED_AT_THE_END, [kind]),
   ]),
 );
