@@ -230,6 +230,37 @@ it("lets the bundles of one release fold on from a fold each, whichever kept las
   for (const name of [...names, ...names]) expect(await rowsOf(name)).toBeLessThan(300);
 });
 
+/** Runs `act` as code built with the fold rules `rules`, as the build names them to a bundle. */
+async function builtWithRules<T>(rules: string, act: () => Promise<T>): Promise<T> {
+  vi.stubGlobal("__LERVO_KNOWLEDGE_LEDGER_FOLD_RULES__", rules);
+  try {
+    return await act();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+}
+
+// Every install used to fold the whole store again, once for each bundle, and the first commit
+// after it ran past the gate's bound (pli_2df5fc7e).
+it("folds on from the fold another bundle or release kept when its fold rules are the same", async () => {
+  const { ledger, rowsOf } = await readByBundles(["cli.js", "gate.js", "next-release.js"]);
+  await builtWithRules("sha256:rules-a", async () => {
+    expect(await rowsOf("cli.js")).toBeGreaterThanOrEqual(300);
+    expect(await rowsOf("gate.js")).toBeLessThan(300);
+    expect(await rowsOf("next-release.js")).toBeLessThan(300);
+  });
+  expect(readdirSync(ledger)).toHaveLength(1);
+});
+
+it("folds from the start when a release changes the fold rules, and leaves the other fold", async () => {
+  const { ledger, rowsOf } = await readByBundles(["cli.js"]);
+  const rows = (rules: string) => builtWithRules(rules, () => rowsOf("cli.js"));
+  expect(await rows("sha256:rules-a")).toBeGreaterThanOrEqual(300);
+  expect(await rows("sha256:rules-b")).toBeGreaterThanOrEqual(300);
+  expect(readdirSync(ledger)).toHaveLength(2);
+  expect(await rows("sha256:rules-a")).toBeLessThan(300);
+});
+
 it("removes another code's fold a day after its last write, and only files that are folds", async () => {
   const { ledger, rowsOf } = await readByBundles(["cli.js", "gate.js"]);
   const writtenAgo = (name: string, hours: number) => {

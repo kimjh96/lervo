@@ -32,7 +32,7 @@ export type WrittenAnswerResult =
   | "not_told"
   /** Its line is gone, its rule ended, or a review cleared it. */
   | "already_closed"
-  /** A review already found the same answer to be wrong. */
+  /** A review already refused the word that it is no break. */
   | "already_judged";
 
 const CLOSED: readonly WrittenBreakState[] = [
@@ -47,7 +47,7 @@ function refused(item: WrittenBreak, answer: SpokenWrittenAnswer): WrittenAnswer
   const state = writtenBreakState(item);
   if (UNTOLD.includes(state)) return "not_told";
   if (CLOSED.includes(state)) return "already_closed";
-  return answer.kind === "not_a_break" && item.upheld?.kind === "not_a_break"
+  return answer.kind === "not_a_break" && item.disputeRefusedAt !== undefined
     ? "already_judged"
     : null;
 }
@@ -164,6 +164,7 @@ function decided(
         at,
         ...(answer.words === undefined ? {} : { words: answer.words }),
       },
+      ...(answer.kind === "not_a_break" ? { disputeRefusedAt: at } : {}),
     };
   // The review decides whether the place was corrected; when it was is when that was said.
   if (verdict === "no_break" && answer.kind !== "not_a_break")
@@ -231,10 +232,14 @@ export function withPostponedUnread(record: WrittenRecord, now: Date): WrittenRe
   return { ...record, postponedUnreadSince: at, updatedAt: at };
 }
 
-/** The record once `looked` were read: a break held by one that is `closed` is told once more. */
+/**
+ * The record once the work records in `items` were read: a break whose record is not among the
+ * `open` ones is told once more. One that could not be read stays due, so a look with nothing due
+ * ends what `withPostponedUnread` said too.
+ */
 export function reopenPostponed(
   record: WrittenRecord,
-  looked: { items: readonly string[]; closed: ReadonlySet<string> },
+  looked: { items: readonly string[]; open: ReadonlySet<string> },
   now: Date,
 ): WrittenRecord {
   const at = now.toISOString();
@@ -242,9 +247,9 @@ export function reopenPostponed(
     const { answer, ...rest } = item;
     if (writtenBreakState(item) !== "postponed" || answer?.item === undefined) return item;
     if (!looked.items.includes(answer.item)) return item;
-    return looked.closed.has(answer.item)
-      ? { ...rest, tellAgain: "record_closed" }
-      : { ...item, answer: { ...answer, lookedAt: at } };
+    return looked.open.has(answer.item)
+      ? { ...item, answer: { ...answer, lookedAt: at } }
+      : { ...rest, tellAgain: "record_closed" };
   });
   const { postponedUnreadSince: _unread, ...read } = record;
   return { ...read, breaks, updatedAt: at };

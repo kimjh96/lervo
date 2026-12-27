@@ -7,7 +7,7 @@ import {
   requireWritable,
 } from "./knowledge-store-writability.js";
 
-/** Why a check let its action run unchecked (ADR-0855). */
+/** Why a check did not decide in time (ADR-0855). */
 export type KnowledgeActionCheckFailureCause =
   /** The check did not answer before its hook stopped waiting. */
   | "deadline"

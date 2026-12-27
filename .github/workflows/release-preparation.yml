@@ -36,6 +36,10 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  # A fetch that moves under 1,000 bytes a second for 30 seconds fails, so the checkout tries it
+  # again in the same job instead of waiting for the job's time limit (ADR-1019).
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "30"
   RELEASE_SOURCE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
   # ADR-0725, decision 4: after a main check that did not pass, only the tag step runs. The tag
   # still needs its preparation's own passing dispatched run, so a red main head no longer holds
@@ -232,8 +236,5 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        # The Actions token's rerun starts no workflow_run when it ends, so the main guard is
-        # dispatched for it and waits for the rerun to end (ADR-0725, decision 2).
-        run: |
-          gh run rerun "${RELEASE_CI_RUN_ID}" --repo "${GITHUB_REPOSITORY}"
-          gh workflow run main-guard.yml --repo "${GITHUB_REPOSITORY}" -f run_id="${RELEASE_CI_RUN_ID}"
+        # The rerun's end starts the main guard's workflow_run (ADR-1018).
+        run: gh run rerun "${RELEASE_CI_RUN_ID}" --repo "${GITHUB_REPOSITORY}"

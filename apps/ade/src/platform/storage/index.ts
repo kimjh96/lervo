@@ -28,7 +28,7 @@ function parse(value: string | null): Entry | null {
 /**
  * Drafts in the webview's local storage, which persists with the app's data (ADE quality, "No
  * user input is lost"). Writes are coalesced: a draft is stored once typing pauses, and every
- * unsaved draft is stored when the page hides or unloads. At most 64 drafts of at most 64 Ki code
+ * unsaved draft is stored when the page hides or unloads, or when `save` asks for it. At most 64 drafts of at most 64 Ki code
  * units each are kept. A storage that refuses a write, for example because it is full, keeps the
  * previous draft. Returns the drafts and the function that stops saving.
  */
@@ -89,6 +89,7 @@ export function localDrafts(
       if (timer !== undefined) cancel(timer);
       timer = schedule(flush, SAVE_AFTER_MS);
     },
+    save: flush,
     dispose() {
       flush();
       page?.removeEventListener("pagehide", flush);

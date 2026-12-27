@@ -1,8 +1,9 @@
 // `lervo knowledge gate`: the check Lervo's Git hooks run before a commit or push (ADR-0687,
 // delivery, "Lervo Git hooks"). It exits 0 to let the action run and `GATE_HELD_EXIT` to hold it,
-// with the pending change on stderr. Any failure lets the action run: the check is recorded as
-// `failed_open` where it can be, and otherwise a marker is left for the next Lervo call. A commit
-// it lets run also prints the documents the commit makes suspect (ADR-0716), never holding it.
+// with the pending change on stderr. An AI session whose launch records do not read is held too, with
+// a code, since no check can finish for it. Any other failure lets the action run: the check is
+// recorded as `failed_open` where it can be, and otherwise a marker is left for the next Lervo call.
+// A commit it lets run also prints the documents the commit makes suspect (ADR-0716), never holding it.
 // With `--claim`, the gate publishes its decision in the claim link as soon as it decides, so the
 // hook acts on it at its two-second deadline whatever the gate still records; the hook that
 // stopped waiting first owns the result instead, and the gate then finishes and records what it
@@ -214,14 +215,13 @@ export async function runKnowledgeGate(
       times,
     });
     if (checked.recorded || checked.kept !== null) times?.reached("recorded");
+    // A gate with a claim showed the reason as it settled; the notices about earlier records follow.
+    if (claim === undefined && checked.reason !== null) io.stderr(`${checked.reason}\n`);
     if (checked.replayFailure !== null)
       io.stderr(`${gateMarkerReplayNotice(checked.replayFailure)}\n`);
     if (checked.kept !== null) io.stderr(`${keptCheckNotice(checked.kept.error)}\n`);
     if (checked.outcome === "late") return 0;
-    if (checked.outcome === "held") {
-      if (claim === undefined) io.stderr(`${checked.reason}\n`);
-      return GATE_HELD_EXIT;
-    }
+    if (checked.outcome === "held" || checked.outcome === "refused") return GATE_HELD_EXIT;
   } catch (error) {
     // A decision the hook may already have acted on stands. Its record is kept for the next call
     // unless the checkout's marker could not be written either; then it has no trace.

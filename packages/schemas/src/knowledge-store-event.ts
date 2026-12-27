@@ -389,7 +389,7 @@ export const knowledgeDeliveryAcknowledgedEventPayloadSchema = payload(
 
 export const knowledgeActionCheckedEventPayloadSchema = {
   ...actionCheckedPayload(),
-  // ADR-0855: only a check that let its action run unchecked names a cause, and only one that
+  // ADR-0855: only a check that did not decide in time names a cause, and only one that
   // missed its deadline records what it decided afterwards.
   allOf: [
     {

@@ -207,10 +207,20 @@ fn session(leader: u32) -> Vec<u32> {
     within.map(|(pid, _)| *pid).collect()
 }
 
-/// Holds about 60 MB, stopped, and starts nothing of its own. A shell variable takes seconds of
+/// Python that touches all of `held` 20 times a second for a minute. When free memory runs out,
+/// macOS compresses what nothing touches, and `ps` no longer counts it: programs of 60 MB that only
+/// slept showed 4 MB, and a test that looked after that waited in vain. What is touched stays.
+const TOUCHES: &str = "[(sum(held[::4096]), time.sleep(0.05)) for _ in range(1200)]";
+
+/// What a program that touches 60,000,000 bytes surely holds, without what Python itself takes,
+/// which nothing touches.
+const TOUCHED: u64 = 55 * MEGABYTE;
+
+/// A command that holds about 60 MB and starts nothing of its own. A shell variable takes seconds of
 /// processor time to fill with as much, which a busy computer stretches past what a test waits.
-const HOLDS: &str = "exec python3 -c \"import os, signal; held = bytes([1]) * 60_000_000; \
-                     os.kill(os.getpid(), signal.SIGSTOP)\"";
+fn holds() -> String {
+    format!("exec python3 -c \"import time; held = bytes([1]) * 60_000_000; {TOUCHES}\"")
+}
 
 fn outgrown(watch: &mut MemoryWatch, provider: u32) -> Outgrown {
     let until = Instant::now() + Duration::from_secs(30);
@@ -234,7 +244,7 @@ fn children(provider: u32) -> usize {
 
 #[test]
 fn ends_the_command_that_outgrew_and_no_other() {
-    let mut provider = provider(&[HOLDS, "kill -STOP $$; true"]);
+    let mut provider = provider(&[&holds(), "kill -STOP $$; true"]);
     let limit = 40 * MEGABYTE;
     let outgrown = outgrown(&mut MemoryWatch::new(limit), provider.id());
     assert!(outgrown.bytes > limit && outgrown.bytes < 100 * limit);
@@ -257,7 +267,7 @@ fn ends_no_provider_behind_a_wrapper_and_only_its_command_that_outgrew() {
     let mut wrapper = Command::new("/bin/bash");
     wrapper
         .args(["-c", "/bin/bash -c \"$1\"; true", "-"])
-        .arg(script(&[HOLDS, "kill -STOP $$; true"]));
+        .arg(script(&[&holds(), "kill -STOP $$; true"]));
     let wrapper = Running::start(&mut wrapper);
     let outgrown = outgrown(&mut MemoryWatch::new(40 * MEGABYTE), wrapper.id());
     assert!(outgrown.end(Duration::from_millis(200)));
@@ -271,8 +281,8 @@ fn ends_no_provider_behind_a_wrapper_and_only_its_command_that_outgrew() {
 
 #[test]
 fn judges_nothing_that_may_be_the_provider() {
-    let mut provider = provider(&[HOLDS]);
-    provider.holding(55 * MEGABYTE);
+    let mut provider = provider(&[&holds()]);
+    provider.holding(TOUCHED);
     let mut watch = MemoryWatch::new(40 * MEGABYTE);
     watch.inputs = |_| BTreeMap::new();
     let look = watch.look(&[provider.id()]).unwrap();
@@ -281,8 +291,8 @@ fn judges_nothing_that_may_be_the_provider() {
 
 #[test]
 fn says_of_a_command_that_nobody_could_measure_it() {
-    let mut provider = provider(&[HOLDS]);
-    provider.holding(55 * MEGABYTE);
+    let mut provider = provider(&[&holds()]);
+    provider.holding(TOUCHED);
     let mut watch = MemoryWatch::new(40 * MEGABYTE);
     watch.measure = |_| None;
     assert!(matches!(
@@ -300,12 +310,11 @@ fn judged(mut watch: MemoryWatch, provider: u32) -> Vec<Judgement> {
 
 #[test]
 fn counts_shared_memory_once() {
-    let mut provider = python(
+    let mut provider = python(&format!(
         "held = bytearray(60_000_000)\nheld[::4096] = b'x' * len(held[::4096])\n\
-         for _ in range(4):\n    if os.fork() == 0:\n        sum(held[::4096])\n        \
-         break\ntime.sleep(60)",
-    );
-    provider.holding(250 * MEGABYTE);
+         for _ in range(4):\n    if os.fork() == 0:\n        break\n{TOUCHES}",
+    ));
+    provider.holding(5 * TOUCHED);
     let judged = judged(MemoryWatch::new(150 * MEGABYTE), provider.id());
     assert!(matches!(&judged[..], [Judgement::Within]));
 }
@@ -317,10 +326,10 @@ const BEHIND: &str = "subprocess.Popen([sys.executable, '-c', \"{}\"], env=behin
 fn counts_nothing_that_lervo_runs_behind_a_session() {
     let behind = BEHIND.replace(
         "{}",
-        "import time; held = b'x' * 60_000_000; time.sleep(60)",
+        &format!("import time; held = b'x' * 60_000_000; {TOUCHES}"),
     );
     let mut provider = python(&format!("{behind}time.sleep(60)"));
-    provider.holding(60 * MEGABYTE);
+    provider.holding(TOUCHED);
     let judged = judged(MemoryWatch::new(40 * MEGABYTE), provider.id());
     assert!(matches!(&judged[..], [Judgement::Within]));
 }

@@ -1,5 +1,5 @@
 // ADR-1020: reviews what agents answered for breaks of written text, in a call that did not write
-// it, and tells once more the breaks whose work record closed. It starts after a hook has answered,
+// it, and tells once more the breaks that no open work record holds any more. It starts after a hook has answered,
 // beside the check of new commits, and calls a model only when an answer waits.
 import type { OwnerRuleWrittenAnswerSubject } from "@lervo/repository-knowledge";
 import {
@@ -28,7 +28,7 @@ import {
 } from "./written-check-ask.js";
 import { answeredRules, type AnsweredRule } from "./written-check-rules.js";
 import { writtenLinesNow } from "./written-checkout.js";
-import { holdingRecords } from "./written-work-records.js";
+import { holdingRecords, type HoldingRecord } from "./written-work-records.js";
 
 /** How long a review waits for the rules' state; no agent waits for it. */
 const RULE_STANDING_WAIT_MS = 5_000;
@@ -84,8 +84,9 @@ async function subjectOf(
 }
 
 /**
- * Tells once more the breaks whose work record closed. Records that cannot be read leave their breaks
- * postponed and due, and the checkout's record says since when, which the report counts.
+ * Tells once more the breaks whose work record is no longer open, or no longer there. Records that
+ * cannot be read leave their breaks postponed and due, and the checkout's record says since when,
+ * which the report counts until they were read or none of them is due.
  */
 async function lookAtPostponed(
   { evidenceRoot, executionRoot }: WrittenCheckInput,
@@ -93,9 +94,12 @@ async function lookAtPostponed(
   record: WrittenRecord,
 ): Promise<void> {
   const items = postponedItemsDue(record, ports.now());
-  if (items.length === 0) return;
-  const states = await ports.records(evidenceRoot, items).catch(() => null);
-  const closed = new Set(items.filter((item) => states?.get(item) === "closed"));
+  if (items.length === 0 && record.postponedUnreadSince === undefined) return;
+  const states =
+    items.length === 0
+      ? new Map<string, HoldingRecord>()
+      : await ports.records(evidenceRoot, items).catch(() => null);
+  const open = new Set(items.filter((item) => states?.get(item) === "open"));
   await updateWrittenRecord(
     evidenceRoot,
     executionRoot,
@@ -104,7 +108,7 @@ async function lookAtPostponed(
       const next =
         states === null
           ? withPostponedUnread(current, ports.now())
-          : reopenPostponed(current, { items, closed }, ports.now());
+          : reopenPostponed(current, { items, open }, ports.now());
       return { record: next === current ? null : next, result: undefined };
     },
     { waitMs: WRITTEN_CLAIM_LOCK_WAIT_MS },

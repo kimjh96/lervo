@@ -86,7 +86,7 @@ describe("an agent's answer for a break it was told of (ADR-1020)", () => {
     expect(result(broken("1", { goneAt: iso(4) }))).toBe("already_closed");
     expect(result(broken("1", { endedAt: iso(4) }))).toBe("already_closed");
     const upheld = { kind: "not_a_break" as const, reason: "It is one.", at: iso(4) };
-    const judged = broken("1", { upheld, tellAgain: "upheld" });
+    const judged = broken("1", { upheld, tellAgain: "upheld", disputeRefusedAt: iso(4) });
     expect(result(judged)).toBe("already_judged");
     expect(answered(allowed, judged).record.breaks).toEqual([judged]);
     expect([result(judged, fixed), result(judged, later)]).toEqual(["recorded", "recorded"]);
@@ -94,6 +94,27 @@ describe("an agent's answer for a break it was told of (ADR-1020)", () => {
 });
 
 describe("the review of an answer (ADR-1020)", () => {
+  const yes = { verdict: "break" as const, reason: "It still is one." };
+  /** The record once `answer` was given and a review refused it. */
+  const refusedOnce = (record: WrittenRecord, answer: SpokenWrittenAnswer) => {
+    const given = answerWrittenBreak(record, "1", answer, at(5));
+    expect(given.result).toBe("recorded");
+    const { record: checking, claimed: held } = claimWrittenReviews(given.record, at(6), readable);
+    return finishWrittenReview(checking, held[0]!, yes, at(7));
+  };
+
+  it("keeps a refused word that it is no break refused, whatever is refused after it", () => {
+    const disputed = refusedOnce(holding(broken("1")), allowed);
+    const corrected = refusedOnce(disputed, fixed);
+    expect(corrected.breaks[0]!.upheld).toMatchObject({ kind: "corrected" });
+    expect(answerWrittenBreak(corrected, "1", allowed, at(8)).result).toBe("already_judged");
+  });
+
+  it("still hears why it is no break where only a correction was refused", () => {
+    const corrected = refusedOnce(holding(broken("1")), fixed);
+    expect(answerWrittenBreak(corrected, "1", allowed, at(8)).result).toBe("recorded");
+  });
+
   it("clears a place that breaks nothing, and tells one that does once more with the reason", () => {
     const { record, claim } = claimed();
     const no = { verdict: "no_break" as const, reason: "E3 allows it." };
@@ -167,14 +188,14 @@ describe("the review of an answer (ADR-1020)", () => {
 });
 
 describe("a break left for later (ADR-1020)", () => {
-  it("is told once more when its record closed, and looked at every half hour until then", () => {
+  it("is told once more when its record is not open, and looked at every half hour until then", () => {
     const held = answered(later).record;
     expect(postponedItemsDue(held, at(34))).toEqual([]);
     expect(postponedItemsDue(held, at(35))).toEqual(["pli_1"]);
-    const open = reopenPostponed(held, { items: ["pli_1"], closed: new Set() }, at(35));
+    const open = reopenPostponed(held, { items: ["pli_1"], open: new Set(["pli_1"]) }, at(35));
     expect(states(open)).toEqual(["postponed"]);
     expect(postponedItemsDue(open, at(36))).toEqual([]);
-    const closed = reopenPostponed(held, { items: ["pli_1"], closed: new Set(["pli_1"]) }, at(35));
+    const closed = reopenPostponed(held, { items: ["pli_1"], open: new Set() }, at(35));
     expect(states(closed)).toEqual(["reopened"]);
     expect(closed.breaks[0]).not.toHaveProperty("answer");
   });
@@ -186,7 +207,7 @@ describe("a break left for later (ADR-1020)", () => {
     expect(withPostponedUnread(unread, at(36))).toBe(unread);
     expect(states(unread)).toEqual(["postponed"]);
     expect(postponedItemsDue(unread, at(36))).toEqual(["pli_1"]);
-    const read = reopenPostponed(unread, { items: ["pli_1"], closed: new Set() }, at(37));
+    const read = reopenPostponed(unread, { items: ["pli_1"], open: new Set(["pli_1"]) }, at(37));
     expect(read).not.toHaveProperty("postponedUnreadSince");
   });
 });
@@ -198,7 +219,7 @@ describe("the call that decides an answer (ADR-1020)", () => {
     otherRules: [{ ruleId: "rule_b", text: "Show a fixed code." }],
     place: { path: "a.ts", quote: "wait(500)", ruleWords: "Name", reason: "A literal." },
     file: { path: "a.ts", text: "wait(500);", cut: false },
-    shown: [],
+    shown: [{ path: "b.ts", text: "wait(900) stands here too", cut: false }],
     notRead: [],
     answer: { kind: "not_a_break", words: "allowed" },
   };
@@ -215,8 +236,8 @@ describe("the call that decides an answer (ADR-1020)", () => {
     expect(await decide(answer("A test reads the module"))).toMatchObject({ verdict: "no_break" });
     expect(await decide(answer("Show a fixed code."))).toMatchObject({ verdict: "no_break" });
     expect(await decide(answer("Name each value.", "break"))).toMatchObject({ verdict: "break" });
-    // The agent's own words and the file are no ground for a decision.
-    for (const words of ["allowed", "wait(500)", ""])
+    // The agent's own words, the file, and the files the agent named are no ground for a decision.
+    for (const words of ["allowed", "wait(500)", "wait(900) stands here too", ""])
       expect(await decide(answer(words)), words).toMatchObject({ verdict: "cannot_tell" });
   });
 

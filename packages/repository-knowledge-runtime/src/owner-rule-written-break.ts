@@ -33,7 +33,7 @@ export interface WrittenBreak {
   unseenAt?: string;
   /** When its break was first seen gone: its line left its file, or a review found it corrected. */
   goneAt?: string;
-  /** Why it is to be told once more. */
+  /** Why it is to be told once more; `record_closed`: no open work record holds it any more. */
   tellAgain?: "upheld" | "record_closed";
   /** When a tool call was last denied for it after the first time. */
   toldAgainAt?: string;
@@ -42,6 +42,8 @@ export interface WrittenBreak {
   review?: WrittenReview;
   /** The last answer a review found to be wrong, and why. */
   upheld?: UpheldWritten;
+  /** When a review first refused the agent's word that it is no break; later answers keep it. */
+  disputeRefusedAt?: string;
 }
 
 /**
