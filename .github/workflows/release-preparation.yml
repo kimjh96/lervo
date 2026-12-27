@@ -58,9 +58,9 @@ jobs:
     # on Linux too (ADR-0590). A run without pending intent, which can only tag, always runs on Linux
     # and does not wait for scarce macOS capacity.
     name: Choose the reconcile runner
-    # Only a main push run's own gate cancels it, when a newer main commit exists (ADR-0741). That
-    # superseded run is no verdict, so nothing starts after it, not even the tag step: the newer
-    # head's run tags a merged release.
+    # A cancelled main push run was dropped while it waited, because a newer push came (ADR-1044).
+    # That superseded run is no verdict, so nothing starts after it, not even the tag step: the
+    # newer push's run tags a merged release.
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||

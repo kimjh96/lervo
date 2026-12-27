@@ -1,7 +1,8 @@
 # ADR-0983: Keep one main run testing while merges continue
 
-Status: `accepted`
+Status: `superseded`
 Decision date: 2026-12-26
+Superseded by: [ADR-1044](1044-run-one-main-check-at-a-time-and-let-only-the-newest-push-wait.md) (GitHub drops an overtaken waiting run before it starts a job, so no superseded run starts an ADE, lint, or SBOM job or needs a runner to end)
 Amends: [ADR-0741](../continuous-integration/0741-run-main-checks-within-the-runner-cap.md), decision 1; [Code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md), "The main guard"
 Amends: [ADR-0712](../continuous-integration/0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md) (decision 1)
 Amends: [ADR-0725](../continuous-integration/0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) (every push to main ran the full suite or reused its receipt)

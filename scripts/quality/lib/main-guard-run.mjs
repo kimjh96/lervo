@@ -67,7 +67,7 @@ function codeQualityRuns(gh, repository, commit, event) {
 
 /**
  * The verdict of `commit`'s newest Code quality push run: `passed`, `superseded` (a cancelled push
- * run on `main`, which only the superseded gate cancels, ADR-0741), or `other`.
+ * run on `main`, which a newer push overtook while it waited, ADR-1044), or `other`.
  */
 export function pushVerdict(gh, repository, commit) {
   const newest = codeQualityRuns(gh, repository, commit, "push")[0];
@@ -172,6 +172,17 @@ function clear({ git, gh, repository, read, commit }) {
     ]);
 }
 
+/** Whether `runId` is still the newest Code quality push run on `main`. */
+function isNewestPush(gh, repository, runId) {
+  const { workflow_runs: runs } = JSON.parse(
+    gh([
+      "api",
+      `repos/${repository}/actions/workflows/code-quality.yml/runs?branch=main&event=push&per_page=1`,
+    ]),
+  );
+  return String(runs?.[0]?.id) === String(runId);
+}
+
 /** What the run saw, read once: it does not change between marker write attempts. */
 function observe({
   git,
@@ -191,6 +202,8 @@ function observe({
   const files = red ? failedLedgerFiles(ledgers(gh, repository, runId, ledgerDirectory)) : [];
   return {
     kind,
+    newestPush:
+      conclusion === "cancelled" && attempt < 2 ? isNewestPush(gh, repository, runId) : false,
     failedJobs: jobs.map((job) => job.name),
     failedFiles: files,
     tagged: kind === "release_metadata" ? tagged(git, commit) : false,

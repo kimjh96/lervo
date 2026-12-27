@@ -76,11 +76,13 @@ export function observeReleaseCi({
   }
   let reason = "release_exact_ci_not_found";
   for (const run of runs) {
-    // A cancelled run is read only to name a superseded one (ADR-0741); it never admits.
+    // A cancelled run only names a superseded one (ADR-1044); it never admits, so its jobs, of
+    // which a dropped run has none, are not read.
     if (run.status !== "completed" || !["success", "cancelled"].includes(run.conclusion)) continue;
-    const response = api(
-      `repos/${repository}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
-    );
+    const response =
+      run.conclusion === "cancelled"
+        ? { total_count: 0, jobs: [] }
+        : api(`repos/${repository}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`);
     if (response.total_count > 100) continue;
     const result = evaluateReleaseCi({
       repository,

@@ -1,10 +1,17 @@
 /**
  * Evaluates the small GitHub Actions expression subset that workflow tests use for job and step
- * conditions: context lookups, string literals, `==`, `!=`, `!`, `&&`, `||`, parentheses, and
- * status functions supplied by the caller. Missing context values compare as empty strings.
+ * conditions: context lookups with the `*` filter, string and number literals, `==`, `!=`, `!`,
+ * `&&`, `||`, parentheses, `contains`, `toJSON`, and status functions supplied by the caller.
+ * Missing context values compare as empty strings, and values of different types as numbers.
  */
 const TOKEN =
-  /\s*('(?:[^']|'')*'|&&|\|\||==|!=|!|\(|\)|[A-Za-z_][\w-]*(?:\.[\w-]+)*\(\)|[A-Za-z_][\w-]*(?:\.[\w-]+)*)/uy;
+  /\s*('(?:[^']|'')*'|&&|\|\||==|!=|!|\(|\)|,|\d+|[A-Za-z_][\w-]*(?:\.[\w-]+)*\(\)|[A-Za-z_][\w-]*(?:\.(?:[\w-]+|\*))*)/uy;
+
+const BUILT_IN = {
+  contains: (search, item) =>
+    Array.isArray(search) ? search.includes(item) : String(search).includes(String(item)),
+  toJSON: (value) => JSON.stringify(value, null, 2),
+};
 
 function tokenize(source) {
   const tokens = [];
@@ -19,6 +26,15 @@ function tokenize(source) {
 }
 
 const truthy = (value) => value !== "" && value !== false && value !== null && value !== undefined;
+const equal = (left, right) =>
+  typeof left === typeof right ? left === right : Number(left) === Number(right);
+
+/** The value at `path`; after a `*`, the rest of the path is read from every item. */
+function lookup(value, [key, ...rest]) {
+  if (key === undefined) return value;
+  if (key === "*") return Object.values(value ?? {}).map((item) => lookup(item, rest));
+  return lookup(value?.[key], rest);
+}
 const unwrap = (expression) =>
   String(expression)
     .trim()
@@ -39,14 +55,25 @@ export function evaluateWorkflowValue(expression, context) {
     if (token === "!") return !truthy(primary());
     if (token.startsWith("'")) return token.slice(1, -1).replaceAll("''", "'");
     if (token.endsWith("()")) return context.functions[token.slice(0, -2)]();
-    return token.split(".").reduce((value, key) => value?.[key], context) ?? "";
+    if (/^\d/u.test(token)) return Number(token);
+    if (peek() === "(") return BUILT_IN[token](...callArguments());
+    return lookup(context, token.split(".")) ?? "";
+  }
+  function callArguments() {
+    const values = [];
+    do {
+      next();
+      values.push(disjunction());
+    } while (peek() === ",");
+    if (next() !== ")") throw new Error("Unbalanced parentheses");
+    return values;
   }
   function comparison() {
     let left = primary();
     while (peek() === "==" || peek() === "!=") {
       const operator = next();
       const right = primary();
-      left = operator === "==" ? left === right : left !== right;
+      left = operator === "==" ? equal(left, right) : !equal(left, right);
     }
     return left;
   }

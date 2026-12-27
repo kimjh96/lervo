@@ -11,10 +11,9 @@ it("shares one source-bound macOS artifact with the full CI build", async () => 
     consumer = workflow.jobs["release-artifacts"];
   expect(producer["runs-on"]).toBe(darwinToolchainPin.runner);
   expect(producer.needs).toEqual(["plan", "native-runtime-reuse"]);
-  // macOS compiles only when no verified build of identical native inputs was restored (ADR-0590)
-  // and no newer main run took this one's place at its plan (ADR-1037).
+  // macOS compiles only when no verified build of identical native inputs was restored (ADR-0590).
   expect(producer.if).toBe(
-    "${{ !cancelled() && needs.plan.outputs.superseded != 'true' && needs.plan.outputs.coverage == 'full' && needs.plan.outputs.reuseBuild == '' && needs.native-runtime-reuse.outputs.restored != 'true' }}",
+    "${{ !cancelled() && needs.plan.outputs.coverage == 'full' && needs.plan.outputs.reuseBuild == '' && needs.native-runtime-reuse.outputs.restored != 'true' }}",
   );
   expect(consumer.needs).toContain("native-runtime");
   expect(

@@ -91,11 +91,14 @@ export function failedLedgerFiles(ledgers) {
  *   latest red one clears the mark.
  * - `kind`: `classifyFailure` of a failed run. `tagged`: whether the commit's CLI version is
  *   tagged now. `carriesRelease`: whether the merge brings a release preparation.
+ * - `newestPush`: whether a cancelled run is still `main`'s newest push run. GitHub drops a waiting
+ *   run for a newer one but promises no order, so the newest itself can be dropped (ADR-1044).
  * - `selectionMiss`: whether the merged pull request's own affected selection skipped a failing
  *   file; null when that cannot be told.
  *
  * Actions: `none`; `rerun` the failed jobs once; `rerun_all`, plan included, for a release
- * metadata failure whose tag exists; `mark` with `marker` and, for a new break, `revert`; `clear`.
+ * metadata failure whose tag exists and for a cancelled newest push run; `mark` with `marker` and,
+ * for a new break, `revert`; `clear`.
  */
 export function decideMainGuard(input) {
   const { conclusion, attempt, marker, kind } = input;
@@ -105,6 +108,10 @@ export function decideMainGuard(input) {
       ? { action: "clear", marker, cause }
       : { action: "none", cause };
   }
+  // An older cancelled run was superseded and gives no verdict. Without the newest one, `main`'s
+  // head would stay unverified until the next merge.
+  if (conclusion === "cancelled" && input.newestPush && attempt < 2)
+    return { action: "rerun_all", cause: "newest_push_dropped" };
   if (conclusion !== "failure" && conclusion !== "timed_out")
     return { action: "none", cause: null };
   // A release merge fails its `exact` metadata until the tag exists, and rerunning failed jobs
