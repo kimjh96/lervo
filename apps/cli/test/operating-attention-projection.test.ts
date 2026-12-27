@@ -7,6 +7,7 @@ import { calculateRepositoryReplicaDivergenceId } from "@lervo/sync";
 import { describe, expect, it } from "vitest";
 
 import { createOperatingAttentionReport } from "../src/operating-attention-projection.js";
+import type { FailureIdentity } from "../src/work-save-failures.js";
 
 const workstream: WorkstreamSnapshot = {
   schemaVersion: 1,
@@ -81,6 +82,38 @@ function candidate(
 }
 
 describe("operating attention projection", () => {
+  it("keeps one lifecycle item while the cause of its failed inspection differs (ADR-1012)", () => {
+    const itemIds = (
+      [
+        undefined,
+        { code: "deadline_exceeded" },
+        { code: null, errorName: "TypeError" },
+      ] satisfies Array<FailureIdentity | undefined>
+    ).map((cause) => {
+      const report = createOperatingAttentionReport({
+        projectId: "prj_0123456789abcdef",
+        workstream,
+        workstreamFreshness: currentFreshness,
+        canonicalization: { coverage: "complete", candidates: [] },
+        knowledgeLifecycle: {
+          coverage: "cached",
+          issues: [
+            {
+              code: "repository_knowledge_inspection_failed",
+              command: "lervo knowledge lint",
+              ...(cause === undefined ? {} : { cause }),
+            },
+          ],
+        },
+        observedAt: new Date("2026-09-04T00:01:00.000Z"),
+      });
+      return report.items.find((item) => item.kind === "knowledge_lifecycle")?.itemId;
+    });
+
+    expect(itemIds[0]).toMatch(/^knowledge_lifecycle_[0-9a-f]{24}$/u);
+    expect(new Set(itemIds).size).toBe(1);
+  });
+
   it("holds a recorded approval as Lervo debt and keeps stale and maintenance states distinct", () => {
     const report = createOperatingAttentionReport({
       projectId: "prj_0123456789abcdef",

@@ -89,6 +89,9 @@ describe("heavy check shapes (ADR-0717)", () => {
   it("finds a heavy statement anywhere in a command, after its variables and a cd", () => {
     expect(heavyCheckShape("cd apps/cli && CI=1 pnpm test 2>&1 | tail -20")).toBe("package_script");
     expect(heavyCheckShape("git status; tsc -p . > out.txt")).toBe("heavy_tool");
+    // In a subshell and after a reserved word (ADR-0989).
+    expect(heavyCheckShape("(cd apps/cli && pnpm test)")).toBe("package_script");
+    expect(heavyCheckShape("if true; then time tsc -p .; fi")).toBe("heavy_tool");
   });
 
   it.each([

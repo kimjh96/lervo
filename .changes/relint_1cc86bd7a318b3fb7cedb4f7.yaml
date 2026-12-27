@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_1cc86bd7a318b3fb7cedb4f7"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A failed terminal hook now records which error or refused input was under its reason, so different causes stay apart"

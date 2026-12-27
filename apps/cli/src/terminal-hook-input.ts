@@ -5,6 +5,7 @@ import type {
   ParsedSessionStartInput,
   ParsedTerminalHookInput,
 } from "./terminal-hook-contract.js";
+import { TerminalHookInputError } from "./terminal-hook-input-problem.js";
 
 const SESSION_START_SOURCES = new Set(["startup", "resume", "clear", "compact"]);
 const PROMPT_MAXIMUM_LENGTH = 64 * 1024;
@@ -29,8 +30,17 @@ export function parseTerminalHookInput(value: string): ParsedTerminalHookInput {
     input.event === "PreToolUse" ||
     input.event === "PostToolUse"
   )
-    throw new Error("Unsupported provider hook event.");
+    throw new TerminalHookInputError("hook_event_unsupported");
   return input;
+}
+
+function parsedJson(value: string): unknown {
+  if (value.trim() === "") throw new TerminalHookInputError("hook_input_empty");
+  try {
+    return JSON.parse(value);
+  } catch (error) {
+    throw new TerminalHookInputError("hook_input_not_json", { cause: error });
+  }
 }
 
 /** Any hook input the terminal runtime answers, including `SessionStart` and tool calls. */
@@ -43,8 +53,8 @@ export function parseTerminalHookIngress(
   | ParsedPreToolUseInput
   | ParsedPostToolUseInput {
   if (Buffer.byteLength(value) > 256 * 1024)
-    throw new Error("Hook input exceeds the bounded input limit.");
-  const parsed = JSON.parse(value) as {
+    throw new TerminalHookInputError("hook_input_too_large");
+  const parsed = parsedJson(value) as {
     hook_event_name?: unknown;
     source?: unknown;
     trigger?: unknown;
@@ -70,20 +80,20 @@ export function parseTerminalHookIngress(
     parsed?.hook_event_name !== "PostToolUse" &&
     parsed?.hook_event_name !== "PostToolUseFailure"
   )
-    throw new Error("Unsupported provider hook event.");
+    throw new TerminalHookInputError("hook_event_unsupported");
   if (
     typeof parsed.session_id !== "string" ||
     parsed.session_id.trim() === "" ||
     parsed.session_id.length > 512
   )
-    throw new Error("The provider session coordinate is missing or invalid.");
+    throw new TerminalHookInputError("hook_session_invalid");
   if (
     parsed.hook_event_name === "PreToolUse" ||
     parsed.hook_event_name === "PostToolUse" ||
     parsed.hook_event_name === "PostToolUseFailure"
   ) {
     if (typeof parsed.tool_name !== "string" || !/^[A-Za-z][\w-]{0,127}$/u.test(parsed.tool_name))
-      throw new Error("The provider tool name is missing or invalid.");
+      throw new TerminalHookInputError("hook_tool_name_invalid");
     const workingDirectory =
       typeof parsed.cwd === "string" &&
       parsed.cwd.startsWith("/") &&
@@ -148,22 +158,22 @@ export function parseTerminalHookIngress(
       parsed.turn_id.trim() === "" ||
       parsed.turn_id.length > 512)
   )
-    throw new Error("The provider turn coordinate is invalid.");
+    throw new TerminalHookInputError("hook_turn_invalid");
   if (parsed.hook_event_name === "UserPromptSubmit" && typeof parsed.prompt !== "string")
-    throw new Error("The prompt is missing.");
+    throw new TerminalHookInputError("hook_prompt_missing");
   if (
     parsed.hook_event_name === "Stop" &&
     parsed.stop_hook_active !== undefined &&
     typeof parsed.stop_hook_active !== "boolean"
   )
-    throw new Error("The provider Stop continuation state is invalid.");
+    throw new TerminalHookInputError("hook_stop_state_invalid");
   if (
     parsed.hook_event_name === "Stop" &&
     parsed.last_assistant_message !== undefined &&
     parsed.last_assistant_message !== null &&
     typeof parsed.last_assistant_message !== "string"
   )
-    throw new Error("The provider completion message is invalid.");
+    throw new TerminalHookInputError("hook_completion_invalid");
   return {
     event: parsed.hook_event_name,
     providerSessionId: parsed.session_id,

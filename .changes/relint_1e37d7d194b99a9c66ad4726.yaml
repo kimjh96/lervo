@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_1e37d7d194b99a9c66ad4726"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "An agent that gives new work names the owner's message it comes from, or none, so the work no longer shows words of the owner's that belong to something else, and work without one says so"

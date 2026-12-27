@@ -31,7 +31,6 @@ exclude:
   - vendor/**
   - '**/vendor/**'
   - apps/node-runtime-dependencies/**
-  - apps/hub-runtime-dependencies/**
 limits:
   maxFiles: 131072
   maxFileBytes: 1048576

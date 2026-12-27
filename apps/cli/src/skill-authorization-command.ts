@@ -87,7 +87,7 @@ export async function runSkillAuthorizationCommand(args: string[], io: CliIo): P
     appliedAt: new Date().toISOString(),
   });
   await sealEffectBackup(repositoryRoot, backup);
-  const undo = effectBackupUndoCommand(backup.backupId);
+  const undo = effectBackupUndoCommand(backup.backupId, repositoryRoot);
   await noticeEffect({
     repositoryRoot,
     effect: "skill_authorization",
