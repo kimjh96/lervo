@@ -9,7 +9,7 @@ import type { ReadSessionTranscript } from "./room-session-transcript.js";
 import { addressedBy } from "./room-turn.js";
 import { callWordsReader } from "./work-call-words.js";
 import type { KeptWords } from "./work-move-words.js";
-import { keepWorkWords, readWorkWords, type WorkExchange } from "./work-words-store.js";
+import { isOwnWords, keepWorkWords, readWorkWords, type WorkExchange } from "./work-words-store.js";
 import type { TeamAgent } from "./workspace-participants.js";
 
 /** Kept in place of words no transcript gave, so a reader is told and not left without them. */
@@ -57,11 +57,10 @@ export async function keepClosedWords(
       (exchange) => exchange.revision === revision && exchange.by.agentId === by.agentId,
     );
     if (same.some(({ closed }) => closed !== undefined)) continue;
-    const turn = same.find(
-      ({ reason, answer, question }) => reason !== true && answer !== true && question !== true,
-    );
+    const said =
+      same.find((exchange) => !isOwnWords(exchange)) ?? same.find(({ message }) => message);
     const text =
-      turn?.text ??
+      said?.text ??
       (await readBack(launch.sessionId, at, addressedBy(team, by.agentId))) ??
       WORDS_NOT_READ;
     await keepWorkWords(
