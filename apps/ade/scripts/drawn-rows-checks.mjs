@@ -14,6 +14,49 @@ const LEAVES_END_PX = 600;
 const STEPS = 40;
 const STEP_PX = 150;
 
+/**
+ * Opens the page again with React telling it of each commit, as it tells its developer tools, and
+ * counts the rows that drew: those whose component ran for the commit. The app keeps no counter for
+ * this check, and its state is not touched.
+ */
+async function countDrawnRows(page) {
+  await page.addInitScript(() => {
+    /** React's mark on a component that ran for the commit it stands in (`PerformedWork`). */
+    const RAN = 1;
+    let before = new Set();
+    let drawn = 0;
+    const holdsIndex = (fiber) => fiber?.memoizedProps?.["data-index"] !== undefined;
+    /** The component a row is: the one that gives its index to what it draws. */
+    const isRow = (fiber) => !holdsIndex(fiber) && holdsIndex(fiber.child);
+    globalThis.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
+      supportsFiber: true,
+      inject: () => 1,
+      onCommitFiberUnmount: () => {},
+      onCommitFiberRoot: (_renderer, root) => {
+        const now = new Set();
+        const left = [root.current];
+        while (left.length > 0) {
+          const fiber = left.pop();
+          if (fiber.sibling) left.push(fiber.sibling);
+          if (fiber.child) left.push(fiber.child);
+          if (!isRow(fiber)) continue;
+          now.add(fiber);
+          // A part of the tree the commit did not visit keeps its fibers, and their old marks.
+          if (!before.has(fiber) && (fiber.flags & RAN) !== 0) drawn += 1;
+        }
+        before = now;
+      },
+    };
+    globalThis.__takeDrawnRows = () => {
+      const rows = drawn;
+      drawn = 0;
+      return rows;
+    };
+  });
+  await page.reload();
+  await page.waitForFunction(() => globalThis.__mainArea !== undefined);
+}
+
 /** Scrolls up a step a frame, and counts the rows each step mounts and those it draws. */
 const scrollOn = (page) =>
   page.evaluate(
@@ -31,15 +74,14 @@ const scrollOn = (page) =>
           for (const node of addedNodes)
             if (node instanceof Element && node.matches("[data-index]")) mounted += 1;
       }).observe(view, { childList: true, subtree: true });
-      globalThis.__mainArea.countDrawn();
       await painted();
-      globalThis.__mainArea.takeDrawn();
+      globalThis.__takeDrawnRows();
       const seen = [];
       for (let step = 0; step < steps; step += 1) {
         mounted = 0;
         view.scrollBy(0, -px);
         await painted();
-        seen.push({ mounted, drawn: globalThis.__mainArea.takeDrawn() });
+        seen.push({ mounted, drawn: globalThis.__takeDrawnRows() });
       }
       return seen;
     },
@@ -51,6 +93,7 @@ export const drawnRowsChecks = (settle) => [
   [
     "a step of a scroll draws the rows it mounts and none that were there",
     async (page) => {
+      await countDrawnRows(page);
       await page.evaluate((shown) => globalThis.__mainArea.show(shown, "light"), SHOWN_FIRST);
       await settle(page);
       await page.evaluate(
