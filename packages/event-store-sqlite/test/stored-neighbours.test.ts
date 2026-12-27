@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { EventEnvelope } from "@lervo/schemas";
 
 import { type EventDraft, SQLiteEventStore } from "../src/index.js";
-import { typeFilteredPageSql } from "../src/event-repository.js";
+import { typeFilteredPageSql } from "../src/event-page-sql.js";
 import { withStoredNeighbours } from "../src/stored-neighbours.js";
 import { sqliteRows } from "../src/sqlite-row.js";
 
@@ -87,6 +87,10 @@ const filteredReaders: [string, (store: SQLiteEventStore) => EventEnvelope[]][] 
   ["one type", (store) => store.list({ types: ["run.requested"] })],
   ["several types", (store) => store.list({ types: ["run.requested", "run.absent"] })],
   ["one run", (store) => store.list({ runId: "run_00000003" })],
+  [
+    "one run, newest first",
+    (store) => store.listNewestFirst({ runId: "run_00000003", types: ["run.requested"] }),
+  ],
   ["newest first", (store) => store.listNewestFirst({ types: ["run.requested", "run.absent"] })],
 ];
 
@@ -104,7 +108,7 @@ describe("stored-neighbour checks on filtered pages (ADR-0602)", () => {
     const { store } = await interleavedStore();
     try {
       const sequences = filteredReaders.map(([, read]) => read(store).map((event) => event.seq));
-      expect(sequences).toEqual([[1, 3, 5], [1, 3, 5], [3], [5, 3, 1]]);
+      expect(sequences).toEqual([[1, 3, 5], [1, 3, 5], [3], [3], [5, 3, 1]]);
     } finally {
       store.close();
     }

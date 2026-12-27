@@ -2902,6 +2902,12 @@
       "value": "Read the owner's rules"
     }
   ],
+  "lervo.command.knowledge.rules.answer": [
+    {
+      "type": 0,
+      "value": "Answered for an owner rule break"
+    }
+  ],
   "lervo.command.knowledge.rules.enforcement": [
     {
       "type": 0,

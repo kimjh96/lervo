@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { EventEnvelope } from "@lervo/schemas";
 
 import { type EventDraft, SQLiteEventStore } from "../src/index.js";
-import { typeFilteredPageSql } from "../src/event-repository.js";
+import { runPageSql, typeFilteredPageSql } from "../src/event-page-sql.js";
 import { sqliteRow, sqliteRows } from "../src/sqlite-row.js";
 
 const projectId = "prj_01234567";
@@ -301,5 +301,60 @@ describe("SQLite multi-type pages", () => {
       expect(searches.every((detail) => detail.includes("events_type_seq"))).toBe(true);
     }
     raw.close();
+  });
+});
+
+describe("SQLite run pages", () => {
+  const runId = "run_00000001";
+
+  it("reads one run through the run index, in both directions and for any number of types", async () => {
+    const path = await databasePath();
+    const store = await SQLiteEventStore.open({ path, projectId, writableEventSchemaVersion: 2 });
+    store.append(requested(1));
+    store.close();
+    const raw = new DatabaseSync(path);
+    for (const side of ["after", "before"] as const)
+      for (const types of [[], ["a"], ["a", "b"]]) {
+        const plan = sqliteRows(
+          raw
+            .prepare(`EXPLAIN QUERY PLAN ${runPageSql(types.length, side)}`)
+            .all(projectId, runId, ...types, side === "after" ? 0 : 99, 10),
+        ).map((row) => String(row.detail));
+        expect(plan).toHaveLength(1);
+        expect(plan[0]).toContain("events_run_seq (project_id=? AND run_id=? AND seq");
+      }
+    raw.close();
+  });
+
+  it("returns the run's filtered walk in either order, page by page", async () => {
+    const store = await SQLiteEventStore.open({
+      path: await databasePath(),
+      projectId,
+      writableEventSchemaVersion: 2,
+    });
+    for (let index = 1; index <= 40; index += 1)
+      store.append(requested(index, index % 2 === 0 ? runId : "run_00000002"));
+    const types = ["run.requested"];
+    const expected = filteredWalk(store, types, { runId });
+    expect(expected).toHaveLength(20);
+    for (const limit of [1, 7, 1000]) {
+      const forward: EventEnvelope[] = [];
+      for (let afterSeq = 0, more = true; more;) {
+        const page = store.list({ runId, types, limit, afterSeq });
+        forward.push(...page);
+        more = page.length === limit;
+        afterSeq = page.at(-1)?.seq ?? afterSeq;
+      }
+      expect(forward).toEqual(expected);
+      const backward: EventEnvelope[] = [];
+      for (let beforeSeq = 1000, more = true; more;) {
+        const page = store.listNewestFirst({ runId, types, limit, beforeSeq });
+        backward.push(...page);
+        more = page.length === limit;
+        beforeSeq = page.at(-1)?.seq ?? beforeSeq;
+      }
+      expect(backward).toEqual([...expected].reverse());
+    }
+    store.close();
   });
 });

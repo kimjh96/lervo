@@ -32,10 +32,7 @@ import {
 } from "./terminal-turn-changes.js";
 import { inspectCurrentWorkstream } from "./workstream-services.js";
 
-import {
-  findLatestPreparedContext,
-  preparedContextHint,
-} from "./terminal-prepared-context-query.js";
+import { findLatestPreparedContext } from "./terminal-prepared-context-query.js";
 import { selectedTerminalDocuments } from "./terminal-turn-selection.js";
 import { observedTerminalReferences } from "./terminal-output-references.js";
 import {
@@ -78,16 +75,10 @@ export interface ObservedTerminalTurn {
 export async function recordObservedTerminalTurn(
   input: StoppedTerminalTurn,
 ): Promise<ObservedTerminalTurn> {
-  const hint = await preparedContextHint(input.root, input.coordinates, new Date(input.occurredAt));
   const storage = await openProjectStorage(input.root);
   let contextEventId: string | null = null;
   try {
-    const context = findLatestPreparedContext(
-      storage.events,
-      input.coordinates,
-      input.provider,
-      hint,
-    );
+    const context = findLatestPreparedContext(storage.events, input.coordinates, input.provider);
     if (context === null)
       throw new Error("No matching prepared terminal context exists for this provider turn.");
     contextEventId = context.eventId;

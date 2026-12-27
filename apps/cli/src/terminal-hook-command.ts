@@ -217,7 +217,13 @@ async function executeTerminalHookCommand(
       );
     // ADR-0968: after either `Stop`'s answer, whatever became of the turn's records.
     const writtenText = () =>
-      writtenTextAtStop(io, provider, input.providerSessionId, services.openTurnJudgmentAsk);
+      writtenTextAtStop(
+        io,
+        provider,
+        input.providerSessionId,
+        services.openTurnJudgmentAsk,
+        !input.stopHookActive,
+      );
     if (input.event === "Stop" && input.stopHookActive)
       return await answerReenteredStop(
         input,

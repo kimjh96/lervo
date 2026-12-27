@@ -3,9 +3,9 @@
 import {
   writtenBreakState,
   type WrittenBreak,
-  type WrittenCommit,
-  type WrittenRecord,
-} from "./owner-rule-written-record.js";
+  type WrittenBreakState,
+} from "./owner-rule-written-break.js";
+import type { WrittenCommit, WrittenRecord } from "./owner-rule-written-record.js";
 
 /** Commits and breaks a checkout keeps, newest last. */
 const MAXIMUM_COMMITS = 128;
@@ -18,7 +18,7 @@ function withDropped(
   breaks: readonly WrittenBreak[],
 ): WrittenRecord {
   if (commits.length + breaks.length === 0) return record;
-  const before = record.dropped ?? { commits: 0, breaks: 0, untold: 0, newestAt: "" };
+  const before = record.dropped ?? { commits: 0, breaks: 0, untold: 0, open: 0, newestAt: "" };
   const times = [...commits.map(({ seenAt }) => seenAt), ...breaks.map(({ foundAt }) => foundAt)];
   return {
     ...record,
@@ -27,16 +27,34 @@ function withDropped(
       breaks: before.breaks + breaks.length,
       untold:
         before.untold + breaks.filter((item) => writtenBreakState(item) === "undelivered").length,
+      open: (before.open ?? 0) + breaks.filter(isOpen).length,
       newestAt: [before.newestAt, ...times].sort().at(-1)!,
     },
   };
 }
 
-/** The order breaks are dropped in: those done with, those told, and last those still to be told. */
-const dropRank = (item: WrittenBreak) => {
-  if (item.goneAt !== undefined || item.endedAt !== undefined) return 0;
-  return item.deliveredAt === undefined ? 2 : 1;
+/**
+ * The order breaks are dropped in: those done with, those a review ended, those told that still
+ * stand, and last those still to be told.
+ */
+const DROP_RANK: Record<WrittenBreakState, number> = {
+  rule_ended: 0,
+  gone_before_delivery: 0,
+  corrected_in_turn: 0,
+  corrected_later: 0,
+  cleared: 1,
+  undecided: 1,
+  delivered: 2,
+  unseen: 2,
+  unanswered: 2,
+  postponed: 2,
+  disputed: 2,
+  reopened: 2,
+  undelivered: 3,
 };
+const dropRank = (item: WrittenBreak) => DROP_RANK[writtenBreakState(item)];
+/** Told, and dropped before it was known what became of them. */
+const isOpen = (item: WrittenBreak) => dropRank(item) === DROP_RANK.delivered;
 
 /** The record without `count` of its breaks, the oldest of the least needed first, and counted. */
 export function withoutWrittenBreaks(record: WrittenRecord, count: number): WrittenRecord {
