@@ -18,7 +18,7 @@ import {
 } from "@lervo/execution-contract";
 import { hostModelSelectionDirectory } from "@lervo/repository-knowledge-runtime";
 
-import { writeCommandError } from "./command-error-output.js";
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
 
 export const modelUsage = [
@@ -108,7 +108,7 @@ export async function runModelCommand(
       options: { json: { type: "boolean" } },
     });
   } catch (error) {
-    io.stderr(`${error instanceof Error ? error.message : String(error)}\n${modelUsage}\n`);
+    writeCommandError(io, error, { usage: modelUsage });
     return 1;
   }
   const json = parsed.values.json === true;
@@ -126,7 +126,7 @@ export async function runModelCommand(
       return 0;
     }
     if ((action !== "set" && action !== "unset") || role === undefined)
-      throw new Error(`Specify a model action.\n${modelUsage}`);
+      throw new CommandUsageError("Specify a model action.");
     if (!(MODEL_ROLES as readonly string[]).includes(role))
       throw new ModelSelectionError(
         "model_route_invalid",
@@ -138,7 +138,7 @@ export async function runModelCommand(
         `Name at least one route, such as ${MODEL_PROVIDERS[1]} or ${MODEL_PROVIDERS[1]}/<model>@<effort>.`,
       );
     if (action === "unset" && routes.length > 0)
-      throw new Error(`model unset takes only a role.\n${modelUsage}`);
+      throw new CommandUsageError("model unset takes only a role.");
     const next = await writeModelSelectionRole({
       stateDirectory: directory,
       role: role as ModelRole,
@@ -151,7 +151,7 @@ export async function runModelCommand(
     );
     return 0;
   } catch (error) {
-    writeCommandError(io, error, { json });
+    writeCommandError(io, error, { json, usage: modelUsage });
     return 1;
   }
 }

@@ -140,7 +140,7 @@ describe("words that could not be taken back (pli_5a860cb9)", () => {
       expect((await at.words(named)).map(({ text }) => text)).toContain("It is fine.");
   }, 60_000);
 
-  it("tells a text caller before the change's own refusal", async () => {
+  it("tells a text caller after the change's own refusal, whose code stays first (ADR-1032)", async () => {
     const at = await setup();
     const { itemId } = (await assign(at, "--message", "Look first.")).record!;
     dropsOnce(at, itemId);
@@ -149,7 +149,7 @@ describe("words that could not be taken back (pli_5a860cb9)", () => {
     };
     const { code, stderr } = await at.runText(at.orin, "done", itemId, "--message", "It is fine.");
     expect(code).toBe(1);
-    const [left, refusal] = stderr.trimEnd().split("\n");
+    const [refusal, left] = stderr.trimEnd().split("\n");
     expect(left).toContain(
       `could not be taken back from ${itemId}, ${ROOT} (no space left on device)`,
     );

@@ -184,9 +184,11 @@ export async function runWorkCommand(
     // Every refusal leaves through here, so `--json` always gets one error envelope on stdout.
     // What stayed of a change that was not written is said beside why it was not (pli_5a860cb9).
     const left = words?.leftBehind() ?? "";
-    if (!json && left !== "") io.stderr(`${left}\n`);
-    if (!json && error instanceof WorkUsageError) io.stderr(`${error.message}\n${workUsage}\n`);
-    else writeCommandError(io, error, { json, warnings: left === "" ? [] : [left] });
+    writeCommandError(io, error, {
+      json,
+      usage: workUsage,
+      warnings: left === "" ? [] : [left],
+    });
     return 1;
   }
 }
