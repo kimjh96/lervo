@@ -1,12 +1,14 @@
 // What a landing reads from and writes to GitHub (ADR-1047). The branch is built with GitHub's own
 // merges, so no checkout and no worktree is needed on the machine that drives it.
-import { GitHubCallError, STATUS_DESCRIPTION_LIMIT } from "./ci-github-rest.mjs";
+import { ownRunFailed } from "./ci-base-change-takeover.mjs";
+import { GitHubCallError, STATUS_DESCRIPTION_LIMIT, allPages } from "./ci-github-rest.mjs";
 import { CODE_QUALITY_WORKFLOW, headRuns } from "./ci-main-moved-head-runs.mjs";
 import { requiredChecksOf } from "./ci-main-moved-holds.mjs";
-import { MAIN_BRANCH } from "./ci-main-moved.mjs";
+import { MAIN_BRANCH, REQUIRED_CHECK } from "./ci-main-moved.mjs";
 import { openPullRequestNodes } from "./ci-open-pull-requests.mjs";
 import { LANDING_CONTEXT } from "./landing-queue.mjs";
 import { requiredChecksOfPullRequest } from "./landing-required-checks.mjs";
+import { CANCELLED_RUN } from "./landing-verdict.mjs";
 
 const QUEUE_FIELDS = `number title isDraft isCrossRepository headRefName headRefOid mergeStateStatus commits(last: 1) { nodes { commit { oid status { context(name: ${JSON.stringify(LANDING_CONTEXT)}) { state description } } } } }`;
 // The most contexts GitHub lists on one page.
@@ -41,6 +43,15 @@ export function landingGitHub({ api, repository }) {
       if (refused(error, 409)) return { outcome: "conflicts" };
       throw error;
     }
+  };
+
+  /**
+   * Whether a job of the newest attempt of `runId` failed. The job behind the required check is left
+   * out: it fails in every cancelled run, because it only sums up the others.
+   */
+  const jobFailed = async (runId) => {
+    const listed = await allPages(api, at(`actions/runs/${runId}/jobs`), ({ jobs }) => jobs);
+    return ownRunFailed({ jobs: listed.filter(({ name }) => name !== REQUIRED_CHECK) });
   };
 
   return {
@@ -84,10 +95,15 @@ export function landingGitHub({ api, repository }) {
       });
     },
 
-    /** The newest Code quality run of `head`, or null before GitHub started one. */
+    /**
+     * The newest Code quality run of `head`, or null before GitHub started one. A cancelled run also
+     * says whether one of its jobs failed (`jobFailed`).
+     */
     async newestRun(head) {
       const runs = await headRuns(api, repository, CODE_QUALITY_WORKFLOW, head);
-      return runs.toSorted((left, right) => right.id - left.id)[0] ?? null;
+      const run = runs.toSorted((left, right) => right.id - left.id)[0] ?? null;
+      if (run?.conclusion !== CANCELLED_RUN) return run;
+      return { ...run, jobFailed: await jobFailed(run.id) };
     },
 
     /** The checks GitHub requires of pull request `number`, each with its state. */

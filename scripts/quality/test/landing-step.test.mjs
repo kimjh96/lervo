@@ -7,7 +7,7 @@ import { landingMembers } from "../lib/landing-pull-request.mjs";
 import { parseRequest, requestDescription } from "../lib/landing-queue.mjs";
 import { requestAndDrive, withdraw } from "../lib/landing-request.mjs";
 import { landingStep } from "../lib/landing-step.mjs";
-import { RUN_ATTEMPTS_LIMIT, SILENCE_LIMIT_HOURS } from "../lib/landing-verdict.mjs";
+import { CANCELLED_RUN, RUN_ATTEMPTS_LIMIT, SILENCE_LIMIT_HOURS } from "../lib/landing-verdict.mjs";
 import { landingGitHubDouble } from "./fixtures/landing-github-double.mjs";
 
 const review = `pli_${"c".repeat(24)}`;
@@ -161,8 +161,12 @@ describe("the steps of a landing (ADR-1047)", () => {
     assert.equal(await step(double), "verifying");
   });
 
-  const cancel = (double) =>
-    Object.assign(double.state.runs.at(-1), { status: "completed", conclusion: "cancelled" });
+  const cancel = (double, { jobFailed = false } = {}) =>
+    Object.assign(double.state.runs.at(-1), {
+      status: "completed",
+      conclusion: CANCELLED_RUN,
+      jobFailed,
+    });
 
   it("starts a cancelled run again, which no hold asks the sweep to do", async () => {
     const double = queueOf(3);
@@ -173,6 +177,32 @@ describe("the steps of a landing (ADR-1047)", () => {
     double.finishRuns();
     assert.equal(await step(double), "merged");
     assert.equal(double.state.main.length, 3);
+  });
+
+  it("waits for the sweep when a held landing's rerun is cancelled, and splits nothing", async () => {
+    const double = queueOf(10);
+    await step(double);
+    const [run] = double.state.runs;
+    double.state.onHold = true;
+    // Each newer main cancels the rerun of the one before it (ADR-0997).
+    for (let moved = 0; moved <= RUN_ATTEMPTS_LIMIT; moved += 1) {
+      cancel(double);
+      assert.equal(await step(double), "verifying");
+      await double.github.rerun(run.id);
+    }
+    double.state.onHold = false;
+    double.finishRuns();
+    assert.equal(await step(double), "merged");
+    assert.equal(double.state.runs.length, 1);
+    assert.equal(double.state.main.length, 10);
+  });
+
+  it("splits a cancelled landing at once when one of its jobs had failed", async () => {
+    const double = queueOf(1);
+    await step(double);
+    cancel(double, { jobFailed: true });
+    assert.equal(await step(double), "split");
+    assert.match(double.state.statuses.get("h1").description, /^landing_checks_failed: /u);
   });
 
   it("splits a landing whose run keeps stopping, and says so to a head alone", async () => {

@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 
 import { GitHubCallError, STATUS_DESCRIPTION_LIMIT } from "../lib/ci-github-rest.mjs";
+import { REQUIRED_CHECK } from "../lib/ci-main-moved.mjs";
 import { landingGitHub } from "../lib/landing-github.mjs";
 import { LANDING_CONTEXT, queueOf, requestDescription } from "../lib/landing-queue.mjs";
+import { CANCELLED_RUN } from "../lib/landing-verdict.mjs";
 import { pullRequestTimelines } from "./fixtures/github-pull-request-timelines.mjs";
 
 const repository = "kimjh96/lervo";
@@ -173,5 +175,21 @@ describe("building and merging a landing", () => {
     assert.equal((await github.newestRun(sha(1))).id, 7);
     assert.equal((await github.landingStatus(sha(1))).state, "pending");
     assert.equal(await github.landingStatus(sha(2)), null);
+  });
+
+  it("says of a cancelled run whether a job other than the required check failed", async () => {
+    const newestOf = (jobs) =>
+      adapter({
+        [`GET actions/workflows/code-quality.yml/runs?event=pull_request&head_sha=${sha(1)}&per_page=20`]:
+          { workflow_runs: [{ id: 7, conclusion: CANCELLED_RUN }] },
+        "GET actions/runs/7/jobs?per_page=100&page=1": jobs,
+      }).github.newestRun(sha(1));
+    const verification = { name: REQUIRED_CHECK, conclusion: "failure" };
+    const shard = (conclusion) => ({ name: "Tests (shard 1/6)", conclusion });
+    const stopped = await newestOf({ jobs: [shard("cancelled"), verification] });
+    assert.deepEqual(stopped, { id: 7, conclusion: CANCELLED_RUN, jobFailed: false });
+    assert.equal((await newestOf({ jobs: [shard("failure"), verification] })).jobFailed, true);
+    // Unread jobs blame no head: the step fails and the next one reads them again.
+    await assert.rejects(newestOf(502), GitHubCallError);
   });
 });

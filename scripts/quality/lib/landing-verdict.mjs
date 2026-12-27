@@ -20,6 +20,8 @@ export const RUN_ATTEMPTS_LIMIT = 3;
 export const SILENCE_LIMIT_HOURS = 2;
 const SILENCE_LIMIT_MS = SILENCE_LIMIT_HOURS * 3_600_000;
 const FAILED_RUNS = new Set(["failure", "timed_out", "startup_failure"]);
+/** GitHub's conclusion of a run that something cancelled. */
+export const CANCELLED_RUN = "cancelled";
 
 const VERIFYING = { state: "verifying" };
 const ended = (reason, values = {}) => ({ state: "ended", reason, values });
@@ -32,18 +34,29 @@ function silence({ run, checks, openedAt, now }) {
 }
 
 /**
+ * Whether Code quality gave a failing verdict. A cancelled run leaves its required check failed even
+ * when nothing it tested failed, so there only a job of its own that failed (`jobFailed`) is one.
+ */
+function codeQualityFailed(run, codeQuality) {
+  const has = (wanted) => codeQuality.some(({ state }) => state === wanted);
+  if (run?.conclusion === CANCELLED_RUN) return run.jobFailed && !has(CHECK_STATE.passed);
+  // A run whose workflow could not start fails without any check.
+  return has(CHECK_STATE.failed) || (codeQuality.length === 0 && FAILED_RUNS.has(run?.conclusion));
+}
+
+/**
  * What the newest `run` and the required `checks` of a landing that GitHub does not merge say:
  * `verifying`; `stopped`, when the run ended without a verdict and may start again, with `refused` as
  * the verdict if GitHub does not start it; or `ended`, with the reason and its values.
  */
 export function landingVerdict({ run, checks, openedAt, now }) {
   if (run && run.status !== "completed") return VERIFYING;
-  const failed = checks.find(({ state }) => state === CHECK_STATE.failed);
-  if (failed && failed.name !== REQUIRED_CHECK)
-    return ended("requiredCheckFailed", { name: failed.name });
+  const other = checks.find(
+    ({ name, state }) => name !== REQUIRED_CHECK && state === CHECK_STATE.failed,
+  );
+  if (other) return ended("requiredCheckFailed", { name: other.name });
   const codeQuality = checks.filter(({ name }) => name === REQUIRED_CHECK);
-  // A run whose workflow could not start fails without any check.
-  if (failed || (codeQuality.length === 0 && FAILED_RUNS.has(run?.conclusion)))
+  if (codeQualityFailed(run, codeQuality))
     return ended("checksFailed", { runUrl: run?.html_url ?? "" });
   const quiet = silence({ run, checks, openedAt, now });
   const waits = checks.some(({ state }) => state === CHECK_STATE.pending);

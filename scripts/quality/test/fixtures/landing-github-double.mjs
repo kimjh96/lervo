@@ -6,10 +6,12 @@ import { LANDING_BRANCH_PREFIX } from "../../lib/landing-queue.mjs";
 import { CHECK_STATE } from "../../lib/landing-verdict.mjs";
 
 const OTHER_CHECK = "GitGuardian Security Checks";
+// A cancelled run leaves its required check failed, as 51 of 60 real ones did on 2026-12-27; none left
+// it cancelled.
 const CODE_QUALITY_STATE = {
   success: CHECK_STATE.passed,
   failure: CHECK_STATE.failed,
-  cancelled: CHECK_STATE.stopped,
+  cancelled: CHECK_STATE.failed,
 };
 
 /**
@@ -17,6 +19,7 @@ const CODE_QUALITY_STATE = {
  * `main` as one side where a head conflicts with it. `held` refuses the next merges, one each.
  * `leaks(heads)` fails the other required check, `starts` says whether GitHub starts runs at all,
  * `reruns` whether it starts one again, and `refuses` lists heads its merges API answers with 404.
+ * `state.onHold` is an open hold on every landing: a pending check of the required name.
  */
 export function landingGitHubDouble({
   fails = () => false,
@@ -33,7 +36,7 @@ export function landingGitHubDouble({
   const statuses = new Map();
   const runs = [];
   const main = [];
-  const state = { pullRequests, branches, statuses, runs, main, held };
+  const state = { pullRequests, branches, statuses, runs, main, held, onHold: false };
   const clash = (left, right) =>
     conflicts.some((pair) => pair.includes(left) && pair.includes(right));
   const isLanding = ({ branch }) => branch.startsWith(LANDING_BRANCH_PREFIX);
@@ -80,6 +83,7 @@ export function landingGitHubDouble({
       return [
         { name: OTHER_CHECK, state: other, at },
         ...(quality ? [{ name: REQUIRED_CHECK, state: quality, at }] : []),
+        ...(state.onHold ? [{ name: REQUIRED_CHECK, state: CHECK_STATE.pending, at }] : []),
       ];
     },
     async rerun(runId) {
@@ -89,6 +93,7 @@ export function landingGitHubDouble({
         status: "queued",
         conclusion: null,
         run_attempt: run.run_attempt + 1,
+        jobFailed: undefined,
         updated_at: new Date(now()).toISOString(),
       });
       return true;

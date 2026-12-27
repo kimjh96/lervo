@@ -4,6 +4,7 @@ import { describe, it } from "vitest";
 
 import { REQUIRED_CHECK } from "../lib/ci-main-moved.mjs";
 import {
+  CANCELLED_RUN,
   CHECK_STATE,
   RUN_ATTEMPTS_LIMIT,
   SILENCE_LIMIT_HOURS,
@@ -23,6 +24,7 @@ const run = (conclusion, extra = {}) => ({
   html_url: "run/1",
   ...extra,
 });
+const cancelled = (extra) => run(CANCELLED_RUN, { jobFailed: false, ...extra });
 const verdict = ({ hours = 0, ...input }) =>
   landingVerdict({ run: null, checks: [], openedAt: at(0), now: start + hours * HOUR, ...input });
 const { passed, failed, pending, stopped } = CHECK_STATE;
@@ -62,24 +64,41 @@ describe("when the checks of a landing have ended (ADR-1047)", () => {
   });
 
   it("starts a run again that ended without a verdict, up to the limit", () => {
-    for (const checks of [[secrets(passed)], [secrets(passed), quality(stopped)]]) {
-      assert.equal(verdict({ run: run("cancelled"), checks }).state, "stopped");
-      const last = run("cancelled", { run_attempt: RUN_ATTEMPTS_LIMIT });
+    // A cancelled run leaves the required check failed; the other two are states GitHub allows.
+    for (const own of [[quality(failed)], [quality(stopped)], []]) {
+      const checks = [secrets(passed), ...own];
+      assert.equal(verdict({ run: cancelled(), checks }).state, "stopped");
+      const last = cancelled({ run_attempt: RUN_ATTEMPTS_LIMIT });
       assert.equal(verdict({ run: last, checks }).reason, "checksStopped");
     }
   });
 
+  it("ends on a cancelled run only when a job of its own had failed", () => {
+    const run = cancelled({ jobFailed: true });
+    for (const own of [[quality(failed)], [quality(failed), quality(pending)], []])
+      assert.equal(verdict({ run, checks: [secrets(passed), ...own] }).reason, "checksFailed");
+    // The required check passed, so the job that failed is not one `main` needs.
+    assert.equal(verdict({ run, checks: [quality(passed)] }).state, "verifying");
+    const leaked = [quality(failed), secrets(failed)];
+    assert.equal(verdict({ run: cancelled(), checks: leaked }).reason, "requiredCheckFailed");
+  });
+
   it("says what follows when GitHub does not start the run again", () => {
-    const input = { run: run("cancelled"), checks: [quality(stopped)] };
+    const input = { run: cancelled(), checks: [quality(failed)] };
     assert.equal(verdict(input).refused.state, "verifying");
     assert.equal(verdict({ ...input, hours: late }).refused.reason, "checksSilent");
   });
 
   it("leaves a held run to the sweep, and ends a landing on which nothing moved", () => {
-    const held = [quality(stopped), quality(pending, 5), secrets(passed)];
-    assert.equal(verdict({ run: run("cancelled"), checks: held, hours: 5 }).state, "verifying");
+    const held = [quality(failed), quality(pending, 5), secrets(passed)];
+    // Reruns for a hold do not use up the attempts while the hold is open.
+    for (const run_attempt of [1, RUN_ATTEMPTS_LIMIT + 1])
+      assert.equal(
+        verdict({ run: cancelled({ run_attempt }), checks: held, hours: 5 }).state,
+        "verifying",
+      );
     for (const input of [
-      { run: run("cancelled"), checks: held, hours: 5 + late },
+      { run: cancelled(), checks: held, hours: 5 + late },
       { run: run("success"), checks: [quality(passed)], hours: late },
       { checks: [], hours: late },
     ]) {
