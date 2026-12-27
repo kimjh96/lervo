@@ -239,7 +239,21 @@ A tool call now asks first which entries it selects, by scope and by what the se
 | Selects 16 entries, wall p95 | 29.4, 33.1, 59.9 ms | 6.3, 9.2, 5.9 ms   |
 | Selects 16 entries, CPU p95  | 15.2, 15.8, 16.3 ms | 5.5, 5.4, 5.0 ms   |
 
-This is one agent and one store, and a call still compares its paths with every entry's scope, so that step grows with the entries kept. The first read of a fresh process is not changed. The installed product's p95 decides the target, and it is not measured yet.
+This is one agent and one store. The first read of a fresh process is not changed.
+
+**Entries that cannot reach the agent (pli_bb37af07).** That change made the installed selection slower, not faster. In the 24 hours before 0.106.2, the first release with it, 9,226 timed tool hooks had a p95 of 37.1 ms wall; in the 24 hours after, 8,216 had 73.3 ms, and the rise starts in the hour of the install. The measurement above gave each call one path, and it missed this: selecting first meant matching the call's paths with the entries of every agent in the store, 4,332 of them, where the earlier code matched only the 521 that reach Haru. The match runs per path and entry, so a command that names many files paid most.
+
+A read now keeps the entries that can reach the agent before it matches a path: its own, the repository's, a role's, and those a handoff gave the session. Identity alone tells that. The selected text was the same in all three versions. Measured on the owner's store on 2026-12-27 at load 25 to 31, with 40 warm calls after 5 in each run and the versions alternated, wall p50 by run:
+
+| Paths in the call | 0.106.1             | 0.106.2 to 0.106.6  | Now              |
+| ----------------- | ------------------- | ------------------- | ---------------- |
+| 1                 | 10.7, 16.7, 17.7 ms | 5.6, 6.1, 6.2 ms    | 3.0, 3.3, 5.5 ms |
+| 4                 | 13.2, 14.5, 18.8 ms | 8.6, 9.2, 10.7 ms   | 3.2, 3.2, 4.0 ms |
+| 16                | 11.9, 13.4, 17.6 ms | 12.1, 17.3, 17.7 ms | 2.3, 4.4, 5.3 ms |
+| 40                | 16.5, 17.0 ms       | 29.4, 110.4 ms      | 6.5, 8.1 ms      |
+| 100               | 21.7, 43.9 ms       | 61.4, 163.4 ms      | 11.6, 12.2 ms    |
+
+The p95 of single runs swung with the load, from 4 to 94 ms for the new code, so this table proves no p95. How many paths real calls name is not recorded, so how much of the installed rise this explains is unknown. The match still grows with the entries that reach the agent. The installed product's p95 decides the target, and it is not measured for this change yet.
 
 **Lessons kept beside an earlier text.** At the CI rate, 53 of 1,099 lessons were kept beside an earlier text of the same subject, and the agent's next record merged each of them. In every one, the session's work read none of the paths in the earlier text's scope, so no hook gave it that text, while the lesson's subject, named from the work's directory, was the same. The store keeps both rather than replace a text the session never saw (ADR-0726 decision 5), so this is the intended behavior (pli_6e248d61). The test asserts that a session never got the text of a lesson it kept beside, and that its work read none of that text's paths.
 
