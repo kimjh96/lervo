@@ -3,6 +3,7 @@
 import {
   actionCheckCauseEventSchemaVersion,
   agentMemoryEventSchemaVersion,
+  eventWriterTooOldMessages,
   knowledgeStoreWriteEventSchemaVersion,
   memoryDeliveryMeasureEventSchemaVersion,
   deliveryContextEventSchemaVersion,
@@ -158,7 +159,7 @@ export function requireMemoryWritable(storage: KnowledgeStoreStorage): void {
   if (!agentMemoryWritable(storage))
     throw new KnowledgeStoreError(
       "knowledge_store_inactive",
-      `Agent memory writes event schema ${AGENT_MEMORY_EVENT_SCHEMA_VERSION}, which this repository activates once every reader supports it (\`lervo upgrade\`).`,
+      eventWriterTooOldMessages.agentMemory,
     );
 }
 
@@ -166,6 +167,6 @@ export function requireWritable(storage: KnowledgeStoreStorage): void {
   if (!knowledgeStoreWritable(storage))
     throw new KnowledgeStoreError(
       "knowledge_store_inactive",
-      `The knowledge store writes event schema ${KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION}, which this repository activates once every reader supports it (\`lervo upgrade\`).`,
+      eventWriterTooOldMessages.knowledgeStore,
     );
 }

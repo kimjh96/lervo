@@ -1,5 +1,6 @@
 // What every step of the knowledge store migration shares: where it runs, its failures, and how
 // its phase records name a plan.
+import { eventWriterTooOldMessages } from "@lervo/event-contract";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import type {
   KnowledgeStoreMigrationBlocker,
@@ -12,7 +13,6 @@ import type {
   KnowledgeStoreMigrationGateOverrides,
 } from "./knowledge-store-migration-gate.js";
 import { knowledgeStoreWritable } from "./knowledge-store.js";
-import { KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION } from "./knowledge-store-writability.js";
 
 export type KnowledgeStoreMigrationErrorCode =
   | "knowledge_store_inactive"
@@ -59,7 +59,7 @@ export function requireWritable(storage: KnowledgeStoreStorage): void {
   if (!knowledgeStoreWritable(storage))
     throw new KnowledgeStoreMigrationError(
       "knowledge_store_inactive",
-      `The knowledge store writes event schema ${KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION}, which this checkout has not activated; run \`lervo upgrade --apply\` first.`,
+      eventWriterTooOldMessages.knowledgeStoreMigration,
     );
 }
 

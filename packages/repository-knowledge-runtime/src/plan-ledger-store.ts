@@ -2,7 +2,11 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 import type { EventDraftV9 } from "@lervo/event-contract";
-import { writerEventSchemaVersion } from "@lervo/event-contract";
+import {
+  eventWriterTooOldMessages,
+  planLedgerEventSchemaVersion,
+  writerEventSchemaVersion,
+} from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
   MAXIMUM_PLAN_TITLE_LENGTH,
@@ -26,7 +30,7 @@ export { readPlanLedger, readPlanLedgerWithin };
 const execute = promisify(execFile);
 
 /** ADR-0563 events wait for the schema 9 writer, like every event a new reader must know first. */
-export const PLAN_LEDGER_EVENT_SCHEMA_VERSION = 9;
+export const PLAN_LEDGER_EVENT_SCHEMA_VERSION = planLedgerEventSchemaVersion;
 
 export type PlanLedgerErrorCode =
   | "plan_ledger_inactive"
@@ -54,10 +58,7 @@ function append(
   if (
     writerEventSchemaVersion(storage.writableEventSchemaVersion) < PLAN_LEDGER_EVENT_SCHEMA_VERSION
   )
-    throw new PlanLedgerError(
-      "plan_ledger_inactive",
-      `The plan ledger writes schema ${PLAN_LEDGER_EVENT_SCHEMA_VERSION} events, which this repository activates once every reader supports them (\`lervo upgrade\`).`,
-    );
+    throw new PlanLedgerError("plan_ledger_inactive", eventWriterTooOldMessages.planLedger);
   const id = sha256(JSON.stringify([type, payload])).slice(7, 39);
   const eventId = `evt_${id}`;
   if (storage.events.get(eventId)) return eventId;
