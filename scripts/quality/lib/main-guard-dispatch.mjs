@@ -1,17 +1,14 @@
 import { probeBranch } from "./main-guard-search.mjs";
 
 // ADR-0725, decision 2: the main guard's dispatched path. GitHub starts no workflow for the Actions
-// token's events but a dispatch, so a rerun that token starts ends without a `workflow_run`.
-/**
- * A rerun started with the Actions token starts no `workflow_run` when it ends, since GitHub
- * starts no workflow for that token's events but a dispatch. So whoever reruns a main check
- * dispatches the guard for it, and the dispatched guard waits for the rerun to end.
- */
-export function dispatchGuard(gh, repository, runId) {
-  gh(["workflow", "run", "main-guard.yml", "--repo", repository, "-f", `run_id=${runId}`]);
-}
+// token's events but a dispatch, so a run that token started or reran ends without a `workflow_run`.
+// The run's own last job, `wake-guard` in code-quality.yml, dispatches the guard instead (ADR-1018).
 
-/** How long a dispatched guard waits for the run it guards, and how often it looks. */
+/**
+ * How long a dispatched guard waits for the run it guards, and how often it looks. The run's last
+ * job dispatches it, so the wait is short; a rerun of a commit from before that job woke the guard
+ * for reruns is guarded from its start, and needs the whole time.
+ */
 const AWAIT_RUN_MS = 45 * 60 * 1000;
 const AWAIT_POLL_MS = 30 * 1000;
 

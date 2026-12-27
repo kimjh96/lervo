@@ -389,16 +389,8 @@ describe("main guard effects", () => {
       guard(work, first.gh, { HEAD_SHA: red, CONCLUSION: "failure", RUN_ATTEMPT: "1" }).action,
     ).toBe("rerun");
     expect(first.calls).toContainEqual(["run", "rerun", "7", "--repo", "o/r", "--failed"]);
-    // The Actions token's rerun starts no workflow_run, so the guard dispatches itself for it.
-    expect(first.calls).toContainEqual([
-      "workflow",
-      "run",
-      "main-guard.yml",
-      "--repo",
-      "o/r",
-      "-f",
-      "run_id=7",
-    ]);
+    // The rerun's own last job wakes the guard when it ends (ADR-1018), so nothing waits for it.
+    expect(first.calls.filter(([command]) => command === "workflow")).toEqual([]);
 
     const second = fakeGh({ ledgerFiles: ["apps/cli/test/a.test.ts"] });
     expect(
