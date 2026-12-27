@@ -3,17 +3,17 @@ import { memo, type ReactNode } from "react";
 import { FormattedMessage } from "react-intl";
 import { Presence } from "@lervo/ui";
 
-import { ArrivingRow } from "../ArrivingRow";
-import { BackedMention } from "../BackedMention";
-import styles from "../Conversation.module.css";
+import { ArrivingRow } from "../ArrivingRow/ArrivingRow";
+import { BackedMention } from "../BackedMention/BackedMention";
+import styles from "../Conversation/Conversation.module.css";
 import { MentionJudgmentProvider } from "../mention-judgment";
 import { NoticesOver } from "../notices-over-context";
-import { ConversationItemView } from "../renderers";
-import type { RowMarks } from "../row-marks";
-import type { RowLies } from "../rows-to-mount";
+import { ConversationItemView } from "../ConversationItemView/ConversationItemView";
+import type { RowMarks } from "../conversation-list/row-marks";
+import type { RowLies } from "../conversation-list/rows-to-mount";
 import { SpeakerPlace } from "../SpeakerPlace/SpeakerPlace";
 import type { RowTimeline } from "../timeline";
-import { UnsentMention } from "../UnsentMention";
+import { UnsentMention } from "../UnsentMention/UnsentMention";
 
 /**
  * A row's speaker line, when the speaker changes there, and its item, with the notices it waits

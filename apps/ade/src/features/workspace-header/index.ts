@@ -1,1 +1,4 @@
-export { preloadWorkspaceHeader, WorkspaceHeader } from "./view/LazyWorkspaceHeader";
+export {
+  preloadWorkspaceHeader,
+  WorkspaceHeader,
+} from "./view/WorkspaceHeader/LazyWorkspaceHeader";

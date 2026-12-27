@@ -9,7 +9,7 @@ import {
   newMessageNumber,
   replyTaken,
 } from "../src/features/conversation/model/reply-sending";
-import { FailureLine } from "../src/features/conversation/view/FailureLine";
+import { FailureLine } from "../src/features/conversation/view/FailureLine/FailureLine";
 import { activityText } from "../src/features/conversation/view/messages";
 import { everyMessage } from "./every-message";
 

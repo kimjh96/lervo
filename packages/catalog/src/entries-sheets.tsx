@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ChooserField, EditableName, FolderIcon, SelectField, TextField } from "@lervo/ui";
 
-import styles from "./Catalog.module.css";
+import styles from "./Catalog/Catalog.module.css";
 import type { Entry } from "./entries";
 import { ImageViewerDemo, PopoverMenuDemo, SheetDemo } from "./demos";
 

@@ -448,7 +448,7 @@ describe("aggregate verification", () => {
       "packages/session-host-contract/src/x.ts",
       "packages/design-tokens/tokens.json",
       "packages/ui/src/Sheet/Sheet.tsx",
-      "packages/catalog/src/Catalog.tsx",
+      "packages/catalog/src/Catalog/Catalog.tsx",
       // The "ADE checks" job runs the ADE release checker, which imports the release modules.
       "scripts/release/commands/check-ade-release.mjs",
       "scripts/release/lib/release-intent.mjs",

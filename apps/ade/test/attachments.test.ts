@@ -12,7 +12,7 @@ import {
   type Waiting,
 } from "../src/features/conversation/model/attachments";
 import { MAX_ATTACHED_FILES } from "../src/features/conversation/model/files";
-import { trayOf } from "../src/features/conversation/view/attachments";
+import { trayOf } from "../src/features/conversation/view/Composer/attachments";
 import { type AttachedFile, ImageFailure, type PreparedImage } from "../src/ports";
 import { everyMessage } from "./every-message";
 

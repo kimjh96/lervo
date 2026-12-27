@@ -2,7 +2,7 @@
 import { useViewChunk } from "../../../chunks";
 import type { InlineMark } from "./markdown";
 import { markdownChunk } from "./parts";
-import styles from "./renderers.module.css";
+import styles from "./message-lines.module.css";
 
 /** Text split at blank lines, one paragraph each, while the Markdown renderer loads or failed. */
 function Paragraphs(props: { text: string; className: string | undefined }) {

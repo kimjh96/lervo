@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { startRoomOf } from "../src/features/conversation/view/start-room";
+import { startRoomOf } from "../src/features/conversation/view/conversation-list/start-room";
 
 /** A failure that says one line, and the room above the first row while there is none. */
 const ONE_LINE = 62;

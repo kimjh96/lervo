@@ -1,7 +1,7 @@
 import type { Virtualizer } from "@tanstack/react-virtual";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { distanceScroll } from "../src/features/conversation/view/distance-scroll";
+import { distanceScroll } from "../src/features/conversation/view/conversation-list/distance-scroll";
 
 type List = Virtualizer<HTMLDivElement, Element>;
 

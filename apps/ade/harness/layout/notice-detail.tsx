@@ -11,7 +11,7 @@ import { type IntlShape, RawIntlProvider } from "react-intl";
 import {
   loadNoticeDetails,
   NoticeDetail,
-} from "../../src/features/connection/view/LazyNoticeDetail";
+} from "../../src/features/connection/view/NoticeDetail/LazyNoticeDetail";
 import { type Adapters, AdaptersProvider, type Application } from "../../src/ports";
 
 const application = {

@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { useRoomStore } from "../src/features/conversation/model/room-store";
-import { useRoom } from "../src/features/conversation/view/room";
+import { useRoom } from "../src/features/conversation/view/WorkspaceConversation/room";
 import { useWorkspaceStore } from "../src/features/workspaces";
 import {
   type Adapters,

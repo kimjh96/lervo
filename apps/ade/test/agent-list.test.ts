@@ -4,7 +4,7 @@ import { IntlProvider } from "react-intl";
 import { describe, expect, it } from "vitest";
 
 import type { LineAgent } from "../src/features/conversation/model/working-line";
-import { AgentList } from "../src/features/conversation/view/AgentList";
+import { AgentList } from "../src/features/conversation/view/AgentList/AgentList";
 import { everyMessage } from "./every-message";
 
 const agent = (name: string, activity: string, needsYou = false): LineAgent => ({

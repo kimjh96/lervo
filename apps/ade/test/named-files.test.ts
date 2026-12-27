@@ -58,7 +58,7 @@ describe("a file an ADE check names", () => {
 
   it("fails the focus check when a region or input card it names is gone", async () => {
     expect(await checkFocus(await emptyRoot())).toEqual([
-      gone("apps/ade/src/features/workspaces/view/WorkspaceList.module.css", "focus"),
+      gone("apps/ade/src/features/workspaces/view/WorkspaceList/WorkspaceList.module.css", "focus"),
       gone("packages/ui/src/PopoverMenu/PopoverMenu.module.css", "focus"),
       gone("packages/ui/src/InputCard/InputCard.module.css", "focus"),
     ]);

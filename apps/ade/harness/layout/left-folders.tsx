@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import type { Root } from "react-dom/client";
 import { type IntlShape, RawIntlProvider } from "react-intl";
 
-import { RemovalNotes } from "../../src/features/start/view/RemovalNotes";
+import { RemovalNotes } from "../../src/features/start/view/RemovalNotes/RemovalNotes";
 import { useLeftFolders, useWorkspaceStore } from "../../src/features/workspaces";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 

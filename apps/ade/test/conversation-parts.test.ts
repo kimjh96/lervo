@@ -89,13 +89,14 @@ describe("a conversation part whose chunk failed to load (pli_a94c365f)", () => 
 
   it("opens nothing, without throwing, for images opened after the viewer failed", async () => {
     const { render } = await partsFailing({ markdown: false, viewer: true });
-    const { OpenedImages } = await import("../src/features/conversation/view/OpenedImages");
+    const { OpenedImages } =
+      await import("../src/features/conversation/view/OpenedImages/OpenedImages");
     const opened = { images: [{ src: "data:,", alt: "Screenshot" }], index: 0, opened: 1 };
     const shown = () =>
       render(createElement(OpenedImages, { opened, onIndex: () => {}, onClose: () => {} }));
     expect(shown()).toBe("");
     const loaded = await partsFailing({ markdown: false, viewer: false });
-    const fresh = await import("../src/features/conversation/view/OpenedImages");
+    const fresh = await import("../src/features/conversation/view/OpenedImages/OpenedImages");
     expect(
       loaded.render(
         createElement(fresh.OpenedImages, { opened, onIndex: () => {}, onClose: () => {} }),
@@ -105,7 +106,8 @@ describe("a conversation part whose chunk failed to load (pli_a94c365f)", () => 
 
   it("shows a failed open over the conversation before a part that failed", async () => {
     const { render } = await partsFailing({ markdown: true, viewer: false });
-    const { PaneFailure } = await import("../src/features/conversation/view/PaneFailure");
+    const { PaneFailure } =
+      await import("../src/features/conversation/view/PaneFailure/PaneFailure");
     const failed = { code: "session_open_failed", process: null, step: "open" } as const;
     const pane = (error: typeof failed | null) =>
       render(createElement(PaneFailure, { error, className: "card" }));
@@ -116,7 +118,8 @@ describe("a conversation part whose chunk failed to load (pli_a94c365f)", () => 
 
   it("shows nothing over the conversation while nothing failed", async () => {
     const { render } = await partsFailing({ markdown: false, viewer: false });
-    const { PaneFailure } = await import("../src/features/conversation/view/PaneFailure");
+    const { PaneFailure } =
+      await import("../src/features/conversation/view/PaneFailure/PaneFailure");
     expect(render(createElement(PaneFailure, { error: null, className: "card" }))).not.toContain(
       "card",
     );
@@ -124,7 +127,7 @@ describe("a conversation part whose chunk failed to load (pli_a94c365f)", () => 
 
   it("puts a failed start, then an attachment notice, before a part under the start card", async () => {
     const { render } = await partsFailing({ markdown: false, viewer: true });
-    const { StartAlert } = await import("../src/features/start/view/StartAlert");
+    const { StartAlert } = await import("../src/features/start/view/StartAlert/StartAlert");
     const failed = { code: "workspace_start_failed", stage: null };
     const tooMany = { id: "conversation.images.tooMany" };
     const alert = (error: typeof failed | null, notice: typeof tooMany | null) =>

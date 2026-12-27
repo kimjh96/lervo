@@ -4,7 +4,7 @@ import { IntlProvider } from "react-intl";
 import { describe, expect, it } from "vitest";
 
 import type { BackedWork } from "../src/features/conversation/model/backed-work";
-import { WorkCard } from "../src/features/conversation/view/BackedMention";
+import { WorkCard } from "../src/features/conversation/view/BackedMention/BackedMention";
 import { everyMessage } from "./every-message";
 
 const ITEM = "pli_90acbe9c5b3711da56ddc5e4";

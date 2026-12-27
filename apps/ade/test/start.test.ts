@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { IntlProvider } from "react-intl";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { StartNotice } from "../src/features/conversation/view/StartNotice";
+import { StartNotice } from "../src/features/conversation/view/StartNotice/StartNotice";
 
 import { startWork } from "../src/features/start/model/start";
 import { useStartStore } from "../src/features/start/model/store";

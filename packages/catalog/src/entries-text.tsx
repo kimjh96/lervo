@@ -115,7 +115,7 @@ export const textEntries: readonly Entry[] = [
         name: "Narrow",
         render: () => (
           <div style={{ width: "var(--layout-menu-width)", fontFamily: "var(--font-family-mono)" }}>
-            <MiddleTruncate text="apps/ade/src/features/conversation/view/BackgroundList.module.css" />
+            <MiddleTruncate text="apps/ade/src/features/conversation/view/BackgroundList/BackgroundList.module.css" />
           </div>
         ),
       },

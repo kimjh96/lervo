@@ -9,12 +9,12 @@ import { type IntlShape, RawIntlProvider } from "react-intl";
 
 import { roomView } from "../../src/features/conversation/model/room";
 import { SpeakerPlace } from "../../src/features/conversation/view/SpeakerPlace/SpeakerPlace";
-import rowStyles from "../../src/features/conversation/view/Conversation.module.css";
+import rowStyles from "../../src/features/conversation/view/Conversation/Conversation.module.css";
 import { NoticesOver } from "../../src/features/conversation/view/notices-over-context";
-import { ConversationItemView } from "../../src/features/conversation/view/renderers";
-import { rowMarks } from "../../src/features/conversation/view/row-marks";
-import speakerStyles from "../../src/features/conversation/view/SpeakerLine.module.css";
-import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
+import { ConversationItemView } from "../../src/features/conversation/view/ConversationItemView/ConversationItemView";
+import { rowMarks } from "../../src/features/conversation/view/conversation-list/row-marks";
+import speakerStyles from "../../src/features/conversation/view/SpeakerLine/SpeakerLine.module.css";
+import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider/ToolLinesProvider";
 
 const at = (itemId: string, createdAtMs: number, rest: object) =>
   ({ itemId, createdAtMs, state: "complete", ...rest }) as ConversationItem;

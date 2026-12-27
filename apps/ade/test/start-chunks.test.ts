@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { IntlProvider } from "react-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { HireMenuProps } from "../src/features/agents/view/HireMenu";
+import type { HireMenuProps } from "../src/features/agents/view/HireMenu/HireMenu";
 import type { Adapters, Application } from "../src/ports";
 import { everyMessage } from "./every-message";
 
@@ -57,17 +57,17 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
   });
   afterEach(() => {
     process.off("unhandledRejection", keep);
-    vi.doUnmock("../src/features/start/view/FirstRunWelcome");
-    vi.doUnmock("../src/features/start/view/RemovalNotes");
-    vi.doUnmock("../src/features/agents/view/HireMenu");
+    vi.doUnmock("../src/features/start/view/FirstRunWelcome/FirstRunWelcome");
+    vi.doUnmock("../src/features/start/view/RemovalNotes/RemovalNotes");
+    vi.doUnmock("../src/features/agents/view/HireMenu/HireMenu");
     vi.doUnmock("../src/features/workspaces");
     vi.doUnmock("react");
     vi.resetModules();
   });
 
   it("shows the welcome's failure with its code where the welcome would be", async () => {
-    cutOff("../src/features/start/view/FirstRunWelcome");
-    const welcome = await import("../src/features/start/view/LazyFirstRunWelcome");
+    cutOff("../src/features/start/view/FirstRunWelcome/FirstRunWelcome");
+    const welcome = await import("../src/features/start/view/FirstRunWelcome/LazyFirstRunWelcome");
     welcome.preloadFirstRunWelcome();
     await settle();
 
@@ -76,8 +76,8 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
   });
 
   it("settles the welcome when its chunk failed, so the start screen shows the failure", async () => {
-    cutOff("../src/features/start/view/FirstRunWelcome");
-    const welcome = await import("../src/features/start/view/LazyFirstRunWelcome");
+    cutOff("../src/features/start/view/FirstRunWelcome/FirstRunWelcome");
+    const welcome = await import("../src/features/start/view/FirstRunWelcome/LazyFirstRunWelcome");
     welcome.preloadFirstRunWelcome();
     await settle();
 
@@ -90,7 +90,7 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
   });
 
   it("shows the removal notes' failure only while there is something to say", async () => {
-    cutOff("../src/features/start/view/RemovalNotes");
+    cutOff("../src/features/start/view/RemovalNotes/RemovalNotes");
     // A store's server snapshot is its initial state, so the notes' readers stand in for it:
     // whether there is something to say is all the loader reads.
     const kept = { restore: null as string | null, uncertain: false, failure: null };
@@ -100,7 +100,7 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
       useKeptChanges: <T>(select: (state: typeof kept) => T) => select(kept),
       keptNotice: (state: typeof kept) => (state.restore === null ? null : {}),
     }));
-    const notes = await import("../src/features/start/view/LazyRemovalNotes");
+    const notes = await import("../src/features/start/view/RemovalNotes/LazyRemovalNotes");
     notes.preloadRemovalNotes();
     await settle();
 
@@ -117,8 +117,8 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
   });
 
   it("leaves no rejection behind when the hire menu's chunk was cut off", async () => {
-    cutOff("../src/features/agents/view/HireMenu");
-    const menu = await import("../src/features/agents/view/LazyHireMenu");
+    cutOff("../src/features/agents/view/HireMenu/HireMenu");
+    const menu = await import("../src/features/agents/view/HireMenu/LazyHireMenu");
     menu.preloadHireMenu();
     await settle();
 
@@ -126,13 +126,13 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
   });
 
   it("closes the hire menu and names the failure under the plus when its chunk failed", async () => {
-    cutOff("../src/features/agents/view/HireMenu");
+    cutOff("../src/features/agents/view/HireMenu/HireMenu");
     // A static render runs no effects, so this render runs them as it meets them.
     vi.doMock("react", async (actual) => ({
       ...(await actual<typeof import("react")>()),
       useEffect: (effect: () => void) => effect(),
     }));
-    const menu = await import("../src/features/agents/view/LazyHireMenu");
+    const menu = await import("../src/features/agents/view/HireMenu/LazyHireMenu");
     const { useAgentStore } = await import("../src/features/agents/model/store");
     menu.preloadHireMenu();
     await settle();

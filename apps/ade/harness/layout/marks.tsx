@@ -11,7 +11,7 @@ import type { Root } from "react-dom/client";
 import { type IntlShape, RawIntlProvider } from "react-intl";
 
 import "../../src/app/launch.css";
-import { useLaunchViewLeaves } from "../../src/app/launch";
+import { useLaunchViewLeaves } from "../../src/app/App/launch";
 import { useAgentStore, WorkingMarks } from "../../src/features/agents";
 import { useWorkspaceStore, type Workspace, WorkspaceList } from "../../src/features/workspaces";
 import { type Adapters, AdaptersProvider } from "../../src/ports";

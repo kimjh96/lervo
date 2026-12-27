@@ -434,7 +434,7 @@ export default defineConfig(
     name: "lervo/ade-controls-pending",
     files: [
       // The disclosure row (pli_87b5af03).
-      "apps/ade/src/features/conversation/view/ToolLine.tsx",
+      "apps/ade/src/features/conversation/view/ToolLine/ToolLine.tsx",
     ],
     rules: { "lervo-design-system/no-raw-control": "off" },
   },

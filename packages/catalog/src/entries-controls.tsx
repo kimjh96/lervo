@@ -18,7 +18,7 @@ import {
 
 import { SegmentedDemo, SelectDemo } from "./demos";
 import type { Entry } from "./entries";
-import { OptionListDemo } from "./OptionListDemo";
+import { OptionListDemo } from "./OptionListDemo/OptionListDemo";
 
 /** The first run's three ways to add a project, as the choice card shows them. */
 const WAYS = [

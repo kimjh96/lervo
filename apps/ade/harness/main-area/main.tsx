@@ -29,9 +29,9 @@ import {
 } from "@lervo/ui";
 import "../../src/app/global.css";
 import "@lervo/ui/motion.css";
-import frame from "../../src/app/Frame.module.css";
-import { FrameBox } from "../../src/app/FrameBox";
-import { MainView } from "../../src/app/MainView";
+import frame from "../../src/app/Frame/Frame.module.css";
+import { FrameBox } from "../../src/app/FrameBox/FrameBox";
+import { MainView } from "../../src/app/MainView/MainView";
 import { useRoomStore } from "../../src/features/conversation/model/room-store";
 import {
   holdConversationStore,
@@ -39,11 +39,11 @@ import {
 } from "../../src/features/conversation/model/store";
 import { PAGE_ITEMS } from "../../src/features/conversation/model/window";
 import type { ConversationSource } from "../../src/features/conversation/model/source";
-import { Conversation } from "../../src/features/conversation/view/Conversation";
-import { ConversationPane } from "../../src/features/conversation/view/ConversationPane";
-import pane from "../../src/features/conversation/view/ConversationPane.module.css";
-import { StatusLine } from "../../src/features/conversation/view/StatusLine";
-import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
+import { Conversation } from "../../src/features/conversation/view/Conversation/Conversation";
+import { ConversationPane } from "../../src/features/conversation/view/ConversationPane/ConversationPane";
+import pane from "../../src/features/conversation/view/ConversationPane/ConversationPane.module.css";
+import { StatusLine } from "../../src/features/conversation/view/StatusLine/StatusLine";
+import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider/ToolLinesProvider";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 import type { ViewMove } from "../../src/ports/view-moves";

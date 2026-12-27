@@ -2,7 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { startMotionsOnTheirFrame } from "@lervo/ui";
 
-import { App } from "./app/App";
+import { App } from "./app/App/App";
 import { restoreProjects } from "./features/projects";
 import { restoreWorkspaces } from "./features/workspaces";
 import { shellApplication } from "./platform/application";

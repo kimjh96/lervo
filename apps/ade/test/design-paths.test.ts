@@ -163,7 +163,7 @@ describe("the design path check", () => {
     await expect(checkDesignPaths(temporary)).rejects.toThrow(missingSource("packages/catalog/"));
     await mkdir(join(temporary, "packages/catalog/src"), { recursive: true });
     await writeFile(
-      join(temporary, "packages/catalog/src/Catalog.module.css"),
+      join(temporary, "packages/catalog/src/Catalog/Catalog.module.css"),
       '@import "../../ui/src/base.css";',
     );
     expect(await checkDesignPaths(temporary)).toHaveLength(4);

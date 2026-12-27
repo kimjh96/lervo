@@ -5,8 +5,8 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import type { HandingOver } from "../src/features/conversation/model/reply-sending";
 import { useRoomStore } from "../src/features/conversation/model/room-store";
-import type { ConversationPane } from "../src/features/conversation/view/ConversationPane";
-import { WorkspaceConversation } from "../src/features/conversation/view/WorkspaceConversation";
+import type { ConversationPane } from "../src/features/conversation/view/ConversationPane/ConversationPane";
+import { WorkspaceConversation } from "../src/features/conversation/view/WorkspaceConversation/WorkspaceConversation";
 import { useWorkspaceStore } from "../src/features/workspaces";
 import {
   type Adapters,
@@ -22,7 +22,7 @@ type Pane = Parameters<typeof ConversationPane>[0];
 
 // The pane draws the conversation, which an empty page cannot; its `onSend` is what the card calls.
 const pane = vi.hoisted(() => ({ props: null as unknown }));
-vi.mock("../src/features/conversation/view/ConversationPane", () => ({
+vi.mock("../src/features/conversation/view/ConversationPane/ConversationPane", () => ({
   ConversationPane: (props: unknown) => {
     pane.props = props;
     return null;
