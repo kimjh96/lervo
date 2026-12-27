@@ -13,6 +13,8 @@ import CiTestLedgerReporter from "../lib/ci-test-ledger-reporter.mjs";
 import CiTestSequencer from "../lib/ci-test-sequencer.mjs";
 
 const root = resolve(import.meta.dirname, "../../..");
+/** A nested Vitest starts a process of its own, which takes longer than one test's deadline. */
+const NESTED_VITEST_TIMEOUT_MS = 60_000;
 const fixture = "scripts/quality/test/fixtures/ci-test-ledger-sample.fixture.mjs";
 
 /** The environment of a CI shard, without any recorder of an enclosing run. */
@@ -27,67 +29,71 @@ function shardEnvironment(directory) {
   return { ...rest, LERVO_CI_TEST_LEDGER_DIRECTORY: directory };
 }
 
-it("writes one bounded ledger for a real Vitest run with the recorder on", async () => {
-  const scratch = await mkdtemp(resolve(tmpdir(), "lervo-ci-ledger-run-"));
-  try {
-    const configuration = resolve(scratch, "vitest.config.mjs");
-    const library = new URL("../lib/ci-test-ledger-configuration.mjs", import.meta.url).href;
-    await writeFile(
-      configuration,
-      `import { ciTestLedgerConfiguration } from ${JSON.stringify(library)};
+it(
+  "writes one bounded ledger for a real Vitest run with the recorder on",
+  { timeout: NESTED_VITEST_TIMEOUT_MS },
+  async () => {
+    const scratch = await mkdtemp(resolve(tmpdir(), "lervo-ci-ledger-run-"));
+    try {
+      const configuration = resolve(scratch, "vitest.config.mjs");
+      const library = new URL("../lib/ci-test-ledger-configuration.mjs", import.meta.url).href;
+      await writeFile(
+        configuration,
+        `import { ciTestLedgerConfiguration } from ${JSON.stringify(library)};
 export default { root: ${JSON.stringify(root)}, cacheDir: ${JSON.stringify(resolve(scratch, "cache"))}, test: { include: [${JSON.stringify(fixture)}], ...ciTestLedgerConfiguration() } };
 `,
-    );
-    const run = spawnSync(
-      process.execPath,
-      [resolve(root, "node_modules/vitest/vitest.mjs"), "run", "--config", configuration],
-      // The nested run has no recorder of the enclosing one, so it starts and caches in its scratch
-      // directory; its root is explicit, and nothing it writes lands in the repository.
-      { cwd: scratch, env: shardEnvironment(resolve(scratch, "ledger")), encoding: "utf8" },
-    );
-    expect(run.status, `${run.stdout}\n${run.stderr}`).toBe(0);
-    expect(run.stdout).toMatch(
-      /CI test ledger: 1 files, [01] with a complete closure, \d+ process records/u,
-    );
-    const ledger = JSON.parse(
-      await readFile(resolve(scratch, "ledger/ledger/ledger-shard-1-of-1.json"), "utf8"),
-    );
-    expect(ledger.toolchain.digest).toMatch(/^sha256:[a-f0-9]{64}$/u);
-    // The reporter compared the trees of the start and the end.
-    expect(ledger.summary.changedPaths).toEqual(expect.any(Number));
-    const [file] = ledger.files;
-    const inputs = file.inputs.map((index) => ledger.paths[index]);
-    expect(file).toMatchObject({
-      file: fixture,
-      result: "passed",
-      tests: { passed: 1, failed: 0, skipped: 0, pending: 0 },
-      clock: { now: 1, construct: 1 },
-      toolchainDigest: ledger.toolchain.digest,
-    });
-    expect(file.collectMs).toBeGreaterThan(0);
-    for (const input of [fixture, "package.json", "pnpm-workspace.yaml"])
-      expect(inputs).toContain(input);
-    // The worker fetches repository modules from Vitest over RPC; the ledger still lists them.
-    expect(inputs).toContain("scripts/quality/lib/generated-text.mjs");
-    expect(file.children).toMatchObject({ spawned: 1, observed: 1, unobserved: {} });
-    expect(file.processes.complete).toBeGreaterThanOrEqual(2);
-    expect(file.uncacheableReasons).not.toContain("module_graph_unavailable");
-    expect(file.uncacheableReasons).not.toContain("unobserved_child");
-    // While the run went on, the reporter kept what a cancelled shard's salvage needs: the start
-    // with the same G, and one result line per finished file.
-    const start = JSON.parse(await readFile(resolve(scratch, "ledger/start.json"), "utf8"));
-    expect(start).toEqual({ toolchain: ledger.toolchain, shard: { index: 1, count: 1 } });
-    const lines = (await readFile(resolve(scratch, "ledger/results.jsonl"), "utf8"))
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line));
-    expect(lines).toEqual([
-      expect.objectContaining({ file: fixture, result: "passed", tests: file.tests }),
-    ]);
-  } finally {
-    await rm(scratch, { recursive: true, force: true });
-  }
-}, 60_000);
+      );
+      const run = spawnSync(
+        process.execPath,
+        [resolve(root, "node_modules/vitest/vitest.mjs"), "run", "--config", configuration],
+        // The nested run has no recorder of the enclosing one, so it starts and caches in its scratch
+        // directory; its root is explicit, and nothing it writes lands in the repository.
+        { cwd: scratch, env: shardEnvironment(resolve(scratch, "ledger")), encoding: "utf8" },
+      );
+      expect(run.status, `${run.stdout}\n${run.stderr}`).toBe(0);
+      expect(run.stdout).toMatch(
+        /CI test ledger: 1 files, [01] with a complete closure, \d+ process records/u,
+      );
+      const ledger = JSON.parse(
+        await readFile(resolve(scratch, "ledger/ledger/ledger-shard-1-of-1.json"), "utf8"),
+      );
+      expect(ledger.toolchain.digest).toMatch(/^sha256:[a-f0-9]{64}$/u);
+      // The reporter compared the trees of the start and the end.
+      expect(ledger.summary.changedPaths).toEqual(expect.any(Number));
+      const [file] = ledger.files;
+      const inputs = file.inputs.map((index) => ledger.paths[index]);
+      expect(file).toMatchObject({
+        file: fixture,
+        result: "passed",
+        tests: { passed: 1, failed: 0, skipped: 0, pending: 0 },
+        clock: { now: 1, construct: 1 },
+        toolchainDigest: ledger.toolchain.digest,
+      });
+      expect(file.collectMs).toBeGreaterThan(0);
+      for (const input of [fixture, "package.json", "pnpm-workspace.yaml"])
+        expect(inputs).toContain(input);
+      // The worker fetches repository modules from Vitest over RPC; the ledger still lists them.
+      expect(inputs).toContain("scripts/quality/lib/generated-text.mjs");
+      expect(file.children).toMatchObject({ spawned: 1, observed: 1, unobserved: {} });
+      expect(file.processes.complete).toBeGreaterThanOrEqual(2);
+      expect(file.uncacheableReasons).not.toContain("module_graph_unavailable");
+      expect(file.uncacheableReasons).not.toContain("unobserved_child");
+      // While the run went on, the reporter kept what a cancelled shard's salvage needs: the start
+      // with the same G, and one result line per finished file.
+      const start = JSON.parse(await readFile(resolve(scratch, "ledger/start.json"), "utf8"));
+      expect(start).toEqual({ toolchain: ledger.toolchain, shard: { index: 1, count: 1 } });
+      const lines = (await readFile(resolve(scratch, "ledger/results.jsonl"), "utf8"))
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      expect(lines).toEqual([
+        expect.objectContaining({ file: fixture, result: "passed", tests: file.tests }),
+      ]);
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+    }
+  },
+);
 
 it("never fails the run when the ledger cannot be written", async () => {
   const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
@@ -100,6 +106,21 @@ it("never fails the run when the ledger cannot be written", async () => {
     write.mockRestore();
   }
   expect(existsSync("/dev/null/lervo-ci-test-ledger")).toBe(false);
+});
+
+it("says by its code that the trees were not compared, and goes on", async () => {
+  const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+  try {
+    const reporter = new CiTestLedgerReporter({ directory: "/dev/null/lervo-ci-test-ledger" });
+    reporter.onInit({
+      config: { root, setupFiles: [], globalSetup: [] },
+      vite: { config: { cacheDir: "/dev/null/lervo-ci-test-cache" } },
+    });
+    await expect(reporter.onTestRunStart()).resolves.toBeUndefined();
+    expect(write).toHaveBeenCalledWith(expect.stringMatching(/^ci_test_trees_not_compared: /u));
+  } finally {
+    write.mockRestore();
+  }
 });
 
 it("turns the ledger on only for an absolute directory and keeps Vitest's own reporters", () => {
@@ -128,20 +149,24 @@ it("turns the ledger on only for an absolute directory and keeps Vitest's own re
   expect(actions.env.NODE_OPTIONS.startsWith("--require=")).toBe(true);
 });
 
-it("loads the CI configuration the way Vitest does, as one bundle", () => {
-  const { LERVO_CI_TEST_LEDGER_DIRECTORY: _directory, ...env } = shardEnvironment("unused");
-  const listed = spawnSync(
-    process.execPath,
-    [
-      resolve(root, "node_modules/vitest/vitest.mjs"),
-      ...["list", "--filesOnly", "--config", "scripts/quality/ci-vitest.config.mjs"],
-      "ci-test-ledger-reporter",
-    ],
-    { cwd: root, env, encoding: "utf8" },
-  );
-  expect(listed.status, `${listed.stdout}\n${listed.stderr}`).toBe(0);
-  expect(listed.stdout).toContain("ci-test-ledger-reporter.test.mjs");
-}, 60_000);
+it(
+  "loads the CI configuration the way Vitest does, as one bundle",
+  { timeout: NESTED_VITEST_TIMEOUT_MS },
+  () => {
+    const { LERVO_CI_TEST_LEDGER_DIRECTORY: _directory, ...env } = shardEnvironment("unused");
+    const listed = spawnSync(
+      process.execPath,
+      [
+        resolve(root, "node_modules/vitest/vitest.mjs"),
+        ...["list", "--filesOnly", "--config", "scripts/quality/ci-vitest.config.mjs"],
+        "ci-test-ledger-reporter",
+      ],
+      { cwd: root, env, encoding: "utf8" },
+    );
+    expect(listed.status, `${listed.stdout}\n${listed.stderr}`).toBe(0);
+    expect(listed.stdout).toContain("ci-test-ledger-reporter.test.mjs");
+  },
+);
 
 it("leaves test selection, setup and placement of the CI configuration unchanged", () => {
   expect(ciConfiguration.test.include).toEqual(base.test.include);

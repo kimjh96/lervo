@@ -25,7 +25,7 @@ The gaps document proposed a write model for commands that write only their oper
    - a link is followed to where it leads, and one that leads outside the trees counts as changed;
    - a package changes with its files. When a package came or went anywhere, only a key of a store entry that is there and unchanged is still trusted.
 3. **Writes the recorder saw still count,** by the containment rule of ADR-0565.
-4. **Without a comparison the old rule holds.** A salvaged shard, or one whose tree could not be read, still distrusts every unseen writer. The ledger then says `changedPaths: null`, and the shard's log says why.
+4. **Without a comparison the old rule holds.** A salvaged shard, or one whose tree could not be read, still distrusts every unseen writer. The ledger then says `changedPaths: null`, and the shard's log says why under `ci_test_trees_not_compared`.
 5. **A CI shard looks for the tool folders once,** when its configuration loads. The workers inherit the names, so G holds them, and no test process reads the host for them. A run without that configuration still looks in each process.
 
 ## Consequences

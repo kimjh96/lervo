@@ -37,8 +37,13 @@ function resultOf(root, testModule) {
 const notice = (error) =>
   process.stdout.write(`CI test ledger not written: ${error?.message ?? error}\n`);
 
+const TREES_NOT_COMPARED = "ci_test_trees_not_compared";
 const comparisonNotice = (error) =>
-  process.stdout.write(`CI test trees not compared: ${error?.message ?? error}\n`);
+  process.stdout.write(
+    `${TREES_NOT_COMPARED}: this shard could not compare the repository before and after its tests` +
+      ` (${error?.message ?? error}). Its ledger marks every file that ended after a writer nobody` +
+      " recorded. The next run compares again.\n",
+  );
 
 export default class CiTestLedgerReporter {
   #directory;

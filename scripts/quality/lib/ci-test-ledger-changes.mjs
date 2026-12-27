@@ -3,7 +3,9 @@ import { createRequire } from "node:module";
 import { relative, resolve, sep } from "node:path";
 
 // Vite bundles the CI configuration with this module, and a bundle cannot import CommonJS.
-const { createCiTestPathClassifier } = createRequire(import.meta.url)("./ci-test-input-paths.cjs");
+const { DEPENDENCY_STORE, createCiTestPathClassifier, storedDependencyId } = createRequire(
+  import.meta.url,
+)("./ci-test-input-paths.cjs");
 
 /**
  * What changed in the repository while a shard ran (ADR-1031), whoever changed it. The recorder
@@ -17,9 +19,6 @@ const ROOT = ".";
 const UNCOMPARED = new Set([".git"]);
 /** A directory that holds packages: `node_modules`, a scope in it, or pnpm's store. */
 const PACKAGE_CONTAINER = /(?:^|\/)node_modules(?:\/(?:@[^/]+|\.pnpm))?$/u;
-/** pnpm's store, and how the recorder's key of a package in it starts. */
-const STORE = "node_modules/.pnpm";
-const STORE_KEY = "pnpm:";
 
 /** Every entry below `root` except `.git`, by repository path; links are entries, not followed. */
 export function readCiTestTree(root) {
@@ -115,8 +114,8 @@ export function compareCiTestTrees(root, before, after) {
    */
   function dependencyTouched(key) {
     if (dependencies.has(key)) return true;
-    const stored =
-      key.startsWith(STORE_KEY) && after.has(`${STORE}/${key.slice(STORE_KEY.length)}`);
+    const id = storedDependencyId(key);
+    const stored = id !== null && after.has(`${DEPENDENCY_STORE}/${id}`);
     return containerChanged && !stored;
   }
 
