@@ -98,13 +98,41 @@ it("says the code, and that the work may exist, also when the refusals' words ca
     await vi.waitFor(() => expect(load).toHaveBeenCalled());
     const shown = (error: StartFailure) =>
       text(createElement(fresh.StartAlert, { error, notice: null, className: undefined }));
-    expect(shown({ code: "provider_cli_unavailable", stage: null })).toBe(
-      "provider_cli_unavailable: Lervo could not start the work.",
+    await vi.waitFor(() =>
+      expect(shown({ code: "provider_cli_unavailable", stage: null })).toBe(
+        "provider_cli_unavailable: Lervo could not start the work.",
+      ),
     );
     expect(shown({ code: "request_timeout", stage: null, unconfirmed: true })).toContain(
       "it may already exist",
     );
     expect(shown({ code: START_INTERRUPTED, stage: null })).toContain("the work may already exist");
+  } finally {
+    vi.doUnmock(refusals);
+    vi.resetModules();
+  }
+});
+
+it("shows a refusal once, with its own words, and nothing in its place before", async () => {
+  const refusals = "../src/features/start/view/StartAlert/refusals";
+  vi.resetModules();
+  const real = await vi.importActual<object>(refusals);
+  let arrive = () => {};
+  const arrived = new Promise<void>((resolve) => (arrive = resolve));
+  vi.doMock(refusals, () => arrived.then(() => real));
+  try {
+    const fresh = await import("../src/features/start/view/StartAlert/StartAlert");
+    const notice = { id: "conversation.draft.notSaved", values: { code: "draft_unkept" } } as const;
+    const shown = (error: StartFailure) =>
+      text(createElement(fresh.StartAlert, { error, notice, className: undefined }));
+    const refused = { code: "provider_cli_unavailable", stage: null };
+    expect(shown(refused)).toBe("");
+    expect(shown({ code: "request_timeout", stage: null, unconfirmed: true })).toContain(
+      "it may already exist",
+    );
+    arrive();
+    await vi.waitFor(() => expect(shown(refused)).toMatch(/^provider_cli_unavailable: /));
+    expect(shown(refused)).not.toBe("provider_cli_unavailable: Lervo could not start the work.");
   } finally {
     vi.doUnmock(refusals);
     vi.resetModules();

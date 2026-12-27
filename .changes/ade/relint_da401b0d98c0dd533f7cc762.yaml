@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_da401b0d98c0dd533f7cc762"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A refused start shows its line once, with the words that explain it, instead of a general sentence that could change a moment later."

@@ -16,12 +16,14 @@ void refusalsChunk.load();
 
 /**
  * The words of a failed start. Those that the last run of the app may have left are always here, so
- * they show with the first screen. A refusal says its code also without the part that explains it.
+ * they show with the first screen. A refusal has none (null) until the part that explains it has
+ * loaded or failed, so its line appears once, with its final words; a failed part leaves the code.
  */
-function useFailureWords(error: StartFailure | null): MessageDescriptor {
+function useFailureWords(error: StartFailure | null): MessageDescriptor | null {
   const refusals = useViewChunk(refusalsChunk, false);
   if (error?.unconfirmed === true) return { id: "start.error.unconfirmed" };
   if (error?.code === START_INTERRUPTED) return { id: "start.error.start_interrupted" };
+  if (refusals.kind === "waiting") return null;
   const known = refusals.kind === "loaded" ? refusals.view.get(error?.code ?? "") : undefined;
   return known ?? { id: "start.error.other" };
 }
@@ -40,9 +42,11 @@ export function StartAlert(props: {
   const words = useFailureWords(props.error);
   const opening = usePartFailure();
   const startsWithout = props.error?.code === VIEW_UNAVAILABLE;
-  const error = startsWithout ? null : props.error;
-  const notice = startsWithout ? null : props.notice;
-  const partFailure = startsWithout ? VIEW_UNAVAILABLE : opening;
+  // A failure whose words are still coming keeps the line empty: nothing else shows in its place.
+  const wordless = !startsWithout && props.error !== null && words === null;
+  const error = startsWithout || wordless ? null : props.error;
+  const notice = startsWithout || wordless ? null : props.notice;
+  const partFailure = startsWithout ? VIEW_UNAVAILABLE : wordless ? null : opening;
   return (
     <Presence
       dwell={error === null}
@@ -63,7 +67,7 @@ export function StartAlert(props: {
         <InlineAlert size="note">
           <FormattedMessage {...notice} />
         </InlineAlert>
-      ) : error === null ? null : (
+      ) : error === null || words === null ? null : (
         <InlineAlert size="note">
           <FormattedMessage
             {...words}
