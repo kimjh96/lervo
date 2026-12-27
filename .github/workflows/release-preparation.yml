@@ -236,5 +236,5 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        # The rerun's own last job wakes the main guard when it ends (ADR-0725, decision 2).
+        # The rerun's end starts the main guard's workflow_run (ADR-1018).
         run: gh run rerun "${RELEASE_CI_RUN_ID}" --repo "${GITHUB_REPOSITORY}"

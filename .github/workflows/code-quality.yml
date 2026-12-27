@@ -1173,20 +1173,14 @@ jobs:
           release_dispatch_once cli-release-matrix.yml "${BRANCH}" "${EXPECTED_SHA}"
 
   wake-guard:
-    name: Wake the main guard for a run the Actions token started
-    # GitHub starts no `workflow_run` when a run the Actions token started ends. Two of those need
-    # the main guard: the probe of a superseded commit, dispatched on its probe branch (ADR-0741,
-    # decision 3), and a rerun of a main push run (ADR-0725, decision 2). So this last job dispatches
-    # the guard with the run's id, whatever the outcome, and no guard holds a runner while the run
-    # goes on (ADR-1018). The guard's schedule continues a probe whose commit lacks this job. A
-    # person's rerun starts a `workflow_run` itself.
-    # The guard waits for the whole run to end; only the test reuse shadow, which nothing may wait
-    # for, can still be running then.
+    name: Wake the main guard after its probe
+    # ADR-0741, decision 3: the main guard probes a superseded commit with a dispatched run on its
+    # probe branch. The Actions token's dispatch starts no `workflow_run` when it ends, so this last
+    # job dispatches the guard with the run's id, whatever the outcome, only to continue sooner; the
+    # guard's schedule continues a probe whose commit lacks this job.
+    # The guard waits for the whole run to end; these are the jobs that end last.
     needs: [verification, dispatched-status, release-matrix]
-    if: >-
-      ${{ always() &&
-      ((github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/lervo/main-guard/probe-')) ||
-      (github.event_name == 'push' && github.run_attempt > 1 && github.triggering_actor == 'github-actions[bot]')) }}
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/lervo/main-guard/probe-') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

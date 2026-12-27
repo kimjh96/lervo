@@ -255,7 +255,7 @@ it("runs only the tag step after a main check that did not pass (ADR-0725)", asy
     "${{ !cancelled() && github.event_name == 'workflow_run' && env.TAG_ONLY == 'true' && steps.tag.outputs.tagged == 'true' }}",
   );
   assert.equal(rerun["continue-on-error"], true);
-  // The rerun's own last job wakes the main guard when it ends (ADR-1018).
+  // The rerun's end starts the main guard's `workflow_run` (ADR-1018).
   assert.equal(rerun.run, 'gh run rerun "${RELEASE_CI_RUN_ID}" --repo "${GITHUB_REPOSITORY}"');
   assert.ok(
     steps.indexOf(rerun) > steps.indexOf(step("Tag a merged release at its preparation commit")),

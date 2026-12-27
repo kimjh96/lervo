@@ -10,9 +10,9 @@ on:
     workflows: [Code quality]
     branches: [main]
     types: [completed]
-  # A run the Actions token started or reran starts no workflow_run when it ends, so its own last job
-  # dispatches the guard: for a rerun of a main check, and for a probe, so the search continues as
-  # soon as the probe ends (ADR-1018).
+  # A probe runs on its own branch, which the event above does not take, so its last job dispatches
+  # the guard and the search continues as soon as the probe ends. A rerun of a main check needs no
+  # dispatch: its end starts a workflow_run, also when the Actions token reran it (ADR-1018).
   workflow_dispatch:
     inputs:
       run_id:
@@ -52,8 +52,8 @@ jobs:
        github.event.workflow_run.head_branch == 'main' &&
        github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
-    # A dispatched guard waits for the run whose last job woke it, which is a matter of minutes. A
-    # rerun of a commit from before ADR-1018 dispatches it early, and it waits up to 45 minutes.
+    # A guard that a probe's last job dispatched waits minutes for that run to end. A guard of a
+    # commit from before ADR-1018 still dispatches one for its rerun, which waits up to 45 minutes.
     timeout-minutes: 55
     steps:
       # The schedule only continues a pending search, which the marker carries, so without the

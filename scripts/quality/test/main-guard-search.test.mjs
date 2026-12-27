@@ -855,16 +855,11 @@ describe("the guard's workflows (ADR-0741, decision 3)", () => {
     expect(await looked(128)).toBe("");
   });
 
-  it("wakes the guard from a probe and from the Actions token's rerun of a main push", async () => {
+  it("wakes the guard from a probe run whatever its outcome, and only on a probe branch", async () => {
     const quality = await workflow("code-quality.yml");
     const wake = quality.jobs["wake-guard"];
-    // Whatever the outcome (`always()`); a person's rerun starts a `workflow_run` itself (ADR-1018).
     expect(wake.if).toBe(
-      [
-        "${{ always() &&",
-        "((github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/lervo/main-guard/probe-')) ||",
-        "(github.event_name == 'push' && github.run_attempt > 1 && github.triggering_actor == 'github-actions[bot]')) }}",
-      ].join(" "),
+      "${{ always() && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/lervo/main-guard/probe-') }}",
     );
     expect(wake.permissions).toEqual({ actions: "write" });
     expect(wake.steps.map(({ run }) => run)).toEqual([
