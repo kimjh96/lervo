@@ -24,7 +24,7 @@
 //           of each open head names, once that run ended with the hold open, a few heads at a
 //           time (ADR-0971), or fails the holds when GitHub will not run
 //           it again. A draft waits until it is ready. A run whose pull request moved to another head is
-//           not rerun: the rerun would cancel the run of the current head.
+//           not rerun: nobody merges the commit it would verify.
 //           Neither is one beside another queued or running run of its head (ADR-0899). A run still
 //           going on a `main` older than the hold's is cancelled when its head passed before, and
 //           rerun in its turn (ADR-0997). It also brings each held head's commit status in line

@@ -12,6 +12,9 @@ import type { KnowledgeFileOperation } from "./types.js";
 
 export type InstructionBridgeProvider = "claude";
 
+/** The provider whose entrypoint Lervo keeps bridged on its own, without a command that names one. */
+export const MAINTAINED_INSTRUCTION_BRIDGE: InstructionBridgeProvider = "claude";
+
 export interface InstructionBridgeProfile {
   profileId: "claude_agents_import_v1";
   profileVersion: 1;

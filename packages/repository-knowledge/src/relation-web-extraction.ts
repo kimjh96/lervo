@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 
-import { parseDocumentHeader, type DocumentHeaderTarget } from "./document-header-grammar.js";
+import {
+  parseDocumentHeader,
+  type DocumentHeader,
+  type DocumentHeaderTarget,
+} from "./document-header-grammar.js";
 import { extractDocumentReferences, MAXIMUM_DOCUMENT_REFERENCES } from "./document-references.js";
 import {
   adrNode,
@@ -13,6 +17,7 @@ import {
   type RelationEdge,
   type RelationEdgeKind,
   type RelationEdgeStrength,
+  type RelationHeaderExtraction,
 } from "./relation-web-model.js";
 import { extractRelationMentions } from "./relation-web-mentions.js";
 
@@ -41,6 +46,83 @@ function headerNodes(self: string, item: DocumentHeaderTarget): { from: string; 
   return item.direction === "outgoing" ? { from: self, to: target } : { from: target, to: self };
 }
 
+interface RelationEdgeInput {
+  path: string;
+  observedRevision: string | null;
+}
+
+/** Keeps one edge per kind and ends, up to the bound; reaching it marks the edges truncated. */
+function relationEdgeCollector(input: RelationEdgeInput) {
+  const edges = new Map<string, RelationEdge>();
+  let truncated = false;
+  return {
+    edges: () => [...edges.values()],
+    truncated: () => truncated,
+    add(
+      kind: RelationEdgeKind,
+      from: string,
+      to: string,
+      line: number,
+      strength: RelationEdgeStrength,
+      part?: string,
+    ): void {
+      if (from === to) return;
+      const key = `${kind}\u0000${from}\u0000${to}`;
+      const existing = edges.get(key);
+      if (existing !== undefined) {
+        // A strong mention after a weak one of the same target keeps the strong evidence.
+        if (existing.evidence.strength === "weak" && strength === "strong")
+          edges.set(key, { ...existing, evidence: { ...existing.evidence, line, strength } });
+        return;
+      }
+      if (edges.size >= MAXIMUM_DOCUMENT_RELATION_EDGES) {
+        truncated = true;
+        return;
+      }
+      edges.set(key, {
+        kind,
+        from,
+        to,
+        evidence: {
+          extractorVersion: RELATION_WEB_EXTRACTOR_VERSION,
+          sourceDocument: input.path,
+          line,
+          strength,
+          observedRevision: input.observedRevision,
+        },
+        ...(part === undefined ? {} : { part }),
+      });
+    },
+  };
+}
+
+/** Adds the edges a document's header declares, and returns the header they came from. */
+function addHeaderEdges(
+  input: { path: string; content: string },
+  add: ReturnType<typeof relationEdgeCollector>["add"],
+): DocumentHeader {
+  const self = pathNode(input.path);
+  const header = parseDocumentHeader({ path: input.path, content: input.content });
+  for (const item of header.targets) {
+    const nodes = headerNodes(self, item);
+    add(item.relation, nodes.from, nodes.to, item.line, "header", item.part);
+  }
+  return header;
+}
+
+/**
+ * What a document's header alone declares: its status and header edges, as the whole extraction
+ * has them. A reader of an earlier version needs only these to tell which declarations are new,
+ * and the prose below the header is most of what a whole extraction costs.
+ */
+export function extractRelationHeader(
+  input: RelationEdgeInput & { content: string },
+): RelationHeaderExtraction {
+  const collector = relationEdgeCollector(input);
+  const { status } = addHeaderEdges(input, collector.add);
+  return { status, edges: collector.edges() };
+}
+
 /**
  * ADR-0562: one extraction pass over one document. The result depends only on the path, the bytes,
  * and `RELATION_WEB_EXTRACTOR_VERSION`, so it is reused while the content hash is unchanged.
@@ -56,45 +138,9 @@ export function extractRelationDocument(input: {
 }): RelationDocumentExtraction {
   const self = pathNode(input.path);
   const adr = documentAdr(input.path, input.content);
-  const edges = new Map<string, RelationEdge>();
-  let truncated = false;
-  const add = (
-    kind: RelationEdgeKind,
-    from: string,
-    to: string,
-    line: number,
-    strength: RelationEdgeStrength,
-    part?: string,
-  ) => {
-    if (from === to) return;
-    const key = `${kind}\u0000${from}\u0000${to}`;
-    const existing = edges.get(key);
-    if (existing !== undefined) {
-      // A strong mention after a weak one of the same target keeps the strong evidence.
-      if (existing.evidence.strength === "weak" && strength === "strong")
-        edges.set(key, { ...existing, evidence: { ...existing.evidence, line, strength } });
-      return;
-    }
-    if (edges.size >= MAXIMUM_DOCUMENT_RELATION_EDGES) {
-      truncated = true;
-      return;
-    }
-    edges.set(key, {
-      kind,
-      from,
-      to,
-      evidence: {
-        extractorVersion: RELATION_WEB_EXTRACTOR_VERSION,
-        sourceDocument: input.path,
-        line,
-        strength,
-        observedRevision: input.observedRevision,
-      },
-      ...(part === undefined ? {} : { part }),
-    });
-  };
+  const collector = relationEdgeCollector(input);
+  const { add } = collector;
   const references = extractDocumentReferences({ path: input.path, content: input.content });
-  if (references.length >= MAXIMUM_DOCUMENT_REFERENCES) truncated = true;
   for (const reference of references)
     add(
       reference.kind === "markdown_link" ? "links_to" : "names_path",
@@ -103,13 +149,10 @@ export function extractRelationDocument(input: {
       reference.line,
       reference.weak === true ? "weak" : "strong",
     );
-  const header = parseDocumentHeader({ path: input.path, content: input.content });
-  const declaredAdrs = new Set<string>();
-  for (const item of header.targets) {
-    if (item.target.kind === "adr") declaredAdrs.add(item.target.number);
-    const nodes = headerNodes(self, item);
-    add(item.relation, nodes.from, nodes.to, item.line, "header", item.part);
-  }
+  const header = addHeaderEdges(input, add);
+  const declaredAdrs = new Set(
+    header.targets.flatMap(({ target }) => (target.kind === "adr" ? [target.number] : [])),
+  );
   for (const mention of extractRelationMentions(input.content)) {
     if (mention.kind === "package")
       add("names_package", self, packageNode(mention.name), mention.line, "strong");
@@ -131,7 +174,7 @@ export function extractRelationDocument(input: {
     observedRevision: input.observedRevision,
     adr,
     status: header.status,
-    truncated,
-    edges: [...edges.values()],
+    truncated: collector.truncated() || references.length >= MAXIMUM_DOCUMENT_REFERENCES,
+    edges: collector.edges(),
   };
 }

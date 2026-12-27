@@ -49,7 +49,7 @@ import { scanUnitsBySource } from "./scan-unit-index.js";
 import { planInstructionBridgeRebindings } from "./instruction-bridge-record.js";
 import { DocumentNormalizationAnswerRefusedError } from "./document-normalization-answer-refusal.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
-import { repositoryPathMatchesPatterns } from "./knowledge-intake-policy.js";
+import { compileRepositoryPathPatterns } from "./knowledge-intake-policy.js";
 import { namesScan } from "./legacy-snapshot-ids.js";
 import {
   RepositoryKnowledgeError,
@@ -481,6 +481,7 @@ function normalizableDocuments(
   toolGeneratedPaths: ReadonlySet<string> = new Set(),
 ): NormalizableDocument[] {
   const generatedPrefix = `${publicationRoot.replace(/\/$/u, "")}/`;
+  const excluded = compileRepositoryPathPatterns(normalizationExclude);
   return scan.sources
     .flatMap((source) => {
       if (
@@ -492,7 +493,7 @@ function normalizableDocuments(
         source.path === publicationRoot ||
         source.path.startsWith(generatedPrefix) ||
         (taxonomy !== undefined && bytePreservedDocumentCollection(source.path, taxonomy)) ||
-        repositoryPathMatchesPatterns(source.path, normalizationExclude) ||
+        excluded(source.path) ||
         toolGeneratedPaths.has(source.path) ||
         !normalizationMayRewrite(source.path)
       )

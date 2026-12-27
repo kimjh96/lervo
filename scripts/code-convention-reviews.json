@@ -144,7 +144,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/document-normalization.ts",
-      "contentHash": "sha256:06021226f02666eb46b941e9fd31463d86960eb3ff4cc9538f4d0124210efac1",
+      "contentHash": "sha256:9ec0fe2df97837271b0db905302e56a92606663357476a2c77abd00987dd7f7b",
       "responsibility": "Reviewed document normalization lifecycle",
       "rationale": "One reviewed rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resource tracking, selection, caching, tool ownership, protected fragments, the failed-shard split (ADR-0752), bridge rebinding (ADR-0912), the refused-answer error (ADR-0952), record authorship (ADR-0935), and older snapshot ids (ADR-1042) are separate modules. Shared coverage is guarded before provider calls; ADR-0604 makes a same-snapshot mismatch stale; ADR-0653 splits oversized documents.",
       "disposition": "cohesive"
@@ -179,7 +179,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/instruction-bridge.ts",
-      "contentHash": "sha256:5a50a5aad6a1e31f24d8b6ae59722d65e1e0383a1439988a0fd41c8e3b19bfc0",
+      "contentHash": "sha256:2a66f5c7cde40972a96478228542f981c7063151289495200ac64886f790d4b9",
       "responsibility": "Provider instruction bridge lifecycle",
       "rationale": "Plan creation, its wait on migration (ADR-0872), and exact-approved apply share one bridge lifecycle. The parts every plan is made of, the plan for a target Git ignores (ADR-0922), the profile, record shape, and rebinding (ADR-0912), target construction, and classification are separate modules. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713). No independent policy, provider, or persistence concern is added.",
       "disposition": "cohesive"
@@ -193,7 +193,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/lint-query.ts",
-      "contentHash": "sha256:3704569a64337d210ce49d7ccdbe2f1928270ee0706b9e147e3a35bd3299ed03",
+      "contentHash": "sha256:4ef50f539827eea1fce095bd798f6cca78734bff306e0502c7e3c3d20ba39c44",
       "responsibility": "Repository knowledge lifecycle lint",
       "rationale": "Query behavior, safe publication access, drift findings, and absent publications were extracted; the rest validates manifests, layout, normalization, lineage, and semantic sidecars and composes drift, publication-root, and store-mode lint (ADR-0687, knowledge-store-lint.ts). Layout lint maps the shared evaluator's blocking findings to errors and capacity advisories to warnings (ADR-0583). Completeness admission stays in scan-completeness.ts; older ids in legacy-snapshot-ids.ts.",
       "disposition": "cohesive"
