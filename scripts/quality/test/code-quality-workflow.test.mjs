@@ -11,6 +11,7 @@ import { parse } from "yaml";
 import { BASE_CHANGE_HOLD_TITLE } from "../lib/ci-main-moved-gate.mjs";
 import { MAIN_MOVED_WORKFLOW } from "../lib/ci-main-moved-sweep.mjs";
 import { MAIN_BRANCH } from "../lib/ci-main-moved.mjs";
+import { PASSED_BASE_STEP } from "../lib/ci-passed-base.mjs";
 import { CI_TEST_SHARD_COUNT, ciTestShardJobName } from "../lib/ci-test-shard-jobs.mjs";
 import { CI_VERIFICATION_CONTRACT } from "../lib/ci-verification-plan.mjs";
 import { STATUS_DESCRIPTION_LIMIT } from "./fixtures/github-commit-status.mjs";
@@ -20,16 +21,33 @@ const repositoryRoot = resolve(import.meta.dirname, "../../..");
 const workflowPath = resolve(repositoryRoot, ".github/workflows/code-quality.yml");
 
 describe("code-quality workflow", () => {
-  it("never cancels a main push run and keeps the scheduled run in its own group", async () => {
+  it("lets no run wait for another, and only the scheduled run cancel by its group", async () => {
     // A daily run on main once cancelled the push run that release preparation admits, and each
-    // merge cancelled the check of the commit before it (ADR-0712).
+    // merge cancelled the check of the commit before it (ADR-0712). A group also held a new run
+    // back until the last report job of the run it cancelled got a runner (ADR-1033).
     const workflow = parse(await readFile(workflowPath, "utf8"));
     assert.ok(workflow.on.schedule);
-    assert.equal(workflow.concurrency["cancel-in-progress"], "${{ github.event_name != 'push' }}");
+    assert.deepEqual(workflow.concurrency, {
+      group: "code-quality-${{ github.event_name == 'schedule' && 'schedule' || github.run_id }}",
+      "cancel-in-progress": true,
+    });
+  });
+
+  it("cancels the older runs of a pull request or dispatched branch before it plans (ADR-1033)", async () => {
+    const workflow = parse(await readFile(workflowPath, "utf8"));
+    const { steps, permissions } = workflow.jobs.plan;
+    const at = steps.findIndex(({ run }) => run === "node scripts/quality/ci-older-runs.mjs");
+    assert.equal(steps[at - 1].name, "Set up Node");
+    assert.equal(steps[at + 1].id, "merge");
+    // A push to main keeps its check, so it neither cancels nor is cancelled here.
     assert.equal(
-      workflow.concurrency.group,
-      "code-quality-${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}${{ github.event_name == 'schedule' && '-schedule' || '' }}",
+      steps[at].if,
+      "github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'",
     );
+    assert.equal(steps[at]["continue-on-error"], true);
+    assert.ok(steps[at]["timeout-minutes"] < workflow.jobs.plan["timeout-minutes"]);
+    assert.equal(steps[at].env.BRANCH, "${{ github.head_ref || github.ref_name }}");
+    assert.equal(permissions.actions, "write");
   });
 
   it("runs the ADE jobs inside the required check on the merge the plan verifies (ADR-0800)", async () => {
@@ -356,19 +374,9 @@ it("verifies a pull request again when its base changes, and only then", async (
   assert.equal(outcome.if, "always()");
   assert.equal(outcome.run, 'echo "result=${{ job.status }}" >>"${GITHUB_OUTPUT}"');
   assert.ok("workflow_call" in workflow.on);
-  // A push after the base change supersedes it, as it supersedes any pull request run; any other
-  // edit must not join that group, or it would cancel the running Code quality and skip itself.
-  assert.equal(
-    caller.concurrency.group,
-    "${{ github.event.changes.base != null && format('code-quality-Code quality-{0}', github.ref) || format('code-quality-edit-{0}', github.run_id) }}",
-  );
-  // A pull request run, called or not, takes the group of its ref.
-  assert.match(
-    workflow.concurrency.group,
-    /^code-quality-\$\{\{ github\.workflow \}\}-\$\{\{ github\.event_name == 'push' && github\.sha \|\| github\.ref \}\}/u,
-  );
-  assert.equal(workflow.name, "Code quality");
-  assert.equal(caller.concurrency["cancel-in-progress"], true);
+  // A group of the caller's would hold this run, and its hold, back until the cancelled run ended
+  // (ADR-1033). The called plan cancels it; a title or body edit calls nothing, so it cancels none.
+  assert.equal(caller.concurrency, undefined);
   // The caller grants every permission a called job asks for, or GitHub refuses the whole run.
   const levels = { none: 0, read: 1, write: 2 };
   for (const [name, job] of Object.entries(workflow.jobs))
@@ -391,11 +399,12 @@ describe("base-change required check steps", () => {
 
   // Runs a step's script with fake `gh`, `date`, and `sleep`. `gh` refuses `refusals` calls with
   // `error` before answering `42`, every call that names `refused`, and reports the budget reset at
-  // `reset`. The pull request is into `main` unless `env` names another base.
+  // `reset`. The list of older runs answers each of `older` in turn, then its last one; an empty
+  // answer is a failed read. `sleep` moves the clock on. The pull request is into `main` unless `env` names another base.
   async function runStep(
     step,
     caller,
-    { env = {}, refusals = 0, refused = "", error, reset = NOW + 600 } = {},
+    { env = {}, refusals = 0, refused = "", error, reset = NOW + 600, older = ["0"] } = {},
   ) {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-ci-base-change-"));
     try {
@@ -404,6 +413,8 @@ describe("base-change required check steps", () => {
       await writeFile(trace, "");
       await writeFile(output, "");
       await writeFile(resolve(root, "refusals"), String(refusals));
+      await writeFile(resolve(root, "older"), `${older.join("\n")}\n`);
+      await writeFile(resolve(root, "now"), String(NOW));
       await writeFile(
         resolve(root, "gh"),
         [
@@ -411,16 +422,24 @@ describe("base-change required check steps", () => {
           `if [ "$2" = rate_limit ]; then echo ${reset}; exit 0; fi`,
           `printf '%s\\n' "$*" >>"${trace}"`,
           `if [ -n "${refused}" ] && [[ "$*" == *"${refused}"* ]]; then echo 'gh: Not Found (HTTP 404)' >&2; exit 1; fi`,
+          `if [[ "$2" == *"/actions/workflows/code-quality.yml/runs?"* ]]; then`,
+          `  answer=$(head -1 "${root}/older")`,
+          `  if [ "$(wc -l <"${root}/older")" -gt 1 ]; then sed 1d "${root}/older" >"${root}/rest"; mv "${root}/rest" "${root}/older"; fi`,
+          "  [ -n \"$answer\" ] || { echo 'gh: HTTP 502' >&2; exit 1; }",
+          '  echo "$answer"; exit 0',
+          "fi",
           `left=$(cat "${root}/refusals")`,
           `if [ "$left" -gt 0 ]; then echo $((left - 1)) >"${root}/refusals"; echo '${error ?? "gh: API rate limit exceeded for installation (HTTP 403)"}' >&2; exit 1; fi`,
           "echo 42",
         ].join("\n"),
         { mode: 0o755 },
       );
-      await writeFile(resolve(root, "date"), `#!/bin/bash\necho ${NOW}\n`, { mode: 0o755 });
-      await writeFile(resolve(root, "sleep"), `#!/bin/bash\necho "sleep $1" >>"${trace}"\n`, {
-        mode: 0o755,
-      });
+      await writeFile(resolve(root, "date"), `#!/bin/bash\ncat "${root}/now"\n`, { mode: 0o755 });
+      await writeFile(
+        resolve(root, "sleep"),
+        `#!/bin/bash\necho "sleep $1" >>"${trace}"\necho $(($(cat "${root}/now") + $1)) >"${root}/now"\n`,
+        { mode: 0o755 },
+      );
       const result = spawnSync("bash", ["-e", "-c", step.run], {
         env: {
           ...process.env,
@@ -428,6 +447,7 @@ describe("base-change required check steps", () => {
           RUN_URL: "https://github.com/owner/lervo/actions/runs/7",
           PATH: `${root}:${process.env.PATH}`,
           GITHUB_REPOSITORY: "owner/lervo",
+          GITHUB_RUN_ID: "7",
           GITHUB_OUTPUT: output,
           RUNNER_TEMP: root,
           HEAD_SHA: HEAD,
@@ -484,13 +504,13 @@ describe("base-change required check steps", () => {
     assert.equal(open.status, 1);
     assert.equal(open.output, "check-run=42\n");
 
-    // Refused twice for the budget: it sleeps until the reset each time, then holds.
+    // Refused twice for the budget: it sleeps until the reset, then a minute, and holds.
     const waited = await runStep(step, caller, { refusals: 2 });
     assert.equal(waited.status, 0);
     assert.equal(waited.output, "check-run=42\n");
     assert.deepEqual(
       waited.calls.filter((call) => call.startsWith("sleep")),
-      ["sleep 605", "sleep 605"],
+      ["sleep 605", "sleep 60"],
     );
     // A secondary limit with a reset already past still waits a minute before retrying.
     const secondary = await runStep(step, caller, {
@@ -525,6 +545,11 @@ describe("base-change required check steps", () => {
     const caller = await readCaller();
     const [step] = caller.jobs.settle.steps;
     const DISPATCH = `api --method POST repos/owner/lervo/actions/workflows/${MAIN_MOVED_WORKFLOW}/dispatches -f ref=${MAIN_BRANCH}`;
+    // Only runs older than this one, and only those still going.
+    const OLDER_RUNS = new RegExp(
+      `^api repos/owner/lervo/actions/workflows/code-quality\\.yml/runs\\?event=pull_request&head_sha=${HEAD}&per_page=100 --jq .*\\.id < 7 and \\.status != "completed"`,
+      "u",
+    );
     const settle = async (VERIFICATION, VERIFY_RESULT, CHECK_RUN = "41", options = {}) =>
       runStep(step, caller, { env: { VERIFICATION, VERIFY_RESULT, CHECK_RUN }, ...options });
     for (const [verification, result, conclusion] of [
@@ -540,10 +565,11 @@ describe("base-change required check steps", () => {
     ]) {
       const settled = await settle(verification, result);
       assert.equal(settled.status, 0, `${verification}:${result}`);
-      assert.equal(settled.calls.length, 2);
-      assert.equal(settled.calls[1], DISPATCH);
+      assert.equal(settled.calls.length, 3);
+      assert.match(settled.calls[0], OLDER_RUNS);
+      assert.equal(settled.calls[2], DISPATCH);
       assert.match(
-        settled.calls[0],
+        settled.calls[1],
         new RegExp(
           `^api --method PATCH repos/owner/lervo/check-runs/41 -f status=completed -f conclusion=${conclusion} `,
           "u",
@@ -554,7 +580,7 @@ describe("base-change required check steps", () => {
     // Without a held check run it creates a completed one under the required name.
     const created = await settle("success", "success", "");
     assert.match(
-      created.calls[0],
+      created.calls[1],
       new RegExp(
         `^api --method POST repos/owner/lervo/check-runs -f name=CI verification \\(lervo-ci-v1\\) -f head_sha=${HEAD} -f status=completed -f conclusion=success `,
         "u",
@@ -582,8 +608,56 @@ describe("base-change required check steps", () => {
       },
     });
     assert.equal(stacked.status, 0);
-    assert.equal(stacked.calls.length, 1);
+    assert.equal(stacked.calls.length, 2);
   }, 30_000);
+
+  it("publishes its verdict only after the run it cancelled ended (ADR-1033)", async () => {
+    // The cancelled run gives way with a pass (ADR-0783). Published before that pass, a failure
+    // would not be the head's last word, and the old base's run would admit the merge.
+    const caller = await readCaller();
+    const [step] = caller.jobs.settle.steps;
+    const settle = (VERIFICATION, older) =>
+      runStep(step, caller, {
+        env: { VERIFICATION, VERIFY_RESULT: VERIFICATION, CHECK_RUN: "41" },
+        older,
+      });
+    const published = ({ calls }) => calls.filter((call) => call.includes("/check-runs/41"));
+    const poll = `sleep ${caller.env.OLDER_RUN_POLL_SECONDS}`;
+    const waits = ({ calls }) => calls.filter((call) => call === poll).length;
+
+    const waited = await settle("failure", ["2", "1", "0"]);
+    assert.equal(waited.status, 0);
+    assert.equal(waits(waited), 2);
+    assert.equal(published(waited).length, 1);
+    assert.ok(waited.calls.indexOf(published(waited)[0]) > waited.calls.lastIndexOf(poll));
+    assert.match(published(waited)[0], / -f conclusion=failure /u);
+
+    // Reads that fail for a while do not decide; reads that keep failing refuse the merge.
+    const recovered = await settle("success", ["", "", "", "1", "", "0"]);
+    assert.match(published(recovered)[0], / -f conclusion=success /u);
+    const unread = await settle("success", [""]);
+    assert.equal(waits(unread), Number(caller.env.OLDER_RUN_READ_ATTEMPTS) - 1);
+    // So does a run that never ends.
+    const unended = await settle("success", ["1"]);
+    assert.equal(
+      waits(unended),
+      Number(caller.env.OLDER_RUN_WAIT_SECONDS) / Number(caller.env.OLDER_RUN_POLL_SECONDS),
+    );
+    for (const [refused, code] of [
+      [unread, "ci_base_change_older_runs_unread"],
+      [unended, "ci_base_change_older_run_unended"],
+    ]) {
+      assert.equal(refused.status, 0);
+      assert.equal(published(refused).length, 1);
+      assert.match(published(refused)[0], new RegExp(` -f conclusion=failure .*${code}: `, "u"));
+      assert.match(refused.stdout, new RegExp(`^::error::${code}: `, "mu"));
+    }
+    // The job outlives both of its waits.
+    assert.ok(
+      caller.jobs.settle["timeout-minutes"] * 60 >
+        Number(caller.env.WAIT_SECONDS) + Number(caller.env.OLDER_RUN_WAIT_SECONDS),
+    );
+  }, 60_000);
 });
 
 it("keeps a full daily/manual fallback and rejects stale explicit candidates", async () => {
@@ -995,7 +1069,13 @@ it("shows a dispatched verification on its exact commit as a commit status", asy
   const job = workflow.jobs["dispatched-status"];
   assert.deepEqual(job.needs, ["verification"]);
   // It reads the commit's holds, so a pass cannot admit a held head (ADR-1000).
-  assert.deepEqual(job.permissions, { contents: "read", statuses: "write", checks: "read" });
+  assert.deepEqual(job.permissions, {
+    contents: "read",
+    statuses: "write",
+    checks: "read",
+    // It leaves the status to a newer dispatched run of the commit (ADR-1033).
+    actions: "read",
+  });
   assert.match(job.if, /always\(\)/u);
   assert.match(job.if, /github\.event_name == 'workflow_dispatch'/u);
   assert.match(job.if, /inputs\.expected_sha != ''/u);
@@ -1003,14 +1083,14 @@ it("shows a dispatched verification on its exact commit as a commit status", asy
   assert.equal(step.env.EXPECTED_SHA, "${{ inputs.expected_sha }}");
   assert.equal(step.env.VERIFICATION, "${{ needs.verification.result }}");
   const sha = "c".repeat(40);
-  const report = async (env, checkRuns = []) => {
+  const report = async (env, checkRuns = [], runs = [{ id: 42 }]) => {
     const calls = [];
     const server = createServer(async (request, response) => {
       let body = "";
       for await (const chunk of request) body += chunk;
       calls.push([request.method, request.url.split("?")[0], body && JSON.parse(body)]);
       response.writeHead(200, { "content-type": "application/json" });
-      response.end(JSON.stringify({ check_runs: checkRuns }));
+      response.end(JSON.stringify({ check_runs: checkRuns, workflow_runs: runs }));
     });
     await new Promise((done) => server.listen(0, "127.0.0.1", done));
     try {
@@ -1063,6 +1143,9 @@ it("shows a dispatched verification on its exact commit as a commit status", asy
     held.written.map(([, , { state }]) => state),
     ["pending"],
   );
+  const replaced = await report({ VERIFICATION: "cancelled" }, [], [{ id: 43 }, { id: 42 }]);
+  assert.equal(replaced.status, 0);
+  assert.deepEqual(replaced.written, []);
   const invalid = await report({ EXPECTED_SHA: "main", VERIFICATION: "success" });
   assert.equal(invalid.status, 1);
   assert.deepEqual(invalid.calls, []);
@@ -1289,6 +1372,18 @@ it("skips the tests of a main push that is no longer main's head (ADR-0741)", as
   // GitHub keeps it instead of cancelling it with the run.
   for (const step of verification.steps.slice(0, verification.steps.indexOf(baseChange) + 1))
     assert.match(step.if ?? "", /^always\(\)( && |$)/u, step.name);
+  // A pass records the main it was tested on under the name a rerun's plan reads (ADR-1035), and
+  // the plan step holds the token that read needs.
+  const passed = verification.steps[verification.steps.indexOf(baseChange) + 1];
+  assert.equal(passed.name, `${PASSED_BASE_STEP}\${{ needs.plan.outputs.testedBase }}`);
+  assert.equal(
+    passed.if,
+    "github.event_name == 'pull_request' && steps.disposition.outputs.status == 'passed'",
+  );
+  const planStep = workflow.jobs.plan.steps.find(({ id }) => id === "plan");
+  assert.equal(planStep.env.GH_TOKEN, "${{ github.token }}");
+  // Write covers that read; the plan job needs it to cancel older runs (ADR-1033).
+  assert.equal(workflow.jobs.plan.permissions.actions, "write");
   // The receipts after the marks keep the default condition: a run that failed or was cancelled
   // publishes no receipt for later runs to reuse. The outcome step only writes the job's status to
   // an output for the base-change caller, which must hear a failure too, and the last step settles

@@ -13,8 +13,9 @@ import {
   type TurnTrialTurn,
 } from "@lervo/repository-knowledge-runtime";
 
-import { writeCommandError } from "./command-error-output.js";
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
+import { knowledgeUsage } from "./knowledge-usage.js";
 import type { CliIo } from "./types.js";
 
 const DAY_MS = 86_400_000;
@@ -80,7 +81,7 @@ export async function runTurnTrialCommand<Turn extends TurnTrialTurn, Report>(
     });
     const [action, ...rest] = positionals;
     if (rest.length > 0 || !["start", "stop", "report"].includes(action ?? ""))
-      throw new Error("Name one of start, stop, or report.");
+      throw new CommandUsageError("Name one of start, stop, or report.");
     if (action !== "start" && values.days !== undefined)
       throw new Error("--days goes only with start.");
     const now = new Date();
@@ -107,7 +108,7 @@ export async function runTurnTrialCommand<Turn extends TurnTrialTurn, Report>(
     );
     return 0;
   } catch (error) {
-    writeCommandError(io, error, { json });
+    writeCommandError(io, error, { json, usage: knowledgeUsage });
     return 1;
   }
 }

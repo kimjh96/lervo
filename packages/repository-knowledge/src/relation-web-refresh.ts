@@ -23,11 +23,13 @@ import {
   type RelationDocumentFile,
 } from "./relation-web-store-files.js";
 import {
+  readRelationWebBuildBase,
+  readRelationWebRevision,
   readRelationWebStore,
   RELATION_WEB_STATE_PATH,
   writeRelationWebStore,
 } from "./relation-web-store.js";
-import { buildRelationWeb, type RelationWeb } from "./relation-web.js";
+import { buildRelationWeb, type RelationWeb, type RelationWebDocuments } from "./relation-web.js";
 import { loadDocumentMoveLineages } from "./source-lineage.js";
 import { stopPastDeadline, WorkDeadlineExceededError } from "./work-deadline.js";
 
@@ -38,7 +40,7 @@ const manifestPattern = /^(?:apps|packages)\/[^/]+\/package\.json$/u;
  * The outcome of one relation web refresh (ADR-0562).
  *
  * - `current`: the web was rebuilt from the checkout; `extracted` documents were extracted
- *   again and `reused` kept their extraction. `previous` is the web stored before it.
+ *   again and `reused` kept their extraction. `previous` holds the documents stored before it.
  * - `stale` (`relation_web_stale`): the build or the store write failed. The previous stored web,
  *   if any, stays in place and is returned; `message` carries no document text.
  */
@@ -46,7 +48,7 @@ export type RelationWebRefresh =
   | {
       status: "current";
       web: RelationWeb;
-      previous: RelationWeb | null;
+      previous: RelationWebDocuments | null;
       extracted: number;
       reused: number;
       durationMs: number;
@@ -190,7 +192,7 @@ export async function relationWebStorePath(root: string): Promise<string> {
 
 export interface RelationWebBuildResult {
   web: RelationWeb;
-  previous: RelationWeb | null;
+  previous: RelationWebDocuments | null;
   extracted: number;
   reused: number;
   /** What this build knows of the documents' files, for `writeRelationWebStore`. */
@@ -224,7 +226,7 @@ export async function buildRepositoryRelationWeb(
   stopPastDeadline(input.deadlineAt);
   // Reading never creates the state directory, so a read-only caller writes nothing.
   const store = resolve(root, RELATION_WEB_STATE_PATH);
-  const previous = readRelationWebStore(store);
+  const previous = readRelationWebBuildBase(store);
   const { documents, stamps } = await readRelationDocuments({
     root,
     files,
@@ -272,11 +274,13 @@ export async function buildRepositoryRelationWeb(
  * under this extractor version, otherwise one built from the checkout.
  */
 export async function readCurrentRelationWeb(root: string): Promise<RelationWeb> {
-  const stored = readRelationWebStore(resolve(root, RELATION_WEB_STATE_PATH));
+  const store = resolve(root, RELATION_WEB_STATE_PATH);
   const head = await headRevision(root);
+  const stored =
+    head !== null && readRelationWebRevision(store) === head ? readRelationWebStore(store) : null;
   if (
     stored !== null &&
-    head !== null &&
+    // Another process may have stored a web of another revision between the two reads.
     stored.observedRevision === head &&
     [...stored.documents.values()].every(
       (document) => document.extractorVersion === RELATION_WEB_EXTRACTOR_VERSION,

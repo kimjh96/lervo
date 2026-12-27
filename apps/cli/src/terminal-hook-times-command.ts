@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 
 import { terminalHookRuntimeStorePath } from "@lervo/repository-knowledge";
 
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { terminalUsage } from "./terminal-command-usage.js";
 import { formatHookTimesReport, hookTimesReport } from "./terminal-hook-times-report.js";
 import {
@@ -31,13 +32,15 @@ export async function runTerminalHookTimesCommand(
       options: { day: { type: "string" }, json: { type: "boolean" } },
     });
   } catch (error) {
-    io.stderr(`${error instanceof Error ? error.message : String(error)}\n${terminalUsage}\n`);
+    writeCommandError(io, error, { usage: terminalUsage });
     return 1;
   }
   const day = parsed.values.day ?? utcDayOf(now());
   const start = Date.parse(`${day}T00:00:00Z`);
   if (!DAY.test(day) || Number.isNaN(start) || utcDayOf(start) !== day) {
-    io.stderr(`--day must be a UTC day, YYYY-MM-DD.\n${terminalUsage}\n`);
+    writeCommandError(io, new CommandUsageError("--day must be a UTC day, YYYY-MM-DD."), {
+      usage: terminalUsage,
+    });
     return 1;
   }
   const directory = resolve(store, TERMINAL_HOOK_TIMES_DIRECTORY);

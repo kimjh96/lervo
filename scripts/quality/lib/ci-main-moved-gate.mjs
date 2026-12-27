@@ -6,7 +6,8 @@
 // state.
 //
 // The holds stay the record. The status follows them, so a head no hold ever named has none.
-import { BudgetSpentError, GitHubCallError, retryTransient } from "./ci-github-rest.mjs";
+import { BudgetSpentError, GitHubCallError, PAGE_SIZE, retryTransient } from "./ci-github-rest.mjs";
+import { CODE_QUALITY_WORKFLOW } from "./ci-main-moved-head-runs.mjs";
 import { requiredChecksOf } from "./ci-main-moved-holds.mjs";
 import { notice } from "./ci-main-moved-notices.mjs";
 import { MAIN_MOVED_HOLD_TITLE, REQUIRED_CHECK, isRevision } from "./ci-main-moved.mjs";
@@ -37,6 +38,10 @@ const isOpen = (run) => run.status !== "completed";
  * The state, link and any own description the status of a head with `checkRuns` of the required name should have, or
  * null when no hold ever named the head, or when its newest check run still goes on and so refuses
  * the merge itself.
+ *
+ * The verdict is the one given last, not the one of the run that started last: a run a base change
+ * cancelled gives way with a pass, and its verification job can start after the hold (ADR-1033). A
+ * hold is completed with the verdict of its run, so it decides a tie.
  */
 export function owedGate(checkRuns) {
   const holds = checkRuns.filter(isHold);
@@ -53,9 +58,17 @@ export function owedGate(checkRuns) {
       Date.parse(right.started_at) - Date.parse(left.started_at) || right.id - left.id,
   )[0];
   if (isOpen(newest)) return null;
+  const last = checkRuns
+    .filter((run) => !isOpen(run))
+    .toSorted(
+      (left, right) =>
+        Date.parse(right.completed_at) - Date.parse(left.completed_at) ||
+        Number(isHold(right)) - Number(isHold(left)) ||
+        right.id - left.id,
+    )[0];
   return {
-    state: newest.conclusion === "success" ? "success" : "failure",
-    url: newest.details_url,
+    state: last.conclusion === "success" ? "success" : "failure",
+    url: last.details_url,
   };
 }
 
@@ -124,10 +137,19 @@ export async function settleGate({
   return true;
 }
 
+/** The newest dispatched run of `headSha` after `runId`, whose verdict replaces that run's, or null. */
+async function newerDispatchedRun(api, repository, headSha, runId) {
+  const { workflow_runs: runs } = await api(
+    `repos/${repository}/actions/workflows/${CODE_QUALITY_WORKFLOW}/runs?event=workflow_dispatch&head_sha=${headSha}&per_page=${PAGE_SIZE}`,
+  );
+  return runs.find(({ id }) => id > Number(runId)) ?? null;
+}
+
 /**
  * Writes the verdict of a dispatched run on the commit it verified, which may be the head of a pull
- * request. A pass does not answer for an open hold, so the status is `pending` beside one, whether
- * it was open before the write or opened during it.
+ * request. A run that a newer one of the commit replaced leaves the status to that one (ADR-1033).
+ * A pass does not answer for an open hold, so the status is `pending` beside one, whether it was
+ * open before the write or opened during it.
  *
  * Returns false when a call failed for good. The job's own check run refuses no merge, so the holds
  * are read before `success` is written too: an unreadable list then leaves the status as it was.
@@ -147,6 +169,13 @@ export async function reportVerdict({
   const held = async () => state === "success" && (await recheckGate(api, repository, headSha));
   try {
     if (!isRevision(headSha)) throw new Error("ci_revision_invalid");
+    const newer = await newerDispatchedRun(api, repository, headSha, runId);
+    if (newer) {
+      log(
+        `${headSha}: status left to run ${newer.id}, which verifies the commit after run ${runId}`,
+      );
+      return true;
+    }
     let pending = await held();
     if (!pending) {
       const description = dispatchedDescription({ runId, verification });

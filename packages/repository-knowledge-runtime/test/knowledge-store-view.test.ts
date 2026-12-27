@@ -32,6 +32,7 @@ import {
 import { git, rulePath, write } from "./knowledge-store-migration-fixture.js";
 import {
   commitGuide,
+  delegation,
   exists,
   GUIDE,
   guideIn,
@@ -176,6 +177,32 @@ describe("the knowledge store view", () => {
     const root = await moved();
     await commitGuide(root, "# Guide\n\nThe owner's unpushed line.\n");
     expect(await guideIn(await sync(root))).toContain("unpushed line");
+  });
+
+  it("drops what an earlier turn left untracked when the base moves, and keeps ignored state", async () => {
+    const root = await moved();
+    const { viewRoot } = await sync(root);
+    const state = ".lervo/state/knowledge/turn.json";
+    await write(viewRoot, "docs/left/unharvested.md", "# Left\n");
+    await write(viewRoot, state, "{}\n");
+    expect(git(viewRoot, "check-ignore", state).trim()).toBe(state);
+    await commitGuide(root, "# Guide\n\nThe base moved.\n");
+    expect(await guideIn(await sync(root))).toContain("The base moved.");
+    expect(await exists(join(viewRoot, "docs/left/unharvested.md"))).toBe(false);
+    expect(await readFile(join(viewRoot, state), "utf8")).toBe("{}\n");
+  });
+
+  it("runs under the checkout's newly reviewed delegation while the base stays", async () => {
+    const root = await moved();
+    const { viewRoot } = await sync(root);
+    const base = git(viewRoot, "rev-parse", "HEAD");
+    const path = ".lervo/knowledge/convergence-delegation.json";
+    const reviewed = delegation("2098-01-01T00:00:00.000Z");
+    expect(await readFile(join(viewRoot, path), "utf8")).not.toBe(reviewed);
+    await write(root, path, reviewed);
+    await sync(root);
+    expect(await readFile(join(viewRoot, path), "utf8")).toBe(reviewed);
+    expect(git(viewRoot, "rev-parse", "HEAD")).toBe(base);
   });
 
   it("reads the base branch, never the feature branch the checkout is on (ADR-0610)", async () => {

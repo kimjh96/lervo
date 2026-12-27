@@ -381,6 +381,19 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
       });
       await record({
         agentId: other,
+        subject: "scripts/team",
+        scope: { paths: ["scripts/"], actions: [] },
+        source: { ...template!.entry.source, origin: "rise" },
+        level: "repository",
+        rise: {
+          role: null,
+          shape: "instruction",
+          at: template!.entry.recordedAt,
+          sources: ["3", "4"].map((digit) => `memory_${digit.repeat(24)}`),
+        },
+      });
+      await record({
+        agentId: other,
         subject: "infra/deploy",
         scope: { paths: ["infra/"], actions: [] },
       });
@@ -426,6 +439,11 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
       expect(await read("tools/a.ts")).toMatchObject({
         subjects: ["tools/role"],
         opened: [0, 1, 1],
+      });
+      // The team's lesson reaches every agent, whoever wrote it, so no role is read for it.
+      expect(await read("scripts/a.ts")).toMatchObject({
+        subjects: ["scripts/team"],
+        opened: [0, 0, 1],
       });
       // A later step of the same command selects too, not the first alone (pli_1035c1a5).
       expect(await read(["src/a.ts", "apps/a.ts"])).toMatchObject({ subjects: ["apps/layout"] });

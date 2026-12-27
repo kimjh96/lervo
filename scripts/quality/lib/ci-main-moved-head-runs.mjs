@@ -1,7 +1,8 @@
 // The pull request runs that verify one head: Code quality's own, and the one a base change starts.
-// Both share a concurrency group that cancels the run in progress, so rerunning an ended one while
-// the other is queued or running cancels it. On 2026-12-22 the hold and the sweep did that to #2069
-// in turns: runs 51143073043 and 51157959794 each reached attempt 4 without a verdict (ADR-0899).
+// One is never rerun while the other is queued or running: it would spend a second set of runners on
+// the same head and give it two verdicts. While both shared a concurrency group the rerun also
+// cancelled the other: on 2026-12-22 the hold and the sweep did that to #2069 in turns, and runs
+// 51143073043 and 51157959794 each reached attempt 4 without a verdict (ADR-0899).
 
 export const CODE_QUALITY_WORKFLOW = "code-quality.yml";
 export const BASE_CHANGE_WORKFLOW = "code-quality-base-change.yml";

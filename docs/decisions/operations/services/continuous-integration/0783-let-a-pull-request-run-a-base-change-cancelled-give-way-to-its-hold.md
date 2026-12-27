@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-08
+Amended by: [ADR-1033](../run-recovery/1033-start-a-run-without-waiting-for-the-one-it-replaces.md) (decision 1: the base-change run's plan job cancels the older run; they share no concurrency group)
 Amends: [Code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md), "The base change's verdict is the required check"
 Related: [ADR-0741](0741-run-main-checks-within-the-runner-cap.md), [ADR-0718](0718-merge-only-up-to-date-pull-requests-and-keep-actions-api-headroom-for-releases.md), [ADR-0746](0746-wait-for-current-main-only-on-pull-requests-that-carry-a-release.md), `pli_b9cb967625e1dcc96906b27f`
 
