@@ -1,4 +1,5 @@
-// What the person pastes or drops becomes what waits in the card (Lervo ADE sessions, "Pasting").
+// What the person pastes or drops becomes what waits in the card (Lervo ADE sessions, "Pasting"),
+// and what waited there while the app was closed is checked ("Files in a message").
 // It loads after the first screen, which can show a card but add nothing to it yet.
 import { MAX_SENT_IMAGES } from "@lervo/session-host-contract";
 
@@ -14,6 +15,8 @@ interface Card {
   /** Changes what it holds under `key`, unless it has turned to another key. */
   readonly update: (key: string | undefined, change: (held: Waiting) => Waiting) => void;
   readonly notify: (notice: AttachmentNotice) => void;
+  /** Says it once what the card already says is gone. */
+  readonly tell: (notice: AttachmentNotice) => void;
   /** An ID no other item of the card has. */
   readonly next: () => number;
 }
@@ -52,6 +55,28 @@ export class Adding {
     void this.ports.files
       .describe(paths)
       .then((described) => this.addDescribed(key, described, new Set(), acceptsImages));
+  }
+
+  /**
+   * Asks the Mac about the files the card holds, which may have moved since they were added. Those
+   * that are gone leave the card, which says so; when the Mac cannot answer, they stay.
+   */
+  check(key: string | undefined): void {
+    this.ports.files.describe(this.card.held(key).files.map(({ file }) => file.path)).then(
+      (described) => {
+        const now = new Map(described.map((file) => [file.path, file]));
+        const { images, files } = this.card.held(key);
+        const left = files
+          .map((item) => ({ ...item, file: now.get(item.file.path) ?? item.file }))
+          .filter(({ file }) => file.exists);
+        this.card.update(key, () => ({ images, files: left }));
+        if (left.length < files.length) this.card.tell("draft_files_gone");
+      },
+      (failure: unknown) => {
+        console.warn("draft_files_unchecked", failure);
+        if (this.card.held(key).files.length > 0) this.card.tell("draft_files_unchecked");
+      },
+    );
   }
 
   /** Files the shell describes: images go as images when the session takes them. */

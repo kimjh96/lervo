@@ -20,6 +20,7 @@ import {
 } from "../model/attachments";
 import type { LentImages } from "../model/kept-images";
 import { attachingChunk } from "./parts";
+import { trayFile } from "./tray-file";
 
 /** An image's bytes as a webview address while it is prepared. */
 const objectPreview: AttachmentPorts["preview"] = (blob) => {
@@ -27,7 +28,7 @@ const objectPreview: AttachmentPorts["preview"] = (blob) => {
   return { url, release: () => URL.revokeObjectURL(url) };
 };
 
-/** The part that adds; it also words the notices, and the files, which only it brings into a card. */
+/** The part that adds; it also words the notices. */
 const adding = () => attachingChunk.load().then((part) => part?.Adding ?? null);
 
 /**
@@ -100,8 +101,7 @@ export function useAttachments(options: {
     restore: (taken: Taken, lent: readonly LentImages[]) =>
       attachments.restore(cardKey, taken, lent),
     /** What waits, as the card's tray shows it. */
-    tray: (intl: IntlShape) =>
-      trayOf(intl, waiting, part.kind === "loaded" ? part.view.trayFile : null),
+    tray: (intl: IntlShape) => trayOf(intl, waiting),
   };
 }
 
@@ -115,14 +115,10 @@ export function viewable(
   return [read(images), read(images.slice(0, pressed)).length];
 }
 
-/**
- * What waits in a card as its tray shows it: images as their previews, then files as chips. A file
- * waits only once the part that adds has loaded, so `trayFile` is there whenever one does.
- */
+/** What waits in a card as its tray shows it: images as their previews, then files as chips. */
 export function trayOf(
   intl: IntlShape,
   waiting: Waiting,
-  trayFile: ((intl: IntlShape, key: string, file: AttachedFile) => TrayFile) | null,
 ): { images: TrayImage[]; files: TrayFile[] } {
   return {
     images: waiting.images.map((item, index) => ({
@@ -138,9 +134,6 @@ export function trayOf(
               { number: index + 1, width: item.image.width, height: item.image.height },
             ),
     })),
-    files:
-      trayFile === null
-        ? []
-        : waiting.files.map(({ id, file }) => trayFile(intl, `file-${id}`, file)),
+    files: waiting.files.map(({ id, file }) => trayFile(intl, `file-${id}`, file)),
   };
 }

@@ -7,6 +7,7 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 import type { Drafts, PreparedImage } from "../../../ports";
 import { HeldReplies } from "./held-replies";
 import {
+  cardOf,
   comesBack,
   holders,
   outgoing,
@@ -124,9 +125,8 @@ export class ReplyOutbox {
    * a reply that reached some of its agents does. The conversation shows the lead's copy of it.
    */
   takeOver({ text, images, to, has, failure }: UnreachedTurn): void {
-    const card = { words: text, images, files: [] };
     this.add(
-      { key: replyKey(), text, marks: [], card },
+      { key: replyKey(), text, marks: [], card: cardOf(text, images) },
       { to, has, stage: "partly", cause: { kind: "failed", failure }, landed: true },
     );
   }

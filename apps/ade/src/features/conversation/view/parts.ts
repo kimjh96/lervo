@@ -13,7 +13,7 @@ export const viewerChunk = viewChunk(() =>
   import("./image-viewer").then((module) => module.ImageViewer),
 );
 
-/** What adds files and images to a card, and words the files and the notices. */
+/** What adds files and images to a card, and words the notices. */
 export const attachingChunk = viewChunk(() =>
   withMessages("attaching", () => import("./attaching")),
 );

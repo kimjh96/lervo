@@ -12,7 +12,7 @@ import {
   type Waiting,
 } from "../src/features/conversation/model/attachments";
 import { MAX_ATTACHED_FILES } from "../src/features/conversation/model/files";
-import { Adding, trayFile } from "../src/features/conversation/view/attaching";
+import { Adding } from "../src/features/conversation/view/attaching";
 import { trayOf, useAttachments, viewable } from "../src/features/conversation/view/attachments";
 import {
   type AttachedFile,
@@ -40,6 +40,7 @@ function ports(input: {
   prepare?: () => Promise<PreparedImage>;
   pasted?: AttachedFile[];
   described?: AttachedFile[];
+  describe?: AttachmentPorts["files"]["describe"];
   drafts?: Drafts;
   addingFails?: boolean;
 }) {
@@ -49,7 +50,7 @@ function ports(input: {
     images: { prepare: input.prepare ?? (async () => prepared) },
     files: {
       pasted: async () => input.pasted ?? [],
-      describe: async () => input.described ?? [],
+      describe: input.describe ?? (async () => input.described ?? []),
       readImage: async () => new Blob(["png"], { type: "image/png" }),
     },
     preview: () => {
@@ -584,10 +585,172 @@ describe("images that wait in a card", () => {
   });
 });
 
+describe("files that wait in a card", () => {
+  type Stored = ReturnType<typeof storedDrafts>["stored"];
+  /** A Mac that has every path but those of `gone`, each with 20 bytes by now. */
+  const mac =
+    (...gone: string[]) =>
+    async (paths: readonly string[]) =>
+      paths.map((path) =>
+        gone.includes(path) ? file(path, { exists: false, size: null }) : file(path, { size: 20 }),
+      );
+  const paths = (card: Attachments, key = "reply:1") =>
+    card.held(key).files.map((item) => item.file.path);
+  /** The card under `key` as the app starts, or starts again, with what was stored. */
+  const start = async (
+    stored: Stored | undefined,
+    describe: AttachmentPorts["files"]["describe"] = mac(),
+    initial: Partial<ConstructorParameters<typeof Attachments>[1]> = {},
+  ) => {
+    const drafts = storedDrafts(stored);
+    const card = new Attachments(ports({ drafts, describe }).fake, { key: "reply:1", ...initial });
+    const first = card.held(card.store.getState().key).files.map((item) => item.file);
+    card.follow(card.store.getState().key);
+    await settle();
+    return { card, first, stored: drafts.stored, notice: () => card.store.getState().notice };
+  };
+  const dropped = async (key: string, ...names: string[]) => {
+    const { card, stored } = await start(undefined, mac(), { key });
+    card.drop(key, names, true);
+    await settle();
+    return { card, stored };
+  };
+
+  it.each(["reply:1", "start"])("come back under %s after the app ended", async (key) => {
+    const { stored } = await dropped(key, "/w/a b.pdf", "/w/c.ts");
+    const { card, first, notice } = await start(stored, mac(), { key });
+    // The first frame has them as they were, so nothing opens late.
+    expect(first).toEqual([file("/w/a b.pdf", { size: 20 }), file("/w/c.ts", { size: 20 })]);
+    expect(card.take(key).files.map(({ path }) => path)).toEqual(["/w/a b.pdf", "/w/c.ts"]);
+    expect(notice()).toBeNull();
+  });
+
+  it("come back as folders, and with the size they have by now", async () => {
+    const folder = file("/w/docs", { directory: true, size: null });
+    const { stored } = await start(undefined, async () => [folder, file("/w/a.ts")], {
+      files: [folder, file("/w/a.ts")],
+    });
+    const again = await start(stored, async () => [folder, file("/w/a.ts", { size: 99 })]);
+    expect(again.first).toEqual([folder, file("/w/a.ts")]);
+    expect(again.card.held("reply:1").files.map((item) => item.file.size)).toEqual([null, 99]);
+  });
+
+  it("do not come back once they were removed or sent", async () => {
+    const { card, stored } = await dropped("reply:1", "/w/a.ts", "/w/b.ts");
+    card.remove("reply:1", `file-${card.held("reply:1").files[0]?.id}`);
+    await settle();
+    expect((await start(stored)).first.map(({ path }) => path)).toEqual(["/w/b.ts"]);
+    card.take("reply:1");
+    await settle();
+    expect((await start(stored)).first).toEqual([]);
+    expect([...stored.words.keys()]).toEqual([]);
+  });
+
+  it("stay with the conversation they were added to", async () => {
+    const { card, stored } = await dropped("reply:1", "/w/a.ts");
+    card.follow("reply:2");
+    expect(paths(card, "reply:2")).toEqual([]);
+    card.drop("reply:2", ["/w/b.ts"], true);
+    await settle();
+    card.follow("reply:1");
+    expect(paths(card)).toEqual(["/w/a.ts"]);
+    expect((await start(stored, mac(), { key: "reply:2" })).first).toHaveLength(1);
+  });
+
+  it("leave the card with a code when they are gone, once", async () => {
+    const { stored } = await dropped("reply:1", "/w/a.ts", "/w/b.ts");
+    const { card, notice, stored: left } = await start(stored, mac("/w/a.ts"));
+    expect(paths(card)).toEqual(["/w/b.ts"]);
+    expect(notice()).toBe("draft_files_gone");
+    expect((await start(left, mac("/w/a.ts"))).notice()).toBeNull();
+  });
+
+  it("stay, and the card says so, when the Mac could not check them", async () => {
+    const { stored } = await dropped("reply:1", "/w/a.ts");
+    const failing = async () => Promise.reject(new Error("ipc"));
+    const { card, notice, stored: left } = await start(stored, failing);
+    expect(paths(card)).toEqual(["/w/a.ts"]);
+    expect(notice()).toBe("draft_files_unchecked");
+    expect((await start(left)).first).toHaveLength(1);
+  });
+
+  it("are told after the images that are lost, so neither is missed", async () => {
+    const { card: first, stored } = await dropped("reply:1", "/w/a.ts");
+    first.paste("reply:1", [png()], true);
+    await settle();
+    stored.images.clear();
+    const { card, notice } = await start(stored, mac("/w/a.ts"));
+    const told = [notice()];
+    card.notify(null);
+    told.push(notice());
+    expect(told.sort()).toEqual(["draft_files_gone", "draft_images_lost"]);
+    card.notify(null);
+    expect(notice()).toBeNull();
+  });
+
+  it("leave images that could not be read stored, as the check changes no image", async () => {
+    const { card: first, stored } = await dropped("reply:1", "/w/a.ts", "/w/b.ts");
+    first.paste("reply:1", [png()], true);
+    await settle();
+    const drafts = { ...storedDrafts(stored), readImages: async () => null };
+    let answer: () => void = () => undefined;
+    const late = async (asked: readonly string[]) => {
+      await new Promise<void>((resolve) => (answer = resolve));
+      return mac("/w/a.ts")(asked);
+    };
+    const card = new Attachments(ports({ drafts, describe: late }).fake, { key: "reply:1" });
+    card.follow("reply:1");
+    await settle();
+    answer();
+    await settle();
+    card.remove("reply:1", `file-${card.held("reply:1").files[0]?.id}`);
+    await settle();
+    expect(paths(card)).toEqual([]);
+    const next = await start(stored);
+    expect(next.card.held("reply:1").images.map(({ image }) => image)).toEqual([prepared]);
+  });
+
+  it("come back once when a failed send returns what is also kept", async () => {
+    const { stored } = await dropped("start", "/w/a.ts", "/w/b.ts");
+    const { card, stored: left } = await start(stored, mac(), {
+      key: "start",
+      files: [file("/w/a.ts")],
+    });
+    expect(paths(card, "start")).toEqual(["/w/a.ts", "/w/b.ts"]);
+    expect((await start(left, mac(), { key: "start" })).first).toHaveLength(2);
+  });
+
+  it("are kept again, and checked, when a reply gives them back", async () => {
+    const { card, stored } = await dropped("reply:1", "/w/later.ts", "/w/first.ts");
+    card.restore("reply:1", {
+      images: [],
+      files: [file("/w/first.ts", { size: null }), file("/w/gone.ts", { size: null })],
+    });
+    expect(paths(card)).toEqual(["/w/first.ts", "/w/gone.ts", "/w/later.ts"]);
+    await settle();
+    expect((await start(stored)).first.map(({ path, size }) => [path, size])).toEqual([
+      ["/w/first.ts", 20],
+      ["/w/gone.ts", 20],
+      ["/w/later.ts", 20],
+    ]);
+  });
+
+  it("are kept when a reply whose images could not be read gives them back", async () => {
+    const { card, stored } = await dropped("reply:1", "/w/later.ts");
+    const lent = [{ place: "reply:1\u0000sent", images: 1, unread: true }];
+    card.restore("reply:1", { images: [], files: [file("/w/first.ts")] }, lent);
+    await settle();
+    expect((await start(stored)).first.map(({ path }) => path)).toEqual([
+      "/w/first.ts",
+      "/w/later.ts",
+    ]);
+  });
+});
+
 describe("an image in the card's tray", () => {
   const intl = createIntl({ locale: "en", messages: everyMessage });
   const tray = (waiting: Waiting) => {
-    const shown = trayOf(intl, waiting, trayFile);
+    const shown = trayOf(intl, waiting);
     return renderToStaticMarkup(
       createElement(
         IntlProvider,
