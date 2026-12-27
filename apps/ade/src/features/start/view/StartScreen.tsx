@@ -32,6 +32,7 @@ import { chooseProvider, useProviderStore } from "../../providers";
 import { useWorkspaceStore } from "../../workspaces";
 import { canStart, type StartDraft, startWork } from "../model/start";
 import { useStartStore } from "../model/store";
+import { AddedHooksNotice } from "./AddedHooksNotice/LazyAddedHooksNotice";
 import { startView, useFirstRun } from "./first-run";
 import { FirstRunWelcome, useFirstRunWelcome } from "./LazyFirstRunWelcome";
 import { RemovalNotes } from "./LazyRemovalNotes";
@@ -102,8 +103,8 @@ function ProviderChoice(props: {
 
 /**
  * The quiet notes under the start card: no repository to start in, a provider older than the
- * native conversation needs, and what a removed workspace left: its kept changes and
- * the folders Lervo did not remove.
+ * native conversation needs, what adding a project did with its provider hooks, and what a removed
+ * workspace left: its kept changes and the folders Lervo did not remove.
  */
 function StartNotes(props: { noRepository: boolean; olderProvider: boolean }) {
   return (
@@ -122,6 +123,7 @@ function StartNotes(props: { noRepository: boolean; olderProvider: boolean }) {
           </p>
         ) : null}
       </Presence>
+      <AddedHooksNotice />
       <RemovalNotes />
     </>
   );

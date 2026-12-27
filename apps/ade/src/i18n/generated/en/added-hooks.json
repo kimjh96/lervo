@@ -1,0 +1,286 @@
+{
+  "start.addedHooks.blocked": [
+    {
+      "type": 0,
+      "value": "Lervo could not merge "
+    },
+    {
+      "type": 1,
+      "value": "path"
+    },
+    {
+      "type": 0,
+      "value": " ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "start.addedHooks.copied": [
+    {
+      "type": 0,
+      "value": "Copied"
+    }
+  ],
+  "start.addedHooks.copyAdd": [
+    {
+      "type": 0,
+      "value": "Copy command to add them"
+    }
+  ],
+  "start.addedHooks.copyFailed": [
+    {
+      "type": 0,
+      "value": "Lervo could not copy the command ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": "). Try again."
+    }
+  ],
+  "start.addedHooks.copyRelease": [
+    {
+      "type": 0,
+      "value": "Copy command to allow them"
+    }
+  ],
+  "start.addedHooks.copyUndo": [
+    {
+      "type": 0,
+      "value": "Copy undo command"
+    }
+  ],
+  "start.addedHooks.dismiss": [
+    {
+      "type": 0,
+      "value": "Dismiss"
+    }
+  ],
+  "start.addedHooks.held": [
+    {
+      "type": 0,
+      "value": "Lervo does not add them again until you allow it."
+    }
+  ],
+  "start.addedHooks.installed": [
+    {
+      "type": 0,
+      "value": "Lervo added its hooks to "
+    },
+    {
+      "type": 1,
+      "value": "name"
+    },
+    {
+      "type": 0,
+      "value": ", so sessions you start in a terminal there get your rules. "
+    },
+    {
+      "type": 6,
+      "value": "count",
+      "options": {
+        "one": {
+          "value": [
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " file"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " files"
+            }
+          ]
+        }
+      },
+      "offset": 0,
+      "pluralType": "cardinal"
+    },
+    {
+      "type": 0,
+      "value": " changed, "
+    },
+    {
+      "type": 5,
+      "value": "committed",
+      "options": {
+        "some": {
+          "value": [
+            {
+              "type": 0,
+              "value": "kept in the first commit"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": "not committed"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": 0,
+      "value": "."
+    }
+  ],
+  "start.addedHooks.leftToCommit": [
+    {
+      "type": 0,
+      "value": "The first commit still has the hooks, so undoing them is now a change for you to commit."
+    }
+  ],
+  "start.addedHooks.nextBlocked": [
+    {
+      "type": 0,
+      "value": "Lervo changed no hook file. Fix what it could not merge, then run the copied command in a terminal."
+    }
+  ],
+  "start.addedHooks.nextHeld": [
+    {
+      "type": 0,
+      "value": "You told Lervo to leave this project's files alone. The copied command ends that and adds the hooks."
+    }
+  ],
+  "start.addedHooks.nextRetry": [
+    {
+      "type": 0,
+      "value": "To try again, run the copied command in a terminal."
+    }
+  ],
+  "start.addedHooks.notInstalled": [
+    {
+      "type": 0,
+      "value": "Lervo could not add its hooks to "
+    },
+    {
+      "type": 1,
+      "value": "name"
+    },
+    {
+      "type": 0,
+      "value": " ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": "). Until it does, sessions you start in a terminal there do not get your rules."
+    }
+  ],
+  "start.addedHooks.undo": [
+    {
+      "type": 0,
+      "value": "Undo"
+    }
+  ],
+  "start.addedHooks.undoCommitted": [
+    {
+      "type": 0,
+      "value": "Undo leaves the files in the first commit as changes for you to commit."
+    }
+  ],
+  "start.addedHooks.undoConflict": [
+    {
+      "type": 0,
+      "value": "Lervo could not undo its hooks ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": "). The files are no longer as Lervo left them, so it changed nothing."
+    }
+  ],
+  "start.addedHooks.undoFailed": [
+    {
+      "type": 0,
+      "value": "Lervo could not undo its hooks ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": "). Try again."
+    }
+  ],
+  "start.addedHooks.undoImpossible": [
+    {
+      "type": 0,
+      "value": "Lervo could not undo its hooks ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": "). The backup of the files cannot be used."
+    }
+  ],
+  "start.addedHooks.undoing": [
+    {
+      "type": 0,
+      "value": "Undoing the hooks"
+    }
+  ],
+  "start.addedHooks.undone": [
+    {
+      "type": 0,
+      "value": "Lervo took its hooks out of "
+    },
+    {
+      "type": 1,
+      "value": "name"
+    },
+    {
+      "type": 0,
+      "value": "."
+    }
+  ],
+  "start.addedHooks.unfinished": [
+    {
+      "type": 0,
+      "value": "Lervo could not finish one step after adding the hooks ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": "): "
+    },
+    {
+      "type": 1,
+      "value": "detail"
+    }
+  ]
+}
