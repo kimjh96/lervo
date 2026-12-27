@@ -5,13 +5,11 @@
 import type { CitedSectionDivergedAttentionItemV1 } from "@lervo/application-contract";
 import {
   residentRestatesDivergedRule,
-  type divergedCitedRules,
+  type DivergedCitedRule,
 } from "@lervo/repository-knowledge-runtime";
 
 import { boundedAttentionLine } from "./attention-line.js";
 import { KNOWLEDGE_RESIDENT_ACTOR } from "./knowledge-resident-actor.js";
-
-export type DivergedCitedRule = Awaited<ReturnType<typeof divergedCitedRules>>[number];
 
 /** One item per diverged rule, titled from the rules in force. */
 export function citedSectionDivergedItems(

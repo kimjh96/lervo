@@ -574,7 +574,7 @@ describe("the governance check of a turn that ended without a Stop (ADR-0862)", 
     await rm(resolve(root, governance), { recursive: true });
     await rm(resolve(root, setAside));
   };
-  /** No canonical document names login.ts. */
+  /** No governing document names login.ts. */
   const nameNothing = (root: string) =>
     writeGoverningIndex(root, { documents: ["AGENTS.md"], entries: {}, truncated: [] });
 
@@ -599,7 +599,7 @@ describe("the governance check of a turn that ended without a Stop (ADR-0862)", 
     expect(state?.pending).toMatchObject([{ unnamed: ["login.ts"], shownAt: null }]);
     expect(await readFile(resolve(root, governance), "utf8")).not.toContain("settle-session");
     expect(await prompt(root, "turn-3", "And this.")).toContain(
-      "No canonical document names login.ts, which an earlier turn of this session changed.",
+      "No governing document names login.ts, which an earlier turn of this session changed.",
     );
   }, 60_000);
 
@@ -617,7 +617,7 @@ describe("the governance check of a turn that ended without a Stop (ADR-0862)", 
     expect((await readTurnGovernance(root))?.turns).toHaveLength(1);
     expect(await readFile(resolve(root, governance), "utf8")).not.toContain("settle-session");
     expect(await prompt(root, "turn-2", "Go on.")).toContain(
-      "No canonical document names login.ts",
+      "No governing document names login.ts",
     );
   }, 60_000);
 

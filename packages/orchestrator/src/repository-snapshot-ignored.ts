@@ -5,7 +5,7 @@ import {
   ignoredPathsMissSentence,
   repositorySnapshotGitIgnoredPaths,
 } from "./repository-snapshot-git-ignored.js";
-import { RepositorySnapshotError } from "./repository-snapshot-policy.js";
+import { checkSnapshotDeadline, RepositorySnapshotError } from "./repository-snapshot-policy.js";
 
 /**
  * Git's current ignored paths. A walk that fails first leaves the listing unawaited; its failure
@@ -17,16 +17,14 @@ export function freshIgnoredPaths(
 ): Promise<ReadonlySet<string>> {
   const listing = repositorySnapshotGitIgnoredPaths(repositoryRoot, deadlineMs).then((ignored) => {
     // A listing cut off by the deadline reports the deadline, as a capture waiting for it did.
-    if (deadlineMs !== undefined && performance.now() >= deadlineMs)
-      throw new RepositorySnapshotError(
-        "The repository snapshot deadline was exceeded.",
-        undefined,
-        "repository_snapshot_deadline_exceeded",
-      );
+    checkSnapshotDeadline(deadlineMs);
     if (ignored.status === "unavailable")
       throw new RepositorySnapshotError(
         `Git ignored paths are unavailable: ${ignoredPathsMissSentence(ignored.miss)}.`,
-        undefined,
+        {
+          fault: `git_ignored_${ignored.miss.cause}`,
+          ...("code" in ignored.miss ? { systemCode: ignored.miss.code } : {}),
+        },
         "git_ignored_paths_unavailable",
       );
     return ignored.paths;

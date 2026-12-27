@@ -1,0 +1,16 @@
+/* What stands under the added project's sentence: the files, then what is left to do. */
+.details {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+}
+
+.details > p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

@@ -53,11 +53,11 @@ const execute = promisify(execFile);
 
 /** Starts a conversation whose work is given without a record; `workspace-start-work` tests that. */
 const startAgentConversation = (
-  options: Omit<Parameters<typeof startConversation>[0], "doneWhen">,
+  options: Omit<Parameters<typeof startConversation>[0], "doneWhen" | "from">,
   environment: NodeJS.ProcessEnv,
 ) =>
   startConversation(
-    { ...options, doneWhen: "It is done." },
+    { ...options, doneWhen: "It is done.", from: "none" },
     environment,
     new Date(),
     async () => async () => "",
@@ -521,6 +521,8 @@ describe("lervo workspace start and open", () => {
     [["start", "--repository", "prj_x", "--bogus"]],
     [["start", "--repository"]],
     [["start", "--repository", "prj_x", "--started-by", "agt_x", "--done-when", "x".repeat(241)]],
+    [["start", "--repository", "prj_x", "--from", "none"]],
+    [["start", "--repository", "prj_x", "--started-by", "agt_x", "--from", "pli_1"]],
     [["open", "--workspace", "wsp_x", "--bogus"]],
   ])("answers the refusal of %j with --json as one JSON error (pli_2c43deb9)", async (args) => {
     const session = io(tmpdir(), instruction);
@@ -958,7 +960,7 @@ describe("agents joining a conversation", () => {
     );
     expect(block).toContain("`lervo work assign --to <agent ID>");
     expect(block).toContain(
-      "When you assign, ask, or return work, name the agent with @Name in that last message, so the conversation shows the hand-over. A name in text calls nobody.",
+      "When you assign, ask, or return work, name the agent with @Name in your turn's last message, so the conversation shows the hand-over. A name in text calls nobody.",
     );
     expect(block).toContain("joins this conversation and works in its own worktree");
     expect(block).not.toContain("cannot change files");

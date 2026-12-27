@@ -81,9 +81,9 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:0503e0ade71511d4558edc344cbfa6b6cb1d2f20dde7a3a099d63ccece098439",
+      "contentHash": "sha256:c61e661b2e81e50ad774092687f222dad8a126f9811b79dc51d12917dc93e6b2",
       "responsibility": "Operating attention report V1 contract",
-      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together. It holds no logic. Item families with their own lifecycle, such as the conversation sweep's, sent work's, the turn judgment's, the denial effect audit's, the unchecked turns', agent memory's, the knowledge cycle slot's, the knowledge stops', the set-aside private records, the owner-turn steps, and the work items live in their own modules and join by import.",
+      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together. It holds no logic. Item families with their own lifecycle, such as the conversation sweep's, sent work's, the turn judgment's, agent memory's, the knowledge stops', the set-aside private records, the unread capture sources, and the work items, live in their own modules and join by import.",
       "disposition": "cohesive"
     },
     {
@@ -95,14 +95,14 @@
     },
     {
       "path": "packages/event-contract/src/redaction.ts",
-      "contentHash": "sha256:bb473bef0bac1662e1cb2fd3685813a8044f6e0eac6a11e72b5e2bf61c0af44f",
+      "contentHash": "sha256:dfbfc57a79cb44138f20ab3164e6886b5e0efc38f894636c75a6cb7685d96d6c",
       "responsibility": "Canonical event payload privacy enforcement",
       "rationale": "The module owns the common event privacy boundary and its declarative allowlist and payload-schema registries. Feature payloads, such as native-skill, practice, plan-ledger, hosted-session, base-delivery, room, coordination, and agent commitment ones, add only declarative entries from their own modules, and coordinate checks a schema cannot state live in payload-coordinates.ts, keyed by event type. Provider output interpretation, persistence, and scheduling stay elsewhere.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/event-store-sqlite/src/event-store.ts",
-      "contentHash": "sha256:f90ef499ddb5697b37b6b0670c99bb4f5850d215d7663a1673c70ddcd70d0900",
+      "contentHash": "sha256:ccab1192612a825929da7555724c57b646db2a267a985028d3052a2e9049ae28",
       "responsibility": "SQLite event store facade implementing the EventStore and outbox contracts",
       "rationale": "One class owns opening, binding verification, transactions, appends, and the closed-state guard; every read delegates in a few lines to the event and outbox repositories, which hold the queries. The ADR-0680 history-move gate is one call into its own module, at writable open and under each transaction's write lock, where every writer already passes. Splitting the delegation out would duplicate the open-and-transaction guard each method shares.",
       "disposition": "cohesive"
@@ -185,6 +185,13 @@
       "disposition": "cohesive"
     },
     {
+      "path": "packages/repository-knowledge/src/knowledge-rule-scope-contract.ts",
+      "contentHash": "sha256:1064cb438244e1ef5fa729432e1c9a6f0209e9d7ea9a91e56b96f97131071a18",
+      "responsibility": "Wire contract of owner-rule scope derivation: what its two sessions are asked and how their answers are read",
+      "rationale": "The instructions, the response schemas, the requests, and the parsers state one contract and change together when a field is added. The probes and their occurrences, the decision, when a derivation is due, the search, and the provider calls live in separate modules.",
+      "disposition": "cohesive"
+    },
+    {
       "path": "packages/repository-knowledge/src/lint-query.ts",
       "contentHash": "sha256:e11b1af3c76684a8e931dc7a66e99eb382134573714dce85e6a7f97c3ed83ca1",
       "responsibility": "Repository knowledge lifecycle lint",
@@ -207,16 +214,16 @@
     },
     {
       "path": "packages/repository-knowledge/src/work-record.ts",
-      "contentHash": "sha256:57c9d79f5d7b481340ae8d1d71f4b6f86a503789ebd345dc8497575c73b47851",
+      "contentHash": "sha256:e751ca8dd45ccf1adc8122e4f694815120ca27ae8ddfda480119e05d8bdd68c0",
       "responsibility": "Work record ledger model and its fold",
-      "rationale": "It declares the work record, its parties, the ledger events and state, and the fold that applies them, one record change at a time in foldRecordChange; each ledger map, set, or count changes with the fold (ADR-0879). Plan items fold in the same pass (ADR-0836). Which maps are kept as rows and how they layer is in work-ledger-kept and work-ledger-layers (ADR-0826). Turn ends, moves, answers, calls, names, waits, and closed reviews are decided in their own work-record modules.",
+      "rationale": "It declares the work record, its parties, the ledger events and state, and the fold that applies them, one record change at a time in foldRecordChange; each ledger map, set, or count changes with the fold (ADR-0879). Plan items fold in the same pass (ADR-0836). Which maps are kept as rows and how they layer is in work-ledger-kept and work-ledger-layers (ADR-0826). Turn ends, moves, answers, calls, names, waits, closed reviews, and approvals are decided in their own work-record modules.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/workstream.ts",
-      "contentHash": "sha256:adadc2b11f9a37b893758753f6a083186888eebf6c688652d4709f5e4fc5b863",
+      "contentHash": "sha256:2ecbf6da2f143412f46b16cf5d5a1285590784d0be7d1a9b9ff0453f791c1f7f",
       "responsibility": "Revisioned workstream snapshot lifecycle",
-      "rationale": "Current state, continuation import, start, and update preserve one WorkstreamSnapshot aggregate, origin and predecessor invariants, CAS binding, plan identity, plan admission such as the ADR-0561 refusal of new approvals and the ADR-0866 refusal of retired notes, and the durable apply protocol. Snapshot construction, bookkeeping, revisions, freshness, branch bindings, and context rendering live in sibling modules.",
+      "rationale": "Current state, continuation import, start, and update preserve one WorkstreamSnapshot aggregate, origin and predecessor invariants, CAS binding, plan identity, plan admission such as the ADR-0561 refusal of new approvals and the ADR-0866 refusal of retired notes, and the durable apply protocol. Snapshot construction, bookkeeping, revisions, freshness, branch bindings, the projection file's write, and context rendering live in sibling modules.",
       "disposition": "cohesive"
     },
     {
@@ -235,21 +242,21 @@
     },
     {
       "path": "packages/schemas/src/event-writer-coordinate.ts",
-      "contentHash": "sha256:724c5120b650202c1e4fd900d9d45990508c28ca0e807bd73ae2cdd9cabd9f68",
+      "contentHash": "sha256:83c6fab18078651822ce4f7dc54e42d84f883422a5bd66e2758505c0dbca69f5",
       "responsibility": "Event writer coordinate and activation evidence schemas",
       "rationale": "The module declares the persisted writer coordinate and the activation evidence it carries. The coordinate is one branch per selectable event schema version, each a frozen contract that a store already written at that version must keep validating, so a new version adds one branch rather than changing a shared one. Activation planning, reader inventory, persistence, and validation run elsewhere.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/schemas/src/event.ts",
-      "contentHash": "sha256:bf333e7305e282e7e83c5e91e70106cf145d99b150461ce65783c4f8e5758ccf",
+      "contentHash": "sha256:315ce087fe6e883af775dc488075c9416fdc8c3aa3752c6834aec79c583f2fb6",
       "responsibility": "Versioned event envelope schema and types",
       "rationale": "The module defines the event envelope schema once and the cumulative event type list of every schema version, with one discriminated branch and one envelope type per version. Each new version adds one list, one branch, and one type. Cross-version invariants, such as the schema-11 resource usage boundary, are defined in their payload modules and only listed here. Validation, redaction, persistence, and reader capabilities stay outside it.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/schemas/src/knowledge-store-event.ts",
-      "contentHash": "sha256:746264ebadaeaef91f3b5a2c2f7a62bbc6fd808bb59465c58b9369746bb6615b",
+      "contentHash": "sha256:f3f6720b0576aa04746b0d5fad69cd53ff8a5205b7c9377c3dc51759574408ef",
       "responsibility": "Knowledge store event payload schemas",
       "rationale": "A declarative catalog: each knowledge store event payload schema (ADR-0687, ADR-0693), with the field invariants a payload declares, such as schema 29 action-check causes (ADR-0855), the item kinds a reader admits and a writer publishes, and two schema builders. No I/O and no decisions. Which fields each envelope version admits lives in knowledge-store-event-versions.ts; validation, redaction, the fold, and the writer live elsewhere.",
       "disposition": "cohesive"

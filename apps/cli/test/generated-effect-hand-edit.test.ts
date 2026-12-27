@@ -51,7 +51,7 @@ it("keeps and names the undo of a refresh that replaces a person's edit", async 
   const added = (await kept()).filter((name) => !before.includes(name));
   expect(await page()).not.toContain(NOTE);
   expect(added).toHaveLength(1);
-  expect(undo).toBe(`lervo state restore ${added[0]}`);
+  expect(undo).toBe(`lervo state restore ${added[0]} --root ${root}`);
 
   await run("state", "restore", added[0]!);
   expect(await page()).toContain(NOTE);

@@ -36,6 +36,13 @@ case "$1 $2" in
       # A rerun replaces the run state the next poll reads.
       *cli-release-matrix.yml*) cat "$FAKE_TRACE.rerun" 2>/dev/null || echo "$FAKE_MATRIX" ;;
       *"CLI release matrix"*) cat "$FAKE_TRACE.rerun" 2>/dev/null || echo "$FAKE_TAG_MATRIX" ;;
+      *displayTitle*)
+        # FAKE_TAG_REQUESTS holds the run list of each read, one JSON array per line; the last
+        # line repeats. jq evaluates the script's own filter on it.
+        reads=$(( $(cat "$FAKE_TRACE.requests" 2>/dev/null || echo 0) + 1 ))
+        echo "$reads" >"$FAKE_TRACE.requests"
+        while [ "$1" != --jq ]; do shift; done
+        printf '%s\\n' "\${FAKE_TAG_REQUESTS:-[]}" | head -n "$reads" | tail -n 1 | jq -r "$2" ;;
       *"CLI release preparation"*) echo "$FAKE_RELEASE_PREPARATION" ;;
       *name,status,conclusion,createdAt*) cat "$FAKE_TRACE.rerun" 2>/dev/null || echo "$FAKE_CANDIDATE" ;;
     esac ;;
@@ -85,7 +92,13 @@ case "$1 $2" in
     echo "$reads" >"$FAKE_TRACE.commits"
     [ "$reads" -le "\${FAKE_COMMITS_FAILURES:-0}" ] && { echo 'HTTP 502: Bad Gateway' >&2; exit 1; }
     echo "$FAKE_AUTHOR" ;;
-  api\\ *contents/apps/cli/package.json*) echo "\${FAKE_MAIN_VERSION:-1.2.3}" ;;
+  api\\ *contents/apps/cli/package.json?ref=c*) echo 1.2.2 ;;
+  api\\ *contents/apps/cli/package.json*)
+    # The first FAKE_VERSION_FAILURES version reads fail as a flaky API would.
+    reads=$(( $(cat "$FAKE_TRACE.versions" 2>/dev/null || echo 0) + 1 ))
+    echo "$reads" >"$FAKE_TRACE.versions"
+    [ "$reads" -le "\${FAKE_VERSION_FAILURES:-0}" ] && { echo 'HTTP 502: Bad Gateway' >&2; exit 1; }
+    echo "\${FAKE_MAIN_VERSION:-1.2.3}" ;;
   api\\ *contents/.changes*) echo "\${FAKE_INTENTS:-0}" ;;
   *) exit 2 ;;
 esac
@@ -134,18 +147,22 @@ function matrixJobs({
   });
 }
 const starvedJobs = matrixJobs();
-// Runs that are not rerun: another job failed, the job without a runner failed rather than being
-// cancelled, the cancelled job ran a step, or it got a runner. The last answer has no jobs at all.
-const unstarvedJobs = [
-  matrixJobs({ failed: true }),
-  matrixJobs({ macosConclusion: "failure" }),
-  matrixJobs({ macosSteps: [{ name: "Set up job", conclusion: "cancelled" }] }),
-  matrixJobs({ macosRunner: "GitHub Actions 1000084250" }),
-  "",
-];
+// Runs that are not rerun, by the reason why.
+const unstarvedJobs = Object.entries({
+  "another job failed": matrixJobs({ failed: true }),
+  "the job without a runner failed instead of being cancelled": matrixJobs({
+    macosConclusion: "failure",
+  }),
+  "the cancelled job ran a step": matrixJobs({
+    macosSteps: [{ name: "Set up job", conclusion: "cancelled" }],
+  }),
+  "the cancelled job got a runner": matrixJobs({ macosRunner: "GitHub Actions 1000084250" }),
+  "the run lists no jobs": "",
+});
 
 // A concluding wait exits at once, so the default deadline only bounds a broken run. Cases that
-// expect a timeout pass "0", which judges the head exactly once and never depends on the clock.
+// expect a timeout pass "0", which judges the head exactly once, or the second on the clock below
+// at which the wait must end.
 // The tag stage asks git whether the tag exists on origin; this fake answers that it does unless
 // FAKE_GIT_STATUS names another ls-remote exit status.
 const fakeGit = `#!/bin/bash
@@ -157,13 +174,23 @@ fi
 exit 2
 `;
 
+// The wait's only clock: it starts at 0 and only the wait's own pauses move it, by the seconds they
+// ask for. So a slow computer sees the same rounds as a fast one, and no pause takes real time.
+const fakeDate = `#!/bin/bash
+cat "$FAKE_TRACE.clock" 2>/dev/null || echo 0
+`;
+const fakeSleep = `#!/bin/bash
+echo $(( $(date +%s) + $1 )) >"$FAKE_TRACE.clock"
+`;
+
 async function wait(state, timeoutSeconds = "10", stage = ["pr", "7"]) {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-wait-release-"));
   roots.push(root);
   await writeFile(resolve(root, "gh"), fakeGh);
   await writeFile(resolve(root, "git"), fakeGit);
-  await chmod(resolve(root, "gh"), 0o755);
-  await chmod(resolve(root, "git"), 0o755);
+  await writeFile(resolve(root, "date"), fakeDate);
+  await writeFile(resolve(root, "sleep"), fakeSleep);
+  for (const fake of ["gh", "git", "date", "sleep"]) await chmod(resolve(root, fake), 0o755);
   const trace = resolve(root, "trace.log");
   await writeFile(trace, "");
   const result = spawnSync("bash", [waitScript, ...stage, timeoutSeconds], {
@@ -173,7 +200,7 @@ async function wait(state, timeoutSeconds = "10", stage = ["pr", "7"]) {
     env: {
       ...process.env,
       PATH: `${root}:${process.env.PATH}`,
-      WAIT_RELEASE_POLL_SECONDS: "0.2",
+      WAIT_RELEASE_POLL_SECONDS: "1",
       FAKE_TRACE: trace,
       FAKE_HEAD: head,
       FAKE_PREPARATION: "completed/success",
@@ -191,6 +218,7 @@ async function wait(state, timeoutSeconds = "10", stage = ["pr", "7"]) {
     stdout: result.stdout,
     stderr: result.stderr,
     trace: await readFile(trace, "utf8"),
+    endedAt: Number(await readFile(`${trace}.clock`, "utf8").catch(() => "0")),
   };
 }
 
@@ -574,45 +602,55 @@ describe("deploy-lervo-release pull-request wait", () => {
     assert.doesNotMatch(prepared.trace, /contents\/apps/u);
   });
 
-  it("reruns a prepared head's matrix only when its unsuccessful jobs never got a runner", async () => {
+  describe("when a prepared head's matrix did not succeed", () => {
     const starved = {
       FAKE_DISPATCH: "11 completed success",
       FAKE_MATRIX: "21 completed failure",
       FAKE_AFTER_RERUN: "21 completed success",
     };
-    const rerun = await wait({ ...starved, FAKE_JOBS_JSON: starvedJobs });
-    assert.equal(rerun.status, 0, rerun.stdout);
-    assert.match(rerun.trace, /actions\/runs\/21\/jobs/u);
-    assert.match(rerun.trace, /run rerun 21 --failed/u);
-    assert.match(
-      rerun.stderr,
-      /pr 7: reran run 21 \(1 of 3\): its unsuccessful jobs \(1\) never got a runner/u,
-    );
-    for (const jobs of unstarvedJobs) {
+
+    it("reruns it when its unsuccessful jobs never got a runner", async () => {
+      const rerun = await wait({ ...starved, FAKE_JOBS_JSON: starvedJobs });
+      assert.equal(rerun.status, 0, rerun.stdout);
+      assert.match(rerun.trace, /actions\/runs\/21\/jobs/u);
+      assert.match(rerun.trace, /run rerun 21 --failed/u);
+      assert.match(
+        rerun.stderr,
+        /pr 7: reran run 21 \(1 of 3\): its unsuccessful jobs \(1\) never got a runner/u,
+      );
+    });
+
+    it("reruns it at most WAIT_RELEASE_RERUNS times", async () => {
+      const bounded = await wait({
+        ...starved,
+        FAKE_JOBS_JSON: starvedJobs,
+        FAKE_AFTER_RERUN: "21 completed failure",
+        WAIT_RELEASE_RERUNS: "1",
+      });
+      assert.equal(bounded.status, 1, bounded.stdout);
+      assert.equal(bounded.trace.match(/run rerun 21/gu).length, 1);
+    });
+
+    it.each(unstarvedJobs)("fails the head when %s", async (_reason, jobs) => {
       const failed = await wait({ ...starved, FAKE_JOBS_JSON: jobs });
       assert.equal(failed.status, 1, failed.stdout);
       assert.doesNotMatch(failed.trace, /run rerun/u);
-    }
-    // A failed Code quality fails the head, so its matrix is never rerun.
-    const verification = await wait({
-      ...starved,
-      FAKE_DISPATCH: "11 completed failure",
-      FAKE_JOBS_JSON: starvedJobs,
     });
-    assert.equal(verification.status, 1, verification.stdout);
-    assert.doesNotMatch(verification.trace, /run rerun|\/jobs/u);
-    const bounded = await wait({
-      ...starved,
-      FAKE_JOBS_JSON: starvedJobs,
-      FAKE_AFTER_RERUN: "21 completed failure",
-      WAIT_RELEASE_RERUNS: "1",
+
+    it("reruns nothing after a failed Code quality or when the jobs could not be read", async () => {
+      // A failed Code quality fails the head, so its matrix is never rerun.
+      const verification = await wait({
+        ...starved,
+        FAKE_DISPATCH: "11 completed failure",
+        FAKE_JOBS_JSON: starvedJobs,
+      });
+      assert.equal(verification.status, 1, verification.stdout);
+      assert.doesNotMatch(verification.trace, /run rerun|\/jobs/u);
+      const unread = await wait({ ...starved, FAKE_JOBS_STATUS: "1" }, "0");
+      assert.equal(unread.status, 2, unread.stdout);
+      assert.match(unread.stdout, /its jobs could not be read/u);
+      assert.doesNotMatch(unread.trace, /run rerun/u);
     });
-    assert.equal(bounded.status, 1, bounded.stdout);
-    assert.equal(bounded.trace.match(/run rerun 21/gu).length, 1);
-    const unread = await wait({ ...starved, FAKE_JOBS_STATUS: "1" }, "0");
-    assert.equal(unread.status, 2, unread.stdout);
-    assert.match(unread.stdout, /its jobs could not be read/u);
-    assert.doesNotMatch(unread.trace, /run rerun/u);
   });
 
   it("does not require a release matrix for an unprepared head", async () => {
@@ -650,7 +688,7 @@ describe("deploy-lervo-release tag wait", () => {
 
   // One starved job fails its run while the other jobs succeed, as in run 48612698907 on
   // 2026-12-10, and cancels it otherwise, so both conclusions are rerun.
-  it("reruns a matrix only when its unsuccessful jobs never got a runner", async () => {
+  describe("when the tag's matrix did not succeed", () => {
     const tag = (state) =>
       wait(
         {
@@ -662,26 +700,33 @@ describe("deploy-lervo-release tag wait", () => {
         "10",
         ["tag", "1.2.3"],
       );
-    for (const matrix of ["completed/cancelled 31", "completed/failure 31"]) {
-      const rerun = await tag({ FAKE_TAG_MATRIX: matrix, FAKE_JOBS_JSON: starvedJobs });
-      assert.equal(rerun.status, 0, rerun.stdout);
-      assert.match(rerun.trace, /run rerun 31 --failed/u);
-      assert.match(rerun.trace, /actions\/runs\/31\/jobs/u);
-      assert.match(rerun.stderr, /tag \S+: reran run 31 \(1 of 3\)/u);
-    }
-    for (const jobs of unstarvedJobs) {
+
+    it("reruns it when its unsuccessful jobs never got a runner", async () => {
+      for (const matrix of ["completed/cancelled 31", "completed/failure 31"]) {
+        const rerun = await tag({ FAKE_TAG_MATRIX: matrix, FAKE_JOBS_JSON: starvedJobs });
+        assert.equal(rerun.status, 0, rerun.stdout);
+        assert.match(rerun.trace, /run rerun 31 --failed/u);
+        assert.match(rerun.trace, /actions\/runs\/31\/jobs/u);
+        assert.match(rerun.stderr, /tag \S+: reran run 31 \(1 of 3\)/u);
+      }
+    });
+
+    it("reruns it at most WAIT_RELEASE_RERUNS times", async () => {
+      const bounded = await tag({
+        FAKE_JOBS_JSON: starvedJobs,
+        FAKE_AFTER_RERUN: "completed/cancelled 31",
+        WAIT_RELEASE_RERUNS: "2",
+      });
+      assert.equal(bounded.status, 1, bounded.stdout);
+      assert.equal(bounded.trace.match(/run rerun 31/gu).length, 2);
+    });
+
+    it.each(unstarvedJobs)("fails the tag when %s", async (_reason, jobs) => {
       const failed = await tag({ FAKE_JOBS_JSON: jobs });
       assert.equal(failed.status, 1, failed.stdout);
       assert.match(failed.stdout, /matrix failed: completed\/cancelled/u);
       assert.doesNotMatch(failed.trace, /run rerun/u);
-    }
-    const bounded = await tag({
-      FAKE_JOBS_JSON: starvedJobs,
-      FAKE_AFTER_RERUN: "completed/cancelled 31",
-      WAIT_RELEASE_RERUNS: "2",
     });
-    assert.equal(bounded.status, 1, bounded.stdout);
-    assert.equal(bounded.trace.match(/run rerun 31/gu).length, 2);
   });
 });
 
@@ -705,17 +750,15 @@ describe("deploy-lervo-release wait with an unavailable GitHub", () => {
     ],
   };
 
-  it("retries every stage through failing gh calls and says why", async () => {
-    for (const [name, [state, stage]] of Object.entries(stages)) {
+  for (const [name, [state, stage]] of Object.entries(stages))
+    it(`retries the ${name} stage through failing gh calls and says why`, async () => {
       const result = await wait({ ...state, FAKE_GH_FAILURES: "3" }, "10", stage);
-      assert.equal(result.status, 0, `${name}: ${result.stdout}${result.stderr}`);
+      assert.equal(result.status, 0, result.stdout + result.stderr);
       assert.match(result.stdout, /passed|released/u);
       assert.ok(result.stderr.includes(`${unavailable} (2 rounds in a row`), result.stderr);
       // Backoff doubles the pause after each failed round.
-      assert.ok(result.stderr.includes("(3 rounds in a row; next poll in 4x0.2s)"), result.stderr);
-    }
-    // Three stages, each through three backed-off failing rounds, exceed the 5 s default.
-  }, 20_000);
+      assert.ok(result.stderr.includes("(3 rounds in a row; next poll in 4x1s)"), result.stderr);
+    });
 
   it("names the last failure when a stage times out and keeps the timeout exit", async () => {
     for (const [name, [state, stage]] of Object.entries(stages)) {
@@ -732,10 +775,18 @@ describe("deploy-lervo-release wait with an unavailable GitHub", () => {
     );
   });
 
+  it("stops a backoff at the deadline", async () => {
+    // The failed rounds pause 1 s, 2 s and then up to 4 s, of which the deadline leaves 1 s.
+    const result = await wait({ FAKE_GH_FAILURES: "1000" }, "4");
+    assert.equal(result.status, 2, result.stdout);
+    assert.equal(result.endedAt, 4);
+  });
+
   it("does not name a failure that a later round recovered from", async () => {
     const recovered = await wait(
       { FAKE_GH_FAILURES: "2", FAKE_RELEASE_PR: "", FAKE_RELEASE_PREPARATION: "in_progress/" },
-      "2",
+      // The failed rounds pause 1 s and 2 s, so the third round is the last one before second 4.
+      "4",
       ["release-pr"],
     );
     assert.equal(recovered.status, 2, recovered.stdout);
@@ -780,26 +831,29 @@ describe("deploy-lervo-release wait with an unavailable GitHub", () => {
 
   // PR #1651 on 2026-12-10: the candidate's matrix run 48612698907 failed only because no macOS
   // runner took its job within about 15 minutes.
+  const starvedCandidate = {
+    FAKE_RELEASE_PR: "41",
+    FAKE_CANDIDATE: "2 0 1 61 CLI release matrix=completed/failure, Code quality=completed/success",
+    FAKE_AFTER_RERUN:
+      "2 0 0 - CLI release matrix=completed/success, Code quality=completed/success",
+  };
+
   it("reruns a candidate run whose unsuccessful jobs never got a runner", async () => {
-    const starved = {
-      FAKE_RELEASE_PR: "41",
-      FAKE_CANDIDATE:
-        "2 0 1 61 CLI release matrix=completed/failure, Code quality=completed/success",
-      FAKE_AFTER_RERUN:
-        "2 0 0 - CLI release matrix=completed/success, Code quality=completed/success",
-    };
-    const rerun = await wait({ ...starved, FAKE_JOBS_JSON: starvedJobs }, "10", ["release-pr"]);
+    const rerun = await wait({ ...starvedCandidate, FAKE_JOBS_JSON: starvedJobs }, "10", [
+      "release-pr",
+    ]);
     assert.equal(rerun.status, 0, rerun.stdout);
     assert.match(rerun.stdout, /candidate passed/u);
     assert.match(rerun.trace, /actions\/runs\/61\/jobs/u);
     assert.match(rerun.trace, /run rerun 61 --failed/u);
     assert.match(rerun.stderr, /release-pr: reran run 61 \(1 of 3\)/u);
-    for (const jobs of unstarvedJobs) {
-      const failed = await wait({ ...starved, FAKE_JOBS_JSON: jobs }, "10", ["release-pr"]);
-      assert.equal(failed.status, 1, failed.stdout);
-      assert.match(failed.stdout, /candidate failed/u);
-      assert.doesNotMatch(failed.trace, /run rerun/u);
-    }
+  });
+
+  it.each(unstarvedJobs)("fails a candidate when %s", async (_reason, jobs) => {
+    const failed = await wait({ ...starvedCandidate, FAKE_JOBS_JSON: jobs }, "10", ["release-pr"]);
+    assert.equal(failed.status, 1, failed.stdout);
+    assert.match(failed.stdout, /candidate failed/u);
+    assert.doesNotMatch(failed.trace, /run rerun/u);
   });
 
   it("reads an empty answer as empty, not as unavailable", async () => {
@@ -815,6 +869,97 @@ describe("deploy-lervo-release wait with an unavailable GitHub", () => {
     assert.match(untagged.stdout, /v1\.2\.3 not pushed yet/u);
     for (const result of [none, untagged])
       assert.doesNotMatch(result.stdout + result.stderr, /unavailable|query failure/u);
+  });
+
+  // On 2026-12-26 a newer run cancelled the waiting request of v0.106.3 (run 51950427681), and the
+  // wait went on without it (ADR-1003).
+  describe("while the tag is absent", () => {
+    const request = (databaseId, conclusion, { sha = head, pull = 7 } = {}) => ({
+      databaseId,
+      displayTitle: `CLI release preparation pinned to PR #${pull} at ${sha}`,
+      status: conclusion ? "completed" : "queued",
+      conclusion: conclusion ?? "",
+    });
+    // Three rounds are one more than an ended request needs, so a wait that times out after them
+    // did not take the request as ended.
+    const absent = (reads, { rounds = 3, ...state } = {}) =>
+      wait(
+        {
+          FAKE_GIT_STATUS: "2",
+          FAKE_TAG_REQUESTS: reads.map((runs) => JSON.stringify(runs)).join("\n"),
+          ...state,
+        },
+        // Each of these rounds pauses 1 s.
+        String(rounds),
+        ["tag", "1.2.3"],
+      );
+
+    it("ends with the reason once its request ended without the tag", async () => {
+      for (const conclusion of ["cancelled", "failure", "skipped", "timed_out"]) {
+        const ended = await absent([[request(31, conclusion)]]);
+        assert.equal(ended.status, 1, ended.stdout);
+        assert.match(ended.stdout, /^release_tag_request_ended: v1\.2\.3 has no tag/u);
+        assert.match(ended.stdout, new RegExp(`run 31, ended as ${conclusion}\\.`, "u"));
+        assert.ok(ended.stdout.includes(`-f pull_request=7 -f head=${head}`), ended.stdout);
+      }
+    });
+
+    it("keeps waiting while the request waits, runs, or passed", async () => {
+      for (const conclusion of [undefined, "success"]) {
+        const waiting = await absent([[request(31, conclusion)]]);
+        assert.equal(waiting.status, 2, waiting.stdout);
+        assert.match(waiting.stdout, /its request, run 31, is (queued\/|completed\/success)/u);
+      }
+    });
+
+    it("follows a request sent again that is listed after the ended one", async () => {
+      const again = await absent([
+        [request(31, "cancelled")],
+        [request(32), request(31, "cancelled")],
+      ]);
+      assert.equal(again.status, 2, again.stdout);
+      assert.match(again.stdout, /its request, run 32, is queued/u);
+      const once = await absent([[request(31, "cancelled")]], { rounds: 1 });
+      assert.equal(once.status, 2, once.stdout);
+      assert.match(once.stdout, /run 31, is completed\/cancelled/u);
+    });
+
+    it("ignores ordinary runs and requests for another version, read once each", async () => {
+      const other = "c".repeat(40);
+      const ordinary = { ...request(33, "failure"), displayTitle: "CLI release preparation" };
+      const result = await absent([
+        [ordinary, request(32, "cancelled", { sha: other }), request(31, undefined)],
+      ]);
+      assert.equal(result.status, 2, result.stdout);
+      assert.match(result.stdout, /its request, run 31, is queued/u);
+      assert.equal(result.trace.split(`ref=${other}`).length - 1, 1);
+      const none = await absent([[ordinary]]);
+      assert.equal(none.status, 2, none.stdout);
+      assert.match(none.stdout, /no tag request for it is listed/u);
+    });
+
+    it("concludes nothing from requests it could not read", async () => {
+      const unread = await absent([[request(31, "cancelled")]], {
+        rounds: 1,
+        FAKE_GH_FAILURES: "1",
+      });
+      assert.equal(unread.status, 2, unread.stdout);
+      assert.match(
+        unread.stdout,
+        /its tag request is unknown; last query failure: gh_unavailable/u,
+      );
+    });
+
+    it("reads a version again after it could not be read", async () => {
+      const unread = { FAKE_VERSION_FAILURES: "1" };
+      const once = await absent([[request(31, "cancelled")]], { rounds: 1, ...unread });
+      assert.equal(once.status, 2, once.stdout);
+      assert.match(once.stdout, /its tag request is unknown; last query failure: gh_unavailable/u);
+      // The unread round proves nothing about the head, so the ended request still ends the wait.
+      const ended = await absent([[request(31, "cancelled")]], unread);
+      assert.equal(ended.status, 1, ended.stdout);
+      assert.match(ended.stdout, /^release_tag_request_ended: .*run 31, ended as cancelled\./u);
+    });
   });
 
   it("does not fail a cancelled matrix whose jobs could not be read", async () => {

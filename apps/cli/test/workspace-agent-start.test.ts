@@ -41,6 +41,7 @@ const options = {
   repository: "prj_x",
   startedBy: agent,
   doneWhen: "The budget is fixed.",
+  from: "none",
 };
 
 describe("an agent starting a conversation", () => {

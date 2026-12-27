@@ -1,4 +1,5 @@
 import type { Drafts } from "../../ports/drafts";
+import type { DraftImageStore } from "./draft-images";
 
 const PREFIX = "lervo.draft.";
 /** Drafts kept at most; storing another forgets the one written longest ago. */
@@ -28,11 +29,14 @@ function parse(value: string | null): Entry | null {
 /**
  * Drafts in the webview's local storage, which persists with the app's data (ADE quality, "No
  * user input is lost"). Writes are coalesced: a draft is stored once typing pauses, and every
- * unsaved draft is stored when the page hides or unloads. At most 64 drafts of at most 64 Ki code
- * units each are kept. A storage that refuses a write, for example because it is full, keeps the
- * previous draft. Returns the drafts and the function that stops saving.
+ * unsaved draft is stored when the page hides or unloads, or when `save` asks for it. At most 64
+ * drafts of at most 64 Ki code units each are kept. A storage that refuses a write, for example
+ * because it is full, keeps the previous draft. Images are kept apart, by the part that
+ * `loadImages` brings with the first one read or written; why one could not be read or kept goes
+ * to the webview's log. Returns the drafts and the function that stops saving.
  */
 export function localDrafts(
+  loadImages: () => Promise<DraftImageStore>,
   storage: Storage = localStorage,
   options: {
     readonly now?: () => number;
@@ -45,6 +49,13 @@ export function localDrafts(
   const schedule = options.schedule ?? setTimeout;
   const cancel = options.cancel ?? clearTimeout;
   const page = options.page === undefined ? globalThis : options.page;
+  let images: Promise<DraftImageStore> | null = null;
+  // A load that fails is tried again by the next call.
+  const loaded = () =>
+    (images ??= loadImages().catch((failure: unknown) => {
+      images = null;
+      throw failure;
+    }));
   const unsaved = new Map<string, string>();
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -88,6 +99,24 @@ export function localDrafts(
       unsaved.set(key, text);
       if (timer !== undefined) cancel(timer);
       timer = schedule(flush, SAVE_AFTER_MS);
+    },
+    save: flush,
+    async readImages(key) {
+      try {
+        return await (await loaded()).read(key);
+      } catch (failure) {
+        console.warn("draft_images_unreadable", failure);
+        return null;
+      }
+    },
+    async writeImages(key, next) {
+      try {
+        await (await loaded()).write(key, next);
+        return true;
+      } catch (failure) {
+        console.warn("draft_images_unkept", failure);
+        return false;
+      }
     },
     dispose() {
       flush();

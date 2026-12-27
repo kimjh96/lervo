@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-04
+Amended by: [ADR-1013](1013-draw-one-line-between-a-standing-order-and-a-choice-for-one-piece-of-work.md) (a standing order about one subject is no work decision)
 Amends: [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (held items wait until stored, dismissed, or expired)
 Related: [ADR-0702](0702-capture-an-owner-record-as-one-exchange-and-keep-feature-choices-out-of-rules.md) (decision 2: a choice for one piece of work is no rule), [ADR-0604](../../semantics/0604-share-one-review-contract-per-candidate-and-cache-only-accepted-answers.md), [instruction capture runtime](../../../../specifications/knowledge/instruction-capture/runtime.md)
 
@@ -28,7 +29,7 @@ ADR-0702 decision 2 stops new feature choices from becoming rules or held decisi
 
 2. **Each item gets one of three verdicts.**
    - `covered`, naming one rule: that rule already requires what the item requires, over at least the same scope. An item that only adds how the rule is enforced, such as by CI checks or review, is covered: the owner's words did not confirm that part, which is why it was held, and the rule it repeats is already in force. An item that adds an obligation, a prohibition, a scope, or a specific value, such as which shadow a menu uses, is not covered.
-   - `work_decision`: the item only settles how one feature, screen, document, or piece of work looks or behaves (ADR-0702 decision 2).
+   - `work_decision`: the item only settles how one feature, screen, document, or piece of work looks or behaves (ADR-0702 decision 2). A standing order about one subject is a rule, not this (ADR-1013).
    - `open`: anything else. When unsure, the review answers `open`. A wrong `open` leaves an item held. A wrong close loses it.
 
 3. **A covered item or a work decision closes with a named reason.** A covered item closes with `covered_by:<rule-id>`, or `covered_by:<path>` for a repository instruction source. A work decision closes with `feature_decision_not_rule`. A closed item is no Lervo debt and leaves attention. `lervo knowledge instruction capture` lists it with its reason for 30 days, then it is removed. A closed held-rule file stays as that record, so an agent that submits the same text again gets `not_stored` with the closing reason. The item is not held or reviewed again. Storing the rule through intake still clears the record.

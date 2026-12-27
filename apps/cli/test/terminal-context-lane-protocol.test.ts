@@ -5,6 +5,14 @@ import {
   terminalContextTimedMessage,
 } from "../src/terminal-context-lane-protocol.js";
 
+const STAGES = {
+  handler: "claim",
+  runMicroseconds: 6_000,
+  cpuMicroseconds: 5_000,
+  namedMicroseconds: 4_000,
+  steps: { write_intent: [1, 4_000, 3_000] },
+} as const;
+
 describe("terminal context lane protocol", () => {
   it("reads every message a lane sends", () => {
     expect(parseTerminalContextLaneMessage({ type: "ready" })).toEqual({ type: "ready" });
@@ -60,6 +68,17 @@ describe("terminal context lane protocol", () => {
         runMilliseconds: 6,
       },
     );
+    // Where that run went, from a lane's own message.
+    expect(
+      parseTerminalContextLaneMessage(terminalContextTimedMessage("tool", 41, 30, 6, STAGES)),
+    ).toEqual({
+      type: "timed",
+      kind: "tool",
+      milliseconds: 41,
+      clientMilliseconds: 30,
+      runMilliseconds: 6,
+      stages: STAGES,
+    });
     // What a lane holds at a busy decline (ADR-0816), or nothing.
     expect(
       parseTerminalContextLaneMessage({
@@ -96,6 +115,16 @@ describe("terminal context lane protocol", () => {
       },
       { type: "timed", kind: "tool", milliseconds: 41, runMilliseconds: 6 },
       { type: "timed", kind: "tool", milliseconds: null, runMilliseconds: 6 },
+      { type: "timed", kind: "tool", milliseconds: 41, clientMilliseconds: 30, stages: STAGES },
+      { type: "timed", kind: "tool", milliseconds: null, stages: STAGES },
+      {
+        type: "timed",
+        kind: "tool",
+        milliseconds: 41,
+        clientMilliseconds: 30,
+        runMilliseconds: 6,
+        stages: { ...STAGES, steps: { "/tmp/path": [1, 1, 1] } },
+      },
       { type: "finish", kind: "tool" },
       { type: "holding", report: null },
       { type: "holding", query: 1 },

@@ -27,6 +27,7 @@ import { recordFreshnessRejection, recordFreshnessCandidateOutcome } from "./fre
 import { freshnessGit } from "./freshness-git-evidence.js";
 import { freshnessRequestBytesBound } from "./freshness-request-bound.js";
 import { freshnessRequestPages } from "./freshness-request-pages.js";
+import type { RecordFreshnessSpend } from "./freshness-spend-record.js";
 
 async function documentCurrent(
   context: FreshnessGenerationContext,
@@ -125,6 +126,35 @@ async function recordedAssessment(root: string, candidate: DocumentFreshnessCand
   );
 }
 
+/** ADR-0791, ADR-1025: a review's progress, kept on the candidate, which is charged for it. */
+function freshnessReviewProgress(
+  context: FreshnessGenerationContext,
+  candidate: DocumentFreshnessCandidateV1,
+  recordSpend: RecordFreshnessSpend | undefined,
+) {
+  /** The candidate charged for `observed`, with the pages agreed so far. */
+  const charged = (observed: number, agreed: string[]): DocumentFreshnessCandidateV1 => ({
+    ...candidate,
+    tokensObserved: candidate.tokensObserved + observed,
+    ...(agreed.length === 0 ? {} : { reviewedPages: agreed }),
+  });
+  const keep = async (observed: number, agreed: string[]) => {
+    const kept = { ...charged(observed, agreed), updatedAt: context.now().toISOString() };
+    await writeFreshnessCandidate(context.storage.paths.repositoryRoot, kept);
+    return kept;
+  };
+  return {
+    charged,
+    keep,
+    /** The day's tokens first: a death between the two writes only asks this page again. */
+    async onAnswer(answer: { tokens: number; observed: number; agreed: string[] }): Promise<void> {
+      if (recordSpend === undefined) return;
+      await recordSpend(answer.tokens);
+      await keep(answer.observed, answer.agreed);
+    },
+  };
+}
+
 /** Resume a no-change proposal through a fresh independent provider process, never an apply. */
 export async function reviewPendingFreshnessAssessment(
   context: FreshnessGenerationContext,
@@ -132,6 +162,8 @@ export async function reviewPendingFreshnessAssessment(
   maximumTokens = 30_000,
   /** ADR-0791: the tokens today's budget has left; pages beyond them are reviewed on a later day. */
   tokensAvailable = Number.POSITIVE_INFINITY,
+  /** ADR-1025: stores each answered call's tokens, and the review so far on the candidate. */
+  recordSpend?: RecordFreshnessSpend,
 ): Promise<{
   candidate: DocumentFreshnessCandidateV1;
   tokensObserved: number;
@@ -202,6 +234,7 @@ export async function reviewPendingFreshnessAssessment(
     });
     return { candidate: rejected, tokensObserved: 0, deferred: null };
   }
+  const progress = freshnessReviewProgress(context, candidate, recordSpend);
   const reviewed = await reviewOverPages({
     context,
     pages,
@@ -211,19 +244,10 @@ export async function reviewPendingFreshnessAssessment(
     maximumTokens,
     ...(candidate.reviewedPages === undefined ? {} : { reviewed: candidate.reviewedPages }),
     tokensAvailable,
-  });
-  // ADR-0791: pages agreed so far are kept on the candidate, which is charged for them.
-  const progressed = (observed: number, agreed: string[]): DocumentFreshnessCandidateV1 => ({
-    ...candidate,
-    tokensObserved: candidate.tokensObserved + observed,
-    ...(agreed.length === 0 ? {} : { reviewedPages: agreed }),
+    onAnswer: progress.onAnswer,
   });
   if ("carried" in reviewed) {
-    const charged = {
-      ...progressed(reviewed.observed, reviewed.agreed),
-      updatedAt: context.now().toISOString(),
-    };
-    await writeFreshnessCandidate(root, charged);
+    const charged = await progress.keep(reviewed.observed, reviewed.agreed);
     return {
       candidate: charged,
       tokensObserved: reviewed.observed,
@@ -233,7 +257,7 @@ export async function reviewPendingFreshnessAssessment(
   }
   if ("deferred" in reviewed) {
     // ADR-0587: an abandoned call is charged; pages reviewed before it are charged as observed.
-    const charged = progressed(reviewed.observed, reviewed.agreed);
+    const charged = progress.charged(reviewed.observed, reviewed.agreed);
     if (reviewed.observed > 0) await writeFreshnessCandidate(root, charged);
     return {
       candidate: charged,
@@ -246,11 +270,7 @@ export async function reviewPendingFreshnessAssessment(
   // unverifiable: the candidate stays, charged, and is asked again. It is never a disagreement.
   const unverifiable = answer !== null && answer.agrees && result.usage === null;
   if (answer === null || unverifiable) {
-    const charged: DocumentFreshnessCandidateV1 = {
-      ...progressed(observed, reviewed.agreed),
-      updatedAt: context.now().toISOString(),
-    };
-    await writeFreshnessCandidate(root, charged);
+    const charged = await progress.keep(observed, reviewed.agreed);
     return {
       candidate: charged,
       tokensObserved: observed,

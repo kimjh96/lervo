@@ -22,7 +22,7 @@ import {
   readKnowledgeRuleScopeState,
   writeKnowledgeRuleScopeChanges,
 } from "../src/knowledge-rule-scope-attempts.js";
-import { noteOwnerRuleWrites } from "../src/owner-rule-restore.js";
+import { noteOwnerRuleWrites, WATCH_FILE } from "../src/owner-rule-restore.js";
 
 const RULES = 1_000;
 const HASH = `sha256:${"c".repeat(64)}`;
@@ -100,7 +100,7 @@ it("keeps the notes of rules Lervo wrote past the usual bound", async () => {
   const pathOf = (id: string) => `docs/instructions/generated/${id}.md`;
   const note = { state: "a".repeat(64), commit: "b".repeat(40) };
   // Notes are only added to a watch that began before (ADR-0708), so the test puts one there.
-  const file = resolve(root, INSTRUCTION_CAPTURE_ROOT, "owner-rule-watch.json");
+  const file = resolve(root, INSTRUCTION_CAPTURE_ROOT, WATCH_FILE);
   await mkdir(dirname(file), { recursive: true, mode: 0o700 });
   const rules = Object.fromEntries(ids.map((id) => [pathOf(id), [note]]));
   await writeFile(file, JSON.stringify({ schemaVersion: 3, rules }), { mode: 0o600 });

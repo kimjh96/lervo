@@ -40,7 +40,7 @@ const adapters = {
   replacement: host,
   application: shellApplication(),
   commands: new SessionHostCommands(host),
-  drafts: localDrafts(),
+  drafts: localDrafts(async () => (await import("./app/draft-images")).draftImages()),
   lists: localLists(),
   clipboard: webClipboard(),
   images: canvasImages(),
@@ -66,5 +66,5 @@ createRoot(container).render(
 const measurement = (globalThis as { __LERVO_MEASURE__?: { scenario: string } }).__LERVO_MEASURE__;
 if (measurement !== undefined)
   void import("./platform/measure").then(({ runMeasurement }) =>
-    runMeasurement(measurement.scenario, host),
+    runMeasurement(measurement.scenario, host, adapters.commands),
   );

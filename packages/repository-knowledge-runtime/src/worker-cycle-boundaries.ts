@@ -20,5 +20,10 @@ export function workerCycleBoundaries(input: KnowledgeWorkerCycleInput) {
      * (ADR-0574), or another repository does and this cycle's share of it is spent (ADR-0982).
      */
     mustYield: at(async () => (await (input.mustYield ?? input.yieldToUpgrade)?.()) ?? false),
+    /**
+     * A round of convergence stages ends before its next stage: an upgrade waits, or the hold is past
+     * its bound while another repository does. A spent share does not end it (ADR-1028).
+     */
+    mustEndRound: at(async () => (await input.yieldToUpgrade?.()) ?? false),
   };
 }

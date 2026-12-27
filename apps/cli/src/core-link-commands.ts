@@ -1,5 +1,5 @@
 // Which core handler answers each application command of the core link.
-import { advertisedNames } from "@lervo/session-host-contract";
+import { advertisedNames, laterAdvertisedNames } from "@lervo/session-host-contract";
 
 import { CommandFailure } from "./command-error-output.js";
 import type { CoreLinkHandlers } from "./core-link-handlers.js";
@@ -62,7 +62,8 @@ export function commandAnswer(
         kind: "result",
         run: async () => ({
           ...(await handlers.listWorkspaces()),
-          commands: [...advertisedNames],
+          commands: advertisedNames,
+          laterCommands: laterAdvertisedNames,
         }),
       };
     case "repository.list":
@@ -83,6 +84,7 @@ export function commandAnswer(
     case "project.mark.set":
     case "project.mark.clear":
     case "project.mark.read":
+    case "project.hooks.undo":
     case "project.unregister":
     case "projects.location": {
       const run = handlers.runProjectCommand;

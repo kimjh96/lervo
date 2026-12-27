@@ -23,6 +23,7 @@ import {
 import {
   readRuleSource,
   recordRuleSource,
+  RULE_SOURCE_ROOT,
   writeRuleSourceCitations,
 } from "../src/instruction-capture-rule-source.js";
 import { ruleSourceCheck, type RuleCheckOccasion } from "../src/instruction-capture-rule-check.js";
@@ -140,6 +141,22 @@ describe("rules that cite canonical sections are judged again when one changes (
     expect(await citedRuleJudgmentDue(root, now)).toBe(false);
   });
 
+  it("judges the rules it can read while another rule's source is denied, and names that one", async () => {
+    const root = await citingRule("Split a module when it holds two responsibilities.");
+    const unread = `rule_${"a".repeat(24)}`;
+    await writeFile(resolve(root, RULE_SOURCE_ROOT, `${unread}.json`), "{}", { mode: 0o000 });
+    await writeFile(resolve(root, DOCUMENT), convention("Never split a module."));
+    expect(await citedRuleJudgmentDue(root, now)).toBe(true);
+    const { ask } = judge({ status: "judged", verdict: "disagree", reasonIds: ["other"] });
+    expect(
+      await rejudgeCitedRules({ repositoryRoot: root, readRule: inForce, ask, now }),
+    ).toMatchObject({ judged: [{ ruleId, outcome: "diverged" }] });
+    expect(await divergedCitedRules(root)).toMatchObject({
+      rules: [{ ruleId }],
+      unread: [{ ruleId: unread, cause: "EACCES" }],
+    });
+  });
+
   it("marks the rule diverged when the check disagrees, and asks no more for those bytes", async () => {
     const root = await citingRule("Split a module when it holds two responsibilities.");
     const original = (await readRuleSource(root, ruleId))!.citedSections![0]!.contentHash;
@@ -170,7 +187,7 @@ describe("rules that cite canonical sections are judged again when one changes (
         },
       },
     ]);
-    expect(await divergedCitedRules(root)).toEqual([
+    expect((await divergedCitedRules(root)).rules).toEqual([
       {
         ruleId,
         sections: [
@@ -196,7 +213,7 @@ describe("rules that cite canonical sections are judged again when one changes (
     expect(await citedRuleJudgmentDue(root, now)).toBe(true);
     await rejudgeCitedRules({ repositoryRoot: root, readRule: inForce, ask: again.ask, now });
     expect(again.asked).toEqual([]);
-    expect(await divergedCitedRules(root)).toEqual([]);
+    expect((await divergedCitedRules(root)).rules).toEqual([]);
   });
 
   it("queues the diverged rule once to be restated from the owner's words and the sections", async () => {
@@ -255,7 +272,7 @@ describe("rules that cite canonical sections are judged again when one changes (
     await rejudgeCitedRules({ repositoryRoot: root, readRule: inForce, ask: disagree.ask, now });
     const queued = await listQueuedInstructionCaptures(root);
     expect(queued.filter((capture) => capture.restates === ruleId)).toEqual([]);
-    const [diverged] = await divergedCitedRules(root);
+    const [diverged] = (await divergedCitedRules(root)).rules;
     expect(diverged?.sections.map((section) => section.reasonIds)).toEqual([
       ["cited_section_obligation_dropped", "restatement_retained_queue_full"],
     ]);
@@ -373,7 +390,7 @@ describe("rules that cite canonical sections are judged again when one changes (
     await writeFile(resolve(root, DOCUMENT), changed("Split modules by feature.", "Name freely."));
     const disagree = judge({ status: "judged", verdict: "disagree", reasonIds: ["dropped"] });
     await rejudgeCitedRules({ repositoryRoot: root, readRule: inForce, ask: disagree.ask, now });
-    expect((await divergedCitedRules(root))[0]?.sections).toHaveLength(2);
+    expect((await divergedCitedRules(root)).rules[0]?.sections).toHaveLength(2);
     // Only the split section is put back.
     await writeFile(
       resolve(root, DOCUMENT),
@@ -382,9 +399,9 @@ describe("rules that cite canonical sections are judged again when one changes (
     expect(await citedRuleJudgmentDue(root, now)).toBe(true);
     await rejudgeCitedRules({ repositoryRoot: root, readRule: inForce, ask: disagree.ask, now });
     expect(disagree.asked).toHaveLength(1);
-    expect((await divergedCitedRules(root))[0]?.sections.map((entry) => entry.heading)).toEqual([
-      "Naming",
-    ]);
+    expect(
+      (await divergedCitedRules(root)).rules[0]?.sections.map((entry) => entry.heading),
+    ).toEqual(["Naming"]);
     expect(await citedRuleJudgmentDue(root, now)).toBe(false);
   });
 
@@ -393,7 +410,7 @@ describe("rules that cite canonical sections are judged again when one changes (
     await writeFile(resolve(root, DOCUMENT), convention("Split modules by feature."));
     const disagree = judge({ status: "judged", verdict: "disagree", reasonIds: [] });
     await rejudgeCitedRules({ repositoryRoot: root, readRule: inForce, ask: disagree.ask, now });
-    expect(await divergedCitedRules(root)).toHaveLength(1);
+    expect((await divergedCitedRules(root)).rules).toHaveLength(1);
     const asked = judge({ status: "judged", verdict: "agree", reasonIds: [] });
     await rejudgeCitedRules({
       repositoryRoot: root,
@@ -402,6 +419,6 @@ describe("rules that cite canonical sections are judged again when one changes (
       now,
     });
     expect(asked.asked).toEqual([]);
-    expect(await divergedCitedRules(root)).toEqual([]);
+    expect((await divergedCitedRules(root)).rules).toEqual([]);
   });
 });

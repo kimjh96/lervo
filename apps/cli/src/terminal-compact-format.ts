@@ -9,6 +9,7 @@ import { terminalPublicationInstruction } from "./terminal-publication-instructi
 import { attentionLervoDebt, mergeCurrentLervoDebt } from "./repository-health-lervo-debt.js";
 import { formatRepositoryHealth } from "./repository-health-format.js";
 import { unknownRepositoryHealth } from "./repository-health-reader.js";
+import { WORKSTREAM_UNVERIFIED } from "./workstream-problem.js";
 
 export const TERMINAL_AGENTS_POINTER =
   'Lervo compact terminal context. Before changing repository bytes, run `lervo knowledge query "<purpose and paths>"` for applicable rules, as AGENTS.md requires.';
@@ -93,6 +94,8 @@ export function formatCompactTerminalPreamble(input: {
   declarationInstruction: string;
   backgroundKnowledgeActive: boolean;
   workstreamPresent: boolean;
+  /** Why the checkout's workstream could not be verified; never shown as having none. */
+  workstreamProblem?: { code: string; message: string } | null;
   staleWorkstreamEntryCount: number;
   /** The ADR-0463 freshness line, at most 200 bytes, or null when every count is zero. */
   documentFreshnessLine?: string | null;
@@ -146,9 +149,11 @@ export function formatCompactTerminalPreamble(input: {
       : [input.declarationInstruction]),
     input.workspaceBinding?.executionKind === "worker"
       ? "Worker completion uses its assignment checkpoint; do not advance another workspace's lifecycle."
-      : input.workstreamPresent
-        ? "If this turn changes repository-authored bytes, record the next bounded revision with `lervo workstream update --actor agent --provider <current-provider> --patch <json> --apply-now`; the service sets revision, update time, and HEAD. Never ask the user to run bookkeeping."
-        : "No workstream continues the checked-out branch. If this turn changes repository-authored bytes, start this branch's workstream with `lervo workstream start --actor agent --provider <current-provider> --stdin --apply-now`; other branches keep their own. Never ask the user to run bookkeeping.",
+      : input.workstreamProblem != null
+        ? `${input.workstreamProblem.code}: ${WORKSTREAM_UNVERIFIED} ${input.workstreamProblem.message}`
+        : input.workstreamPresent
+          ? "If this turn changes repository-authored bytes, record the next bounded revision with `lervo workstream update --actor agent --provider <current-provider> --patch <json> --apply-now`; the service sets revision, update time, and HEAD. Never ask the user to run bookkeeping."
+          : "No workstream continues the checked-out branch. If this turn changes repository-authored bytes, start this branch's workstream with `lervo workstream start --actor agent --provider <current-provider> --stdin --apply-now`; other branches keep their own. Never ask the user to run bookkeeping.",
   ].join("\n");
 }
 

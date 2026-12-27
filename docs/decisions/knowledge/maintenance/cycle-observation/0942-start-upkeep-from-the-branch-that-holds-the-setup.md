@@ -49,6 +49,6 @@ The migration plan already records the branch the knowledge was moved from (`bas
 
 ## Verification
 
-- `apps/cli/test/knowledge-store-view-setup-branch.test.ts` moves a repository whose `main` never held the setup and covers both checkouts, proposals, the return to the default branch, and the named failure. 4 of its 5 tests fail with the earlier code. The fifth fails when the default branch no longer comes first.
+- `packages/repository-knowledge-runtime/test/knowledge-store-view-setup-branch.test.ts` moves a repository whose `main` never held the setup and covers both checkouts, proposals, the return to the default branch, and the named failure. 4 of its 5 tests fail with the earlier code. The fifth fails when the default branch no longer comes first.
 - The same file covers a local default branch that is behind origin's or has its own commits, both next steps of the named failure, a move from local commits, and a setup branch that lost the policy.
 - Not measured yet: a cycle in plen under an installed release.

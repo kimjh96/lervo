@@ -4,6 +4,8 @@
  * classify it and is never reported; a report carries the pid, the kind, and the CLI version.
  */
 
+import { processStart } from "./host-process-start.js";
+
 export interface HostProcess {
   pid: number;
   ppid: number;
@@ -49,14 +51,17 @@ const ENTRY = /\/(?:dist\/bin\.js|bin\/lervo|node-runtime\.js|runtime-v2\.mjs)(?
 
 const LSTART = /^\s*(\d+)\s+(\d+)\s+(\w{3} \w{3}\s+\d{1,2} \d\d:\d\d:\d\d \d{4})\s+(.*)$/u;
 
-/** `ps -A -o pid=,ppid=,lstart=,args=` under `LC_ALL=C`; lines that do not parse are dropped. */
+/**
+ * `ps -A -o pid=,ppid=,lstart=,args=` under the environment of a process start; lines that do not
+ * parse are dropped.
+ */
 export function parseProcessTable(output: string): HostProcess[] {
   const processes: HostProcess[] = [];
   for (const line of output.split("\n")) {
     const match = LSTART.exec(line);
     if (match === null) continue;
-    const startedAt = Date.parse(match[3]!.replace(/\s+/gu, " "));
-    if (!Number.isFinite(startedAt)) continue;
+    const startedAt = processStart(match[3]!);
+    if (startedAt === null) continue;
     processes.push({ pid: Number(match[1]), ppid: Number(match[2]), startedAt, args: match[4]! });
   }
   return processes;

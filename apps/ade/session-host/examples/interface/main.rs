@@ -7,7 +7,8 @@
 //! with `LERVO_SESSION_HOST_DIR=<state-dir>`. Served `without-provider` after the state directory,
 //! it refuses every open with `provider_cli_unavailable`; served `with-team`, it lists two agents
 //! and the roles it can hire, so the reply card's `@` offers the agents and the hire menu opens.
-//! The scripted core lists four workspaces:
+//! Served `without-projects`, it lists nothing and can add a project, so the window shows the first
+//! run; its state directory then holds the folders it can add, where `projects.location` says. Otherwise the scripted core lists four workspaces:
 //!
 //! - `wks_history`, a native conversation over the seeded items;
 //! - `wks_stream`, a native conversation whose provider streams timestamped deltas after each
@@ -20,9 +21,11 @@
 
 mod core;
 mod decoder;
+mod projects;
 mod providers;
 mod seed;
 mod team;
+mod workspaces;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -32,17 +35,23 @@ use lervo_session_host::serve::run;
 use lervo_session_transport::handshake::HostIdentity;
 use lervo_session_transport::token::create_private_directory;
 
-use crate::core::{HISTORY_SESSION, InterfaceCore, Provider};
+use crate::core::{InterfaceCore, Provider};
+use crate::projects::{AddedFolders, Projects};
 use crate::team::Team;
+use crate::workspaces::HISTORY_SESSION;
 
 /// Items in the seeded conversation.
 const HISTORY_ITEMS: u64 = 100_000;
-const USAGE: &str =
-    "usage: interface serve <state-dir> [without-provider | with-team] | emit | echo";
+const USAGE: &str = "usage: interface serve <state-dir> \
+    [without-provider | with-team | without-projects] | emit | echo";
 /// The argument after the state directory that serves a core whose provider is missing.
 const WITHOUT_PROVIDER: &str = "without-provider";
 /// The argument after the state directory that serves a core with a team, for mention checks.
 const WITH_TEAM: &str = "with-team";
+/// The argument after the state directory that serves a core with no project yet.
+const WITHOUT_PROJECTS: &str = "without-projects";
+/// The folder of the state directory that holds the folders such a core can add.
+const FOLDERS: &str = "projects";
 
 fn main() -> ExitCode {
     let mut arguments = std::env::args().skip(1);
@@ -53,23 +62,42 @@ fn main() -> ExitCode {
     ) {
         (Some("emit"), None, None) => providers::emit(),
         (Some("echo"), None, None) => providers::echo(),
-        (Some("serve"), Some(root), None) => {
-            serve(PathBuf::from(root), Provider::Present, Team::None)
-        }
-        (Some("serve"), Some(root), Some(WITHOUT_PROVIDER)) => {
-            serve(PathBuf::from(root), Provider::Missing, Team::None)
-        }
-        (Some("serve"), Some(root), Some(WITH_TEAM)) => {
-            serve(PathBuf::from(root), Provider::Present, Team::Hired)
-        }
-        _ => {
-            eprintln!("{USAGE}");
-            ExitCode::from(2)
-        }
+        (Some("serve"), Some(root), serving) => match served(serving) {
+            Some(core) if serving == Some(WITHOUT_PROJECTS) => {
+                let root = PathBuf::from(root);
+                match AddedFolders::made_in(root.join(FOLDERS)) {
+                    Ok(folders) => serve(root, core.adding(folders)),
+                    Err(error) => {
+                        eprintln!("interface: the folders could not be made: {error}");
+                        ExitCode::FAILURE
+                    }
+                }
+            }
+            Some(core) => serve(PathBuf::from(root), core),
+            None => usage(),
+        },
+        _ => usage(),
     }
 }
 
-fn serve(root: PathBuf, provider: Provider, team: Team) -> ExitCode {
+fn usage() -> ExitCode {
+    eprintln!("{USAGE}");
+    ExitCode::from(2)
+}
+
+/// The core that `serving`, the argument after the state directory, names.
+fn served(serving: Option<&str>) -> Option<InterfaceCore> {
+    let (provider, team, projects) = match serving {
+        None => (Provider::Present, Team::None, Projects::Two),
+        Some(WITHOUT_PROVIDER) => (Provider::Missing, Team::None, Projects::Two),
+        Some(WITH_TEAM) => (Provider::Present, Team::Hired, Projects::Two),
+        Some(WITHOUT_PROJECTS) => (Provider::Present, Team::None, Projects::None),
+        Some(_) => return None,
+    };
+    Some(InterfaceCore::new(provider, team, projects))
+}
+
+fn serve(root: PathBuf, core: InterfaceCore) -> ExitCode {
     let layout = Layout::at(root);
     let seeded = create_private_directory(&layout.root)
         .map_err(|error| error.to_string())
@@ -93,12 +121,7 @@ fn serve(root: PathBuf, provider: Provider, team: Team) -> ExitCode {
         name: "lervo-session-host".to_owned(),
         version: env!("CARGO_PKG_VERSION").to_owned(),
     };
-    match runtime.block_on(run(
-        &layout,
-        InterfaceCore::new(provider, team),
-        identity,
-        shutdown(),
-    )) {
+    match runtime.block_on(run(&layout, core, identity, shutdown())) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("interface: {error}");

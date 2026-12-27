@@ -287,6 +287,27 @@ describe("a start or compaction inside a subagent (ADR-0941)", () => {
     expect(await read(root, sub)).toContain(whole(pathRule));
   });
 
+  it("is recorded as the subagent's own from schema 34, with its start (ADR-1021)", async () => {
+    const root = await repository(34);
+    await sessionStart(root, "startup");
+    await read(root);
+    const session = (await deliveries(root)).at(-1);
+    expect(session).toMatchObject({ trigger: "tool_call", subagentDigest: null });
+    await read(root, sub);
+    expect((await deliveries(root)).at(-1)).toMatchObject({
+      trigger: "tool_call",
+      subagentDigest: sha256("sub-1"),
+    });
+    await sessionStart(root, "compact", sub);
+    const compacted = (await deliveries(root)).at(-1);
+    expect(compacted).toMatchObject({
+      trigger: "session_start",
+      subagentDigest: sha256("sub-1"),
+      contextStartedAt: expect.any(String),
+    });
+    expect(compacted!.contextStartedAt).not.toBe(session!.contextStartedAt);
+  });
+
   it("waits to be observed in the subagent's own transcript, never in the session's", async () => {
     const root = await repository();
     const transcriptPath = await transcript();

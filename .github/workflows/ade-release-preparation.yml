@@ -24,6 +24,10 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  # A fetch that moves under 1,000 bytes a second for 30 seconds fails, so the checkout tries it
+  # again in the same job instead of waiting for the job's time limit (ADR-1019).
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "30"
   RELEASE_SOURCE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
   RELEASE_CI_RUN_ID: ${{ github.event.workflow_run.id }}
   GH_TOKEN: ${{ github.token }}

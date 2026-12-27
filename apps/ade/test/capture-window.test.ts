@@ -51,4 +51,11 @@ describe("capture-window", () => {
     expect(result.status).toBe(2);
     expect(result.stderr).toContain("--theme must be light or dark");
   });
+
+  it("serves only the cores it names", () => {
+    const frames = join(directory, "frames");
+    const result = capture("--theme", "light", "--out", frames, "--core", "toString");
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("--core must be with-projects or without-projects");
+  });
 });

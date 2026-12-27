@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_3f9c27adb957ebe8ece394af"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Say in the session host contract that an image not found has a reason when it was sent and could not be kept."

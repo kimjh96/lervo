@@ -13,7 +13,10 @@ import { knowledgeStoreDirectory, openKnowledgeStoreStorage } from "@lervo/proje
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { OWNER_RULE_MAY_HAVE_ENDED } from "../src/ended-owner-rules.js";
-import { sendBackWithinHook } from "../src/rule-send-back-delivery.js";
+import {
+  SEND_BACK_DELIVERY_BUDGET_MS,
+  sendBackWithinHook,
+} from "../src/rule-send-back-delivery.js";
 import { migrateRulesToStore, storeCommandRepository } from "./knowledge-store-command-fixture.js";
 
 /** Whether the rules' store answers, and what a caller that finds it silent is told. */
@@ -84,7 +87,10 @@ const marks = async (root: string) =>
     item.deliveredAt !== undefined,
   ]);
 
-/** A session whose line check found `quotes` broken in its transcript. */
+/**
+ * A session whose line check found `quotes` broken in its transcript. From its return only the test
+ * moves the clock, so a busy machine cannot use up the time a delivery has.
+ */
 async function sessionWithBreaks(
   quotes: string[],
   { root: given, ruleIds = [] }: { root?: string; ruleIds?: readonly string[] } = {},
@@ -124,10 +130,12 @@ async function sessionWithBreaks(
     );
   }
   await writeFile(transcriptPath, "{}\n".repeat(12));
+  const { size: grown } = await stat(transcriptPath);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
   return {
     root,
     input: { ...session, evidenceRoot: root, transcriptPath, now },
-    size: (await stat(transcriptPath)).size,
+    size: grown,
   };
 }
 
@@ -220,8 +228,6 @@ describe("a tool call after the owner ended a rule its send-backs name (ADR-0955
   it("waits 200 ms for the rules, then is denied with the doubt said", async () => {
     const root = await repositoryWithEndedRules();
     const { input } = await sessionWithBreaks(["One."], { root, ruleIds: [KEPT] });
-    // Only the test moves this clock, so a busy machine cannot use up delivery's own 500 ms.
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
     const asked = new Promise<void>((done) => (rulesStore.asked = done));
     rulesStore.silent = true;
     let answered = false;
@@ -234,5 +240,18 @@ describe("a tool call after the owner ended a rule its send-backs name (ADR-0955
     const reason = await call;
     expect(reason).toContain(`Owner rule ${KEPT}: "${RULE_TEXT}" ${OWNER_RULE_MAY_HAVE_ENDED}`);
     expect(await marks(root)).toEqual([["One.", false, true]]);
+  });
+
+  it("lets the call run once its own time is over, and keeps the send-back for the next", async () => {
+    const root = await repositoryWithEndedRules();
+    const { input } = await sessionWithBreaks(["One."], { root, ruleIds: [KEPT] });
+    const asked = new Promise<void>((done) => (rulesStore.asked = done));
+    rulesStore.silent = true;
+    const call = sendBackWithinHook(input, () => true);
+    await asked;
+    // In one step, so the delivery cannot go on between the end of the rules' wait and its own.
+    vi.advanceTimersByTime(SEND_BACK_DELIVERY_BUDGET_MS);
+    expect(await call).toBeNull();
+    expect(await marks(root)).toEqual([["One.", false, false]]);
   });
 });

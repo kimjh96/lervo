@@ -95,6 +95,16 @@ export function repositoryDocumentationRoot(taxonomy: DecisionTaxonomy): string 
   return documentRoot(taxonomy);
 }
 
+/**
+ * The reserved trees under the documentation root whose documents are not canonical, such as
+ * `docs/evidence`: what they hold says what was seen on its date.
+ */
+export function reservedRecordTrees(taxonomy: DecisionTaxonomy): string[] {
+  return Object.entries(RESERVED_DOCUMENT_TREES)
+    .filter(([, priority]) => priority === "other_documents")
+    .map(([tree]) => `${documentRoot(taxonomy)}/${tree}`);
+}
+
 /** Priority admission uses the same documentation root and reserved trees as layout. */
 export function repositoryDocumentScanPriority(
   path: string,

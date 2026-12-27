@@ -30,12 +30,9 @@ import {
   stoppedTurnCheckouts,
   type TurnChanges,
 } from "./terminal-turn-changes.js";
-import { verifiedCurrentWorkstream } from "./workstream-services.js";
+import { inspectCurrentWorkstream } from "./workstream-services.js";
 
-import {
-  findLatestPreparedContext,
-  preparedContextHint,
-} from "./terminal-prepared-context-query.js";
+import { findLatestPreparedContext } from "./terminal-prepared-context-query.js";
 import { selectedTerminalDocuments } from "./terminal-turn-selection.js";
 import { observedTerminalReferences } from "./terminal-output-references.js";
 import {
@@ -78,16 +75,10 @@ export interface ObservedTerminalTurn {
 export async function recordObservedTerminalTurn(
   input: StoppedTerminalTurn,
 ): Promise<ObservedTerminalTurn> {
-  const hint = await preparedContextHint(input.root, input.coordinates, new Date(input.occurredAt));
   const storage = await openProjectStorage(input.root);
   let contextEventId: string | null = null;
   try {
-    const context = findLatestPreparedContext(
-      storage.events,
-      input.coordinates,
-      input.provider,
-      hint,
-    );
+    const context = findLatestPreparedContext(storage.events, input.coordinates, input.provider);
     if (context === null)
       throw new Error("No matching prepared terminal context exists for this provider turn.");
     contextEventId = context.eventId;
@@ -118,18 +109,15 @@ export async function recordObservedTerminalTurn(
     ).length;
     const checkout = input.executionRoot ?? input.root;
     const checkouts = await checkoutsOfStoppedTurn(input, context);
-    const finalWorkstream = await verifiedCurrentWorkstream(storage, checkout);
+    // The lifecycle inspection names a workstream problem; the turn is recorded all the same.
+    const { snapshot: finalWorkstream } = await inspectCurrentWorkstream(storage, checkout);
     const referenceEventIds = references.map(() => newTerminalIdentifier("evt"));
     const turnEventId = newTerminalIdentifier("evt");
     const transcriptEnd = await terminalTranscriptPosition(
       input.provider,
       input.hookInput.transcriptPath,
     );
-    // The HEAD lifecycle inspection's snapshot just read, instead of another `git` process.
-    const inspectedCommits = lifecycleRepositorySnapshot(input.lifecycle, checkout)?.commits;
-    const repositoryRevision =
-      (inspectedCommits === undefined ? undefined : Object.values(inspectedCommits)[0]) ??
-      (await gitHeadRevision(checkout));
+    const repositoryRevision = await stoppedTurnRevision(input, checkout);
     const ownMarker = marker?.contextEventId === context.eventId ? marker : null;
     const consultedPaths = [...new Set([...selected, ...documents].map((item) => item.path))];
     const steps = await stopTurnSteps(
@@ -228,6 +216,15 @@ export async function recordObservedTerminalTurn(
       );
     await storage.close();
   }
+}
+
+/** The HEAD lifecycle inspection's snapshot just read, or else what a `git` process answers. */
+async function stoppedTurnRevision(input: StoppedTerminalTurn, checkout: string) {
+  const inspectedCommits = lifecycleRepositorySnapshot(input.lifecycle, checkout)?.commits;
+  return (
+    (inspectedCommits === undefined ? undefined : Object.values(inspectedCommits)[0]) ??
+    (await gitHeadRevision(checkout))
+  );
 }
 
 /** The checkouts the closing turn worked in, found from its prepared context (ADR-0913). */

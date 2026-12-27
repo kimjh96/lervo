@@ -2,6 +2,7 @@ import { withProcessCostScope } from "@lervo/repository-knowledge";
 
 import type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
 import { CONVERGENCE_CALLS_PER_TURN } from "./convergence-turn-calls.js";
+import { FRESHNESS_PREPARATION_CALLS_PER_TURN } from "./freshness-preparation.js";
 import { acquireFullCycleAdmission } from "./full-cycle-admission.js";
 import { boundFullCycleHold } from "./full-cycle-hold-bound.js";
 import { recordingFullCycleSteps } from "./full-cycle-step.js";
@@ -62,6 +63,7 @@ export function residentFullCycle(
               ...input,
               maximumProviderCallsPerTurn: 1,
               maximumConvergenceCallsPerTurn: CONVERGENCE_CALLS_PER_TURN,
+              maximumFreshnessPreparationCallsPerTurn: FRESHNESS_PREPARATION_CALLS_PER_TURN,
               shouldYield: () => admission.contended(),
               yieldToUpgrade: hold.mustAbandon,
               abandonCall: hold.mustAbandonCall,

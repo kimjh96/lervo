@@ -24,11 +24,16 @@ import {
 import {
   readStoredRelationWeb,
   RELATION_WEB_SCHEMA_VERSION,
-  relationWebIndexes,
+  relationWebAdditions,
   relationWebTables,
   storedRevision,
   storedVersion,
 } from "./relation-web-store-schema.js";
+import {
+  updateRelationDocumentFiles,
+  type RelationDocumentFile,
+} from "./relation-web-store-files.js";
+import { updateStoredRelationWeb } from "./relation-web-store-update.js";
 import { assembleRelationWeb, type RelationWeb } from "./relation-web.js";
 
 /** Repository-relative location of the private, rebuildable relation web (ADR-0562). */
@@ -65,48 +70,6 @@ export function readRelationWebStore(path: string): RelationWeb | null {
       observedRevision: storedRevision(database),
     }),
   );
-}
-
-function insertWeb(database: DatabaseSync, web: RelationWeb, builtAt: string): void {
-  const meta = database.prepare("INSERT INTO meta(key, value) VALUES (?, ?)");
-  meta.run("observedRevision", web.observedRevision ?? "");
-  meta.run("builtAt", builtAt);
-  const document = database.prepare("INSERT INTO documents VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
-  const edge = database.prepare("INSERT INTO edges VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
-  for (const item of web.documents.values()) {
-    document.run(
-      item.path,
-      item.contentHash,
-      item.extractorVersion,
-      item.observedRevision,
-      item.adr,
-      item.status,
-      item.truncated ? 1 : 0,
-      item.role,
-      item.historical ? 1 : 0,
-    );
-    for (const value of item.edges)
-      edge.run(
-        value.evidence.sourceDocument,
-        value.kind,
-        value.from,
-        value.to,
-        value.evidence.line,
-        value.evidence.strength,
-        value.evidence.extractorVersion,
-        value.evidence.observedRevision,
-        value.part ?? null,
-      );
-  }
-  const file = database.prepare("INSERT INTO tracked_files VALUES (?)");
-  for (const path of web.trackedFiles) file.run(path);
-  const workspacePackage = database.prepare("INSERT INTO packages VALUES (?, ?)");
-  for (const [name, directory] of web.packages) workspacePackage.run(name, directory);
-  const command = database.prepare("INSERT INTO commands VALUES (?)");
-  for (const name of web.commands) command.run(name);
-  const lineage = database.prepare("INSERT INTO lineage VALUES (?, ?, ?, ?)");
-  for (const record of web.lineage)
-    lineage.run(record.kind, record.from, record.to ?? null, record.record);
 }
 
 /** The stored document lifecycle rows, or an empty list when the store is missing or other. */
@@ -151,16 +114,19 @@ function writeLifecycle(
 }
 
 /**
- * Replaces the stored web in one transaction. A failure rolls back, so the previous web stays in
- * place; the caller reports `relation_web_stale`. A store that cannot be opened or migrated is
- * deleted and created again, because it is a rebuildable projection. `lifecycle` replaces the
- * lifecycle rows, or `"keep"` keeps the rows of documents that still exist.
+ * Brings the stored web to `web` in one transaction, writing only the rows that differ
+ * (`relation-web-store-update.ts`). A failure rolls back, so the previous web stays in place; the
+ * caller reports `relation_web_stale`. A store that cannot be opened or migrated is deleted and
+ * created again, because it is a rebuildable projection. `lifecycle` replaces the lifecycle rows,
+ * or `"keep"` keeps the rows of documents that still exist. `files` replaces what is known of the
+ * documents' files; without it that stays, because it names the bytes it was read from.
  */
 export function writeRelationWebStore(
   path: string,
   web: RelationWeb,
   builtAt: string,
   lifecycle: readonly DocumentLifecycleEntry[] | "keep",
+  files?: ReadonlyMap<string, RelationDocumentFile>,
 ): void {
   let database: DatabaseSync | undefined;
   try {
@@ -179,20 +145,11 @@ export function writeRelationWebStore(
       if (storedVersion(database) !== RELATION_WEB_SCHEMA_VERSION) {
         for (const statement of relationWebTables) database.exec(statement);
         database.exec(`PRAGMA user_version = ${RELATION_WEB_SCHEMA_VERSION}`);
-      } else
-        for (const table of [
-          "meta",
-          "documents",
-          "edges",
-          "tracked_files",
-          "packages",
-          "commands",
-          "lineage",
-        ])
-          database.exec(`DELETE FROM ${table}`);
-      for (const statement of relationWebIndexes) database.exec(statement);
-      insertWeb(database, web, builtAt);
+      }
+      for (const statement of relationWebAdditions) database.exec(statement);
+      updateStoredRelationWeb(database, web, builtAt);
       writeLifecycle(database, web, lifecycle);
+      if (files !== undefined) updateRelationDocumentFiles(database, files);
       database.exec("COMMIT");
     } catch (error) {
       database.exec("ROLLBACK");

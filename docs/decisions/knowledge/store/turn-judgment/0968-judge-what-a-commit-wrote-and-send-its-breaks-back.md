@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-25
 Amends: [ADR-0738](0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) (what is judged), [ADR-0743](../0743-give-every-owner-rule-an-enforcement-point.md) (what reads a `review` point), [ADR-0854](0854-send-every-confirmed-owner-rule-break-back-at-the-next-tool-call.md) (what a call is denied for), [ADR-0875](0875-record-each-judgment-calls-tokens-and-report-them-beside-the-agents.md) (the sources of a call), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md)
+Amended by: [ADR-1020](1020-review-what-an-agent-answers-for-a-break-of-committed-text.md) (what a told break asks for, what a turn's end does, and what became of a break)
 Related: [ADR-0808](../0808-stop-reading-command-text-in-owner-rule-denials.md), [ADR-0908](../call-acts/0908-check-a-file-against-the-rules-held-when-it-was-written.md), [ADR-0955](0955-ask-again-whether-a-rule-is-in-force-before-acting-on-its-break.md), pli_7b4e51a60350c7693d2fbc10
 
 ## Context
@@ -19,6 +20,7 @@ Cause: no judgment reads what a turn writes to files.
 - **A commit is what is judged.** It is the point where the agent calls the text finished, and a checkout has few of them. A judgment for each edit would read text the agent is still changing, and call a model at every edit.
 - **No tool call pays for it.** After a served hook has answered a tool call or a `Stop`, Lervo compares the checkout's `HEAD` with the one it last saw. When it has not moved, nothing else is read. When it has, the reflog names the commits made there; merges, rebases, and switches are left out. An amended commit gives the amendment only. A checkout seen for the first time has nothing judged.
 - **The rules are those left to a review whose scope covers a file of the commit.** Each file is judged against its own rules, by the same selection that delivers a rule at an edit. A rule that covers every action, not files, is not judged here. No rule, file type, or language has its own handling.
+- **A line the commit only moved is context, not written text.** A line counts as moved when the commit removes at least as many lines of its text as it adds, over all its files, with the space around the text left out. The judgment still reads it, but it can name no break there, and a file with no written line is not judged. When more are added than removed, some are copies. Which ones is not known, so all stay written. `movedLinesAsContext` in `packages/repository-knowledge/src/owner-rule-written-text.ts` decides this, and `apps/cli/src/written-commit-files.ts` gives it the whole commit.
 - **One call finds, another confirms.** The first call names a rule, a file, a line, and the rule's words. A quote that is in no line the commit added, or rule words that are not in the rule, is dropped. A second call gets one rule, the file's diff, and the line, without the first call's reason, and answers `break`, `no_break`, or `cannot_tell`. Only `break` is recorded.
 - **The balanced model does both.** See the measurement below. The words of a turn stay with the fast model.
 - **The next tool call in that checkout is denied once.** The reason gives the rule, the file, the commit, the line, and why, for at most three breaks. It asks the agent to correct them in this turn, or to leave a line that breaks nothing and say why. The same call then runs. Nothing waits for approval. A subagent's call is never denied.
@@ -48,6 +50,10 @@ The judgment ran outside the product on 12 commits drawn at random from the 215 
 The balanced model found as many of Orin's places and more of the known breaks, in less than half the time. Both miss more than half of what a reader finds. So a commit with nothing sent back is not a commit that keeps the rules, and a review still judges it. Bora read the 19 findings Orin did not list, among 8 places the judgment had cleared, without seeing which was which. With both readers, 11 of the balanced model's 15 findings are breaks and 4 are not; of the fast model's 17, 8 are and 9 are not. Of the 8 cleared places Bora called 1 a break.
 
 Of 128 commits a turn could be named for, a tool call came at least 90 seconds later in the same turn in 110. For 122 commits no turn could be named, so their share is unknown.
+
+## Moved lines
+
+The diff is read without renames, so a line that left one file for another reads as removed and added. The first version judged every added line as written, and commits that split files got old lines back as new breaks. On 2026-12-27, 11 record files on one host held 314 breaks from 102 commits. The rule above makes 56 of them (18%) context and keeps 258. In `9cfbdc3fa`, which splits files, 1 of 14 breaks stays, and 268 of 1,656 added lines with text. This applied the rule to breaks already recorded; no model was called again, and no installed release was measured. Whether the 56 lines break their rules was not judged here.
 
 ## Time added to a hook
 
@@ -79,6 +85,8 @@ First a break was looked for on its own branch only. A review found three cases 
 ## Side effects
 
 - A commit someone else makes in the same checkout is judged too. A commit in another checkout is judged once a call runs there.
+- A moved line that breaks a rule only by its new place, such as an import moved to a layer that must not have it, is not told. Neither is a file only renamed, or a line whose indent alone changed. A review still judges them.
+- A line really written is not told when the commit removes the same text elsewhere. A line moved over two commits reads as written in the second.
 - A turn that ends with a commit and is not followed by a call leaves its break undelivered. The report counts these.
 - A line that also stands elsewhere in its file reads as still there after one of the two is corrected.
 - A break stays undelivered while no checkout of its branch and no `HEAD` that contains its commit comes. That includes a commit amended or rebased away whose branch was renamed, or that was made detached. A squash merge does not contain it either.

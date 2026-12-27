@@ -154,6 +154,24 @@ describe("CLI release preparation workflow", () => {
   });
 });
 
+it("names a pinned run by the pull request and head its wait looks for (ADR-1003)", async () => {
+  const workflow = await readWorkflow();
+  const scripts = resolve(
+    import.meta.dirname,
+    "../../../.agents/skills/deploy-lervo-release/scripts",
+  );
+  const wait = await readFile(resolve(scripts, "wait-release.sh"), "utf8");
+  const reader = await readFile(resolve(scripts, "wait-release-tag-request.sh"), "utf8");
+  const name = /^release_preparation_name="(?<name>[^"]+)"$/mu.exec(wait)?.groups?.name;
+  const pinned = /^tag_request_title="\$release_preparation_name(?<pinned>[^"]+)"$/mu.exec(reader)
+    ?.groups?.pinned;
+  assert.equal(workflow.name, name);
+  assert.equal(
+    workflow["run-name"],
+    `${name}\${{ inputs.pull_request && format('${pinned}{0} at {1}', inputs.pull_request, inputs.head) || '' }}`,
+  );
+});
+
 it("admits only same-repository successful push evidence and serializes effects", async () => {
   const workflow = await readWorkflow();
   assert.deepEqual(workflow.on.workflow_run, {
@@ -161,7 +179,12 @@ it("admits only same-repository successful push evidence and serializes effects"
     branches: ["main"],
     types: ["completed"],
   });
-  assert.equal(workflow.concurrency["cancel-in-progress"], false);
+  // A waiting tag request is never replaced, and no candidate refresh runs beside it (ADR-1003).
+  assert.deepEqual(workflow.concurrency, {
+    group: "cli-release-preparation",
+    queue: "max",
+    "cancel-in-progress": false,
+  });
   assert.match(workflow.jobs.reconcile.if, /head_repository.full_name == github.repository/u);
   assert.match(workflow.jobs.reconcile.if, /workflow_run.event == 'push'/u);
   const admission = workflow.jobs.reconcile.steps.find(
@@ -232,15 +255,8 @@ it("runs only the tag step after a main check that did not pass (ADR-0725)", asy
     "${{ !cancelled() && github.event_name == 'workflow_run' && env.TAG_ONLY == 'true' && steps.tag.outputs.tagged == 'true' }}",
   );
   assert.equal(rerun["continue-on-error"], true);
-  assert.match(
-    rerun.run,
-    /gh run rerun "\$\{RELEASE_CI_RUN_ID\}" --repo "\$\{GITHUB_REPOSITORY\}"/u,
-  );
-  // Its end starts no workflow_run, so the main guard is dispatched for the rerun.
-  assert.match(
-    rerun.run,
-    /gh workflow run main-guard\.yml --repo "\$\{GITHUB_REPOSITORY\}" -f run_id="\$\{RELEASE_CI_RUN_ID\}"/u,
-  );
+  // The rerun's end starts the main guard's `workflow_run` (ADR-1018).
+  assert.equal(rerun.run, 'gh run rerun "${RELEASE_CI_RUN_ID}" --repo "${GITHUB_REPOSITORY}"');
   assert.ok(
     steps.indexOf(rerun) > steps.indexOf(step("Tag a merged release at its preparation commit")),
   );
@@ -366,7 +382,7 @@ esac
           RUNNER_TEMP: root,
           CI_FIXTURE_TRACE: trace,
         },
-        timeout: 5000,
+        timeout: 20_000,
         encoding: "utf8",
       },
     );

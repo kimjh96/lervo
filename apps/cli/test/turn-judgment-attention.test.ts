@@ -2,13 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import { uncheckedCorrections, type TurnJudgmentEntry } from "@lervo/repository-knowledge-runtime";
 
+import { formatOperatingAttention } from "../src/operating-attention-format.js";
 import { ownerRuleViolatedItems } from "../src/owner-rule-violated-attention.js";
 import { ruleComplianceUncheckedItems } from "../src/turn-judgment-attention.js";
-import {
-  formatRuleViolations,
-  ruleViolationsReport,
-  violationsSince,
-} from "../src/knowledge-rule-violations-command.js";
+import { violationsSince } from "../src/knowledge-rule-violations-command.js";
+import { formatRuleViolations, ruleViolationsReport } from "../src/rule-violations-report.js";
 
 const now = new Date("2026-12-06T12:00:00.000Z");
 const hoursAgo = (hours: number) => new Date(now.getTime() - hours * 3_600_000).toISOString();
@@ -153,6 +151,8 @@ describe("turn judgment attention (ADR-0738)", () => {
         unrecorded: 1,
         reasons: { budget: 1, timeout: 1, check_unfinished: 1, transcript_unreadable: 1 },
         correctionsUnchecked: 0,
+        laterWordsUnchecked: 0,
+        laterWords: [],
         corrections: [],
         oldestAt: hoursAgo(20),
         // The oldest turn the resident still has to judge, not the oldest of every kind, nor one
@@ -437,5 +437,98 @@ describe("lervo knowledge rules violations (ADR-0738)", () => {
     expect(violationsSince("6h", now).toISOString()).toBe(hoursAgo(6));
     expect(violationsSince("2026-12-06T00:00:00.000Z", now).toISOString()).toBe(hoursAgo(12));
     expect(() => violationsSince("yesterday", now)).toThrow("--since");
+  });
+});
+
+describe("a turn another check held, whose later words no judgment read (ADR-1016)", () => {
+  const unread = (
+    hours: number,
+    agentId: string | null,
+    reason: "call_failed" | "transcript_unreadable",
+    extra: Partial<TurnJudgmentEntry> = {},
+  ) =>
+    entry({
+      at: hoursAgo(hours),
+      agentId,
+      afterHold: { status: "unchecked", reason, violations: [] },
+      ...extra,
+    });
+  const attention = (entries: TurnJudgmentEntry[]) =>
+    ruleComplianceUncheckedItems(entries, [], now, { records: [], unreadable: 0 });
+  const failed = unread(3, "agt_noel", "call_failed");
+
+  it("is reported alone, with its reason, and never as sent back", () => {
+    const entries = [failed, unread(1, null, "transcript_unreadable")];
+    const [item, ...rest] = attention(entries);
+    expect(rest).toEqual([]);
+    expect(item).toMatchObject({
+      unchecked: 0,
+      correctionsUnchecked: 0,
+      laterWordsUnchecked: 2,
+      laterWords: [
+        { at: hoursAgo(1), agentId: null, reason: "transcript_unreadable" },
+        { at: hoursAgo(3), agentId: "agt_noel", reason: "call_failed" },
+      ],
+      oldestAt: hoursAgo(3),
+    });
+    expect(item!.instruction).toContain(
+      `2 turns wrote on after another check held them, and no judgment reached those words (no agent at ${hoursAgo(1)}: transcript_unreadable; agt_noel at ${hoursAgo(3)}: call_failed)`,
+    );
+    expect(item!.instruction).not.toContain("sent back");
+    expect(
+      formatOperatingAttention({
+        status: "attention",
+        reportDigest: "sha256:report",
+        summary: {},
+        coverage: {},
+        items: [item],
+        limitations: [],
+      } as unknown as Parameters<typeof formatOperatingAttention>[0]),
+    ).toContain(
+      "2 held by another check, later words not judged (no agent transcript_unreadable, agt_noel call_failed)",
+    );
+  });
+
+  it("is not reported once judged, while its judgment runs, or after a day", () => {
+    for (const status of ["judged", "pending"] as const)
+      expect(attention([{ ...failed, afterHold: { status, violations: [] } }])).toEqual([]);
+    expect(attention([{ ...failed, at: hoursAgo(25) }])).toEqual([]);
+  });
+
+  it("is counted once beside a held turn: its correction, or its holder's words, speak for it", () => {
+    const sentBack = unread(2, "agt_noel", "call_failed", {
+      held: true,
+      violations: [violation("Merging.")],
+    });
+    const named = {
+      ...failed,
+      afterHold: { ...failed.afterHold!, by: "turn-holder" },
+    };
+    expect(attention([sentBack, named])[0]).toMatchObject({
+      correctionsUnchecked: 1,
+      laterWordsUnchecked: 0,
+    });
+  });
+
+  it("is named in the violations report for its agent and period", () => {
+    const report = ruleViolationsReport({
+      entries: [
+        failed,
+        unread(1, "agt_sena", "call_failed"),
+        unread(30, "agt_noel", "call_failed"),
+      ],
+      unrecorded: 0,
+      since: new Date(hoursAgo(24)),
+      agentId: "agt_noel",
+      now,
+      countedRules: [],
+      standing: () => "in_force",
+    });
+    expect(report.laterWordsUnchecked).toEqual([
+      { at: hoursAgo(3), agentId: "agt_noel", reason: "call_failed" },
+    ]);
+    expect(formatRuleViolations(report)).toContain(
+      `Written after another check held the turn, and not judged:\n  ${hoursAgo(3)} agt_noel: call_failed`,
+    );
   });
 });

@@ -41,6 +41,7 @@ import { runServedTerminalHook } from "./terminal-context-served-hook.js";
 import { terminalContextStats } from "./terminal-context-stats.js";
 import { TOOL_HOOK_KIND } from "./performance-targets.js";
 import { terminalHookConditions } from "./terminal-hook-conditions.js";
+import type { TerminalHookStages } from "./terminal-hook-stage-times.js";
 import { TERMINAL_HOOK_TIMES_DIRECTORY, terminalHookTimes } from "./terminal-hook-times.js";
 import { terminalContextWarmth, type TerminalContextWarmth } from "./terminal-context-warmth.js";
 import { keepTerminalCachedBase } from "./terminal-cached-base.js";
@@ -199,13 +200,14 @@ export async function serveTerminalContext(entry: string): Promise<void> {
     milliseconds: number | null,
     clientMilliseconds?: number,
     runMilliseconds?: number,
+    stages?: TerminalHookStages,
   ) => {
     if (milliseconds === null) return times.untimed();
     stats.answered(kind, milliseconds);
     // Only the kind with a target needs its misses explained. Its answer also always leaves while
     // it holds its lane; a Stop's may leave after another hook took it (ADR-0799).
     const around = kind === TOOL_HOOK_KIND ? conditions.at(lane) : undefined;
-    times.answered(kind, milliseconds, clientMilliseconds, runMilliseconds, around);
+    times.answered(kind, milliseconds, clientMilliseconds, runMilliseconds, around, stages);
   };
   let busy = () => false;
   const warmth = terminalContextWarmth({ busy: () => busy() });
@@ -227,6 +229,7 @@ export async function serveTerminalContext(entry: string): Promise<void> {
           message.milliseconds,
           message.clientMilliseconds,
           message.runMilliseconds,
+          message.stages,
         );
     },
     onStart: (lane) => stats.started(lane),

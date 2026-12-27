@@ -1,7 +1,8 @@
 // What a `Stop` answers before the turn is recorded. Only the conversation's reconciliation (Lervo
 // ADE coordination, "Reconciliation"), a name no work backs (text-handoff-stop.ts), next steps the
 // turn did not name (next-steps-stop.ts, ADR-0731), living documents the turn's own change left
-// suspect (ADR-0716), and owner rules the turn broke (turn-judgment-stop.ts, ADR-0738) may refuse
+// suspect (ADR-0716), owner rules the turn broke (turn-judgment-stop.ts, ADR-0738), and told breaks
+// of committed text that nothing was said of (written-send-back-delivery.ts, ADR-1020) may refuse
 // the end of a turn, together and once: neither work an agent holds nor a stored proposal does
 // (ADR-0700). Every block asks for actions only, never the shown message again (ADR-0770).
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
@@ -27,6 +28,8 @@ import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import { parkedTurnJudgment } from "./turn-judgment-parking.js";
 import { defaultTurnJudgmentStopPorts } from "./turn-judgment-ports.js";
 import { turnJudgmentAtReenteredStop } from "./turn-judgment-after-hold.js";
+import { uncheckedWrittenBreaks } from "./written-break-words.js";
+import { unansweredBreaksAtStop } from "./written-send-back-delivery.js";
 
 /**
  * A Stop whose turn prepared no context (ADR-0669). A turn answered from the cached base gets its
@@ -55,8 +58,8 @@ export async function answerStopWithoutContext(
 
 /**
  * Said once at the end of every `Stop` block (ADR-0770): a hook holds a turn only after its last
- * message is shown, so no hold of any kind asks for it written again. Work handed over now carries
- * it, named or not, as the provider reports the answer it ended (`callWords` in room-turn.ts).
+ * message is shown, so no hold of any kind asks for it written again. Work handed over now
+ * carries its command's own `--message`, not that answer (pli_50ee5baf).
  * Until pli_f04ac257 each record check told the agent to end with the same message, and until
  * ADR-0770 a broken rule asked for the message written again, so the conversation showed it twice.
  * ADR-0878 asked for no words after the actions, but a provider may give the model no way to end
@@ -65,7 +68,7 @@ export async function answerStopWithoutContext(
  * must read, and the adapter marks the answer the hold followed (`answerHeld`, ADR-0985).
  */
 export const HELD_MESSAGE_SHOWN =
-  "Your last message is already shown and stays the answer the owner and the team read; work you hand over now carries it with the turn's other messages that name an agent with `@`. Whatever this hold is for, take the actions it names, then end with one short line that says they are done. That line stands below your answer and is not part of it: put nothing in it that the owner must read, and ask the owner what only they can decide with `lervo work ask --to owner`.";
+  "Your last message is already shown and stays the answer the owner and the team read; work you hand over now does not carry it, so say what the called agent needs in the command's own `--message`. Whatever this hold is for, take the actions it names, then end with one short line that says they are done. That line stands below your answer and is not part of it: put nothing in it that the owner must read, and ask the owner what only they can decide with `lervo work ask --to owner`.";
 
 /**
  * The one rule of a `Stop` block (ADR-0770): the reasons of the turn-end checks that keep the turn
@@ -108,7 +111,8 @@ export function reconcileStop(
  * no work change of the turn reached (pli_e3e1ed02, pli_b1b8f789), the living documents the turn's
  * own change left suspect (ADR-0716), and the differences between the checkout's new decisions and
  * older ones (ADR-0930), and what the branch checks find that its pushes and merges went on without
- * (ADR-0995), in one answer; null to let the turn end. The turn starts when
+ * (ADR-0995), and the told breaks of committed text that still stand without an answer (ADR-1020), in
+ * one answer; null to let the turn end. The turn starts when
  * its prompt's context was prepared; a turn without one, or a call without the session's
  * checkout, is not checked for documents.
  */
@@ -164,6 +168,13 @@ export async function stopBlockReason(
     since: expectation?.preparedAt ?? null,
     deadline: performance.now() + NEXT_STEPS_CHECK_MS,
   });
+  const writtenBlock =
+    io === undefined
+      ? null
+      : await resolveTerminalRoots(io.cwd).then(
+          (checkout) => unansweredBreaksAtStop(checkout, new Date()),
+          uncheckedWrittenBreaks,
+        );
   return joinStopBlocks(
     reconciliationBlock,
     handoffBlock,
@@ -171,6 +182,7 @@ export async function stopBlockReason(
     freshnessBlock,
     decisionBlock,
     statusBlock,
+    writtenBlock,
   );
 }
 

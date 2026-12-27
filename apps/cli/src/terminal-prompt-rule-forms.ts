@@ -78,6 +78,7 @@ export async function recordPromptRuleForms(input: {
         omittedRules: [],
         ruleForms: ending?.ruleForms ?? [],
         ...(contextStartedAt === undefined ? {} : { contextStartedAt }),
+        subagentDigest: null,
         decision: "context",
         outputCharacters: ending?.text.length ?? 0,
       },

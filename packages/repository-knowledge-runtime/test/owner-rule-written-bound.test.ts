@@ -5,10 +5,10 @@ import {
   claimWrittenCommits,
   finishWrittenCommit,
   firstWrittenRecord,
-  takeWrittenBreaks,
   withNewCommits,
   type WrittenRecord,
 } from "../src/owner-rule-written-record.js";
+import { takeWrittenBreaks } from "../src/owner-rule-written-told.js";
 
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 25, 10, minute));
 const EXPIRES = 5 * 60_000;
@@ -57,14 +57,42 @@ describe("what a full record of written breaks keeps (ADR-0968)", () => {
       commits: 0,
       breaks: 6,
       untold: 6,
+      open: 0,
       newestAt: at(2).toISOString(),
     });
     const late = new Set(quotes.slice(-6));
     const presence = ({ quote }: { quote: string }) =>
       late.has(quote) ? ("gone" as const) : ("not_looked" as const);
-    const { record } = takeWrittenBreaks(full, { presence, ended: () => false }, at(3));
+    const { record } = takeWrittenBreaks(
+      full,
+      { presence, lines: () => null, ended: () => false },
+      at(3),
+    );
     const settled = boundedWrittenRecord(record);
     expect(settled.breaks.map(({ quote }) => quote)).toEqual(quotes.slice(0, 64));
     expect(settled.dropped).toMatchObject({ breaks: 6, untold: 0 });
+  });
+
+  it("drops a told break that still stands after one a review ended, and counts it as open", () => {
+    const { breaks, ...rest } = judged(
+      1,
+      Array.from({ length: 64 }, (_, index) => `q${index}`),
+    );
+    const told = { deliveredAt: at(3).toISOString() };
+    const review = { state: "done" as const, attempts: 1, verdict: "no_break" as const };
+    const answer = { kind: "not_a_break" as const, at: at(4).toISOString(), words: "allowed" };
+    const extra = (id: string) => ({ ...breaks[0]!, id, quote: id });
+    const full = (more: number) => ({
+      ...rest,
+      breaks: [
+        { ...extra("standing"), ...told },
+        { ...extra("cleared"), ...told, answer, review },
+        ...breaks.slice(0, 62 + more),
+      ],
+    });
+    const one = boundedWrittenRecord(full(1));
+    expect(one.breaks[0]!.quote).toBe("standing");
+    expect(one.dropped).toMatchObject({ breaks: 1, untold: 0, open: 0 });
+    expect(boundedWrittenRecord(full(2)).dropped).toMatchObject({ breaks: 2, untold: 0, open: 1 });
   });
 });

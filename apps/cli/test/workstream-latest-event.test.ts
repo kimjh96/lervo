@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { latestWorkstreamEvent } from "../src/workstream-services.js";
+import { latestWorkstreamEvent } from "../src/workstream-snapshot-history.js";
 
 /** A store of snapshot events, newest last, that pages newest first as the SQLite store does. */
 function storage(workstreams: string[]) {

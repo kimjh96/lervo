@@ -60,6 +60,7 @@ const narrower: KnowledgeRuleScopeProposal = {
   ],
   language: null,
   confidence: "high",
+  probes: [],
 };
 const agree = { verdict: "agree" as const, reasonIds: [], missedPaths: [] };
 const decide = (
@@ -228,6 +229,7 @@ describe("deriving a rule's scope (rule lifecycle, Deriving scope)", () => {
       documents: [],
       language: { tag: "ko", quote: "All language in the conversation is Korean" },
       confidence: "high",
+      probes: [],
     };
     const judge = (
       check: Parameters<typeof decideKnowledgeRuleScope>[0]["check"],
@@ -285,6 +287,7 @@ describe("deriving a rule's scope (rule lifecycle, Deriving scope)", () => {
           documents: [],
           language: null,
           confidence: "high",
+          probes: [],
         },
         check: agree,
         trackedPaths: tracked,
@@ -467,7 +470,21 @@ describe("when a rule's scope is derived, and what it keeps", () => {
     const due = (profile: StoredKnowledgeRuleProfile) =>
       knowledgeRuleScopeDue(ade, profile, tracked);
     expect(due(initialKnowledgeRuleProfile(ade))).toBe("derive");
-    expect(due(derived("derived"))).toBeNull();
+    const decided = derived("derived");
+    expect(
+      due({ ...decided, scopeDerivation: { ...decided.scopeDerivation, probeScheme: 2 } }),
+    ).toBeNull();
+    // Nothing was searched, so what the paths leave out is unknown: a retry, not due at once.
+    expect(
+      due({
+        ...decided,
+        scopeDerivation: {
+          ...decided.scopeDerivation,
+          probeScheme: 2,
+          leftOutUnsearched: true,
+        },
+      }),
+    ).toBe("retry_unsearched");
     expect(due(derived("withdrawn"))).toBeNull();
     // A judgment waits for new inputs; only a call that failed in passing is tried on a timer.
     expect(due(derived("unsure", ["check_disagreed", "check_misses_governed_work"]))).toBe(
@@ -498,8 +515,8 @@ describe("when a rule's scope is derived, and what it keeps", () => {
       due(onNamesOnly(derived("unsure", ["check_disagreed", "check_misses_governed_work"]))),
     ).toBe("map_scheme");
     expect(due(onNamesOnly(derived("unsure", ["scope_paths_gone"])))).toBe("derive");
-    // A derived scope stays; only its files going makes it due.
-    expect(due(onNamesOnly(derived("derived")))).toBeNull();
+    // A derived scope is not due for its map; what makes it due is named by its own reason.
+    expect(due(onNamesOnly(derived("derived")))).toBe("probe_scheme");
     // Once decided on the new map, a judgment waits for new inputs again.
     expect(due(derived("unsure", ["low_confidence"]))).toBe("retry_on_inputs");
   });
@@ -523,8 +540,8 @@ describe("when a rule's scope is derived, and what it keeps", () => {
     expect(due(unscoped({ outcome: "unsure", reasonIds: ["low_confidence"] }))).toBe(
       "reach_scheme",
     );
-    // A narrower decision made earlier stays, and so does a taken-back one.
-    expect(due(derived("derived"))).toBeNull();
+    // A narrower decision made earlier is not due for its reach, and a taken-back one stays.
+    expect(due(derived("derived"))).toBe("probe_scheme");
     expect(due(unscoped({ outcome: "withdrawn", reasonIds: ["restored"] }))).toBeNull();
     // Scheme 2 is not derived again on that account.
     const placed = unscoped({ reachScheme: 2, reach: "every_reply" });
@@ -550,12 +567,40 @@ describe("when a rule's scope is derived, and what it keeps", () => {
     // Before ADR-0856 a release rule never covered the assign where a release is decided.
     expect(due(acting({}))).toBe("action_scheme");
     expect(due(acting({ actionScheme: 2 }))).toBeNull();
-    // A path scope, an unsure decision, and a taken-back one keep their decision.
-    expect(due(derived("derived"))).toBeNull();
+    // An unsure decision and a taken-back one keep their decision.
     expect(due(acting({ outcome: "unsure", reasonIds: ["low_confidence"] }))).toBe(
       "retry_on_inputs",
     );
     expect(due(acting({ outcome: "withdrawn", reasonIds: ["restored"] }))).toBeNull();
+  });
+
+  it("derives a scope of paths checked without the search again at once, and nothing else (ADR-1010)", () => {
+    const due = (profile: StoredKnowledgeRuleProfile, paths = tracked) =>
+      knowledgeRuleScopeDue(ade, profile, paths);
+    const searched = (profile: StoredKnowledgeRuleProfile) =>
+      ({
+        ...profile,
+        scopeDerivation: { ...profile.scopeDerivation, reachScheme: 2, probeScheme: 2 },
+      }) as StoredKnowledgeRuleProfile;
+    expect(due(derived("derived"))).toBe("probe_scheme");
+    expect(due(searched(derived("derived")))).toBeNull();
+    // Files that are gone come first, because the rule then applies everywhere until derived.
+    expect(due(derived("derived"), ["apps/cli/src/bin.ts"])).toBe("stale");
+    // An action scope leaves out no files, so nothing was there to search.
+    const acting = {
+      ...derived("derived"),
+      scope: { paths: [], roles: [], phases: [], actions: ["commit"] },
+      documents: [],
+      scopeDerivation: { ...derived("derived").scopeDerivation, reachScheme: 2, actionScheme: 2 },
+    } as StoredKnowledgeRuleProfile;
+    expect(due(acting)).toBeNull();
+    // What the owner took back stays taken back.
+    expect(
+      due({
+        ...derived("derived"),
+        scopeDerivation: { ...derived("derived").scopeDerivation!, outcome: "withdrawn" },
+      }),
+    ).toBeNull();
   });
 
   it("finds a derived scope whose files are gone (Bora's review of #1060, B1)", () => {
