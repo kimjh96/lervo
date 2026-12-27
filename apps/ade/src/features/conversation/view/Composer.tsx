@@ -16,7 +16,7 @@ import styles from "./Composer.module.css";
 import { withAttachedFiles } from "../model/files";
 import type { NoticeWords } from "./attaching";
 import { useAttachments, viewable } from "./attachments";
-import { useOpenImages } from "./ConversationImages";
+import { useOpenImages } from "./ImageOpener/ImageOpener";
 import { useDraft } from "./draft";
 import { type CommandFailure, FailureLine } from "./FailureLine";
 import { useFileDrop } from "./file-drop";

@@ -6,7 +6,7 @@ import { type AttachedFile, ImageFailure } from "../../../ports";
 import type { AttachmentNotice, AttachmentPorts, Waiting } from "./attachments";
 import { isAttachablePath, isImagePath } from "./file-kinds";
 import { MAX_ATTACHED_FILES } from "./files";
-import { dataUrl } from "./images";
+import { dataUrl } from "./data-url";
 
 /** The card that is added to; only it changes what it holds. */
 interface Card {

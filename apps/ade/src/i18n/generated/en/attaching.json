@@ -140,6 +140,20 @@
       "value": ")."
     }
   ],
+  "conversation.images.notSaved": [
+    {
+      "type": 0,
+      "value": "Lervo could not save these images. They still go with your message, but not if Lervo closes first ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
   "conversation.images.tooLarge": [
     {
       "type": 0,
@@ -158,20 +172,6 @@
     {
       "type": 0,
       "value": " images."
-    }
-  ],
-  "conversation.images.unkept": [
-    {
-      "type": 0,
-      "value": "Lervo could not save these images. They still go with your message, but not if Lervo closes first ("
-    },
-    {
-      "type": 1,
-      "value": "code"
-    },
-    {
-      "type": 0,
-      "value": ")."
     }
   ],
   "conversation.images.unreadable": [

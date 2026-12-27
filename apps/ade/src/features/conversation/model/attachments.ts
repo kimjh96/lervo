@@ -11,7 +11,7 @@ import {
   type PreparedImage,
 } from "../../../ports";
 import type { Adding } from "./adding";
-import { dataUrl } from "./images";
+import { dataUrl } from "./data-url";
 import type { LentImages, LentRecord } from "./lent-images";
 
 /** Why something pasted or dropped was not added, as the line under the card says. */

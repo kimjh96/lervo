@@ -21,7 +21,7 @@ const notices = {
   tooManyFiles: { id: "conversation.files.tooMany" },
   draft_images_lost: { id: "conversation.images.lost" },
   draft_images_unreadable: { id: "conversation.images.keptUnreadable" },
-  draft_images_unkept: { id: "conversation.images.unkept" },
+  draft_images_unkept: { id: "conversation.images.notSaved" },
 } as const satisfies Record<AttachmentNotice, MessageDescriptor>;
 
 /** A notice's words with what they format with: the limits, and the code some of them name. */

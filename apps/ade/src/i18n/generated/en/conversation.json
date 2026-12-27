@@ -500,6 +500,50 @@
       }
     }
   ],
+  "conversation.images.readAgain": [
+    {
+      "type": 0,
+      "value": "Try again"
+    }
+  ],
+  "conversation.images.unkept": [
+    {
+      "type": 5,
+      "value": "reason",
+      "options": {
+        "StorageFull": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo could not keep this image: the disk was full."
+            }
+          ]
+        },
+        "PermissionDenied": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo could not keep this image: its folder refused it."
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo could not keep this image."
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "conversation.images.unread": [
+    {
+      "type": 0,
+      "value": "Lervo could not read this image."
+    }
+  ],
   "conversation.jumpToLatest": [
     {
       "type": 0,
