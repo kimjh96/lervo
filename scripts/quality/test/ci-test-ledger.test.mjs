@@ -48,7 +48,10 @@ const result = (file, overrides = {}) => ({
   ...overrides,
 });
 
-function ledgerOf(records, { tracked = [], generated = new Map(), workspaces = new Map() } = {}) {
+function ledgerOf(
+  records,
+  { tracked = [], generated = new Map(), workspaces = new Map(), changes = null } = {},
+) {
   return createCiTestLedger({
     results: [...new Set(records.map((record) => record.file).filter(Boolean))].map((file) =>
       result(file),
@@ -59,6 +62,7 @@ function ledgerOf(records, { tracked = [], generated = new Map(), workspaces = n
     workspaces,
     toolchain,
     run: { id: "1", shard: { index: 1, count: 4 } },
+    changes,
   });
 }
 
@@ -299,6 +303,42 @@ it("orders unseen writers: a file that finished before one started is untouched 
   expect(reasons["close.test.ts"]).toEqual(["shard_written_input"]);
   expect(reasons["later.test.ts"]).toEqual(["shard_written_input"]);
   expect(reasons["untimed.test.ts"]).toEqual(["shard_written_input"]);
+});
+
+it("lets the compared trees decide instead of an unseen writer, and keeps every seen write", () => {
+  const records = [
+    worker("blind.test.ts", { pid: 1, notes: ["unobserved_write"], writes: ["seen"] }),
+    worker("bystander.test.ts", { pid: 2, inputs: ["quiet"], dependencies: ["package:zod"] }),
+    worker("reader.test.ts", { pid: 3, inputs: ["touched"] }),
+    worker("seen.test.ts", { pid: 4, inputs: ["seen"] }),
+    worker("git.test.ts", { pid: 5, absent: [".git:HEAD"] }),
+  ];
+  const asked = [];
+  const changes = {
+    changed: ["touched"],
+    firstOf: ({ paths, dependencies }) => {
+      asked.push([...paths, ...dependencies]);
+      return paths.includes("touched") ? "touched" : null;
+    },
+  };
+  const compared = ledgerOf(records, { changes });
+  const written = Object.fromEntries(
+    compared.files.map(({ file, shardWritten }) => [file, shardWritten]),
+  );
+  expect(written).toMatchObject({
+    "bystander.test.ts": null,
+    "reader.test.ts": "touched",
+    "seen.test.ts": "seen",
+  });
+  expect(asked).toContainEqual(["bystander.test.ts", "quiet", "package:zod"]);
+  expect(asked.flat().filter((path) => path.startsWith(".git:"))).toEqual([]);
+  expect(compared.summary).toMatchObject({ changedPaths: 1, changedPathSamples: ["touched"] });
+  // Without a comparison the same shard keeps the strict rule, and says that it has none.
+  const strict = ledgerOf(records);
+  expect(
+    strict.files.find(({ file }) => file === "bystander.test.ts").uncacheableReasons,
+  ).toContain("shard_written_input");
+  expect(strict.summary).toMatchObject({ changedPaths: null, changedPathSamples: [] });
 });
 
 it("treats a record that dropped writes as a process that could have written anything", () => {

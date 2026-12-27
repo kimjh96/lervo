@@ -1,6 +1,7 @@
 import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { compareCiTestTrees, readCiTestTree } from "./ci-test-ledger-changes.mjs";
 import {
   CI_TEST_LEDGER_RESULTS,
   CI_TEST_LEDGER_START,
@@ -13,8 +14,9 @@ import {
  * Vitest reporter that writes the shard's test input ledger (ADR-0565). It only observes: it
  * never throws, never changes the exit code, and a failure leaves a one-line notice instead of a
  * ledger. When the run starts it computes the toolchain digest G once and records it with the
- * shard; as each file ends it appends that file's result. A cancelled shard never reaches the end
- * of its run, so the salvage step builds a partial ledger from those two records.
+ * shard, and reads the repository tree it compares at the end (ADR-1031). As each file ends it
+ * appends that file's result. A cancelled shard never reaches the end of its run, so the salvage
+ * step builds a partial ledger from the start and those results.
  */
 function resultOf(root, testModule) {
   const tests = { passed: 0, failed: 0, skipped: 0, pending: 0 };
@@ -35,10 +37,14 @@ function resultOf(root, testModule) {
 const notice = (error) =>
   process.stdout.write(`CI test ledger not written: ${error?.message ?? error}\n`);
 
+const comparisonNotice = (error) =>
+  process.stdout.write(`CI test trees not compared: ${error?.message ?? error}\n`);
+
 export default class CiTestLedgerReporter {
   #directory;
   #vitest;
   #start = null;
+  #tree = null;
 
   constructor({ directory }) {
     this.#directory = directory;
@@ -62,6 +68,25 @@ export default class CiTestLedgerReporter {
       this.#start = null;
       notice(error);
     }
+    // Last, so nothing of the reporter's own start counts as a change. No worker runs yet.
+    try {
+      // Vitest writes its results there before the run ends, and it may be in `node_modules`.
+      await mkdir(this.#vitest.vite.config.cacheDir, { recursive: true });
+      this.#tree = readCiTestTree(this.#vitest.config.root);
+    } catch (error) {
+      comparisonNotice(error);
+    }
+  }
+
+  /** What changed since the start, or `null`, which leaves the stricter rule of unseen writers. */
+  #changes(root) {
+    if (this.#tree === null) return null;
+    try {
+      return compareCiTestTrees(root, this.#tree, readCiTestTree(root));
+    } catch (error) {
+      comparisonNotice(error);
+      return null;
+    }
   }
 
   async onTestModuleEnd(testModule) {
@@ -77,6 +102,7 @@ export default class CiTestLedgerReporter {
   async onTestRunEnd(testModules) {
     try {
       const { config } = this.#vitest;
+      const changes = this.#changes(config.root);
       const start = this.#start ?? (await readCiTestLedgerStart(config.root, config));
       process.stdout.write(
         await writeCiTestLedger({
@@ -86,6 +112,7 @@ export default class CiTestLedgerReporter {
           tracked: start.tracked,
           toolchain: start.toolchain,
           shard: config.shard ?? { index: 1, count: 1 },
+          changes,
         }),
       );
     } catch (error) {

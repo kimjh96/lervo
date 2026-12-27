@@ -135,7 +135,8 @@ function reduce(ledger) {
 /**
  * Writes `ledger/ledger-shard-<i>-of-<n>.json` under `directory` and returns its summary line.
  * `partial` marks a ledger salvaged from a shard that ended before its run did; it holds only the
- * files that finished, and no reader reuses a result from it.
+ * files that finished, and no reader reuses a result from it. `changes` compares the shard's trees;
+ * a salvaged shard has none.
  */
 export async function writeCiTestLedger({
   root,
@@ -144,6 +145,7 @@ export async function writeCiTestLedger({
   tracked,
   toolchain,
   shard,
+  changes = null,
   partial = false,
 }) {
   const ledger = createCiTestLedger({
@@ -153,6 +155,7 @@ export async function writeCiTestLedger({
     generated: await readGeneratedOutputs(root),
     workspaces: await readWorkspaces(root, tracked),
     toolchain,
+    changes,
     run: {
       id: process.env.GITHUB_RUN_ID ?? "local",
       attempt: process.env.GITHUB_RUN_ATTEMPT ?? "local",

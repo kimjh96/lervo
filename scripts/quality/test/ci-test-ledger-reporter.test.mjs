@@ -53,6 +53,8 @@ export default { root: ${JSON.stringify(root)}, cacheDir: ${JSON.stringify(resol
       await readFile(resolve(scratch, "ledger/ledger/ledger-shard-1-of-1.json"), "utf8"),
     );
     expect(ledger.toolchain.digest).toMatch(/^sha256:[a-f0-9]{64}$/u);
+    // The reporter compared the trees of the start and the end.
+    expect(ledger.summary.changedPaths).toEqual(expect.any(Number));
     const [file] = ledger.files;
     const inputs = file.inputs.map((index) => ledger.paths[index]);
     expect(file).toMatchObject({
@@ -125,6 +127,21 @@ it("turns the ledger on only for an absolute directory and keeps Vitest's own re
   expect(actions.reporters.slice(0, -1)).toEqual(["default", "github-actions"]);
   expect(actions.env.NODE_OPTIONS.startsWith("--require=")).toBe(true);
 });
+
+it("loads the CI configuration the way Vitest does, as one bundle", () => {
+  const { LERVO_CI_TEST_LEDGER_DIRECTORY: _directory, ...env } = shardEnvironment("unused");
+  const listed = spawnSync(
+    process.execPath,
+    [
+      resolve(root, "node_modules/vitest/vitest.mjs"),
+      ...["list", "--filesOnly", "--config", "scripts/quality/ci-vitest.config.mjs"],
+      "ci-test-ledger-reporter",
+    ],
+    { cwd: root, env, encoding: "utf8" },
+  );
+  expect(listed.status, `${listed.stdout}\n${listed.stderr}`).toBe(0);
+  expect(listed.stdout).toContain("ci-test-ledger-reporter.test.mjs");
+}, 60_000);
 
 it("leaves test selection, setup and placement of the CI configuration unchanged", () => {
   expect(ciConfiguration.test.include).toEqual(base.test.include);
