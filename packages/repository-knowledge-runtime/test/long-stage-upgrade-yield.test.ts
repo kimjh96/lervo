@@ -5,6 +5,7 @@ import { sha256 } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { runDocumentFreshnessCycle } from "../src/freshness-stage.js";
+import { readMaintenanceObservation } from "../src/maintenance-observation.js";
 import { reserveFreshnessPreparation } from "../src/maintenance-schedule.js";
 import { readOwnerTurnStepFailures, runOwnerTurnStep } from "../src/owner-turn-step-failures.js";
 import { runTerminalSkillObservationCycle } from "../src/terminal-skill-stage.js";
@@ -329,6 +330,14 @@ describe("freshness preparation for a waiting upgrade (ADR-0832)", () => {
         status: "busy",
         reason: "knowledge_cycle_yielded_to_upgrade",
         comparedRequests: NO_REQUESTED_COMPARISON,
+        outcomes: [],
+        convergence: expect.objectContaining({ state: expect.any(String) }),
+        comparedBacklog: expect.objectContaining({ status: expect.any(String) }),
+        backLinks: expect.objectContaining({ status: expect.any(String) }),
+      });
+      // The observation the upgrade abandoned takes nothing of the round with it.
+      expect(await readMaintenanceObservation(f.root, f.storage.manifest.projectId)).toMatchObject({
+        source: "worker",
       });
       expect(stage.freshnessScans).toBeGreaterThan(0);
       expect(stage.freshnessScans).toBeLessThan(200);

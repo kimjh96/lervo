@@ -212,6 +212,7 @@ describe("discovery for a waiting upgrade (ADR-0825)", () => {
         status: "busy",
         reason: "knowledge_cycle_yielded_to_upgrade",
         comparedRequests: NO_REQUESTED_COMPARISON,
+        outcomes: [],
       });
     },
   );
