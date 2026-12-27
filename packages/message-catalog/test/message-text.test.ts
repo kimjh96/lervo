@@ -36,6 +36,7 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
     missed: 10,
     governed: 11,
     missedUnknown: 12,
+    unjudged: 19,
     untold: 13,
     codePaths: 14,
     namedPaths: 15,

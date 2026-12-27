@@ -2,11 +2,7 @@ import { FormattedMessage, type MessageDescriptor } from "react-intl";
 import { InlineAlert, Presence } from "@lervo/ui";
 
 import { ChunkFailure } from "../../../chunks";
-import {
-  attachmentNoticeValues,
-  JOIN_IMAGES_UNSUPPORTED,
-  usePartFailure,
-} from "../../conversation";
+import { JOIN_IMAGES_UNSUPPORTED, type NoticeWords, usePartFailure } from "../../conversation";
 import type { StartFailure } from "../model/store";
 
 /** The text of each start failure the interface explains; other codes show with their code. */
@@ -26,7 +22,7 @@ const errorMessages: Readonly<Record<string, MessageDescriptor>> = {
  */
 export function StartAlert(props: {
   error: StartFailure | null;
-  notice: MessageDescriptor | null;
+  notice: NoticeWords | null;
   className: string | undefined;
 }) {
   const partFailure = usePartFailure();
@@ -49,7 +45,7 @@ export function StartAlert(props: {
         <ChunkFailure code={partFailure} size="meta" place="inline" />
       ) : notice !== null && error === null ? (
         <InlineAlert size="note">
-          <FormattedMessage {...notice} values={attachmentNoticeValues} />
+          <FormattedMessage {...notice} />
         </InlineAlert>
       ) : error === null ? null : (
         <InlineAlert size="note">

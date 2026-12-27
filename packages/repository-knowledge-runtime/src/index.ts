@@ -414,6 +414,7 @@ export {
   deriveKnowledgeRuleScopeNow,
   knowledgeRuleScopePlacementReport,
   placeKnowledgeRuleScopeAtWrite,
+  type KnowledgeRuleScopeNotPlacedReason,
   type KnowledgeRuleScopePlacement,
   type KnowledgeRuleScopePlacementReport,
 } from "./knowledge-rule-scope-place.js";
@@ -889,6 +890,7 @@ export {
   heldCorrection,
   sentBackRuleIds,
   uncheckedCorrections,
+  uncheckedLaterWords,
   type UncheckedCorrectionReason,
 } from "./turn-judgment-correction.js";
 export {

@@ -19,6 +19,7 @@ import {
 export {
   EMPTY_TERMINAL_KNOWLEDGE_SESSION,
   emptiedKnowledgeSession,
+  MAXIMUM_GOVERNING_TOLD_PATHS,
   MAXIMUM_WRITTEN_PATHS,
   type CommittedElsewhere,
   type KnowledgeSessionBaseline,

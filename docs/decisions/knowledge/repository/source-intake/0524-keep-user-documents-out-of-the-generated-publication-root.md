@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-10-20
 Amends: [ADR-0303](../canonicalization/0303-branch-safe-knowledge-reconciliation-and-canonicalization.md) (the ignored publication root is reserved for generated pages)
+Amended by: [ADR-1014](1014-a-page-that-carries-the-lervo-header-is-no-document.md) (a page with the generated header is Lervo's even when no generation recorded it)
 
 ## Context
 

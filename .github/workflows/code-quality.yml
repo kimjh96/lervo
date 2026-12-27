@@ -662,8 +662,8 @@ jobs:
           retention-days: 3
           overwrite: true
       # ADR-0741, decision 1, and ADR-0983: a full main push that is no longer main's head leaves
-      # its test shards and distribution checks out, but only when the newer head's own change runs
-      # at least the same checks and another main run already carries the tests. A
+      # its test shards and distribution checks out, but only when the head's own change, or another
+      # newer run's (ADR-1024), runs at least the same checks and a main run already tests. A
       # documentation-only push then never leaves the code before it untested, and merges that keep
       # coming never supersede every run. When no run is testing, the newest run that was waiting for
       # its build when the place came free takes it (ADR-1011). It decides here, once the build is

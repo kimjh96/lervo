@@ -500,6 +500,50 @@
       }
     }
   ],
+  "conversation.images.readAgain": [
+    {
+      "type": 0,
+      "value": "Try again"
+    }
+  ],
+  "conversation.images.unkept": [
+    {
+      "type": 5,
+      "value": "reason",
+      "options": {
+        "StorageFull": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo could not keep this image: the disk was full."
+            }
+          ]
+        },
+        "PermissionDenied": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo could not keep this image: its folder refused it."
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo could not keep this image."
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "conversation.images.unread": [
+    {
+      "type": 0,
+      "value": "Lervo could not read this image."
+    }
+  ],
   "conversation.jumpToLatest": [
     {
       "type": 0,
@@ -1391,7 +1435,7 @@
           "value": [
             {
               "type": 0,
-              "value": "Your message was not sent, and Lervo could not keep its image. Add the image again."
+              "value": "Your message was not sent, and Lervo could not bring back its image. Add the image again."
             }
           ]
         },
@@ -1399,7 +1443,7 @@
           "value": [
             {
               "type": 0,
-              "value": "Your message was not sent, and Lervo could not keep its "
+              "value": "Your message was not sent, and Lervo could not bring back its "
             },
             {
               "type": 7
@@ -1448,7 +1492,7 @@
           "value": [
             {
               "type": 0,
-              "value": "Lervo could not confirm that every agent you mentioned has your message. Its image is gone, so trying again sends only the words."
+              "value": "Lervo could not confirm that every agent you mentioned has your message. Lervo could not bring back its image, so trying again sends only the words."
             }
           ]
         },
@@ -1456,14 +1500,14 @@
           "value": [
             {
               "type": 0,
-              "value": "Lervo could not confirm that every agent you mentioned has your message. Its "
+              "value": "Lervo could not confirm that every agent you mentioned has your message. Lervo could not bring back its "
             },
             {
               "type": 7
             },
             {
               "type": 0,
-              "value": " images are gone, so trying again sends only the words."
+              "value": " images, so trying again sends only the words."
             }
           ]
         }
@@ -1505,7 +1549,7 @@
           "value": [
             {
               "type": 0,
-              "value": "Lervo does not know if the agent got this message, and could not keep its image. If the agent has not acted on it, add the image and send it again."
+              "value": "Lervo does not know if the agent got this message, and could not bring back its image. If the agent has not acted on it, add the image and send it again."
             }
           ]
         },
@@ -1513,7 +1557,7 @@
           "value": [
             {
               "type": 0,
-              "value": "Lervo does not know if the agent got this message, and could not keep its "
+              "value": "Lervo does not know if the agent got this message, and could not bring back its "
             },
             {
               "type": 7

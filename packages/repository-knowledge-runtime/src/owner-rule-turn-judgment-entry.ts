@@ -66,9 +66,12 @@ export interface TurnJudgmentViolation {
   checkDigest: string;
 }
 
-/** What the second `Stop` found in what a held turn wrote after its first `Stop`. */
+/**
+ * What the second `Stop` found in what a held turn wrote after its first `Stop`. That `Stop` writes
+ * it `pending` before its calls, so words it is ended over are still named and judged (ADR-1016).
+ */
 export interface TurnJudgmentAfterHold {
-  status: Exclude<TurnJudgmentStatus, "pending" | "unjudged">;
+  status: Exclude<TurnJudgmentStatus, "unjudged">;
   reason?: TurnJudgmentUncheckedReason;
   violations: TurnJudgmentViolation[];
   /**
@@ -79,8 +82,9 @@ export interface TurnJudgmentAfterHold {
   heldBy?: string;
   /** The rules of these violations that hold named, each once (ADR-0945); absent as on an entry. */
   heldFor?: string[];
-  /** The holder's own: what its second `Stop` read, and when, for the resident (ADR-0764). */
+  /** The holder's own: what its second `Stop` read, for the resident (ADR-0764). */
   transcript?: { path: string; start: number; end: number };
+  /** When that `Stop` ran, which tells its own `pending` mark from another `Stop`'s. */
   at?: string;
   /** On an entry the hold named: the holding turn's key, judged again with it. */
   by?: string;
@@ -174,15 +178,35 @@ const isSession = (value: unknown): value is TurnJudgmentSession =>
   typeof value.id === "string" &&
   (value.conversationId === null || typeof value.conversationId === "string");
 
+const endedByHook = { status: "unchecked", reason: "hook_ended" } as const;
+
 /**
- * What `entry` reads as at `now`: an abandoned `pending` is unchecked, and an unchecked turn is
+ * Whether `next` may take the place of the `afterHold` an entry holds: none, or the mark the same
+ * second `Stop` wrote before its calls. Another `Stop`'s mark or result stays.
+ */
+export function takesAfterHold(
+  latest: TurnJudgmentAfterHold | undefined,
+  next: TurnJudgmentAfterHold,
+): boolean {
+  return (
+    latest === undefined ||
+    (latest.status === "pending" && next.status !== "pending" && latest.at === next.at)
+  );
+}
+
+/**
+ * What `entry` reads as at `now`: an abandoned `pending` is unchecked, on the entry and on its
+ * `afterHold`, and an unchecked turn is
  * unjudged once a day old or when no transcript range names its words (ADR-0745). Such a turn
  * was judged from its last message alone, which is not kept, so no later judgment can read it.
  */
 export function settledTurnJudgment(entry: TurnJudgmentEntry, now: Date): TurnJudgmentEntry {
-  const age = now.getTime() - Date.parse(entry.updatedAt);
-  if (entry.status === "pending" && age > TURN_JUDGMENT_PENDING_MS)
-    entry = { ...entry, status: "unchecked", reason: "hook_ended" };
+  const abandoned = (at: string) => now.getTime() - Date.parse(at) > TURN_JUDGMENT_PENDING_MS;
+  const after = entry.afterHold;
+  if (after?.status === "pending" && abandoned(after.at ?? entry.updatedAt))
+    entry = { ...entry, afterHold: { ...after, ...endedByHook } };
+  if (entry.status === "pending" && abandoned(entry.updatedAt))
+    entry = { ...entry, ...endedByHook };
   if (
     entry.status === "unchecked" &&
     (entry.transcript === null || now.getTime() - Date.parse(entry.at) > TURN_JUDGMENT_UNJUDGED_MS)
@@ -193,14 +217,17 @@ export function settledTurnJudgment(entry: TurnJudgmentEntry, now: Date): TurnJu
 
 /**
  * What `entry` is under every settlement time alone makes: `settledTurnJudgment` only turns an
- * abandoned `pending` into `unchecked` (`hook_ended`) and an `unchecked` into `unjudged`, and no
- * writer writes either result itself, so two reads of one entry at different times agree here.
+ * abandoned `pending`, the entry's or its `afterHold`'s, into `unchecked` (`hook_ended`) and an
+ * `unchecked` into `unjudged`, and no writer writes either result itself, so two reads of one entry
+ * at different times agree here.
  */
 export function unsettled(entry: TurnJudgmentEntry): string {
-  const open =
-    entry.status === "pending"
-      ? { ...entry, status: "unchecked" as const, reason: "hook_ended" as const }
-      : entry;
+  const after = entry.afterHold;
+  const open = {
+    ...entry,
+    ...(entry.status === "pending" ? endedByHook : {}),
+    ...(after?.status === "pending" ? { afterHold: { ...after, ...endedByHook } } : {}),
+  };
   return canonicalJson(open.status === "unjudged" ? { ...open, status: "unchecked" } : open);
 }
 

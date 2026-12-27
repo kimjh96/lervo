@@ -52,10 +52,18 @@ export type DocumentFreshnessCycleResult =
       verifiedCount: number;
       appliedCount: number;
       deferred: string | null;
+      /** A no-change proposal is stored whose review today's budget can pay. */
+      reviewDue: boolean;
     };
 
 /** The candidates, for the stage that writes them: one that does not read is moved aside whole. */
 const stageCandidates = (root: string) => listFreshnessCandidates(root, "set_aside");
+
+const reviewDueAmong = (
+  candidates: Awaited<ReturnType<typeof stageCandidates>>,
+  state: FreshnessCycleState,
+  policy: Parameters<typeof freshnessReviewDue>[2],
+) => candidates.some((candidate) => freshnessReviewDue(candidate, state.budget.tokensUsed, policy));
 
 /**
  * The ADR-0463 freshness stage of the knowledge resident. It runs only when its fence changed or a
@@ -96,9 +104,7 @@ export async function runDocumentFreshnessCycle(input: {
   if (
     key !== null &&
     key === state.observationKey &&
-    !candidates.some((candidate) =>
-      freshnessReviewDue(candidate, state.budget.tokensUsed, policy),
-    ) &&
+    !reviewDueAmong(candidates, state, policy) &&
     !(
       input.effects !== "prepare" &&
       candidates.some(
@@ -144,7 +150,6 @@ export async function runDocumentFreshnessCycle(input: {
       maximumTokens: policy.maximumTokensPerCandidate,
       tokensAvailable: policy.maximumTokensPerDay - state.budget.tokensUsed,
     });
-    state.budget.tokensUsed += review.tokensObserved;
     if (review.candidate.state === "verified") state.budget.verified += 1;
     const cycleId = stableId("kfcy", [pendingAssessment.candidateId, now.toISOString()]);
     const finalCandidates = await stageCandidates(root);
@@ -196,6 +201,7 @@ export async function runDocumentFreshnessCycle(input: {
       verifiedCount: (review.candidate.state === "verified" ? 1 : 0) + crossChecks.verifiedCount,
       appliedCount: crossChecks.appliedCount,
       deferred: review.deferred,
+      reviewDue: reviewDueAmong(finalCandidates, state, policy),
     };
   }
   candidates = await stageCandidates(root);
@@ -334,6 +340,7 @@ export async function runDocumentFreshnessCycle(input: {
     verifiedCount,
     appliedCount,
     deferred,
+    reviewDue: reviewDueAmong(finalCandidates, state, policy),
   };
 }
 

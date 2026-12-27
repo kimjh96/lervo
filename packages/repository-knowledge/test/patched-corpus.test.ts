@@ -36,6 +36,7 @@ import { createDocumentMoveLineage } from "../src/source-lineage.js";
 import * as storeReader from "../src/store-reader.js";
 import type { StoredClaim } from "../src/store-reader.js";
 import { structuralManifestPath } from "../src/structural-projection.js";
+import { structuralPublicationHeader } from "../src/structural-publication-ownership.js";
 import type { PreparationCacheName } from "../src/types.js";
 
 const run = promisify(execFile);
@@ -226,6 +227,25 @@ describe("patched corpus (ADR-0990)", () => {
     }
     const { stored, scanned } = await indexes(root);
     expect(stored).toEqual(scanned);
+  });
+
+  // ADR-1014: the header takes a page out of the scan, which a patch of one source cannot do.
+  it("scans again when a document under the publication root gains or loses the header", async () => {
+    const root = await repository();
+    const page = "docs/knowledge/own.md";
+    await put(root, page, "# Own\n\nOchrepatch by hand.\n");
+    pastRacyWindow();
+    await prepared(root);
+    for (const text of [
+      `${structuralPublicationHeader}\n# Own\n\nOchrepatch.\n`,
+      "# Own\n\nOchrepatch by hand again.\n",
+    ]) {
+      await put(root, page, text);
+      pastRacyWindow();
+      const after = await prepared(root);
+      expect(after.scans).toBe(1);
+      expect(after.results).toEqual(after.expected);
+    }
   });
 
   it("follows a commit that moves the revision and changes no file", async () => {

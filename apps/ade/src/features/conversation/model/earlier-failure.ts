@@ -1,3 +1,4 @@
+import { gotNoAnswer } from "../../../ports";
 import type { ConversationWindow } from "./window";
 
 /**
@@ -9,16 +10,9 @@ export interface EarlierFailure {
   readonly code: string;
 }
 
-/**
- * The codes of a read that got no answer: it timed out, or the session host could not be reached.
- * Only such a read can succeed when sent again unchanged; a refusal, such as `range_invalid` for
- * an item the session no longer holds or `conversation_index_corrupt`, answers the same again.
- */
-const UNANSWERED: ReadonlySet<string> = new Set(["request_timeout", "session_host_unavailable"]);
-
 /** Whether reading the same earlier page again can succeed after it failed with `code`. */
 export function earlierRetryable(code: string): boolean {
-  return UNANSWERED.has(code);
+  return gotNoAnswer(code);
 }
 
 /** The failure the window shows: none once the window starts at another item. */

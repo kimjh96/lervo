@@ -22,10 +22,11 @@ import {
 } from "../../agents";
 import { useHostKnows } from "../../connection";
 import {
-  ConversationImagesProvider,
+  ImageOpener,
   useAttachments,
   useFileDrop,
   useOpenImages,
+  viewable,
 } from "../../conversation";
 import { useCurrentProject } from "../../projects";
 import { chooseProvider, useProviderStore } from "../../providers";
@@ -38,9 +39,6 @@ import { FirstRunWelcome, useFirstRunWelcome } from "./LazyFirstRunWelcome";
 import { RemovalNotes } from "./LazyRemovalNotes";
 import { StartAlert } from "./StartAlert";
 import styles from "./StartScreen.module.css";
-
-/** Work not started yet keeps no images in a session host; the tray shows its own. */
-const readNothing = () => Promise.reject(new Error("image_not_found"));
 
 /**
  * The start screen: one instruction and the agent, in the switcher's project; Lervo does the rest. Images
@@ -61,9 +59,9 @@ export function StartScreen() {
       {view === "unknown" ? null : view === "first-run" ? (
         <FirstRunWelcome />
       ) : (
-        <ConversationImagesProvider read={readNothing}>
+        <ImageOpener>
           <StartForm />
-        </ConversationImagesProvider>
+        </ImageOpener>
       )}
     </ViewPresence>
   );
@@ -220,7 +218,7 @@ function StartForm() {
                 images={tray.images}
                 files={tray.files}
                 onRemove={attachments.remove}
-                onOpenImage={(index) => open(tray.images, index)}
+                onOpenImage={(index) => open(...viewable(tray.images, index))}
                 onOpenFile={(key) => {
                   const path = attachments.pathOf(key);
                   if (path !== undefined) files.reveal(path);

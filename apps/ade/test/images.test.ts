@@ -5,11 +5,16 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { IntlProvider } from "react-intl";
 import { describe, expect, it } from "vitest";
 
+import {
+  imageReadFailure,
+  readAgainCanSucceed,
+} from "../src/features/conversation/model/image-reads";
 import { ImageCache, imageCache, sentImages } from "../src/features/conversation/model/images";
 import { ConversationImagesProvider } from "../src/features/conversation/view/ConversationImages";
 import { shownSize } from "../src/features/conversation/view/MessageImages";
 import { ConversationItemView } from "../src/features/conversation/view/renderers";
 import { everyMessage } from "./every-message";
+import { RequestFailure } from "../src/ports";
 import { ImageFailure, type Images } from "../src/ports/images";
 import { canvasImages } from "../src/platform/images";
 import { encodings, fittedSize, MAX_IMAGE_SIDE, MIN_IMAGE_SIDE } from "../src/platform/images/plan";
@@ -83,6 +88,24 @@ describe("images in a message", () => {
       images: [{ mediaType: "image/png", width: 2, height: 1, imageId: id }],
     });
     expect(alone).not.toContain("<p");
+  });
+
+  it("tells an image that failed to show from one the session host was never given", () => {
+    const reason = "StorageFull";
+    const failureOf = (code: string, parameters = {}) =>
+      imageReadFailure(new RequestFailure(code, parameters));
+    expect(failureOf("image_not_found", { reason })).toEqual({ code: "image_not_kept", reason });
+    expect(failureOf("image_not_found")).toBeNull();
+    expect(failureOf("request_timeout")).toEqual({ code: "request_timeout" });
+    expect(imageReadFailure(new Error("image_not_found"))).toEqual({
+      code: "session_host_unavailable",
+    });
+  });
+
+  it("offers to read an image again only when the read got no answer", () => {
+    expect(readAgainCanSucceed({ code: "request_timeout" })).toBe(true);
+    expect(readAgainCanSucceed({ code: "session_host_unavailable" })).toBe(true);
+    expect(readAgainCanSucceed({ code: "image_not_kept", reason: "StorageFull" })).toBe(false);
   });
 
   it("shows a lone image in its own shape within the bubble's bound", () => {
