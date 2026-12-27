@@ -19,6 +19,21 @@ import {
 } from "./instruction-capture-agent-feedback.js";
 
 import {
+  record,
+  exactKeys,
+  oneOf,
+  boundedText,
+  ruleText,
+  ruleTitle,
+  identifiers,
+  textList,
+  identifierPattern,
+  IDENTIFIER,
+  MAXIMUM_TITLE_CHARACTERS,
+  MAXIMUM_STATEMENT_CHARACTERS,
+  MAXIMUM_EXCEPTION_CHARACTERS,
+} from "./instruction-capture-answer-fields.js";
+import {
   parseCapturedPlanItems,
   planItemsResponseSchema,
   closedPlanItemsResponseSchema,
@@ -80,9 +95,6 @@ export interface InstructionCaptureAssessment {
   agentInstruction?: CapturedAgentInstruction | null;
 }
 
-const identifierPattern = "^[a-z][a-z0-9]*(?:[._/-][a-z0-9]+)*$";
-const IDENTIFIER = new RegExp(identifierPattern, "u");
-
 /** The durable-instruction intent shape shared by request grounding and capture assessment. */
 export const groundedDurableInstructionSchema = providerOutputSchema({
   type: "object",
@@ -109,12 +121,12 @@ export const groundedDurableInstructionSchema = providerOutputSchema({
       },
       required: ["kind", "paths"],
     },
-    title: { type: ["string", "null"], maxLength: 160 },
-    statement: { type: ["string", "null"], maxLength: 2000 },
+    title: { type: ["string", "null"], maxLength: MAXIMUM_TITLE_CHARACTERS },
+    statement: { type: ["string", "null"], maxLength: MAXIMUM_STATEMENT_CHARACTERS },
     exceptions: {
       type: "array",
       maxItems: 16,
-      items: { type: "string", minLength: 1, maxLength: 512 },
+      items: { type: "string", minLength: 1, maxLength: MAXIMUM_EXCEPTION_CHARACTERS },
     },
     risk: { type: "string", enum: ["low", "high", "unknown"] },
     conflict: { type: "string", enum: ["none", "covered", "possible", "unknown"] },
@@ -170,8 +182,8 @@ export const instructionCaptureResponseSchema = providerOutputSchema({
           type: "object",
           additionalProperties: false,
           properties: {
-            title: { type: "string", minLength: 1, maxLength: 160 },
-            statement: { type: "string", minLength: 1, maxLength: 2000 },
+            title: { type: "string", minLength: 1, maxLength: MAXIMUM_TITLE_CHARACTERS },
+            statement: { type: "string", minLength: 1, maxLength: MAXIMUM_STATEMENT_CHARACTERS },
             subjectKey: {
               type: "string",
               minLength: 1,
@@ -207,57 +219,6 @@ export const instructionCaptureResponseSchema = providerOutputSchema({
 
 export { instructionCaptureAssessmentInstruction } from "./instruction-capture-instruction.js";
 
-function record(value: unknown, field: string): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value))
-    throw new TypeError(`The capture assessment ${field} must be an object.`);
-  return value as Record<string, unknown>;
-}
-
-function exactKeys(value: Record<string, unknown>, keys: readonly string[], field: string): void {
-  const actual = Object.keys(value);
-  if (actual.length !== keys.length || actual.some((key) => !keys.includes(key)))
-    throw new TypeError(`The capture assessment ${field} has unsupported or missing fields.`);
-}
-
-function oneOf<T extends string>(value: unknown, allowed: readonly T[], field: string): T {
-  if (typeof value !== "string" || !(allowed as readonly string[]).includes(value))
-    throw new TypeError(`The capture assessment ${field} is invalid.`);
-  return value as T;
-}
-
-function boundedText(value: unknown, maximum: number, field: string): string {
-  if (typeof value !== "string" || value.trim() === "" || value.length > maximum)
-    throw new TypeError(`The capture assessment ${field} is invalid.`);
-  return value;
-}
-
-/** Outer whitespace is layout, not the rule's text, so it never keeps a rule from being stored. */
-function ruleText(value: unknown, maximum: number, field: string): string {
-  return boundedText(typeof value === "string" ? value.trim() : value, maximum, field);
-}
-
-/** A title is one line, so a line break in it is layout too. */
-function ruleTitle(value: unknown, field: string): string {
-  return ruleText(typeof value === "string" ? value.replace(/\s+/gu, " ") : value, 160, field);
-}
-
-function identifiers(value: unknown, maximum: number, field: string): string[] {
-  if (
-    !Array.isArray(value) ||
-    value.length > maximum ||
-    value.some((item) => typeof item !== "string" || item.length > 160 || !IDENTIFIER.test(item)) ||
-    new Set(value).size !== value.length
-  )
-    throw new TypeError(`The capture assessment ${field} is invalid.`);
-  return value as string[];
-}
-
-function textList(value: unknown, maximumItems: number, maximum: number, field: string): string[] {
-  if (!Array.isArray(value) || value.length > maximumItems)
-    throw new TypeError(`The capture assessment ${field} is invalid.`);
-  return value.map((item) => ruleText(item, maximum, field));
-}
-
 function durableInstruction(value: unknown): GroundedDurableInstruction {
   const item = record(value, "durableInstruction");
   // `replaces` arrived with ADR-0561; an older response without it replaces nothing.
@@ -292,8 +253,11 @@ function durableInstruction(value: unknown): GroundedDurableInstruction {
       paths: textList(scope.paths, 16, 500, "scope.paths"),
     },
     title: item.title === null ? null : ruleTitle(item.title, "title"),
-    statement: item.statement === null ? null : ruleText(item.statement, 2_000, "statement"),
-    exceptions: textList(item.exceptions, 16, 512, "exceptions"),
+    statement:
+      item.statement === null
+        ? null
+        : ruleText(item.statement, MAXIMUM_STATEMENT_CHARACTERS, "statement"),
+    exceptions: textList(item.exceptions, 16, MAXIMUM_EXCEPTION_CHARACTERS, "exceptions"),
     risk: oneOf(item.risk, ["low", "high", "unknown"], "risk"),
     conflict: oneOf(item.conflict, ["none", "covered", "possible", "unknown"], "conflict"),
     confidence: oneOf(item.confidence, ["high", "medium", "low"], "confidence"),
@@ -312,7 +276,7 @@ function decision(value: unknown): CapturedDecision | null {
     throw new TypeError("The capture assessment decision.subjectKey is invalid.");
   return {
     title: ruleTitle(item.title, "decision.title"),
-    statement: ruleText(item.statement, 2_000, "decision.statement"),
+    statement: ruleText(item.statement, MAXIMUM_STATEMENT_CHARACTERS, "decision.statement"),
     subjectKey,
   };
 }

@@ -14,6 +14,7 @@ import { readStoreInstructionPlanning, storePlanReaders } from "./instruction-st
 import { restatedWordsOf, ruleOutOfForce } from "./durable-instruction-restatement-stop.js";
 import { crossCheckCapturedInstruction } from "./instruction-capture-cross-check.js";
 import { holdOwnerRule, type ProposedOwnerRule } from "./instruction-capture-held-rule.js";
+import { heldExceptionText } from "./instruction-capture-held-rule-text.js";
 import {
   LATER_WORDS_CONFLICT,
   newestSaidAt,
@@ -110,7 +111,7 @@ function unfitRule({
 }: InstructionCaptureAssessment["durableInstruction"]): ProposedOwnerRule {
   return {
     title: title ?? "",
-    statement: [statement ?? "", ...exceptions.map((item) => `Except: ${item}`)].join("\n"),
+    statement: [statement ?? "", ...exceptions.map(heldExceptionText)].join("\n"),
   };
 }
 

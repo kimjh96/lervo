@@ -6,6 +6,9 @@ import { stableId } from "@lervo/repository-knowledge";
 const MAXIMUM_STATEMENT_BYTES = 32 * 1024;
 const MAXIMUM_TITLE_CHARACTERS = 160;
 
+/** One exception of a rule, as a line of the statement it is held with. */
+export const heldExceptionText = (exception: string): string => `Except: ${exception}`;
+
 /** The rule an agent asked for: its normalized text, or the request when none was written. */
 export interface ProposedOwnerRule {
   title: string;
