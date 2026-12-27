@@ -34,6 +34,11 @@ import {
 import { memoizedScanUnits, unitSource } from "./scanner-units.js";
 import type { StoppedPatchReadings } from "./stopped-patch-readings.js";
 import { loadStoredBundleSnapshots, type StoredConcept } from "./store-reader.js";
+import {
+  beginsWithHeaderLine,
+  holdsPublicationPage,
+  structuralPublicationHeader,
+} from "./structural-publication-ownership.js";
 import { recordedEvidence, type SupplementalEvidenceUnits } from "./supplemental-evidence-units.js";
 import type { KnowledgeFreshness, RepositorySource } from "./types.js";
 import { walkedFileSource } from "./walked-file-source.js";
@@ -244,6 +249,12 @@ async function replacedSources(
     if (fileStamp(read) !== stamp || reading.content === null) return null;
     const source = repositoryFileSource(unread, repositoryFileVerdict(reading), reading.content);
     if (!ordinaryText(source)) return null;
+    // An edit that puts the generated header on a page takes the page out of the scan.
+    if (
+      holdsPublicationPage(path, scan.policy.publicationRoot) &&
+      beginsWithHeaderLine(Buffer.from(reading.content), structuralPublicationHeader)
+    )
+      return null;
     const replacement = extracted(source);
     if (replacement === null) return null;
     // A racy stamp may hide a later edit of the same size, so it vouches for no reading.

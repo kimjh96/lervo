@@ -16,7 +16,7 @@ import type { TurnQueryRuns } from "./knowledge-query-answered.js";
 import type { TurnFileSteps } from "./terminal-turn-reads.js";
 
 export interface TurnGovernanceVerdict {
-  /** Changed paths, other than Markdown, that some canonical document names. */
+  /** Changed paths, other than Markdown, that some governing document names. */
   readonly namedChanges: readonly string[];
   /** Of those, the ones a selected source names. */
   readonly governedChanges: readonly string[];

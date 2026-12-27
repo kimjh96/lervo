@@ -14,10 +14,7 @@ import { turnJudgmentAtReenteredStop } from "../src/turn-judgment-after-hold.js"
 import { unheldCandidates, unheldTurns } from "../src/turn-judgment-hold.js";
 import { turnJudgmentAtStop } from "../src/turn-judgment-stop.js";
 import { ownerRuleViolatedItems } from "../src/owner-rule-violated-attention.js";
-import {
-  formatRuleViolations,
-  ruleViolationsReport,
-} from "../src/knowledge-rule-violations-command.js";
+import { formatRuleViolations, ruleViolationsReport } from "../src/rule-violations-report.js";
 
 import {
   assistant,
@@ -250,6 +247,7 @@ describe("a violation no hold reached (ADR-0753)", () => {
       status: "judged",
       violations: [],
       by: own.turnKey,
+      at: now.toISOString(),
     });
     expect(report(entries, now).violations).toMatchObject([
       { quote: "Resident found English.", held: true, holdAwaited: false, putRight: true },
@@ -278,6 +276,15 @@ describe("a violation no hold reached (ADR-0753)", () => {
     expect(byKey(held.turnKey).heldBy).toBeUndefined();
     expect(byKey(named.turnKey).afterHold!.heldBy).toBeUndefined();
     expect(byKey(twice.turnKey).afterHold!.heldBy).toBe("turn-holder");
+  });
+
+  it("leaves words a second Stop is still judging unmarked when it holds the turn's own break", async () => {
+    const afterHold = { status: "pending" as const, violations: [], at: minutesBefore(0) };
+    const turn = judged("turn-judging", "Own English.", { afterHold });
+    const { reason, byKey } = await nextStop([turn]);
+    expect(reason).toContain('"Own English."');
+    expect(byKey(turn.turnKey)).toMatchObject({ held: true });
+    expect(byKey(turn.turnKey).afterHold).toEqual(afterHold);
   });
 
   it("gives the full text of a rule the turn did not select", async () => {
@@ -690,8 +697,9 @@ describe("a break of the conversation language, counted and never held (ADR-0770
       standing: () => "in_force",
     });
     expect(shown.violations).toMatchObject([{ counted: false, holdAwaited: true }]);
-    expect(formatRuleViolations(shown)).toContain(
-      "The rules could not be read, so no violation is shown as counted only",
+    expect(formatRuleViolations(shown)).toMatch(/^rules_unreadable: The rules could not be read/mu);
+    expect(formatRuleViolations({ ...shown, deliveries: null })).toMatch(
+      /^rule_deliveries_unreadable: Rule deliveries could not be read/mu,
     );
   });
 

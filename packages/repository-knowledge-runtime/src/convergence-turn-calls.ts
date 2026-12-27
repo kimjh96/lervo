@@ -7,11 +7,12 @@
 export const CONVERGENCE_CALLS_PER_TURN = 3;
 
 /**
- * Runs convergence with its own calls while the call it shares with the rest of the turn is left.
- * What it spends is taken from the shared call too, so document upkeep still makes no call in a
- * turn where convergence made one (ADR-0881).
+ * Runs one part of a turn, convergence or the reserved freshness preparation (ADR-1025), with its
+ * own calls while the call it shares with the rest of the turn is left. What it spends is taken
+ * from the shared call too, so document upkeep still makes no call in a turn where an earlier part
+ * made one (ADR-0881).
  */
-export async function withConvergenceCalls<T>(
+export async function withTurnCalls<T>(
   shared: { remaining: number },
   maximumCalls: number,
   run: (calls: { remaining: number }) => Promise<T>,

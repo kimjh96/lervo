@@ -12,6 +12,7 @@ import { generateFreshnessCandidate } from "./freshness-candidate-generation.js"
 import type { FreshnessRegenerationEvidence } from "./freshness-evidence-bundle.js";
 import { DocumentFreshnessOperationError } from "./freshness-document-io.js";
 import { appendFreshnessMaintenanceEvent } from "./freshness-maintenance-events.js";
+import { freshnessSpendRecord } from "./freshness-spend-record.js";
 import type { FreshnessCycleState } from "./freshness-state-store.js";
 
 /**
@@ -250,6 +251,7 @@ export async function processFreshnessFindings(input: {
     );
     const digest = entry.finding.findingDigest;
     const pageAnswers = state.pageAnswers?.[digest];
+    const spend = freshnessSpendRecord(context.storage.paths.repositoryRoot, state, digest);
     const outcome = await generateWithEvidencePaging({
       context,
       workKey,
@@ -273,23 +275,24 @@ export async function processFreshnessFindings(input: {
         ...(predecessor === undefined ? {} : { predecessorCandidateId: predecessor.candidateId }),
         ...(regeneration === undefined ? {} : { regeneration }),
         ...(pageAnswers === undefined ? {} : { pageAnswers }),
+        recordSpend: spend.record,
       },
     });
-    if (outcome === null) continue;
+    if (outcome === null) {
+      tokensObserved += spend.settle();
+      continue;
+    }
+    // ADR-0587: a call abandoned for an upgrade is charged; it may have spent tokens.
+    tokensObserved += spend.settle(outcome.tokensObserved);
     // ADR-0791, ADR-0972: the pages answered so far wait for the cycle that asks the rest.
     if ("carried" in outcome && outcome.carried !== undefined)
       state.pageAnswers = { ...state.pageAnswers, [digest]: outcome.carried };
     if (outcome.status === "deferred") {
-      // ADR-0587: a call abandoned for an upgrade is charged; it may have spent tokens.
-      tokensObserved += outcome.tokensObserved ?? 0;
-      state.budget.tokensUsed += outcome.tokensObserved ?? 0;
       deferred = outcome.reason;
       break;
     }
     if (outcome.status === "skipped_for_budget") {
       skippedForBudget += 1;
-      tokensObserved += outcome.tokensObserved ?? 0;
-      state.budget.tokensUsed += outcome.tokensObserved ?? 0;
       continue;
     }
     if (state.pageAnswers?.[digest] !== undefined) {
@@ -298,8 +301,6 @@ export async function processFreshnessFindings(input: {
     }
     delete recovery[workKey];
     candidateCount += 1;
-    tokensObserved += outcome.tokensObserved;
-    state.budget.tokensUsed += outcome.tokensObserved;
     state.budget.attempts += 1;
     if (
       [

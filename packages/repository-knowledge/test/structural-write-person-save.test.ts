@@ -46,7 +46,10 @@ it.each([
       await save(page);
       throw new Error("the record failed");
     }),
-  ).rejects.toMatchObject({ code: "knowledge_apply_failed" });
+  ).rejects.toMatchObject({
+    code: "knowledge_apply_failed",
+    cause: { message: "the record failed" },
+  });
   expect(await at(page)).toBe(SAVED);
 });
 

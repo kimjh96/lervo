@@ -185,6 +185,13 @@
       "disposition": "cohesive"
     },
     {
+      "path": "packages/repository-knowledge/src/knowledge-rule-scope-contract.ts",
+      "contentHash": "sha256:1064cb438244e1ef5fa729432e1c9a6f0209e9d7ea9a91e56b96f97131071a18",
+      "responsibility": "Wire contract of owner-rule scope derivation: what its two sessions are asked and how their answers are read",
+      "rationale": "The instructions, the response schemas, the requests, and the parsers state one contract and change together when a field is added. The probes and their occurrences, the decision, when a derivation is due, the search, and the provider calls live in separate modules.",
+      "disposition": "cohesive"
+    },
+    {
       "path": "packages/repository-knowledge/src/lint-query.ts",
       "contentHash": "sha256:e11b1af3c76684a8e931dc7a66e99eb382134573714dce85e6a7f97c3ed83ca1",
       "responsibility": "Repository knowledge lifecycle lint",
@@ -207,9 +214,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/work-record.ts",
-      "contentHash": "sha256:9f93a7fc970da37072d50097788636abdaf78f2708fc481ae2b89464a480862c",
+      "contentHash": "sha256:e751ca8dd45ccf1adc8122e4f694815120ca27ae8ddfda480119e05d8bdd68c0",
       "responsibility": "Work record ledger model and its fold",
-      "rationale": "It declares the work record, its parties, the ledger events and state, and the fold that applies them, one record change at a time in foldRecordChange; each ledger map, set, or count changes with the fold (ADR-0879). Plan items fold in the same pass (ADR-0836). Which maps are kept as rows and how they layer is in work-ledger-kept and work-ledger-layers (ADR-0826). Turn ends, moves, answers, calls, names, waits, and closed reviews are decided in their own work-record modules.",
+      "rationale": "It declares the work record, its parties, the ledger events and state, and the fold that applies them, one record change at a time in foldRecordChange; each ledger map, set, or count changes with the fold (ADR-0879). Plan items fold in the same pass (ADR-0836). Which maps are kept as rows and how they layer is in work-ledger-kept and work-ledger-layers (ADR-0826). Turn ends, moves, answers, calls, names, waits, closed reviews, and approvals are decided in their own work-record modules.",
       "disposition": "cohesive"
     },
     {

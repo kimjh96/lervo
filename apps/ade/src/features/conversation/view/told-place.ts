@@ -7,7 +7,8 @@ import { REST_PX } from "./scroll-thread";
 
 /**
  * The place the page was told while the list reads another (`distanceScroll`), or null. Told during a
- * scroll, its rows mount before that frame paints, as the virtualizer's own do.
+ * scroll, its rows mount before that frame paints: the view can stand at it already, far from the
+ * rows that are mounted.
  */
 export function useToldPlace(): [
   told: number | null,

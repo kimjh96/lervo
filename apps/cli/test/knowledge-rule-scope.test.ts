@@ -16,6 +16,7 @@ import {
 import {
   EMPTY_KNOWLEDGE_DELIVERY_SESSION,
   KNOWLEDGE_ACTION_CHARACTERS,
+  KNOWLEDGE_RULE_SCOPE_GONE,
   selectKnowledgeDelivery,
 } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -60,6 +61,7 @@ const map: KnowledgeRuleScopeRepository = {
   },
   trackedPaths: ["apps/ade/src/app.tsx", "apps/cli/src/bin.ts", designSystem],
   head: "0".repeat(40),
+  findTexts: async () => [],
 };
 
 /** A provider that proposes by rule and agrees, and counts its calls. */
@@ -83,6 +85,7 @@ function provider(calls: string[]): (rule: { ruleId: string }) => KnowledgeRuleS
           documents: everyReply ? [] : [{ path: designSystem, quote: "the ADE design system" }],
           language: everyReply ? { tag: "ko", quote: "Respond to the owner in Korean" } : null,
           confidence: "high",
+          probes: everyReply ? [] : ["ADE surface"],
         },
       };
     };
@@ -138,6 +141,45 @@ async function stored() {
   );
   return root;
 }
+
+const searchFailed = "Lervo could not search the repository for a rule's scope.";
+const findTexts: KnowledgeRuleScopeRepository["findTexts"] = async () => {
+  throw new Error("git stopped");
+};
+
+/** Path rules whose search fails, one for each digit, and a last rule that needs no search. */
+async function searchFailingFor(digits: string[]) {
+  const root = await storeCommandRepository(roots, craft);
+  await migrateRulesToStore(
+    root,
+    new Map([
+      ...digits.map((digit) => [`rule_${digit.repeat(24)}`, craft] as const),
+      [koreanId, korean] as const,
+    ]),
+    stateDirectory,
+  );
+  return { root, failing: { ...map, findTexts } };
+}
+
+/** The repository after one more commit that added a document. */
+const afterCommit = (commit: number): KnowledgeRuleScopeRepository => {
+  const path = `docs/specifications/note-${commit}.md`;
+  return {
+    ...map,
+    map: { ...map.map, documents: [...map.map.documents, { path, title: `Note ${commit}` }] },
+    trackedPaths: [...map.trackedPaths, path],
+  };
+};
+
+/** Answers each proposal and defers each check, so a proposal is held. */
+const deferringChecks =
+  (calls: string[]): ((rule: { ruleId: string }) => KnowledgeRuleScopeAsk) =>
+  (rule) =>
+  async (call) =>
+    call.stage === "check" ? { status: "deferred" } : provider(calls)(rule)(call);
+
+const profileOf = (root: string, ruleId: string) =>
+  store(root, (storage) => readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), ruleId));
 
 describe("deriving owner rule scope in the store (rule lifecycle, Deriving scope)", () => {
   it("derives every rule once, in one version, and delivers the path rule only on its paths", async () => {
@@ -574,6 +616,7 @@ describe("deriving owner rule scope in the store (rule lifecycle, Deriving scope
           documents: [],
           language: null,
           confidence: "high",
+          probes: [],
         },
       };
     };
@@ -666,6 +709,346 @@ describe("deriving owner rule scope in the store (rule lifecycle, Deriving scope
     await cycle(root, oneCall());
     expect(calls).toEqual(["aaa:derive", "aaa:check", "bbb:derive", "bbb:check"]);
     expect(await cycle(root, oneCall())).toEqual({ status: "idle" });
+  });
+
+  /** The craft rule's proposal names a text; its check adds the area where the text was found. */
+  const probing =
+    (calls: string[], sent: unknown[]): ((rule: { ruleId: string }) => KnowledgeRuleScopeAsk) =>
+    (rule) =>
+    async (call) => {
+      if (rule.ruleId !== craftId) return { status: "deferred" };
+      const answer = await provider(calls)(rule)(call);
+      if (answer.status !== "answered") return answer;
+      if (call.stage === "derive")
+        return { ...answer, value: { ...(answer.value as object), probes: ["surface("] } };
+      sent.push(call.request.probeHits);
+      return {
+        status: "answered",
+        value: {
+          schemaVersion: 1,
+          verdict: "disagree",
+          reasonIds: ["misses_governed_work"],
+          missedPaths: [{ glob: "apps/cli/**", quote: "every Lervo ADE surface" }],
+        },
+      };
+    };
+
+  it("shows the check where the proposal's texts occur outside its scope, and takes the area it names (ADR-1010)", async () => {
+    const root = await stored();
+    const sent: unknown[] = [];
+    const searched: (readonly string[])[] = [];
+    const repository: KnowledgeRuleScopeRepository = {
+      ...map,
+      findTexts: async (texts) => {
+        searched.push(texts);
+        return [
+          { text: "surface(", path: "apps/ade/src/app.tsx", lines: 4 },
+          { text: "surface(", path: "apps/cli/src/bin.ts", lines: 2 },
+        ];
+      },
+    };
+    await cycle(root, probing([], sent), { repository });
+    expect(searched).toEqual([["surface("]]);
+    expect(sent).toEqual([
+      [
+        {
+          area: "(top level)",
+          text: "surface(",
+          lines: 2,
+          fileCount: 1,
+          files: ["apps/cli/src/bin.ts"],
+        },
+      ],
+    ]);
+    const profile = await store(root, async (storage) =>
+      readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), craftId),
+    );
+    expect(profile.scope.paths).toEqual(["apps/ade/**", "apps/cli/**"]);
+    expect(profile.scopeDerivation).toMatchObject({ outcome: "derived", probeScheme: 2 });
+  });
+
+  it("searches nothing for a scope that has no paths (ADR-1010)", async () => {
+    const root = await stored();
+    const searched: (readonly string[])[] = [];
+    const sent: unknown[] = [];
+    const repository: KnowledgeRuleScopeRepository = {
+      ...map,
+      findTexts: async (texts) => {
+        searched.push(texts);
+        return [{ text: "surface(", path: "apps/cli/src/bin.ts", lines: 2 }];
+      },
+    };
+    await cycle(
+      root,
+      (rule) => async (call) => {
+        const answer = await provider([])(rule)(call);
+        if (rule.ruleId === craftId) return answer;
+        if (call.stage === "check") sent.push(call.request.probeHits);
+        if (answer.status !== "answered" || call.stage === "check") return answer;
+        return { ...answer, value: { ...(answer.value as object), probes: ["surface("] } };
+      },
+      { repository },
+    );
+    expect(sent).toEqual([[]]);
+    // Only the craft rule has paths, so only its text is searched.
+    expect(searched).toEqual([["ADE surface"]]);
+  });
+
+  it("keeps a scope whose proposal named nothing to search for, says so, and derives it again after 7 days (ADR-1010)", async () => {
+    const root = await stored();
+    const sent: unknown[] = [];
+    const naming =
+      (calls: string[], probes: string[]): ((rule: { ruleId: string }) => KnowledgeRuleScopeAsk) =>
+      (rule) =>
+      async (call) => {
+        const answer = await provider(calls)(rule)(call);
+        if (rule.ruleId !== craftId) return answer;
+        if (call.stage === "check") sent.push(call.request.probeHits);
+        if (answer.status !== "answered" || call.stage === "check") return answer;
+        return { ...answer, value: { ...(answer.value as object), probes } };
+      };
+    const profile = () =>
+      store(root, async (storage) =>
+        readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), craftId),
+      );
+    const calls: string[] = [];
+    const derivations = () => calls.filter((call) => call === "aaa:derive").length;
+    // The only text is too long to search, so nothing is searched and the proposal still stands.
+    await cycle(root, naming(calls, ["x".repeat(81)]), { now: "2026-12-04T00:00:00.000Z" });
+    expect(sent).toEqual([null]);
+    const unsearched = await profile();
+    expect(unsearched.scope.paths).toEqual(["apps/ade/**"]);
+    expect(unsearched.scopeDerivation).toMatchObject({
+      outcome: "derived",
+      leftOutUnsearched: true,
+    });
+    const notice = "whether this rule also governs files outside these paths is unknown";
+    expect(formatRuleScope(craftId, unsearched)).toContain(notice);
+
+    await cycle(root, naming(calls, []), { now: "2026-12-10T23:59:00.000Z" });
+    expect(derivations()).toBe(1);
+    // The same decision again stores no version, and still waits 7 days before the next.
+    await cycle(root, naming(calls, []), { now: "2026-12-11T00:00:00.000Z" });
+    expect(derivations()).toBe(2);
+    await cycle(root, naming(calls, []), { now: "2026-12-11T00:01:00.000Z" });
+    expect(derivations()).toBe(2);
+    await cycle(root, naming(calls, ["ADE surface"]), { now: "2026-12-18T00:00:00.000Z" });
+    expect(derivations()).toBe(3);
+    // Searched and found nowhere: a list with nothing in it, and no notice.
+    expect(sent).toEqual([null, null, []]);
+    const searched = await profile();
+    expect(searched.scopeDerivation?.leftOutUnsearched).toBeUndefined();
+    expect(formatRuleScope(craftId, searched)).not.toContain(notice);
+    await cycle(root, naming(calls, []), { now: "2027-01-18T00:00:00.000Z" });
+    expect(derivations()).toBe(3);
+  });
+
+  it("stores the probe scheme when a scope derived again is the same, and then idles (ADR-1010)", async () => {
+    const root = await stored();
+    await cycle(root, provider([]));
+    const profile = () =>
+      store(root, async (storage) =>
+        readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), craftId),
+      );
+    const current = await profile();
+    const { probeScheme: _searched, ...derivation } = current.scopeDerivation!;
+    await store(root, (storage) =>
+      recordKnowledgeRuleScopes(
+        storage,
+        [
+          {
+            ruleId: craftId,
+            scope: current.scope,
+            documents: current.documents ?? [],
+            derivation,
+          },
+        ],
+        new Date("2026-12-04T00:00:00.000Z"),
+      ),
+    );
+    expect((await profile()).scopeDerivation?.probeScheme).toBeUndefined();
+    const calls: string[] = [];
+    expect(await cycle(root, provider(calls))).toMatchObject({ status: "completed", derived: 1 });
+    expect(calls).toEqual(["aaa:derive", "aaa:check"]);
+    expect((await profile()).scopeDerivation?.probeScheme).toBe(2);
+    expect(await cycle(root, provider([]))).toEqual({ status: "idle" });
+  });
+
+  it("reports a failed search, keeps the proposal, and runs only the check once the search works (ADR-1010)", async () => {
+    const root = await stored();
+    const calls: string[] = [];
+    const failing: KnowledgeRuleScopeRepository = {
+      ...map,
+      findTexts: async () => {
+        throw new Error("git stopped");
+      },
+    };
+    await expect(cycle(root, probing(calls, []), { repository: failing })).rejects.toThrow(
+      searchFailed,
+    );
+    // No check ran on a search that did not finish, and nothing was decided.
+    expect(calls).toEqual(["aaa:derive"]);
+    // The rule that was not asked yet goes first; the held one then needs only its check.
+    await cycle(root, provider(calls));
+    expect(calls).toEqual(["aaa:derive", "bbb:derive", "bbb:check", "aaa:check"]);
+  });
+
+  it("decides the other rules while one rule's search keeps failing, and asks for its proposal once (ADR-1010)", async () => {
+    const root = await stored();
+    const calls: string[] = [];
+    const failing: KnowledgeRuleScopeRepository = {
+      ...map,
+      findTexts: async () => {
+        throw new Error("git stopped");
+      },
+    };
+    const failure = searchFailed;
+    await expect(cycle(root, provider(calls), { repository: failing })).rejects.toThrow(failure);
+    expect(calls).toEqual(["aaa:derive", "bbb:derive", "bbb:check"]);
+    const placed = await store(root, (storage) =>
+      readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), koreanId),
+    );
+    expect(placed.scopeDerivation?.outcome).toBe("derived");
+    await expect(cycle(root, provider(calls), { repository: failing })).rejects.toThrow(failure);
+    expect(calls).toHaveLength(3);
+  });
+
+  it("decides a rule that needs no search however many others wait for one that fails, and asks for each proposal once (ADR-1010)", async () => {
+    const { root, failing } = await searchFailingFor(["0", "1", "2", "3", "a"]);
+    const calls: string[] = [];
+    for (let turn = 0; turn < 3; turn += 1)
+      await expect(cycle(root, provider(calls), { repository: failing })).rejects.toThrow(
+        searchFailed,
+      );
+    const proposals = ["000", "111", "222", "333", "aaa", "bbb"].map((id) => `${id}:derive`);
+    expect([...calls].sort()).toEqual([...proposals, "bbb:check"].sort());
+    expect((await profileOf(root, koreanId)).scopeDerivation?.outcome).toBe("derived");
+    // Once the search works, each held one runs only its check.
+    calls.length = 0;
+    for (let turn = 0; turn < 2; turn += 1) await cycle(root, provider(calls));
+    expect([...calls].sort()).toEqual(
+      ["000", "111", "222", "333", "aaa"].map((id) => `${id}:check`),
+    );
+  });
+
+  it("tries each failed search again in turn, the one tried longest ago first (ADR-1010)", async () => {
+    const digits = ["0", "1", "2", "3", "4", "a"];
+    const { root, failing } = await searchFailingFor(digits);
+    const searched: string[] = [];
+    const naming: (rule: { ruleId: string }) => KnowledgeRuleScopeAsk = (rule) => async (call) => {
+      const answer = await provider([])(rule)(call);
+      if (answer.status !== "answered" || rule.ruleId === koreanId) return answer;
+      return { ...answer, value: { ...(answer.value as object), probes: [rule.ruleId] } };
+    };
+    const repository: KnowledgeRuleScopeRepository = {
+      ...failing,
+      findTexts: async (texts) => {
+        searched.push(...texts);
+        return failing.findTexts(texts);
+      },
+    };
+    for (const hour of ["00", "01", "02", "03"])
+      await expect(
+        cycle(root, naming, { repository, now: `2026-12-04T${hour}:00:00.000Z` }),
+      ).rejects.toThrow(searchFailed);
+    for (const digit of digits)
+      expect(
+        searched.filter((text) => text === `rule_${digit.repeat(24)}`).length,
+        digit,
+      ).toBeGreaterThanOrEqual(2);
+  });
+
+  it("keeps a held proposal while commits change the repository's files, a failed search or not (ADR-1010)", async () => {
+    const root = await stored();
+    const calls: string[] = [];
+    /** One answered call in each cycle; the provider defers the rest. */
+    const once = (): ((rule: { ruleId: string }) => KnowledgeRuleScopeAsk) => {
+      let left = 1;
+      return (rule) => async (call) => {
+        if (left === 0) return { status: "deferred" };
+        left -= 1;
+        return provider(calls)(rule)(call);
+      };
+    };
+    for (let commit = 0; commit < 6; commit += 1)
+      await cycle(root, once(), { repository: { ...afterCommit(commit), findTexts } }).catch(
+        (error: Error) => expect(error.message).toBe(searchFailed),
+      );
+    expect(calls).toEqual(["aaa:derive", "bbb:derive", "bbb:check"]);
+
+    // The search works again, and commits keep arriving while the check waits for a call.
+    for (let commit = 6; commit < 9; commit += 1)
+      await cycle(root, deferringChecks(calls), { repository: afterCommit(commit) });
+    expect(calls).toHaveLength(3);
+    await cycle(root, provider(calls), { repository: afterCommit(9) });
+    expect(calls.slice(3)).toEqual(["aaa:check"]);
+    expect((await profileOf(root, craftId)).scope.paths).toEqual(["apps/ade/**"]);
+  });
+
+  it("proposes again when the files a held proposal names are gone, and does not call the rule unsure (ADR-1010)", async () => {
+    const root = await stored();
+    const calls: string[] = [];
+    await cycle(root, deferringChecks(calls));
+    expect(calls).toEqual(["aaa:derive"]);
+    const moved: KnowledgeRuleScopeRepository = {
+      ...map,
+      trackedPaths: ["apps/desk/src/app.tsx", "apps/cli/src/bin.ts", designSystem],
+    };
+    await cycle(
+      root,
+      (rule) => async (call) => {
+        const answer = await provider(calls)(rule)(call);
+        if (rule.ruleId !== craftId || call.stage === "check" || answer.status !== "answered")
+          return answer;
+        const paths = [{ glob: "apps/desk/**", quote: "every Lervo ADE surface" }];
+        return { ...answer, value: { ...(answer.value as object), paths } };
+      },
+      { repository: moved },
+    );
+    expect(calls.slice(1, 3)).toEqual(["aaa:derive", "aaa:check"]);
+    const profile = await profileOf(root, craftId);
+    expect(profile.scopeDerivation?.outcome).toBe("derived");
+    expect(profile.scope.paths).toEqual(["apps/desk/**"]);
+  });
+
+  it("widens a stale scope while its held proposal waits for a call (ADR-1010)", async () => {
+    const root = await stored();
+    await cycle(root, provider([]));
+    const { probeScheme: _searched, ...derivation } = (await profileOf(root, craftId))
+      .scopeDerivation!;
+    const { scope, documents } = await profileOf(root, craftId);
+    await store(root, (storage) =>
+      recordKnowledgeRuleScopes(
+        storage,
+        [{ ruleId: craftId, scope, documents: documents ?? [], derivation }],
+        new Date("2026-12-04T00:00:00.000Z"),
+      ),
+    );
+    await cycle(root, deferringChecks([]));
+    await cycle(root, () => async () => ({ status: "deferred" }), {
+      repository: { ...map, trackedPaths: ["apps/cli/src/bin.ts", designSystem] },
+    });
+    const profile = await profileOf(root, craftId);
+    expect(profile.scope.paths).toEqual([]);
+    expect(profile.scopeDerivation).toMatchObject({
+      outcome: "unsure",
+      reasonIds: [KNOWLEDGE_RULE_SCOPE_GONE],
+    });
+  });
+
+  it.each([
+    ["made on other instructions", { instructionsDigest: `sha256:${"0".repeat(64)}` }],
+    ["an older version held", { instructionsDigest: undefined, inputsDigest: "sha256:0" }],
+  ])("drops a held proposal %s, and proposes again (ADR-1010)", async (_name, changed) => {
+    const root = await stored();
+    const calls: string[] = [];
+    await cycle(root, deferringChecks(calls));
+    const path = resolve(root, ".lervo/state/knowledge/rule-scope-attempts.json");
+    const state = JSON.parse(await readFile(path, "utf8")) as { held: Record<string, object> };
+    Object.assign(state.held[craftId]!, changed);
+    await writeFile(path, JSON.stringify(state));
+    await cycle(root, provider(calls));
+    expect(calls.slice(1)).toEqual(["aaa:derive", "aaa:check", "bbb:derive", "bbb:check"]);
   });
 
   it("records who proposed a held scope and who checked it later, and unknown where a call did not say", async () => {
@@ -778,7 +1161,8 @@ describe("deriving owner rule scope in the store (rule lifecycle, Deriving scope
       const hash = (ruleId: string) => ledger.items.get(ruleId)!.contentHash;
       const writes = [scheme1(koreanId, []), scheme1(craftId, ["apps/ade/**"])].map((write) => ({
         ...write,
-        derivation: { ...write.derivation, basedOn: hash(write.ruleId) },
+        // Only the reach is old: the narrower scope's check already saw the search (ADR-1010).
+        derivation: { ...write.derivation, basedOn: hash(write.ruleId), probeScheme: 2 as const },
       }));
       await recordKnowledgeRuleScopes(storage, writes, new Date(decidedAt));
     });

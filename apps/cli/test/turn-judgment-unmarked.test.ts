@@ -160,24 +160,6 @@ describe("a turn whose prompt opened no open-turn marker", () => {
     expect(await readUnrecordedTurnJudgments(root, now, 60_000)).toHaveLength(1);
   });
 
-  it("is judged whole by no second Stop that finds no entry of it", async () => {
-    // A marked turn's first Stop recorded it under the marker's key and closed the marker; a check
-    // other than the judgment held it, so its entry is not held.
-    const { ports, input, root, closeMarker, transcript } = await setUp({
-      lines: [prompt("p-1"), assistant("m1", "확인했어요.")],
-    });
-    expect(await turnJudgmentAtStop(input, ports)).toBeNull();
-    closeMarker();
-    transcript.lines.push(feedback("p-1"), assistant("m2", "Now the English."));
-    ports.now = () => new Date(now.getTime() + 20_000);
-    const path = resolve(root, "session.jsonl");
-    await turnJudgmentAtReenteredStop({ ...input, transcriptPath: path }, ports);
-    const entries = await record(root);
-    expect(entries).toHaveLength(1);
-    expect(entries[0]).toMatchObject({ status: "judged", violations: [] });
-    expect(entries[0]!.held).not.toBe(true);
-  });
-
   it("is named by the Stop's time on a provider whose transcript shows no prompt", async () => {
     const { ports, input, root } = await unmarkedTurn(
       [prompt("p-1"), assistant("m1", "Now the English.")],

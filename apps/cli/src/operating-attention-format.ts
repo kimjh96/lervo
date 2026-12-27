@@ -16,6 +16,7 @@ import { denialEffectSummary } from "./denial-effect-attention.js";
 import { knowledgeCycleSlotSummary } from "./knowledge-cycle-slot.js";
 import { launchRecordsRestoreText } from "./launch-records-attention.js";
 import { ownerTurnsTooLongDescription } from "./long-owner-turns-attention.js";
+import { turnAgentName } from "./turn-judgment-wording.js";
 import { ownerTurnsUnreadDescription } from "./unread-owner-turns-attention.js";
 import { captureSourceDescription } from "./capture-source-attention.js";
 
@@ -99,7 +100,7 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
   conversation_language_mismatch: (item) =>
     `${item.reason} · policy ${item.policyLanguage ?? "none"} · ${item.rules.length === 0 ? "no placed rule fixes a language" : item.rules.map((rule) => `${rule.ruleId} ${rule.language}`).join(", ")}`,
   owner_rule_violated: (item) =>
-    `${item.agentId ?? "no agent"} · ${item.ruleId} · ${item.count} in the last day · newest ${item.newestAt} · ${ownerRuleSendBackSummary(item)} · ${OWNER_RULE_JUDGMENT_ERROR_SUMMARY}`,
+    `${turnAgentName(item.agentId)} · ${item.ruleId} · ${item.count} in the last day · newest ${item.newestAt} · ${ownerRuleSendBackSummary(item)} · ${OWNER_RULE_JUDGMENT_ERROR_SUMMARY}`,
   turn_judgments_unreadable: (item) => `${item.path} · ${item.reason}`,
   owner_rule_repeated: (item) =>
     `${item.agentId} · ${item.ruleId} · ${item.count} turns in the last day · since ${item.firstAt} · newest ${item.newestAt} · ${OWNER_RULE_JUDGMENT_ERROR_SUMMARY}`,
@@ -114,7 +115,13 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
       item.correctionsUnchecked === 0
         ? ""
         : ` · ${item.correctionsUnchecked} sent back, correction not judged (${item.corrections
-            .map((correction) => `${correction.agentId ?? "no agent"} ${correction.reason}`)
+            .map((correction) => `${turnAgentName(correction.agentId)} ${correction.reason}`)
+            .join(", ")})`
+    }${
+      item.laterWordsUnchecked === 0
+        ? ""
+        : ` · ${item.laterWordsUnchecked} held by another check, later words not judged (${item.laterWords
+            .map((turn) => `${turnAgentName(turn.agentId)} ${turn.reason}`)
             .join(", ")})`
     }${uncountedSendBackSummary(item)}${item.oldestUncheckedAt === null ? "" : ` · oldest unchecked ${item.oldestUncheckedAt}`} · since ${item.oldestAt}`,
   owner_rule_unenforced: ownerRuleUnenforcedSummary,

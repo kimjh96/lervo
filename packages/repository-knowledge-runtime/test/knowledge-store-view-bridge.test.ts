@@ -1,57 +1,44 @@
 // The instruction bridge record in a convergence view (ADR-0912): the view starts from a record
 // that names the entrypoints its base holds, harvest proposes the record with its entrypoint, and a
-// stored record proposal that is missing or wrong is settled by the next harvest. The bridge plan, harvest, and proposal command are
-// the real ones.
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+// stored record proposal that is missing or wrong is settled by the next harvest. The bridge plan,
+// the harvest, and the decline are the real ones; `lervo knowledge proposal apply` has its own tests
+// in the CLI package, so a proposal's bytes are written to the checkout here.
+import { readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 
-import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
+import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   applyKnowledgeInstructionBridgePlan,
   createKnowledgeInstructionBridgePlan,
   lintRepositoryKnowledge,
   sha256,
 } from "@lervo/repository-knowledge";
-import { inspectDocumentProposals } from "@lervo/repository-knowledge-runtime";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { readDocumentProposals } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-document-proposal.js";
-import { harvestKnowledgeStoreView } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-view-harvest.js";
 import {
-  readKnowledgeStore,
-  writeKnowledge,
-} from "../../../packages/repository-knowledge-runtime/src/knowledge-store.js";
-import { syncKnowledgeStoreView } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-view-sync.js";
-import { declineProposal, runKnowledgeProposal } from "../src/knowledge-proposal-command.js";
-import { git, storeRepository } from "./knowledge-store-fixture.js";
+  declineDocumentProposal,
+  inspectDocumentProposals,
+} from "../src/knowledge-proposal-lifecycle.js";
+import {
+  readDocumentProposalContent,
+  readDocumentProposals,
+} from "../src/knowledge-store-document-proposal.js";
+import { harvestKnowledgeStoreView } from "../src/knowledge-store-view-harvest.js";
+import { syncKnowledgeStoreView } from "../src/knowledge-store-view-sync.js";
+import { readKnowledgeStore, writeKnowledge } from "../src/knowledge-store.js";
+import {
+  isolateKnowledgeStoreState,
+  storeRepository,
+  withStore,
+} from "./knowledge-store-checkout-fixture.js";
+import { git } from "./knowledge-store-migration-fixture.js";
+
+isolateKnowledgeStoreState();
 
 const COMMITTED = "# Agents\n\nCommitted.\n";
 const REWRITTEN = "# Agents\n\nRewritten by Lervo.\n";
 const DEVELOPER = "# Agents\n\nWritten by the developer.\n";
 const now = () => new Date("2026-12-02T09:00:00.000Z");
-
-const roots: string[] = [];
-const configured = process.env.LERVO_USER_STATE_DIRECTORY;
-beforeEach(async () => {
-  const state = await mkdtemp(resolve(tmpdir(), "lervo-view-bridge-state-"));
-  roots.push(state);
-  process.env.LERVO_USER_STATE_DIRECTORY = state;
-});
-afterEach(async () => {
-  if (configured === undefined) delete process.env.LERVO_USER_STATE_DIRECTORY;
-  else process.env.LERVO_USER_STATE_DIRECTORY = configured;
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
-});
-
-async function withStore<T>(root: string, use: (storage: KnowledgeStoreStorage) => Promise<T>) {
-  const storage = await openKnowledgeStoreStorage(root);
-  try {
-    return await use(storage);
-  } finally {
-    await storage.close();
-  }
-}
 
 type View = Awaited<ReturnType<typeof syncKnowledgeStoreView>>;
 const sync = (root: string) => withStore(root, (store) => syncKnowledgeStoreView(root, store));
@@ -85,7 +72,7 @@ async function bridge(root: string): Promise<void> {
 
 /** A committed bridge between `AGENTS.md` and `CLAUDE.md`, and the path of its record. */
 async function bridged(): Promise<{ root: string; record: string }> {
-  const root = await storeRepository(roots, { "AGENTS.md": COMMITTED });
+  const root = await storeRepository({ "AGENTS.md": COMMITTED });
   // The fixture's stand-in lineage is no readable artifact, and the bridge plan scans them all.
   await rm(join(root, ".lervo/knowledge/source-lineage"), { recursive: true });
   await bridge(root);
@@ -195,15 +182,11 @@ describe("the instruction bridge record in a convergence view (ADR-0912)", () =>
   });
 });
 
+/** Writes the proposal's bytes to the checkout. */
 async function apply(root: string, id: string): Promise<void> {
-  const errors: string[] = [];
-  const io = {
-    cwd: root,
-    stdin: async () => "",
-    stdout: () => undefined,
-    stderr: (line: string) => errors.push(line),
-  };
-  expect(await runKnowledgeProposal(["apply", id], io), errors.join("")).toBe(0);
+  const proposal = (await inspect(root)).find((item) => item.proposalId === id)!;
+  const content = await withStore(root, (store) => readDocumentProposalContent(store, proposal));
+  await writeFile(join(root, proposal.path), content!);
 }
 
 /** Removes the pending proposal for `path`, as a store written before ADR-0912 lacks it. */
@@ -228,8 +211,11 @@ async function withdraw(storage: KnowledgeStoreStorage, path: string): Promise<v
 
 async function decline(storage: KnowledgeStoreStorage, root: string, id: string): Promise<void> {
   const { proposals } = await inspectDocumentProposals(storage, root);
-  await declineProposal(
-    { storage, evidenceRoot: root, executionRoot: root, proposals },
-    { id, reasonCode: "incorrect", sessionDigest: sha256("session"), now: now() },
-  );
+  const settled = await declineDocumentProposal(storage, {
+    proposal: proposals.find((item) => item.proposalId === id)!,
+    sessionDigest: sha256("session"),
+    reasonCode: "incorrect",
+    now: now(),
+  });
+  expect(settled).toBe("settled");
 }

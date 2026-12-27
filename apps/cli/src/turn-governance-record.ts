@@ -4,6 +4,7 @@ import { readPrivateRecord, writePrivateRecord } from "@lervo/repository-knowled
 
 import { withPrivateFileLock } from "./private-file-lock.js";
 import { PRIVATE_STATE_DIRECTORY } from "./private-state-file.js";
+import type { CodePathsUnknownReason } from "./turn-governance-edited-canon.js";
 import type { TurnGovernanceCounts } from "./turn-governance-tally.js";
 
 const STATE = "turn-governance.json";
@@ -23,9 +24,11 @@ interface PendingTurnGovernance {
   kind?: "missed" | "no_query";
   changed: string[];
   missed: string[];
-  /** ADR-0862: changed code paths no canonical document names, and where to name them. */
+  /** ADR-0862: changed code paths no governing document names, and where to name them. */
   unnamed?: string[];
   nameIn?: string[];
+  /** ADR-1023: why the turn's code paths could not be judged; absent when they were. */
+  unjudged?: CodePathsUnknownReason;
   shownAt: string | null;
 }
 

@@ -18,6 +18,7 @@ import {
   MAXIMUM_TURN_JUDGMENTS,
   readTurnJudgmentRecord,
   readTurnJudgments,
+  TURN_JUDGMENT_PENDING_MS,
   TURN_JUDGMENT_RECORD_PATH,
   TurnJudgmentRecordUnreadableError,
   writeTurnJudgments,
@@ -451,6 +452,54 @@ describe("the turn judgment record (ADR-0738)", () => {
         afterHold,
       }),
     ]);
+  });
+
+  it("lets only the Stop that marked the words pending replace the mark, once", async () => {
+    const root = await temporaryRoot();
+    const own = now.toISOString();
+    const other = new Date(now.getTime() + 1).toISOString();
+    const mark = { status: "pending" as const, violations: [], at: own };
+    const judged = { status: "judged" as const, violations: [], at: own };
+    await writeTurnJudgments(root, [entry("t1")], { now, waitMs: 1_000 });
+    const write = (afterHold: NonNullable<TurnJudgmentEntry["afterHold"]>) =>
+      writeTurnJudgments(root, [entry("t1", { afterHold })], {
+        now,
+        waitMs: 1_000,
+        only: "afterHold",
+      });
+    expect(await write(mark)).toEqual(["t1"]);
+    // Another Stop's mark, of the same instant too, and its results, with a time or without.
+    expect(await write(mark)).toEqual([]);
+    expect(await write({ ...mark, at: other })).toEqual([]);
+    expect(await write({ ...judged, at: other })).toEqual([]);
+    expect(await write({ status: "unchecked", reason: "budget", violations: [] })).toEqual([]);
+    expect(await write(judged)).toEqual(["t1"]);
+    expect(await write({ ...judged, status: "unchecked" })).toEqual([]);
+    expect((await readTurnJudgments(root, now))[0]!.afterHold).toEqual(judged);
+  });
+
+  it("reads an abandoned mark as unchecked, and still takes a copy read before it was", async () => {
+    const root = await temporaryRoot();
+    const at = now.toISOString();
+    const mark = { status: "pending" as const, violations: [], at };
+    // The entry was written again since: the mark's own time says it is abandoned.
+    const limit = new Date(now.getTime() + TURN_JUDGMENT_PENDING_MS);
+    const past = new Date(limit.getTime() + 1);
+    const marked = entry("t1", { afterHold: mark, updatedAt: limit.toISOString() });
+    await writeTurnJudgments(root, [marked], { now, waitMs: 1_000 });
+    const read = await readTurnJudgments(root, limit);
+    expect(read[0]!.afterHold).toEqual(mark);
+    expect((await readTurnJudgments(root, past))[0]).toMatchObject({
+      status: "judged",
+      afterHold: { status: "unchecked", reason: "hook_ended", at },
+    });
+    expect(
+      await writeTurnJudgments(root, [entry("t1", { agentId: "agt_noel" })], {
+        now: past,
+        waitMs: 1_000,
+        readAs: read,
+      }),
+    ).toEqual(["t1"]);
   });
 
   it("notes a judgment it could not record, without the record's lock", async () => {

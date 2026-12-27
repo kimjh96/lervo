@@ -91,11 +91,19 @@ export async function readSessionMemory(input: {
       .filter(([, hash]) => hash.startsWith("subject:"))
       .map(([itemId]) => itemId),
   );
-  const stored = (await readAgentMemory(input.storage, null)).entries;
+  // The store keeps every agent's entries. What can reach this agent is told by identity alone, so it
+  // is settled before the calls' paths are matched, which costs a glob match per path and entry. A
+  // role's lesson stays until the agent's role is read, below.
+  const reachable = (await readAgentMemory(input.storage, null)).entries.filter(
+    (each) =>
+      each.entry.level === "role" ||
+      agentMemoryReaches(each.entry, agentId, null) ||
+      handed.has(each.itemId),
+  );
   const candidates =
     triggers === undefined
-      ? stored
-      : stored.filter((each) =>
+      ? reachable
+      : reachable.filter((each) =>
           triggers.some((trigger) => agentMemorySelectedBy(each, trigger, delivered)),
         );
   // ADR-0693 decision 8: an agent also receives the lessons its role and the repository hold. Only
