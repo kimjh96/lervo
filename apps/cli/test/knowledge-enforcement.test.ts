@@ -1157,12 +1157,11 @@ describe("a provider hook that cannot finish its check (owner rule rule_71ba2fb3
     const root = await repository(29);
     // The commit already ran, so nothing is held; the same check in time refuses it.
     expect((await lateCommitCheck(root, { status: "unreadable" })).held).toBeNull();
-    expect(
-      (await lateCommitCheck(await repository(29), { status: "unreadable" }, true)).held,
-    ).toEqual(
+    const recorded = await checks(root);
+    expect((await lateCommitCheck(root, { status: "unreadable" }, true)).held).toEqual(
       expect.objectContaining({ text: expect.stringContaining("The commit did not run.") }),
     );
-    expect(await checks(root)).toMatchObject([
+    expect(recorded).toMatchObject([
       {
         actor: "unmanaged",
         action: "commit",
