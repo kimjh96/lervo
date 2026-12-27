@@ -27,30 +27,42 @@ export interface LoadedEveryReplyEnding extends EveryReplyEnding {
   version: number;
 }
 
+/** Which answer's ending to read: `hook` names it where a set not found as built is recorded. */
+interface EveryReplyEndingInput {
+  evidenceRoot: string;
+  executionRoot: string;
+  hook: string;
+  form: EveryReplyEndingForm;
+  now: Date;
+}
+
+/**
+ * The ending of `input`'s answer, or null when no rule is placed in `every_reply`. Rejects when the
+ * set could not be read or built: what is not known is never "no rule placed".
+ */
+export async function readEveryReplyEnding(
+  input: EveryReplyEndingInput,
+  ports?: RepositoryRuleSetPorts,
+): Promise<LoadedEveryReplyEnding | null> {
+  const { set } = await loadRepositoryRuleSet(input, ports);
+  if (set === null) throw new Error("The owner rule set could not be read or built.");
+  const ending = everyReplyEnding(set, input.form);
+  return ending === null ? null : { ...ending, version: set.version };
+}
+
 /**
  * What ends an answer of `hook` in the checkout at `executionRoot`, in `form`, or null
  * when no rule is placed in `every_reply` or the set could not be read in time: by `deadline`, on
  * the clock of `performance.now()`, or within the ending's own budget. Never throws.
  */
 export function everyReplyEndingFor(
-  input: {
-    evidenceRoot: string;
-    executionRoot: string;
-    hook: string;
-    form: EveryReplyEndingForm;
-    now: Date;
-    deadline?: number;
-  },
+  input: EveryReplyEndingInput & { deadline?: number },
   ports?: RepositoryRuleSetPorts,
 ): Promise<LoadedEveryReplyEnding | null> {
   return withinTerminalDeadline(
     input.deadline ?? performance.now() + EVERY_REPLY_ENDING_BUDGET_MS,
     EVERY_REPLY_ENDING_STAGE,
-    async () => {
-      const { set } = await loadRepositoryRuleSet(input, ports);
-      const ending = set === null ? null : everyReplyEnding(set, input.form);
-      return ending === null ? null : { ...ending, version: set!.version };
-    },
+    () => readEveryReplyEnding(input, ports),
   ).catch(() => null);
 }
 

@@ -24,6 +24,7 @@ ADR-0719 and ADR-0728 left the rules out of these answers for two reasons: part 
 - **The rules are read first.** A prompt's rules are read from its start, before any step that can fail or use up the time, and may take until the hook's existing deadline. An answer that is otherwise ready waits at most 1.5 seconds more for them.
 - **A failed prompt ends with them.** The degraded answer ends with the full text of each rule placed in `every_reply`. Only when the set could not be read in time does it carry none, never part of them, and it says so and names `lervo knowledge rules`.
 - **The cached base ends with them.** They follow the base's 4,096-byte cap instead of counting toward it, so no rule is cut. The base's first line says when it was prepared. A base is at most 30 minutes old and is refreshed at a served prompt once it is 5 minutes old. A rule that changed since then reaches the session at its next tool call, whose answer reads the current set.
+- **Unread is not "no rule placed".** The rules are one of the base's reads and share its one second. When they could not be read or built in time, the base is not stored: the older base keeps its rules until it expires, and the checkout tries again after five minutes. A base without rules is stored only when none is placed in `every_reply`. The context server waits for a rules read that is still running, as for the base's other reads, before it takes the next hook.
 - **A prompt waits for a slot.** A prompt that finds the server and every lane busy waits up to 350 ms, and each slot that becomes free takes the one that waited longest. The launcher already waits 500 ms for `A`, so no time limit grows. A prompt whose time is over is declined `busy`, as before. Tool hooks and Stops are still declined at once, and the overflow still starts a lane.
 - **No hook time limit was raised.**
 
@@ -37,7 +38,8 @@ The files are `apps/cli/src/terminal-hook-command.ts`, `apps/cli/src/terminal-pr
 
 ## Consequences
 
-- A prompt can still get no rules: when the set cannot be read in time, and when a cached base was prepared while it could not be read. The answer says so in both cases.
+- A prompt can still get no rules when the set cannot be read in time. The answer says so.
+- A checkout whose rules cannot be read for 30 minutes has no cached base left. A prompt the server cannot take then runs in its own process, as it does for any checkout without a base, and reads the rules itself.
 - A prompt declined after its wait gets its cached base up to 350 ms later than before.
 - Degraded and cached answers are not recorded with rule forms (ADR-0853), so for those turns the forms read as unknown, not as delivered.
 - A cached base may show a rule that was retired or superseded up to 30 minutes ago.
@@ -45,6 +47,6 @@ The files are `apps/cli/src/terminal-hook-command.ts`, `apps/cli/src/terminal-pr
 ## Verification
 
 - `apps/cli/test/terminal-every-reply-rules.test.ts` and `apps/cli/test/terminal-every-reply-rules-late.test.ts`: a failed prompt and a cached base end with the rules, also when their read takes 2.5 seconds beside a slow answer; a read that never ends holds no ready answer to the deadline.
-- `apps/cli/test/terminal-degraded-context.test.ts` and `apps/cli/test/terminal-cached-base.test.ts`: the answers say that they carry no rule only when they carry none, and the cap never cuts the rules.
+- `apps/cli/test/terminal-degraded-context.test.ts` and `apps/cli/test/terminal-cached-base.test.ts`: the answers say that they carry no rule only when they carry none, the cap never cuts the rules, and a base whose rules could not be read never replaces one that has them.
 - `apps/cli/test/terminal-context-waiting-prompts.test.ts`, `apps/cli/test/terminal-context-server.test.ts`, `apps/cli/test/terminal-context-lanes.test.ts`, and `apps/cli/test/terminal-context-lane.test.ts`: waiting prompts are served in order, declined when their time is over, and forgotten when their client leaves.
 - **Not measured yet:** an installed build. pli_a82f20ba counts one installed day the way Yuna counted the 39 of 1,241.

@@ -14,7 +14,11 @@ import { writeOwnerKnowledgeRule } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { keepTerminalCachedBase } from "../src/terminal-cached-base.js";
-import { everyReplyEndingFor, everyReplyEndingInTime } from "../src/terminal-every-reply-rules.js";
+import {
+  everyReplyEndingFor,
+  everyReplyEndingInTime,
+  readEveryReplyEnding,
+} from "../src/terminal-every-reply-rules.js";
 import { terminalContextEnvironment } from "../src/terminal-context-request.js";
 import { runTerminalHookCommand } from "../src/terminal-hook-command.js";
 import { DisabledTerminalStageObservation } from "../src/terminal-stage-observation.js";
@@ -192,6 +196,24 @@ describe("the endings of every prompt and tool answer (ADR-0728)", () => {
     );
     expect(await everyReplyEndingInTime(reading)).toBeNull();
     expect((await reading)?.text).toBe(ENDING);
+  });
+
+  it("tells a set that cannot be read apart from one that places no rule for every reply", async () => {
+    const root = await everyReplyCheckout(roots, []);
+    const input = {
+      evidenceRoot: root,
+      executionRoot: root,
+      hook: "prompt",
+      form: "full" as const,
+      now: new Date(),
+    };
+    expect(await readEveryReplyEnding(input)).toBeNull();
+    const unreadable = {
+      storeDirectory: () => Promise.reject(new Error("no store")),
+      openStore: () => Promise.reject(new Error("no store")),
+    };
+    await expect(readEveryReplyEnding(input, unreadable)).rejects.toThrow("could not be read");
+    expect(await everyReplyEndingFor(input, unreadable)).toBeNull();
   });
 
   it("ends the cached base a real preparation gives with the whole placed rules", async () => {

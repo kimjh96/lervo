@@ -39,8 +39,7 @@ const lines = [
   "Repository publication policy: en.",
   "Lervo workstream: Ship the fix (revision 2).",
 ];
-const everyReply = null;
-const prepared = { lines, abandoned: false, complete: true, reads: Promise.resolve(), everyReply };
+const prepared = { lines, abandoned: false, complete: true, reads: Promise.resolve() };
 
 async function store() {
   const path = await mkdtemp(resolve(tmpdir(), "lervo-cached-base-"));
@@ -64,6 +63,7 @@ function ports(overrides: Partial<TerminalCachedBasePorts> = {}) {
     roots: async () => ({ evidenceRoot: "/repository", executionRoot: "/repository" }),
     claimed: async () => false,
     prepare: vi.fn(async () => prepared),
+    everyReply: async () => null,
     openStorage: async () => storage as never,
     ...overrides,
   };
@@ -146,7 +146,6 @@ it("writes no base when a read did not finish in time, so the next prompt retrie
       abandoned: false,
       complete: false,
       reads: Promise.resolve(),
-      everyReply,
     })),
   });
   expect((await keep(path, value)).refreshed).toBe(false);
@@ -307,7 +306,7 @@ it("tells a Stop when the session's latest prompt was answered from the cached b
   expect(await answeredFromCachedBaseSince("session-1", since, directory)).toBe(false);
 });
 
-it("says that a cached base carries no owner rule where those for every reply were not read (ADR-0719)", () => {
+it("says that a cached base carries no owner rule where none is placed for every reply (ADR-0719)", () => {
   const answer = JSON.parse(
     formatTerminalCachedBase(
       ["Read AGENTS.md.", "Lervo workstream: W (revision 1)."],
@@ -334,6 +333,74 @@ it("caps the cached context like any compact context, and never the rules that e
   expect(ended).toContain("in full, as Lervo knowledge v9 has them");
 });
 
+const rules = {
+  text: "Owner rules for every reply: whole.",
+  version: 7,
+  ruleForms: [],
+  fullRules: [],
+};
+
+/** Keeps a base that has the rules, then another once it is due, whose rules `everyReply` reads. */
+async function keptAgain(
+  everyReply: TerminalCachedBasePorts["everyReply"],
+  abandonedReadsMs?: number,
+) {
+  const path = await store();
+  await keep(path, ports({ everyReply: async () => rules }).value);
+  const result = await keepTerminalCachedBase({
+    store: path,
+    cwd: "/repository",
+    args,
+    environment,
+    now: () => Date.now() + 5 * 60_000 + 1000,
+    ports: ports({ everyReply }).value,
+    ...(abandonedReadsMs === undefined ? {} : { abandonedReadsMs }),
+  });
+  const directory = resolve(path, "base");
+  const key = terminalCachedBaseKey("/repository", args, environment);
+  const answer = JSON.parse(await readFile(resolve(directory, `${key}.json`), "utf8"));
+  return {
+    result,
+    context: answer.hookSpecificOutput.additionalContext as string,
+    retries: (await readdir(directory)).includes(`${key}.retry`),
+  };
+}
+
+it("keeps the base that has the rules when they could not be read, and tries again later", async () => {
+  const { result, context, retries } = await keptAgain(async () => {
+    throw new Error("database is locked");
+  });
+  expect(result).toEqual({ recorded: 0, refreshed: false, settled: true });
+  expect(context.endsWith(rules.text)).toBe(true);
+  expect(retries).toBe(true);
+});
+
+it("replaces the base that has the rules once no rule is placed for every reply", async () => {
+  const { result, context, retries } = await keptAgain(async () => null);
+  expect(result).toEqual({ recorded: 0, refreshed: true, settled: true });
+  expect(context).not.toContain(rules.text);
+  expect(context).toContain(DEGRADED_OWNER_RULES_LINE);
+  expect(retries).toBe(false);
+});
+
+it("waits for a rules read that reached the deadline, and stores no base from it", async () => {
+  let ended = false;
+  const { result, context } = await keptAgain(async () => {
+    await new Promise((done) => setTimeout(done, 1_300));
+    ended = true;
+    return rules;
+  });
+  expect(ended).toBe(true);
+  expect(result).toEqual({ recorded: 0, refreshed: false, settled: true });
+  expect(context.endsWith(rules.text)).toBe(true);
+});
+
+it("reports a rules read still running after the wait, so no hook is served beside it", async () => {
+  const { result, context } = await keptAgain(() => new Promise(() => undefined), 20);
+  expect(result).toEqual({ recorded: 0, refreshed: false, settled: false });
+  expect(context.endsWith(rules.text)).toBe(true);
+});
+
 it("waits for reads the deadline abandoned instead of leaving them running", async () => {
   // An unsettled result exits the server and its lanes; reads that end soon after need no exit.
   const path = await store();
@@ -343,7 +410,6 @@ it("waits for reads the deadline abandoned instead of leaving them running", asy
       abandoned: true,
       complete: false,
       reads: new Promise<void>((done) => setTimeout(done, 20)),
-      everyReply,
     }),
   });
   expect(await keep(path, value)).toEqual({ recorded: 0, refreshed: false, settled: true });
@@ -357,7 +423,6 @@ it("reports reads still running after the wait, so the process exits as after an
       abandoned: true,
       complete: false,
       reads: new Promise<void>(() => undefined),
-      everyReply,
     }),
   });
   expect(

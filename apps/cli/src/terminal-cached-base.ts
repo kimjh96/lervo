@@ -12,7 +12,7 @@ import { capContextBytes, MAXIMUM_COMPACT_CONTEXT_BYTES } from "./terminal-conte
 import { fallbackOwnerRulesLine, prepareTerminalBaseParts } from "./terminal-degraded-context.js";
 import {
   endedWithEveryReplyRules,
-  everyReplyEndingFor,
+  readEveryReplyEnding,
   type LoadedEveryReplyEnding,
 } from "./terminal-every-reply-rules.js";
 import {
@@ -118,8 +118,7 @@ export interface TerminalCachedBasePorts {
   /**
    * Prepares the base by `deadline`, a `performance.now()` time. `complete` says every read
    * finished in time; `abandoned` says a read reached the deadline and may still be running, and
-   * `reads` resolves once every read ended. `everyReply` is what ends every prompt there, or null
-   * when no rule is placed so or they could not be read.
+   * `reads` resolves once every read ended.
    */
   prepare: (
     evidenceRoot: string,
@@ -130,8 +129,15 @@ export interface TerminalCachedBasePorts {
     abandoned: boolean;
     complete: boolean;
     reads: Promise<void>;
-    everyReply: LoadedEveryReplyEnding | null;
   }>;
+  /**
+   * What ends every prompt there, or null when no rule is placed so. Rejects when the rules could
+   * not be read: a base says that it carries none only where that is known.
+   */
+  everyReply: (
+    evidenceRoot: string,
+    executionRoot: string,
+  ) => Promise<LoadedEveryReplyEnding | null>;
   openStorage: (evidenceRoot: string) => Promise<BaseDeliveryStorage>;
 }
 
@@ -144,21 +150,18 @@ const defaultPorts: TerminalCachedBasePorts = {
     );
     return newest !== null && !isConversationWorkspace(newest);
   },
-  prepare: async (evidenceRoot, executionRoot, deadline) => {
-    // ADR-0687: the rules a session selects come from its own delivery. The rules for every reply
-    // are the same for each session of the checkout, so the shared base can carry them.
-    const [base, everyReply] = await Promise.all([
-      prepareTerminalBaseParts(evidenceRoot, deadline, executionRoot),
-      everyReplyEndingFor({
-        evidenceRoot,
-        executionRoot,
-        hook: "prompt",
-        form: "full",
-        now: new Date(),
-      }),
-    ]);
-    return { ...base, everyReply };
-  },
+  prepare: (evidenceRoot, executionRoot, deadline) =>
+    prepareTerminalBaseParts(evidenceRoot, deadline, executionRoot),
+  // ADR-0687: the rules a session selects come from its own delivery. The rules for every reply
+  // are the same for each session of the checkout, so the shared base can carry them.
+  everyReply: (evidenceRoot, executionRoot) =>
+    readEveryReplyEnding({
+      evidenceRoot,
+      executionRoot,
+      hook: "prompt",
+      form: "full",
+      now: new Date(),
+    }),
   openStorage: openProjectStorage,
 };
 
@@ -253,6 +256,43 @@ function endsWithin(work: Promise<void>, milliseconds: number): Promise<boolean>
   );
 }
 
+/**
+ * The base's lines and the rules that end it, read side by side by one deadline. Rules that could
+ * not be read leave the base incomplete like any other read, and their read is waited for with the
+ * others (ADR-1046).
+ */
+async function prepareBase(
+  ports: TerminalCachedBasePorts,
+  evidenceRoot: string,
+  executionRoot: string,
+): Promise<
+  Awaited<ReturnType<TerminalCachedBasePorts["prepare"]>> & {
+    everyReply: LoadedEveryReplyEnding | null;
+  }
+> {
+  const deadline = performance.now() + PREPARATION_MS;
+  let reading: Promise<unknown> = Promise.resolve();
+  const [base, rules] = await Promise.all([
+    ports.prepare(evidenceRoot, executionRoot, deadline),
+    withinTerminalDeadline(deadline, "every_reply_rules", () => {
+      const read = ports.everyReply(evidenceRoot, executionRoot);
+      reading = read;
+      return read;
+    }).then(
+      (everyReply) => ({ everyReply, read: true }),
+      () => ({ everyReply: null, read: false }),
+    ),
+  ]);
+  return {
+    lines: base.lines,
+    // A read that failed has ended, so waiting for it as for an abandoned one costs nothing.
+    abandoned: base.abandoned || !rules.read,
+    complete: base.complete && rules.read,
+    reads: Promise.allSettled([base.reads, reading]).then(() => undefined),
+    everyReply: rules.everyReply,
+  };
+}
+
 /** The rest of keeping a checkout's base, while this process holds the checkout. */
 async function keepHeldCheckout(input: {
   cwd: string;
@@ -285,16 +325,17 @@ async function keepHeldCheckout(input: {
   const waited = await ageMilliseconds(retry, now());
   if (waited !== null && waited > -1_000 && waited < REFRESH_AFTER_MS)
     return { recorded, refreshed: false, settled: true };
-  const { lines, abandoned, complete, reads, everyReply } = await ports.prepare(
+  const { lines, abandoned, complete, reads, everyReply } = await prepareBase(
+    ports,
     evidenceRoot,
     executionRoot,
-    performance.now() + PREPARATION_MS,
   );
   // Reads the deadline abandoned only read: waiting for them keeps this process busy a moment
   // longer, where exiting would replace the server and its lanes with cold processes.
   const settled =
     !abandoned || (await endsWithin(reads, input.abandonedReadsMs ?? ABANDONED_READS_MS));
-  // A base missing a read would stand for half an hour without it; a prompt after the wait retries.
+  // A base missing a read would stand for half an hour without it, in place of one that may have
+  // it; a prompt after the wait retries.
   if (!complete) {
     await writeAtomically(retry, "").catch(() => undefined);
     return { recorded, refreshed: false, settled };
