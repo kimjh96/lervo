@@ -68,7 +68,7 @@ export async function turnBeginsWithConvergence(root: string): Promise<boolean> 
   return schedule.convergenceOverdue;
 }
 
-/** Convergence began, or the turn was never one of convergence; the next turn keeps its order. */
+/** Convergence began, or this turn's work was not convergence; the next turn keeps its order. */
 export async function convergenceNoLongerOverdue(root: string): Promise<void> {
   const path = resolve(root, MAINTENANCE_SCHEDULE_PATH);
   const schedule = await readSchedule(path);
