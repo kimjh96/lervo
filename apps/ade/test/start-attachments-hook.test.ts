@@ -42,5 +42,16 @@ it("records what came back under the card and ends the start's own record", asyn
   expect(startPlaces()).toEqual([]);
   expect(drafts.stored.images.size).toBe(1);
   expect(useStartStore.getState().returnedHold).toBeNull();
+
+  // Another start comes back to the card that is already there, as one opened from the sidebar.
+  const other: PreparedImage = { ...image, data: "bbbb" };
+  const second = lentImages(drafts, [other]);
+  const next = holdStart(drafts, { id: 2, words: "Then the header", files: [], lent: second });
+  await act(async () =>
+    useStartStore.setState({ returnedImages: [other], returnedFiles: [], returnedHold: next }),
+  );
+  expect(recordedImages(drafts, "start")).toEqual([...second.kept, ...lent.kept]);
+  expect(startPlaces()).toEqual([]);
+  expect(drafts.stored.images.size).toBe(2);
   await act(async () => root.unmount());
 });

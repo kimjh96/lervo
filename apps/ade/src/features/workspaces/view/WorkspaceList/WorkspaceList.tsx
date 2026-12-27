@@ -4,11 +4,9 @@ import { FormattedMessage, useIntl } from "react-intl";
 import {
   dropAfterShown,
   InlineAlert,
-  Kbd,
   ListRow,
   NameField,
   PinIcon,
-  PlusIcon,
   Presence,
   scrollEdgesClass,
   SectionHeading,
@@ -22,7 +20,6 @@ import {
   Waiting,
 } from "@lervo/ui";
 
-import { commandModifier } from "../../../../platform/keyboard";
 import { useApplicationCommands, useListCache, useMenus } from "../../../../ports";
 import { changesConversations, renameConversation } from "../../model/changes";
 import { awaitsFirstLists, groupByRepository, workspaceStatus } from "../../model/decisions";
@@ -32,6 +29,7 @@ import type { Workspace } from "../../model/types";
 import { showConversationMenu } from "./conversation-menu";
 import { statusMessages } from "./messages";
 import { Fold, useFoldKeys } from "../Fold/Fold";
+import { NewWork } from "../NewWork/NewWork";
 import styles from "./WorkspaceList.module.css";
 
 /**
@@ -228,41 +226,6 @@ function useRevealed(folded: ReadonlySet<string>, rows: readonly NestedRow[]): R
   return current;
 }
 
-/** "New work", the one row that starts a conversation, once the lists hold a project. */
-function NewWork() {
-  const intl = useIntl();
-  const selected = useWorkspaceStore((store) => store.selected);
-  const newWork = useWorkspaceStore((store) => store.newWork);
-  // Work starts in a project, so "New work" shows once the lists are known to hold one; with none,
-  // the start screen offers adding the first (ADE craft rules, 13).
-  const hasProject = useWorkspaceStore(
-    (store) => (store.loaded || store.cached) && store.repositories.length > 0,
-  );
-  return (
-    <Presence>
-      {hasProject ? (
-        <ListRow
-          current={selected === null}
-          onClick={newWork}
-          leading={<PlusIcon size="md" />}
-          label={<FormattedMessage id="workspaces.new" />}
-          trailing={
-            <Kbd>
-              {intl.formatMessage(
-                { id: "keyboard.command" },
-                {
-                  modifier: commandModifier,
-                  key: intl.formatMessage({ id: "workspaces.new.key" }),
-                },
-              )}
-            </Kbd>
-          }
-        />
-      ) : null}
-    </Presence>
-  );
-}
-
 /**
  * The wait for the first lists, where they and their failure appear: until the core answers, or
  * the lists kept from the last launch stand in, the sidebar names what it waits for instead of
@@ -315,6 +278,8 @@ export function WorkspaceList(props: {
   projectId: string | null;
   /** Whether the session host is connected; until it is, the footer names the wait instead. */
   connected: boolean;
+  /** What sits directly under "New work", such as the starts that failed. */
+  underNewWork?: ReactNode;
   /** What sits between "New work" and the conversations, such as the project's agents. */
   beforeRows?: ReactNode;
   /** What a row shows at its end before its pin, such as the marks of the agents working in it. */
@@ -354,6 +319,7 @@ export function WorkspaceList(props: {
       aria-label={intl.formatMessage({ id: "workspaces.label" })}
     >
       <NewWork />
+      {props.underNewWork}
       <ListsWait connected={props.connected} />
       <Failures />
       {props.beforeRows}

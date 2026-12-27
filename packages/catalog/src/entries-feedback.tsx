@@ -1,6 +1,7 @@
 // The catalog's entries for how the interface shows status, waiting, and change.
 import {
   DisclosureCaret,
+  FailureLine,
   FoldMark,
   LineDot,
   Mark,
@@ -72,6 +73,32 @@ export const feedbackEntries: readonly Entry[] = [
       { name: "Working", render: () => <LineDot tone="working" /> },
       { name: "Needs you", render: () => <LineDot tone="attention" /> },
       { name: "Background", render: () => <LineDot tone="background" /> },
+    ],
+  },
+  {
+    module: "FailureLine",
+    name: "Failure line",
+    purpose:
+      "A failure in a list that opens where it can be put right, with its code and the count of others behind it. Only the dot has the failure color.",
+    use: ["What failed while the person looked at another view, in the sidebar's rows"],
+    avoid: ["A failure beside what failed: use Inline alert", "A failure with nothing to open"],
+    variants: [
+      {
+        name: "One",
+        render: () => (
+          <FailureLine onClick={() => undefined}>
+            Lervo could not start the work (application_timeout).
+          </FailureLine>
+        ),
+      },
+      {
+        name: "With more behind it",
+        render: () => (
+          <FailureLine onClick={() => undefined} more={{ text: "+2", label: "2 more" }}>
+            Lervo could not start the work in website (application_timeout).
+          </FailureLine>
+        ),
+      },
     ],
   },
   {

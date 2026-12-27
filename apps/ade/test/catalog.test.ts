@@ -17,6 +17,9 @@ import {
   withMessages,
 } from "../src/i18n/catalog";
 
+/** The kinds of a compiled message's elements that need no plural rule or tag to format. */
+const TYPE = { literal: 0, argument: 1 };
+
 const root = join(import.meta.dirname, "..");
 const compiledDirectory = join(root, "src/i18n/generated/en");
 
@@ -146,16 +149,19 @@ describe("the catalogs the interface loads", () => {
     expect(views).not.toEqual([]);
     for (const view of views) {
       const text = compiled[view] ?? "{}";
-      // A message of plain text formats without values.
-      const plain = Object.entries(JSON.parse(text) as Messages).find(([, elements]) =>
-        elements.every((element) => element.type === 0),
+      // A message of text and arguments, which formats with a value for each argument.
+      const simple = Object.entries(JSON.parse(text) as Messages).find(([, elements]) =>
+        elements.every(({ type }) => type === TYPE.literal || type === TYPE.argument),
       );
-      if (plain === undefined) throw new Error(`The ${view} catalog has no plain message.`);
-      const [id] = plain;
+      if (simple === undefined) throw new Error(`The ${view} catalog has no simple message.`);
+      const [id, elements] = simple;
+      const values = Object.fromEntries(
+        elements.flatMap((element) => (element.type === TYPE.argument ? [[element.value, 1]] : [])),
+      );
       expect(messagesFor("en")[id], `${id} before ${view} loads`).toBeUndefined();
       const loaded = await withMessages(view, () => Promise.resolve(view));
       expect(loaded).toBe(view);
-      expect(intl.formatMessage({ id })).not.toBe(id);
+      expect(intl.formatMessage({ id }, values)).not.toBe(id);
     }
     expect(missing).toEqual([]);
     expect(Object.keys(messagesFor("en")).sort()).toEqual((await catalogIds()).sort());

@@ -16,6 +16,7 @@ const viewCatalogs = {
   "agent-sheets": () => import("./generated/en/agent-sheets.json"),
   attaching: () => import("./generated/en/attaching.json"),
   conversation: () => import("./generated/en/conversation.json"),
+  "failed-starts": () => import("./generated/en/failed-starts.json"),
   "first-run": () => import("./generated/en/first-run.json"),
   "hire-menu": () => import("./generated/en/hire-menu.json"),
   "notice-detail": () => import("./generated/en/notice-detail.json"),

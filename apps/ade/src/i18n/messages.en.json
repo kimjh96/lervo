@@ -2120,6 +2120,22 @@
     "defaultMessage": "Lervo could not create the workspace{stage, select, none {} other { at the {stage} stage}}.",
     "description": "The core could not create the workspace; {stage} is the core stage that failed, or none."
   },
+  "start.failedAway": {
+    "defaultMessage": "Lervo could not start the work ({code}).",
+    "description": "In the sidebar under New work, after a start failed while the person looked at another view. Pressing it opens the start card with the instruction. {code} is the code."
+  },
+  "start.failedAway.elsewhere": {
+    "defaultMessage": "Lervo could not start the work in {project} ({code}).",
+    "description": "The same line when the start was in a project other than the selected one. {project} is that project's name; {code} is the code."
+  },
+  "start.failedAway.more": {
+    "defaultMessage": "+{count}",
+    "description": "How many other starts failed unseen, after the newest one's sentence."
+  },
+  "start.failedAway.moreLabel": {
+    "defaultMessage": "{count} more",
+    "description": "The accessible name of the +N count after a start that failed unseen."
+  },
   "start.firstRun.adding": {
     "defaultMessage": "Adding the folder",
     "description": "Waiting text while Lervo adds a dropped or chosen folder."

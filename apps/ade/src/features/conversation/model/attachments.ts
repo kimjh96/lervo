@@ -123,12 +123,11 @@ export class Attachments {
   ) {
     this.current = initial.key;
     this.kept = new KeptImages(ports.drafts, () => this.next(), newMessageNumber);
-    const images = (initial.images ?? []).map((image) => this.ready(image));
-    this.kept.take(images, initial.lent ?? []);
+    const { images } = this.back(initial.images ?? [], initial.lent ?? []);
     this.store = createStore<AttachmentsState>(() => ({
       key: initial.key,
       waiting: {
-        images: [...images, ...this.places(initial.key)],
+        images: [...images, ...this.kept.others(this.places(initial.key), images)],
         files: this.joined(initial.files ?? [], this.files(initial.key)),
       },
       notice: null,
@@ -152,9 +151,7 @@ export class Attachments {
     this.check(key);
     if (images.length > 0) this.keep(key, images);
     else if (recorded) this.ports.drafts.save();
-    const reading = images.filter(isKept).map(({ id }) => id);
-    if (key !== undefined && reading.length > 0)
-      void this.kept.read(reading).then((kept) => this.fill(key, kept));
+    this.read(key, images);
     return () => {
       this.current = null;
     };
@@ -232,20 +229,37 @@ export class Attachments {
    */
   restore(key: string | undefined, taken: Taken, lent: readonly LentImages[] = []): void {
     if (key !== this.current) return;
-    const images = taken.images.map((image) => this.ready(image));
-    this.kept.take(images, lent);
+    const { images, named } = this.back(taken.images, lent);
     const back = (held: Waiting): Waiting => ({
       images: [...images, ...this.kept.others(held.images, images)],
       files: this.joined(taken.files, held.files),
     });
     const unread = lent.filter((reply) => reply.unread);
-    if (key === undefined || (this.unread !== key && unread.length === 0)) this.update(key, back);
-    else {
+    if (key === undefined || (this.unread !== key && unread.length === 0)) {
+      this.update(key, back);
+      this.read(key, named);
+    } else {
+      // Those only named wait with the ones that could not be read.
+      if (named.length > 0) unread.push(...lent.map((reply) => ({ ...reply, unread: true })));
       this.leaveUnread(key, back(this.held(key)));
       this.recordFiles(key, this.held(key).files);
       this.keepWith(key, this.held(key).images, unread);
     }
     this.check(key);
+  }
+
+  /** What comes back to the card: the images it was handed, then those only `named`, to be read. */
+  private back(handed: readonly PreparedImage[], lent: readonly LentImages[]) {
+    const ready = handed.map((image) => this.ready(image));
+    const named: WaitingImage[] = this.kept.take(ready, lent).map((id) => ({ id }));
+    return { images: [...ready, ...named], named };
+  }
+
+  /** Reads those of `images` that are only places yet, and puts them there. */
+  private read(key: string | undefined, images: readonly WaitingImage[]): void {
+    const reading = images.filter(isKept).map(({ id }) => id);
+    if (key !== undefined && reading.length > 0)
+      void this.kept.read(reading).then((kept) => this.fill(key, kept));
   }
 
   /** Adds to the card, at once when the part that does it is loaded. */

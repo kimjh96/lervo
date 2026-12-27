@@ -2,127 +2,13 @@
 // its attachments are the app's own; the Mac's store is a map a second app starts from.
 import { afterEach, describe, expect, it } from "vitest";
 
-import { Attachments } from "../src/features/conversation/model/attachments";
-import { bindStartDraft } from "../src/features/start/model/draft";
 import { going, placeOf, setGoing, START_CARD } from "../src/features/start/model/held-start";
-import { startWork } from "../src/features/start/model/start";
 import { useStartStore } from "../src/features/start/model/store";
-import { useWorkspaceStore } from "../src/features/workspaces";
-import { type AttachedFile, type Drafts, type PreparedImage, RequestFailure } from "../src/ports";
+import { RequestFailure } from "../src/ports";
+import { again, app, never, NOTES, picture, reset, SENT, settled, written } from "./start-card";
 import { storageCutAtEachPlace, type Stored, storedDrafts } from "./stored-drafts";
 
-const picture = (data: string): PreparedImage => ({
-  mediaType: "image/png",
-  data,
-  width: 8,
-  height: 8,
-});
-const NOTES: AttachedFile = {
-  path: "/Users/me/notes.md",
-  name: "notes.md",
-  size: 10,
-  directory: false,
-  exists: true,
-};
-const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
-
-let ends: (() => void)[] = [];
-const reset = () => {
-  for (const end of ends) end();
-  ends = [];
-  for (const store of [useStartStore, useWorkspaceStore])
-    store.setState(store.getInitialState() as never);
-};
 afterEach(reset);
-
-type Saved = ReturnType<typeof storedDrafts>;
-
-/** The start card of an app that starts from what `drafts` holds. */
-async function app(drafts: Drafts) {
-  ends.push(bindStartDraft(drafts));
-  const attachments = new Attachments(
-    {
-      images: { prepare: async () => picture("unus") },
-      files: {
-        pasted: async () => [],
-        describe: async (paths) => paths.map((path) => ({ ...NOTES, path })),
-        readImage: async () => new Blob([]),
-      },
-      preview: () => ({ url: "blob:1", release: () => undefined }),
-      drafts,
-      adding: async () => null,
-    },
-    { key: START_CARD },
-  );
-  ends.push(attachments.follow(START_CARD));
-  await settled();
-  const type = (instruction: string) =>
-    useStartStore.setState((store) => ({ draft: { ...store.draft, instruction }, error: null }));
-  return {
-    attachments,
-    type,
-    /** Presses Start, with a core that does what `answer` does. */
-    start: (answer: () => Promise<unknown>) => {
-      const taken = attachments.take(START_CARD);
-      const commands = {
-        run: (name: string) =>
-          name === "workspace.start"
-            ? answer()
-            : Promise.resolve({ workspaces: [], repositories: [], commands: [] }),
-      };
-      return startWork(
-        { commands: commands as never, drafts },
-        { ...useStartStore.getState().draft, repository: "/repo" },
-        "web",
-        taken.images,
-        taken.files,
-        false,
-        taken.lent,
-      );
-    },
-    shown: () => {
-      const { images, files } = attachments.held(START_CARD);
-      const { draft, error } = useStartStore.getState();
-      return {
-        words: draft.instruction,
-        images: images.map(({ image }) => image?.data),
-        files: files.map(({ file }) => file.path),
-        code: error?.code ?? null,
-        notice: attachments.store.getState().notice,
-      };
-    },
-  };
-}
-
-/** Ends the app at once and starts it again from what is stored now. */
-async function again(saved: Saved) {
-  const { words, images } = saved.stored;
-  const next = storedDrafts({ words: new Map(words), images: new Map(images) });
-  await settled(); // What the ended app still had to do reaches neither store of the next one.
-  reset();
-  return { drafts: next, ...(await app(next)) };
-}
-
-const never = () => new Promise<never>(() => undefined);
-const SENT = {
-  words: "Fix the login",
-  images: ["aaaa", "bbbb"],
-  files: [NOTES.path],
-  code: "start_interrupted",
-  notice: null,
-};
-
-/** An app whose person wrote the instruction with two images and a file, all stored. */
-async function written<Kept extends Drafts>(drafts: Kept) {
-  const card = await app(drafts);
-  card.type(SENT.words);
-  card.attachments.restore(START_CARD, {
-    images: [picture("aaaa"), picture("bbbb")],
-    files: [NOTES],
-  });
-  await settled();
-  return { drafts, card };
-}
 
 it("is back in the card whole, and says that its work may exist", async () => {
   const { drafts, card } = await written(storedDrafts());

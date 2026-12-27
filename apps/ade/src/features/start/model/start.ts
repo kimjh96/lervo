@@ -18,9 +18,16 @@ import {
   withAttachedFiles,
 } from "../../conversation/model";
 import { reloadWorkspaces, useWorkspaceStore } from "../../workspaces/model";
-import { holdStart } from "./hold-start";
-import { type StartDraft, useStartStore } from "./store";
-import { HIRE_PRODUCT_OWNER, PRODUCT_OWNER_ROLE, refreshProjectAgents } from "../../agents/model";
+import { keepFailure, lastStart, storedFailures } from "./failed-starts";
+import { type HeldStart, holdStart } from "./hold-start";
+import { type StartDraft, type StartFailure, useStartStore } from "./store";
+import { surfaceOf } from "./surface";
+import {
+  HIRE_PRODUCT_OWNER,
+  PRODUCT_OWNER_ROLE,
+  refreshProjectAgents,
+  useAgentStore,
+} from "../../agents/model";
 
 let starts = 0;
 
@@ -54,12 +61,66 @@ async function withHiredOwner(
   return { participants, hireFailure };
 }
 
+/** Whether the main area shows the start `id` on its way. */
+function shows(id: number): boolean {
+  const { workspaces, selected } = useWorkspaceStore.getState();
+  const surface = surfaceOf(
+    workspaces.find(({ workspaceId }) => workspaceId === selected),
+    useStartStore.getState().pending,
+    useAgentStore.getState().profile,
+  );
+  return surface.kind === "pending" && surface.pending.id === id;
+}
+
+/**
+ * Gives a start that failed back to the person: to the start card when they still look at it, and
+ * else to the sidebar, so the view they turned to stays and the failure is still said.
+ */
+function giveBack(
+  drafts: Drafts,
+  start: { readonly id: number; readonly draft: StartDraft; readonly repositoryName: string },
+  cause: unknown,
+  held: {
+    readonly held: HeldStart;
+    readonly images: readonly PreparedImage[];
+    readonly files: readonly AttachedFile[];
+  },
+): void {
+  const { id, repositoryName } = start;
+  const failure = startFailure(cause);
+  if (shows(id)) {
+    useStartStore.setState((store) => ({
+      pending: null,
+      draft: { ...store.draft, instruction: start.draft.instruction },
+      returnedImages: held.images,
+      returnedFiles: held.files,
+      returnedHold: held.held,
+      error: failure,
+    }));
+    return;
+  }
+  const { instruction: _, ...chosen } = start.draft;
+  const others = useStartStore.getState().failures ?? storedFailures(drafts);
+  const failed = keepFailure(
+    drafts,
+    String(id),
+    { failure, repositoryName, ...chosen },
+    { lent: held.held.lent, images: held.images },
+  );
+  useStartStore.setState(({ pending }) => ({
+    failures: [failed, ...others],
+    // An agent's profile covers the pending view without ending it.
+    pending: pending?.id === id ? null : pending,
+  }));
+}
+
 /**
  * Starts work: Lervo creates the worktree, branch, and workstream, and the session host launches
  * the agent with the instruction. The pending workspace shows at once, while the core works, and
  * the new workspace takes its place when it exists, with the core's notice when it started without
  * something, such as the upstream it could not fetch. A failure until then returns to the start
- * screen with the instruction, its images and files, and the failure's code and stage, unchanged.
+ * screen with the instruction, its images and files, and the failure's code and stage, unchanged,
+ * or, when the person has turned to another view, is named in the sidebar and keeps all of that.
  * Once the work exists it opens whatever fails after: an agent that did not get the instruction is
  * its conversation's to say, stored in `drafts` until each has it. What was sent is stored there too
  * until then, its images at `lent`, for an app that ends meanwhile (`bringBackStarts`). Files go as
@@ -76,7 +137,7 @@ export async function startWork(
   joinTakesImages = false,
   lent: LentImages = nothingLent,
 ): Promise<void> {
-  starts += 1;
+  starts = Math.max(starts, lastStart(drafts)) + 1;
   const id = starts;
   const typed = draft.instruction.trim();
   // First of all, in the press itself, so the app can end at any moment after it.
@@ -134,19 +195,11 @@ export async function startWork(
       ...(images.length === 0 ? {} : { images: sentImages(images) }),
     });
   } catch (failure) {
-    const stage = failure instanceof RequestFailure ? failure.parameters.stage : undefined;
-    if (current())
-      useStartStore.setState((store) => ({
-        pending: null,
-        draft: { ...store.draft, instruction: typed },
-        returnedImages: images,
-        returnedFiles: files,
-        returnedHold: held,
-        error: {
-          code: startFailureCode(failure),
-          stage: typeof stage === "string" ? stage : null,
-        },
-      }));
+    giveBack(drafts, { id, draft: { ...draft, instruction: typed }, repositoryName }, failure, {
+      held,
+      images,
+      files,
+    });
     return;
   }
   const { workspaceId } = result;
@@ -184,9 +237,12 @@ export async function startWork(
   if (workspaceId !== null && current()) useWorkspaceStore.getState().select(workspaceId);
 }
 
-/** The core's code for a start it refused, else the session host's own code. */
-function startFailureCode(failure: unknown): string {
-  if (!(failure instanceof RequestFailure)) return "workspace_start_failed";
-  const core = failure.parameters.coreCode;
-  return typeof core === "string" ? core : failure.code;
+/** The core's code and stage for a start it refused, else the session host's own code. */
+function startFailure(failure: unknown): StartFailure {
+  if (!(failure instanceof RequestFailure)) return { code: "workspace_start_failed", stage: null };
+  const { coreCode, stage } = failure.parameters;
+  return {
+    code: typeof coreCode === "string" ? coreCode : failure.code,
+    stage: typeof stage === "string" ? stage : null,
+  };
 }

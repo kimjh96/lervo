@@ -66,6 +66,23 @@ export interface PendingStart {
   readonly images: readonly ImageMark[];
 }
 
+/** A start that failed while another view showed, which the sidebar names until it is opened. */
+export interface FailedStart {
+  readonly id: string;
+  readonly failure: StartFailure;
+  /** What the start screen collected for it. */
+  readonly draft: StartDraft;
+  /** Its project's name, also once the project is gone. */
+  readonly repositoryName: string;
+  /** Its images while the app still has them; after a restart only `hold` names them. */
+  readonly images: readonly PreparedImage[];
+  readonly files: readonly AttachedFile[];
+  readonly hold: ReturnedHold;
+}
+
+/** What keeps a start stored until the start card has recorded all of it as its own. */
+type ReturnedHold = Pick<HeldStart, "lent" | "release">;
+
 interface StartStore {
   readonly draft: StartDraft;
   readonly pending: PendingStart | null;
@@ -76,7 +93,9 @@ interface StartStore {
   /** The files of a start that failed, which the start screen puts back too. */
   readonly returnedFiles: readonly AttachedFile[];
   /** What keeps a start that failed stored, until the card has recorded it as its own. */
-  readonly returnedHold: HeldStart | null;
+  readonly returnedHold: ReturnedHold | null;
+  /** The starts that failed unseen, newest first; null while they are only what is stored. */
+  readonly failures: readonly FailedStart[] | null;
 }
 
 /**
@@ -91,6 +110,7 @@ export const useStartStore = create<StartStore>(() => ({
   returnedImages: [],
   returnedFiles: [],
   returnedHold: null,
+  failures: null,
 }));
 
 /** Forgets the pending start, when the user turns to something else. */

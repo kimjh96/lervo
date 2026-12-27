@@ -19,6 +19,9 @@ export const START_INTERRUPTED = "start_interrupted";
 const GOING = `${START_CARD}\u0000going`;
 const CUT_OFF = "-";
 
+/** Which starts failed while another view showed, one a line (`failed-starts.ts`). */
+export const FAILED = `${START_CARD}\u0000failed`;
+
 export const placeOf = (id: string) => `${GOING}\u0000${id}`;
 export const going = (drafts: Drafts) => drafts.read(GOING).split("\n").filter(Boolean);
 export const setGoing = (drafts: Drafts, ids: readonly string[]) =>
@@ -37,7 +40,8 @@ export function record(
   recordFiles(drafts, key, files);
 }
 
-const holds = (drafts: Drafts, key: string) =>
+/** Whether the card or a start holds anything under `key`. */
+export const holds = (drafts: Drafts, key: string) =>
   drafts.read(key) !== "" ||
   recordedImages(drafts, key).length > 0 ||
   recordedFiles(drafts, key).length > 0;

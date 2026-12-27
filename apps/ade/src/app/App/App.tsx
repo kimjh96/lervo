@@ -12,7 +12,7 @@ import {
 import { bindProjects, useProjectStore, watchCurrentProject } from "../../features/projects";
 import { bindProviders } from "../../features/providers";
 import { bindAgentMarks, bindProfile, bindTeamChanges } from "../../features/agents";
-import { bindStart, bindStartDraft } from "../../features/start";
+import { bindStart, bindStartDraft, useFailedStartsReady } from "../../features/start";
 import { bindWorkspaces, notificationMessages, useWorkspaceStore } from "../../features/workspaces";
 import { chooseLocale, defaultLocale, messagesFor } from "../../i18n/catalog";
 import { isCommandKey } from "../../platform/keyboard";
@@ -43,7 +43,7 @@ const watchAdvertised = (changed: (commands: readonly string[] | null) => void) 
  */
 export function App(props: { adapters: Adapters; notifier: Notifier }) {
   const { adapters, notifier } = props;
-  const launched = useLaunched();
+  const launched = useLaunched(useFailedStartsReady(adapters.drafts));
   useEffect(() => {
     const {
       host,

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_9215b35a1ab068567efd0cba"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Name a start that failed while another view was open under New work, with its code, and open it with its words, images, and files, also after the app restarts."

@@ -105,8 +105,11 @@ export class KeptImages {
     return { kept, stored: stored.then((all) => all.every(Boolean)), unread: false };
   }
 
-  /** `images` are those that `lent` says were read, in order. One the Mac refused is stored again. */
-  take(images: readonly CardImage[], lent: readonly LentImages[]): void {
+  /**
+   * `images` are those that `lent` says were read, in order. One the Mac refused is stored again.
+   * Answers an ID for each that `lent` names after them, which is still to be read.
+   */
+  take(images: readonly CardImage[], lent: readonly LentImages[]): number[] {
     const read = lent
       .filter(({ unread }) => !unread)
       .flatMap(({ kept, stored }) => kept.map((line) => ({ line, stored })));
@@ -120,6 +123,11 @@ export class KeptImages {
         stored.then((kept) => kept || this.drafts.writeImages(placeOf(line), [image])),
       );
     }
+    return read.slice(images.length).map(({ line, stored }) => {
+      const id = this.next();
+      this.know(id, line, stored);
+      return id;
+    });
   }
 
   /** Those of `held` stored elsewhere than `images` are: the app may have ended with both naming one. */

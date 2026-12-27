@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
 import { useHostKnows } from "../../../connection";
 import { useAttachments } from "../../../conversation";
@@ -20,6 +20,8 @@ export function useStartAttachments() {
   const returnedImages = useStartStore((store) => store.returnedImages);
   const returnedFiles = useStartStore((store) => store.returnedFiles);
   const returnedHold = useStartStore((store) => store.returnedHold);
+  // What came back before the card was there, which it starts with.
+  const [first] = useState(returnedHold);
   const attachments = useAttachments({
     acceptsImages: hostTakesImages && coreTakesImages,
     resetKey: "start",
@@ -29,9 +31,13 @@ export function useStartAttachments() {
   });
   useEffect(() => {
     if (returnedHold === null) return;
-    // The card has recorded all of it by now.
-    returnedHold.release();
+    if (returnedHold !== first)
+      attachments.restore({ images: returnedImages, files: returnedFiles }, [returnedHold.lent]);
+    // After the card has recorded all of it as its own, which it does by the end of this task.
+    queueMicrotask(returnedHold.release);
     useStartStore.setState({ returnedImages: [], returnedFiles: [], returnedHold: null });
+    // One hold is one return: its images and files come with it, and the card is the same one.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [returnedHold]);
   return { attachments, joinTakesImages };
 }
