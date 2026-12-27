@@ -93,6 +93,7 @@ export const WORK_LEDGER_MAPS = [
   "changedAt",
   "resultsGiven",
   "resultOfVerdict",
+  "verdictsNaming",
   "holds",
   "messages",
   "unbacked",

@@ -25,6 +25,19 @@ export class RequestFailure extends Error {
 }
 
 /**
+ * The codes of a request that got no answer: it timed out, or the session host could not be
+ * reached. Only such a request can succeed when sent again unchanged; a refusal, such as
+ * `range_invalid` for an item the session no longer holds or `conversation_index_corrupt`, answers
+ * the same again.
+ */
+const UNANSWERED: ReadonlySet<string> = new Set(["request_timeout", "session_host_unavailable"]);
+
+/** Whether a request that failed with `code` got no answer. */
+export function gotNoAnswer(code: string): boolean {
+  return UNANSWERED.has(code);
+}
+
+/**
  * What the models need from the session host: requests with answers, messages without one,
  * terminal input, and the streams of host messages, terminal frames, and connection states. Each
  * `on…` returns its unsubscribe function.

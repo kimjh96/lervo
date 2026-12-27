@@ -36,6 +36,11 @@ export interface KnowledgeWorkerCycleInput {
    * (ADR-0978). Absent, it is bounded by `maximumProviderCallsPerTurn`.
    */
   maximumConvergenceCallsPerTurn?: number;
+  /**
+   * The provider calls the reserved freshness preparation may make in one turn (ADR-1025).
+   * Absent, it is bounded by `maximumProviderCallsPerTurn`.
+   */
+  maximumFreshnessPreparationCallsPerTurn?: number;
   admissionDirectory?: string;
   liveWorkPending?: () => Promise<boolean>;
   /** ADR-0485: another repository waits for the host's full-cycle admission; yield between stages. */
@@ -52,7 +57,8 @@ export interface KnowledgeWorkerCycleInput {
   abandonCall?: () => Promise<boolean>;
   /**
    * ADR-0982: asked before each step instead of `yieldToUpgrade` when present. It ends the cycle
-   * sooner than work in flight is abandoned, for which `yieldToUpgrade` then answers.
+   * sooner than work in flight is abandoned, for which `yieldToUpgrade` then answers. Between two
+   * convergence stages of one round `yieldToUpgrade` answers as well (ADR-1028).
    */
   mustYield?: () => Promise<boolean>;
   /** ADR-0982: whom the cycle gave way to; absent, always an upgrade. */

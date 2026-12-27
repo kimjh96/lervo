@@ -2,8 +2,10 @@ import { existsSync, statSync } from "node:fs";
 import { isAbsolute, normalize, resolve, sep } from "node:path";
 
 import {
+  documentsLeftOutAt,
   documentsNamingFile,
   taskCanonOf,
+  type GoverningExclusion,
   type GoverningIndex,
   type TaskCanon,
 } from "@lervo/repository-knowledge";
@@ -44,20 +46,33 @@ export async function governingPreference(
   return taskCanonOf(await readGoverningIndex(root).catch(() => null), targetPaths);
 }
 
-/** A file and the canonical documents that name it. */
+/** A file and the current documents that name it. */
 export interface NamedFile {
   path: string;
   documents: readonly string[];
 }
 
-/** Which canonical documents name each target file (ADR-1022). */
+/** The documents one reason leaves out of a file's governing documents. */
+export interface LeftOutGroup {
+  reason: GoverningExclusion;
+  count: number;
+  /** The first few by name. */
+  documents: readonly string[];
+}
+
+/** Which current documents name each target file, and which of them do not govern it (ADR-1023). */
 export type TargetNaming =
-  | { status: "read"; named: readonly NamedFile[]; unnamed: readonly string[] }
+  | {
+      status: "read";
+      named: readonly NamedFile[];
+      unnamed: readonly string[];
+      leftOut: readonly { path: string; groups: readonly LeftOutGroup[] }[];
+    }
   /** No governing index was read, so which documents name these files is not known. */
   | { status: "unknown"; files: readonly string[] };
 
 /**
- * The canonical documents that name each target file. A directory is no file one document decides,
+ * The current documents that name each target file. A directory is no file one document decides,
  * and a Markdown document governs itself, so neither is a target file here.
  */
 function targetNaming(
@@ -66,13 +81,16 @@ function targetNaming(
   targetPaths: readonly string[],
 ): TargetNaming {
   const files = targetPaths.filter((path) => !isMarkdown(path) && isFile(resolve(root, path)));
-  if (files.length === 0) return { status: "read", named: [], unnamed: [] };
+  if (files.length === 0) return { status: "read", named: [], unnamed: [], leftOut: [] };
   if (index === null) return { status: "unknown", files };
   const naming = files.map((path) => ({ path, documents: documentsNamingFile(index, path) }));
   return {
     status: "read",
     named: naming.filter(({ documents }) => documents.length > 0),
     unnamed: naming.filter(({ documents }) => documents.length === 0).map(({ path }) => path),
+    leftOut: files
+      .map((path) => ({ path, groups: documentsLeftOutAt(index, path) }))
+      .filter(({ groups }) => groups.length > 0),
   };
 }
 

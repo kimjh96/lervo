@@ -153,6 +153,7 @@ function governanceCounts(v: FindValue) {
     missed: v.missedTurnCount ?? 0,
     governed,
     missedUnknown,
+    unjudged: v.codePathsUnknownTurnCount ?? 0,
     untold: v.untoldTurnCount ?? 0,
   };
 }
@@ -160,7 +161,8 @@ function governanceCounts(v: FindValue) {
 function findLine(v: FindValue, now: Date): string {
   const governance = governanceCounts(v);
   const codePaths = v.codePathCount ?? 0;
-  const checked = governance.named > 0 || governance.untold > 0 || codePaths > 0;
+  const checked =
+    governance.named > 0 || governance.unjudged > 0 || governance.untold > 0 || codePaths > 0;
   const since = (at: string) => duration(now.getTime() - Date.parse(at));
   return messageText("health.find", {
     ...(v.turnCount === undefined

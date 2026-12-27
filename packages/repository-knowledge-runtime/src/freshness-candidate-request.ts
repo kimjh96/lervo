@@ -20,6 +20,7 @@ import {
   type FreshnessGenerationContext,
 } from "./freshness-generation.js";
 import { freshnessPagedExplanation } from "./freshness-request-pages.js";
+import type { RecordFreshnessSpend } from "./freshness-spend-record.js";
 
 /**
  * ADR-0751: a request no call is made for. `freshness_request_over_budget`: the request, with its
@@ -169,6 +170,7 @@ async function proposeWithinBudget(input: {
  * ADR-0791: a page `carried` answered in an earlier cycle is not asked again, and before a page
  * `tokensAvailable` cannot pay one request for, the answers so far are carried to a later day.
  * ADR-0972: they are carried to the next cycle too when the provider defers a page's call.
+ * ADR-1025: `recordSpend` stores each answer with its tokens before the next call.
  */
 export async function proposeOverPages(input: {
   context: FreshnessGenerationContext;
@@ -180,6 +182,7 @@ export async function proposeOverPages(input: {
   maximumTokens: number;
   carried?: FreshnessPageAnswers;
   tokensAvailable?: number;
+  recordSpend?: RecordFreshnessSpend;
 }) {
   const { context, findingDigest, attempt, pages } = input;
   const askedBundleHash = askedHash(input.bundle);
@@ -244,7 +247,8 @@ export async function proposeOverPages(input: {
       pages.length === 1 ||
       proposal?.operation !== "no_change_needed" ||
       proposed.tokensObserved > input.maximumTokens
-    )
+    ) {
+      await input.recordSpend?.(proposed.tokensObserved);
       return {
         request: page,
         requestHash,
@@ -253,8 +257,10 @@ export async function proposeOverPages(input: {
         tokensObserved: proposed.tokensObserved,
         spent,
       };
+    }
     explanations.push(proposal.explanation);
     answers.push({ requestHash: askedPageHash, explanation: proposal.explanation });
+    await input.recordSpend?.(proposed.tokensObserved, answersSoFar());
     if (explanations.length === pages.length)
       return {
         request: input.bundle,

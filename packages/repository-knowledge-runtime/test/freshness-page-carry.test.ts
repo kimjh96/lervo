@@ -1,84 +1,19 @@
-import { readFile, rm, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { rm } from "node:fs/promises";
 import { afterEach, describe, expect, it } from "vitest";
 
-import {
-  listFreshnessCandidates,
-  readFreshnessCycleState,
-  writeFreshnessCycleState,
-} from "../src/freshness-state-store.js";
-import { freshnessFixture, type FreshnessFixture } from "./freshness-fixture.js";
-import { testNow } from "./utc-day-clock.js";
+import { listFreshnessCandidates, readFreshnessCycleState } from "../src/freshness-state-store.js";
+import type { FreshnessFixture } from "./freshness-fixture.js";
+import { lines, pagedFinding as openPagedFinding } from "./freshness-paged-finding.js";
 
 const fixtures: FreshnessFixture[] = [];
+const pagedFinding = (maximumTokensPerDay: number) =>
+  openPagedFinding(maximumTokensPerDay, (fixture) => void fixtures.push(fixture));
 afterEach(async () => {
   for (const f of fixtures.splice(0)) {
     await f.storage.close();
     await rm(f.directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
-
-const pagedPaths = ["src/p0.ts", "src/p1.ts", "src/p2.ts", "src/p3.ts"];
-const lines = (prefix: string, value: number) =>
-  Array.from({ length: 150 }, (_, index) => `export const ${prefix}${index} = ${value};`).join(
-    "\n",
-  );
-
-/** Four changed paths of 150 lines each make a finding of four pages at 9,300 tokens a call. */
-async function pagedFinding(maximumTokensPerDay: number) {
-  const f = await freshnessFixture(5);
-  fixtures.push(f);
-  const policyPath = resolve(f.root, ".lervo/knowledge/policy.yaml");
-  const policy = JSON.parse(await readFile(policyPath, "utf8")) as Record<string, unknown>;
-  await writeFile(
-    policyPath,
-    JSON.stringify({
-      ...policy,
-      documentFreshness: { maximumTokensPerCandidate: 30_000, maximumTokensPerDay },
-    }),
-  );
-  await f.plan({
-    "docs/specs/paged.md": { operation: "no_change_needed", hunks: [], inputTokens: 9_000 },
-  });
-  await f.write("docs/specs/linked.md", "# Linked\n\nOld words.\n");
-  await f.write(
-    "docs/specs/paged.md",
-    "# Paged\n\nThe parts change together, as [the linked document](linked.md) says.\n",
-  );
-  for (const [index, path] of pagedPaths.entries())
-    await f.write(path, `${lines(`p${index}_`, 1)}\n`);
-  await f.commit("add the parts", "2023-01-02T00:00:00Z");
-  for (const [index, path] of pagedPaths.entries())
-    await f.write(path, `${lines(`p${index}_`, 2)}\n`);
-  await f.commit("change the parts");
-  await f.queueSuspicion("docs/specs/paged.md", pagedPaths, null, 0);
-  let at = testNow();
-  return {
-    f,
-    firstDay: () => f.cycle(new Date(at)),
-    // A resident's next turn: the same day, with one provider call to make.
-    turn: () => f.cycle(new Date((at += 60_000)), "apply", 1),
-    // A later day: the observation is read again and the day's budget is spent from zero.
-    nextDay: async () => {
-      const state = await readFreshnessCycleState(f.root);
-      await writeFreshnessCycleState(f.root, {
-        ...state,
-        observationKey: null,
-        budget: { ...state.budget, tokensUsed: 0, attempts: 0, verified: 0 },
-      });
-      await f.cycle(new Date((at += 60_000)));
-    },
-    pages: async () =>
-      (await f.providerCalls())
-        .filter((call) => call.task === "document_freshness_candidate")
-        .map((call) => call.page),
-    carried: async () => {
-      const entries = Object.entries((await readFreshnessCycleState(f.root)).pageAnswers ?? {});
-      expect(entries.length).toBeLessThanOrEqual(1);
-      return entries[0];
-    },
-  };
-}
 
 describe("ADR-0791 carried page answers", () => {
   it(

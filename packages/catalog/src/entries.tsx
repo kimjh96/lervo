@@ -24,6 +24,7 @@ import { feedbackEntries } from "./entries-feedback";
 import { menuEntries } from "./entries-menus";
 import { sheetEntries } from "./entries-sheets";
 import { textEntries } from "./entries-text";
+import { FailedImageDemo } from "./FailedImageDemo/FailedImageDemo";
 import { ImageButtonDemo } from "./ImageButtonDemo";
 import { MovingRowsDemo } from "./MovingRowsDemo";
 import { ScrollEdgesDemo } from "./ScrollEdgesDemo";
@@ -210,6 +211,22 @@ export const entries: readonly Entry[] = [
       { name: "Tiles", render: () => <ImageButtonDemo kind="tiles" /> },
       { name: "Being read", render: () => <ImageButtonDemo kind="reading" /> },
       { name: "Being prepared", render: () => <ImageButtonDemo kind="preparing" /> },
+    ],
+  },
+  {
+    module: "FailedImage",
+    name: "Failed image",
+    purpose:
+      "Stands where an image that failed to show would be: its code, what happened in words, and what can be done about it.",
+    use: [
+      "An image of a message that could not be saved or read, in its own place",
+      "An action only when it can succeed",
+    ],
+    avoid: ["An image nobody expects here, which a quiet tile stands for", "A failure of text"],
+    variants: [
+      { name: "In a message", render: () => <FailedImageDemo kind="lone" /> },
+      { name: "Tile", render: () => <FailedImageDemo kind="tile" /> },
+      { name: "With an action", render: () => <FailedImageDemo kind="action" /> },
     ],
   },
   {

@@ -229,6 +229,8 @@ export async function applyKnowledgeMigrationPlan(
       : new RepositoryKnowledgeError(
           "knowledge_apply_failed",
           error instanceof Error ? error.message : String(error),
+          undefined,
+          { cause: error },
         );
   }
   await finish("knowledge_finalization_failed");
