@@ -27,6 +27,8 @@ export async function startAgentConversation(
     readonly lead?: string;
     /** When the work is finished, as its record says. */
     readonly doneWhen: string;
+    /** The owner's message the work comes from, as `--from` says it. */
+    readonly from: string | undefined;
     /** The starter's record this work is a step of; without it, the work is a record of its own. */
     readonly parentId?: string;
   },
@@ -54,7 +56,7 @@ export async function startAgentConversation(
     options.startedBy,
   );
   const lead = options.lead ?? options.startedBy;
-  const { lead: _lead, doneWhen, parentId = null, ...start } = options;
+  const { lead: _lead, doneWhen, from, parentId = null, ...start } = options;
   const title = titleFor(options.title ?? options.instruction);
   // Refused before anything is prepared: a conversation nobody is called for would only wait.
   const give: GiveWork = await gives(
@@ -64,6 +66,7 @@ export async function startAgentConversation(
       title,
       doneWhen,
       parentId,
+      from,
       ...(options.provider === undefined ? {} : { provider: options.provider }),
       now,
     },

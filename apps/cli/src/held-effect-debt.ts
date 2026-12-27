@@ -37,6 +37,10 @@ export type HeldEffectReason =
 /** Reasons the owner set; Lervo never clears them on its own. */
 const OWNER_REASONS: ReadonlySet<HeldEffectReason> = new Set(["owner_hold", "owner_restored"]);
 
+/** Whether only the owner's release ends what a reason code holds. */
+export const isOwnerHold = (reasonCode: string): boolean =>
+  OWNER_REASONS.has(reasonCode as HeldEffectReason);
+
 export interface HeldEffect {
   effect: HeldEffectKind;
   /** A bounded identifier of what is held: a plan ID or a capability coordinate. */

@@ -13,12 +13,13 @@ import {
 } from "./terminal-event-coordinates.js";
 import type { UnmanagedTerminalCoordinates } from "./terminal-hook-contract.js";
 import { parseTerminalHookIngress } from "./terminal-hook-input.js";
+import { TerminalHookInputError } from "./terminal-hook-input-problem.js";
+import { terminalHookFailureRecord } from "./terminal-failure-cause.js";
 import { prepareAndRecordTerminalPrompt } from "./terminal-prompt-hook.js";
 import { answerReenteredStop } from "./terminal-stop-decision.js";
 import { answerFirstStop, type ServedAnswer } from "./terminal-first-stop.js";
 import {
   budgetTerminalStages,
-  terminalHookFailureReason,
   TERMINAL_HOOK_BUDGET_MS,
   withinTerminalDeadline,
 } from "./terminal-hook-budget.js";
@@ -69,11 +70,11 @@ async function parseTerminalHookArguments(args: string[], io: CliIo) {
     },
   });
   if (parsed.values.provider !== "codex" && parsed.values.provider !== "claude")
-    throw new Error("--provider must be codex or claude.");
+    throw new TerminalHookInputError("hook_provider_unsupported");
   const provider: TerminalIntegrationProvider = parsed.values.provider;
   if (parsed.values.contract !== "1" && parsed.values.contract !== "2")
-    throw new Error("Unsupported terminal integration contract.");
-  if (io.stdin === undefined) throw new Error("Provider hook input is unavailable.");
+    throw new TerminalHookInputError("hook_contract_unsupported");
+  if (io.stdin === undefined) throw new TerminalHookInputError("hook_input_unavailable");
   const input = parseTerminalHookIngress(await io.stdin());
   // Only the claim and knowledge handlers answer a tool call, so the launcher can defer a claim
   // unread; each handler is its own provider hook entry. The retired observation handler
@@ -81,18 +82,12 @@ async function parseTerminalHookArguments(args: string[], io: CliIo) {
   const flags = (["claim", "knowledge", "every-reply", "observe"] as const).filter(
     (flag) => parsed.values[flag] === true,
   );
-  if (flags.length > 1)
-    throw new Error(
-      "A hook handler claims, delivers knowledge, ends with the rules for every reply, or observes.",
-    );
+  if (flags.length > 1) throw new TerminalHookInputError("hook_handler_conflict");
   const handler = flags[0] ?? null;
   const toolCall = input.event === "PreToolUse" || input.event === "PostToolUse";
-  if ((handler !== null) !== toolCall)
-    throw new Error(
-      "Only the claim, knowledge, every-reply, and observation handlers answer a tool call.",
-    );
+  if ((handler !== null) !== toolCall) throw new TerminalHookInputError("hook_handler_mismatch");
   if (input.event === "PostToolUse" && handler !== "observe")
-    throw new Error("Only the observation handler answers PostToolUse.");
+    throw new TerminalHookInputError("hook_observation_handler_required");
   return {
     rulePart: rulePartOf(parsed.values["rule-part"], input.event),
     handler,
@@ -171,7 +166,7 @@ async function answerFailedTurnHook(
   },
 ): Promise<number> {
   const { io, input, served, repositoryRoot } = failed;
-  const failureReason = terminalHookFailureReason(error);
+  const failure = terminalHookFailureRecord(error);
   const deadline = failed.startedAt + TERMINAL_HOOK_BUDGET_MS;
   // A delivered prompt needs no fallback, so its base context is never prepared.
   const baseContext =
@@ -184,7 +179,7 @@ async function answerFailedTurnHook(
       hookEvent: input.event,
       timing: failed.timing,
       outcome: "failed",
-      failureReason,
+      ...failure,
       policyVersion: TERMINAL_OBSERVATION_POLICY_VERSION,
     }),
   ).catch(() => undefined);
@@ -194,7 +189,7 @@ async function answerFailedTurnHook(
   if (input.event === "UserPromptSubmit") {
     const lines = await baseContext;
     io.stdout(
-      `${JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: formatDegradedTerminalContext(lines, failureReason, failed.workspaceBinding) } })}\n`,
+      `${JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: formatDegradedTerminalContext(lines, failure.failureReason, failed.workspaceBinding) } })}\n`,
     );
   } else io.stdout(HOOK_NO_ANSWER);
   return 0;
@@ -338,12 +333,12 @@ async function executeTerminalHookCommand(
       });
     }
   } catch (error) {
-    const failureReason = terminalHookFailureReason(error);
-    await recordRejectedIngress(io.cwd, timing, failureReason, startedAt);
+    const failure = terminalHookFailureRecord(error);
+    await recordRejectedIngress(io.cwd, timing, failure, startedAt);
     // ADR-0635: unreadable input never blocks a prompt or forces a Stop to continue; a claim is
     // refused instead (ADR-0652). The failure is recorded above.
-    io.stderr(`Lervo terminal integration failed (${failureReason}).\n`);
-    io.stdout(failedHookAnswer(args, failureReason));
+    io.stderr(`Lervo terminal integration failed (${failure.failureReason}).\n`);
+    io.stdout(failedHookAnswer(args, failure.failureReason));
     return 0;
   }
 }
