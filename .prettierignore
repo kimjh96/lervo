@@ -444,8 +444,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/execution/providers/0166-repository-authorized-environment-source-query.md
 # sha256:95d22a8caec037bbb67f35ea2cd532c7da24a7ddbb10f1442bc9cc4a97c62210
 /docs/decisions/execution/providers/0187-review-gated-cross-provider-exact-merge.md
-# sha256:979736e27500017b439c0c0678e4fd5386f3bec2bc0554c198a2886a54eb3d62
-/docs/decisions/execution/providers/0196-fail-closed-provider-terminal-integration.md
 # sha256:efdfacc0334dc059d308ae3136701d0dd468569d897e19c453ed0f9611c558bd
 /docs/decisions/execution/providers/0198-managed-context-grounding-and-coverage.md
 # sha256:ddc2324fa8d749ca0bccec2f2d276bf399dccea7be00a26d54f2294f0804203b

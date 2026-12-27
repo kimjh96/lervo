@@ -8,12 +8,14 @@ import {
 import type { TerminalIntegrationStage } from "./upgrade-stage-inspection.js";
 import type { StageDisposition } from "./upgrade-stage-policy.js";
 import { NEEDS_FOREGROUND_UPGRADE, type UpgradeActor } from "./upgrade-actor.js";
+import { readCliPackageVersion } from "./version-command.js";
 
 /**
  * What a failed verification holds: the exact provider hook bytes the plan writes, or the plan
  * itself when only the generated runtime changes. The plan ID and approval hash also bind the
  * generated runtime and the latest application event, which the failed apply can advance, so
- * either alone would let an upgrade retry the same hook bytes.
+ * either alone would let an upgrade retry the same hook bytes. The CLI version is bound too: the
+ * check belongs to it, so another version tries the same bytes once again.
  */
 export function terminalIntegrationHoldSubject(plan: {
   planId: string;
@@ -25,7 +27,9 @@ export function terminalIntegrationHoldSubject(plan: {
     .sort();
   return hooks.length === 0
     ? plan.planId
-    : `hooks:${createHash("sha256").update(hooks.join("\n")).digest("hex")}`;
+    : `hooks:${createHash("sha256")
+        .update([readCliPackageVersion(), ...hooks].join("\n"))
+        .digest("hex")}`;
 }
 
 /**
