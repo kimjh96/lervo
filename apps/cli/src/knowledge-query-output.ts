@@ -43,29 +43,38 @@ export function knowledgeQueryHitLine(
 
 const MAXIMUM_NAMED_FILES_SHOWN = 8;
 
+/** Every line the answer prints of what names its target files (ADR-1022). */
+const TARGET_NAMING_TEXT = {
+  heading: "Canonical documents that name each target file. Read them before you edit the file:",
+  more: (count: number) => `- and ${targetFiles(count)} more; ask for them in another query.`,
+  unnamed: (count: number) =>
+    `No canonical document names ${targetFiles(count)} of this query itself.`,
+  unknown: (count: number) =>
+    `${GOVERNING_INDEX_MISSING}: Lervo could not tell which canonical documents name ${targetFiles(count)}, because no governing index is stored.`,
+} as const;
+
+/** The fixed code of an answer that could not read which documents name its target files. */
+const GOVERNING_INDEX_MISSING = "governing_index_missing";
+
+const targetFiles = (count: number) => `${count} target ${count === 1 ? "file" : "files"}`;
+
 /**
  * The canonical documents that name each target file, before the hits: a reader often keeps only
  * the first lines, and these are the documents to open before the edit (ADR-1022).
  */
 export function targetNamingLines(naming: TargetNaming): string[] {
-  const files = (count: number) => `${count} target ${count === 1 ? "file" : "files"}`;
-  if (naming.status === "unknown")
-    return [
-      `governing_index_missing: Lervo could not tell which canonical documents name ${files(naming.files.length)}, because no governing index is stored.`,
-    ];
+  if (naming.status === "unknown") return [TARGET_NAMING_TEXT.unknown(naming.files.length)];
   const { named, unnamed } = naming;
   const more = named.length - MAXIMUM_NAMED_FILES_SHOWN;
   return [
     ...(named.length === 0
       ? []
       : [
-          "Canonical documents that name each target file. Read them before you edit the file:",
+          TARGET_NAMING_TEXT.heading,
           ...named.slice(0, MAXIMUM_NAMED_FILES_SHOWN).map(namedFileLine),
-          ...(more > 0 ? [`- and ${files(more)} more; ask for them in another query.`] : []),
+          ...(more > 0 ? [TARGET_NAMING_TEXT.more(more)] : []),
         ]),
-    ...(unnamed.length === 0
-      ? []
-      : [`No canonical document names ${files(unnamed.length)} of this query itself.`]),
+    ...(unnamed.length === 0 ? [] : [TARGET_NAMING_TEXT.unnamed(unnamed.length)]),
   ];
 }
 
