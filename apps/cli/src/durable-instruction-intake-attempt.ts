@@ -10,6 +10,7 @@ import {
   wholeReplacedRuleTexts,
   type CitedSectionText,
   type GroundedDurableInstruction,
+  RULE_TEXT_INVALID,
 } from "@lervo/repository-knowledge";
 import {
   proposedOwnerRule,
@@ -155,7 +156,7 @@ export async function groundPlanAndCheck(
   } catch (error) {
     // Unusable rule text is retried in the background instead of dropping the owner's rule.
     if (!(error instanceof TypeError)) throw error;
-    return await background([...instruction.reasonIds, "rule_text_invalid"]);
+    return await background([...instruction.reasonIds, RULE_TEXT_INVALID]);
   }
   if (plan.status === "ignored" || plan.status === "workstream")
     return {

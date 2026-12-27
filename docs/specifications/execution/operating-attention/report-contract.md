@@ -54,7 +54,7 @@ These items carry candidate identifiers, relative paths, classes, and counts, ne
 [ADR-0467](../../../decisions/knowledge/documents/0467-capture-owner-turns-semantically-in-the-knowledge-resident.md) defines:
 
 - `durable_instruction_candidate` (`pending_apply`): a stored owner rule the resident has not applied yet, carrying its source (`terminal_prompt`, `conversation`, or `explicit_intake`), normalized title, target path, and status command.
-- `captured_decision` (`lervo_debt`): a held owner decision Lervo could not ground as a canonical rule (`heldKind: decision`) or a captured rule the independent cross-check rejected after one regeneration (`heldKind: cross_check_disagreement`), with a dismiss command. Other decisions enter canon through the same cross-checked rule path as owner rules.
+- `captured_decision` (`lervo_debt`): a held owner decision whose text does not fit a rule (`heldKind: decision`), a captured rule whose text does not fit one (reason `rule_text_invalid`), or a captured rule the independent cross-check rejected after one regeneration (`heldKind: cross_check_disagreement`), with a dismiss command. Other decisions enter canon through the same cross-checked rule path as owner rules.
 
 Under [ADR-0561](../../../decisions/foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md), instruction candidates and held items belong to the knowledge resident as Lervo debt, with `requiresUserAction: false`. They are non-blocking and carry normalized titles, never owner or agent turn text.
 

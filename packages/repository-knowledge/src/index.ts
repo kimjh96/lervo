@@ -152,6 +152,7 @@ export {
 } from "./materialization-owner.js";
 export * from "./materialization-settlement.js";
 export * from "./durable-instruction.js";
+export { RULE_TEXT_INVALID } from "./durable-instruction-text.js";
 export * from "./durable-instruction-catalog.js";
 export * from "./durable-instruction-amendment.js";
 export {
