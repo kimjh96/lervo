@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_56e8872069e038f956d6175f"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Word lervo work waits, holds, origins, and hints from the message catalog; a hold for a removed conversation now reads right"
