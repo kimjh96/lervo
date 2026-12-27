@@ -2856,7 +2856,7 @@
     "description": "The opened detail of a sidebar footer notice: the next step. Under a record that does not read; path is its file. Lervo starts a new one when it is gone. <mono> wraps a path, a program, or a command in the mono face; code names the problem."
   },
   "connection.notice.attention.turn_judgments_unreadable.newer.detail": {
-    "defaultMessage": "{code}: A newer Lervo may have written <mono>{path}</mono>. Run <mono>{command}</mono> to update this one. If this stays, repair the file; do not move it aside.",
+    "defaultMessage": "{code}: A newer version of Lervo may have written <mono>{path}</mono>. Run <mono>{command}</mono> to update this one. If this stays, repair the file; do not move it aside.",
     "description": "The opened detail of a sidebar footer notice: the next step. path is the record, which a newer Lervo wrote or which is damaged; moving it aside would drop what a newer one wrote. command upgrades Lervo on this computer. <mono> wraps a path, a program, or a command in the mono face; code names the problem."
   },
   "connection.notice.attention.conversation_cleanup_degraded.detail": {

@@ -155,7 +155,7 @@ describe("a problem only a person can solve", () => {
     );
     // The record may be a newer Lervo's, or damaged; moved aside, a newer one's judgments are lost.
     expect(said({ ...record, command: "lervo host upgrade" })[1]).toBe(
-      "turn_judgments_unreadable: A newer Lervo may have written judgments.json. Run lervo host upgrade to update this one. If this stays, repair the file; do not move it aside.",
+      "turn_judgments_unreadable: A newer version of Lervo may have written judgments.json. Run lervo host upgrade to update this one. If this stays, repair the file; do not move it aside.",
     );
     const resident = { code: "cli_resident_stale", name: "lervo x", command: "run it" };
     expect(said({ ...resident, reason: "host_follow" })[1]).toBe(
