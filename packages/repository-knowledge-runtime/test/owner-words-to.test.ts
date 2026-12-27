@@ -362,10 +362,29 @@ describe("the owner's words asked for again by one process", () => {
     const kept = new OwnerTurnsKept();
     expect(await wordsOf(root, 2, kept)).toEqual(["Second.", "First."]);
     expect(await wordsOf(other, 2, kept)).toEqual({ missing: true, unreadable: 0 });
-    await rm(await fileOf(root, "First."));
+    // Another repository's reading drops nothing of this one: neither file could be opened again.
+    const [first, second] = [await fileOf(root, "First."), await fileOf(root, "Second.")];
+    for (const path of [first, second]) await chmod(path, 0o000);
+    expect(await wordsOf(root, 2, kept)).toEqual(["Second.", "First."]);
+    await rm(first);
     expect(await wordsOf(root, 2, kept)).toEqual(["Second."]);
     const week = 7 * 24 * 60;
     expect(await wordsOf(root, 2, kept, at(week + 3))).toEqual({ missing: true, unreadable: 0 });
+  });
+
+  it("forgets the words of a removed file at the next reading of its repository", async () => {
+    const root = await repository();
+    await said(root, 1, "First.", "agt_yuna");
+    await said(root, 2, "Second.", "agt_yuna");
+    const kept = new OwnerTurnsKept();
+    await wordsOf(root, 2, kept);
+    const path = await fileOf(root, "First.");
+    const whole = await readFile(path, "utf8");
+    await rm(path);
+    expect(await wordsOf(root, 2, kept)).toEqual(["Second."]);
+    // The name comes back with a file that cannot be opened: words still kept would be given.
+    await writeFile(path, whole, { mode: 0o000 });
+    await expect(wordsOf(root, 2, kept)).rejects.toThrow();
   });
 
   it("reads again a file that did not read, and one whose read failed", async () => {
