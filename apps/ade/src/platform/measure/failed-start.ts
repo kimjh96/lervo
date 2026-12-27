@@ -4,9 +4,17 @@
 // shows the sidebar's line and the card its press opens. Lines left by an earlier run of the app are
 // out of reach: a capture's window keeps its state in memory only.
 
-import { isMac } from "../environment";
 import { dragFolder } from "./folder-drag";
-import { nextPaint, type Report, shownProject, startScreen, type, waitFor } from "./page";
+import {
+  nextPaint,
+  pressCommand,
+  type Report,
+  shownProject,
+  startScreen,
+  turnToNewWork,
+  type,
+  waitFor,
+} from "./page";
 import type { WindowSize } from "./removal";
 
 /** Refused with `workspace_branch_exists`. */
@@ -22,8 +30,6 @@ const LONG_UNANSWERED =
 
 /** A file every Mac has. Only its path is attached, and nothing reads what it holds. */
 const FILE = "/etc/hosts";
-/** The sidebar's way to the start screen ("workspaces.new"). */
-const NEW_WORK = "New work";
 /** The project a scene turns to, and its place in the switcher. */
 const ANOTHER_PROJECT = { name: "shiflo", key: "2" };
 
@@ -101,13 +107,7 @@ async function press(words: string): Promise<void> {
 async function failsAway(words: string): Promise<void> {
   const before = line()?.textContent ?? "";
   await press(words);
-  const away = await waitFor(
-    () =>
-      [...document.querySelectorAll<HTMLButtonElement>("nav button")].find((button) =>
-        (button.textContent ?? "").includes(NEW_WORK),
-      ) ?? null,
-  );
-  away.click();
+  turnToNewWork();
   await waitFor(() => ((line()?.textContent ?? "") === before ? null : true));
   await rest();
 }
@@ -146,14 +146,7 @@ export async function failedStarts(size: WindowSize): Promise<Report> {
 export async function failedStartElsewhere(size: WindowSize): Promise<Report> {
   await opened(size);
   await failsAway(LONG_UNANSWERED);
-  window.dispatchEvent(
-    new KeyboardEvent("keydown", {
-      key: ANOTHER_PROJECT.key,
-      metaKey: isMac,
-      ctrlKey: !isMac,
-      bubbles: true,
-    }),
-  );
+  pressCommand(ANOTHER_PROJECT.key);
   await waitFor(() => (shownProject() === ANOTHER_PROJECT.name ? true : null));
   await rest();
   return told();

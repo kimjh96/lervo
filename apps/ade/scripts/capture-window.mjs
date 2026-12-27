@@ -35,6 +35,8 @@ const THEMES = ["light", "dark"];
 const CORES = { "with-projects": [], "without-projects": ["without-projects"] };
 // The window turns opaque once its page reports a frame, or after 600 ms (`window.rs`).
 const SETTLE_MS = 700;
+/** How long a scene is given to report, its window's opening included. */
+const REPORT_TIMEOUT_MS = 90_000;
 
 function fail(message) {
   process.stderr.write(`${message}\n`);
@@ -119,7 +121,7 @@ const ended = once(window, "exit").then(() => {
 let failure;
 const captured = [];
 try {
-  await Promise.race([waitForFile(reportPath, 90_000), ended]);
+  await Promise.race([waitForFile(reportPath, REPORT_TIMEOUT_MS), ended]);
   const report = JSON.parse(readFileSync(reportPath, "utf8"));
   if (report.error !== undefined) throw new Error(`the scene failed: ${report.error}`);
   // The shell reads the store from the webview itself (`measure_store`), so a window opened in the

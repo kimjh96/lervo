@@ -63,6 +63,16 @@ export function shownProject(): string {
   return label === null || label === undefined ? "unknown" : label.slice(0, -SWITCH_PROJECT.length);
 }
 
+/** Presses `⌘key` (`Ctrl+key` elsewhere) in the window, as a person does. */
+export function pressCommand(key: string): void {
+  window.dispatchEvent(
+    new KeyboardEvent("keydown", { key, metaKey: isMac, ctrlKey: !isMac, bubbles: true }),
+  );
+}
+
+/** Turns to a new start card with the app's own shortcut for new work. */
+export const turnToNewWork = () => pressCommand("n");
+
 /** The keys a room is looked for under: none for the selected project, then `⌘1` to `⌘9`. */
 const PROJECT_KEYS = ["", "1", "2", "3", "4", "5", "6", "7", "8", "9"] as const;
 /** How long a project's list is given to show the row before the next project is tried. */
@@ -102,10 +112,7 @@ export async function openWorkspace(title: string, project?: string): Promise<vo
     throw new Error(`measure_projects_not_opened: ${Math.round(performance.now() - asked)}ms`);
   const seen: string[] = [];
   for (const key of PROJECT_KEYS) {
-    if (key !== "")
-      window.dispatchEvent(
-        new KeyboardEvent("keydown", { key, metaKey: isMac, ctrlKey: !isMac, bubbles: true }),
-      );
+    if (key !== "") pressCommand(key);
     const shown =
       project === undefined ||
       (await within(() => (shownProject() === project ? true : null), PROJECT_WAIT_MS)) !== null;

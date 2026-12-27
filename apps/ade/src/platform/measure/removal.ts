@@ -10,14 +10,13 @@ import {
   type Report,
   rounded,
   startScreen,
+  turnToNewWork,
   waitFor,
 } from "./page";
 
 /** The header's words, as a person reads them ("workspace.retire.action", "…confirm"). */
 const REMOVE = '[aria-label="Remove workspace"]';
 const CONFIRM = "Remove";
-/** The sidebar's way to the start screen. */
-const NEW_WORK = "New work";
 /** The note's retry ("start.unreadFolders.again"). */
 const CHECK_AGAIN = "Check again";
 
@@ -144,13 +143,7 @@ export async function foldersUnread(size: WindowSize, again = false): Promise<Re
   await confirmed(await waitFor(() => header()?.querySelector<HTMLElement>(REMOVE) ?? null));
   await refusal("work_not_handed_on");
   await rest();
-  const start = await waitFor(
-    () =>
-      [...document.querySelectorAll<HTMLElement>("nav button")].find((button) =>
-        (button.textContent ?? "").includes(NEW_WORK),
-      ) ?? null,
-  );
-  start.click();
+  turnToNewWork();
   // The view that is leaving still holds its own empty status, so the note is told by its actions.
   const notice = await waitFor(() =>
     document.querySelector<HTMLElement>('main [role="status"]:has(button)'),
