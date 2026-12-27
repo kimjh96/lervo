@@ -16,6 +16,8 @@ const seen = vi.hoisted(() => ({
   read: [] as string[],
   /** Runs before the next Markdown file read. */
   onRead: null as (() => void) | null,
+  /** Runs inside `git status`, after it read the commit's name and before it compared with HEAD. */
+  withinStatus: null as (() => void) | null,
   /** Runs as soon as Git has said what the checkout holds, before anything else is read. */
   onListed: null as (() => void) | null,
 }));
@@ -30,9 +32,18 @@ vi.mock("../src/relation-web-refresh.js", async (original) => {
 vi.mock("@lervo/bounded-process", async (original) => {
   const real = await original<typeof import("@lervo/bounded-process")>();
   const run = promisify(real.execFile);
+  const COMMIT_NAME = /# branch\.oid [0-9a-f]+/u;
   const answered = async (file: string, args: string[], options: object) => {
     const answer = await run(file, args, options);
     if (args.includes("status")) {
+      const move = seen.withinStatus;
+      seen.withinStatus = null;
+      if (move !== null) {
+        const named = COMMIT_NAME.exec(answer.stdout)![0];
+        move();
+        const compared = await run(file, args, options);
+        return { ...compared, stdout: compared.stdout.replace(COMMIT_NAME, named) };
+      }
       seen.onListed?.();
       seen.onListed = null;
     }
@@ -533,15 +544,32 @@ describe("a relation web refreshed from what changed", () => {
       expect(tables(store())).toEqual(await builtAlone());
     });
 
-    it("needs no whole read when only the branch moved", async () => {
-      await branches("@lervo/hub");
-      await write("docs/guide.md", "# Guide\n");
-      seen.onListed = () => void git("symbolic-ref", "HEAD", "refs/heads/other");
+    const COMMIT = (to: string) => void git("update-ref", "HEAD", to);
+    const SWITCH = (to: string) => {
+      git("branch", "next", to);
+      git("symbolic-ref", "HEAD", "refs/heads/next");
+    };
+    it.each([
+      ["commit", "a log", COMMIT],
+      ["switch", "a log", SWITCH],
+      ["commit", "no log", COMMIT],
+      ["switch", "no log", SWITCH],
+    ])("trusts no answer of Git a %s ended in, with %s of HEAD", async (_what, log, move) => {
+      await start();
+      if (log === "no log") {
+        git("config", "core.logAllRefUpdates", "false");
+        await rm(join(root, ".git/logs/HEAD"));
+      }
+      const first = git("rev-parse", "HEAD");
+      await write("docs/guide.md", "# Guide\n\nRuns `src/main.ts`.\n");
+      git("add", "-A");
       expect((await refresh(["docs/guide.md"])).whole).toBe(false);
-      expect((await refresh([])).whole).toBe(false);
-      expect(tables(store())).toEqual(await builtAlone());
-      git("symbolic-ref", "HEAD", "refs/heads/main");
-      expect((await refresh([])).whole).toBe(false);
+      // `git commit` wrote the index before its hooks ran, and moves the branch only now.
+      const next = git("commit-tree", "-p", first, "-m", "next", git("write-tree"));
+      seen.withinStatus = () => move(next);
+      expect((await refresh(["docs/guide.md"])).whole).toBe(true);
+      git("checkout", "-q", "-b", "back", first);
+      await refresh([]);
       expect(tables(store())).toEqual(await builtAlone());
     });
 
