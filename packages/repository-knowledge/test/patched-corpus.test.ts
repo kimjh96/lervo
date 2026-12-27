@@ -409,6 +409,35 @@ describe("patched corpus (ADR-0990)", () => {
     expect(results).toEqual(expected);
   });
 
+  it("reads no edited file for the patch when one of them was already left out of the scan", async () => {
+    const root = await repository();
+    const paths = await many(root, 5);
+    // Its name alone keeps it from being read, and the patch meets it after the other files.
+    const excluded = "src/many/z-credential.ts";
+    await put(root, excluded, "export const kept = 1;\n");
+    pastRacyWindow();
+    await answers(root, "reuse");
+    for (const path of paths) await put(root, path, "export const ochrepatch = 22;\n");
+    await put(root, excluded, "export const kept = 22;\n");
+    pastRacyWindow();
+    const events: string[] = [];
+    const { readRepositoryFile } = fileSource;
+    const { scanRepositoryKnowledgeFingerprinted } = scanner;
+    vi.spyOn(fileSource, "readRepositoryFile").mockImplementation((...args) => {
+      events.push(args[1].path);
+      return readRepositoryFile(...args);
+    });
+    vi.spyOn(scanner, "scanRepositoryKnowledgeFingerprinted").mockImplementation((...args) => {
+      events.push("scan");
+      return scanRepositoryKnowledgeFingerprinted(...args);
+    });
+    const results = await answers(root, "reuse");
+    expect(events[0]).toBe("scan");
+    expect(events.slice(1).sort()).toEqual([...paths].sort());
+    vi.restoreAllMocks();
+    expect(results).toEqual(await answers(root, "disabled"));
+  });
+
   it("reads each edited file once across queries that stop, and leaves nothing of them after", async () => {
     const root = await repository();
     const paths = await many(root, 5);

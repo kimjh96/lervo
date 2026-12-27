@@ -167,24 +167,26 @@ function ordinaryText(source: RepositorySource | null): source is RepositorySour
   return source?.status === "included" && source.reason === undefined;
 }
 
+/** An edited file a patch may read: its source before its bytes are known, and its stamp. */
+interface EditedFile {
+  path: string;
+  absolute: string;
+  stamp: string;
+  unread: RepositorySource;
+}
+
 /**
- * Each edited file, and a moved revision, as a scan reads them now; null when a file was or is
- * anything but included text, belongs to a verified skill package, or changed since its stat. Each
- * file is finished before the next is read, so a patch that stops leaves the files it finished.
+ * The edited files, when all that is known before a read lets a patch replace every one of them;
+ * null when a file was anything but included text, belongs to a verified skill package, or is
+ * decided by its path or size. A patch asks this first, so it declines before it paid for a read.
  */
-async function replacedSources(
-  { scan, kept: { changes }, readings, signal }: PatchInput,
+function readableEdits(
+  { scan, kept: { changes } }: PatchInput,
   index: KeptScanIndex,
-): Promise<ReplacedScanSource[] | null> {
+): EditedFile[] | null {
   const packages = [...changes.fingerprint.skillPackages.keys()].map((path) => `${path}${sep}`);
-  const extract = memoizedScanUnits.begin(scan);
-  const extracted = (source: RepositorySource): ReplacedScanSource | null =>
-    unitSource(source) && source.content !== undefined
-      ? { source, units: extract({ ...source, content: source.content }) }
-      : null;
-  const replacements: ReplacedScanSource[] = [];
+  const edits: EditedFile[] = [];
   for (const { path, absolute, stats } of changes.files) {
-    signal?.throwIfAborted();
     if (packages.some((directory) => absolute.startsWith(directory))) return null;
     if (!ordinaryText(index.source(path))) return null;
     const walked = walkedFileSource({
@@ -195,23 +197,52 @@ async function replacedSources(
       limits: scan.policy.limits,
     });
     if ("decided" in walked) return null;
-    const stamp = fileStamp(stats);
-    const finished = readings.finished(walked.unread, stamp);
+    edits.push({ path, absolute, stamp: fileStamp(stats), unread: walked.unread });
+  }
+  return edits;
+}
+
+/**
+ * Each edited file, and a moved revision, as a scan reads them now; null when one of them cannot be
+ * replaced, or a file is no longer included text or changed since its stat. Each file is finished
+ * before the next is read, so a patch that stops leaves the files it finished.
+ */
+async function replacedSources(
+  input: PatchInput,
+  index: KeptScanIndex,
+): Promise<ReplacedScanSource[] | null> {
+  const { scan, readings, signal } = input;
+  const { changes } = input.kept;
+  const extract = memoizedScanUnits.begin(scan);
+  const extracted = (source: RepositorySource): ReplacedScanSource | null =>
+    unitSource(source) && source.content !== undefined
+      ? { source, units: extract({ ...source, content: source.content }) }
+      : null;
+  const edits = readableEdits(input, index);
+  if (edits === null) return null;
+  const revision: ReplacedScanSource[] = [];
+  if (changes.revision !== null) {
+    const { before, now } = changes.revision;
+    if (before.status !== "observed" || now.status !== "observed") return null;
+    const replacement = extracted(gitRevisionSource(scan.projectId, now));
+    if (replacement === null) return null;
+    revision.push(replacement);
+  }
+  const replacements: ReplacedScanSource[] = [];
+  for (const { path, absolute, stamp, unread } of edits) {
+    signal?.throwIfAborted();
+    const finished = readings.finished(unread, stamp);
     if (finished !== null) {
       const { units, ...verdict } = finished;
       replacements.push({
-        source: repositoryFileSource(walked.unread, { ...verdict, notText: null }),
+        source: repositoryFileSource(unread, { ...verdict, notText: null }),
         units,
       });
       continue;
     }
-    const { reading, stats: read } = await readRepositoryFile(absolute, walked.unread);
+    const { reading, stats: read } = await readRepositoryFile(absolute, unread);
     if (fileStamp(read) !== stamp || reading.content === null) return null;
-    const source = repositoryFileSource(
-      walked.unread,
-      repositoryFileVerdict(reading),
-      reading.content,
-    );
+    const source = repositoryFileSource(unread, repositoryFileVerdict(reading), reading.content);
     if (!ordinaryText(source)) return null;
     const replacement = extracted(source);
     if (replacement === null) return null;
@@ -220,13 +251,7 @@ async function replacedSources(
       readings.record({ ...source, contentHash: reading.contentHash }, stamp, replacement.units);
     replacements.push(replacement);
   }
-  if (changes.revision !== null) {
-    const { before, now } = changes.revision;
-    if (before.status !== "observed" || now.status !== "observed") return null;
-    const replacement = extracted(gitRevisionSource(scan.projectId, now));
-    if (replacement === null) return null;
-    replacements.push(replacement);
-  }
+  replacements.push(...revision);
   assertMovedSourceBindings(
     changes.lineages.records,
     replacements.map(({ source }) => source),

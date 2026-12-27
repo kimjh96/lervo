@@ -54,20 +54,22 @@ A record is keyed by the file's path and stamp and holds its byte count, its con
 - Hashing the snapshot id passes over every source and unit, because the id is defined as a hash over all of them. In a profile of the larger measured repository this took about 13 ms.
 - The kept corpus is decoded whole, as on an unchanged repository.
 
-The first two are kept because leaving them out would change what a snapshot id means or trust that no file changed without looking. `pli_e51f399e` stays open for the rest of a query's cost.
+The first two are kept because leaving them out would change what a snapshot id means or trust that no file changed without looking. `pli_e9c3dc549dafd4e27b15179e` is open for the hash: ids made of one hash per group would let an edit recompute only its own group. `pli_593cccfad81295b67ee6730c` is open for the check and the decoding.
 
 ## Verification
 
 - `packages/repository-knowledge/test/patched-corpus.test.ts` compares the patch with a full preparation without caches after each kind of edit: the hits, freshness, snapshot id, and impact report id must be equal. It also checks each case that must be scanned in full.
 - Planted faults, each removing one guard or one comparison, fail at least one of these tests.
 - For stopped patches it counts reads: each edited file is read once across queries that stop, 1,000 edited files cause no scan, and records left by another build, other inputs, another schema, an older stamp, or a damaged write are not used.
-- [The measurements](../../../../evidence/quality/knowledge-query-after-an-edit.md) compare built CLIs before and after at two repository sizes.
+- [The measurements](../../../../evidence/quality/knowledge-query-after-an-edit.md) compare built CLIs before and after at two repository sizes, and after edits of 1, 150, and 1,000 files at one size.
 
 ## Limits
 
 - Adding, removing, or renaming a file costs a full scan.
 - An edited publication is judged from its bytes, which `patch-readings` does not hold, so each attempt reads it again.
-- A patch that finds a reason to decline after it read some files has spent those reads, and the full scan then reads the repository.
+- One edited file that the kept scan left out, such as one whose name suggests a secret, leads to a full scan however many ordinary files were edited beside it. The patch looks for such a file, and for every other reason it can know without a read, before it reads any file.
+- A file that turns out not to be text, or that changed after its stat, is found only when it is read. The patch has then spent the reads before it, and the full scan follows.
+- When storing the readings of a stopped patch fails, nothing reports it at once, because the stopped query has no result ([ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md), item 4). The next query that completes writes its corpus to the same directory and reports a failure that lasts. A failure of only the `patch-readings` cache is not reported, and those files are read again.
 - The patch needs a stored corpus. The first query of a build scans in full, and so does each one after it until a query runs on files that have been still for two seconds.
 - A patch does not update the file-reading and source-unit caches, so the next full scan reads every file edited since the last one.
 - A patch does not observe the revision again when it ends. A commit made while a query runs is found by the next query.
