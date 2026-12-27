@@ -26,6 +26,7 @@ import { useLeadActivity } from "./lead-activity";
 import { BackedWorkProvider } from "./mention-judgment";
 import { useQueuedSince } from "./queued-since";
 import { useRoom } from "./room";
+import { useUnreachedTurn } from "./unreached-turn";
 import { useMemberRows } from "./window-rows";
 
 /** The longest a sent reply's line waits for the turn's status before it lets the reply go. */
@@ -119,6 +120,8 @@ export function WorkspaceConversation(props: {
     }
   };
 
+  const draftKey = workspaceId === null ? undefined : `reply:${workspaceId}`;
+  useUnreachedTurn(workspaceId, draftKey);
   const lead = useLeadActivity({ sessionId, stopping, holding });
   const people = useConversationLine({
     sessionId,
@@ -153,7 +156,7 @@ export function WorkspaceConversation(props: {
         line={line}
         background={people.background}
         paused={room.pause}
-        draftKey={workspaceId === null ? undefined : `reply:${workspaceId}`}
+        draftKey={draftKey}
         waiting={starting ? intl.formatMessage({ id: "conversation.reply.starting" }) : undefined}
         onStop={working && !starting && !stopping && stops ? stop : undefined}
         continues={firstMessage !== undefined}

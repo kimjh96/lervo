@@ -8,7 +8,7 @@ import { loseImages } from "./kept-image-checks.mjs";
 
 const WORDS = "Ship it once.";
 const NEXT_WORDS = "And then rest.";
-const PARTLY = /Lervo could not confirm that every agent you mentioned has your message/u;
+const PARTLY = /Lervo could not confirm that Sena has your message\./u;
 /** The smallest a control may be to press (WCAG 2.2, 2.5.8). */
 const MIN_TARGET_PX = 24;
 /** How long the page's thread is blocked at a time, and how long Enter is pressed meanwhile. */
@@ -115,6 +115,23 @@ function partlyChecks(theme, { show, settle, shoot }) {
         );
         assert.deepEqual(has, [[], ["agt_yuna"]], theme);
       },
+    ...Object.fromEntries(
+      [
+        [["agt_yuna", "agt_sena", "agt_eren"], /that Sena and Eren have your message\./u, "names"],
+        [["agt_yuna", "agt_gone"], /that every agent you mentioned has your message\./u, "unnamed"],
+      ].map(([agentIds, says, shot]) => [
+        `a first instruction that not every agent took says so, ${shot}, in ${theme}`,
+        async (page) => {
+          await show(page, "L2", theme);
+          await page.evaluate((ids) => globalThis.__questions.joinFails(ids), agentIds);
+          await settle(page);
+          assert.match(await page.getByRole("alert").textContent(), says, theme);
+          assert.equal((await state(page)).rows, 0, `${theme}: a second copy of it shows`);
+          assert.equal(await openCode(page, settle), "application_timeout", theme);
+          await shoot(page, `sending-first-${shot}-${theme}`);
+        },
+      ]),
+    ),
     ...Object.fromEntries(
       GAPS_MS.map((gap) => [
         `Try again pressed twice, ${gap} ms apart, sends once, in ${theme}`,

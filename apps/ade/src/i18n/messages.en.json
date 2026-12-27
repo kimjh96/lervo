@@ -727,6 +727,15 @@
     "defaultMessage": "{images, plural, one {Lervo could not confirm that every agent you mentioned has your message. Lervo could not bring back its image, so trying again sends only the words.} other {Lervo could not confirm that every agent you mentioned has your message. Lervo could not bring back its # images, so trying again sends only the words.}}",
     "description": "In place of \"Lervo could not confirm that every agent you mentioned has your message\" when the app ended since the reply was sent, so its images did not come back. {images} is how many. It opens to the code. Try again and Dismiss stand beside it."
   },
+  "conversation.reply.partly.named": {
+    "defaultMessage": "{count, plural, one {Lervo could not confirm that {agents} has your message.} other {Lervo could not confirm that {agents} have your message.}}",
+    "description": "In place of \"Lervo could not confirm that every agent you mentioned has your message\" when the team list names the agents that may lack it, under the reply card, for a reply or a first instruction. {agents} is their names as a list, such as \"Juno and Mira\", and {count} is how many. It opens to the code. Try again and Dismiss stand beside it."
+  },
+  "conversation.reply.partly.named.images_lost": {
+    "defaultMessage": "{count, plural, one {Lervo could not confirm that {agents} has your message.} other {Lervo could not confirm that {agents} have your message.}} {images, plural, one {Lervo could not bring back its image, so trying again sends only the words.} other {Lervo could not bring back its # images, so trying again sends only the words.}}",
+    "description": "In place of \"Lervo could not confirm that {agents} has your message\" when the app ended since the reply was sent, so its images did not come back. {agents} is the agents' names as a list, {count} is how many agents, and {images} is how many images. It opens to the code. Try again and Dismiss stand beside it."
+  },
+
   "conversation.reply.partly.retry": {
     "defaultMessage": "Try again",
     "description": "Beside \"Lervo could not confirm that every agent you mentioned has your message\": sends the message to the agents not known to have it, never to one that has it."

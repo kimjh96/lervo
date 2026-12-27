@@ -19,6 +19,7 @@ import frame from "../../src/app/Frame.module.css";
 import { MainView } from "../../src/app/MainView";
 import { useAgentStore } from "../../src/features/agents";
 import { useConversationStore } from "../../src/features/conversation/model/store";
+import { outboxFor } from "../../src/features/conversation/model/outboxes";
 import { useRoomStore } from "../../src/features/conversation/model/room-store";
 import type { ReplyOutcome } from "../../src/features/conversation/model/reply-sending";
 import { LEAD_LANE } from "../../src/features/conversation/model/questions";
@@ -26,6 +27,7 @@ import type { ConversationSource } from "../../src/features/conversation/model/s
 import type { LineAgent } from "../../src/features/conversation/model/working-line";
 import { ConversationPane } from "../../src/features/conversation/view/ConversationPane";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
+import { RequestFailure } from "../../src/ports";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 import { pictured, readImage } from "./message-images";
 import { noPageScrolls } from "../page-scrolls";
@@ -99,6 +101,9 @@ function needs(agentId: string, name: string, lead: boolean): LineAgent {
   };
 }
 
+/** The key the scene's reply card keeps its draft and its replies under. */
+const DRAFT_KEY = "harness";
+
 let shownScene: Scene = "B";
 let shownTheme: "light" | "dark" = "light";
 /** Counts the app's starts: each mounts the conversation afresh. */
@@ -169,7 +174,7 @@ function render(line: readonly LineAgent[]): void {
                   source={SOURCE}
                   line={line}
                   continues={false}
-                  draftKey="harness"
+                  draftKey={DRAFT_KEY}
                   acceptsImages
                   readsMessages
                   unrouted={unrouted}
@@ -287,6 +292,8 @@ function restart(outcome: ReplyOutcome): void {
       hold: typeof replyCard.hold;
       answer: typeof replyCard.answer;
       refuse: typeof replyCard.refuse;
+      /** A first instruction to these agents, of whom only the first could join. */
+      joinFails: (agentIds: readonly string[]) => void;
       land: typeof land;
       picture: typeof picture;
       restart: typeof restart;
@@ -310,6 +317,14 @@ function restart(outcome: ReplyOutcome): void {
   hold: replyCard.hold,
   answer: replyCard.answer,
   refuse: replyCard.refuse,
+  joinFails: (agentIds) =>
+    outboxFor(replyCard.drafts(), DRAFT_KEY).takeOver({
+      text: "Ship it once.",
+      images: [],
+      to: agentIds,
+      has: agentIds.slice(0, 1),
+      failure: new RequestFailure("application_timeout"),
+    }),
   land,
   picture,
   restart,

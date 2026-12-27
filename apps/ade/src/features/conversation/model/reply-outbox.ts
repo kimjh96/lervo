@@ -11,6 +11,8 @@ import {
   holders,
   outgoing,
   type OutgoingReply,
+  reachedAll,
+  replyKey,
   type ReturnCause,
   type ReturnedReplies,
   type TakenBack,
@@ -22,6 +24,7 @@ import {
   newMessageNumber,
   type ReplyOutcome,
 } from "./reply-sending";
+import type { UnreachedTurn } from "./room-store";
 
 export interface OutboxState {
   readonly replies: readonly OutgoingReply[];
@@ -48,6 +51,9 @@ export interface Carrier {
   /** Undefined until the session host and the core are known to answer it. */
   readonly check: ((messageId: string) => Promise<ReplyOutcome>) | undefined;
 }
+
+/** A reply as it leaves the card. */
+type LeavingReply = Pick<OutgoingReply, "key" | "text" | "marks" | "card">;
 
 /** Time as the outbox reads it. */
 export interface OutboxClock {
@@ -108,7 +114,25 @@ export class ReplyOutbox {
    * Takes a reply out of the card. Its words are stored before anything is sent, so an app that ends
    * at once still has them. Its images follow, and sending does not wait for them.
    */
-  post(reply: Pick<OutgoingReply, "key" | "text" | "marks" | "card">): void {
+  post(reply: LeavingReply): void {
+    this.add(reply, { messageId: this.newNumber() });
+    this.next();
+  }
+
+  /**
+   * Takes over a first instruction that some of the agents it mentions did not get, so it goes on as
+   * a reply that reached some of its agents does. The conversation shows the lead's copy of it.
+   */
+  takeOver({ text, images, to, has, failure }: UnreachedTurn): void {
+    const card = { words: text, images, files: [] };
+    this.add(
+      { key: replyKey(), text, marks: [], card },
+      { to, has, stage: "partly", cause: { kind: "failed", failure }, landed: true },
+    );
+  }
+
+  /** Adds a reply behind the others and stores it, its images after its words. */
+  private add(reply: LeavingReply, known: Partial<OutgoingReply>): void {
     const sentAtMs = Math.max(
       this.clock.now(),
       ...this.unsent().map((other) => other.sentAtMs + 1),
@@ -121,7 +145,7 @@ export class ReplyOutbox {
           images: reply.card.images.length,
           unread: false,
           unkept: false,
-          messageId: this.newNumber(),
+          messageId: undefined,
           sentAtMs,
           to: [],
           has: [],
@@ -129,6 +153,7 @@ export class ReplyOutbox {
           stage: "waiting",
           cause: null,
           landed: false,
+          ...known,
         },
       ],
     }));
@@ -137,7 +162,6 @@ export class ReplyOutbox {
       void this.held.writeImages(sentAtMs, reply.card.images).then((kept) => {
         if (!kept) this.change(reply.key, { unkept: true });
       });
-    this.next();
   }
 
   /**
@@ -268,7 +292,7 @@ export class ReplyOutbox {
     const reply = replies.find((candidate) => candidate.key === key);
     if (reply === undefined) return;
     const has = holders(reply);
-    if (cause === null || (reply.landed && has.length >= reply.to.length)) {
+    if (cause === null || reachedAll(reply)) {
       this.finish(key);
     } else {
       const partly = has.length > 0;

@@ -72,11 +72,12 @@ async function withHiredOwner(
  * Starts work: Lervo creates the worktree, branch, and workstream, and the session host launches
  * the agent with the instruction. The pending workspace shows at once, while the core works, and
  * the new workspace takes its place when it exists, with the core's notice when it started without
- * something, such as the upstream it could not fetch. A failure returns to the start screen with
- * the instruction, its images and files, and the failure's code and stage, unchanged. Files go as
- * their paths at the end of the instruction. An instruction with images that may bring other agents
- * in fails before anything starts when the session host would drop them (`joinTakesImages`). Nothing
- * is selected if the user moved on meanwhile.
+ * something, such as the upstream it could not fetch. A failure until then returns to the start
+ * screen with the instruction, its images and files, and the failure's code and stage, unchanged.
+ * Once the work exists it opens whatever fails after: an agent that did not get the instruction is
+ * its conversation's to say. Files go as their paths at the end of the instruction. An instruction
+ * with images that may bring other agents in fails before anything starts when the session host
+ * would drop them (`joinTakesImages`). Nothing is selected if the user moved on meanwhile.
  */
 export async function startWork(
   commands: ApplicationCommands,
@@ -115,6 +116,8 @@ export async function startWork(
     returnedImages: [],
     returnedFiles: [],
   });
+  let result: Awaited<ReturnType<typeof commands.run<"workspace.start">>>;
+  let lead: string | undefined;
   try {
     const routes = useWorkspaceStore.getState().advertisedCommands?.includes("room.route") === true;
     const chosen = draft.participants ?? [];
@@ -129,42 +132,15 @@ export async function startWork(
       useStartStore.setState((store) => ({
         pending: store.pending === null ? null : { ...store.pending, hireFailure },
       }));
+    if (routes) lead = participants[0];
     // The session host takes the images out and sends them with the first message.
-    const result = await commands.run("workspace.start", {
+    result = await commands.run("workspace.start", {
       instruction,
       repository: draft.repository,
       ...(draft.provider === "" ? {} : { provider: draft.provider }),
       ...(participants.length === 0 ? {} : { participants }),
       ...(images.length === 0 ? {} : { images: sentImages(images) }),
     });
-    const { workspaceId } = result;
-    const notice = result.base?.notice ?? null;
-    const baseNotice =
-      notice === null ? null : { code: notice, upstream: result.base?.upstream ?? null };
-    const coordination = result.coordination;
-    const coordinationFailure =
-      coordination?.status === "unavailable"
-        ? (coordination.cause ?? coordination.code ?? coordination.status)
-        : null;
-    if (current())
-      useStartStore.setState((store) => ({
-        pending:
-          store.pending === null
-            ? null
-            : { ...store.pending, workspaceId, baseNotice, coordinationFailure },
-      }));
-    // The first turn reaches the agents it mentions, as every turn of the owner's does.
-    const lead = participants[0];
-    if (lead !== undefined && routes)
-      await routeFirstTurn({
-        commands,
-        workspaceId,
-        leadAgentId: lead,
-        text: instruction,
-        images: sentImages(images),
-      });
-    await reloadWorkspaces(commands);
-    if (workspaceId !== null && current()) useWorkspaceStore.getState().select(workspaceId);
   } catch (failure) {
     const stage = failure instanceof RequestFailure ? failure.parameters.stage : undefined;
     if (current())
@@ -178,7 +154,37 @@ export async function startWork(
           stage: typeof stage === "string" ? stage : null,
         },
       }));
+    return;
   }
+  const { workspaceId } = result;
+  const notice = result.base?.notice ?? null;
+  const baseNotice =
+    notice === null ? null : { code: notice, upstream: result.base?.upstream ?? null };
+  const coordination = result.coordination;
+  const coordinationFailure =
+    coordination?.status === "unavailable"
+      ? (coordination.cause ?? coordination.code ?? coordination.status)
+      : null;
+  if (current())
+    useStartStore.setState((store) => ({
+      pending:
+        store.pending === null
+          ? null
+          : { ...store.pending, workspaceId, baseNotice, coordinationFailure },
+    }));
+  // The first turn reaches the agents it mentions, as every turn of the owner's does. From here on
+  // the work exists, so nothing returns to the start screen, where sending would start it twice.
+  if (lead !== undefined)
+    await routeFirstTurn({
+      commands,
+      workspaceId,
+      leadAgentId: lead,
+      text: instruction,
+      images,
+    });
+  // The list shows a load that failed, and the pending workspace stays until one names the work.
+  await reloadWorkspaces(commands).catch(() => undefined);
+  if (workspaceId !== null && current()) useWorkspaceStore.getState().select(workspaceId);
 }
 
 /** The core's code for a start it refused, else the session host's own code. */

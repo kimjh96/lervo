@@ -24,7 +24,8 @@ import { noteRouting } from "./room-store";
  * went unrouted (ADE convention, "Core failures stay visible"). A later routed turn clears it.
  *
  * `handing` hears whom the turn goes to and each agent that took it. One sent again passes over the
- * agents that have it, and fails when the core cannot route it: the lead may be none of the others.
+ * agents that have it, the lead of a first instruction too, and fails when the core cannot route it:
+ * the lead may be none of the others.
  *
  * Each agent gets the turn's `images` with it. A session host that takes none with a join
  * (`joinTakesImages`) would drop them without a word, so the turn then fails before anyone has it.
@@ -54,6 +55,9 @@ export async function routeTurn(input: {
   if (others.some((id) => !handing.has.includes(id) && room?.sessionOf(id) === undefined))
     keepJoiningImages(images, input.joinTakesImages);
   const toLead = agents.includes(leadAgentId);
+  const leadHasIt = handing.has.includes(leadAgentId);
+  // The core no longer names the agents that lack it, and the lead does not take it twice.
+  if (leadHasIt && others.length === 0) throw new RequestFailure(MENTION_GONE);
   // The lead takes the turn last, once this answers.
   if (others.length > 0) handing.to(toLead ? [...others, leadAgentId] : others);
   for (const agentId of others) {
@@ -71,8 +75,11 @@ export async function routeTurn(input: {
     handing.took(agentId);
     room?.follow([{ agentId, sessionId: joined.sessionId }]);
   }
-  return others.length > 0 && !toLead ? others : null;
+  return leadHasIt || (others.length > 0 && !toLead) ? others : null;
 }
+
+/** The code of a turn sent again whose agents the core no longer names. */
+const MENTION_GONE = "mention_not_found";
 
 /** Failures of a session that took nothing, because it does not run. */
 const NOT_TAKEN: ReadonlySet<string> = new Set(["session_ended", "session_not_found"]);
