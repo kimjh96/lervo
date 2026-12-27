@@ -51,6 +51,17 @@ const record: WrittenRecord = {
     found("old", { foundAt: before }),
     found("fixed", { ...told, goneAt: told.turnEndedAt }),
     found("left", told),
+    found("kept", {
+      ...told,
+      answer: { kind: "not_a_break", at, words: "E3 allows it" },
+      review: { state: "done", attempts: 1, verdict: "no_break", reason: "It does." },
+    }),
+    found("later", { ...told, answer: { kind: "later", at, item: "pli_1" } }),
+    found("again", {
+      ...told,
+      tellAgain: "upheld",
+      upheld: { kind: "not_a_break", at, words: "neighbours do", reason: "No exception." },
+    }),
     found("new"),
   ],
   updatedAt: at,
@@ -61,7 +72,7 @@ describe("the report of breaks in committed text (ADR-0968)", () => {
   it("counts what became of each break, and what was not read or decided, apart", () => {
     const empty = { ...record, commits: [], breaks: [] };
     const unlisted = { ...empty, unlistedSince: at };
-    const dropped = { commits: 2, breaks: 6, untold: 5, newestAt: at };
+    const dropped = { commits: 2, breaks: 6, untold: 5, open: 1, newestAt: at };
     const old = { ...empty, dropped: { ...dropped, newestAt: before } };
     const summary = writtenBreakSummary(
       { records: [{ ...record, dropped }, unlisted, old], unreadable: 1 },
@@ -69,26 +80,46 @@ describe("the report of breaks in committed text (ADR-0968)", () => {
     );
     expect(summary).toMatchObject({
       checkouts: 3,
-      dropped: { commits: 2, breaks: 6, untold: 5 },
+      dropped: { commits: 2, breaks: 6, untold: 5, open: 1 },
+      upheld: 1,
       unlisted: 1,
       commits: { judged: 1, waiting: 1, unread: 1 },
       uncheckedFiles: 2,
       cleared: 3,
       undecided: 1,
-      states: { undelivered: 1, corrected_in_turn: 1, left: 1, delivered: 0 },
+      states: {
+        undelivered: 1,
+        corrected_in_turn: 1,
+        unanswered: 1,
+        cleared: 1,
+        postponed: 1,
+        reopened: 1,
+        delivered: 0,
+      },
     });
-    expect(summary.breaks.map(({ quote }) => quote)).toEqual(["fixed", "left", "new"]);
+    expect(summary.breaks.map(({ quote }) => quote)).toEqual([
+      "fixed",
+      "left",
+      "kept",
+      "later",
+      "again",
+      "new",
+    ]);
     const lines = formatWrittenBreakSummary(summary);
-    expect(lines[0]).toContain("3 in 1 judged commits of 3 checkouts");
+    expect(lines[0]).toContain("6 in 1 judged commits of 3 checkouts");
     expect(lines[0]).toContain(
-      "1 corrected in the turn it was told; 0 corrected later; 1 told and left as written",
+      "0 told, its turn has not ended; 1 corrected in the turn it was told; 0 corrected later; 0 told, and the turn's end could not look at the file; 1 told, still standing, and nothing said of it",
     );
     for (const said of [
       "1 commits not judged yet, 1 commits not read, 2 files not read whole, 1 places not decided",
       "In 1 checkouts Git could not list the new commits; how many were not judged is unknown.",
-      "full records dropped 6 breaks, 5 of them never told, and 2 judged commits",
+      "full records dropped 6 breaks, 5 of them never told and 1 told and still open, and 2 judged commits",
       "1 checkout records could not be read; what they hold is unknown",
-      'rule_values a.ts (c1): "left" (told and left as written)',
+      'rule_values a.ts (c1): "left" (told, still standing, and nothing said of it)',
+      '"kept" (reviewed: breaks nothing) · answer not_a_break: E3 allows it · review: It does.',
+      '"later" (left for later under an open work record) · answer later: pli_1',
+      '"again" (to be told once more) · answer not_a_break: neighbours do · review: No exception.',
+      "Answers a review found wrong: 1 breaks.",
     ])
       expect(lines.filter((line) => line.includes(said))).toHaveLength(1);
   });

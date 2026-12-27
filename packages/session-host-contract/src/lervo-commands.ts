@@ -97,6 +97,7 @@ export const lervoCommandIds = [
   "knowledge refresh",
   "knowledge revert",
   "knowledge rules",
+  "knowledge rules answer",
   "knowledge rules enforcement",
   "knowledge rules report",
   "knowledge rules violations",

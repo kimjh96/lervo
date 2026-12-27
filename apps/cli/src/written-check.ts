@@ -3,15 +3,13 @@
 // moved over a commit made there, so no tool call pays for it. Its reads run in the hook's slot;
 // its judgment is parked. What it confirms goes to the checkout's record, from which a later tool
 // call is denied once (`written-send-back-delivery.ts`).
-import { boundedConcurrency } from "@lervo/orchestrator";
-import { sha256, type WrittenFile } from "@lervo/repository-knowledge";
+import type { WrittenFile } from "@lervo/repository-knowledge";
 import {
   claimWrittenCommits,
   finishWrittenCommit,
   firstWrittenRecord,
   judgeWrittenFiles,
   readWrittenRecord,
-  recordedJudgmentAsk,
   SEND_BACK_LOCK_WAIT_MS,
   updateWrittenRecord,
   withNewCommits,
@@ -24,37 +22,26 @@ import {
 
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import { parkedTurnJudgment } from "./turn-judgment-parking.js";
+import { reviewWrittenAnswers, writtenAnswerPorts } from "./written-answer-check.js";
+import {
+  WRITTEN_CLAIM_EXPIRES_MS,
+  WRITTEN_CLAIM_LOCK_WAIT_MS,
+  writtenCheckAsk,
+  type WrittenAskPorts,
+  type WrittenCheckInput,
+} from "./written-check-ask.js";
 import { writtenTextRules } from "./written-check-rules.js";
 import { checkedOutHead } from "./written-checkout.js";
 import { commitsMadeSince, writtenFilesOf, type NewCommit } from "./written-commit-files.js";
 
-/** How long one check's judgment may take; files it did not reach are tried once more. */
-const WRITTEN_CHECK_JUDGMENT_MS = 180_000;
-/** When another check takes a claim over: its judgment's time, and what recording it may take. */
-const CLAIM_EXPIRES_MS = WRITTEN_CHECK_JUDGMENT_MS + 30_000;
 /** How long Git may take to say what the claimed commits wrote; the hook's slot waits for it. */
 const GIT_READS_MS = 5_000;
-/** How long a check waits to claim; past it the next one claims. */
-const CLAIM_LOCK_WAIT_MS = 200;
-/** Provider calls of one check running at once. */
-const CALLS_AT_ONCE = 3;
 
-export interface WrittenCheckInput {
-  evidenceRoot: string;
-  executionRoot: string;
-  provider: "claude" | "codex";
-  providerSessionId: string;
-}
-
-export interface WrittenCheckPorts {
-  openAsk: OpenTurnJudgmentAsk;
+export interface WrittenCheckPorts extends WrittenAskPorts {
   head(root: string): Promise<string | null>;
   commits(root: string, since: Date, deadlineAt: number): Promise<NewCommit[]>;
   files(root: string, commit: NewCommit, deadlineAt: number): Promise<WrittenFile[]>;
   rules: typeof writtenTextRules;
-  now(): Date;
-  /** The `performance.now()` clock deadlines are on. */
-  clock(): number;
 }
 
 /** What one check did. */
@@ -94,31 +81,6 @@ async function textsOf(
   return { texts, rules };
 }
 
-/** The ask of one check: opened at its first call, its calls recorded and held to the bound. */
-function checkAsk(input: WrittenCheckInput, ports: WrittenCheckPorts) {
-  const atOnce = boundedConcurrency(CALLS_AT_ONCE);
-  const opened = ports
-    .openAsk(input.provider, ports.clock() + WRITTEN_CHECK_JUDGMENT_MS, "balanced")
-    .then((bound) =>
-      recordedJudgmentAsk({
-        root: input.evidenceRoot,
-        ask: bound.ask,
-        call: {
-          source: "written_check",
-          ...bound.judge,
-          sessionDigest: sha256(input.providerSessionId),
-          turnKey: null,
-          wordsEnd: null,
-        },
-        now: ports.now,
-      }),
-    );
-  return async (...call: Parameters<Awaited<typeof opened>>) => {
-    const ask = await opened;
-    return atOnce(() => ask(...call));
-  };
-}
-
 const NOTHING_TO_JUDGE: WrittenJudgment = {
   breaks: [],
   failed: [],
@@ -137,7 +99,7 @@ async function judgeClaims(
   const covers = (files: readonly WrittenFile[]) =>
     files.some(({ path }) => rules?.some(({ paths }) => paths.has(path)));
   const ask = texts.some(({ files }) => files !== null && covers(files))
-    ? checkAsk(input, ports)
+    ? writtenCheckAsk(input, ports)
     : null;
   await Promise.all(
     texts.map(async ({ claim, files }) => {
@@ -174,7 +136,7 @@ export async function checkWrittenCommits(
   const head = await ports.head(executionRoot);
   if (head === null) return "head_unknown";
   const record = await readWrittenRecord(evidenceRoot, executionRoot);
-  if (record?.head === head && !writtenCommitsWait(record, lookedAt, CLAIM_EXPIRES_MS))
+  if (record?.head === head && !writtenCommitsWait(record, lookedAt, WRITTEN_CLAIM_EXPIRES_MS))
     return "nothing_new";
   const made =
     record === null || record.head === head
@@ -187,7 +149,7 @@ export async function checkWrittenCommits(
       evidenceRoot,
       executionRoot,
       (current) => ({ record: current && withUnlistedCommits(current, lookedAt), result: null }),
-      { waitMs: CLAIM_LOCK_WAIT_MS },
+      { waitMs: WRITTEN_CLAIM_LOCK_WAIT_MS },
     );
     return "commits_unknown";
   }
@@ -200,11 +162,11 @@ export async function checkWrittenCommits(
       const next = claimWrittenCommits(
         withNewCommits(current, head, made, lookedAt),
         ports.now(),
-        CLAIM_EXPIRES_MS,
+        WRITTEN_CLAIM_EXPIRES_MS,
       );
       return { record: next.record, result: next.claimed };
     },
-    { waitMs: CLAIM_LOCK_WAIT_MS },
+    { waitMs: WRITTEN_CLAIM_LOCK_WAIT_MS },
   );
   if (claimed === null) return "first_look";
   if (claimed.length === 0) return "nothing_new";
@@ -222,28 +184,38 @@ const checkoutPorts = {
 };
 
 /**
- * Starts the check of the checkout `roots` names, for a hook already answered, without waiting for
- * it. Its reads drain with the hook's slot; from its first provider call it is parked as
- * `written_check`. Never rejects.
+ * Starts the checks of the checkout `roots` names, for a hook already answered, without waiting for
+ * them: of its new commits, and of what agents answered for earlier breaks (ADR-1013). Their reads
+ * drain with the hook's slot; from its first provider call each is parked as `written_check`. The
+ * result is the commit check's. Never rejects.
  */
-export function startWrittenCheck(
+export async function startWrittenCheck(
   roots: Promise<{ evidenceRoot: string; executionRoot: string }>,
   session: Pick<WrittenCheckInput, "provider" | "providerSessionId">,
   openAsk: OpenTurnJudgmentAsk,
 ): Promise<WrittenCheckResult | "failed"> {
-  return parkedTurnJudgment(
-    openAsk,
-    async (parked) => {
-      try {
-        const { evidenceRoot, executionRoot } = await roots;
-        return await checkWrittenCommits(
-          { ...session, evidenceRoot, executionRoot },
-          { ...checkoutPorts, openAsk: parked },
-        );
-      } catch {
-        return "failed" as const;
-      }
-    },
-    "written_check",
-  );
+  const parkedCheck = <Result>(
+    check: (input: WrittenCheckInput, parked: OpenTurnJudgmentAsk) => Promise<Result>,
+  ) =>
+    parkedTurnJudgment(
+      openAsk,
+      async (parked) => {
+        try {
+          const { evidenceRoot, executionRoot } = await roots;
+          return await check({ ...session, evidenceRoot, executionRoot }, parked);
+        } catch {
+          return "failed" as const;
+        }
+      },
+      "written_check",
+    );
+  const [checked] = await Promise.all([
+    parkedCheck((input, parked) =>
+      checkWrittenCommits(input, { ...checkoutPorts, openAsk: parked }),
+    ),
+    parkedCheck((input, parked) =>
+      reviewWrittenAnswers(input, { ...writtenAnswerPorts, openAsk: parked }),
+    ),
+  ]);
+  return checked;
 }
