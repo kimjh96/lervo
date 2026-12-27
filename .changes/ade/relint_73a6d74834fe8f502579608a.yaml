@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_73a6d74834fe8f502579608a"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Load the tray of waiting attachments, the steps of removing a conversation, and mention wording after the start screen, which leaves room under its size budget"
