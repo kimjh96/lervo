@@ -11,6 +11,7 @@ import {
   type SpokenWrittenAnswer,
   type WrittenBreak,
   type WrittenLinePresence,
+  type WrittenRecord,
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -148,6 +149,17 @@ describe("the review of what agents answered (ADR-1020)", () => {
     expect(ended.openAsk).not.toHaveBeenCalled();
   });
 
+  it("reviews, and ends nothing, where nobody can read whether the rule stands", async () => {
+    await answered({ b1: NOT_A_BREAK });
+    const { value, ask } = ports({
+      standings: (async () => () => "unknown") as unknown as WrittenAnswerPorts["standings"],
+    });
+    ask.mockResolvedValue(verdict("break"));
+    await review(value);
+    expect(ask).toHaveBeenCalledOnce();
+    expect(await states()).toEqual(["reopened"]);
+  });
+
   it("leaves an answer whose place cannot be read here waiting, with no try counted", async () => {
     await answered({ b1: NOT_A_BREAK });
     for (const presence of ["unknown", "not_looked"] as const) {
@@ -171,7 +183,7 @@ describe("the review of what agents answered (ADR-1020)", () => {
     expect(await review(value)).toBe("nothing_waits");
   });
 
-  it("tells a postponed break again once its record closed, and only then", async () => {
+  it("tells a postponed break again once its record is closed or gone, and only then", async () => {
     const postponed = () =>
       answered({
         b1: { kind: "later", item: "pli_1" },
@@ -190,7 +202,7 @@ describe("the review of what agents answered (ADR-1020)", () => {
     await review(ports({ records: stands, now: () => later(29) }).value);
     expect(stands).not.toHaveBeenCalled();
     await review(ports({ records: stands, now: () => later(30) }).value);
-    expect(await states()).toEqual(["reopened", "postponed", "postponed"]);
+    expect(await states()).toEqual(["reopened", "postponed", "reopened"]);
     // A record just looked at is left alone until it is due again.
     await review(ports({ records: stands, now: () => later(59) }).value);
     expect(stands).toHaveBeenCalledOnce();
@@ -210,6 +222,24 @@ describe("the review of what agents answered (ADR-1020)", () => {
     const records = async () => new Map([["pli_1", "open" as const]]);
     await review(ports({ records, now: () => later(31) }).value);
     expect(await unread()).toBeUndefined();
+  });
+
+  it("stops saying records were not read once no postponed break is left to look at", async () => {
+    await answered({ b1: { kind: "later", item: "pli_1" } });
+    await review(ports({ records: async () => null, now: () => later(30) }).value);
+    const corrected = (record: WrittenRecord | null) => ({
+      record: record && {
+        ...record,
+        breaks: record.breaks.map((item) => ({ ...item, goneAt: later(31).toISOString() })),
+      },
+      result: undefined,
+    });
+    await updateWrittenRecord(root, root, corrected, { waitMs: 1_000 });
+    const records = vi.fn(async () => null);
+    await review(ports({ records, now: () => later(32) }).value);
+    expect(records).not.toHaveBeenCalled();
+    expect(await readWrittenRecord(root, root)).not.toHaveProperty("postponedUnreadSince");
+    expect(await states()).toEqual(["corrected_later"]);
   });
 
   it("fails after its reviews when the look at postponed breaks could not be kept", async () => {

@@ -90,7 +90,8 @@ export class WorkLedgerRead {
   constructor(
     private readonly now: () => number = Date.now,
     /** The code that folds, which names the file its rows are kept in. */
-    private readonly code: () => KeptFoldCode | null = () => keptFoldCode(WORK_LEDGER_FOLD_MODULES),
+    private readonly code: () => KeptFoldCode | null = () =>
+      keptFoldCode({ modules: WORK_LEDGER_FOLD_MODULES, rules: null }),
   ) {}
 
   /**
