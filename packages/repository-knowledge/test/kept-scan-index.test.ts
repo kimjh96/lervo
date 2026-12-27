@@ -14,7 +14,7 @@ import type {
 
 type Scan = RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
 
-function source(path: string, text: string, kind: RepositorySource["kind"] = "source_code") {
+function source(path: string, text: string, kind: RepositorySource["kind"] = "code") {
   return {
     sourceId: stableId("src", path),
     path,
@@ -29,7 +29,7 @@ function source(path: string, text: string, kind: RepositorySource["kind"] = "so
 
 function unitsOf({ sourceId, contentHash, kind }: RepositorySource) {
   const kinds: RepositorySourceUnitIdentity["unitKind"][] =
-    kind === "revision_metadata" ? ["revision"] : ["file", "section", "section"];
+    kind === "revision_metadata" ? ["revision"] : ["file", "markdown_section", "markdown_section"];
   return kinds.map((unitKind, position) => {
     const unitId = stableId("unit", { sourceId, position });
     return { unitId, unitVersionId: stableId("uv", { unitId, contentHash }), sourceId, unitKind };
@@ -131,8 +131,8 @@ describe("a kept index that has to give way to a scan", () => {
 
 describe("ids of scheme 1", () => {
   // What the code before scheme 2 gave this scan.
-  const legacySnapshotId = "ksnap_7142a22ad2d82ebd00a7770c";
-  const legacyPublicationId = "ksnap_5689579c8cecfde8d33339c9";
+  const legacySnapshotId = "ksnap_666cb3ae0bbf6e5952d99f88";
+  const legacyPublicationId = "ksnap_9bb6785a88d6b5b0619131e5";
 
   it("still name the scan they were made from, and no other", () => {
     expect(namesScan(legacySnapshotId, scan)).toBe(true);

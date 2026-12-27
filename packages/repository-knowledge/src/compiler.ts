@@ -437,6 +437,24 @@ function boundedConceptContent(concept: ConceptSidecar): string {
   return content;
 }
 
+/** The stored record of the structural bundle, with the scheme its snapshot id was made by. */
+function structuralBundleContent(bundle: {
+  bundleId: string;
+  title: string;
+  publicationLanguage: string;
+  entryPath: string;
+  publicationRoot: string;
+  conceptIds: readonly string[];
+  sourceSnapshotId: string;
+}): string {
+  return yaml({
+    schemaVersion: 1,
+    ...bundle,
+    sourceSnapshotScheme: SNAPSHOT_ID_SCHEME,
+    assurance: "unreviewed",
+  });
+}
+
 function desiredOutputs(input: {
   scan: RepositoryKnowledgeScan;
   projectName: string;
@@ -643,8 +661,7 @@ function desiredOutputs(input: {
     {
       path: shardedKnowledgeArtifactPath(structuralBundleDirectory, bundleId, "yaml"),
       mediaType: "application/yaml",
-      content: yaml({
-        schemaVersion: 1,
+      content: structuralBundleContent({
         bundleId,
         title: messages.repositoryKnowledge,
         publicationLanguage: input.publication.language,
@@ -652,8 +669,6 @@ function desiredOutputs(input: {
         publicationRoot: input.publicationRoot,
         conceptIds: concepts.map((concept) => concept.conceptId),
         sourceSnapshotId: publicationSnapshotId,
-        sourceSnapshotScheme: SNAPSHOT_ID_SCHEME,
-        assurance: "unreviewed",
       }),
     },
     ...concepts.map((concept) => ({
