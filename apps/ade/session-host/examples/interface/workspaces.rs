@@ -5,6 +5,12 @@ use serde_json::{Value, json};
 
 /// The session whose index holds the seeded conversation.
 pub const HISTORY_SESSION: &str = "ses_history";
+/// The session whose provider streams.
+pub const STREAM_SESSION: &str = "ses_stream";
+/// The session of the second project's workspace.
+pub const DEPLOY_SESSION: &str = "ses_deploy";
+/// The project the scripted core lists second.
+pub const SECOND_PROJECT: &str = "prj_interface_shiflo";
 
 /// What the scripted core answers when a workspace is removed, with the Lervo core's own codes.
 /// It removes nothing itself, so its list stays the same after every answer.
@@ -68,7 +74,7 @@ pub static WORKSPACES: [Workspace; 4] = [
     },
     Workspace {
         id: "wks_stream",
-        session: "ses_stream",
+        session: STREAM_SESSION,
         repository: "lervo",
         project: "prj_interface_lervo",
         branch: "stream-replies",
@@ -96,9 +102,9 @@ pub static WORKSPACES: [Workspace; 4] = [
     },
     Workspace {
         id: "wks_deploy",
-        session: "ses_deploy",
+        session: DEPLOY_SESSION,
         repository: "shiflo",
-        project: "prj_interface_shiflo",
+        project: SECOND_PROJECT,
         branch: "deploy-checks",
         title: "Tidy the deploy checks",
         mode: ConversationMode::Native,

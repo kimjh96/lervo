@@ -10,6 +10,7 @@ use serde_json::{Map, Value, json};
 
 use crate::decoder::ScriptDecoder;
 use crate::projects::{AddedFolders, Projects};
+use crate::refusals::Changes;
 use crate::starts;
 use crate::team::Team;
 use crate::workspaces::{Removal, WORKSPACES, Workspace};
@@ -36,6 +37,7 @@ pub struct InterfaceCore {
     team: Team,
     projects: Projects,
     added: AddedFolders,
+    changes: Changes,
 }
 
 impl InterfaceCore {
@@ -48,6 +50,7 @@ impl InterfaceCore {
             team,
             projects,
             added: AddedFolders::default(),
+            changes: Changes::default(),
         }
     }
 
@@ -57,6 +60,11 @@ impl InterfaceCore {
             added: folders,
             ..self
         }
+    }
+
+    /// The same core, answering `changes` as they say.
+    pub fn offering(self, changes: Changes) -> Self {
+        Self { changes, ..self }
     }
 
     /// The workspaces of the projects it has.
@@ -180,6 +188,9 @@ impl Core for InterfaceCore {
         command: &str,
         arguments: Map<String, Value>,
     ) -> Result<CommandOutcome, Failure> {
+        if let Some(answer) = self.changes.answer(command, &arguments) {
+            return outcome(answer?);
+        }
         let result = match command {
             "workspace.list" => {
                 let workspaces: Vec<Value> = self
@@ -199,6 +210,7 @@ impl Core for InterfaceCore {
                 ];
                 commands.extend(self.team.commands());
                 commands.extend(self.projects.commands());
+                commands.extend(self.changes.commands());
                 json!({ "workspaces": workspaces, "commands": commands })
             }
             "agents.list" => self.team.agents(arguments.get("projectId"))?,
@@ -240,14 +252,19 @@ impl Core for InterfaceCore {
             }
             _ => return Err(Failure::new(FailureCode::ApplicationFailed)),
         };
-        let Value::Object(result) = result else {
-            return Err(Failure::new(FailureCode::ApplicationFailed));
-        };
-        Ok(CommandOutcome {
-            result,
-            launch: None,
-        })
+        outcome(result)
     }
+}
+
+/// A command's answer, which is always an object.
+fn outcome(result: Value) -> Result<CommandOutcome, Failure> {
+    let Value::Object(result) = result else {
+        return Err(Failure::new(FailureCode::ApplicationFailed));
+    };
+    Ok(CommandOutcome {
+        result,
+        launch: None,
+    })
 }
 
 /// A command the core refused with `code`, as the core link carries it.
