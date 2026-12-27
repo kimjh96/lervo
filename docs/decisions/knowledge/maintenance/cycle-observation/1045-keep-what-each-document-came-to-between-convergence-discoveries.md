@@ -2,7 +2,8 @@
 
 Status: `accepted`
 Decision date: 2026-12-28
-Related: [ADR-1038](1038-read-the-repository-once-in-one-convergence-discovery-and-name-what-it-waits-for.md) (one read of the repository in one discovery), [ADR-0715](../../repository/source-intake/0715-keep-the-repository-observation-across-resident-cycles.md) (the observation kept between cycles), `pli_228d6c71`
+Amends: [ADR-1038](1038-read-the-repository-once-in-one-convergence-discovery-and-name-what-it-waits-for.md) (what a discovery computes again after one edit)
+Related: [ADR-0715](../../repository/source-intake/0715-keep-the-repository-observation-across-resident-cycles.md) (the observation kept between cycles), `pli_228d6c71`
 
 ## Context
 
