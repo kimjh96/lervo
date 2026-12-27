@@ -93,7 +93,7 @@ async function open(workspaceId: string): Promise<void> {
   await act(async () =>
     root?.render(
       createElement(AdaptersProvider, {
-        adapters,
+        value: adapters,
         children: createElement(IntlProvider, { locale: "en", messages: everyMessage }, view),
       }),
     ),

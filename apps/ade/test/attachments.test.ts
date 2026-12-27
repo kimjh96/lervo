@@ -540,7 +540,7 @@ describe("images that wait in a card", () => {
     const { images, files } = ports({}).fake;
     const adapters = { images, files, drafts: storedDrafts(stored) } as unknown as Adapters;
     const drawn = renderToStaticMarkup(
-      createElement(AdaptersProvider, { adapters, children: createElement(Card) }),
+      createElement(AdaptersProvider, { value: adapters, children: createElement(Card) }),
     );
     expect(drawn).toBe("<p>true false</p>");
   });
