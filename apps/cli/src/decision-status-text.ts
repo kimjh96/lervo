@@ -35,6 +35,9 @@ export const decisionStatusText = {
   unanswered: (failure: DecisionStatusFailure) => failed(failure, BY_HAND),
   failedAgain: (failure: DecisionStatusFailure, at: string) =>
     failed(failure, `A push or a merge at ${at} went on.`, BY_HAND, AGAIN),
+  /** The answer stands; only the next check costs more. */
+  namesUnkept: (reason: string) =>
+    `[decision_names_unkept] ${reason}. This check is complete, but Lervo could not keep the names of the decision records, so each check reads every file name until that file can be written.`,
   /** A kept file that holds no check says nothing to check again. */
   unreadable: ({ path, reason }: UnreadableStatusCheck) =>
     failed({ code: "decision_status_unreadable", reason: `${path}: ${reason}` }, REMOVED, BY_HAND),
