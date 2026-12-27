@@ -131,17 +131,12 @@ export async function checkedKnowledgeAnswer({
     // checks, and its writes come with the same call when the agent makes it next.
     const sentBack = await withProcessCostScope("send_back_wait", () => sendBack);
     if (sentBack !== null) return refusedWith(sentBack);
-    // ADR-0968: refused the same way for a line a commit wrote; a subagent's call is not told.
-    const written =
-      input.subagentId === undefined
-        ? await withProcessCostScope("written_send_back", () =>
-            writtenSendBackWithinHook(
-              { evidenceRoot, executionRoot },
-              now,
-              () => answering && !abandoned.aborted,
-            ),
-          )
-        : null;
+    const written = await writtenBefore(
+      input,
+      { evidenceRoot, executionRoot },
+      now,
+      () => answering && !abandoned.aborted,
+    );
     if (written !== null) return refusedWith(written);
     // ADR-0928: refused the same way, once, for the agent to compare the step with its lessons.
     const { agent } = session;
@@ -243,6 +238,19 @@ function sendBackBefore(
         answering,
       ),
     () => null,
+  );
+}
+
+/** ADR-0968: refused the same way for a line a commit wrote; a subagent's call is not told. */
+async function writtenBefore(
+  { subagentId }: ParsedPreToolUseInput,
+  roots: Parameters<typeof writtenSendBackWithinHook>[0],
+  now: Date,
+  answering: () => boolean,
+): Promise<string | null> {
+  if (subagentId !== undefined) return null;
+  return withProcessCostScope("written_send_back", () =>
+    writtenSendBackWithinHook(roots, now, answering),
   );
 }
 

@@ -71,6 +71,33 @@ function trackingStageWork(delivery: () => TerminalHookDelivery): {
   };
 }
 
+/**
+ * Measures a tool hook's run by step; only a tool hook has a target, so any other runs unmeasured.
+ * The first read stands: it is made as the answer is ready, and the records after an early answer
+ * are no part of what the provider waited for.
+ */
+function toolHookSteps({ kind, args }: Pick<TerminalContextRequest, "kind" | "args">): {
+  run: (hook: () => Promise<number>) => Promise<number>;
+  read: () => TerminalHookStages | undefined;
+} {
+  let costSoFar: (() => ProcessCostSoFar) | undefined;
+  let stages: TerminalHookStages | undefined;
+  return {
+    run: async (hook) => {
+      if (kind !== TOOL_HOOK_KIND) return hook();
+      const { value } = await measureProcessCost((soFar) => {
+        costSoFar = soFar;
+        return hook();
+      });
+      return value;
+    },
+    read: () => {
+      if (costSoFar !== undefined) stages ??= terminalHookStages(args, costSoFar());
+      return stages;
+    },
+  };
+}
+
 export async function runServedTerminalHook(
   request: TerminalContextRequest,
 ): Promise<TerminalContextAnswer> {
@@ -119,15 +146,9 @@ export async function runServedTerminalHook(
   const answeredEarly = new Promise<string>((resolve) => (early = resolve));
   // ADR-0799: the answer a `Stop` handed while it waits for its turn judgment; the first wins.
   let handed: Promise<string> | undefined;
-  // Only a tool hook has a target, so only its run is measured by step. Read as the answer is
-  // ready: the records after an early answer are no part of what the provider waited for.
-  let costSoFar: (() => ProcessCostSoFar) | undefined;
-  let stages: TerminalHookStages | undefined;
-  const readStages = () => {
-    if (costSoFar !== undefined) stages ??= terminalHookStages(request.args, costSoFar());
-  };
+  const steps = toolHookSteps(request);
   const answered = (text: string): void => {
-    readStages();
+    steps.read();
     answerMilliseconds = Math.min(600_000, Math.round(performance.now() - startedAt));
     if (phase === "running") phase = "recording";
     early(text);
@@ -155,12 +176,7 @@ export async function runServedTerminalHook(
       { createTerminalStageObservation: observation.create, openTurnJudgmentAsk },
       startedAt,
     );
-  const measured = () =>
-    measureProcessCost((soFar) => {
-      costSoFar = soFar;
-      return hook();
-    }).then(({ value }) => value);
-  const run = (request.kind === TOOL_HOOK_KIND ? measured() : hook()).finally(() => {
+  const run = steps.run(hook).finally(() => {
     phase = "finished";
   });
   // A run that fails after an early answer is observed by the drain; this branch must not
@@ -196,7 +212,7 @@ export async function runServedTerminalHook(
       settle();
     }
   };
-  readStages();
+  const stages = steps.read();
   const where = stages === undefined ? {} : { stages };
   if ("exitCode" in first)
     return {

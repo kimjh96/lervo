@@ -11,8 +11,8 @@ import {
   observeProcessCost,
   recordSynchronousGitProcess,
   withProcessCostScope,
-  type ProcessCostSoFar,
 } from "../src/process-cost-observation.js";
+import type { ProcessCostSoFar } from "../src/process-cost-tally.js";
 
 const execute = promisify(execFile);
 const cleanups: (() => Promise<void> | void)[] = [];
