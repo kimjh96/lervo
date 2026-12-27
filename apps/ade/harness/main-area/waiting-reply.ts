@@ -10,7 +10,7 @@ import { appendLive } from "../../src/features/conversation/model/live-append";
 import { useRoomStore } from "../../src/features/conversation/model/room-store";
 import { useConversationStore } from "../../src/features/conversation/model/store";
 import type { QueuedSince } from "../../src/features/conversation/model/turns";
-import { useQueuedSince } from "../../src/features/conversation/view/queued-since";
+import { useQueuedSince } from "../../src/features/conversation/view/WorkspaceConversation/queued-since";
 import { useWorkspaceStore } from "../../src/features/workspaces";
 import type { SessionStatus } from "../../src/features/workspaces/model/types";
 

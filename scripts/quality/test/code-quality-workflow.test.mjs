@@ -128,6 +128,7 @@ describe("code-quality workflow", () => {
       "check-views",
       "check-image-viewer",
       "check-main-area",
+      "check-reading",
       "check-questions",
       "check-popovers",
       "check-status-line",

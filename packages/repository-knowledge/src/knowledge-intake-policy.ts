@@ -48,23 +48,23 @@ function globExpression(pattern: string): RegExp {
   );
 }
 
-export function repositoryPathMatchesPatterns(path: string, patterns: readonly string[]): boolean {
-  return patterns.some((pattern) => {
-    if (globExpression(pattern).test(path)) return true;
-    return pattern.endsWith("/**") && globExpression(pattern.slice(0, -3)).test(path);
-  });
+/** One reading of `patterns` for many paths; a changed list needs a new one. */
+export function compileRepositoryPathPatterns(
+  patterns: readonly string[],
+): (path: string) => boolean {
+  const expressions = patterns.flatMap((pattern) => [
+    globExpression(pattern),
+    ...(pattern.endsWith("/**") ? [globExpression(pattern.slice(0, -3))] : []),
+  ]);
+  return (path) => expressions.some((expression) => expression.test(path));
 }
 
 /** One observation owns its compiled policy; no file observation or process-wide state is reused. */
 export function compileKnowledgeScannerExclusion(
   policy: Pick<RepositoryKnowledgePolicy, "exclude">,
 ): (path: string) => boolean {
-  const expressions = policy.exclude.flatMap((pattern) => [
-    globExpression(pattern),
-    ...(pattern.endsWith("/**") ? [globExpression(pattern.slice(0, -3))] : []),
-  ]);
-  return (path) =>
-    expressions.some((expression) => expression.test(path)) || isTransientToolCachePath(path);
+  const excluded = compileRepositoryPathPatterns(policy.exclude);
+  return (path) => excluded(path) || isTransientToolCachePath(path);
 }
 
 /** True when the scanner leaves the path out of the repository inventory. */
@@ -72,7 +72,7 @@ export function knowledgeScannerExcludes(
   path: string,
   policy: Pick<RepositoryKnowledgePolicy, "exclude">,
 ): boolean {
-  return repositoryPathMatchesPatterns(path, policy.exclude) || isTransientToolCachePath(path);
+  return compileKnowledgeScannerExclusion(policy)(path);
 }
 
 export function knowledgeIntakePolicy(
@@ -85,13 +85,11 @@ export function knowledgeIntakePolicy(
 }
 
 /** Scanner exclusions are generated for change review too, so both see the same sources. */
-export function knowledgeIntakeDisposition(
-  path: string,
+export function compileKnowledgeIntakeDisposition(
   intake: KnowledgeIntakePolicy,
-): KnowledgeIntakeDisposition {
-  return repositoryPathMatchesPatterns(path, intake.generated) || isTransientToolCachePath(path)
-    ? "generated"
-    : "reviewable";
+): (path: string) => KnowledgeIntakeDisposition {
+  const generated = compileRepositoryPathPatterns(intake.generated);
+  return (path) => (generated(path) || isTransientToolCachePath(path) ? "generated" : "reviewable");
 }
 
 /**

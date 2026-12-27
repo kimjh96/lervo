@@ -65,7 +65,7 @@ const card = (page) =>
     };
   });
 
-const send = (page) => page.getByRole("button", { name: "Send", exact: true });
+export const send = (page) => page.getByRole("button", { name: "Send", exact: true });
 
 /** Types the words and drops the images on the window, until the card can send them. */
 async function write(page, settle) {
@@ -82,7 +82,7 @@ async function write(page, settle) {
  * Ends the page and loads it again, as the app does when it ends and starts. `first` runs before the
  * card is there.
  */
-async function startAgain(page, theme, show, first = async () => {}) {
+export async function startAgain(page, theme, show, first = async () => {}) {
   await page.reload();
   await page.waitForFunction(() => globalThis.__questions !== undefined);
   await first(page);

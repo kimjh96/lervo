@@ -4,8 +4,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { IntlProvider } from "react-intl";
 import { describe, expect, it } from "vitest";
 
-import { ConversationItemView } from "../src/features/conversation/view/renderers";
-import { ToolLinesProvider } from "../src/features/conversation/view/ToolLinesProvider";
+import { ConversationItemView } from "../src/features/conversation/view/ConversationItemView/ConversationItemView";
+import { ToolLinesProvider } from "../src/features/conversation/view/ToolLinesProvider/ToolLinesProvider";
 import { everyMessage } from "./every-message";
 
 /** The notices about stops, waiting messages, and work, by the code the core or the host sends. */

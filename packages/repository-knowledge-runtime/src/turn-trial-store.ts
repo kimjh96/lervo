@@ -1,4 +1,4 @@
-// Where a trial over agents' turns and each of its turns are kept (ADR-0928, ADR-0974). Host-private
+// Where a trial over agents' turns and each of its turns are kept (ADR-0974). Host-private
 // state beside the turn judgments: one file that names the trial, absent when none was started, and
 // one directory for each trial with one small file for each turn. A call reads and writes its own
 // turn's file alone, under one short lock, and no turn is dropped to make room for another. Each

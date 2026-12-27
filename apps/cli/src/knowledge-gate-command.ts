@@ -1,8 +1,9 @@
 // `lervo knowledge gate`: the check Lervo's Git hooks run before a commit or push (ADR-0687,
 // delivery, "Lervo Git hooks"). It exits 0 to let the action run and `GATE_HELD_EXIT` to hold it,
 // with the pending change on stderr. An AI session whose launch records do not read is held too, with
-// a code, since no check can finish for it. Any other failure lets the action run: the check is
-// recorded as `failed_open` where it can be, and otherwise a marker is left for the next Lervo call.
+// a code, since no check can finish for it, and so is one whose check failed in a Lervo project. Any
+// other failure lets the action run. A check that failed is recorded as `failed_open` where it can
+// be, and otherwise a marker is left for the next Lervo call.
 // A commit it lets run also prints the documents the commit makes suspect (ADR-0716), never holding it.
 // With `--claim`, the gate publishes its decision in the claim link as soon as it decides, so the
 // hook acts on it at its two-second deadline whatever the gate still records; the hook that
@@ -14,9 +15,11 @@ import { dirname, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
 
+import { messageText } from "@lervo/message-catalog";
 import { repositorySnapshotGitHead } from "@lervo/orchestrator";
 import type { KnowledgeActionCheckFailure } from "@lervo/repository-knowledge-runtime";
 
+import { aiSession } from "./ai-session.js";
 import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import type { KnowledgeGateAction } from "./knowledge-action-gate.js";
 import { requestDecisionComparisons } from "./decision-comparison-checkout.js";
@@ -43,6 +46,7 @@ import {
   readStagedChanges,
   type StagedChange,
 } from "./knowledge-staged-changes.js";
+import { enclosingRepositoryRoot } from "./terminal-repository-root.js";
 import { resolveTerminalRoots, type TerminalRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
@@ -236,20 +240,16 @@ export async function runKnowledgeGate(
       io.stderr(`${unrecordedCheckNotice(failedOpenReplayKind(error))}\n`);
       if (published === "held") return GATE_HELD_EXIT;
     } else {
-      // Said before the claim settles, because the hook shows what the gate wrote by then. The
-      // record keeps only the cause, so the error's name is told here or nowhere.
-      io.stderr(
-        `Lervo could not check the owner rules for this ${action} (knowledge_gate_check_failed, ${failedOpenReplayKind(error)}); the ${action} runs unchecked.\n`,
-      );
+      const refused = await refusedUnchecked(gate, claim, environment, error);
+      // Before the record, which waits for the store's writer.
+      if (!refused) await checkDocuments();
       // Whoever owns the result, the check finished without deciding; under the hook's check ID
       // a reader counts it as failed, not as never finished.
-      await owner(claim);
-      // Before the record, which waits for the store's writer.
-      await checkDocuments();
       await recordUnchecked(gate, {
         cause: "check_failed",
         ...(claim === undefined ? {} : { checkId: claim.id }),
       });
+      if (refused) return GATE_HELD_EXIT;
     }
   }
   await checkDocuments();
@@ -339,7 +339,7 @@ async function commitStart(
 
 /**
  * Who owns a check's result; a gate without a claim always does. A claim that cannot settle is the
- * gate's, so its result is still recorded. A check that failed lets its action run: `allowed`.
+ * gate's, so its result is still recorded. A check that failed lets a person's action run: `allowed`.
  */
 async function owner(
   claim: CheckClaim | undefined,
@@ -347,4 +347,34 @@ async function owner(
 ): Promise<"gate" | "hook"> {
   if (claim === undefined) return "gate";
   return claim.settle(decision).catch(() => "gate" as const);
+}
+
+/**
+ * What a check that failed does: refuses an AI session's action with the code, since no check will
+ * finish for it. A person's runs: the check holds only an AI session, so its answer is known
+ * without the rules that did not read. Any action in a checkout without a Lervo project, such as a
+ * branch from before it, runs too: no rule is kept there to check against. Both are told why. Past
+ * the hook's wait the action has run, and nothing is refused. The record keeps only the cause, so
+ * the error's name is told here or nowhere.
+ */
+async function refusedUnchecked(
+  { workingDirectory, action, io }: UncheckedGate,
+  claim: CheckClaim | undefined,
+  environment: NodeJS.ProcessEnv,
+  failure: unknown,
+): Promise<boolean> {
+  const error = failedOpenReplayKind(failure);
+  const inProject = (await enclosingRepositoryRoot(workingDirectory)) !== null;
+  if (inProject && aiSession(environment)) {
+    const reason = messageText("knowledgeGate.checkFailed.refused", { action, error });
+    if (claim === undefined) io.stderr(`${reason}\n`);
+    return (await owner(claim, { outcome: "held", reason })) === "gate";
+  }
+  // Said before the claim settles, because the hook shows what the gate wrote by then.
+  const answer = inProject
+    ? "knowledgeGate.checkFailed.person"
+    : "knowledgeGate.checkFailed.noProject";
+  io.stderr(`${messageText(answer, { action, error })}\n`);
+  await owner(claim);
+  return false;
 }

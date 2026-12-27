@@ -1,0 +1,23 @@
+/* What, where, and when, as labels over their values in two columns. */
+.rows {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-6) var(--space-12);
+  margin: 0;
+  font-size: var(--type-meta-size);
+  line-height: var(--type-meta-line-height);
+}
+
+.rows dt {
+  color: var(--color-text-tertiary);
+}
+
+/* A title breaks between words, never inside one ("깨우기" stays whole); a name with no spaces
+   still breaks where it must (Mira, pli_718fd507). */
+.rows dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--color-text-primary);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}

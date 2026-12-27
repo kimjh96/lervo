@@ -429,7 +429,7 @@ it("projects a batch of replacements and moves exactly as one at a time", async 
   const movedTogether = relocateRepositoryKnowledgeScanSources(batched, moves);
   expect(movedTogether).toEqual(movedOneByOne);
   expect(movedTogether.snapshotId).not.toBe(batched.snapshotId);
-  expect(upsertRepositoryKnowledgeScanSources(before, [])).toEqual(
-    expect.objectContaining({ snapshotId: before.snapshotId, sources: before.sources }),
-  );
+  // Nothing changed, so the same scan comes back and no snapshot identity is computed again.
+  expect(upsertRepositoryKnowledgeScanSources(before, [])).toBe(before);
+  expect(relocateRepositoryKnowledgeScanSources(before, [])).toBe(before);
 });

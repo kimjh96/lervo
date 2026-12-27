@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-27
+Amended by: [ADR-1047](1047-land-passed-pull-requests-together-through-one-verified-landing.md) (Consequences: a held head that passed before waits for a landing instead of a rerun of its own)
 Amends: [ADR-0807](../continuous-integration/0807-keep-a-held-heads-rerun-on-its-own-selection.md) (decisions 1 and 2), [ADR-0786](../continuous-integration/0786-verify-open-pull-requests-again-when-main-changes-what-they-touch.md) (decision 3: what a rerun verifies), [ADR-0725](../continuous-integration/0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) (decision 1: what a rerun after a pass selects)
 Related: [ADR-0800](../continuous-integration/0800-verify-the-ade-inside-the-required-check.md), [ADR-0889](../continuous-integration/0889-hold-only-the-pull-requests-a-list-entry-names.md), [ADR-0971](../continuous-integration/0971-rerun-a-few-held-heads-at-a-time.md), [ADR-0997](../continuous-integration/0997-let-a-stale-run-of-a-passed-head-give-way.md), [ADR-0522](../0522-reuse-ci-verification-for-identical-content.md), `pli_e3f7bf5e10247b040ec8530f`
 

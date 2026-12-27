@@ -16,6 +16,8 @@ const seen = vi.hoisted(() => ({
   read: [] as string[],
   /** Runs before the next Markdown file read. */
   onRead: null as (() => void) | null,
+  /** Runs inside `git status`, after it read the commit's name and before it compared with HEAD. */
+  withinStatus: null as (() => void) | null,
   /** Runs as soon as Git has said what the checkout holds, before anything else is read. */
   onListed: null as (() => void) | null,
 }));
@@ -30,9 +32,18 @@ vi.mock("../src/relation-web-refresh.js", async (original) => {
 vi.mock("@lervo/bounded-process", async (original) => {
   const real = await original<typeof import("@lervo/bounded-process")>();
   const run = promisify(real.execFile);
+  const COMMIT_NAME = /# branch\.oid [0-9a-f]+/u;
   const answered = async (file: string, args: string[], options: object) => {
     const answer = await run(file, args, options);
     if (args.includes("status")) {
+      const move = seen.withinStatus;
+      seen.withinStatus = null;
+      if (move !== null) {
+        const named = COMMIT_NAME.exec(answer.stdout)![0];
+        move();
+        const compared = await run(file, args, options);
+        return { ...compared, stdout: compared.stdout.replace(COMMIT_NAME, named) };
+      }
       seen.onListed?.();
       seen.onListed = null;
     }
@@ -59,6 +70,7 @@ const { documentFreshnessSuspicionsFor } = await import("../src/document-freshne
 const { documentFreshnessSummaryNotice } =
   await import("../src/document-freshness-summary-notice.js");
 const { previousHeaderExtractions } = await import("../src/document-freshness-previous-headers.js");
+const { gitDocumentLifecyclePort } = await import("../src/document-lifecycle-git.js");
 const { refreshRelationWebOfChange } = await import("../src/relation-web-change-refresh.js");
 const { buildRepositoryRelationWeb } = await import("../src/relation-web-refresh.js");
 const {
@@ -263,7 +275,7 @@ describe("a relation web refreshed from what changed", () => {
     base: string,
   ) {
     const previousExtractions = await previousHeaderExtractions(
-      root,
+      gitDocumentLifecyclePort(root),
       web,
       base,
       change.changedPaths,
@@ -512,6 +524,75 @@ describe("a relation web refreshed from what changed", () => {
     const away = () => void git("checkout", "-q", "other");
     const back = () => void git("checkout", "-q", "main");
 
+    it("trusts no read during which only the index moved", async () => {
+      await branches("@lervo/hub");
+      const unlist = () => void git("rm", "-q", "--cached", "--", ...REMOVED);
+      const list = () => void git("read-tree", "HEAD");
+      await rm(store());
+      seen.onListed = unlist;
+      seen.onRead = list;
+      expect((await refresh([])).whole).toBe(true);
+      expect(readRelationWebRevision(store())).toBeNull();
+      await refresh([]);
+      for (const path of REMOVED) await write(path, "# Edited\n");
+      expect((await refresh(REMOVED)).whole).toBe(false);
+      git("checkout", "-q", "--", ...REMOVED);
+      await write("docs/guide.md", "# Guide\n");
+      seen.onListed = unlist;
+      seen.onRead = list;
+      expect((await refresh(["docs/guide.md"])).whole).toBe(true);
+      await refresh([]);
+      expect(tables(store())).toEqual(await builtAlone());
+    });
+
+    const COMMIT = (to: string) => void git("update-ref", "HEAD", to);
+    const SWITCH = (to: string) => {
+      git("branch", "next", to);
+      git("symbolic-ref", "HEAD", "refs/heads/next");
+    };
+    it.each([
+      ["commit", "a log", COMMIT],
+      ["switch", "a log", SWITCH],
+      ["commit", "no log", COMMIT],
+      ["switch", "no log", SWITCH],
+    ])("trusts no answer of Git a %s ended in, with %s of HEAD", async (_what, log, move) => {
+      await start();
+      if (log === "no log") {
+        git("config", "core.logAllRefUpdates", "false");
+        await rm(join(root, ".git/logs/HEAD"));
+      }
+      const first = git("rev-parse", "HEAD");
+      await write("docs/guide.md", "# Guide\n\nRuns `src/main.ts`.\n");
+      git("add", "-A");
+      expect((await refresh(["docs/guide.md"])).whole).toBe(false);
+      // `git commit` wrote the index before its hooks ran, and moves the branch only now.
+      const next = git("commit-tree", "-p", first, "-m", "next", git("write-tree"));
+      seen.withinStatus = () => move(next);
+      expect((await refresh(["docs/guide.md"])).whole).toBe(true);
+      git("checkout", "-q", "-b", "back", first);
+      await refresh([]);
+      expect(tables(store())).toEqual(await builtAlone());
+    });
+
+    it("refreshes a linked worktree from the change, and notices its own index", async () => {
+      await start();
+      const main = root;
+      const linked = await mkdtemp(join(tmpdir(), "lervo-web-linked-"));
+      try {
+        git("worktree", "add", "-q", "-b", "linked", linked);
+        root = linked;
+        expect((await refresh([])).whole).toBe(true);
+        await write("docs/guide.md", "# Guide\n\nRuns `src/main.ts`.\n");
+        expect((await refresh(["docs/guide.md"])).whole).toBe(false);
+        expect(tables(store())).toEqual(await builtAlone());
+        seen.onListed = () => void git("read-tree", "HEAD");
+        expect((await refresh(["docs/guide.md"])).whole).toBe(true);
+      } finally {
+        root = main;
+        await rm(linked, { recursive: true, force: true });
+      }
+    });
+
     it.each(["after", "during"])("trusts no whole read, taken back %s it", async (when) => {
       await branches("@lervo/other");
       await rm(store());
@@ -610,6 +691,20 @@ describe("a relation web refreshed from what changed", () => {
     }
     await write(".gitattributes", "*.md text\n");
     expect((await refresh([".gitattributes"])).whole).toBe(false);
+    expect((await refresh([])).whole).toBe(false);
+    expect(tables(store())).toEqual(await builtAlone());
+  });
+
+  it("does not list a removed untracked file that is back only while it is read", async () => {
+    await start();
+    const passing = "src/passing.ts";
+    await write(passing, "export {};\n");
+    expect((await refresh([passing])).whole).toBe(false);
+    await rm(resolve(root, passing));
+    // Git has just said that the file is gone, and names it no more once it is gone again.
+    seen.onListed = () => writeFileSync(resolve(root, passing), "export {};\n");
+    expect((await refresh([passing])).whole).toBe(false);
+    await rm(resolve(root, passing));
     expect((await refresh([])).whole).toBe(false);
     expect(tables(store())).toEqual(await builtAlone());
   });

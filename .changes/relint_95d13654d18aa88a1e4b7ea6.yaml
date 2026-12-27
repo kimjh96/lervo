@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_95d13654d18aa88a1e4b7ea6"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The check for decisions left proposed finds a cited record without listing every file name of the repository"

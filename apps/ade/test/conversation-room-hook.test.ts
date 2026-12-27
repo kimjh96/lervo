@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { useRoomStore } from "../src/features/conversation/model/room-store";
-import { useRoom } from "../src/features/conversation/view/room";
+import { useRoom } from "../src/features/conversation/view/WorkspaceConversation/room";
 import { useWorkspaceStore } from "../src/features/workspaces";
 import {
   type Adapters,
@@ -53,7 +53,9 @@ it("follows the joined agents again in a room created again", async () => {
   list(null);
   const root = createRoot(emptyPage());
   await act(async () =>
-    root.render(createElement(AdaptersProvider, { adapters, children: createElement(Room) })),
+    root.render(
+      createElement(AdaptersProvider, { value: adapters, children: createElement(Room) }),
+    ),
   );
   expect(attached).toEqual(["ses_arin"]);
   await act(async () => list("agt_lead"));

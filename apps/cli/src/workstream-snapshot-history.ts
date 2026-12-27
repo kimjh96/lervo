@@ -5,10 +5,11 @@ const WORKSTREAM_SNAPSHOT_TYPES = ["workstream.snapshot.recorded"] as const;
 /** Events one page of the oldest-first read decodes. */
 const HISTORY_PAGE_SIZE = 1000;
 /**
- * Events one page of the newest-first read decodes. The match is almost always the newest event, so
- * the first page is small.
+ * Events one page of the newest-first read decodes. Many workstreams share one history, so a
+ * workstream's newest event is a few events back. Each page doubles the one before it, so the read
+ * decodes in proportion to how far back the match is.
  */
-const NEWEST_PAGE_SIZE = { first: 4, next: 100 } as const;
+const NEWEST_PAGE_SIZE = { first: 4, maximum: 100 } as const;
 
 /** The revision every workstream starts at. */
 const FIRST_REVISION = 1;
@@ -52,7 +53,11 @@ function* newestWorkstreamEvents(
     return;
   }
   let beforeSeq: number | undefined;
-  for (let limit: number = NEWEST_PAGE_SIZE.first; ; limit = NEWEST_PAGE_SIZE.next) {
+  for (
+    let limit: number = NEWEST_PAGE_SIZE.first;
+    ;
+    limit = Math.min(limit * 2, NEWEST_PAGE_SIZE.maximum)
+  ) {
     const page = newestFirst({
       types: WORKSTREAM_SNAPSHOT_TYPES,
       limit,

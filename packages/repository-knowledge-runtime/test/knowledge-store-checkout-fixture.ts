@@ -4,7 +4,10 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { createEventReaderCapabilities } from "@lervo/event-contract";
+import {
+  createEventReaderCapabilities,
+  type ActivatableEventSchemaVersion,
+} from "@lervo/event-contract";
 import {
   applyEventWriterActivationPlan,
   applyInitPlan,
@@ -41,7 +44,10 @@ export async function temporaryDirectory(prefix: string): Promise<string> {
 }
 
 /** Activates the checkout's event writer, as the follower does after an upgrade. */
-export async function activateEventWriter(root: string): Promise<void> {
+export async function activateEventWriter(
+  root: string,
+  targetEventSchemaVersion: ActivatableEventSchemaVersion = EVENT_SCHEMA_VERSION,
+): Promise<void> {
   const { projectId } = await loadProjectManifest(root);
   const evidence = {
     schemaVersion: 1 as const,
@@ -59,7 +65,7 @@ export async function activateEventWriter(root: string): Promise<void> {
   const plan = await planEventWriterActivation({
     repositoryRoot: root,
     evidence,
-    targetEventSchemaVersion: EVENT_SCHEMA_VERSION,
+    targetEventSchemaVersion,
   });
   await applyEventWriterActivationPlan({ plan, approval: plan.planId, currentEvidence: evidence });
 }
