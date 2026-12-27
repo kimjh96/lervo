@@ -12,6 +12,8 @@ import {
 } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { readDocumentFreshnessUncheckedChanges } from "../../../packages/repository-knowledge/src/document-freshness-unchecked-store.js";
+
 import { runKnowledgeCommand } from "../src/knowledge-command.js";
 import { runKnowledgeFreshness } from "../src/knowledge-freshness-command.js";
 import {
@@ -22,8 +24,6 @@ import { GATE_WORK_UNTIL_MS, runKnowledgeGate } from "../src/knowledge-gate-comm
 import { GATE_SECONDS, knowledgeGitHookScript } from "../src/knowledge-git-hooks.js";
 import { heldOwnerRuleDeletion } from "../src/knowledge-rule-deletion-gate.js";
 import { knowledgeReading } from "../src/terminal-knowledge-reading.js";
-
-import { uncheckedChangesOnDisk } from "./freshness-state-fixture.js";
 
 /** What runs once a gate has asked its claim whether HEAD, read by then, is the commit's start. */
 const startRead = vi.hoisted(() => ({ done: () => {} }));
@@ -237,9 +237,9 @@ describe("ADR-0716 commit gate in the CLI", () => {
     expect(unlisted).toBe(
       "Lervo could not check documents for this commit (staged_paths_unavailable); the turn end, else the resident, checks it.",
     );
-    expect((await uncheckedChangesOnDisk(root)).map((item) => item.reasonCode)).toEqual([
-      "staged_paths_unavailable",
-    ]);
+    expect(
+      (await readDocumentFreshnessUncheckedChanges(root)).map((item) => item.reasonCode),
+    ).toEqual(["staged_paths_unavailable"]);
   });
 
   it("records a gate past its own bound as unchecked, inside the hook's watchdog", async () => {
@@ -255,7 +255,7 @@ describe("ADR-0716 commit gate in the CLI", () => {
     );
     // With no claim to say whether the commit has run, HEAD read past the bound is not its start.
     expect(
-      (await uncheckedChangesOnDisk(root)).map(({ reasonCode, baseRevision }) => ({
+      (await readDocumentFreshnessUncheckedChanges(root)).map(({ reasonCode, baseRevision }) => ({
         reasonCode,
         baseRevision,
       })),
@@ -305,7 +305,7 @@ describe("ADR-0716 commit gate in the CLI", () => {
     }
     // This project is not registered on the host, so the linked worktree keeps its own record.
     const starts = async (checkout: string) =>
-      (await uncheckedChangesOnDisk(checkout)).map((item) => item.baseRevision);
+      (await readDocumentFreshnessUncheckedChanges(checkout)).map((item) => item.baseRevision);
     expect([await starts(root), await starts(linked)]).toEqual([[second], [first]]);
   });
 
@@ -366,7 +366,7 @@ describe("ADR-0716 commit gate in the CLI", () => {
     await symlink("deadline", resolve(claims, "too-late"));
     await gate("too-late");
     expect(
-      (await uncheckedChangesOnDisk(root)).map(({ failedStep, baseRevision }) => ({
+      (await readDocumentFreshnessUncheckedChanges(root)).map(({ failedStep, baseRevision }) => ({
         failedStep,
         baseRevision,
       })),
@@ -397,7 +397,7 @@ describe("ADR-0716 commit gate in the CLI", () => {
     );
     await writeFile(resolve(folder, "returned"), "");
     expect(err).toContain("Lervo could not check documents for this commit");
-    expect(await uncheckedChangesOnDisk(root)).toMatchObject([
+    expect(await readDocumentFreshnessUncheckedChanges(root)).toMatchObject([
       { enforcementPoint: "commit_gate", failedStep: "staged_paths" },
     ]);
   });
@@ -498,9 +498,9 @@ describe("ADR-0716 commit gate in the CLI", () => {
       vi.unstubAllEnvs();
     }
     expect(run.err()).toContain("(deadline_exceeded)");
-    expect((await uncheckedChangesOnDisk(root)).map((item) => item.reasonCode)).toEqual([
-      "deadline_exceeded",
-    ]);
+    expect(
+      (await readDocumentFreshnessUncheckedChanges(root)).map((item) => item.reasonCode),
+    ).toEqual(["deadline_exceeded"]);
   });
 
   it.each([["git add -A && git commit -m x"], ["git commit -am x"]])(

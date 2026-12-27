@@ -15,6 +15,9 @@ import {
 } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { readDocumentFreshnessSuspicionSets } from "../../../packages/repository-knowledge/src/document-freshness-suspicion-store.js";
+import { readDocumentFreshnessUncheckedStore } from "../../../packages/repository-knowledge/src/document-freshness-unchecked-store.js";
+
 import {
   freshnessContextBeforeCommit,
   freshnessNoticeAtCommit,
@@ -43,8 +46,6 @@ import {
 } from "../src/terminal-prepared-snapshot.js";
 import { captureTerminalRepositorySnapshot } from "../src/terminal-repository-snapshot.js";
 import { noteReachedCheckouts } from "../src/terminal-turn-reached-checkouts.js";
-
-import { suspicionSetsOnDisk, uncheckedStateOnDisk } from "./freshness-state-fixture.js";
 
 let turns = 0;
 const TERMINAL_SESSION = terminalProviderSessionDigest("claude", "session-1");
@@ -415,8 +416,8 @@ describe("a turn that moves to another worktree (pli_c414a75e)", () => {
       writeMoved: (path: string, content: string) => writeFile(resolve(moved, path), content),
       commitMoved: () =>
         execFileSync("git", ["-C", moved, "commit", "-q", "-am", "change the runtime"]),
-      misses: async () => (await uncheckedStateOnDisk(repo.root)).changes,
-      sets: () => suspicionSetsOnDisk(repo.root),
+      misses: async () => (await readDocumentFreshnessUncheckedStore(repo.root)).changes,
+      sets: () => readDocumentFreshnessSuspicionSets(repo.root),
     };
   }
 
@@ -737,7 +738,7 @@ describe("the commit gate's misses at Stop (pli_a46381fb)", () => {
         ...turn,
         now: new Date(),
       });
-      const store = await uncheckedStateOnDisk(repo.root);
+      const store = await readDocumentFreshnessUncheckedStore(repo.root);
       return { left: store.changes.map((miss) => miss.baseRevision), covered: store.coveredCount };
     };
     return { ...repo, start: repo.git("rev-parse", "HEAD"), commit, stop };
@@ -827,7 +828,7 @@ describe("the provider hook's misses at Stop, where no Lervo commit hook runs (p
         ...turn,
         now: new Date(),
       });
-      const store = await uncheckedStateOnDisk(repo.root);
+      const store = await readDocumentFreshnessUncheckedStore(repo.root);
       return { left: store.changes.length, covered: store.coveredCount };
     };
     return { ...repo, commitOn, stop };
