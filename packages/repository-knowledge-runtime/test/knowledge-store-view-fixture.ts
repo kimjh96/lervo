@@ -41,7 +41,7 @@ export const now = () => new Date("2026-12-02T09:00:00.000Z");
 export const INTEGRATION_REF = "refs/heads/lervo/knowledge-integration";
 
 /** A reviewed convergence delegation, as the parent agent bound it. */
-export function delegation(): string {
+export function delegation(expiresAt = "2099-01-01T00:00:00.000Z"): string {
   const hash = (digit: string) => `sha256:${digit.repeat(64)}`;
   const binding = {
     roleId: "developer",
@@ -62,7 +62,7 @@ export function delegation(): string {
     providers: ["codex" as const],
     verification: [{ suiteId: "repository.default.v1", suiteHash: hash("4") }],
     integrationTarget: { ref: INTEGRATION_REF, repositoryIdentityHash: hash("5") },
-    expiresAt: "2099-01-01T00:00:00.000Z",
+    expiresAt,
     resourceCeilings: {
       maximumStages: 4,
       maximumDocuments: 4,
