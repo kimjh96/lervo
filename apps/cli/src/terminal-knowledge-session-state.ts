@@ -33,6 +33,11 @@ export interface TerminalKnowledgeSession extends KnowledgeDeliverySessionState 
   /** Repository-relative paths this turn's tool calls wrote, newest last; emptied at each prompt. */
   writtenPaths?: string[];
   /**
+   * What the last turn before this one that wrote left in `writtenPaths` (ADR-1054). It only says
+   * whose rules an emptied context gets back; nothing counts it as this turn's writing.
+   */
+  lastWrittenPaths?: string[];
+  /**
    * How often each delivered item went again because its observation did not find it in the
    * transcript, keyed `<item>@<content hash>`, so one that never shows is not sent forever.
    */
@@ -74,8 +79,9 @@ export interface TerminalKnowledgeSession extends KnowledgeDeliverySessionState 
    */
   heldBefore?: HeldRules[];
   /**
-   * Set when the context was emptied in a turn that had written: the next tool call brings the
-   * rules for what the turn wrote back, before its next write (ADR-0908). Ends with the turn.
+   * Set when the context was emptied after the session wrote: the start, then the next tool call,
+   * bring back the rules for what its last turn that wrote did, before its next write (ADR-0908,
+   * ADR-1054). It outlives a prompt, which often follows the emptying at once.
    */
   writtenRulesDue?: true;
   /**
@@ -136,13 +142,30 @@ export const EMPTY_TERMINAL_KNOWLEDGE_SESSION: TerminalKnowledgeSession = {
   preToolHookObservedAt: null,
 };
 
+/** The files the session's last turn that wrote did, this turn's when it wrote; undefined for none. */
+export const filesLastWritten = (session: TerminalKnowledgeSession): string[] | undefined =>
+  session.writtenPaths ?? session.lastWrittenPaths;
+
+/** `session` with `paths` this turn wrote, newest last. */
+export function withWrittenPaths(
+  session: TerminalKnowledgeSession,
+  paths: readonly string[],
+): TerminalKnowledgeSession {
+  if (paths.length === 0) return session;
+  const before = (session.writtenPaths ?? []).filter((path) => !paths.includes(path));
+  return {
+    ...session,
+    writtenPaths: [...before, ...new Set(paths)].slice(-MAXIMUM_WRITTEN_PATHS),
+  };
+}
+
 const withoutFailedLook = ({ lookedAt: _failed, ...writes }: UnprovenWrites): UnprovenWrites =>
   writes;
 
 /**
  * The state after the provider emptied its context at `now`: nothing delivered is still held. A
- * turn that had written is still writing, so its rules are due again, and a look that failed before
- * the emptying delays none of them.
+ * session that wrote is likely to write there again, so those rules are due again, and a look that
+ * failed before the emptying delays none of them.
  */
 export function emptiedKnowledgeSession(
   session: TerminalKnowledgeSession,
@@ -165,7 +188,9 @@ export function emptiedKnowledgeSession(
           heldBefore: heldUntil(session.heldBefore, session.delivered, now),
         }
       : {}),
-    ...(unproven || session.writtenPaths !== undefined ? { writtenRulesDue: true as const } : {}),
+    ...(unproven || filesLastWritten(session) !== undefined
+      ? { writtenRulesDue: true as const }
+      : {}),
     contextStartedAt: now.toISOString(),
   };
 }
@@ -254,6 +279,7 @@ function enforcementFields(
   | "governingLeftOutCount"
   | "governingToldPaths"
   | "heldBefore"
+  | "lastWrittenPaths"
   | "launchRules"
   | "replayFailureTold"
   | "unprovenWrites"
@@ -263,6 +289,7 @@ function enforcementFields(
 > {
   const baseline = parsed.baseline as Partial<KnowledgeSessionBaseline> | null | undefined;
   const writtenPaths = pathList(parsed.writtenPaths, MAXIMUM_WRITTEN_PATHS);
+  const lastWrittenPaths = pathList(parsed.lastWrittenPaths, MAXIMUM_WRITTEN_PATHS);
   const governingToldPaths = pathList(parsed.governingToldPaths, MAXIMUM_GOVERNING_TOLD_PATHS);
   return {
     ...(typeof baseline?.deliverySetDigest === "string" && Number.isSafeInteger(baseline.version)
@@ -289,6 +316,7 @@ function enforcementFields(
     ...launchRulesField(parsed.launchRules),
     ...(parsed.writtenRulesDue === true ? { writtenRulesDue: true as const } : {}),
     ...(writtenPaths.length > 0 ? { writtenPaths } : {}),
+    ...(lastWrittenPaths.length > 0 ? { lastWrittenPaths } : {}),
     ...(governingToldPaths.length > 0 ? { governingToldPaths } : {}),
     ...(Number.isSafeInteger(parsed.governingLeftOutCount) &&
     (parsed.governingLeftOutCount as number) > 0

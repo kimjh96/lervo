@@ -9,7 +9,9 @@ import { REPOSITORY_RULE_PART_HANDLERS, writtenFilesLine } from "@lervo/reposito
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { readTerminalKnowledgeSession } from "../src/terminal-knowledge-session.js";
+import { observeTerminalKnowledgeDeliveries } from "../src/terminal-knowledge-observation.js";
 import { repositoryRulePart } from "../src/terminal-rule-part-hook.js";
+import { endTurnRuleChecksAtStop } from "../src/terminal-turn-rules-stop.js";
 import {
   afterFixtureCommit,
   commitRule,
@@ -19,6 +21,7 @@ import {
   repository,
   required,
   sessionStart,
+  storeEvents,
   tool,
 } from "./knowledge-delivery-fixture.js";
 
@@ -59,8 +62,8 @@ async function startParts(root: string): Promise<string[]> {
 }
 
 /** A session whose turn holds the editing rule and wrote `apps/a.ts` with the edit tool. */
-async function wrote(): Promise<string> {
-  const root = await repository();
+async function wrote(eventSchema?: Parameters<typeof repository>[0]): Promise<string> {
+  const root = await repository(eventSchema);
   await sessionStart(root, "startup", { transcript_path: transcriptPath });
   const edit = { file_path: join(root, "apps/a.ts") };
   // The first try brings the rule and holds the call; the second runs.
@@ -70,6 +73,13 @@ async function wrote(): Promise<string> {
   await appendFile(transcriptPath, "{}\n");
   return root;
 }
+
+const prompt = (root: string) =>
+  hook(root, [], {
+    hook_event_name: "UserPromptSubmit",
+    prompt: "Go on",
+    transcript_path: transcriptPath,
+  });
 
 const session = (root: string) => readTerminalKnowledgeSession(root, PROVIDER, SESSION);
 
@@ -118,6 +128,9 @@ describe("the rules for written files at the start that emptied the context (ADR
     await writeFile(resolve(root, "apps/a.ts"), "export const a = 1;\n");
     await compact(root);
     expect((await startParts(root))[1]).toContain(held(pathRule));
+    // The call that looks keeps it as this turn's.
+    await tool(root, "Read", { file_path: join(root, "README.md") });
+    expect((await session(root)).writtenPaths).toContain("apps/a.ts");
   });
 
   it("say that a look for other files failed, beside a file the session knows it wrote", async () => {
@@ -127,12 +140,12 @@ describe("the rules for written files at the start that emptied the context (ADR
     expect((await session(root)).unprovenWrites).toBeDefined();
     await compact(root);
     const seen = (await startParts(root))[1];
-    expect(seen).toContain(writtenFilesLine(["apps/a.ts"], false));
+    expect(seen).toContain(writtenFilesLine({ paths: ["apps/a.ts"] }));
     // Git cannot list what changed over an index it cannot read.
     await writeFile(join(root, ".git/index"), "not an index");
     const unseen = (await startParts(root))[1];
     expect(unseen).toContain(held(pathRule));
-    expect(unseen).toContain(writtenFilesLine(["apps/a.ts"], true));
+    expect(unseen).toContain(writtenFilesLine({ paths: ["apps/a.ts"], unseen: true }));
   });
 
   it("do not come when the turn wrote nothing, or nothing a rule covers", async () => {
@@ -146,6 +159,71 @@ describe("the rules for written files at the start that emptied the context (ADR
     expect((await session(root)).writtenPaths).toEqual(["notes.txt"]);
     await compact(root);
     expect((await startParts(root)).join("")).not.toContain("These rules cover files");
+  });
+
+  const earlier = "These rules cover files an earlier turn of this session wrote (apps/a.ts).";
+
+  it.each([
+    ["before the next prompt", ["compact", "prompt"]],
+    ["before the next turn's first write", ["prompt", "compact"]],
+    ["after a turn that wrote nothing", ["prompt", "look", "prompt", "compact"]],
+  ] as const)(
+    "come for the files the last turn that wrote did, emptied %s (ADR-1054)",
+    async (_when, steps) => {
+      const root = await wrote();
+      const printed: string[] = [];
+      for (const step of steps) {
+        if (step === "prompt") await prompt(root);
+        else if (step === "look") await tool(root, "Bash", { command: "node scripts/check.mjs" });
+        else {
+          await compact(root);
+          printed.push(...(await startParts(root)));
+        }
+      }
+      expect(printed[1]).toContain(held(pathRule));
+      // Only a start beside the turn that wrote asks for its files to be checked again.
+      expect(printed[1]!.includes(earlier)).toBe(steps[0] === "prompt");
+      const next = await tool(
+        root,
+        "Edit",
+        { file_path: join(root, "apps/a.ts") },
+        { tool_use_id: "toolu_next", transcript_path: transcriptPath },
+      );
+      expect(next.hookSpecificOutput?.permissionDecision).not.toBe("deny");
+      expect(JSON.stringify(next)).not.toContain(held(pathRule));
+    },
+  );
+
+  it("stay due past a prompt, and never count the earlier turn's files as this turn's (ADR-1054)", async () => {
+    const root = await wrote(23);
+    await compact(root);
+    await prompt(root);
+    expect(await session(root)).toMatchObject({
+      writtenRulesDue: true,
+      lastWrittenPaths: ["apps/a.ts"],
+    });
+    const read = await tool(root, "Read", { file_path: join(root, "README.md") });
+    expect(read.hookSpecificOutput?.additionalContext).toContain(earlier);
+    expect(read.hookSpecificOutput?.additionalContext).toContain(held(pathRule));
+    const given = await session(root);
+    expect(given.writtenRulesDue).toBeUndefined();
+    expect(given.writtenPaths).toBeUndefined();
+    // This turn's own shell write of the same file is this turn's.
+    await afterFixtureCommit();
+    await tool(root, "Bash", { command: "node scripts/generate.mjs" });
+    for (const file of ["apps/a.ts", "apps/b.ts"])
+      await writeFile(resolve(root, file), "export const a = 2;\n");
+    await endTurnRuleChecksAtStop({
+      workingDirectory: root,
+      provider: PROVIDER,
+      providerSessionId: SESSION,
+    });
+    await observeTerminalKnowledgeDeliveries(root, new Date());
+    const checks = await storeEvents(root, "knowledge.turn.rules_checked");
+    expect(checks.at(-1)).toMatchObject({ endedBy: "stop", writtenPaths: 2, uncheckedWrites: 0 });
+    // The next turn remembers the files only the Stop saw.
+    await prompt(root);
+    expect((await session(root)).lastWrittenPaths?.toSorted()).toEqual(["apps/a.ts", "apps/b.ts"]);
   });
 
   it("say so when they cannot be read, and stay due with the next call", async () => {

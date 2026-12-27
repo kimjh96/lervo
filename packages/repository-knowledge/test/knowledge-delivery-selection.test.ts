@@ -210,6 +210,10 @@ describe("delivery scope", () => {
     expect(first.text).not.toContain("could not see");
     const partly = select([edit], { kind: "written", paths: ["README.md"], unseen: true });
     expect(partly.text).toContain("wrote (README.md). Lervo could not see whether");
+    // An earlier turn's files are not sent back to be checked again (ADR-1054).
+    const past = select([edit], { kind: "written", paths: ["README.md"], earlierTurn: true });
+    expect(past.text).toContain("an earlier turn of this session wrote (README.md). Follow them");
+    expect(past.text).not.toContain("Check those files");
     const blind = select([edit], { kind: "written", paths: [], unseen: true });
     expect(blind.text).toContain("Lervo could not see which files");
   });

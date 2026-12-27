@@ -222,11 +222,45 @@ describe("what a session's shell commands wrote (ADR-0886)", () => {
     expect(looked.after(left, given).writtenRulesDue).toBeUndefined();
   });
 
-  it("makes rules due at an emptying only in a turn that wrote or may have (ADR-0908)", () => {
+  it("brings an earlier turn's files without a look, and says so only when they are alone (ADR-1054)", async () => {
+    const { writtenPaths: _paths, unprovenWrites: _none, ...neither } = waiting;
+    const emptied = emptiedKnowledgeSession(
+      { ...neither, lastWrittenPaths: ["apps/old.ts"] },
+      after(1),
+    );
+    const alone = await at([read], emptied, after(2));
+    expect(look.looks).toBe(0);
+    expect(alone.written).toEqual({
+      kind: "written",
+      paths: ["apps/old.ts"],
+      earlierTurn: true,
+    });
+    // This turn's own files take the earlier turn's place.
+    const wrote = await at([read], { ...emptied, writtenPaths: ["apps/a.ts"] }, after(2));
+    expect(wrote.written).toEqual({ kind: "written", paths: ["apps/a.ts"] });
+    const running = { ...emptied, unprovenWrites: { since: start.toISOString() } };
+    look.changed = ["apps/b.ts"];
+    expect((await at([read], running, after(3))).written).toEqual({
+      kind: "written",
+      paths: ["apps/old.ts", "apps/b.ts"],
+    });
+    look.changed = null;
+    expect((await at([read], running, after(3))).written).toEqual({
+      kind: "written",
+      paths: ["apps/old.ts"],
+      unseen: true,
+    });
+    // Not due, they select nothing.
+    const { writtenRulesDue: _due, ...settled } = emptied;
+    expect((await at([read], settled, after(4))).written).toBeNull();
+  });
+
+  it("makes rules due at an emptying only in a session that wrote or may have (ADR-0908)", () => {
     const due = (fields: Partial<TerminalKnowledgeSession>) =>
       emptiedKnowledgeSession({ ...EMPTY_TERMINAL_KNOWLEDGE_SESSION, ...fields }, start)
         .writtenRulesDue;
     expect(due({ writtenPaths: ["apps/a.ts"] })).toBe(true);
+    expect(due({ lastWrittenPaths: ["apps/a.ts"] })).toBe(true);
     expect(due({ unprovenWrites: { since: start.toISOString() } })).toBe(true);
     expect(due({})).toBeUndefined();
   });
