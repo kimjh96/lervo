@@ -175,7 +175,10 @@ describe("a notice's severity (ADE design patterns, \"Severity is the sentence's
 
   it.each([
     [{ reason: "critical" }, "This Mac is very low on memory"],
-    [{ reason: "level_unread" }, "could not read how much memory this Mac has left (level_unread)"],
+    [
+      { reason: "level_unread" },
+      "level_unread: Lervo could not read how much memory this Mac has left, so turns",
+    ],
     [{ reason: "behind_others" }, "starts by itself after the ones ahead of it"],
     [
       { reason: "from_a_newer_core" },
@@ -192,6 +195,15 @@ describe("a notice's severity (ADE design patterns, \"Severity is the sentence's
       expect(line).not.toContain("from_a_newer_core");
     },
   );
+
+  it.each([
+    ["error_max_turns", "error_max_turns"],
+    ["success", "provider_turn_failed"],
+    ["unknown", "provider_turn_failed"],
+  ])("puts a code that names a failure before a failed turn that ended as %s", (subtype, code) => {
+    const line = render(notice("provider_turn_failed", { subtype })).replaceAll("&#x27;", "'");
+    expect(line).toContain(`>${code}: The agent's turn ended without finishing.<`);
+  });
 
   it("knows a coded and an uncoded sentence for every notice that something was not saved", () => {
     expect(Object.keys(codedNoticeSentences).sort()).toEqual([

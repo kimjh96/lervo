@@ -191,7 +191,7 @@ describe("a problem only a person can solve", () => {
   it("says that it does not know when a check failed", () => {
     const notice = { kind: "attentionUnread", codes: ["core_unavailable", "x_failed"] };
     expect(text(render(NoticeDetail, { notice }))).toBe(
-      "Whether something needs you is not known. Lervo checks again on its own (core_unavailable, x_failed).",
+      "core_unavailable, x_failed: Whether something needs you is not known. Lervo checks again on its own.",
     );
   });
 });

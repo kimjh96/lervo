@@ -3988,16 +3988,38 @@
   ],
   "notice.provider_turn_failed": [
     {
-      "type": 0,
-      "value": "The agent's turn ended without finishing ("
+      "type": 5,
+      "value": "subtype",
+      "options": {
+        "success": {
+          "value": [
+            {
+              "type": 0,
+              "value": "provider_turn_failed"
+            }
+          ]
+        },
+        "unknown": {
+          "value": [
+            {
+              "type": 0,
+              "value": "provider_turn_failed"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 1,
+              "value": "subtype"
+            }
+          ]
+        }
+      }
     },
     {
-      "type": 1,
-      "value": "subtype"
-    },
-    {
       "type": 0,
-      "value": ")."
+      "value": ": The agent's turn ended without finishing."
     }
   ],
   "notice.start.coordination_unavailable": [
@@ -4252,16 +4274,12 @@
   ],
   "notice.work_waits_for_memory.level_unread": [
     {
-      "type": 0,
-      "value": "Lervo could not read how much memory this Mac has left ("
-    },
-    {
       "type": 1,
       "value": "reason"
     },
     {
       "type": 0,
-      "value": "), so turns start one at a time. This agent's next turn starts by itself."
+      "value": ": Lervo could not read how much memory this Mac has left, so turns start one at a time. This agent's next turn starts by itself."
     }
   ],
   "notice.workspace_base.base_unresolved": [
@@ -4399,6 +4417,14 @@
   "room.claimRefused": [
     {
       "type": 1,
+      "value": "reason"
+    },
+    {
+      "type": 0,
+      "value": ": "
+    },
+    {
+      "type": 1,
       "value": "agent"
     },
     {
@@ -4414,18 +4440,6 @@
           "value": "path"
         }
       ]
-    },
-    {
-      "type": 0,
-      "value": " ("
-    },
-    {
-      "type": 1,
-      "value": "reason"
-    },
-    {
-      "type": 0,
-      "value": ")"
     }
   ],
   "room.claimUnresolved": [
@@ -4464,6 +4478,14 @@
   ],
   "room.claimUnresolvedCode": [
     {
+      "type": 1,
+      "value": "reason"
+    },
+    {
+      "type": 0,
+      "value": ": "
+    },
+    {
       "type": 8,
       "value": "code",
       "children": [
@@ -4475,15 +4497,7 @@
     },
     {
       "type": 0,
-      "value": " stays unresolved ("
-    },
-    {
-      "type": 1,
-      "value": "reason"
-    },
-    {
-      "type": 0,
-      "value": ")"
+      "value": " stays unresolved"
     }
   ],
   "room.claimUnresolvedHeld": [
@@ -4591,19 +4605,19 @@
   "room.commitmentGateUnchecked": [
     {
       "type": 1,
-      "value": "agent"
-    },
-    {
-      "type": 0,
-      "value": "'s turn ended without Lervo checking its commitments ("
-    },
-    {
-      "type": 1,
       "value": "reason"
     },
     {
       "type": 0,
-      "value": ")"
+      "value": ": "
+    },
+    {
+      "type": 1,
+      "value": "agent"
+    },
+    {
+      "type": 0,
+      "value": "'s turn ended without Lervo checking its commitments"
     }
   ],
   "room.commitmentUnfinished": [

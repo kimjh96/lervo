@@ -417,16 +417,12 @@
   ],
   "connection.notice.attentionUnread.detail": [
     {
-      "type": 0,
-      "value": "Whether something needs you is not known. Lervo checks again on its own ("
-    },
-    {
       "type": 1,
       "value": "codes"
     },
     {
       "type": 0,
-      "value": ")."
+      "value": ": Whether something needs you is not known. Lervo checks again on its own."
     }
   ],
   "connection.notice.knowledgeEmpty.detail": [

@@ -1732,8 +1732,8 @@
     "description": "The same as notice.owner_words_unsaved, from a core whose failure carried no code, or a core from before the code was sent."
   },
   "notice.provider_turn_failed": {
-    "defaultMessage": "The agent's turn ended without finishing ({subtype}).",
-    "description": "Claude Code's result did not succeed."
+    "defaultMessage": "{subtype, select, success {provider_turn_failed} unknown {provider_turn_failed} other {{subtype}}}: The agent's turn ended without finishing.",
+    "description": "Claude Code's result did not succeed; {subtype} is its reason, such as error_max_turns. Claude Code can end a failed turn, such as one at a usage limit, with the subtype success, and Lervo writes unknown when there is none. Neither names a failure, so the notice's own code, provider_turn_failed, leads instead."
   },
   "notice.start.coordination_unavailable": {
     "defaultMessage": "{code}: This work writes without claiming its paths, because Lervo could not set up its coordination.",
@@ -1840,7 +1840,7 @@
     "description": "The same as notice.work_waits_for_memory, when macOS says that the computer is critically short of memory. Turns that already run go on."
   },
   "notice.work_waits_for_memory.level_unread": {
-    "defaultMessage": "Lervo could not read how much memory this Mac has left ({reason}), so turns start one at a time. This agent's next turn starts by itself.",
+    "defaultMessage": "{reason}: Lervo could not read how much memory this Mac has left, so turns start one at a time. This agent's next turn starts by itself.",
     "description": "The same as notice.work_waits_for_memory, when Lervo could not read how short of memory the computer is. {reason} is the fixed code, level_unread."
   },
   "notice.workspace_base.base_unresolved": {
@@ -2012,7 +2012,7 @@
     "description": "A room line for the conversation's lead: Lervo's Stop gate let the agent's turn end after refusing it three times, while the agent still held work it could do now. {items} lists the commitments' memory item IDs."
   },
   "room.commitmentGateUnchecked": {
-    "defaultMessage": "{agent}'s turn ended without Lervo checking its commitments ({reason})",
+    "defaultMessage": "{reason}: {agent}'s turn ended without Lervo checking its commitments",
     "description": "A room line for the conversation's lead: Lervo's Stop gate could not read the agent's commitments, so the turn ended unverified. {reason} is a code such as store_unreadable."
   },
   "room.claimDeferred": {
@@ -2020,7 +2020,7 @@
     "description": "A room line, once per turn, when Lervo could not decide a write's claim in time and let it go ahead; {code} is the reason's code."
   },
   "room.claimRefused": {
-    "defaultMessage": "{agent} was stopped at <code>{path}</code> ({reason})",
+    "defaultMessage": "{reason}: {agent} was stopped at <code>{path}</code>",
     "description": "A room line after a tool call Lervo stopped for a reason no agent holds, such as a path outside the lead's responsibility; {reason} is the core's code."
   },
   "room.claimUnresolved": {
@@ -2028,7 +2028,7 @@
     "description": "A room line at a turn's end for a path the turn changed that another conversation holds; the title opens that conversation."
   },
   "room.claimUnresolvedCode": {
-    "defaultMessage": "<code>{path}</code> stays unresolved ({reason})",
+    "defaultMessage": "{reason}: <code>{path}</code> stays unresolved",
     "description": "A room line at a turn's end for a path the turn changed that Lervo could not claim for a reason no agent holds; {reason} is the core's code."
   },
   "room.claimUnresolvedHeld": {
@@ -2884,7 +2884,7 @@
     "description": "Sidebar footer notice, with a caret: whether something needs the person is not known, because one or more checks failed. It wraps onto a second line when it doesn't fit; never an ellipsis."
   },
   "connection.notice.attentionUnread.detail": {
-    "defaultMessage": "Whether something needs you is not known. Lervo checks again on its own ({codes}).",
+    "defaultMessage": "{codes}: Whether something needs you is not known. Lervo checks again on its own.",
     "description": "The opened detail under \"Lervo could not check for problems\"; codes is the list of the checks that failed."
   }
 }
