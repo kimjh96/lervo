@@ -19,6 +19,9 @@ const budgets = {
   frameMaxMs: 50,
   // "UI memory with that conversation open: at most 50 MB above idle", held while rows arrive.
   busyGrowthMb: 50,
+  // The same budget as a level: "UI idle memory", 150 MB, and those 50 MB above it. Pictures of a
+  // growing reply pile up and are given back, so the growth between two levels misses them.
+  longConversationHighestMb: 150 + 50,
   deltaToPageP95Ms: 33,
   deltaToScreenP95Ms: 33 + PACE_MS,
   trailMaxMs: Math.round(PACE_MS + FRAME_MS),
@@ -74,6 +77,11 @@ export function verdicts(results) {
       "Memory grown while rows arrive in 100,000 items (MB)",
       by["busy-conversation"]?.memoryGrowthMb,
       budgets.busyGrowthMb,
+    ],
+    [
+      "Highest memory while a long reply grows in 100,000 items (MB)",
+      by["growing-reply"]?.memoryHighestMb,
+      budgets.longConversationHighestMb,
     ],
     // The header, the log, and the reply card stand in the window, the log scrolls, and the card
     // takes typing; each miss counts once (`src/platform/measure/layout.ts`).

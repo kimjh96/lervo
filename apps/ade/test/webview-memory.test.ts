@@ -17,13 +17,15 @@ describe("the web process's memory while a scenario runs", () => {
       memoryStartMb: 310,
       memoryEndMb: 330,
       memoryGrowthMb: 20,
+      memoryHighestMb: 900,
     });
   });
 
   it("says the growth is unknown when there are too few samples for two levels", () => {
     expect(memoryGrowth(samples([10, 90, 200, 280, 300, 310, 320, 330, 340]))).toEqual({
       memoryGrowthMb: null,
+      memoryHighestMb: null,
     });
-    expect(memoryGrowth([])).toEqual({ memoryGrowthMb: null });
+    expect(memoryGrowth([])).toEqual({ memoryGrowthMb: null, memoryHighestMb: null });
   });
 });

@@ -24,6 +24,7 @@ const finished = [
   { scenario: "idle-hidden", cpuPercent: 0 },
   { scenario: "conversation", firstPaintMs: 1, frameMaxMs: 1 },
   { scenario: "busy-conversation", memoryGrowthMb: -67 },
+  { scenario: "growing-reply", memoryHighestMb: 159 },
   { scenario: "long-conversation-light", problemCount: 0 },
   { scenario: "long-conversation-dark", problemCount: 0 },
   { scenario: "streaming", deltaToPageP95Ms: 1, deltaToScreenP95Ms: 1, trailMaxMs: 1 },
