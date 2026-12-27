@@ -17,6 +17,9 @@ interface StructuralNavigationPage {
   content: string;
 }
 
+/** The longest document title a navigation line shows. */
+const NAVIGATION_TITLE_LENGTH = 160;
+
 /** The relative link from one repository page to a repository path. */
 export function markdownLink(indexPath: string, target: string): string {
   const from = resolve("/repository", indexPath, "..");
@@ -47,7 +50,10 @@ function sourceNavigationLine(
   messages: RepositoryPublicationMessages,
   historical: boolean,
 ): string {
-  const title = documentConceptTitle(source, language, messages.sourceTitleFallback).slice(0, 160);
+  const title = documentConceptTitle(source, language, messages.sourceTitleFallback).slice(
+    0,
+    NAVIGATION_TITLE_LENGTH,
+  );
   const label = historical ? ` — ${messages.historicalLabel}` : "";
   return `- [${title}](${markdownLink(path, source.path)}) — \`${source.path}\`${label}`;
 }

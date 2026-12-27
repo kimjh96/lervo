@@ -343,6 +343,14 @@ async function lintRepositoryLayout(
   }
 }
 
+/** What the lint says about a generation manifest, one sentence for each finding. */
+const GENERATION_MANIFEST_MESSAGES = {
+  unreadable: "The generation manifest JSON cannot be read.",
+  unsafe: "The generation manifest is not a safe regular file.",
+  missing:
+    "No applied structural knowledge generation exists. Git ignores generated knowledge, so a fresh clone starts here: run `lervo migrate knowledge`.",
+} as const;
+
 interface GenerationManifest {
   sourceSnapshotId: string;
   outputs: Array<{ path: string; contentHash: string }>;
@@ -378,7 +386,7 @@ async function lintGenerationManifests(
           code: "invalid_generation_manifest",
           severity: "error",
           path,
-          message: "The generation manifest JSON cannot be read.",
+          message: GENERATION_MANIFEST_MESSAGES.unreadable,
         });
       }
     } catch (error) {
@@ -387,7 +395,7 @@ async function lintGenerationManifests(
           code: "invalid_generation_manifest",
           severity: "error",
           path,
-          message: "The generation manifest is not a safe regular file.",
+          message: GENERATION_MANIFEST_MESSAGES.unsafe,
         });
     }
   }
@@ -396,8 +404,7 @@ async function lintGenerationManifests(
       code: "missing_generation_manifest",
       severity: "warning",
       path: structuralManifestPath,
-      message:
-        "No applied structural knowledge generation exists. Git ignores generated knowledge, so a fresh clone starts here: run `lervo migrate knowledge`.",
+      message: GENERATION_MANIFEST_MESSAGES.missing,
     });
   }
   return manifests;
