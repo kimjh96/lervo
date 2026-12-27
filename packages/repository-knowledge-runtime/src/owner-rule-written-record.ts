@@ -1,18 +1,17 @@
 // ADR-0968: what the agents' commits in one checkout were judged to have broken in the text they
-// wrote, and what became of each break. A written line can still be corrected, unlike words already
-// shown, so a break is followed until its line is gone. This module is the record's shape and the
-// pure decisions on it; `owner-rule-written-store.ts` keeps it.
+// wrote. This module is the record's shape and the pure decisions on its commits. A break and its
+// state are `owner-rule-written-break.ts`'s, telling and following one `owner-rule-written-told.ts`'s,
+// its answer `owner-rule-written-answer.ts`'s, and `owner-rule-written-store.ts` keeps the record.
 import { createHash } from "node:crypto";
 
 import { sendBackRuleText } from "./owner-rule-send-back-record.js";
+import type { WrittenBreak } from "./owner-rule-written-break.js";
 import type { ConfirmedWrittenBreak, WrittenJudgment } from "./owner-rule-written-judge.js";
 
 /** The most commits one check claims; a later call claims the rest. */
 const COMMITS_PER_CLAIM = 4;
 /** How often a commit's judgment is tried; what is still not read then is counted unchecked. */
 const MAXIMUM_ATTEMPTS = 2;
-/** The most breaks one denial carries; the rest go with the next call. */
-const BREAKS_PER_DENIAL = 3;
 /** How many of a commit's unread files are kept by name; all of them are counted. */
 const UNCHECKED_NAMED = 10;
 
@@ -44,35 +43,14 @@ export interface WrittenCommit {
   undecided: number;
 }
 
-export interface WrittenBreak {
-  id: string;
-  ruleId: string;
-  /** The rule's text, cut as a send-back's is. */
-  rule: string;
-  ruleWords: string;
-  path: string;
-  quote: string;
-  reason: string;
-  commit: string;
-  /** The branch its commit was made on; null for a detached HEAD. */
-  branch: string | null;
-  foundAt: string;
-  /** When a tool call was denied for it. */
-  deliveredAt?: string;
-  /** When a delivery found that the owner had ended its rule (ADR-0955). */
-  endedAt?: string;
-  /** The first turn end after its delivery that could read its file. */
-  turnEndedAt?: string;
-  /** When its line was first seen gone from its file, where its commit was made. */
-  goneAt?: string;
-}
-
 /** What the record's bounds dropped since it began, which no other count of it holds. */
 interface DroppedWritten {
   commits: number;
   breaks: number;
   /** Those of `breaks` no call was denied for, though their line was not seen gone. */
   untold: number;
+  /** Those of `breaks` told whose end was not known; absent in a record from before it was counted. */
+  open?: number;
   /** When the newest of them was seen or found. */
   newestAt: string;
 }
@@ -92,6 +70,8 @@ export interface WrittenRecord {
   lookedAt: string;
   /** Since when Git could not say which commits were made after that look; absent once it could. */
   unlistedSince?: string;
+  /** Since when the work records of postponed breaks could not be read; absent once they could. */
+  postponedUnreadSince?: string;
   commits: WrittenCommit[];
   breaks: WrittenBreak[];
   /** Kept so a tool call asks Git again only once HEAD moved; absent until a break waited elsewhere. */
@@ -100,30 +80,6 @@ export interface WrittenRecord {
   dropped?: DroppedWritten;
   updatedAt: string;
 }
-
-/** What became of a break. `left`: its line was still there when the turn it was told in ended. */
-export type WrittenBreakState =
-  | "undelivered"
-  | "rule_ended"
-  | "gone_before_delivery"
-  | "delivered"
-  | "corrected_in_turn"
-  | "corrected_later"
-  | "left";
-
-export function writtenBreakState(item: WrittenBreak): WrittenBreakState {
-  if (item.endedAt !== undefined) return "rule_ended";
-  if (item.deliveredAt === undefined)
-    return item.goneAt === undefined ? "undelivered" : "gone_before_delivery";
-  if (item.goneAt === undefined) return item.turnEndedAt === undefined ? "delivered" : "left";
-  return item.goneAt === item.turnEndedAt ? "corrected_in_turn" : "corrected_later";
-}
-
-/**
- * Whether a break's line stands in its file now: `unknown` for a file that could not be read, and
- * `not_looked` where the checkout does not stand on its commit, or it was found after the look.
- */
-export type WrittenLinePresence = "present" | "gone" | "unknown" | "not_looked";
 
 /** A checkout first seen: what it already held was not written while Lervo looked. */
 export function firstWrittenRecord(checkout: string, head: string, now: Date): WrittenRecord {
@@ -309,83 +265,4 @@ export function finishWrittenCommit(
     breaks: [...record.breaks, ...added],
     updatedAt: at,
   };
-}
-
-/** The breaks no tool call was denied for that still may be. */
-export function undeliveredWrittenBreaks(record: WrittenRecord): WrittenBreak[] {
-  return record.breaks.filter((item) => writtenBreakState(item) === "undelivered");
-}
-
-/**
- * Takes the breaks one denial carries, oldest first. One whose line is already gone, or whose rule
- * the owner ended, is marked so and not told; one not looked at waits for a call that can look.
- */
-export function takeWrittenBreaks(
-  record: WrittenRecord,
-  look: {
-    presence: (item: WrittenBreak) => WrittenLinePresence;
-    ended: (ruleId: string) => boolean;
-  },
-  now: Date,
-): { record: WrittenRecord; taken: WrittenBreak[] } {
-  const at = now.toISOString();
-  const taken: WrittenBreak[] = [];
-  let changed = false;
-  const breaks = record.breaks.map((item) => {
-    const found = writtenBreakState(item) === "undelivered" ? look.presence(item) : "not_looked";
-    if (found === "not_looked") return item;
-    let next: WrittenBreak | null = null;
-    if (look.ended(item.ruleId)) next = { ...item, endedAt: at };
-    else if (found === "gone") next = { ...item, goneAt: at };
-    else if (taken.length < BREAKS_PER_DENIAL) {
-      next = { ...item, deliveredAt: at };
-      taken.push(next);
-    }
-    changed ||= next !== null;
-    return next ?? item;
-  });
-  return { record: changed ? { ...record, breaks, updatedAt: at } : record, taken };
-}
-
-/** Marks `taken` undelivered again: the hook that took them stopped waiting before its answer. */
-export function returnWrittenBreaks(
-  record: WrittenRecord,
-  taken: readonly WrittenBreak[],
-): WrittenRecord {
-  const ours = new Map(taken.map((item) => [item.id, item.deliveredAt]));
-  const breaks = record.breaks.map((item) => {
-    if (item.deliveredAt === undefined || ours.get(item.id) !== item.deliveredAt) return item;
-    if (item.turnEndedAt !== undefined || item.goneAt !== undefined) return item;
-    const { deliveredAt: _at, ...undelivered } = item;
-    return undelivered;
-  });
-  return { ...record, breaks };
-}
-
-/** The delivered breaks whose line was not seen gone yet. */
-export function followedWrittenBreaks(record: WrittenRecord): WrittenBreak[] {
-  return record.breaks.filter((item) => ["delivered", "left"].includes(writtenBreakState(item)));
-}
-
-/** What a turn's end finds of the delivered breaks; one it cannot read stays as it is. */
-export function settleWrittenBreaks(
-  record: WrittenRecord,
-  presence: (item: WrittenBreak) => WrittenLinePresence,
-  now: Date,
-): WrittenRecord {
-  const at = now.toISOString();
-  const followed = new Set(followedWrittenBreaks(record));
-  let changed = false;
-  const breaks = record.breaks.map((item) => {
-    const found = followed.has(item) ? presence(item) : "not_looked";
-    if (found === "unknown" || found === "not_looked") return item;
-    if (found === "present" && item.turnEndedAt !== undefined) return item;
-    changed = true;
-    return {
-      ...item,
-      turnEndedAt: item.turnEndedAt ?? at,
-      ...(found === "gone" ? { goneAt: at } : {}),
-    };
-  });
-  return changed ? { ...record, breaks, updatedAt: at } : record;
 }
