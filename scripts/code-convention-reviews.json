@@ -172,7 +172,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/durable-apply.ts",
-      "contentHash": "sha256:526d60c49373bd93b0bbb5bc4526a6804994a98f55b90659c935045d1cf2a62a",
+      "contentHash": "sha256:c7d8f5488b5efe71948ada0e86e5be27cea821c6d330815bbe75e8bcf83f61e4",
       "responsibility": "Durable knowledge filesystem transaction",
       "rationale": "One transaction owns staging, exact before/after bindings, the order of publication, and crash settlement; materialization-originals owns undoing, kept-saves the saves with no free place, and transaction-disposal the clean-up. Apply snapshots its inputs before acquiring its source gate; recovery captures the same root. It alone knows whether a failed apply left its writes, and tells the caller. Receipt interpretation stays with the caller; no provider or artifact policy enters the transaction.",
       "disposition": "cohesive"

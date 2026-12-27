@@ -252,6 +252,17 @@ export function applyDurableKnowledgeOperations<T>(input: DurableApplyInput<T>):
   );
 }
 
+/** What a failed apply says, by whether its writes were taken back. */
+const FAILED_APPLY_TEXT = {
+  rolledBack:
+    "Knowledge materialization could not be applied and was rolled back to the original state.",
+  stays: "The failed knowledge materialization could not be rolled back.",
+} as const;
+
+/** Codes a caller's own check may throw; such an error passes through as it is. */
+const KNOWLEDGE_CODE = /^knowledge_[a-z0-9_]+$/u;
+const SOURCE_BYTES_CHANGED = "source_bytes_changed";
+
 /** Takes an unfinished apply's writes back and throws its cause, or the failure to take them back. */
 async function rollBackFailedApply(
   root: string,
@@ -266,19 +277,16 @@ async function rollBackFailedApply(
     onWritesKept?.();
     throw rollbackError instanceof RepositoryKnowledgeError
       ? rollbackError
-      : new RepositoryKnowledgeError(
-          "knowledge_rollback_failed",
-          "The failed knowledge materialization could not be rolled back.",
-        );
+      : new RepositoryKnowledgeError("knowledge_rollback_failed", FAILED_APPLY_TEXT.stays);
   }
   const domainCode = (error as { code?: unknown } | null)?.code;
   throw error instanceof RepositoryKnowledgeError ||
     (typeof domainCode === "string" &&
-      (/^knowledge_[a-z0-9_]+$/u.test(domainCode) || domainCode === "source_bytes_changed"))
+      (KNOWLEDGE_CODE.test(domainCode) || domainCode === SOURCE_BYTES_CHANGED))
     ? error
     : new RepositoryKnowledgeError(
         "knowledge_apply_failed",
-        "Knowledge materialization could not be applied and was rolled back to the original state.",
+        FAILED_APPLY_TEXT.rolledBack,
         undefined,
         { cause: error },
       );
