@@ -1,6 +1,6 @@
 // The replies on their way as the app stores them, so one that ends at once still has their words.
 import type { Drafts, PreparedImage } from "../../../ports";
-import type { LentImages } from "./kept-images";
+import { forgetImages, type Kept, type LentImages, readKept } from "./kept-images";
 
 /** A stored reply: its number, when it left the card, its message, and whom it goes to. */
 export interface HeldReply {
@@ -11,18 +11,22 @@ export interface HeldReply {
   readonly to: readonly string[];
   /** Those of them that have it. */
   readonly has: readonly string[];
-  /** How many images it has. They are stored apart, so the app can say when some are gone. */
+  /** How many images it left the card with, so the app can say when some are gone. */
   readonly images: number;
+  /** Where they are stored: the places the card kept them in, which are the reply's from then on. */
+  readonly kept: readonly Kept[];
 }
 
 /**
  * A stored reply's first line: its number, or `-` without one, when it left the card, whom it goes
- * to, who has it, and how many images it has.
+ * to, who has it, how many images it has, and where they are. A line of an older version ends
+ * before that last part.
  */
-const FIRST_LINE = /^(msg_[0-9a-f]{24}|-) (\d+) to=([\w,]*) has=([\w,]*) images=(\d+)\n/u;
+const FIRST_LINE =
+  /^(msg_[0-9a-f]{24}|-) (\d+) to=([\w,]*) has=([\w,]*) images=(\d+)(?: (\[.*\]))?\n/u;
 
-const firstLine = ({ messageId, sentAtMs, to, has, images }: HeldReply) =>
-  `${messageId ?? "-"} ${sentAtMs} to=${to.join()} has=${has.join()} images=${images}`;
+const firstLine = ({ messageId, sentAtMs, to, has, images, kept }: HeldReply) =>
+  `${messageId ?? "-"} ${sentAtMs} to=${to.join()} has=${has.join()} images=${images} ${JSON.stringify(kept)}`;
 
 const agentsIn = (list: string | undefined) => (list ?? "").split(",").filter((id) => id !== "");
 
@@ -33,16 +37,19 @@ const agentsIn = (list: string | undefined) => (list ?? "").split(",").filter((i
 const placeOf = (draftKey: string, index: number) =>
   `${draftKey}\u0000sending${index === 0 ? "" : `\u0000${index}`}`;
 
-/** Where a conversation's reply that left the card at `sentAtMs` keeps its images. */
-const imagesPlace = (draftKey: string, sentAtMs: number) =>
-  `${draftKey}\u0000sending\u0000${sentAtMs}`;
+/** Where an older version stored the images of a reply that left the card at `sentAtMs`. */
+const keptBefore = (draftKey: string, sentAtMs: string | undefined, images: string | undefined) =>
+  Array.from(
+    { length: Number(images) },
+    (_, index): Kept => `${index} ${draftKey}\u0000sending\u0000${sentAtMs}`,
+  );
 
 /** The stored replies, in the order they were sent. */
 function readHeld(drafts: Drafts, draftKey: string): HeldReply[] {
   const held: HeldReply[] = [];
   for (let index = 0; ; index += 1) {
     const stored = drafts.read(placeOf(draftKey, index));
-    const [line, messageId, sentAt, to, has, images] = FIRST_LINE.exec(stored) ?? [];
+    const [line, messageId, sentAt, to, has, images, kept] = FIRST_LINE.exec(stored) ?? [];
     if (line === undefined) return held;
     held.push({
       messageId: messageId === "-" ? undefined : messageId,
@@ -51,6 +58,8 @@ function readHeld(drafts: Drafts, draftKey: string): HeldReply[] {
       to: agentsIn(to),
       has: agentsIn(has),
       images: Number(images),
+      kept:
+        kept === undefined ? keptBefore(draftKey, sentAt, images) : (JSON.parse(kept) as Kept[]),
     });
   }
 }
@@ -70,8 +79,8 @@ function writeHeld(drafts: Drafts, draftKey: string, replies: readonly HeldReply
 
 /** One conversation's replies on their way, as stored. Without a draft key nothing is. */
 export class HeldReplies {
-  /** The replies whose images are stored, by when they left the card. */
-  private readonly withImages = new Set<number>();
+  /** The images the stored replies name, which this forgets once none does. */
+  private kept: readonly Kept[] = [];
 
   constructor(
     private readonly drafts: Drafts,
@@ -82,7 +91,7 @@ export class HeldReplies {
   read(): readonly HeldReply[] {
     if (this.draftKey === undefined) return [];
     const held = readHeld(this.drafts, this.draftKey);
-    for (const { images, sentAtMs } of held) if (images > 0) this.withImages.add(sentAtMs);
+    this.kept = held.flatMap(({ kept }) => kept);
     return held;
   }
 
@@ -90,22 +99,19 @@ export class HeldReplies {
   write(replies: readonly HeldReply[]): void {
     if (this.draftKey === undefined) return;
     writeHeld(this.drafts, this.draftKey, replies);
-    for (const sentAtMs of this.withImages) {
-      if (replies.some((reply) => reply.sentAtMs === sentAtMs)) continue;
-      this.withImages.delete(sentAtMs);
-      void this.drafts.writeImages(imagesPlace(this.draftKey, sentAtMs), []);
-    }
+    const named = replies.flatMap(({ kept }) => kept);
+    // Nothing stored names an image that is forgotten, whenever the app ends.
+    if (this.kept.some((line) => !named.includes(line))) this.drafts.save();
+    forgetImages(this.drafts, this.kept, named);
+    this.kept = named;
   }
 
-  /** Hands the stored images of `replies` over, which this then neither reads nor forgets. */
-  lend(
-    replies: readonly (Pick<HeldReply, "sentAtMs" | "images"> & { readonly unread: boolean })[],
-  ): readonly LentImages[] {
-    return replies.flatMap(({ sentAtMs, images, unread }) =>
-      this.draftKey !== undefined && this.withImages.delete(sentAtMs)
-        ? [{ place: imagesPlace(this.draftKey, sentAtMs), images, unread }]
-        : [],
-    );
+  /** Hands the stored images of `replies` over, which this then no longer forgets. */
+  lend(replies: readonly LentImages[]): readonly LentImages[] {
+    const lent = replies.filter(({ kept }) => kept.length > 0);
+    const names = new Set(lent.flatMap(({ kept }) => kept));
+    this.kept = this.kept.filter((line) => !names.has(line));
+    return lent.map(({ kept, stored, unread }) => ({ kept, stored, unread }));
   }
 
   /** Puts what was written on disk now. */
@@ -113,22 +119,15 @@ export class HeldReplies {
     this.drafts.save();
   }
 
-  /** The images still stored for the reply that left the card at `sentAtMs`; null when unreadable. */
-  async readImages(sentAtMs: number): Promise<readonly PreparedImage[] | null> {
-    if (this.draftKey === undefined) return [];
-    return this.drafts.readImages(imagesPlace(this.draftKey, sentAtMs));
-  }
-
-  /**
-   * Stores a reply's images, and answers whether they are kept. The reply goes either way: its count
-   * of them says what is missing if the app ends before it went.
-   */
-  async writeImages(sentAtMs: number, images: readonly PreparedImage[]): Promise<boolean> {
-    if (this.draftKey === undefined) return true;
-    this.withImages.add(sentAtMs);
-    const kept = await this.drafts.writeImages(imagesPlace(this.draftKey, sentAtMs), images);
-    // Nothing is stored to hand over, so a card that takes the reply back stores them itself.
-    if (!kept) this.withImages.delete(sentAtMs);
-    return kept;
+  /** Those of `kept` that are still stored, with their images; null when some are unreadable. */
+  async readImages(
+    kept: readonly Kept[],
+  ): Promise<{ readonly images: PreparedImage[]; readonly kept: Kept[] } | null> {
+    const read = await Promise.all(kept.map((line) => readKept(this.drafts, line)));
+    if (read.includes(undefined)) return null;
+    return {
+      images: read.flatMap((image) => image ?? []),
+      kept: kept.filter((_, at) => read[at] !== null),
+    };
   }
 }

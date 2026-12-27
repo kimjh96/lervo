@@ -6,6 +6,8 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 
 import type { Drafts, PreparedImage } from "../../../ports";
 import { HeldReplies } from "./held-replies";
+import type { LentImages } from "./kept-images";
+import { newMessageNumber } from "./message-number";
 import {
   cardOf,
   comesBack,
@@ -19,12 +21,7 @@ import {
   type TakenBack,
   unsettled,
 } from "./outgoing-reply";
-import {
-  type HandingOver,
-  type MessageNumbering,
-  newMessageNumber,
-  type ReplyOutcome,
-} from "./reply-sending";
+import type { HandingOver, MessageNumbering, ReplyOutcome } from "./reply-sending";
 
 export interface OutboxState {
   readonly replies: readonly OutgoingReply[];
@@ -52,13 +49,16 @@ export interface Carrier {
   readonly check: ((messageId: string) => Promise<ReplyOutcome>) | undefined;
 }
 
-/** A reply as it leaves the card. */
-type LeavingReply = Pick<OutgoingReply, "key" | "text" | "marks" | "card">;
+/** A reply as it leaves the card, and where the card stored its images. */
+interface LeavingReply extends Pick<OutgoingReply, "key" | "text" | "marks" | "card"> {
+  readonly lent: LentImages;
+}
 
 /** What a conversation starts with, and the agent that starts from it. */
 interface FirstInstruction {
   readonly text: string;
   readonly images: readonly PreparedImage[];
+  readonly lent: LentImages;
   readonly leadAgentId: string;
 }
 
@@ -118,8 +118,8 @@ export class ReplyOutbox {
   }
 
   /**
-   * Takes a reply out of the card. Its words are stored before anything is sent, so an app that ends
-   * at once still has them. Its images follow, and sending does not wait for them.
+   * Takes a reply out of the card. Its words, and where the card stored its images, are stored
+   * before anything is sent, so an app that ends at once still has both.
    */
   post(reply: LeavingReply): void {
     this.add(reply, { messageId: this.newNumber() });
@@ -133,13 +133,13 @@ export class ReplyOutbox {
    * conversation shows the lead's copy of it.
    */
   async handOver(
-    { text, images, leadAgentId }: FirstInstruction,
+    { text, images, lent, leadAgentId }: FirstInstruction,
     give: (handing: HandingOver) => Promise<void>,
   ): Promise<void> {
     const key = replyKey();
     const has = [leadAgentId];
     this.add(
-      { key, text, marks: [], card: cardOf(text, images) },
+      { key, text, marks: [], card: cardOf(text, images), lent },
       { has, stage: "going", landed: true },
     );
     const cause = await give(this.handing({ key, has })).then(
@@ -151,8 +151,8 @@ export class ReplyOutbox {
     this.next();
   }
 
-  /** Adds a reply behind the others and stores it, its images after its words. */
-  private add(reply: LeavingReply, known: Partial<OutgoingReply>): void {
+  /** Adds a reply behind the others and stores it. */
+  private add({ lent, ...reply }: LeavingReply, known: Partial<OutgoingReply>): void {
     const sentAtMs = Math.max(
       this.clock.now(),
       ...this.unsent().map((other) => other.sentAtMs + 1),
@@ -162,8 +162,8 @@ export class ReplyOutbox {
         ...state.replies,
         {
           ...reply,
+          ...lent,
           images: reply.card.images.length,
-          unread: false,
           unkept: false,
           messageId: undefined,
           sentAtMs,
@@ -178,10 +178,9 @@ export class ReplyOutbox {
       ],
     }));
     this.keepNow();
-    if (reply.card.images.length > 0)
-      void this.held.writeImages(sentAtMs, reply.card.images).then((kept) => {
-        if (!kept) this.change(reply.key, { unkept: true });
-      });
+    void lent.stored.then((stored) => {
+      if (!stored) this.change(reply.key, { unkept: true });
+    });
   }
 
   /**
@@ -219,12 +218,7 @@ export class ReplyOutbox {
     const { returned } = this.store.getState();
     if (returned === null) return null;
     this.set(() => ({ returned: null }));
-    // Those the app did not keep are not in the card either, so its next start expects none.
-    const lent = this.held.lend(
-      returned.replies.map((reply) =>
-        reply.unread ? reply : { ...reply, images: reply.card.images.length },
-      ),
-    );
+    const lent = this.held.lend(returned.replies);
     this.keep();
     return { ...returned, lent };
   }
@@ -386,8 +380,9 @@ export class ReplyOutbox {
   }
 
   /** Gives a reply held when the app ended the images stored for it. */
-  private async reread({ key, card, sentAtMs }: OutgoingReply): Promise<void> {
-    const images = await this.held.readImages(sentAtMs);
-    this.change(key, { card: { ...card, images: images ?? [] }, unread: images === null });
+  private async reread({ key, card, kept }: OutgoingReply): Promise<void> {
+    const read = await this.held.readImages(kept);
+    if (read === null) this.change(key, { unread: true });
+    else this.change(key, { card: { ...card, images: read.images }, kept: read.kept });
   }
 }

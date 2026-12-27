@@ -9,7 +9,7 @@ import { outboxFor } from "../src/features/conversation/model/outboxes";
 import { lostImages } from "../src/features/conversation/model/outgoing-reply";
 import { type Carrier, ReplyOutbox } from "../src/features/conversation/model/reply-outbox";
 import type { PreparedImage } from "../src/ports";
-import { type Stored, storedDrafts } from "./stored-drafts";
+import { lentImages, noImages, type Stored, storedDrafts } from "./stored-drafts";
 
 const CARD = "reply:wsp_1";
 
@@ -43,6 +43,7 @@ const reply = (words: string) => ({
   text: words,
   marks: [],
   card: { words, images: [], files: [] },
+  lent: noImages,
 });
 
 const settled = () => new Promise((resolve) => setTimeout(resolve));
@@ -172,7 +173,7 @@ describe("a reply on its way when the app ended", () => {
   const ended = (messageId: string | undefined) => {
     const saved = storedDrafts();
     new HeldReplies(saved, CARD).write([
-      { messageId, sentAtMs: 10_000, text: "go on", to: [], has: [], images: 0 },
+      { messageId, sentAtMs: 10_000, text: "go on", to: [], has: [], images: 0, kept: [] },
     ]);
     return saved;
   };
@@ -206,7 +207,7 @@ describe("a reply on its way when the app ended", () => {
     const path = "/Users/me/Downloads/quote.pdf";
     const text = withAttachedFiles("go on", [path]);
     new HeldReplies(saved, CARD).write([
-      { messageId: number, sentAtMs: 10_000, text, to: [], has: [], images: 0 },
+      { messageId: number, sentAtMs: 10_000, text, to: [], has: [], images: 0, kept: [] },
     ]);
     const outbox = new ReplyOutbox(saved, CARD, clock());
     outbox.connect({ send: agent().send, check: () => Promise.resolve("absent") });
@@ -253,6 +254,7 @@ describe("a reply on its way when the app ended", () => {
       before.post({
         ...reply(`look ${index}`),
         card: { words: `look ${index}`, images, files: [] },
+        lent: lentImages(saved, images),
       }),
     );
     expect(before.store.getState().replies.map(lostImages)).toEqual(replies.map(() => 0));
@@ -293,14 +295,14 @@ describe("a reply on its way when the app ended", () => {
 
   it("hands the card its stored images with it, and counts only those that are there", async () => {
     const stored = endedWith([picture("a"), picture("b")], [picture("c")], []);
-    const [first, second] = [...stored.images.keys()];
-    stored.images.set(first!, [picture("a")]);
+    const [first, second, third] = [...stored.images.keys()];
+    stored.images.delete(second!);
     const outbox = await startAgain(stored);
     expect(outbox.takeReturned()?.lent).toEqual([
-      { place: first, images: 1, unread: false },
-      { place: second, images: 1, unread: false },
+      { kept: [`0 ${first}`], stored: expect.any(Promise), unread: false },
+      { kept: [`0 ${third}`], stored: expect.any(Promise), unread: false },
     ]);
-    expect([...stored.images.keys()]).toEqual([first, second]);
+    expect([...stored.images.keys()]).toEqual([first, third]);
   });
 
   it("says that its images could not be kept, while it is on its way", async () => {
@@ -311,6 +313,7 @@ describe("a reply on its way when the app ended", () => {
       outbox.post({
         ...reply("look"),
         card: { words: "look", images: [picture("a")], files: [] },
+        lent: lentImages(drafts, [picture("a")]),
       });
       await settled();
       expect(outbox.store.getState().replies.map(({ unkept }) => unkept)).toEqual([!kept]);
@@ -336,7 +339,9 @@ describe("a reply on its way when the app ended", () => {
     expect(replies.map(lostImages)).toEqual([1]);
     expect(replies.map(({ unread }) => unread)).toEqual([true]);
     const [place] = drafts.stored.images.keys();
-    expect(outbox.takeReturned()?.lent).toEqual([{ place, images: 1, unread: true }]);
+    expect(outbox.takeReturned()?.lent).toEqual([
+      { kept: [`0 ${place}`], stored: expect.any(Promise), unread: true },
+    ]);
     expect(drafts.stored.images.size).toBe(1);
   });
 
@@ -346,27 +351,42 @@ describe("a reply on its way when the app ended", () => {
     const outbox = new ReplyOutbox(saved, CARD, clock());
     outbox.connect({ send: lead.send, check: undefined });
     const card = { words: "look", images: [picture("a")], files: [] };
-    outbox.post({ ...reply("look"), card });
+    outbox.post({ ...reply("look"), card, lent: lentImages(saved, card.images) });
     expect(saved.stored.images.size).toBe(1);
     lead.sent[0]?.answer();
     await settled();
     expect(saved.stored.images.size).toBe(0);
-    outbox.post({ ...reply("again"), card });
+    outbox.post({ ...reply("again"), card, lent: lentImages(saved, card.images) });
     lead.sent[1]?.refuse(new Error("gone"));
     await settled();
     outbox.takeReturned();
     expect(saved.stored.images.size).toBe(1);
   });
 
+  it("comes back with its images as the version before stored them, all in one place", async () => {
+    const place = `${CARD}\u0000sending\u000010000`;
+    const outbox = await startAgain({
+      words: new Map([[`${CARD}\u0000sending`, `${number} 10000 to= has= images=2\nlook`]]),
+      images: new Map([[place, [picture("a"), picture("b")]]]),
+    });
+    const back = outbox.takeReturned();
+    expect(back?.replies.map(({ card }) => [card.words, card.images])).toEqual([
+      ["look", [picture("a"), picture("b")]],
+    ]);
+    expect(back?.lent.map(({ kept }) => kept)).toEqual([[`0 ${place}`, `1 ${place}`]]);
+  });
+
   it("keeps its words whole, line breaks and all, and drops those stored before", () => {
     const saved = storedDrafts();
-    const three = { messageId: undefined, sentAtMs: 2, text: "three", to: [], has: [], images: 0 };
+    const none = { to: [], has: [], images: 0, kept: [] };
+    const three = { messageId: undefined, sentAtMs: 2, text: "three", ...none };
     const one = {
       ...three,
       messageId: number,
       text: "one\n\ntwo",
       to: ["agt_a", "agt_b"],
       images: 2,
+      kept: ["0 reply:1\u0000images\u0000a", "0 reply:1\u0000images\u0000b"],
     };
     new HeldReplies(saved, CARD).write([{ ...one, has: ["agt_a"] }, three]);
     expect(new HeldReplies(saved, CARD).read()).toEqual([{ ...one, has: ["agt_a"] }, three]);

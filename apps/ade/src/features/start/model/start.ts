@@ -1,3 +1,4 @@
+// Starting work. It loads as a chunk of its own (`starting.ts`).
 import {
   type ApplicationCommands,
   type AttachedFile,
@@ -9,38 +10,22 @@ import {
 import {
   giveFirstTurn,
   goesToLead,
-  imageMarks,
   keepJoiningImages,
+  type LentImages,
+  outgoingMarks,
   remember,
   sentImages,
   withAttachedFiles,
 } from "../../conversation/model";
 import { reloadWorkspaces, useWorkspaceStore } from "../../workspaces/model";
-import { useStartStore } from "./store";
+import { holdStart } from "./held-start";
+import { type StartDraft, useStartStore } from "./store";
 import { HIRE_PRODUCT_OWNER, PRODUCT_OWNER_ROLE, refreshProjectAgents } from "../../agents/model";
 
-/**
- * What the start screen collects. The conversation mode is not chosen here: the core uses the
- * provider's preferred conversation, and the workspace header switches it later.
- */
-export interface StartDraft {
-  readonly instruction: string;
-  readonly repository: string;
-  /** The provider the user chose last, or empty; the core's default applies when it is unknown. */
-  readonly provider: string;
-  /**
-   * The agents the conversation starts with, the writing one first, when the person chose them;
-   * absent, the project's default applies (Lervo ADE agents, "Participants and sessions").
-   */
-  readonly participants?: readonly string[];
-}
-
-/** A draft the core can run: an instruction, or attachments to go alone, and a repository. */
-export function canStart(draft: StartDraft, attached = false): boolean {
-  return (draft.instruction.trim().length > 0 || attached) && draft.repository.length > 0;
-}
-
 let starts = 0;
+
+/** What a start without stored images keeps of them. */
+const nothingLent: LentImages = { kept: [], stored: Promise.resolve(true), unread: false };
 
 /**
  * The participants with the proposed Product Owner hired in its place (ADR-0646); it then appears
@@ -76,9 +61,11 @@ async function withHiredOwner(
  * something, such as the upstream it could not fetch. A failure until then returns to the start
  * screen with the instruction, its images and files, and the failure's code and stage, unchanged.
  * Once the work exists it opens whatever fails after: an agent that did not get the instruction is
- * its conversation's to say, stored in `drafts` until each has it. Files go as their paths at the end of the instruction. An instruction
- * with images that may bring other agents in fails before anything starts when the session host
- * would drop them (`joinTakesImages`). Nothing is selected if the user moved on meanwhile.
+ * its conversation's to say, stored in `drafts` until each has it. What was sent is stored there too
+ * until then, its images at `lent`, for an app that ends meanwhile (`bringBackStarts`). Files go as
+ * their paths at the end of the instruction. An instruction with images that may bring other agents
+ * in fails before anything starts when the session host would drop them (`joinTakesImages`). Nothing
+ * is selected if the user moved on meanwhile.
  */
 export async function startWork(
   { commands, drafts }: { readonly commands: ApplicationCommands; readonly drafts: Drafts },
@@ -87,19 +74,19 @@ export async function startWork(
   images: readonly PreparedImage[] = [],
   files: readonly AttachedFile[] = [],
   joinTakesImages = false,
+  lent: LentImages = nothingLent,
 ): Promise<void> {
   starts += 1;
   const id = starts;
   const typed = draft.instruction.trim();
+  // First of all, in the press itself, so the app can end at any moment after it.
+  const held = holdStart(drafts, { id, words: typed, files, lent });
   const instruction = withAttachedFiles(
     typed,
     files.map((file) => file.path),
   );
   const current = () => useStartStore.getState().pending?.id === id;
-  // The first message draws its images from the cache, under the identity the session host uses.
-  // Work without images shows its pending workspace at once, without waiting a turn.
-  const identities = images.length === 0 ? [] : await remember(images);
-  const marks = imageMarks(images, identities);
+  // The card empties in this press too, so no later one finds the instruction there to start again.
   useStartStore.setState({
     pending: {
       id,
@@ -110,16 +97,20 @@ export async function startWork(
       baseNotice: null,
       hireFailure: null,
       coordinationFailure: null,
-      images: marks,
+      images: outgoingMarks(`start_${id}`, images),
     },
     draft: { ...draft, instruction: "" },
     error: null,
     returnedImages: [],
     returnedFiles: [],
+    returnedHold: null,
   });
   let result: Awaited<ReturnType<typeof commands.run<"workspace.start">>>;
   let lead: string | undefined;
   try {
+    // The first message then draws its images from the cache, under the session host's names. Work
+    // without images asks the core at once, without waiting a turn.
+    if (images.length > 0) await remember(images);
     const routes = useWorkspaceStore.getState().advertisedCommands?.includes("room.route") === true;
     const chosen = draft.participants ?? [];
     // Which agents the first turn mentions is the core's to say, and only once the work exists.
@@ -150,6 +141,7 @@ export async function startWork(
         draft: { ...store.draft, instruction: typed },
         returnedImages: images,
         returnedFiles: files,
+        returnedHold: held,
         error: {
           code: startFailureCode(failure),
           stage: typeof stage === "string" ? stage : null,
@@ -183,7 +175,10 @@ export async function startWork(
       leadAgentId: lead,
       text: instruction,
       images,
+      lent,
+      taken: held.release,
     });
+  held.forget();
   // The list shows a load that failed, and the pending workspace stays until one names the work.
   await reloadWorkspaces(commands).catch(() => undefined);
   if (workspaceId !== null && current()) useWorkspaceStore.getState().select(workspaceId);
@@ -194,9 +189,4 @@ function startFailureCode(failure: unknown): string {
   if (!(failure instanceof RequestFailure)) return "workspace_start_failed";
   const core = failure.parameters.coreCode;
   return typeof core === "string" ? core : failure.code;
-}
-
-/** Forgets the pending start, when the user turns to something else. */
-export function settleStart(): void {
-  if (useStartStore.getState().pending !== null) useStartStore.setState({ pending: null });
 }

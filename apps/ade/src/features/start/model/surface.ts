@@ -1,7 +1,6 @@
 import { useAgentStore } from "../../agents/model";
 import { useWorkspaceStore, type Workspace } from "../../workspaces/model";
-import { settleStart } from "./start";
-import { type PendingStart, useStartStore } from "./store";
+import { type PendingStart, settleStart, useStartStore } from "./store";
 
 /**
  * What the main area shows: the start screen, the pending workspace of work just sent, or a

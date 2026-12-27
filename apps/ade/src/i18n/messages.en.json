@@ -2112,6 +2112,10 @@
     "defaultMessage": "Lervo is not connected to this computer.",
     "description": "The interface is not connected to the session host."
   },
+  "start.error.start_interrupted": {
+    "defaultMessage": "{code}: Lervo closed while it was starting this work, so the work may already exist. Look for it in the sidebar before you start it again.",
+    "description": "Under the start card, after Lervo ended before the core answered. The instruction, its images and its files are back in the card. {code} is the code."
+  },
   "start.error.workspace_start_failed": {
     "defaultMessage": "Lervo could not create the workspace{stage, select, none {} other { at the {stage} stage}}.",
     "description": "The core could not create the workspace; {stage} is the core stage that failed, or none."

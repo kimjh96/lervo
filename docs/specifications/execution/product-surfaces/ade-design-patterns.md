@@ -21,7 +21,7 @@ This specification is the patterns and content chapter of the [design system](ad
 
 - **Code, then words.** Every failure shows its stable code with a plain explanation and the next step, in `InlineAlert`, where it happened. The interface never replaces a failure with a state of its own, such as an empty list.
 - **Placement.**
-  - A failed start returns to the start screen with the instruction intact. Once the work exists, nothing returns there: a mentioned agent that could not join shows under the reply card of the conversation that opens, and a workspace list that could not reload shows its own failure in the sidebar ([rooms](ade-rooms.md), "The owner's turn").
+  - A failed start returns to the start screen with the instruction intact. So does one the app's end cut off, with `start_interrupted`, since its work may exist ([sessions](ade-sessions.md), "A start cut off"). Once the work exists, nothing returns there: a mentioned agent that could not join shows under the reply card of the conversation that opens, and a workspace list that could not reload shows its own failure in the sidebar ([rooms](ade-rooms.md), "The owner's turn").
   - A failed mode switch shows in the header.
   - A failed send shows under the reply card, with the words back in it.
   - A list that failed to reload keeps the last list and says so.

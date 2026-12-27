@@ -42,6 +42,8 @@ export function useAttachments(options: {
   /** What the card starts with, such as what a failed start returned. */
   initialImages?: readonly PreparedImage[];
   initialFiles?: readonly AttachedFile[];
+  /** Where `initialImages` are stored. */
+  initialLent?: readonly LentImages[];
   /** Whether images that left the card and are still on their way could not be kept. */
   unkept?: boolean;
 }) {
@@ -64,6 +66,7 @@ export function useAttachments(options: {
           key: cardKey,
           ...(options.initialImages === undefined ? {} : { images: options.initialImages }),
           ...(options.initialFiles === undefined ? {} : { files: options.initialFiles }),
+          ...(options.initialLent === undefined ? {} : { lent: options.initialLent }),
         },
       ),
   );

@@ -764,6 +764,16 @@
       "value": "Lervo is not connected to this computer."
     }
   ],
+  "start.error.start_interrupted": [
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ": Lervo closed while it was starting this work, so the work may already exist. Look for it in the sidebar before you start it again."
+    }
+  ],
   "start.error.workspace_start_failed": [
     {
       "type": 0,

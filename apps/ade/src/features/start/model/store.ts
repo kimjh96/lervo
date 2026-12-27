@@ -2,7 +2,23 @@ import type { ImageMark } from "@lervo/session-host-contract";
 import { create } from "zustand";
 
 import type { AttachedFile, PreparedImage } from "../../../ports";
-import type { StartDraft } from "./start";
+import type { HeldStart } from "./held-start";
+
+/**
+ * What the start screen collects. The conversation mode is not chosen here: the core uses the
+ * provider's preferred conversation, and the workspace header switches it later.
+ */
+export interface StartDraft {
+  readonly instruction: string;
+  readonly repository: string;
+  /** The provider the user chose last, or empty; the core's default applies when it is unknown. */
+  readonly provider: string;
+  /**
+   * The agents the conversation starts with, the writing one first, when the person chose them;
+   * absent, the project's default applies (Lervo ADE agents, "Participants and sessions").
+   */
+  readonly participants?: readonly string[];
+}
 
 /** Why a start failed, as the session host or the core reported it. */
 export interface StartFailure {
@@ -59,6 +75,8 @@ interface StartStore {
   readonly returnedImages: readonly PreparedImage[];
   /** The files of a start that failed, which the start screen puts back too. */
   readonly returnedFiles: readonly AttachedFile[];
+  /** What keeps a start that failed stored, until the card has recorded it as its own. */
+  readonly returnedHold: HeldStart | null;
 }
 
 /**
@@ -72,4 +90,10 @@ export const useStartStore = create<StartStore>(() => ({
   error: null,
   returnedImages: [],
   returnedFiles: [],
+  returnedHold: null,
 }));
+
+/** Forgets the pending start, when the user turns to something else. */
+export function settleStart(): void {
+  if (useStartStore.getState().pending !== null) useStartStore.setState({ pending: null });
+}

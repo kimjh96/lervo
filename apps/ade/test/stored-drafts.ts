@@ -1,3 +1,4 @@
+import type { LentImages } from "../src/features/conversation/model/kept-images";
 import type { Drafts, PreparedImage } from "../src/ports";
 
 /** What was stored, which is all a restart finds. */
@@ -27,3 +28,19 @@ export function storedDrafts(
     },
   };
 }
+
+let places = 0;
+
+/** `images` as a card stored them in `drafts`, for the message they leave with. */
+export function lentImages(drafts: Drafts, images: readonly PreparedImage[]): LentImages {
+  const at = images.map(() => `card\u0000images\u0000${(places += 1)}`);
+  const stored = Promise.all(images.map((image, index) => drafts.writeImages(at[index]!, [image])));
+  return {
+    kept: at.map((place) => `0 ${place}`),
+    stored: stored.then((all) => all.every(Boolean)),
+    unread: false,
+  };
+}
+
+/** What a message without images hands on. */
+export const noImages: LentImages = { kept: [], stored: Promise.resolve(true), unread: false };

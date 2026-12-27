@@ -12,6 +12,7 @@ import {
   Attachments,
   type Waiting,
 } from "../src/features/conversation/model/attachments";
+import { forgetImages } from "../src/features/conversation/model/kept-images";
 import { MAX_ATTACHED_FILES } from "../src/features/conversation/model/files";
 import { Adding, noticeWords } from "../src/features/conversation/view/Composer/attaching";
 import {
@@ -89,7 +90,7 @@ describe("what waits in an input card", () => {
     await settle();
     expect(card.held("reply:1").images[0]?.image).toEqual(prepared);
     expect(released).toEqual(["blob:1"]);
-    expect(card.take("reply:1")).toEqual({ images: [prepared], files: [] });
+    expect(card.take("reply:1")).toMatchObject({ images: [prepared], files: [] });
     expect(card.held("reply:1")).toEqual({ images: [], files: [] });
   });
 
@@ -346,28 +347,39 @@ describe("images that wait in a card", () => {
 
   it("do not come back once sent or removed", async () => {
     for (const leave of [
-      (card: Attachments) => void card.take("reply:1"),
+      // Whoever took them forgets them once the agent has them.
+      (card: Attachments, { drafts }: AttachmentPorts) =>
+        forgetImages(drafts, card.take("reply:1").lent.kept),
       (card: Attachments) => card.remove("reply:1", "image-1"),
     ]) {
-      const { card, stored } = await holding("a");
-      leave(card);
+      const { card, fake, stored } = await holding("a");
+      leave(card, fake);
       await settle();
       expect(again(stored).held("reply:1").images).toEqual([]);
       expect(stored.images.size).toBe(0);
     }
   });
 
-  it("are forgotten only after whoever took them had its turn to store them", async () => {
+  it("stay stored where they are for whoever took them, and the card names them no more", async () => {
     const { card, stored } = await holding("a");
-    card.take("reply:1");
-    expect(stored.images.size).toBe(1);
+    const [place] = stored.images.keys();
+    expect(card.take("reply:1").lent.kept).toEqual([`0 ${place}`]);
+    card.paste("reply:1", [png()], true);
     await settle();
-    expect(stored.images.size).toBe(0);
+    await settle();
+    expect(placesOf(stored, "a")).toEqual([place]);
+    expect(again(stored).held("reply:1").images).toHaveLength(1);
   });
 
   describe("after a reply brought some back", () => {
     const place = "reply:1\u0000sending\u00001";
-    const lent = (images: number, unread = false) => [{ place, images, unread }];
+    const lent = (images: number, unread = false) => [
+      {
+        kept: Array.from({ length: images }, (_, index) => `${index} ${place}`),
+        stored: Promise.resolve(true),
+        unread,
+      },
+    ];
     /** Drafts that cannot read what is stored at `unreadable`. */
     const without = (
       stored: ReturnType<typeof storedDrafts>["stored"],
@@ -397,14 +409,16 @@ describe("images that wait in a card", () => {
     };
 
     it("stay where the reply stored them, until none of them is the card's", async () => {
-      const { card: first, stored } = await holding("mine");
+      const { card: first, fake, stored } = await holding("mine");
       stored.images.set(place, [picture("reply")]);
       first.restore("reply:1", { images: [picture("reply")], files: [] }, lent(1));
       await settle();
       expect(placesOf(stored, "reply")).toEqual([place]);
       expect(await nextStart(stored)).toEqual(["reply", "mine"]);
-      first.take("reply:1");
+      const taken = first.take("reply:1");
       await settle();
+      expect(await nextStart(stored)).toEqual([]);
+      forgetImages(fake.drafts, taken.lent.kept);
       expect(stored.images.size).toBe(0);
     });
 
@@ -779,7 +793,8 @@ describe("files that wait in a card", () => {
 
   it("are kept when a reply whose images could not be read gives them back", async () => {
     const { card, stored } = await dropped("reply:1", "/w/later.ts");
-    const lent = [{ place: "reply:1\u0000sent", images: 1, unread: true }];
+    const kept = ["0 reply:1\u0000sent"];
+    const lent = [{ kept, stored: Promise.resolve(true), unread: true }];
     card.restore("reply:1", { images: [], files: [file("/w/first.ts")] }, lent);
     await settle();
     expect((await start(stored)).first.map(({ path }) => path)).toEqual([

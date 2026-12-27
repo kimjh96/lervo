@@ -25,7 +25,7 @@ import {
 } from "../src/ports";
 import { emptyPage } from "./empty-page";
 import { everyMessage } from "./every-message";
-import { storedDrafts } from "./stored-drafts";
+import { lentImages, noImages, storedDrafts } from "./stored-drafts";
 
 type Pane = Parameters<typeof ConversationPane>[0];
 
@@ -117,6 +117,7 @@ const start = (instruction = TEXT) =>
     [PICTURE] as never,
     [],
     true,
+    lentImages(drafts, [PICTURE]),
   );
 
 /** Opens the conversation, and the reply card as its pane draws it. */
@@ -272,11 +273,11 @@ it("keeps nothing once every agent has it", async () => {
   expect([[...words], [...images]]).toEqual([[], []]);
 });
 
-it("stores nothing for an instruction that mentions nobody", async () => {
-  const write = vi.spyOn(drafts, "write");
+it("leaves nothing stored for an instruction that mentions nobody", async () => {
   await start("Split this");
   expect(got).toEqual(["start 1"]);
-  expect(write).not.toHaveBeenCalled();
+  const { words, images } = (drafts as ReturnType<typeof storedDrafts>).stored;
+  expect([[...words], [...images]]).toEqual([[], []]);
 });
 
 it("sends a reply posted while the agents join after them", async () => {
@@ -288,7 +289,7 @@ it("sends a reply posted while the agents join after them", async () => {
   await vi.waitFor(() => expect(waiting()).toMatchObject([{ stage: "going" }]));
   await open();
   const card = { words: "go on", images: [], files: [] };
-  outboxFor(drafts, CARD).post({ key: "later", text: "go on", marks: [], card });
+  outboxFor(drafts, CARD).post({ key: "later", text: "go on", marks: [], card, lent: noImages });
   expect(got).toEqual(["start 1"]);
   await act(async () => {
     join();

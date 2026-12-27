@@ -136,7 +136,7 @@ export function Composer(props: ComposerProps) {
   const send = () => {
     const words = text.trim();
     if (empty || attachments.preparing) return;
-    const { images, files: attached } = attachments.take();
+    const { images, files: attached, lent } = attachments.take();
     const paths = attached.map((file) => file.path);
     const key = replyKey();
     // The field empties in this press, and React draws it before the next one, so no press finds
@@ -149,6 +149,7 @@ export function Composer(props: ComposerProps) {
       text: withAttachedFiles(words, paths),
       marks: outgoingMarks(key, images),
       card: { words, images, files: attached },
+      lent,
     });
     props.onSent?.();
   };
