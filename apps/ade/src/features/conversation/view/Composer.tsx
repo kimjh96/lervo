@@ -13,7 +13,7 @@ import { Button, InlineAlert, InputCard, InputField, Presence } from "@lervo/ui"
 import { failureCode, RequestFailure } from "../../../ports";
 import styles from "./Composer.module.css";
 import { withAttachedFiles } from "../model/files";
-import { WaitingTray } from "./WaitingTray/WaitingTray";
+import { useWaitingTray } from "./WaitingTray/LazyWaitingTray";
 import { attachmentNoticeValues, useAttachments } from "./attachments";
 import { useDraft } from "./draft";
 import { type CommandFailure, FailureLine } from "./FailureLine";
@@ -143,6 +143,8 @@ export function Composer(props: ComposerProps) {
     });
     props.onSent?.();
   };
+  // motion: Coming and going
+  const tray = useWaitingTray(attachments.waiting, attachments.remove);
   // The button shows only when it can act: there is text or what waits to send, or a turn to stop.
   // A press on the empty card moves nothing (mockup ade-owner-feedback-0606, item 1).
   const acts = text !== "" || stops || attachments.holds;
@@ -154,12 +156,7 @@ export function Composer(props: ComposerProps) {
         layout="line"
         onSubmit={send}
         dropHint={dragging ? intl.formatMessage({ id: "conversation.files.drop" }) : undefined}
-        attachments={
-          /* motion: Coming and going */
-          attachments.waiting === null ? undefined : (
-            <WaitingTray waiting={attachments.waiting} onRemove={attachments.remove} />
-          )
-        }
+        attachments={tray}
       >
         <InputField
           size="body"

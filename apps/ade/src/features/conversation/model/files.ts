@@ -40,6 +40,14 @@ export function extension(name: string): string {
   return dot <= 0 || dot === name.length - 1 ? "" : name.slice(dot + 1).toLowerCase();
 }
 
+/** Letters a file's badge has room for. */
+const BADGE_LETTERS = 4;
+
+/** A file's badge: the start of its extension in capitals, such as `JSON`; empty without one. */
+export function fileBadge(name: string): string {
+  return extension(name).slice(0, BADGE_LETTERS).toUpperCase();
+}
+
 /** Whether a path names an image the card prepares and sends as an image, not as a path. */
 export function isImagePath(path: string): boolean {
   return IMAGE_EXTENSIONS.has(extension(baseName(path)));

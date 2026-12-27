@@ -4,7 +4,7 @@ import type { TrayFile, TrayImage } from "@lervo/ui";
 import type { AttachedFile } from "../../../../ports";
 import type { Waiting } from "../../model/attachments";
 import { fileSize, type SizeUnit } from "../../model/file-size";
-import { baseName, extension, folderName } from "../../model/files";
+import { baseName, fileBadge, folderName } from "../../model/files";
 
 /** What waits in a card as its tray shows it: images as their previews, then files as chips. */
 export function trayOf(
@@ -55,7 +55,7 @@ function trayFile(intl: IntlShape, key: string, file: AttachedFile): TrayFile {
   return {
     key,
     name: file.name,
-    badge: extension(file.name).slice(0, 4).toUpperCase(),
+    badge: fileBadge(file.name),
     folder: file.directory,
     detail: intl.formatMessage({ id: "conversation.files.detail" }, { folder, kind }),
     removeLabel: intl.formatMessage(

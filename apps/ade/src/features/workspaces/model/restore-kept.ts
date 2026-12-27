@@ -3,6 +3,9 @@ import { reloadWorkspaces } from "./controller";
 import { useKeptChanges } from "./kept-changes";
 import { useWorkspaceStore } from "./store";
 
+/** The code of a restore that failed without the core or the transport naming one. */
+const RESTORE_FAILED = "workspace_restore_failed";
+
 /**
  * Restores the kept changes as a new workspace through the core (ADR-0671) and opens it: a new
  * branch from where the removed one ended, with the changes back uncommitted, and a new session.
@@ -33,7 +36,7 @@ export async function restoreKeptChanges(
         ? core
         : failure instanceof RequestFailure
           ? failure.code
-          : "workspace_restore_failed";
+          : RESTORE_FAILED;
     useKeptChanges.setState({ restoring: false, failure: code });
   }
 }
