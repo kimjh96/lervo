@@ -285,6 +285,32 @@ describe("agent memory upkeep in the resident (ADR-0693, ADR-0701)", () => {
     );
   });
 
+  it("starts no read of a pushed commit's checks once the reads took the cycle's minute", async () => {
+    const { root, storage, before, after } = await project();
+    await keepPushedHeads(root, {
+      agent: { agentId, workspaceId: null },
+      heads: [before, after].map((commit) => ({ commit, ref: "refs/heads/work" })),
+      at: new Date(now.getTime() - 25 * 3_600_000),
+    });
+    const real = performance.now.bind(performance);
+    let passed = 0;
+    const time = vi.spyOn(performance, "now").mockImplementation(() => real() + passed);
+    const checks = vi.fn(async () => {
+      passed += 61_000;
+      return [];
+    });
+    try {
+      await runAgentMemoryCycle(context(storage), {
+        openStore: openStore(storage),
+        forge: { checks, reason: async () => null },
+        unkept,
+      });
+    } finally {
+      time.mockRestore();
+    }
+    expect(checks).toHaveBeenCalledExactlyOnceWith(before);
+  });
+
   it("keeps a rise that throws where it is seen, and clears it once a rise runs", async () => {
     const { storage } = await project();
     const root = storage.paths.repositoryRoot;

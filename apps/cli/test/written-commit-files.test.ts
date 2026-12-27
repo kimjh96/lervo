@@ -88,7 +88,7 @@ describe("the files a commit wrote (ADR-0968)", () => {
       "raw.bin": "\0\u0001\0",
     });
     const files = await writtenFilesOf(root, { hash, previous: first }, soon());
-    expect(files.map(({ path }) => path).sort()).toEqual(["to.ts", "한 글.md"]);
+    expect(files.map(({ path }) => path).sort()).toEqual(["한 글.md"]);
     const text = files.find(({ path }) => path === "한 글.md")!.diff;
     expect(text).toContain("+diff --git a/x b/x\n+++ added");
     // A repository's first commit has nothing before it.
@@ -106,6 +106,19 @@ describe("the files a commit wrote (ADR-0968)", () => {
     expect(files.map(({ path }) => path)).toEqual(["a.ts", "link.ts", "z.ts"]);
     expect(files[1]!.diff).toContain("+a.ts\n");
     expect(files[2]!.diff).toContain("+3\n");
+  });
+
+  it("gives a line moved out of a file it split as context, and a line written there as written", async () => {
+    const root = await repository();
+    const first = await commit(root, { "whole.ts": "wait(500);\nkeep();\nsend();\n" });
+    const hash = await commit(root, {
+      "whole.ts": "keep();\n",
+      "moved.ts": "wait(500);\n\n",
+      "part.ts": "if (ready) {\n  send();\n  wait(900);\n}\n",
+    });
+    const files = await writtenFilesOf(root, { hash, previous: first }, soon());
+    expect(files.map(({ path }) => path)).toEqual(["part.ts"]);
+    expect(files[0]!.diff).toContain("+if (ready) {\n   send();\n+  wait(900);\n+}\n");
   });
 
   it("gives only the amendment of an amended commit", async () => {

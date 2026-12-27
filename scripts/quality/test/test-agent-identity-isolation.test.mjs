@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -103,6 +103,35 @@ it("lets a test commit in the private home, as CI's configured home does", () =>
     env,
   });
   expect(branch.trim()).toBe("main");
+});
+
+it("keeps a test's own repository apart from one a Git hook handed the run", () => {
+  const git = (...args) => execFileSync("git", args, { encoding: "utf8" });
+  const [real, fixture] = [resolve(run, "real"), resolve(run, "fixture")];
+  for (const path of [real, fixture]) git("init", "--quiet", path);
+  git("-C", real, "commit", "--quiet", "--allow-empty", "-m", "real");
+  const state = () => [
+    git("-C", real, "for-each-ref"),
+    readFileSync(resolve(real, ".git/config"), "utf8"),
+  ];
+  const before = state();
+  const script = `(await import(process.argv[1])).isolateTestUserState(process.argv[2]);
+    const { execFileSync } = await import("node:child_process");
+    for (const args of [["config", "user.name", "Fixture"], ["commit", "--quiet", "--allow-empty", "-m", "fixture"], ["tag", "v1"]])
+      execFileSync("git", args, { cwd: process.argv[3] });`;
+  execFileSync(
+    process.execPath,
+    ["--input-type=module", "--eval", script, setup.href, run, fixture],
+    {
+      env: sessionEnvironment({
+        GIT_DIR: resolve(real, ".git"),
+        GIT_WORK_TREE: real,
+        GIT_INDEX_FILE: resolve(real, ".git/index"),
+      }),
+    },
+  );
+  expect(state()).toEqual(before);
+  expect(git("-C", fixture, "log", "--format=%an %s", "v1")).toBe("Fixture fixture\n");
 });
 
 it.runIf(process.platform === "darwin" || process.platform === "linux")(

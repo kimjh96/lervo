@@ -2,7 +2,7 @@
 // or an open pull request changed the entries of (ADR-0889). Each list's own module compares its two
 // texts; this one only reads them.
 import { BudgetSpentError } from "./ci-github-rest.mjs";
-import { sharedInput } from "./ci-main-moved.mjs";
+import { sharedInput } from "./ci-main-reach.mjs";
 import { PRETTIER_IGNORE, changedFrozenPaths } from "./frozen-format-list.mjs";
 import {
   FUNCTION_LENGTH_BASELINE,

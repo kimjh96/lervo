@@ -59,8 +59,11 @@ describe("agent organization CLI", () => {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-bind-runtime-"));
     roots.push(root);
     expect(await runCli(["init", "--root", root, "--name", "bind-runtime"], io(root))).toBe(0);
-    await expect(
-      runCli(["organization", "bind-runtime", "--root", root, "--write"], io(root)),
-    ).rejects.toThrow("The organization action is invalid.");
+    const errors: string[] = [];
+    const refused = { ...io(root), stderr: (text: string) => void errors.push(text) };
+    expect(await runCli(["organization", "bind-runtime", "--root", root, "--write"], refused)).toBe(
+      1,
+    );
+    expect(errors.join("")).toContain("The organization action is invalid.");
   });
 });

@@ -12,6 +12,7 @@ import {
   type EnvironmentObservation,
 } from "@lervo/environment";
 
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import type { CliIo, CliServices } from "./types.js";
 
 export const environmentUsage = [
@@ -63,7 +64,7 @@ async function runQuery(
       },
     });
   } catch (error) {
-    io.stderr(`${error instanceof Error ? error.message : String(error)}\n${environmentUsage}\n`);
+    writeCommandError(io, error, { usage: environmentUsage });
     return 1;
   }
   if (parsed.values.help) {
@@ -79,8 +80,12 @@ async function runQuery(
     (adapterId !== undefined && parsed.values.ephemeral !== true) ||
     (adapterId === undefined && parsed.values.ephemeral === true)
   ) {
-    io.stderr(
-      `Specify one registered source or target, or use --adapter with --ephemeral.\n${environmentUsage}\n`,
+    writeCommandError(
+      io,
+      new CommandUsageError(
+        "Specify one registered source or target, or use --adapter with --ephemeral.",
+      ),
+      { usage: environmentUsage },
     );
     return 1;
   }
@@ -161,7 +166,7 @@ async function runResolve(args: string[], io: CliIo): Promise<number> {
       },
     });
   } catch (error) {
-    io.stderr(`${error instanceof Error ? error.message : String(error)}\n${environmentUsage}\n`);
+    writeCommandError(io, error, { usage: environmentUsage });
     return 1;
   }
   if (parsed.values.help) {
@@ -169,7 +174,9 @@ async function runResolve(args: string[], io: CliIo): Promise<number> {
     return 0;
   }
   if (parsed.values.target === undefined) {
-    io.stderr(`--target is required.\n${environmentUsage}\n`);
+    writeCommandError(io, new CommandUsageError("--target is required."), {
+      usage: environmentUsage,
+    });
     return 1;
   }
   try {
@@ -214,7 +221,9 @@ export async function runEnvironmentCommand(
     io.stdout(`${environmentUsage}\n`);
     return 0;
   }
-  io.stderr(`Specify an environment command.\n${environmentUsage}\n`);
+  writeCommandError(io, new CommandUsageError("Specify an environment command."), {
+    usage: environmentUsage,
+  });
   return 1;
 }
 

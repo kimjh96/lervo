@@ -10,6 +10,7 @@ import {
   type KnowledgeRuleScopeMap,
   type KnowledgeRuleScopeProposal,
 } from "./knowledge-rule-scope-contract.js";
+import type { KnowledgeRuleScopeReach } from "./knowledge-rule-scope-record.js";
 
 // Rule lifecycle, "Deriving scope": the decision on a proposal and its check, made in code, and
 // the digest of the inputs a judgment rests on. The provider contract is
@@ -34,7 +35,7 @@ export type KnowledgeRuleScopeDecision =
   | {
       outcome: "derived";
       /** `every_reply` keeps no narrower scope and rides at the end of each answer (ADR-0728). */
-      reach: "every_reply" | "narrower";
+      reach: KnowledgeRuleScopeReach;
       /** The conversation language an `every_reply` rule fixes, confirmed by the check. */
       language: KnowledgeRuleLanguage | null;
       scope: KnowledgeRuleScope;
@@ -173,6 +174,14 @@ function derivedScope(proposal: KnowledgeRuleScopeProposal): KnowledgeRuleScopeD
         : [{ target: `language:${proposal.language.tag}`, quote: proposal.language.quote }]),
     ],
   };
+}
+
+/**
+ * The digest of the instructions a proposal and its check are made under. A proposal waiting for
+ * its check stays usable while they and the rule's text are the same (ADR-1010).
+ */
+export function knowledgeRuleScopeInstructionsDigest(): string {
+  return sha256(canonicalJson([knowledgeRuleScopeInstruction, knowledgeRuleScopeCheckInstruction]));
 }
 
 /**

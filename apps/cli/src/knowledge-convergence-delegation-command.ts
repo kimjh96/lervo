@@ -6,6 +6,7 @@ import {
   createConvergenceDelegationPlan,
   applyConvergenceDelegationPlan,
 } from "@lervo/repository-knowledge-runtime";
+import { CommandFailure, CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { runKnowledgeConvergenceRenewalPolicyCommand } from "./knowledge-convergence-renewal-policy-command.js";
 import { runKnowledgeConvergenceSeedCommand } from "./knowledge-convergence-seed-command.js";
 import { REMOVED_SCOPE_RESPONSE } from "./removed-approval-options.js";
@@ -37,16 +38,22 @@ export async function runKnowledgeConvergenceDelegationCommand(
         json: { type: "boolean" },
       },
     });
-    if (!values.from) throw new Error(usage);
+    if (!values.from) throw new CommandUsageError("Specify --from <reviewed-delegation.json>.");
     const file = await readFile(resolve(io.cwd, values.from));
     if (file.byteLength > 64 * 1024)
-      throw new Error("The reviewed delegation exceeds its byte limit.");
+      throw new CommandFailure(
+        "convergence_delegation_invalid",
+        "The reviewed delegation exceeds its byte limit.",
+      );
     const value: unknown = JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(file));
     const reviewedManifestBytes = values["asset-manifest-from"]
       ? await readFile(resolve(io.cwd, values["asset-manifest-from"]))
       : undefined;
     if (reviewedManifestBytes !== undefined && reviewedManifestBytes.byteLength > 1024 * 1024)
-      throw new Error("The reviewed asset manifest exceeds its byte limit.");
+      throw new CommandFailure(
+        "convergence_delegation_invalid",
+        "The reviewed asset manifest exceeds its byte limit.",
+      );
     const storage = await (values.apply ? openProjectStorage : openReadOnlyProjectStorage)(io.cwd);
     try {
       const plan = await createConvergenceDelegationPlan(storage, value, {
@@ -54,7 +61,10 @@ export async function runKnowledgeConvergenceDelegationCommand(
       });
       if (values.apply !== undefined) {
         if (values.apply !== plan.planId)
-          throw new Error("The exact delegation plan changed before application.");
+          throw new CommandFailure(
+            "convergence_delegation_plan_changed",
+            "The exact delegation plan changed before application.",
+          );
         await applyConvergenceDelegationPlan(storage, plan);
       }
       io.stdout(
@@ -65,7 +75,7 @@ export async function runKnowledgeConvergenceDelegationCommand(
       await storage.close();
     }
   } catch (error) {
-    io.stderr(`${error instanceof Error ? error.message : String(error)}\n${usage}\n`);
+    writeCommandError(io, error, { usage: usage });
     return 1;
   }
 }

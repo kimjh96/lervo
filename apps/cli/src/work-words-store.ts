@@ -12,6 +12,7 @@ import type { WorkCause } from "@lervo/repository-knowledge";
 import { readPrivateJsonFile, writePrivateTextFile } from "@lervo/repository-knowledge-runtime";
 
 import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
+import { withPrivateFileLock } from "./private-file-lock.js";
 import type { PersistWords } from "./work-room-words.js";
 
 /** The newest exchanges a record keeps; an older one leaves the state. */
@@ -46,6 +47,11 @@ export interface WorkExchange {
    */
   readonly question?: true;
   /**
+   * The words of `--message` for this record (pli_50ee5baf): what the change says to the agent it
+   * calls, kept with the move that called it, so the call never waits for the turn that made it.
+   */
+  readonly message?: true;
+  /**
    * The conversation the words were written in, when it closed and its open work went on above
    * (ADR-0879): its title, and the branch its agent worked on. The words are then the only copy
    * Lervo reads, since a session's transcript cannot be read once its worktree is gone.
@@ -53,13 +59,30 @@ export interface WorkExchange {
   readonly closed?: { readonly title: string; readonly branch: string };
 }
 
+/** The folder of the kept words, in this host's Lervo state. */
+const WORDS_FOLDER = "work-words";
+/** Beside that folder, one name per project: what its changes lock while one of them is written. */
+const MOVES_PREFIX = `${WORDS_FOLDER}-moves-`;
+
+function besideLaunchRecords(name: string, environment: NodeJS.ProcessEnv): string {
+  return resolve(dirname(hostedLaunchRecordsPath(environment)), name);
+}
+
 export function workWordsDirectory(environment: NodeJS.ProcessEnv = process.env): string {
-  return resolve(dirname(hostedLaunchRecordsPath(environment)), "work-words");
+  return besideLaunchRecords(WORDS_FOLDER, environment);
+}
+
+export function workMovesPath(projectId: string, environment: NodeJS.ProcessEnv): string {
+  return besideLaunchRecords(`${MOVES_PREFIX}${projectId}`, environment);
 }
 
 function wordsPath(directory: string, itemId: string): string | null {
   return /^pli_[0-9a-f]{24}$/u.test(itemId) ? resolve(directory, `${itemId}.json`) : null;
 }
+
+/** Whether the words came with the command that made the change, and not from its turn's end. */
+export const isOwnWords = ({ reason, answer, question, message }: WorkExchange): boolean =>
+  reason === true || answer === true || question === true || message === true;
 
 function exchangesOf(value: unknown): WorkExchange[] {
   const entries = (value as { exchanges?: unknown } | null)?.exchanges;
@@ -75,13 +98,14 @@ function exchangesOf(value: unknown): WorkExchange[] {
   );
 }
 
-/** The same exchange kept again: one agent, one revision, and a reason, an answer, a question, or a turn's words. */
+/** The same exchange kept again: one agent, one revision, and one kind of own words, or a turn's words. */
 const sameExchange = (one: WorkExchange, other: WorkExchange): boolean =>
   one.revision === other.revision &&
   one.by.agentId === other.by.agentId &&
   one.reason === other.reason &&
   one.answer === other.answer &&
-  one.question === other.question;
+  one.question === other.question &&
+  one.message === other.message;
 
 /** A record's file as it is written, the one form whose size a write measures. */
 export function wordsFile(itemId: string, exchanges: readonly WorkExchange[]): string {
@@ -114,6 +138,21 @@ function dropOldest(exchanges: WorkExchange[]): boolean {
 }
 
 /**
+ * Rewrites these records' files while no other process rewrites any: commands and the core's turn
+ * ends keep words of the same record, and a file read before another's write loses what it wrote.
+ */
+async function oneWriter(
+  directory: string,
+  itemIds: ReadonlySet<string>,
+  rewrite: (itemId: string) => Promise<void>,
+): Promise<void> {
+  if (itemIds.size === 0) return;
+  await withPrivateFileLock(directory, async () => {
+    for (const itemId of itemIds) await rewrite(itemId);
+  });
+}
+
+/**
  * Keeps one exchange's words with each of these records. The same agent's words at the same
  * revision are kept once, and a verdict's reason beside them; only the newest `KEPT_EXCHANGES` stay,
  * the newest question among them.
@@ -125,10 +164,10 @@ export async function keepWorkWords(
   exchange: (itemId: string) => WorkExchange | null,
   directory: string = workWordsDirectory(),
 ): Promise<void> {
-  for (const itemId of new Set(itemIds)) {
+  await oneWriter(directory, new Set(itemIds), async (itemId) => {
     const path = wordsPath(directory, itemId);
     const next = exchange(itemId);
-    if (path === null || next === null) continue;
+    if (path === null || next === null) return;
     const kept = (await readWorkWords(itemId, directory)).filter(
       (earlier) => !sameExchange(earlier, next),
     );
@@ -142,7 +181,28 @@ export async function keepWorkWords(
     while (Buffer.byteLength(content) > WORDS_FILE_BYTES && dropOldest(exchanges))
       content = wordsFile(itemId, exchanges);
     await writePrivateTextFile(path, content);
-  }
+  });
+}
+
+/**
+ * Takes back the own words `by` kept with these records at `at`, when the move they were kept for
+ * was not written after all, or was decided again.
+ */
+export async function forgetOwnWords(
+  itemIds: Iterable<string>,
+  { by, at }: Pick<WorkExchange, "by" | "at">,
+  directory: string = workWordsDirectory(),
+): Promise<void> {
+  await oneWriter(directory, new Set(itemIds), async (itemId) => {
+    const path = wordsPath(directory, itemId);
+    if (path === null) return;
+    const all = await readWorkWords(itemId, directory);
+    const left = all.filter(
+      (exchange) =>
+        !isOwnWords(exchange) || exchange.at !== at || exchange.by.agentId !== by.agentId,
+    );
+    if (left.length < all.length) await writePrivateTextFile(path, wordsFile(itemId, left));
+  });
 }
 
 /**

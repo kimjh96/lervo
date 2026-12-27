@@ -6,6 +6,7 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
+import { KNOWLEDGE_RULE_UNSURE_RETRY_DAYS } from "@lervo/repository-knowledge";
 import {
   deriveKnowledgeRuleScopeNow,
   knowledgeRuleScopePlacementReport,
@@ -14,7 +15,7 @@ import {
 
 import { writeCommandError } from "./command-error-output.js";
 import type { AskKnowledgeRuleScope } from "./knowledge-rule-scope-ask.js";
-import { SCOPE_TAKEN_BACK } from "./knowledge-rule-scope-taken-back.js";
+import { describeKnowledgeRuleScopeNotPlaced } from "./knowledge-rule-scope-not-placed.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
@@ -40,12 +41,9 @@ function describe(
     case "kept":
       return placement.due === null
         ? `Owner rule ${ruleId} already has a current scope decision. Nothing changed.\n`
-        : `Owner rule ${ruleId} was derived before (${placement.due}); it is derived again only 7 days after its last attempt, and a judgment only once its inputs change. Nothing changed.\n`;
+        : `Owner rule ${ruleId} was derived before (${placement.due}); it is derived again only ${KNOWLEDGE_RULE_UNSURE_RETRY_DAYS} days after its last attempt, and a judgment only once its inputs change. Nothing changed.\n`;
     case "not_placed":
-      if (placement.reason === "scope_taken_back") return SCOPE_TAKEN_BACK.duringDerivation(ruleId);
-      return placement.reason === "rule_changed"
-        ? `Owner rule ${ruleId} changed or left the store while it was derived, so its decision was not stored. Nothing changed; the knowledge resident derives its current text.\n`
-        : `The derivation of owner rule ${ruleId} gave no answer. Nothing changed; the knowledge resident derives it.\n`;
+      return describeKnowledgeRuleScopeNotPlaced(placement.reason, ruleId);
     default:
       return placement satisfies never;
   }

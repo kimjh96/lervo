@@ -14,7 +14,7 @@ import { runKnowledgeMaterializationRecovery } from "./knowledge-materialization
 import { runKnowledgeStructure } from "./knowledge-structure-command.js";
 import { runKnowledgeDecisions } from "./knowledge-decisions-command.js";
 import { runKnowledgeFreshness } from "./knowledge-freshness-command.js";
-import { writeCommandError } from "./command-error-output.js";
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import {
   enclosingKnowledgeTransaction,
   foregroundKnowledgeMaterializationSettlement,
@@ -162,8 +162,7 @@ export async function runKnowledgeCommand(
       return result.valid ? 0 : 1;
     } catch (error) {
       if (json) writeCommandError(io, error, { json });
-      else
-        io.stderr(`${error instanceof Error ? error.message : String(error)}\n${knowledgeUsage}\n`);
+      else writeCommandError(io, error, { usage: knowledgeUsage });
       return 1;
     }
   }
@@ -188,6 +187,8 @@ export async function runKnowledgeCommand(
     return runKnowledgeGate(args.slice(1), io, process.env, new Date(), GATE_WORK_UNTIL_MS);
   if (subcommand === "store") return runKnowledgeStoreMigration(args.slice(1), io);
   if (subcommand === "proposal") return runKnowledgeProposal(args.slice(1), io);
-  io.stderr(`Specify a supported knowledge subcommand.\n${knowledgeUsage}\n`);
+  writeCommandError(io, new CommandUsageError("Specify a supported knowledge subcommand."), {
+    usage: knowledgeUsage,
+  });
   return 1;
 }

@@ -10,6 +10,7 @@ import type {
   RuleComplianceUncheckedAttentionItemV1,
   TurnJudgmentsUnreadableAttentionItemV1,
   UncheckedCorrectionV1,
+  UncheckedLaterWordsV1,
 } from "@lervo/application-contract";
 import {
   readSendBackRecords,
@@ -21,6 +22,7 @@ import {
   turnAwaitsResident,
   turnJudgmentUnjudgedAt,
   uncheckedCorrections,
+  uncheckedLaterWords,
   type SendBackRead,
   type TurnJudgmentEntry,
   type TurnJudgmentRecordUnreadableReason,
@@ -32,6 +34,7 @@ import { ownerRuleRepeatedItems, ownerRuleRepeatedStep } from "./owner-rule-repe
 import { ownerRuleViolatedItems } from "./owner-rule-violated-attention.js";
 import { settledReads } from "./settled-reads.js";
 import { countedOnlyRuleIds } from "./turn-judgment-rules.js";
+import { laterWordsSentence, turnAgentName } from "./turn-judgment-wording.js";
 import { subjectName } from "./turn-subject-words.js";
 
 export type OwnerRuleTurnAttentionItem =
@@ -52,7 +55,7 @@ const BASE = {
 
 const withinDay = (at: string, now: Date) => now.getTime() - Date.parse(at) <= DAY_MS;
 /** How many turns sent back for want of a judgment of their correction the item names. */
-const MAXIMUM_NAMED_CORRECTIONS = 16;
+const MAXIMUM_NAMED_TURNS = 16;
 
 /** What the last day's send-back records leave out of every agent's count (ADR-0945). */
 function uncountedSendBacks(
@@ -114,7 +117,8 @@ export function ruleComplianceUncheckedItems(
     (entry) => entry.status === "unjudged" && withinDay(turnJudgmentUnjudgedAt(entry), now),
   );
   const recent = unrecorded.filter((note) => withinDay(note.at, now));
-  const corrections: UncheckedCorrectionV1[] = [...uncheckedCorrections(entries, now)]
+  const notCorrected = uncheckedCorrections(entries, now);
+  const corrections: UncheckedCorrectionV1[] = [...notCorrected]
     .filter(([entry]) => withinDay(entry.at, now))
     .map(([entry, reason]) => ({
       at: entry.at,
@@ -123,8 +127,14 @@ export function ruleComplianceUncheckedItems(
       reason,
     }))
     .sort((left, right) => right.at.localeCompare(left.at));
+  const laterWords: UncheckedLaterWordsV1[] = [...uncheckedLaterWords(entries, notCorrected)]
+    .filter(([entry]) => withinDay(entry.at, now))
+    .map(([entry, reason]) => ({ at: entry.at, agentId: entry.agentId, reason }))
+    .sort((left, right) => right.at.localeCompare(left.at));
   const uncounted = uncountedSendBacks(entries, now, sendBacks);
-  const times = [...unchecked, ...unjudged, ...recent, ...corrections].map((item) => item.at);
+  const times = [...unchecked, ...unjudged, ...recent, ...corrections, ...laterWords].map(
+    (item) => item.at,
+  );
   if (times.length + uncounted.oldestAt.length === 0) return [];
   const reasons: Record<string, number> = {};
   for (const entry of unchecked) {
@@ -142,14 +152,14 @@ export function ruleComplianceUncheckedItems(
     oldestUncheckedAt === null
       ? ""
       : ` The oldest turn the knowledge resident still has to judge ended ${Math.floor((now.getTime() - Date.parse(oldestUncheckedAt)) / HOUR_MS)} h ago.`;
-  const named = corrections.slice(0, MAXIMUM_NAMED_CORRECTIONS);
+  const named = corrections.slice(0, MAXIMUM_NAMED_TURNS);
   const correctionText =
     corrections.length === 0
       ? ""
       : ` ${corrections.length} turn${corrections.length === 1 ? " was" : "s were"} sent back and no judgment reached the correction (${named
           .map(
             (correction) =>
-              `${correction.agentId ?? "no agent"} at ${correction.at} for ${correction.ruleIds.join(", ")}: ${correction.reason}`,
+              `${turnAgentName(correction.agentId)} at ${correction.at} for ${correction.ruleIds.join(", ")}: ${correction.reason}`,
           )
           .join(
             "; ",
@@ -165,12 +175,14 @@ export function ruleComplianceUncheckedItems(
       reasons,
       correctionsUnchecked: corrections.length,
       corrections: named,
+      laterWordsUnchecked: laterWords.length,
+      laterWords: laterWords.slice(0, MAXIMUM_NAMED_TURNS),
       sendBacksUnattributed: uncounted.unattributed,
       sendBackRecordsUnreadable: uncounted.unreadable,
       sendBacksMayBeCut: uncounted.mayBeCut,
       oldestAt,
       oldestUncheckedAt,
-      instruction: `${unchecked.length} turn${unchecked.length === 1 ? " is" : "s are"} not yet judged against the owner rules, ${unjudged.length} went unjudged in the last day, and ${recent.length} could not be recorded.${waited} None counts as kept: each session's next Stop and the knowledge resident's next cycles judge the unchecked ones, while turns run too.${correctionText}${uncounted.text} See \`lervo knowledge rules violations\`.`,
+      instruction: `${unchecked.length} turn${unchecked.length === 1 ? " is" : "s are"} not yet judged against the owner rules, ${unjudged.length} went unjudged in the last day, and ${recent.length} could not be recorded.${waited} None counts as kept: each session's next Stop and the knowledge resident's next cycles judge the unchecked ones, while turns run too.${correctionText}${laterWordsSentence(laterWords, MAXIMUM_NAMED_TURNS)}${uncounted.text} See \`lervo knowledge rules violations\`.`,
     },
   ];
 }

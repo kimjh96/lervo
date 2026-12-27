@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_5c21cd1898289dc2b54daaf5"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A failed check still becomes a lesson when the GitHub request limit is reached while its reason is read, and commits whose checks never end are read less often."

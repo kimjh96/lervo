@@ -1,15 +1,11 @@
 import type { ImageMark, SentImage } from "@lervo/session-host-contract";
 
 import type { PreparedImage } from "../../../ports";
+import { dataUrl } from "./data-url";
 
 /** The protocol's images for prepared ones: format and bytes, without the size the card shows. */
 export function sentImages(images: readonly PreparedImage[]): SentImage[] {
   return images.map(({ mediaType, data }) => ({ mediaType, data }));
-}
-
-/** An image the browser can draw, from its format and Base64 bytes. */
-export function dataUrl(mediaType: string, data: string): string {
-  return `data:${mediaType};base64,${data}`;
 }
 
 /**
@@ -73,19 +69,6 @@ export const imageMarks = (
     height,
     ...(imageIds[index] === undefined ? {} : { imageId: imageIds[index] }),
   }));
-
-/**
- * The images of the reply `key` as its row shows them the moment it leaves the card. Their identity
- * takes a digest that is not ready yet, so each stands in the cache under a name of the row's own.
- */
-export function outgoingMarks(key: string, images: readonly PreparedImage[]): ImageMark[] {
-  const names = images.map((image, index) => {
-    const name = `${key}_${index}`;
-    imageCache.put(name, dataUrl(image.mediaType, image.data));
-    return name;
-  });
-  return imageMarks(images, names);
-}
 
 /**
  * Puts images the user is sending into the cache under their identity, so the message's bubble

@@ -17,9 +17,21 @@ export const CHECK_FORGE_UNREAD = {
   forge_unanswered: "GitHub did not answer",
 } as const;
 
+/** Reasons that hold for every commit alike, so asking about another one now is of no use. */
+const FORGE_WIDE: ReadonlySet<keyof typeof CHECK_FORGE_UNREAD> = new Set([
+  "forge_unsupported",
+  "forge_tool_missing",
+  "forge_signed_out",
+  "forge_rate_limited",
+]);
+
 export class CheckForgeError extends Error {
   constructor(readonly code: keyof typeof CHECK_FORGE_UNREAD) {
     super(`${code}: ${CHECK_FORGE_UNREAD[code]}`);
+  }
+
+  get forgeWide(): boolean {
+    return FORGE_WIDE.has(this.code);
   }
 }
 

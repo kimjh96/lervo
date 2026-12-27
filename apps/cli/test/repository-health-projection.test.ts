@@ -615,6 +615,14 @@ describe("health projection from recorded sources", () => {
     expect(formatRepositoryHealth(projectRepositoryHealth(untold), healthNow)).toContain(
       "; 2 turns with changes Lervo could not read",
     );
+    // ADR-1023: so does a turn whose code paths could not be judged.
+    const unjudged = {
+      ...input,
+      governance: { ...input.governance, codePathsUnknownTurnCount: 3 },
+    };
+    expect(formatRepositoryHealth(projectRepositoryHealth(unjudged), healthNow)).toContain(
+      "; code_paths_unjudged: 3 turns, because a document layout or knowledge policy did not read",
+    );
     // ADR-0862: the named share shows only when a recorded turn counted code paths.
     expect(formatRepositoryHealth(projectRepositoryHealth(input), healthNow)).not.toContain(
       "changed code paths named by canon",
@@ -687,6 +695,7 @@ describe("health projection from recorded sources", () => {
       governedTurnCount: 4,
       missedTurnCount: 3,
       missedUnknownTurnCount: 1,
+      codePathsUnknownTurnCount: 1,
       untoldTurnCount: 2,
     };
     const projection = projectRepositoryHealth(input);

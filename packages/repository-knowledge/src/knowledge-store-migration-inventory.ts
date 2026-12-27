@@ -50,7 +50,7 @@ const INVENTORY: readonly InventoryRow[] = [
 ];
 
 /** Where Lervo keeps its own files in a repository, and the one folder there that holds knowledge. */
-const LERVO_ROOT = ".lervo/";
+export const LERVO_ROOT = ".lervo/";
 const KNOWLEDGE_ROOT = `${LERVO_ROOT}knowledge/`;
 
 /** The roots whose every file moves; CI in store mode fails when a file appears under one. */

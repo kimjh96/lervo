@@ -1,4 +1,4 @@
-import type { ImageMark } from "@lervo/session-host-contract";
+import { IMAGE_NOT_FOUND, type ImageMark } from "@lervo/session-host-contract";
 
 import { RequestFailure } from "../../../ports";
 import type { ConversationSource } from "./source";
@@ -48,7 +48,7 @@ export class StandInConversation implements ConversationSource {
 
   /** The work's own images are in the cache already; the session host keeps none yet. */
   readImage(): Promise<string> {
-    return Promise.reject(new RequestFailure("image_not_found"));
+    return Promise.reject(new RequestFailure(IMAGE_NOT_FOUND));
   }
 
   async checkMessage(): Promise<"absent"> {

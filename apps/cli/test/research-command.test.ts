@@ -100,6 +100,9 @@ it("verifies actual captured source and result bytes and fails a different resul
       now,
     ),
   ).toBe(1);
+  expect(error).toBe(
+    "research_verification_failed: Research artifact schema or source traceability verification failed.\n",
+  );
   expect(
     await runResearchCommand(
       ["verify"],

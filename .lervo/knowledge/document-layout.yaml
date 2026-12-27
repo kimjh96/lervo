@@ -173,6 +173,10 @@ routes:
     path: coordination/work-records/send-backs
     priority: 86
     description: "What happens to a result that does not hold: whom it goes back to, how often, and when it goes one step up."
+  - id: coordination.work-records.reviews
+    path: coordination/work-records/reviews
+    priority: 86
+    description: "Which verdicts judge a result: whose approval counts, where it may have been said, and what ends it."
   - id: coordination.work-records.looks
     path: coordination/work-records/looks
     priority: 86
@@ -181,6 +185,10 @@ routes:
     path: coordination/work-records/left-programs
     priority: 86
     description: "What becomes of the programs an agent's commands leave running: which end, when, and which stay."
+  - id: coordination.work-records.call-words
+    path: coordination/work-records/call-words
+    priority: 86
+    description: "The words a call carries to the agent it starts: who says them, when they are kept, and what a call waits for."
   - id: coordination.work-records.owner-words
     path: coordination/work-records/owner-words
     priority: 86

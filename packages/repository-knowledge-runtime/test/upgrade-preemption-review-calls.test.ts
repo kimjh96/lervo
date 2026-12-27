@@ -9,6 +9,8 @@ import type { ProjectStorage } from "@lervo/project-storage";
 
 import { governChangeReviewCalls } from "../src/change-review-host.js";
 import { recordChangeReviewUsage } from "../src/change-review-usage.js";
+import { reviewOverPages } from "../src/freshness-assessment-review.js";
+import type { FreshnessEvidenceBundleV1 } from "../src/freshness-evidence-bundle.js";
 import { freshnessCallAbandoned, generateFreshnessProposal } from "../src/freshness-generation.js";
 import { acquireKnowledgeProviderAdmission } from "../src/provider-admission.js";
 import { reserveConvergenceProviderCall } from "../src/provider-budget.js";
@@ -178,6 +180,63 @@ it("starts no freshness call while an upgrade already waits (ADR-0587)", async (
   expect(acquireKnowledgeProviderAdmission).not.toHaveBeenCalled();
   expect(createNoCapabilityProviderJsonRunner).not.toHaveBeenCalled();
   expect(context.providerQuantum.remaining).toBe(1);
+});
+
+it("starts no freshness call once the cycle is told to stop (ADR-1025)", async () => {
+  vi.mocked(createNoCapabilityProviderJsonRunner).mockClear();
+  const stop = new AbortController();
+  stop.abort();
+  expect(
+    await generateFreshnessProposal({
+      context: { ...freshnessContext(async () => false), signal: stop.signal },
+      source: freshnessSource,
+      generationId: "kfg_stopped",
+    }),
+  ).toEqual({ status: "deferred", reason: "knowledge_capacity_unavailable" });
+  expect(acquireKnowledgeProviderAdmission).not.toHaveBeenCalled();
+  expect(createNoCapabilityProviderJsonRunner).not.toHaveBeenCalled();
+});
+
+it("charges the second ask of a review page that an upgrade abandons (ADR-1025)", async () => {
+  vi.useFakeTimers();
+  let upgradeWaiting = false;
+  const usage = { inputTokens: 900, cachedInputTokens: 0, outputTokens: 100, totalTokens: 1_000 };
+  const unreadable = { value: { agrees: "perhaps" }, usage };
+  const resolveObserved = vi
+    .fn()
+    .mockResolvedValueOnce(unreadable)
+    .mockImplementationOnce((_request: unknown, signal: AbortSignal) => {
+      upgradeWaiting = true;
+      return slowCall(() => {})(signal);
+    });
+  vi.mocked(createNoCapabilityProviderJsonRunner).mockResolvedValue({
+    resolveObserved,
+  } as unknown as Awaited<ReturnType<typeof createNoCapabilityProviderJsonRunner>>);
+  const page = {
+    document: { path: "docs/runtime.md", hash: sha256("document"), text: "# Runtime\n" },
+    relatedDocuments: [],
+    evidence: [],
+  } as unknown as FreshnessEvidenceBundleV1;
+  const onAnswer = vi.fn(async () => {});
+  const review = reviewOverPages({
+    context: { ...freshnessContext(async () => upgradeWaiting), providerQuantum: { remaining: 2 } },
+    pages: [page],
+    generationId: "kfg_second_ask",
+    spent: 0,
+    budget: 30_000,
+    maximumTokens: 30_000,
+    onAnswer,
+  });
+  await vi.advanceTimersByTimeAsync(5_000);
+  // The first answer was read and stored; the abandoned second one leaves the review waiting.
+  expect(await review).toEqual({
+    deferred: "knowledge_capacity_unavailable",
+    abandoned: true,
+    observed: 1_000,
+    agreed: [],
+  });
+  expect(onAnswer).toHaveBeenCalledExactlyOnceWith({ tokens: 1_000, observed: 1_000, agreed: [] });
+  expect(resolveObserved).toHaveBeenCalledTimes(2);
 });
 
 const job: RepositoryKnowledgeReviewJob = {

@@ -226,6 +226,9 @@ export async function generateFreshnessProposal(input: {
   responseSchema?: ProviderOutputSchema;
   prompt?: string;
 }): Promise<FreshnessGenerationResult> {
+  // ADR-1025: a cycle told to stop leaves the call to a later turn, as one without capacity does.
+  const stopped = () => input.context.signal.aborted;
+  if (stopped()) return { status: "deferred", reason: "knowledge_capacity_unavailable" };
   if (input.context.providerQuantum !== undefined && input.context.providerQuantum.remaining <= 0)
     return { status: "deferred", reason: "knowledge_capacity_unavailable" };
   // ADR-0587: a waiting upgrade gets the host before this call starts or spends anything.
@@ -291,6 +294,7 @@ export async function generateFreshnessProposal(input: {
       // candidate or count an attempt against the zero-success window.
       return { status: "deferred", reason: "provider_not_admitted" };
     }
+    if (stopped()) return { status: "deferred", reason: "knowledge_capacity_unavailable" };
     const preemption = new AbortController();
     const endUpgradeWatch = abandonProviderCallOnUpgrade(context, (reason) =>
       preemption.abort(reason),
@@ -311,7 +315,7 @@ export async function generateFreshnessProposal(input: {
           ? { value: await runner.resolve(request, signal), usage: null }
           : await runner.resolveObserved(request, signal);
     } catch (error) {
-      const abandoned = preemption.signal.aborted && !context.signal.aborted;
+      const abandoned = signal.aborted;
       await endUpgradeWatch();
       await recordFreshnessUsage({
         context,
@@ -324,7 +328,8 @@ export async function generateFreshnessProposal(input: {
         await pauseKnowledgeProviderFailure(context, error);
         return { status: "deferred", reason: "knowledge_provider_paused", attempted: true };
       }
-      // ADR-0587: the abandoned answer is discarded, and the call may have spent tokens.
+      // ADR-0587, ADR-1025: the answer an upgrade or a stop abandoned is discarded, and the call
+      // may have spent tokens. It says nothing about the finding, which waits for a later turn.
       if (abandoned)
         return { status: "deferred", reason: "knowledge_capacity_unavailable", attempted: true };
       return { status: "failed", usage: null };

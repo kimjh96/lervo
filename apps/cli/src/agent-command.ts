@@ -32,6 +32,7 @@ import {
 import { agentLivenessUsage, runAgentLivenessCommand } from "./agent-liveness-command.js";
 import { hireAgent } from "./agent-hire.js";
 import { moveAgentToRole } from "./agent-role-move.js";
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { commandActor } from "./organization-authority.js";
 import { clearAgentMark, setAgentMark } from "./core-link-agent-marks.js";
 import type { CliIo } from "./types.js";
@@ -65,13 +66,13 @@ function role(value: string | undefined): string {
     !/^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/u.test(value) ||
     value.length > 100
   )
-    throw new Error("The workforce role is invalid.");
+    throw new CommandUsageError("The workforce role is invalid.");
   return value;
 }
 
 function revision(value: string | undefined): number {
   if (value === undefined || !/^\d+$/u.test(value))
-    throw new Error("The agent revision is invalid.");
+    throw new CommandUsageError("The agent revision is invalid.");
   return Number(value);
 }
 
@@ -114,7 +115,7 @@ type AgentAction = (values: AgentValues, root: string, io: CliIo) => Promise<voi
 
 /** Lists the repository's agents. */
 async function listAction(values: AgentValues, root: string, io: CliIo): Promise<void> {
-  if (values.write) throw new Error("Agent list is read-only.");
+  if (values.write) throw new CommandUsageError("Agent list is read-only.");
   const agents = await listAgents(root);
   output(
     io,
@@ -133,10 +134,10 @@ async function listAction(values: AgentValues, root: string, io: CliIo): Promise
 
 /** Hires an agent for a role. */
 async function hireAction(values: AgentValues, root: string, io: CliIo): Promise<void> {
-  if (!values.write) throw new Error("Agent hiring requires --write.");
+  if (!values.write) throw new CommandUsageError("Agent hiring requires --write.");
   const provider = values.provider ?? "any";
   if (!["codex", "claude", "any"].includes(provider))
-    throw new Error("The agent provider is invalid.");
+    throw new CommandUsageError("The agent provider is invalid.");
   const agent = await hireAgent(root, {
     roleId: role(values.role),
     provider: provider as WorkforceProvider,
@@ -166,7 +167,7 @@ async function statusAction(values: AgentValues, root: string, io: CliIo): Promi
     values.agent === undefined ||
     !["active", "suspended", "retired"].includes(values.status ?? "")
   )
-    throw new Error("Agent status requires exact transition coordinates and --write.");
+    throw new CommandUsageError("Agent status requires exact transition coordinates and --write.");
   // One that is retired already stays so; retiring it again only hands on what is left of its work.
   const retired =
     values.status === "retired"
@@ -200,7 +201,9 @@ async function statusAction(values: AgentValues, root: string, io: CliIo): Promi
 /** Renames an agent. */
 async function renameAction(values: AgentValues, root: string, io: CliIo): Promise<void> {
   if (!values.write || values.agent === undefined || values.name === undefined) {
-    throw new Error("Agent rename requires exact identity, name, revision, and --write.");
+    throw new CommandUsageError(
+      "Agent rename requires exact identity, name, revision, and --write.",
+    );
   }
   const agent = await mutateWorkforceState(root, (recordEvent) =>
     changeAgentDisplayName({
@@ -226,7 +229,9 @@ async function modelAction(values: AgentValues, root: string, io: CliIo): Promis
     effort === undefined ||
     !modelEfforts.includes(effort)
   )
-    throw new Error("Agent model requires exact identity, tier, effort, revision, and --write.");
+    throw new CommandUsageError(
+      "Agent model requires exact identity, tier, effort, revision, and --write.",
+    );
   const agent = await mutateWorkforceState(root, (recordEvent) =>
     changeAgentModel({
       repositoryRoot: root,
@@ -255,7 +260,7 @@ async function markAction(values: AgentValues, root: string, io: CliIo): Promise
     values.agent === undefined ||
     (image === undefined) === (values.clear !== true)
   )
-    throw new Error(
+    throw new CommandUsageError(
       "Agent mark requires exact identity, either --image or --clear, revision, and --write.",
     );
   const expectedRevision = revision(values.revision);
@@ -281,7 +286,9 @@ async function markAction(values: AgentValues, root: string, io: CliIo): Promise
 /** Moves an agent to another role, pausing it for the move when it is working (ADR-0662). */
 async function roleAction(values: AgentValues, root: string, io: CliIo): Promise<void> {
   if (!values.write || values.agent === undefined) {
-    throw new Error("Agent role transition requires exact identity, role, revision, and --write.");
+    throw new CommandUsageError(
+      "Agent role transition requires exact identity, role, revision, and --write.",
+    );
   }
   const agent = await moveAgentToRole(
     root,
@@ -337,8 +344,12 @@ export async function runAgentCommand(args: string[], io: CliIo): Promise<number
     if (args[1] === "record") return runAgentMemoryCommand(args.slice(1), io);
     if (args[1] === "report") return runAgentMemoryReportCommand(args.slice(1), io);
     // A missing or unknown action names every memory action, not record's alone (pli_8398ad8b).
-    io.stderr(
-      `Specify a memory action: record, show, recall, usage, report, promote, or retire.\n${agentMemoryCommandsUsage}\n`,
+    writeCommandError(
+      io,
+      new CommandUsageError(
+        "Specify a memory action: record, show, recall, usage, report, promote, or retire.",
+      ),
+      { usage: agentMemoryCommandsUsage },
     );
     return 1;
   }
@@ -350,7 +361,8 @@ export async function runAgentCommand(args: string[], io: CliIo): Promise<number
     return 0;
   }
   const action = parsed.positionals.length === 1 ? parsed.positionals[0]! : "";
-  if (!Object.hasOwn(agentActions, action)) throw new Error("The agent action is invalid.");
+  if (!Object.hasOwn(agentActions, action))
+    throw new CommandUsageError("The agent action is invalid.");
   await agentActions[action]!(parsed.values, resolve(io.cwd, parsed.values.root ?? "."), io);
   return 0;
 }

@@ -1,4 +1,4 @@
-import { historicalDocumentMarker } from "./historical-documents.js";
+import { historicalTextMarker, inArchiveScope } from "./historical-documents.js";
 import { extractRelationDocument, relationContentHash } from "./relation-web-extraction.js";
 import {
   commandNode,
@@ -12,8 +12,17 @@ import {
   type RelationWorkspacePackage,
 } from "./relation-web-model.js";
 
+/**
+ * One document to build from: its text, or, when its file was not written since the stored web, the
+ * extraction kept from there with the historical marker its text carried.
+ */
+export type RelationDocumentInput = { path: string; role: string } & (
+  | { content: string; kept?: undefined }
+  | { kept: { extraction: RelationDocumentExtraction; markedHistorical: boolean } }
+);
+
 export interface RelationWebInput {
-  documents: readonly { path: string; content: string; role: string }[];
+  documents: readonly RelationDocumentInput[];
   /** Every tracked file path; directories are derived. */
   trackedFiles: readonly string[];
   packages: readonly RelationWorkspacePackage[];
@@ -45,12 +54,17 @@ export interface RelationWeb {
   inbound: ReadonlyMap<string, readonly RelationEdge[]>;
 }
 
+/** What the documents of a web say on their own, without the indexes over all of them. */
+export type RelationWebDocuments = Pick<RelationWeb, "documents">;
+
 export interface RelationWebBuild {
   web: RelationWeb;
   /** Documents extracted in this build. */
   extracted: number;
-  /** Documents whose previous extraction was reused by content hash and extractor version. */
+  /** Documents whose previous extraction was reused: kept, or by content hash and version. */
   reused: number;
+  /** The documents whose own text marks them historical, whatever their archive scope. */
+  markedHistorical: ReadonlySet<string>;
 }
 
 function compare(left: string, right: string): number {
@@ -146,11 +160,15 @@ export function buildRelationWeb(
 ): RelationWebBuild {
   let extracted = 0;
   let reused = 0;
+  const markedHistorical = new Set<string>();
   const documents: RelationDocument[] = [];
   for (const document of input.documents) {
     const prior = previous.get(document.path);
     let extraction: RelationDocumentExtraction;
-    if (
+    if (document.kept !== undefined) {
+      extraction = document.kept.extraction;
+      reused += 1;
+    } else if (
       prior !== undefined &&
       prior.extractorVersion === RELATION_WEB_EXTRACTOR_VERSION &&
       prior.contentHash === relationContentHash(document.content)
@@ -165,18 +183,23 @@ export function buildRelationWeb(
       });
       extracted += 1;
     }
+    const marked =
+      document.kept === undefined
+        ? historicalTextMarker(document.content) !== null
+        : document.kept.markedHistorical;
+    if (marked) markedHistorical.add(document.path);
     documents.push({
       ...extraction,
       role: document.role,
-      historical:
-        historicalDocumentMarker({
-          path: document.path,
-          content: document.content,
-          archiveScopes: input.archiveScopes,
-        }) !== null,
+      historical: marked || inArchiveScope(document.path, input.archiveScopes),
     });
   }
-  return { web: assembleRelationWeb({ ...input, documents }), extracted, reused };
+  return {
+    web: assembleRelationWeb({ ...input, documents }),
+    extracted,
+    reused,
+    markedHistorical,
+  };
 }
 
 /** The repository-wide parts of a web around classified documents, for builds and stored webs. */

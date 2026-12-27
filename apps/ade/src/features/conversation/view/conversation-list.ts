@@ -17,7 +17,7 @@ import { distanceScroll } from "./distance-scroll";
 import { useDockRoom } from "./dock-room";
 import { useEndInView } from "./end-in-view";
 import { judgeHeight } from "./first-height";
-import { measureMounted, measureNow, useGrowthInFrame } from "./growth-in-frame";
+import { measureMounted, measureNow, useDrawnInFrame } from "./growth-in-frame";
 import { useKeyScroll } from "./key-scroll";
 import { type ReadersScroll, readersScroll } from "./live-end";
 import { useMeasuredAbove } from "./measure-above";
@@ -144,7 +144,7 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
     const options = distanceScroll(doubt);
     return { ...options, scrollToFn: reader.writes(input.writes(options.scrollToFn)) };
   });
-  const growth = useGrowthInFrame(live);
+  const drawing = useDrawnInFrame(live);
   const above = useMeasuredAbove(
     live,
     count,
@@ -173,13 +173,13 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
     anchorTo: "end",
     scrollEndThreshold: NEVER_AT_END,
     ...scroll,
-    ...growth,
+    ...drawing.options,
     measureElement: (element, entry, list) => {
       judgeHeight(list, element);
       const index = list.indexFromElement(element);
       above.measured(index, movesItsSpace(element));
       landing.taken(shown[index]?.itemId);
-      return growth.measureElement(element, entry, list);
+      return drawing.options.measureElement(element, entry, list);
     },
   });
   useToldLiveEnd(live, window.readBack === true, input.onLiveEnd);
@@ -200,6 +200,7 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
   const { range } = virtualizer;
   const told = rowsInView(virtualizer, toldPlace);
   useLayoutEffect(() => {
+    drawing.committed(range, mounted);
     const heights = settled ? virtualizer.itemSizeCache : null;
     above.committed(heights, mounted, firstInFlow(range, OVERSCAN_ROWS));
   });

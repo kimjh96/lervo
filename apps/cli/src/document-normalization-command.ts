@@ -23,6 +23,7 @@ import {
   readKnowledgeOwnerWriteRoute,
 } from "@lervo/repository-knowledge-runtime";
 
+import { CommandFailure, writeCommandError } from "./command-error-output.js";
 import { collectLocalKnowledgeSources } from "./knowledge-sources.js";
 import {
   documentNormalizationUsage,
@@ -103,14 +104,16 @@ async function assertNormalizationApplicable(
   planId: string,
 ): Promise<void> {
   if (requested !== planId)
-    throw new Error(
+    throw new CommandFailure(
+      "document_normalization_plan_changed",
       "The requested plan ID does not match the current document normalization plan.",
     );
   const route = await readKnowledgeOwnerWriteRoute(repositoryRoot);
   if (route.route === "held")
     throw new KnowledgeWriterUpgradePendingError(route.writableEventSchemaVersion);
   if (route.route === "store")
-    throw new Error(
+    throw new CommandFailure(
+      "document_normalization_store_canonical",
       "This project's knowledge is in the Lervo store, which keeps normalization results as proposals; nothing was applied.",
     );
 }
@@ -347,9 +350,7 @@ export async function runDocumentNormalizationCommand(
       await storage.close();
     }
   } catch (error) {
-    io.stderr(
-      `${error instanceof Error ? error.message : String(error)}\n${documentNormalizationUsage}\n`,
-    );
+    writeCommandError(io, error, { usage: documentNormalizationUsage });
     return 1;
   }
 }

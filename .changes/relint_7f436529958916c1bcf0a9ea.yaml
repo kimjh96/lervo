@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_7f436529958916c1bcf0a9ea"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Judge the words a turn writes after any Stop check holds it, so they no longer end the turn unchecked and unnoted"

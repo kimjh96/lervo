@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { writtenParts, writtenQuote } from "../src/owner-rule-written-text.js";
+import { movedLinesAsContext, writtenParts, writtenQuote } from "../src/owner-rule-written-text.js";
 
 const head = (path: string) => `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n`;
 const hunk = (at: number, lines: string[]) =>
@@ -48,5 +48,53 @@ describe("a quote of a written line (ADR-0968)", () => {
     expect(writtenQuote(diff, "+  const added = 3;")).toBe("const added = 3;");
     for (const quote of ["const kept = 1;", "const old = 2;", "b/a.ts", "added = 4", " "])
       expect(writtenQuote(diff, quote)).toBeNull();
+  });
+});
+
+describe("a line a commit only moved (ADR-0968)", () => {
+  const file = (path: string, ...lines: string[]) => ({
+    path,
+    diff: `${head(path)}@@ -1,9 +1,9 @@\n${lines.map((line) => `${line}\n`).join("")}`,
+  });
+  const read = (...files: { path: string; diff: string }[]) =>
+    movedLinesAsContext(files).map(({ path, diff }) =>
+      diff.slice(head(path).length).split("\n").slice(1, -1),
+    );
+
+  it("is context in the file it went to, whatever its indent, and cannot be quoted", () => {
+    const files = [
+      file("a.ts", "-wait(500);", " keep();"),
+      file("b.ts", "+  wait(500);", "+wait(900);"),
+    ];
+    expect(read(...files)).toEqual([
+      ["-wait(500);", " keep();"],
+      ["   wait(500);", "+wait(900);"],
+    ]);
+    const [, to] = movedLinesAsContext(files);
+    expect(writtenQuote(to!.diff, "wait(500);")).toBeNull();
+    expect(writtenQuote(to!.diff, "wait(900);")).toBe("wait(900);");
+  });
+
+  it("is context when it moved within one file", () => {
+    expect(read(file("a.ts", "+wait(500);", " keep();", "-wait(500);"))).toEqual([
+      [" wait(500);", " keep();", "-wait(500);"],
+    ]);
+  });
+
+  it("stays written when the commit adds more of it than it removes", () => {
+    const added = file("b.ts", "+wait(500);", "+wait(500);");
+    expect(read(file("a.ts", "-wait(500);"), added)[1]).toEqual(["+wait(500);", "+wait(500);"]);
+    expect(read(file("a.ts", "-wait(500);", "-wait(500);"), added)[1]).toEqual([
+      " wait(500);",
+      " wait(500);",
+    ]);
+  });
+
+  it("is told by the lines of a hunk, never by a file's head", () => {
+    const heads = [file("a.ts", "-++ b/b.ts"), file("b.ts", "+-- a/a.ts", "+wait(500);")];
+    expect(movedLinesAsContext(heads)).toEqual(heads);
+    // A file that became a link is two diffs, so a head can follow a hunk.
+    const link = file("a.ts", "-++ b/a.ts").diff + file("a.ts", "+b.ts").diff;
+    expect(movedLinesAsContext([{ path: "a.ts", diff: link }])[0]!.diff).toBe(link);
   });
 });

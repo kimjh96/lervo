@@ -8,6 +8,7 @@ import {
 } from "@lervo/diagnostics";
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { formatTerminalBudgetReport } from "./terminal-budget-format.js";
 import { terminalUsage } from "./terminal-command-usage.js";
 import { resolveTerminalRepositoryRoot } from "./terminal-repository-root.js";
@@ -16,10 +17,11 @@ import type { CliIo } from "./types.js";
 
 function boundedInteger(value: string | undefined, fallback: number, maximum: number): number {
   if (value === undefined) return fallback;
-  if (!/^[1-9]\d*$/u.test(value)) throw new Error("A terminal budget integer is invalid.");
+  if (!/^[1-9]\d*$/u.test(value))
+    throw new CommandUsageError("A terminal budget integer is invalid.");
   const parsed = Number(value);
   if (!Number.isSafeInteger(parsed) || parsed > maximum)
-    throw new Error("A terminal budget integer exceeds its bound.");
+    throw new CommandUsageError("A terminal budget integer exceeds its bound.");
   return parsed;
 }
 
@@ -43,14 +45,14 @@ export async function runTerminalBudgetCommand(args: string[], io: CliIo): Promi
     });
     const provider = parsed.values.provider;
     if (provider !== undefined && provider !== "codex" && provider !== "claude")
-      throw new Error("--provider must be codex or claude.");
+      throw new CommandUsageError("--provider must be codex or claude.");
     const unobservedAction = parsed.values.unobserved ?? "escalate";
     const exhaustedAction = parsed.values.exhausted ?? "block";
     if (
       (unobservedAction !== "block" && unobservedAction !== "escalate") ||
       (exhaustedAction !== "block" && exhaustedAction !== "escalate")
     )
-      throw new Error("Terminal budget actions must be block or escalate.");
+      throw new CommandUsageError("Terminal budget actions must be block or escalate.");
     const limit = boundedInteger(parsed.values.limit, 100, 100);
     const minimumSamples = boundedInteger(parsed.values["minimum-samples"], 30, 100);
     const maxQueryProjectionTokens =
@@ -84,7 +86,7 @@ export async function runTerminalBudgetCommand(args: string[], io: CliIo): Promi
     );
     return report.disposition === "passed" ? 0 : 1;
   } catch (error) {
-    io.stderr(`${error instanceof Error ? error.message : String(error)}\n${terminalUsage}\n`);
+    writeCommandError(io, error, { usage: terminalUsage });
     return 1;
   } finally {
     await storage?.close();

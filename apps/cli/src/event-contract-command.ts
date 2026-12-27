@@ -13,6 +13,7 @@ import {
   readEventWriterActivationEvidence,
 } from "@lervo/project";
 
+import { CommandFailure, CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { withEventWriterLock } from "./event-writer-lock.js";
 import { collectEventReaderActivationEvidence } from "./event-reader-inventory.js";
 import type { CliIo } from "./types.js";
@@ -54,18 +55,27 @@ async function readEvidence(
   io: CliIo,
 ): Promise<unknown> {
   if ((from === undefined) === !useStdin) {
-    throw new Error("Activation requires exactly one of --from or --stdin.");
+    throw new CommandUsageError("Activation requires exactly one of --from or --stdin.");
   }
-  if (useStdin && io.stdin === undefined) throw new Error("Standard input is unavailable.");
+  if (useStdin && io.stdin === undefined)
+    throw new CommandFailure("standard_input_unavailable", "Standard input is unavailable.");
   const content =
     from === undefined ? await io.stdin!() : await readFile(resolve(io.cwd, from), "utf8");
   if (Buffer.byteLength(content, "utf8") > maximumEvidenceBytes) {
-    throw new Error("Activation evidence exceeds the 64 KiB limit.");
+    throw new CommandFailure(
+      "activation_evidence_invalid",
+      "Activation evidence exceeds the 64 KiB limit.",
+    );
   }
   try {
     return JSON.parse(content);
   } catch (error) {
-    throw new Error("Activation evidence must be valid JSON.", { cause: error });
+    throw new CommandFailure(
+      "activation_evidence_invalid",
+      "Activation evidence must be valid JSON.",
+      {},
+      { cause: error },
+    );
   }
 }
 
@@ -98,14 +108,15 @@ export async function runEventContractCommand(
       io.stdout(`${eventContractUsage}\n`);
       return 0;
     }
-    if (parsed.positionals.length !== 1) throw new Error("Specify one event-contract action.");
+    if (parsed.positionals.length !== 1)
+      throw new CommandUsageError("Specify one event-contract action.");
     const action = parsed.positionals[0];
     const selectedVersion = parsed.values["schema-version"] ?? "2";
     if (
       !activationVersions.map(String).includes(selectedVersion) ||
       (parsed.values["schema-version"] !== undefined && action !== "activate")
     ) {
-      throw new Error(
+      throw new CommandUsageError(
         `--schema-version accepts ${activationVersions.join(", ")} for activation only.`,
       );
     }
@@ -113,7 +124,7 @@ export async function runEventContractCommand(
     const repositoryRoot = resolve(io.cwd, parsed.values.root ?? ".");
     if (action === "status") {
       if (parsed.values.from || parsed.values.stdin || parsed.values.apply) {
-        throw new Error("Status does not accept activation options.");
+        throw new CommandUsageError("Status does not accept activation options.");
       }
       const status = await inspectEventWriterCoordinate(repositoryRoot);
       io.stdout(parsed.values.json ? `${JSON.stringify(status, null, 2)}\n` : formatStatus(status));
@@ -121,7 +132,7 @@ export async function runEventContractCommand(
     }
     if (action === "evidence") {
       if (parsed.values.from || parsed.values.stdin || parsed.values.apply) {
-        throw new Error("Evidence does not accept activation options.");
+        throw new CommandUsageError("Evidence does not accept activation options.");
       }
       const evidence = await collectEvidence({ repositoryRoot });
       io.stdout(`${JSON.stringify(evidence, null, 2)}\n`);
@@ -164,7 +175,7 @@ export async function runEventContractCommand(
     }
     if (action === "rollback") {
       if (parsed.values.from || parsed.values.stdin) {
-        throw new Error("Rollback does not accept activation evidence.");
+        throw new CommandUsageError("Rollback does not accept activation evidence.");
       }
       const plan = await planEventWriterRollback(repositoryRoot);
       if (parsed.values.apply === undefined) {
@@ -180,7 +191,7 @@ export async function runEventContractCommand(
     }
     if (action === "recover") {
       if (parsed.values.from || parsed.values.stdin || parsed.values.apply) {
-        throw new Error("Recover does not accept activation options.");
+        throw new CommandUsageError("Recover does not accept activation options.");
       }
       const result = await withEventWriterLock(repositoryRoot, () =>
         recoverEventWriterActivation(repositoryRoot),
@@ -188,15 +199,9 @@ export async function runEventContractCommand(
       io.stdout(`${JSON.stringify(result, null, 2)}\n`);
       return 0;
     }
-    throw new Error("The event-contract action is invalid.");
+    throw new CommandUsageError("The event-contract action is invalid.");
   } catch (error) {
-    const code =
-      typeof (error as { code?: unknown }).code === "string"
-        ? `${(error as { code: string }).code}: `
-        : "";
-    io.stderr(
-      `${code}${error instanceof Error ? error.message : String(error)}\n${eventContractUsage}\n`,
-    );
+    writeCommandError(io, error, { usage: eventContractUsage });
     return 1;
   }
 }

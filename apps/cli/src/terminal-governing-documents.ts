@@ -1,4 +1,4 @@
-// The canonical documents that name a file a tool call reads or writes, told at the first such call
+// The current documents that name a file a tool call reads or writes, told at the first such call
 // of a context (ADR-1022). An agent reads a file before it edits it, so this is the last place
 // Lervo can name the document before the edit. It names paths only, holds no call, and claims no
 // reading: whether the agent opens a document is judged from the turn's own calls.
@@ -13,7 +13,7 @@ import {
 import { readGoverningIndex } from "./turn-governance.js";
 
 const HEADING =
-  "Canonical documents that name a file this call reads or writes. Before you edit the file, read them; only their paths are given here:";
+  "Current documents that name a file this call reads or writes. Before you edit the file, read them; only their paths are given here:";
 /** The notice's own bound: about eight files with one document each. */
 const MAXIMUM_NOTICE_CHARACTERS = 1_500;
 const SEPARATOR_CHARACTERS = "\n\n".length;

@@ -23,6 +23,7 @@ import { GitWorkspaceHostAdapter } from "@lervo/workspace-host-git";
 import { OrcaWorkspaceHostAdapter } from "@lervo/workspace-host-orca";
 
 import { checkoutPathDigests } from "./checkout-path-digests.js";
+import { CommandFailure, CommandUsageError, writeCommandError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
 import { retireRepositoryUnstartedWorkspaces } from "./workspace-retirement.js";
 import { runWorkspaceLaunchCommand, workspaceStartUsage } from "./workspace-start-command.js";
@@ -65,7 +66,11 @@ async function repositoryRootFrom(start: string): Promise<string> {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
     const parent = dirname(current);
-    if (parent === current) throw new Error("No initialized Lervo repository was found.");
+    if (parent === current)
+      throw new CommandFailure(
+        "repository_not_initialized",
+        "No initialized Lervo repository was found.",
+      );
     current = parent;
   }
 }
@@ -84,7 +89,9 @@ async function runRetireUnstarted(args: string[], io: CliIo): Promise<number> {
     },
   });
   if (!values.write || values.supervision === undefined || values.workstream === undefined)
-    throw new Error("Workspace retirement requires --supervision, --workstream and --write.");
+    throw new CommandUsageError(
+      "Workspace retirement requires --supervision, --workstream and --write.",
+    );
   const result = await retireRepositoryUnstartedWorkspaces({
     root: await repositoryRootFrom(resolve(io.cwd, values.root ?? ".")),
     supervisionId: values.supervision,
@@ -103,7 +110,7 @@ async function runInspect(args: string[], io: CliIo): Promise<number> {
     options: { root: { type: "string" }, json: { type: "boolean" } },
   });
   if (parsed.positionals.length !== 0)
-    throw new Error("The workspace inspect arguments are invalid.");
+    throw new CommandUsageError("The workspace inspect arguments are invalid.");
   const root = await repositoryRootFrom(resolve(io.cwd, parsed.values.root ?? "."));
   const pathDigest = repositoryCoordinateDigest(root);
   const all = await listWorkspaces(root);
@@ -196,7 +203,7 @@ async function cleanupCoordinates(
   io: CliIo,
 ) {
   if (values.workspacePath === undefined || values.targetRef === undefined)
-    throw new Error("--workspace-path and --target-ref are required.");
+    throw new CommandUsageError("--workspace-path and --target-ref are required.");
   return {
     repositoryRoot: await repositoryRootFrom(resolve(io.cwd, values.root ?? ".")),
     workspacePath: resolve(io.cwd, values.workspacePath),
@@ -227,9 +234,12 @@ async function runCleanup(args: string[], io: CliIo): Promise<number> {
       json: { type: "boolean" },
     },
   });
-  if (parsed.values.workspace === undefined) throw new Error("--workspace is required.");
+  if (parsed.values.workspace === undefined)
+    throw new CommandUsageError("--workspace is required.");
   if ((parsed.values.stdin ?? false) !== (parsed.values.apply !== undefined))
-    throw new Error("Use --stdin and --apply together, or omit both for a read-only plan.");
+    throw new CommandUsageError(
+      "Use --stdin and --apply together, or omit both for a read-only plan.",
+    );
   const coordinates = await cleanupCoordinates(
     {
       root: parsed.values.root,
@@ -239,7 +249,8 @@ async function runCleanup(args: string[], io: CliIo): Promise<number> {
     io,
   );
   const stored = await readWorkspace(coordinates.repositoryRoot, parsed.values.workspace);
-  if (stored === null) throw new Error("The workspace record is absent.");
+  if (stored === null)
+    throw new CommandFailure("workspace_record_absent", "The workspace record is absent.");
   const host = cleanupHost(stored.workspace.host.kind);
   if (parsed.values.apply === undefined) {
     const plan = await planWorkspaceCleanup({
@@ -250,12 +261,17 @@ async function runCleanup(args: string[], io: CliIo): Promise<number> {
     cleanupOutput(plan, parsed.values.json, io);
     return plan.status === "ready" ? 0 : 1;
   }
-  if (io.stdin === undefined) throw new Error("Cleanup plan stdin is unavailable.");
+  if (io.stdin === undefined)
+    throw new CommandFailure("standard_input_unavailable", "Cleanup plan stdin is unavailable.");
   const raw = await io.stdin();
-  if (Buffer.byteLength(raw) > 256 * 1024) throw new Error("The cleanup plan exceeds 256 KiB.");
+  if (Buffer.byteLength(raw) > 256 * 1024)
+    throw new CommandFailure("cleanup_plan_invalid", "The cleanup plan exceeds 256 KiB.");
   const plan = JSON.parse(raw) as WorkspaceCleanupPlan;
   if (plan.planId !== parsed.values.apply || plan.workspaceId !== parsed.values.workspace)
-    throw new Error("The cleanup apply coordinates differ from the supplied plan.");
+    throw new CommandFailure(
+      "cleanup_plan_mismatch",
+      "The cleanup apply coordinates differ from the supplied plan.",
+    );
   const receipt = await applyWorkspaceCleanup({ plan, coordinates, host });
   cleanupOutput(receipt, parsed.values.json, io);
   return 0;
@@ -274,7 +290,7 @@ async function runRecover(args: string[], io: CliIo): Promise<number> {
       json: { type: "boolean" },
     },
   });
-  if (parsed.values.journal === undefined) throw new Error("--journal is required.");
+  if (parsed.values.journal === undefined) throw new CommandUsageError("--journal is required.");
   const coordinates = await cleanupCoordinates(
     {
       root: parsed.values.root,
@@ -287,7 +303,8 @@ async function runRecover(args: string[], io: CliIo): Promise<number> {
     coordinates.repositoryRoot,
     parsed.values.journal,
   );
-  if (journal === null) throw new Error("The cleanup journal is absent.");
+  if (journal === null)
+    throw new CommandFailure("cleanup_journal_absent", "The cleanup journal is absent.");
   const result = await recoverWorkspaceCleanup({
     coordinates,
     journalId: parsed.values.journal,
@@ -314,9 +331,9 @@ export async function runWorkspaceCommand(args: string[], io: CliIo): Promise<nu
     if (action === "cleanup") return await runCleanup(rest, io);
     if (action === "recover") return await runRecover(rest, io);
     if (action === "retire-unstarted") return await runRetireUnstarted(rest, io);
-    throw new Error("The workspace action is invalid.");
+    throw new CommandUsageError("The workspace action is invalid.");
   } catch (error) {
-    io.stderr(`${error instanceof Error ? error.message : String(error)}\n${workspaceUsage}\n`);
+    writeCommandError(io, error, { usage: workspaceUsage });
     return 1;
   }
 }

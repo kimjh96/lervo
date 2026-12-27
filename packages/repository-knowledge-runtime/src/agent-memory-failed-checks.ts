@@ -30,12 +30,18 @@ import { CheckForgeError, type CheckForge } from "./check-forge.js";
 
 /** Checks start some time after the push; a head replaced or merged sooner still gives them this. */
 const SETTLE_MS = 10 * 60_000;
-/** After this a head is read as it is: neither a stuck check nor an unreadable reason holds it. */
+/** After this a head is read as it is: neither a stuck check nor a reason only it lacks holds it. */
 const LATEST_MS = 24 * 3_600_000;
-/** A head whose read settled nothing is not read again sooner. */
+/**
+ * A head whose read settled nothing is not read again sooner. While its checks run it also waits as
+ * long again as it had: a report nobody closes would else take a read an hour, all day.
+ */
 const RETRY_MS = 3_600_000;
-/** Heads one cycle reads, so a queue that grew offline does not hold the cycle: one took 1 to 24 s. */
-const HEADS_PER_CYCLE = 4;
+/**
+ * How long one cycle starts reads for, so a grown queue does not hold the cycle. It is time, not a
+ * count: most heads take under a second, and four a cycle fell behind a team's pushes.
+ */
+const READING_MS = 60_000;
 
 export interface KeptFailedChecks {
   /** Lessons written this cycle. */
@@ -54,9 +60,21 @@ interface FailedChecksInput {
   readonly forge: CheckForge;
   readonly checkEvidence: AgentMemoryEvidenceCheck;
   readonly now: Date;
+  /** Milliseconds on a clock that only moves forward: what the reads of this cycle took. */
+  readonly clock: () => number;
 }
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** Whether a head whose last read settled nothing still waits for its next one. */
+function waits(head: PushedHead, now: Date): boolean {
+  if (head.waiting === null) return false;
+  const [pushed, read] = [Date.parse(head.pushedAt), Date.parse(head.waiting.at)];
+  const waited = now.getTime() - read;
+  if (waited < RETRY_MS) return true;
+  const late = now.getTime() - pushed >= LATEST_MS;
+  return head.waiting.unread === null && !late && waited < read - pushed;
+}
 
 /** The newest later push of the head's branch; undefined when the head is its newest. */
 function pushedAfter(head: PushedHead, heads: readonly PushedHead[]): PushedHead | undefined {
@@ -80,7 +98,8 @@ async function readFailures(
     try {
       reason = await forge.reason(check.id);
     } catch (error) {
-      if (!late) throw error;
+      // A reason that holds for every head says nothing of this one, so its age settles nothing.
+      if (!late || (error instanceof CheckForgeError && error.forgeWide)) throw error;
       unread = true;
     }
     failures.push({
@@ -144,7 +163,7 @@ async function settleHead(
 }
 
 export async function keepFailedChecks(input: FailedChecksInput): Promise<KeptFailedChecks> {
-  const { root, now } = input;
+  const { root, now, clock } = input;
   const { heads, givenUp } = await listPushedHeads(root, now);
   if (heads.length === 0) return { kept: 0, givenUp, withoutForge: 0, unread: null };
   const base = await baseRef(root);
@@ -156,12 +175,11 @@ export async function keepFailedChecks(input: FailedChecksInput): Promise<KeptFa
     ),
   );
   let kept = 0;
-  let read = 0;
+  const started = clock();
   for (const head of heads) {
-    if (read >= HEADS_PER_CYCLE) break;
+    if (clock() - started >= READING_MS) break;
     const age = now.getTime() - Date.parse(head.pushedAt);
-    const waited = head.waiting === null ? null : now.getTime() - Date.parse(head.waiting.at);
-    if (age < SETTLE_MS || (waited !== null && waited < RETRY_MS)) continue;
+    if (age < SETTLE_MS || waits(head, now)) continue;
     const next = pushedAfter(head, heads);
     try {
       const due =
@@ -169,7 +187,6 @@ export async function keepFailedChecks(input: FailedChecksInput): Promise<KeptFa
         next !== undefined ||
         (base !== null && (await holdsCommit(root, base, head.commit)));
       if (!due) continue;
-      read += 1;
       const written = await settleHead(input, head, next, base);
       unread.delete(head.commit);
       if (written === null) await holdPushedHead(root, head, null, now);
@@ -185,6 +202,8 @@ export async function keepFailedChecks(input: FailedChecksInput): Promise<KeptFa
       const reason = said(error);
       unread.set(head.commit, reason);
       await holdPushedHead(root, head, reason, now);
+      // The next head would get the same answer, so the rest wait for a later cycle unasked.
+      if (error instanceof CheckForgeError && error.forgeWide) break;
     }
   }
   const reason = [...unread.values()].at(-1);

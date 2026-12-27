@@ -23,7 +23,7 @@ import {
   ownersWords,
   type InstructionPorts,
 } from "./agent-instruction-owner-words.js";
-import { CommandFailure } from "./command-error-output.js";
+import { CommandFailure, CommandUsageError } from "./command-error-output.js";
 import { commandActor } from "./organization-authority.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
@@ -83,7 +83,7 @@ async function readAgent(root: string, agentId: string): Promise<WorkforceAgent>
   const agent = (await listAgents(root, { readOnly: true })).find(
     (candidate) => candidate.agentId === agentId,
   );
-  if (agent === undefined) throw new Error("The agent does not exist.");
+  if (agent === undefined) throw new CommandFailure("agent_not_found", "The agent does not exist.");
   return agent;
 }
 
@@ -138,7 +138,9 @@ interface ChangeContext {
 async function retire(context: ChangeContext): Promise<number> {
   const { values, agent } = context;
   if (values.instruction === undefined || values.text !== undefined || values.kind !== undefined)
-    throw new Error("Agent instructions retire requires --instruction and no --text or --kind.");
+    throw new CommandUsageError(
+      "Agent instructions retire requires --instruction and no --text or --kind.",
+    );
   const held = agent.instructions?.find((item) => item.instructionId === values.instruction);
   if (held === undefined)
     throw new CommandFailure(
@@ -179,7 +181,7 @@ async function add(context: ChangeContext): Promise<number> {
     values.instruction !== undefined ||
     (values.text !== undefined) === quotes.length > 0
   )
-    throw new Error(
+    throw new CommandUsageError(
       "Agent instructions add requires --kind persona, focus, or habit, and either --owner-words or --text.",
     );
   // Quoted, the owner's words are the instruction; stated at a terminal, the text is.
@@ -214,9 +216,9 @@ export async function runAgentInstructionsCommand(
   const root = (await resolveCommandRoots(resolve(io.cwd, values.root ?? "."))).evidenceRoot;
   const action = positionals.join(" ");
   if (values.agent === undefined || !["add", "list", "retire"].includes(action))
-    throw new Error(`The agent instructions action is invalid.\n${agentInstructionsUsage}`);
+    throw new CommandUsageError("The agent instructions action is invalid.");
   if (values.provider !== undefined && values.provider !== "codex" && values.provider !== "claude")
-    throw new Error("Agent instructions accept --provider codex or --provider claude.");
+    throw new CommandUsageError("Agent instructions accept --provider codex or --provider claude.");
   const agent = await readAgent(root, values.agent);
   if (action === "list")
     return list(
@@ -226,7 +228,9 @@ export async function runAgentInstructionsCommand(
       io,
     );
   if (!values.write || values.revision === undefined || !/^\d+$/u.test(values.revision))
-    throw new Error("Agent instructions add and retire require the agent, revision, and --write.");
+    throw new CommandUsageError(
+      "Agent instructions add and retire require the agent, revision, and --write.",
+    );
   const actorAgentId = commandActor();
   const context: ChangeContext = {
     root,

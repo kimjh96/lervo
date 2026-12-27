@@ -1,6 +1,6 @@
 // ADR-0968: what Git says a checkout's new commits wrote. Only commits made there count: a merge, a
 // rebase, a pull, and a switch bring text that was written elsewhere.
-import type { WrittenFile } from "@lervo/repository-knowledge";
+import { movedLinesAsContext, type WrittenFile } from "@lervo/repository-knowledge";
 
 import { createdCommits } from "./terminal-turn-authored-files.js";
 import { turnGit } from "./terminal-turn-git.js";
@@ -47,12 +47,12 @@ export async function commitsMadeSince(
     .reverse();
 }
 
-/** Whether a file's diff adds a line; a removal, a mode change, and a binary file add none. */
-const addsLine = (diff: string) => /^@@ [\s\S]*^\+/mu.test(diff);
+/** Whether a file's diff writes a line with text; a removal, a mode change, and a binary file write none. */
+const writesLine = (diff: string) => /^@@ [\s\S]*^\+[^\n]*\S/mu.test(diff);
 
 /**
  * The files a commit wrote a line in, each with its diff from where HEAD was before it, so an amended
- * commit gives only the amendment.
+ * commit gives only the amendment. A line the commit only moved, from any of its files, is context.
  */
 export async function writtenFilesOf(
   root: string,
@@ -83,5 +83,6 @@ export async function writtenFilesOf(
   }
   if (shown !== diffs.length)
     throw new Error(`Commit ${hash} names ${shown} diffs and shows ${diffs.length}.`);
-  return files.filter(({ diff }) => addsLine(diff));
+  // Every file is compared, since the one a line left may write none itself.
+  return movedLinesAsContext(files).filter(({ diff }) => writesLine(diff));
 }
