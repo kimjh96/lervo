@@ -17,8 +17,9 @@ The host's live records on 2026-12-27 held 317 commits with breaks, and 93 of th
 
 - **One denial tells every open break the checkout can be told of.** All of them are marked told in the same write, so none of them denies a later call.
 - **The room of the hook's answer is the bound, not a count.** The text states each rule once, with its breaks under it. It names as many breaks as fit in what the rest of the answer leaves, and always at least one.
-- **A break that does not fit is counted, and kept as counted only.** The denial says how many there are and which command names them. The record marks each `leftOut`. The mark goes when the break is named at a turn's end or told again. `lervo knowledge rules violations` counts the marks, so a break told only as a number never reads as one the agent was shown.
-- **`lervo knowledge rules breaks` names the open breaks.** It lists the told breaks of the current checkout that still stand and have no answer. It also counts those on commits the checkout does not stand on, and those not told yet. It changes nothing. `--json` gives the same data.
+- **A break that does not fit is counted, and kept as counted only.** The denial says how many there are and which command names them. The record marks each `leftOut`. The mark goes when the break is named at a turn's end or told again. `lervo knowledge rules violations` says it of each such break, in its line and in `--json`, and beside the count of each state, also after the break is corrected. So a break told only as a number never reads as one the agent was shown.
+- **`lervo knowledge rules breaks` names the open breaks.** It lists the told breaks of the current checkout that still stand and have no answer. It also counts those on commits the checkout does not stand on, and those not told yet. It says which of them were told only as a number. It changes nothing. `--json` gives the same data.
+- **What was marked for an answer nobody waited for is taken back.** This holds for a denied call and for the question at a turn's end. A break gets its earlier marks back unless something else was recorded of it since. This runs when the late write ends. A process that exits before that leaves the marks, but the break stays open and the next turn's end names it.
 
 ## Consequences
 
@@ -28,6 +29,6 @@ The host's live records on 2026-12-27 held 317 commits with breaks, and 93 of th
 
 ## Verification
 
-Boundary tests cover one denial for many breaks, the room, the counted rest, the answering command that follows, and the read-only list: `packages/repository-knowledge-runtime/test/owner-rule-written-told.test.ts`, `apps/cli/test/written-send-back-delivery.test.ts`, `apps/cli/test/written-answer-command.test.ts`, and `apps/cli/test/written-break-report.test.ts`. Nine faults put in one at a time each failed a test.
+Boundary tests cover one denial for many breaks, the room, the counted rest, the answering command that follows, and the read-only list: `packages/repository-knowledge-runtime/test/owner-rule-written-told.test.ts`, `apps/cli/test/written-send-back-delivery.test.ts`, `apps/cli/test/written-answer-command.test.ts`, and `apps/cli/test/written-break-report.test.ts`. They also cover that the rules for every reply stay whole beside many breaks, and that a question past its time leaves no mark. Seventeen faults put in one at a time each failed a test.
 
 The new text was also composed from one repository's records as they stood on 2026-12-28, with a built CLI and a room of 8,500 characters. The 22 commits with more than three breaks held 229 breaks. By the old bound they take 87 denied calls, by the new one 22. All breaks fit for 19 of the 22 commits, and 39 breaks were left as a number. The largest commit had 58 breaks, and 31 were named. Composing one text took 0.6 ms at most. This is a replay that takes each commit's breaks as found by one check. The count on an installed CLI is kept in pli_0009aa23d9ca56b0d743fd4b.

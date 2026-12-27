@@ -7,7 +7,7 @@ import {
   updateWrittenRecord,
   type WrittenBreak,
 } from "@lervo/repository-knowledge-runtime";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { OWNER_RULE_MAY_HAVE_ENDED } from "../src/ended-owner-rules.js";
 import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
@@ -35,7 +35,29 @@ import {
   VALUES,
 } from "./written-breaks-fixture.js";
 
+/** What a test puts in the way of the real modules; nothing unless it says so. */
+const staged = vi.hoisted(() => ({ ending: null as string | null, writeTakesMs: 0 }));
+vi.mock("@lervo/repository-knowledge-runtime", async (original) => {
+  const real = await original<typeof import("@lervo/repository-knowledge-runtime")>();
+  const updateWrittenRecord: typeof real.updateWrittenRecord = async (...args) => {
+    const result = await real.updateWrittenRecord(...args);
+    const wait = staged.writeTakesMs;
+    staged.writeTakesMs = 0;
+    if (wait > 0) await new Promise((done) => setTimeout(done, wait));
+    return result;
+  };
+  return { ...real, updateWrittenRecord };
+});
+vi.mock("../src/terminal-every-reply-rules.js", async (original) => {
+  const real = await original<typeof import("../src/terminal-every-reply-rules.js")>();
+  const everyReplyEndingAt: typeof real.everyReplyEndingAt = async (...args) =>
+    staged.ending === null
+      ? real.everyReplyEndingAt(...args)
+      : { version: 1, text: staged.ending, ruleForms: [], fullRules: [] };
+  return { ...real, everyReplyEndingAt };
+});
 useWrittenBreaksHome();
+afterEach(() => Object.assign(staged, { ending: null, writeTakesMs: 0 }));
 
 describe("the rules a commit's text is judged against (ADR-0968)", () => {
   it("are those left to a review whose scope covers a file, each with its files", async () => {
@@ -156,6 +178,35 @@ describe("a tool call that delivers a break in a committed file (ADR-0968)", () 
     expect(denied).toContain("ADR-0968");
     expect(await call()).not.toContain("ADR-0968");
   });
+
+  it.each(["claude", "codex"] as const)(
+    "leaves the rules for every reply whole beside many breaks, for %s (ADR-1041)",
+    async (provider) => {
+      const { root } = await brokenOften(64);
+      staged.ending = `${"E".repeat(693)}ENDMARK`;
+      const out: string[] = [];
+      await answerKnowledgeHook(
+        {
+          event: "PreToolUse",
+          providerSessionId: session.providerSessionId,
+          toolName: "Bash",
+          toolInput: { command: "ls" },
+          toolUseId: "toolu_1",
+          workingDirectory: root,
+        },
+        provider,
+        { cwd: root, stdout: (line) => out.push(line) },
+        now,
+      );
+      const said = out.join("");
+      expect(said).toContain(staged.ending);
+      const named = said.match(/\[break-\d+\]/gu)!;
+      expect(said).toContain(`${64 - named.length} more did not fit here.`);
+      const { breaks } = (await readWrittenRecord(root, root))!;
+      const shown = breaks.filter(({ leftOut }) => leftOut !== true).map(({ id }) => `[${id}]`);
+      expect(named).toEqual(shown);
+    },
+  );
 
   it("denies nothing for a line already corrected, or on a branch without its commit", async () => {
     const { root, checkout } = await broken();
@@ -297,6 +348,20 @@ describe("a turn's end after a delivery (ADR-0968)", () => {
     await writeFile(resolve(root, "src/a.ts"), "wait(SETTLE_MS);\n");
     await settleWrittenBreaksAtStop(checkout, false, new Date(now.getTime() + 1));
     expect(await states(root)).toEqual(["corrected_later"]);
+  });
+
+  it("takes back what it marked asked when its time ran out after the write", async () => {
+    const { root, checkout } = await brokenOften(64);
+    await writtenSendBackWithinHook(checkout, now, 1, () => true);
+    const kept = async () => (await readWrittenRecord(root, root))!.breaks;
+    const before = await kept();
+    expect(before.filter(({ leftOut }) => leftOut === true)).toHaveLength(63);
+    // Longer than the turn's end waits for the question (WRITTEN_ASK_BUDGET_MS).
+    staged.writeTakesMs = 2_300;
+    const said = await unansweredBreaksAtStop(checkout, new Date(now.getTime() + 1));
+    expect(said).toContain("written_breaks_unchecked");
+    expect((await kept()).filter(({ askedAt }) => askedAt !== undefined)).toHaveLength(10);
+    await expect.poll(kept, { timeout: 5_000 }).toEqual(before);
   });
 
   it("asks about a break, and does not end it, where nobody can read whether its rule stands", async () => {

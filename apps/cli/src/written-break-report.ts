@@ -36,6 +36,8 @@ export interface WrittenBreakSummary {
   /** Breaks of the period whose answer a review found wrong at least once. */
   upheld: number;
   states: Record<WrittenBreakState, number>;
+  /** How many of each state were told only as a number: no answer has shown the agent the line. */
+  leftOutStates: Record<WrittenBreakState, number>;
   breaks: {
     at: string;
     ruleId: string;
@@ -43,6 +45,8 @@ export interface WrittenBreakSummary {
     commit: string;
     quote: string;
     state: WrittenBreakState;
+    /** Told only as a number (ADR-1041). */
+    leftOut: boolean;
     /** What the agent said of it, and the record that holds one left for later. */
     answer?: { kind: string; words?: string; item?: string };
     /** Why a review decided as it did, its last finding that the place breaks the rule included. */
@@ -72,6 +76,22 @@ function saidOf({
   };
 }
 
+const noneOfAnyState = (): Record<WrittenBreakState, number> => ({
+  undelivered: 0,
+  rule_ended: 0,
+  gone_before_delivery: 0,
+  corrected_in_turn: 0,
+  corrected_later: 0,
+  delivered: 0,
+  unseen: 0,
+  unanswered: 0,
+  postponed: 0,
+  disputed: 0,
+  cleared: 0,
+  undecided: 0,
+  reopened: 0,
+});
+
 export function writtenBreakSummary(read: WrittenRecordRead, since: Date): WrittenBreakSummary {
   const inPeriod = (at: string) => Date.parse(at) >= since.getTime();
   const commits = read.records.flatMap((record) =>
@@ -80,30 +100,19 @@ export function writtenBreakSummary(read: WrittenRecordRead, since: Date): Writt
   const done = commits.filter(({ state }) => state === "done");
   const sum = (count: (commit: (typeof commits)[number]) => number) =>
     commits.reduce((total, commit) => total + count(commit), 0);
-  const states: WrittenBreakSummary["states"] = {
-    undelivered: 0,
-    rule_ended: 0,
-    gone_before_delivery: 0,
-    corrected_in_turn: 0,
-    corrected_later: 0,
-    delivered: 0,
-    unseen: 0,
-    unanswered: 0,
-    postponed: 0,
-    disputed: 0,
-    cleared: 0,
-    undecided: 0,
-    reopened: 0,
-  };
+  const states = noneOfAnyState();
+  const leftOutStates = noneOfAnyState();
   const found = read.records.flatMap((record) =>
     record.breaks.filter(({ foundAt }) => inPeriod(foundAt)),
   );
   const breaks = found
     .map((item) => {
       const state = writtenBreakState(item);
+      const leftOut = item.leftOut === true;
       states[state] += 1;
+      if (leftOut) leftOutStates[state] += 1;
       const { foundAt: at, ruleId, path, commit, quote } = item;
-      return { at, ruleId, path, commit, quote, state, ...saidOf(item) };
+      return { at, ruleId, path, commit, quote, state, leftOut, ...saidOf(item) };
     })
     .sort((left, right) => (left.at < right.at ? -1 : left.at > right.at ? 1 : 0));
   const dropped = read.records.flatMap((record) =>
@@ -132,9 +141,10 @@ export function writtenBreakSummary(read: WrittenRecordRead, since: Date): Writt
       untold: lost((of) => of.untold),
       open: lost((of) => of.open ?? 0),
     },
-    leftOut: found.filter(({ leftOut }) => leftOut === true).length,
+    leftOut: breaks.filter(({ leftOut }) => leftOut).length,
     upheld: found.filter(({ upheld }) => upheld !== undefined).length,
     states,
+    leftOutStates,
     breaks,
   };
 }
@@ -155,15 +165,21 @@ const STATE_TEXT: Record<WrittenBreakState, string> = {
   reopened: "to be told once more",
 };
 
+/** Said beside what became of a break whose line no answer has shown the agent. */
+const ONLY_COUNTED = "told only as a number";
+
 /** What the report says around the counts; one place for its words. */
 const REPORT_TEXT = {
   perCheckout:
     "Breaks in committed text are kept per checkout, not per agent; run without --agent to see them.",
-  found: ({ breaks, commits, checkouts, states }: WrittenBreakSummary) =>
+  found: ({ breaks, commits, checkouts, states, leftOutStates }: WrittenBreakSummary) =>
     `Breaks in committed text (ADR-0968): ${breaks.length} in ${commits.judged} judged commits of ${checkouts} checkouts: ${(
       Object.keys(STATE_TEXT) as WrittenBreakState[]
     )
-      .map((state) => `${states[state]} ${STATE_TEXT[state]}`)
+      .map((state) => {
+        const counted = leftOutStates[state];
+        return `${states[state]} ${STATE_TEXT[state]}${counted === 0 ? "" : ` (${counted} of them ${ONLY_COUNTED})`}`;
+      })
       .join("; ")}.`,
   notKnown: ({ commits, uncheckedFiles, undecided, cleared }: WrittenBreakSummary) =>
     `  Not known: ${commits.waiting} commits not judged yet, ${commits.unread} commits not read, ${uncheckedFiles} files not read whole, ${undecided} places not decided. The independent check cleared ${cleared} places.`,
@@ -180,8 +196,16 @@ const REPORT_TEXT = {
     `  Not counted above: full records dropped ${breaks} breaks, ${untold} of them never told and ${open} told and still open, and ${commits} judged commits since they began.`,
   answer: (said: string) => ` · answer ${said}`,
   review: (reason: string) => ` · review: ${reason}`,
-  item: ({ at, ruleId, path, commit, quote, state }: WrittenBreakSummary["breaks"][number]) =>
-    `  ${at} ${ruleId} ${path} (${commit}): "${quote}" (${STATE_TEXT[state]})`,
+  item: ({
+    at,
+    ruleId,
+    path,
+    commit,
+    quote,
+    state,
+    leftOut,
+  }: WrittenBreakSummary["breaks"][number]) =>
+    `  ${at} ${ruleId} ${path} (${commit}): "${quote}" (${STATE_TEXT[state]}${leftOut ? `; ${ONLY_COUNTED}` : ""})`,
 } as const;
 
 function answerText({ answer, review }: WrittenBreakSummary["breaks"][number]): string {

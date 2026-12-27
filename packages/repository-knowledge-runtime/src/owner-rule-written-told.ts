@@ -31,7 +31,7 @@ export interface WrittenPlaces {
 
 type Ended = (ruleId: string) => boolean;
 
-/** A break as one denial told it, and as it was before. */
+/** A break as a denied call or a held turn end told it, and as it was before. */
 export interface ToldWrittenBreak {
   told: WrittenBreak;
   before: WrittenBreak;
@@ -112,7 +112,7 @@ export function leaveOutWrittenBreaks(
   return { ...record, breaks };
 }
 
-/** Marks `taken` untold again: the hook that took them stopped waiting before its answer. */
+/** Puts `taken` back as they were: the hook that told or asked stopped waiting before its answer. */
 export function returnWrittenBreaks(
   record: WrittenRecord,
   taken: readonly ToldWrittenBreak[],
@@ -124,7 +124,9 @@ export function returnWrittenBreaks(
       mine !== undefined &&
       item.deliveredAt === mine.told.deliveredAt &&
       item.toldAgainAt === mine.told.toldAgainAt &&
-      [item.turnEndedAt, item.goneAt, item.answer].every((value) => value === undefined);
+      item.askedAt === mine.told.askedAt &&
+      item.turnEndedAt === mine.told.turnEndedAt &&
+      [item.goneAt, item.answer].every((value) => value === undefined);
     return untouched ? mine.before : item;
   });
   return { ...record, breaks };
@@ -150,9 +152,9 @@ export function askWrittenBreaks(
   record: WrittenRecord,
   look: WrittenPlaces & { ended: Ended },
   now: Date,
-): { record: WrittenRecord; asked: WrittenBreak[]; more: number } {
+): { record: WrittenRecord; asked: ToldWrittenBreak[]; more: number } {
   const at = now.toISOString();
-  const asked: WrittenBreak[] = [];
+  const asked: ToldWrittenBreak[] = [];
   let more = 0;
   let changed = false;
   const open = new Set(unansweredWrittenBreaks(record));
@@ -167,13 +169,13 @@ export function askWrittenBreaks(
       more += 1;
       return item;
     }
-    asked.push(item);
     const first = item.askedAt === undefined && item.turnEndedAt === undefined;
-    if (!first && item.leftOut === undefined) return item;
-    changed = true;
     // The question names it, so it is no longer one that was only counted.
-    const { leftOut: _leftOut, ...named } = item;
-    return first ? { ...named, askedAt: at } : named;
+    const { leftOut, ...named } = item;
+    const told = first ? { ...named, askedAt: at } : leftOut === undefined ? item : named;
+    asked.push({ told, before: item });
+    changed ||= told !== item;
+    return told;
   });
   return { record: changed ? { ...record, breaks, updatedAt: at } : record, asked, more };
 }

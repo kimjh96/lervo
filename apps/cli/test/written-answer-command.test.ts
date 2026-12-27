@@ -112,6 +112,11 @@ describe("lervo knowledge rules breaks (ADR-1041)", () => {
     expect(open).toHaveLength(64);
     const { out } = await listed(root);
     expect(out.match(/\[break-\d+\]/gu)).toHaveLength(64);
+    const marked = out.split("\n").filter((line) => line.endsWith("Told only as a number so far."));
+    expect(marked.map((line) => /\[(break-\d+)\]/u.exec(line)?.[1])).toEqual(
+      open.filter(({ leftOut }) => leftOut).map(({ id }) => id),
+    );
+    expect(marked.length).toBeGreaterThan(0);
     expect(await readWrittenRecord(root, root)).toEqual(before);
     const { id } = open.find(({ leftOut }) => leftOut)!;
     const io = storeCommandIo(root);

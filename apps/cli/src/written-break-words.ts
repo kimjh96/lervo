@@ -29,6 +29,7 @@ const SAID = {
     `${count} more are asked about at a later turn's end. ${LIST_COMMAND} names them now.`,
   open: (count: number) =>
     `${count} told breaks of owner rules in this checkout's commits have no answer and were not seen corrected.`,
+  onlyCounted: "Told only as a number so far.",
   elsewhere: (count: number) =>
     `${count} more are on commits this checkout does not stand on, so their lines were not looked for.`,
   untold: (count: number) =>
@@ -60,12 +61,20 @@ function byRule(breaks: readonly WrittenBreak[]): WrittenBreak[][] {
   return [...groups.values()];
 }
 
-/** The breaks as lines: each rule's text once, then every place that breaks it. */
-export function writtenBreakLines(breaks: readonly WrittenBreak[], standing: StandingOf): string[] {
+/** The same for a list the agent asked for, which says of each whether a denied call named it. */
+const listedPlaceWords = (item: WrittenBreak): string =>
+  item.leftOut === true ? `${placeWords(item)} ${SAID.onlyCounted}` : placeWords(item);
+
+/** The breaks as lines: each rule's text once, then every place that breaks it, as `place` says it. */
+function writtenBreakLines(
+  breaks: readonly WrittenBreak[],
+  standing: StandingOf,
+  place: (item: WrittenBreak) => string = placeWords,
+): string[] {
   return byRule(breaks).flatMap((places) => {
     const { ruleId, rule } = places[0]!;
     const ended = standing(ruleId) === "unknown" ? ` ${OWNER_RULE_MAY_HAVE_ENDED}` : "";
-    return [`${sentenceStart(subjectName(ruleId))}: "${rule}"${ended}`, ...places.map(placeWords)];
+    return [`${sentenceStart(subjectName(ruleId))}: "${rule}"${ended}`, ...places.map(place)];
   });
 }
 
@@ -124,7 +133,7 @@ export function openBreaksText(
 ): string {
   return [
     SAID.open(open.length),
-    ...writtenBreakLines(open, standing),
+    ...writtenBreakLines(open, standing, listedPlaceWords),
     ...(elsewhere === 0 ? [] : [SAID.elsewhere(elsewhere)]),
     ...(untold === 0 ? [] : [SAID.untold(untold)]),
     ...(open.length === 0 ? [] : [WRITTEN_BREAK_WAYS]),

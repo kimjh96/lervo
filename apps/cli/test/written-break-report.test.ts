@@ -97,7 +97,12 @@ describe("the report of breaks in committed text (ADR-0968)", () => {
         reopened: 1,
         delivered: 0,
       },
+      leftOut: 1,
+      leftOutStates: { unanswered: 1, corrected_in_turn: 0, delivered: 0 },
     });
+    expect(summary.breaks.filter(({ leftOut }) => leftOut).map(({ quote }) => quote)).toEqual([
+      "left",
+    ]);
     expect(summary.breaks.map(({ quote }) => quote)).toEqual([
       "fixed",
       "left",
@@ -109,7 +114,7 @@ describe("the report of breaks in committed text (ADR-0968)", () => {
     const lines = formatWrittenBreakSummary(summary);
     expect(lines[0]).toContain("6 in 1 judged commits of 3 checkouts");
     expect(lines[0]).toContain(
-      "0 told, its turn has not ended; 1 corrected in the turn it was told; 0 corrected later; 0 told, and the turn's end could not look at the file; 1 told, still standing, and nothing said of it",
+      "0 told, its turn has not ended; 1 corrected in the turn it was told; 0 corrected later; 0 told, and the turn's end could not look at the file; 1 told, still standing, and nothing said of it (1 of them told only as a number)",
     );
     for (const said of [
       "1 commits not judged yet, 1 commits not read, 2 files not read whole, 1 places not decided",
@@ -117,7 +122,7 @@ describe("the report of breaks in committed text (ADR-0968)", () => {
       "In 1 checkouts Lervo could not read the work records that hold postponed breaks; whether those are still open is unknown.",
       "full records dropped 6 breaks, 5 of them never told and 1 told and still open, and 2 judged commits",
       "1 checkout records could not be read; what they hold is unknown",
-      'rule_values a.ts (c1): "left" (told, still standing, and nothing said of it)',
+      'rule_values a.ts (c1): "left" (told, still standing, and nothing said of it; told only as a number)',
       '"kept" (reviewed: breaks nothing) · answer not_a_break: E3 allows it · review: It does.',
       '"later" (left for later under an open work record) · answer later: pli_1',
       '"again" (to be told once more) · answer not_a_break: neighbours do · review: No exception.',
@@ -125,6 +130,21 @@ describe("the report of breaks in committed text (ADR-0968)", () => {
       "because the denied call's answer had no room to name them: 1 breaks.",
     ])
       expect(lines.filter((line) => line.includes(said))).toHaveLength(1);
+  });
+
+  it("still says of a corrected break that it was told only as a number (ADR-1041)", () => {
+    const gone = { ...told, goneAt: told.turnEndedAt };
+    const breaks = [found("shown", gone), found("counted", { ...gone, leftOut: true })];
+    const summary = writtenBreakSummary(
+      { records: [{ ...record, breaks }], unreadable: 0 },
+      new Date(before),
+    );
+    const lines = formatWrittenBreakSummary(summary).join("\n");
+    expect(lines).toContain(
+      "2 corrected in the turn it was told (1 of them told only as a number);",
+    );
+    expect(lines).toContain('"shown" (corrected in the turn it was told)');
+    expect(lines).toContain('"counted" (corrected in the turn it was told; told only as a number)');
   });
 
   it("says the records are per checkout when asked for one agent", () => {

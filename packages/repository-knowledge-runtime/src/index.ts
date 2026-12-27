@@ -397,6 +397,7 @@ export {
   unansweredWrittenBreaks,
   untoldWrittenBreaks,
   type OpenWrittenBreaks,
+  type ToldWrittenBreak,
   type WrittenPlaces,
 } from "./owner-rule-written-told.js";
 export {

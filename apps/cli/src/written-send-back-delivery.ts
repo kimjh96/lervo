@@ -17,6 +17,7 @@ import {
   updateWrittenRecord,
   withOutsideHead,
   type OutsideHead,
+  type ToldWrittenBreak,
 } from "@lervo/repository-knowledge-runtime";
 
 import { ownerRuleStandings, standingReadsWithin } from "./ended-owner-rules.js";
@@ -50,6 +51,18 @@ const keepSaid = ({ evidenceRoot, executionRoot }: WrittenCheckout, said: Outsid
       const kept = current && withOutsideHead(current, said);
       return { record: kept === current ? null : kept, result: undefined };
     },
+    { waitMs: LOCK_WAIT_MS },
+  );
+
+/** Puts back what was told or asked in an answer nobody waits for any more. */
+const takeBack = (
+  { evidenceRoot, executionRoot }: WrittenCheckout,
+  told: readonly ToldWrittenBreak[],
+) =>
+  updateWrittenRecord(
+    evidenceRoot,
+    executionRoot,
+    (current) => ({ record: current && returnWrittenBreaks(current, told), result: undefined }),
     { waitMs: LOCK_WAIT_MS },
   );
 
@@ -100,15 +113,7 @@ async function deliver(
   );
   if (denied === null) return null;
   if (waiting()) return denied.text;
-  await updateWrittenRecord(
-    evidenceRoot,
-    executionRoot,
-    (current) => ({
-      record: current && returnWrittenBreaks(current, denied.taken),
-      result: undefined,
-    }),
-    { waitMs: LOCK_WAIT_MS },
-  );
+  await takeBack({ evidenceRoot, executionRoot }, denied.taken);
   return null;
 }
 
@@ -162,13 +167,23 @@ async function ask(
     },
     { waitMs: LOCK_WAIT_MS },
   );
-  return asked.length === 0 ? null : unansweredBlock(asked, more, standing);
+  if (asked.length === 0) return null;
+  if (!waiting()) {
+    await takeBack({ evidenceRoot, executionRoot }, asked);
+    return null;
+  }
+  return unansweredBlock(
+    asked.map(({ told }) => told),
+    more,
+    standing,
+  );
 }
 
 /**
  * Why a turn's first end is held: the told breaks that still stand and of which nothing was said;
  * null for none. A look that did not finish, past its share or on a record it cannot read, holds the
- * end once and says so; the next turn's end looks again, since a break without an answer stays one.
+ * end once and says so, and what it marked asked is taken back; the next turn's end looks again,
+ * since a break without an answer stays one.
  */
 export function unansweredBreaksAtStop(
   checkout: WrittenCheckout,
