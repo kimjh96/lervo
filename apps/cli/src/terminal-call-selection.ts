@@ -38,7 +38,7 @@ export interface TerminalCallRoom {
 }
 
 /** The length of the answer `texts` make so far, joined as the answer joins them. */
-const answerLength = (texts: readonly string[]) =>
+export const answerLength = (texts: readonly string[]) =>
   texts.filter((text) => text !== "").join("\n\n").length;
 
 /**

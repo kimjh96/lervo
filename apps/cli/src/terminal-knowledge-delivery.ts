@@ -43,8 +43,9 @@ import {
 } from "./terminal-knowledge-session.js";
 import { writesByHeldRules } from "./terminal-held-rules.js";
 import { appendCallWrites } from "./terminal-turn-rules-record.js";
-import type { TerminalCallRoom } from "./terminal-call-selection.js";
+import { answerLength, type TerminalCallRoom } from "./terminal-call-selection.js";
 import { answerCallSteps } from "./terminal-call-steps.js";
+import { governingDocumentsNotice } from "./terminal-governing-documents.js";
 import { firstEntryGiven } from "./terminal-given-entry.js";
 import { readShellWrites, type ShellWrites } from "./terminal-shell-writes.js";
 
@@ -340,6 +341,20 @@ export async function deliverTerminalKnowledge(
     // version line, and only on an answer the call is not held by; the session remembers its kind.
     const replayTold = !denied && answering() ? tellReplayFailure(session, replayFailure) : null;
     if (replayTold !== null) session = replayTold.session;
+    // ADR-1022: last, in the room everything else left, and never on a held call, whose repeat
+    // brings it.
+    const after = [replayTold?.notice ?? null, launched.notice].filter((text) => text !== null);
+    const governing = denied
+      ? null
+      : await step("governing_documents", () =>
+          governingDocumentsNotice({
+            evidenceRoot: input.evidenceRoot,
+            triggers,
+            session,
+            characterLimit: room.characterLimit - answerLength([...texts, ...after]),
+          }),
+        );
+    if (governing !== null) session = governing.session;
     // Past the deadline only the adjustment stays, such as an emptied set after a compaction.
     await kept.keep(answering() ? session : adjusted);
     // Told after the call's own rules, unless the call is held, whose reason is the whole answer.
@@ -348,6 +363,7 @@ export async function deliverTerminalKnowledge(
       texts.push(launched.notice);
       await step("told", () => launched.told());
     }
+    if (governing !== null && answering()) texts.push(governing.text);
     if (texts.length === 0) return NOTHING;
     return {
       decision: denied ? "deny" : "context",

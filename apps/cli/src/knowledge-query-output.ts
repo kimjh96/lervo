@@ -15,6 +15,8 @@ import type {
   UnstoredPreparationCache,
 } from "@lervo/repository-knowledge";
 
+import { namedFileLine, type TargetNaming } from "./governing-preference.js";
+
 const HEADLINE =
   /^Repository knowledge recommendations \((\d+); not evidence of loaded, injected, or used\)$/u;
 const HIT = /^ {2}\s*\d+ {2}(.+) · (.+) · (current|stale|unknown)$/u;
@@ -37,6 +39,34 @@ export function knowledgeQueryHitLine(
       ? `${title.slice(0, TITLE_CHARACTERS_SHOWN).join("")}…`
       : hit.title;
   return `  ${hit.score.toString().padStart(2)}  ${shown} · ${hit.path} · ${hit.freshness}`;
+}
+
+const MAXIMUM_NAMED_FILES_SHOWN = 8;
+
+/**
+ * The canonical documents that name each target file, before the hits: a reader often keeps only
+ * the first lines, and these are the documents to open before the edit (ADR-1022).
+ */
+export function targetNamingLines(naming: TargetNaming): string[] {
+  const files = (count: number) => `${count} target ${count === 1 ? "file" : "files"}`;
+  if (naming.status === "unknown")
+    return [
+      `governing_index_missing: Lervo could not tell which canonical documents name ${files(naming.files.length)}, because no governing index is stored.`,
+    ];
+  const { named, unnamed } = naming;
+  const more = named.length - MAXIMUM_NAMED_FILES_SHOWN;
+  return [
+    ...(named.length === 0
+      ? []
+      : [
+          "Canonical documents that name each target file. Read them before you edit the file:",
+          ...named.slice(0, MAXIMUM_NAMED_FILES_SHOWN).map(namedFileLine),
+          ...(more > 0 ? [`- and ${files(more)} more; ask for them in another query.`] : []),
+        ]),
+    ...(unnamed.length === 0
+      ? []
+      : [`No canonical document names ${files(unnamed.length)} of this query itself.`]),
+  ];
 }
 
 const UNAFFECTED = "repository files and owner rules are unaffected";
@@ -151,10 +181,12 @@ export function knowledgeQueryResultLines(
   passages: readonly QualityPassage[],
   omittedPassages: readonly EvidenceOmission[],
   omittedWords: readonly string[],
+  naming: TargetNaming,
 ): string[] {
   return [
     knowledgeQueryHeadline(result.hits.length),
     ...knowledgeQueryCoverageNotes(knowledgeBuild, evidence),
+    ...targetNamingLines(naming),
     ...result.hits.map(knowledgeQueryHitLine),
     ...passageLines(passages, result.hits.length),
     `Scan coverage: ${result.coverage}; skipped for budget: ${result.skippedForBudget.count} sources, ${result.skippedForBudget.bytes} bytes${result.skippedForBudget.classes.length ? `; classes: ${result.skippedForBudget.classes.join(", ")}` : ""}.`,

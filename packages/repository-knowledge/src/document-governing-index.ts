@@ -129,3 +129,12 @@ export function nearestGoverningLevelFor(
   }
   return null;
 }
+
+/**
+ * ADR-1022: the documents that name the file itself, so each says what decides it. One that names
+ * only a directory above it says where the file is (ADR-0903) and is left out.
+ */
+export function documentsNamingFile(index: GoverningIndex, path: string): string[] {
+  const level = nearestGoverningLevelFor(index, path);
+  return level?.key === path ? level.documents : [];
+}
