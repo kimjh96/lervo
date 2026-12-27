@@ -16,7 +16,8 @@ import styles from "./Markdown.module.css";
  * `live` text still streams (ADE motion, "A reply streams"): only its last block is read again as
  * it grows, with its open syntax drawn as closed, and a block that starts while the person
  * watches fades in. The blocks a message first shows with, and the first block of a reply, which
- * arrives with its row, show at once.
+ * arrives with its row, show at once. While it streams, each block, and each item of a list, is
+ * drawn as a picture of its own (`.growing`).
  */
 export default function Markdown(props: { text: string; live?: boolean | undefined }) {
   const live = props.live === true;
@@ -24,7 +25,7 @@ export default function Markdown(props: { text: string; live?: boolean | undefin
   const split = splitter.split(props.text, live);
   const [shownAtFirst] = useState(split.blocks.length);
   return (
-    <div className={styles.markdown}>
+    <div className={live ? `${styles.markdown} ${styles.growing}` : styles.markdown}>
       {split.blocks.map((token, index) => (
         // Blocks have no identity beyond their order within one message, which only grows.
         <Block key={index} token={token} arrives={live && index > 0 && index >= shownAtFirst} />

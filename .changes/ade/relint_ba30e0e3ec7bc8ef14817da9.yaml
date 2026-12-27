@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ba30e0e3ec7bc8ef14817da9"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Keep the memory of a long reply down while it grows: only the paragraph or list item that grows is drawn again."
