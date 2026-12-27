@@ -65,7 +65,7 @@ if [ "${reused}" = false ]; then
   # A version already tagged at an unmerged candidate stops here (ADR-0788), before any push.
   report="$(pnpm --silent release:ade:prepare --json)"
   [[ "${report}" =~ \"prepared\":[[:space:]]*true ]] || fail 'ade_release_intent_missing'
-  git add apps/ade/package.json apps/ade/src-tauri/tauri.conf.json apps/ade/Cargo.toml apps/ade/Cargo.lock .changes/ade
+  git add "${ade_release_files[@]}" .changes/ade
   git -c user.name="${release_bot_name}" -c user.email="${release_bot_email}" commit --quiet -m "${ade_prepare_subject}"
 fi
 ade_preparation_verify "${RELEASE_SOURCE_SHA}"

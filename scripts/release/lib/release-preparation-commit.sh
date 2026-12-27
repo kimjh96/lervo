@@ -6,6 +6,22 @@ release_bot_name='lervo-release[bot]'
 release_bot_email='lervo-release[bot]@users.noreply.github.com'
 release_prepare_subject='chore(cli): prepare release'
 
+# What each release owns: the files its preparation writes, and every path its commit may change.
+cli_release_files=(
+  apps/cli/package.json
+  apps/cli/release-artifact-manifest.json
+  apps/cli/release-sbom.cdx.json
+  pnpm-lock.yaml
+)
+cli_release_paths=("${cli_release_files[@]}" .changes/current-release.md '.changes/relint_*.yaml')
+ade_release_files=(
+  apps/ade/package.json
+  apps/ade/src-tauri/tauri.conf.json
+  apps/ade/Cargo.toml
+  apps/ade/Cargo.lock
+)
+ade_release_paths=("${ade_release_files[@]}" .changes/ade/current-release.md '.changes/ade/relint_*.yaml')
+
 # What each refusal of a preparation check says after its code: the meaning and the next step.
 release_preparation_paths_unreadable='Git could not list what the preparation changed. Check that this checkout holds the source commit, then prepare the release again.'
 release_preparation_path_unexpected='a release preparation may not change this file. Land that change on its own first.'
@@ -18,7 +34,7 @@ ade_release_intent_pending='the preparation left an ADE release intent unused. P
 release_preparation_commit() {
   local plan_id="$1"
   pnpm release:prepare --apply --approval "${plan_id}" --json
-  git add apps/cli/package.json apps/cli/release-artifact-manifest.json apps/cli/release-sbom.cdx.json pnpm-lock.yaml .changes
+  git add "${cli_release_files[@]}" .changes
   git -c user.name="${release_bot_name}" -c user.email="${release_bot_email}" commit -m "${release_prepare_subject}"
   pnpm release:manifest:check
   pnpm release:sbom:check
@@ -28,22 +44,18 @@ release_preparation_commit() {
 release_preparation_verify() {
   local source_sha="$1" completion_base="$2"
   pnpm release:completion:check --base "${completion_base}" || return 1
-  release_preparation_changes_verify "${source_sha}" \
-    apps/cli/package.json apps/cli/release-artifact-manifest.json apps/cli/release-sbom.cdx.json \
-    pnpm-lock.yaml .changes/current-release.md '.changes/relint_*.yaml'
+  release_preparation_changes_verify "${source_sha}" "${cli_release_paths[@]}"
 }
 
 # Proves the prepared ADE HEAD: the ADE files agree, no ADE intent is left, and only ADE
 # release-owned changes remain.
 ade_preparation_verify() {
   local source_sha="$1" report
-  report="$(pnpm --silent release:ade:check)" ||
+  report="$(pnpm --silent release:ade:check --json)" ||
     { printf 'ade_release_check_failed: %s\n%s\n' "${ade_release_check_failed}" "${report}" >&2; return 1; }
-  [[ "${report}" == *"; 0 intent(s) pending." ]] ||
+  [[ "${report}" =~ \"pending\":[[:space:]]*0[^0-9] ]] ||
     { printf 'ade_release_intent_pending: %s\n%s\n' "${ade_release_intent_pending}" "${report}" >&2; return 1; }
-  release_preparation_changes_verify "${source_sha}" \
-    apps/ade/package.json apps/ade/src-tauri/tauri.conf.json apps/ade/Cargo.toml apps/ade/Cargo.lock \
-    .changes/ade/current-release.md '.changes/ade/relint_*.yaml'
+  release_preparation_changes_verify "${source_sha}" "${ade_release_paths[@]}"
 }
 
 # Refuses a prepared HEAD that changed a path matching none of the given patterns since its source,

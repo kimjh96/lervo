@@ -439,9 +439,9 @@ case "$*" in
     echo notes >.changes/ade/current-release.md
     [ -z "\${FIXTURE_STRAY:-}" ] || echo stray >.changes/ade/stray.md
     printf '{\\n  "prepared": true,\\n  "version": "0.2.1"\\n}\\n' ;;
-  '--silent release:ade:check')
-    if [ -n "\${FIXTURE_CHECK_STATUS:-}" ]; then echo 'ade_version_mismatch: apps/ade/Cargo.toml'; exit "$FIXTURE_CHECK_STATUS"; fi
-    echo "ADE release files agree on 0.2.1; $(pending) intent(s) pending." ;;
+  '--silent release:ade:check --json')
+    if [ -n "\${FIXTURE_CHECK_STATUS:-}" ]; then printf '{\\n  "pending": 0,\\n  "diagnostics": ["ade_version_mismatch: apps/ade/Cargo.toml"]\\n}\\n'; exit "$FIXTURE_CHECK_STATUS"; fi
+    printf '{\\n  "pending": %s,\\n  "diagnostics": []\\n}\\n' "$(pending)" ;;
   *) exit 2 ;;
 esac
 `,

@@ -24,7 +24,8 @@ function prepare(path) {
 
 const cliCheck = 'release_preparation_verify "$2" "$2"';
 const adeCheck = 'ade_preparation_verify "$2"';
-const adeAgrees = "ADE 0.27.29 agrees; 0 intent(s) pending.";
+const adeReport = (pending, diagnostics = []) =>
+  JSON.stringify({ valid: diagnostics.length === 0, pending, diagnostics }, null, 2);
 
 /**
  * Runs a check as the release scripts do. `failing` names a Git command that cannot answer, and
@@ -93,7 +94,7 @@ it("refuses a worktree with uncommitted files, and one whose state Git cannot re
 });
 
 const verifyAde = (source, options) =>
-  verify(source, { check: adeCheck, report: adeAgrees, ...options });
+  verify(source, { check: adeCheck, report: adeReport(0), ...options });
 
 it.each(["apps/ade/Cargo.lock", ".changes/ade/current-release.md", ".changes/ade/relint_a.yaml"])(
   "passes an ADE preparation that changed only %s",
@@ -133,16 +134,21 @@ it("refuses an ADE preparation whose source commit or index Git cannot read", ()
 
 it("refuses an ADE preparation whose files disagree or whose intent is left", () => {
   const source = prepare("apps/ade/Cargo.lock");
-  expect(verifyAde(source, { report: "Cargo.lock differs", pnpmStatus: 1 })).toEqual({
-    status: 1,
-    stdout: "",
-    stderr: expect.stringMatching(/^ade_release_check_failed: .+\nCargo\.lock differs$/u),
-  });
-  expect(verifyAde(source, { report: "ADE 0.27.29 agrees; 1 intent(s) pending." })).toEqual({
+  expect(
+    verifyAde(source, {
+      report: adeReport(0, ["ade_version_mismatch: apps/ade/Cargo.toml"]),
+      pnpmStatus: 1,
+    }),
+  ).toEqual({
     status: 1,
     stdout: "",
     stderr: expect.stringMatching(
-      /^ade_release_intent_pending: .+\nADE .+ 1 intent\(s\) pending\.$/u,
+      /^ade_release_check_failed: .+\n[^]+ade_version_mismatch: apps\/ade\/Cargo\.toml/u,
     ),
+  });
+  expect(verifyAde(source, { report: adeReport(10) })).toEqual({
+    status: 1,
+    stdout: "",
+    stderr: expect.stringMatching(/^ade_release_intent_pending: .+\n[^]+"pending": 10,/u),
   });
 });
