@@ -5,6 +5,7 @@
 import { documentsNamingFile, type KnowledgeDeliveryTrigger } from "@lervo/repository-knowledge";
 
 import { isMarkdown, namedFileLine } from "./governing-preference.js";
+import { answerLength } from "./terminal-call-selection.js";
 import {
   MAXIMUM_GOVERNING_TOLD_PATHS,
   type TerminalKnowledgeSession,
@@ -60,8 +61,9 @@ export async function governingDocumentsNotice(input: {
   evidenceRoot: string;
   triggers: readonly KnowledgeDeliveryTrigger[];
   session: TerminalKnowledgeSession;
-  /** The characters the answer has left, the separator before this notice included. */
+  /** Where the answer's text ends at most, and the texts it already carries before this notice. */
   characterLimit: number;
+  before: readonly string[];
 }): Promise<{ text: string | null; session: TerminalKnowledgeSession } | null> {
   const told = input.session.governingToldPaths ?? [];
   const paths = namedFiles(input.triggers).filter((path) => !told.includes(path));
@@ -75,7 +77,10 @@ export async function governingDocumentsNotice(input: {
   if (files.length === 0) return null;
   const { text, given } = fittedNotice(
     files,
-    Math.min(MAXIMUM_NOTICE_CHARACTERS, input.characterLimit - SEPARATOR_CHARACTERS),
+    Math.min(
+      MAXIMUM_NOTICE_CHARACTERS,
+      input.characterLimit - answerLength(input.before) - SEPARATOR_CHARACTERS,
+    ),
   );
   const leftOut = files.length - given.length;
   const { session } = input;

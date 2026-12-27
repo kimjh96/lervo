@@ -89,6 +89,7 @@ it("remembers only the files that fit, bounded, and says nothing without an inde
     triggers,
     session: EMPTY_TERMINAL_KNOWLEDGE_SESSION,
     characterLimit: 9_000,
+    before: [],
   };
   expect(await governingDocumentsNotice(input)).toBeNull();
   await writeGoverningIndex(root, {
@@ -143,6 +144,7 @@ it("keeps to its own bound, and says and counts the files it left out", async ()
     triggers: [{ kind: "read" as const, paths }],
     session: { ...EMPTY_TERMINAL_KNOWLEDGE_SESSION, governingLeftOutCount: 3 },
     characterLimit: 9_000,
+    before: [],
   };
   const { text, session } = (await governingDocumentsNotice(input))!;
   const given = session.governingToldPaths!.length;
