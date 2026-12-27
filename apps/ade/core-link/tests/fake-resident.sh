@@ -3,7 +3,7 @@
 # with a fixed response, and exits with status 1 when a command's instruction is "crash", after
 # writing "resident crashed" to standard error. Its first argument
 # picks a release: "older" advertises no commands and ends on `provider.list`, as a release from
-# before the provider list does, "invalid" answers `provider.list` with a malformed result, and
+# before the provider list does, "later" names `provider.list` in `laterCommands`, "invalid" answers `provider.list` with a malformed result, and
 # "rooms" also advertises `decoder.deliveries` and answers output "mention\n" (`bWVudGlvbgo=`)
 # with a finished turn that delivers a mention. "questions" also advertises `decoder.questions`,
 # records each `workspace.start`, answers output "ask\n" (`YXNrCg==`) with a question with
@@ -107,6 +107,7 @@ while IFS= read -r line; do
             continue
           fi
           case "$release" in
+            later) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["session.exited"],"laterCommands":["provider.list"]}}\n' "$id" ;;
             older) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[]}}\n' "$id" ;;
             rooms) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.deliveries"]}}\n' "$id" ;;
             naming) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","session.decoder"]}}\n' "$id" ;;

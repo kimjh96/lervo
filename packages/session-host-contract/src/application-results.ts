@@ -7,7 +7,9 @@
 
 import {
   type ProjectAddResult,
+  type ProjectHooksUndoResult,
   projectAddResultSchema,
+  projectHooksUndoResultSchema,
   type ProjectMarkClearResult,
   projectMarkClearResultSchema,
   type ProjectMarkReadResult,
@@ -101,6 +103,7 @@ export const applicationCommandNames = [
   "project.mark.set",
   "project.mark.clear",
   "project.mark.read",
+  "project.hooks.undo",
   "project.unregister",
   "projects.location",
   "agents.list",
@@ -146,6 +149,7 @@ export const applicationResultSchemas = {
   "project.mark.set": projectMarkSetResultSchema,
   "project.mark.clear": projectMarkClearResultSchema,
   "project.mark.read": projectMarkReadResultSchema,
+  "project.hooks.undo": projectHooksUndoResultSchema,
   "project.unregister": projectUnregisterResultSchema,
   "projects.location": projectsLocationResultSchema,
   "agents.list": agentsListResultSchema,
@@ -186,6 +190,7 @@ export interface ApplicationResults {
   "project.mark.set": ProjectMarkSetResult;
   "project.mark.clear": ProjectMarkClearResult;
   "project.mark.read": ProjectMarkReadResult;
+  "project.hooks.undo": ProjectHooksUndoResult;
   "project.unregister": ProjectUnregisterResult;
   "projects.location": ProjectsLocationResult;
   "agents.list": AgentsListResult;

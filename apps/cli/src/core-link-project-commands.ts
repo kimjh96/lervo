@@ -1,11 +1,13 @@
 import { ProjectProfileError } from "@lervo/project";
 import {
   defaultRepositoryRegistryPath,
+  repositoryReleaseCommand,
   RepositoryRegistryError,
   unregisterRepository,
 } from "@lervo/repository-registry";
 
 import { CommandFailure } from "./command-error-output.js";
+import { undoEffectForOwner } from "./effect-backup-owner-undo.js";
 import {
   addProject,
   ProjectAddError,
@@ -15,6 +17,7 @@ import {
 import {
   addedProjectView,
   clearReportedProjectMark,
+  locateProject,
   readProjectMarkImage,
   renameReportedProject,
   setReportedProjectMark,
@@ -32,6 +35,7 @@ export const coreLinkProjectCommands = new Set([
   "project.mark.set",
   "project.mark.clear",
   "project.mark.read",
+  "project.hooks.undo",
   "project.unregister",
   "projects.location",
 ]);
@@ -39,6 +43,8 @@ export const coreLinkProjectCommands = new Set([
 const LINK_CLONE_TIMEOUT_MS = 100_000;
 /** Base64 characters of a mark: 512 KiB of bytes. */
 const MAXIMUM_MARK_CHARACTERS = 700_000;
+/** The most characters of an ID an argument names. */
+const MAXIMUM_ID_CHARACTERS = 64;
 
 function text(arguments_: Record<string, unknown>, name: string, maximum = 4096): string {
   const value = arguments_[name];
@@ -78,7 +84,7 @@ async function answer(command: string, arguments_: Record<string, unknown>): Pro
     );
     return addedProjectView(added);
   }
-  const projectId = text(arguments_, "projectId", 64);
+  const projectId = text(arguments_, "projectId", MAXIMUM_ID_CHARACTERS);
   if (command === "project.rename") {
     const view = await renameReportedProject(projectId, text(arguments_, "name", 256));
     return { projectId, displayName: view.displayName };
@@ -94,6 +100,19 @@ async function answer(command: string, arguments_: Record<string, unknown>): Pro
   }
   if (command === "project.mark.read")
     return { projectId, image: await readProjectMarkImage(projectId) };
+  if (command === "project.hooks.undo") {
+    const { root } = await locateProject(projectId);
+    const undone = await undoEffectForOwner({
+      repositoryRoot: root,
+      backupId: text(arguments_, "backupId", MAXIMUM_ID_CHARACTERS),
+      only: "terminal_integration",
+    });
+    return {
+      projectId,
+      restoredPaths: undone.restoredPaths,
+      ownerRelease: repositoryReleaseCommand(root),
+    };
+  }
   await unregisterRepository({ registryPath: defaultRepositoryRegistryPath(), projectId });
   return { projectId };
 }

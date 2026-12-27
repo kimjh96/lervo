@@ -13,7 +13,8 @@
 // (`layout-mention-tints.mjs`),
 // closes mention suggestions every way a person does (`layout-mentions.mjs`),
 // keeps the header still under every refusal to remove a workspace (`layout-removal.mjs`),
-// and names each folder a removal left (`layout-left-folders.mjs`).
+// names each folder a removal left (`layout-left-folders.mjs`),
+// and says what adding a project did with its provider hooks (`layout-added-hooks.mjs`).
 // Fonts differ between machines, so no check names a width in pixels.
 //
 // Without the setting below, the install also removes browsers in the shared folder that it takes
@@ -21,6 +22,7 @@
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-layout.mjs
+import { addedHooksChecks } from "./layout-added-hooks.mjs";
 import { arrivalChecks } from "./layout-arrivals.mjs";
 import { mentionTintChecks } from "./layout-mention-tints.mjs";
 import { titleChecks } from "./layout-title.mjs";
@@ -50,4 +52,5 @@ await runLayoutChecks({
   ...mentionChecks,
   ...removalChecks,
   ...leftFoldersChecks,
+  ...addedHooksChecks,
 });

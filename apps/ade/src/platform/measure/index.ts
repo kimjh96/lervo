@@ -4,6 +4,7 @@
 // and never through a store, so it measures what a person waits for.
 
 import { busyConversation } from "./busy";
+import type { ApplicationCommands } from "../../ports/session-host";
 import { captureScenes } from "./capture";
 import { chunkRestart } from "./chunk-restart";
 import { watchHidden } from "./hidden";
@@ -300,7 +301,6 @@ const scenarios: Record<string, (host: HostMessages) => Promise<Report>> = {
   "chunk-restart-dark": () => chunkRestart("dark", "chunk-restart-dark"),
   streaming,
   keystroke,
-  ...captureScenes,
 };
 
 /**
@@ -308,9 +308,14 @@ const scenarios: Record<string, (host: HostMessages) => Promise<Report>> = {
  * scenario whose window is hidden stops with `measure_window_hidden`, since WebKit draws nothing
  * there to read.
  */
-export async function runMeasurement(scenario: string, host: HostMessages): Promise<void> {
+export async function runMeasurement(
+  scenario: string,
+  host: HostMessages,
+  commands: ApplicationCommands,
+): Promise<void> {
   const { invoke } = await import("@tauri-apps/api/core");
-  const run = scenarios[scenario];
+  const measured = scenarios[scenario]?.bind(null, host);
+  const run = measured ?? captureScenes[scenario]?.bind(null, commands);
   const startup = watchStartup(host);
   const watch = watchHidden(scenario);
   let report: Report;
@@ -318,7 +323,7 @@ export async function runMeasurement(scenario: string, host: HostMessages): Prom
     report =
       run === undefined
         ? { error: "scenario_unknown" }
-        : await Promise.race([run(host), ...(watch === null ? [] : [watch.hidden])]);
+        : await Promise.race([run(), ...(watch === null ? [] : [watch.hidden])]);
   } catch (error) {
     report = { error: error instanceof Error ? error.message : "measure_failed" };
   } finally {

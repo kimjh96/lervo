@@ -67,16 +67,17 @@
   outline-offset: var(--focus-ring-offset);
 }
 
-/* The badge: a page with a folded corner and the extension at its foot, or a folder. */
+/* The badge: a page with a folded corner and the extension at its foot, or a folder. It widens for
+   an extension that needs more room, such as JSON or HTML, so its letters are never cut. */
 .badge {
   position: relative;
   display: grid;
   flex: none;
   place-items: end center;
   box-sizing: border-box;
-  width: var(--size-control-lg);
+  min-width: var(--size-control-lg);
   height: calc(var(--size-control-lg) + var(--space-6));
-  padding-bottom: var(--space-6);
+  padding: 0 var(--space-2) var(--space-6);
   overflow: hidden;
   border-radius: var(--radius-sm);
   color: var(--color-text-secondary);
@@ -106,7 +107,7 @@
 }
 
 .chip[data-size="message"] .badge {
-  width: var(--size-control-md);
+  min-width: var(--size-control-md);
   height: calc(var(--size-control-md) + var(--space-6));
 }
 
