@@ -1,4 +1,4 @@
-import { stableId } from "./integrity.js";
+import { snapshotIdOfJson, snapshotSourceJson, unitVersionsJson } from "./scan-snapshot-ids.js";
 import type {
   RepositoryKnowledgeScan,
   RepositorySource,
@@ -14,6 +14,9 @@ export function repositorySourceCanEnterStructuralPublication(source: Repository
   );
 }
 
+/** The identity of each scan already named: a plan, a bridge, and a lint name the same one. */
+const namedScans = new WeakMap<RepositoryKnowledgeScan<RepositorySourceUnitIdentity>, string>();
+
 /**
  * Binds Git-carried structural knowledge without allowing repository-local
  * provider configuration to change or fingerprint canonical publications.
@@ -24,12 +27,29 @@ export function repositorySourceCanEnterStructuralPublication(source: Repository
 export function repositoryKnowledgePublicationSnapshotId(
   scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>,
 ): string {
-  const sources = scan.sources
-    .filter(repositorySourceCanEnterStructuralPublication)
-    .map(({ content: _content, contentRetention: _retention, ...source }) => source);
+  const named = namedScans.get(scan);
+  if (named !== undefined) return named;
+  const snapshotId = publicationSnapshotId(scan);
+  namedScans.set(scan, snapshotId);
+  return snapshotId;
+}
+
+function publicationSnapshotId(
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>,
+): string {
+  const sources = scan.sources.filter(repositorySourceCanEnterStructuralPublication);
   const sourceIds = new Set(sources.map((source) => source.sourceId));
-  const unitVersionIds = scan.units
-    .filter((unit) => sourceIds.has(unit.sourceId) && unit.unitKind === "file")
-    .map((unit) => unit.unitVersionId);
-  return stableId("ksnap", { sources, units: unitVersionIds });
+  return snapshotIdOfJson(
+    sources.map(publicationSourceJson).join(","),
+    unitVersionsJson(
+      scan.units.filter((unit) => sourceIds.has(unit.sourceId) && unit.unitKind === "file"),
+    ),
+  );
+}
+
+/** A source as a publication names it, whether or not the scan kept its text. */
+function publicationSourceJson(source: RepositorySource): string {
+  if (source.contentRetention !== "observed_only") return snapshotSourceJson(source);
+  const { contentRetention: _retention, ...observed } = source;
+  return snapshotSourceJson(observed);
 }
