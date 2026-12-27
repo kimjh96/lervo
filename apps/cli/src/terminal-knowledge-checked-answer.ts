@@ -114,7 +114,7 @@ export async function checkedKnowledgeAnswer({
     const { evidenceRoot, executionRoot } = await resolveTerminalRoots(workingDirectory);
     // ADR-0693: the session's agent from its launch record; a served hook's environment is the
     // context server's. Records that do not read deliver no agent's rules or memory, and say so;
-    // the gate then holds nothing and records each action of the call as unchecked.
+    // the gate then refuses a commit, push, merge, or claim, whose check it cannot finish.
     const lookup = await memorySessionLookup({
       root: evidenceRoot,
       provider,

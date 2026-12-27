@@ -4,15 +4,19 @@
 // after the session's rules are read, so its own fast path compares two digests in memory.
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import type { KnowledgeDeliveryTrigger } from "@lervo/repository-knowledge";
-import type { DeliverableKnowledgeRules } from "@lervo/repository-knowledge-runtime";
+import {
+  knowledgeStoreWritable,
+  type DeliverableKnowledgeRules,
+} from "@lervo/repository-knowledge-runtime";
 
 import {
   gateKnowledgeAction,
   knowledgeGateAction,
   recordKnowledgeGateCheck,
-  recordUnidentifiedCheck,
+  sessionUnreadableReason,
   sessionGateDigest,
   tellKnowledgeChange,
+  unidentifiedCheckRecord,
   type KnowledgeGateAction,
   type KnowledgeVersionVerification,
 } from "./knowledge-action-gate.js";
@@ -26,6 +30,7 @@ import type { KnowledgeActionCheckFailureCause } from "@lervo/repository-knowled
 
 import type { SessionAgentLookup } from "./session-agent.js";
 import { markFailedOpenCheck, recordFailedOpenCheck } from "./knowledge-gate-check.js";
+import { recordOrKeepCheck } from "./knowledge-unrecorded-check.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 import {
@@ -93,7 +98,7 @@ export async function enforceBeforeToolCall(input: {
   rules: DeliverableKnowledgeRules;
   session: TerminalKnowledgeSession;
   triggers: readonly KnowledgeDeliveryTrigger[];
-  /** What the session's launch records say of its agent; `unreadable` checks nothing. */
+  /** What the session's launch records say of its agent; `unreadable` refuses each action. */
   agent: SessionAgentLookup;
   providerSessionId: string;
   executionRoot: string;
@@ -109,22 +114,28 @@ export async function enforceBeforeToolCall(input: {
   let session = replayFailure === null ? forgettingReplayFailure(input.session) : input.session;
   for (const trigger of input.triggers) {
     if (trigger.kind !== "action" || !knowledgeGateAction(trigger.action)) continue;
-    // Records that do not read leave the session unknown: the action runs unchecked, recorded as
-    // such, never as a person's allowed action (owner rule `rule_71ba2fb394f82b0827829cd2`). Past
-    // the hook's wait it is recorded all the same, under the hook's check ID, so the check counts
-    // as finished late rather than as one that never finished (ADR-0855).
+    // Records that do not read leave the session unknown, so its check cannot finish: the call is
+    // refused with its code (owner rule `rule_71ba2fb394f82b0827829cd2`), never recorded as a
+    // person's allowed action. Past the hook's wait the action already ran; it is recorded all the
+    // same, under the hook's check ID, so the check counts as finished late rather than as one that
+    // never finished (ADR-0855). A store no session can acknowledge in refuses nothing.
     if (input.agent.status === "unreadable") {
-      recordUnidentifiedCheck(
+      if (!knowledgeStoreWritable(input.storage)) continue;
+      const refusing = input.answering();
+      await recordOrKeepCheck(
         input.storage,
-        {
+        input.executionRoot,
+        unidentifiedCheckRecord({
           executionRoot: input.executionRoot,
           action: trigger.action,
           enforcementPoint: "provider_hook",
           checkId: input.checkId(trigger.action),
-        },
+        }),
         input.now,
       );
-      continue;
+      if (!refusing) continue;
+      const text = sessionUnreadableReason(trigger.action);
+      return { held: { text, shownRuleIds: [] }, change: null, replayFailure, session };
     }
     const gated = await gateKnowledgeAction({
       storage: input.storage,
