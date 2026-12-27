@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { launchLimitMs, launchReady } from "../src/app/launch";
+import { launchLimitMs, launchReady } from "../src/app/App/launch";
 
 describe("the launch view", () => {
   const waiting = { connection: "connecting", listsSettled: false, budgetPassed: false } as const;

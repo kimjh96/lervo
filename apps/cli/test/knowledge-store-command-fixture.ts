@@ -17,6 +17,8 @@ import { runEventContractCommand } from "../src/event-contract-command.js";
 import type { CliIo } from "../src/types.js";
 
 const execute = promisify(execFile);
+/** The policy the migration event this fixture appends names: the fixture's own, not the store's. */
+const FIXTURE_POLICY_VERSION = sha256("lervo.test.knowledge-store-command-fixture");
 export const STORE_COMMAND_RULE_ID = `rule_${"a".repeat(24)}`;
 
 export function storeCommandIo(root: string, stdin = "") {
@@ -106,7 +108,7 @@ export async function migrateRulesToStore(
       schemaVersion: 20,
       occurredAt: "2026-11-30T08:00:00.000Z",
       actor: { kind: "system" },
-      policyVersion: sha256("lervo.knowledge-store.v1"),
+      policyVersion: FIXTURE_POLICY_VERSION,
       payload: {
         projectId: storage.manifest.projectId,
         repositoryId: storage.manifest.projectId,

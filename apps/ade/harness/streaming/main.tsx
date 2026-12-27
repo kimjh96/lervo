@@ -16,8 +16,8 @@ import "@lervo/ui/motion.css";
 import { DeltaBuffer } from "../../src/features/conversation/model/deltas";
 import { useConversationStore } from "../../src/features/conversation/model/store";
 import { applyAppended, applyDelta, settled } from "../../src/features/conversation/model/window";
-import { Conversation } from "../../src/features/conversation/view/Conversation";
-import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
+import { Conversation } from "../../src/features/conversation/view/Conversation/Conversation";
+import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider/ToolLinesProvider";
 import { defaultLocale, messagesFor } from "../../src/i18n/catalog";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 import { noPageScrolls } from "../page-scrolls";
@@ -314,7 +314,7 @@ const ADAPTERS = {
 startMotionsOnTheirFrame(document);
 createRoot(container).render(
   <RawIntlProvider value={intl}>
-    <AdaptersProvider adapters={ADAPTERS}>
+    <AdaptersProvider value={ADAPTERS}>
       <ToolLinesProvider conversation={conversation}>
         <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
           <Conversation

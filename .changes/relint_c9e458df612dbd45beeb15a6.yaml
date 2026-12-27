@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_c9e458df612dbd45beeb15a6"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "An owner rule or decision whose captured text does not fit a rule is held and shown after the last attempt instead of being dropped, and line breaks or spaces around captured text no longer stop it from being stored."

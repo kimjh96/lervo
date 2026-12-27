@@ -3,17 +3,17 @@ import { memo, type ReactNode } from "react";
 import { FormattedMessage } from "react-intl";
 import { Presence } from "@lervo/ui";
 
-import { ArrivingRow } from "../ArrivingRow";
-import { BackedMention } from "../BackedMention";
-import styles from "../Conversation.module.css";
+import { ArrivingRow } from "../ArrivingRow/ArrivingRow";
+import { BackedMention } from "../BackedMention/BackedMention";
+import styles from "../Conversation/Conversation.module.css";
 import { MentionJudgmentProvider } from "../mention-judgment";
 import { NoticesOver } from "../notices-over-context";
-import { ConversationItemView } from "../renderers";
-import type { RowMarks } from "../row-marks";
-import type { RowLies } from "../rows-to-mount";
+import { ConversationItemView } from "../ConversationItemView/ConversationItemView";
+import type { RowMarks } from "../conversation-list";
+import type { RowLies } from "../conversation-list";
 import { SpeakerPlace } from "../SpeakerPlace/SpeakerPlace";
 import type { RowTimeline } from "../timeline";
-import { UnsentMention } from "../UnsentMention";
+import { UnsentMention } from "../UnsentMention/UnsentMention";
 
 /**
  * A row's speaker line, when the speaker changes there, and its item, with the notices it waits
@@ -26,6 +26,7 @@ function RowItem(props: {
   history: string;
 }) {
   const { item, room } = props;
+  const judgment = room.judgments.get(item.itemId);
   return (
     <>
       <SpeakerPlace
@@ -34,11 +35,13 @@ function RowItem(props: {
         speaks={room.changes.has(item.itemId)}
         agentId={room.speakers.get(item.itemId)}
       />
-      <NoticesOver over={props.over}>
+      <NoticesOver value={props.over}>
         <MentionJudgmentProvider
-          judgment={room.judgments.get(item.itemId) ?? null}
-          Unsent={UnsentMention}
-          Backed={BackedMention}
+          value={
+            judgment === undefined
+              ? null
+              : { judgment, Unsent: UnsentMention, Backed: BackedMention }
+          }
         >
           <ConversationItemView item={item} />
         </MentionJudgmentProvider>

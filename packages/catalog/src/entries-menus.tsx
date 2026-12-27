@@ -1,7 +1,11 @@
 // The catalog's entries for menus and suggestions: lists that hang from a control or the caret and
 // stay in the window.
-import { LongMenuDemo, PopoverMenuDemo, SuggestionListDemo } from "./demos";
-import { FloatingCardDemo, PopoverDemo, PopoverScrollDemo } from "./demos-floating";
+import { LongMenuDemo } from "./LongMenuDemo/LongMenuDemo";
+import { PopoverMenuDemo } from "./PopoverMenuDemo/PopoverMenuDemo";
+import { SuggestionListDemo } from "./SuggestionListDemo/SuggestionListDemo";
+import { FloatingCardDemo } from "./FloatingCardDemo/FloatingCardDemo";
+import { PopoverDemo } from "./PopoverDemo/PopoverDemo";
+import { PopoverScrollDemo } from "./PopoverScrollDemo/PopoverScrollDemo";
 import type { Entry } from "./entries";
 
 export const menuEntries: readonly Entry[] = [

@@ -98,6 +98,14 @@ export type KnowledgeWorkerCycleOutcome =
       freshnessPreparation?: DocumentFreshnessCycleResult;
       /** ADR-0930: kept when the cycle ended after the comparisons a commit asked for. */
       comparedRequests?: DecisionComparisonStepResult;
+      /** Kept when the cycle ended after change review. */
+      outcomes?: RepositoryKnowledgeJobOutcome[];
+      /** Where convergence stood once its turn ended; absent when the cycle gave way before that. */
+      convergence?: KnowledgeConvergenceStatus;
+      /** ADR-0930: kept when the cycle ended after them. */
+      comparedBacklog?: DecisionComparisonStepResult;
+      /** ADR-0852: kept when the cycle ended after them. */
+      backLinks?: BackLinkStepResult;
     }
   | {
       status: "waiting_owner";
@@ -136,13 +144,11 @@ export type KnowledgeWorkerCycleOutcome =
     };
 
 /**
- * What a cycle's earlier steps found, once each finished: why the outcome of the skill observation
- * could not be kept, the freshness preparation, the comparisons a commit asked for, and the outcomes
- * owner-turn work could not keep. Every outcome after them carries this, the last only when it is
- * busy; a cycle that a later stage fails has no outcome, only its error.
+ * What a cycle's earlier steps found, each written once its step finished. Every outcome after them
+ * carries this, `ownerTurnsUnkept` only when it is busy; a cycle that a later stage fails has no
+ * outcome, only its error.
  */
-export type KeptFindings = Pick<
-  Extract<KnowledgeWorkerCycleOutcome, { status: "processed" }>,
-  "terminalSkillsUnkept" | "freshnessPreparation" | "comparedRequests"
-> &
-  Pick<Extract<KnowledgeWorkerCycleOutcome, { status: "busy" }>, "ownerTurnsUnkept">;
+export type KeptFindings = Omit<
+  Extract<KnowledgeWorkerCycleOutcome, { status: "busy" }>,
+  "status" | "reason"
+>;

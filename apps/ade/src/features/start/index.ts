@@ -1,7 +1,7 @@
 export { bindStartDraft } from "./model/draft";
 export { bindStart, type Surface, useSurface } from "./model/surface";
-export { useFirstRun } from "./view/first-run";
+export { useFirstRun } from "./view/StartScreen/first-run";
 export { preloadAddedHooksNotice } from "./view/AddedHooksNotice/LazyAddedHooksNotice";
-export { preloadFirstRunWelcome } from "./view/LazyFirstRunWelcome";
-export { preloadRemovalNotes } from "./view/LazyRemovalNotes";
-export { StartScreen } from "./view/StartScreen";
+export { preloadFirstRunWelcome } from "./view/FirstRunWelcome/LazyFirstRunWelcome";
+export { preloadRemovalNotes } from "./view/RemovalNotes/LazyRemovalNotes";
+export { StartScreen } from "./view/StartScreen/StartScreen";

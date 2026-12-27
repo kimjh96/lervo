@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { commandSummary } from "../src/features/conversation/view/command-summary";
+import { commandSummary } from "../src/features/conversation/view/ToolLine/command-summary";
 
 describe("a shell command's closed tool line", () => {
   it("names the program and its subcommand", () => {

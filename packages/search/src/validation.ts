@@ -8,16 +8,15 @@ import {
 export const SHA256_PATTERN = /^sha256:[a-f0-9]{64}$/;
 export const SOURCE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
 const CONTROL_PATTERN = /[\u0000-\u001f\u007f]/;
+/** An empty, `.`, or `..` part, which a leading, trailing, or doubled slash makes too. */
+const UNSAFE_PATH_PART_PATTERN = /(?:^|\/)\.{0,2}(?:\/|$)/;
 
 export function safeRepositoryPath(path: string): boolean {
   return (
-    path.length > 0 &&
     path.length <= 500 &&
-    !path.startsWith("/") &&
     !/^[A-Za-z]:/.test(path) &&
     !path.includes("\\") &&
-    !path.endsWith("/") &&
-    path.split("/").every((part) => part !== "" && part !== "." && part !== "..")
+    !UNSAFE_PATH_PART_PATTERN.test(path)
   );
 }
 

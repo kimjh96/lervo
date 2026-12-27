@@ -157,6 +157,12 @@
       "value": "Lervo changed no hook file. Fix what it could not merge, then run the copied command in a terminal."
     }
   ],
+  "start.addedHooks.nextDifferent": [
+    {
+      "type": 0,
+      "value": "The check after adding them failed, and the same change would fail again. A Lervo update can bring a different one."
+    }
+  ],
   "start.addedHooks.nextHeld": [
     {
       "type": 0,

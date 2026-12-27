@@ -4,6 +4,7 @@ import type {
   KnowledgeCycleSlotAttentionItemV1,
   KnowledgeCycleSlotUnreadableAttentionItemV1,
 } from "@lervo/application-contract";
+import { messageText } from "@lervo/message-catalog";
 import { readFullCycleSlot } from "@lervo/repository-knowledge-runtime";
 import {
   defaultRepositoryRegistryPath,
@@ -125,15 +126,22 @@ export function knowledgeCycleSlotAttentionItems(
 
 /** One line: the holder, its step and since when; what is not known says so. */
 export function knowledgeCycleSlotSummary(item: KnowledgeCycleSlotAttentionItemV1): string {
-  const step =
-    item.step === null ? "step unknown" : `${item.step} since ${item.stepSince ?? "unknown"}`;
-  const holder =
-    item.repository ??
-    (item.registryUnreadable === null
-      ? "a repository this host does not name"
-      : `a repository Lervo could not name (${item.registryUnreadable})`);
-  const bound = item.pastBound ? ", past its bound" : "";
-  return `${holder} holds it since ${item.heldSince}${bound} · ${step} · ${item.waiting} waiting since ${item.waitingSince}`;
+  return messageText("knowledgeCycleSlot.summary", {
+    ...(item.repository !== null
+      ? { holder: "named", repository: item.repository }
+      : item.registryUnreadable !== null
+        ? { holder: "unreadable", unreadable: item.registryUnreadable }
+        : { holder: "unnamed" }),
+    heldSince: item.heldSince,
+    bound: item.pastBound ? "past" : "within",
+    ...(item.step === null
+      ? { step: "unknown" }
+      : item.stepSince === null
+        ? { step: "sinceUnknown", stepName: item.step }
+        : { step: "known", stepName: item.step, stepSince: item.stepSince }),
+    waiting: item.waiting,
+    waitingSince: item.waitingSince,
+  });
 }
 
 /** The slot passes between residents on its own, so nothing waits on a person. */

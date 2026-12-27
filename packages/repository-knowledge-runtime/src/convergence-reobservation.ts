@@ -23,10 +23,10 @@ const MAXIMUM_REPLAYED_REPOSITORIES = 64;
 const replays = convergenceReplayCache(MAXIMUM_REPLAYED_REPOSITORIES);
 
 /**
- * Reads the convergence state again between full cycles. A cycle records its state only when it
- * ends, and it can wait for other repositories longer than that record is valid, although the queue
- * that holds the state stays readable. Only the debt counts need a repository scan, so they stay
- * those of the last cycle.
+ * Reads the convergence state again between full cycles. A cycle records its state once its
+ * convergence turn ends, and the next one can wait for other repositories longer than that record is
+ * valid, although the queue that holds the state stays readable. Only the debt counts need a
+ * repository scan, so they stay those of the last cycle.
  *
  * It writes nothing. The queue stays readable while a cycle is stuck, so the observation is as old
  * as `movedAt`, when the resident last moved: a stuck cycle leaves it to expire, and a cycle that

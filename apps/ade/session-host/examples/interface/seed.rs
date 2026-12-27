@@ -10,9 +10,9 @@ use lervo_session_protocol::codec::encode;
 use lervo_session_store::ConversationStore;
 use serde_json::json;
 
-const CACHE_BYTES: usize = 1024 * 1024;
+pub const CACHE_BYTES: usize = 1024 * 1024;
 /// 2026-11-01 00:00 UTC; each item is one second after the previous one.
-const FIRST_ITEM_MS: u64 = 1_793_491_200_000;
+pub const FIRST_ITEM_MS: u64 = 1_793_491_200_000;
 
 const REQUESTS: [&str; 6] = [
     "Review the session host protocol and list what the interface still lacks.",

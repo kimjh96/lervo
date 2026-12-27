@@ -16,9 +16,10 @@ import {
   TrashIcon,
 } from "@lervo/ui";
 
-import { SegmentedDemo, SelectDemo } from "./demos";
+import { SegmentedDemo } from "./SegmentedDemo/SegmentedDemo";
+import { SelectDemo } from "./SelectDemo/SelectDemo";
 import type { Entry } from "./entries";
-import { OptionListDemo } from "./OptionListDemo";
+import { OptionListDemo } from "./OptionListDemo/OptionListDemo";
 
 /** The first run's three ways to add a project, as the choice card shows them. */
 const WAYS = [

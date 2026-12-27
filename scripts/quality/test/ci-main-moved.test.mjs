@@ -995,7 +995,7 @@ describe("#1421 replayed on the mains that took #1464 and #1541 (ADR-0800)", () 
     const notices = {
       number: 1,
       head: otherHead,
-      files: ["apps/ade/src/features/connection/view/NoticeLine.tsx"],
+      files: ["apps/ade/src/features/connection/view/NoticeLine/NoticeLine.tsx"],
     };
     for (const changed of [
       "docs/specifications/execution/product-surfaces/ade-motion.md",

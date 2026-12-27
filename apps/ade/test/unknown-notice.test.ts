@@ -4,9 +4,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { IntlProvider } from "react-intl";
 import { describe, expect, it } from "vitest";
 
-import { BaseNotice } from "../src/features/conversation/view/BaseNotice";
-import { ConversationItemView } from "../src/features/conversation/view/renderers";
-import { ToolLinesProvider } from "../src/features/conversation/view/ToolLinesProvider";
+import { BaseNotice } from "../src/features/conversation/view/BaseNotice/BaseNotice";
+import { ConversationItemView } from "../src/features/conversation/view/ConversationItemView/ConversationItemView";
+import { ToolLinesProvider } from "../src/features/conversation/view/ToolLinesProvider/ToolLinesProvider";
 import { everyMessage } from "./every-message";
 
 const code = "room_from_a_newer_core";

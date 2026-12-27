@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_0e651c8f0dcd0860935bf5fc"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Background knowledge maintenance reads the repository once in one discovery instead of up to three times, and its cost log says how long the process was ready to run but waited."
