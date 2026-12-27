@@ -66,10 +66,8 @@ vi.mock("@lervo/bounded-process", async (original) => {
   return { ...real, execFile: await countingGit(real.execFile) };
 });
 
-const { refreshRelationWeb } =
-  await import("../../../packages/repository-knowledge/src/relation-web-refresh.js");
-const { readRelationWebStore, RELATION_WEB_STATE_PATH } =
-  await import("../../../packages/repository-knowledge/src/relation-web-store.js");
+const { readRelationWebStore, refreshRelationWeb, RELATION_WEB_STATE_PATH } =
+  await import("@lervo/repository-knowledge");
 const { readDocumentFreshnessSuspicionSets } =
   await import("../../../packages/repository-knowledge/src/document-freshness-suspicion-store.js");
 const { readDocumentFreshnessUncheckedChanges } =

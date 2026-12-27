@@ -1,9 +1,9 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import { afterEach, vi } from "vitest";
+import { afterEach, expect, vi } from "vitest";
 import {
   applyInitPlan,
   createInitPlan,
@@ -15,9 +15,9 @@ import { openProjectStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
 import {
   absentTerminalTranscript,
+  runAutonomousKnowledgeWorker,
   terminalTranscriptPosition,
 } from "@lervo/repository-knowledge-runtime";
-import { runTerminalSkillObservationCycle } from "../../../packages/repository-knowledge-runtime/src/terminal-skill-stage.js";
 import {
   terminalEventDraft,
   unmanagedTerminalCoordinates,
@@ -27,7 +27,7 @@ import { parseTerminalHookInput } from "../src/terminal-hook-input.js";
 import { recordObservedTerminalTurn } from "../src/terminal-stop-observation.js";
 import type { TerminalLifecycleInspection } from "../src/terminal-hook-contract.js";
 const execute = promisify(execFile);
-export async function commitSkills(root: string) {
+export async function commitSkills(root: string, message = "fixture") {
   await execute("git", ["-C", root, "add", "-f", ".agents/skills", ".claude/skills"]);
   await execute("git", [
     "-C",
@@ -42,11 +42,27 @@ export async function commitSkills(root: string) {
     "--quiet",
     "--no-gpg-sign",
     "-m",
-    "fixture",
+    message,
   ]);
 }
 const roots: string[] = [];
-export const now = new Date(Date.now() + 60_000);
+export const now = new Date();
+type WorkerInput = Parameters<typeof runAutonomousKnowledgeWorker>[0];
+type OwnerVerdict = Awaited<ReturnType<NonNullable<WorkerInput["owner"]>>>;
+/** A host that does not own convergence observes skills too, and runs no longer stage after it. */
+const ownerElsewhere: OwnerVerdict = {
+  role: "waiting_owner",
+  reason: "convergence_owner_elsewhere",
+  mode: "standalone",
+  hostHash: null,
+  hostLabel: null,
+  holder: null,
+  validUntil: null,
+  wakeAt: null,
+  grantedAt: null,
+  yieldUntil: null,
+  observedAt: now.toISOString(),
+};
 export const body = "# Explain simply\n\nUse concrete examples.\n";
 const revision = sha256("unchanged");
 const projectId = "prj_nativeskill01";
@@ -65,6 +81,18 @@ export const skillLine = (skill: string) =>
       ],
     },
   }) + "\n";
+
+/** The text of every file Lervo keeps in the checkout. */
+export async function keptByLervo(root: string): Promise<string> {
+  const files = await readdir(resolve(root, ".lervo"), { recursive: true, withFileTypes: true });
+  const texts = await Promise.all(
+    files
+      .filter((file) => file.isFile())
+      .map((file) => readFile(resolve(file.parentPath, file.name), "latin1")),
+  );
+  expect(texts.length).toBeGreaterThan(0);
+  return texts.join("\n");
+}
 
 afterEach(async () => {
   vi.unstubAllEnvs();
@@ -206,7 +234,16 @@ export async function fixture(
   async function resident() {
     const storage = await openProjectStorage(root);
     try {
-      await runTerminalSkillObservationCycle({ storage, now });
+      const cycle = await runAutonomousKnowledgeWorker({
+        storage,
+        workerId: "native-skill-test",
+        provider,
+        executable: resolve(root, "no-provider"),
+        admissionDirectory: resolve(userState, "admission"),
+        liveWorkPending: async () => false,
+        owner: async () => ownerElsewhere,
+      });
+      expect(cycle.status).toBe("waiting_owner");
       return storage.events.list({ limit: 1000 });
     } finally {
       await storage.close();

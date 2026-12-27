@@ -5,15 +5,18 @@ import { dirname, resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { openProjectStorage } from "@lervo/project-storage";
-import { documentFreshnessCheckoutDigest, sha256 } from "@lervo/repository-knowledge";
+import {
+  confirmDocumentFreshnessSuspicion,
+  documentFreshnessCheckoutDigest,
+  refreshRelationWeb,
+  RELATION_WEB_STATE_PATH,
+  sha256,
+  WorkDeadlineExceededError,
+} from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { confirmDocumentFreshnessSuspicion } from "../../../packages/repository-knowledge/src/document-freshness-confirmation.js";
 import { readDocumentFreshnessSuspicionSets } from "../../../packages/repository-knowledge/src/document-freshness-suspicion-store.js";
 import { readDocumentFreshnessUncheckedStore } from "../../../packages/repository-knowledge/src/document-freshness-unchecked-store.js";
-import { refreshRelationWeb } from "../../../packages/repository-knowledge/src/relation-web-refresh.js";
-import { RELATION_WEB_STATE_PATH } from "../../../packages/repository-knowledge/src/relation-web-store.js";
-import { WorkDeadlineExceededError } from "../../../packages/repository-knowledge/src/work-deadline.js";
 
 import {
   freshnessContextBeforeCommit,

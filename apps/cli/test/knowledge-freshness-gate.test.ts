@@ -5,14 +5,14 @@ import { tmpdir } from "node:os";
 import { basename, dirname, resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
-import { afterEach, describe, expect, it, vi } from "vitest";
-
 import {
+  buildRelationWeb,
   RELATION_WEB_STATE_PATH,
   writeRelationWebStore,
-} from "../../../packages/repository-knowledge/src/relation-web-store.js";
+} from "@lervo/repository-knowledge";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
 import { readDocumentFreshnessUncheckedChanges } from "../../../packages/repository-knowledge/src/document-freshness-unchecked-store.js";
-import { buildRelationWeb } from "../../../packages/repository-knowledge/src/relation-web.js";
 
 import { runKnowledgeCommand } from "../src/knowledge-command.js";
 import { runKnowledgeFreshness } from "../src/knowledge-freshness-command.js";
