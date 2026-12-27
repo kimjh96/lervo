@@ -5,9 +5,16 @@ import {
   relationChangedDirectories,
   removedDirectories,
 } from "./relation-web-directories.js";
-import { adrNode, packageNode, pathNode, relationNodeParts } from "./relation-web-model.js";
+import {
+  adrNode,
+  packageNode,
+  pathNode,
+  relationNodeParts,
+  type RelationDocument,
+} from "./relation-web-model.js";
 import {
   integer,
+  optionalText,
   relationDocumentsOf,
   relationLineageOf,
   relationPackageOf,
@@ -16,7 +23,11 @@ import {
   type Row,
 } from "./relation-web-store-rows.js";
 import { readStoredRelationWeb, storedRevision } from "./relation-web-store-schema.js";
-import { assembleRelationWeb, type RelationWeb } from "./relation-web.js";
+import {
+  assembleRelationWeb,
+  type RelationWeb,
+  type RelationWebDocuments,
+} from "./relation-web.js";
 
 /** The paths a commit changes, by whether they still exist. */
 export interface RelationNeighborhoodChange {
@@ -42,7 +53,7 @@ function countsAbove(database: DatabaseSync, deleted: readonly string[]): Map<st
 }
 
 /** The documents with an edge that has one of `nodes` at either end. */
-function documentsNaming(database: DatabaseSync, nodes: readonly string[]): string[] {
+export function documentsNaming(database: DatabaseSync, nodes: readonly string[]): string[] {
   return rows(
     database,
     `SELECT source_document FROM edges WHERE to_node IN (SELECT value FROM json_each(?))
@@ -62,6 +73,50 @@ function adrNumbers(database: DatabaseSync, deleted: readonly string[]): string[
 }
 
 /**
+ * The documents `paths` with all their edges, and the documents they name without theirs. Every
+ * document carrying a number that one of these or `numbers` carries is there too, because a number
+ * names a document only when a single one carries it.
+ */
+function documentsWithTargets(
+  database: DatabaseSync,
+  paths: readonly string[],
+  numbers: readonly string[] = [],
+): RelationDocument[] {
+  const edgeRows = rows(
+    database,
+    "SELECT * FROM edges WHERE source_document IN (SELECT value FROM json_each(?)) ORDER BY rowid",
+    paths,
+  );
+  const namedPaths = edgeRows.flatMap((row) => {
+    const { kind, key } = relationNodeParts(text(row, "to_node"));
+    return kind === "path" ? [key] : [];
+  });
+  const named = [...new Set([...paths, ...namedPaths])];
+  const documentRows = rows(
+    database,
+    "SELECT * FROM documents WHERE path IN (SELECT value FROM json_each(?))",
+    named,
+  );
+  const seen = new Set(documentRows.map((row) => text(row, "path")));
+  const carried = documentRows.flatMap((row) => optionalText(row, "adr") ?? []);
+  const carriers = rows(
+    database,
+    "SELECT * FROM documents WHERE adr IN (SELECT value FROM json_each(?))",
+    [...new Set([...numbers, ...carried])],
+  ).filter((row) => !seen.has(text(row, "path")));
+  return relationDocumentsOf([...documentRows, ...carriers], edgeRows);
+}
+
+/** The documents `paths` with their edges and what these name, to derive which are summaries. */
+export function relationDocumentsAt(
+  database: DatabaseSync,
+  paths: readonly string[],
+): RelationWebDocuments {
+  const documents = documentsWithTargets(database, paths);
+  return { documents: new Map(documents.map((document) => [document.path, document])) };
+}
+
+/**
  * ADR-0716 section 3: the part of the stored web that decides which documents a commit makes
  * suspect, so the commit check costs what the commit changes and not what the repository holds.
  * `documentFreshnessCommitSuspicions` gives the same answer on it as on the whole web. It holds:
@@ -72,79 +127,69 @@ function adrNumbers(database: DatabaseSync, deleted: readonly string[]): string[
  * - the documents all of these name, without their edges, for whether they exist and are historical;
  * - the tracked files and directory counts of the deleted paths only, and no command.
  *
- * It answers nothing else: a caller that needs new header declarations, commands, or statistics
- * reads the whole web. A missing, unreadable, or differently versioned store is null.
+ * It answers nothing else: a caller that needs new header declarations adds
+ * `relationHeaderReach`, and one that needs commands or statistics reads the whole web. A missing,
+ * unreadable, or differently versioned store is null.
  */
 export function readRelationWebNeighborhood(
   path: string,
   change: RelationNeighborhoodChange,
 ): RelationWeb | null {
-  return readStoredRelationWeb(path, (database) => {
-    const deleted = change.deletedPaths;
-    const trackedFiles = rows(
+  return readStoredRelationWeb(path, (database) => relationWebNeighborhood(database, change));
+}
+
+/** `readRelationWebNeighborhood` on an open store, with the documents `also` and all their edges. */
+export function relationWebNeighborhood(
+  database: DatabaseSync,
+  change: RelationNeighborhoodChange,
+  also: readonly string[] = [],
+): RelationWeb {
+  const deleted = change.deletedPaths;
+  const trackedFiles = rows(
+    database,
+    "SELECT path FROM tracked_files WHERE path IN (SELECT value FROM json_each(?))",
+    deleted,
+  ).map((row) => text(row, "path"));
+  const directoryFileCounts = countsAbove(database, deleted);
+  const removed = new Set([
+    ...deleted,
+    ...removedDirectories(
+      { trackedFiles: new Set(trackedFiles), directoryFileCounts },
+      new Set(deleted),
+    ),
+  ]);
+  const packages = rows(database, "SELECT name, directory FROM packages").map(relationPackageOf);
+  const numbers = adrNumbers(database, deleted);
+  const removedNodes = [
+    ...[...removed].map(pathNode),
+    ...packages.filter((item) => removed.has(item.directory)).map((item) => packageNode(item.name)),
+    ...numbers.map(adrNode),
+  ];
+  const changedNodes = [...change.changedPaths, ...deleted]
+    .flatMap((item) => [item, ...relationChangedDirectories(item)])
+    .map(pathNode);
+  const namingRemoved = removedNodes.length === 0 ? [] : documentsNaming(database, removedNodes);
+  const connected = [
+    ...new Set([
+      ...change.changedPaths,
+      ...also,
+      ...documentsNaming(database, [...new Set(changedNodes)]),
+      ...namingRemoved,
+      ...(namingRemoved.length === 0 ? [] : documentsNaming(database, namingRemoved.map(pathNode))),
+    ]),
+  ];
+  const found = documentsWithTargets(database, [...connected, ...deleted], numbers);
+  const web = assembleRelationWeb({
+    documents: found,
+    trackedFiles,
+    packages,
+    commands: [],
+    lineage: rows(
       database,
-      "SELECT path FROM tracked_files WHERE path IN (SELECT value FROM json_each(?))",
-      deleted,
-    ).map((row) => text(row, "path"));
-    const directoryFileCounts = countsAbove(database, deleted);
-    const removed = new Set([
-      ...deleted,
-      ...removedDirectories(
-        { trackedFiles: new Set(trackedFiles), directoryFileCounts },
-        new Set(deleted),
-      ),
-    ]);
-    const packages = rows(database, "SELECT name, directory FROM packages").map(relationPackageOf);
-    const numbers = adrNumbers(database, deleted);
-    const removedNodes = [
-      ...[...removed].map(pathNode),
-      ...packages
-        .filter((item) => removed.has(item.directory))
-        .map((item) => packageNode(item.name)),
-      ...numbers.map(adrNode),
-    ];
-    const changedNodes = [...change.changedPaths, ...deleted]
-      .flatMap((item) => [item, ...relationChangedDirectories(item)])
-      .map(pathNode);
-    const namingRemoved = removedNodes.length === 0 ? [] : documentsNaming(database, removedNodes);
-    const connected = [
-      ...new Set([
-        ...change.changedPaths,
-        ...documentsNaming(database, [...new Set(changedNodes)]),
-        ...namingRemoved,
-        ...(namingRemoved.length === 0
-          ? []
-          : documentsNaming(database, namingRemoved.map(pathNode))),
-      ]),
-    ];
-    const edgeRows = rows(
-      database,
-      "SELECT * FROM edges WHERE source_document IN (SELECT value FROM json_each(?)) ORDER BY rowid",
-      connected,
-    );
-    const namedPaths = edgeRows.flatMap((row) => {
-      const { kind, key } = relationNodeParts(text(row, "to_node"));
-      return kind === "path" ? [key] : [];
-    });
-    const documentRows = rows(
-      database,
-      `SELECT * FROM documents WHERE path IN (SELECT value FROM json_each(?))
-       OR adr IN (SELECT value FROM json_each(?))`,
-      [...new Set([...connected, ...namedPaths, ...deleted])],
-      numbers,
-    );
-    const web = assembleRelationWeb({
-      documents: relationDocumentsOf(documentRows, edgeRows),
-      trackedFiles,
-      packages,
-      commands: [],
-      lineage: rows(
-        database,
-        "SELECT * FROM lineage WHERE from_path IN (SELECT value FROM json_each(?))",
-        deleted,
-      ).map(relationLineageOf),
-      observedRevision: storedRevision(database),
-    });
-    return { ...web, directoryFileCounts };
+      "SELECT * FROM lineage WHERE from_path IN (SELECT value FROM json_each(?))",
+      [...removed],
+    ).map(relationLineageOf),
+    observedRevision: storedRevision(database),
   });
+  return { ...web, directoryFileCounts };
 }

@@ -8,35 +8,49 @@
 
 It stores documents (path, content hash, extractor version, observed revision, ADR number, header status, scan role, historical flag, truncation), edges with evidence, tracked files, workspace packages, the CLI command catalog, and lineage facts. For each document it also stores what its file held: the file's stat stamp, the hash of the bytes read at that stamp, and whether the text marks itself historical. It stores no document text.
 
-A refresh covers every tracked or untracked, not ignored, Markdown file of at most 1 MiB outside `.lervo/`. It takes each file's stat before it reads the file, and reads only a file whose stamp is not the stored one. The stamp holds the device, inode, mode, size, and the modification and change times in nanoseconds. A file that changed within two seconds of the refresh gets no stored stamp, because a second edit in the same instant can leave the same stat; the next refresh reads it again. A stored stamp counts only while the stored document has the same content hash and the current extractor version, so a store last written by a release that keeps no stamps is safe. A document that is read and has the stored content hash and extractor version keeps its extraction too. The scan role and the archive scope are computed on every refresh, because the document layout can change while the file does not.
+A refresh covers every tracked or untracked, not ignored, Markdown file of at most 1 MiB outside `.lervo/`. It reads only a file whose stamp is not the stored one, and takes the stamp again after the read: a file that changed while it was read gets no stored stamp. The stamp holds the device, inode, mode, size, and the modification and change times in nanoseconds. A file that changed within two seconds of the refresh gets no stored stamp, because a second edit in the same instant can leave the same stat; the next refresh reads it again. A stored stamp counts only while the stored document has the same content hash and the current extractor version, so a store last written by a release that keeps no stamps is safe. A document that is read and has the stored content hash and extractor version keeps its extraction too. The scan role and the archive scope are computed on every refresh, because the document layout can change while the file does not.
 
 The write brings the stored web to the new one in one transaction and writes only the rows that differ: a document whose content hash, extractor version, and observed revision are the stored ones keeps its edges.
 
-The documents read and the rows written follow what changed. The code is in `packages/repository-knowledge/src/relation-web-documents.ts` (what is read), `packages/repository-knowledge/src/relation-web-store.ts`, and `packages/repository-knowledge/src/relation-web-store-update.ts` (what is written). A refresh takes the stored documents and commands without their indexes and assembles the indexes once, for the new web. A caller that only asks whether the stored web is at HEAD reads its revision and not the web.
+A refresh has two ways to the same web.
 
-Some work still follows the size of the checkout:
+**From the change.** A recording turn end asks for the web of one change (`refreshRelationWebOfChange` in `packages/repository-knowledge/src/relation-web-change-refresh.ts`). The stored web carries its basis: the commit and time it was built at, the extractor version, a digest of the document layout, and the paths to look at again. The refresh looks only at these paths:
 
-- **Listing the files.** Git must look at the tree to find untracked files.
-- **One stat for each document.** The stat is what shows that a document was not written since the last refresh.
-- **Loading the stored documents and edges, and assembling the indexes.** The callers of a refresh use the whole web, and every hook is a process of its own that starts with none.
-- **The role of each document.** The document layout can change while the documents do not.
-- **Comparing every stored document row, file stamp, and tracked path in the write.** The comparison is inside the transaction because another process may have stored a web since this refresh began.
+- what `git status` says differs from the commit, untracked files included;
+- what `git diff-tree` says differs between the stored commit and this one;
+- the paths of the basis: those that differed from the commit at the last refresh, those no stored stamp vouches for, and symbolic links, whose target can change while the link does not.
 
-Medians of one refresh in milliseconds, before and after the indexes were assembled once and the role check stopped building a string for each route. Both versions took turns on the same checkout, 12 pairs at each size, on a busy Mac (load average 24 to 37). The larger checkouts hold copies of this repository's documents.
+It reads the stored rows of those paths, writes the rows that differ, and reads back the part of the web that judges the change, in the same transaction. That part is the one a commit reads (below) with what the header declarations of the changed documents reach. The documents whose place in the summary set may have moved are read before and after the write.
+
+**From the whole checkout.** `refreshRelationWeb` lists every file, takes one stat for each document, loads the stored web, computes every role, and compares every stored row. It runs when the change cannot be told or its rows cannot be trusted alone:
+
+- the store has no basis, or another release or process stored a web since;
+- the extractor version or the document layout is another one;
+- a `.gitignore` or `.gitattributes` differs from the commit or changed since it, a workspace package changed its name or place, or Git no longer has the stored commit;
+- more than 1,000 paths have to be looked at;
+- the project is not at the top of its Git checkout.
+
+An ignore file left uncommitted therefore keeps every refresh whole until it is committed. Callers that need the whole web still use this way: the resident, `lervo knowledge lint`, lifecycle observation, and the declaration check. None of them is the end of a turn.
+
+A full build also repairs what `git status` does not tell: a file marked `assume-unchanged` or `skip-worktree`, bytes that a clean filter or line-ending rule hides, and a change to `.git/info/exclude` or the user's global ignore file.
+
+One step of a turn end still follows the size of the checkout: `git status` looks at each file once, because only that finds an edit nobody announced. At 11,064 files it took 61 ms (median of 12, load average 24). The source lineage records are read again as well; this repository has none.
+
+Medians of one whole turn-end freshness check in milliseconds, from the paths a turn wrote to the recorded result. Before is the refresh from the whole checkout. Each version had its own copy of the same checkout and they took turns, 12 pairs at each size, load average 32 to 35. The larger checkouts hold copies of this repository's documents.
 
 | Documents | Code file edited, before | after | Document edited, before | after |
 | --------- | ------------------------ | ----- | ----------------------- | ----- |
-| 2,209     | 218                      | 207   | 265                     | 248   |
-| 4,487     | 686                      | 492   | 839                     | 661   |
-| 7,904     | 1,111                    | 941   | 954                     | 808   |
+| 2,209     | 457                      | 248   | 365                     | 190   |
+| 4,487     | 1,000                    | 148   | 588                     | 110   |
+| 7,904     | 1,424                    | 143   | 1,597                   | 121   |
 
-At 7,904 documents the roles took 249 ms before and 98 ms after, 8 runs each. A refresh therefore still grows with the documents, more slowly than before. These are development measurements; the time in an installed hook is unknown.
+The two versions gave the same suspicions and notices in all 72 pairs, and the new one was the faster in each. The sizes ran one after another, so compare the two versions within a row; differences between the rows of one version include the load of that minute. These are development measurements; the time in an installed hook is unknown.
 
 If the build or the write fails, the previous web stays in place and the refresh reports `relation_web_stale` with the failure message. A store that cannot be opened or has another schema version is deleted and created again.
 
 ### The part one commit reads
 
-The commit gate (ADR-0716 section 3) does not load the web. `readRelationWebNeighborhood` reads, in one snapshot, the changed documents, every document that names a changed path or a directory above it, and, for a removal, what the removed document or package defined and the documents that link those it reached. The answer for the change is the same as the whole web's; a test compares both for every single change and removal of its fixture. Indexes on an edge's source document, target, and origin serve these reads. An index a store lacks is added at its next write, and until then the same query scans.
+The commit gate (ADR-0716 section 3) does not load the web. `readRelationWebNeighborhood` reads, in one snapshot, the changed documents, every document that names a changed path or a directory above it, and, for a removal, what the removed document or package defined and the documents that link those it reached. The answer for the change is the same as the whole web's; a test compares both for every single change and removal of its fixture. Indexes on an edge's source document, target, and origin, and on a document's ADR number, serve these reads. An index a store lacks is added at its next write, and until then the same query scans.
 
 ## Nodes and edges
 

@@ -9,11 +9,7 @@ import {
 } from "./document-freshness-notice.js";
 import { documentFreshnessPolicy } from "./document-freshness-policy.js";
 import { previousHeaderExtractions } from "./document-freshness-previous-headers.js";
-import {
-  documentFreshnessAreas,
-  documentFreshnessSummarySet,
-  documentFreshnessSummarySetChange,
-} from "./document-freshness-summary-set.js";
+import { documentFreshnessSummaryNotice } from "./document-freshness-summary-notice.js";
 import {
   MAXIMUM_SUSPECT_DOCUMENTS,
   type DocumentFreshnessSuspicionSetV1,
@@ -38,8 +34,13 @@ import {
 import { GENERATED_DURABLE_INSTRUCTION_DIRECTORY } from "./generated-durable-instructions.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
-import { readCurrentRelationWeb, refreshRelationWeb } from "./relation-web-refresh.js";
-import type { RelationWeb, RelationWebDocuments } from "./relation-web.js";
+import {
+  refreshRelationWebOfChange,
+  type RelationWebOfChange,
+} from "./relation-web-change-refresh.js";
+import type { RelationNeighborhoodChange } from "./relation-web-neighborhood.js";
+import { readCurrentRelationWeb } from "./relation-web-refresh.js";
+import type { RelationWebDocuments } from "./relation-web.js";
 import { stopPastDeadline, WorkDeadlineExceededError } from "./work-deadline.js";
 
 /** What one turn changed, as its checkout records it. */
@@ -111,50 +112,18 @@ function confirmedThisTurn(
   return confirmed;
 }
 
-/**
- * ADR-0716 section 6: each document the change moved into or out of the summary set, such as
- * "README.md leaves the summary set (3 areas, needs 4)". Null when the set did not change or the
- * web before the turn is unknown.
- */
-function summaryNotice(
-  before: RelationWebDocuments | null,
-  after: RelationWeb,
-  living: (web: RelationWebDocuments) => (path: string) => boolean,
-  minimumAreas: number,
-): string | null {
-  if (before === null) return null;
-  const change = documentFreshnessSummarySetChange({
-    before: documentFreshnessSummarySet({ web: before, living: living(before), minimumAreas }),
-    after: documentFreshnessSummarySet({ web: after, living: living(after), minimumAreas }),
-    areasAfter: (path) => documentFreshnessAreas(after, path, living(after)),
-  });
-  const lines = [
-    ...change.added.map(
-      (item) => `${item.documentPath} enters the summary set (${item.areas} areas)`,
-    ),
-    ...change.removed.map(
-      (item) =>
-        `${item.documentPath} leaves the summary set (${item.areas} areas, needs ${minimumAreas})`,
-    ),
-  ];
-  return lines.length === 0 ? null : lines.map((line) => `Lervo: ${line}.`).join("\n");
-}
-
+/** The web a turn is judged on; null when it cannot be brought up to date. */
 async function webForTurn(
   root: string,
-  record: boolean,
-  now: Date,
+  input: { record: boolean; now: Date; change: RelationNeighborhoodChange },
   deadlineAt: number | undefined,
-): Promise<{ web: RelationWeb; previous: RelationWebDocuments | null } | null> {
-  if (!record) {
-    try {
-      return { web: await readCurrentRelationWeb(root), previous: null };
-    } catch {
-      return null;
-    }
+): Promise<RelationWebOfChange | null> {
+  if (input.record) return refreshRelationWebOfChange(root, { ...input, deadlineAt });
+  try {
+    return { web: await readCurrentRelationWeb(root), summaries: null };
+  } catch {
+    return null;
   }
-  const refresh = await refreshRelationWeb(root, { commands: "stored", now, deadlineAt });
-  return refresh.status === "current" ? { web: refresh.web, previous: refresh.previous } : null;
 }
 
 /** The steps of a turn-end check, in order; a miss names the one that ran past the bound. */
@@ -184,8 +153,17 @@ async function lookUpTurnEnd(
   enter: (step: TurnEndStep) => void,
 ): Promise<TurnEndLookup> {
   const { change } = input;
+  const authored = new Set(change.authoredPaths);
+  const exists = (path: string) => existsSync(resolve(input.root, path));
+  const changedPaths = [...authored].filter(exists);
+  const present = new Set(changedPaths);
+  const deletedPaths = [...authored].filter((path) => !present.has(path));
   enter("relation_web");
-  const webs = await webForTurn(input.root, input.record, input.now, deadlineAt);
+  const webs = await webForTurn(
+    input.root,
+    { record: input.record, now: input.now, change: { changedPaths, deletedPaths } },
+    deadlineAt,
+  );
   if (webs === null) return { reasonCode: "relation_web_stale" };
   enter("policy");
   const { web } = webs;
@@ -202,9 +180,6 @@ async function lookUpTurnEnd(
     });
   const living = (target: RelationWebDocuments) => (path: string) =>
     kindOf(target)(path) === "living";
-  const authored = new Set(change.authoredPaths);
-  const changedPaths = [...authored].filter((path) => existsSync(resolve(input.root, path)));
-  const deletedPaths = [...authored].filter((path) => !existsSync(resolve(input.root, path)));
   let previous;
   try {
     previous = await previousHeaderExtractions(input.root, web, change.baseRevision, changedPaths);
@@ -224,7 +199,7 @@ async function lookUpTurnEnd(
   const suspicions = all.filter(
     (suspicion) => !authored.has(suspicion.documentPath) && !confirmed.has(suspicion.documentPath),
   );
-  const summary = summaryNotice(webs.previous, web, living, summaryMinimumAreas);
+  const summary = documentFreshnessSummaryNotice(webs.summaries, living, summaryMinimumAreas);
   const notice = documentFreshnessNotice(suspicions, SUBJECT);
   const blockReason = notice === null ? null : [notice, summary].filter(Boolean).join("\n");
   return { suspicions, blockReason, summary, authored };

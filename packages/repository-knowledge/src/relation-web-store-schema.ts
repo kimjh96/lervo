@@ -30,6 +30,7 @@ export const relationWebTables = [
  */
 export const relationWebAdditions = [
   "CREATE TABLE IF NOT EXISTS document_files(path TEXT PRIMARY KEY, stamp TEXT NOT NULL, content_hash TEXT NOT NULL, marked_historical INTEGER NOT NULL)",
+  "CREATE INDEX IF NOT EXISTS documents_by_adr ON documents(adr)",
   "CREATE INDEX IF NOT EXISTS edges_by_source ON edges(source_document)",
   "CREATE INDEX IF NOT EXISTS edges_by_target ON edges(to_node)",
   "CREATE INDEX IF NOT EXISTS edges_by_origin ON edges(from_node)",
