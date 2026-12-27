@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_99d8c9da4d44b93482ce0c62"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A sent-back break of committed text is told once more when no open work record holds it, and an answer a review refused stays refused."
