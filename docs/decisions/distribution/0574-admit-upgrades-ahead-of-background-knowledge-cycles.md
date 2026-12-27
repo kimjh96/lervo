@@ -37,7 +37,7 @@ An upgrade registers its turn with `since` set one year in the past. Every reade
 
 When it answers true, the cycle returns `{ status: "busy", reason: "knowledge_cycle_yielded_to_upgrade" }` and releases admission. Each stage first finishes its own durable writes and fences. Nothing is cancelled mid-write, and no new boundary is invented. A provider call in progress finishes first.
 
-A yielded cycle counts as `processed`, so the fingerprint skip never hides the work it left. The resident runs again after its base delay, or for the retry its convergence scheduled ([ADR-1036](../knowledge/maintenance/cycle-observation/1036-record-where-convergence-stood-when-its-turn-ends.md)), waits for the upgrade's admission, then continues.
+A yielded cycle counts as `processed`, so the fingerprint skip never hides the work it left. The resident runs again after its base delay ([ADR-1048](../knowledge/maintenance/wakes/1048-wake-a-cycle-that-gave-way-after-its-base-delay.md)), or for the retry its convergence scheduled when that comes first ([ADR-1036](../knowledge/maintenance/cycle-observation/1036-record-where-convergence-stood-when-its-turn-ends.md)), waits for the upgrade's admission, then continues.
 
 A resident only waiting behind another resident keeps the [ADR-0485](../knowledge/semantics/0485-reevaluate-settled-semantic-candidates-once-per-evaluation-contract.md) rule: it stops after its next convergence stage. Yielding at every stage to another resident could stop every cycle before it does any work. An upgrade is one bounded command, so yielding to it cannot repeat forever.
 
