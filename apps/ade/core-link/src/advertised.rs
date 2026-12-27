@@ -1,5 +1,6 @@
 //! What each resident process advertises (ADE core link, "Requests and responses"): the commands
-//! and fields its last `workspace.list` named. A process that has not answered one yet has
+//! and fields its last `workspace.list` named, in `commands` and in the `laterCommands` that older
+//! session hosts ignore. A process that has not answered one yet has
 //! advertised nothing, so the link asks the process running now before it decides that a decoder
 //! opens unnamed or that a command is unsupported.
 
@@ -13,6 +14,23 @@ use lervo_session_protocol::core_link::CoreLinkResponse;
 use serde_json::{Map, Value, json};
 
 use crate::{CoreLink, failures};
+
+/// The names a core added after `commands` held as many as older session hosts accept.
+const LATER_COMMANDS: &str = "laterCommands";
+
+/// Moves a workspace list's later names into its `commands`, the one list the interface reads. An
+/// interface so hides what a session host that does not know the later names would refuse.
+pub(crate) fn name_together(result: &mut Map<String, Value>) {
+    let Some(Value::Array(later)) = result.remove(LATER_COMMANDS) else {
+        return;
+    };
+    let commands = result
+        .entry("commands")
+        .or_insert_with(|| Value::Array(Vec::new()));
+    if let Value::Array(commands) = commands {
+        commands.extend(later);
+    }
+}
 
 /// The record of what the resident processes advertised, and the asking that fills it.
 #[derive(Default)]
@@ -196,17 +214,13 @@ impl CoreLink {
     /// `changes.watch` or `turns.watch` for what it sends on its own. An older core names
     /// none. A process's first list also says that the core answers.
     pub(crate) fn record_advertised(&self, generation: u64, result: &Map<String, Value>) {
-        let commands = result
-            .get("commands")
-            .and_then(Value::as_array)
-            .map(|commands| {
-                commands
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default();
+        let commands = ["commands", LATER_COMMANDS]
+            .iter()
+            .filter_map(|names| result.get(*names).and_then(Value::as_array))
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect();
         let mut advertised = self.commands();
         // Only running processes' records stay, so the map is as small as the processes.
         advertised.retain(|recorded, _| *recorded == generation || self.link.runs(*recorded));

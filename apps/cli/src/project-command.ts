@@ -108,7 +108,7 @@ async function runProjectSetup(
   const view = addedProjectView(added);
   const { knowledgeUpkeepStarted, terminalHooks } = added;
   return print(
-    { ...view, knowledgeUpkeepStarted, terminalHooks },
+    { ...view, knowledgeUpkeepStarted },
     [
       `${view.displayName} is a project at ${view.root}`,
       ...(knowledgeUpkeepStarted ? [KNOWLEDGE_UPKEEP_STARTED] : []),

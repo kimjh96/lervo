@@ -27,12 +27,16 @@ export async function waitForFile(path, limitMs, isReady = existsSync) {
 }
 
 /**
- * Serves the scripted core at `binary` in a new state directory, once its socket is up. `close`
- * stops it and removes the directory.
+ * Serves the scripted core at `binary` in a new state directory, once its socket is up. `serving`
+ * is its argument after that directory, or none for the core the measurements use. `close` stops it
+ * and removes the directory.
  */
-export async function serveScriptedCore(binary) {
+export async function serveScriptedCore(binary, ...serving) {
   const state = mkdtempSync(join(tmpdir(), "lervo-measure-"));
-  const core = spawn(binary, ["serve", state], { env: environment({}), stdio: "ignore" });
+  const core = spawn(binary, ["serve", state, ...serving], {
+    env: environment({}),
+    stdio: "ignore",
+  });
   const close = async () => {
     core.kill("SIGTERM");
     await sleep(500);
