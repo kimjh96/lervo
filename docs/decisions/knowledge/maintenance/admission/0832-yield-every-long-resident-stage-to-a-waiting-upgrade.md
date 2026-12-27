@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-18
 Amends: [ADR-0825](0825-abandon-a-repository-observation-for-a-waiting-upgrade.md) (the abandonment covers every read-only repository observation of a resident cycle, not only convergence discovery)
+Amended by: [ADR-0982](0982-bound-how-long-one-cycle-holds-the-slot-while-others-wait.md) (a long stage also yields to a repository that waits past the bound)
 Related: [ADR-0587](../../../distribution/0587-abandon-a-background-provider-call-for-a-waiting-upgrade.md) (provider calls), [ADR-0574](../../../distribution/0574-admit-upgrades-ahead-of-background-knowledge-cycles.md) (stage boundaries), [ADR-0484](../../../operations/services/0484-keep-upgrades-exclusive-with-background-knowledge-work.md) (exclusion)
 
 ## Context
