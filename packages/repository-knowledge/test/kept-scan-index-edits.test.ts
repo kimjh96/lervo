@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { KeptScanIndex } from "../src/kept-scan-index.js";
 import { loadRepositoryKnowledgePolicy } from "../src/policy.js";
 import { scanRepositoryKnowledge } from "../src/scanner.js";
+import { snapshotGroupOf } from "../src/snapshot-groups.js";
 
 const projectId = "prj_keptscanindex";
 let root: string;
@@ -15,13 +16,17 @@ let root: string;
 beforeEach(async () => {
   root = await mkdtemp(resolve(tmpdir(), "lervo-kept-scan-index-"));
   await applyInitPlan(await createInitPlan({ root, projectId }));
-  for (const name of ["a", "b", "c", "d"]) {
-    const file = resolve(root, `docs/specifications/${name}.md`);
-    await mkdir(dirname(file), { recursive: true });
-    await writeFile(file, `# ${name}\n\nText of ${name}.\n\n## More\n\nRest.\n`);
-  }
+  for (const name of ["a", "b", "c", "d"]) await writeDocument(documentPath(name));
 });
 afterEach(() => rm(root, { recursive: true, force: true }));
+
+const documentPath = (name: string) => `docs/specifications/${name}.md`;
+
+async function writeDocument(path: string) {
+  const file = resolve(root, path);
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, `# ${path}\n\nText of ${path}.\n\n## More\n\nRest.\n`);
+}
 
 async function scanned() {
   return scanRepositoryKnowledge({
@@ -37,6 +42,20 @@ const texts = ({ sources }: Scan) =>
   sources.filter(({ status, reason, path }) => {
     return status === "included" && reason === undefined && path.endsWith(".md");
   });
+
+/** What `replacing` is given for the sources at `paths` once `after` is the scan. */
+const replacementsOf = (after: Scan, paths: readonly string[]) =>
+  paths.map((path) => {
+    const source = after.sources.find((candidate) => candidate.path === path)!;
+    return { source, units: after.units.filter((unit) => unit.sourceId === source.sourceId) };
+  });
+
+function expectIndexOf(index: KeptScanIndex, scan: Scan) {
+  const expected = KeptScanIndex.of(scan)!;
+  expect(index.snapshotId).toBe(scan.snapshotId);
+  expect(index.textBytes).toBe(expected.textBytes);
+  expect(index.projection()).toEqual(expected.projection());
+}
 
 describe("a kept scan index with sources replaced", () => {
   // Each case names positions among the text sources.
@@ -57,13 +76,25 @@ describe("a kept scan index with sources replaced", () => {
         `\n## Edit\n\n${"x".repeat(10 ** (3 + (index % 2)))}\n`,
       );
     const after = await scanned();
-    const replacements = paths.map((path) => {
-      const source = after.sources.find((candidate) => candidate.path === path)!;
-      return { source, units: after.units.filter((unit) => unit.sourceId === source.sourceId) };
-    });
-    const replaced = KeptScanIndex.of(before)!.replacing(replacements)!;
-    expect(replaced.snapshotId).toBe(after.snapshotId);
-    expect(replaced.textBytes).toBe(KeptScanIndex.of(after)!.textBytes);
-    expect(replaced.projection()).toEqual(KeptScanIndex.of(after)!.projection());
+    expectIndexOf(KeptScanIndex.of(before)!.replacing(replacementsOf(after, paths))!, after);
+  });
+
+  it("is the index of the scan after each of two edits of either document of one group", async () => {
+    const first = documentPath("a");
+    // Most groups of a small repository hold one source, whose position is 0 whatever the code says.
+    let number = 0;
+    while (snapshotGroupOf(documentPath(`a${number}`)) !== snapshotGroupOf(first)) number += 1;
+    const second = documentPath(`a${number}`);
+    await writeDocument(second);
+    for (const path of [first, second]) {
+      let index = KeptScanIndex.of(await scanned())!;
+      for (const edit of ["One", "Two"]) {
+        await appendFile(resolve(root, path), `\n## ${edit}\n\nText of edit ${edit}.\n`);
+        const after = await scanned();
+        index = index.replacing(replacementsOf(after, [path]))!;
+        expect(index.snapshotId).toBe(after.snapshotId);
+      }
+      expectIndexOf(index, await scanned());
+    }
   });
 });
