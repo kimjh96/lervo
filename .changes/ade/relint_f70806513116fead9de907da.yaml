@@ -1,5 +1,5 @@
 "schemaVersion": 1
-"intentId": "relint_da401b0d98c0dd533f7cc762"
+"intentId": "relint_f70806513116fead9de907da"
 "package": "@lervo/ade"
 "impact": "patch"
 "summary": "A refused start shows its code and the words that explain it at once, in one line that never changes afterwards, because those words load before a start can be refused."
