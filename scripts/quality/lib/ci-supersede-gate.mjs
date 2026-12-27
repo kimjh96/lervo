@@ -17,19 +17,19 @@ export const UNREAD_REASONS = Object.freeze({
 
 /**
  * Whether a full `main` push run skips its tests and distribution checks because `main` moved
- * (ADR-0741, decision 1; ADR-0983; ADR-1011). It skips only for a newer run that checks at least as
+ * (ADR-0741, decision 1; ADR-0983; ADR-1011; ADR-1024). It skips only for a newer run that checks at least as
  * much: that commit's first-parent change selects the full suite, and runs the distribution checks
  * when this run needed them. A skipped commit's code is then tested by that run, or by the one that
  * run skips for in turn under the same rule, so a documentation-only push never leaves code
  * untested.
  *
  * It also needs the one place for `main`'s tests to be spoken for: another run holds it and the head
- * checks as much, or it is promised to a newer waiting run. So merges that keep coming never leave
+ * or another newer run checks as much, or it is promised to a newer waiting run. So merges that keep coming never leave
  * `main` without a run that finishes. Any read that fails runs the tests, and a push that may bring
  * a release preparation never skips.
  *
  * `git(args)` runs Git in a checkout of this run's commit and throws when Git fails.
- * `testPlace(runsTheChecks)` resolves to a `MAIN_TEST_PLACE` and rejects when GitHub cannot be read;
+ * `testPlace({ runsTheChecks, headRunsTheChecks })` resolves to a `MAIN_TEST_PLACE` and rejects when GitHub cannot be read;
  * it is asked last, and never by the head.
  */
 export async function decideSupersede({
@@ -65,12 +65,17 @@ export async function decideSupersede({
   }
   let place;
   try {
-    place = await testPlace((commit) => missingChecks(git, commit, distributionRequired) === null);
+    place = await testPlace({
+      runsTheChecks: (commit) => missingChecks(git, commit, distributionRequired) === null,
+      headRunsTheChecks: gap === null,
+    });
   } catch {
     return run(UNREAD_REASONS.mainRuns, head);
   }
   if (place === MAIN_TEST_PLACE.promised)
     return { superseded: true, reason: "newer_run_takes_the_place", head };
+  if (place === MAIN_TEST_PLACE.followed)
+    return { superseded: true, reason: "newer_run_runs_the_checks", head };
   if (gap !== null) return run(gap, head);
   if (place !== MAIN_TEST_PLACE.taken) return run("no_other_run_tests", head);
   return { superseded: true, reason: "head_runs_the_checks", head };
