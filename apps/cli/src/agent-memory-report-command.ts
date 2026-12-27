@@ -21,7 +21,7 @@ import {
   type ChangedPaths,
 } from "@lervo/repository-knowledge-runtime";
 
-import { writeCommandError } from "./command-error-output.js";
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
@@ -31,7 +31,7 @@ const HOUR_MS = 60 * 60 * 1000;
 export const agentMemoryReportUsage =
   "  lervo agent memory report --since <time> [--until <time>] [--root <path>] [--json]";
 
-class AgentMemoryReportUsageError extends Error {}
+class AgentMemoryReportUsageError extends CommandUsageError {}
 
 /**
  * The paths each commit changed, a merge's against its first parent, in one Git call. A commit
@@ -241,11 +241,7 @@ export async function runAgentMemoryReportCommand(args: string[], io: CliIo): Pr
       await project.close();
     }
   } catch (error) {
-    if (error instanceof AgentMemoryReportUsageError || error instanceof TypeError) {
-      io.stderr(`${error.message}\n${agentMemoryReportUsage}\n`);
-      return 1;
-    }
-    writeCommandError(io, error, { json });
+    writeCommandError(io, error, { json, usage: agentMemoryReportUsage });
     return 1;
   }
 }

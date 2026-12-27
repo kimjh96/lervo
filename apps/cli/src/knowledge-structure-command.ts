@@ -15,6 +15,7 @@ import {
   serializableKnowledgeDocumentSplitPlan,
   type RepositorySupplementalSource,
 } from "@lervo/repository-knowledge";
+import { CommandFailure, CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { collectLocalKnowledgeSources } from "./knowledge-sources.js";
 import type { CliIo, CliServices } from "./types.js";
 import { knowledgeUsage } from "./knowledge-usage.js";
@@ -170,9 +171,9 @@ export async function runKnowledgeStructure(
       structureOperation !== "merge" &&
       structureOperation !== "split"
     )
-      throw new Error("The structure command supports delete, move, merge, and split.");
+      throw new CommandUsageError("The structure command supports delete, move, merge, and split.");
     if (args.some((arg) => /^--approve-item(?:=|$)/u.test(arg)))
-      throw new Error(REMOVED_APPROVE_ITEM);
+      throw new CommandUsageError(REMOVED_APPROVE_ITEM);
     const parsed = parseArgs({
       args: args.slice(1),
       strict: true,
@@ -189,23 +190,25 @@ export async function runKnowledgeStructure(
       (structureOperation === "move" || structureOperation === "merge") &&
       parsed.positionals.length !== 2
     )
-      throw new Error(
+      throw new CommandUsageError(
         `structure ${structureOperation} requires source and destination repository-relative Markdown paths.`,
       );
     if (
       structureOperation === "split" &&
       (parsed.positionals.length !== 2 || parsed.values["at-heading"] === undefined)
     )
-      throw new Error(
+      throw new CommandUsageError(
         "structure split requires source, destination, and --at-heading <heading-locator>.",
       );
     if (structureOperation !== "split" && parsed.values["at-heading"] !== undefined)
-      throw new Error("--at-heading may be used only with structure split.");
+      throw new CommandUsageError("--at-heading may be used only with structure split.");
     if (structureOperation === "delete" && parsed.positionals.length !== 1)
-      throw new Error("structure delete requires one repository-relative Markdown path.");
+      throw new CommandUsageError(
+        "structure delete requires one repository-relative Markdown path.",
+      );
     const provider = parsed.values["cross-check-provider"];
     if (provider !== undefined && provider !== "codex" && provider !== "claude")
-      throw new Error("--cross-check-provider must be codex or claude.");
+      throw new CommandUsageError("--cross-check-provider must be codex or claude.");
     const repositoryRoot = resolve(io.cwd, parsed.values.root ?? ".");
     const supplementalSources = await collectLocalKnowledgeSources(repositoryRoot);
     const planned = await planStructureOperation(
@@ -220,7 +223,8 @@ export async function runKnowledgeStructure(
       return 0;
     }
     if (parsed.values.apply !== planned.structure.plan.planId)
-      throw new Error(
+      throw new CommandFailure(
+        "document_structure_plan_changed",
         `The requested plan ID does not match the current document ${structureOperation} plan.`,
       );
     return await applyDocumentStructureOperation({
@@ -233,7 +237,7 @@ export async function runKnowledgeStructure(
       crossCheckPlan: services.crossCheckPlan ?? crossCheckPlan,
     });
   } catch (error) {
-    io.stderr(`${error instanceof Error ? error.message : String(error)}\n${knowledgeUsage}\n`);
+    writeCommandError(io, error, { usage: knowledgeUsage });
     return 1;
   }
 }

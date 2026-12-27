@@ -4,6 +4,8 @@
 /* global document */
 import assert from "node:assert/strict";
 
+import { loseImages } from "./kept-image-checks.mjs";
+
 const WORDS = "Ship it once.";
 const NEXT_WORDS = "And then rest.";
 const PARTLY = /Lervo could not confirm that every agent you mentioned has your message/u;
@@ -135,11 +137,12 @@ function partlyChecks(theme, { show, settle, shoot }) {
     ),
     [`a reply whose images are gone says so before it goes again, in ${theme}`]: async (page) => {
       await sendPartly(page, theme, { show, settle, images: [IMAGE, IMAGE] });
+      await loseImages(page);
       await page.evaluate(() => globalThis.__questions.restart("absent"));
       await settle(page);
       const alert = page.getByRole("alert");
       assert.match(await alert.textContent(), PARTLY, theme);
-      assert.match(await alert.textContent(), /Its 2 images are gone/u, theme);
+      assert.match(await alert.textContent(), /bring back its 2 images/u, theme);
       assert.deepEqual(
         await actionsUnder(page),
         { gap: WRAP_GAP_PX, aside: 0 },
@@ -169,12 +172,12 @@ function failureChecks(theme, { show, settle, shoot, send }) {
       [
         [
           "absent",
-          /was not sent, and Lervo could not keep its image/u,
+          /was not sent, and Lervo could not bring back its image/u,
           "reply_images_lost images=1",
         ],
         [
           "unknown",
-          /does not know if the agent got this message, and could not keep its image/u,
+          /does not know if the agent got this message, and could not bring back its image/u,
           "work_message_unsure images=1",
         ],
       ].map(([outcome, says, code]) => [
@@ -185,6 +188,8 @@ function failureChecks(theme, { show, settle, shoot, send }) {
           await page.evaluate(() => globalThis.__questions.hold());
           await page.locator("textarea").fill(WORDS);
           await page.locator("textarea").press("Enter");
+          await settle(page);
+          await loseImages(page);
           await page.evaluate((next) => globalThis.__questions.restart(next), outcome);
           await settle(page);
           assert.equal((await state(page)).card, WORDS, theme);

@@ -48,6 +48,29 @@ export function rowLies(
   return index < first ? "aside" : "flow";
 }
 
+/** The rows as the list was last drawn: those the view showed, and where each mounted one starts. */
+export interface DrawnRows {
+  readonly view: { readonly startIndex: number; readonly endIndex: number } | null;
+  readonly starts: ReadonlyMap<string | number | bigint, number>;
+}
+
+/**
+ * Whether the rows drawn can stand for the list as it is now until it is drawn again: they hold every
+ * row that `view` shows, and none of them starts elsewhere among the rows to mount now.
+ */
+export function drawnFor(
+  view: { readonly startIndex: number; readonly endIndex: number } | null,
+  rows: readonly { readonly key: string | number | bigint; readonly start: number }[],
+  drawn: DrawnRows,
+  overscan: number,
+): boolean {
+  if (view === null) return true;
+  if (drawn.view === null) return false;
+  if (view.startIndex < firstInFlow(drawn.view, overscan)) return false;
+  if (view.endIndex > drawn.view.endIndex + overscan) return false;
+  return rows.every(({ key, start }) => (drawn.starts.get(key) ?? start) === start);
+}
+
 /** The first of the rows around the view: every mounted row before it is there to be measured. */
 export function firstInFlow(
   view: { readonly startIndex: number } | null,

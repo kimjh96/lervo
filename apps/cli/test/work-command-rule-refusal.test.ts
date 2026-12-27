@@ -20,6 +20,7 @@ import {
   sessionOf,
   useSessionFixture,
 } from "./agent-session-fixture.js";
+import { withLearned } from "./work-learned-fixture.js";
 import { migrateRulesToStore, STORE_COMMAND_RULE_ID } from "./knowledge-store-command-fixture.js";
 import { withOrigin } from "./work-origin-fixture.js";
 
@@ -82,7 +83,7 @@ async function setup() {
   const run = async (agentId: string, ...args: string[]): Promise<Answer> => {
     const session = io(root);
     const code = await runWorkCommand(
-      [...withOrigin(args), "--json"],
+      [...withLearned(withOrigin(args)), "--json"],
       session.value,
       caller(agentId),
     );

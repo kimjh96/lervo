@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_a9cfd0f9a26a3dc12e986ea7"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "An image Lervo could not save says so in its message, with the code and the reason, instead of a blank tile."

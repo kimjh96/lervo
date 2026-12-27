@@ -33,6 +33,9 @@ export function reasonOfReturn(
   return text;
 }
 
+/** The record a return's reason goes with: the one it gives back. */
+export const returnRecords = (move: MoveWordsInput["move"]): string[] => [move.itemId];
+
 /**
  * Keeps the reason with the returned record, for the call to whoever the return gives it to. A miss
  * never undoes the return: it comes back as the line that tells the sender; empty when it was kept.
@@ -43,7 +46,7 @@ export async function keepReturnReason(
   environment: NodeJS.ProcessEnv,
 ): Promise<string> {
   const words = { kind: "reason", text: reason } as const;
-  const missed = await keepMoveWords([input.move.itemId], input, words, environment);
+  const missed = await keepMoveWords(returnRecords(input.move), input, words, environment);
   return missed === null
     ? ""
     : `The work went back, but its reason was not kept for its worker (${missed}). Tell them with an @mention: ${reason}`;

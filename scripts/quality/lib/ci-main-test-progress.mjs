@@ -10,9 +10,10 @@ const MAIN_BRANCH = "main";
 const DECIDING_JOB = "Release manifest and SBOM";
 const passing = new Set(["success", "skipped", "neutral"]);
 
-/** What another `main` push run does with the one place for the full tests (ADR-0983, ADR-1011). */
+/** What another `main` push run does with the one place for the full tests (ADR-0983, ADR-1011, ADR-1024). */
 export const MAIN_TEST_PLACE = Object.freeze({
   taken: "taken",
+  followed: "followed",
   promised: "promised",
   free: "free",
 });
@@ -23,6 +24,8 @@ export const MAIN_TEST_PLACE = Object.freeze({
  * - `taken`: another run's shards are queued or running and none of its jobs has failed, or a newer
  *   run's shards all passed. An older run gives the place back when its last shard ends, not when
  *   its bookkeeping jobs do.
+ * - `followed`: another run holds it, the head does not run the checks, and a newer run that does is
+ *   testing, has passed, or still waits for its build. Asked only when `headRunsTheChecks` is false.
  * - `promised`: no run holds it, and a newer run was already waiting for its build when the last
  *   run gave it back. The newest such run whose own change `runsTheChecks` takes it. The moment is
  *   past, so later merges never move the promise on, and the promised run finds no newer one.
@@ -30,7 +33,14 @@ export const MAIN_TEST_PLACE = Object.freeze({
  *
  * It reads one page of runs and the jobs of each at most once. A failed read throws.
  */
-export async function mainTestPlace({ api, repository, runId, runNumber, runsTheChecks }) {
+export async function mainTestPlace({
+  api,
+  repository,
+  runId,
+  runNumber,
+  runsTheChecks,
+  headRunsTheChecks,
+}) {
   const listed = await api(
     `repos/${repository}/actions/workflows/${CODE_QUALITY_WORKFLOW}/runs?branch=${MAIN_BRANCH}&event=push&per_page=${RUNS_READ}`,
   );
@@ -41,6 +51,8 @@ export async function mainTestPlace({ api, repository, runId, runNumber, runsThe
 
   const unfinished = [];
   const ended = [];
+  const followers = [];
+  let held = false;
   let releasedAt = 0;
   for (const run of others) {
     const newer = run.run_number > runNumber;
@@ -49,10 +61,17 @@ export async function mainTestPlace({ api, repository, runId, runNumber, runsThe
       continue;
     }
     const jobs = await jobsOf(run);
-    if (holdsPlace(jobs, newer)) return MAIN_TEST_PLACE.taken;
+    const holds = holdsPlace(jobs, newer);
+    if (holds && headRunsTheChecks) return MAIN_TEST_PLACE.taken;
+    held ||= holds;
+    if (newer && (holds || waitsForItsBuild(jobs))) followers.push(run);
     releasedAt = Math.max(releasedAt, placeReleasedAt(jobs));
     if (run.status !== "completed") unfinished.push({ run, jobs });
   }
+  if (held)
+    return followers.some(({ head_sha }) => runsTheChecks(head_sha))
+      ? MAIN_TEST_PLACE.followed
+      : MAIN_TEST_PLACE.taken;
   const waiting = unfinished
     .filter(({ run, jobs }) => run.run_number > runNumber && waitsForItsBuild(jobs))
     .map(({ run }) => run)

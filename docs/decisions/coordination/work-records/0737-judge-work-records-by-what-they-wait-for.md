@@ -4,7 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-06
 Amends: [ADR-0700](0700-call-agents-only-when-work-changes.md) (rule 2, calls, results), [work records](../../../specifications/knowledge/work-records.md)
 Amended by: [ADR-0789](0789-land-a-record-by-the-heads-its-agent-pushed.md) (a record without a result commit lands by the heads its agent pushed)
-Amended by: [ADR-0980](looks/0980-read-only-the-repositories-where-something-may-have-moved.md) (when landing is read)
+Amended by: [ADR-0980](looks/0980-read-only-the-repositories-where-something-may-have-moved.md) (when landing is read), [ADR-1026](reviews/1026-count-a-reviewers-approval-of-a-commit-wherever-it-was-said.md) (a landed head its reviewer approved elsewhere starts no review)
 Related: [ADR-0730](0730-let-an-agent-hand-lervo-a-wait-that-outlives-its-session.md) (handed waits), [approvals](../../../specifications/knowledge/work-records/approvals.md)
 
 ## Context

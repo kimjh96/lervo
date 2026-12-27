@@ -19,6 +19,7 @@ import {
   sessionOf,
   useSessionFixture,
 } from "./agent-session-fixture.js";
+import { withLearned } from "./work-learned-fixture.js";
 
 useSessionFixture();
 
@@ -64,6 +65,8 @@ async function setup() {
       await storage.close();
     }
   };
+  // The kept words are ordered by their time, so no two messages may share a millisecond.
+  let saidAt = Date.now();
   /** The kept words of a message the owner wrote to the agent. */
   const said = (agentId: string, digit: string, words: string) =>
     enqueueInstructionCapture({
@@ -72,13 +75,17 @@ async function setup() {
       provider: "claude",
       ownerTurn: words,
       precedingAgentTurn: null,
-      now: new Date(),
+      now: new Date((saidAt += 1)),
       messageId: message(digit),
       addressedAgentId: agentId,
     });
   const run = async (agentId: string, ...args: string[]): Promise<Answer> => {
     const session = io(root);
-    const code = await runWorkCommand([...args, "--json"], session.value, caller(agentId));
+    const code = await runWorkCommand(
+      [...withLearned(args), "--json"],
+      session.value,
+      caller(agentId),
+    );
     return { code, ...(JSON.parse(session.stdout.join("")) as object) };
   };
   const assign = (title: string, ...extra: string[]) =>

@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import {
   ArrowUpIcon,
+  AttachmentTray,
   IconButton,
   InputCard,
   InputField,
@@ -10,7 +11,7 @@ import {
   ViewPresence,
 } from "@lervo/ui";
 
-import { useApplicationCommands } from "../../../ports";
+import { useApplicationCommands, useFiles } from "../../../ports";
 import {
   chosenParticipants,
   ParticipantsChip,
@@ -21,10 +22,11 @@ import {
 } from "../../agents";
 import { useHostKnows } from "../../connection";
 import {
-  ConversationImagesProvider,
+  ImageOpener,
   useAttachments,
   useFileDrop,
-  useWaitingTray,
+  useOpenImages,
+  viewable,
 } from "../../conversation";
 import { useCurrentProject } from "../../projects";
 import { chooseProvider, useProviderStore } from "../../providers";
@@ -37,9 +39,6 @@ import { FirstRunWelcome, useFirstRunWelcome } from "./LazyFirstRunWelcome";
 import { RemovalNotes } from "./LazyRemovalNotes";
 import { StartAlert } from "./StartAlert";
 import styles from "./StartScreen.module.css";
-
-/** Work not started yet keeps no images in a session host; the tray shows its own. */
-const readNothing = () => Promise.reject(new Error("image_not_found"));
 
 /**
  * The start screen: one instruction and the agent, in the switcher's project; Lervo does the rest. Images
@@ -60,9 +59,9 @@ export function StartScreen() {
       {view === "unknown" ? null : view === "first-run" ? (
         <FirstRunWelcome />
       ) : (
-        <ConversationImagesProvider read={readNothing}>
+        <ImageOpener>
           <StartForm />
-        </ConversationImagesProvider>
+        </ImageOpener>
       )}
     </ViewPresence>
   );
@@ -130,6 +129,8 @@ function StartNotes(props: { noRepository: boolean; olderProvider: boolean }) {
 
 function StartForm() {
   const intl = useIntl();
+  const open = useOpenImages();
+  const files = useFiles();
   const commands = useApplicationCommands();
   const repositories = useWorkspaceStore((store) => store.repositories);
   const newWork = useWorkspaceStore((store) => store.newWorkRequests);
@@ -179,8 +180,7 @@ function StartForm() {
   const offeredTeam = offers ? team : [];
   const proposesOwner = offers && proposesProductOwner(team);
   const participants = offers ? chosenParticipants(draft.participants, offeredTeam) : [];
-  // motion: Coming and going
-  const tray = useWaitingTray(attachments.waiting, attachments.remove);
+  const tray = attachments.tray(intl);
 
   // The input takes focus when the screen opens and on each "New work".
   useEffect(() => input.current?.focus(), [newWork]);
@@ -211,7 +211,21 @@ function StartForm() {
           layout="stacked"
           onSubmit={submit}
           dropHint={dragging ? intl.formatMessage({ id: "conversation.files.drop" }) : undefined}
-          attachments={tray}
+          attachments={
+            /* motion: Coming and going */
+            tray.images.length === 0 && tray.files.length === 0 ? undefined : (
+              <AttachmentTray
+                images={tray.images}
+                files={tray.files}
+                onRemove={attachments.remove}
+                onOpenImage={(index) => open(...viewable(tray.images, index))}
+                onOpenFile={(key) => {
+                  const path = attachments.pathOf(key);
+                  if (path !== undefined) files.reveal(path);
+                }}
+              />
+            )
+          }
         >
           <InputField
             ref={input}

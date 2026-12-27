@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-26
 Amends: [ADR-0791](0791-carry-answered-freshness-pages-across-days.md) (answers given before a deferred call are not carried, and carried answers are reused only when the stored bundle has the same hash)
+Amended by: [ADR-1025](1025-settle-a-stale-document-finding-in-one-reserved-turn.md) (a paged finding may make all its calls in one reserved turn)
 Related: [ADR-0754](0754-page-a-freshness-request-by-whole-changed-path-diffs.md), [ADR-0943](0943-depend-on-a-referenced-directory-existing-not-on-its-content.md), [ADR-0881](../../maintenance/admission/0881-give-owner-turn-work-its-own-provider-call.md)
 
 ## Context

@@ -411,56 +411,50 @@
       "value": "Drop to attach"
     }
   ],
-  "conversation.files.tooMany": [
+  "conversation.images.attached": [
     {
       "type": 0,
-      "value": "A message takes up to "
+      "value": "Image "
     },
     {
       "type": 1,
-      "value": "files"
+      "value": "number"
     },
     {
       "type": 0,
-      "value": " files."
-    }
-  ],
-  "conversation.images.drawingUnavailable": [
-    {
-      "type": 0,
-      "value": "Lervo could not open its image drawing. Paste the image again to try once more."
-    }
-  ],
-  "conversation.images.tooLarge": [
-    {
-      "type": 0,
-      "value": "The pasted image stays too large to send, even scaled down."
-    }
-  ],
-  "conversation.images.tooMany": [
-    {
-      "type": 0,
-      "value": "A reply takes up to "
+      "value": ", "
     },
     {
       "type": 1,
-      "value": "count"
+      "value": "width"
     },
     {
       "type": 0,
-      "value": " images."
+      "value": " × "
+    },
+    {
+      "type": 1,
+      "value": "height"
     }
   ],
-  "conversation.images.unreadable": [
+  "conversation.images.preparing": [
     {
       "type": 0,
-      "value": "The pasted image could not be read."
+      "value": "Preparing image "
+    },
+    {
+      "type": 1,
+      "value": "number"
     }
   ],
-  "conversation.images.unsupported": [
+  "conversation.images.remove": [
     {
       "type": 0,
-      "value": "This session cannot take images yet. Update Lervo to send them."
+      "value": "Remove image "
+    },
+    {
+      "type": 1,
+      "value": "number"
     }
   ],
   "images.viewer.close": [

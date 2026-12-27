@@ -4,7 +4,7 @@
 
 import type { ApplicationCommands } from "../../ports/session-host";
 import { firstRun } from "./first-run";
-import { dragOver } from "./drag-over";
+import { dragFolder } from "./folder-drag";
 import { type Report, waitFor } from "./page";
 
 /** Its hooks are installed, and can be undone. */
@@ -28,7 +28,7 @@ function actions(): HTMLElement[] | null {
 async function added(folder: string, commands: ApplicationCommands): Promise<HTMLElement> {
   await firstRun();
   const { path } = await commands.run("projects.location");
-  await dragOver("drop", `${path}/${folder}`);
+  await dragFolder("drop", `${path}/${folder}`);
   await waitFor(actions);
   await rest();
   const notice = actions()?.[0]?.closest<HTMLElement>('[role="status"]');

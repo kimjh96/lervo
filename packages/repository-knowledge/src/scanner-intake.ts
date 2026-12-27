@@ -18,6 +18,7 @@ import {
   type ObservedGitRevision,
   type ObserveGitRevision,
 } from "./git-revision-source.js";
+import { fileBeginsWithHeader } from "./generated-header-file.js";
 import type { ObserveGitIgnoredPaths } from "./git-ignored-paths.js";
 import {
   scanDocumentTaxonomy,
@@ -27,7 +28,11 @@ import { compareScanPaths, repositoryScanPriority } from "./scan-priority.js";
 import { admitRetainedContent, type ScanRetentionCandidate } from "./scan-retention.js";
 import type { RepositoryFileReadCache } from "./file-read-cache.js";
 import type { RepositoryScanObservations } from "./scan-observations.js";
-import { walkRepositoryScanTree } from "./scan-walk.js";
+import {
+  holdsPublicationPage,
+  structuralPublicationHeader,
+} from "./structural-publication-ownership.js";
+import { walkRepositoryScanTree, type ScanWalkFileStat } from "./scan-walk.js";
 import { walkedFileSource, walkedPathFields } from "./walked-file-source.js";
 import {
   supplementalRepositorySource,
@@ -89,11 +94,6 @@ export async function readRepositoryKnowledgeSources(
   const candidates: ScanRetentionCandidate[] = [];
   let visitedFiles = 0;
 
-  const fileLimitExceeded = () =>
-    new RepositoryKnowledgeError(
-      "knowledge_source_limit_exceeded",
-      "The repository file count exceeds the policy limit.",
-    );
   const walked = await walkRepositoryScanTree({
     root,
     observations,
@@ -141,17 +141,14 @@ export async function readRepositoryKnowledgeSources(
     }
     visitedFiles += 1;
     if (visitedFiles > input.policy.limits.maxFiles) throw fileLimitExceeded();
-    if (step.stat.kind === "skipped") throw fileLimitExceeded();
-    if (step.stat.kind === "failed") {
-      const error = step.stat.error as NodeJS.ErrnoException;
-      throw error.code === "ENOENT" ? concurrentSourceChange(path) : error;
-    }
+    const stat = observedStat(path, step.stat);
     const absolute = step.absolute;
-    const exactStats = step.stat.stats;
+    const exactStats = stat.stats;
     if (input.generatedPaths?.has(path)) {
       continue;
     }
-    fingerprint?.file(path, absolute, exactStats, step.stat.observedAtMilliseconds);
+    fingerprint?.file(path, absolute, exactStats, stat.observedAtMilliseconds);
+    if (await isPublicationPage(path, absolute, input.policy.publicationRoot)) continue;
     const byteCount = Number(exactStats.size);
     const walkedFile = walkedFileSource({
       projectId: input.projectId,
@@ -215,6 +212,43 @@ export async function readRepositoryKnowledgeSources(
     },
     retention: admitted.retention,
   };
+}
+
+function fileLimitExceeded(): RepositoryKnowledgeError {
+  return new RepositoryKnowledgeError(
+    "knowledge_source_limit_exceeded",
+    "The repository file count exceeds the policy limit.",
+  );
+}
+
+/** The stamp the walk read for a file, or the failure that ends the scan when it read none. */
+function observedStat(
+  path: string,
+  stat: ScanWalkFileStat,
+): Extract<ScanWalkFileStat, { kind: "observed" }> {
+  if (stat.kind === "skipped") throw fileLimitExceeded();
+  if (stat.kind === "failed") {
+    const error = stat.error as NodeJS.ErrnoException;
+    throw error.code === "ENOENT" ? concurrentSourceChange(path) : error;
+  }
+  return stat;
+}
+
+/**
+ * Whether Lervo generated this page, by the first line the write plan judges it by (ADR-1014). Its
+ * bytes stay in the scan's fingerprint, so a page a person takes over is read as their document.
+ */
+async function isPublicationPage(
+  path: string,
+  absolute: string,
+  publicationRoot: string,
+): Promise<boolean> {
+  if (!holdsPublicationPage(path, publicationRoot)) return false;
+  try {
+    return await fileBeginsWithHeader(absolute, structuralPublicationHeader);
+  } catch (error) {
+    throw (error as NodeJS.ErrnoException).code === "ENOENT" ? concurrentSourceChange(path) : error;
+  }
 }
 
 /**

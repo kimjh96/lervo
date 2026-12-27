@@ -12,6 +12,7 @@ import {
 } from "@lervo/agent-workforce";
 import { resolveRoleContract } from "@lervo/roles";
 
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
 import { agentUsage, runAgentCommand } from "./agent-command.js";
 import {
@@ -75,7 +76,7 @@ function parse(args: string[]) {
 function integer(value: string | undefined, fallback?: number): number {
   if (value === undefined && fallback !== undefined) return fallback;
   if (value === undefined || !/^\d+$/u.test(value))
-    throw new Error("An integer workforce coordinate is invalid.");
+    throw new CommandUsageError("An integer workforce coordinate is invalid.");
   return Number(value);
 }
 
@@ -85,20 +86,54 @@ function role(value: string | undefined): string {
     !/^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/u.test(value) ||
     value.length > 100
   )
-    throw new Error("The workforce role is invalid.");
+    throw new CommandUsageError("The workforce role is invalid.");
   return value;
 }
 
 function artifacts(values: string[] | undefined): WorkforceArtifactReference[] {
   return (values ?? []).map((value) => {
     const match = /^(art_[A-Za-z0-9_-]{8,128})=(sha256:[a-f0-9]{64})$/u.exec(value);
-    if (match === null) throw new Error("--artifact must use <artifact-id>=<sha256>.");
+    if (match === null) throw new CommandUsageError("--artifact must use <artifact-id>=<sha256>.");
     return { artifactId: match[1]!, contentHash: match[2]! };
   });
 }
 
 function output(io: CliIo, value: unknown, json: boolean | undefined, message: string): void {
   io.stdout(json ? `${JSON.stringify(value, null, 2)}\n` : `${message}\n`);
+}
+
+/** Extends the lease an agent holds on its assignment. */
+async function renewAssignment(
+  root: string,
+  values: ReturnType<typeof parse>["values"],
+  io: CliIo,
+): Promise<number> {
+  if (
+    !values.write ||
+    values.assignment === undefined ||
+    values.agent === undefined ||
+    values.lease === undefined
+  )
+    throw new CommandUsageError(
+      "Assignment renewal requires assignment, agent, lease, and --write.",
+    );
+  const assignment = await mutateWorkforceState(root, (recordEvent) =>
+    renewAssignmentLease({
+      repositoryRoot: root,
+      assignmentId: values.assignment!,
+      agentId: values.agent!,
+      leaseId: values.lease!,
+      ...(values["lease-ms"] === undefined ? {} : { leaseDurationMs: integer(values["lease-ms"]) }),
+      recordEvent,
+    }),
+  );
+  output(
+    io,
+    assignment,
+    values.json,
+    `Assignment ${assignment.assignmentId} lease renewed until ${assignment.lease!.expiresAt}.`,
+  );
+  return 0;
 }
 
 export async function runWorkforceCommand(
@@ -113,17 +148,19 @@ export async function runWorkforceCommand(
   }
   try {
     if (namespace === "agent") return await runAgentCommand(args, io);
-    if (hasRemovedOption(args, "approval")) throw new Error(REMOVED_ASSIGNMENT_APPROVAL);
+    if (hasRemovedOption(args, "approval"))
+      throw new CommandUsageError(REMOVED_ASSIGNMENT_APPROVAL);
     const parsed = parse(args);
     if (parsed.values.help) {
       io.stdout(`${workforceUsage}\n`);
       return 0;
     }
     const action = parsed.positionals[0];
-    if (parsed.positionals.length !== 1) throw new Error("The workforce action is invalid.");
+    if (parsed.positionals.length !== 1)
+      throw new CommandUsageError("The workforce action is invalid.");
     const root = resolve(io.cwd, parsed.values.root ?? ".");
     if (namespace === "assignment" && action === "list") {
-      if (parsed.values.write) throw new Error("Assignment list is read-only.");
+      if (parsed.values.write) throw new CommandUsageError("Assignment list is read-only.");
       const assignments = await listAssignments(root);
       output(
         io,
@@ -148,7 +185,7 @@ export async function runWorkforceCommand(
         (parsed.values.suite?.length ?? 0) === 0 ||
         (parsed.values.path?.length ?? 0) === 0
       )
-        throw new Error(
+        throw new CommandUsageError(
           "Assignment creation requires type, role, criteria, suite, path, and --write.",
         );
       await resolveRoleContract(root, role(parsed.values.role));
@@ -185,7 +222,9 @@ export async function runWorkforceCommand(
         parsed.values.agent === undefined ||
         parsed.values.session === undefined
       )
-        throw new Error("Assignment claim requires assignment, agent, session, and --write.");
+        throw new CommandUsageError(
+          "Assignment claim requires assignment, agent, session, and --write.",
+        );
       await assertClaimAcknowledged(root, io);
       const assignment = await mutateWorkforceState(root, (recordEvent) =>
         claimAssignment({
@@ -207,34 +246,8 @@ export async function runWorkforceCommand(
       );
       return 0;
     }
-    if (namespace === "assignment" && action === "renew") {
-      if (
-        !parsed.values.write ||
-        parsed.values.assignment === undefined ||
-        parsed.values.agent === undefined ||
-        parsed.values.lease === undefined
-      )
-        throw new Error("Assignment renewal requires assignment, agent, lease, and --write.");
-      const assignment = await mutateWorkforceState(root, (recordEvent) =>
-        renewAssignmentLease({
-          repositoryRoot: root,
-          assignmentId: parsed.values.assignment!,
-          agentId: parsed.values.agent!,
-          leaseId: parsed.values.lease!,
-          ...(parsed.values["lease-ms"] === undefined
-            ? {}
-            : { leaseDurationMs: integer(parsed.values["lease-ms"]) }),
-          recordEvent,
-        }),
-      );
-      output(
-        io,
-        assignment,
-        parsed.values.json,
-        `Assignment ${assignment.assignmentId} lease renewed until ${assignment.lease!.expiresAt}.`,
-      );
-      return 0;
-    }
+    if (namespace === "assignment" && action === "renew")
+      return await renewAssignment(root, parsed.values, io);
     if (namespace === "assignment" && action === "handoff") {
       if (
         !parsed.values.write ||
@@ -244,7 +257,7 @@ export async function runWorkforceCommand(
         parsed.values.lease === undefined ||
         parsed.values["request-digest"] === undefined
       )
-        throw new Error(
+        throw new CommandUsageError(
           "Assignment handoff requires exact source, recipient, lease, and request coordinates.",
         );
       const assignment = await mutateWorkforceState(root, (recordEvent) =>
@@ -276,7 +289,9 @@ export async function runWorkforceCommand(
         parsed.values.lease === undefined ||
         !["passed", "failed"].includes(parsed.values.verification ?? "")
       )
-        throw new Error("Assignment completion requires exact lease and verification coordinates.");
+        throw new CommandUsageError(
+          "Assignment completion requires exact lease and verification coordinates.",
+        );
       const assignment = await mutateWorkforceState(root, (recordEvent) =>
         completeAssignment({
           repositoryRoot: root,
@@ -299,15 +314,12 @@ export async function runWorkforceCommand(
       );
       return 0;
     }
-    throw new Error("The workforce action is invalid.");
+    throw new CommandUsageError("The workforce action is invalid.");
   } catch (error) {
-    const code =
-      typeof error === "object" && error !== null && "code" in error
-        ? String(error.code)
-        : "workforce_command_failed";
-    io.stderr(
-      `${code}: ${error instanceof Error ? error.message : String(error)}\n${workforceUsage}\n`,
-    );
+    writeCommandError(io, error, {
+      fallbackCode: "workforce_command_failed",
+      usage: workforceUsage,
+    });
     return 1;
   }
 }

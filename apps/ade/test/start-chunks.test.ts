@@ -63,7 +63,7 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
     vi.doUnmock("../src/features/start/view/AddedHooksNotice/AddedHooksNotice");
     vi.doUnmock("../src/features/projects");
     vi.doUnmock("../src/features/workspaces");
-    vi.doUnmock("../src/features/workspaces/model/removal");
+    vi.doUnmock("../src/features/workspaces/model/retire");
     vi.doUnmock("react");
     vi.resetModules();
   });
@@ -136,7 +136,7 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
   });
 
   it("removes nothing and says why when the removal's code was cut off", async () => {
-    cutOff("../src/features/workspaces/model/removal");
+    cutOff("../src/features/workspaces/model/retire");
     const { retireWorkspace } = await import("../src/features/workspaces/model/removal-on-demand");
     const touched: string[] = [];
     // Any use of a port would be a step already taken.

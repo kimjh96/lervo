@@ -11,6 +11,7 @@ import {
 import { RepositoryKnowledgeError } from "@lervo/repository-knowledge";
 import { readTerminalSkillUsage, scanTurnRuleUse } from "@lervo/repository-knowledge-runtime";
 
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { foregroundKnowledgeMaterializationSettlement } from "./knowledge-materialization-wait.js";
 import { formatTerminalCoverageReport } from "./terminal-coverage-format.js";
 import { runTerminalBudgetCommand } from "./terminal-budget-command.js";
@@ -46,10 +47,10 @@ async function runCoverage(args: string[], io: CliIo): Promise<number> {
       parsed.values.provider !== "codex" &&
       parsed.values.provider !== "claude"
     )
-      throw new Error("--provider must be codex or claude.");
+      throw new CommandUsageError("--provider must be codex or claude.");
     const limit = parsed.values.limit === undefined ? 20 : Number(parsed.values.limit);
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100)
-      throw new Error("--limit must be an integer between 1 and 100.");
+      throw new CommandUsageError("--limit must be an integer between 1 and 100.");
     // A linked worktree's turns are recorded in its registered repository (ADR-0633).
     const root = (
       await resolveCommandRoots(
@@ -79,7 +80,7 @@ async function runCoverage(args: string[], io: CliIo): Promise<number> {
     }
     return 0;
   } catch (error) {
-    io.stderr(`${error instanceof Error ? error.message : String(error)}\n${terminalUsage}\n`);
+    writeCommandError(io, error, { usage: terminalUsage });
     return 1;
   } finally {
     await knowledge?.close().catch(() => undefined);
@@ -108,7 +109,7 @@ export async function runTerminalCommand(
         options: { root: { type: "string" }, json: { type: "boolean" } },
       });
     } catch (error) {
-      io.stderr(`${error instanceof Error ? error.message : String(error)}\n${terminalUsage}\n`);
+      writeCommandError(io, error, { usage: terminalUsage });
       return 1;
     }
     try {
@@ -156,6 +157,8 @@ export async function runTerminalCommand(
       return 1;
     }
   }
-  io.stderr(`Specify a supported terminal subcommand.\n${terminalUsage}\n`);
+  writeCommandError(io, new CommandUsageError("Specify a supported terminal subcommand."), {
+    usage: terminalUsage,
+  });
   return 1;
 }

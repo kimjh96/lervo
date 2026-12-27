@@ -38,4 +38,4 @@ Rollback rejects activation evidence options. Without `--apply`, it prints the r
 
 The command delegates coordinate mutation, approval validation, transaction durability, and recovery guarantees to `@lervo/project`. These calls alone do not prove that activation, rollback, or recovery succeeded in an installed repository.
 
-Caught failures print a string error code when present, the error message, and action usage to stderr, then return 1. Plans, receipts, evidence, and recovery results are JSON regardless of `--json`; the option changes only status presentation.
+Caught failures print the fixed error code first, or `command_failed` when the error carries none, and then the message to stderr, and return 1. The action usage follows only when the command line was wrong ([ADR-1032](../decisions/operations/diagnostics/1032-print-a-failures-code-first-and-the-usage-only-for-a-wrong-command-line.md)). Plans, receipts, evidence, and recovery results are JSON regardless of `--json`; the option changes only status presentation.

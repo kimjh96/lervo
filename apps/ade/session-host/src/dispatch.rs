@@ -91,14 +91,14 @@ impl<C: Core> Host<C> {
             }
             ClientMessage::ImageReadMessage(read) => {
                 let directory = self.indexes.join(read.session_id.as_str());
+                let unnoted = Arc::clone(&self.room.unnoted);
                 tokio::spawn(async move {
                     let id = read.image_id.to_string();
                     let found = {
                         let id = id.clone();
-                        tokio::task::spawn_blocking(move || images::read(&directory, &id))
+                        tokio::task::spawn_blocking(move || images::read(&directory, &id, &unnoted))
                             .await
-                            .ok()
-                            .flatten()
+                            .unwrap_or(images::Held::Unknown)
                     };
                     reply.send(messages::image_data(
                         &read.request_id,

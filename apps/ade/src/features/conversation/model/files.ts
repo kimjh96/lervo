@@ -8,30 +8,10 @@ export const MAX_ATTACHED_FILES = 10;
  */
 const FILES_HEADING = "Attached files:";
 
-/** Extensions of files attached as images: formats the webview draws and so can prepare. */
-const IMAGE_EXTENSIONS = new Set([
-  "png",
-  "jpg",
-  "jpeg",
-  "gif",
-  "webp",
-  "heic",
-  "heif",
-  "bmp",
-  "tif",
-  "tiff",
-]);
-
 /** A path's last part: a file's name or a folder's. */
 export function baseName(path: string): string {
   const parts = path.split("/").filter((part) => part.length > 0);
   return parts.at(-1) ?? path;
-}
-
-/** The name of the folder a path is in, such as `Downloads`; empty at the root. */
-export function folderName(path: string): string {
-  const parts = path.split("/").filter((part) => part.length > 0);
-  return parts.at(-2) ?? "";
 }
 
 /** A file name's extension in lowercase, without the dot; empty when it has none. */
@@ -40,22 +20,17 @@ export function extension(name: string): string {
   return dot <= 0 || dot === name.length - 1 ? "" : name.slice(dot + 1).toLowerCase();
 }
 
-/** Letters a file's badge has room for. */
-const BADGE_LETTERS = 4;
+/** The characters of an extension that a file chip's badge has room for. */
+const BADGE_CHARACTERS = 4;
 
-/** A file's badge: the start of its extension in capitals, such as `JSON`; empty without one. */
-export function fileBadge(name: string): string {
-  return extension(name).slice(0, BADGE_LETTERS).toUpperCase();
-}
+/** A file name's extension as its chip's badge shows it, such as `PDF`. */
+export const fileBadge = (name: string): string =>
+  extension(name).slice(0, BADGE_CHARACTERS).toUpperCase();
 
-/** Whether a path names an image the card prepares and sends as an image, not as a path. */
-export function isImagePath(path: string): boolean {
-  return IMAGE_EXTENSIONS.has(extension(baseName(path)));
-}
-
-/** Whether a path can travel in a message's list: absolute, on one line. */
-export function isAttachablePath(path: string): boolean {
-  return path.startsWith("/") && !/[\r\n]/.test(path);
+/** The name of the folder a path is in, such as `Downloads`; empty at the root. */
+export function folderName(path: string): string {
+  const parts = path.split("/").filter((part) => part.length > 0);
+  return parts.at(-2) ?? "";
 }
 
 /** A message's text with its attached paths listed at the end, as the agent receives it. */

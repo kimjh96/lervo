@@ -8,7 +8,7 @@ import { everyMessage } from "./every-message";
 
 const markdownModule = "../src/features/conversation/view/markdown";
 const viewerModule = "../src/features/conversation/view/image-viewer";
-const trayModule = "../src/features/conversation/view/WaitingTray/WaitingTray";
+const attachingModule = "../src/features/conversation/view/attaching";
 
 /** A viewer that shows the opened image's text, as a document-free stand-in for the real one. */
 const stubViewer = {
@@ -20,7 +20,7 @@ const stubViewer = {
  * Loads the conversation's parts with the named chunks failing, as a fetch the page refused, and
  * the viewer, when it loads, as `stubViewer`.
  */
-async function partsFailing(failing: { markdown: boolean; viewer: boolean; tray?: boolean }) {
+async function partsFailing(failing: { markdown: boolean; viewer: boolean; attaching?: boolean }) {
   vi.resetModules();
   const refused = () => {
     throw new Error("Failed to fetch dynamically imported module");
@@ -29,11 +29,15 @@ async function partsFailing(failing: { markdown: boolean; viewer: boolean; tray?
     failing.markdown ? refused() : importOriginal(),
   );
   vi.doMock(viewerModule, async () => (failing.viewer ? refused() : stubViewer));
-  vi.doMock(trayModule, async (importOriginal) =>
-    failing.tray === true ? refused() : importOriginal(),
+  vi.doMock(attachingModule, async (importOriginal) =>
+    failing.attaching === true ? refused() : importOriginal(),
   );
   const parts = await import("../src/features/conversation/view/parts");
-  await Promise.all([parts.markdownChunk.load(), parts.viewerChunk.load(), parts.trayChunk.load()]);
+  await Promise.all([
+    parts.markdownChunk.load(),
+    parts.viewerChunk.load(),
+    parts.attachingChunk.load(),
+  ]);
   const { AgentLine, AgentText } = await import("../src/features/conversation/view/agent-text");
   const failure = () =>
     renderToStaticMarkup(
@@ -56,16 +60,13 @@ async function partsFailing(failing: { markdown: boolean; viewer: boolean; tray?
   return { AgentLine, AgentText, failure, render };
 }
 
-/** A file that waits in a card. */
-const waitingFile = { path: "/work/notes.txt", name: "notes.txt", directory: false, size: 12 };
-
 const partLine = "could not load this part of the window (view_unavailable)";
 
 describe("a conversation part whose chunk failed to load (pli_a94c365f)", () => {
   afterEach(() => {
     vi.doUnmock(markdownModule);
     vi.doUnmock(viewerModule);
-    vi.doUnmock(trayModule);
+    vi.doUnmock(attachingModule);
     vi.resetModules();
   });
 
@@ -86,28 +87,12 @@ describe("a conversation part whose chunk failed to load (pli_a94c365f)", () => 
     expect(failure()).toBe("<output>view_unavailable</output>");
   });
 
-  it("names the waiting tray's failure and opens no space for it, while what waits still goes", async () => {
-    const waiting = { images: [], files: [{ id: 1, file: waitingFile }] };
-    const shown = async (tray: boolean) => {
-      const { failure, render } = await partsFailing({ markdown: false, viewer: false, tray });
-      const lazy = await import("../src/features/conversation/view/WaitingTray/LazyWaitingTray");
-      const { ConversationImagesProvider } =
-        await import("../src/features/conversation/view/ConversationImages");
-      const read = () => Promise.reject(new Error("image_not_found"));
-      const Card = () => lazy.useWaitingTray(waiting, () => {}) ?? "no tray";
-      const card = createElement(ConversationImagesProvider, { read }, createElement(Card));
-      return { failure: failure(), card: render(card) };
-    };
-    expect(await shown(true)).toEqual({
-      failure: "<output>view_unavailable</output>",
-      card: "no tray",
-    });
-    const loaded = await shown(false);
-    expect(loaded.failure).toBe("<output>none</output>");
-    expect(loaded.card).toContain("notes.txt");
+  it("names the failure of what adds images and files, under the card that cannot add them", async () => {
+    const { failure } = await partsFailing({ markdown: false, viewer: false, attaching: true });
+    expect(failure()).toBe("<output>view_unavailable</output>");
   });
 
-  it("names nothing and renders Markdown once both parts have loaded", async () => {
+  it("names nothing and renders Markdown once every part has loaded", async () => {
     const { AgentText, failure } = await partsFailing({ markdown: false, viewer: false });
     const text = renderToStaticMarkup(
       createElement(AgentText, { text: "First **one**", className: "agent" }),
@@ -155,7 +140,8 @@ describe("a conversation part whose chunk failed to load (pli_a94c365f)", () => 
     const { render } = await partsFailing({ markdown: false, viewer: true });
     const { StartAlert } = await import("../src/features/start/view/StartAlert");
     const failed = { code: "workspace_start_failed", stage: null };
-    const tooMany = { id: "conversation.images.tooMany" };
+    const { noticeWords } = await import("../src/features/conversation/view/attaching");
+    const tooMany = noticeWords("tooMany");
     const alert = (error: typeof failed | null, notice: typeof tooMany | null) =>
       render(createElement(StartAlert, { error, notice, className: "alert" }));
     expect(alert(null, null)).toContain(partLine);

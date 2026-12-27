@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_ac9dafac1160a610a2d8e132"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Say in the conversation when an agent answers for an owner rule break that Lervo found in text it committed."

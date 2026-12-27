@@ -381,6 +381,19 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
       });
       await record({
         agentId: other,
+        subject: "scripts/team",
+        scope: { paths: ["scripts/"], actions: [] },
+        source: { ...template!.entry.source, origin: "rise" },
+        level: "repository",
+        rise: {
+          role: null,
+          shape: "instruction",
+          at: template!.entry.recordedAt,
+          sources: ["3", "4"].map((digit) => `memory_${digit.repeat(24)}`),
+        },
+      });
+      await record({
+        agentId: other,
         subject: "infra/deploy",
         scope: { paths: ["infra/"], actions: [] },
       });
@@ -427,6 +440,11 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
         subjects: ["tools/role"],
         opened: [0, 1, 1],
       });
+      // The team's lesson reaches every agent, whoever wrote it, so no role is read for it.
+      expect(await read("scripts/a.ts")).toMatchObject({
+        subjects: ["scripts/team"],
+        opened: [0, 0, 1],
+      });
       // A later step of the same command selects too, not the first alone (pli_1035c1a5).
       expect(await read(["src/a.ts", "apps/a.ts"])).toMatchObject({ subjects: ["apps/layout"] });
       // Another agent's own entry reaches this one only once a handoff gave it to the session.
@@ -438,6 +456,57 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
       expect(await read("infra/a.ts", handoff)).toMatchObject({
         subjects: ["infra/deploy"],
       });
+    } finally {
+      await storage.close();
+    }
+  });
+
+  it("matches a call's paths with what can reach the agent alone, however much the others keep (pli_bb37af07)", async () => {
+    const root = await agentRepository();
+    const storage = await openKnowledgeStoreStorage(root);
+    try {
+      const [template] = (await readAgentMemory(storage, agentId)).entries;
+      const matched = async () => {
+        let reads = 0;
+        const memory = await readSessionMemory({
+          storage,
+          evidenceRoot: root,
+          executionRoot: root,
+          agentId,
+          delivered: {},
+          triggers: [
+            {
+              kind: "read",
+              // Read once for each scope path an entry is matched by.
+              get paths() {
+                reads += 1;
+                return ["apps/a.ts"];
+              },
+            },
+          ],
+          deadlineMs: performance.now() + 10_000,
+          now: new Date(),
+        });
+        return { reads, subjects: memory?.entries.map((stored) => stored.entry.subject) };
+      };
+      const alone = await matched();
+      expect(alone.reads).toBeGreaterThan(0);
+      expect(alone.subjects).toEqual(["apps/layout"]);
+      for (const subject of ["apps/one", "apps/two", "apps/three"])
+        await recordAgentMemory(storage, {
+          entry: {
+            ...template!.entry,
+            agentId: other,
+            subject,
+            kind: "decision",
+            scope: { paths: ["apps/"], actions: [] },
+            anchors: [],
+            closesOn: [],
+          },
+          checkEvidence: async () => ({ verdict: "verified" }),
+        });
+      expect((await readAgentMemory(storage, other)).entries).toHaveLength(3);
+      expect(await matched()).toEqual(alone);
     } finally {
       await storage.close();
     }

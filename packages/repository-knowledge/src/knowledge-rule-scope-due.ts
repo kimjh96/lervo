@@ -1,14 +1,17 @@
 import { knowledgeGlobMatch } from "./knowledge-delivery-scope.js";
 import { knowledgeRuleUnscoped, type KnowledgeRuleProfile } from "./knowledge-rule-profile.js";
 import type { StoredKnowledgeRuleProfile } from "./knowledge-rule-profile-item.js";
+import { KNOWLEDGE_RULE_SCOPE_SCHEMES } from "./knowledge-rule-scope-record.js";
 
 /*
  * When Lervo derives an owner rule's scope again (rule lifecycle, "Deriving scope"): the schedule of
  * re-derivation, apart from the stored profile's shape, which changes for other reasons.
  */
 
-/** A derivation that failed in passing is tried again after this long. */
-export const KNOWLEDGE_RULE_UNSURE_RETRY_MS = 7 * 24 * 60 * 60 * 1000;
+/** A derivation that failed in passing, or could not search, is tried again after this long. */
+export const KNOWLEDGE_RULE_UNSURE_RETRY_DAYS = 7;
+export const KNOWLEDGE_RULE_UNSURE_RETRY_MS =
+  KNOWLEDGE_RULE_UNSURE_RETRY_DAYS * 24 * 60 * 60 * 1000;
 /** Unsure reasons a later attempt on the same inputs can change: a call that failed in passing. */
 export const KNOWLEDGE_RULE_SCOPE_TRANSIENT_REASONS: readonly string[] = [
   "check_unavailable",
@@ -41,12 +44,16 @@ export function knowledgeRuleScopeStale(
  *   so it is a new judgment, due at once (ADR-0739).
  * - `action_scheme`: a derived scope that names actions, decided before actions meant what they
  *   mean now; a new judgment, due at once (ADR-0856).
+ * - `probe_scheme`: a derived scope of paths whose check never saw where governed work occurs in
+ *   what the scope leaves out; a new judgment, due at once (ADR-1010).
  * - `stale`: a derived scope names files the repository no longer tracks; it is derived again,
  *   and falls back to the scope its text names until then.
+ * - `retry_unsearched`: a derived scope of paths whose proposal named nothing to search for, so what
+ *   it leaves out is unknown; it keeps its scope and is tried again after 7 days (ADR-1010).
  * - `retry_transient`: unsure because a call failed in passing; tried again after 7 days.
  * - `retry_on_inputs`: unsure on judgment; derived again only once its inputs change.
  *
- * A derived scope whose files remain, a narrower one made under the old reaches, and a taken-back
+ * Any other derived scope whose files remain, a narrower one made under the old reaches, and a taken-back
  * one are not derived again. Only `lervo knowledge rules derive` decides a scope Lervo took back
  * again (ADR-0994).
  */
@@ -59,7 +66,9 @@ export function knowledgeRuleScopeDue(
   | "reach_scheme"
   | "map_scheme"
   | "action_scheme"
+  | "probe_scheme"
   | "stale"
+  | "retry_unsearched"
   | "retry_transient"
   | "retry_on_inputs"
   | null {
@@ -68,17 +77,25 @@ export function knowledgeRuleScopeDue(
   const derivation = profile.scopeDerivation;
   if (derivation === undefined || derivation.basedOn !== rule.contentHash) return "derive";
   if (derivation.outcome === "withdrawn") return null;
-  if (derivation.reachScheme !== 2 && knowledgeRuleUnscoped(profile.scope)) return "reach_scheme";
+  if (
+    derivation.reachScheme !== KNOWLEDGE_RULE_SCOPE_SCHEMES.reachScheme &&
+    knowledgeRuleUnscoped(profile.scope)
+  )
+    return "reach_scheme";
   if (
     derivation.outcome === "derived" &&
-    derivation.actionScheme !== 2 &&
+    derivation.actionScheme !== KNOWLEDGE_RULE_SCOPE_SCHEMES.actionScheme &&
     profile.scope.actions.length > 0
   )
     return "action_scheme";
-  if (derivation.outcome === "derived")
-    return knowledgeRuleScopeStale(profile, trackedPaths) ? "stale" : null;
+  if (derivation.outcome === "derived") {
+    if (knowledgeRuleScopeStale(profile, trackedPaths)) return "stale";
+    if (profile.scope.paths.length === 0) return null;
+    if (derivation.probeScheme !== KNOWLEDGE_RULE_SCOPE_SCHEMES.probeScheme) return "probe_scheme";
+    return derivation.leftOutUnsearched === true ? "retry_unsearched" : null;
+  }
   if (derivation.reasonIds.includes(KNOWLEDGE_RULE_SCOPE_GONE)) return "derive";
-  if (derivation.mapScheme !== 2) return "map_scheme";
+  if (derivation.mapScheme !== KNOWLEDGE_RULE_SCOPE_SCHEMES.mapScheme) return "map_scheme";
   return derivation.reasonIds.every((reason) =>
     KNOWLEDGE_RULE_SCOPE_TRANSIENT_REASONS.includes(reason),
   )

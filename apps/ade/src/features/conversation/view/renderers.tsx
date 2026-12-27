@@ -23,7 +23,7 @@ import { ToolLine } from "./ToolLine";
 import { UnknownNotice } from "./UnknownNotice";
 import { Notice } from "./Notice";
 import { noticeSentenceOf } from "./notice-sentences";
-import { MentionText } from "./MentionText/MentionText";
+import { MentionText } from "../../agents";
 import { useWorkspaceStore } from "../../workspaces";
 import { goesWhenOver, UNSURE_MESSAGE } from "../model/notices-over";
 import { showsNothing } from "../model/shown-items";

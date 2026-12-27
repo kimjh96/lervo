@@ -332,7 +332,7 @@ function nextStage(
 }
 
 /**
- * An upgrade stops the cycle between any two stages; ADR-0485 gives way only before another round,
+ * An upgrade, or a hold past its bound, stops the cycle between any two stages; ADR-0485 gives way only before another round,
  * and also when the next stage is unknown; ADR-0752 admits every stage, the first included.
  */
 async function stopsBeforeStage(

@@ -3,6 +3,8 @@
 .media {
   display: flex;
   flex-wrap: wrap;
+  /* A failed image's words may need more height than the tiles beside it. */
+  align-items: flex-start;
   gap: var(--space-4);
   margin: calc(-1 * var(--space-6)) calc(-1 * var(--space-10)) var(--space-10);
 }
@@ -11,11 +13,14 @@
   margin: calc(var(--space-4) - var(--space-10)) calc(var(--space-4) - var(--space-14));
 }
 
-/* An image the session host does not keep: a quiet filled tile with its size, in the same place,
+.place {
+  flex: none;
+}
+
+/* An image the session host was never given: a quiet filled tile with its size, in the same place,
    with a faint inset edge rather than a drawn box (ADE craft rules, 2). */
 .ghost {
   display: grid;
-  flex: none;
   place-items: center;
   box-sizing: border-box;
   border-radius: var(--radius-md);

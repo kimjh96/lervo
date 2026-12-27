@@ -192,7 +192,7 @@ describe("the sidebar's agents", () => {
 
 describe("mentions in a conversation's text", () => {
   it("sets apart exactly the team agents the core would deliver to", async () => {
-    const { mentionParts } = await import("../src/features/conversation/model/mention-parts");
+    const { mentionParts } = await import("../src/features/agents/model/mentions");
     const team = [
       { agentId: "agt_arin", displayName: "Arin" },
       { agentId: "agt_writer", displayName: "Arin-92AE" },

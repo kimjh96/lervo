@@ -1,7 +1,7 @@
 export * from "./model";
-export { ConversationImagesProvider } from "./view/ConversationImages";
+export { ImageOpener, useOpenImages } from "./view/ImageOpener/ImageOpener";
 export { usePartFailure } from "./view/parts";
-export { attachmentNoticeValues, useAttachments } from "./view/attachments";
-export { useWaitingTray } from "./view/WaitingTray/LazyWaitingTray";
+export type { NoticeWords } from "./view/attaching";
+export { useAttachments, viewable } from "./view/attachments";
 export { useFileDrop } from "./view/file-drop";
 export { preloadConversation, WorkspaceConversation } from "./view/LazyConversation";

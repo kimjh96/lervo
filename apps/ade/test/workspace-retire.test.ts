@@ -1,14 +1,13 @@
 import type { HostMessage } from "@lervo/session-host-contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { keptNotice, useKeptChanges } from "../src/features/workspaces/model/kept-changes";
 import {
-  keptNotice,
+  restoreKeptChanges,
   restoreRetryable,
-  useKeptChanges,
-} from "../src/features/workspaces/model/kept-changes";
+} from "../src/features/workspaces/model/restore-changes";
 import { unreadNotice, useLeftFolders } from "../src/features/workspaces/model/left-folders";
 import { checkLeftFoldersAgain } from "../src/features/workspaces/model/read-left-folders";
-import { restoreKeptChanges } from "../src/features/workspaces/model/restore-kept";
 import { retireWorkspace } from "../src/features/workspaces/model/retire";
 import { useWorkspaceStore } from "../src/features/workspaces/model/store";
 import type { Workspace } from "../src/features/workspaces/model/types";
@@ -296,6 +295,36 @@ describe("retiring a workspace from the interface", () => {
       restore: "git …",
       restoring: false,
       failure: "retired_changes_missing",
+    });
+  });
+
+  it("opens the restored workspace and names a reload that failed as the lists' own", async () => {
+    useWorkspaceStore.setState({ listFailure: null, selected: null });
+    useKeptChanges.setState({ restore: "git …", workspaceId: "wsp_a", restoring: false });
+    await restoreKeptChanges(
+      {
+        async run(command) {
+          if (command === "workspace.restore") return { workspaceId: "wsp_b" } as never;
+          throw new RequestFailure("application_timeout");
+        },
+      },
+      lists,
+    );
+    expect(useWorkspaceStore.getState()).toMatchObject({
+      selected: "wsp_b",
+      listFailure: "application_timeout",
+    });
+    expect(useKeptChanges.getState()).toMatchObject({ restore: null, failure: null });
+    useWorkspaceStore.setState({ listFailure: null });
+  });
+
+  it("names a restore that failed in the app itself with its own code", async () => {
+    useKeptChanges.setState({ restore: "git …", workspaceId: "wsp_a", restoring: false });
+    await restoreKeptChanges({ run: () => Promise.reject(new Error("broken")) }, lists);
+    expect(useKeptChanges.getState()).toMatchObject({
+      restore: "git …",
+      restoring: false,
+      failure: "workspace_restore_failed",
     });
   });
 

@@ -3,6 +3,7 @@ import { parseArgs } from "node:util";
 
 import { MAX_MANAGED_INSTRUCTION_BYTES } from "@lervo/work-controller";
 
+import { CommandFailure, CommandUsageError, writeCommandError } from "./command-error-output.js";
 import type { ManagedRunOutcome, RunProvider } from "./managed-run.js";
 import type { CliIo, CliServices } from "./types.js";
 import { runSupervisedManagedCommand } from "./supervised-run-command.js";
@@ -117,7 +118,7 @@ export async function runManagedCommand(
       },
     });
   } catch (error) {
-    io.stderr(`${error instanceof Error ? error.message : String(error)}\n${runUsage}\n`);
+    writeCommandError(io, error, { usage: runUsage });
     return 1;
   }
   if (parsed.values.help) {
@@ -167,8 +168,10 @@ export async function runManagedCommand(
     (workforceCoordinates.some((value) => value !== undefined) &&
       workforceCoordinates.some((value) => value === undefined))
   ) {
-    io.stderr(
-      `A provider, path, verification suite, and task request are required.\n${runUsage}\n`,
+    writeCommandError(
+      io,
+      new CommandUsageError("A provider, path, verification suite, and task request are required."),
+      { usage: runUsage },
     );
     return 1;
   }
@@ -208,15 +211,13 @@ export async function runManagedCommand(
       ? 0
       : 1;
   } catch (error) {
-    const failure = {
-      code: errorCode(error),
-      message: error instanceof Error ? error.message : "The managed run failed.",
-    };
-    io.stderr(
-      parsed.values.json
-        ? `${JSON.stringify(failure)}\n`
-        : `Could not complete the managed run. (${failure.code}) ${failure.message}\n`,
-    );
+    const code = errorCode(error);
+    const message = error instanceof Error ? error.message : "The managed run failed.";
+    if (parsed.values.json) io.stderr(`${JSON.stringify({ code, message })}\n`);
+    else
+      writeCommandError(io, new CommandFailure(code, message, {}, { cause: error }), {
+        prefix: "Could not complete the managed run. ",
+      });
     return 1;
   }
 }

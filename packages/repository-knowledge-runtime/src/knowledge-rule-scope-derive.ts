@@ -9,6 +9,7 @@ import {
   knowledgeRuleScopeCheckRequest,
   knowledgeRuleScopeInputsDigest,
   knowledgeRuleScopeInstruction,
+  knowledgeRuleScopeProbeHits,
   knowledgeRuleScopeProposalFaults,
   knowledgeRuleScopeRequest,
   parseKnowledgeRuleScopeCheckResponse,
@@ -18,6 +19,7 @@ import {
   type KnowledgeRuleScopeAnsweredBy,
   type KnowledgeRuleScopeAnswerSource,
   type KnowledgeRuleScopeDecision,
+  type KnowledgeRuleScopeProbeHit,
   type KnowledgeRuleScopeProposal,
 } from "@lervo/repository-knowledge";
 import type { ProviderJsonRequest } from "@lervo/schemas";
@@ -34,7 +36,7 @@ export type KnowledgeRuleScopeAnswer =
 
 /** Runs one no-capability call in a fresh session, so the check never sees the proposal's. */
 export type KnowledgeRuleScopeAsk = (call: {
-  stage: "derive" | "check";
+  stage: KnowledgeRuleScopeAnsweredBy["stage"];
   systemPrompt: string;
   request: ProviderJsonRequest;
   /** The resident's call places a new owner rule text outside the foreground share (ADR-0733). */
@@ -64,22 +66,42 @@ export interface KnowledgeRuleScopeOutcome {
   answeredBy: KnowledgeRuleScopeAnsweredBy[];
   /** What the derivation read (`knowledgeRuleScopeInputsDigest`). */
   inputsDigest: string;
+  /** The proposal has paths but named no text to search for, so what they leave out is unknown. */
+  leftOutUnsearched?: true;
 }
 
 /**
  * Where one rule's derivation stands. `awaiting_check`: the proposal is in, but its check could
  * not run yet; the caller keeps the proposal and passes it back, so the check runs on a later
  * call without proposing again. The resident gives a cycle's owner-turn work one provider call, so a
- * rule that needs a check takes two cycles. `waiting`: the proposal call was deferred or failed.
+ * rule that needs a check takes two cycles. `searchFailure`: the search its check needs failed, so
+ * the caller keeps the proposal and reports the failure. `waiting`: the proposal call was deferred or failed.
  */
 export type KnowledgeRuleScopeStep =
   | { status: "decided"; outcome: KnowledgeRuleScopeOutcome }
   | {
       status: "awaiting_check";
       proposal: KnowledgeRuleScopeHeldAnswer;
-      inputsDigest: string;
+      searchFailure?: Error;
     }
   | { status: "waiting" };
+
+/**
+ * What the check sees of the areas a scope of paths leaves out; a scope without paths leaves none.
+ * Null when the proposal named no text to search for: nothing was searched, so nothing is known.
+ */
+async function occurrencesOutsideScope(
+  repository: KnowledgeRuleScopeRepository,
+  proposal: KnowledgeRuleScopeProposal,
+): Promise<KnowledgeRuleScopeProbeHit[] | null> {
+  if (proposal.paths.length === 0) return [];
+  if (proposal.probes.length === 0) return null;
+  return knowledgeRuleScopeProbeHits({
+    matches: await repository.findTexts(proposal.probes),
+    globs: proposal.paths.map((path) => path.glob),
+    areaPaths: repository.map.areas.map((area) => area.path),
+  });
+}
 
 /**
  * Derives one rule's scope, from a proposal held from an earlier call when there is one. A check
@@ -90,7 +112,7 @@ export async function deriveKnowledgeRuleScope(input: {
   rule: KnowledgeRuleProfile;
   repository: KnowledgeRuleScopeRepository;
   ask: KnowledgeRuleScopeAsk;
-  /** The proposal response of an earlier call whose check could not run, on the same inputs. */
+  /** The proposal response of an earlier call whose check could not run, for the same text. */
   heldProposal?: KnowledgeRuleScopeHeldAnswer;
 }): Promise<KnowledgeRuleScopeStep> {
   const { rule, repository } = input;
@@ -143,21 +165,42 @@ export async function deriveKnowledgeRuleScope(input: {
   });
   // A proposal its own content rules out needs no second call. Every other one, `every_reply`
   // included, is accepted only when the check agrees (ADR-0729).
-  if (knowledgeRuleScopeProposalFaults(facts).length > 0) return unchecked();
+  if (knowledgeRuleScopeProposalFaults(facts).length > 0) {
+    // A held proposal had no fault when it was made, so the repository moved on from it: that is no
+    // judgment of the rule, and it is proposed again on the current map.
+    if (input.heldProposal !== undefined)
+      return deriveKnowledgeRuleScope({ rule, repository, ask: input.ask });
+    return unchecked();
+  }
+  const awaitingCheck = {
+    status: "awaiting_check" as const,
+    proposal: {
+      value: proposed.value,
+      ...(proposed.source === undefined ? {} : { source: proposed.source }),
+    },
+  };
+  let probeHits: KnowledgeRuleScopeProbeHit[] | null;
+  try {
+    probeHits = await occurrencesOutsideScope(repository, proposal);
+  } catch (error) {
+    return {
+      ...awaitingCheck,
+      searchFailure: new Error("Lervo could not search the repository for a rule's scope.", {
+        cause: error,
+      }),
+    };
+  }
   const checked = await input.ask({
     stage: "check",
     systemPrompt: knowledgeRuleScopeCheckInstruction,
-    request: knowledgeRuleScopeCheckRequest({ rule: subject, map: repository.map, proposal }),
+    request: knowledgeRuleScopeCheckRequest({
+      rule: subject,
+      map: repository.map,
+      proposal,
+      probeHits,
+    }),
   });
-  if (checked.status === "deferred")
-    return {
-      status: "awaiting_check",
-      proposal: {
-        value: proposed.value,
-        ...(proposed.source === undefined ? {} : { source: proposed.source }),
-      },
-      inputsDigest,
-    };
+  if (checked.status === "deferred") return awaitingCheck;
   if (checked.status !== "answered") return unchecked();
   evidenceRefs.push(sha256(canonicalJson(checked.value)));
   answeredBy.push(answered("check", checked.source));
@@ -174,6 +217,7 @@ export async function deriveKnowledgeRuleScope(input: {
       evidenceRefs,
       answeredBy,
       inputsDigest,
+      ...(probeHits === null ? { leftOutUnsearched: true as const } : {}),
     },
   };
 }

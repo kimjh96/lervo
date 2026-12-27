@@ -46,18 +46,3 @@ export function keptNotice(state: {
   if (state.failure === "workspace_not_retired") return { sentence: "notRetired", copies };
   return { sentence: "failed", copies };
 }
-
-/**
- * The refusals no retry can change: the kept copy is gone, or the workspace was never removed.
- * After one, the notice offers only Dismiss, since Restore and the restore command cannot work
- * (Lervo ADE craft rules, 13); after any other, Restore stays as the retry.
- */
-const FINAL_RESTORE_FAILURES: ReadonlySet<string> = new Set([
-  "retired_changes_missing",
-  "workspace_not_retired",
-]);
-
-/** Whether pressing Restore again can succeed after the core refused with `code`. */
-export function restoreRetryable(code: string): boolean {
-  return !FINAL_RESTORE_FAILURES.has(code);
-}

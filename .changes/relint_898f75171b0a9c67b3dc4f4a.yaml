@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_898f75171b0a9c67b3dc4f4a"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "lervo terminal hook-times now shows where the time of a tool hook's run went: per handler and per band of the run's time, the mean time of each named step and the time in no named step."

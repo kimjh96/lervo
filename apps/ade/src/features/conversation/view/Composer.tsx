@@ -6,32 +6,34 @@ import {
   useRef,
   useState,
 } from "react";
-import { FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
+import { FormattedMessage, useIntl } from "react-intl";
 import { useStore } from "zustand";
-import { Button, InlineAlert, InputCard, InputField, Presence } from "@lervo/ui";
+import { AttachmentTray, Button, InlineAlert, InputCard, InputField, Presence } from "@lervo/ui";
 
-import { failureCode, RequestFailure } from "../../../ports";
+import { failureCode, RequestFailure, useFiles } from "../../../ports";
+import { MentionText } from "../../agents";
 import styles from "./Composer.module.css";
 import { withAttachedFiles } from "../model/files";
-import { useWaitingTray } from "./WaitingTray/LazyWaitingTray";
-import { attachmentNoticeValues, useAttachments } from "./attachments";
+import type { NoticeWords } from "./attaching";
+import { useAttachments, viewable } from "./attachments";
+import { useOpenImages } from "./ImageOpener/ImageOpener";
 import { useDraft } from "./draft";
 import { type CommandFailure, FailureLine } from "./FailureLine";
 import { useFileDrop } from "./file-drop";
 import type { Mentionable } from "../model/mentionables";
 import { useRoomStore } from "../model/room-store";
-import { outgoingMarks } from "../model/images";
+import { outgoingMarks } from "../model/outgoing-marks";
 import { JOIN_IMAGES_UNSUPPORTED } from "../model/joining-images";
 import { UNSURE_MESSAGE } from "../model/notices-over";
 import {
   IMAGES_LOST,
   lostImages,
-  type ReplyOutbox,
   replyKey,
   type ReturnCause,
-} from "../model/reply-outbox";
+  type ReturnedReplies,
+} from "../model/outgoing-reply";
+import type { ReplyOutbox } from "../model/reply-outbox";
 import { useMentions } from "./mentions";
-import { MentionText } from "./MentionText/MentionText";
 import { ReplyButton } from "./ReplyButton";
 
 /** Lines the input grows to before it scrolls. */
@@ -76,6 +78,7 @@ interface ComposerProps {
 
 export function Composer(props: ComposerProps) {
   const intl = useIntl();
+  const open = useOpenImages();
   const [text, setText] = useDraft(props.draftKey);
   const writing = text.trim() !== "";
   const { onWriting } = props;
@@ -97,9 +100,13 @@ export function Composer(props: ComposerProps) {
     (unrouted === null
       ? null
       : { id: "conversation.route.failed", code: unrouted, parameters: {}, key: unrouted });
+  const files = useFiles();
   const attachments = useAttachments({
     acceptsImages: props.acceptsImages === true,
     resetKey: props.draftKey,
+    unkept: useStore(props.outbox.store, ({ replies }) =>
+      replies.some((reply) => reply.unkept && reply.stage !== "sent"),
+    ),
   });
   useReturnedReplies(props.outbox, {
     // What the person typed since stays, after the words that come back.
@@ -143,8 +150,7 @@ export function Composer(props: ComposerProps) {
     });
     props.onSent?.();
   };
-  // motion: Coming and going
-  const tray = useWaitingTray(attachments.waiting, attachments.remove);
+  const tray = attachments.tray(intl);
   // The button shows only when it can act: there is text or what waits to send, or a turn to stop.
   // A press on the empty card moves nothing (mockup ade-owner-feedback-0606, item 1).
   const acts = text !== "" || stops || attachments.holds;
@@ -156,7 +162,21 @@ export function Composer(props: ComposerProps) {
         layout="line"
         onSubmit={send}
         dropHint={dragging ? intl.formatMessage({ id: "conversation.files.drop" }) : undefined}
-        attachments={tray}
+        attachments={
+          /* motion: Coming and going */
+          tray.images.length === 0 && tray.files.length === 0 ? undefined : (
+            <AttachmentTray
+              images={tray.images}
+              files={tray.files}
+              onRemove={attachments.remove}
+              onOpenImage={(index) => open(...viewable(tray.images, index))}
+              onOpenFile={(key) => {
+                const path = attachments.pathOf(key);
+                if (path !== undefined) files.reveal(path);
+              }}
+            />
+          )
+        }
       >
         <InputField
           size="body"
@@ -210,7 +230,7 @@ const refusalOf = (error: unknown): Pick<CommandFailure, "code" | "parameters"> 
   parameters: error instanceof RequestFailure ? error.parameters : {},
 });
 
-/** The code and parameters a reply that its agents may not have opens to. */
+/** The code and parameters that replies, which their agents may not have, open to. */
 function causeOf(
   cause: ReturnCause | null,
   images: number,
@@ -258,7 +278,7 @@ function usePartlyReached(outbox: ReplyOutbox): ReplyFailure | null {
  * The line under the reply card: a failure to send or route, else an attachment notice. One
  * replacing another crossfades in place (ADE motion, "Changing in place").
  */
-function ReplyAlert(props: { alert: ReplyFailure | null; notice: MessageDescriptor | null }) {
+function ReplyAlert(props: { alert: ReplyFailure | null; notice: NoticeWords | null }) {
   const { alert, notice } = props;
   return (
     <Presence
@@ -269,7 +289,7 @@ function ReplyAlert(props: { alert: ReplyFailure | null; notice: MessageDescript
       {alert === null ? (
         notice === null ? null : (
           <InlineAlert size="meta">
-            <FormattedMessage {...notice} values={attachmentNoticeValues} />
+            <FormattedMessage {...notice} />
           </InlineAlert>
         )
       ) : (
@@ -295,12 +315,14 @@ function useReturnedReplies(
     if (back === null) return;
     const contents = back.replies.map((reply) => reply.card);
     card.words(contents.map((content) => content.words));
-    card.restore({
-      images: contents.flatMap((content) => content.images),
-      files: contents.flatMap((content) => content.files),
-    });
-    const lost = back.replies.reduce((sum, reply) => sum + lostImages(reply), 0);
-    card.failed(returnFailure(back.cause, lost));
+    card.restore(
+      {
+        images: contents.flatMap((content) => content.images),
+        files: contents.flatMap((content) => content.files),
+      },
+      back.lent,
+    );
+    card.failed(returnFailure(back));
   });
   useLayoutEffect(() => {
     if (returned !== null) take();
@@ -308,17 +330,24 @@ function useReturnedReplies(
 }
 
 /**
- * Why replies came back, under the card, and that `images` of theirs did not. One nothing was sent
- * of, with all it had, needs no words.
+ * Why replies came back, under the card, and how many of their images did not. One nothing was sent
+ * of, with all it had, needs no words, and one whose images only could not be read leaves the words to
+ * the card's notice, which says how they come back.
  */
-function returnFailure(cause: ReturnCause, images: number): ReplyFailure | null {
-  const message = returnMessage(cause, images);
+function returnFailure({ cause, replies }: ReturnedReplies): ReplyFailure | null {
+  const images = replies.reduce((sum, reply) => sum + lostImages(reply), 0);
+  const gone = replies.some((reply) => !reply.unread && lostImages(reply) > 0);
+  const message = returnMessage(cause, images, gone);
   return message === null
     ? null
     : { ...message, ...causeOf(cause, images), values: { images }, key: failureKey() };
 }
 
-function returnMessage(cause: ReturnCause, images: number): { readonly id: string } | null {
+function returnMessage(
+  cause: ReturnCause,
+  images: number,
+  gone: boolean,
+): { readonly id: string } | null {
   if (cause.kind === "failed")
     return failureCode(cause.failure) === JOIN_IMAGES_UNSUPPORTED
       ? { id: "conversation.reply.join_images_unsupported" }
@@ -327,5 +356,5 @@ function returnMessage(cause: ReturnCause, images: number): { readonly id: strin
     return images > 0
       ? { id: "conversation.reply.unsure.images_lost" }
       : { id: "notice.work_message_unsure" };
-  return images > 0 ? { id: "conversation.reply.images_lost" } : null;
+  return gone ? { id: "conversation.reply.images_lost" } : null;
 }

@@ -139,7 +139,7 @@ function namedNobodyLine(
   const said = named.map((agentId) => `\`@${names.get(agentId) ?? agentId}\``);
   const list =
     said.length < 3 ? said.join(" and ") : `${said.slice(0, -1).join(", ")}, and ${said.at(-1)}`;
-  return `${list} called nobody: no work links you, and a name asks nothing. Give work with \`lervo work assign\`, or send it on a record with \`lervo work return <item-id>\`.`;
+  return `${list} called nobody: no work links you, and a name asks nothing. Give work with \`lervo work assign --message <text>\`, or send it on a record with \`lervo work return <item-id>\`.`;
 }
 
 export async function terminalWorkContext(
