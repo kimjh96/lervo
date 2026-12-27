@@ -34,17 +34,17 @@ The ADE turns codes from the core into its own text. The texts here are differen
 
 The 11 audited places are moved. Their output was compared with the old code over 420,039 combinations of values, and every text was the same. The health line then changed in one way: a missing count reads `unknown`, where the old code printed `undefined`.
 
-The rest of the core and CLI still words its text in code. `node scripts/quality/check-inline-wording.mjs --count` counts the string and template literals that read as prose: three or more words in a row, with SQL, quoted code, and `lervo` command lines left out. On 2026-12-27, before any text carried a tag, it found 8,453 in `apps/cli` and the core packages:
+The rest of the core and CLI still words its text in code. `node scripts/quality/check-inline-wording.mjs --count` counts the string and template literals that read as prose: a run of three or more words, which a value, a number, or punctuation between them does not end. SQL, quoted code, and lines that are one `lervo` command are left out; a line that starts with `lervo` and ends as a sentence does is counted. On 2026-12-27, before any text carried a tag, it found 8,590 in `apps/cli` and the core packages:
 
 | Source                                      | In a `throw` | Elsewhere |
 | ------------------------------------------- | -----------: | --------: |
-| `apps/cli/src`                              |          971 |     2,634 |
-| `packages/repository-knowledge/src`         |          427 |       669 |
-| `packages/repository-knowledge-runtime/src` |          241 |       259 |
-| The other core packages                     |        1,901 |     1,351 |
-| All                                         |        3,540 |     4,913 |
+| `apps/cli/src`                              |          982 |     2,723 |
+| `packages/repository-knowledge/src`         |          427 |       683 |
+| `packages/repository-knowledge-runtime/src` |          244 |       266 |
+| The other core packages                     |        1,909 |     1,356 |
+| All                                         |        3,562 |     5,028 |
 
-Who reads them was sorted by hand in a random sample of 400. The 169 in a `throw` were counted as text for a person without a closer look. Of the 231 others, 188 were for a person, 31 for a model, and 12 for a program. Scaled to all texts, with 95% bounds for the 4,913 outside a `throw`:
+Who reads them was sorted by hand in a random sample of 400. It was drawn from the 8,453 texts an earlier reading found, which ended a run at a value or a number: 3,540 in a `throw` and 4,913 elsewhere. The 169 in a `throw` were counted as text for a person without a closer look. Of the 231 others, 188 were for a person, 31 for a model, and 12 for a program. Scaled to those 8,453, with 95% bounds for the 4,913 outside a `throw`:
 
 | Reader  | Estimate | Bounds         |
 | ------- | -------: | -------------- |
@@ -52,12 +52,12 @@ Who reads them was sorted by hand in a random sample of 400. The 169 in a `throw
 | Model   |      659 | 473 to 905     |
 | Program |      255 | 147 to 435     |
 
-One reader did the sorting, so the bounds hold the chance of the draw and not a wrong sorting. One text can be several literals. `pli_5100819eab78cdcd27fbf6b9` holds the rest; the count gives exact numbers per reader as texts are moved or tagged.
+The wider reading added 137 texts and lost none. 34 of the 137 were read, and all were for a person; the other 103 were not sorted. One reader did the sorting, so the bounds hold the chance of the draw and not a wrong sorting. One text can be several literals. `pli_5100819eab78cdcd27fbf6b9` holds the rest; the count gives exact numbers per reader as texts are moved or tagged.
 
 ## Consequences
 
 - The CLI bundle now holds four more outside packages: `intl-messageformat` (BSD-3-Clause) and three `@formatjs` packages (MIT). `scripts/shared/release-artifact-manifest.mjs` names them in the approved list.
-- Rewording a sentence that still stands in code moves it to the catalog. Replayed over the last 80 merges on `main`, the check would have refused 20 of the 42 that touched these files, with 242 texts, 6 of them in a `throw`. It would refuse 8 of the 34 pull requests open on 2026-12-27, so it lands after them, or after their authors have moved those texts.
+- Rewording a sentence that still stands in code moves it to the catalog. Replayed over the 80 merges on `main` that end at `2d52a36d9`, the check would have refused 18 of the 40 that touched these files, with 277 texts, 18 of them in a `throw`. It would refuse 8 of the 33 pull requests open on 2026-12-27, so it lands after them, or after their authors have moved those texts.
 - It keeps no list of the places above. A shared list would make pull requests collide, as [ADR-0889](../operations/services/continuous-integration/0889-hold-only-the-pull-requests-a-list-entry-names.md) found for another one.
-- It does not see text of fewer than three words in a row, so a sentence joined from shorter fragments passes. A review still looks for those.
+- It does not see a text of fewer than three words, so a short label or a sentence joined from shorter fragments passes. It does not see text between JSX tags, in a regular expression, or in a script other than Latin either. Reading two words as prose would have added 351 texts, with names such as `coalesce(...)` among them. A review still looks for what the check does not see.
 - A value the shown text needs and does not get is an error, so `packages/message-catalog/test/message-text.test.ts` holds values for every message and formats each one.

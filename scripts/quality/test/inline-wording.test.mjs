@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, it } from "vitest";
 
 import { inspectNewWording } from "../check-inline-wording.mjs";
 import { holdsCoreWording, newWording, readInlineWording } from "../lib/inline-wording.mjs";
+
+const SCRIPT = fileURLToPath(new URL("../check-inline-wording.mjs", import.meta.url));
 
 const read = (content) => readInlineWording("a.ts", content);
 const texts = (content) => read(content).texts.map(({ text }) => text);
@@ -41,6 +44,20 @@ describe("the prose of one file", () => {
         ].join("\n"),
       ),
       [],
+    );
+  });
+
+  it("reads on over a value, a number, and punctuation between the words", () => {
+    const found = [
+      "Role {} already exists.",
+      "Lervo read 3 files.",
+      "Failed. Try again.",
+      "lervo host upgrade supports macOS and Linux hosts.",
+    ];
+    const left = ["{} of {}", "{} bytes, {} files", "lervo host upgrade <version> <host>"];
+    assert.deepEqual(
+      texts([...found, ...left].map((text) => `f(${JSON.stringify(text)});`).join("\n")),
+      found,
     );
   });
 
@@ -158,5 +175,26 @@ describe("a change between two commits", () => {
     });
     const { files, wording } = await inspectNewWording({ root, base, head });
     assert.deepEqual([files, wording], [1, []]);
+  });
+
+  it("ends with a failure for new wording and for a mark that does not read, and not without", () => {
+    root = mkdtempSync(join(tmpdir(), "lervo-inline-wording-"));
+    git("init", "-q");
+    const base = commit({ "apps/cli/src/a.ts": "const a = 1;\n" });
+    const run = (content) => {
+      const head = commit({ "apps/cli/src/a.ts": content });
+      const args = [SCRIPT, "--root", root, "--base", base, "--head", head];
+      const { status, stderr } = spawnSync(process.execPath, args, { encoding: "utf8" });
+      return [status, stderr.split("\n")[0]];
+    };
+    assert.deepEqual(run('const a = "Nothing was written.";\n'), [
+      1,
+      'inline_wording apps/cli/src/a.ts:1 "Nothing was written."',
+    ]);
+    assert.deepEqual(run("/** @reader model */\nconst a = 1;\n"), [
+      1,
+      "reader_mark_invalid apps/cli/src/a.ts:1",
+    ]);
+    assert.deepEqual(run("const a = 2;\n"), [0, ""]);
   });
 });

@@ -74,14 +74,15 @@ export async function countWording({ root, head }) {
 }
 
 async function main() {
-  const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
   const { values } = parseArgs({
     options: {
+      root: { type: "string", default: resolve(dirname(fileURLToPath(import.meta.url)), "../..") },
       base: { type: "string" },
       head: { type: "string", default: "HEAD" },
       count: { type: "boolean", default: false },
     },
   });
+  const { root } = values;
   if (values.count) {
     console.table(await countWording({ root, head: values.head }));
     return;

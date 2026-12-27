@@ -15,16 +15,26 @@ const READERS = ["model", "program"];
 
 const READER_TAG = "reader";
 const WORD = "[A-Za-z][A-Za-z'’-]*";
-/** Three words in a row, the smallest run that reads as a sentence and not as a name. */
-const PROSE = new RegExp(`${WORD}[,;:]? ${WORD}[,;:]? ${WORD}`, "u");
+/** Words in a row; a value, a number, or punctuation between them does not end the run. */
+const RUN_PART = `(?:${WORD}|\\{\\}|\\d+)`;
+const RUN = new RegExp(`${RUN_PART}(?:[.,;:!?]? ${RUN_PART})+`, "gu");
+const WORDS = new RegExp(WORD, "gu");
+/** The smallest run that reads as a sentence and not as a name. */
+const SENTENCE_WORDS = 3;
 const SQL =
   /^\s*(?:SELECT|INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|PRAGMA|WITH|BEGIN|ORDER|WHERE|FROM|AND|JOIN|LEFT|ON)\b/u;
-/** Code quoted in a text, and a line that is one Lervo command, name things and word nothing. */
+/**
+ * Code quoted in a text, and a line that is one Lervo command, name things and word nothing. A line
+ * that ends as a sentence does is a sentence about a command.
+ */
 const QUOTED_CODE = /`[^`\n]*`/gu;
-const COMMAND_LINE = /^\s*lervo .*$/gmu;
+const COMMAND_LINE = /^\s*lervo .*(?<![.!?])$/gmu;
 
-const isProse = (text) =>
-  !SQL.test(text) && PROSE.test(text.replace(QUOTED_CODE, "`").replace(COMMAND_LINE, ""));
+function isProse(text) {
+  if (SQL.test(text)) return false;
+  const worded = text.replace(QUOTED_CODE, "`").replace(COMMAND_LINE, "");
+  return (worded.match(RUN) ?? []).some((run) => run.match(WORDS)?.length >= SENTENCE_WORDS);
+}
 
 function literalText(node) {
   if (ts.isStringLiteralLike(node)) return node.text;
