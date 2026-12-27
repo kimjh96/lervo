@@ -186,17 +186,15 @@ function observedBaseBranch(root: string): unknown {
 
 /**
  * The cheap change fence of ADR-0461. Any read failure propagates so the caller runs a full cycle;
- * equality proves only that the observed inputs did not change, never document currency.
+ * equality proves only that the observed inputs did not change, never document currency. The index's
+ * own size and times stay out (ADR-1051): Git rewrites them when no byte of the repository moved, and
+ * `status` already shows every staged change.
  */
 export async function convergenceRepositoryDigest(root: string): Promise<string> {
-  const [indexPath, head] = (await git(root, ["rev-parse", "--git-path", "index", "HEAD"]))
-    .trim()
-    .split("\n");
-  if (indexPath === undefined || head === undefined || !/^[a-f0-9]{40,64}$/u.test(head))
-    throw new Error("Repository head observation is invalid.");
+  const head = (await git(root, ["rev-parse", "HEAD"])).trim();
+  if (!/^[a-f0-9]{40,64}$/u.test(head)) throw new Error("Repository head observation is invalid.");
   const status = await git(root, ["status", "--porcelain=v2", "-z", "--untracked-files=all"]);
   const base = observedBaseBranch(root);
-  const index = metadata(resolve(root, indexPath));
   const settings = convergenceSourceCaptureSettings(root);
   return sha256(
     canonicalJson({
@@ -205,7 +203,6 @@ export async function convergenceRepositoryDigest(root: string): Promise<string>
       ...(base === null ? {} : { base }),
       status: sha256(status),
       dirty: porcelainStatusPaths(status).map((path) => [path, metadata(resolve(root, path))]),
-      index: index === null ? null : { size: index[1], mtimeNs: index[2] },
       policy: sha256(canonicalJson(settings.policy)),
       delegation: settings.delegationContentHash,
       candidates: sha256(canonicalJson(candidateMetadata(root))),
