@@ -59,6 +59,7 @@ export async function runWorkCommand(
   if (args[0] === "wait-end" && args.length === 2) return runWaitEndProcess(args[1]!);
   const { head, program } = splitProgram(args);
   const json = head.includes("--json");
+  let words: OwnWords | null = null;
   try {
     const { values, positionals } = parseWorkArguments(head);
     const [action, item] = positionals;
@@ -128,23 +129,15 @@ export async function runWorkCommand(
       // Its words are kept before the move is written, so no reader sees the change without them.
       const { message, problem } = values;
       const asked = action === "ask" ? askedWordsOf(values) : null;
-      const words = new OwnWords(
+      words = new OwnWords(
         { message, problem, answer, reason, asked },
         { by: caller.agent, at: context.now.toISOString() },
         action!,
         () => readWorkLedger(storage),
         environment,
       );
-      const move = await change(context, action as MoveAction, words.keep).catch(
-        async (error: unknown) => {
-          await words.forget();
-          throw error;
-        },
-      );
-      if (!move.ok) {
-        await words.forget();
-        throw refusalFailure(move, context.misses);
-      }
+      const move = await change(context, action as MoveAction, words);
+      if (!move.ok) throw refusalFailure(move, context.misses);
       if (action === "next") {
         io.stdout(nextAnswer(json, context.next ?? [], readWorkLedger(storage), warnings));
         return 0;
@@ -189,7 +182,13 @@ export async function runWorkCommand(
     }
   } catch (error) {
     // Every refusal leaves through here, so `--json` always gets one error envelope on stdout.
-    writeCommandError(io, error, { json, usage: workUsage });
+    // What stayed of a change that was not written is said beside why it was not (pli_5a860cb9).
+    const left = words?.leftBehind() ?? "";
+    writeCommandError(io, error, {
+      json,
+      usage: workUsage,
+      warnings: left === "" ? [] : [left],
+    });
     return 1;
   }
 }

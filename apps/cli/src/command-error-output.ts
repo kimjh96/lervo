@@ -39,6 +39,8 @@ interface CommandErrorEnvelope {
     issues?: unknown[];
     [detail: string]: unknown;
   };
+  /** What a text caller is told on stderr beside the failure; left out when there is nothing. */
+  warnings?: readonly string[];
 }
 
 /** The code a failure carries itself, or undefined when it carries none. */
@@ -65,7 +67,10 @@ export function isUsageError(error: unknown): boolean {
   );
 }
 
-function commandErrorEnvelope(error: unknown, fallbackCode?: string): CommandErrorEnvelope {
+function commandErrorEnvelope(
+  error: unknown,
+  { fallbackCode, warnings = [] }: CommandErrorOptions,
+): CommandErrorEnvelope {
   const issues =
     error !== null && typeof error === "object" && "issues" in error && Array.isArray(error.issues)
       ? { issues: [...error.issues] }
@@ -79,6 +84,7 @@ function commandErrorEnvelope(error: unknown, fallbackCode?: string): CommandErr
       ...issues,
       ...(error instanceof CommandFailure ? error.details : {}),
     },
+    ...(warnings.length > 0 ? { warnings } : {}),
   };
 }
 
@@ -101,21 +107,25 @@ interface CommandErrorOptions {
   readonly prefix?: string;
   /** The command's own code for a failure that carries none. */
   readonly fallbackCode?: string;
+  /** Lines said beside the failure, each with its own code first. */
+  readonly warnings?: readonly string[];
 }
 
 /**
  * Writes a command failure; every command's failure leaves through here (ADR-1032). JSON callers
  * receive one parseable envelope on stdout and no unstructured stderr text. Text callers receive
  * the fixed code first, the same one JSON names, then the message. The usage follows only when
- * the command line was wrong, because it answers no other failure and buries its code.
+ * the command line was wrong, because it answers no other failure and buries its code. A warning
+ * comes after the failure it is said beside, so the failure's code stays first.
  */
 export function writeCommandError(io: CliIo, error: unknown, options: CommandErrorOptions): void {
   if (options.json === true) {
-    io.stdout(`${JSON.stringify(commandErrorEnvelope(error, options.fallbackCode), null, 2)}\n`);
+    io.stdout(`${JSON.stringify(commandErrorEnvelope(error, options), null, 2)}\n`);
     return;
   }
   const line = failureLine(error, options.prefix ?? "", options.fallbackCode);
   const usage =
     options.usage !== undefined && isUsageError(error) ? `${options.usage.trimEnd()}\n` : "";
-  io.stderr(`${line}\n${usage}`);
+  const beside = (options.warnings ?? []).map((warning) => `${warning}\n`).join("");
+  io.stderr(`${line}\n${beside}${usage}`);
 }
