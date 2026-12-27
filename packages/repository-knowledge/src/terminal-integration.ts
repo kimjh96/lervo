@@ -42,6 +42,7 @@ export {
   TERMINAL_HOOK_LAUNCHER_MAXIMUM_BYTES,
   RUNTIME_PATH as TERMINAL_HOOK_RUNTIME_PATH,
   PROVIDERS,
+  isTerminalIntegrationProvider,
   terminalIntegrationEvents,
 } from "./terminal-integration-contract.js";
 export {
