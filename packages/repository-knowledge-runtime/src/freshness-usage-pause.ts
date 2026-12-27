@@ -5,7 +5,7 @@ import type { FreshnessGenerationContext } from "./freshness-generation.js";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import type { RecordFreshnessSpend } from "./freshness-spend-record.js";
+import { freshnessSpendRecord } from "./freshness-spend-record.js";
 import { FRESHNESS_CYCLE_PATH, type FreshnessCycleState } from "./freshness-state-store.js";
 
 /** Reviews in a row without usage after which a provider's reviews are not paid for. */
@@ -53,7 +53,8 @@ export function expireUsagePause(state: FreshnessCycleState, now: Date): boolean
 
 /**
  * ADR-0604: runs one no-change review unless its provider's reviews are paused for reporting no
- * usage, and records what the review showed about the provider's usage in `state`.
+ * usage, and records what the review showed about the provider's usage in `state`. ADR-1025: the
+ * review's tokens are charged to the day in `state`, on disk as each answer comes.
  */
 export async function reviewUnlessUsagePaused(
   context: FreshnessGenerationContext,
@@ -63,7 +64,6 @@ export async function reviewUnlessUsagePaused(
     now: Date;
     maximumTokens: number;
     tokensAvailable?: number;
-    recordSpend?: RecordFreshnessSpend;
   },
 ): Promise<{
   candidate: DocumentFreshnessCandidateV1;
@@ -79,13 +79,15 @@ export async function reviewUnlessUsagePaused(
     Date.parse(unpaid.until) > options.now.getTime()
   )
     return { candidate, tokensObserved: 0, deferred: "freshness_provider_usage_unavailable" };
+  const spend = freshnessSpendRecord(context.storage.paths.repositoryRoot, state);
   const review = await reviewPendingFreshnessAssessment(
     context,
     candidate,
     options.maximumTokens,
     options.tokensAvailable,
-    options.recordSpend,
+    spend.record,
   );
+  spend.settle(review.tokensObserved);
   state.usageUnavailable = nextUsageUnavailable(
     state.usageUnavailable,
     context.provider,
