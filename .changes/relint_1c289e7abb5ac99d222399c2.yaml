@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_1c289e7abb5ac99d222399c2"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "An assignment claim whose owner-rule check cannot finish is now refused with its code and next step instead of going ahead unchecked."

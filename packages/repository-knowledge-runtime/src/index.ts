@@ -517,6 +517,7 @@ export {
   type OwnerQuoteRefusal,
   type OwnerTurn,
 } from "./instruction-capture-owner-turn.js";
+export { OwnerTurnsKept } from "./instruction-capture-owner-turns-kept.js";
 export {
   ownerTurnsBefore,
   ownerWordsFrom,

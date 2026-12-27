@@ -14,6 +14,7 @@ import {
 
 import { countLongOwnerTurn } from "./instruction-capture-long-turns.js";
 
+import { OwnerTurnsKept } from "./instruction-capture-owner-turns-kept.js";
 import {
   boundedUtf8Tail,
   INSTRUCTION_CAPTURE_ROOT,
@@ -228,19 +229,17 @@ export async function findOwnerTurnByMessageId(
  * Every kept turn, the last one said first, and how many files did not read. A late report keeps a
  * turn after later ones, so a reader that asks what was said before or after another turn takes this
  * order, never the order they were kept in. Turns said at the same time stay in the kept order.
+ * A process that asks again and again hands over what it keeps, and only new files are read.
  */
 export async function ownerTurnsAsSaid(
   root: string,
   now: Date,
+  kept = new OwnerTurnsKept(),
 ): Promise<{ readonly turns: readonly OwnerTurn[]; readonly unreadable: number }> {
-  const turns: OwnerTurn[] = [];
-  let unreadable = 0;
-  for (const name of (await names(root)).reverse()) {
-    if (expired(name, now)) break;
-    const turn = await readOwnerTurn(root, name);
-    if (turn === null) unreadable += 1;
-    else turns.push(turn);
-  }
+  const listed = (await names(root)).reverse().filter((name) => !expired(name, now));
+  const read = await kept.of(root, listed, (name) => readOwnerTurn(root, name));
+  const turns = read.filter((turn) => turn !== null);
+  const unreadable = read.length - turns.length;
   turns.sort((left, right) => Date.parse(right.recordedAt) - Date.parse(left.recordedAt));
   return { turns, unreadable };
 }

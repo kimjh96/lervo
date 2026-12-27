@@ -21,18 +21,20 @@ export function footprintBytes(output) {
 }
 
 /**
- * The level after the warm-up, the last level, and how far apart they are, in MiB. With too few
- * samples for two separate levels the growth is null: unknown, never zero.
+ * The level after the warm-up, the last level, how far apart they are, and the highest sample since
+ * the warm-up, in MiB. With too few samples for two separate levels the growth and the highest are
+ * null: unknown, never zero.
  */
 export function memoryGrowth(samples) {
   const warm = samples.filter((sample) => sample.atMs >= WARM_UP_MS).map((sample) => sample.bytes);
-  if (warm.length < 2 * LEVEL_SAMPLES) return { memoryGrowthMb: null };
+  if (warm.length < 2 * LEVEL_SAMPLES) return { memoryGrowthMb: null, memoryHighestMb: null };
   const from = median(warm.slice(0, LEVEL_SAMPLES)) / MIB;
   const to = median(warm.slice(-LEVEL_SAMPLES)) / MIB;
   return {
     memoryStartMb: Math.round(from),
     memoryEndMb: Math.round(to),
     memoryGrowthMb: Math.round(to - from),
+    memoryHighestMb: Math.round(Math.max(...warm) / MIB),
   };
 }
 

@@ -9,10 +9,12 @@ import { replaceFile } from "@lervo/filesystem-durability";
 import { openProjectStorage } from "@lervo/project-storage";
 
 import { capContextBytes, MAXIMUM_COMPACT_CONTEXT_BYTES } from "./terminal-context-budget.js";
+import { fallbackOwnerRulesLine, prepareTerminalBaseParts } from "./terminal-degraded-context.js";
 import {
-  DEGRADED_OWNER_RULES_LINE,
-  prepareTerminalBaseParts,
-} from "./terminal-degraded-context.js";
+  endedWithEveryReplyRules,
+  readEveryReplyEnding,
+  type LoadedEveryReplyEnding,
+} from "./terminal-every-reply-rules.js";
 import {
   baseDeliveryMarkerNames,
   recordBaseDeliveries,
@@ -52,15 +54,27 @@ export function terminalCachedBaseKey(
   return terminalCachedBaseNameDigest([cwd, ...args, values].join("\0"));
 }
 
-/** The prompt answer the launcher prints, saying it is the cached base and when it was made. */
-export function formatTerminalCachedBase(lines: readonly string[], preparedAt: Date): string {
+/**
+ * The prompt answer the launcher prints, saying it is the cached base and when it was made. The
+ * rules for every reply end it whole, after the bound of the other lines, as they end every prompt
+ * (ADR-0728). A rule changed since `preparedAt` still reads as it did then; the next action's own
+ * delivery brings the change.
+ */
+export function formatTerminalCachedBase(
+  lines: readonly string[],
+  preparedAt: Date,
+  everyReply: LoadedEveryReplyEnding | null,
+): string {
   const [pointer, ...rest] = lines;
   const notice = `Lervo cached base context, prepared ${preparedAt.toISOString()}: the context server could not take this prompt, so no documents, repository state, or knowledge health were inspected and this turn records no context.`;
-  const additionalContext = capContextBytes(
-    [pointer, notice, DEGRADED_OWNER_RULES_LINE, ...rest]
-      .filter((line) => line !== undefined)
-      .join("\n\n"),
-    MAXIMUM_COMPACT_CONTEXT_BYTES,
+  const additionalContext = endedWithEveryReplyRules(
+    capContextBytes(
+      [pointer, notice, fallbackOwnerRulesLine(everyReply), ...rest]
+        .filter((line) => line !== undefined)
+        .join("\n\n"),
+      MAXIMUM_COMPACT_CONTEXT_BYTES,
+    ),
+    everyReply,
   );
   return `${JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext } })}\n`;
 }
@@ -110,7 +124,20 @@ export interface TerminalCachedBasePorts {
     evidenceRoot: string,
     executionRoot: string,
     deadline: number,
-  ) => Promise<{ lines: string[]; abandoned: boolean; complete: boolean; reads: Promise<void> }>;
+  ) => Promise<{
+    lines: string[];
+    abandoned: boolean;
+    complete: boolean;
+    reads: Promise<void>;
+  }>;
+  /**
+   * What ends every prompt there, or null when no rule is placed so. Rejects when the rules could
+   * not be read: a base says that it carries none only where that is known.
+   */
+  everyReply: (
+    evidenceRoot: string,
+    executionRoot: string,
+  ) => Promise<LoadedEveryReplyEnding | null>;
   openStorage: (evidenceRoot: string) => Promise<BaseDeliveryStorage>;
 }
 
@@ -124,8 +151,17 @@ const defaultPorts: TerminalCachedBasePorts = {
     return newest !== null && !isConversationWorkspace(newest);
   },
   prepare: (evidenceRoot, executionRoot, deadline) =>
-    // ADR-0687: a prompt's rules come from knowledge delivery, per session, not the shared base.
     prepareTerminalBaseParts(evidenceRoot, deadline, executionRoot),
+  // ADR-0687: the rules a session selects come from its own delivery. The rules for every reply
+  // are the same for each session of the checkout, so the shared base can carry them.
+  everyReply: (evidenceRoot, executionRoot) =>
+    readEveryReplyEnding({
+      evidenceRoot,
+      executionRoot,
+      hook: "prompt",
+      form: "full",
+      now: new Date(),
+    }),
   openStorage: openProjectStorage,
 };
 
@@ -220,6 +256,43 @@ function endsWithin(work: Promise<void>, milliseconds: number): Promise<boolean>
   );
 }
 
+/**
+ * The base's lines and the rules that end it, read side by side by one deadline. Rules that could
+ * not be read leave the base incomplete like any other read, and their read is waited for with the
+ * others (ADR-1046).
+ */
+async function prepareBase(
+  ports: TerminalCachedBasePorts,
+  evidenceRoot: string,
+  executionRoot: string,
+): Promise<
+  Awaited<ReturnType<TerminalCachedBasePorts["prepare"]>> & {
+    everyReply: LoadedEveryReplyEnding | null;
+  }
+> {
+  const deadline = performance.now() + PREPARATION_MS;
+  let reading: Promise<unknown> = Promise.resolve();
+  const [base, rules] = await Promise.all([
+    ports.prepare(evidenceRoot, executionRoot, deadline),
+    withinTerminalDeadline(deadline, "every_reply_rules", () => {
+      const read = ports.everyReply(evidenceRoot, executionRoot);
+      reading = read;
+      return read;
+    }).then(
+      (everyReply) => ({ everyReply, read: true }),
+      () => ({ everyReply: null, read: false }),
+    ),
+  ]);
+  return {
+    lines: base.lines,
+    // A read that failed has ended, so waiting for it as for an abandoned one costs nothing.
+    abandoned: base.abandoned || !rules.read,
+    complete: base.complete && rules.read,
+    reads: Promise.allSettled([base.reads, reading]).then(() => undefined),
+    everyReply: rules.everyReply,
+  };
+}
+
 /** The rest of keeping a checkout's base, while this process holds the checkout. */
 async function keepHeldCheckout(input: {
   cwd: string;
@@ -252,17 +325,17 @@ async function keepHeldCheckout(input: {
   const waited = await ageMilliseconds(retry, now());
   if (waited !== null && waited > -1_000 && waited < REFRESH_AFTER_MS)
     return { recorded, refreshed: false, settled: true };
-  const { lines, abandoned, complete, reads } = await ports.prepare(
+  const { lines, abandoned, complete, reads, everyReply } = await prepareBase(
+    ports,
     evidenceRoot,
     executionRoot,
-    performance.now() + PREPARATION_MS,
   );
   // Reads the deadline abandoned only read: waiting for them keeps this process busy a moment
   // longer, where exiting would replace the server and its lanes with cold processes.
   const settled =
     !abandoned || (await endsWithin(reads, input.abandonedReadsMs ?? ABANDONED_READS_MS));
-  // A base missing a read would stand for half an hour without it; a prompt after the wait retries.
-  // Owner rules are no part of it: knowledge delivery brings them to each session (ADR-0687).
+  // A base missing a read would stand for half an hour without it, in place of one that may have
+  // it; a prompt after the wait retries.
   if (!complete) {
     await writeAtomically(retry, "").catch(() => undefined);
     return { recorded, refreshed: false, settled };
@@ -270,7 +343,7 @@ async function keepHeldCheckout(input: {
   // A base that cannot be written leaves the old one to expire and waits as after a failure.
   const written = await writeAtomically(
     file,
-    formatTerminalCachedBase(lines, new Date(now())),
+    formatTerminalCachedBase(lines, new Date(now()), everyReply),
   ).then(
     () => true,
     () => false,

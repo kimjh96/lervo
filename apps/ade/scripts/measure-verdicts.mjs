@@ -4,6 +4,16 @@
 
 const FRAME_MS = 1000 / 60;
 const PACE_MS = 120;
+/** The measures the release gate reads (`real-app-gate.mjs`), by the names both print. */
+export const GATED_MEASURES = {
+  longConversationLight: "Long conversation out of place, light (misses)",
+  longConversationDark: "Long conversation out of place, dark (misses)",
+  growingReply: "Highest memory while a long reply grows in 100,000 items (MB)",
+};
+
+/** "UI idle memory", and what a long conversation may add to it. */
+const IDLE_MEMORY_MB = 150;
+const CONVERSATION_MEMORY_MB = 50;
 
 /**
  * The budgets of `docs/foundation/ade-convention/performance.md` that the scenarios measure, and
@@ -18,7 +28,11 @@ const budgets = {
   firstPaintMs: 100,
   frameMaxMs: 50,
   // "UI memory with that conversation open: at most 50 MB above idle", held while rows arrive.
-  busyGrowthMb: 50,
+  busyGrowthMb: CONVERSATION_MEMORY_MB,
+  // A ceiling, for the pictures of a growing reply pile up and are given back, and the growth
+  // between two levels misses them. It is absolute: an app that idles below its own budget can add
+  // more than 50 MB and stay under it, so a pass does not say that "at most 50 MB above idle" held.
+  longConversationHighestMb: IDLE_MEMORY_MB + CONVERSATION_MEMORY_MB,
   deltaToPageP95Ms: 33,
   deltaToScreenP95Ms: 33 + PACE_MS,
   trailMaxMs: Math.round(PACE_MS + FRAME_MS),
@@ -75,18 +89,15 @@ export function verdicts(results) {
       by["busy-conversation"]?.memoryGrowthMb,
       budgets.busyGrowthMb,
     ],
+    [
+      GATED_MEASURES.growingReply,
+      by["growing-reply"]?.memoryHighestMb,
+      budgets.longConversationHighestMb,
+    ],
     // The header, the log, and the reply card stand in the window, the log scrolls, and the card
     // takes typing; each miss counts once (`src/platform/measure/layout.ts`).
-    [
-      "Long conversation out of place, light (misses)",
-      by["long-conversation-light"]?.problemCount,
-      0,
-    ],
-    [
-      "Long conversation out of place, dark (misses)",
-      by["long-conversation-dark"]?.problemCount,
-      0,
-    ],
+    [GATED_MEASURES.longConversationLight, by["long-conversation-light"]?.problemCount, 0],
+    [GATED_MEASURES.longConversationDark, by["long-conversation-dark"]?.problemCount, 0],
     ["Streamed delta to the page, p95", by.streaming?.deltaToPageP95Ms, budgets.deltaToPageP95Ms],
     ["Streamed delta to screen, p95", by.streaming?.deltaToScreenP95Ms, budgets.deltaToScreenP95Ms],
     ["Streamed text trailing its arrival, max", by.streaming?.trailMaxMs, budgets.trailMaxMs],

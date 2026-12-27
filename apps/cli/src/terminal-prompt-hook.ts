@@ -27,7 +27,11 @@ import { markTurnGovernanceShown } from "./turn-governance.js";
 import { recordPreparedTerminalContext } from "./terminal-turn-observation.js";
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
 import { promptKnowledge } from "./terminal-session-knowledge.js";
-import { endedWithEveryReplyRules, everyReplyEndingFor } from "./terminal-every-reply-rules.js";
+import {
+  endedWithEveryReplyRules,
+  everyReplyEndingInTime,
+  type LoadedEveryReplyEnding,
+} from "./terminal-every-reply-rules.js";
 import { transcriptLengthBefore } from "./terminal-knowledge-observation-wait.js";
 import { recordPromptRuleForms } from "./terminal-prompt-rule-forms.js";
 import { deliverPromptMemory } from "./terminal-memory-delivery.js";
@@ -179,6 +183,7 @@ export async function prepareAndRecordTerminalPrompt({
   contractId,
   occurredAt,
   deadlineMs,
+  everyReply,
   environment,
   deliver,
 }: {
@@ -197,6 +202,8 @@ export async function prepareAndRecordTerminalPrompt({
   contractId: "lervo_terminal_hooks_v1" | "lervo_terminal_hooks_v2";
   occurredAt: string;
   deadlineMs: number;
+  /** What ends every prompt in this checkout, being read since the prompt arrived. */
+  everyReply: Promise<LoadedEveryReplyEnding | null>;
   /** The hook process's: it locates the launch records, never names the agent (ADR-0693). */
   environment: NodeJS.ProcessEnv;
   /** ADR-0636: receives the prepared context before it is recorded, when the caller can deliver it. */
@@ -209,7 +216,7 @@ export async function prepareAndRecordTerminalPrompt({
   const transcriptLength =
     transcriptPath === undefined ? 0 : await transcriptLengthBefore(transcriptPath);
   const context = await endedPromptContext(
-    { root, executionRoot, occurredAt },
+    { root, everyReply, now: new Date(occurredAt) },
     () =>
       promptContextWithKnowledge({
         root,
@@ -353,34 +360,26 @@ async function recordPromptContextShown(
 
 /**
  * The prompt's context as `assemble` prepares it, then the bootstrap notice, then the rules for
- * every reply at its end, after all other Lervo context (ADR-0728). The rules are read beside the
- * assembly, so they add no wait of their own.
+ * every reply at its end, after all other Lervo context (ADR-0728). The hook reads the rules beside
+ * its other steps, so they add no wait of their own.
  */
 async function endedPromptContext(
-  input: { root: string; executionRoot: string; occurredAt: string },
+  input: { root: string; everyReply: Promise<LoadedEveryReplyEnding | null>; now: Date },
   assemble: () => Promise<PreparedTerminalPromptContext>,
   timing: TerminalStageObservationPort,
 ): Promise<PreparedTerminalPromptContext> {
-  const now = new Date(input.occurredAt);
-  const ending = everyReplyEndingFor({
-    ...input,
-    evidenceRoot: input.root,
-    hook: "prompt",
-    form: "full",
-    now,
-  });
   const prepared = await timing.measure("context_assembly", assemble);
   // A fresh clone has no generated knowledge; say so instead of implying no matches.
   const bootstrapNotice = await terminalKnowledgeBootstrapNotice({
     root: input.root,
     hookRuntime: process.env.LERVO_TERMINAL_HOOK_RUNTIME,
-    now,
+    now: input.now,
   }).catch(() => null);
   const noticed =
     bootstrapNotice === null
       ? prepared.additionalContext
       : `${prepared.additionalContext}\n${bootstrapNotice}`;
-  const everyReply = await ending;
+  const everyReply = await everyReplyEndingInTime(input.everyReply);
   return {
     ...prepared,
     additionalContext: endedWithEveryReplyRules(noticed, everyReply),

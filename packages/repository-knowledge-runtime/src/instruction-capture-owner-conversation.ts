@@ -3,6 +3,7 @@
 import type { EarlierOwnerTurn } from "@lervo/repository-knowledge";
 
 import { ownerTurnsAsSaid, type OwnerTurn } from "./instruction-capture-owner-turn.js";
+import type { OwnerTurnsKept } from "./instruction-capture-owner-turns-kept.js";
 import { boundedUtf8Tail } from "./instruction-capture-private-file.js";
 
 /** ADR-0953: the most earlier messages of the owner's that go with the words of one rule. */
@@ -148,13 +149,15 @@ export async function ownerWordsTo(
 /**
  * ADR-0882: the owner's message with this number first, then what the owner wrote before it in the
  * same agent's conversation, as `ownerWordsTo` reads them. `null` when no kept turn has the number,
- * as after seven days; a file that did not read may have been it, and is counted.
+ * as after seven days; a file that did not read may have been it, and is counted. `kept` is what a
+ * resident process has read already, so it does not read every kept turn again for each call.
  */
 export async function ownerWordsFrom(
   root: string,
   input: { readonly messageId: string; readonly now: Date },
+  kept?: OwnerTurnsKept,
 ): Promise<OwnerWordsReading | { readonly missing: true; readonly unreadable: number }> {
-  const { turns, unreadable } = await ownerTurnsAsSaid(root, input.now);
+  const { turns, unreadable } = await ownerTurnsAsSaid(root, input.now, kept);
   const at = turns.findIndex(({ messageId }) => messageId === input.messageId);
   if (at < 0) return { missing: true, unreadable };
   const gathered = new OwnerWordsGathered(unreadable);
