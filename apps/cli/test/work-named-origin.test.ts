@@ -64,6 +64,8 @@ async function setup() {
       await storage.close();
     }
   };
+  // The kept words are ordered by their time, so no two messages may share a millisecond.
+  let saidAt = Date.now();
   /** The kept words of a message the owner wrote to the agent. */
   const said = (agentId: string, digit: string, words: string) =>
     enqueueInstructionCapture({
@@ -72,7 +74,7 @@ async function setup() {
       provider: "claude",
       ownerTurn: words,
       precedingAgentTurn: null,
-      now: new Date(),
+      now: new Date((saidAt += 1)),
       messageId: message(digit),
       addressedAgentId: agentId,
     });
