@@ -11,15 +11,15 @@ const TEAM_ROLES = [
 ];
 
 const OTHER_ROLES = [
-  ["Chief executive agent", "Leads a company of agents"],
+  ["Chief Executive Agent", "Leads a company of agents"],
   ["Designer", "Designs visuals"],
   ["Developer", "Writes and changes code"],
   ["Ideation", "Finds and shapes ideas"],
-  ["Installed user and channel reviewer", "Checks the installed product"],
-  ["Lervo core and knowledge reviewer", "Reviews core and knowledge changes"],
+  ["Installed User and Channel Reviewer", "Checks the installed product"],
+  ["Lervo Core and Knowledge Reviewer", "Reviews core and knowledge changes"],
   ["Marketer", "Plans and writes marketing"],
-  ["Operations and security reviewer", "Reviews operations and security"],
-  ["Independent repository verifier", "Verifies a repository on its own"],
+  ["Operations and Security Reviewer", "Reviews operations and security"],
+  ["Independent Repository Verifier", "Verifies a repository on its own"],
   ["Researcher", "Finds and sums up sources"],
   ["Writer", "Writes documents"],
   ["New Role", "A role of this project's own, with its own name and work"],
