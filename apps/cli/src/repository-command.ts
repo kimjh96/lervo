@@ -12,6 +12,7 @@ import {
   unregisterRepository,
 } from "@lervo/repository-registry";
 
+import { CommandFailure, CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { knowledgeContinuityText } from "./knowledge-continuity-onboarding-text.js";
 import { onboardKnowledgeContinuity } from "./knowledge-continuity-onboarding.js";
 import { formatNodeFleetStatus } from "./node-fleet-status-format.js";
@@ -79,6 +80,16 @@ function delegatedRepositoryCommand(args: string[], io: CliIo): Promise<number> 
   return null;
 }
 
+/**
+ * Registry and Node fleet messages are bounded and secret-free, and name the next step, so they
+ * are shown. Any other error is withheld and reported as `code`.
+ */
+function writeRepositoryFailure(io: CliIo, error: unknown, code: string, summary: string): void {
+  if (error instanceof RepositoryRegistryError || error instanceof NodeFleetApplyError)
+    writeCommandError(io, error, { prefix: `${summary}: ` });
+  else writeCommandError(io, new CommandFailure(code, `${summary}.`), {});
+}
+
 export async function runRepositoryCommand(args: string[], io: CliIo): Promise<number> {
   const delegated = delegatedRepositoryCommand(args, io);
   if (delegated !== null) return delegated;
@@ -86,7 +97,7 @@ export async function runRepositoryCommand(args: string[], io: CliIo): Promise<n
   try {
     parsed = parse(args);
   } catch (error) {
-    io.stderr(`${error instanceof Error ? error.message : String(error)}\n${repositoryUsage}\n`);
+    writeCommandError(io, error, { usage: repositoryUsage });
     return 1;
   }
   if (parsed.values.help) {
@@ -124,11 +135,12 @@ export async function runRepositoryCommand(args: string[], io: CliIo): Promise<n
       );
       return report.status === "ready" ? 0 : 1;
     } catch (error) {
-      const code =
-        error instanceof RepositoryRegistryError || error instanceof NodeFleetApplyError
-          ? error.code
-          : "repository_node_status_failed";
-      io.stderr(`Repository Node status failed (${code}).\n`);
+      writeRepositoryFailure(
+        io,
+        error,
+        "repository_node_status_failed",
+        "Repository Node status failed",
+      );
       return 1;
     }
   }
@@ -224,15 +236,11 @@ export async function runRepositoryCommand(args: string[], io: CliIo): Promise<n
       );
       return 0;
     } catch (error) {
-      const code =
-        error instanceof RepositoryRegistryError || error instanceof NodeFleetApplyError
-          ? error.code
-          : "repository_node_operation_failed";
-      // Node fleet messages are bounded and secret-free; they name readiness blockers.
-      io.stderr(
-        `Repository Node operation failed (${code})${
-          error instanceof NodeFleetApplyError ? `: ${error.message}` : "."
-        }\n`,
+      writeRepositoryFailure(
+        io,
+        error,
+        "repository_node_operation_failed",
+        "Repository Node operation failed",
       );
       return 1;
     }
@@ -241,7 +249,9 @@ export async function runRepositoryCommand(args: string[], io: CliIo): Promise<n
     parsed.positionals.length !== 1 ||
     !["register", "unregister", "list", "resolve"].includes(action ?? "")
   ) {
-    io.stderr(`The repository action is invalid.\n${repositoryUsage}\n`);
+    writeCommandError(io, new CommandUsageError("The repository action is invalid."), {
+      usage: repositoryUsage,
+    });
     return 1;
   }
   try {
@@ -347,9 +357,7 @@ export async function runRepositoryCommand(args: string[], io: CliIo): Promise<n
     );
     return 0;
   } catch (error) {
-    const code =
-      error instanceof RepositoryRegistryError ? error.code : "repository_command_failed";
-    io.stderr(`Repository command failed (${code}).\n`);
+    writeRepositoryFailure(io, error, "repository_command_failed", "Repository command failed");
     return 1;
   }
 }

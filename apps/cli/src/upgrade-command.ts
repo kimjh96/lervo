@@ -3,7 +3,7 @@ import { parseArgs } from "node:util";
 
 import { withRepositoryKnowledgeScanReuse } from "@lervo/repository-knowledge";
 
-import { CommandFailure, writeCommandError } from "./command-error-output.js";
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { foregroundKnowledgeMaterializationSettlement } from "./knowledge-materialization-wait.js";
 import { hasRemovedOption, REMOVED_UPGRADE_APPROVAL } from "./removed-approval-options.js";
 import type { CliIo, CliServices } from "./types.js";
@@ -86,10 +86,11 @@ async function runRepositoryUpgradeCommand(
   const json = args.includes("--json");
   const accepted = withoutFollowerApproval(args);
   if (hasRemovedOption(accepted, "approval", "approve-role-binding")) {
-    writeCommandError(io, new CommandFailure("upgrade_option_removed", REMOVED_UPGRADE_APPROVAL), {
-      json,
-    });
-    if (!json) io.stderr(`${upgradeUsage}\n`);
+    writeCommandError(
+      io,
+      new CommandUsageError(REMOVED_UPGRADE_APPROVAL, { code: "upgrade_option_removed" }),
+      { json, usage: upgradeUsage },
+    );
     return 1;
   }
   let values: {
@@ -118,8 +119,11 @@ async function runRepositoryUpgradeCommand(
     }).values;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    writeCommandError(io, new CommandFailure("upgrade_arguments_invalid", message), { json });
-    if (!json) io.stderr(`${upgradeUsage}\n`);
+    writeCommandError(
+      io,
+      new CommandUsageError(message, { code: "upgrade_arguments_invalid", cause: error }),
+      { json, usage: upgradeUsage },
+    );
     return 1;
   }
   if (values.help) {
@@ -129,10 +133,11 @@ async function runRepositoryUpgradeCommand(
   if (values.safe === true && values.apply !== true) {
     writeCommandError(
       io,
-      new CommandFailure("upgrade_arguments_invalid", "--safe must be used with --apply."),
-      { json },
+      new CommandUsageError("--safe must be used with --apply.", {
+        code: "upgrade_arguments_invalid",
+      }),
+      { json, usage: upgradeUsage },
     );
-    if (!json) io.stderr(`${upgradeUsage}\n`);
     return 1;
   }
   const root = resolve(io.cwd, values.root ?? ".");
@@ -204,14 +209,7 @@ async function runRepositoryUpgradeCommand(
   } catch (error) {
     writeCommandError(io, error, {
       json: values.json === true,
-      prefix: `Repository upgrade failed${
-        error !== null &&
-        typeof error === "object" &&
-        "code" in error &&
-        typeof error.code === "string"
-          ? ` (${error.code})`
-          : ""
-      }: `,
+      prefix: "Repository upgrade failed: ",
     });
     return 1;
   }

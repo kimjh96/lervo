@@ -189,8 +189,7 @@ export async function runWorkCommand(
     }
   } catch (error) {
     // Every refusal leaves through here, so `--json` always gets one error envelope on stdout.
-    if (!json && error instanceof WorkUsageError) io.stderr(`${error.message}\n${workUsage}\n`);
-    else writeCommandError(io, error, { json });
+    writeCommandError(io, error, { json, usage: workUsage });
     return 1;
   }
 }

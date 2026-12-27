@@ -7,6 +7,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { REMOVED_CANONICALIZATION_REVIEW } from "./removed-approval-options.js";
+import { writeCommandError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
 
 /**
@@ -58,7 +59,7 @@ export async function runKnowledgeCanonicalization(args: string[], io: CliIo): P
     );
     return 0;
   } catch (error) {
-    io.stderr(`${error instanceof Error ? error.message : String(error)}\n`);
+    writeCommandError(io, error, {});
     return 1;
   }
 }

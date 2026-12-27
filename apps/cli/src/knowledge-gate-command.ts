@@ -17,6 +17,7 @@ import { parseArgs } from "node:util";
 import { repositorySnapshotGitHead } from "@lervo/orchestrator";
 import type { KnowledgeActionCheckFailure } from "@lervo/repository-knowledge-runtime";
 
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import type { KnowledgeGateAction } from "./knowledge-action-gate.js";
 import { requestDecisionComparisons } from "./decision-comparison-checkout.js";
 import { freshnessNoticeAtCommit, type CommitPathScope } from "./knowledge-freshness-gate.js";
@@ -51,8 +52,11 @@ export const GATE_HELD_EXIT = 3;
 export const knowledgeGateUsage =
   "  lervo knowledge gate --action <commit|push> [--claim <path>] [--root <path>]  (run by Lervo's Git hooks)";
 
-/** Said when `--claim` names a file whose name is no check ID; the usage is the next step. */
-const CLAIM_MISUSE = `knowledge_gate_claim_invalid: --claim names a file whose name is a check ID.\n${knowledgeGateUsage}\n`;
+/** `--claim` names a file whose name is no check ID; the usage is the next step. */
+const claimMisuse = () =>
+  new CommandUsageError("--claim names a file whose name is a check ID.", {
+    code: "knowledge_gate_claim_invalid",
+  });
 
 const ACTIONS = new Set<KnowledgeGateAction>(["commit", "push"]);
 
@@ -91,12 +95,14 @@ function gateArguments(args: string[], io: CliIo): GateArguments | null {
       },
     });
   } catch (error) {
-    io.stderr(`${(error as Error).message}\n${knowledgeGateUsage}\n`);
+    writeCommandError(io, error, { usage: knowledgeGateUsage });
     return null;
   }
   const action = parsed.values.action as KnowledgeGateAction | undefined;
   if (action === undefined || !ACTIONS.has(action)) {
-    io.stderr(`--action is commit or push.\n${knowledgeGateUsage}\n`);
+    writeCommandError(io, new CommandUsageError("--action is commit or push."), {
+      usage: knowledgeGateUsage,
+    });
     return null;
   }
   return { action, claim: parsed.values.claim, root: parsed.values.root };
@@ -112,7 +118,7 @@ function askedClaim(
   // A held reason is written before the claim names `held`, so the hook that reads it can show it.
   const asked = checkClaimAt(claimPath, (reason) => io.stderr(`${reason}\n`));
   if (asked === null) {
-    io.stderr(CLAIM_MISUSE);
+    writeCommandError(io, claimMisuse(), { usage: knowledgeGateUsage });
     return null;
   }
   times?.check(asked.id, action);

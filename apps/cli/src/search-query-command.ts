@@ -6,8 +6,9 @@ import { loadProjectManifest } from "@lervo/project";
 import { createSearchAttempt } from "@lervo/search";
 import { LocalSearchObservationStore, runLocalOperationalSearch } from "@lervo/search-local";
 
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { searchCandidateRegistry } from "./search-candidate-registry.js";
-import { searchArgumentError, searchErrorCode, searchUsage } from "./search-command-common.js";
+import { SEARCH_FAILED, searchUsage } from "./search-command-common.js";
 import { formatSearchResponse } from "./search-format.js";
 import { productDefaultSearchEngine } from "./product-default-search.js";
 import type { CliIo } from "./types.js";
@@ -26,11 +27,13 @@ export async function runSearchQueryCommand(args: string[], io: CliIo): Promise<
       },
     });
   } catch (error) {
-    io.stderr(searchArgumentError(error));
+    writeCommandError(io, error, { usage: searchUsage });
     return 1;
   }
   if (parsed.positionals.length !== 1) {
-    io.stderr(`Specify exactly one search sentence.\n${searchUsage}\n`);
+    writeCommandError(io, new CommandUsageError("Specify exactly one search sentence."), {
+      usage: searchUsage,
+    });
     return 1;
   }
   const root = resolve(io.cwd, parsed.values.root ?? ".");
@@ -71,11 +74,10 @@ export async function runSearchQueryCommand(args: string[], io: CliIo): Promise<
     );
     return 0;
   } catch (error) {
-    io.stderr(
-      `Could not complete the search. (${searchErrorCode(error)}) ${
-        error instanceof Error ? error.message : "Unknown error."
-      }\n`,
-    );
+    writeCommandError(io, error, {
+      prefix: "Could not complete the search. ",
+      fallbackCode: SEARCH_FAILED,
+    });
     return 1;
   }
 }
