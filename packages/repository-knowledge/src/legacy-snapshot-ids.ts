@@ -1,6 +1,7 @@
 import { stableIdOfJson } from "./integrity.js";
 import { publicationParts } from "./publication-snapshot.js";
 import { snapshotSourceJson } from "./scan-snapshot-ids.js";
+import { SNAPSHOT_ID_PREFIX } from "./snapshot-groups.js";
 import type { RepositoryKnowledgeScan, RepositorySourceUnitIdentity } from "./types.js";
 
 type IdentityScan = RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
@@ -14,7 +15,7 @@ export function legacySnapshotIdOfParts(
   sources: readonly string[],
   unitVersionIds: readonly string[],
 ): string {
-  return stableIdOfJson("ksnap", [
+  return stableIdOfJson(SNAPSHOT_ID_PREFIX, [
     `{"sources":[${sources.join(",")}],"units":${JSON.stringify(unitVersionIds)}}`,
   ]);
 }

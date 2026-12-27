@@ -1,3 +1,4 @@
+import { STABLE_ID_DIGITS } from "./integrity.js";
 import { repositorySourceCanEnterStructuralPublication } from "./publication-snapshot.js";
 import { snapshotSourceJson } from "./scan-snapshot-ids.js";
 import { snapshotGroupDigest } from "./snapshot-groups.js";
@@ -5,9 +6,7 @@ import type { RepositorySource, RepositorySourceUnitIdentity } from "./types.js"
 
 /** Canonical JSON escapes every line break, so one can stand between two sources. */
 const SOURCE_SEPARATOR = "\n";
-/** `stableId` ends every id with this many hexadecimal digits. */
-const ID_DIGITS = 24;
-const ID_BYTES = ID_DIGITS / 2;
+const ID_BYTES = STABLE_ID_DIGITS / 2;
 
 /** Ids with one prefix, their digits as bytes. */
 interface IdColumn {
@@ -129,8 +128,8 @@ function bytesOf(column: Uint8Array): Buffer {
 }
 
 function idColumn(ids: readonly string[]): IdColumn | null {
-  const prefix = ids[0]?.slice(0, -ID_DIGITS) ?? "";
-  if (ids.some((id) => id.length !== prefix.length + ID_DIGITS || !id.startsWith(prefix)))
+  const prefix = ids[0]?.slice(0, -STABLE_ID_DIGITS) ?? "";
+  if (ids.some((id) => id.length !== prefix.length + STABLE_ID_DIGITS || !id.startsWith(prefix)))
     return null;
   const digits = ids.map((id) => id.slice(prefix.length)).join("");
   const column = Buffer.from(digits, "hex");

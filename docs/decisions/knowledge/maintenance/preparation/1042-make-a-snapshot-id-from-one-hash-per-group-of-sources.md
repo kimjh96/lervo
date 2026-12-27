@@ -44,7 +44,7 @@ A bundle of any other scheme is stale. The new CLI therefore calls nothing stale
 
 A kept index of schema 1 is not used. A stored corpus belongs to one build, so a new CLI prepares once in full anyway.
 
-The old reading can be removed when no bundle, manifest, or candidate without a scheme is left in a registered repository.
+The old reading is temporary. `pli_07017eabf4a9955d94259501` removes it when no bundle, manifest, or candidate without a scheme is left in a registered repository.
 
 ## Alternatives
 

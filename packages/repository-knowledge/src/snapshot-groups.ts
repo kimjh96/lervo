@@ -5,6 +5,8 @@ import { sha256, stableId } from "./integrity.js";
  * and unit; `legacy-snapshot-ids.ts` still reads those.
  */
 export const SNAPSHOT_ID_SCHEME = 2;
+/** Every snapshot id begins with this, whatever its scheme. */
+export const SNAPSHOT_ID_PREFIX = "ksnap";
 /** Two hexadecimal digits name a source's group, so a snapshot has at most 256 of them. */
 const GROUP_NAME = /^sha256:([a-f0-9]{2})/u;
 /** Units whose source the snapshot does not hold; no path has this group. */
@@ -51,5 +53,5 @@ export function snapshotGroupDigest({ sources, unitVersionIds }: SnapshotGroup):
 /** The id of the snapshot whose groups have these digests, given in any order. */
 export function snapshotIdOfGroups(digests: Iterable<readonly [group: string, digest: string]>) {
   const groups = [...digests].sort(([left], [right]) => (left < right ? -1 : 1));
-  return stableId("ksnap", { scheme: SNAPSHOT_ID_SCHEME, groups });
+  return stableId(SNAPSHOT_ID_PREFIX, { scheme: SNAPSHOT_ID_SCHEME, groups });
 }
