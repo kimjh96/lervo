@@ -83,6 +83,8 @@ Counted over one full day after install, by the same script, `lervo` and `axli` 
 
 The day is 2026-12-26 (UTC), with CLI 0.106.1 to 0.106.4 installed. "At most" counts every rule the session's record held and the committing context did not.
 
+The counts use the rule scopes saved on 2026-12-24 at 11:41 UTC, not those in force on the day. By the list of 2026-12-27, `lervo` had 2 more rules, 1 fewer, and 2 with another scope; `axli` had 8 more and 1 fewer. The added rules were delivered on the day. Counted again by the later list, `axli` stays at 0 of 130 (the same 2 at most), and `lervo` is 0 of 211. The other 64 `lervo` commits cannot be counted again, because a transcript they need is no longer on the disk; who removed it is unknown.
+
 | Measure                                                         | `lervo`          | `axli`                     | Target         |
 | --------------------------------------------------------------- | ---------------- | -------------------------- | -------------- |
 | Subagent commits missing a narrower rule their session received | unknown (0 of 0) | unknown (0 of 0)           | 0              |
@@ -94,10 +96,11 @@ The day is 2026-12-26 (UTC), with CLI 0.106.1 to 0.106.4 installed. "At most" co
 
 - No subagent of either project ran a commit on this day, nor on 2026-12-25. Neither day shows that the 21 of 21 is gone.
 - In the two `axli` main commits, no subagent of the session had received a missing rule in full. One session had no subagent, and the texts came with the commit call itself. The other had 31, and it lost the text at a compaction 4 minutes before the commit. Neither is the cause this decision removes.
+- The calls whose commit was not found include calls that only name `git commit` in a text.
 - 5 of 7 `lervo` subagents and 6 of 84 `axli` subagents that called a tool received an owner rule in full. Why 78 `axli` subagents received none is unknown.
 - The hook time covers 79,932 `PreToolUse` hooks; 454 more hooks, of any kind, have no time. The target is missed by 150 to 200 ms. Which step takes the time is unknown; `pli_a7d83800` holds that work.
 
-A probe stands in for the missing commits. On 2026-12-27, from 00:19 to 00:23 UTC on 0.106.4, two fresh subagents of a `lervo` session that already held the rules each wrote a file and committed it, one with the write tool and one through the shell. 0 of 2 commits missed a narrower rule the session held, and all 44 commit and rule pairs were in the subagent's own context. One rule for every action was missing in both; the session did not hold it either. Each first write was denied 4 times while the rules came in parts. A subagent told to try fewer times wrote nothing.
+A probe stands in for the missing commits. On 2026-12-27, from 00:19 to 00:23 UTC on 0.106.4, two fresh subagents of a `lervo` session that already held the rules each wrote a file and committed it, one with the write tool and one through the shell. 0 of 2 commits missed a narrower rule the session held. By the scopes saved on 2026-12-24, all 44 commit and rule pairs were in the subagent's own context; by the list of 2026-12-27, all 86 were. Each first write was denied 4 times while the rules came in parts. A subagent told to try fewer times wrote nothing.
 
 ## Rejected alternatives
 
