@@ -155,7 +155,10 @@ describe("host resident command (knowledge-host.log)", () => {
     );
     expect(io.out).toEqual([]);
     expect(io.err).toHaveLength(1);
-    expect(io.err[0]!.startsWith(`${lead}knowledge_host_config_invalid\nUsage: `)).toBe(true);
+    expect(io.err[0]).toMatch(
+      /: Lervo could not read the configuration that --config names\.\nUsage: /u,
+    );
+    expect(io.err[0]!.startsWith(`${lead}knowledge_host_config_invalid: `)).toBe(true);
   });
 
   it("stamps the usage line of a refused argument", async () => {
@@ -166,7 +169,8 @@ describe("host resident command (knowledge-host.log)", () => {
       }),
     ).resolves.toBe(1);
     expect(io.err).toHaveLength(1);
-    expect(io.err[0]!.startsWith(`${lead}Usage: lervo knowledge worker --watch --host`)).toBe(true);
+    expect(io.err[0]!.startsWith(`${lead}command_arguments_invalid: `)).toBe(true);
+    expect(io.err[0]).toContain("\nUsage: lervo knowledge worker --watch --host");
   });
 });
 

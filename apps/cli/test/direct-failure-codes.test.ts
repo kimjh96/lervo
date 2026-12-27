@@ -9,6 +9,7 @@ import type * as RepositoryKnowledge from "@lervo/repository-knowledge";
 import { RepositoryKnowledgeError } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type * as DoctorInspection from "../src/knowledge-convergence-doctor-inspection.js";
 import { runDocumentSizeSplitStage } from "../src/document-size-split-stage.js";
 import { runKnowledgeRules, runKnowledgeSkills } from "../src/knowledge-store-command.js";
 import { runCli } from "../src/main.js";
@@ -20,9 +21,21 @@ import {
   storeCommandRepository,
 } from "./knowledge-store-command-fixture.js";
 
+/** A plan that splits one document and keeps another whole, so both have something to say. */
+const keptAndSplit = {
+  status: "planned",
+  unsplittable: [{ path: "docs/kept.md", byteCount: 9, reason: "no_heading" }],
+  data: [],
+  failed: [],
+  deferred: [],
+  unkeptReferences: [],
+} as unknown as RepositoryKnowledge.DocumentSizeSplitPlan;
+
 const faults = vi.hoisted(() => ({
   inspection: null as Error | null,
+  doctor: null as Error | null,
   splitPlan: null as Error | null,
+  splitCheck: null as Error | null,
   knowledgeStore: null as Error | null,
 }));
 
@@ -46,15 +59,22 @@ vi.mock("@lervo/repository-knowledge", async (importOriginal) => {
     inspectConfiguredDocumentNormalization: async (
       ...args: Parameters<typeof actual.inspectConfiguredDocumentNormalization>
     ) =>
-      faults.splitPlan === null
+      faults.splitPlan === null && faults.splitCheck === null
         ? actual.inspectConfiguredDocumentNormalization(...args)
         : { oversizedDocuments: [{ path: "docs/a.md" }, { path: "docs/b.md" }] },
     createDocumentSizeSplitPlan: async (
       ...args: Parameters<typeof actual.createDocumentSizeSplitPlan>
     ) => {
       if (faults.splitPlan !== null) throw faults.splitPlan;
+      if (faults.splitCheck !== null) return keptAndSplit;
       return actual.createDocumentSizeSplitPlan(...args);
     },
+    verifyDocumentSizeSplitPlan: async (
+      ...args: Parameters<typeof actual.verifyDocumentSizeSplitPlan>
+    ) =>
+      faults.splitCheck === null
+        ? actual.verifyDocumentSizeSplitPlan(...args)
+        : { agreed: false, rationale: faults.splitCheck.message },
   };
 });
 
@@ -67,6 +87,17 @@ vi.mock("@lervo/project-storage", async (importOriginal) => {
     ) => {
       if (faults.knowledgeStore !== null) throw faults.knowledgeStore;
       return actual.openKnowledgeStoreStorage(...args);
+    },
+  };
+});
+
+vi.mock("../src/knowledge-convergence-doctor-inspection.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof DoctorInspection>();
+  return {
+    ...actual,
+    inspectContinuityDoctor: async (...args: Parameters<typeof actual.inspectContinuityDoctor>) => {
+      if (faults.doctor !== null) throw faults.doctor;
+      return actual.inspectContinuityDoctor(...args);
     },
   };
 });
@@ -84,7 +115,9 @@ beforeEach(async () => {
 
 afterEach(async () => {
   faults.inspection = null;
+  faults.doctor = null;
   faults.splitPlan = null;
+  faults.splitCheck = null;
   faults.knowledgeStore = null;
   vi.unstubAllEnvs();
   await Promise.all(roots.splice(0).map((path) => rm(path, { recursive: true, force: true })));
@@ -156,6 +189,15 @@ describe("lervo terminal status that cannot inspect", () => {
   });
 });
 
+it("says what the continuity doctor could not do and keeps the private message out", async () => {
+  faults.doctor = new Error("/private/source is gone");
+  const run = storeCommandIo(root);
+  expect(await runCli(["knowledge", "convergence", "doctor"], run.value)).toBe(1);
+  expect(run.stderr.join("")).toBe(
+    "knowledge_continuity_doctor_failed: Lervo could not inspect the repositories on this host.\n",
+  );
+});
+
 it("names a split that could not be planned by its code first", async () => {
   faults.splitPlan = Object.assign(new Error("gone"), { code: "ENOENT" });
   const run = storeCommandIo(root);
@@ -170,6 +212,24 @@ it("names a split that could not be planned by its code first", async () => {
   expect(run.stderr.join("")).toBe(
     "ENOENT: large documents not split this run: docs/a.md, docs/b.md\n",
   );
+});
+
+it("names a split whose check disagreed by its code, before what stays whole", async () => {
+  faults.splitCheck = new Error("docs/a.md changed.");
+  const run = storeCommandIo(root);
+  expect(
+    await runDocumentSizeSplitStage({
+      repositoryRoot: root,
+      supplementalSources: [],
+      json: false,
+      io: run.value,
+    }),
+  ).toBeNull();
+  const lines = run.stderr.join("").split("\n");
+  expect(lines[0]).toBe(
+    "document_split_check_failed: large documents not split this run: docs/a.md changed.",
+  );
+  expect(lines[1]).toBe("kept whole: docs/kept.md (9 bytes, no_heading)");
 });
 
 it("names a memory that was not kept by its reason first", async () => {

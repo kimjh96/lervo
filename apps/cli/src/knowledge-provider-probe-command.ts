@@ -1,8 +1,13 @@
 import { parseArgs } from "node:util";
 import { openProjectStorage } from "@lervo/project-storage";
 import { probeKnowledgeProviderAvailability } from "@lervo/repository-knowledge-runtime";
+import { CommandUsageError, withheldFailure, writeCommandError } from "./command-error-output.js";
 import { hostRepositoryRoots } from "./knowledge-host-repositories.js";
 import type { CliIo } from "./types.js";
+import { KNOWLEDGE_BACKGROUND_TEXT } from "./knowledge-background-text.js";
+
+const usage =
+  "Usage: lervo knowledge convergence provider-probe --provider <codex|claude> [--json]";
 
 export async function runKnowledgeProviderProbeCommand(
   args: readonly string[],
@@ -16,7 +21,7 @@ export async function runKnowledgeProviderProbeCommand(
       options: { provider: { type: "string" }, json: { type: "boolean" } },
     });
     if (values.provider !== "codex" && values.provider !== "claude")
-      throw new Error("Select codex or claude for the explicit native probe.");
+      throw new CommandUsageError(KNOWLEDGE_BACKGROUND_TEXT.probeProviderUnnamed);
     const storage = await openProjectStorage(io.cwd);
     try {
       const result = await probeKnowledgeProviderAvailability({
@@ -31,7 +36,15 @@ export async function runKnowledgeProviderProbeCommand(
       await storage.close();
     }
   } catch (error) {
-    io.stderr(`${(error as { code?: string }).code ?? "knowledge_provider_probe_failed"}\n`);
+    writeCommandError(
+      io,
+      withheldFailure(
+        error,
+        "knowledge_provider_probe_failed",
+        KNOWLEDGE_BACKGROUND_TEXT.providerUnprobed,
+      ),
+      { json: args.includes("--json"), usage },
+    );
     return 1;
   }
 }
