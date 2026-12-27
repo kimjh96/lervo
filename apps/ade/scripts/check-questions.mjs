@@ -8,7 +8,8 @@
 // press reaches stop, or send for an image alone (Orin, pli_c8cb2628). A reply sent from it must
 // leave it at once, go out once, and never be lost (pli_fb1cfe3a). A message shows the images its own
 // session keeps (pli_e70194ee). Images that were not sent come back after the app ended
-// (pli_a896cec3).
+// (pli_a896cec3). The page is held to the app window's content security policy, so an image shows
+// while it is prepared only if the window would show it (pli_8ed48fc0).
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-questions.mjs [--shots <directory>]
@@ -25,6 +26,7 @@ import { assertGlass } from "./glass-on-page.mjs";
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 import { settle, watchTimers } from "./page-settle.mjs";
 import { keptFileChecks } from "./kept-file-checks.mjs";
+import { imagePreviewChecks } from "./image-preview-checks.mjs";
 import { keptImageChecks } from "./kept-image-checks.mjs";
 import { messageImageChecks } from "./message-image-checks.mjs";
 import { questionFocusChecks } from "./question-focus-checks.mjs";
@@ -47,6 +49,10 @@ const ACTION = `${ROW_BUTTONS}:not([data-variant="quiet"])`;
 const accented = async (page) =>
   (await card(page).locator(ACTION).getAttribute("data-variant")) === "primary";
 const RESIZE_LOOP = "ResizeObserver loop completed with undelivered notifications";
+/** What a capture adds to the page itself: Playwright's own style element, which the policy refuses. */
+const CAPTURE_STYLE = "content_refused: style-src-elem inline";
+/** The errors of a page that are not the interface's. */
+const NOT_OURS = shots === null ? [RESIZE_LOOP] : [RESIZE_LOOP, CAPTURE_STYLE];
 
 const show = async (page, scene, theme) => {
   await page.evaluate(([shown, mode]) => globalThis.__questions.show(shown, mode), [scene, theme]);
@@ -292,6 +298,7 @@ for (const theme of ["light", "dark"]) {
   Object.assign(checks, replyCardChecks(theme, { show, settle }));
   Object.assign(checks, replySendingChecks(theme, { show, settle, shoot }));
   Object.assign(checks, messageImageChecks(theme, { show, settle, shoot }));
+  Object.assign(checks, imagePreviewChecks(theme, { show, settle, shoot }));
   Object.assign(checks, keptImageChecks(theme, { show, settle, shoot }));
   Object.assign(checks, keptFileChecks(theme, { show, settle, shoot }));
 }
@@ -300,7 +307,7 @@ const directory = mkdtempSync(join(tmpdir(), "lervo-questions-"));
 let failed = 0;
 try {
   await buildPage("questions", directory);
-  const site = await serve(directory);
+  const site = await serve(directory, { guarded: true });
   const browser = await (await webkit()).launch();
   try {
     for (const [name, check] of Object.entries(checks)) {
@@ -310,7 +317,7 @@ try {
       });
       const errors = [];
       page.on("pageerror", (error) => {
-        if (!String(error).includes(RESIZE_LOOP)) errors.push(String(error));
+        if (!NOT_OURS.some((known) => String(error).includes(known))) errors.push(String(error));
       });
       try {
         await watchTimers(page);
