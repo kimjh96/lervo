@@ -226,6 +226,15 @@ describe("release artifact manifest", () => {
     });
   });
 
+  it("rejects a platform family without a semantic version when every digest matches", () => {
+    const manifest = fixture();
+    manifest.dependencies.platformSpecificFamilies = [{ prefix: "native-", version: "latest" }];
+    manifest.artifactDigest = releaseArtifactDigest(manifest);
+    assert.throws(() => validateReleaseArtifactManifest(manifest), {
+      code: "release_artifact_closure_invalid",
+    });
+  });
+
   it("rejects a new external bundle import", () => {
     const manifest = fixture();
     manifest.bundle.externalImports.push("yaml");
