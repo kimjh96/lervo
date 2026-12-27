@@ -8,6 +8,7 @@ import { isRunning, useWorkspaceStore, visibleStatus } from "../../workspaces";
 import { backedWorkReader } from "../model/backed-work";
 import { ConversationController } from "../model/controller";
 import { remember, sentImages } from "../model/images";
+import { replyDraftKey } from "../model/outboxes";
 import { laneOf, LEAD_LANE } from "../model/questions";
 import {
   checkHeld,
@@ -119,6 +120,7 @@ export function WorkspaceConversation(props: {
     }
   };
 
+  const draftKey = workspaceId === null ? undefined : replyDraftKey(workspaceId);
   const lead = useLeadActivity({ sessionId, stopping, holding });
   const people = useConversationLine({
     sessionId,
@@ -153,7 +155,7 @@ export function WorkspaceConversation(props: {
         line={line}
         background={people.background}
         paused={room.pause}
-        draftKey={workspaceId === null ? undefined : `reply:${workspaceId}`}
+        draftKey={draftKey}
         waiting={starting ? intl.formatMessage({ id: "conversation.reply.starting" }) : undefined}
         onStop={working && !starting && !stopping && stops ? stop : undefined}
         continues={firstMessage !== undefined}
@@ -162,6 +164,7 @@ export function WorkspaceConversation(props: {
         acceptsImages={takesImages}
         readsMessages={readsMessages}
         mentionables={room.mentionables}
+        unrouted={room.unrouted}
         onAnswer={answer}
         queuedSince={queuedSince}
         notice={

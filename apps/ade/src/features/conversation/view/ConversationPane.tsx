@@ -67,6 +67,8 @@ export function ConversationPane(props: {
   acceptsImages?: boolean | undefined;
   /** The agents the reply card's `@` offers (Lervo ADE rooms). */
   mentionables?: readonly Mentionable[] | undefined;
+  /** The core's code when it could not route the conversation's last turn to its mentions. */
+  unrouted?: string | null | undefined;
   /** Since when each agent's replies wait for its next step. */
   queuedSince?: QueuedSince | undefined;
   /** Answers an agent's question with choices; without it, the choices show as text. */
@@ -162,6 +164,7 @@ export function ConversationPane(props: {
                       onSent={() => setSends((count) => count + 1)}
                       acceptsImages={props.acceptsImages}
                       mentionables={props.mentionables}
+                      unrouted={props.unrouted}
                       onWriting={setWriting}
                       onStop={props.onStop}
                       waiting={props.waiting}

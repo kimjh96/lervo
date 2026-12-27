@@ -83,6 +83,19 @@ export const holders = (reply: OutgoingReply): readonly string[] =>
   reply.landed && reply.has.length === 0 ? reply.to.slice(0, 1) : reply.has;
 
 /**
+ * Whether everyone a reply goes to has it. One that names nobody goes to the lead, and its copy says
+ * so. A first instruction that the lead has goes to others the core has not named yet.
+ */
+export const reachedAll = (reply: OutgoingReply): boolean =>
+  reply.to.length === 0
+    ? reply.landed && reply.has.length === 0
+    : reply.to.every((id) => holders(reply).includes(id));
+
+/** The agents that may not have a reply, in the order it goes to them. */
+export const lacking = ({ to, has }: OutgoingReply): readonly string[] =>
+  to.filter((agentId) => !has.includes(agentId));
+
+/**
  * Whether a reply comes back with the one before it. One that some agents have never does, and one
  * held when the app ended is first asked after when the one before it is already with some.
  */
@@ -101,7 +114,8 @@ export function outgoing(held: HeldReply): OutgoingReply {
     held: true,
     stage: "waiting",
     cause: null,
-    landed: false,
+    // An agent that has it keeps its copy, so the conversation shows that one alone.
+    landed: held.has.length > 0,
   };
 }
 

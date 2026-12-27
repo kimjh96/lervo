@@ -11,7 +11,7 @@ import {
   ViewPresence,
 } from "@lervo/ui";
 
-import { useApplicationCommands, useFiles } from "../../../ports";
+import { useApplicationCommands, useDrafts, useFiles } from "../../../ports";
 import {
   chosenParticipants,
   ParticipantsChip,
@@ -132,6 +132,7 @@ function StartForm() {
   const open = useOpenImages();
   const files = useFiles();
   const commands = useApplicationCommands();
+  const drafts = useDrafts();
   const repositories = useWorkspaceStore((store) => store.repositories);
   const newWork = useWorkspaceStore((store) => store.newWorkRequests);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -196,7 +197,7 @@ function StartForm() {
       participants,
     };
     const taken = attachments.take();
-    void startWork(commands, chosen, name, taken.images, taken.files, joinTakesImages);
+    void startWork({ commands, drafts }, chosen, name, taken.images, taken.files, joinTakesImages);
   };
 
   return (
