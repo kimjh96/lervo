@@ -774,7 +774,9 @@ jobs:
           LERVO_CI_TEST_LEDGER_DIRECTORY: ${{ runner.temp }}/lervo-ci-test-ledger
           # ADR-0779: one profile for every shard of the run; empty places by the committed one.
           LERVO_CI_TEST_PROFILE: ${{ needs.plan.outputs.testProfile }}
-        run: pnpm test --maxWorkers=2 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/6
+        # Not `pnpm test`: a package script hands every test the path of the pnpm that started it,
+        # which is new for each job, so no two runs would share a toolchain digest (ADR-1030).
+        run: pnpm exec vitest run --maxWorkers=2 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/6
       - name: Salvage the test input ledger of a cancelled shard
         # A cancelled shard never reaches the end of its run, where the full ledger is written; this
         # writes a partial ledger from the results it recorded so far. It never fails the shard.

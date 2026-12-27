@@ -62,6 +62,16 @@ function keepBuildTools(developerHome) {
   }
 }
 
+/**
+ * What the plan hands a pull request's or a run's shard to choose and place its test files: the
+ * units it selected (ADR-0725) and the duration profile (ADR-0779). Only the shard's own Vitest
+ * process reads them. No test sees them, so they are no part of the toolchain digest either.
+ */
+export const CI_SHARD_PLACEMENT_ENVIRONMENT = Object.freeze([
+  "LERVO_CI_TEST_UNITS",
+  "LERVO_CI_TEST_PROFILE",
+]);
+
 /** Gives this test process private Lervo state below `parent`, and no agent's identity. */
 export function isolateTestUserState(parent) {
   // ADR-0470: every test process reads and writes a private user state directory, so no test can
@@ -91,10 +101,7 @@ export function isolateTestUserState(parent) {
   delete process.env.LERVO_AGENT_ID;
   delete process.env.LERVO_CONVERSATION_ID;
   delete process.env.LERVO_SESSION_LABEL;
-  // A pull request's shard runs with the units its plan selected (ADR-0725). A test that loads the
-  // CI configuration itself must see the configuration as written, not that shard's selection.
-  delete process.env.LERVO_CI_TEST_UNITS;
-  // The same holds for the profile the plan handed the shard (ADR-0779): a test of the sequencer
-  // places by the committed profile.
-  delete process.env.LERVO_CI_TEST_PROFILE;
+  // A test that loads the CI configuration itself must see the configuration as written, not its
+  // shard's selection, and a test of the sequencer places by the committed profile.
+  for (const name of CI_SHARD_PLACEMENT_ENVIRONMENT) delete process.env[name];
 }

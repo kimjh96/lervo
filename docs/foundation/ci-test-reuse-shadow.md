@@ -52,16 +52,18 @@ Module resolution probes files it never reads, and Vite resolves in the main Vit
 
 ## Environment
 
-G holds a digest of the whole environment of the test process except the run-unique variables in `CI_TEST_RUN_UNIQUE_ENVIRONMENT`, and the variable names. It never holds a value. The ref, the event and `NODE_OPTIONS` are therefore part of G, so results are reused only within one ref and event. The excluded variables differ on every run or revision by construction, so a key holding them could never match:
+G holds a digest of the whole environment the tests see except the run-unique variables, and the variable names. It never holds a value. The ref, the event and `NODE_OPTIONS` are therefore part of G, so results are reused only within one ref and event. The run-unique variables differ on every run or revision by construction, so a key holding them could never match:
 
 - `GITHUB_RUN_ID`, `GITHUB_RUN_NUMBER`, `GITHUB_RUN_ATTEMPT`, `GITHUB_SHA` and `GITHUB_WORKFLOW_SHA`;
-- the step command files `GITHUB_ENV`, `GITHUB_OUTPUT`, `GITHUB_PATH`, `GITHUB_STATE` and `GITHUB_STEP_SUMMARY`, whose names hold a fresh identifier;
+- the step command files, such as `GITHUB_OUTPUT`, whose names hold a fresh identifier. They are recognized by where they point, the runner's `_runner_file_commands` directory below `RUNNER_TEMP`, and G names them as `stepCommandFiles` ([ADR-1030](../decisions/operations/services/test-reuse/1030-let-main-runs-with-the-same-tools-share-a-toolchain-digest.md));
 - `RUNNER_NAME`, `RUNNER_TRACKING_ID` and `ACTIONS_ORCHESTRATION_ID`, which name the machine and the job;
 - `INVOCATION_ID`, `JOURNAL_STREAM`, `SYSTEMD_EXEC_PID` and `MEMORY_PRESSURE_WATCH`, which systemd sets for the runner service.
 
+G also leaves out `CI_SHARD_PLACEMENT_ENVIRONMENT`, which only the shard's own process reads: the isolation set-up deletes those variables before any test file loads. The shard starts Vitest with `pnpm exec`, because a package script would hand the tests the path of the pnpm that started it, and that path is new for each job.
+
 Ledgers also record, outside G, the kernel release and a SHA-256 of each variable's value, with names that may hold a credential withheld, so a reader can find a variable that still differs between shards.
 
-A process reads a variable by its name, so a closure is `run_environment_read` when one of those names occurs where code can read the variable in the test file, a recorded input, or a package it loaded. In text that means quoted, as a member, in a shell expansion or destructured from an environment object; in a binary file, any whole token. A package that cannot be found or scanned in full counts as naming them. Recording the reads themselves would need a Proxy of `process.env`, an exotic object whose replacement tests can observe.
+A process reads a variable by its name, so a closure is `run_environment_read` when the name of a run-unique variable occurs where code can read the variable in the test file, a recorded input, or a package it loaded. In text that means quoted, as a member, in a shell expansion or destructured from an environment object; in a binary file, any whole token. A package that cannot be found or scanned in full counts as naming them. Recording the reads themselves would need a Proxy of `process.env`, an exotic object whose replacement tests can observe.
 
 ## History
 

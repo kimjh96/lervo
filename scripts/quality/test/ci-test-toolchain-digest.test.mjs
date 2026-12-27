@@ -4,7 +4,9 @@ import { dirname, resolve } from "node:path";
 
 import { afterEach, beforeEach, expect, it } from "vitest";
 
+import { CI_SHARD_PLACEMENT_ENVIRONMENT } from "../lib/test-user-state.mjs";
 import {
+  ciTestRunUniqueEnvironment,
   computeCiTestToolchainDigest,
   observeCiTestToolchain,
 } from "../lib/ci-test-toolchain-digest.mjs";
@@ -93,6 +95,39 @@ it("is stable for the same toolchain and ignores the CLI version and workflow la
   expect(JSON.stringify(await digest({ SECRET_VALUE: "do-not-store" }))).not.toContain(
     "do-not-store",
   );
+});
+
+it("leaves out every step command file by where it points, and names it for the scan", async () => {
+  const step = (id, extra = {}) => ({
+    RUNNER_TEMP: "/runner/_temp",
+    GITHUB_OUTPUT: `/runner/_temp/_runner_file_commands/set_output_${id}`,
+    // No list names this one: a newer runner may add any file.
+    GITHUB_NEW_FILE: `/runner/_temp/_runner_file_commands/new_${id}`,
+    ...extra,
+  });
+  const first = await digest(step("1"));
+  expect((await digest(step("2"))).digest).toBe(first.digest);
+  expect(first.components.stepCommandFiles).toEqual(["GITHUB_NEW_FILE", "GITHUB_OUTPUT"]);
+  expect(ciTestRunUniqueEnvironment([first.components, undefined])).toEqual(
+    expect.arrayContaining(["GITHUB_RUN_ID", "GITHUB_NEW_FILE", "GITHUB_OUTPUT"]),
+  );
+  // A path elsewhere, the same name pointing elsewhere and one more file are real differences.
+  for (const changed of [
+    step("1", { GITHUB_NEW_FILE: "/runner/_temp/kept" }),
+    step("1", { OTHER: "/runner/_temp/other" }),
+    step("1", { GITHUB_NEWER_FILE: "/runner/_temp/_runner_file_commands/newer_1" }),
+  ])
+    expect((await digest(changed)).digest).not.toBe(first.digest);
+});
+
+it("leaves out what only the shard's own process reads to place its files", async () => {
+  const { digest: base } = await digest();
+  expect(CI_SHARD_PLACEMENT_ENVIRONMENT.length).toBeGreaterThan(0);
+  for (const name of CI_SHARD_PLACEMENT_ENVIRONMENT) {
+    expect((await digest({ [name]: "any" })).digest).toBe(base);
+    // The isolation set-up removed it before this file loaded, in CI as well.
+    expect(process.env).not.toHaveProperty(name);
+  }
 });
 
 it("changes with every toolchain component", async () => {
