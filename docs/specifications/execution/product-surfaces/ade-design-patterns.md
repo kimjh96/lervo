@@ -102,7 +102,7 @@ Every wait in Lervo follows one system, so the person always reads a wait the sa
 
 ### Input
 
-- **Drafts persist.** An unsent instruction or reply, with the images added to it, survives switching workspaces and restarting the app, per workspace. [Sessions, "Pasting"](ade-sessions.md) gives the bound on the images and what the card says when one could not be kept.
+- **Drafts persist.** An unsent instruction or reply, with the images and files added to it, survives switching workspaces and restarting the app, per workspace. [Sessions, "Pasting"](ade-sessions.md) gives the bound on the images and what the card says when one could not be kept, and "Files in a message" there says what is kept of a file.
 - **Sending.** The send control enables only when there is something to send. The words leave the reply card in the press that sends them, before anything answers, so a second press finds an empty card and sends nothing. They used to stay until the agent's answer had been drawn, and on a busy Mac an Enter in that gap sent the same words again (owner, 2026-12-26; pli_fb1cfe3a). A reply on its way (`apps/ade/src/features/conversation/model/reply-outbox.ts`):
   - shows at once as the conversation's last message, in the row the session's own copy then takes, so nothing moves when the copy arrives;
   - is stored on the Mac before it is sent, and goes after the replies sent before it, one at a time;

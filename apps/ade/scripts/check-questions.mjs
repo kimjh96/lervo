@@ -24,6 +24,7 @@ import { join, resolve } from "node:path";
 import { assertGlass } from "./glass-on-page.mjs";
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 import { settle, watchTimers } from "./page-settle.mjs";
+import { keptFileChecks } from "./kept-file-checks.mjs";
 import { keptImageChecks } from "./kept-image-checks.mjs";
 import { messageImageChecks } from "./message-image-checks.mjs";
 import { questionFocusChecks } from "./question-focus-checks.mjs";
@@ -292,6 +293,7 @@ for (const theme of ["light", "dark"]) {
   Object.assign(checks, replySendingChecks(theme, { show, settle, shoot }));
   Object.assign(checks, messageImageChecks(theme, { show, settle, shoot }));
   Object.assign(checks, keptImageChecks(theme, { show, settle, shoot }));
+  Object.assign(checks, keptFileChecks(theme, { show, settle, shoot }));
 }
 
 const directory = mkdtempSync(join(tmpdir(), "lervo-questions-"));

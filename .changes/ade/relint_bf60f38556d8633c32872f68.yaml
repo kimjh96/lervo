@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_bf60f38556d8633c32872f68"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Files attached to an unsent reply or draft come back after the app ends, and the card names those that are gone."

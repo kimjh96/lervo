@@ -1,6 +1,6 @@
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { IntlProvider } from "react-intl";
+import { createIntl, IntlProvider } from "react-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Adapters, Application } from "../src/ports";
@@ -141,7 +141,8 @@ describe("a conversation part whose chunk failed to load (pli_a94c365f)", () => 
     const { StartAlert } = await import("../src/features/start/view/StartAlert");
     const failed = { code: "workspace_start_failed", stage: null };
     const { noticeWords } = await import("../src/features/conversation/view/attaching");
-    const tooMany = noticeWords("tooMany");
+    const intl = createIntl({ locale: "en", messages: everyMessage });
+    const tooMany = noticeWords(intl, "tooMany", []);
     const alert = (error: typeof failed | null, notice: typeof tooMany | null) =>
       render(createElement(StartAlert, { error, notice, className: "alert" }));
     expect(alert(null, null)).toContain(partLine);
