@@ -1,4 +1,4 @@
-// ADR-1018: what an agent answers for a break it was told of, and what the review makes of it. The
+// ADR-1020: what an agent answers for a break it was told of, and what the review makes of it. The
 // agent's word closes nothing: a review that did not write the text decides, and one that finds a
 // break has it told once more. A break left for later is held by an open work record alone.
 import type { OwnerRuleWrittenAnswerKind } from "@lervo/repository-knowledge";

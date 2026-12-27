@@ -3,7 +3,7 @@ import { providerOutputSchema, type ProviderJsonRequest } from "@lervo/schemas";
 import type { OwnerRuleWrittenVerdict } from "./owner-rule-written-judgment-contract.js";
 
 /**
- * ADR-1018: the provider contract of the second look at a break an agent answered for. A
+ * ADR-1020: the provider contract of the second look at a break an agent answered for. A
  * no-capability session that did not write the text decides from the rule, the documents the rule
  * names, and the file as it stands now whether the place still breaks the rule. This module holds its
  * instruction, response contract, request, and strict parsing.

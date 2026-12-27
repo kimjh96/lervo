@@ -87,7 +87,7 @@ describe("a written break told by a denied call (ADR-0968)", () => {
   });
 });
 
-describe("a told break at a turn's end (ADR-1018)", () => {
+describe("a told break at a turn's end (ADR-1020)", () => {
   it("is asked about while its line stands as it was told and nothing was said of it", () => {
     const { record, asked } = askWrittenBreaks(told(), look(), at(4));
     expect(asked.map(({ id }) => id)).toEqual(["1"]);

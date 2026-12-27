@@ -1,4 +1,4 @@
-// ADR-0968 and ADR-1018: the provider calls of one check of written text, shared by the judgment of
+// ADR-0968 and ADR-1020: the provider calls of one check of written text, shared by the judgment of
 // commits and the review of answers. Opened at the first call, recorded, and held to one bound.
 import { boundedConcurrency } from "@lervo/orchestrator";
 import { sha256 } from "@lervo/repository-knowledge";

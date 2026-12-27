@@ -1,4 +1,4 @@
-// ADR-1018: reviews what agents answered for breaks of written text, in a call that did not write
+// ADR-1020: reviews what agents answered for breaks of written text, in a call that did not write
 // it, and tells once more the breaks whose work record closed. It starts after a hook has answered,
 // beside the check of new commits, and calls a model only when an answer waits.
 import type { OwnerRuleWrittenAnswerSubject } from "@lervo/repository-knowledge";

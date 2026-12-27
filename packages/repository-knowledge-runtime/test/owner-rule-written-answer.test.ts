@@ -62,7 +62,7 @@ const claimed = (answer: SpokenWrittenAnswer = allowed) => {
 };
 const look = { presence: () => "present" as const, lines: () => null, ended: () => false };
 
-describe("an agent's answer for a break it was told of (ADR-1018)", () => {
+describe("an agent's answer for a break it was told of (ADR-1020)", () => {
   it("waits for a review, and is held by its record when left for later", () => {
     expect(states(answered().record)).toEqual(["disputed"]);
     expect(answered(fixed).record.breaks[0]!.answer).toEqual({
@@ -93,7 +93,7 @@ describe("an agent's answer for a break it was told of (ADR-1018)", () => {
   });
 });
 
-describe("the review of an answer (ADR-1018)", () => {
+describe("the review of an answer (ADR-1020)", () => {
   it("clears a place that breaks nothing, and tells one that does once more with the reason", () => {
     const { record, claim } = claimed();
     const no = { verdict: "no_break" as const, reason: "E3 allows it." };
@@ -166,7 +166,7 @@ describe("the review of an answer (ADR-1018)", () => {
   });
 });
 
-describe("a break left for later (ADR-1018)", () => {
+describe("a break left for later (ADR-1020)", () => {
   it("is told once more when its record closed, and looked at every half hour until then", () => {
     const held = answered(later).record;
     expect(postponedItemsDue(held, at(34))).toEqual([]);
@@ -191,7 +191,7 @@ describe("a break left for later (ADR-1018)", () => {
   });
 });
 
-describe("the call that decides an answer (ADR-1018)", () => {
+describe("the call that decides an answer (ADR-1020)", () => {
   const subject: OwnerRuleWrittenAnswerSubject = {
     rule: "Name each value.",
     documents: [{ path: "d.md", text: "A test reads the\nmodule it tests.", cut: false }],

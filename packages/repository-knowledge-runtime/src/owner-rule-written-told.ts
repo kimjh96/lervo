@@ -1,4 +1,4 @@
-// ADR-0968 and ADR-1018: how a confirmed break is told to the agent and followed after. A tool call
+// ADR-0968 and ADR-1020: how a confirmed break is told to the agent and followed after. A tool call
 // is denied for a new one, and for one to be told once more; a turn's end is held for a told one
 // that still stands and that nothing was said of; every turn's end looks where each of them stands.
 import {

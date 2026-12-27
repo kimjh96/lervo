@@ -32,7 +32,7 @@ async function told() {
   return { root, checkout, id: item!.id, answer };
 }
 
-describe("a turn's first end with a told break that still stands (ADR-1018)", () => {
+describe("a turn's first end with a told break that still stands (ADR-1020)", () => {
   it("is held with the break's ID, its place, and the ways to answer, at each turn until answered", async () => {
     const { root, checkout, id, answer } = await told();
     for (const turn of ["first", "next"]) {
@@ -81,7 +81,7 @@ describe("a turn's first end with a told break that still stands (ADR-1018)", ()
   });
 });
 
-describe("lervo knowledge rules answer (ADR-1018)", () => {
+describe("lervo knowledge rules answer (ADR-1020)", () => {
   it("records each kind of answer with its words and files", async () => {
     const { root, id, answer } = await told();
     const kept = async () => (await readWrittenRecord(root, root))!.breaks[0]!.answer;

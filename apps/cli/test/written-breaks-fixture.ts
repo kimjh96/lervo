@@ -1,5 +1,5 @@
 // A checkout whose owner rules stand in the store and whose commit was judged to break one of them
-// (ADR-0968, ADR-1018), for the tests of what follows: its delivery, its answers, and their review.
+// (ADR-0968, ADR-1020), for the tests of what follows: its delivery, its answers, and their review.
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";

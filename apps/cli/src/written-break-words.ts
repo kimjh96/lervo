@@ -1,4 +1,4 @@
-// ADR-0968 and ADR-1018: how a break of written text is said to the agent that must act on it, and
+// ADR-0968 and ADR-1020: how a break of written text is said to the agent that must act on it, and
 // the ways it may answer. A denied call and a held turn end say the same.
 import type { WrittenBreak } from "@lervo/repository-knowledge-runtime";
 
@@ -18,7 +18,7 @@ const SAID = {
     `Lervo (ADR-0968) denied this one call: text committed in this checkout breaks ${count}.`,
   callRuns: "Do it now, in this turn. Then make this call as you meant to; it runs.",
   unanswered:
-    "Lervo (ADR-1018): these committed lines were sent back to this checkout as breaks of owner rules. They still stand, and nothing was said of them.",
+    "Lervo (ADR-1020): these committed lines were sent back to this checkout as breaks of owner rules. They still stand, and nothing was said of them.",
   more: (count: number) => `${count} more are asked about at a later turn's end.`,
   unchecked: (kind: string) =>
     `written_breaks_unchecked (${kind}): Lervo could not check whether this checkout still holds told breaks of owner rules that nothing was said of. The next turn's end checks once more. \`lervo knowledge rules violations\` lists every told break; correct or answer those of this checkout.`,

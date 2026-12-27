@@ -1,4 +1,4 @@
-// `lervo knowledge rules answer` (ADR-1018): what an agent says of a break of committed text it was
+// `lervo knowledge rules answer` (ADR-1020): what an agent says of a break of committed text it was
 // told of. The answer is recorded and reviewed later by a session that did not write the text; it
 // waits for no approval, and one left for later is held by an open work record.
 import { resolve } from "node:path";

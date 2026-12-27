@@ -1,4 +1,4 @@
-# ADR-1018: Review what an agent answers for a break of committed text
+# ADR-1020: Review what an agent answers for a break of committed text
 
 Status: `accepted`
 Decision date: 2026-12-27

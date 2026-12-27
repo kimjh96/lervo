@@ -3,7 +3,7 @@
 // still works on it; nothing waits for approval, and the same call runs when the agent makes it
 // again. A line already gone, or whose rule the owner has ended, denies nothing and is marked so.
 // At a turn's end each delivered break is looked at again, which says whether it was corrected; a
-// turn's first end is held for one that still stands and of which nothing was said (ADR-1018).
+// turn's first end is held for one that still stands and of which nothing was said (ADR-1020).
 import {
   askWrittenBreaks,
   followedWrittenBreaks,

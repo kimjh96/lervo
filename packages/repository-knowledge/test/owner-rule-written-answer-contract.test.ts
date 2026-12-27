@@ -8,7 +8,7 @@ import {
 
 const valid = { schemaVersion: 1, verdict: "no_break", reason: "Allowed.", words: "A test reads" };
 
-describe("the contract of the review of an answered break (ADR-1018)", () => {
+describe("the contract of the review of an answered break (ADR-1020)", () => {
   it("carries the rule's documents, the other rules, the file, the answer, and what was not read, apart", () => {
     const subject: OwnerRuleWrittenAnswerSubject = {
       rule: "Keep the surface small.",

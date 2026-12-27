@@ -185,7 +185,7 @@ const checkoutPorts = {
 
 /**
  * Starts the checks of the checkout `roots` names, for a hook already answered, without waiting for
- * them: of its new commits, and of what agents answered for earlier breaks (ADR-1018). Their reads
+ * them: of its new commits, and of what agents answered for earlier breaks (ADR-1020). Their reads
  * drain with the hook's slot; from its first provider call each is parked as `written_check`. The
  * result is the commit check's. Never rejects.
  */

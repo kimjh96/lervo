@@ -1,4 +1,4 @@
-// ADR-1018: how the work records that hold breaks left for later stand in the project's ledger.
+// ADR-1020: how the work records that hold breaks left for later stand in the project's ledger.
 import { workRecordEventSchemaVersion, writerEventSchemaVersion } from "@lervo/event-contract";
 import { openProjectStorage } from "@lervo/project-storage";
 import type { WorkState } from "@lervo/repository-knowledge";
