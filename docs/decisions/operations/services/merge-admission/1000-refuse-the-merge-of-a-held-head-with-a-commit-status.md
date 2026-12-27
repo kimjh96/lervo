@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-26
+Amended by: [ADR-1033](../run-recovery/1033-start-a-run-without-waiting-for-the-one-it-replaces.md) (decision 2: the verdict completed last counts; decision 4: a replaced dispatched run writes no status)
 Amends: [ADR-0564](../0564-prepare-the-release-inside-the-feature-pull-request.md), the permissions and the status of `dispatched-status`; [ADR-0786](../continuous-integration/0786-verify-open-pull-requests-again-when-main-changes-what-they-touch.md), decisions 2 and 4; [ADR-0802](../continuous-integration/0802-let-a-hold-name-its-run-and-sweep-ended-runs-instead-of-waiting-on-a-runner.md), decision 3; [Code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md), "The merge a pull request run verifies"
 Related: [ADR-0725](../continuous-integration/0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md), [ADR-0828](../continuous-integration/0828-verify-a-pull-request-on-its-current-base-and-hold-base-changes-no-event-reported.md), [ADR-0997](../continuous-integration/0997-let-a-stale-run-of-a-passed-head-give-way.md), `pli_cdaad07a0530e3e2adb499e4`
 

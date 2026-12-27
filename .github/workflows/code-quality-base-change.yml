@@ -20,13 +20,8 @@ permissions:
   pull-requests: read
   statuses: write
 
-# A base change joins Code quality's own pull request group, so a push afterwards supersedes it.
-# Any other edit takes a group of its own: concurrency applies when the run is created, before the
-# job's condition, so sharing the group would cancel the running Code quality on every title or body
-# edit and leave no run.
-concurrency:
-  group: ${{ github.event.changes.base != null && format('code-quality-Code quality-{0}', github.ref) || format('code-quality-edit-{0}', github.run_id) }}
-  cancel-in-progress: true
+# The called plan job cancels the older runs of the pull request, and a later push cancels this one
+# the same way (ADR-1033). A title or body edit plans nothing, so it cancels nothing.
 
 # GitHub names a called job after its caller, so the verdict below reaches `main`'s required check,
 # `CI verification (lervo-ci-v1)` from GitHub Actions, only through the check run `hold` opens and
@@ -42,6 +37,10 @@ env:
   REQUIRED_CHECK: CI verification (lervo-ci-v1)
   # The hourly budget resets within an hour; each job's timeout leaves room for that wait.
   WAIT_SECONDS: 3900
+  # A cancelled run ends once its last report job got a runner; the longest seen took 23 minutes.
+  OLDER_RUN_WAIT_SECONDS: 2700
+  OLDER_RUN_POLL_SECONDS: 15
+  OLDER_RUN_READ_ATTEMPTS: 4
   RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
   # Only `main` requires the check, and the sweep reads only pull requests into it.
   BASE_REF: ${{ github.event.pull_request.base.ref }}
@@ -107,7 +106,8 @@ jobs:
     # Also after a failure or cancellation, so the held check never stays in progress or passes.
     if: ${{ always() && github.event.changes.base != null }}
     runs-on: ubuntu-latest
-    timeout-minutes: 70
+    # Room for WAIT_SECONDS and OLDER_RUN_WAIT_SECONDS together.
+    timeout-minutes: 115
     permissions:
       checks: write
       actions: write
@@ -145,6 +145,24 @@ jobs:
             cancelled:* | :cancelled) conclusion=cancelled ;;
             *) conclusion=failure ;;
           esac
+          summary="The verification job reported '${VERIFICATION}'; the called workflow ended '${VERIFY_RESULT}'."
+          # An older run of the head that this one cancelled gives way with a pass (ADR-0783). The
+          # verdict below has to come after it, or that pass is the head's last word (ADR-1033).
+          older_runs() {
+            within_budget gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/code-quality.yml/runs?event=pull_request&head_sha=${HEAD_SHA}&per_page=100" \
+              --jq "[.workflow_runs[] | select(.id < ${GITHUB_RUN_ID} and .status != \"completed\")] | length"
+          }
+          deadline=$(($(date +%s) + OLDER_RUN_WAIT_SECONDS)) unread=0
+          until older=$(older_runs) && [ "${older}" = 0 ]; do
+            unread=$((${#older} == 0 ? unread + 1 : 0))
+            if ((unread == OLDER_RUN_READ_ATTEMPTS || $(date +%s) >= deadline)); then
+              conclusion=failure
+              summary="ci_base_change_older_run_unended: An older Code quality run of this head has not ended or could not be read, so its result could replace this one. Run this job again once it ended."
+              echo "::error::${summary}"
+              break
+            fi
+            sleep "${OLDER_RUN_POLL_SECONDS}"
+          done
           if [ -n "${CHECK_RUN}" ]; then
             target=(--method PATCH "repos/${GITHUB_REPOSITORY}/check-runs/${CHECK_RUN}")
           else
@@ -153,7 +171,7 @@ jobs:
           fi
           within_budget gh api "${target[@]}" -f status=completed -f conclusion="${conclusion}" \
             -f details_url="${RUN_URL}" -f 'output[title]=Verification on the new base' \
-            -f "output[summary]=The verification job reported '${VERIFICATION}'; the called workflow ended '${VERIFY_RESULT}'." \
+            -f "output[summary]=${summary}" \
             >/dev/null
           echo "Published ${REQUIRED_CHECK}: ${conclusion}"
           [ "${BASE_REF}" = "${MAIN_BRANCH}" ] || exit 0

@@ -346,9 +346,10 @@ export function sweepDecision({ holds, run, headSha }) {
 /**
  * Whether a push moved the open pull request of `run` past the run's head. GitHub lists in
  * `pull_requests` the open pull requests of the run's branch with their current heads. When none
- * of them is at the run's head, a rerun verifies a commit no pull request carries, and it joins that
- * pull request's Code quality group, where it cancels the run of the current head: on 2026-12-08
- * a wait reran #1564's caedbc89a at 19:49:15Z and cancelled 7b83c1dd3's run three seconds later.
+ * of them is at the run's head, a rerun verifies a commit no pull request carries. While the runs of
+ * a pull request shared a concurrency group it also cancelled the run of the current head: on
+ * 2026-12-08 a wait reran #1564's caedbc89a at 19:49:15Z and cancelled 7b83c1dd3's run three seconds
+ * later.
  * An empty list proves nothing (it is empty once the pull request merges), so the run counts as
  * current.
  */
