@@ -93,8 +93,10 @@ export async function runKnowledgeStoreMigration(args: string[], io: CliIo): Pro
       (action === "status" && values.backup === true);
     if (planned && values.plan === undefined) throw wrongLine("--plan is required.");
     if (action === "import" && values.from === undefined) throw wrongLine("--from is required.");
+    if (action !== "verify" && values.check !== undefined)
+      throw wrongLine("Only knowledge store verify takes --check.");
     const planId = values.plan!;
-    const measured = action === "verify" ? measuredChecks(values.check ?? []) : [];
+    const measured = measuredChecks(values.check ?? []);
     const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
     const storage = await openKnowledgeStoreStorage(roots.evidenceRoot);
     try {

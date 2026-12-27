@@ -55,7 +55,10 @@ interface PlanArguments {
 
 /** What the action needs of its own line, checked before the ledger opens (ADR-1032). */
 function checkPlanArguments({ action, itemIds, values }: PlanArguments): void {
-  if (action === "list") return;
+  if (action === "list") {
+    if (itemIds.length !== 0) throw new CommandUsageError("plan list takes no item id.");
+    return;
+  }
   if (action === "add") {
     if (itemIds.length !== 0 || values.title === undefined)
       throw new CommandUsageError("plan add takes --title and no item id.");

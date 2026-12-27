@@ -23,10 +23,10 @@ The cause was in the commands: more than 50 of them caught every error in one pl
 ## Consequences
 
 - A script that matched a whole failure line in text must allow the code before it. JSON callers of the commands that already gave the envelope see no change, except that a state failure may now have a specific code where it had `command_failed`, and a wrong line has the code for its arguments where it had `command_failed` or the code of the missing repository or caller.
-- Three commands keep their own JSON shape on stderr with `--json`: `lervo project`, `lervo run` and `lervo deliberate`. Agent memory records and `lervo knowledge proposal` keep theirs too.
+- Three commands keep their own JSON shape on stderr with `--json`: `lervo project`, `lervo run` and `lervo deliberate`. Agent memory records and `lervo knowledge proposal` keep theirs too, with the code the text names.
 - `command_failed` still says little. A command that shows it needs a code of its own.
 - Long-running residents, hooks and the knowledge gate write status lines, not a command's failure, and are outside this decision.
 
 ## Verification
 
-`apps/cli/test/command-error-output.test.ts` checks the order, the fallback codes and when the usage appears, and reads the command sources for a message and usage written by hand. `apps/cli/test/command-usage-lines.test.ts` runs 94 wrong command lines and expects the code and then the usage, and runs 7 right ones that fail on state and expects no usage. `apps/cli/test/work-move-arguments.test.ts` checks what each move of `lervo work` needs of its own line. The installed result is recorded with the work item after a release carries this change.
+`apps/cli/test/command-error-output.test.ts` checks the order, the fallback codes and when the usage appears, and reads the command sources for a message and usage written by hand. `apps/cli/test/command-usage-lines.test.ts` runs 94 wrong command lines and expects the code and then the usage, runs 12 more that hold one fault each and expects the sentence for that fault, and runs 10 right ones that fail on state and expects no usage. `apps/cli/test/work-move-arguments.test.ts` checks what each move of `lervo work` needs of its own line. The installed result is recorded with the work item after a release carries this change.

@@ -52,8 +52,7 @@ export function checkMoveArguments(
   if (action === "wait") return checkWaitArguments(values, program, now);
   if (action === "installed") return checkRunProgram(INSTALLED_ACTION, program);
   if (action === "tested") return checkRunProgram(TESTED_ACTION, program);
-  if (action !== "list" && program.length > 0)
-    throw new WorkUsageError(`${action} takes no program after --.`);
+  if (program.length > 0) throw new WorkUsageError(`${action} takes no program after --.`);
   if (action === "assign") checkAssign(item, values);
   if (action === "return" || action === "drop") namedItem(item);
   if (action === "done") namedRules(values, verdictOf(values));

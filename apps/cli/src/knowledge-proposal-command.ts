@@ -16,14 +16,13 @@ import {
 import {
   agedDocumentProposals,
   declineDocumentProposal,
-  DocumentProposalBaseUnresolved,
   inspectDocumentProposals,
   readDocumentProposalContent,
   type DocumentProposalDeclineReason,
   type TimedDocumentProposal,
 } from "@lervo/repository-knowledge-runtime";
 
-import { CommandUsageError, writeCommandError } from "./command-error-output.js";
+import { CommandUsageError, errorCode, writeCommandError } from "./command-error-output.js";
 import { providerSessionDigest } from "./hosted-session-events.js";
 import { mergeThreeWays, workingBytes } from "./knowledge-proposal-git.js";
 import { updateProposalGateState } from "./knowledge-proposal-state.js";
@@ -37,6 +36,9 @@ const REASONS: readonly DocumentProposalDeclineReason[] = [
   "superseded",
 ];
 const PROPOSAL_ID = /^kpr_[a-f0-9]{24}$/u;
+
+/** The code of a failure that carries none of its own. */
+const KNOWLEDGE_PROPOSAL_FAILED = "knowledge_proposal_failed";
 
 export const knowledgeProposalUsage =
   "  lervo knowledge proposal (list | apply <proposal-id> | decline <proposal-id> --reason <out_of_scope|incorrect|superseded>) [--root <path>] [--json]";
@@ -284,18 +286,13 @@ export async function runKnowledgeProposal(
       );
     return 0;
   } catch (error) {
-    const code =
-      error instanceof ProposalCommandError ||
-      error instanceof DocumentProposalBaseUnresolved ||
-      error instanceof CommandUsageError
-        ? error.code
-        : "knowledge_proposal_failed";
+    const code = errorCode(error, KNOWLEDGE_PROPOSAL_FAILED);
     const message = error instanceof Error ? error.message : String(error);
     if (json) io.stderr(`${JSON.stringify({ error: code, message })}\n`);
     else
       writeCommandError(io, error, {
         usage: knowledgeProposalUsage,
-        fallbackCode: "knowledge_proposal_failed",
+        fallbackCode: KNOWLEDGE_PROPOSAL_FAILED,
       });
     return 1;
   }
