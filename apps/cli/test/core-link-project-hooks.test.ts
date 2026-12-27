@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
-import { applyInitPlan, createInitPlan } from "@lervo/project";
+import { applyInitPlan, createInitPlan, resolveProjectPaths } from "@lervo/project";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CommandFailure } from "../src/command-error-output.js";
@@ -81,6 +81,32 @@ describe("the provider hooks of a project added over the core link", () => {
       status: "not_installed",
       code: "owner_restored",
     });
+  }, 120_000);
+
+  it("finishes an undo that was cut off, and never leaves the hooks out without the hold", async () => {
+    const added = await add(await folderWith(THEIRS));
+    const { projectId, root } = added;
+    const { backupId } = added.terminalHooks;
+    const settings = join(root, CLAUDE_SETTINGS);
+    const merged = await readFile(settings, "utf8");
+    const { data } = resolveProjectPaths(root);
+
+    // The hold cannot be written: nothing is undone, so trying again is the whole undo.
+    const hold = join(data, "held-effects.json.next");
+    await mkdir(hold, { recursive: true });
+    expect(await refusal(projectId, backupId)).not.toBe("answered");
+    expect(await readFile(settings, "utf8")).toBe(merged);
+    await rm(hold, { recursive: true });
+
+    // Cut off between two files: one is back, the other still holds what Lervo wrote.
+    await writeFile(settings, THEIRS);
+    expect(await refusal(projectId, backupId)).toBe("answered");
+    expect(await readFile(settings, "utf8")).toBe(THEIRS);
+    await expect(readFile(join(root, CODEX_HOOKS))).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await onboardTerminalHooks(root, new Date())).toMatchObject({ code: "owner_restored" });
+
+    // A finished undo is not a changed file, and has its own code.
+    expect(await refusal(projectId, backupId)).toBe("backup_already_restored");
   }, 120_000);
 
   it("gives the code and the file that kept the hooks out", async () => {

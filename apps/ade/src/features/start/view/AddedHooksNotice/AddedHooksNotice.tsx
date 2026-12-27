@@ -1,5 +1,5 @@
 import { type MouseEvent, type ReactNode, useRef, useState } from "react";
-import { FormattedMessage, useIntl } from "react-intl";
+import { FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
 import { Button, holdsFocus, Presence, Waiting } from "@lervo/ui";
 
 import { failureCode, useApplicationCommands, useClipboard } from "../../../../ports";
@@ -49,11 +49,12 @@ function CopyCommand(props: { command: string; children: ReactNode }) {
 }
 
 /** The sentence for each meaning of a refused undo. */
-const REFUSED = {
-  conflict: "start.addedHooks.undoConflict",
-  impossible: "start.addedHooks.undoImpossible",
-  retryable: "start.addedHooks.undoFailed",
-} as const satisfies Record<HooksUndoRefusal, string>;
+const REFUSED: Record<HooksUndoRefusal, MessageDescriptor> = {
+  conflict: { id: "start.addedHooks.undoConflict" },
+  finished: { id: "start.addedHooks.undoFinished" },
+  impossible: { id: "start.addedHooks.undoImpossible" },
+  retryable: { id: "start.addedHooks.undoFailed" },
+};
 
 /** The sentence that says what happened to the hooks, or why the undo did not. */
 function Sentence(props: { added: AddedHooks; undone: boolean; failure: string | null }) {
@@ -71,7 +72,7 @@ function Sentence(props: { added: AddedHooks; undone: boolean; failure: string |
   if (props.failure !== null)
     return (
       <FormattedMessage
-        id={REFUSED[hooksUndoRefusal(props.failure)]}
+        {...REFUSED[hooksUndoRefusal(props.failure)]}
         values={{ code: props.failure }}
       />
     );

@@ -132,6 +132,7 @@ describe("the hooks of an added project (pli_429ac7d8)", () => {
   it("offers another try only for a refusal that can pass", () => {
     expect(hooksUndoRefusal("application_timeout")).toBe("retryable");
     expect(hooksUndoRefusal("restore_conflict")).toBe("conflict");
+    expect(hooksUndoRefusal("backup_already_restored")).toBe("finished");
     for (const code of ["backup_missing", "backup_damaged", "backup_effect_mismatch"])
       expect(hooksUndoRefusal(code)).toBe("impossible");
   });

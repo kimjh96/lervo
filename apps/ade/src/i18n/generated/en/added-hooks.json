@@ -231,6 +231,20 @@
       "value": "). Try again."
     }
   ],
+  "start.addedHooks.undoFinished": [
+    {
+      "type": 0,
+      "value": "Lervo already undid these hooks ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": "), so it changed nothing now."
+    }
+  ],
   "start.addedHooks.undoImpossible": [
     {
       "type": 0,

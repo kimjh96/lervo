@@ -10,12 +10,12 @@ export function NotInstalledDetails(props: { root: string; hooks: Hooks }) {
   const { blockers, detail, ownerRelease } = props.hooks;
   const next =
     ownerRelease !== null
-      ? "start.addedHooks.nextHeld"
+      ? { id: "start.addedHooks.nextHeld" }
       : blockers.length > 0
-        ? "start.addedHooks.nextBlocked"
-        : "start.addedHooks.nextRetry";
+        ? { id: "start.addedHooks.nextBlocked" }
+        : { id: "start.addedHooks.nextRetry" };
   return (
-    <HookDetails root={props.root} paths={[...new Set(blockers.map(({ path }) => path))]}>
+    <HookDetails root={props.root} paths={[...new Set(blockers.map((blocker) => blocker.path))]}>
       {blockers.map(({ code, path }) => (
         <p key={`${code} ${path}`}>
           <FormattedMessage id="start.addedHooks.blocked" values={{ path, code }} />
@@ -24,7 +24,7 @@ export function NotInstalledDetails(props: { root: string; hooks: Hooks }) {
       {/* motion: Fixed parts */}
       {detail === null ? null : <p>{detail}</p>}
       <p>
-        <FormattedMessage id={next} />
+        <FormattedMessage {...next} />
       </p>
     </HookDetails>
   );

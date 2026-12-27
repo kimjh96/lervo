@@ -2187,6 +2187,10 @@
     "defaultMessage": "Lervo could not undo its hooks ({code}). Try again.",
     "description": "Replaces the sentence after an undo that trying again can fix; Undo stays beside it."
   },
+  "start.addedHooks.undoFinished": {
+    "defaultMessage": "Lervo already undid these hooks ({code}), so it changed nothing now.",
+    "description": "Replaces the sentence when an earlier undo had already finished; code is backup_already_restored. Only Dismiss stays beside it."
+  },
   "start.addedHooks.undoImpossible": {
     "defaultMessage": "Lervo could not undo its hooks ({code}). The backup of the files cannot be used.",
     "description": "Replaces the sentence when the backup is gone or damaged; only Dismiss stays beside it."

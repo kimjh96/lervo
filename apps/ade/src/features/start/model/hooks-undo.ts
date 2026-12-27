@@ -29,14 +29,15 @@ export function useHooksUndo(added: AddedHooks | null): HooksUndo {
 }
 
 /**
- * What a refused undo means for the person: the files changed since Lervo wrote them, the backup
- * cannot be used, or another try can succeed. Only the last offers Undo again (Lervo ADE craft
- * rules, 13).
+ * What a refused undo means for the person: the files changed since Lervo wrote them, an earlier
+ * undo already finished, the backup cannot be used, or another try can succeed. Only the last
+ * offers Undo again (Lervo ADE craft rules, 13).
  */
-export type HooksUndoRefusal = "conflict" | "impossible" | "retryable";
+export type HooksUndoRefusal = "conflict" | "finished" | "impossible" | "retryable";
 
 const FINAL_REFUSALS: ReadonlyMap<string, HooksUndoRefusal> = new Map([
   ["restore_conflict", "conflict"],
+  ["backup_already_restored", "finished"],
   ["backup_missing", "impossible"],
   ["backup_damaged", "impossible"],
   ["backup_invalid", "impossible"],

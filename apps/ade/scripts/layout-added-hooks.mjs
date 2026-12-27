@@ -118,6 +118,7 @@ export const addedHooksChecks = {
   "a refused undo names its code and offers Undo only when it can work": async (page) => {
     for (const [coreCode, sentence, buttons] of [
       ["restore_conflict", "undoConflict", ["dismiss"]],
+      ["backup_already_restored", "undoFinished", ["dismiss"]],
       ["backup_missing", "undoImpossible", ["dismiss"]],
       ["store_busy", "undoFailed", ["undo", "dismiss"]],
     ]) {
