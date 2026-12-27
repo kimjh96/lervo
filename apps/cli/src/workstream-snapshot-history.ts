@@ -10,6 +10,9 @@ const HISTORY_PAGE_SIZE = 1000;
  */
 const NEWEST_PAGE_SIZE = { first: 4, next: 100 } as const;
 
+/** The revision every workstream starts at. */
+const FIRST_REVISION = 1;
+
 type EventReader = Pick<ProjectStorage, "events">;
 type WorkstreamSnapshotEvent = ReturnType<ProjectStorage["events"]["list"]>[number];
 
@@ -76,7 +79,8 @@ export function latestWorkstreamEvent(
 /**
  * Where a checkout's snapshot stands in its workstream's recorded history. `continued` means the
  * newest snapshot descends from it, through the predecessor each event names. The walk ends once
- * that chain is older than the snapshot, so it reads only what was recorded since.
+ * that chain is older than the snapshot or reaches the workstream's start, whose predecessor may be
+ * another workstream's snapshot. So it reads only what was recorded since.
  */
 export function recordedSnapshotPlace(
   storage: EventReader,
@@ -88,7 +92,8 @@ export function recordedSnapshotPlace(
     const inChain = ancestor === undefined || snapshotContentHash === ancestor;
     if (snapshotContentHash === snapshot.contentHash) return inChain ? "continued" : "diverged";
     if (!inChain) continue;
-    if (typeof previousSnapshotContentHash !== "string") return "unrecorded";
+    if (revision === FIRST_REVISION || typeof previousSnapshotContentHash !== "string")
+      return "unrecorded";
     if (typeof revision !== "number" || revision < snapshot.revision) return "unrecorded";
     ancestor = previousSnapshotContentHash;
   }
@@ -97,10 +102,13 @@ export function recordedSnapshotPlace(
 
 /**
  * Whether a saved event imported the workstream, whose origin artifact then never came with it.
- * Only a workstream whose origin artifact is missing asks, and the read stops at the import.
+ * Only a workstream whose origin artifact is missing asks, and the read stops at the import or at
+ * the start of the workstream.
  */
 export function hasReplicatedWorkstreamOrigin(storage: EventReader, workstreamId: string): boolean {
-  for (const event of newestWorkstreamEvents(storage, workstreamId))
+  for (const event of newestWorkstreamEvents(storage, workstreamId)) {
     if (event.payload.changeKind === "hub_replication_import") return true;
+    if (event.payload.revision === FIRST_REVISION) return false;
+  }
   return false;
 }

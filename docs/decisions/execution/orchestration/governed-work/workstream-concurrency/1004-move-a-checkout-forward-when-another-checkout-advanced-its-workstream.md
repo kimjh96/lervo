@@ -30,7 +30,7 @@ All 28 projections behind were ancestors of the newest recorded snapshot. In pro
 
 When the projection differs from the newest event of its workstream, Lervo walks back from that event through `previousSnapshotContentHash`. When the walk reaches the projection, the newest snapshot descends from it, and Lervo restores the newest snapshot into the checkout. The replaced bytes are in a recorded event, so nothing is lost.
 
-The walk reads events only on a mismatch. It ends when the chain is older than the projection, so its cost follows what was recorded since, not the length of the history.
+The walk reads events only on a mismatch. It ends when the chain is older than the projection or reaches the workstream's first event, whose predecessor can be another workstream's snapshot. So its cost follows what was recorded since, not the length of the history.
 
 ### Any other difference is kept and named
 
@@ -62,6 +62,8 @@ Any other error, such as an unreadable store, still fails the caller.
 ## Failure meaning
 
 - An update writes the projection before its event. A reader between the two sees `workstream_projection_unrecorded` for a moment and changes nothing. The next read finds the event.
+- Many reads of one checkout can restore at once. Each stages its own file and renames it into place, so all of them succeed, and each answers with the snapshot it restored.
+- A read killed during a restore leaves the old projection or the new one, never a partial file. It can also leave its staged file. The next write of the projection in that checkout removes it.
 - When another checkout records again while this one restores, this one stays one revision behind until its next read.
 - An update from another checkout during a turn moves this checkout's revision too. It can satisfy the check that a changed turn updated its workstream. Two sessions in one checkout could already do this.
 
@@ -76,6 +78,8 @@ The hook still reports every other error of this stage as `knowledge_inspection_
 ## Verification
 
 - `apps/cli/test/workstream-behind-another-checkout.test.ts` runs the prompt and Stop hooks in a detached checkout after another checkout recorded two updates. The context is whole, names revision 3, and the turn is recorded. A projection in no event, and one without history, are kept byte for byte, named, and their turns are recorded.
-- `apps/cli/test/recorded-snapshot-place.test.ts` covers an ancestor, both sides of a doubled revision, an unrecorded snapshot, and the bound on events read.
+- `apps/cli/test/recorded-snapshot-place.test.ts` covers an ancestor, both sides of a doubled revision, an unrecorded snapshot, the end of the walk at the workstream's first event, and the bound on events read.
+- `apps/cli/test/recorded-workstream-restore.test.ts` runs 20 reads at once on a checkout that is behind, runs two readers that see different newest events, and refuses a diverged projection with its bytes unchanged.
+- `packages/repository-knowledge/test/workstream-selection-file.test.ts` covers 20 writes at once and the staged file of a killed write.
 - `apps/cli/test/workstream-command.test.ts` keeps the refusal of an unrecorded projection.
 - Not measured yet: the share of degraded prompts in an installed CLI.

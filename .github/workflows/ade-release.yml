@@ -31,8 +31,10 @@ permissions:
   pull-requests: read
   checks: read
 
+# A pinned request that waits is never cancelled by a newer run (ADR-1003).
 concurrency:
   group: ade-release
+  queue: max
   cancel-in-progress: false
 
 jobs:

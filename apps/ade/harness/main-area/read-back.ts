@@ -11,16 +11,29 @@ import { bringsEarlier } from "./earlier-pages";
 /** How many pages the list asked for since the history was read back, and how many have come. */
 let pages = { asked: 0, come: 0 };
 
+/** Puts the page the list asked for in the conversation; null while none is on its way. */
+let landing: (() => void) | null = null;
+
+/** Lands the page the list asked for, if one is on its way. */
+export const landPage = () => landing?.();
+
 /**
  * Puts the newest `loaded` pages of `length` pages of history in the conversation shown, each earlier
- * one landing `lateMs` after the list asks for it. With a part of a page loaded, the oldest page is as
- * short as the rest of it. Every page ends with a reply, `closing` if given.
+ * one landing `lateMs` after the list asks for it, or by `landPage` when that is null. With a part of
+ * a page loaded, the oldest page is as short as the rest of it. Every page ends with a reply,
+ * `closing` if given.
  */
-export function readBack(length: number, lateMs: number, loaded = 1, closing?: string): void {
+export function readBack(
+  length: number,
+  lateMs: number | null,
+  loaded = 1,
+  closing?: string,
+): void {
   const history = historyOf(length * PAGE_ITEMS, closing);
   let first = history.length - loaded * PAGE_ITEMS;
   let reading = false;
   pages = { asked: 0, come: 0 };
+  landing = null;
   flushSync(() =>
     useConversationStore.setState({
       sessionId: "ses_history",
@@ -31,7 +44,8 @@ export function readBack(length: number, lateMs: number, loaded = 1, closing?: s
     if (reading || first === 0) return;
     reading = true;
     pages = { ...pages, asked: pages.asked + 1 };
-    setTimeout(() => {
+    const land = () => {
+      landing = null;
       reading = false;
       pages = { ...pages, come: pages.come + 1 };
       const next = first;
@@ -43,7 +57,9 @@ export function readBack(length: number, lateMs: number, loaded = 1, closing?: s
           hasEarlier: first > 0,
         },
       }));
-    }, lateMs);
+    };
+    landing = land;
+    if (lateMs !== null) setTimeout(land, lateMs);
   });
 }
 

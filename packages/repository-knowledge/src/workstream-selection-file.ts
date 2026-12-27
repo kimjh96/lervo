@@ -1,6 +1,7 @@
-import { constants } from "node:fs";
-import { lstat, mkdir, open, readFile, rename, rm } from "node:fs/promises";
+import { lstat, mkdir, readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
+
+import { removeAbandonedStagedFiles, replaceFile } from "@lervo/filesystem-durability";
 
 import { RepositoryKnowledgeError } from "./types.js";
 
@@ -30,11 +31,15 @@ export async function readWorkstreamSelectionFile(
   }
 }
 
-/** Replaces a local workstream selection file atomically, readable by its owner only. */
+/**
+ * Replaces a local workstream selection file atomically, readable by its owner only. Writers in one
+ * process or several never share a staged file. The folder holds a fixed few files, so each write
+ * also removes what a killed one left there.
+ */
 export async function writeWorkstreamSelectionFile(
   repositoryRoot: string,
   path: string,
-  content: string,
+  content: string | Uint8Array,
 ): Promise<void> {
   const target = resolve(repositoryRoot, path);
   const directory = dirname(target);
@@ -45,18 +50,6 @@ export async function writeWorkstreamSelectionFile(
       "knowledge_source_unsafe",
       "The workstream projection directory is unsafe.",
     );
-  const temporary = `${target}.bind-${process.pid}`;
-  await rm(temporary, { force: true });
-  const handle = await open(
-    temporary,
-    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
-    0o600,
-  );
-  try {
-    await handle.writeFile(content);
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-  await rename(temporary, target);
+  await removeAbandonedStagedFiles(directory);
+  await replaceFile(target, content, { syncDirectory: false });
 }
