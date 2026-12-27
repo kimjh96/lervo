@@ -1,16 +1,17 @@
 import {
   type ApplicationCommands,
   type AttachedFile,
+  type Drafts,
   failureCode,
   type PreparedImage,
   RequestFailure,
 } from "../../../ports";
 import {
+  giveFirstTurn,
   goesToLead,
   imageMarks,
   keepJoiningImages,
   remember,
-  routeFirstTurn,
   sentImages,
   withAttachedFiles,
 } from "../../conversation/model";
@@ -75,12 +76,12 @@ async function withHiredOwner(
  * something, such as the upstream it could not fetch. A failure until then returns to the start
  * screen with the instruction, its images and files, and the failure's code and stage, unchanged.
  * Once the work exists it opens whatever fails after: an agent that did not get the instruction is
- * its conversation's to say. Files go as their paths at the end of the instruction. An instruction
+ * its conversation's to say, stored in `drafts` until each has it. Files go as their paths at the end of the instruction. An instruction
  * with images that may bring other agents in fails before anything starts when the session host
  * would drop them (`joinTakesImages`). Nothing is selected if the user moved on meanwhile.
  */
 export async function startWork(
-  commands: ApplicationCommands,
+  { commands, drafts }: { readonly commands: ApplicationCommands; readonly drafts: Drafts },
   draft: StartDraft,
   repositoryName: string,
   images: readonly PreparedImage[] = [],
@@ -175,8 +176,9 @@ export async function startWork(
   // The first turn reaches the agents it mentions, as every turn of the owner's does. From here on
   // the work exists, so nothing returns to the start screen, where sending would start it twice.
   if (lead !== undefined)
-    await routeFirstTurn({
+    await giveFirstTurn({
       commands,
+      drafts,
       workspaceId,
       leadAgentId: lead,
       text: instruction,

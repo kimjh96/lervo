@@ -8,6 +8,7 @@ import { isRunning, useWorkspaceStore, visibleStatus } from "../../workspaces";
 import { backedWorkReader } from "../model/backed-work";
 import { ConversationController } from "../model/controller";
 import { remember, sentImages } from "../model/images";
+import { replyDraftKey } from "../model/outboxes";
 import { laneOf, LEAD_LANE } from "../model/questions";
 import {
   checkHeld,
@@ -26,7 +27,6 @@ import { useLeadActivity } from "./lead-activity";
 import { BackedWorkProvider } from "./mention-judgment";
 import { useQueuedSince } from "./queued-since";
 import { useRoom } from "./room";
-import { useUnreachedTurn } from "./unreached-turn";
 import { useMemberRows } from "./window-rows";
 
 /** The longest a sent reply's line waits for the turn's status before it lets the reply go. */
@@ -120,8 +120,7 @@ export function WorkspaceConversation(props: {
     }
   };
 
-  const draftKey = workspaceId === null ? undefined : `reply:${workspaceId}`;
-  useUnreachedTurn(workspaceId, draftKey);
+  const draftKey = workspaceId === null ? undefined : replyDraftKey(workspaceId);
   const lead = useLeadActivity({ sessionId, stopping, holding });
   const people = useConversationLine({
     sessionId,

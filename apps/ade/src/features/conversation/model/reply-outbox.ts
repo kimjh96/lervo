@@ -24,7 +24,6 @@ import {
   newMessageNumber,
   type ReplyOutcome,
 } from "./reply-sending";
-import type { UnreachedTurn } from "./room-store";
 
 export interface OutboxState {
   readonly replies: readonly OutgoingReply[];
@@ -54,6 +53,13 @@ export interface Carrier {
 
 /** A reply as it leaves the card. */
 type LeavingReply = Pick<OutgoingReply, "key" | "text" | "marks" | "card">;
+
+/** What a conversation starts with, and the agent that starts from it. */
+interface FirstInstruction {
+  readonly text: string;
+  readonly images: readonly PreparedImage[];
+  readonly leadAgentId: string;
+}
 
 /** Time as the outbox reads it. */
 export interface OutboxClock {
@@ -120,15 +126,26 @@ export class ReplyOutbox {
   }
 
   /**
-   * Takes over a first instruction that some of the agents it mentions did not get, so it goes on as
-   * a reply that reached some of its agents does. The conversation shows the lead's copy of it.
+   * Takes a first instruction, which the lead has from its start, on to the agents it mentions:
+   * `give` hands it over. It is stored before `give` runs, so an app that ends meanwhile still says
+   * who may lack it, and it goes on as a reply that reached some of its agents does. The
+   * conversation shows the lead's copy of it.
    */
-  takeOver({ text, images, to, has, failure }: UnreachedTurn): void {
+  async handOver(
+    { text, images, leadAgentId }: FirstInstruction,
+    give: (handing: HandingOver) => Promise<void>,
+  ): Promise<void> {
+    const key = replyKey();
+    const has = [leadAgentId];
     const card = { words: text, images, files: [] };
-    this.add(
-      { key: replyKey(), text, marks: [], card },
-      { to, has, stage: "partly", cause: { kind: "failed", failure }, landed: true },
+    this.add({ key, text, marks: [], card }, { has, stage: "going", landed: true });
+    const cause = await give(this.handing({ key, has })).then(
+      () => null,
+      (failure: unknown) => ({ kind: "failed", failure }) as const,
     );
+    this.settle(key, cause);
+    this.held.save();
+    this.next();
   }
 
   /** Adds a reply behind the others and stores it, its images after its words. */
@@ -244,7 +261,7 @@ export class ReplyOutbox {
   }
 
   /** Stores whom the reply goes to before it goes, and each agent as it takes the reply. */
-  private handing({ key, has }: OutgoingReply): HandingOver {
+  private handing({ key, has }: Pick<OutgoingReply, "key" | "has">): HandingOver {
     const taken = [...has];
     return {
       has,
