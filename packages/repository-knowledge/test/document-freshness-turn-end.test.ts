@@ -350,8 +350,10 @@ describe("ADR-0716 turn end", () => {
         ...more,
       });
     const start = { baseRevision: repo.base };
-    const [side, shared] = ["a".repeat(40), "b".repeat(40)];
+    const [side, shared, amended] = ["a".repeat(40), "b".repeat(40), "e".repeat(40)];
     await miss("sha256:checked", start);
+    // The checked commit replaced one the turn amended, so the starts of both lead to it.
+    await miss("sha256:amended", { baseRevision: amended });
     await miss("sha256:before-the-turn", { ...start, occurredAt: "2026-12-05T08:59:59.999Z" });
     await miss("sha256:other-checkout", { ...start, checkoutDigest: "sha256:other" });
     await miss("sha256:other-turn", { ...start, enforcementPoint: "turn_end" });
@@ -363,6 +365,7 @@ describe("ADR-0716 turn end", () => {
       authoredPaths: ["src/runtime.ts"],
       createdCommits: [code],
       commitStarts: [
+        { from: amended, commit: code },
         { from: repo.base, commit: code },
         { from: side, commit: "c".repeat(40) },
         { from: shared, commit: "d".repeat(40) },
@@ -371,7 +374,7 @@ describe("ADR-0716 turn end", () => {
     };
     // A dry check records nothing, so it clears nothing either.
     await repo.turnEnd(change, false);
-    expect(await readDocumentFreshnessUncheckedChanges(repo.root)).toHaveLength(7);
+    expect(await readDocumentFreshnessUncheckedChanges(repo.root)).toHaveLength(8);
     expect((await repo.turnEnd(change)).status).toBe("checked");
     const store = await readDocumentFreshnessUncheckedStore(repo.root);
     expect(store.changes.map((item) => item.changeDigest)).toEqual([
@@ -382,7 +385,7 @@ describe("ADR-0716 turn end", () => {
       "sha256:shared-start",
       "sha256:no-start",
     ]);
-    expect(store).toMatchObject({ coveredCount: 1, droppedCount: 0 });
+    expect(store).toMatchObject({ coveredCount: 2, droppedCount: 0 });
   });
 
   it("keeps the misses of commits that change the same paths from two starts or checkouts", async () => {
