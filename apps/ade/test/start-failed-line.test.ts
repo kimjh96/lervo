@@ -5,7 +5,7 @@ import { IntlProvider } from "react-intl";
 import { describe, expect, it } from "vitest";
 
 import { ConversationItemView } from "../src/features/conversation/view/ConversationItemView/ConversationItemView";
-import { StartFailedText } from "../src/features/conversation/view/StartFailedLine/StartFailedLine";
+import { StartFailedText } from "../src/features/conversation/view/StartFailedText/StartFailedText";
 import { everyMessage } from "./every-message";
 
 const haruId = `agt_${"a".repeat(24)}`;

@@ -261,7 +261,7 @@ export const SCENES: Record<string, Scene> = {
     states: [
       () => null,
       () => (
-        <WholeMessages read={undefined}>
+        <WholeMessages value={undefined}>
           <ToolLinesProvider conversation={UNSURE} opened={[]}>
             <UnsureMessage
               line="n1"

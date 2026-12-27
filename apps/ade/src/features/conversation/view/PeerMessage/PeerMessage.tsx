@@ -1,7 +1,7 @@
 // A message another agent session sent this one (Lervo ADE rooms, "One timeline").
 import type { ConversationItem } from "@lervo/session-host-contract";
 
-import { AgentText } from "../agent-text";
+import { AgentText } from "../AgentText/AgentText";
 import styles from "../message-lines.module.css";
 
 type PeerMessageItem = Extract<ConversationItem, { kind: "peer_message" }>;

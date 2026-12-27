@@ -3,7 +3,7 @@ import { FormattedMessage } from "react-intl";
 import { useAgentStore } from "../../../agents";
 import { type AnswerOf, answerRows } from "../../model/question-fates";
 import styles from "./AnswerBubble.module.css";
-import { SpanText } from "../question-time";
+import { SpanText } from "../SpanText/SpanText";
 import { useQuestions } from "../questions-context";
 
 /**

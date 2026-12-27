@@ -1,4 +1,4 @@
-import { createContext, type PropsWithChildren, useContext } from "react";
+import { createContext, useContext } from "react";
 
 import type { QuestionThreads } from "../model/question-fates";
 
@@ -47,14 +47,10 @@ const AnswerContext = createContext<AnswerQuestion | undefined>(undefined);
 const QuestionsContext = createContext<QuestionsView>(EMPTY);
 
 /** How the conversation answers its agents' questions; without it, choices show as text. */
-export function QuestionAnswers(props: PropsWithChildren<{ answer: AnswerQuestion | undefined }>) {
-  return <AnswerContext.Provider value={props.answer}>{props.children}</AnswerContext.Provider>;
-}
+export const QuestionAnswers = AnswerContext.Provider;
 
 /** The timeline's questions with choices, for its rows and the card above the reply card. */
-export function Questions(props: PropsWithChildren<{ view: QuestionsView }>) {
-  return <QuestionsContext.Provider value={props.view}>{props.children}</QuestionsContext.Provider>;
-}
+export const Questions = QuestionsContext.Provider;
 
 export function useAnswerQuestion(): AnswerQuestion | undefined {
   return useContext(AnswerContext);

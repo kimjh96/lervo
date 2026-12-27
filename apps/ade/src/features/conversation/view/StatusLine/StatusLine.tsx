@@ -25,7 +25,8 @@ import {
 import { announcedAgents, type LineAgent } from "../../model/working-line";
 import { AgentList } from "../AgentList/AgentList";
 import { BackgroundList } from "../BackgroundList/BackgroundList";
-import { ClauseWords, Clauses } from "../Clauses/Clauses";
+import { ClauseWords } from "../ClauseWords/ClauseWords";
+import { Clauses } from "../Clauses/Clauses";
 import { useFittedStage } from "./fitted-stage";
 import { lineWords } from "../messages";
 import styles from "./StatusLine.module.css";

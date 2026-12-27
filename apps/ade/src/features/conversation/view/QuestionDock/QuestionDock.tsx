@@ -6,12 +6,17 @@ import { failureCode } from "../../../../ports";
 import { AgentMark, useAgentStore } from "../../../agents";
 import type { ChoiceQuestion } from "../../model/question-fates";
 import { answerOf, answersOf, type Draft, EMPTY_DRAFT, EMPTY_PICK } from "../../model/questions";
-import { QuestionText } from "../agent-text";
-import { HEADER_MARKS, line, Options } from "../QuestionOptions/QuestionOptions";
+import { AgentLine } from "../AgentLine/AgentLine";
+import type { InlineMark } from "../markdown";
+import { QuestionText } from "../QuestionText/QuestionText";
+import { QuestionOptions } from "../QuestionOptions/QuestionOptions";
 import styles from "./QuestionDock.module.css";
 import { useArmed, useAskedFocus, useStepFocus } from "./question-card-focus";
-import { AskedAgo } from "../question-time";
+import { AskedAgo } from "../AskedAgo/AskedAgo";
 import { useAnswerQuestion, useQuestions } from "../questions-context";
+
+/** A question's header in its step is plain: it shows none of the agent's marks. */
+const HEADER_MARKS: readonly InlineMark[] = [];
 
 const text = (words: string) => <QuestionText text={words} />;
 
@@ -85,7 +90,11 @@ function Steps(props: {
           >
             {/* motion: Fixed parts */}
             {done ? <CheckIcon size="sm" /> : null}
-            {each.header === "" ? String(index + 1) : line(each.header, HEADER_MARKS)}
+            {each.header === "" ? (
+              String(index + 1)
+            ) : (
+              <AgentLine text={each.header} marks={HEADER_MARKS} />
+            )}
           </Chip>
         );
       })}
@@ -112,7 +121,7 @@ function Step(props: {
       <div id={id} className={styles.asked}>
         {text(question.question)}
       </div>
-      <Options
+      <QuestionOptions
         question={question}
         namedBy={id}
         pick={pick}

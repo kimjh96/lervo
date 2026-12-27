@@ -15,7 +15,8 @@ import { useApplicationCommands } from "../../../../ports";
 import { changeFailureCode, editRole, removeRole } from "../../model/roles";
 import { closeAgentSheet } from "../../model/sheets";
 import { useAgentStore } from "../../model/store";
-import { RoleFields, type RoleWords, wordsReady } from "../RoleFields/RoleFields";
+import { RoleFields } from "../RoleFields/RoleFields";
+import { type RoleWords, wordsReady } from "../RoleFields/role-words";
 
 /**
  * A project role's sheet (Lervo ADE agents, "Roles"; ADR-0662): its name and what it does, which

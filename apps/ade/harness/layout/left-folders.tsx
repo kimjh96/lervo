@@ -34,7 +34,7 @@ export function leftFolders(
   flushSync(() => {
     root.render(
       <RawIntlProvider value={intl}>
-        <AdaptersProvider adapters={adapters}>
+        <AdaptersProvider value={adapters}>
           <div style={{ maxWidth: "var(--layout-start-max-width)" }}>
             <RemovalNotes />
           </div>

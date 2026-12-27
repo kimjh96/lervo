@@ -56,7 +56,7 @@ function render(records: Records, width: number) {
   flushSync(() =>
     root.render(
       <RawIntlProvider value={intl}>
-        <AdaptersProvider adapters={ADAPTERS}>
+        <AdaptersProvider value={ADAPTERS}>
           <div style={{ padding: "var(--space-16) var(--space-24)", width }}>
             <div className={pane.working} data-place="" style={{ width: "100%" }}>
               <StatusLine {...records} />

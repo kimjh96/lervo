@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { IntlProvider } from "react-intl";
 import { describe, expect, it } from "vitest";
 
-import { OriginMarkerView } from "../src/features/conversation/view/OriginMarker/OriginMarker";
+import { OriginMarkerView } from "../src/features/conversation/view/OriginMarkerView/OriginMarkerView";
 import { everyMessage } from "./every-message";
 
 const render = (relation: "sub" | "parent" | "own" | undefined, title: string | null) =>

@@ -142,7 +142,7 @@ function render(line: readonly LineAgent[]): void {
   flushSync(() => {
     root.render(
       <RawIntlProvider value={intl}>
-        <AdaptersProvider adapters={ADAPTERS}>
+        <AdaptersProvider value={ADAPTERS}>
           <div className={frame.frame}>
             <nav className={frame.sidebar} style={{ paddingBlockStart: "var(--space-48)" }}>
               {CONVERSATIONS.map((title, index) => (

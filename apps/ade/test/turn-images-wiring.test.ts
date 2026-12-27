@@ -91,7 +91,7 @@ async function conversation(hostVersion: string) {
   await act(async () =>
     root?.render(
       createElement(AdaptersProvider, {
-        adapters,
+        value: adapters,
         children: createElement(IntlProvider, { locale: "en", messages: everyMessage }, view),
       }),
     ),

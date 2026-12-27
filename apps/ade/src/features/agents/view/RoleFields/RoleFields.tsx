@@ -1,16 +1,6 @@
-import type { HireableRole } from "@lervo/session-host-contract";
 import { FormattedMessage, useIntl } from "react-intl";
-import { SelectField, SheetField, TextField } from "@lervo/ui";
-
-/** A role's words as a sheet edits them. */
-export interface RoleWords {
-  readonly name: string;
-  readonly description: string;
-}
-
-/** Whether a role's words are filled in. */
-export const wordsReady = (words: RoleWords): boolean =>
-  words.name.trim() !== "" && words.description.trim() !== "";
+import { SheetField, TextField } from "@lervo/ui";
+import { type RoleWords } from "./role-words";
 
 /**
  * A role's name and what it does, as the hire sheet asks them of a new role and the role sheet
@@ -47,28 +37,5 @@ export function RoleFields(props: {
         />
       </SheetField>
     </>
-  );
-}
-
-/** The roles to choose from, as a sheet's field holds them. */
-export function RoleMenu(props: {
-  roles: readonly HireableRole[];
-  value: string;
-  disabled: boolean;
-  /** One more choice after the roles, such as a new role. */
-  extra?: { readonly value: string; readonly text: string };
-  onChange: (roleId: string) => void;
-}) {
-  const choices = [
-    ...props.roles.map((role) => ({ value: role.roleId, text: role.name })),
-    ...(props.extra === undefined ? [] : [props.extra]),
-  ];
-  return (
-    <SelectField
-      value={props.value}
-      options={choices}
-      disabled={props.disabled}
-      onChange={props.onChange}
-    />
   );
 }

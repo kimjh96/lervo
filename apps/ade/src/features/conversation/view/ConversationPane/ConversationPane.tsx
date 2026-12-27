@@ -126,10 +126,10 @@ export function ConversationPane(props: {
       <div className={styles.failure}>
         <PaneFailure error={error} className={styles.failureCard} />
       </div>
-      <QuestionAnswers answer={props.onAnswer}>
+      <QuestionAnswers value={props.onAnswer}>
         <ToolLinesProvider conversation={source}>
           <ConversationImagesProvider read={readImage}>
-            <WholeMessages read={readMessage}>
+            <WholeMessages value={readMessage}>
               <Conversation
                 // What the view keeps by item id names a session's items, so another session's
                 // items start a view of their own. They replace the rows in one frame, as before

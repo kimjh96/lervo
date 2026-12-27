@@ -4,7 +4,7 @@ import { MetaLine, MetaWords, Presence, StatusDot, TextButton } from "@lervo/ui"
 
 import { useAgentStore } from "../../../agents";
 import type { ChoiceQuestion, QuestionFate } from "../../model/question-fates";
-import { SpanText } from "../question-time";
+import { SpanText } from "../SpanText/SpanText";
 import { useQuestions } from "../questions-context";
 
 /** The name of the agent that asked, or null in a conversation without agents. */

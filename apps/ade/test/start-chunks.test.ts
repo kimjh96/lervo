@@ -30,7 +30,7 @@ async function text(view: FunctionComponent): Promise<string> {
   const html = renderToStaticMarkup(
     createElement(
       AdaptersProvider,
-      { adapters: onlyApplication() },
+      { value: onlyApplication() },
       createElement(IntlProvider, { locale: "en", messages: everyMessage }, createElement(view)),
     ),
   );

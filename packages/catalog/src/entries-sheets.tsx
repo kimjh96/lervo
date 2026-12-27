@@ -1,92 +1,13 @@
 // The catalog's entries for the small windows that hold a short form over Lervo, the fields they
 // hold, and the one overlay motion they share with the image viewer and the menu.
-import { useState } from "react";
-import { ChooserField, EditableName, FolderIcon, SelectField, TextField } from "@lervo/ui";
-
-import styles from "./Catalog/Catalog.module.css";
 import type { Entry } from "./entries";
-import { ImageViewerDemo, PopoverMenuDemo, SheetDemo } from "./demos";
-
-/** A field that keeps what is typed into it, from `start`. */
-function FieldDemo(props: {
-  start: string;
-  look: "boxed" | "bare";
-  lines?: number;
-  placeholder: string;
-  disabled?: boolean;
-}) {
-  const [value, setValue] = useState(props.start);
-  const shared = {
-    look: props.look,
-    value,
-    onChange: setValue,
-    label: "Name",
-    placeholder: props.placeholder,
-    disabled: props.disabled,
-  } as const;
-  // A bare field is words in a line of what holds it, which fills and rings, so it shows in one.
-  return (
-    <span
-      className={props.look === "bare" ? styles.fieldLine : undefined}
-      style={{ display: "flex", width: "var(--layout-panel-width)" }}
-    >
-      {props.lines === undefined ? (
-        <TextField {...shared} />
-      ) : (
-        <TextField {...shared} look="boxed" lines={props.lines} />
-      )}
-    </span>
-  );
-}
-
-const roles = [
-  { value: "reviewer", text: "Release reviewer" },
-  { value: "designer", text: "Experience designer" },
-  { value: "new", text: "New role…" },
-] as const;
-
-/** A role chosen in a sheet's field, kept as the menu changes it. */
-function SelectDemo(props: { disabled?: boolean }) {
-  const [role, setRole] = useState<string>(roles[0].value);
-  return (
-    <span style={{ display: "flex", flexDirection: "column", width: "var(--layout-panel-width)" }}>
-      <SelectField
-        label="Role"
-        value={role}
-        options={roles}
-        disabled={props.disabled}
-        onChange={setRole}
-      />
-    </span>
-  );
-}
-
-/** A folder chosen in the platform's panel; here a press moves to the next one. */
-function ChooserDemo(props: { folder: string; disabled?: boolean }) {
-  const [folder, setFolder] = useState(props.folder);
-  return (
-    <span style={{ display: "flex", flexDirection: "column", width: "var(--layout-panel-width)" }}>
-      <ChooserField
-        icon={<FolderIcon size="md" />}
-        title={`~/Lervo/${folder}`}
-        disabled={props.disabled}
-        onChoose={() => setFolder(folder === "Lervo" ? "Projects" : "Lervo")}
-      >
-        {folder}
-      </ChooserField>
-    </span>
-  );
-}
-
-/**
- * A name that turns into its field when pressed, in the type of what holds it: a heading, as an
- * agent's name is, or the header's title.
- */
-function NameDemo(props: { heading: boolean }) {
-  const [name, setName] = useState("Release reviewer");
-  const editable = <EditableName name={name} label="Name" action="Rename" onRename={setName} />;
-  return props.heading ? <h3 className={styles.nameHeading}>{editable}</h3> : editable;
-}
+import { ImageViewerDemo } from "./ImageViewerDemo/ImageViewerDemo";
+import { PopoverMenuDemo } from "./PopoverMenuDemo/PopoverMenuDemo";
+import { SheetDemo } from "./SheetDemo/SheetDemo";
+import { FieldDemo } from "./FieldDemo/FieldDemo";
+import { SelectFieldDemo } from "./SelectFieldDemo/SelectFieldDemo";
+import { ChooserDemo } from "./ChooserDemo/ChooserDemo";
+import { NameDemo } from "./NameDemo/NameDemo";
 
 export const sheetEntries: readonly Entry[] = [
   {
@@ -181,8 +102,8 @@ export const sheetEntries: readonly Entry[] = [
       "A path typed by hand, which a text field holds",
     ],
     variants: [
-      { name: "Select", render: () => <SelectDemo /> },
-      { name: "Select, disabled", render: () => <SelectDemo disabled /> },
+      { name: "Select", render: () => <SelectFieldDemo /> },
+      { name: "Select, disabled", render: () => <SelectFieldDemo disabled /> },
       { name: "Chooser", render: () => <ChooserDemo folder="Lervo" /> },
       {
         name: "Chooser, long name cut",

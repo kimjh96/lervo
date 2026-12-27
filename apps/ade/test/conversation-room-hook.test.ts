@@ -53,7 +53,9 @@ it("follows the joined agents again in a room created again", async () => {
   list(null);
   const root = createRoot(emptyPage());
   await act(async () =>
-    root.render(createElement(AdaptersProvider, { adapters, children: createElement(Room) })),
+    root.render(
+      createElement(AdaptersProvider, { value: adapters, children: createElement(Room) }),
+    ),
   );
   expect(attached).toEqual(["ses_arin"]);
   await act(async () => list("agt_lead"));

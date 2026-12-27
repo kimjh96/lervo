@@ -49,7 +49,7 @@ export function removal(root: Root, intl: IntlShape, code: string, held = false)
   flushSync(() => {
     root.render(
       <RawIntlProvider value={intl}>
-        <AdaptersProvider adapters={adapters}>
+        <AdaptersProvider value={adapters}>
           <div style={{ marginInlineStart: "var(--layout-sidebar-width)" }}>
             <WorkspaceHeader workspaceId={WORKSPACE.workspaceId} starting={null} />
             {/* Wordless: only the check presses it. */}

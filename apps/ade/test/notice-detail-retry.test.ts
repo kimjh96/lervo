@@ -34,7 +34,7 @@ describe("a footer notice's detail whose chunk failed to load (pli_6e6faee6)", (
       renderToStaticMarkup(
         createElement(
           AdaptersProvider,
-          { adapters },
+          { value: adapters },
           createElement(
             IntlProvider,
             { locale: "en", messages: everyMessage },

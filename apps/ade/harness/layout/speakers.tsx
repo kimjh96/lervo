@@ -13,7 +13,7 @@ import rowStyles from "../../src/features/conversation/view/Conversation/Convers
 import { NoticesOver } from "../../src/features/conversation/view/notices-over-context";
 import { ConversationItemView } from "../../src/features/conversation/view/ConversationItemView/ConversationItemView";
 import { rowMarks } from "../../src/features/conversation/view/conversation-list/row-marks";
-import speakerStyles from "../../src/features/conversation/view/SpeakerLine/SpeakerLine.module.css";
+import speakerStyles from "../../src/features/conversation/view/SpeakerLineView/SpeakerLineView.module.css";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider/ToolLinesProvider";
 
 const at = (itemId: string, createdAtMs: number, rest: object) =>
@@ -77,7 +77,7 @@ export function speakers(root: Root, intl: IntlShape): void {
     root.render(
       <RawIntlProvider value={intl}>
         <ToolLinesProvider conversation={LINES} opened={[]}>
-          <NoticesOver over={NONE}>
+          <NoticesOver value={NONE}>
             <div style={{ width: "560px" }} data-speaker-line={speakerStyles.speaker}>
               {items.map((item, index) => (
                 <div

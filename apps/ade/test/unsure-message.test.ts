@@ -29,7 +29,7 @@ const render = (opened: readonly string[], reads = true, text = beginning) =>
       { locale: "en", messages: everyMessage },
       createElement(
         WholeMessages,
-        { read: reads ? async () => "The whole message." : undefined },
+        { value: reads ? async () => "The whole message." : undefined },
         createElement(
           ToolLinesProvider,
           { conversation: {}, opened },

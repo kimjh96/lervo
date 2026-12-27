@@ -8,7 +8,7 @@ import { Questions } from "../questions-context";
 import { useQuestionsView } from "./questions-view";
 import type { ReplyOutbox } from "../../model/reply-outbox";
 import { NOTHING_QUEUED, type QueuedSince } from "../../model/turns";
-import { useConversationList } from "../conversation-list/conversation-list";
+import { useConversationList } from "../conversation-list";
 import { useJumpToLatest } from "./jump-to-latest";
 import { ListPaces } from "../paced";
 import { listPaces } from "../../model/pacing";
@@ -16,11 +16,11 @@ import { ConversationDock } from "../ConversationDock/ConversationDock";
 import { ConversationRow } from "../ConversationRow/ConversationRow";
 import { EarlierFailureLine } from "../EarlierFailureLine/EarlierFailureLine";
 import { useBoxHeight } from "./box-height";
-import { useOver } from "../conversation-list/shown-rows";
+import { useOver } from "../conversation-list";
 import { useArrivals } from "./arrivals";
 import { useOutgoing } from "./outgoing";
 import { useTimeline } from "../timeline";
-import { useViewMoves } from "../conversation-list/view-moves";
+import { useViewMoves } from "../conversation-list";
 
 /**
  * The native conversation, virtualized: only items near the viewport mount, in reading order, each
@@ -120,7 +120,7 @@ export function Conversation(props: {
   });
 
   return (
-    <Questions view={questions}>
+    <Questions value={questions}>
       <div className={styles.frame}>
         <div
           ref={scroller}

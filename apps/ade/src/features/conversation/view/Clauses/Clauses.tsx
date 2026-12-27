@@ -11,11 +11,10 @@
 // (rule 2); newer words that come mid-change turn the crossing toward them from the opacities and
 // widths on screen, so only the latest ever settles (rule 1). The ring beside the line takes the tone
 // of the words that come, so it turns as they start to cross in, never beside the words they replace.
-import { type ReactNode, type Ref, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type Ref, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import { motion } from "@lervo/design-tokens";
-import { MetaWords, reducedMotion, SweepingWords } from "@lervo/ui";
-
+import { MetaWords, reducedMotion } from "@lervo/ui";
 import type { LineContent, SentencePart } from "../../model/line-content";
 import {
   type Item,
@@ -30,6 +29,7 @@ import {
 import { fadedBelow, layerKey, playCrossing } from "./clause-crossing";
 import { cancelStarted } from "./started-animations";
 import styles from "../StatusLine/StatusLine.module.css";
+import { ClauseWords } from "../ClauseWords/ClauseWords";
 
 /** Words come back from nearly gone only after the line shows the change whole, so they never blink. */
 const FAINT = 0.5;
@@ -240,14 +240,5 @@ function Comma(props: { show: boolean; after?: boolean; hidden?: boolean }) {
     >
       <MetaWords tone="quiet">{intl.formatMessage({ id: "conversation.status.comma" })}</MetaWords>
     </span>
-  );
-}
-
-/** One clause's words as its kind reads: work sweeps, the owner's turn is amber, the rest quiet. */
-export function ClauseWords(props: { kind: SentencePart["kind"]; children: ReactNode }) {
-  return props.kind === "work" || props.kind === "retry" ? (
-    <SweepingWords>{props.children}</SweepingWords>
-  ) : (
-    <MetaWords tone={props.kind === "needs" ? "attention" : "quiet"}>{props.children}</MetaWords>
   );
 }

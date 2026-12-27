@@ -30,7 +30,8 @@ async function partsFailing(failing: { markdown: boolean; viewer: boolean }) {
   vi.doMock(viewerModule, async () => (failing.viewer ? refused() : stubViewer));
   const parts = await import("../src/features/conversation/view/parts");
   await Promise.all([parts.markdownChunk.load(), parts.viewerChunk.load()]);
-  const { AgentLine, AgentText } = await import("../src/features/conversation/view/agent-text");
+  const { AgentLine } = await import("../src/features/conversation/view/AgentLine/AgentLine");
+  const { AgentText } = await import("../src/features/conversation/view/AgentText/AgentText");
   const failure = () =>
     renderToStaticMarkup(
       createElement(() => createElement("output", null, parts.usePartFailure() ?? "none")),
@@ -45,7 +46,7 @@ async function partsFailing(failing: { markdown: boolean; viewer: boolean }) {
     renderToStaticMarkup(
       createElement(
         AdaptersProvider,
-        { adapters },
+        { value: adapters },
         createElement(IntlProvider, { locale: "en", messages: everyMessage }, node),
       ),
     );

@@ -154,7 +154,7 @@ function unsure(text: string, opened: boolean): void {
     root.render(
       <RawIntlProvider value={intl}>
         <div style={{ width: "320px", paddingBlockStart: "40vh" }}>
-          <WholeMessages read={undefined}>
+          <WholeMessages value={undefined}>
             <ToolLinesProvider
               key={String(opened)}
               conversation={CONVERSATION}

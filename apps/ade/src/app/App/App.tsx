@@ -105,7 +105,7 @@ export function App(props: { adapters: Adapters; notifier: Notifier }) {
   }, [adapters, notifier]);
   return (
     <RawIntlProvider value={intl}>
-      <AdaptersProvider adapters={adapters}>
+      <AdaptersProvider value={adapters}>
         {/* motion: Launch */}
         {launched ? <Frame /> : null}
       </AdaptersProvider>

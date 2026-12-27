@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, useContext } from "react";
+import { createContext, useContext } from "react";
 
 import type { Application } from "./application";
 import type { Choosers } from "./choosers";
@@ -34,9 +34,7 @@ export interface Adapters {
 const AdaptersContext = createContext<Adapters | null>(null);
 
 /** Gives the views their adapters; only the composition root renders it. */
-export function AdaptersProvider(props: { adapters: Adapters; children: ReactNode }) {
-  return <AdaptersContext value={props.adapters}>{props.children}</AdaptersContext>;
-}
+export const AdaptersProvider = AdaptersContext.Provider;
 
 function useAdapters(): Adapters {
   const adapters = useContext(AdaptersContext);

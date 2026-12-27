@@ -16,78 +16,9 @@
   padding: var(--space-8) var(--space-12);
 }
 
-.route {
-  display: flex;
-  gap: var(--space-6);
-  align-items: center;
+.caption {
   margin: 0;
-  color: var(--color-text-secondary);
-}
-
-.party {
-  display: inline-flex;
-  gap: var(--space-6);
-  align-items: center;
-  min-width: 0;
-}
-
-.partyName {
-  overflow: hidden;
-  color: var(--color-text-primary);
-  font-weight: var(--font-weight-semibold);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-/* The icon sits on the line's center with the marks and names, not on the text's baseline. */
-.arrow {
-  display: flex;
-  color: var(--color-text-tertiary);
-}
-
-.kind,
-.caption,
-.label {
-  margin: var(--space-8) 0 0;
   color: var(--color-text-tertiary);
   font-size: var(--type-caption-size);
   line-height: var(--type-caption-line-height);
-}
-
-.caption {
-  margin: 0;
-}
-
-.label {
-  margin-block-start: var(--space-10);
-}
-
-.title {
-  margin: var(--space-2) 0 0;
-  color: var(--color-text-primary);
-  font-size: var(--type-list-size);
-  line-height: var(--type-list-line-height);
-  overflow-wrap: anywhere;
-}
-
-.when {
-  margin: 0;
-  color: var(--color-text-secondary);
-  overflow-wrap: anywhere;
-}
-
-.foot {
-  display: flex;
-  gap: var(--space-8);
-  justify-content: space-between;
-  margin: var(--space-10) 0 0;
-  padding-block-start: var(--space-8);
-  border-top: 1px solid var(--color-border-subtle);
-  color: var(--color-text-tertiary);
-}
-
-.commit {
-  color: var(--color-text-secondary);
-  font-family: var(--font-family-mono);
-  font-size: inherit;
 }

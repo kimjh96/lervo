@@ -46,8 +46,8 @@ async function render(items: readonly ConversationItem[], node: ReactNode): Prom
       { locale: "en", messages: messagesFor("en") },
       createElement(
         QuestionAnswers,
-        { answer: () => Promise.resolve() },
-        createElement(Questions, { view: viewOf(items) }, node),
+        { value: () => Promise.resolve() },
+        createElement(Questions, { value: viewOf(items) }, node),
       ),
     ),
   );

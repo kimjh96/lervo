@@ -9,8 +9,8 @@ import styles from "../Conversation/Conversation.module.css";
 import { MentionJudgmentProvider } from "../mention-judgment";
 import { NoticesOver } from "../notices-over-context";
 import { ConversationItemView } from "../ConversationItemView/ConversationItemView";
-import type { RowMarks } from "../conversation-list/row-marks";
-import type { RowLies } from "../conversation-list/rows-to-mount";
+import type { RowMarks } from "../conversation-list";
+import type { RowLies } from "../conversation-list";
 import { SpeakerPlace } from "../SpeakerPlace/SpeakerPlace";
 import type { RowTimeline } from "../timeline";
 import { UnsentMention } from "../UnsentMention/UnsentMention";
@@ -26,6 +26,7 @@ function RowItem(props: {
   history: string;
 }) {
   const { item, room } = props;
+  const judgment = room.judgments.get(item.itemId);
   return (
     <>
       <SpeakerPlace
@@ -34,11 +35,13 @@ function RowItem(props: {
         speaks={room.changes.has(item.itemId)}
         agentId={room.speakers.get(item.itemId)}
       />
-      <NoticesOver over={props.over}>
+      <NoticesOver value={props.over}>
         <MentionJudgmentProvider
-          judgment={room.judgments.get(item.itemId) ?? null}
-          Unsent={UnsentMention}
-          Backed={BackedMention}
+          value={
+            judgment === undefined
+              ? null
+              : { judgment, Unsent: UnsentMention, Backed: BackedMention }
+          }
         >
           <ConversationItemView item={item} />
         </MentionJudgmentProvider>

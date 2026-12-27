@@ -186,7 +186,7 @@ function show(theme: "light" | "dark"): void {
   flushSync(() => {
     root.render(
       <RawIntlProvider value={intl}>
-        <AdaptersProvider adapters={ADAPTERS}>
+        <AdaptersProvider value={ADAPTERS}>
           <div className={frame.frame}>
             <Sidebar />
             <main className={frame.content}>

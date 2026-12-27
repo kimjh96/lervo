@@ -36,7 +36,7 @@ export function mentions(root: Root, intl: IntlShape): void {
   flushSync(() => {
     root.render(
       <RawIntlProvider value={intl}>
-        <AdaptersProvider adapters={ADAPTERS}>
+        <AdaptersProvider value={ADAPTERS}>
           <div style={{ width: "640px", paddingBlockStart: "60vh" }}>
             <ConversationImagesProvider read={() => Promise.resolve("")}>
               <Composer outbox={OUTBOX} mentionables={MENTIONABLES} />

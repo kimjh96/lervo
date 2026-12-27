@@ -4,7 +4,7 @@
 import { sizes } from "@lervo/design-tokens";
 import { ImageButton } from "@lervo/ui";
 
-import { samplePicture } from "../demos";
+import { samplePicture } from "../sample-picture";
 
 /** The sample picture's shape, 320 by 200, at the widest a lone image shows. */
 const LONE = { width: sizes.image.single, height: (sizes.image.single * 200) / 320 };

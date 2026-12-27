@@ -314,7 +314,7 @@ const ADAPTERS = {
 startMotionsOnTheirFrame(document);
 createRoot(container).render(
   <RawIntlProvider value={intl}>
-    <AdaptersProvider adapters={ADAPTERS}>
+    <AdaptersProvider value={ADAPTERS}>
       <ToolLinesProvider conversation={conversation}>
         <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
           <Conversation

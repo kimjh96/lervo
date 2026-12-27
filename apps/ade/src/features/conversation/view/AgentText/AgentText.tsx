@@ -1,8 +1,6 @@
 // An agent's text as the conversation renders it: Markdown, from a chunk that loads on its own.
-import { useViewChunk } from "../../../chunks";
-import type { InlineMark } from "./markdown";
-import { markdownChunk } from "./parts";
-import styles from "./message-lines.module.css";
+import { useViewChunk } from "../../../../chunks";
+import { markdownChunk } from "../parts";
 
 /** Text split at blank lines, one paragraph each, while the Markdown renderer loads or failed. */
 function Paragraphs(props: { text: string; className: string | undefined }) {
@@ -31,20 +29,4 @@ export function AgentText(props: { text: string; className: string | undefined; 
       <Markdown text={props.text} live={props.live} />
     </div>
   );
-}
-
-/**
- * One line of an agent's text with the marks its place shows, as written until the renderer loads
- * or when it could not.
- */
-export function AgentLine(props: { text: string; marks: readonly InlineMark[] }) {
-  const state = useViewChunk(markdownChunk, false);
-  if (state.kind !== "loaded") return props.text;
-  const { InlineMarkdown } = state.view;
-  return <InlineMarkdown text={props.text} marks={props.marks} />;
-}
-
-/** A question's text in the card above the reply card, as the agent's message renders it. */
-export function QuestionText(props: { text: string }) {
-  return <AgentText text={props.text} className={styles.agent} />;
 }

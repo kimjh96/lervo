@@ -248,7 +248,7 @@ function render(view: string, content: ReactNode): void {
   flushSync(() => {
     root.render(
       <RawIntlProvider value={intl}>
-        <AdaptersProvider adapters={ADAPTERS}>
+        <AdaptersProvider value={ADAPTERS}>
           <FrameBox folded={false}>
             <nav className={frame.sidebar} />
             <main className={frame.content}>

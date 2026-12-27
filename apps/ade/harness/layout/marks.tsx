@@ -76,7 +76,7 @@ function render(root: Root, intl: IntlShape, children: ReactNode): void {
   flushSync(() => {
     root.render(
       <RawIntlProvider value={intl}>
-        <AdaptersProvider adapters={NOTHING as Adapters}>
+        <AdaptersProvider value={NOTHING as Adapters}>
           <Fragment key={shown}>
             <div style={{ width: "260px" }}>
               <WorkspaceList projectId={PROJECT} connected rowSigns={working} />

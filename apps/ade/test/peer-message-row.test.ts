@@ -6,7 +6,7 @@ import { IntlProvider } from "react-intl";
 import { describe, expect, it } from "vitest";
 
 import { ConversationItemView } from "../src/features/conversation/view/ConversationItemView/ConversationItemView";
-import { SpeakerLineView } from "../src/features/conversation/view/SpeakerLine/SpeakerLine";
+import { SpeakerLineView } from "../src/features/conversation/view/SpeakerLineView/SpeakerLineView";
 import { ToolLinesProvider } from "../src/features/conversation/view/ToolLinesProvider/ToolLinesProvider";
 import { everyMessage } from "./every-message";
 

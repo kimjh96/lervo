@@ -1,7 +1,7 @@
 import { type RefObject, useEffect, useEffectEvent } from "react";
 
 import { isCommandKey } from "../../../../platform/keyboard";
-import type { ShowLatest } from "../conversation-list/conversation-list";
+import type { ShowLatest } from "../conversation-list";
 
 /**
  * The jump to the conversation's end: it shows the latest window and follows it. It also runs

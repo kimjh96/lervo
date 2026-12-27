@@ -48,7 +48,7 @@ export function title(root: Root, intl: IntlShape): void {
   flushSync(() => {
     root.render(
       <RawIntlProvider value={intl}>
-        <AdaptersProvider adapters={ADAPTERS}>
+        <AdaptersProvider value={ADAPTERS}>
           <div style={{ width: "720px" }}>
             <PaneHeader title={<ConversationTitle workspace={CHILD} />} />
           </div>
