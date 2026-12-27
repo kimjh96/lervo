@@ -28,6 +28,10 @@ import { workStep } from "./work-attention-items.js";
 import { KNOWLEDGE_RESIDENT_ACTOR } from "./knowledge-resident-actor.js";
 
 const ATTENTION = "lervo application attention --json";
+/** What an item's holder does next, when no other module names that item's step. */
+const RECOVER_STEP = "Recover within the existing delegation";
+const REVIEW_CANDIDATE_STEP = "Resolve the candidate in the next background review";
+const RESTORE_CONTINUITY_STEP = "Restore continuity within the installed policy limits";
 /** Kinds the owner reads without being asked to act: `actionOwner` is the user, and nothing waits. */
 const OWNER_READS = new Set<OperatingAttentionItemV1["kind"]>([
   "owner_rule_unenforced",
@@ -42,7 +46,7 @@ export function attributeOperatingAttention(
   const prior = item.attribution;
   let actor = "resident";
   let consequence: string | null = null;
-  let recommendation = "Recover within the existing delegation";
+  let recommendation = RECOVER_STEP;
   let inspectCommand = ATTENTION;
   let waitingSince: string | null = null;
   switch (item.kind) {
@@ -209,14 +213,14 @@ function knowledgeResidentStep(
       return {
         actor: "canonical reviewer",
         waitingSince: item.createdAt,
-        recommendation: "Resolve the candidate in the next background review",
+        recommendation: REVIEW_CANDIDATE_STEP,
         inspectCommand: `lervo knowledge canonicalization status ${item.candidateId} --json`,
       };
     case "document_freshness_applied":
       return {
         actor: "resident freshness cycle",
         waitingSince: null,
-        recommendation: "Recover within the existing delegation",
+        recommendation: RECOVER_STEP,
         inspectCommand: "lervo knowledge freshness status",
       };
     case "knowledge_cycle_slot":
@@ -233,7 +237,7 @@ function knowledgeResidentStep(
       return {
         actor: KNOWLEDGE_RESIDENT_ACTOR,
         waitingSince: item.observedAt,
-        recommendation: "Restore continuity within the installed policy limits",
+        recommendation: RESTORE_CONTINUITY_STEP,
         inspectCommand: "lervo knowledge convergence doctor --json",
       };
     // ADR-0708: publication is retired; this kind now carries held supersession and the
@@ -242,7 +246,7 @@ function knowledgeResidentStep(
       return {
         actor: KNOWLEDGE_RESIDENT_ACTOR,
         waitingSince: item.firstObservedAt,
-        recommendation: "Recover within the existing delegation",
+        recommendation: RECOVER_STEP,
         inspectCommand: "lervo knowledge convergence owner status",
       };
   }
