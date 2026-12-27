@@ -162,6 +162,7 @@ export function WorkspaceConversation(props: {
         acceptsImages={takesImages}
         readsMessages={readsMessages}
         mentionables={room.mentionables}
+        unrouted={room.unrouted}
         onAnswer={answer}
         queuedSince={queuedSince}
         notice={

@@ -91,7 +91,7 @@ function hearing(has: readonly string[] = []) {
   return { handing, heard };
 }
 
-afterEach(() => useRoomStore.setState({ unrouted: null }));
+afterEach(() => useRoomStore.setState({ unrouted: {} }));
 
 describe("routing the owner's turn to the agents it mentions", () => {
   it("says whom the turn goes to and who took it, up to the agent that failed", async () => {
@@ -118,7 +118,7 @@ describe("routing the owner's turn to the agents it mentions", () => {
     const { handing } = hearing(["agt_a"]);
     const sending = route({ host: host([]).host, commands, room: null, handing });
     await expect(sending).rejects.toThrow("application_timeout");
-    expect(useRoomStore.getState().unrouted).toBeNull();
+    expect(useRoomStore.getState().unrouted).toEqual({});
   });
 
   it("sends a turn without a mention to the lead, and waits for no answer of the core's", async () => {
@@ -127,7 +127,7 @@ describe("routing the owner's turn to the agents it mentions", () => {
     const routed = await route({ host: host([]).host, commands, room: fakeRoom, text: "go on" });
     expect(routed).toBeNull();
     expect(calls).toEqual([]);
-    expect(useRoomStore.getState().unrouted).toBeNull();
+    expect(useRoomStore.getState().unrouted).toEqual({});
   });
 
   it("gives a mentioned agent's running session the turn, and not the lead", async () => {
@@ -193,7 +193,7 @@ describe("routing the owner's turn to the agents it mentions", () => {
     await expect(
       route({ host: host([]).host, commands: failing.commands, room: null }),
     ).resolves.toBeNull();
-    expect(useRoomStore.getState().unrouted).toBe("application_unavailable");
+    expect(useRoomStore.getState().unrouted).toEqual({ wsp_1: "application_unavailable" });
     // The check was asked again after a workspace list before the lead got the turn.
     expect(failing.calls.map((call) => call.command)).toEqual([
       "room.route",
@@ -203,7 +203,7 @@ describe("routing the owner's turn to the agents it mentions", () => {
     await expect(
       route({ host: host([]).host, commands: core({ agents: [] }).commands, room: null }),
     ).resolves.toBeNull();
-    expect(useRoomStore.getState().unrouted).toBeNull();
+    expect(useRoomStore.getState().unrouted).toEqual({});
   });
 
   it("asks again after a workspace list when the core was unavailable, and routes the turn", async () => {
@@ -223,14 +223,14 @@ describe("routing the owner's turn to the agents it mentions", () => {
       "room.route",
     ]);
     expect(session.sent).toEqual(["ses_arin"]);
-    expect(useRoomStore.getState().unrouted).toBeNull();
+    expect(useRoomStore.getState().unrouted).toEqual({});
   });
 
   it("does not ask again for a failure that asking again cannot change", async () => {
     const { commands, calls } = core({ agents: ["agt_arin"], failing: "application_failed" });
     await expect(route({ host: host([]).host, commands, room: null })).resolves.toBeNull();
     expect(calls.map((call) => call.command)).toEqual(["room.route"]);
-    expect(useRoomStore.getState().unrouted).toBe("application_failed");
+    expect(useRoomStore.getState().unrouted).toEqual({ wsp_1: "application_failed" });
   });
 });
 
@@ -352,7 +352,7 @@ describe("routing a new conversation's first turn (ADR-0661)", () => {
       images: [],
       text: "@Arin",
     });
-    expect(useRoomStore.getState().unrouted).toBe("command_unsupported");
+    expect(useRoomStore.getState().unrouted).toEqual({ wsp_1: "command_unsupported" });
     expect(calls.some((call) => call.command === "room.join")).toBe(false);
   });
 
@@ -375,6 +375,6 @@ describe("routing a new conversation's first turn (ADR-0661)", () => {
       "room.route",
       "room.join",
     ]);
-    expect(useRoomStore.getState().unrouted).toBeNull();
+    expect(useRoomStore.getState().unrouted).toEqual({});
   });
 });

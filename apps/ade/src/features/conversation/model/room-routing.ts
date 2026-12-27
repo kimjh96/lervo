@@ -12,7 +12,7 @@ import { keepJoiningImages, withImages } from "./joining-images";
 import type { HandingOver } from "./reply-sending";
 import type { RoomMembers } from "./room-members";
 import { mentionedAgents } from "./room-mention-check";
-import { useRoomStore } from "./room-store";
+import { noteRouting } from "./room-store";
 
 /**
  * Gives the owner's turn to the agents it mentions beyond the lead: a joined agent's running
@@ -46,10 +46,10 @@ export async function routeTurn(input: {
     agents = await mentionedAgents(commands, workspaceId, text);
   } catch (failure) {
     if (handing.has.length > 0) throw failure;
-    useRoomStore.setState({ unrouted: failureCode(failure) });
+    noteRouting(workspaceId, failureCode(failure));
     return null;
   }
-  useRoomStore.setState({ unrouted: null });
+  noteRouting(workspaceId, null);
   const others = agents.filter((agentId) => agentId !== leadAgentId);
   if (others.some((id) => !handing.has.includes(id) && room?.sessionOf(id) === undefined))
     keepJoiningImages(images, input.joinTakesImages);

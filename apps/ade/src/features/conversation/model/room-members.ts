@@ -67,7 +67,7 @@ export class RoomMembers {
   ) {
     this.deltas = new DeltaBuffer((deltas, arrived) => this.lanes.grow(deltas, arrived), nextFrame);
     this.pages = new PageReader(client, pagesNameSequence, () => this.deltas.release());
-    useRoomStore.setState({ leadAgentId, members: {}, unrouted: null, opening: new Set() });
+    useRoomStore.setState({ leadAgentId, members: {}, opening: new Set() });
     this.unsubscribe.push(
       this.client.onMessage((message) => this.receive(message)),
       this.client.onState((state) => {
@@ -118,7 +118,6 @@ export class RoomMembers {
     useRoomStore.setState({
       leadAgentId: null,
       members: {},
-      unrouted: null,
       arrived: new Set(),
       grownAt: {},
       opening: new Set(),
