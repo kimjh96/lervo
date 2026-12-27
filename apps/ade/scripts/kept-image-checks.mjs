@@ -177,10 +177,12 @@ function sentChecks(theme, { show, settle, shoot }) {
         await post(page, []);
         await startAgain(page, theme, show, async (started) => {
           await refuseReads(started);
-          await started.evaluate(() => globalThis.__questions.restart("absent"));
+          await started.evaluate(() => globalThis.__questions.restartUnshown("absent"));
         });
         await page.getByText(UNREADABLE).waitFor();
         await settle(page);
+        // They come back, so nothing may call them gone.
+        assert.equal(await page.getByText(/could not bring back/u).count(), 0, theme);
         assert.deepEqual(await card(page), { words: WORDS, images: 0 }, theme);
         await shoot(page, `kept-reply-images-unreadable-${theme}`);
         await startAgain(page, theme, show);

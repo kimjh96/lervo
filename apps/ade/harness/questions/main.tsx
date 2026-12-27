@@ -286,6 +286,7 @@ function restart(outcome: ReplyOutcome): void {
       land: typeof land;
       picture: typeof picture;
       restart: typeof restart;
+      restartUnshown: typeof replyCard.restart;
       unroute: typeof unroute;
       keptWithin: typeof keptWithin;
     };
@@ -308,6 +309,8 @@ function restart(outcome: ReplyOutcome): void {
   land,
   picture,
   restart,
+  /** What `restart` does before the card is there, for a page that shows its scene next. */
+  restartUnshown: replyCard.restart,
   unroute,
   keptWithin,
 };
