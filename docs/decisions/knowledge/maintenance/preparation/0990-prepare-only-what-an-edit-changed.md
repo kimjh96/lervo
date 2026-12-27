@@ -54,7 +54,7 @@ A record is keyed by the file's path and stamp and holds its byte count, its con
 - The check reads the stat of every file and the listing of every directory.
 - The kept corpus is decoded whole, as on an unchanged repository.
 
-The first is kept because leaving it out would trust that no file changed without looking. `pli_593cccfad81295b67ee6730c` is open for both. Hashing the snapshot id also passed over every source and unit until [ADR-1042](1042-make-a-snapshot-id-from-one-hash-per-group-of-sources.md).
+The first is kept because leaving it out would trust that no file changed without looking. [ADR-1043](1043-observe-a-reuse-checks-files-on-one-thread-beside-git.md) makes the check cheaper and gives the reasons for keeping both. Hashing the snapshot id also passed over every source and unit until [ADR-1042](1042-make-a-snapshot-id-from-one-hash-per-group-of-sources.md).
 
 ## Verification
 

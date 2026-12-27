@@ -63,7 +63,7 @@ The old reading is temporary. `pli_07017eabf4a9955d94259501` removes it when no 
 
 - The number of groups is fixed, so one group grows with the repository: an edit costs 1/256 of it per edited source's group. An edit of files in every group costs the whole.
 - A full scan makes its ids and its index with more work than before: about 140 ms more CPU time for this repository when that part runs alone. In eight pairs of queries that scanned in full no difference was shown.
-- Finding the units of moved versions among kept ones, checking every file's stat, and reading the stored corpus and index still follow the repository. `pli_593cccfad81295b67ee6730c` is open for the check and the reading.
+- Finding the units of moved versions among kept ones, checking every file's stat, and reading the stored corpus and index still follow the repository. [ADR-1043](1043-observe-a-reuse-checks-files-on-one-thread-beside-git.md) covers the check and the reading.
 - While a repository keeps a bundle without a scheme, each query after an edit also makes the old publication id from every source and whole-file unit. That costs more than the change saves: about 24 ms more CPU time per query at the paired median, higher in 13 of 20 pairs. It is accepted because, without it, a bundle would read as stale only because the definition changed. It ends for a repository at its next compile, which can be weeks away, and for all of them when `pli_07017eabf4a9955d94259501` removes the old reading.
 - An older CLI reads a bundle of scheme 2 as stale.
 - Ids already written in evidence and events stay as they are. An id of scheme 1 and one of scheme 2 cannot be compared.
