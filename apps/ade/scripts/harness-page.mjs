@@ -7,6 +7,8 @@ import { createRequire } from "node:module";
 import { dirname, extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { raiseRefusals } from "./page-refusals.mjs";
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** Builds a page of the working tree, from its folder under the package, into a directory. */
@@ -146,16 +148,6 @@ export function serve(directory, { clock = Date.now, isolated = false, guarded =
     );
   });
 }
-
-/** Raises each thing the page's content security policy refuses as an error of the page. */
-const raiseRefusals = (page) =>
-  page.addInitScript(() => {
-    globalThis.addEventListener("securitypolicyviolation", (event) => {
-      globalThis.reportError(
-        new Error(`content_refused: ${event.effectiveDirective} ${event.blockedURI}`),
-      );
-    });
-  });
 
 /**
  * Opens a page `serve` serves and waits for its load. A load that times out names every request
