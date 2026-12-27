@@ -3,13 +3,14 @@
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { IntlProvider } from "react-intl";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { START_CARD } from "../src/features/start/model/held-start";
+import { START_CARD, START_INTERRUPTED } from "../src/features/start/model/held-start";
 import { openFailedStart } from "../src/features/start/model/open-failed-start";
 import type { StartFailure } from "../src/features/start/model/store";
 import { useStartStore } from "../src/features/start/model/store";
 import { FailedStarts } from "../src/features/start/view/FailedStarts/FailedStarts";
+import { JOIN_IMAGES_UNSUPPORTED } from "../src/features/conversation/model";
 import { StartAlert } from "../src/features/start/view/StartAlert/StartAlert";
 import { sendFailure } from "../src/platform/session-host/requests";
 import { type Adapters, AdaptersProvider, type Drafts, RequestFailure } from "../src/ports";
@@ -52,17 +53,62 @@ it.each([
 });
 
 it.each([
-  [new RequestFailure("application_unavailable", { reason: "core_start_failed" }), "reachable"],
-  [sendFailure(new Error("session_host_unavailable")), "connected"],
-  [new RequestFailure("provider_cli_unavailable"), "CLI was not found"],
+  [
+    new RequestFailure("application_unavailable", { reason: "core_start_failed" }),
+    "application_unavailable: Lervo could not start the work, because it is not running on this computer.",
+  ],
+  [
+    sendFailure(new Error("session_host_unavailable")),
+    "session_host_unavailable: Lervo could not start the work, because it is not connected to this computer.",
+  ],
+  [
+    new RequestFailure("conversation_mode_unsupported"),
+    "conversation_mode_unsupported: Lervo could not start the work, because this agent cannot run here yet.",
+  ],
+  [
+    new RequestFailure("provider_cli_unavailable"),
+    "provider_cli_unavailable: Lervo could not start the work, because the agent&#x27;s CLI was not found on this computer. Install the CLI, then start the work again.",
+  ],
+  [
+    new RequestFailure(JOIN_IMAGES_UNSUPPORTED),
+    "join_images_unsupported: Lervo could not send the images to the agents you mention. Restart Lervo to send them, or start without them.",
+  ],
+  [
+    new RequestFailure("workspace_start_failed", { stage: "worktree" }),
+    "workspace_start_failed: Lervo could not create the workspace at the worktree stage.",
+  ],
   [
     new RequestFailure("application_failed", { coreCode: "git_failed" }),
-    "Lervo could not start the work (git_failed).",
+    "git_failed: Lervo could not start the work.",
   ],
 ])("keeps the words of a start that did not happen: %s", async (cause, words) => {
   const failure = await failed(cause);
-  expect(under(failure)).toContain(words);
-  expect(under(failure)).not.toContain("may already exist");
+  await vi.waitFor(() => expect(under(failure)).toBe(words));
+});
+
+it("says the code, and that the work may exist, also when the refusals' words cannot load", async () => {
+  const refusals = "../src/features/start/view/StartAlert/refusals";
+  vi.resetModules();
+  const load = vi.fn(() => {
+    throw new Error("Failed to fetch dynamically imported module");
+  });
+  vi.doMock(refusals, load);
+  try {
+    const fresh = await import("../src/features/start/view/StartAlert/StartAlert");
+    await vi.waitFor(() => expect(load).toHaveBeenCalled());
+    const shown = (error: StartFailure) =>
+      text(createElement(fresh.StartAlert, { error, notice: null, className: undefined }));
+    expect(shown({ code: "provider_cli_unavailable", stage: null })).toBe(
+      "provider_cli_unavailable: Lervo could not start the work.",
+    );
+    expect(shown({ code: "request_timeout", stage: null, unconfirmed: true })).toContain(
+      "it may already exist",
+    );
+    expect(shown({ code: START_INTERRUPTED, stage: null })).toContain("the work may already exist");
+  } finally {
+    vi.doUnmock(refusals);
+    vi.resetModules();
+  }
 });
 
 it.each([

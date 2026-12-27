@@ -1,21 +1,30 @@
 import { FormattedMessage, type MessageDescriptor } from "react-intl";
 import { InlineAlert, Presence } from "@lervo/ui";
 
-import { ChunkFailure, VIEW_UNAVAILABLE } from "../../../../chunks";
-import { JOIN_IMAGES_UNSUPPORTED, type NoticeWords, usePartFailure } from "../../../conversation";
+import { ChunkFailure, useViewChunk, VIEW_UNAVAILABLE, viewChunk } from "../../../../chunks";
+import { withMessages } from "../../../../i18n/catalog";
+import { type NoticeWords, usePartFailure } from "../../../conversation";
 import { START_INTERRUPTED } from "../../model/held-start";
 import type { StartFailure } from "../../model/store";
 
-/** The text of each start failure the interface explains; other codes show with their code. */
-const errorMessages: Readonly<Record<string, MessageDescriptor>> = {
-  application_unavailable: { id: "start.error.application_unavailable" },
-  conversation_mode_unsupported: { id: "start.error.conversation_mode_unsupported" },
-  [JOIN_IMAGES_UNSUPPORTED]: { id: "start.error.join_images_unsupported" },
-  provider_cli_unavailable: { id: "start.error.provider_cli_unavailable" },
-  session_host_unavailable: { id: "start.error.session_host_unavailable" },
-  [START_INTERRUPTED]: { id: "start.error.start_interrupted" },
-  workspace_start_failed: { id: "start.error.workspace_start_failed" },
-};
+// Only a refused start needs these words, so they load as soon as the interface starts instead of
+// with the first screen's bundle (ADE performance, "Size").
+const refusalsChunk = viewChunk(() =>
+  withMessages("start-refusals", () => import("./refusals")).then((module) => module.refusals),
+);
+void refusalsChunk.load();
+
+/**
+ * The words of a failed start. Those that the last run of the app may have left are always here, so
+ * they show with the first screen. A refusal says its code also without the part that explains it.
+ */
+function useFailureWords(error: StartFailure | null): MessageDescriptor {
+  const refusals = useViewChunk(refusalsChunk, false);
+  if (error?.unconfirmed === true) return { id: "start.error.unconfirmed" };
+  if (error?.code === START_INTERRUPTED) return { id: "start.error.start_interrupted" };
+  const known = refusals.kind === "loaded" ? refusals.view.get(error?.code ?? "") : undefined;
+  return known ?? { id: "start.error.other" };
+}
 
 /**
  * The line under the start card: a failed start (`error`), else an attachment notice, else a part an
@@ -28,6 +37,7 @@ export function StartAlert(props: {
   notice: NoticeWords | null;
   className: string | undefined;
 }) {
+  const words = useFailureWords(props.error);
   const opening = usePartFailure();
   const startsWithout = props.error?.code === VIEW_UNAVAILABLE;
   const error = startsWithout ? null : props.error;
@@ -56,11 +66,7 @@ export function StartAlert(props: {
       ) : error === null ? null : (
         <InlineAlert size="note">
           <FormattedMessage
-            {...(error.unconfirmed === true
-              ? { id: "start.error.unconfirmed" }
-              : Object.hasOwn(errorMessages, error.code)
-                ? errorMessages[error.code]
-                : { id: "start.error.other" })}
+            {...words}
             values={{ code: error.code, stage: error.stage ?? "none" }}
           />
         </InlineAlert>

@@ -2092,28 +2092,28 @@
     "description": "A room line: an agent sent work to another conversation and Lervo holds it. Nothing is lost. {reason} is loop (two conversations of one agent keep answering each other) or hour (the hourly limit); {time} is the earliest time it goes out; the title opens the other conversation."
   },
   "start.error.application_unavailable": {
-    "defaultMessage": "Lervo is not reachable on this computer.",
-    "description": "The resident Lervo process is not running."
+    "defaultMessage": "{code}: Lervo could not start the work, because it is not running on this computer.",
+    "description": "The resident Lervo process is not running. {code} is the code."
   },
   "start.error.conversation_mode_unsupported": {
-    "defaultMessage": "This agent cannot run here yet.",
-    "description": "The core refused the conversation mode for the chosen agent."
+    "defaultMessage": "{code}: Lervo could not start the work, because this agent cannot run here yet.",
+    "description": "The core refused the conversation mode for the chosen agent. {code} is the code."
   },
   "start.error.join_images_unsupported": {
-    "defaultMessage": "Lervo could not send the images to the agents you mention. Restart Lervo to send them, or start without them ({code}).",
+    "defaultMessage": "{code}: Lervo could not send the images to the agents you mention. Restart Lervo to send them, or start without them.",
     "description": "New work with images mentions an agent with @ while an older Lervo session host still runs. Nothing started; the instruction and its images are back in the card. {code} is the code."
   },
   "start.error.other": {
-    "defaultMessage": "Lervo could not start the work ({code}).",
+    "defaultMessage": "{code}: Lervo could not start the work.",
     "description": "A start failure without its own message; {code} is the protocol code."
   },
   "start.error.provider_cli_unavailable": {
-    "defaultMessage": "The agent's CLI was not found on this computer.",
-    "description": "The provider CLI is missing."
+    "defaultMessage": "{code}: Lervo could not start the work, because the agent's CLI was not found on this computer. Install the CLI, then start the work again.",
+    "description": "The provider CLI is missing. {code} is the code."
   },
   "start.error.session_host_unavailable": {
-    "defaultMessage": "Lervo is not connected to this computer.",
-    "description": "The interface is not connected to the session host."
+    "defaultMessage": "{code}: Lervo could not start the work, because it is not connected to this computer.",
+    "description": "The interface is not connected to the session host. {code} is the code."
   },
   "start.error.start_interrupted": {
     "defaultMessage": "{code}: Lervo closed while it was starting this work, so the work may already exist. Look for it in the sidebar before you start it again.",
@@ -2124,8 +2124,8 @@
     "description": "Under the start card, after a start that got no answer. The instruction, its images and its files are back in the card. {code} is the code."
   },
   "start.error.workspace_start_failed": {
-    "defaultMessage": "Lervo could not create the workspace{stage, select, none {} other { at the {stage} stage}}.",
-    "description": "The core could not create the workspace; {stage} is the core stage that failed, or none."
+    "defaultMessage": "{code}: Lervo could not create the workspace{stage, select, none {} other { at the {stage} stage}}.",
+    "description": "The core could not create the workspace; {stage} is the core stage that failed, or none. {code} is the code."
   },
   "start.failedAway": {
     "defaultMessage": "{code}: Lervo could not start the work.",

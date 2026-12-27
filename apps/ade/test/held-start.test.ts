@@ -80,7 +80,7 @@ it("leaves nothing stored once the work exists", async () => {
   expect(next.shown()).toEqual({ words: "", images: [], files: [], code: null, notice: null });
 });
 
-it("returns from a start that failed once, without that code", async () => {
+it("returns from a start that failed once, with its warning", async () => {
   const { drafts, card } = await written(storedDrafts());
   await card.start(() => Promise.reject(new RequestFailure("application_timeout")));
   const { returnedImages, returnedFiles, returnedHold, error } = useStartStore.getState();

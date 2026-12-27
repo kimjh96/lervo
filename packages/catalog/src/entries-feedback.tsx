@@ -87,7 +87,7 @@ export const feedbackEntries: readonly Entry[] = [
         name: "One",
         render: () => (
           <FailureLine onClick={() => undefined}>
-            Lervo could not start the work (application_timeout).
+            application_timeout: Lervo could not start the work.
           </FailureLine>
         ),
       },
@@ -95,7 +95,7 @@ export const feedbackEntries: readonly Entry[] = [
         name: "With more behind it",
         render: () => (
           <FailureLine onClick={() => undefined} more={{ text: "+2", label: "2 more" }}>
-            Lervo could not start the work in website (application_timeout).
+            application_timeout: Lervo could not start the work in website.
           </FailureLine>
         ),
       },

@@ -27,7 +27,7 @@ export const textEntries: readonly Entry[] = [
       {
         name: "Note size",
         render: () => (
-          <InlineAlert size="note">Lervo could not start the work (worktree_locked).</InlineAlert>
+          <InlineAlert size="note">worktree_locked: Lervo could not start the work.</InlineAlert>
         ),
       },
       {
