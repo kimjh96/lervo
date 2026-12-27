@@ -1096,10 +1096,10 @@ describe("a provider hook that cannot finish its check (owner rule rule_71ba2fb3
     root: string,
     agent: SessionAgentLookup,
     answering = false,
-  ): Promise<void> {
+  ): ReturnType<typeof enforceBeforeToolCall> {
     const storage = await openKnowledgeStoreStorage(root);
     try {
-      await enforceBeforeToolCall({
+      return await enforceBeforeToolCall({
         storage,
         rules: await readDeliverableKnowledgeRules(storage, root, sha256(session)),
         session: await readTerminalKnowledgeSession(root, "claude", session),
@@ -1155,7 +1155,13 @@ describe("a provider hook that cannot finish its check (owner rule rule_71ba2fb3
 
   it("records a check finished past the hook's wait whose launch records do not read", async () => {
     const root = await repository(29);
-    await lateCommitCheck(root, { status: "unreadable" });
+    // The commit already ran, so nothing is held; the same check in time refuses it.
+    expect((await lateCommitCheck(root, { status: "unreadable" })).held).toBeNull();
+    expect(
+      (await lateCommitCheck(await repository(29), { status: "unreadable" }, true)).held,
+    ).toEqual(
+      expect.objectContaining({ text: expect.stringContaining("The commit did not run.") }),
+    );
     expect(await checks(root)).toMatchObject([
       {
         actor: "unmanaged",
@@ -1384,6 +1390,8 @@ describe("a Git hook's gate that finishes after the hook stopped waiting (ADR-08
   it("refuses in time a commit whose launch records do not read, with its code, once", async () => {
     const root = await repository(29);
     await corruptLaunchRecords();
+    await writeFile(resolve(root, "staged.txt"), "a change to commit\n");
+    execFileSync("git", ["-C", root, "add", "staged.txt"]);
     const ran = await gate(root, false);
     expect(ran.status).toBe(GATE_HELD_EXIT);
     expect(await readlink(ran.claim)).toBe("held");
