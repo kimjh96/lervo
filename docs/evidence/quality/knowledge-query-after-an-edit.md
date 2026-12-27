@@ -1,7 +1,7 @@
 # Measurements of a query right after an edit
 
 Status: `measured`
-As of: 2026-12-27
+As of: 2026-12-28
 
 This page records how [ADR-0990](../../decisions/knowledge/maintenance/preparation/0990-prepare-only-what-an-edit-changed.md) was measured. [The evidence](knowledge-query-after-an-edit.json) holds each run.
 
@@ -52,6 +52,38 @@ All 48 runs exited 0, and in all 24 pairs both builds gave the same digest.
 - With 150 and with 1,000 ordinary files, the query is patched and uses less CPU time in every pair.
 - The 1,000 files of the last case hold one that a scan leaves out by its name, `packages/design-tokens/test/design-tokens.test.ts`. Both builds then scan in full, and no saving is shown. In an earlier build of the change the patch read files before it met that one, and used more CPU time than before in 6 of 6 pairs; the evidence holds those runs as `earlierBuildThousandWithExcluded`.
 - With one edited file no difference is shown beyond the spread of the runs.
+
+## Ids made of group hashes
+
+Added on 2026-12-28 for [ADR-1042](../../decisions/knowledge/maintenance/preparation/1042-make-a-snapshot-id-from-one-hash-per-group-of-sources.md). Before is `5457e58b4`, with 11,091 tracked files. After is the change on it. The evidence holds the runs under `groupedSnapshotIds`.
+
+### Each part
+
+The sources and unit identities of a scan of this repository were loaded from its stored index: 11,015 sources and 206,415 units. The larger size holds them ten times, each copy with its own paths and ids. One edited file has 8 units. Each number is the median of 9 calls in one process under `nice -n 5`; before and after ran one after the other. The load was 36.7 and 45.1 for the two rounds at this size and 36.5 for the one round at ten times it.
+
+| Part of a query after one edit            |        Before |       After | Before, ten times | After, ten times |
+| ----------------------------------------- | ------------: | ----------: | ----------------: | ---------------: |
+| Replace the edited file and make the id   | 22.9, 16.9 ms | 1.0, 3.0 ms |          313.9 ms |           9.5 ms |
+| Make the publication snapshot id          |   6.4, 7.9 ms | 0.1, 0.1 ms |          176.2 ms |           0.1 ms |
+| Read the unit versions of the edited file |  7.3, 10.2 ms | 0.2, 0.5 ms |           46.7 ms |           2.0 ms |
+| Stored size of the index                  |       16.4 MB |      9.2 MB |          164.6 MB |          91.9 MB |
+
+- The first row still grows with the repository, because one of 256 groups does.
+- A repository whose compiled bundle has an id of the old scheme also pays for that id until its next compile: 182 and 278 ms in the same two rounds, and 1,148 ms at ten times the size.
+- Making the ids and the index of a full scan costs more. One process that made both once used 239 to 308 ms of CPU time before and 413 to 456 ms after, in five runs each.
+
+### Built CLIs
+
+The method is the one of the first section, at this size only. Sixteen pairs ran after a line was added to one document, under a load of 33.9 to 39.4. Eight pairs ran after a document was added, which scans in full, under a load of 31.0 to 36.8.
+
+| Case           | Part      | Before p50 | After p50 | Before highest | After highest | Pairs lower | Paired median difference |
+| -------------- | --------- | ---------: | --------: | -------------: | ------------: | ----------: | -----------------------: |
+| Edited         | CPU time  |   1,188 ms |  1,094 ms |       1,268 ms |      1,165 ms |    15 of 16 |                   −92 ms |
+| Edited         | Wall time |   2,395 ms |  2,243 ms |       2,937 ms |      2,938 ms |    11 of 16 |                   −91 ms |
+| Added document | CPU time  |   2,970 ms |  3,010 ms |       3,109 ms |      3,062 ms |      5 of 8 |                   −31 ms |
+| Added document | Wall time |   6,793 ms |  6,828 ms |       7,796 ms |      8,771 ms |      4 of 8 |                  +245 ms |
+
+All 56 runs exited 0, and in all 24 pairs both builds gave the same digest. With an added document no difference is shown beyond the spread of the runs. The 1 second target is a p95 of the installed CLI, which was not measured.
 
 ## Unchanged repository
 

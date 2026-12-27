@@ -5,6 +5,7 @@ Decision date: 2026-12-26
 Amends: [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md), [ADR-0837](0837-reuse-a-querys-prepared-corpus-while-what-it-read-holds.md), [ADR-0839](0839-keep-a-querys-concept-and-publication-reads-across-edits.md)
 Amends: [ADR-0842](0842-keep-only-unit-identities-in-a-querys-source-unit-cache.md) (what impact analysis takes)
 Amends: [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md) (a stopped preparation kept the readings it finished)
+Amended by: [ADR-1042](1042-make-a-snapshot-id-from-one-hash-per-group-of-sources.md) (the kept index is held by group, and an edit hashes only its own groups)
 Related: [ADR-0829](0829-reuse-an-unchanged-files-reading-across-query-processes.md), [ADR-0842](0842-keep-only-unit-identities-in-a-querys-source-unit-cache.md), [ADR-0988](0988-search-a-stored-inverted-index.md)
 
 ## Context
@@ -21,7 +22,7 @@ Agents edit between queries, so this is the usual query and not the rare one. Wi
 
 ### A kept index holds what a scan's identities are made of
 
-A new cache, `scan-index`, is stored beside the corpus. `packages/repository-knowledge/src/kept-scan-index.ts` owns it. It holds each source's canonical JSON, each unit's id and version, the source each unit belongs to, and which sources enter the publication snapshot, as byte columns in the scan's order. It decodes no object per source or unit. Replacing a source copies the columns around it and hashes them, which gives the snapshot id a full scan would give.
+A new cache, `scan-index`, is stored beside the corpus. `packages/repository-knowledge/src/kept-scan-index.ts` owns it. It holds each source's canonical JSON, each unit's id and version, and the source each unit belongs to, as byte columns in the scan's order, one entry per group of sources ([ADR-1042](1042-make-a-snapshot-id-from-one-hash-per-group-of-sources.md)). Replacing a source reads and hashes only its group, which gives the snapshot id a full scan would give.
 
 It names the snapshot it was made from. An index of another snapshot is not used.
 
@@ -51,10 +52,9 @@ A record is keyed by the file's path and stamp and holds its byte count, its con
 ## What still follows the repository
 
 - The check reads the stat of every file and the listing of every directory.
-- Hashing the snapshot id passes over every source and unit, because the id is defined as a hash over all of them. In a profile of the larger measured repository this took about 13 ms.
 - The kept corpus is decoded whole, as on an unchanged repository.
 
-The first two are kept because leaving them out would change what a snapshot id means or trust that no file changed without looking. `pli_e9c3dc549dafd4e27b15179e` is open for the hash: ids made of one hash per group would let an edit recompute only its own group. `pli_593cccfad81295b67ee6730c` is open for the check and the decoding.
+The first is kept because leaving it out would trust that no file changed without looking. `pli_593cccfad81295b67ee6730c` is open for both. Hashing the snapshot id also passed over every source and unit until [ADR-1042](1042-make-a-snapshot-id-from-one-hash-per-group-of-sources.md).
 
 ## Verification
 
@@ -73,5 +73,5 @@ The first two are kept because leaving them out would change what a snapshot id 
 - The patch needs a stored corpus. The first query of a build scans in full, and so does each one after it until a query runs on files that have been still for two seconds.
 - A patch does not update the file-reading and source-unit caches, so the next full scan reads every file edited since the last one.
 - A patch does not observe the revision again when it ends. A commit made while a query runs is found by the next query.
-- The index takes about 10 to 12 MB on disk for about 10,500 sources and 172,600 units.
+- The index takes about 9 MB for about 11,000 sources and 206,400 units.
 - The built CLI was measured, not the installed one.

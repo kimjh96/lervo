@@ -21,6 +21,7 @@ import { inspectRepositoryDocumentRewriters } from "./document-rewriter-adapters
 import { lintDocumentDrift, type DocumentStalenessLintMode } from "./document-drift-lint.js";
 import { normalizationMayRewrite } from "./normalization-protected-paths.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
+import { legacyPublicationSnapshotId } from "./legacy-snapshot-ids.js";
 import { repositoryKnowledgePublicationSnapshotId } from "./publication-snapshot.js";
 import { lintPublicationRootResidents } from "./publication-root-lint.js";
 import {
@@ -495,9 +496,11 @@ export async function lintRepositoryKnowledge(
       path: ".lervo/knowledge/policy.yaml",
       message: `Repository scan coverage is partial: ${scan.skippedForBudget.count} sources and ${scan.skippedForBudget.bytes} bytes skipped for budget (${scan.skippedForBudget.classes.join(", ")}).`,
     });
-  const currentManifest = manifests.find(
-    (item) => item.sourceSnapshotId === repositoryKnowledgePublicationSnapshotId(scan),
-  );
+  const manifestOf = (snapshotId: string) =>
+    manifests.find((item) => item.sourceSnapshotId === snapshotId);
+  const currentManifest =
+    manifestOf(repositoryKnowledgePublicationSnapshotId(scan)) ??
+    manifestOf(legacyPublicationSnapshotId(scan));
   if (currentManifest === undefined) {
     issues.push({
       code: "materialization_stale",

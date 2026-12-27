@@ -41,6 +41,7 @@ import {
   repositoryKnowledgePublicationSnapshotId,
   repositorySourceCanEnterStructuralPublication,
 } from "./publication-snapshot.js";
+import { SNAPSHOT_ID_SCHEME } from "./snapshot-groups.js";
 import { repositoryInstructionPaths } from "./document-layout.js";
 import { archiveScopes, historicalDocumentMarker } from "./historical-documents.js";
 import { repositoryInstructionRouteBlock } from "./instruction-routes.js";
@@ -651,6 +652,7 @@ function desiredOutputs(input: {
         publicationRoot: input.publicationRoot,
         conceptIds: concepts.map((concept) => concept.conceptId),
         sourceSnapshotId: publicationSnapshotId,
+        sourceSnapshotScheme: SNAPSHOT_ID_SCHEME,
         assurance: "unreviewed",
       }),
     },
