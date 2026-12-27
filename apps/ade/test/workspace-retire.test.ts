@@ -301,6 +301,36 @@ describe("retiring a workspace from the interface", () => {
     });
   });
 
+  it("opens the restored workspace and names a reload that failed as the lists' own", async () => {
+    useWorkspaceStore.setState({ listFailure: null, selected: null });
+    useKeptChanges.setState({ restore: "git …", workspaceId: "wsp_a", restoring: false });
+    await restoreKeptChanges(
+      {
+        async run(command) {
+          if (command === "workspace.restore") return { workspaceId: "wsp_b" } as never;
+          throw new RequestFailure("application_timeout");
+        },
+      },
+      lists,
+    );
+    expect(useWorkspaceStore.getState()).toMatchObject({
+      selected: "wsp_b",
+      listFailure: "application_timeout",
+    });
+    expect(useKeptChanges.getState()).toMatchObject({ restore: null, failure: null });
+    useWorkspaceStore.setState({ listFailure: null });
+  });
+
+  it("names a restore that failed in the app itself with its own code", async () => {
+    useKeptChanges.setState({ restore: "git …", workspaceId: "wsp_a", restoring: false });
+    await restoreKeptChanges({ run: () => Promise.reject(new Error("broken")) }, lists);
+    expect(useKeptChanges.getState()).toMatchObject({
+      restore: "git …",
+      restoring: false,
+      failure: "workspace_restore_failed",
+    });
+  });
+
   it("offers Restore again only after a refusal that trying again can fix", () => {
     expect(restoreRetryable("retired_changes_missing")).toBe(false);
     expect(restoreRetryable("workspace_not_retired")).toBe(false);

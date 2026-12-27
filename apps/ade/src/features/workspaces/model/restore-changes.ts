@@ -15,6 +15,9 @@ const FINAL_RESTORE_FAILURES: ReadonlySet<string> = new Set([
   "workspace_not_retired",
 ]);
 
+/** The code of a restore that failed in the app itself, so no core or port names one. */
+const RESTORE_FAILED = "workspace_restore_failed";
+
 /** Whether pressing Restore again can succeed after the core refused with `code`. */
 export function restoreRetryable(code: string): boolean {
   return !FINAL_RESTORE_FAILURES.has(code);
@@ -35,6 +38,8 @@ export async function restoreKeptChanges(
   useKeptChanges.setState({ restoring: true, failure: null });
   try {
     const result = await commands.run("workspace.restore", { workspaceId });
+    // The changes are back by now. A reload that fails keeps its code in `listFailure`, which the
+    // sidebar shows over the lists, so it is not the restore's failure.
     await reloadWorkspaces(commands, lists).catch(() => undefined);
     useWorkspaceStore.getState().select(result.workspaceId);
     useKeptChanges.setState({
@@ -50,7 +55,7 @@ export async function restoreKeptChanges(
         ? core
         : failure instanceof RequestFailure
           ? failure.code
-          : "workspace_restore_failed";
+          : RESTORE_FAILED;
     useKeptChanges.setState({ restoring: false, failure: code });
   }
 }
