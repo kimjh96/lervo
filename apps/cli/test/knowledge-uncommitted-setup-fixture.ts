@@ -13,16 +13,13 @@ import {
 } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, expect } from "vitest";
 
-import { syncKnowledgeStoreView } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-view-sync.js";
 import { onboardKnowledgeStore } from "../src/knowledge-store-onboarding.js";
 import { git, write } from "./knowledge-store-fixture.js";
+import { runKnowledgeCycle } from "./knowledge-store-view-cycle.js";
 
-export const POLICY = ".lervo/knowledge/policy.yaml";
 export const LAYOUT = ".lervo/knowledge/document-layout.yaml";
-export const DELEGATION = ".lervo/knowledge/convergence-delegation.json";
-export const IGNORE = ".lervo/.gitignore";
-export const GUIDE = "docs/guide.md";
-export const COMMITTED = "# Guide\n\nCommitted line.\n";
+const GUIDE = "docs/guide.md";
+const COMMITTED = "# Guide\n\nCommitted line.\n";
 
 const roots: string[] = [];
 const configured = process.env.LERVO_USER_STATE_DIRECTORY;
@@ -66,9 +63,6 @@ export async function withStore<T>(
   }
 }
 
-export const sync = (root: string) =>
-  withStore(root, (store) => syncKnowledgeStoreView(root, store));
-
 /** Binds `AGENTS.md` and `CLAUDE.md` in the checkout and returns the record's path. */
 export async function bridge(root: string): Promise<string> {
   const now = new Date("2026-12-26T00:00:00.000Z");
@@ -90,4 +84,4 @@ export async function bridge(root: string): Promise<string> {
 
 export const text = (root: string, path: string) => readFile(join(root, path), "utf8");
 export const viewText = async (root: string, path: string) =>
-  text((await sync(root)).viewRoot, path);
+  text(await runKnowledgeCycle(root), path);

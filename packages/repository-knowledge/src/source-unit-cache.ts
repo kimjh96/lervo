@@ -27,7 +27,11 @@ const SOURCE_UNIT_CACHE_SCHEMA_VERSION = 3;
  * What the cache keeps of a unit (ADR-0842): only what a query reads, so a query after an edit
  * decodes no locator, range, or title of a source it did not reextract.
  */
-type PackedUnitIdentity = [id: string, version: string, kind: RepositorySourceUnit["unitKind"]];
+export type PackedUnitIdentity = [
+  id: string,
+  version: string,
+  kind: RepositorySourceUnit["unitKind"],
+];
 
 const unitKinds = new Set<unknown>([
   "file",
@@ -37,7 +41,7 @@ const unitKinds = new Set<unknown>([
   "revision",
 ]);
 
-function validPackedUnits(value: unknown): value is PackedUnitIdentity[] {
+export function validPackedUnits(value: unknown): value is PackedUnitIdentity[] {
   return (
     Array.isArray(value) &&
     value.length > 0 &&
@@ -52,6 +56,24 @@ function validPackedUnits(value: unknown): value is PackedUnitIdentity[] {
         unitKinds.has(item[2]),
     )
   );
+}
+
+export function packedUnitIdentities(
+  units: readonly RepositorySourceUnitIdentity[],
+): PackedUnitIdentity[] {
+  return units.map((unit) => [unit.unitId, unit.unitVersionId, unit.unitKind]);
+}
+
+export function unitIdentities(
+  sourceId: string,
+  packed: readonly PackedUnitIdentity[],
+): RepositorySourceUnitIdentity[] {
+  return packed.map(([unitId, unitVersionId, unitKind]) => ({
+    unitId,
+    unitVersionId,
+    sourceId,
+    unitKind,
+  }));
 }
 
 /** A source whose units a stored extraction can supply: its key needs no text. */
@@ -144,10 +166,7 @@ export class SourceUnitCache implements ScanUnitSupply<RepositorySourceUnitIdent
       // A successful extraction is identical in strict and file-only mode. A fallback is never
       // cached, so switching back to strict mode still parses and rejects invalid source bytes.
       if (complete) {
-        this.current.set(
-          sourceKey(source),
-          units.map((unit) => [unit.unitId, unit.unitVersionId, unit.unitKind]),
-        );
+        this.current.set(sourceKey(source), packedUnitIdentities(units));
         this.changed = true;
         this.extracted = true;
       }
@@ -170,12 +189,7 @@ export class SourceUnitCache implements ScanUnitSupply<RepositorySourceUnitIdent
     this.current.set(key, cached);
     this.statistics.reusedSources++;
     this.statistics.reusedUnits += cached.length;
-    return cached.map(([unitId, unitVersionId, unitKind]) => ({
-      unitId,
-      unitVersionId,
-      sourceId: source.sourceId,
-      unitKind,
-    }));
+    return unitIdentities(source.sourceId, cached);
   }
 
   /** Only the successful scan's inventory survives; unchanged observations cause no disk write. */

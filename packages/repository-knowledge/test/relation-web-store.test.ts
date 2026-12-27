@@ -9,7 +9,9 @@ import { openSqliteDatabase } from "@lervo/sqlite-connection";
 import { buildRelationWeb, type RelationWeb } from "../src/relation-web.js";
 import type { DocumentLifecycleEntry } from "../src/document-lifecycle-model.js";
 import {
+  readRelationWebBuildBase,
   readRelationWebLifecycle,
+  readRelationWebRevision,
   readRelationWebStore,
   writeRelationWebStore,
 } from "../src/relation-web-store.js";
@@ -67,6 +69,22 @@ describe("relation web store", () => {
     writeRelationWebStore(path, web, "2026-11-02T00:00:00.000Z", "keep");
     expect((await stat(path)).mode & 0o777).toBe(0o600);
     expect(comparable(readRelationWebStore(path)!)).toEqual(comparable(web));
+  });
+
+  it("gives a build the documents and commands without the indexes, and the revision alone", async () => {
+    expect(readRelationWebBuildBase(path)).toBeNull();
+    expect(readRelationWebRevision(path)).toBeNull();
+    const web = sample("rev1");
+    writeRelationWebStore(path, web, "2026-11-02T00:00:00.000Z", "keep");
+    const base = readRelationWebBuildBase(path)!;
+    expect(Object.keys(base).sort()).toEqual(["commands", "documents"]);
+    expect([...base.documents]).toEqual([...web.documents]);
+    expect(base.commands).toEqual(["lervo knowledge query"]);
+    expect(readRelationWebRevision(path)).toBe("rev1");
+
+    await writeFile(path, "not a database");
+    expect(readRelationWebBuildBase(path)).toBeNull();
+    expect(readRelationWebRevision(path)).toBeNull();
   });
 
   it("adds an index a store written before it lacks on the next write, and reads the store meanwhile", () => {

@@ -111,7 +111,7 @@ async function readHead({ api, repository, headSha, draft, log }) {
 
 /** Reruns the ended `run` of a held head; returns the head's outcome. */
 async function rerunHead({ api, repository, headSha, run, holds, log }) {
-  // The other verifying run settles the holds or opens them again; a rerun here would cancel it.
+  // The other verifying run settles the holds or opens them again; a rerun here would verify it twice.
   const active = await activeRunBeside(api, repository, headSha, run.id);
   if (active) {
     log(`${headSha}: run ${run.id} ended with a hold open, but run ${active.id} verifies the head`);
@@ -147,8 +147,8 @@ async function orError(number, log, failed, act) {
  * Reruns the heads in `waiting` while fewer than `HELD_RERUN_LIMIT` held heads verify again. The
  * head whose last attempt started longest ago goes first, so a head just rerun goes behind every
  * other one and each gets its turn. Each head is read again right before its rerun: the sweep may
- * have waited since the first reading, and rerunning a head a push replaced cancels the new head's
- * run (#1564). The rest keep their open holds, which cost no runner, for a later sweep; every push
+ * have waited since the first reading, and rerunning a head a push replaced verifies a commit
+ * nobody merges (#1564). The rest keep their open holds, which cost no runner, for a later sweep; every push
  * to `main` until then costs them one rerun together.
  */
 async function rerunWithinLimit({ api, repository, waiting, verifyingAgain, outcomes, log }) {

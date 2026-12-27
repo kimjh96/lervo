@@ -1,16 +1,16 @@
-<!-- lervo-release package="@lervo/ade" version="0.27.28" schema="1" -->
+<!-- lervo-release package="@lervo/ade" version="0.27.29" schema="1" -->
 
 Needs the Lervo CLI 0.105.2 or later.
 
 ## What's changed
 
-- A line you press as new items arrive in a long conversation now opens. Before, older messages could join the list at that very moment, and the press, the focus, or the text you had selected in view was lost.
-- A message leaves the reply card the moment you press Enter and shows in the conversation at once, so pressing Enter again on a busy Mac never sends it twice. One that cannot be sent comes back to the card, and one on its way when the app closes is not lost.
-- An image saved whole in a conversation is kept when an earlier session's cut-off copy of it joins.
-- An image whose saving was cut short when Lervo ended is saved whole when it is sent again.
-- Changing the Mac's time zone no longer makes the session host lose track of the programs an agent started, or tell programs of a running command to end.
-- Hold a stop pressed while a message or a turn is still being saved: it goes back, and the core is not asked for it.
-- Images in a reply or first instruction now reach every agent it mentions, not only the lead.
-- Remove the Hub connection notice that nothing could show
-- Say in the conversation when an agent answers for an owner rule break that Lervo found in text it committed.
-- Words an agent says after an answer a hook held fold behind one line under the answer, which opens each at its own place.
+- A conversation no longer jumps to its end when the list becomes shorter just as the reader stands where it now ends.
+- An image Lervo could not save says so in its message, with the code and the reason, instead of a blank tile.
+- Count tool output and commands, not only message text, toward the 8 MB of closed conversations the app keeps, so they no longer hold about ten times that.
+- Draw the rows a scroll brings after its frame, so a dying flick stands still less often
+- Images that wait in an unsent reply or draft, or in a reply on its way, come back after the app ends.
+- Leave the notification plugin and the zbus releases RUSTSEC-2026-0724 names; macOS notifications are unchanged.
+- On Linux, end a notification its server does not answer within 10 seconds, so the next ones still go out.
+- Read the commands a newer core names in a list of their own, so that the app can use every command the core has
+- Show which provider hook files adding a project changed, with Undo, or the code and reason none did, and never cut a file badge's extension.
+- The window capture tool can show the first run, at rest and with a folder held over the window.

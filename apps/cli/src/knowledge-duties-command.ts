@@ -19,11 +19,12 @@ import {
   type TurnTrialRead,
 } from "@lervo/repository-knowledge-runtime";
 
-import { writeCommandError } from "./command-error-output.js";
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { knowledgeCommandIdentity } from "./knowledge-session-identity.js";
 import { sessionOpenTerminalTurn } from "./terminal-open-turns.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import { runTurnTrialCommand } from "./turn-trial-command.js";
+import { knowledgeUsage } from "./knowledge-usage.js";
 import type { CliIo } from "./types.js";
 
 const TRIAL_ACTIONS = new Set(["start", "stop", "report"]);
@@ -158,7 +159,9 @@ async function recordDuties(args: string[], io: CliIo): Promise<number> {
     });
     const [entryId, ...rest] = positionals;
     if (entryId === undefined || rest.length > 0)
-      throw new Error("Name one of start, stop, or report, or the ID of one rule or lesson.");
+      throw new CommandUsageError(
+        "Name one of start, stop, or report, or the ID of one rule or lesson.",
+      );
     const text = (await io.stdin?.(MAXIMUM_DUTIES_BYTES))?.trim() ?? "";
     if (text === "") throw new Error("Write the duties on standard input, one line for each.");
     const { evidenceRoot } = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
@@ -170,7 +173,7 @@ async function recordDuties(args: string[], io: CliIo): Promise<number> {
     );
     return 0;
   } catch (error) {
-    writeCommandError(io, error, { json: false });
+    writeCommandError(io, error, { json: false, usage: knowledgeUsage });
     return 1;
   }
 }

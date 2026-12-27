@@ -15,7 +15,7 @@ import {
   type HeldConceptRegistryItem,
 } from "./concept-registry-holds.js";
 import { sha256 } from "./integrity.js";
-import { repositoryPathMatchesPatterns } from "./knowledge-intake-policy.js";
+import { compileRepositoryPathPatterns } from "./knowledge-intake-policy.js";
 import { isWithinPublicationRoot } from "./repository-publication-files.js";
 import type { loadStoredConcepts } from "./store-reader.js";
 import { structuralConceptDirectory } from "./structural-projection.js";
@@ -46,6 +46,7 @@ export async function unreadDocuments(
   requested: readonly SplitSource[],
 ): Promise<SplitSource[]> {
   const taxonomy = await loadDecisionTaxonomy(root);
+  const excluded = compileRepositoryPathPatterns(policy.normalization?.exclude ?? []);
   const documents: SplitSource[] = [];
   for (const source of scan.sources) {
     if (
@@ -57,7 +58,7 @@ export async function unreadDocuments(
       generatedPaths.has(source.path) ||
       isWithinPublicationRoot(source.path, policy.publicationRoot) ||
       bytePreservedDocumentCollection(source.path, taxonomy) ||
-      repositoryPathMatchesPatterns(source.path, policy.normalization?.exclude ?? [])
+      excluded(source.path)
     )
       continue;
     const absolute = resolve(root, source.path);

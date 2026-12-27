@@ -53,7 +53,7 @@ export class TurnWords {
    * call as if they were about it (pli_50ee5baf).
    */
   async saved<T extends { readonly changed: readonly string[] }>(
-    ports: Pick<WorkRoomPorts, "ledger" | "reasons">,
+    ports: Pick<WorkRoomPorts, "ledger" | "reasons" | "wordsUnkept">,
     { root, agent }: { readonly root: string; readonly agent: WorkAgent },
     text: string | null,
     part: TurnEndPart,
@@ -76,12 +76,12 @@ export class TurnWords {
       const itemIds = [...unsaid.flat(), ...saved.changed];
       const ledger = await ports.ledger(root);
       this.keep(ledger, agent, itemIds, text);
-      // Never a turn end's failure: a miss leaves the calls their words in memory.
+      // Never a turn end's failure: a miss leaves the calls their words in memory, and is told.
       const { persist } = this;
       if (persist !== null)
         await steps
           .time("words", () => persist({ ledger, agent, itemIds, text }))
-          .catch(() => undefined);
+          .catch((error: unknown) => ports.wordsUnkept?.(error));
     }
     return saved;
   }

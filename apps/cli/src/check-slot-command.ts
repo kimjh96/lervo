@@ -13,7 +13,7 @@ import { acquireCheckSlot } from "./check-slot-acquire.js";
 import { checkSlotUnavailableText, formatCheckSlotStatus } from "./check-slot-format.js";
 import { holdCheckSlot } from "./check-slot-hold.js";
 import { hostProcessStartedAt } from "./check-slot-host.js";
-import { CommandFailure, writeCommandError } from "./command-error-output.js";
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
 
 export const checkSlotUsage = `  lervo host check-slots status [--json]
@@ -25,7 +25,9 @@ const MAXIMUM_CAP = 1024;
 const MAXIMUM_WAIT_SECONDS = 86_400;
 
 function invalid(): never {
-  throw new CommandFailure("check_slot_arguments_invalid", `Usage:\n${checkSlotUsage}`);
+  throw new CommandUsageError("The check slot arguments are invalid.", {
+    code: "check_slot_arguments_invalid",
+  });
 }
 
 function value(args: readonly string[], name: string): string {
@@ -215,7 +217,7 @@ export async function runCheckSlotCommand(
         return invalid();
     }
   } catch (error) {
-    writeCommandError(io, error, { json });
+    writeCommandError(io, error, { json, usage: checkSlotUsage });
     return 1;
   }
 }

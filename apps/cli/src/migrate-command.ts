@@ -1,3 +1,4 @@
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import type { CliIo, CliServices } from "./types.js";
 import { runKnowledgeMigration } from "./knowledge-command.js";
 
@@ -12,6 +13,8 @@ export async function runMigrateCommand(
   if (args[0] === "knowledge") {
     return runKnowledgeMigration({ args: args.slice(1), io, mode: "migrate", services });
   }
-  io.stderr(`Specify a supported migration type.\n${migrateUsage}\n`);
+  writeCommandError(io, new CommandUsageError("Specify a supported migration type."), {
+    usage: migrateUsage,
+  });
   return 1;
 }

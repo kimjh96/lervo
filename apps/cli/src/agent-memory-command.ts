@@ -33,7 +33,7 @@ import {
 
 import { callerAgent } from "./agent-memory-caller.js";
 import { markMemoryShown, readSeenMemory, unmergedLines, writeBase } from "./agent-memory-seen.js";
-import { CommandFailure, writeCommandError } from "./command-error-output.js";
+import { CommandFailure, CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { lessonPathForm } from "./lesson-path-form.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
@@ -47,7 +47,7 @@ export const agentMemoryUsage = [
 
 const ACTIONS: readonly KnowledgeRuleAction[] = KNOWLEDGE_RULE_ACTIONS;
 
-class AgentMemoryUsageError extends Error {}
+class AgentMemoryUsageError extends CommandUsageError {}
 
 function parseRefs(values: readonly string[] | undefined): AgentMemoryRef[] {
   return (values ?? []).map((value) => {
@@ -265,19 +265,9 @@ export async function runAgentMemoryCommand(
       await project.close();
     }
   } catch (error) {
-    if (error instanceof AgentMemoryUsageError || error instanceof TypeError) {
-      io.stderr(`${error.message}\n${agentMemoryUsage}\n`);
-      return 1;
-    }
-    if (error instanceof AgentMemoryError || error instanceof CommandFailure) {
-      io.stderr(
-        json
-          ? `${JSON.stringify({ code: error.code, message: error.message })}\n`
-          : `${error.code}: ${error.message}\n`,
-      );
-      return 1;
-    }
-    writeCommandError(io, error, { json });
+    if (json && (error instanceof AgentMemoryError || error instanceof CommandFailure))
+      io.stderr(`${JSON.stringify({ code: error.code, message: error.message })}\n`);
+    else writeCommandError(io, error, { json, usage: agentMemoryUsage });
     return 1;
   }
 }

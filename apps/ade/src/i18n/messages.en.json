@@ -1256,10 +1256,6 @@
     "defaultMessage": "Withdrew an owner rule candidate",
     "description": "What Lervo did when the agent ran `lervo knowledge instruction withdraw`, as a quiet line in the conversation."
   },
-  "lervo.command.knowledge.lessonComparison": {
-    "defaultMessage": "Worked on the lesson comparison trial",
-    "description": "What Lervo did when the agent ran `lervo knowledge lesson-comparison`, which starts, stops, or reports a trial that has agents compare a step with their lessons first, as a quiet line in the conversation."
-  },
   "lervo.command.knowledge.lint": {
     "defaultMessage": "Checked the repository's knowledge",
     "description": "What Lervo did when the agent ran `lervo knowledge lint`, as a quiet line in the conversation."
@@ -2223,6 +2219,10 @@
   "start.addedHooks.nextBlocked": {
     "defaultMessage": "Lervo changed no hook file. Fix what it could not merge, then run the copied command in a terminal.",
     "description": "What to do when a provider file kept the hooks out; the button above copies the command."
+  },
+  "start.addedHooks.nextDifferent": {
+    "defaultMessage": "The check after adding them failed, and the same change would fail again. A Lervo update can bring a different one.",
+    "description": "What to know when the check of the added hooks failed; no button offers a command, because running it again cannot succeed."
   },
   "start.addedHooks.nextHeld": {
     "defaultMessage": "You told Lervo to leave this project's files alone. The copied command ends that and adds the hooks.",

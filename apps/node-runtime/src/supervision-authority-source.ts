@@ -2,7 +2,11 @@ import {
   assertReviewedCompletion,
   type PendingCompletion,
 } from "./supervision-reviewed-completion.js";
-import { writerEventSchemaVersion, supervisionEventSchemaVersion } from "@lervo/event-contract";
+import {
+  eventWriterTooOldMessages,
+  writerEventSchemaVersion,
+  supervisionEventSchemaVersion,
+} from "@lervo/event-contract";
 import { repositoryPathWithinScope } from "@lervo/work-controller";
 import type { MandateInstallationSource, OperatingMandate } from "@lervo/application-contract";
 import { projectAgentOrganization } from "@lervo/agent-organization";
@@ -27,8 +31,6 @@ import {
 } from "./supervision-authority-history.js";
 import { observeMandateExecutionAuthority } from "./supervision-execution-host.js";
 import { readBoundWorkstreamState } from "./supervision-workstream-state.js";
-
-const installationWriterTooOldMessage = `Mandate installation requires reviewed event writer version ${supervisionEventSchemaVersion} activation.`;
 
 /**
  * Without a long-lived history, one observation streams and verifies the complete chain and keeps
@@ -66,7 +68,7 @@ export async function observeMandateInstallationSource(
     writerEventSchemaVersion(storage.writableEventSchemaVersion) < supervisionEventSchemaVersion ||
     writer.coordinate.selectedEventSchemaVersion < supervisionEventSchemaVersion
   )
-    throw new Error(installationWriterTooOldMessage);
+    throw new Error(eventWriterTooOldMessages.mandateInstallation);
   const history = await (authorityHistory ?? oneShotSourceHistory(storage)).read();
   const installedWorkstream =
     boundWorkstreamId === undefined

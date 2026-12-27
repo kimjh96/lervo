@@ -1,0 +1,257 @@
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { dirname, resolve } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { gitPort, writeMainRed } from "../lib/main-red-marker.mjs";
+
+const qualityDirectory = resolve(import.meta.dirname, "..");
+let root;
+let git;
+const revisions = {};
+
+/** Commits `files` on the checked out branch and answers the commit. */
+async function commit(files, message = "fixture") {
+  for (const [path, text] of Object.entries(files)) {
+    await mkdir(dirname(resolve(root, path)), { recursive: true });
+    await writeFile(resolve(root, path), text);
+  }
+  git("add", "-A");
+  git("commit", "--quiet", "-m", message);
+  return git("rev-parse", "HEAD");
+}
+
+/** Checks out the merge of the pull request's head with `base`, as the workflow does. */
+function merge(base, head = revisions.head) {
+  git("checkout", "--quiet", "--detach", base);
+  git("merge", "--quiet", "--no-ff", "-m", "merge", head);
+}
+
+const manifest = (name, dependencies = {}) =>
+  JSON.stringify({ name, dependencies, version: "0.0.0" });
+
+beforeAll(async () => {
+  root = await mkdtemp(resolve(tmpdir(), "lervo-ci-plan-run-"));
+  git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+  git("init", "--quiet", "--initial-branch", "main");
+  git("config", "user.name", "CI Fixture");
+  git("config", "user.email", "ci@lervo.invalid");
+  git("config", "commit.gpgsign", "false");
+  await mkdir(resolve(root, "scripts/quality"), { recursive: true });
+  for (const path of ["ci-plan.mjs", "lib"])
+    await cp(resolve(qualityDirectory, path), resolve(root, "scripts/quality", path), {
+      recursive: true,
+    });
+  revisions.start = await commit({
+    "package.json": manifest("fixture"),
+    "packages/core/package.json": manifest("@lervo/core"),
+    "packages/core/src/a.ts": "export const a = 1;\n\n\n\nexport const z = 1;\n",
+    "apps/cli/package.json": manifest("@lervo/cli", { "@lervo/core": "workspace:*" }),
+    "apps/cli/src/a.ts": "export {};\n",
+  });
+  git("checkout", "--quiet", "-b", "feature");
+  revisions.part = await commit({ "packages/core/src/part.ts": "export {};\n" });
+  revisions.head = await commit({
+    "packages/core/src/a.ts": "export const a = 2;\n\n\n\nexport const z = 1;\n",
+  });
+  git("checkout", "--quiet", "main");
+  revisions.unrelated = await commit({ "apps/cli/src/a.ts": "export const other = 1;\n" });
+  revisions.same = await commit({
+    "packages/core/src/a.ts": "export const a = 1;\n\n\n\nexport const z = 2;\n",
+  });
+  git("checkout", "--quiet", "-b", "aside", revisions.start);
+  revisions.aside = await commit({ "apps/cli/src/aside.ts": "export {};\n" });
+  git("checkout", "--quiet", "-b", "absorbed", revisions.unrelated);
+  git("merge", "--quiet", "--no-ff", "-m", "part", revisions.part);
+  revisions.absorbed = git("rev-parse", "HEAD");
+});
+afterAll(() => rm(root, { recursive: true, force: true }));
+
+/** Runs the plan step as the workflow does, with `passed` recorded by attempt 1. */
+async function plan({ attempt = 2, base, passed, status = 200, eventName = "pull_request" }) {
+  if (base) merge(base);
+  const calls = [];
+  const server = createServer((request, response) => {
+    calls.push({ path: request.url, authorization: request.headers.authorization });
+    response.writeHead(status, { "content-type": "application/json" });
+    response.end(
+      JSON.stringify({
+        total_count: 1,
+        jobs: [
+          {
+            name: "CI verification (lervo-ci-v1)",
+            labels: ["ubuntu-24.04"],
+            conclusion: passed ? "success" : "failure",
+            steps: [{ name: `Passed on base: ${passed}`, conclusion: "success" }],
+          },
+        ],
+      }),
+    );
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const event = resolve(root, ".git/event.json");
+    const output = resolve(root, ".git/output");
+    await writeFile(
+      event,
+      JSON.stringify({
+        before: revisions.start,
+        pull_request: {
+          base: { sha: revisions.start },
+          head: { sha: revisions.head, ref: "feature" },
+        },
+      }),
+    );
+    await writeFile(output, "");
+    const child = spawn(process.execPath, ["scripts/quality/ci-plan.mjs"], {
+      cwd: root,
+      env: {
+        PATH: process.env.PATH,
+        HOME: process.env.HOME,
+        GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`,
+        GITHUB_EVENT_NAME: eventName,
+        GITHUB_EVENT_PATH: event,
+        GITHUB_OUTPUT: output,
+        GITHUB_REPOSITORY: "o/r",
+        GITHUB_RUN_ATTEMPT: String(attempt),
+        GITHUB_RUN_ID: "7",
+        GH_TOKEN: "test-token",
+      },
+    });
+    let text = "";
+    child.stdout.on("data", (chunk) => (text += chunk));
+    child.stderr.on("data", (chunk) => (text += chunk));
+    const [code] = await once(child, "close");
+    const lines = (await readFile(output, "utf8")).split("\n").filter(Boolean);
+    const outputs = Object.fromEntries(
+      lines.map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
+    );
+    return { code, text, calls, outputs };
+  } finally {
+    server.close();
+  }
+}
+/** Marks `redCommit` as the red `main` whose failing file a pull request tested on it also runs. */
+function markMainRed(redCommit) {
+  const remote = resolve(root, ".git/remote.git");
+  git("init", "--quiet", "--bare", remote);
+  git("remote", "add", "origin", remote);
+  writeMainRed(
+    gitPort(root),
+    {
+      schemaVersion: 1,
+      redCommit,
+      lastRedCommit: redCommit,
+      run: 7,
+      attempt: 2,
+      failedJobs: ["Tests (shard 2/6)"],
+      failedFiles: ["apps/cli/test/red.test.ts"],
+      selectFull: false,
+      pullRequest: 1,
+      revertPullRequest: null,
+      cause: "combined",
+      at: "2026-12-27T00:00:00.000Z",
+    },
+    null,
+  );
+}
+
+const own = JSON.stringify(["apps/cli", "packages/core", "scripts/quality"]);
+const onlyQuality = JSON.stringify(["scripts/quality"]);
+
+describe("the plan step on a rerun (ADR-1035)", () => {
+  it("verifies only what main changed since the pass", async () => {
+    const { code, calls, outputs, text } = await plan({
+      base: revisions.unrelated,
+      passed: revisions.start,
+    });
+    expect(code, text).toBe(0);
+    expect(outputs).toMatchObject({
+      coverage: "full",
+      baseRevision: revisions.unrelated,
+      testSelection: "affected",
+      testUnits: onlyQuality,
+      testSelectionReason: "main_reach",
+      passedBase: revisions.start,
+      mainSincePass: "read",
+    });
+    expect(calls).toEqual([
+      {
+        path: "/repos/o/r/actions/runs/7/attempts/1/jobs?per_page=100",
+        authorization: "Bearer test-token",
+      },
+    ]);
+  });
+
+  it("verifies the tests of a file both changed", async () => {
+    const { outputs } = await plan({ base: revisions.same, passed: revisions.unrelated });
+    expect(outputs).toMatchObject({ testUnits: own, testSelectionReason: "main_reach" });
+  });
+
+  it("asks nothing on a first attempt or outside a pull request", async () => {
+    const first = await plan({ attempt: 1, base: revisions.unrelated, passed: revisions.start });
+    expect(first.outputs).toMatchObject({
+      testUnits: own,
+      testSelectionReason: "affected_units",
+      passedBase: "",
+      mainSincePass: "no_earlier_pass",
+    });
+    git("checkout", "--quiet", "--detach", revisions.unrelated);
+    const push = await plan({ eventName: "push", passed: revisions.start });
+    expect(push.outputs).toMatchObject({ testSelection: "full", mainSincePass: "no_earlier_pass" });
+    expect([...first.calls, ...push.calls]).toEqual([]);
+  });
+
+  it("verifies the whole selection when no attempt passed or the pass cannot be read", async () => {
+    const none = await plan({ base: revisions.unrelated, passed: null });
+    expect(none.outputs).toMatchObject({ testUnits: own, mainSincePass: "no_earlier_pass" });
+    expect(none.text).not.toContain("::notice::");
+    // A run that started before the definition gave this step a token is refused.
+    const refused = await plan({
+      base: revisions.unrelated,
+      passed: revisions.start,
+      status: 401,
+    });
+    expect(refused.code).toBe(0);
+    expect(refused.outputs).toMatchObject({ testUnits: own, mainSincePass: "no_earlier_pass" });
+    expect(refused.text).toContain("::notice::ci_passed_base_unread: github_call_failed: HTTP 401");
+  });
+
+  it.each([
+    ["the pass was on this same main", "unrelated", "unrelated", "same_base"],
+    ["the pass was not on main", "same", "aside", "passed_base_not_on_main"],
+    ["main holds some of the head's own commits", "absorbed", "unrelated", "merge_base_moved"],
+    ["the passed base is not in the checkout", "unrelated", null, "main_changes_unread"],
+  ])("verifies the whole selection when %s", async (_title, base, passed, mainSincePass) => {
+    const { outputs, text } = await plan({
+      base: revisions[base],
+      passed: passed === null ? "f".repeat(40) : revisions[passed],
+    });
+    expect(outputs.mainSincePass, text).toBe(mainSincePass);
+    expect(outputs).toMatchObject({ testUnits: own, testSelectionReason: "affected_units" });
+  });
+
+  it("verifies the whole selection when the checkout is not the head's merge", async () => {
+    git("checkout", "--quiet", "--detach", revisions.head);
+    const { outputs } = await plan({ passed: revisions.start });
+    expect(outputs).toMatchObject({ testUnits: own, mainSincePass: "base_unknown" });
+  });
+
+  it("still runs what failed on a red main after narrowing", async () => {
+    markMainRed(revisions.unrelated);
+    try {
+      const { outputs } = await plan({ base: revisions.unrelated, passed: revisions.start });
+      expect(outputs.mainSincePass).toBe("read");
+      expect(JSON.parse(outputs.testUnits)).toEqual([
+        "apps/cli/test/red.test.ts",
+        "scripts/quality",
+      ]);
+    } finally {
+      git("remote", "remove", "origin");
+    }
+  });
+});

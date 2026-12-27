@@ -6,12 +6,9 @@ import { fileURLToPath } from "node:url";
 import { FileSystemCas } from "@lervo/cas";
 import { SQLiteEventStore } from "@lervo/event-store-sqlite";
 import { knowledgeStoreDirectory, openKnowledgeStoreStorage } from "@lervo/project-storage";
-import { withPolicyKnowledgeAuthority } from "@lervo/repository-knowledge";
+import { sha256, withPolicyKnowledgeAuthority } from "@lervo/repository-knowledge";
 import { watchFiles } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
-
-// The store's own recorder, which the package does not export, writes the migration a host reads.
-import { recordKnowledgeStoreEvent } from "../../../packages/repository-knowledge-runtime/src/knowledge-store.js";
 
 import { runCoreLinkProjectCommand } from "../src/core-link-project-commands.js";
 
@@ -122,10 +119,18 @@ describe("whether a host has none of a repository's knowledge", () => {
     });
     const writer = { ...opened, writableEventSchemaVersion: 20 as const };
     try {
-      recordKnowledgeStoreEvent(
-        writer,
-        "knowledge.migration.recorded",
-        {
+      const occurredAt = new Date(0).toISOString();
+      writer.events.append({
+        eventId: "evt_knowledgeplanned001",
+        projectId: writer.manifest.projectId,
+        runId: "run_knowledgeplanned01",
+        sessionId: "ses_knowledgeplanned01",
+        type: "knowledge.migration.recorded",
+        schemaVersion: 20,
+        occurredAt,
+        actor: { kind: "system" },
+        policyVersion: sha256("lervo.test.empty-host.v1"),
+        payload: {
           projectId: writer.manifest.projectId,
           repositoryId: writer.manifest.projectId,
           planId: `kmp_${"0".repeat(24)}`,
@@ -133,10 +138,9 @@ describe("whether a host has none of a repository's knowledge", () => {
           itemCount: 0,
           planDigest: `sha256:${"0".repeat(64)}`,
           storeVersion: 0,
-          occurredAt: new Date(0).toISOString(),
+          occurredAt,
         },
-        "planned",
-      );
+      });
     } finally {
       await writer.close();
     }

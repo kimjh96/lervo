@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -14,7 +14,9 @@ import {
   evaluateCurrentRepositoryDocumentLayout,
   inspectRepositoryDocumentRewriters,
   providerSurfaceRoles,
+  scanCompleteConfiguredRepositoryKnowledge,
   sha256,
+  type RepositoryKnowledgeScan,
 } from "../src/index.js";
 
 const roots: string[] = [];
@@ -149,6 +151,51 @@ describe("repository document layout enforcement", () => {
     ).rejects.toThrow(
       "blocked by document_directory_file_capacity_exceeded in notes (observed 33, projected 34, limit 32)",
     );
+  });
+
+  it("reads the scan it is given, and scans itself only for a generated document that scan leaves out", async () => {
+    const root = await repository();
+    await writeFile(resolve(root, "GUIDE.md"), "# Guide\n");
+    const evaluate = (preparedScan?: RepositoryKnowledgeScan) =>
+      evaluateCurrentRepositoryDocumentLayout({
+        repositoryRoot: root,
+        operations: [],
+        ...(preparedScan === undefined ? {} : { preparedScan }),
+      });
+    const { scan } = await scanCompleteConfiguredRepositoryKnowledge(root);
+    expect(await evaluate(scan)).toEqual(await evaluate());
+    // Only the given scan can lack a document that is on disk.
+    const partial = {
+      ...scan,
+      sources: scan.sources.filter((source) => source.path !== "GUIDE.md"),
+    };
+    expect(await evaluate(partial)).not.toEqual(await evaluate());
+
+    // A recorded output that is no longer there changes nothing the scan could have missed.
+    const directory = resolve(root, ".lervo/generated/semantic-manifests");
+    await mkdir(directory, { recursive: true });
+    await writeFile(
+      resolve(directory, "generation.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        kind: "semantic",
+        generationId: "gen_fixture",
+        projectId: "prj_external_layout",
+        sourceSnapshotId: "snapshot_fixture",
+        outputs: [{ path: "GENERATED.md", contentHash: sha256("# Generated\n") }],
+      }),
+    );
+    const withoutPage = (await scanCompleteConfiguredRepositoryKnowledge(root)).scan;
+    const lacking = {
+      ...withoutPage,
+      sources: withoutPage.sources.filter((source) => source.path !== "GUIDE.md"),
+    };
+    expect(await evaluate(lacking)).not.toEqual(await evaluate());
+
+    await writeFile(resolve(root, "GENERATED.md"), "# Generated\n");
+    expect(await evaluate(lacking)).toEqual(await evaluate());
+    await unlink(resolve(root, "GENERATED.md"));
+    expect(await evaluate(lacking)).not.toEqual(await evaluate());
   });
 
   it("bounds the owner-rule folder by what context delivers, not the authored default", async () => {

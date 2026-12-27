@@ -28,7 +28,6 @@ import {
   openedByCancel,
   runPredatesSettle,
   settleDecision,
-  sharedInput,
   sweepDecision,
   verificationJob,
   verificationMayHaveSettled,
@@ -171,20 +170,6 @@ function writesOf(calls) {
 const quiet = () => {};
 
 describe("what a push to main changed", () => {
-  it("treats root files other than Markdown, CI checks and workflows as shared inputs", () => {
-    for (const path of [
-      "package.json",
-      "pnpm-lock.yaml",
-      "eslint.config.js",
-      "tsconfig.json",
-      "scripts/quality/check-docs.mjs",
-      ".github/workflows/code-quality.yml",
-    ])
-      assert.equal(sharedInput(path), true, path);
-    for (const path of ["README.md", "AGENTS.md", adr0742, "scripts/release/x.mjs", ".github/x.md"])
-      assert.equal(sharedInput(path), false, path);
-  });
-
   it("reads changed paths only from a complete forward comparison", () => {
     assert.deepEqual(
       changedPaths({

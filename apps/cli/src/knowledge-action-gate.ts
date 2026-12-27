@@ -24,10 +24,8 @@ import {
   type KnowledgeRuleChange,
 } from "@lervo/repository-knowledge";
 import {
-  knowledgeStoreWritable,
   readAgentMemory,
   readKnowledgeContent,
-  recordKnowledgeActionCheck,
   type DeliverableKnowledgeRules,
   type KnowledgeActionCheck,
 } from "@lervo/repository-knowledge-runtime";
@@ -235,17 +233,6 @@ export interface KnowledgeGateCheckInput {
    * so the check is `failed_open` for its deadline, with what it decided as its late outcome.
    */
   late: boolean;
-}
-
-/** Records a check where the store takes schema 20 events; elsewhere nothing records it. */
-export function recordKnowledgeGateCheck(
-  storage: KnowledgeStoreStorage,
-  check: KnowledgeGateCheckInput,
-  now: Date,
-): boolean {
-  if (!knowledgeStoreWritable(storage)) return false;
-  recordKnowledgeActionCheck(storage, knowledgeGateCheckRecord(check), now);
-  return true;
 }
 
 /** The `knowledge.action.checked` record of what a gate decided. */

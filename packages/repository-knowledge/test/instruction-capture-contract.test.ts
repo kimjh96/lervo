@@ -142,6 +142,36 @@ describe("instruction capture assessment contract (ADR-0467)", () => {
       ).toBe(route);
   });
 
+  it("reads line breaks and outer whitespace in rule text as layout", () => {
+    const base = { schemaVersion: 1, reasonIds: [] };
+    const read = parseInstructionCaptureAssessment({
+      ...base,
+      captureClass: "durable_instruction",
+      durableInstruction: {
+        ...rule,
+        title: " Keep both\n  hosts ",
+        statement: "\nBoth stay.\nAlways. ",
+        exceptions: [" One host is down. "],
+      },
+      decision: null,
+    });
+    expect(read.durableInstruction).toMatchObject({
+      title: "Keep both hosts",
+      statement: "Both stay.\nAlways.",
+      exceptions: ["One host is down."],
+    });
+    const decided = parseInstructionCaptureAssessment({
+      ...base,
+      captureClass: "decision",
+      durableInstruction: none,
+      decision: { title: " One\nwriter", statement: " One host writes.\n", subjectKey: "writer" },
+    });
+    expect(decided.decision).toMatchObject({
+      title: "One writer",
+      statement: "One host writes.",
+    });
+  });
+
   it("rejects malformed or inconsistent assessments instead of guessing", () => {
     const valid = {
       schemaVersion: 1,

@@ -73,6 +73,7 @@ export {
   type ChangedPathHolder,
 } from "./assignment-path-conflict.js";
 export { coalesceLeaseEntries } from "./conversation-lease-coalescing.js";
+export { WORKFORCE_LOCK_FILE } from "./assignment-state.js";
 export { readAssignmentClaimRefusals } from "./assignment-claim-refusals.js";
 export { claimPathDigest } from "./claim-path-digest.js";
 export type { ConversationClaimMode } from "./conversation-lease-widening-plan.js";

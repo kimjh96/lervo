@@ -7,8 +7,7 @@ import {
 
 import { reloadWorkspaces } from "./controller";
 import { useKeptChanges } from "./kept-changes";
-import { noteLeftFolders } from "./left-folders";
-import { readLeftFolders } from "./unread-folders";
+import { noteLeftFolders, readLeftFolders } from "./read-left-folders";
 import { useWorkspaceStore } from "./store";
 
 /** How long a stopped session may take to end: the session host's 8 s grace, with room. */

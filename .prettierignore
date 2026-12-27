@@ -444,8 +444,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/execution/providers/0166-repository-authorized-environment-source-query.md
 # sha256:95d22a8caec037bbb67f35ea2cd532c7da24a7ddbb10f1442bc9cc4a97c62210
 /docs/decisions/execution/providers/0187-review-gated-cross-provider-exact-merge.md
-# sha256:979736e27500017b439c0c0678e4fd5386f3bec2bc0554c198a2886a54eb3d62
-/docs/decisions/execution/providers/0196-fail-closed-provider-terminal-integration.md
 # sha256:efdfacc0334dc059d308ae3136701d0dd468569d897e19c453ed0f9611c558bd
 /docs/decisions/execution/providers/0198-managed-context-grounding-and-coverage.md
 # sha256:ddc2324fa8d749ca0bccec2f2d276bf399dccea7be00a26d54f2294f0804203b
@@ -1042,8 +1040,6 @@ apps/ade/src/i18n/generated/
 /docs/distribution/cli-bundle-construction.md
 # sha256:ce622e7d4d9d57034187c4d2f8807f6a13b549c2d46e1e12ad5cebd8cc5955ed
 /docs/distribution/knowledge-cli-command-surface.md
-# sha256:ffa052aec93c4a55dc9fc5ec8c925acfb204658981b8e64f0b24f21211760608
-/docs/distribution/knowledge-cli-command-surface/dispatch.md
 # sha256:6678aecafd3de97a0a8fd499d4879d6c76d4e4b8d9088af57787226ade6125f7
 /docs/distribution/node-runtime-distribution.md
 # sha256:c888808b3f1aaab37eda36bde289c11bcbfa84c2ee3007e0f4d1accd535ea499

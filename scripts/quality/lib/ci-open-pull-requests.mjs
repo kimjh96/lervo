@@ -1,11 +1,11 @@
 // Reads one set of GraphQL `fields` for every open pull request into `main`, so what it costs
 // follows the open pull requests and not their history.
 
+import { PAGE_SIZE } from "./ci-github-rest.mjs";
 import { MAIN_BRANCH } from "./ci-main-moved.mjs";
 
 // 1,000 open pull requests; more fails the read instead of leaving some unread.
 const OPEN_PAGE_LIMIT = 10;
-const PAGE_SIZE = 100;
 
 /**
  * The `fields` of every open pull request into `main`. An answer with errors, without its list, or

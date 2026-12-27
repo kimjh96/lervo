@@ -105,9 +105,15 @@ const LEAST_SCROLL_PX = 1;
  * again by then stood past the new end for as long as it took the list to write their place, was
  * counted as standing there, and was thrown down to it: 4,800 px (pli_a8d06c73). So until a scroll
  * or a write tells their place in the shorter list, they stand as far above its end as they last
- * stood above the longer one's. That holds only for a reader who had scrolled up: what corrections
- * took the view up is no reader's distance, and read as one it ended the following with nobody
- * scrolling.
+ * stood above the longer one's. That holds only for a reader who had scrolled up or stood away from
+ * the end: what corrections took the view up is no reader's distance, and read as one it ended the
+ * following with nobody scrolling.
+ *
+ * The same holds for one who stands just where the shorter list ends. A row grew under a reader who
+ * had left the end, and they wheeled down to where the end had been. The list then took back the
+ * 164 px it had held for a row above, in a commit before its write of their place, and that place
+ * was the new end. They were counted as standing there and lost those 164 px (pli_f2b3c616). No
+ * scroll tells of a reader the browser does not move, so a frame with no word of them ends this.
  *
  * A list can become shorter and longer again before the following is judged. The view then stands
  * at the shorter list's end, where the list or the browser took it, so that is the end it is judged
@@ -124,10 +130,11 @@ export function readersScroll(): ReadersScroll {
   /** Where it stood before, each until no thread can tell it any more. */
   let left: readonly { place: number }[] = [];
   /**
-   * Where the view stood when a place was last told or written, the list's end then, and whether the
-   * reader had scrolled up to there.
+   * Where the view stood when a place was last told or written, the list's end then, whether the
+   * reader had scrolled up to there, and whether they stood away from the end, by that or by rows
+   * that grew under them.
    */
-  let known = { place: 0, end: 0, up: false };
+  let known = { place: 0, end: 0, up: false, away: false };
   /** The end the view last had to stand at. */
   let due = 0;
   /** Counts the frames in which `place` can be told from now on. */
@@ -154,13 +161,18 @@ export function readersScroll(): ReadersScroll {
     standing(element) - place >= LEAST_SCROLL_PX;
   const knows = (element: HTMLElement) => {
     const place = arrivedAt(element);
-    known = { place, end: endOf(element), up: turned || liesUp(element, place) };
+    const end = endOf(element);
+    const up = turned || liesUp(element, place);
+    known = { place, end, up, away: up || !standsAtEnd(place + raised, Math.min(due, end)) };
+  };
+  /** Whether the list became shorter than a reader away from its end stood, with no word of them since. */
+  const isCutOff = (element: HTMLElement) => {
+    const end = endOf(element);
+    const reached = known.end > end && standsAtEnd(known.place, end);
+    return known.away && reached && element.scrollTop >= Math.min(known.place, end);
   };
   const placeOf = (element: HTMLElement) => {
-    const end = endOf(element);
-    // Only a shorter list's end lies above a place the reader had scrolled up to.
-    const cutOff = known.up && known.place > end && element.scrollTop >= end;
-    return cutOff ? end - (known.end - known.place) : arrivedAt(element);
+    return isCutOff(element) ? endOf(element) - (known.end - known.place) : arrivedAt(element);
   };
   const showsUp = (element: HTMLElement) => liesUp(element, placeOf(element));
   const wentUp = (element: HTMLElement) => turned || showsUp(element);
@@ -207,6 +219,7 @@ export function readersScroll(): ReadersScroll {
       // No scroll or write tells that the browser held the view at a shorter list's end.
       if (!wentUp(element)) puts(standing(element));
       due = end;
+      if (isCutOff(element)) afterFrames(1, () => knows(element));
     },
     dueEnd: () => due,
   };

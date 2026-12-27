@@ -1,6 +1,8 @@
+import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -13,6 +15,8 @@ import {
   planAdeTag,
 } from "../lib/ade-release.mjs";
 import { createReleaseIntent, loadReleaseIntents } from "../lib/release-intent.mjs";
+
+const checkCommand = fileURLToPath(new URL("../commands/check-ade-release.mjs", import.meta.url));
 
 const roots = [];
 
@@ -223,6 +227,27 @@ describe("ADE release preparation (ADR-0615)", () => {
     const path = "apps/ade/session-host/Cargo.toml";
     await write(program, path, `[package]\nname = "lervo-session-host"\nversion = "0.1.0"\n`);
     expect((await checkAdeRelease(program)).diagnostics).toEqual([`ade_version_mismatch: ${path}`]);
+  });
+
+  it("reports the check as data with --json, and still fails when files disagree", async () => {
+    const root = await ade();
+    await createReleaseIntent(root, { impact: "minor", summary, target: "ade" });
+    const check = () => {
+      const run = spawnSync(process.execPath, [checkCommand, "--json", root], { encoding: "utf8" });
+      return { status: run.status, report: JSON.parse(run.stdout) };
+    };
+    expect(check()).toEqual({
+      status: 0,
+      report: { valid: true, version: "0.1.0", pending: 1, diagnostics: [] },
+    });
+    await write(root, "apps/ade/src-tauri/tauri.conf.json", '{ "version": "0.0.9" }\n');
+    expect(check()).toMatchObject({
+      status: 1,
+      report: {
+        valid: false,
+        diagnostics: ["ade_version_mismatch: apps/ade/src-tauri/tauri.conf.json"],
+      },
+    });
   });
 
   it("tags a prepared release once, and never while intents are pending", async () => {

@@ -1,5 +1,6 @@
 import { openProjectStorage } from "@lervo/project-storage";
 
+import { CommandFailure, writeCommandError } from "./command-error-output.js";
 import { createKnowledgeConvergenceContinuity } from "./knowledge-convergence-ownership.js";
 import type { CliIo } from "./types.js";
 
@@ -24,7 +25,11 @@ export async function runKnowledgeConvergenceSeedCommand(
     try {
       const before = storage.events.latest()?.eventId ?? null;
       const state = await createKnowledgeConvergenceContinuity(storage).reconcile({ force: true });
-      if (state === null) throw new Error("Another knowledge worker holds this repository.");
+      if (state === null)
+        throw new CommandFailure(
+          "knowledge_worker_busy",
+          "Another knowledge worker holds this repository.",
+        );
       const changed =
         state.lastContinuation !== null &&
         state.lastContinuation.at === state.observedAt &&
@@ -49,7 +54,7 @@ export async function runKnowledgeConvergenceSeedCommand(
       await storage.close();
     }
   } catch (error) {
-    io.stderr(`${error instanceof Error ? error.message : String(error)}\n${usage}\n`);
+    writeCommandError(io, error, { usage: usage });
     return 1;
   }
 }

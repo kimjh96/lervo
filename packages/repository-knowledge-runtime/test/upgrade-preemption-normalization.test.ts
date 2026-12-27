@@ -98,6 +98,8 @@ it(
       status: "busy",
       reason: "knowledge_cycle_yielded_to_upgrade",
       comparedRequests: NO_REQUESTED_COMPARISON,
+      outcomes: [],
+      convergence: expect.objectContaining({ state: expect.any(String) }),
     });
     expect(callStartedAt).not.toBeNull();
     // The cycle stopped long before the call's timeout.

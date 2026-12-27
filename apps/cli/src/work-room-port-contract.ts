@@ -161,6 +161,12 @@ export interface WorkRoomPorts {
    */
   commitsUnknown?(unread: TurnCommitsUnread): void;
   /**
+   * A turn's end whose words could not be kept with the records it reached (pli_37505f40): its calls
+   * still carry them from memory, and a later session does not read them. Absent where nothing keeps
+   * it.
+   */
+  wordsUnkept?(error: unknown): void;
+  /**
    * Of each of `commits`, the commits whose approval covers it, as the repository's Git says: what
    * a merge lands, and of `approved`, a rebased copy or a later commit main holds that carries it.
    */

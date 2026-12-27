@@ -27,7 +27,7 @@ import {
   applyTerminalIntegrationStage,
   planTerminalIntegrationStage,
 } from "./terminal-integration-stage.js";
-import { CommandFailure, writeCommandError } from "./command-error-output.js";
+import { CommandFailure, CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { runInstructionBootstrapStage } from "./instruction-bootstrap-command.js";
 import type { CliIo, CliServices } from "./types.js";
 import { runInstructionBridge } from "./instruction-bridge-command.js";
@@ -53,6 +53,23 @@ import {
   structuralKnowledgeLintCodes,
   validateKnowledgeStage,
 } from "./knowledge-stage-lint.js";
+
+/** Refuses to apply a terminal integration plan that is blocked or is not the one asked for. */
+function assertTerminalPlanApplies(
+  terminal: Awaited<ReturnType<typeof planTerminalIntegrationStage>>["plan"],
+  requestedPlanId: string,
+): void {
+  if (terminal.status === "blocked")
+    throw new CommandFailure(
+      "terminal_integration_plan_blocked",
+      "The terminal integration plan is blocked; provider configuration must be repaired before apply.",
+    );
+  if (requestedPlanId !== terminal.planId)
+    throw new CommandFailure(
+      "terminal_integration_plan_changed",
+      "The requested plan ID does not match the current terminal integration plan.",
+    );
+}
 
 /** What an applied materialization reports, its undo included, as text or JSON. */
 function materializedOutput(
@@ -118,7 +135,7 @@ export async function runKnowledgeMigration(input: {
       },
     }).values;
   } catch (error) {
-    io.stderr(`${error instanceof Error ? error.message : String(error)}\n${knowledgeUsage}\n`);
+    writeCommandError(io, error, { usage: knowledgeUsage });
     return 1;
   }
   if (values.help) {
@@ -132,14 +149,14 @@ export async function runKnowledgeMigration(input: {
       values.provider !== "codex" &&
       values.provider !== "claude"
     )
-      throw new Error("--provider must be codex or claude.");
+      throw new CommandUsageError("--provider must be codex or claude.");
     const provider = values.provider as "codex" | "claude" | undefined;
     if (input.mode === "migrate") {
       await ensureHostTerminalRuntime();
       await rememberTerminalWorkerEntry(repositoryRoot, process.env.LERVO_CLI_ENTRY);
     }
     if (values.rebuild === true && input.mode !== "refresh")
-      throw new Error("--rebuild is supported only by lervo knowledge refresh.");
+      throw new CommandUsageError("--rebuild is supported only by lervo knowledge refresh.");
     await foregroundKnowledgeMaterializationSettlement({ repositoryRoot, io }).settle();
     const supplementalSources = await collectLocalKnowledgeSources(repositoryRoot);
     // ADR-0578: the stage plans before the first write read one scan. Every apply recreates its
@@ -246,14 +263,7 @@ export async function runKnowledgeMigration(input: {
           );
           return terminal.status === "blocked" ? 1 : 0;
         }
-        if (terminal.status === "blocked")
-          throw new Error(
-            "The terminal integration plan is blocked; provider configuration must be repaired before apply.",
-          );
-        if (values.apply !== terminal.planId)
-          throw new Error(
-            "The requested plan ID does not match the current terminal integration plan.",
-          );
+        assertTerminalPlanApplies(terminal, values.apply);
         await assertNoOwnerHold(repositoryRoot, terminal.planId);
         const applied = await applyTerminalIntegrationStage({
           repositoryRoot,

@@ -215,7 +215,10 @@ describe("keeping the failed checks of a pushed commit (ADR-0896)", () => {
 
   it.each([
     ["forge_rate_limited", 1],
+    ["forge_signed_out", 1],
+    ["forge_tool_missing", 1],
     ["forge_refused", 3],
+    ["forge_unanswered", 3],
   ] as const)("after %s asks about %i of 3 heads", async (code, asked) => {
     const { root } = await repository();
     await push(
@@ -227,6 +230,28 @@ describe("keeping the failed checks of a pushed commit (ADR-0896)", () => {
     expect((await step(root, refusing, minutes(1_440))).unread?.heads).toBe(asked);
     expect(refusing.checks).toHaveBeenCalledTimes(asked);
     expect((await listPushedHeads(root, minutes(1_440))).heads).toHaveLength(3);
+  });
+
+  it("keeps a head a day old when the request limit is reached while its reason is read", async () => {
+    const { root, commit } = await repository();
+    await push(root, [await commit("a.ts"), await commit("b.ts"), await commit("c.ts")]);
+    const limited = forgeOf([failed], async () =>
+      Promise.reject(new CheckForgeError("forge_rate_limited")),
+    );
+    const { kept, unread } = await step(root, limited, minutes(1_440));
+    expect({ kept, heads: unread?.heads }).toEqual({ kept: 0, heads: 1 });
+    expect(limited.checks).toHaveBeenCalledOnce();
+    expect(written()).toEqual([]);
+    expect((await listPushedHeads(root, minutes(1_440))).heads).toHaveLength(3);
+  });
+
+  it("asks again after an hour, however old the head, when its checks could not be read", async () => {
+    const { root, commit } = await repository();
+    await push(root, [await commit("a.ts"), await commit("b.ts")]);
+    const forge = forgeOf([failed]);
+    forge.checks.mockRejectedValue(new CheckForgeError("forge_unanswered"));
+    for (const at of [600, 659, 660]) await step(root, forge, minutes(at));
+    expect(forge.checks).toHaveBeenCalledTimes(2);
   });
 
   it("keeps a head while nobody is signed in to the forge", async () => {
@@ -255,7 +280,7 @@ describe("keeping the failed checks of a pushed commit (ADR-0896)", () => {
     expect(await readdir(resolve(root, PUSHED_HEADS))).toEqual([]);
   });
 
-  it("waits for running checks an hour at a time, and a day at most", async () => {
+  it("waits for running checks an hour, then as long again as it had, and a day at most", async () => {
     const { root, commit } = await repository();
     await push(root, [await commit("a.ts"), await commit("b.ts")]);
     const forge = forgeOf([
@@ -267,6 +292,9 @@ describe("keeping the failed checks of a pushed commit (ADR-0896)", () => {
     expect(forge.checks).toHaveBeenCalledTimes(1);
     await step(root, forge, minutes(70));
     expect(forge.checks).toHaveBeenCalledTimes(2);
+    // Read 70 minutes after the push, so not before 140. Read at 800, it is due at the day's end, not at 1,600.
+    for (const at of [139, 140, 800, 1_439]) await step(root, forge, minutes(at));
+    expect(forge.checks).toHaveBeenCalledTimes(4);
     expect(written()).toEqual([]);
     expect((await step(root, forge, minutes(1_440))).kept).toBe(2);
   });

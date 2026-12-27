@@ -1,8 +1,13 @@
 import { stableId } from "@lervo/repository-knowledge";
 
 /** The text of a rule the owner's words did not confirm: how it is proposed, bounded, and named. */
-const MAXIMUM_STATEMENT_BYTES = 4 * 1024;
+
+/** Holds the longest rule an assessment gives whole: 2,000 characters and 16 exceptions of 512. */
+const MAXIMUM_STATEMENT_BYTES = 32 * 1024;
 const MAXIMUM_TITLE_CHARACTERS = 160;
+
+/** One exception of a rule, as a line of the statement it is held with. */
+export const heldExceptionText = (exception: string): string => `Except: ${exception}`;
 
 /** The rule an agent asked for: its normalized text, or the request when none was written. */
 export interface ProposedOwnerRule {

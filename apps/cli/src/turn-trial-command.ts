@@ -1,4 +1,4 @@
-// `start --days <1-14> | stop | report` of a trial over agents' turns (ADR-0928, ADR-0974): one
+// `start --days <1-14> | stop | report` of a trial over agents' turns (ADR-0974): one
 // trial of its kind at a time in a repository. Each kind brings its own store and its own report.
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
@@ -13,15 +13,16 @@ import {
   type TurnTrialTurn,
 } from "@lervo/repository-knowledge-runtime";
 
-import { writeCommandError } from "./command-error-output.js";
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
+import { knowledgeUsage } from "./knowledge-usage.js";
 import type { CliIo } from "./types.js";
 
 const DAY_MS = 86_400_000;
 
 /** What one kind of trial brings to the command. */
 export interface TurnTrialKind<Turn extends TurnTrialTurn, Report> {
-  /** Its name in a sentence, such as `Lesson comparison`. */
+  /** Its name in a sentence, such as `Duty check`. */
   label: string;
   /** What its trial IDs start with. */
   idPrefix: string;
@@ -80,7 +81,7 @@ export async function runTurnTrialCommand<Turn extends TurnTrialTurn, Report>(
     });
     const [action, ...rest] = positionals;
     if (rest.length > 0 || !["start", "stop", "report"].includes(action ?? ""))
-      throw new Error("Name one of start, stop, or report.");
+      throw new CommandUsageError("Name one of start, stop, or report.");
     if (action !== "start" && values.days !== undefined)
       throw new Error("--days goes only with start.");
     const now = new Date();
@@ -107,7 +108,7 @@ export async function runTurnTrialCommand<Turn extends TurnTrialTurn, Report>(
     );
     return 0;
   } catch (error) {
-    writeCommandError(io, error, { json });
+    writeCommandError(io, error, { json, usage: knowledgeUsage });
     return 1;
   }
 }

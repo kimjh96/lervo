@@ -54,14 +54,22 @@ it("records the last apply failure per candidate and drops it once applied", asy
   expect(instructionApplyFailureCode({ code: "Not A Code/../" })).toBe("instruction_apply_failed");
 });
 
-it("keeps skill files out of normalization and admits them only from practice", () => {
+it("keeps rule and skill files out of normalization and admits them only from practice", () => {
   for (const path of [
     ".agents/skills/deploy/SKILL.md",
     ".claude/skills/deploy",
     ".codex/skills/x/SKILL.md",
+    "docs/instructions/generated/rule_aaaaaaaaaaaaaaaaaaaaaaaa.md",
   ])
     expect(normalizationMayRewrite(path)).toBe(false);
-  for (const path of ["docs/a.md", "README.md", "AGENTS.md", ".agents/skills-index.md"])
+  for (const path of [
+    "docs/a.md",
+    "README.md",
+    "AGENTS.md",
+    ".agents/skills-index.md",
+    "docs/instructions/README.md",
+    "docs/instructions/generated-rules.md",
+  ])
     expect(normalizationMayRewrite(path)).toBe(true);
   expect(practiceMaterializationCommit({ body: "x\n\nLervo-Practice-Candidate: kprac_1" })).toBe(
     true,

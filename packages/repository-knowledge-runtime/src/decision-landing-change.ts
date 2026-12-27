@@ -13,6 +13,11 @@ import {
 } from "@lervo/repository-knowledge";
 
 import type { CheckoutRange } from "./decision-merged-records.js";
+import {
+  numberedDocumentPaths,
+  numberInName,
+  type DecisionNamesFile,
+} from "./decision-record-names.js";
 import { readRevisionFiles } from "./knowledge-output-format-scope.js";
 
 const execute = promisify(execFile);
@@ -26,10 +31,9 @@ export interface DecisionLanding {
   change: DecisionLandingChange;
   /** The records the change edits or cites, as the branch's commit holds them. */
   records: DecisionRecordIdentity[];
+  /** Why the numbered documents could not be kept for the next check, or null. */
+  namesUnkept: string | null;
 }
-
-/** What stands before the first dash of a file's name, where a decision record has its number. */
-const numberInName = (path: string) => path.slice(path.lastIndexOf("/") + 1).split("-", 1)[0]!;
 
 function landingChange(diff: string): DecisionLandingChange {
   const paths = new Set<string>();
@@ -54,13 +58,17 @@ function landingChange(diff: string): DecisionLandingChange {
  * Reads the change `head` would bring to the default branch at `base`, within `timeoutMs`. Where the
  * two merged each other there is more than one commit they parted at; `base...head` takes the one
  * Git names first. The records are read from `recordsAt`, a later commit when one may have settled
- * them since.
+ * them since. `names` keeps the numbered documents between checks; without it each check that finds
+ * a cited number lists the whole commit.
  */
 export async function readDecisionLanding(
   checkout: string,
   { base, head }: CheckoutRange,
   timeoutMs: number,
-  recordsAt = head,
+  {
+    recordsAt = head,
+    names = null,
+  }: { recordsAt?: string | undefined; names?: DecisionNamesFile | null } = {},
 ): Promise<DecisionLanding> {
   const deadline = performance.now() + timeoutMs;
   const git = async (args: string[]) => {
@@ -83,17 +91,17 @@ export async function readDecisionLanding(
       "--",
     ]),
   );
-  if (change.code.size === 0) return { change, records: [] };
+  if (change.code.size === 0) return { change, records: [], namesUnkept: null };
   // The records are the ones that commit holds. The checkout may be on another branch by now.
-  const listed =
+  const numbered =
     change.cited.size === 0
-      ? []
-      : (await git(["ls-tree", "-r", "-z", "--name-only", "--full-tree", recordsAt])).split("\0");
-  const cited = listed.filter((path) => change.cited.has(numberInName(path)));
+      ? { paths: [], unkept: null }
+      : await numberedDocumentPaths(git, recordsAt, names);
+  const cited = numbered.paths.filter((path) => change.cited.has(numberInName(path)));
   const candidates = new Set([...change.paths, ...cited].filter(relationWebReadsDocument));
   const contents = await readRevisionFiles(checkout, recordsAt, [...candidates]);
   const records = [...contents]
     .map(([path, content]) => ({ path, adr: documentAdr(path, content), content }))
     .filter(({ adr }) => adr !== null);
-  return { change, records };
+  return { change, records, namesUnkept: numbered.unkept };
 }
