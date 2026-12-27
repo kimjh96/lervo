@@ -15,6 +15,8 @@ import type {
   UnstoredPreparationCache,
 } from "@lervo/repository-knowledge";
 
+import { namedFileLine, type TargetNaming } from "./governing-preference.js";
+
 const HEADLINE =
   /^Repository knowledge recommendations \((\d+); not evidence of loaded, injected, or used\)$/u;
 const HIT = /^ {2}\s*\d+ {2}(.+) · (.+) · (current|stale|unknown)$/u;
@@ -37,6 +39,43 @@ export function knowledgeQueryHitLine(
       ? `${title.slice(0, TITLE_CHARACTERS_SHOWN).join("")}…`
       : hit.title;
   return `  ${hit.score.toString().padStart(2)}  ${shown} · ${hit.path} · ${hit.freshness}`;
+}
+
+const MAXIMUM_NAMED_FILES_SHOWN = 8;
+
+/** Every line the answer prints of what names its target files (ADR-1022). */
+const TARGET_NAMING_TEXT = {
+  heading: "Canonical documents that name each target file. Read them before you edit the file:",
+  more: (count: number) => `- and ${targetFiles(count)} more; ask for them in another query.`,
+  unnamed: (count: number) =>
+    `No canonical document names ${targetFiles(count)} of this query itself.`,
+  unknown: (count: number) =>
+    `${GOVERNING_INDEX_MISSING}: Lervo could not tell which canonical documents name ${targetFiles(count)}, because no governing index is stored.`,
+} as const;
+
+/** The fixed code of an answer that could not read which documents name its target files. */
+const GOVERNING_INDEX_MISSING = "governing_index_missing";
+
+const targetFiles = (count: number) => `${count} target ${count === 1 ? "file" : "files"}`;
+
+/**
+ * The canonical documents that name each target file, before the hits: a reader often keeps only
+ * the first lines, and these are the documents to open before the edit (ADR-1022).
+ */
+export function targetNamingLines(naming: TargetNaming): string[] {
+  if (naming.status === "unknown") return [TARGET_NAMING_TEXT.unknown(naming.files.length)];
+  const { named, unnamed } = naming;
+  const more = named.length - MAXIMUM_NAMED_FILES_SHOWN;
+  return [
+    ...(named.length === 0
+      ? []
+      : [
+          TARGET_NAMING_TEXT.heading,
+          ...named.slice(0, MAXIMUM_NAMED_FILES_SHOWN).map(namedFileLine),
+          ...(more > 0 ? [TARGET_NAMING_TEXT.more(more)] : []),
+        ]),
+    ...(unnamed.length === 0 ? [] : [TARGET_NAMING_TEXT.unnamed(unnamed.length)]),
+  ];
 }
 
 const UNAFFECTED = "repository files and owner rules are unaffected";
@@ -151,10 +190,12 @@ export function knowledgeQueryResultLines(
   passages: readonly QualityPassage[],
   omittedPassages: readonly EvidenceOmission[],
   omittedWords: readonly string[],
+  naming: TargetNaming,
 ): string[] {
   return [
     knowledgeQueryHeadline(result.hits.length),
     ...knowledgeQueryCoverageNotes(knowledgeBuild, evidence),
+    ...targetNamingLines(naming),
     ...result.hits.map(knowledgeQueryHitLine),
     ...passageLines(passages, result.hits.length),
     `Scan coverage: ${result.coverage}; skipped for budget: ${result.skippedForBudget.count} sources, ${result.skippedForBudget.bytes} bytes${result.skippedForBudget.classes.length ? `; classes: ${result.skippedForBudget.classes.join(", ")}` : ""}.`,

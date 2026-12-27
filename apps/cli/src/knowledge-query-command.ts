@@ -34,11 +34,16 @@ import {
   knowledgeQueryCoverageNotes,
   knowledgeQueryResultLines,
   knowledgeQueryUnpreparedLine,
+  targetNamingLines,
 } from "./knowledge-query-output.js";
 import { appliedRuleLines } from "./knowledge-query-applied-rules.js";
 import { knowledgeQueryRetrieval } from "./knowledge-query-retrieval.js";
 import { recordKnowledgeQueryTurnSelection } from "./knowledge-query-turn-selection.js";
-import { governingPreference, repositoryPathsNamedIn } from "./governing-preference.js";
+import {
+  repositoryPathsNamedIn,
+  targetGovernance,
+  type TargetNaming,
+} from "./governing-preference.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import { storeOwnerRules } from "./store-owner-rules.js";
 
@@ -124,6 +129,7 @@ function recommendationLines(
   passages: readonly QualityPassage[],
   omittedPassages: readonly EvidenceOmission[],
   omittedWords: readonly string[],
+  naming: TargetNaming,
 ): string[] {
   return retrieval.status === "completed"
     ? knowledgeQueryResultLines(
@@ -133,10 +139,12 @@ function recommendationLines(
         passages,
         omittedPassages,
         omittedWords,
+        naming,
       )
     : [
         knowledgeQueryUnpreparedLine(retrieval),
         ...knowledgeQueryCoverageNotes(knowledgeBuild, evidence),
+        ...targetNamingLines(naming),
       ];
 }
 
@@ -221,7 +229,7 @@ export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<numb
       targetPaths: parsed.values.path ?? [],
     });
     // ADR-0556: canonical documents naming the target paths, given or written in the sentence.
-    const canon = await governingPreference(repositoryRoot, [
+    const { canon, naming } = await targetGovernance(repositoryRoot, [
       ...new Set([...(parsed.values.path ?? []), ...repositoryPathsNamedIn(repositoryRoot, query)]),
     ]);
     const retrieval = await knowledgeQueryRetrieval(() =>
@@ -281,7 +289,7 @@ export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<numb
     await recordRun(retrievalOutcome(retrieval));
     io.stdout(
       parsed.values.json
-        ? `${JSON.stringify({ ...result, retrieval: result === null ? retrieval : { status: "completed" }, knowledgeBuild, evidence, query, projection, instructions, quality: quality?.result ?? null, passages: quality?.passages ?? null, omittedPassages, recording: quality?.recording ?? null, verification, verificationRecording: observed?.value.verificationRecording ?? null }, null, 2)}\n`
+        ? `${JSON.stringify({ ...result, retrieval: result === null ? retrieval : { status: "completed" }, knowledgeBuild, evidence, naming, query, projection, instructions, quality: quality?.result ?? null, passages: quality?.passages ?? null, omittedPassages, recording: quality?.recording ?? null, verification, verificationRecording: observed?.value.verificationRecording ?? null }, null, 2)}\n`
         : [
             ...recommendationLines(
               retrieval,
@@ -290,6 +298,7 @@ export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<numb
               quality?.passages ?? [],
               omittedPassages ?? [],
               projection.omittedWords,
+              naming,
             ),
             ...(quality === null
               ? []
