@@ -14,6 +14,7 @@ import {
 } from "./relation-web-change-basis.js";
 import {
   relationLineage,
+  relationPackageDirectory,
   relationPackageManifest,
   relationWebTaxonomy,
   relationWorkspacePackages,
@@ -29,6 +30,7 @@ import { pathNode, RELATION_WEB_EXTRACTOR_VERSION } from "./relation-web-model.j
 import {
   documentsNaming,
   relationDocumentsAt,
+  relationPackagesAt,
   relationWebNeighborhood,
   type RelationNeighborhoodChange,
 } from "./relation-web-neighborhood.js";
@@ -38,7 +40,6 @@ import {
   updateRelationDocumentFiles,
   type RelationDocumentFile,
 } from "./relation-web-store-files.js";
-import { relationPackageOf, rows } from "./relation-web-store-rows.js";
 import { readStoredRelationWeb } from "./relation-web-store-schema.js";
 import { writeStoredRelationWeb } from "./relation-web-store-transaction.js";
 import {
@@ -60,12 +61,10 @@ export interface RelationWebOfChange {
   summaries: { before: RelationWebDocuments; after: RelationWebDocuments } | null;
 }
 
-/** A change to one of these can change what Git lists or sees as changed at other paths. */
-const GIT_RULE_FILE = /(?:^|\/)\.git(?:ignore|attributes)$/u;
-
 /**
  * Every path whose stored rows may be wrong → whether the checkout lists it. Null when the stored
- * web cannot say, so the whole checkout has to be looked at.
+ * web cannot say, so the whole checkout has to be looked at. A changed ignore rule needs no more
+ * than this: a file it shows is untracked now, and one it hides was, so the basis names it.
  */
 async function pathsToLookAt(
   root: string,
@@ -84,9 +83,7 @@ async function pathsToLookAt(
   const listed = await readListedPaths(root, again);
   if (listed === null) return null;
   for (const path of again) paths.set(path, listed.has(path));
-  return [...paths.keys()].some((path) => GIT_RULE_FILE.test(path))
-    ? null
-    : { revision: checkout.revision, differing: checkout.paths.keys(), paths };
+  return { revision: checkout.revision, differing: checkout.paths.keys(), paths };
 }
 
 /** Whether the looked-at manifests still name the packages the stored web has at their places. */
@@ -101,13 +98,8 @@ async function samePackages(
     root,
     manifests.filter((path) => paths.get(path)),
   );
-  const directories = manifests.map((path) => path.slice(0, path.lastIndexOf("/")));
   const stored = readStoredRelationWeb(store, (database) =>
-    rows(
-      database,
-      "SELECT name, directory FROM packages WHERE directory IN (SELECT value FROM json_each(?))",
-      directories,
-    ).map(relationPackageOf),
+    relationPackagesAt(database, manifests.map(relationPackageDirectory)),
   );
   const names = new Map(stored?.map((item) => [item.directory, item.name]));
   return (
@@ -226,8 +218,10 @@ export async function refreshRelationWebOfChange(
     const part = await refreshFromChange(root, input);
     if (part !== null) return part;
   } catch (error) {
-    // The whole refresh below meets the same failure and names it, or repairs the stored web.
     if (error instanceof WorkDeadlineExceededError) throw error;
+    // A stored web that cannot be read was built whole above. What is left is the checkout or the
+    // write, which the whole refresh needs too: the caller records the change as unchecked.
+    return null;
   }
   const { now, deadlineAt } = input;
   stopPastDeadline(deadlineAt);

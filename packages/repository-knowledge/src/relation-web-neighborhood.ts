@@ -11,6 +11,7 @@ import {
   pathNode,
   relationNodeParts,
   type RelationDocument,
+  type RelationWorkspacePackage,
 } from "./relation-web-model.js";
 import {
   integer,
@@ -105,6 +106,18 @@ function documentsWithTargets(
     [...new Set([...numbers, ...carried])],
   ).filter((row) => !seen.has(text(row, "path")));
   return relationDocumentsOf([...documentRows, ...carriers], edgeRows);
+}
+
+/** The stored packages at `directories`. */
+export function relationPackagesAt(
+  database: DatabaseSync,
+  directories: readonly string[],
+): RelationWorkspacePackage[] {
+  return rows(
+    database,
+    "SELECT name, directory FROM packages WHERE directory IN (SELECT value FROM json_each(?))",
+    directories,
+  ).map(relationPackageOf);
 }
 
 /** The documents `paths` with their edges and what these name, to derive which are summaries. */

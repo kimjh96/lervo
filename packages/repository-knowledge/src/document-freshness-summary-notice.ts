@@ -1,4 +1,8 @@
 import {
+  documentFreshnessSummaryEntryText,
+  documentFreshnessSummaryExitText,
+} from "./document-freshness-notice.js";
+import {
   documentFreshnessAreas,
   documentFreshnessSummarySet,
   documentFreshnessSummarySetChange,
@@ -23,13 +27,8 @@ export function documentFreshnessSummaryNotice(
     areasAfter: (path) => documentFreshnessAreas(after, path, living(after)),
   });
   const lines = [
-    ...change.added.map(
-      (item) => `${item.documentPath} enters the summary set (${item.areas} areas)`,
-    ),
-    ...change.removed.map(
-      (item) =>
-        `${item.documentPath} leaves the summary set (${item.areas} areas, needs ${minimumAreas})`,
-    ),
+    ...change.added.map(documentFreshnessSummaryEntryText),
+    ...change.removed.map((item) => documentFreshnessSummaryExitText(item, minimumAreas)),
   ];
-  return lines.length === 0 ? null : lines.map((line) => `Lervo: ${line}.`).join("\n");
+  return lines.length === 0 ? null : lines.join("\n");
 }

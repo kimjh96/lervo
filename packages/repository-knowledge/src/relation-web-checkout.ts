@@ -27,9 +27,17 @@ export async function relationWebTaxonomy(root: string): Promise<DecisionTaxonom
   }
 }
 
+/** Where the workspace keeps its packages: one directory each, with the manifest that names it. */
+const PACKAGE_MANIFEST = /^((?:apps|packages)\/[^/]+)\/package\.json$/u;
+
 /** Whether a path is a workspace package's manifest, which names the package. */
 export function relationPackageManifest(path: string): boolean {
-  return /^(?:apps|packages)\/[^/]+\/package\.json$/u.test(path);
+  return PACKAGE_MANIFEST.test(path);
+}
+
+/** The package directory of a path `relationPackageManifest` accepts. */
+export function relationPackageDirectory(manifest: string): string {
+  return manifest.replace(PACKAGE_MANIFEST, "$1");
 }
 
 /** The packages the manifests among `files` name, by directory. */
@@ -47,7 +55,7 @@ export async function relationWorkspacePackages(
             JSON.parse(await readFile(resolve(root, path), "utf8")) as { name?: unknown }
           ).name;
           return typeof name === "string"
-            ? { name, directory: path.slice(0, -"/package.json".length) }
+            ? { name, directory: relationPackageDirectory(path) }
             : null;
         } catch {
           return null;

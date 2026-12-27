@@ -13,11 +13,10 @@ import { parse, stringify } from "yaml";
 const seen = vi.hoisted(() => ({
   whole: 0,
   read: [] as string[],
-  /** Runs before the next Markdown file read, and before each later one with `keep`. */
+  /** Runs before the next Markdown file read. */
   onRead: null as (() => void) | null,
   /** Runs once Git has said what the checkout holds. */
   onListed: null as (() => void) | null,
-  keep: false,
 }));
 vi.mock("../src/relation-web-refresh.js", async (original) => {
   const real = await original<typeof import("../src/relation-web-refresh.js")>();
@@ -43,7 +42,7 @@ vi.mock("node:fs/promises", async (original) => {
     if (String(path).endsWith(".md")) {
       seen.read.push(String(path));
       const run = seen.onRead;
-      if (!seen.keep) seen.onRead = null;
+      seen.onRead = null;
       run?.();
     }
     return (real.readFile as (...args: unknown[]) => Promise<unknown>)(path, ...rest);
@@ -148,7 +147,6 @@ describe("a relation web refreshed from what changed", () => {
   afterEach(async () => {
     seen.onRead = null;
     seen.onListed = null;
-    seen.keep = false;
     await rm(root, { recursive: true, force: true });
   });
 
@@ -456,7 +454,6 @@ describe("a relation web refreshed from what changed", () => {
         ),
     ],
     ["the document layout changed", () => archive("docs/specs")],
-    ["an ignore rule changed", () => write("docs/.gitignore", "new.md\n")],
     ["a manifest names another package", () => manifest(MANIFESTS[0]!, "@lervo/renamed")],
     ["a manifest went", () => rm(resolve(root, MANIFESTS[0]!))],
     [
@@ -485,6 +482,25 @@ describe("a relation web refreshed from what changed", () => {
     expect(tables(store())).toEqual(await builtAlone());
   });
 
+  it("lists what an uncommitted ignore rule hides and shows, from the change", async () => {
+    await start();
+    await write("docs/new.md", "# New\n\nRuns `src/main.ts`.\n");
+    expect((await refresh(["docs/new.md"])).whole).toBe(false);
+    for (const [rules, listed] of [
+      ["new.md\n", false],
+      ["other.md\n", true],
+    ] as const) {
+      await write("docs/.gitignore", rules);
+      expect((await refresh(["docs/.gitignore"])).whole).toBe(false);
+      expect(readRelationWebStore(store())!.documents.has("docs/new.md")).toBe(listed);
+      expect(tables(store())).toEqual(await builtAlone());
+    }
+    await write(".gitattributes", "*.md text\n");
+    expect((await refresh([".gitattributes"])).whole).toBe(false);
+    expect((await refresh([])).whole).toBe(false);
+    expect(tables(store())).toEqual(await builtAlone());
+  });
+
   it("does not add its part to a web another process stored meanwhile", async () => {
     await start();
     await write("docs/guide.md", "# Guide\n\nRuns `src/main.ts`.\n");
@@ -506,8 +522,10 @@ describe("a relation web refreshed from what changed", () => {
       throw Object.assign(new Error("EACCES"), { code: "EACCES" });
     };
     const change = { changedPaths: ["docs/guide.md"], deletedPaths: [] };
-    seen.keep = true;
+    seen.whole = 0;
+    // The next read would work, so a second way to the web would hide that this one failed.
     expect(await refreshRelationWebOfChange(root, { now: new Date(), change })).toBeNull();
+    expect(seen.whole).toBe(0);
     expect(tables(store())).toEqual(before);
   });
 

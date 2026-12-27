@@ -26,11 +26,11 @@ It reads the stored rows of those paths, writes the rows that differ, and reads 
 
 - the store has no basis, or another release or process stored a web since;
 - the extractor version or the document layout is another one;
-- a `.gitignore` or `.gitattributes` differs from the commit or changed since it, a workspace package changed its name or place, or Git no longer has the stored commit;
+- a workspace package changed its name or place, or Git no longer has the stored commit;
 - more than 1,000 paths have to be looked at;
 - the project is not at the top of its Git checkout.
 
-An ignore file left uncommitted therefore keeps every refresh whole until it is committed. Callers that need the whole web still use this way: the resident, `lervo knowledge lint`, lifecycle observation, and the declaration check. None of them is the end of a turn.
+A changed `.gitignore` needs no whole refresh: `git status` names each file it shows now, and each file it hides was untracked before, so the basis names it. A step that fails while it reads the checkout or writes the store is not tried again as a whole refresh, which needs the same step: the turn end records the change as unchecked with `relation_web_stale`. Callers that need the whole web still use this way: the resident, `lervo knowledge lint`, lifecycle observation, and the declaration check. None of them is the end of a turn.
 
 A full build also repairs what `git status` does not tell: a file marked `assume-unchanged` or `skip-worktree`, bytes that a clean filter or line-ending rule hides, and a change to `.git/info/exclude` or the user's global ignore file.
 
