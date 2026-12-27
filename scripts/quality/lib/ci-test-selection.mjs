@@ -16,7 +16,7 @@ const DOCUMENTATION = /^docs\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_.-]+\.md$/u;
 // What the Vitest configuration loads, and the planner that chooses the selection: a change
 // there can change every result or which tests run, so it is verified against the full suite.
 const PLANNER =
-  /^scripts\/quality\/(?:ci-plan\.mjs|lib\/(?:ci-verification-plan|ci-change-classification|main-red-marker|main-guard)\.mjs)$/u;
+  /^scripts\/quality\/(?:ci-plan\.mjs|lib\/(?:ci-verification-plan|ci-change-classification|ci-main-reach|ci-passed-base|ci-rerun-scope|ci-script-users|main-red-marker|main-guard)\.mjs)$/u;
 const TEST_TOOLCHAIN =
   /^scripts\/quality\/(?:ci-vitest\.config\.mjs|ci-test-durations\.json|lib\/test-[a-z-]+\.mjs|lib\/ci-test-(?!shadow-)[a-z-]+\.[cm]?js)$/u;
 const DEPENDENCY_FIELDS = [
@@ -30,12 +30,15 @@ export const ALWAYS_SELECTED = ["scripts/quality"];
 /** Release intent files are read by the release tooling's tests. */
 const RELEASE_INTENT = /^\.changes\//u;
 /**
- * Repository files outside every unit, with the units whose tests read them. The test input
- * ledgers of run 47498972938 recorded these readers, and no other test file read them. Any other
- * path outside the units selects the full suite.
+ * Repository files outside every unit, with the units or single test files that read them. The test
+ * input ledgers of run 47498972938 recorded these readers, and no other test file read them. Any
+ * other path outside the units selects the full suite.
  */
 export const RECORDED_READERS = {
-  ".prettierignore": ["packages/repository-knowledge-runtime", "scripts/quality"],
+  ".prettierignore": [
+    "packages/repository-knowledge-runtime/test/knowledge-output-format.test.ts",
+    "scripts/quality",
+  ],
   "scripts/code-convention-reviews.json": ["scripts/quality"],
   ".github/PULL_REQUEST_TEMPLATE.md": ["scripts/quality"],
   "AGENTS.md": ["scripts/evaluation", "scripts/quality"],
@@ -47,6 +50,16 @@ export const ADE_SPECIFICATION = /^docs\/specifications\/execution\/product-surf
 
 const TEST_FILE =
   /^(?:(?:apps|packages)\/[a-z0-9][a-z0-9._-]*\/(?:[\w.-]+\/)*[\w.-]+\.test\.ts|scripts\/[a-z0-9][a-z0-9._-]*\/(?:[\w.-]+\/)*[\w.-]+\.test\.mjs)$/u;
+
+/** Whether `path` runs the tests, so changing it can change the result of any of them. */
+export function testToolchain(path) {
+  return TEST_TOOLCHAIN.test(path);
+}
+
+/** The unit that holds `path`, or undefined for a path outside every unit. */
+export function packageOrScriptsUnit(path) {
+  return PACKAGE_PATH.exec(path)?.[1] ?? SCRIPTS_PATH.exec(path)?.[1];
+}
 
 /** Whether `path` names one test file, as a red `main` adds it to a selection (ADR-0725). */
 export function validTestFile(path) {
@@ -232,10 +245,9 @@ function dependents(selected, workspace) {
 
 /**
  * The selection for one run. `paths` are the changed paths of the tested merge against its base,
- * or null when they are unknown; `workspace` is `readCiTestWorkspace` output for the revision;
- * `failingFiles` are the test files a red `main` failed, when the tested base contains it.
+ * or null when they are unknown; `workspace` is `readCiTestWorkspace` output for the revision.
  */
-export function selectCiTests({ eventName, paths, workspace, failingFiles = [] }) {
+export function selectCiTests({ eventName, paths, workspace }) {
   if (eventName !== "pull_request") return full("not_a_pull_request");
   if (!Array.isArray(paths) || paths.length === 0) return full("changed_paths_unknown");
   const packages = new Set();
@@ -248,7 +260,7 @@ export function selectCiTests({ eventName, paths, workspace, failingFiles = [] }
       if (ADE_SPECIFICATION.test(path)) readers.add("apps/ade");
       continue;
     }
-    if (TEST_TOOLCHAIN.test(path) || PLANNER.test(path)) return full("test_toolchain_changed");
+    if (testToolchain(path) || PLANNER.test(path)) return full("test_toolchain_changed");
     if (Object.hasOwn(RECORDED_READERS, path)) {
       // The reading test files run; nothing a package exports changed, so no dependent runs.
       for (const unit of RECORDED_READERS[path]) readers.add(unit);
@@ -285,14 +297,25 @@ export function selectCiTests({ eventName, paths, workspace, failingFiles = [] }
   // always-selected `scripts/quality` pulls in nothing unless it changed itself.
   for (const [directory, named] of Object.entries(workspace.packageTests ?? {}))
     if (named.some((unit) => closed.has(unit))) readers.add(directory);
-  const units = [...new Set([...selectedPackages, ...scripts, ...readers])];
-  // A red `main`'s failing files run too, unless their unit already runs (ADR-0725, decision 2).
+  return affected([...new Set([...selectedPackages, ...scripts, ...readers])], "affected_units");
+}
+
+function affected(units, testSelectionReason) {
+  const testUnits = [...units].sort();
+  if (!validCiTestUnits(testUnits)) return full("selection_invalid");
+  return { testSelection: "affected", testUnits, testSelectionReason };
+}
+
+/**
+ * An affected `selection` with the test files a red `main` failed, unless their unit already runs
+ * (ADR-0725, decision 2).
+ */
+export function withFailingFiles(selection, failingFiles) {
+  const units = selection.testUnits;
   const failing = failingFiles.filter(
     (file) => validTestFile(file) && !units.some((unit) => file.startsWith(`${unit}/`)),
   );
-  const testUnits = [...units, ...failing].sort();
-  if (!validCiTestUnits(testUnits)) return full("selection_invalid");
-  return { testSelection: "affected", testUnits, testSelectionReason: "affected_units" };
+  return affected([...units, ...failing], selection.testSelectionReason);
 }
 
 /**

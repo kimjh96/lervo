@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  compileKnowledgeIntakeDisposition,
   compileKnowledgeScannerExclusion,
+  knowledgeIntakePolicy,
   knowledgeScannerExcludes,
 } from "../src/knowledge-intake-policy.js";
 import { defaultRepositoryKnowledgePolicy } from "../src/policy.js";
@@ -46,6 +48,23 @@ describe("compiled scanner exclusion", () => {
     }
     expect(compileKnowledgeScannerExclusion({ exclude: ["src/**"] })("src")).toBe(true);
     expect(compileKnowledgeScannerExclusion({ exclude: ["*.md"] })("a/b.md")).toBe(false);
+  });
+
+  it("reads one policy for many paths as it reads each path alone", () => {
+    const intake = knowledgeIntakePolicy({ exclude: ["out/**", "*.note"] });
+    const paths = ["out", "out/a.ts", "a.note", "src/a.note", "src/a.ts", "a/.cache/data.json"];
+    const disposition = compileKnowledgeIntakeDisposition(intake);
+    expect(paths.map(disposition)).toEqual(
+      paths.map((path) => compileKnowledgeIntakeDisposition(intake)(path)),
+    );
+    expect(paths.map(disposition)).toEqual([
+      "generated",
+      "generated",
+      "generated",
+      "reviewable",
+      "reviewable",
+      "generated",
+    ]);
   });
 
   it("captures only this observation's policy and recompiles changed policy on the next observation", () => {

@@ -875,8 +875,10 @@ describe("the guard's workflows (ADR-0741, decision 3)", () => {
       .sort();
     // ADR-0741: the superseded gate's cancel job. ADR-0786: the verification job, whose settle
     // step dispatches the main-moved sweep when its tested base lacks a hold's `main` commit.
+    // ADR-1033: the plan job, which cancels the older runs its run replaces.
     expect(writers).toEqual([
       "native-runtime-quarantine",
+      "plan",
       "release-matrix",
       "supersede",
       "verification",

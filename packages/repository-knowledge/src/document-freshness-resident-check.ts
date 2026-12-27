@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 
 import { documentFreshnessKind } from "./document-freshness-kind.js";
 import { recordCoveredHead } from "./document-freshness-covered-head.js";
+import { gitDocumentLifecyclePort } from "./document-lifecycle-git.js";
 import { previousHeaderExtractions } from "./document-freshness-previous-headers.js";
 import { documentFreshnessPolicy } from "./document-freshness-policy.js";
 import { residentGit } from "./document-freshness-resident-git.js";
@@ -302,7 +303,12 @@ async function residentSets(input: {
   const suspicionsOf = async (paths: ResidentPaths) => {
     if (paths.changed.length === 0 && paths.deleted.length === 0) return [];
     const previousExtractions = await step("headers", () =>
-      previousHeaderExtractions(input.root, web, input.base, paths.changed),
+      previousHeaderExtractions(
+        gitDocumentLifecyclePort(input.root),
+        web,
+        input.base,
+        paths.changed,
+      ),
     );
     return documentFreshnessSuspicionsFor({
       web,

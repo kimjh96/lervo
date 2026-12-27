@@ -5,7 +5,7 @@ const revisionPattern = /^[a-f0-9]{40}$/u;
 
 /**
  * Whether a pull request run that a cancellation ended before its verdict may give way to a base
- * change (ADR-0783). A base-change run joins this run's concurrency group and cancels it, but the
+ * change (ADR-0783). The plan job of a base-change run cancels this run (ADR-1033), but the
  * cancelled run's `CI verification (lervo-ci-v1)` check stays on the same head, and GitHub requires
  * that check from every suite. Only a run none of whose jobs failed, and whose plan and lint did not
  * fail or skip, is a candidate, so a cancelled run still fails on what it did check. The test

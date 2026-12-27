@@ -1,6 +1,6 @@
 // How one measurement counts what its scopes cost. It hears runs open and settle and Git processes
 // start; which async context they belong to is the observation's concern.
-import { performance } from "node:perf_hooks";
+import { performance, type EventLoopUtilization } from "node:perf_hooks";
 
 /** One scope's inclusive cost: nested scopes are also counted in their parents. */
 export interface ProcessCostScope {
@@ -8,6 +8,11 @@ export interface ProcessCostScope {
   wallMilliseconds: number;
   /** Process-wide user plus system CPU while the scope ran, including concurrent work. */
   cpuMicroseconds: number;
+  /**
+   * How long the process's main thread had work while the scope ran, concurrent work included.
+   * Far more of it than CPU says the thread waited for a turn on a core or in a blocking call.
+   */
+  loopActiveMilliseconds: number;
   /** Git processes started inside the scope, by Git subcommand. */
   gitProcesses: Record<string, number>;
 }
@@ -40,20 +45,29 @@ export interface OpenScopeRun {
   readonly scope: string;
   readonly startedAt: number;
   readonly cpuBefore: NodeJS.CpuUsage;
+  readonly loopBefore: EventLoopUtilization;
 }
 
 interface ScopeTally {
   calls: number;
   wallMilliseconds: number;
   cpuMicroseconds: number;
+  loopActiveMilliseconds: number;
   gitProcesses: Map<string, number>;
+}
+
+/** What one settled run of a scope cost. */
+export interface SettledScopeCost {
+  wallMilliseconds: number;
+  cpuMicroseconds: number;
+  loopActiveMilliseconds: number;
 }
 
 export interface CostTally {
   /** Keeps `run` readable until it settles, for `soFar`. */
   open(run: OpenScopeRun): void;
   /** Counts `run`, which need not have been opened here, with its whole cost. */
-  settle(run: OpenScopeRun, wallMilliseconds: number, cpuMicroseconds: number): void;
+  settle(run: OpenScopeRun, cost: SettledScopeCost): void;
   gitProcess(scope: string, subcommand: string): void;
   snapshot(): ProcessCostSnapshot;
   /** Settled and open scopes alike, and how long any of them was open. */
@@ -83,7 +97,13 @@ export function createTally(): CostTally {
     const key = scopes.has(name) || scopes.size < MAXIMUM_SCOPES ? name : OVERFLOW;
     let entry = scopes.get(key);
     if (entry === undefined) {
-      entry = { calls: 0, wallMilliseconds: 0, cpuMicroseconds: 0, gitProcesses: new Map() };
+      entry = {
+        calls: 0,
+        wallMilliseconds: 0,
+        cpuMicroseconds: 0,
+        loopActiveMilliseconds: 0,
+        gitProcesses: new Map(),
+      };
       scopes.set(key, entry);
     }
     return entry;
@@ -93,13 +113,14 @@ export function createTally(): CostTally {
       if (open.size === 0) scopedSince = run.startedAt;
       open.add(run);
     },
-    settle(run, wallMilliseconds, cpuMicroseconds) {
+    settle(run, cost) {
       if (open.delete(run) && open.size === 0)
-        scopedMilliseconds += run.startedAt + wallMilliseconds - scopedSince;
+        scopedMilliseconds += run.startedAt + cost.wallMilliseconds - scopedSince;
       const entry = scope(run.scope);
       entry.calls += 1;
-      entry.wallMilliseconds += wallMilliseconds;
-      entry.cpuMicroseconds += cpuMicroseconds;
+      entry.wallMilliseconds += cost.wallMilliseconds;
+      entry.cpuMicroseconds += cost.cpuMicroseconds;
+      entry.loopActiveMilliseconds += cost.loopActiveMilliseconds;
     },
     soFar() {
       const now = performance.now();
@@ -142,6 +163,7 @@ export function createTally(): CostTally {
             calls: entry.calls,
             wallMilliseconds: Math.round(entry.wallMilliseconds),
             cpuMicroseconds: entry.cpuMicroseconds,
+            loopActiveMilliseconds: Math.round(entry.loopActiveMilliseconds),
             gitProcesses: record(entry.gitProcesses),
           },
         ]),

@@ -197,10 +197,10 @@ export * from "./instruction-routes.js";
 export * from "./integrity.js";
 export * from "./knowledge-currency.js";
 export {
-  knowledgeIntakeDisposition,
+  compileKnowledgeIntakeDisposition,
   LERVO_PROJECTION_PREFIXES,
   loadKnowledgeIntakePolicy,
-  repositoryPathMatchesPatterns,
+  compileRepositoryPathPatterns,
   type KnowledgeIntakePolicy,
 } from "./knowledge-intake-policy.js";
 export * from "./knowledge-build-state.js";
