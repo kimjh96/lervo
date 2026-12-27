@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { effectBackupUndoCommand } from "../src/effect-backup.js";
 import { backupsRoot } from "../src/effect-backup-manifest.js";
 import { holdEffect, readHeldEffects } from "../src/held-effect-debt.js";
+import { recoverMaterialization } from "../src/knowledge-materialization-recovery.js";
 import { runCli } from "../src/main.js";
 import { onboardTerminalHooks } from "../src/terminal-hooks-onboarding.js";
 import {
@@ -37,6 +38,8 @@ const fault = vi.hoisted(() => ({
   /** Runs once, after the write and before its check reads the files. */
   beforeCheck: null as (() => Promise<void>) | null,
   afterCheck: null as (() => Promise<void>) | null,
+  /** Runs once, after an interrupted write was found and before its recovery begins. */
+  beforeRecovery: null as (() => Promise<unknown>) | null,
 }));
 const planted = vi.hoisted(
   () => (message: string) => Object.assign(new Error(message), { code: "ENOSPC" }),
@@ -96,10 +99,19 @@ vi.mock("@lervo/repository-knowledge", async (original) => {
       await then?.();
       return fault.verify ? { ...inspection, status: "drifted" as const } : inspection;
     },
+    recoverKnowledgeMaterialization: async (
+      ...args: Parameters<typeof actual.recoverKnowledgeMaterialization>
+    ) => {
+      const between = fault.beforeRecovery;
+      fault.beforeRecovery = null;
+      await between?.();
+      return actual.recoverKnowledgeMaterialization(...args);
+    },
   };
 });
 
 const CLAUDE_SETTINGS = ".claude/settings.json";
+const CODEX_HOOKS = ".codex/hooks.json";
 const THEIRS = `${JSON.stringify({ model: "theirs" }, null, 2)}\n`;
 const NOW = new Date("2026-12-27T00:00:00Z");
 
@@ -130,6 +142,7 @@ afterEach(async () => {
     beforeWrite: null,
     beforeCheck: null,
     afterCheck: null,
+    beforeRecovery: null,
   });
   await Promise.all(roots.splice(0).map((path) => rm(path, { recursive: true, force: true })));
 });
@@ -257,6 +270,8 @@ describe("two starts at once", () => {
       });
       expect((cut as { detail: string }).detail).toContain("changed while Lervo checked them");
       expect(await settings()).toBe(THEIRS);
+      // The hook file nobody else changed is put back too.
+      await expect(access(join(root, CODEX_HOOKS))).rejects.toThrow("ENOENT");
       expect(await readHeldEffects(root)).toEqual([]);
       if (next === "init") await said(runCli, "init", "--onboard");
       else await said(withIsolatedUpgradeHost(runCli), "upgrade", "--apply");
@@ -273,7 +288,7 @@ describe("two starts at once", () => {
     };
     const result = await onboardTerminalHooks(root, NOW);
     expect(result).toMatchObject({ status: "not_installed", code: "ELOOP" });
-    await expect(access(join(root, ".codex/hooks.json"))).rejects.toThrow("ENOENT");
+    await expect(access(join(root, CODEX_HOOKS))).rejects.toThrow("ENOENT");
     expect(await readHeldEffects(root)).toEqual([]);
   });
 
@@ -344,6 +359,23 @@ describe("a start after one that stopped while it wrote", () => {
     for (const command of retry.split(" && "))
       expect(await upgrade(command.split(" ").slice(1), { cwd: root, ...silent }), command).toBe(0);
     expect(await settings()).toContain("UserPromptSubmit");
+  });
+
+  it("installs the hooks when another start settled that write first", async () => {
+    await stopAt("published:0");
+    fault.beforeRecovery = () => recoverMaterialization(root);
+    expect(await onboardTerminalHooks(root, NOW)).toMatchObject({ status: "installed" });
+    await expect(marker()).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await settings()).toContain("UserPromptSubmit");
+  });
+
+  it("tells why the recovery failed while that write is still half done", async () => {
+    await stopAt("published:0");
+    fault.beforeRecovery = () => Promise.reject(planted("no space to recover"));
+    const result = await onboardTerminalHooks(root, NOW);
+    expect(result).toMatchObject({ status: "not_installed", code: "ENOSPC" });
+    expect((result as { detail: string }).detail).toContain("no space to recover");
+    await expect(marker()).resolves.toBeUndefined();
   });
 
   it("names the recovery first when it could not settle the write", async () => {
