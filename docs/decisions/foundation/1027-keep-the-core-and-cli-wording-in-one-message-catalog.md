@@ -54,6 +54,16 @@ Who reads them was sorted by hand in a random sample of 400. It was drawn from t
 
 The wider reading added 136 texts and lost none. 34 of the 136 were read, and all were for a person; the other 102 were not sorted. One reader did the sorting, so the bounds hold the chance of the draw and not a wrong sorting. One text can be several literals. `pli_5100819eab78cdcd27fbf6b9` holds the rest; the count gives exact numbers per reader as texts are moved or tagged.
 
+### Moved since that count
+
+`node scripts/quality/check-inline-wording.mjs --count` before and after each part, over all core and CLI source:
+
+| Part                                                                      | Messages | Before | After |
+| ------------------------------------------------------------------------- | -------: | -----: | ----: |
+| `lervo work`: its usage notes, refusals, answers of a change, list labels |       95 |  8,588 | 8,497 |
+
+The syntax lines of a usage stay in code: they are what a person types, not wording. A usage is made when it is shown, so a command that needs none does not format its messages. The output of `lervo work` was compared over 1,452 cases before and after; only the usage's note on `wait` changed, from five wrapped lines to one. In 40 new Node processes at load average 20, loading the package took a median of 5.5 ms (p95 10.7 ms), the first list of one record 3.5 ms (p95 40.5 ms), and the usage after it 1.0 ms (p95 6.4 ms), measured on the source build.
+
 ## Consequences
 
 - The CLI bundle now holds four more outside packages: `intl-messageformat` (BSD-3-Clause) and three `@formatjs` packages (MIT). `scripts/shared/release-artifact-manifest.mjs` names them in the approved list.
