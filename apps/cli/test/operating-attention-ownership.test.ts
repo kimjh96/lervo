@@ -465,6 +465,8 @@ describe("attention authority at consequential effects", () => {
       unrecorded: 0,
       reasons: { budget: 1 },
       correctionsUnchecked: 0,
+      laterWordsUnchecked: 0,
+      laterWords: [],
       corrections: [],
       sendBacksUnattributed: 0,
       sendBackRecordsUnreadable: 0,

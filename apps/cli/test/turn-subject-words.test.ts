@@ -8,10 +8,7 @@ import { ownerRuleRepeats, type TurnJudgmentEntry } from "@lervo/repository-know
 import { describe, expect, it } from "vitest";
 
 import { agentInstructionLines } from "../src/knowledge-rule-instruction-lines.js";
-import {
-  formatRuleViolations,
-  ruleViolationsReport,
-} from "../src/knowledge-rule-violations-command.js";
+import { formatRuleViolations, ruleViolationsReport } from "../src/rule-violations-report.js";
 import {
   ownerRuleRepeatedItems,
   ownerRuleRepeatedStep,
