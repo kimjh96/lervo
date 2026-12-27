@@ -13,7 +13,7 @@ In the host log of this Mac from 2026-12-24T01:55Z to 2026-12-27T11:30Z, 1,077 c
 ## Decision
 
 1. **The cycle records where convergence stood as soon as that is known**, before any later step starts. The record has the same content and source as before.
-2. **A `busy` outcome carries what the finished steps found:** `outcomes`, `convergence`, `comparedBacklog`, and `backLinks`, each only when its step ended. A cycle that gives way before or during convergence has no `convergence`, and records no observation. Absent therefore means not known, never settled.
+2. **A `busy` outcome carries what the finished steps found:** `outcomes`, `convergence`, `comparedBacklog`, and `backLinks`, each only when its step ended. What counts for `convergence` is whether the convergence turn returned a state. A cycle that gives way before the turn, or whose turn is abandoned midway, has none, and has neither `convergence` nor a new observation. A turn that ends early for the waiter, between two of its stages, does return its state, and the cycle carries and records it. Absent therefore means not known, never settled.
 3. **A `busy` outcome with a scheduled retry wakes the resident for that attempt**, as a `processed` one does. Health stays `busy` with the reason the cycle gave way.
 
 `packages/repository-knowledge-runtime/src/worker.ts` owns when the state is recorded, `packages/repository-knowledge-runtime/src/worker-cycle-contract.ts` what an outcome carries, and `packages/repository-knowledge-runtime/src/resident-cycle.ts` the wake time.
@@ -33,5 +33,5 @@ The observation's time is now the end of the convergence turn, not the end of th
 
 ## Verification
 
-- `packages/repository-knowledge-runtime/test/upgrade-priority-yield.test.ts` gives way before each of the three later steps, and once before convergence. `packages/repository-knowledge-runtime/test/long-stage-upgrade-yield.test.ts` gives way during freshness. `packages/repository-knowledge-runtime/test/resident-cycle.test.ts` covers the wake time. With the previous source, these cases fail.
+- `packages/repository-knowledge-runtime/test/upgrade-priority-yield.test.ts` gives way before each of the three later steps, and once before convergence. `packages/repository-knowledge-runtime/test/long-stage-upgrade-yield.test.ts` gives way during freshness. `packages/repository-knowledge-runtime/test/cycle-convergence-record.test.ts` covers the other places that record a state (an interrupted apply found before or during convergence, and a cycle that freshness preparation ended), the recorded cause of a stop, and the error of an event store that cannot be read. Whether an upgrade that arrives during the turn abandons it or lets it end depends on timing, so the test of that moment does not say which. `packages/repository-knowledge-runtime/test/resident-cycle.test.ts` covers the wake time. With the previous source, the cases about a cycle that gives way and its wake time fail; removing any one of the recording places fails its own case.
 - Not measured yet: how many `busy` cycles of an installed release carry `convergence`. Count the host log lines whose result is `busy` and holds it.
