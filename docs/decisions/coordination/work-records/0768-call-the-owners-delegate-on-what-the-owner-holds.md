@@ -9,11 +9,11 @@ Amended by: [ADR-0980](looks/0980-read-only-the-repositories-where-something-may
 
 On 2026-12-08, 39 open records in this project were held by the owner, and nobody had been called on them for up to five days (pli_487feac0). The event store shows the first change that gave each record to the owner:
 
-| First move to the owner | Records |
-| --- | --- |
-| Rule 2 sent it up past every agent above it (`up`) | 22 |
-| A conversation was removed while its lead was gone too, so `retireParty` in `work-record-turns.ts` gave its records to the owner (`gone`) | 9 |
-| A question to the owner (`asked`) | 8 |
+| First move to the owner                                                                                                                   | Records |
+| ----------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| Rule 2 sent it up past every agent above it (`up`)                                                                                        | 22      |
+| A conversation was removed while its lead was gone too, so `retireParty` in `work-record-turns.ts` gave its records to the owner (`gone`) | 9       |
+| A question to the owner (`asked`)                                                                                                         | 8       |
 
 The latest change of 33 of them is `gone`. Most were already with the owner when their conversations were removed, and the removal only made the owner their requester. For example, pli_a5d0c5b7 went up to the owner at 05:13:30Z on 2026-12-06, and the removal at 14:51:12Z changed only its requester.
 
