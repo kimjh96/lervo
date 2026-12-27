@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ae5723855e3ee0090e0d206c"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Say what the agent did when it decided again when an owner rule is shown"
