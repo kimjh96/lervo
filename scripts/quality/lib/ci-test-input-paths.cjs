@@ -47,6 +47,8 @@ const DEPENDENCY_STORE = "node_modules/.pnpm";
 /** How the key of a package read in the store starts, and of one read through a link outside it. */
 const STORE_KEY = "pnpm:";
 const LINK_KEY = "package:";
+/** The scope of this repository's own packages, which are links back into its tree. */
+const WORKSPACE_SCOPE = "@lervo/";
 
 /** The directory name in the store that a dependency key names, or `null` for another key. */
 const storedDependencyId = (key) =>
@@ -97,7 +99,8 @@ function createCiTestPathClassifier({
       if (relative.split("/").includes("node_modules")) {
         const key = dependencyKey(relative);
         // A workspace link such as apps/cli/node_modules/@lervo/core points back into the tree.
-        if (key?.startsWith(`${LINK_KEY}@lervo/`)) return { kind: "repository", path: relative };
+        if (key?.startsWith(`${LINK_KEY}${WORKSPACE_SCOPE}`))
+          return { kind: "repository", path: relative };
         return key ? { kind: "dependency", path: key } : { kind: "repository", path: relative };
       }
       return { kind: "repository", path: relative };
