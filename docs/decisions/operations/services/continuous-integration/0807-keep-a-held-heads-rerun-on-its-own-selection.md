@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-09
+Amended by: [ADR-1035](../merge-admission/1035-rerun-what-mains-change-reaches-after-a-recorded-pass.md)
 Related: [ADR-0725](0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md), [ADR-0774](0774-run-the-code-quality-tests-in-six-shards.md), [ADR-0786](0786-verify-open-pull-requests-again-when-main-changes-what-they-touch.md), [ADR-0802](0802-let-a-hold-name-its-run-and-sweep-ended-runs-instead-of-waiting-on-a-runner.md), `pli_e92ae40e2650820f3412de76`, `pli_c8b1f09d03ca3115a90357f0`, `pli_3a7f8eab5434e416b459fec5`
 
 ## Context

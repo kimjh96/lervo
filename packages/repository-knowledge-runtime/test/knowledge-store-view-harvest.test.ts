@@ -19,7 +19,7 @@ import {
 } from "../src/knowledge-store-view-harvest.js";
 import { readKnowledgeStore } from "../src/knowledge-store.js";
 import { isolateKnowledgeStoreState, withStore } from "./knowledge-store-checkout-fixture.js";
-import { git, write } from "./knowledge-store-migration-fixture.js";
+import { git, rulePath, write } from "./knowledge-store-migration-fixture.js";
 import {
   exists,
   GUIDE,
@@ -82,6 +82,18 @@ describe("the harvest of the knowledge store view", () => {
     expect(await harvest(root)).toEqual({ status: "unchanged" });
     expect(git(location.viewRoot, "rev-parse", "HEAD")).toBe(head);
     expect(await proposals(root)).toHaveLength(1);
+  });
+
+  it("counts a change it may not store beside the ones it stores", async () => {
+    const root = await moved();
+    const location = await sync(root);
+    await writeFile(join(location.viewRoot, "docs/guide.md"), "# Guide\n\nRewritten.\n");
+    await writeFile(join(location.viewRoot, rulePath), "{}\n");
+    expect(await harvestOnly(root, location)).toMatchObject({
+      status: "stored",
+      proposals: 1,
+      skipped: 1,
+    });
   });
 
   it("applies a lifecycle effect in the detached view and harvests it as proposals", async () => {

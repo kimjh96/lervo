@@ -4,7 +4,8 @@
 // it was counted as done: the view stood a page above its end (pli_47d28d90).
 //
 // It also holds back the rows a long window lets go of there. A reader who wheeled up again at once
-// was taken for one at the end when those rows went, and was thrown down to it (pli_a8d06c73).
+// was taken for one at the end when those rows went, and was thrown down to it (pli_a8d06c73). So
+// was one who stood just where the list then ended, where the browser moves nothing (pli_f2b3c616).
 //
 // The reader here moves by painted frames, but the page lands and the rows go by timers of real
 // time. On slow frames those came first, so the scene never reached its moment (pli_67352844, CI
@@ -93,8 +94,8 @@ const comeBackAsPageLands = (page) =>
 
 /** A history read back past the most items a window keeps at its live end, and all of it loaded. */
 const LONG = [9, 50, 9];
-/** The reader's wheel up from the end: how far each frame goes, in px, and for how many frames. */
-const UP_PX = 400;
+/** The reader's wheel up from the end: how far it goes, in px, and for how many frames. */
+const UP_PX = 2_400;
 const UP_FRAMES = 6;
 /** How far a frame may show the reader from where they stood: a place rests on whole pixels. */
 const KEPT_PX = 2;
@@ -105,7 +106,7 @@ const KEPT_PX = 2;
  * was by the time the reader had come up and in the end, where they came up to, and how far above
  * the end each frame painted from then on shows them.
  */
-const leaveAsRowsGo = (page) =>
+const leaveAsRowsGo = (page, upPx) =>
   page.evaluate(
     async ([leftPx, upPx, upFrames, waited, watched]) => {
       const log = document.querySelector('[role="log"]');
@@ -125,8 +126,10 @@ const leaveAsRowsGo = (page) =>
       const release = globalThis.__holdTimers();
       wheel(leftPx);
       const back = await until(() => log.dataset.live !== undefined);
+      const upTo = (frames) => Math.round((upPx * frames) / upFrames);
       for (let frames = 0; frames < upFrames; frames += 1) {
-        wheel(-upPx);
+        // To the pixel: the view rests on whole ones, and a share of one would add up.
+        wheel(upTo(frames) - upTo(frames + 1));
         await frame();
       }
       const early = length - log.scrollHeight;
@@ -144,8 +147,25 @@ const leaveAsRowsGo = (page) =>
       await watch(() => true);
       return { left, back, early, gone: gone(), up, seen };
     },
-    [LEFT_PX, UP_PX, UP_FRAMES, WAITED_FRAMES, WATCHED_FRAMES],
+    [LEFT_PX, upPx, UP_FRAMES, WAITED_FRAMES, WATCHED_FRAMES],
   );
+
+/** Opens the long history, leaves its end by `upPx` as the rows go, and answers by how much they went. */
+const staysAsRowsGo = async (page, open, theme, upPx) => {
+  await open(page);
+  await page.evaluate((history) => globalThis.__mainArea.readBack(...history), LONG);
+  await settle(page, { limit: MEASURING_LIMIT_MS });
+  const { left, back, early, gone, up, seen } = await leaveAsRowsGo(page, upPx);
+  assert.ok(left && back, `${theme}: the reader did not leave the end and come back`);
+  assert.equal(early, 0, `${theme}: the rows went before the reader was up`);
+  const view = await page.evaluate(() => document.querySelector('[role="log"]').clientHeight);
+  assert.ok(gone > view, `${theme}: the list let go of only ${gone} px`);
+  assert.ok(
+    seen.every((above) => Math.abs(above - up) <= KEPT_PX),
+    `${theme}: the reader stood ${up} px above the end, then ${seen.join(", ")} px`,
+  );
+  return { gone, up };
+};
 
 /** The checks by their names; `open` shows a conversation at rest at its end. */
 export const returnedEndChecks = (theme, open) => [
@@ -167,18 +187,9 @@ export const returnedEndChecks = (theme, open) => [
   [
     `a reader who wheels up from the end as a long window lets go of rows stays there, in ${theme}`,
     async (page) => {
-      await open(page);
-      await page.evaluate((history) => globalThis.__mainArea.readBack(...history), LONG);
-      await settle(page, { limit: MEASURING_LIMIT_MS });
-      const { left, back, early, gone, up, seen } = await leaveAsRowsGo(page);
-      assert.ok(left && back, `${theme}: the reader did not leave the end and come back`);
-      assert.equal(early, 0, `${theme}: the rows went before the reader was up`);
-      const view = await page.evaluate(() => document.querySelector('[role="log"]').clientHeight);
-      assert.ok(gone > view, `${theme}: the list let go of only ${gone} px`);
-      assert.ok(
-        seen.every((above) => Math.abs(above - up) <= KEPT_PX),
-        `${theme}: the reader stood ${up} px above the end, then ${seen.join(", ")} px`,
-      );
+      const { gone } = await staysAsRowsGo(page, open, theme, UP_PX);
+      const exact = await staysAsRowsGo(page, open, theme, gone);
+      assert.equal(exact.up, exact.gone, `${theme}: the reader did not stand at the shorter end`);
     },
   ],
 ];

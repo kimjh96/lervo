@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 
 import type { WorkstreamChange } from "@lervo/repository-knowledge";
 
+import { CommandUsageError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
 
 const MAXIMUM_INPUT_BYTES = 64 * 1024;
@@ -40,20 +41,20 @@ export const workstreamWriteOptionSpec = {
 
 export function parseWorkstreamActor(values: WorkstreamWriteOptions): WorkstreamActor {
   if (values.actor !== undefined && values.actor !== "user" && values.actor !== "agent")
-    throw new Error("--actor must be user or agent.");
+    throw new CommandUsageError("--actor must be user or agent.");
   if (values.actor === "agent") {
     if (values.provider !== "codex" && values.provider !== "claude")
-      throw new Error("--provider must be codex or claude when --actor agent is used.");
+      throw new CommandUsageError("--provider must be codex or claude when --actor agent is used.");
     return { kind: "agent", provider: values.provider };
   }
   if (values.provider !== undefined)
-    throw new Error("--provider is only valid with --actor agent.");
+    throw new CommandUsageError("--provider is only valid with --actor agent.");
   return { kind: "user", provider: null };
 }
 
 export function parseWorkstreamApplyMode(values: WorkstreamWriteOptions): WorkstreamApplyMode {
   if (values.apply !== undefined && values["apply-now"])
-    throw new Error("Choose either --apply <plan-id> or --apply-now.");
+    throw new CommandUsageError("Choose either --apply <plan-id> or --apply-now.");
   if (values.apply !== undefined) return { kind: "apply", planId: values.apply };
   return values["apply-now"] ? { kind: "apply_now" } : { kind: "plan_only" };
 }
@@ -87,7 +88,7 @@ export async function readWorkstreamDocument(
   io: CliIo,
 ): Promise<unknown> {
   if ((values.from === undefined) === !values.stdin)
-    throw new Error("Choose exactly one of --from or --stdin.");
+    throw new CommandUsageError("Choose exactly one of --from or --stdin.");
   return parseJson(
     values.stdin ? await standardInput(io) : await boundedFile(resolve(io.cwd, values.from!)),
   );
@@ -105,7 +106,9 @@ export async function readWorkstreamChange(
     values.stdin === true,
   ].filter(Boolean).length;
   if (sources !== 1)
-    throw new Error("Choose exactly one of --patch, --stdin-patch, --from, or --stdin.");
+    throw new CommandUsageError(
+      "Choose exactly one of --patch, --stdin-patch, --from, or --stdin.",
+    );
   if (values.patch !== undefined) return { kind: "patch", value: parseJson(values.patch) };
   if (values["stdin-patch"]) return { kind: "patch", value: parseJson(await standardInput(io)) };
   return { kind: "snapshot", value: await readWorkstreamDocument(values, io) };

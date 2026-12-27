@@ -19,6 +19,7 @@ import {
 import { repositoryReleaseCommand } from "@lervo/repository-registry";
 import { visitEventSnapshot } from "@lervo/storage-contract";
 
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { effectBackupUndoCommand, takeEffectBackup } from "./effect-backup.js";
 import { undoEffectForOwner } from "./effect-backup-owner-undo.js";
 import { noticeEffect } from "./effect-notice.js";
@@ -239,7 +240,7 @@ export async function runStateCommand(
   // Read-only; it must not wait on materialization or open a writable store.
   if (args[0] === "cas-retention") return runStateCasRetentionCommand(args.slice(1), io);
   try {
-    if (hasRemovedOption(args, "approval")) throw new Error(REMOVED_APPLY_APPROVAL);
+    if (hasRemovedOption(args, "approval")) throw new CommandUsageError(REMOVED_APPLY_APPROVAL);
     const parsed = parseArgs({
       args,
       strict: true,
@@ -262,7 +263,7 @@ export async function runStateCommand(
       !["status", "prune", "reset", "restore"].includes(action) ||
       parsed.positionals.length !== (action === "restore" ? 2 : 1)
     )
-      throw new Error("Specify state status, prune, reset, or restore <backup-id>.");
+      throw new CommandUsageError("Specify state status, prune, reset, or restore <backup-id>.");
     const repositoryRoot = resolve(io.cwd, parsed.values.root ?? ".");
     if (action === "restore")
       return await runRestore(repositoryRoot, parsed.positionals[1]!, parsed.values.json, io);
@@ -274,7 +275,7 @@ export async function runStateCommand(
     }).settle();
     if (action === "prune") {
       if (parsed.values.recover !== undefined && parsed.values.apply)
-        throw new Error("--recover cannot be combined with --apply.");
+        throw new CommandUsageError("--recover cannot be combined with --apply.");
       return await runPrune({
         repositoryRoot,
         apply: parsed.values.apply ?? false,
@@ -369,7 +370,7 @@ export async function runStateCommand(
     );
     return 0;
   } catch (error) {
-    io.stderr(`${error instanceof Error ? error.message : String(error)}\n${stateUsage}\n`);
+    writeCommandError(io, error, { usage: stateUsage });
     return 1;
   }
 }

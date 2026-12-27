@@ -38,7 +38,7 @@ import { formatIntakeScope } from "./durable-instruction-scope.js";
 import { retireDurableInstruction } from "./durable-instruction-retire.js";
 import { confirmOwnerRetires } from "./durable-instruction-retire-owner.js";
 import { retireStoredInstruction, storeHoldingRules } from "./durable-instruction-retire-store.js";
-import { CommandFailure, writeCommandError } from "./command-error-output.js";
+import { CommandFailure, CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { terminalConfirmation } from "./terminal-confirmation.js";
 import type { CliIo, CliServices } from "./types.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
@@ -54,7 +54,7 @@ async function intakeRequest(
   citedSections: CitedSection[];
 }> {
   if ((from === undefined) === !useStdin)
-    throw new Error("Instruction intake requires exactly one of --from or --stdin.");
+    throw new CommandUsageError("Instruction intake requires exactly one of --from or --stdin.");
   const bytes = useStdin
     ? await (io.stdin?.() ?? Promise.reject(new Error("Standard input is unavailable.")))
     : await readFile(resolve(io.cwd, from!), "utf8");
@@ -184,7 +184,9 @@ export async function runKnowledgeDurableInstruction(
       },
     });
     if (parsed.values.provider !== "codex" && parsed.values.provider !== "claude")
-      throw new Error("Instruction intake requires --provider codex or --provider claude.");
+      throw new CommandUsageError(
+        "Instruction intake requires --provider codex or --provider claude.",
+      );
     if (services === undefined)
       throw new Error("The durable-instruction grounding service is unavailable.");
     // An owner rule is repository-wide: from a linked worktree it goes to the registered repository.
@@ -249,7 +251,7 @@ export async function runKnowledgeDurableInstruction(
       options: { root: { type: "string" }, json: { type: "boolean" } },
     });
     if (parsed.positionals.length > 1)
-      throw new Error("Instruction status accepts at most one candidate ID.");
+      throw new CommandUsageError("Instruction status accepts at most one candidate ID.");
     // An owner rule is repository-wide: from a linked worktree it goes to the registered repository.
     const repositoryRoot = (await resolveCommandRoots(resolve(io.cwd, parsed.values.root ?? ".")))
       .evidenceRoot;
@@ -273,7 +275,7 @@ export async function runKnowledgeDurableInstruction(
   }
   if (subcommand === "retire") return retire(args.slice(1), io, services);
   if (subcommand === "withdraw") return withdraw(args.slice(1), io);
-  throw new Error(
+  throw new CommandUsageError(
     "The instruction command supports intake, status, retire, withdraw, capture, and bridge.",
   );
 }
@@ -295,10 +297,13 @@ async function retire(
       "owner-words": { type: "string", multiple: true },
     },
   });
-  if (parsed.positionals.length !== 1) throw new Error("Instruction retire requires one rule ID.");
+  if (parsed.positionals.length !== 1)
+    throw new CommandUsageError("Instruction retire requires one rule ID.");
   const { provider } = parsed.values;
   if (provider !== undefined && provider !== "codex" && provider !== "claude")
-    throw new Error("Instruction retire accepts --provider codex or --provider claude.");
+    throw new CommandUsageError(
+      "Instruction retire accepts --provider codex or --provider claude.",
+    );
   const roots = await resolveCommandRoots(resolve(io.cwd, parsed.values.root ?? "."));
   const repositoryRoot = roots.evidenceRoot;
   const ruleId = parsed.positionals[0]!;
@@ -364,7 +369,7 @@ async function withdraw(args: string[], io: CliIo): Promise<number> {
     options: { root: { type: "string" }, restore: { type: "boolean" }, json: { type: "boolean" } },
   });
   if (parsed.positionals.length !== 1)
-    throw new Error("Instruction withdraw requires one candidate ID.");
+    throw new CommandUsageError("Instruction withdraw requires one candidate ID.");
   const repositoryRoot = (await resolveCommandRoots(resolve(io.cwd, parsed.values.root ?? ".")))
     .evidenceRoot;
   const candidateId = parsed.positionals[0]!;
