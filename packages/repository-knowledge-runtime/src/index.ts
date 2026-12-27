@@ -389,11 +389,14 @@ export { reviewWrittenAnswer, type WrittenReviewDecision } from "./owner-rule-wr
 export {
   askWrittenBreaks,
   followedWrittenBreaks,
+  leaveOutWrittenBreaks,
+  openWrittenBreaks,
   returnWrittenBreaks,
   settleWrittenBreaks,
   takeWrittenBreaks,
   unansweredWrittenBreaks,
   untoldWrittenBreaks,
+  type OpenWrittenBreaks,
   type WrittenPlaces,
 } from "./owner-rule-written-told.js";
 export {

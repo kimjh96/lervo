@@ -23,6 +23,8 @@ export interface WrittenBreak {
   deliveredAt?: string;
   /** The whole lines of its file that held the quote when it was last told; absent when not read. */
   lines?: string[];
+  /** Set when the answer that last told it had no room to name it, only to count it (ADR-1041). */
+  leftOut?: true;
   /** When a turn's end was first held to ask about it. */
   askedAt?: string;
   /** When a delivery found that the owner had ended its rule (ADR-0955). */

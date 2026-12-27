@@ -127,10 +127,14 @@ export async function checkedKnowledgeAnswer({
     // checks, and its writes come with the same call when the agent makes it next.
     const sentBack = await withProcessCostScope("send_back_wait", () => sendBack);
     if (sentBack !== null) return refusedWith(sentBack);
+    // ADR-0823: a denial is this answer whole, ended by the rules for every reply.
+    const wholeCharacterLimit =
+      reading.contextCharacterLimit - ((await ending)?.text.length ?? 0) - "\n\n".length;
     const written = await writtenBefore(
       input,
       { evidenceRoot, executionRoot },
       now,
+      wholeCharacterLimit,
       () => answering && !abandoned.aborted,
     );
     if (written !== null) return refusedWith(written);
@@ -159,9 +163,7 @@ export async function checkedKnowledgeAnswer({
       repositoryWideCharacterLimit: repositoryWideAnswerCharacters(
         reading.contextCharacterLimit - ((await ending)?.text.length ?? 0),
       ),
-      // ADR-0823: a denial is this answer whole, ended by the rules for every reply.
-      wholeCharacterLimit:
-        reading.contextCharacterLimit - ((await ending)?.text.length ?? 0) - "\n\n".length,
+      wholeCharacterLimit,
       answerCharacterLimit: reading.contextCharacterLimit,
       governingCharacterLimit: governingAnswerCharacters(
         reading.contextCharacterLimit - ((await ending)?.text.length ?? 0),
@@ -282,11 +284,12 @@ async function writtenBefore(
   { subagentId }: ParsedPreToolUseInput,
   roots: Parameters<typeof writtenSendBackWithinHook>[0],
   now: Date,
+  room: number,
   answering: () => boolean,
 ): Promise<string | null> {
   if (subagentId !== undefined) return null;
   return withProcessCostScope("written_send_back", () =>
-    writtenSendBackWithinHook(roots, now, answering),
+    writtenSendBackWithinHook(roots, now, room, answering),
   );
 }
 

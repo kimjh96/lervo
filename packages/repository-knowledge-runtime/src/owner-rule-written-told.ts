@@ -1,6 +1,7 @@
-// ADR-0968 and ADR-1020: how a confirmed break is told to the agent and followed after. A tool call
-// is denied for a new one, and for one to be told once more; a turn's end is held for a told one
-// that still stands and that nothing was said of; every turn's end looks where each of them stands.
+// ADR-0968, ADR-1020, and ADR-1041: how a confirmed break is told to the agent and followed after.
+// One tool call is denied for every new one, and for those to be told once more; a turn's end is held
+// for a told one that still stands and that nothing was said of; every turn's end looks where each of
+// them stands.
 import {
   writtenBreakState,
   type WrittenBreak,
@@ -9,8 +10,6 @@ import {
 } from "./owner-rule-written-break.js";
 import type { WrittenRecord } from "./owner-rule-written-record.js";
 
-/** The most breaks one denial carries; the rest go with the next call. */
-const BREAKS_PER_DENIAL = 3;
 /** The most breaks one turn's end asks about; the rest are asked about at a later one. */
 const BREAKS_PER_ASK = 10;
 
@@ -60,6 +59,7 @@ export function followedWrittenBreaks(record: WrittenRecord): WrittenBreak[] {
 function toldNow(item: WrittenBreak, lines: string[] | null, at: string): WrittenBreak {
   const {
     lines: _lines,
+    leftOut: _leftOut,
     askedAt: _asked,
     turnEndedAt: _ended,
     unseenAt: _unseen,
@@ -74,8 +74,9 @@ function toldNow(item: WrittenBreak, lines: string[] | null, at: string): Writte
 }
 
 /**
- * Takes the breaks one denial carries, oldest first. One whose line is already gone, or whose rule
- * the owner ended, is marked so and not told; one not looked at waits for a call that can look.
+ * Takes every break the checkout holds now for one denial, oldest first, so no later call is denied
+ * for one of them. One whose line is already gone, or whose rule the owner ended, is marked so and
+ * not told; one not looked at waits for a call that can look.
  */
 export function takeWrittenBreaks(
   record: WrittenRecord,
@@ -89,17 +90,26 @@ export function takeWrittenBreaks(
   const breaks = record.breaks.map((item) => {
     const found = untold.has(item) ? look.presence(item) : "not_looked";
     if (found === "not_looked") return item;
-    let next: WrittenBreak | null = null;
-    if (look.ended(item.ruleId)) next = { ...item, endedAt: at };
-    else if (found === "gone") next = { ...item, goneAt: at };
-    else if (taken.length < BREAKS_PER_DENIAL) {
-      next = toldNow(item, look.lines(item), at);
-      taken.push({ told: next, before: item });
-    }
-    changed ||= next !== null;
-    return next ?? item;
+    changed = true;
+    if (look.ended(item.ruleId)) return { ...item, endedAt: at };
+    if (found === "gone") return { ...item, goneAt: at };
+    const told = toldNow(item, look.lines(item), at);
+    taken.push({ told, before: item });
+    return told;
   });
   return { record: changed ? { ...record, breaks, updatedAt: at } : record, taken };
+}
+
+/** Marks the told breaks `ids` as ones the answer that told them only counted. */
+export function leaveOutWrittenBreaks(
+  record: WrittenRecord,
+  ids: ReadonlySet<string>,
+): WrittenRecord {
+  if (ids.size === 0) return record;
+  const breaks = record.breaks.map((item) =>
+    ids.has(item.id) ? { ...item, leftOut: true as const } : item,
+  );
+  return { ...record, breaks };
 }
 
 /** Marks `taken` untold again: the hook that took them stopped waiting before its answer. */
@@ -158,11 +168,41 @@ export function askWrittenBreaks(
       return item;
     }
     asked.push(item);
-    if (item.askedAt !== undefined || item.turnEndedAt !== undefined) return item;
+    const first = item.askedAt === undefined && item.turnEndedAt === undefined;
+    if (!first && item.leftOut === undefined) return item;
     changed = true;
-    return { ...item, askedAt: at };
+    // The question names it, so it is no longer one that was only counted.
+    const { leftOut: _leftOut, ...named } = item;
+    return first ? { ...named, askedAt: at } : named;
   });
   return { record: changed ? { ...record, breaks, updatedAt: at } : record, asked, more };
+}
+
+/** What a checkout still owes an answer or a correction for. */
+export interface OpenWrittenBreaks {
+  /** Told, not seen gone or reworded, and nothing said of them. */
+  open: WrittenBreak[];
+  /** Told, and on a commit this checkout does not stand on, so their lines were not looked for. */
+  elsewhere: number;
+  /** Not told yet, here or elsewhere; a tool call tells them. */
+  untold: number;
+}
+
+/** The breaks an agent can act on now. It marks nothing. */
+export function openWrittenBreaks(
+  record: WrittenRecord,
+  look: WrittenPlaces & { ended: Ended },
+): OpenWrittenBreaks {
+  const told = unansweredWrittenBreaks(record).filter(({ ruleId }) => !look.ended(ruleId));
+  return {
+    open: told.filter(
+      (item) =>
+        ["present", "unknown"].includes(look.presence(item)) &&
+        !toldLineChanged(item, look.lines(item)),
+    ),
+    elsewhere: told.filter((item) => look.presence(item) === "not_looked").length,
+    untold: untoldWrittenBreaks(record).length,
+  };
 }
 
 /** One followed break after a turn's end looked at its place. */

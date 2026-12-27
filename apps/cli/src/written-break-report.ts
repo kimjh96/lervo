@@ -31,6 +31,8 @@ export interface WrittenBreakSummary {
   undecided: number;
   /** What the bounds of records dropped since they began; it is in no other count here. */
   dropped: { commits: number; breaks: number; untold: number; open: number };
+  /** Told breaks of the period that no answer has named, only counted (ADR-1041). */
+  leftOut: number;
   /** Breaks of the period whose answer a review found wrong at least once. */
   upheld: number;
   states: Record<WrittenBreakState, number>;
@@ -130,6 +132,7 @@ export function writtenBreakSummary(read: WrittenRecordRead, since: Date): Writt
       untold: lost((of) => of.untold),
       open: lost((of) => of.open ?? 0),
     },
+    leftOut: found.filter(({ leftOut }) => leftOut === true).length,
     upheld: found.filter(({ upheld }) => upheld !== undefined).length,
     states,
     breaks,
@@ -165,6 +168,8 @@ const REPORT_TEXT = {
   notKnown: ({ commits, uncheckedFiles, undecided, cleared }: WrittenBreakSummary) =>
     `  Not known: ${commits.waiting} commits not judged yet, ${commits.unread} commits not read, ${uncheckedFiles} files not read whole, ${undecided} places not decided. The independent check cleared ${cleared} places.`,
   upheld: (count: number) => `  Answers a review found wrong: ${count} breaks.`,
+  leftOut: (count: number) =>
+    `  Told only as a number, because the denied call's answer had no room to name them: ${count} breaks.`,
   unreadable: (count: number) =>
     `  ${count} checkout records could not be read; what they hold is unknown.`,
   unlisted: (count: number) =>
@@ -197,6 +202,7 @@ export function formatWrittenBreakSummary(summary: WrittenBreakSummary | null): 
     REPORT_TEXT.found(summary),
     REPORT_TEXT.notKnown(summary),
     REPORT_TEXT.upheld(summary.upheld),
+    ...counted(summary.leftOut, REPORT_TEXT.leftOut),
     ...counted(summary.unreadable, REPORT_TEXT.unreadable),
     ...counted(summary.unlisted, REPORT_TEXT.unlisted),
     ...counted(summary.postponedUnread, REPORT_TEXT.postponedUnread),

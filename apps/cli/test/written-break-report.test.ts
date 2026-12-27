@@ -50,7 +50,7 @@ const record: WrittenRecord = {
   breaks: [
     found("old", { foundAt: before }),
     found("fixed", { ...told, goneAt: told.turnEndedAt }),
-    found("left", told),
+    found("left", { ...told, leftOut: true }),
     found("kept", {
       ...told,
       answer: { kind: "not_a_break", at, words: "E3 allows it" },
@@ -122,6 +122,7 @@ describe("the report of breaks in committed text (ADR-0968)", () => {
       '"later" (left for later under an open work record) · answer later: pli_1',
       '"again" (to be told once more) · answer not_a_break: neighbours do · review: No exception.',
       "Answers a review found wrong: 1 breaks.",
+      "because the denied call's answer had no room to name them: 1 breaks.",
     ])
       expect(lines.filter((line) => line.includes(said))).toHaveLength(1);
   });

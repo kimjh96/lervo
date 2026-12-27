@@ -42,6 +42,7 @@ import { runKnowledgeStoreMigration } from "./knowledge-store-migration-command.
 import { lintKnowledgeAuthorityAgreement } from "@lervo/repository-knowledge-runtime";
 import { runKnowledgeProposal } from "./knowledge-proposal-command.js";
 import { runKnowledgeRuleAnswer } from "./written-answer-command.js";
+import { runKnowledgeRuleBreaks } from "./written-breaks-command.js";
 export { runKnowledgeMigration } from "./knowledge-migration-command.js";
 export { formatKnowledgeMigrationPlan } from "./knowledge-migration-format.js";
 export { knowledgeUsage } from "./knowledge-usage.js";
@@ -172,6 +173,8 @@ export async function runKnowledgeCommand(
     return runKnowledgeRuleScopeDerive(args.slice(2), io, services.askKnowledgeRuleScope);
   if (subcommand === "rules" && args[1] === "answer")
     return runKnowledgeRuleAnswer(args.slice(2), io);
+  if (subcommand === "rules" && args[1] === "breaks")
+    return runKnowledgeRuleBreaks(args.slice(2), io);
   if (subcommand === "rules" && args[1] === "violations")
     return runKnowledgeRuleViolations(args.slice(2), io);
   if (subcommand === "rules" && args[1] === "enforcement")
