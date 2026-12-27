@@ -12,12 +12,18 @@ import {
 import { expect, it } from "vitest";
 
 import { readRuleBreakReach } from "../src/rule-break-reach.js";
-import { repository, required, sessionStart } from "./knowledge-delivery-fixture.js";
+import {
+  pathRule,
+  repository,
+  required,
+  sessionStart,
+  tool,
+} from "./knowledge-delivery-fixture.js";
 
 const HOUR = 60 * 60 * 1000;
 
-async function fixture() {
-  const root = await repository(31);
+async function fixture(writer: 31 | 34 = 34) {
+  const root = await repository(writer);
   await sessionStart(root, "startup");
   const now = new Date();
   const line = (at: number) =>
@@ -54,6 +60,25 @@ it("shows the form that reached the session before the act's own line", async ()
   // An act before the session's first record: nothing says what had reached it.
   expect(reach.of(earlier)).toEqual(UNKNOWN_RULE_REACH);
   expect(reach.deliveries).not.toBeNull();
+});
+
+it("does not count for the session a rule that only its subagent received (ADR-1021)", async () => {
+  const { root, violation, read, second } = await fixture();
+  const act = { ...violation(second), ruleId: pathRule };
+  const readFile = { file_path: join(root, "apps/a.ts") };
+  await tool(root, "Read", readFile, { agent_id: "sub-1" });
+  expect((await read("session-1", [act])).of(act)).toEqual({
+    lastForm: "not_received",
+    heldInFull: false,
+  });
+  await tool(root, "Read", readFile);
+  expect((await read("session-1", [act])).of(act)).toEqual({ lastForm: "full", heldInFull: true });
+});
+
+it("shows unknown when the records do not say whose context they went to", async () => {
+  const { violation, read, second } = await fixture(31);
+  const act = violation(second);
+  expect((await read("session-1", [act])).of(act)).toEqual(UNKNOWN_RULE_REACH);
 });
 
 it("shows unknown, never full, without a delivery record, a position, or the transcript", async () => {

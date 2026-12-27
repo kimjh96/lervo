@@ -17,6 +17,7 @@ import type {
   TerminalContextPhase,
   TerminalContextPhaseReport,
 } from "./terminal-context-holding.js";
+import type { TerminalHookStages } from "./terminal-hook-stage-times.js";
 import { answerLater, failedRunAnswer } from "./terminal-context-answers.js";
 import { holdEventLoopWatch } from "./terminal-event-loop-stalls.js";
 
@@ -80,12 +81,14 @@ export interface TerminalContextRunner {
    * the client spent before it connected, as its request's `elapsed` says, at most the whole.
    * With an answer, `runMilliseconds` is the hook's run, from its admission until that answer
    * left, at most the rest; the remainder is the wait for the connection, a lane, and admission.
+   * With that run, `stages` says where it went, when the answer does.
    */
   onTimed?: (
     kind: TerminalContextKind,
     milliseconds: number | null,
     clientMilliseconds?: number,
     runMilliseconds?: number,
+    stages?: TerminalHookStages,
   ) => void;
   /** Notes each request's outcome, so a canary can read whether prompts were served. */
   onOutcome?: (
@@ -163,7 +166,7 @@ export function serveAcceptedTerminalContext(
   // The provider waited from the client's start until now; unknown when the client ran the hook
   // itself instead, or when the clock gives no time since its start. `ranAt` is when the hook's
   // run started on this process's clock; an answer that left after it gives the run's time.
-  const time = (served: boolean, ranAt?: number) => {
+  const time = (served: boolean, ranAt?: number, stages?: TerminalHookStages) => {
     if (timed) return;
     timed = true;
     const whole = request.startedAt === undefined ? -1 : input.now() - request.startedAt;
@@ -172,7 +175,8 @@ export function serveAcceptedTerminalContext(
     const client = Math.min(request.elapsed, whole);
     if (ranAt === undefined) return input.onTimed?.(request.kind, whole, client);
     const run = Math.min(performance.now() - ranAt, whole - client);
-    input.onTimed?.(request.kind, whole, client, run);
+    if (stages === undefined) return input.onTimed?.(request.kind, whole, client, run);
+    input.onTimed?.(request.kind, whole, client, run, stages);
   };
   // A lane gets the connection a moment after the server accepted it; a client that left
   // meanwhile abandoned its request, and its close will not be seen again.
@@ -246,7 +250,7 @@ export function serveAcceptedTerminalContext(
               if (relayed) socket.write(line);
               else socket.end(line);
             }
-            time(true, ranAt);
+            time(true, ranAt, answer.stages);
           };
           if (answer.later === undefined) respond(answer.stdout);
           else

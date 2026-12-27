@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_8579abdae7685e58d0487053"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Record whether a rule delivery went to the session's own context or to a subagent's, and say how a broken rule had reached the session without counting what only a subagent received"

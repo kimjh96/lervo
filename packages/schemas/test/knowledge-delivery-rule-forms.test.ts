@@ -1,5 +1,6 @@
 // ADR-0853: the forms of the rules a delivery carried, the kinds of the calls it answered, and when
-// its context was last emptied are schema 31's; every earlier schema stays as it shipped and refuses them.
+// its context was last emptied are schema 31's, and which context of the session it went to is schema
+// 34's (ADR-1021); every earlier schema stays as it shipped and refuses them.
 import { describe, expect, it } from "vitest";
 
 import { validateSchema } from "../src/index.js";
@@ -54,6 +55,15 @@ describe("the rule forms and call kinds of a delivery", () => {
     expect(valid(31, {})).toBe(true);
   });
 
+  it("name the context the answer went to from schema 34, and are refused with it below", () => {
+    for (const subagentDigest of [null, hash]) {
+      expect(valid(34, { subagentDigest })).toBe(true);
+      expect(valid(33, { subagentDigest })).toBe(false);
+    }
+    // A caller that cannot tell whose context it was leaves the field out.
+    expect(valid(34, {})).toBe(true);
+  });
+
   it("refuse a form or a kind outside the contract, and any other word", () => {
     const shape = (fields: Record<string, unknown>) =>
       validateSchema("knowledgeDeliveryRecordedEventPayload", delivery(31, fields).payload).valid;
@@ -64,6 +74,7 @@ describe("the rule forms and call kinds of a delivery", () => {
       { ruleForms: [{ ruleId, form: "full", title: "words" }] },
       { callKinds: ["git status"] },
       { contextStartedAt: "startup" },
+      { subagentDigest: "agent-1" },
     ])
       expect(shape(fields), JSON.stringify(fields)).toBe(false);
   });
