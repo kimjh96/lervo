@@ -1,9 +1,12 @@
 // What Git says changed in one checkout since a revision, so a refresh looks at those paths only.
 import { existsSync } from "node:fs";
+import { lstat, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { execFile } from "@lervo/bounded-process";
+
+import { fileStamp } from "./file-stamp.js";
 
 const execute = promisify(execFile);
 
@@ -54,8 +57,41 @@ export async function headRevision(root: string): Promise<string | null> {
   }
 }
 
+/** Git writes at least one of these, and never in place, when a checkout gets another commit or index. */
+const POSITION_FILES = ["index", "HEAD", "logs/HEAD"];
+
+/** The private Git directory of the checkout at `root`: a linked worktree's `.git` file names it. */
+async function gitDirectory(root: string): Promise<string> {
+  const own = resolve(root, ".git");
+  if ((await lstat(own)).isDirectory()) return own;
+  const named = /^gitdir: (.+)$/mu.exec(await readFile(own, "utf8"))?.[1];
+  if (named === undefined) throw new Error("The checkout's .git file names no Git directory.");
+  return resolve(root, named);
+}
+
+/**
+ * Stamps of the files Git writes when a checkout moves. Equal positions mean that no branch, commit,
+ * or index was put there between them, not even one that was taken back.
+ */
+async function checkoutPosition(root: string): Promise<string> {
+  const directory = await gitDirectory(root);
+  const stamps = await Promise.all(
+    POSITION_FILES.map(async (name) => {
+      try {
+        return fileStamp(await lstat(resolve(directory, name), { bigint: true }));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return "absent";
+        throw error;
+      }
+    }),
+  );
+  return stamps.join(" ");
+}
+
 /** The commit a checkout is on, and each path whose index entry or file differs from it. */
 export interface CheckoutDifference {
+  /** Where the checkout was just before Git was asked, for `checkoutMoved`. */
+  position: string;
   /** Null when the checkout has no commit. */
   revision: string | null;
   /** Path → whether `repositoryTrackedFiles` lists it. */
@@ -74,6 +110,7 @@ const DELETED_FROM_INDEX = "D";
  */
 export async function readCheckoutDifference(root: string): Promise<CheckoutDifference | null> {
   if (!existsSync(resolve(root, ".git"))) return null;
+  const position = await checkoutPosition(root);
   const stdout = await git(root, [
     "status",
     "--porcelain=v2",
@@ -96,7 +133,15 @@ export async function readCheckoutDifference(root: string): Promise<CheckoutDiff
     // A file deleted from the index and still present has two lines; Git names untracked files last.
     paths.set(path, fields[0] !== "1" || !fields[1]!.startsWith(DELETED_FROM_INDEX));
   }
-  return { revision, paths };
+  return { position, revision, paths };
+}
+
+/**
+ * Whether Git moved the checkout since `checkout` was read. What was read of it meanwhile may then
+ * be of another commit, and no later difference has to name those paths.
+ */
+export async function checkoutMoved(root: string, checkout: CheckoutDifference): Promise<boolean> {
+  return (await checkoutPosition(root)) !== checkout.position;
 }
 
 /**
@@ -132,12 +177,16 @@ export async function readCommittedDifference(
   return paths;
 }
 
-/** Which of `paths` `repositoryTrackedFiles` lists, or null when they are too many to name. */
+/**
+ * Which of `paths` `repositoryTrackedFiles` lists, or null when they are too many to name. They are
+ * paths the checkout's difference does not name, so none is an untracked file to list, and one that
+ * is there only for this moment is not taken for one.
+ */
 export async function readListedPaths(
   root: string,
   paths: readonly string[],
 ): Promise<Set<string> | null> {
   if (paths.length === 0) return new Set();
   if (Buffer.byteLength(paths.join("\0")) > MAXIMUM_ARGUMENT_BYTES) return null;
-  return new Set(listedPaths(await git(root, [...LIST, "--", ...paths])));
+  return new Set(listedPaths(await git(root, [...LIST_TRACKED, "--", ...paths])));
 }

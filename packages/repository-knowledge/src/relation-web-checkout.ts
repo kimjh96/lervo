@@ -1,5 +1,5 @@
 // What the relation web takes from a checkout besides its documents and file list.
-import { readFile } from "node:fs/promises";
+import { lstat, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import {
@@ -10,6 +10,7 @@ import {
   type DecisionTaxonomy,
 } from "@lervo/project";
 
+import { fileStampRacy } from "./file-stamp.js";
 import type { RelationLineageRecord, RelationWorkspacePackage } from "./relation-web-model.js";
 import { loadDocumentMoveLineages } from "./source-lineage.js";
 
@@ -40,20 +41,41 @@ export function relationPackageDirectory(manifest: string): string {
   return manifest.replace(PACKAGE_MANIFEST, "$1");
 }
 
-/** The packages the manifests among `files` name, by directory. */
+/**
+ * Whether the manifest at `file` was there, unwritten since before `beganAt`, once it was read. Only
+ * then does the next look at it need Git to name it.
+ */
+async function manifestSettled(file: string, beganAt: Date): Promise<boolean> {
+  try {
+    const info = await lstat(file, { bigint: true });
+    return info.isFile() && !fileStampRacy(info, beganAt.getTime());
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The packages the manifests among `files` name, by directory. `recheck` are the manifests that may
+ * have held something else while they were read, while Git sees no difference later: `beganAt` is a
+ * time no later than the call, and null vouches for none.
+ */
 export async function relationWorkspacePackages(
   root: string,
   files: readonly string[],
-): Promise<RelationWorkspacePackage[]> {
+  beganAt: Date | null,
+): Promise<{ packages: RelationWorkspacePackage[]; recheck: string[] }> {
+  const recheck: string[] = [];
   const packages = await Promise.all(
     files
       .filter(relationPackageManifest)
       .sort()
       .map(async (path) => {
+        const file = resolve(root, path);
+        const text = await readFile(file, "utf8").catch(() => null);
+        if (text === null || beganAt === null || !(await manifestSettled(file, beganAt)))
+          recheck.push(path);
         try {
-          const name = (
-            JSON.parse(await readFile(resolve(root, path), "utf8")) as { name?: unknown }
-          ).name;
+          const name = (JSON.parse(text ?? "null") as { name?: unknown } | null)?.name;
           return typeof name === "string"
             ? { name, directory: relationPackageDirectory(path) }
             : null;
@@ -62,7 +84,7 @@ export async function relationWorkspacePackages(
         }
       }),
   );
-  return packages.filter((item): item is RelationWorkspacePackage => item !== null);
+  return { packages: packages.filter((item) => item !== null), recheck };
 }
 
 /**

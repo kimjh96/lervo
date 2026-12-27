@@ -17,9 +17,9 @@ export interface RelationWebChangeBasis {
   /** The document layout every stored role and archive scope was decided with. */
   layout: string;
   /**
-   * Paths Git will not name again when they change back: those that differed from the commit, those
-   * whose file no stamp vouches for, and links, whose target can
-   * change while the link does not.
+   * Paths Git will not name again when they change back: those that differed from the commit, the
+   * documents and package manifests whose file changed too recently to vouch for what was read, and
+   * links, whose target can change while the link does not.
    */
   recheck: readonly string[];
 }

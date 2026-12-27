@@ -18,7 +18,7 @@ A refresh has two ways to the same web.
 
 - what `git status` says differs from the commit, untracked files included;
 - what `git diff-tree` says differs between the stored commit and this one;
-- the paths of the basis: those that differed from the commit at the last refresh, those no stored stamp vouches for, and symbolic links, whose target can change while the link does not.
+- the paths of the basis: those that differed from the commit at the last refresh, documents and package manifests whose file changed too recently to vouch for what was read, and symbolic links, whose target can change while the link does not.
 
 It reads the stored rows of those paths, writes the rows that differ, and reads back the part of the web that judges the change, in the same transaction. That part is the one a commit reads (below) with what the header declarations of the changed documents reach. The documents whose place in the summary set may have moved are read before and after the write.
 
@@ -28,21 +28,24 @@ It reads the stored rows of those paths, writes the rows that differ, and reads 
 - the extractor version or the document layout is another one;
 - a workspace package changed its name or place, or Git no longer has the stored commit;
 - more than 1,000 paths have to be looked at;
-- the project is not at the top of its Git checkout.
+- the project is not at the top of its Git checkout;
+- Git moved the checkout while the change was read.
+
+Both ways notice a checkout that moves while they read it. Another process can switch to a branch and back meanwhile: the rows read then belong to two commits, and no later difference names their paths. A refresh therefore takes the stat stamps of Git's `index`, `HEAD`, and `logs/HEAD` before `git status` and again after its last read. When they differ, the refresh from the change stores nothing and the whole one runs. A whole refresh whose checkout moved stores its web without a revision and without a basis, so no reader takes it for the web of the commit and the next refresh is a whole one again.
 
 A changed `.gitignore` needs no whole refresh: `git status` names each file it shows now, and each file it hides was untracked before, so the basis names it. A step that fails while it reads the checkout or writes the store is not tried again as a whole refresh, which needs the same step: the turn end records the change as unchecked with `relation_web_stale` and the error message of the step. Callers that need the whole web still use this way: the resident, `lervo knowledge lint`, lifecycle observation, and the declaration check. None of them is the end of a turn.
 
-A full build also repairs what `git status` does not tell: a file marked `assume-unchanged` or `skip-worktree`, bytes that a clean filter or line-ending rule hides, and a change to `.git/info/exclude` or the user's global ignore file.
+A full build also repairs what `git status` does not tell: a file marked `assume-unchanged` or `skip-worktree`, bytes that a clean filter or line-ending rule hides, and a change to `.git/info/exclude` or the user's global ignore file. It also repairs files that were moved away and back, with their old times, while a refresh read them: that writes nothing in Git and leaves no difference.
 
 One step of a turn end still follows the size of the checkout: `git status` looks at each file once, because only that finds an edit nobody announced. At 11,064 files it took 61 ms (median of 12, load average 24). The source lineage records are read again as well; this repository has none.
 
-Medians of one whole turn-end freshness check in milliseconds, from the paths a turn wrote to the recorded result. Before is the refresh from the whole checkout. Each version had its own copy of the same checkout and they took turns, 12 pairs at each size, load average 32 to 35. The larger checkouts hold copies of this repository's documents.
+Medians of one whole turn-end freshness check in milliseconds, from the paths a turn wrote to the recorded result. Before is the refresh from the whole checkout. Each version had its own copy of the same checkout and they took turns, 12 pairs at each size, load average 19 to 25. The larger checkouts hold copies of this repository's documents.
 
 | Documents | Code file edited, before | after | Document edited, before | after |
 | --------- | ------------------------ | ----- | ----------------------- | ----- |
-| 2,209     | 457                      | 248   | 365                     | 190   |
-| 4,487     | 1,000                    | 148   | 588                     | 110   |
-| 7,904     | 1,424                    | 143   | 1,597                   | 121   |
+| 2,210     | 210                      | 65    | 319                     | 85    |
+| 4,490     | 318                      | 78    | 338                     | 92    |
+| 7,910     | 326                      | 78    | 350                     | 75    |
 
 The two versions gave the same suspicions and notices in all 72 pairs, and the new one was the faster in each. The sizes ran one after another, so compare the two versions within a row; differences between the rows of one version include the load of that minute. These are development measurements; the time in an installed hook is unknown.
 

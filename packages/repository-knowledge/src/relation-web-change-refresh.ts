@@ -21,9 +21,11 @@ import {
 } from "./relation-web-checkout.js";
 import { readRelationDocuments, relationWebReadsDocument } from "./relation-web-documents.js";
 import {
+  checkoutMoved,
   readCheckoutDifference,
   readCommittedDifference,
   readListedPaths,
+  type CheckoutDifference,
 } from "./relation-web-git-change.js";
 import { relationHeaderReach } from "./relation-web-header-reach.js";
 import { pathNode, RELATION_WEB_EXTRACTOR_VERSION } from "./relation-web-model.js";
@@ -70,7 +72,7 @@ async function pathsToLookAt(
   root: string,
   stored: StoredChangeBasis,
   deadlineAt: number | undefined,
-): Promise<{ revision: string; differing: Iterable<string>; paths: Map<string, boolean> } | null> {
+): Promise<{ checkout: CheckoutDifference; revision: string; paths: Map<string, boolean> } | null> {
   const checkout = await readCheckoutDifference(root);
   stopPastDeadline(deadlineAt);
   if (checkout === null || checkout.revision === null) return null;
@@ -83,29 +85,34 @@ async function pathsToLookAt(
   const listed = await readListedPaths(root, again);
   if (listed === null) return null;
   for (const path of again) paths.set(path, listed.has(path));
-  return { revision: checkout.revision, differing: checkout.paths.keys(), paths };
+  return { checkout, revision: checkout.revision, paths };
 }
 
-/** Whether the looked-at manifests still name the packages the stored web has at their places. */
-async function samePackages(
+/**
+ * The looked-at manifests to look at again, or null when they no longer name the packages the
+ * stored web has at their places.
+ */
+async function manifestsOfSamePackages(
   root: string,
   store: string,
   paths: ReadonlyMap<string, boolean>,
-): Promise<boolean> {
+  beganAt: Date,
+): Promise<string[] | null> {
   const manifests = [...paths.keys()].filter(relationPackageManifest);
-  if (manifests.length === 0) return true;
-  const found = await relationWorkspacePackages(
+  if (manifests.length === 0) return [];
+  const { packages: found, recheck } = await relationWorkspacePackages(
     root,
     manifests.filter((path) => paths.get(path)),
+    beganAt,
   );
   const stored = readStoredRelationWeb(store, (database) =>
     relationPackagesAt(database, manifests.map(relationPackageDirectory)),
   );
   const names = new Map(stored?.map((item) => [item.directory, item.name]));
-  return (
-    stored?.length === found.length &&
+  return stored?.length === found.length &&
     found.every((item) => names.get(item.directory) === item.name)
-  );
+    ? recheck
+    : null;
 }
 
 /**
@@ -149,8 +156,9 @@ async function refreshFromChange(
   stopPastDeadline(input.deadlineAt);
   const layout = relationLayoutDigest(taxonomy);
   if (looked === null || layout !== stored.basis.layout) return null;
-  const { paths, revision } = looked;
-  if (!(await samePackages(root, store, paths))) return null;
+  const { checkout, paths, revision } = looked;
+  const manifests = await manifestsOfSamePackages(root, store, paths, input.now);
+  if (manifests === null) return null;
   const documentPaths = [...paths.keys()].filter(relationWebReadsDocument);
   const kept = readStoredRelationWeb(store, (database) => ({
     documents: relationDocumentsAt(database, documentPaths).documents,
@@ -164,6 +172,8 @@ async function refreshFromChange(
     stored: kept,
     beganAt: input.now,
   });
+  // The rows would be of two commits. The whole refresh reads them again and stores what it can.
+  if (await checkoutMoved(root, checkout)) return null;
   const build = buildRelationWeb(
     {
       documents: read.documents,
@@ -183,7 +193,11 @@ async function refreshFromChange(
     if (stamp !== undefined)
       files.set(path, { stamp, contentHash, markedHistorical: build.markedHistorical.has(path) });
   }
-  const basis = relationWebChangeBasis(layout, [...looked.differing, ...read.recheck]);
+  const basis = relationWebChangeBasis(layout, [
+    ...checkout.paths.keys(),
+    ...manifests,
+    ...read.recheck,
+  ]);
   const changed: ChangedRelationRows = { paths, documents, lineage };
   stopPastDeadline(input.deadlineAt);
   return writeStoredRelationWeb(store, (database) => {

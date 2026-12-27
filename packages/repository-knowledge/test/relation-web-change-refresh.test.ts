@@ -3,6 +3,7 @@ import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
+import { promisify } from "node:util";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { openSqliteDatabase, SQLITE_BUSY_TIMEOUT_MS } from "@lervo/sqlite-connection";
@@ -15,7 +16,7 @@ const seen = vi.hoisted(() => ({
   read: [] as string[],
   /** Runs before the next Markdown file read. */
   onRead: null as (() => void) | null,
-  /** Runs once Git has said what the checkout holds. */
+  /** Runs as soon as Git has said what the checkout holds, before anything else is read. */
   onListed: null as (() => void) | null,
 }));
 vi.mock("../src/relation-web-refresh.js", async (original) => {
@@ -26,15 +27,19 @@ vi.mock("../src/relation-web-refresh.js", async (original) => {
   };
   return { ...real, refreshRelationWeb };
 });
-vi.mock("../src/relation-web-git-change.js", async (original) => {
-  const real = await original<typeof import("../src/relation-web-git-change.js")>();
-  const readCheckoutDifference: typeof real.readCheckoutDifference = async (root) => {
-    const difference = await real.readCheckoutDifference(root);
-    seen.onListed?.();
-    seen.onListed = null;
-    return difference;
+vi.mock("@lervo/bounded-process", async (original) => {
+  const real = await original<typeof import("@lervo/bounded-process")>();
+  const run = promisify(real.execFile);
+  const answered = async (file: string, args: string[], options: object) => {
+    const answer = await run(file, args, options);
+    if (args.includes("status")) {
+      seen.onListed?.();
+      seen.onListed = null;
+    }
+    return answer;
   };
-  return { ...real, readCheckoutDifference };
+  const execFile = Object.assign(real.execFile.bind(null), { [promisify.custom]: answered });
+  return { ...real, execFile };
 });
 vi.mock("node:fs/promises", async (original) => {
   const real = await original<typeof import("node:fs/promises")>();
@@ -56,11 +61,19 @@ const { documentFreshnessSummaryNotice } =
 const { previousHeaderExtractions } = await import("../src/document-freshness-previous-headers.js");
 const { refreshRelationWebOfChange } = await import("../src/relation-web-change-refresh.js");
 const { buildRepositoryRelationWeb } = await import("../src/relation-web-refresh.js");
-const { readRelationWebStore, RELATION_WEB_STATE_PATH, writeRelationWebStore } =
-  await import("../src/relation-web-store.js");
+const {
+  readRelationWebLifecycle,
+  readRelationWebRevision,
+  readRelationWebStore,
+  RELATION_WEB_STATE_PATH,
+  writeRelationWebStore,
+} = await import("../src/relation-web-store.js");
+const { stableId } = await import("../src/integrity.js");
+const { createDocumentMoveLineage } = await import("../src/source-lineage.js");
 type Documents = import("../src/relation-web.js").RelationWebDocuments;
 type Web = import("../src/relation-web.js").RelationWeb;
 
+const PROJECT_ID = "prj_webchange";
 const MINIMUM_AREAS = 2;
 const NUMBERS = ["0001", "0002", "0003", "0004", "0005", "0006"];
 const DECISIONS = [
@@ -140,7 +153,7 @@ describe("a relation web refreshed from what changed", () => {
     git("init", "-q", "-b", "main");
     git("config", "user.name", "Someone");
     git("config", "user.email", "someone@example.com");
-    await applyInitPlan(await createInitPlan({ root, projectId: "prj_webchange" }));
+    await applyInitPlan(await createInitPlan({ root, projectId: PROJECT_ID }));
     for (const path of CODE) await write(path, "export {};\n");
     for (const path of MANIFESTS) await manifest(path);
   });
@@ -480,6 +493,106 @@ describe("a relation web refreshed from what changed", () => {
     await change();
     expect((await refresh([])).whole).toBe(true);
     expect(tables(store())).toEqual(await builtAlone());
+  });
+
+  describe("when Git moves the checkout while it is read", () => {
+    const REMOVED = ["docs/specs/store.md", CODE[0]!];
+
+    /** `other` lacks a document and a code file of `main`, and names its package `hub`. */
+    async function branches(hub: string) {
+      await start();
+      git("checkout", "-q", "-b", "other");
+      git("rm", "-q", "--", ...REMOVED);
+      await manifest(MANIFESTS[0]!, hub);
+      git("commit", "-q", "-a", "-m", "other");
+      git("checkout", "-q", "main");
+      await refresh([]);
+      await refresh([]);
+    }
+    const away = () => void git("checkout", "-q", "other");
+    const back = () => void git("checkout", "-q", "main");
+
+    it.each(["after", "during"])("trusts no whole read, taken back %s it", async (when) => {
+      await branches("@lervo/other");
+      await rm(store());
+      seen.onListed = away;
+      if (when === "during") seen.onRead = back;
+      expect((await refresh([])).whole).toBe(true);
+      if (when === "after") back();
+      // A reader that asks for the web of `main` must not take this one for it.
+      expect(readRelationWebRevision(store())).toBeNull();
+      expect((await refresh([])).whole).toBe(true);
+      expect(tables(store())).toEqual(await builtAlone());
+      expect((await refresh([])).whole).toBe(false);
+    });
+
+    it.each(["after", "during"])("stores no part of it, taken back %s it", async (when) => {
+      // Another package name would ask for a whole refresh by itself.
+      await branches("@lervo/hub");
+      // The next refresh asks Git about these again, and finds them gone from the other branch.
+      for (const path of REMOVED) await write(path, "# Edited\n");
+      expect((await refresh(REMOVED)).whole).toBe(false);
+      git("checkout", "-q", "--", ...REMOVED);
+      await write("docs/guide.md", "# Guide\n");
+      seen.onListed = away;
+      if (when === "during") seen.onRead = back;
+      expect((await refresh(["docs/guide.md"])).whole).toBe(true);
+      if (when === "after") back();
+      await refresh([]);
+      expect(tables(store())).toEqual(await builtAlone());
+    });
+  });
+
+  it.each(["whole", "partial"])(
+    "looks again at a manifest that named another package during a %s read",
+    async (way) => {
+      await start();
+      await refresh([]);
+      const [path] = MANIFESTS as [string];
+      if (way === "whole") await rm(store());
+      else {
+        await manifest(path, "@lervo/renamed");
+        git("commit", "-q", "-a", "-m", "renamed");
+      }
+      // The partial read finds the name the stored web has, so it has no reason to look at more.
+      const name = way === "whole" ? "@lervo/passing" : "@lervo/hub";
+      seen.onListed = () => writeFileSync(resolve(root, path), `${JSON.stringify({ name })}\n`);
+      expect((await refresh([])).whole).toBe(way === "whole");
+      git("checkout", "-q", "--", path);
+      expect((await refresh([])).whole).toBe(true);
+      expect(tables(store())).toEqual(await builtAlone());
+    },
+  );
+
+  it("stores a lineage record that came and went, from the change", async () => {
+    await start();
+    const record = createDocumentMoveLineage({
+      projectId: PROJECT_ID,
+      operationId: `kdocop_${"1".repeat(24)}`,
+      fromPath: "docs/old.md",
+      toPath: "docs/guide.md",
+      identityPath: "docs/old.md",
+      sourceId: stableId("src", { projectId: PROJECT_ID, path: "docs/old.md" }),
+      sourceContentHash: `sha256:${"a".repeat(64)}`,
+      sourceUnitIds: ["unit"],
+    });
+    await write(record.file, record.content);
+    expect((await refresh([record.file])).whole).toBe(false);
+    expect(tables(store()).lineage).toHaveLength(1);
+    expect(tables(store())).toEqual(await builtAlone());
+    await rm(resolve(root, record.file));
+    expect((await refresh([record.file])).whole).toBe(false);
+    expect(tables(store()).lineage).toEqual([]);
+  });
+
+  it("drops the lifecycle row of a removed document only", async () => {
+    await start();
+    for (const path of ["README.md", "docs/guide.md"])
+      rewriteStore(`INSERT INTO lifecycle VALUES ('${path}', 'current', '[]', NULL, NULL, '[]')`);
+    await rm(resolve(root, "docs/guide.md"));
+    await write("README.md", "# Edited\n");
+    expect((await refresh(["docs/guide.md", "README.md"])).whole).toBe(false);
+    expect(readRelationWebLifecycle(store()).map(({ path }) => path)).toEqual(["README.md"]);
   });
 
   it("lists what an uncommitted ignore rule hides and shows, from the change", async () => {

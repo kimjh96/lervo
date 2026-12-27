@@ -14,6 +14,7 @@ import {
 } from "./relation-web-checkout.js";
 import { readRelationDocuments } from "./relation-web-documents.js";
 import {
+  checkoutMoved,
   headRevision,
   readCheckoutDifference,
   readFilesOf,
@@ -96,14 +97,15 @@ export async function buildRepositoryRelationWeb(
   },
 ): Promise<RelationWebBuildResult> {
   // The difference comes before every read, so what changes meanwhile differs from it next time.
+  // What changes and is put back meanwhile does not: `moved` and the rechecked paths answer for it.
   const checkout = input.now === undefined ? null : await readCheckoutDifference(root);
   const files = await (checkout === null
     ? repositoryTrackedFiles(root)
     : readFilesOf(root, checkout));
   stopPastDeadline(input.deadlineAt);
-  const [taxonomy, packages, lineageRecords, revision] = await Promise.all([
+  const [taxonomy, workspace, lineageRecords, revision] = await Promise.all([
     relationWebTaxonomy(root),
-    relationWorkspacePackages(root, files),
+    relationWorkspacePackages(root, files, input.now ?? null),
     relationLineage(root),
     checkout === null ? headRevision(root) : checkout.revision,
   ]);
@@ -121,16 +123,19 @@ export async function buildRepositoryRelationWeb(
     },
     beganAt: input.now ?? null,
   });
+  const moved = checkout !== null && (await checkoutMoved(root, checkout));
   stopPastDeadline(input.deadlineAt);
   const build = buildRelationWeb(
     {
       documents,
       trackedFiles: files,
-      packages,
+      packages: workspace.packages,
       commands: input.commands === "stored" ? (previous?.commands ?? []) : input.commands,
       lineage: lineageRecords,
       archiveScopes: archiveScopes(taxonomy),
-      observedRevision: revision,
+      // Rows of two commits describe neither: no reader may take this web for that of one, and
+      // without a revision its basis is not stored either.
+      observedRevision: moved ? null : revision,
     },
     previous?.documents,
   );
@@ -155,6 +160,7 @@ export async function buildRepositoryRelationWeb(
         ? null
         : relationWebChangeBasis(relationLayoutDigest(taxonomy), [
             ...checkout.paths.keys(),
+            ...workspace.recheck,
             ...recheck,
           ]),
   };
