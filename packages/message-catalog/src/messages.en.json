@@ -31,6 +31,38 @@
     "defaultMessage": "{holder, select, named {{repository}} unreadable {a repository Lervo could not name ({unreadable})} other {a repository this host does not name}} holds it since {heldSince}{bound, select, past {, past its bound} other {}} · {step, select, known {{stepName} since {stepSince}} sinceUnknown {{stepName} since unknown} other {step unknown}} · {waiting} waiting since {waitingSince}",
     "description": "One line: which repository holds the turn for knowledge upkeep on this computer, its step, and how many wait. Times are ISO times; unreadable is a failure code."
   },
+  "knowledgeGate.checkFailed.noProject": {
+    "defaultMessage": "knowledge_gate_check_failed: Lervo could not check the owner rules for this {action}, because its check failed ({error}). This checkout has no Lervo project, so no owner rule is kept here to check against, and the {action} goes on.",
+    "description": "Shown when a commit or push goes on although the check failed, because the checkout has no Lervo project. action is commit or push, error the error's name and code."
+  },
+  "knowledgeGate.checkFailed.person": {
+    "defaultMessage": "knowledge_gate_check_failed: Lervo could not read the owner rules for this {action} ({error}). No AI session runs this {action}, and the owner rule check holds only an AI session, so its answer is known without them: the {action} goes on. If this comes back, report this code.",
+    "description": "Shown to a person whose commit or push goes on although Lervo could not read the owner rules. action is commit or push, error the error's name and code."
+  },
+  "knowledgeGate.checkFailed.refused": {
+    "defaultMessage": "knowledge_gate_check_failed: Lervo could not check the owner rules for this {action}, because its check failed ({error}). The {action} is refused, and nothing was sent or committed. Run it again; if it is refused again, report this code.",
+    "description": "Shown to an AI session whose commit or push Lervo refuses because the check itself failed. action is commit or push, error the error's name and code."
+  },
+  "knowledgeGate.hook.deadline": {
+    "defaultMessage": "knowledge_gate_deadline: Lervo did not finish checking the owner rules for this {action} within {seconds} seconds, so the {action} goes on unchecked. The check still runs to its end and records its result, and the next commit or push is checked again.",
+    "description": "Shown by Lervo's Git hook when a commit or push is not held up any longer, to a person or an AI session. action is commit or push, seconds a whole number."
+  },
+  "knowledgeGate.hook.gateFailed": {
+    "defaultMessage": "knowledge_gate_failed: Lervo could not check the owner rules for this {action}, because its check did not start or ended without an answer. The {action} is refused, and nothing was sent or committed. Run it again; if it is refused again, report this code.",
+    "description": "Shown by Lervo's Git hook to an AI session whose commit or push it refuses. action is commit or push."
+  },
+  "knowledgeGate.hook.gateFailed.person": {
+    "defaultMessage": "knowledge_gate_failed: Lervo's check did not start or ended without an answer, so its Git hook answered the owner rule check itself. No AI session runs this {action}, and the check holds only an AI session, so the {action} goes on.{action, select, commit { Lervo did not look for documents that this commit makes out of date.} other {}} If this comes back, report this code.",
+    "description": "Shown by Lervo's Git hook to a person, whose commit or push it never refuses. action is commit or push."
+  },
+  "knowledgeGate.hook.lervoMissing": {
+    "defaultMessage": "knowledge_gate_lervo_missing: Lervo could not check the owner rules for this {action}, because the lervo command is not on this session's PATH. The {action} is refused, and nothing was sent or committed. Put lervo back on PATH and run it again. If Lervo was removed from this computer, its owner can delete this hook: {hook}",
+    "description": "Shown by Lervo's Git hook to an AI session whose commit or push it refuses. action is commit or push, hook the path of the hook file."
+  },
+  "knowledgeGate.hook.lervoMissing.person": {
+    "defaultMessage": "knowledge_gate_lervo_missing: The lervo command is not on PATH, so Lervo's Git hook answered the owner rule check itself. No AI session runs this {action}, and the check holds only an AI session, so the {action} goes on.{action, select, commit { Lervo did not look for documents that this commit makes out of date.} other {}} Put lervo back on PATH. If Lervo was removed from this computer, delete this hook: {hook}",
+    "description": "Shown by Lervo's Git hook to a person, whose commit or push it never refuses. action is commit or push, hook the path of the hook file."
+  },
   "landedReview.findReviewer.doneWhen": {
     "defaultMessage": "Another reviewer's verdict on {head}: no word that holds it can be asked again",
     "description": "When that task is finished."

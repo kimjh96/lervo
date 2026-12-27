@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_1bae45749fc016a5db819080"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A line that a commit only moved is no longer sent back to the agent as a newly written owner rule break."

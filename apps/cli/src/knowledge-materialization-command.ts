@@ -1,3 +1,4 @@
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { materializationEventRecorded } from "./knowledge-materialization-history.js";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -22,7 +23,7 @@ export async function runKnowledgeMaterializationRecovery(
         json: { type: "boolean" },
       },
     });
-    if (!parsed.values.recover) throw new Error("materialize requires --recover.");
+    if (!parsed.values.recover) throw new CommandUsageError("materialize requires --recover.");
     const root = resolve(io.cwd, parsed.values.root ?? ".");
     const storage = await openProjectStorage(root);
     try {
@@ -40,7 +41,7 @@ export async function runKnowledgeMaterializationRecovery(
     }
     return 0;
   } catch (error) {
-    io.stderr(`${error instanceof Error ? error.message : String(error)}\n${knowledgeUsage}\n`);
+    writeCommandError(io, error, { usage: knowledgeUsage });
     return 1;
   }
 }

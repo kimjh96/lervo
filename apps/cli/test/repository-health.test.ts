@@ -175,6 +175,26 @@ it("bounds a count that shows only turns nobody judged", () => {
   );
 });
 
+it("says unknown for find counts it does not hold, and bounds only counts it shows", () => {
+  const p = healthyProjection();
+  p.measures.find.status = "gap";
+  p.measures.find.value = {
+    ...p.measures.find.value!,
+    turnCount: 3,
+    pathMentionCount: 1,
+    countedSince: "2026-10-29T02:00:00.000Z",
+    replay: { observedAt: healthNow.toISOString(), caseCount: 2, recall: null, precision: null },
+  };
+  const text = formatRepositoryHealth(p, healthNow);
+  expect(text).toContain("(unknown/3 turns selected governing documents, 1 cited;");
+  expect(text).toContain("replay of 2 past changes: recall unknown, precision unknown");
+  expect(text).not.toContain("turn checks counted only");
+  p.measures.find.value!.codePathCount = 4;
+  expect(formatRepositoryHealth(p, healthNow)).toContain(
+    "turn checks counted only for the last 2d",
+  );
+});
+
 it("renders when a recorded stop was first shown, or that it never was", () => {
   const p = healthyProjection();
   p.measures.longestStop.status = "gap";

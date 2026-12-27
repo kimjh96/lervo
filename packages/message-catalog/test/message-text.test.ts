@@ -59,6 +59,14 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
     waiting: 1,
     waitingSince: "t",
   },
+  "knowledgeGate.checkFailed.refused": { action: "commit", error: "Error" },
+  "knowledgeGate.checkFailed.noProject": { action: "commit", error: "Error" },
+  "knowledgeGate.checkFailed.person": { action: "commit", error: "Error" },
+  "knowledgeGate.hook.deadline": { action: "commit", seconds: 2 },
+  "knowledgeGate.hook.gateFailed": { action: "commit" },
+  "knowledgeGate.hook.gateFailed.person": { action: "commit" },
+  "knowledgeGate.hook.lervoMissing": { action: "commit", hook: "/h" },
+  "knowledgeGate.hook.lervoMissing.person": { action: "commit", hook: "/h" },
   "landedReview.findReviewer.doneWhen": landed,
   "landedReview.findReviewer.title": landed,
   "landedReview.historyUnknown.doneWhen": landed,
@@ -90,6 +98,20 @@ describe("messageText", () => {
     ).toContain("failed 12345 times");
     expect(messageText("hookTimes.band.none", { band: "<b>'{x}'" })).toBe(
       "<b>'{x}': none answered",
+    );
+  });
+
+  it("counts one failure as once, and says when each owner-turn step runs again", () => {
+    const failed = SHOWN["attention.ownerTurnStep.instruction"];
+    expect(
+      messageText("attention.ownerTurnStep.instruction", { ...failed, failures: 1 }),
+    ).toContain("The owner-turn step s failed once since t,");
+    const next = (step: string) => messageText("attention.ownerTurnStep.next", { step });
+    expect(next("placement_mark")).toContain(
+      "Run placement_mark again when the next owner rule is applied without a scope;",
+    );
+    expect(next("rule_report")).toContain(
+      "Run rule_report again in the knowledge resident's next cycle;",
     );
   });
 

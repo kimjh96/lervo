@@ -23,7 +23,7 @@ vi.mock("../src/relation-web-store.js", async (original) => {
   const real = await original<typeof import("../src/relation-web-store.js")>();
   return {
     ...real,
-    readRelationWebStore: step("previous", real.readRelationWebStore),
+    readRelationWebBuildBase: step("previous", real.readRelationWebBuildBase),
     writeRelationWebStore: step("write", real.writeRelationWebStore),
   };
 });

@@ -37,7 +37,7 @@ import {
   type ReportedRules,
 } from "@lervo/repository-knowledge-runtime";
 
-import { writeCommandError } from "./command-error-output.js";
+import { CommandFailure, writeCommandError } from "./command-error-output.js";
 import { actionCheckLines } from "./knowledge-rule-action-check-lines.js";
 import { ruleDeliveryLines } from "./knowledge-rule-delivery-lines.js";
 import { agentInstructionLines } from "./knowledge-rule-instruction-lines.js";
@@ -242,9 +242,7 @@ export async function runKnowledgeRuleEnforcement(
     io.stdout(json ? `${JSON.stringify(reported, null, 2)}\n` : formatRuleEnforcement(reported));
     return 0;
   } catch (error) {
-    if (error instanceof EnforcementUsageError && !json)
-      io.stderr(`${error.message}\n${knowledgeRuleEnforcementUsage}\n`);
-    else writeCommandError(io, error, { json });
+    writeCommandError(io, error, { json, usage: knowledgeRuleEnforcementUsage });
     return 1;
   }
 }
@@ -373,7 +371,8 @@ export async function runKnowledgeRuleReport(args: string[], io: CliIo): Promise
         })
       : await readOwnerRuleDayReport(root, day);
     if (report === null)
-      throw new Error(
+      throw new CommandFailure(
+        "rule_report_not_kept",
         `The judgment record keeps ${TURN_JUDGMENT_RETENTION_MS / DAY_MS} days and the daily reports ${OWNER_RULE_REPORT_RETENTION_DAYS}, and no report is kept for ${day}.`,
       );
     io.stdout(

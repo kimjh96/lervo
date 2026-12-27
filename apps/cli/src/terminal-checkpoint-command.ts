@@ -4,6 +4,7 @@
 // exits 0 even when it has nothing to do, as a background helper.
 import { parseArgs } from "node:util";
 
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { enrichSessionCheckpoint } from "./session-checkpoint-capture.js";
 import type { CliIo } from "./types.js";
 
@@ -20,13 +21,13 @@ export async function runTerminalCheckpointCommand(args: string[], io: CliIo): P
       options: { session: { type: "string" }, transcript: { type: "string" } },
     }));
   } catch (error) {
-    io.stderr(
-      `${error instanceof Error ? error.message : String(error)}\n${terminalCheckpointUsage}\n`,
-    );
+    writeCommandError(io, error, { usage: terminalCheckpointUsage });
     return 1;
   }
   if (values.session === undefined || values.transcript === undefined) {
-    io.stderr(`Name the session and its transcript.\n${terminalCheckpointUsage}\n`);
+    writeCommandError(io, new CommandUsageError("Name the session and its transcript."), {
+      usage: terminalCheckpointUsage,
+    });
     return 1;
   }
   // A transcript outside the provider's boundary, or a session with no checkpoint, changes nothing.

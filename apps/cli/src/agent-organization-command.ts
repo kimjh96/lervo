@@ -6,6 +6,7 @@ import {
   inspectAgentOrganization,
   changeAgentOrganizationTeamKind,
 } from "./agent-organization-runtime-binding.js";
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
 
 export const agentOrganizationUsage = [
@@ -20,12 +21,21 @@ function identifier(value: string | undefined, kind: "organization" | "team"): s
       ? /^org_[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/u
       : /^team_[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/u;
   if (value === undefined || !pattern.test(value)) {
-    throw new Error(`The ${kind} ID is invalid.`);
+    throw new CommandUsageError(`The ${kind} ID is invalid.`);
   }
   return value;
 }
 
 export async function runAgentOrganizationCommand(args: string[], io: CliIo): Promise<number> {
+  try {
+    return await runOrganizationAction(args, io);
+  } catch (error) {
+    writeCommandError(io, error, { json: args.includes("--json"), usage: agentOrganizationUsage });
+    return 1;
+  }
+}
+
+async function runOrganizationAction(args: string[], io: CliIo): Promise<number> {
   const parsed = parseArgs({
     args,
     strict: true,
@@ -44,11 +54,12 @@ export async function runAgentOrganizationCommand(args: string[], io: CliIo): Pr
     io.stdout(`${agentOrganizationUsage}\n`);
     return 0;
   }
-  if (parsed.positionals.length !== 1) throw new Error("The organization action is invalid.");
+  if (parsed.positionals.length !== 1)
+    throw new CommandUsageError("The organization action is invalid.");
   const action = parsed.positionals[0];
   const root = resolve(io.cwd, parsed.values.root ?? ".");
   if (action === "inspect") {
-    if (parsed.values.write) throw new Error("Organization inspection is read-only.");
+    if (parsed.values.write) throw new CommandUsageError("Organization inspection is read-only.");
     const current = await inspectAgentOrganization(root);
     io.stdout(
       parsed.values.json
@@ -59,7 +70,9 @@ export async function runAgentOrganizationCommand(args: string[], io: CliIo): Pr
   }
   if (action === "bind-team") {
     if (!parsed.values.write || !["central", "project"].includes(parsed.values.kind ?? "")) {
-      throw new Error("Organization team binding requires exact IDs, kind, and --write.");
+      throw new CommandUsageError(
+        "Organization team binding requires exact IDs, kind, and --write.",
+      );
     }
     const result = await bindAgentOrganizationTeam({
       root,
@@ -76,7 +89,9 @@ export async function runAgentOrganizationCommand(args: string[], io: CliIo): Pr
   }
   if (action === "set-team-kind") {
     if (!parsed.values.write || !["central", "project"].includes(parsed.values.kind ?? "")) {
-      throw new Error("Organization team reclassification requires exact IDs, kind, and --write.");
+      throw new CommandUsageError(
+        "Organization team reclassification requires exact IDs, kind, and --write.",
+      );
     }
     const result = await changeAgentOrganizationTeamKind({
       root,
@@ -91,5 +106,5 @@ export async function runAgentOrganizationCommand(args: string[], io: CliIo): Pr
     );
     return 0;
   }
-  throw new Error("The organization action is invalid.");
+  throw new CommandUsageError("The organization action is invalid.");
 }

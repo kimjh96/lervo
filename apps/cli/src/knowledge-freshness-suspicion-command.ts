@@ -11,6 +11,7 @@ import {
   type DocumentFreshnessConfirmationTurn,
 } from "@lervo/repository-knowledge";
 
+import { CommandFailure, CommandUsageError } from "./command-error-output.js";
 import { confirmationTurnOf } from "./knowledge-freshness-open-turn.js";
 import { knowledgeCommandIdentity } from "./knowledge-session-identity.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
@@ -34,12 +35,21 @@ function formatSuspects(
   return `${lines.join("\n")}\n`;
 }
 
-/** A confirmation whose turn change could not be checked, with the reason code first. */
-function uncheckedTurn(documentPath: string, reasonCode: string): string {
-  return `[${reasonCode}] Lervo could not check this turn's change, so ${documentPath} has no known suspicion to confirm; the turn end, else the resident, checks it.`;
+/** A confirmation whose turn change could not be checked, under its reason code. */
+function uncheckedTurn(documentPath: string, reasonCode: string): CommandFailure {
+  return new CommandFailure(
+    reasonCode,
+    `Lervo could not check this turn's change, so ${documentPath} has no known suspicion to confirm; the turn end, else the resident, checks it.`,
+  );
 }
 
-const UNREADABLE = "[freshness_suspicions_unreadable] Lervo could not read the recorded suspicions";
+/** The recorded suspicions could not be read, so what `unknown` names is not known. */
+function unreadableSuspicions(unknown: string): CommandFailure {
+  return new CommandFailure(
+    "freshness_suspicions_unreadable",
+    `Lervo could not read the recorded suspicions, so it is unknown ${unknown}.`,
+  );
+}
 
 export async function runFreshnessSuspicionAction(
   action: "suspects" | "confirm",
@@ -49,17 +59,17 @@ export async function runFreshnessSuspicionAction(
   write: Write,
   environment: NodeJS.ProcessEnv = process.env,
 ): Promise<number> {
+  if (action === "suspects" && positionals.length > 0)
+    throw new CommandUsageError("Freshness suspects takes no path.");
+  if (action === "confirm" && positionals.length !== 1)
+    throw new CommandUsageError("Freshness confirm requires exactly one document path.");
   const { evidenceRoot, executionRoot } = await resolveTerminalRoots(root);
   if (action === "suspects") {
-    if (positionals.length > 0) throw new Error("Freshness suspects takes no path.");
     const open = await listOpenDocumentFreshnessSuspicions(evidenceRoot);
-    if (open === null)
-      throw new Error(`${UNREADABLE}, so it is unknown which living documents are suspect.`);
+    if (open === null) throw unreadableSuspicions("which living documents are suspect");
     write({ schemaVersion: 1, suspects: open }, formatSuspects(open));
     return 0;
   }
-  if (positionals.length !== 1)
-    throw new Error("Freshness confirm requires exactly one document path.");
   const documentPath = relative(executionRoot, resolve(root, positionals[0]!))
     .split("\\")
     .join("/");
@@ -79,16 +89,21 @@ export async function runFreshnessSuspicionAction(
     result.status === "not_suspect" || result.status === "suspicions_unreadable"
       ? await confirmationTurnOf({ evidenceRoot, executionRoot }, environment, now)
       : undefined;
-  if (typeof turn === "string") throw new Error(uncheckedTurn(documentPath, turn));
+  if (typeof turn === "string") throw uncheckedTurn(documentPath, turn);
   if (turn !== undefined) result = await confirm(turn);
-  if (result.status === "turn_unchecked")
-    throw new Error(uncheckedTurn(documentPath, result.reasonCode));
+  if (result.status === "turn_unchecked") throw uncheckedTurn(documentPath, result.reasonCode);
   if (result.status === "not_suspect")
-    throw new Error(`${documentPath} has no open freshness suspicion.`);
+    throw new CommandFailure(
+      "freshness_not_suspect",
+      `${documentPath} has no open freshness suspicion.`,
+    );
   if (result.status === "suspicions_unreadable")
-    throw new Error(`${UNREADABLE}, so it is unknown whether ${documentPath} is suspect.`);
+    throw unreadableSuspicions(`whether ${documentPath} is suspect`);
   if (result.status === "document_missing")
-    throw new Error(`${documentPath} cannot be read, so it cannot be confirmed.`);
+    throw new CommandFailure(
+      "freshness_document_missing",
+      `${documentPath} cannot be read, so it cannot be confirmed.`,
+    );
   write(
     { schemaVersion: 1, documentPath, ...result },
     `Confirmed ${documentPath} still holds (${result.documentHash.slice(0, 19)}).\n`,

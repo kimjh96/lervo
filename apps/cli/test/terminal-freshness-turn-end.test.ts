@@ -944,7 +944,7 @@ describe("lervo knowledge freshness confirm in an open turn (pli_1cef0c26)", () 
     vi.stubEnv("CLAUDE_CODE_SESSION_ID", "session-cli");
     const run = await freshnessCommand(repo.root, ["confirm", "docs/specs/runtime.md"]);
     expect(run.code).toBe(1);
-    expect(run.err).toMatch(/^\[store_unavailable\] Lervo could not check this turn's change/u);
+    expect(run.err).toMatch(/^store_unavailable: Lervo could not check this turn's change/u);
     expect(run.err).not.toContain("has no open freshness suspicion");
     // Nothing was recorded, so the turn end, else the resident, still checks the document.
     const listed = await freshnessCommand(repo.root, ["suspects", "--json"]);

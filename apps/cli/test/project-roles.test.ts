@@ -263,7 +263,7 @@ describe("project roles", () => {
     });
     const refused = await run(["remove", "--role", "designer", "--write"]);
     expect(refused).toMatchObject({ status: 1 });
-    expect(refused.stderr).toContain("Role command failed (role_built_in)");
+    expect(refused.stderr).toMatch(/^role_built_in: Role command failed: /u);
     expect((await run(["remove", "--role", "experience", "--write"])).status).toBe(0);
   });
 });

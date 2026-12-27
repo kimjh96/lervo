@@ -1,8 +1,9 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { writeCommandError } from "./command-error-output.js";
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { revertKnowledgeEffect } from "./knowledge-effect-revert.js";
+import { knowledgeUsage } from "./knowledge-usage.js";
 import type { CliIo } from "./types.js";
 
 /** `lervo knowledge revert <commit>`: the one undo command for a cross-checked effect (ADR-0561). */
@@ -17,7 +18,7 @@ export async function runKnowledgeRevert(args: string[], io: CliIo): Promise<num
     });
     json = parsed.values.json === true;
     if (parsed.positionals.length !== 1)
-      throw new Error("Knowledge revert requires exactly one effect commit.");
+      throw new CommandUsageError("Knowledge revert requires exactly one effect commit.");
     const result = await revertKnowledgeEffect({
       repositoryRoot: resolve(io.cwd, parsed.values.root ?? "."),
       commit: parsed.positionals[0]!,
@@ -30,7 +31,7 @@ export async function runKnowledgeRevert(args: string[], io: CliIo): Promise<num
     );
     return 0;
   } catch (error) {
-    writeCommandError(io, error, { json });
+    writeCommandError(io, error, { json, usage: knowledgeUsage });
     return 1;
   }
 }

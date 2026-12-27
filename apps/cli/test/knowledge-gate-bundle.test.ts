@@ -46,23 +46,24 @@ async function builtCli(kept: (validator: string) => boolean): Promise<string> {
   return join(root, "dist/bin.js");
 }
 
-/** Runs the commit gate in a new process and returns what it wrote for the person. */
-async function commitGate(entry: string, root: string): Promise<string> {
-  const { stderr } = await run(
-    process.execPath,
-    [entry, "knowledge", "gate", "--action", "commit"],
-    {
-      cwd: root,
-      env: {
-        ...process.env,
-        HOME: dirname(dirname(entry)),
-        CLAUDE_CODE_SESSION_ID: "session-1",
-        [STARTUP_EFFECTS_VARIABLE]: "skip",
-      },
+/** Runs an AI session's commit gate in a new process: what it wrote, and whether it refused. */
+async function commitGate(entry: string, root: string) {
+  return await run(process.execPath, [entry, "knowledge", "gate", "--action", "commit"], {
+    cwd: root,
+    env: {
+      ...process.env,
+      HOME: dirname(dirname(entry)),
+      CLAUDE_CODE_SESSION_ID: "session-1",
+      [STARTUP_EFFECTS_VARIABLE]: "skip",
     },
+  }).then(
+    ({ stderr }) => ({ code: 0, stderr }),
+    ({ code, stderr }: { code: number; stderr: string }) => ({ code, stderr }),
   );
-  return stderr;
 }
+
+/** A gate that let the commit run and had nothing to say. */
+const RAN = { code: 0, stderr: "" };
 
 const outcomes = async (root: string) =>
   (await storeEvents(root, "knowledge.action.checked")).map(({ outcome }) => outcome);
@@ -109,8 +110,8 @@ async function breakFirstLedgerEvent(root: string): Promise<void> {
 it("records its check with no validator but those of what it reads and writes", async () => {
   const root = await repository(32);
   await sessionStart(root, "startup");
-  const stderr = await commitGate(await builtCli((name) => GATE_VALIDATORS.has(name)), root);
-  expect({ stderr, outcomes: await outcomes(root) }).toEqual({ stderr: "", outcomes: ["allowed"] });
+  const ran = await commitGate(await builtCli((name) => GATE_VALIDATORS.has(name)), root);
+  expect({ ran, outcomes: await outcomes(root) }).toEqual({ ran: RAN, outcomes: ["allowed"] });
 }, 60_000);
 
 it("records its check without reading the ledger from its first event again", async () => {
@@ -120,7 +121,7 @@ it("records its check without reading the ledger from its first event again", as
   const entry = await builtCli(() => true);
   const folds = join(await knowledgeStoreDirectoryOf(root), "ledger");
   const before = await readdir(folds);
-  expect(await commitGate(entry, root)).toBe("");
+  expect(await commitGate(entry, root)).toEqual(RAN);
   // This test folds from its modules' own files, so the bundle keeps a fold of its own (ADR-0969).
   expect(await readdir(folds)).toHaveLength(before.length + 1);
 
@@ -131,8 +132,8 @@ it("records its check without reading the ledger from its first event again", as
   await rm(folds, { recursive: true });
   const fromStart = await commitGate(entry, root);
   expect({ next, nextInstall, fromStart }).toEqual({
-    next: "",
-    nextInstall: "",
-    fromStart: expect.stringContaining("knowledge_gate_check_failed"),
+    next: RAN,
+    nextInstall: RAN,
+    fromStart: { code: 3, stderr: expect.stringContaining("knowledge_gate_check_failed") },
   });
 }, 60_000);
