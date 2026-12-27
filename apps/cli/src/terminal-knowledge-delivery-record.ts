@@ -156,11 +156,8 @@ export function knowledgeDeliveryRecorder(
         {
           ...delivery,
           ...(memorySelection === undefined ? {} : { memorySelection }),
-          // The record names no subagent, and its reader takes the latest start for the session's own
-          // context, so a subagent's start is left out (ADR-0941).
-          ...(contextStartedAt === undefined || input.subagentId !== undefined
-            ? {}
-            : { contextStartedAt }),
+          ...(contextStartedAt === undefined ? {} : { contextStartedAt }),
+          subagentDigest: input.subagentId === undefined ? null : sha256(input.subagentId),
           sessionDigest: sha256(input.providerSessionId),
           agentId: input.agentId,
           adapter: input.provider,

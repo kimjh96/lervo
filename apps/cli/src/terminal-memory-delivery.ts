@@ -309,6 +309,7 @@ export async function deliverPromptMemory(input: {
       storage,
       {
         sessionDigest: sha256(input.providerSessionId),
+        subagentDigest: null,
         agentId: input.agentId,
         adapter: input.provider,
         turnDigest,
@@ -318,6 +319,8 @@ export async function deliverPromptMemory(input: {
         selectedRuleIds: [],
         loadedRuleIds: [],
         omittedRules: [],
+        // It carries no rule, which a record without the field would leave unknown (ADR-0853).
+        ruleForms: [],
         outputCharacters: recalled.text.length,
         memory: {
           selectedMemoryIds: recalled.selectedMemoryIds,

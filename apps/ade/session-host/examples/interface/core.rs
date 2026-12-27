@@ -1,4 +1,4 @@
-//! The scripted core: four workspaces, their launches, and what it answers each command.
+//! The scripted core: how it opens its workspaces, and what it answers each command.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -9,94 +9,9 @@ use lervo_session_core::ports::{
 use serde_json::{Map, Value, json};
 
 use crate::decoder::ScriptDecoder;
+use crate::projects::{AddedFolders, Projects};
 use crate::team::Team;
-
-/// The session whose index holds the seeded conversation.
-pub const HISTORY_SESSION: &str = "ses_history";
-
-/// What the scripted core answers when a workspace is removed, with the Lervo core's own codes.
-/// It removes nothing itself, so its list stays the same after every answer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Removal {
-    /// The refusal's code: `workspace_holds_only_copy` for a folder that may hold an only copy
-    /// (ADR-0867), `worktrees_unreadable` when its folders could not be read,
-    /// `workspace_partly_removed` when something stopped it on the way (ADR-0884), and
-    /// `work_not_handed_on` when it was removed but its work was not handed on.
-    Refused(&'static str),
-    /// It is removed, and its answer names the folder Lervo left (ADR-0884).
-    Removed,
-}
-
-/// The folder a removal left, if any, or the code of a read that failed.
-type Left = Result<Option<&'static str>, &'static str>;
-
-struct Workspace {
-    id: &'static str,
-    session: &'static str,
-    repository: &'static str,
-    project: &'static str,
-    branch: &'static str,
-    title: &'static str,
-    mode: ConversationMode,
-    /// What each removal in turn answers; the last answer repeats.
-    removals: &'static [Removal],
-    /// What each `workspace.left` in turn answers after a removal, and the last again: the folder
-    /// that stays, or the code of the read's own failure, after which what was left is unknown.
-    left: &'static [Left],
-}
-
-static WORKSPACES: [Workspace; 4] = [
-    Workspace {
-        id: "wks_history",
-        session: HISTORY_SESSION,
-        repository: "lervo",
-        project: "prj_interface_lervo",
-        branch: "desktop-design",
-        title: "Design the desktop app",
-        mode: ConversationMode::Native,
-        removals: &[Removal::Refused("workspace_holds_only_copy")],
-        left: &[Ok(None)],
-    },
-    Workspace {
-        id: "wks_stream",
-        session: "ses_stream",
-        repository: "lervo",
-        project: "prj_interface_lervo",
-        branch: "stream-replies",
-        title: "Stream a long reply",
-        mode: ConversationMode::Native,
-        removals: &[Removal::Refused("workspace_partly_removed")],
-        left: &[Ok(Some("/Users/lervo/worktrees/lervo/stream-replies"))],
-    },
-    Workspace {
-        id: "wks_echo",
-        session: "ses_echo",
-        repository: "lervo",
-        project: "prj_interface_lervo",
-        branch: "terminal-echo",
-        title: "Echo in the terminal",
-        mode: ConversationMode::Cli,
-        removals: &[
-            Removal::Refused("worktrees_unreadable"),
-            Removal::Refused("work_not_handed_on"),
-        ],
-        left: &[
-            Err("worktrees_unreadable"),
-            Err("workspace_members_unknown"),
-        ],
-    },
-    Workspace {
-        id: "wks_deploy",
-        session: "ses_deploy",
-        repository: "shiflo",
-        project: "prj_interface_shiflo",
-        branch: "deploy-checks",
-        title: "Tidy the deploy checks",
-        mode: ConversationMode::Native,
-        removals: &[Removal::Removed],
-        left: &[Ok(Some("/Users/lervo/worktrees/shiflo/deploy-checks"))],
-    },
-];
+use crate::workspaces::{Removal, WORKSPACES, Workspace};
 
 /// Whether the scripted providers can start. A core whose provider is missing refuses every open
 /// as the Lervo core does when the provider's CLI is not installed, so the open failure shows in
@@ -118,17 +33,49 @@ pub struct InterfaceCore {
     reads: Asked,
     provider: Provider,
     team: Team,
+    projects: Projects,
+    added: AddedFolders,
 }
 
 impl InterfaceCore {
-    pub fn new(provider: Provider, team: Team) -> Self {
+    pub fn new(provider: Provider, team: Team, projects: Projects) -> Self {
         Self {
             modes: Mutex::default(),
             removals: Asked::default(),
             reads: Asked::default(),
             provider,
             team,
+            projects,
+            added: AddedFolders::default(),
         }
+    }
+
+    /// The same core, able to add `folders`.
+    pub fn adding(self, folders: AddedFolders) -> Self {
+        Self {
+            added: folders,
+            ..self
+        }
+    }
+
+    /// The workspaces of the projects it has.
+    fn workspaces(&self) -> &'static [Workspace] {
+        match self.projects {
+            Projects::Two => &WORKSPACES,
+            Projects::None => &[],
+        }
+    }
+
+    fn workspace(&self, id: Option<&str>) -> Result<&'static Workspace, Failure> {
+        self.workspaces()
+            .iter()
+            .find(|workspace| Some(workspace.id) == id)
+            .ok_or(Failure::new(FailureCode::WorkspaceNotFound))
+    }
+
+    /// The workspace a command's arguments name.
+    fn named(&self, arguments: &Map<String, Value>) -> Result<&'static Workspace, Failure> {
+        self.workspace(arguments.get("workspaceId").and_then(Value::as_str))
     }
 
     fn mode(&self, workspace: &Workspace) -> ConversationMode {
@@ -179,10 +126,7 @@ impl Core for InterfaceCore {
         mode: Option<ConversationMode>,
         _: Vec<String>,
     ) -> Result<Launch, Failure> {
-        let workspace = WORKSPACES
-            .iter()
-            .find(|workspace| workspace.id == workspace_id)
-            .ok_or(Failure::new(FailureCode::WorkspaceNotFound))?;
+        let workspace = self.workspace(Some(workspace_id))?;
         if self.provider == Provider::Missing {
             return Err(Failure::new(FailureCode::ProviderCliUnavailable));
         }
@@ -237,9 +181,10 @@ impl Core for InterfaceCore {
     ) -> Result<CommandOutcome, Failure> {
         let result = match command {
             "workspace.list" => {
-                let workspaces: Vec<Value> = WORKSPACES
+                let workspaces: Vec<Value> = self
+                    .workspaces()
                     .iter()
-                    .map(|workspace| listed(workspace, self.mode(workspace)))
+                    .map(|workspace| workspace.listed(self.mode(workspace)))
                     .collect();
                 // Like a current core, it advertises stopping a turn and removing a workspace.
                 let mut commands = vec![
@@ -251,17 +196,31 @@ impl Core for InterfaceCore {
                     "workspace.left",
                 ];
                 commands.extend(self.team.commands());
+                commands.extend(self.projects.commands());
                 json!({ "workspaces": workspaces, "commands": commands })
             }
             "agents.list" => self.team.agents(arguments.get("projectId"))?,
-            "repository.list" => json!({ "repositories": [
-                { "projectId": "prj_interface_lervo", "name": "lervo" },
-                { "projectId": "prj_interface_shiflo", "name": "shiflo" },
-            ] }),
+            "repository.list" => {
+                let mut repositories = self.projects.repositories();
+                repositories.extend(self.added.listed());
+                json!({ "repositories": repositories })
+            }
+            "projects.location" => self
+                .added
+                .location()
+                .ok_or_else(|| refused("location_unknown"))?,
+            "project.add" => self
+                .added
+                .add(arguments.get("path"))
+                .ok_or_else(|| refused("project_folder_missing"))?,
+            "project.hooks.undo" => self
+                .added
+                .undo_hooks(arguments.get("projectId"))
+                .ok_or_else(|| refused("backup_missing"))?,
             // Each workspace answers its removal in its own way, so every answer the interface
             // words can be seen in the real window.
             "workspace.retire" => {
-                let workspace = named(&arguments)?;
+                let workspace = self.named(&arguments)?;
                 match self.removals.next(workspace.id, workspace.removals)? {
                     Removal::Refused(code) => return Err(refused(code)),
                     Removal::Removed => json!({
@@ -273,7 +232,7 @@ impl Core for InterfaceCore {
                 }
             }
             "workspace.left" => {
-                let workspace = named(&arguments)?;
+                let workspace = self.named(&arguments)?;
                 json!({ "workspaceId": workspace.id, "leftWorktrees": self.left(workspace)? })
             }
             _ => return Err(Failure::new(FailureCode::ApplicationFailed)),
@@ -288,15 +247,6 @@ impl Core for InterfaceCore {
     }
 }
 
-/// The workspace a command's arguments name.
-fn named(arguments: &Map<String, Value>) -> Result<&'static Workspace, Failure> {
-    let id = arguments.get("workspaceId").and_then(Value::as_str);
-    WORKSPACES
-        .iter()
-        .find(|workspace| Some(workspace.id) == id)
-        .ok_or(Failure::new(FailureCode::WorkspaceNotFound))
-}
-
 /// A command the core refused with `code`, as the core link carries it.
 fn refused(code: &str) -> Failure {
     Failure {
@@ -305,27 +255,13 @@ fn refused(code: &str) -> Failure {
     }
 }
 
-fn listed(workspace: &Workspace, mode: ConversationMode) -> Value {
-    json!({
-        "workspaceId": workspace.id,
-        "projectId": workspace.project,
-        "repositoryName": workspace.repository,
-        "branch": workspace.branch,
-        "title": workspace.title,
-        "provider": "claude",
-        "conversationMode": mode.code(),
-        "sessionId": workspace.session,
-        "preparedAt": "2026-11-23T00:00:00.000Z",
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[tokio::test]
     async fn a_core_without_its_provider_refuses_every_open_as_the_lervo_core_does() {
-        let missing = InterfaceCore::new(Provider::Missing, Team::None);
+        let missing = InterfaceCore::new(Provider::Missing, Team::None, Projects::Two);
         for workspace in &WORKSPACES {
             let failure = missing.open(workspace.id, None, Vec::new()).await.err();
             assert_eq!(
@@ -335,14 +271,14 @@ mod tests {
                 workspace.id
             );
         }
-        let present = InterfaceCore::new(Provider::Present, Team::None);
+        let present = InterfaceCore::new(Provider::Present, Team::None, Projects::Two);
         let opened = present.open(WORKSPACES[0].id, None, Vec::new()).await;
         assert!(opened.is_ok());
     }
 
     #[tokio::test]
     async fn a_removal_is_offered_and_answered_as_each_workspace_says() {
-        let core = InterfaceCore::new(Provider::Present, Team::None);
+        let core = InterfaceCore::new(Provider::Present, Team::None, Projects::Two);
         let listed = core.command("workspace.list", Map::new()).await;
         let offered = listed.is_ok_and(|outcome| {
             outcome.result["commands"]
@@ -383,7 +319,7 @@ mod tests {
     #[tokio::test]
     async fn an_unknown_workspace_is_not_found_whether_or_not_the_provider_is_there() {
         for provider in [Provider::Present, Provider::Missing] {
-            let failure = InterfaceCore::new(provider, Team::None)
+            let failure = InterfaceCore::new(provider, Team::None, Projects::Two)
                 .open("wks_unknown", None, Vec::new())
                 .await
                 .err();

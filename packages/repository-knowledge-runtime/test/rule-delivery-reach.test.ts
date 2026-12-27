@@ -22,6 +22,7 @@ const delivery = (
   droppedRuleIds: [],
   ruleForms: [],
   callKinds: null,
+  context: "session",
   contextStartedAt: trigger === "session_start" ? at : null,
   ...fields,
 });
@@ -104,6 +105,75 @@ describe("a rule's reach before an act", () => {
     // What a hook gave in the same context is in the conversation, not in the replaced prompt.
     const given = delivery(20, "tool_call", { contextStartedAt: 5, ...carrying("full") });
     expect(reach([start, first, given, second]).heldInFull).toBe(true);
+  });
+
+  it("counts nothing a subagent received, not even its later start", () => {
+    const start = delivery(10, "session_start", carrying("title"));
+    const subagent = (at: number, fields: Partial<RuleDelivery> = {}) =>
+      delivery(at, "tool_call", { context: "subagent", contextStartedAt: 30, ...fields });
+    expect(reach([start, subagent(31, carrying("full")), subagent(32)])).toEqual({
+      lastForm: "title",
+      heldInFull: false,
+    });
+    // Its forms being unknown says nothing of the session either.
+    expect(reach([start, subagent(31, { ruleForms: null })]).heldInFull).toBe(false);
+    // Nor does it empty what the session holds.
+    const held = delivery(10, "session_start", carrying("full"));
+    expect(reach([held, subagent(31)])).toEqual({ lastForm: "full", heldInFull: true });
+  });
+
+  it("is unknown where a record that does not say its context could change the answer", () => {
+    const start = delivery(10, "session_start", carrying("title"));
+    const unplaced = (at: number, fields: Partial<RuleDelivery> = {}) =>
+      delivery(at, "tool_call", { context: "unknown", ...fields });
+    const unknown = { lastForm: "unknown", heldInFull: null };
+    expect(reach([start, unplaced(20, carrying("full"))])).toEqual(unknown);
+    expect(reach([start, unplaced(20, { ruleForms: null })])).toEqual(unknown);
+    expect(reach([start, unplaced(20, { contextStartedAt: 15 })])).toEqual(unknown);
+    expect(reach([unplaced(20)])).toEqual(unknown);
+    // Before the session's start, or carrying neither the rule nor a later start, it changes none.
+    const known = { lastForm: "title", heldInFull: false };
+    expect(reach([unplaced(5, carrying("full")), start])).toEqual(known);
+    expect(reach([start, unplaced(20, { contextStartedAt: 10 })])).toEqual(known);
+    expect(reach([start, unplaced(200, carrying("full"))])).toEqual(known);
+  });
+
+  it("keeps the running launch's rule beside a record that does not say its context", () => {
+    const start = delivery(5, "session_start");
+    const launch = delivery(10, "launch", { contextStartedAt: 5, ...carrying("full") });
+    const unplaced = delivery(20, "tool_call", { context: "unknown", ruleForms: null });
+    expect(reach([start, launch, unplaced])).toEqual({ lastForm: "unknown", heldInFull: true });
+    // A launch that a later context's launch replaced does not come back through a later start.
+    const replaced = delivery(50, "launch", { contextStartedAt: 50 });
+    const later = delivery(70, "tool_call", { context: "unknown", contextStartedAt: 60 });
+    expect(reach([start, launch, replaced, later])).toEqual({
+      lastForm: "unknown",
+      heldInFull: null,
+    });
+  });
+
+  it("does not take a subagent's later start for the session's beside such a record", () => {
+    const start = delivery(5, "session_start");
+    const first = delivery(10, "launch", { contextStartedAt: 5, ...carrying("full") });
+    const second = delivery(30, "launch", { contextStartedAt: 5 });
+    const subagent = delivery(25, "tool_call", { context: "subagent", contextStartedAt: 20 });
+    const unplaced = delivery(40, "tool_call", { context: "unknown", ruleForms: null });
+    expect(reach([start, first, subagent, second, unplaced])).toEqual({
+      lastForm: "unknown",
+      heldInFull: true,
+    });
+  });
+
+  it("leaves the last form unknown beside such a record when no start is known", () => {
+    const launch = delivery(10, "launch", carrying("full"));
+    const unplaced = delivery(20, "tool_call", { context: "unknown" });
+    expect(reach([launch, unplaced])).toEqual({ lastForm: "unknown", heldInFull: true });
+  });
+
+  it("leaves out a recall, which carries memory and no rule", () => {
+    const start = delivery(10, "session_start", carrying("full"));
+    const recall = delivery(20, "recall", { context: "unknown", ruleForms: null });
+    expect(reach([start, recall])).toEqual({ lastForm: "full", heldInFull: true });
   });
 
   it("ignores what arrived after the act", () => {

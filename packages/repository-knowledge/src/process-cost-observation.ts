@@ -4,40 +4,20 @@ import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import { performance } from "node:perf_hooks";
 
 import { gitSubcommand, isGit } from "./process-cost-git-command.js";
-
-/** One scope's inclusive cost: nested scopes are also counted in their parents. */
-export interface ProcessCostScope {
-  calls: number;
-  wallMilliseconds: number;
-  /** Process-wide user plus system CPU while the scope ran, including concurrent work. */
-  cpuMicroseconds: number;
-  /** Git processes started inside the scope, by Git subcommand. */
-  gitProcesses: Record<string, number>;
-}
-
-/** Counts and code-defined scope names only; no path, argument, or output is retained. */
-export interface ProcessCostSnapshot {
-  gitProcesses: number;
-  scopes: Record<string, ProcessCostScope>;
-}
+import {
+  createTally,
+  MAXIMUM_SCOPES,
+  OVERFLOW,
+  type CostTally,
+  type OpenScopeRun,
+  type ProcessCostSnapshot,
+  type ProcessCostSoFar,
+} from "./process-cost-tally.js";
 
 /** A measured run's cost: its own Git processes, plus wall and process-wide CPU time. */
 export interface ProcessCostMeasurement extends ProcessCostSnapshot {
   wallMilliseconds: number;
   cpuMicroseconds: number;
-}
-
-interface ScopeTally {
-  calls: number;
-  wallMilliseconds: number;
-  cpuMicroseconds: number;
-  gitProcesses: Map<string, number>;
-}
-
-interface CostTally {
-  scope(scope: string): ScopeTally;
-  gitProcess(scope: string, subcommand: string): void;
-  snapshot(): ProcessCostSnapshot;
 }
 
 /** Hears which scope a run is in; `open` holds its open scopes in the order they started. */
@@ -54,9 +34,6 @@ interface CostContext {
 }
 
 const UNSCOPED = "unscoped";
-const OVERFLOW = "other";
-const MAXIMUM_SCOPES = 256;
-const MAXIMUM_SUBCOMMANDS = 48;
 const MAXIMUM_SCOPE_DEPTH = 4;
 const SCOPE_NAME = /^[a-z][a-z0-9_.-]{0,47}$/u;
 
@@ -77,51 +54,6 @@ let activeMeasurements = 0;
 let openScopeWatchers = 0;
 let activeFollowers = 0;
 let subscribed = false;
-
-/** A report object without a prototype, so no key can shadow or reach `Object.prototype`. */
-function record<T>(entries: Iterable<readonly [string, T]>): Record<string, T> {
-  const value = Object.create(null) as Record<string, T>;
-  for (const [key, item] of entries) value[key] = item;
-  return value;
-}
-
-function createTally(): CostTally {
-  let gitProcesses = 0;
-  const scopes = new Map<string, ScopeTally>();
-  const scope = (name: string) => {
-    const key = scopes.has(name) || scopes.size < MAXIMUM_SCOPES ? name : OVERFLOW;
-    let entry = scopes.get(key);
-    if (entry === undefined) {
-      entry = { calls: 0, wallMilliseconds: 0, cpuMicroseconds: 0, gitProcesses: new Map() };
-      scopes.set(key, entry);
-    }
-    return entry;
-  };
-  return {
-    scope,
-    gitProcess(name, subcommand) {
-      gitProcesses += 1;
-      const counts = scope(name).gitProcesses;
-      const key =
-        counts.has(subcommand) || counts.size < MAXIMUM_SUBCOMMANDS ? subcommand : OVERFLOW;
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-    },
-    snapshot: () => ({
-      gitProcesses,
-      scopes: record(
-        [...scopes].map(([name, entry]) => [
-          name,
-          {
-            calls: entry.calls,
-            wallMilliseconds: Math.round(entry.wallMilliseconds),
-            cpuMicroseconds: entry.cpuMicroseconds,
-            gitProcesses: record(entry.gitProcesses),
-          },
-        ]),
-      ),
-    }),
-  };
-}
 
 /** Whether anything tallies cost: wall, CPU, and Git processes per scope. */
 function counting(): boolean {
@@ -191,18 +123,16 @@ export function withProcessCostScope<T>(name: string, run: () => T): T {
   const cpuBefore = process.cpuUsage();
   const left = followers.map((follower) => enterScope(follower, scope));
   const open = openScopeWatchers > 0 ? openRun(scope, startedAt) : null;
+  const measured: OpenScopeRun = { scope, startedAt, cpuBefore };
+  for (const tally of tallies) tally.open(measured);
   const settle = () => {
     open?.();
     for (const leave of left) leave();
     if (tallies.length === 0 && processObservers.size === 0) return;
     const cpu = process.cpuUsage(cpuBefore);
     const wall = performance.now() - startedAt;
-    for (const tally of [...tallies, ...processObservers]) {
-      const entry = tally.scope(scope);
-      entry.calls += 1;
-      entry.wallMilliseconds += wall;
-      entry.cpuMicroseconds += cpu.user + cpu.system;
-    }
+    for (const tally of [...tallies, ...processObservers])
+      tally.settle(measured, wall, cpu.user + cpu.system);
   };
   let result: T;
   try {
@@ -319,10 +249,11 @@ export function observeProcessCost(): { snapshot(): ProcessCostSnapshot; close()
 
 /**
  * The cost of `run` alone: Git processes are attributed through its async context, so concurrent
- * work elsewhere in the process is not counted, while CPU is the whole process's.
+ * work elsewhere in the process is not counted, while CPU is the whole process's. `run` receives a
+ * reader of its cost so far, for a run whose answer goes out before the run settles.
  */
 export async function measureProcessCost<T>(
-  run: () => Promise<T>,
+  run: (soFar: () => ProcessCostSoFar) => Promise<T>,
 ): Promise<{ value: T; cost: ProcessCostMeasurement }> {
   const tally = createTally();
   const parent = contexts.getStore();
@@ -330,6 +261,14 @@ export async function measureProcessCost<T>(
   updateSubscription();
   const startedAt = performance.now();
   const cpuBefore = process.cpuUsage();
+  const soFar = (): ProcessCostSoFar => {
+    const cpu = process.cpuUsage(cpuBefore);
+    return {
+      wallMicroseconds: Math.round((performance.now() - startedAt) * 1_000),
+      cpuMicroseconds: cpu.user + cpu.system,
+      ...tally.soFar(),
+    };
+  };
   try {
     const value = await contexts.run(
       {
@@ -337,7 +276,7 @@ export async function measureProcessCost<T>(
         tallies: [...(parent?.tallies ?? []), tally],
         followers: parent?.followers ?? [],
       },
-      run,
+      () => run(soFar),
     );
     const cpu = process.cpuUsage(cpuBefore);
     return {

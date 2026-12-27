@@ -2155,6 +2155,98 @@
     "defaultMessage": "The installed Lervo starts its default agent. Update Lervo to choose the agent here.",
     "description": "Under the start screen, when the installed Lervo is older than the app and offers no agent list."
   },
+  "start.addedHooks.blocked": {
+    "defaultMessage": "Lervo could not merge {path} ({code}).",
+    "description": "Under the provider files Lervo could not merge, one line for each: {path} is the file's path in the project, {code} the core's code for why."
+  },
+  "start.addedHooks.copied": {
+    "defaultMessage": "Copied",
+    "description": "The copy button's words once the command is on the clipboard."
+  },
+  "start.addedHooks.copyFailed": {
+    "defaultMessage": "Lervo could not copy the command ({code}). Try again.",
+    "description": "Beside a copy button of the added hooks notice when the clipboard refused the command."
+  },
+  "start.addedHooks.copyAdd": {
+    "defaultMessage": "Copy command to add them",
+    "description": "Copies the terminal command that adds the hooks that were not added."
+  },
+  "start.addedHooks.copyRelease": {
+    "defaultMessage": "Copy command to allow them",
+    "description": "Copies the terminal command that lets Lervo add its hooks again after an undo."
+  },
+  "start.addedHooks.copyUndo": {
+    "defaultMessage": "Copy undo command",
+    "description": "Copies the terminal command that undoes the hooks, when the installed Lervo cannot undo them from the app."
+  },
+  "start.addedHooks.dismiss": {
+    "defaultMessage": "Dismiss",
+    "description": "Hides the notice about an added project's hooks; nothing changes in the project."
+  },
+  "start.addedHooks.held": {
+    "defaultMessage": "Lervo does not add them again until you allow it.",
+    "description": "Under the sentence that says the hooks were undone; the button beside it copies the command that allows them."
+  },
+  "start.addedHooks.installed": {
+    "defaultMessage": "Lervo added its hooks to {name}, so sessions you start in a terminal there get your rules. {count, plural, one {# file} other {# files}} changed, {committed, select, some {kept in the first commit} other {not committed}}.",
+    "description": "Under the start card after a project was added and Lervo wrote its provider hooks; the changed files are shown under it, with Undo beside it. committed is some when the new project's first commit holds them."
+  },
+  "start.addedHooks.leftToCommit": {
+    "defaultMessage": "The first commit still has the hooks, so undoing them is now a change for you to commit.",
+    "description": "After undoing the hooks of a new project whose first commit holds them."
+  },
+  "start.addedHooks.nextBlocked": {
+    "defaultMessage": "Lervo changed no hook file. Fix what it could not merge, then run the copied command in a terminal.",
+    "description": "What to do when a provider file kept the hooks out; the button above copies the command."
+  },
+  "start.addedHooks.nextHeld": {
+    "defaultMessage": "You told Lervo to leave this project's files alone. The copied command ends that and adds the hooks.",
+    "description": "What to do when the owner's own hold keeps the hooks out; the button above copies the command."
+  },
+  "start.addedHooks.nextRetry": {
+    "defaultMessage": "To try again, run the copied command in a terminal.",
+    "description": "What to do when the hooks could not be added; the button above copies the command."
+  },
+  "start.addedHooks.notInstalled": {
+    "defaultMessage": "Lervo could not add its hooks to {name} ({code}). Until it does, sessions you start in a terminal there do not get your rules.",
+    "description": "Under the start card after a project was added but its provider hooks were not; code is the core's reason, such as provider_configuration_blocked."
+  },
+  "start.addedHooks.undo": {
+    "defaultMessage": "Undo",
+    "description": "Puts the provider files back as they were before the project was added."
+  },
+  "start.addedHooks.undoCommitted": {
+    "defaultMessage": "Undo leaves the files in the first commit as changes for you to commit.",
+    "description": "Beside Undo, when a new project's first commit already holds the hook files."
+  },
+  "start.addedHooks.undoConflict": {
+    "defaultMessage": "Lervo could not undo its hooks ({code}). The files are no longer as Lervo left them, so it changed nothing.",
+    "description": "Replaces the sentence when the provider files changed since Lervo wrote them; code is restore_conflict. Only Dismiss stays beside it."
+  },
+  "start.addedHooks.undoFailed": {
+    "defaultMessage": "Lervo could not undo its hooks ({code}). Try again.",
+    "description": "Replaces the sentence after an undo that trying again can fix; Undo stays beside it."
+  },
+  "start.addedHooks.undoFinished": {
+    "defaultMessage": "Lervo already undid these hooks ({code}), so it changed nothing now.",
+    "description": "Replaces the sentence when an earlier undo had already finished; code is backup_already_restored. Only Dismiss stays beside it."
+  },
+  "start.addedHooks.undoImpossible": {
+    "defaultMessage": "Lervo could not undo its hooks ({code}). The backup of the files cannot be used.",
+    "description": "Replaces the sentence when the backup is gone or damaged; only Dismiss stays beside it."
+  },
+  "start.addedHooks.undoing": {
+    "defaultMessage": "Undoing the hooks",
+    "description": "While the core puts the provider files back."
+  },
+  "start.addedHooks.undone": {
+    "defaultMessage": "Lervo took its hooks out of {name}.",
+    "description": "Replaces the sentence once the provider files are back as they were."
+  },
+  "start.addedHooks.unfinished": {
+    "defaultMessage": "Lervo could not finish one step after adding the hooks ({code}): {detail}",
+    "description": "Under the changed files when a step after the write failed though the hooks are in place; detail is the core's sentence."
+  },
   "start.keptChanges": {
     "defaultMessage": "Removed. Lervo keeps its changes for up to 14 days.",
     "description": "Under the start card after a workspace was removed with its uncommitted changes; the button beside it restores them, or copies the command that does."

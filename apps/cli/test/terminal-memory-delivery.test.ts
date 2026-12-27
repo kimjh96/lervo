@@ -164,7 +164,7 @@ async function remember(root: string, args: string[]) {
   ).toBe(0);
 }
 
-async function agentRepository(schema: 21 | 24 = 21) {
+async function agentRepository(schema: 21 | 24 | 34 = 21) {
   const root = await repository(schema);
   const hired = io(root);
   expect(
@@ -184,7 +184,7 @@ async function agentRepository(schema: 21 | 24 = 21) {
     "apps/",
   ]);
   // A writer at schema 22 or later keeps commitments as work records, not memory.
-  if (schema === 24) return root;
+  if (schema >= 22) return root;
   await remember(root, [
     "--kind",
     "commitment",
@@ -770,6 +770,46 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     ).toBeNull();
     const recorded = await deliveries(root);
     expect(recorded.at(-1)).toMatchObject({ trigger: "prompt", selectedRuleIds: [] });
+  });
+
+  it("records a prompt's recall as carrying no rule, so what reached the session stays known (ADR-1021)", async () => {
+    const root = await agentRepository(34);
+    await promisify(execFile)("git", [
+      "-C",
+      root,
+      "remote",
+      "add",
+      "origin",
+      "https://github.com/o/r.git",
+    ]);
+    await sessionStart(root, "startup");
+    await remember(root, [
+      "--kind",
+      "decision",
+      "--subject",
+      "review/888",
+      "--text",
+      "The schema pull request keeps old readers.",
+      "--anchor",
+      "pr:o/r#888",
+    ]);
+    const recalled = await deliverPromptMemory({
+      evidenceRoot: root,
+      executionRoot: root,
+      provider: "claude",
+      providerSessionId: hookSession,
+      agentId,
+      prompt: "Where is PR #888 now?",
+      characterLimit: 1500,
+      deadlineMs: Number.POSITIVE_INFINITY,
+      now: new Date(),
+    });
+    expect(recalled).not.toBeNull();
+    expect((await deliveries(root)).at(-1)).toMatchObject({
+      trigger: "prompt",
+      ruleForms: [],
+      subagentDigest: null,
+    });
   });
 
   it("keeps the store's last sequence at the prompt, before its recall, so the turn's deliveries come after it (pli_0411f564)", async () => {

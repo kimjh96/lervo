@@ -735,7 +735,7 @@ async function timedServer(
   options: Partial<
     Pick<
       Parameters<typeof startTerminalContextServer>[0],
-      "admit" | "onOverrun" | "runLimitMs" | "now"
+      "admit" | "onOverrun" | "onTimed" | "runLimitMs" | "now"
     >
   > = {},
 ) {
@@ -775,6 +775,27 @@ it("times a served hook from the client's start, so time before the server took 
   expect(timed[0]![1]).toBeLessThan(10_000);
   // The client's part is what it spent before connecting, from its own request.
   expect(timed[0]![2]).toBe(5);
+});
+
+it("hands on where the hook's run went with its time, and nothing for an answer without it", async () => {
+  const stages = {
+    handler: "knowledge",
+    runMicroseconds: 900,
+    cpuMicroseconds: 800,
+    namedMicroseconds: 700,
+    steps: {},
+  } as const;
+  const seen: unknown[] = [];
+  const answers = [{ ...answer, stages }, answer];
+  const { socketPath } = await timedServer(async () => answers.shift()!, {
+    onTimed: (...parts) => seen.push(parts[4]),
+  });
+  const started = () => JSON.stringify(request({ elapsed: 5, startedAt: Date.now() - 300 }));
+  const received = await exchange(socketPath, started());
+  await exchange(socketPath, started());
+  await vi.waitFor(() => expect(seen).toEqual([stages, undefined]));
+  // The client's answer names no step.
+  expect(JSON.parse(received.slice(1))).not.toHaveProperty("stages");
 });
 
 it("times the hook's run apart from its admission, which is neither the client's part nor the run", async () => {

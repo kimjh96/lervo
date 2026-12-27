@@ -44,7 +44,7 @@ use lervo_session_protocol::codec::CodecError;
 use lervo_session_protocol::core_link::{CoreLinkCodec, CoreLinkResponse};
 use serde_json::{Map, Value, json};
 
-use advertised::{Advertisements, Ask};
+use advertised::{Advertisements, Ask, name_together};
 pub use decoder::{LinkDecoder, OutputPatience};
 pub use link::LinkError;
 use link::{Followed, Link, Route};
@@ -279,12 +279,13 @@ impl Core for CoreLink {
         if launched.as_ref().is_err_and(failures::unreachable) {
             self.revive();
         }
-        let (outcome, answered_by) = launched?;
+        let (mut outcome, answered_by) = launched?;
         codec
             .validate_result(command, &outcome.result)
             .map_err(|_| failures::result_invalid())?;
         if command == "workspace.list" {
             self.record_advertised(answered_by, &outcome.result);
+            name_together(&mut outcome.result);
         } else if base && self.advertised_generation() != Some(answered_by) {
             // A base command started a new resident process, which has advertised nothing yet.
             // Ask it now, so a session this command launches names itself to that process at

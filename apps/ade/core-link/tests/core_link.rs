@@ -374,6 +374,21 @@ async fn keeps_newer_commands_from_an_older_process() {
 }
 
 #[tokio::test]
+async fn sends_a_command_named_later_and_hands_on_one_list_of_names() {
+    let core = release("fake-resident.sh", "later");
+    let list = core.command("workspace.list", none()).await.unwrap().result;
+    assert_eq!(list["commands"], json!(["session.exited", "provider.list"]));
+    assert!(!list.contains_key("laterCommands"));
+    assert!(core.command("provider.list", none()).await.is_ok());
+}
+
+#[tokio::test]
+async fn learns_a_command_named_later_before_any_list_was_asked_for() {
+    let core = release("fake-resident.sh", "later");
+    assert!(core.command("provider.list", none()).await.is_ok());
+}
+
+#[tokio::test]
 async fn rejects_a_result_that_breaks_its_schema() {
     let core = release("fake-resident.sh", "invalid");
     core.command("workspace.list", none()).await.unwrap();
