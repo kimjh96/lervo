@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-08-26
+Amends: [ADR-0205](0205-conflict-safe-repository-agent-workforce.md) (workforce state lives in one coordination home under the Git common directory, not in each checkout), [ADR-0200](../providers/0200-natural-language-terminal-turn-finalization.md) and [ADR-0199](../../knowledge/repository/0199-structured-workstream-continuation-state.md) (a worker in an isolated workspace does not advance the repository workstream; the integration assignment does)
 
 Amended by: [ADR-0533](../../knowledge/repository/canonicalization/patterns/0533-remove-the-development-pattern-pipeline.md) (pattern-specific intake and command behavior is retired; shared contracts remain), [ADR-0964](../../coordination/work-records/workspace-folders/0964-close-the-worktrees-agents-made-inside-their-places.md) (finished worktrees agents made inside a Lervo place close without repository policy or an ownership marker, and a copy of each change in the default branch counts as landed), [ADR-1002](../../operations/storage/crash-leftovers/1002-recover-the-initialization-and-organization-locks-and-staged-workforce-writes.md) (when an initialization lock is recovered)
 

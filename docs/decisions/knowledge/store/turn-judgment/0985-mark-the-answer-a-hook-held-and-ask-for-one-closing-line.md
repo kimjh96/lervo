@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-26
 Amends: [ADR-0878](0878-end-a-held-turn-with-no-words-after-its-actions.md) (what `HELD_MESSAGE_SHOWN` asks), [next steps](../../../../specifications/knowledge/work-records/next-steps.md), [ADE core link](../../../../specifications/execution/product-surfaces/ade-core-link.md), [ADE sessions](../../../../specifications/execution/product-surfaces/ade-sessions.md)
+Amends: [ADR-0731](../../../coordination/work-records/0731-name-the-record-behind-every-next-step-at-turn-end.md) (a hold allowed no closing line)
 Related: [ADR-0770](0770-hold-a-turn-only-for-missing-actions-and-count-language-breaks.md), pli_9c3ed3227ab8834706dfa8ed, pli_e1dc60cb49ad339da9de7133
 
 ## Context
@@ -34,7 +35,7 @@ The words after the answer are mostly bookkeeping, but not always: of 172 texts 
 - **The same reading marks the turn's end.** Until now an answer whose hooks only failed was not marked as the end of its turn.
 - **A session host asks for the notice.** `decoder.open` and `transcript.read` take `heldAnswers`, and a core that knows it advertises `decoder.held_answers`. The core leaves the notice out for a session host that does not ask, because an older interface would show it as a warning.
 - **The closing text asks for one short line.** `HELD_MESSAGE_SHOWN` says that the shown message stays the answer, and asks the agent to take the actions and end with one short line that they are done. It says that the line stands below the answer, that nothing the owner must read belongs in it, and that a question for the owner goes to `lervo work ask --to owner`. No other hold text asks for words, as ADR-0878 decided.
-- **The interface shows the answer as the turn's last message.** The words between the mark and the turn's end become one quiet row below it that opens. The mark itself shows nothing. The row is separate work in the ADE. Until it ships, the closing line still stands last.
+- **The interface shows the answer as the turn's last message.** The words between the mark and the turn's end become one quiet row below it that opens. The mark itself shows nothing. [ADE design patterns](../../../../specifications/execution/product-surfaces/ade-design-patterns.md), "Words after a held answer", describes the row. An interface without it shows the closing line last, as before.
 
 ## Privacy and failure meaning
 

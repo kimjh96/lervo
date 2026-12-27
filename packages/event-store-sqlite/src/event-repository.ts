@@ -14,28 +14,20 @@ import {
   type AppendEventResult,
   type EventChainReport,
   type ListEventsOptions,
+  type ListNewestEventsOptions,
 } from "@lervo/storage-contract";
 
 import { SQLiteEventChainVerifier } from "./chain-verifier.js";
 import { EventStoreError } from "./errors.js";
+import { type EventPageSide, runPageSql, typeFilteredPageSql } from "./event-page-sql.js";
 import { rowToEvent } from "./row-codec.js";
 import { type SqliteRow, sqliteRow, sqliteRows } from "./sqlite-row.js";
 import { preparedStatement } from "./statement-cache.js";
 import { linkedToStoredNeighbours, withStoredNeighbours } from "./stored-neighbours.js";
 
 const maximumListedTypes = 64;
-
-/**
- * One page of events of several types as a single statement, so the page comes from one read
- * snapshot: separate queries would let a writer commit between them and a later page skip an
- * event. Each branch reads one type through the type index. Parameters per branch are the project,
- * the type, the sequence bound, and the limit, then the overall limit.
- */
-export function typeFilteredPageSql(typeCount: number, side: "after" | "before"): string {
-  const [bound, order] = side === "after" ? [">", "ASC"] : ["<", "DESC"];
-  const branch = `SELECT * FROM (SELECT * FROM events WHERE project_id = ? AND type = ? AND seq ${bound} ? ORDER BY seq ${order} LIMIT ?)`;
-  return `${Array.from({ length: typeCount }, () => branch).join(" UNION ALL ")} ORDER BY seq ${order} LIMIT ?`;
-}
+const UNFILTERED_PAGE_SQL =
+  "SELECT * FROM events WHERE project_id = ? AND seq > ? ORDER BY seq LIMIT ?";
 
 /** Adjacent sequences in one result must form the stored predecessor chain. */
 function linkedEvents(events: EventEnvelope[]): EventEnvelope[] {
@@ -311,49 +303,24 @@ export class SQLiteEventRepository {
         `types must name between 1 and ${maximumListedTypes} non-empty event types.`,
       );
     }
-    const conditions = ["project_id = ?"];
-    const parameters: (string | number)[] = [this.projectId];
-    if (options.runId !== undefined) {
-      conditions.push("run_id = ?");
-      parameters.push(options.runId);
-    }
-    if (types !== undefined) {
-      conditions.push(`type IN (${types.map(() => "?").join(", ")})`);
-      parameters.push(...types);
-    }
-    conditions.push("seq > ?");
-    parameters.push(afterSeq, limit);
-    const pageSql = `SELECT * FROM events WHERE ${conditions.join(" AND ")} ORDER BY seq LIMIT ?`;
     // An unfiltered page is one run of adjacent events, checked at its edges.
     if (options.runId === undefined && types === undefined) {
       const events = linkedEvents(
-        sqliteRows(this.database.prepare(pageSql).all(...parameters)).map(rowToEvent),
+        sqliteRows(
+          preparedStatement(this.database, UNFILTERED_PAGE_SQL).all(
+            this.projectId,
+            afterSeq,
+            limit,
+          ),
+        ).map(rowToEvent),
       );
       if (events.length > 0) this.linkedToNeighbours(events[0]!, events.at(-1)!);
       return events;
     }
-    // A filtered page skips sequences, so every event is checked against its stored neighbours.
-    // SQLite answers `type IN (two or more)` through the (project, seq) index and filters every
-    // later row, a scan of the whole history; one branch per type uses the type index instead.
-    const rows =
-      types !== undefined && types.length > 1 && options.runId === undefined
-        ? sqliteRows(
-            preparedStatement(
-              this.database,
-              withStoredNeighbours(typeFilteredPageSql(types.length, "after"), "ASC"),
-            ).all(...types.flatMap((type) => [this.projectId, type, afterSeq, limit]), limit),
-          )
-        : sqliteRows(
-            this.database.prepare(withStoredNeighbours(pageSql, "ASC")).all(...parameters),
-          );
-    return linkedPage(rows);
+    return this.filteredPage("after", options.runId, types ?? [], afterSeq, limit);
   }
 
-  listNewestFirst(options: {
-    types: readonly string[];
-    beforeSeq?: number;
-    limit?: number;
-  }): EventEnvelope[] {
+  listNewestFirst(options: ListNewestEventsOptions): EventEnvelope[] {
     const types = [...new Set(options.types)];
     const limit = options.limit ?? 100;
     const beforeSeq = options.beforeSeq ?? Number.MAX_SAFE_INTEGER;
@@ -365,13 +332,26 @@ export class SQLiteEventRepository {
       throw new RangeError("limit must be a safe integer between 1 and 1000.");
     if (!Number.isSafeInteger(beforeSeq) || beforeSeq < 1)
       throw new RangeError("beforeSeq must be a safe integer of at least 1.");
-    const rows = sqliteRows(
-      preparedStatement(
-        this.database,
-        withStoredNeighbours(typeFilteredPageSql(types.length, "before"), "DESC"),
-      ).all(...types.flatMap((type) => [this.projectId, type, beforeSeq, limit]), limit),
-    );
-    return linkedPage(rows);
+    return this.filteredPage("before", options.runId, types, beforeSeq, limit);
+  }
+
+  /** A page of one run, of chosen types, or both. It skips sequences, so each event is checked. */
+  private filteredPage(
+    side: EventPageSide,
+    runId: string | undefined,
+    types: readonly string[],
+    boundSeq: number,
+    limit: number,
+  ): EventEnvelope[] {
+    const [pageSql, parameters] =
+      runId === undefined
+        ? [
+            typeFilteredPageSql(types.length, side),
+            [...types.flatMap((type) => [this.projectId, type, boundSeq, limit]), limit],
+          ]
+        : [runPageSql(types.length, side), [this.projectId, runId, ...types, boundSeq, limit]];
+    const statement = withStoredNeighbours(pageSql, side === "after" ? "ASC" : "DESC");
+    return linkedPage(sqliteRows(preparedStatement(this.database, statement).all(...parameters)));
   }
 
   verifyIntegrity(): EventChainReport {

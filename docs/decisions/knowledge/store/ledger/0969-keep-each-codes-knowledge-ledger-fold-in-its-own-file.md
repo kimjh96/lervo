@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-25
+Amended by: [ADR-1017](1017-name-the-knowledge-ledger-fold-by-its-rules.md) (a code is known by its fold rules, so bundles and releases with the same rules share a fold)
 Related: [ADR-0830](../../../coordination/work-records/0830-keep-each-codes-work-ledger-fold-in-its-own-file.md) (the same rule for the work ledger), [ADR-0716](../../documents/freshness/0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md) (the document check at the commit), [ADR-0855](../0855-finish-a-check-that-missed-its-deadline-and-record-why-it-missed.md) (what a late check records), [the Git hook gate](../../../../specifications/knowledge/knowledge-store/agent-memory-performance.md#the-git-hook-gate), `pli_a46381fb`
 
 ## Context

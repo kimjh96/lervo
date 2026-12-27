@@ -6,6 +6,7 @@ Amended by: [ADR-0666](0666-let-a-conversation-hold-sub-conversations.md) (a con
 Amends: [ADR-0644](0644-keep-agent-coordination-in-conversations.md) (agent-started conversations), [Lervo ADE rooms](../../../../specifications/execution/product-surfaces/ade-rooms.md) slice 2
 Amended by: [ADR-0661](0661-let-every-member-of-a-conversation-work-in-it-from-its-own-worktree.md)
 Amended by: [ADR-0993](../../work-records/owner-words/0993-name-the-owners-message-when-giving-work.md) (`--from` names the owner's message)
+Amended by: [ADR-0700](../../work-records/0700-call-agents-only-when-work-changes.md) (no `workspace send`; a result goes back by record)
 Related: [ADR-0641](0641-let-agents-mention-each-other-in-core-rooms-and-keep-their-own-context.md), [ADR-0646](team-staffing/0646-lead-conversations-with-a-product-owner.md), [ADR-0222](../../../execution/orchestration/0222-isolated-agent-workspace-lifecycle.md)
 
 ## Context

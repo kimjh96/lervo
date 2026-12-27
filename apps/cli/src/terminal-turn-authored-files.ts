@@ -67,7 +67,10 @@ const VISITING_ENTRY = /^(?:checkout:|rebase[^:]*\(start\):)/u;
  * HEAD's steps in this checkout, newest first. The reflog keeps the host's own time of each step,
  * even when a rebase keeps author dates as commit dates. Null means it cannot be read.
  */
-async function headSteps(root: string, deadlineAt: number | undefined): Promise<RefStep[] | null> {
+export async function headSteps(
+  root: string,
+  deadlineAt: number | undefined,
+): Promise<RefStep[] | null> {
   try {
     return await refSteps(root, "HEAD", deadlineAt);
   } catch (error) {
@@ -80,7 +83,12 @@ async function headSteps(root: string, deadlineAt: number | undefined): Promise<
 const LEAVING_ENTRY = /^checkout: moving from (\S+) to /u;
 const COMMIT_NAME = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
 
-function createdIn(steps: readonly RefStep[], started: number, ended: number): CreatedCommit[] {
+/** The commits `steps` say this checkout created between two of the reflog's whole seconds. */
+export function createdIn(
+  steps: readonly RefStep[],
+  started: number,
+  ended = Number.POSITIVE_INFINITY,
+): CreatedCommit[] {
   let leftBranch: string | null | undefined;
   return steps.flatMap(({ hash, time, subject }, index) => {
     const left = LEAVING_ENTRY.exec(subject)?.[1];
@@ -205,10 +213,12 @@ async function turnHistory(
   steps: readonly RefStep[],
   deadlineAt: number | undefined,
   end: TurnEnd | undefined,
+  liveHead: string | undefined,
 ): Promise<TurnHistory> {
   const ended = endSecond(end);
   const created = new Set(createdIn(steps, started, ended).map(({ hash }) => hash));
-  const head = end?.head ?? (await turnGit(root, ["rev-parse", "HEAD"], deadlineAt)).trim();
+  const head =
+    end?.head ?? liveHead ?? (await turnGit(root, ["rev-parse", "HEAD"], deadlineAt)).trim();
   const merging = end?.mergeHeads ?? (await gitMergeHeadsFromFiles(root)) ?? [];
   const heads = [head, ...merging];
   const listing = await turnGit(
@@ -252,6 +262,25 @@ async function turnHistory(
   return { tips: [...tips].slice(0, MAXIMUM_TIPS), taken };
 }
 
+/** The untracked paths of the checkout that Git does not ignore. */
+export async function untrackedPaths(
+  root: string,
+  deadlineAt: number | undefined,
+): Promise<string[]> {
+  return nulList(
+    await turnGit(root, ["ls-files", "-z", "--others", "--exclude-standard"], deadlineAt),
+  );
+}
+
+/** What a caller already asked Git about the live checkout, so the same turn end asks it once. */
+export interface LiveCheckout {
+  head: string;
+  /** HEAD's steps (`headSteps`); null when they cannot be read. */
+  steps: readonly RefStep[] | null;
+  /** The untracked paths Git does not ignore. */
+  untracked: readonly string[];
+}
+
 /** The live checkout's paths whose bytes differ from `tip`, with every untracked path. */
 async function livePathsDifferingFrom(
   root: string,
@@ -278,6 +307,8 @@ async function livePathsDifferingFrom(
  * `git checkout main -- <path>`, and does not commit reads as unchanged and is not bound. A conflict
  * the turn resolved while rebasing is not bound once the rebased commit was merged and pulled back.
  *
+ * `live` holds what the caller already read of the checkout; what it leaves out is read here.
+ *
  * With `end`, the turn is judged as it ended, whatever the checkout holds now: commits made after it
  * are ignored, and `afterFiles`, not the live files, is compared with those commits.
  *
@@ -293,6 +324,7 @@ export async function turnAuthoredFiles(input: {
   afterFiles: Readonly<Record<string, string>>;
   /** The turn's end, for a turn judged after it ended; absent for one judged as it ends. */
   end?: TurnEnd;
+  live?: LiveCheckout;
   deadlineAt?: number;
 }): Promise<Record<string, string>> {
   const changed = [
@@ -306,17 +338,14 @@ export async function turnAuthoredFiles(input: {
   try {
     const untracked =
       end === undefined
-        ? nulList(
-            await turnGit(
-              input.root,
-              ["ls-files", "-z", "--others", "--exclude-standard"],
-              input.deadlineAt,
-            ),
-          )
+        ? (input.live?.untracked ?? (await untrackedPaths(input.root, input.deadlineAt)))
         : [];
     authored = new Set(changed);
     const started = Math.floor(input.turnStartedAt.getTime() / 1000);
-    const steps = (await headSteps(input.root, input.deadlineAt)) ?? [];
+    const steps =
+      (input.live === undefined
+        ? await headSteps(input.root, input.deadlineAt)
+        : input.live.steps) ?? [];
     const created = createdIn(steps, started, endSecond(end));
     const { tips, taken } = await turnHistory(
       input.root,
@@ -325,6 +354,7 @@ export async function turnAuthoredFiles(input: {
       steps,
       input.deadlineAt,
       end,
+      input.live?.head,
     );
     const committed = new Set(await committedPaths(input.root, created, taken, input.deadlineAt));
     for (const tip of tips) {

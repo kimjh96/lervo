@@ -94,7 +94,6 @@ export async function recordCachedBaseTurnAtStop(input: {
       storage.events,
       { ...input.coordinates, providerTurnDigest: null },
       input.provider,
-      marker?.contextEventId ?? null,
     );
     if (latest !== null && Date.parse(latest.occurredAt) >= turn.deliveredAtMs) return nothing;
     const ended = endedAtCachedPrompt(marker, turn, input.provider, input.executionRoot);

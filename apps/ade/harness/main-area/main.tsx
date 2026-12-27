@@ -55,6 +55,13 @@ import { type Ending, itemsOf, windowOf, words } from "./conversation-items";
 import { countDrawn, takeDrawn } from "./drawn-rows";
 import { loadEarlier } from "./earlier-pages";
 import { growJoined, joinReplying, RowReads, rowsTaken, useDrawCount } from "./grown-text";
+import {
+  answerIsHeld,
+  heldPageLands,
+  saysAfterHold,
+  showAfterHold,
+  showHeldAnswer,
+} from "./held-answer";
 import { awaitJoined, joinedAgents } from "./joined-agents";
 import { indexHolds, liveArrivals, readIndex, useSends } from "./live-arrivals";
 import { failOpen, OpenFailurePlace } from "./pane-failure";
@@ -326,6 +333,11 @@ const page = {
   setStatuses,
   followRoomAnew,
   leadAnswers,
+  showHeldAnswer,
+  answerIsHeld,
+  heldPageLands,
+  showAfterHold,
+  saysAfterHold,
   open,
   asked,
   deliver,

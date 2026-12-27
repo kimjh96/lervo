@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-26
 Amends: [ADR-0467](../0467-capture-owner-turns-semantically-in-the-knowledge-resident.md) (a statement its check agreed with can settle without a candidate when a rule from the same words states it), [ADR-0782](../../store/0782-supersede-a-held-owner-rule-the-conflict-check-finds-reversed.md) (the conflict check also judges a rule from the same words that states the new one)
+Amends: [ADR-0755](../../maintenance/admission/0755-keep-a-captures-assessment-across-a-deferred-cross-check-and-alternate-the-foreground-share.md) (the cross-check is no longer the only call of a kept assessment)
 Related: [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md), [ADR-0755](../../maintenance/admission/0755-keep-a-captures-assessment-across-a-deferred-cross-check-and-alternate-the-foreground-share.md), [ADR-0938](0938-correct-an-owner-rule-from-the-words-kept-beside-it.md) (the rule's private source, which names its messages), [ADR-0959](0959-keep-what-a-rule-check-compared-beside-the-rule.md) (the check kept beside the rule)
 
 ## Context

@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-19
 Amends: [ADR-0831](0831-store-query-preparation-caches-as-keyed-shards.md)
+Amended by: [ADR-0990](0990-prepare-only-what-an-edit-changed.md) (impact analysis takes the units it looks up, not the whole scan)
 Related: [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md), [ADR-0839](0839-keep-a-querys-concept-and-publication-reads-across-edits.md), [ADR-0499](../0499-reuse-content-bound-knowledge-preparation-projections.md)
 
 ## Context

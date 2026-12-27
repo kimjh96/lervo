@@ -125,13 +125,136 @@ describe("relation web store", () => {
     expect(readRelationWebLifecycle(path)).toEqual([]);
   });
 
+  /** Counts every row a write adds to or takes from the web's tables, by table. */
+  function countWrites(): () => Record<string, number> {
+    const database = openSqliteDatabase(path, { busyTimeoutMs: 0 });
+    database.exec("CREATE TABLE writes(name TEXT NOT NULL)");
+    for (const table of [
+      "documents",
+      "edges",
+      "tracked_files",
+      "packages",
+      "commands",
+      "lineage",
+      "lifecycle",
+    ])
+      for (const action of ["INSERT", "DELETE"])
+        database.exec(
+          `CREATE TRIGGER ${table}_${action} AFTER ${action} ON ${table} BEGIN INSERT INTO writes VALUES ('${table}'); END`,
+        );
+    database.close();
+    return () => {
+      const counted = openSqliteDatabase(path, { busyTimeoutMs: 0 });
+      try {
+        const rows = counted
+          .prepare("SELECT name, count(*) AS n FROM writes GROUP BY name")
+          .all() as { name: string; n: number }[];
+        counted.exec("DELETE FROM writes");
+        return Object.fromEntries(rows.map(({ name, n }) => [name, n]));
+      } finally {
+        counted.close();
+      }
+    };
+  }
+
+  const older = "docs/decisions/0001-old.md";
+  const next = "docs/decisions/0002-next.md";
+  /** `sample` with some of its inputs replaced, built on `earlier` as a refresh builds it. */
+  function changed(
+    revision: string,
+    earlier: RelationWeb,
+    contents: Record<string, string>,
+    roles: Record<string, string> = {},
+  ): RelationWeb {
+    return buildRelationWeb(
+      {
+        documents: Object.entries(contents).map(([path, content]) => ({
+          path,
+          content,
+          role: roles[path] ?? "canonical_documents",
+        })),
+        trackedFiles: ["packages/core/src/a.ts", ...Object.keys(contents)],
+        packages: [{ name: "@lervo/core", directory: "packages/core" }],
+        commands: ["lervo knowledge query"],
+        lineage: [{ kind: "retired", from: "docs/gone.md", record: "lineage.yaml" }],
+        archiveScopes: [],
+        observedRevision: revision,
+      },
+      earlier.documents,
+    ).web;
+  }
+  const oldText = "# ADR-0001: Old\n";
+  const nextText =
+    "# ADR-0002: Next\n\nStatus: `accepted`\n\nSee [old](0001-old.md) and `packages/core/src/a.ts`.\n";
+
+  it("writes no row of a web that did not change, and only the changed document's rows otherwise", () => {
+    const first = changed("rev1", sample("rev0"), { [older]: oldText, [next]: nextText });
+    writeRelationWebStore(path, first, "2026-11-02T00:00:00.000Z", "keep");
+    const writes = countWrites();
+    const same = changed("rev2", first, { [older]: oldText, [next]: nextText });
+    writeRelationWebStore(path, same, "2026-11-02T00:01:00.000Z", "keep");
+    expect(writes()).toEqual({});
+    expect(readRelationWebStore(path)!.observedRevision).toBe("rev2");
+
+    // The document had no edge and gets one: its row goes and comes back, and the edge is new.
+    const edited = changed("rev3", same, {
+      [older]: `${oldText}\nSee [next](0002-next.md).\n`,
+      [next]: nextText,
+    });
+    writeRelationWebStore(path, edited, "2026-11-02T00:02:00.000Z", "keep");
+    expect(writes()).toEqual({ documents: 2, edges: 1 });
+    expect(comparable(readRelationWebStore(path)!)).toEqual(comparable(edited));
+
+    // A role changes no edge.
+    const contents = { [older]: `${oldText}\nSee [next](0002-next.md).\n`, [next]: nextText };
+    const moved = changed("rev3", edited, contents, { [next]: "supporting_documents" });
+    writeRelationWebStore(path, moved, "2026-11-02T00:03:00.000Z", "keep");
+    expect(writes()).toEqual({ documents: 2 });
+    expect(comparable(readRelationWebStore(path)!)).toEqual(comparable(moved));
+  });
+
+  it("holds the same web after documents come, go, and change as a store written at once", () => {
+    const states: Record<string, string>[] = [
+      { [older]: oldText, [next]: nextText },
+      { [next]: nextText },
+      {
+        [next]: `${nextText}\nAlso \`docs/new.md\`.\n`,
+        "docs/new.md": "See [next](decisions/0002-next.md).\n",
+      },
+      { [older]: oldText, "docs/new.md": "Nothing.\n" },
+      {},
+    ];
+    let web = sample("rev0");
+    writeRelationWebStore(path, web, "2026-11-02T00:00:00.000Z", "keep");
+    for (const [index, contents] of states.entries()) {
+      web = changed(`rev${index + 1}`, web, contents);
+      writeRelationWebStore(path, web, "2026-11-02T00:00:00.000Z", "keep");
+      const whole = join(directory, `whole-${index}.sqlite`);
+      writeRelationWebStore(whole, web, "2026-11-02T00:00:00.000Z", "keep");
+      expect(comparable(readRelationWebStore(path)!)).toEqual(comparable(web));
+      expect(comparable(readRelationWebStore(path)!)).toEqual(
+        comparable(readRelationWebStore(whole)!),
+      );
+    }
+  });
+
+  it("replaces what another writer stored since the web was built", () => {
+    const base = changed("rev1", sample("rev0"), { [older]: oldText, [next]: nextText });
+    writeRelationWebStore(path, base, "2026-11-02T00:00:00.000Z", "keep");
+    const mine = changed("rev2", base, { [older]: oldText, [next]: nextText });
+    const theirs = changed("rev3", base, { [older]: oldText, [next]: "# ADR-0002: Theirs\n" });
+    writeRelationWebStore(path, theirs, "2026-11-02T00:01:00.000Z", "keep");
+    writeRelationWebStore(path, mine, "2026-11-02T00:02:00.000Z", "keep");
+    expect(comparable(readRelationWebStore(path)!)).toEqual(comparable(mine));
+  });
+
   it("keeps the previous web when a write fails", () => {
     writeRelationWebStore(path, sample("rev1"), "2026-11-02T00:00:00.000Z", "keep");
     const broken = sample("rev2");
     const document = broken.documents.get("docs/decisions/0001-old.md")!;
     (document as { contentHash: string | null }).contentHash = null;
     expect(() => writeRelationWebStore(path, broken, "2026-11-02T00:01:00.000Z", "keep")).toThrow();
-    expect(readRelationWebStore(path)!.observedRevision).toBe("rev1");
+    expect(comparable(readRelationWebStore(path)!)).toEqual(comparable(sample("rev1")));
   });
 
   it("discards a corrupt or differently versioned store and rebuilds it", async () => {

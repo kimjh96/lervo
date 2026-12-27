@@ -8,36 +8,60 @@ import {
   type WrittenRule,
 } from "@lervo/repository-knowledge-runtime";
 
+import type { WrittenCheckInput } from "./written-check-ask.js";
 import { rulesSelectedBy } from "./turn-judgment-rules.js";
+
+type RuleRoots = Pick<WrittenCheckInput, "evidenceRoot" | "executionRoot">;
+
+/** The deliverable rules, read whole; it rejects when any of them cannot be read. */
+async function readableRules({ evidenceRoot, executionRoot }: RuleRoots) {
+  const storage = await openReadOnlyKnowledgeStoreStorage(evidenceRoot);
+  try {
+    const read = await readDeliverableKnowledgeRules(storage, executionRoot);
+    if (read.emptyHost || read.unreadable.length > 0)
+      throw new Error("The owner rules could not all be read.");
+    return read.rules;
+  } finally {
+    await storage.close().catch(() => undefined);
+  }
+}
+
+/** A rule as an answer to one of its breaks is reviewed against it. */
+export interface AnsweredRule {
+  text: string;
+  /** The repository documents it names. */
+  documents: readonly string[];
+}
+
+/** The whole text of each deliverable rule, by its ID. */
+export async function answeredRules(roots: RuleRoots): Promise<Map<string, AnsweredRule>> {
+  const rules = await readableRules(roots);
+  return new Map(
+    rules.map((rule) => [
+      rule.ruleId,
+      { text: knowledgeRuleBlock(rule), documents: rule.documents ?? [] },
+    ]),
+  );
+}
 
 /**
  * The rules that cover any of `paths`, each with the paths it covers. It rejects when a rule cannot
  * be read, since a file is never judged against part of its rules.
  */
-export async function writtenTextRules(input: {
-  evidenceRoot: string;
-  executionRoot: string;
-  paths: readonly string[];
-}): Promise<WrittenRule[]> {
-  const storage = await openReadOnlyKnowledgeStoreStorage(input.evidenceRoot);
-  try {
-    const read = await readDeliverableKnowledgeRules(storage, input.executionRoot);
-    if (read.emptyHost || read.unreadable.length > 0)
-      throw new Error("The owner rules could not all be read.");
-    const reviewed = read.rules.filter((rule) =>
-      rule.enforcement?.points.some(({ point }) => point === "review"),
-    );
-    const covered = new Map<string, Set<string>>();
-    for (const path of input.paths)
-      for (const { ruleId } of rulesSelectedBy(reviewed, [{ kind: "written", paths: [path] }]))
-        covered.set(ruleId, (covered.get(ruleId) ?? new Set()).add(path));
-    return reviewed.flatMap((rule) => {
-      const paths = covered.get(rule.ruleId);
-      return paths === undefined
-        ? []
-        : [{ ruleId: rule.ruleId, text: knowledgeRuleBlock(rule), paths }];
-    });
-  } finally {
-    await storage.close().catch(() => undefined);
-  }
+export async function writtenTextRules(
+  input: RuleRoots & { paths: readonly string[] },
+): Promise<WrittenRule[]> {
+  const reviewed = (await readableRules(input)).filter((rule) =>
+    rule.enforcement?.points.some(({ point }) => point === "review"),
+  );
+  const covered = new Map<string, Set<string>>();
+  for (const path of input.paths)
+    for (const { ruleId } of rulesSelectedBy(reviewed, [{ kind: "written", paths: [path] }]))
+      covered.set(ruleId, (covered.get(ruleId) ?? new Set()).add(path));
+  return reviewed.flatMap((rule) => {
+    const paths = covered.get(rule.ruleId);
+    return paths === undefined
+      ? []
+      : [{ ruleId: rule.ruleId, text: knowledgeRuleBlock(rule), paths }];
+  });
 }

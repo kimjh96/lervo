@@ -33,19 +33,19 @@ it("keeps no fold from a process whose fold modules were replaced by an install 
   const root = directory();
   const module = join(root, "fold-module.js");
   install(module, "export const release = 1;\n");
-  const modules = [pathToFileURL(module).href];
+  const source = { modules: [pathToFileURL(module).href], rules: null };
   const path = join(root, "fold.json");
   const ledger = { kept: new Set(["first"]) };
-  expect(writeKeptFoldFile(path, modules, { seq: 1 }, ledger)).toBe("kept");
+  expect(writeKeptFoldFile(path, source, { seq: 1 }, ledger)).toBe("kept");
   const kept = readFileSync(path, "utf8");
 
   install(module, "export const release = 2;\n");
-  expect(writeKeptFoldFile(path, modules, { seq: 2 }, { kept: new Set(["second"]) })).toBe(
+  expect(writeKeptFoldFile(path, source, { seq: 2 }, { kept: new Set(["second"]) })).toBe(
     "superseded",
   );
   expect(readFileSync(path, "utf8")).toBe(kept);
   // What this process kept before the install still reads in it, as its own code's fold.
-  expect(readKeptFoldFile(path, modules)?.fields.seq).toBe(1);
+  expect(readKeptFoldFile(path, source)?.fields.seq).toBe(1);
   // A superseded write is no refusal: the installed code keeps its own fold, so nothing is noted.
   const note = join(root, "fold-unkept.json");
   noteKeptFoldWrite(note, "superseded", 2);
@@ -54,8 +54,8 @@ it("keeps no fold from a process whose fold modules were replaced by an install 
 
 it("keeps no fold that a fold module is missing for", () => {
   const root = directory();
-  const modules = [pathToFileURL(join(root, "missing.js")).href];
-  expect(writeKeptFoldFile(join(root, "fold.json"), modules, { seq: 1 }, {})).toEqual({
+  const source = { modules: [pathToFileURL(join(root, "missing.js")).href], rules: null };
+  expect(writeKeptFoldFile(join(root, "fold.json"), source, { seq: 1 }, {})).toEqual({
     reason: "no_code_identity",
     bytes: null,
     code: null,

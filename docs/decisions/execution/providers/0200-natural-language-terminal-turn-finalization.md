@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Decision date: 2026-08-24
+- Amended by: [ADR-0222](../orchestration/0222-isolated-agent-workspace-lifecycle.md) (a worker in an isolated workspace does not advance the repository workstream; the integration assignment does)
 
 ## Context
 

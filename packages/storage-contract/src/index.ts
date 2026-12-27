@@ -20,6 +20,14 @@ export interface ListEventsOptions {
   types?: readonly string[];
 }
 
+export interface ListNewestEventsOptions {
+  types: readonly string[];
+  beforeSeq?: number;
+  limit?: number;
+  /** Restricts the page to one run, so its cost follows that run and not the store. */
+  runId?: string;
+}
+
 export interface EventChainReport {
   valid: true;
   eventCount: number;
@@ -157,11 +165,7 @@ export interface EventStore<TTransaction extends EventStoreTransaction = EventSt
    * matching event stops at the first match instead of decoding the whole history. Each returned
    * event is proven like a `list` result. Optional: without it, a reader pages `list` forward.
    */
-  listNewestFirst?(options: {
-    types: readonly string[];
-    beforeSeq?: number;
-    limit?: number;
-  }): EventEnvelope[];
+  listNewestFirst?(options: ListNewestEventsOptions): EventEnvelope[];
   /** Complete structural, outbox and chain verification; proportional to history size. */
   verifyIntegrity(): EventChainReport;
   close(): void;

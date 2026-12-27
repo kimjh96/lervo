@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f681ec513d8e9c83ede881dd"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Keep the knowledge ledger's saved fold across installs when its rules did not change, so the first commit check after an upgrade no longer reads the whole ledger again."
