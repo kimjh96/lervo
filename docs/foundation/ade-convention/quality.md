@@ -17,7 +17,7 @@ The owner named the core, structure, performance, cloud readiness, localization,
 ## Security
 
 - The local channel accepts only the owning OS user, through owner-only socket permissions and a token issued at each start.
-- The webview loads only bundled code. A strict content security policy forbids remote scripts and `eval`. An image comes from the bundle, a `data:` address, or a `blob:` address, which only the app's own scripts can make. A check page served `guarded` (`apps/ade/scripts/harness-page.mjs`) is held to the same policy, read from the shell's configuration, and fails on anything it refuses. Each feature gets only the Tauri capabilities it needs.
+- The webview loads only bundled code. A strict content security policy forbids remote scripts and `eval`. An image comes from the bundle, a `data:` address, or a `blob:` address, which only the app's own scripts can make. A check page served `guarded` (`apps/ade/scripts/harness-page.mjs`) is held to the same policy, read from the shell's configuration, and fails on anything it refuses. The browser reports a refusal after the request that caused it, so a check on such a page ends with `refusalsRaised` (`apps/ade/scripts/page-refusals.mjs`), which waits for those reports. `apps/ade/scripts/check-questions.mjs` does so after each of its checks. Each feature gets only the Tauri capabilities it needs.
 - The UI cannot start processes. It asks the session host, which accepts only launch descriptors that Lervo prepared.
 - Each receiving boundary validates every protocol message against its schema.
 - Updates are signed. Installation verifies the signature before it replaces anything.
