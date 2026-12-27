@@ -5,20 +5,16 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import { openKnowledgeStoreStorage, openProjectStorage } from "@lervo/project-storage";
+import { openProjectStorage } from "@lervo/project-storage";
 import { DOCUMENT_LIFECYCLE_RECORD_PATH } from "@lervo/repository-knowledge";
-import {
-  applyKnowledgeStoreMigration,
-  planKnowledgeStoreMigration,
-} from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, expect, it } from "vitest";
 
-import { syncKnowledgeStoreView } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-view-sync.js";
 import { observeHealthFreshnessSource } from "../src/repository-health-freshness-source.js";
 import { expireHealthFreshness } from "../src/repository-health-freshness.js";
 import { prefetchRepositoryHealth } from "../src/repository-health-prefetch.js";
 import { REPOSITORY_HEALTH_PATH } from "../src/repository-health-reader.js";
-import { FakeForge, git, storeRepository, write } from "./knowledge-store-fixture.js";
+import { git, storeRepository, write } from "./knowledge-store-fixture.js";
+import { moveKnowledgeToStore, runKnowledgeCycle } from "./knowledge-store-view-cycle.js";
 
 const roots: string[] = [];
 const configured = process.env.LERVO_USER_STATE_DIRECTORY;
@@ -35,24 +31,8 @@ afterEach(async () => {
 
 /** A store-authority checkout with its cleanup merged and its view registered; the view's root. */
 async function viewed(root: string): Promise<string> {
-  const storage = await openKnowledgeStoreStorage(root);
-  try {
-    const context = {
-      repositoryRoot: root,
-      evidenceRoot: root,
-      storage,
-      forge: new FakeForge(),
-      restoreReady: true,
-      proposalOfferingReady: true,
-    };
-    const { plan } = await planKnowledgeStoreMigration(context, { record: true });
-    await applyKnowledgeStoreMigration(context, { planId: plan.planId });
-    git(root, "fetch", "--quiet", "origin", `lervo/knowledge-store-cleanup-${plan.planId}`);
-    git(root, "merge", "--quiet", "--ff-only", "FETCH_HEAD");
-    return (await syncKnowledgeStoreView(root, storage)).viewRoot;
-  } finally {
-    await storage.close();
-  }
+  await moveKnowledgeToStore(root);
+  return runKnowledgeCycle(root);
 }
 
 /** The freshness stage's two state files, as a cycle at `at` against `revision` leaves them. */
