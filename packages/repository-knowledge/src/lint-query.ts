@@ -6,6 +6,7 @@ import { parseManagedMarkdownBlocks } from "@lervo/documents";
 import { parse } from "yaml";
 import { listKnowledgeArtifactPaths, shardedKnowledgeArtifactPath } from "./artifact-paths.js";
 import { lintConceptPublication } from "./concept-publication-lint.js";
+import { MAINTAINED_INSTRUCTION_BRIDGE } from "./instruction-bridge-record.js";
 import { sha256, stableId } from "./integrity.js";
 import { analyzeRepositoryKnowledgeImpact } from "./impact.js";
 import { lintKnowledgeStoreMode } from "./knowledge-store-lint.js";
@@ -157,7 +158,7 @@ async function lintInstructionBridgeRecords(
       value = parse(new TextDecoder("utf-8", { fatal: true }).decode(recordBytes)) as typeof value;
       const expectedId = stableId("kbridge", {
         projectId,
-        provider: "claude",
+        provider: MAINTAINED_INSTRUCTION_BRIDGE,
         canonicalPath: "AGENTS.md",
         targetPath: "CLAUDE.md",
       });

@@ -92,8 +92,6 @@ export function ignoredReferenceTargets(input: {
     input.generatedPaths.has(target) ||
     target === publicationRoot ||
     target.startsWith(`${publicationRoot}/`) ||
-    target === ".lervo/state" ||
-    target.startsWith(".lervo/state/") ||
     disposition(target) === "generated";
 }
 

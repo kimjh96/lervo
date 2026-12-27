@@ -5,6 +5,7 @@ import { stringify } from "yaml";
 import { listKnowledgeArtifactPaths } from "./artifact-paths.js";
 import { repositoryInstructionPaths } from "./document-layout.js";
 import { createKnowledgeInstructionBridgePlan } from "./instruction-bridge.js";
+import { MAINTAINED_INSTRUCTION_BRIDGE } from "./instruction-bridge-record.js";
 import { repositoryInstructionRouteBlock, routeBlockSpacedLike } from "./instruction-routes.js";
 import { sha256 } from "./integrity.js";
 import { INSTRUCTION_ENTRYPOINT_PATH } from "./recorded-entrypoints.js";
@@ -178,7 +179,7 @@ export async function planInstructionBridgeRecordOperations(input: {
     return bridgeOperations;
   const bridge = await createKnowledgeInstructionBridgePlan({
     repositoryRoot: root,
-    provider: "claude",
+    provider: MAINTAINED_INSTRUCTION_BRIDGE,
     ...(input.supplementalSources === undefined
       ? {}
       : { supplementalSources: input.supplementalSources }),

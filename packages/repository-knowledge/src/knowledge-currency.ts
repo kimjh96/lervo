@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 
 import { createKnowledgeInstructionBootstrapPlan } from "./instruction-bootstrap.js";
 import { planInstructionBridgeAfterMigration } from "./instruction-bridge.js";
+import { MAINTAINED_INSTRUCTION_BRIDGE } from "./instruction-bridge-record.js";
 import {
   createKnowledgeMigrationPlan,
   scanCompleteConfiguredRepositoryKnowledge,
@@ -68,7 +69,7 @@ export async function inspectRepositoryKnowledgeCurrency(
   const bridge = await withProcessCostScope("bridge", () =>
     planInstructionBridgeAfterMigration(migration, {
       repositoryRoot,
-      provider: "claude",
+      provider: MAINTAINED_INSTRUCTION_BRIDGE,
       ...shared,
     }),
   );
