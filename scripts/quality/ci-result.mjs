@@ -6,6 +6,7 @@ import {
   cancelledBeforeVerdict,
   ownRunFailed,
 } from "./lib/ci-base-change-takeover.mjs";
+import { GATE_MOMENT } from "./lib/ci-main-test-progress.mjs";
 import { CI_VERIFICATION_CONTRACT } from "./lib/ci-verification-plan.mjs";
 import { aggregateCiVerification } from "./lib/ci-verification-result.mjs";
 
@@ -37,6 +38,12 @@ if (adeUnverifiable)
   console.error(
     "::error::This run started before Code quality verified the ADE (ADR-0800), and its change reaches the ADE. Push to the pull request to verify it on the current definition.",
   );
+/** Which gate superseded the run, or null; the plan job asks first (ADR-1037), the build job last. */
+function supersededAt() {
+  if (!["success", "cancelled"].includes(jobs.supersede?.result)) return null;
+  if (plan.superseded === "true") return GATE_MOMENT.planned;
+  return jobs["release-artifacts"].outputs?.superseded === "true" ? GATE_MOMENT.built : null;
+}
 let status = aggregateCiVerification({
   coverage: plan.coverage,
   plan: jobs.plan.result,
@@ -47,11 +54,9 @@ let status = aggregateCiVerification({
   distributionRequired: plan.distribution === "true",
   // A plan that asks for no ADE verdict the run can check fails it (ADR-0800).
   ...adeInputs,
-  // Only a `main` push run's build job can supersede the run (ADR-0741, ADR-0983). A
+  // Only a `main` push run's plan or build job can supersede the run (ADR-0741, ADR-0983). A
   // cancel request that failed leaves the tests skipped and the run failed, never passed.
-  superseded:
-    jobs["release-artifacts"].outputs?.superseded === "true" &&
-    ["success", "cancelled"].includes(jobs.supersede?.result),
+  supersededAt: supersededAt(),
 });
 let supersededBy = status === "superseded" ? "main_head" : null;
 

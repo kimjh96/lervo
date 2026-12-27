@@ -50,19 +50,47 @@ const TOOL_FOLDERS = {
   ...PNPM_FOLDERS[process.platform],
 };
 
+/** Says that the folders were looked for, those that are not there among them. */
+const TOOL_FOLDERS_NAMED = "LERVO_TEST_OWN_TOOL_FOLDERS";
+
 /**
  * Leaves the build tools their folders of the developer's home. They hold the pnpm version
  * `packageManager` names, which the first pnpm of an empty home downloads again, and the Rust
- * toolchain, without which the `cargo` that rustup installs starts nothing.
+ * toolchain, without which the `cargo` that rustup installs starts nothing. A CI shard calls this
+ * once, before its workers start: they then inherit the names, which are part of the toolchain
+ * digest, and no test process reads the host for them (ADR-1031).
  */
-function keepBuildTools(developerHome) {
+export function nameBuildToolFolders(developerHome = process.env.HOME) {
+  if (developerHome === undefined || process.env[TOOL_FOLDERS_NAMED] !== undefined) return;
   for (const [name, folder] of Object.entries(TOOL_FOLDERS)) {
     const path = resolve(developerHome, folder);
     if (process.env[name] === undefined && existsSync(path)) process.env[name] = path;
   }
+  process.env[TOOL_FOLDERS_NAMED] = "1";
 }
 
-/** Gives this test process private Lervo state below `parent`, and no agent's identity. */
+/**
+ * What the plan hands a pull request's or a run's shard to choose and place its test files: the
+ * units it selected (ADR-0725) and the duration profile (ADR-0779). Only the shard's own Vitest
+ * process reads them. No test sees them, so they are no part of the toolchain digest either.
+ */
+export const CI_SHARD_PLACEMENT_ENVIRONMENT = Object.freeze([
+  "LERVO_CI_TEST_UNITS",
+  "LERVO_CI_TEST_PROFILE",
+]);
+
+/**
+ * Drops every Git variable the environment brought. Git gives its hooks the repository they run for
+ * in `GIT_DIR`, and a test's own Git command follows it instead of its working directory: on
+ * 2026-12-27 a run that inherited one committed its fixtures to the real `main` and rewrote the
+ * settings its worktrees share (pli_3a9a4f26). A test that needs a Git variable sets its own.
+ */
+function forgetInheritedGit() {
+  for (const name of Object.keys(process.env))
+    if (name.startsWith("GIT_")) delete process.env[name];
+}
+
+/** Gives this test process private Lervo state below `parent`, and no agent's or Git's context. */
 export function isolateTestUserState(parent) {
   // ADR-0470: every test process reads and writes a private user state directory, so no test can
   // touch the developer's host repository registry, continuity policy, host resident status, or
@@ -76,7 +104,7 @@ export function isolateTestUserState(parent) {
   if (home !== null) {
     writeLoginPath(home);
     writeGitIdentity(home);
-    if (developerHome !== undefined) keepBuildTools(developerHome);
+    nameBuildToolFolders(developerHome);
   }
   // User capability discovery (ADR-0565) otherwise probes `~/.lervo/capabilities/packages`, so a
   // developer's installed capabilities could change results and the CI ledger records host state.
@@ -91,10 +119,8 @@ export function isolateTestUserState(parent) {
   delete process.env.LERVO_AGENT_ID;
   delete process.env.LERVO_CONVERSATION_ID;
   delete process.env.LERVO_SESSION_LABEL;
-  // A pull request's shard runs with the units its plan selected (ADR-0725). A test that loads the
-  // CI configuration itself must see the configuration as written, not that shard's selection.
-  delete process.env.LERVO_CI_TEST_UNITS;
-  // The same holds for the profile the plan handed the shard (ADR-0779): a test of the sequencer
-  // places by the committed profile.
-  delete process.env.LERVO_CI_TEST_PROFILE;
+  // A test that loads the CI configuration itself must see the configuration as written, not its
+  // shard's selection, and a test of the sequencer places by the committed profile.
+  for (const name of CI_SHARD_PLACEMENT_ENVIRONMENT) delete process.env[name];
+  forgetInheritedGit();
 }

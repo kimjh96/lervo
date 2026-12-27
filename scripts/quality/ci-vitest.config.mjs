@@ -4,6 +4,10 @@ import base from "../../vitest.config.ts";
 import { ciTestLedgerConfiguration } from "./lib/ci-test-ledger-configuration.mjs";
 import { ciTestInclude } from "./lib/ci-test-selection.mjs";
 import CiTestSequencer from "./lib/ci-test-sequencer.mjs";
+import { nameBuildToolFolders } from "./lib/test-user-state.mjs";
+
+// Here, before the toolchain digest is computed and any worker starts.
+nameBuildToolFolders();
 
 const ledger = ciTestLedgerConfiguration();
 const config = mergeConfig(base, { test: { sequence: { sequencer: CiTestSequencer }, ...ledger } });

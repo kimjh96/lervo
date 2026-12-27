@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_c2a421394cfee7d635945a71"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The turn-end document check reads and stores only what changed, so its time no longer grows with the number of documents."

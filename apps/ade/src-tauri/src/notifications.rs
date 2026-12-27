@@ -2,9 +2,13 @@
 //! decides when to notify; the shell shows the notification.
 //!
 //! On macOS they go through the User Notifications framework, which asks the system for permission
-//! at the first notification, as the system expects. The notification plugin answers that
-//! permission is granted without asking, so macOS kept Lervo's notifications off and showed none.
-//! Elsewhere they go through the plugin.
+//! at the first notification, as the system expects. On Linux they go over the session bus
+//! (`session_bus`). Lervo is not built for any other system, where this shows none.
+
+#[cfg(all(unix, not(target_os = "macos")))]
+mod session_bus;
+#[cfg(all(unix, not(target_os = "macos")))]
+pub use session_bus::SessionBus;
 
 /// Shows a notification: a workspace title and a catalog message.
 #[tauri::command]
@@ -14,11 +18,15 @@ pub fn notify(app: tauri::AppHandle, title: String, body: String) {
         let _ = app;
         apple::show(&title, &body);
     }
-    #[cfg(not(target_os = "macos"))]
-    {
-        use tauri_plugin_notification::NotificationExt;
-        let _ = app.notification().builder().title(title).body(body).show();
-    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    tauri::async_runtime::spawn(async move {
+        use tauri::Manager;
+        if let Err(error) = app.state::<SessionBus>().show(&title, &body).await {
+            eprintln!("notification_not_shown: {error}");
+        }
+    });
+    #[cfg(not(unix))]
+    let _ = (app, title, body);
 }
 
 #[cfg(target_os = "macos")]

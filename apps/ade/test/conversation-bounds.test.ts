@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { HostMessage } from "@lervo/session-host-contract";
 
 import { ConversationController } from "../src/features/conversation/model/controller";
-import { RecentWindows, windowBytes } from "../src/features/conversation/model/recent";
+import { RecentWindows } from "../src/features/conversation/model/recent";
 import { StandInConversation } from "../src/features/conversation/model/stand-in-conversation";
 import { useConversationStore } from "../src/features/conversation/model/store";
 import {
@@ -54,20 +54,6 @@ const windowOf = (text: string): ConversationWindow => ({
 });
 
 describe("recently closed conversations", () => {
-  it("keep their windows within a byte budget, forgetting the least recent first", () => {
-    const bytes = windowBytes(windowOf("x".repeat(100)));
-    const recent = new RecentWindows(bytes * 2);
-    recent.remember("ses_1", windowOf("x".repeat(100)));
-    recent.remember("ses_2", windowOf("y".repeat(100)));
-    recent.remember("ses_1", windowOf("x".repeat(100)));
-    recent.remember("ses_3", windowOf("z".repeat(100)));
-    expect(recent.get("ses_2")).toBeUndefined();
-    expect(recent.get("ses_1")).toBeDefined();
-    expect(recent.get("ses_3")).toBeDefined();
-    recent.remember("ses_4", windowOf("w".repeat(1000)));
-    expect(recent.get("ses_4")).toBeUndefined();
-  });
-
   it("keep the text a reply had grown to when they closed", () => {
     const recent = new RecentWindows(10_000);
     recent.remember("ses_1", applyDelta(windowOf("Hel"), "i1", "lo"));

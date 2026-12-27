@@ -288,6 +288,40 @@ describe("ADR-0716 turn end", () => {
     expect(await readDocumentFreshnessSuspicionSets(repo.root)).toEqual([]);
   });
 
+  it("records why the web could not be brought up to date, within a bound", async () => {
+    const repo = await repository(living);
+    await rename(join(repo.root, ".git"), join(repo.root, ".git-away"));
+    const recorded = async () => (await readDocumentFreshnessUncheckedChanges(repo.root)).at(-1);
+    const result = await checkDocumentFreshnessAtTurnEnd({
+      root: repo.root,
+      change: {
+        baseRevision: repo.base,
+        headRevision: repo.base,
+        authoredPaths: ["src/runtime.ts"],
+        createdCommits: [],
+        commitStarts: [],
+      },
+      turnStartedAt: now,
+      sessionDigest: "sha256:session",
+      checkoutDigest: "sha256:checkout",
+      workId: null,
+      now,
+      record: true,
+    });
+    expect(result).toMatchObject({ status: "unchecked", reasonCode: "relation_web_stale" });
+    const change = await recorded();
+    expect(change).toMatchObject({
+      reasonCode: "relation_web_stale",
+      failedStep: "relation_web",
+      failure: expect.stringMatching(/not a git repository/iu) as string,
+    });
+    await recordDocumentFreshnessUncheckedChange(repo.root, {
+      ...change!,
+      failure: "x".repeat(2_000),
+    });
+    expect((await recorded())?.failure).toHaveLength(500);
+  });
+
   it("records deadline_exceeded instead of a set its caller stopped waiting for, and stops before the web", async () => {
     const repo = await repository(living);
     await repo.write("src/runtime.ts", "export const alive = false;\n");
