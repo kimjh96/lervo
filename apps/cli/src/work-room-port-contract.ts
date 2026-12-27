@@ -15,6 +15,7 @@ import type { RoomContext } from "./room-delivery.js";
 import type { TurnMemoryPort } from "./turn-memory-gate.js";
 import type { WorkCallTrace } from "./work-call-traces.js";
 import type { WorkLook } from "./work-look-cost.js";
+import type { RunEndsPort } from "./work-run-ends-watch.js";
 import type { WorkTurnEndCost } from "./work-turn-end-cost.js";
 import type { Addressed } from "./room-turn.js";
 import type { ClaimedPushes, TurnPushesUnread } from "./work-pushed-marker.js";
@@ -73,6 +74,8 @@ export interface WorkRoomPorts {
   handedRun?(root: string, itemId: string, since: string): Promise<HandedRunReading>;
   /** The run waits whose files this host keeps; its files by default. */
   handedRuns?(root: string): Promise<readonly HandedRunFiles[]>;
+  /** Watches for ends that runners leave unwritten (ADR-1049). Absent where nothing watches. */
+  runEnds?: RunEndsPort;
   /** Asks the runner of a wait nobody waits for to end its program; what that did. */
   stopRunner?(root: string, files: HandedRunFiles): Promise<HandedRunnerStop>;
   ledger(root: string): Promise<WorkLedger>;
