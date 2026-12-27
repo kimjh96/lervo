@@ -62,7 +62,10 @@ export async function recordDocumentLifecycle(input: {
   if (reading === null) return { status: "skipped_unfenced" };
   const record = await readDocumentLifecycleRecord(input.root);
   if (record.fence === reading.coordinate) return { status: "skipped_current" };
-  const { web } = await buildRepositoryRelationWeb(input.root, { commands: "stored" });
+  const { web, files } = await buildRepositoryRelationWeb(input.root, {
+    commands: "stored",
+    now: input.now,
+  });
   const assessments = await currentWorkingFreshnessAssessments(
     input.root,
     await readDocumentFreshnessAssessments(input.root),
@@ -76,9 +79,13 @@ export async function recordDocumentLifecycle(input: {
     assessments: assessments.map((item) => item.assessment),
     ...(input.budget === undefined ? {} : { budget: input.budget }),
   });
-  writeRelationWebStore(await relationWebStorePath(input.root), web, input.now.toISOString(), [
-    ...evaluation.entries.values(),
-  ]);
+  writeRelationWebStore(
+    await relationWebStorePath(input.root),
+    web,
+    input.now.toISOString(),
+    [...evaluation.entries.values()],
+    files,
+  );
   await writeDocumentLifecycleRecord(input.root, {
     ...evaluation.record,
     fence: evaluation.deferred.size === 0 ? reading.coordinate : null,
