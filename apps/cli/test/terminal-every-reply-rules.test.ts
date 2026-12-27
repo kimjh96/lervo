@@ -4,8 +4,9 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
-import { openKnowledgeStoreStorage } from "@lervo/project-storage";
+import { knowledgeStoreDirectoryOf, openKnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   EVERY_REPLY_RULE_TITLES_HEADING,
   EVERY_REPLY_RULES_HEADING,
@@ -148,6 +149,29 @@ describe("the endings of every prompt and tool answer (ADR-0728)", () => {
       ["prompt", [{ ruleId, form: "full" }], undefined],
       ["tool_call", [{ ruleId, form: "title" }], ["read"]],
     ]);
+  });
+
+  it("records an ending again after an answer the busy store did not record (ADR-0855)", async () => {
+    const root = await everyReplyCheckout(roots, [ruleId]);
+    await selectWriter(root, 31);
+    const titles = async () =>
+      (await deliveries(root)).filter(({ ruleForms }) =>
+        (ruleForms as { form: string }[] | undefined)?.some(({ form }) => form === "title"),
+      );
+    const read = () => hook(root, ["--knowledge"], tool("Read", { file_path: "README.md" }));
+    expect(await titles()).toEqual([]);
+    const path = resolve(await knowledgeStoreDirectoryOf(root), "events.sqlite");
+    const writer = new DatabaseSync(path);
+    writer.exec("BEGIN IMMEDIATE");
+    try {
+      expect(await read()).toContain("knowledge_delivery_unrecorded");
+    } finally {
+      writer.exec("ROLLBACK");
+      writer.close();
+    }
+    expect(await titles()).toEqual([]);
+    expect(await read()).not.toContain("knowledge_delivery_unrecorded");
+    expect(await titles()).toHaveLength(1);
   });
 
   it("ends nothing with a rule that is not placed in every_reply", async () => {

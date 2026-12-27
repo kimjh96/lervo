@@ -18,6 +18,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { knowledgeStoreDirectoryOf, openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
@@ -38,7 +39,7 @@ import {
   KnowledgeClaimUncheckedError,
 } from "../src/knowledge-claim-gate.js";
 import { leaveFailedOpenMarker } from "../src/knowledge-failed-open-marker.js";
-import { checkKnowledgeAction } from "../src/knowledge-gate-check.js";
+import { checkKnowledgeAction, recordFailedOpenCheck } from "../src/knowledge-gate-check.js";
 import { gateMarkerReplayNotice } from "../src/knowledge-gate-marker-replay.js";
 import { GATE_HELD_EXIT, runKnowledgeGate } from "../src/knowledge-gate-command.js";
 import { providerCheckId } from "../src/knowledge-late-check.js";
@@ -1265,6 +1266,129 @@ describe("a provider hook that cannot finish its check (owner rule rule_71ba2fb3
     await blockMarker(root);
     const read = { toolName: "Read", toolInput: { file_path: "apps/a.ts" } };
     expect(await answer(root, { ...merge(root), ...read })).toBe("");
+  });
+});
+
+describe("a pre-tool hook while another process holds the knowledge store (ADR-0855)", () => {
+  /** The hook's own time, which the store's 5 second default wait would outlast. */
+  const HOOK_TIME_MS = 3_000;
+  const merge = { command: "gh pr merge 878 --merge" };
+
+  /** Runs `call` while another connection holds the store's one writer; answers its time too. */
+  async function whileLocked<T>(root: string, call: () => Promise<T>) {
+    await checks(root);
+    const path = resolve(await knowledgeStoreDirectoryOf(root), "events.sqlite");
+    const writer = new DatabaseSync(path);
+    writer.exec("BEGIN IMMEDIATE");
+    const started = performance.now();
+    try {
+      return { answer: await call(), took: performance.now() - started };
+    } finally {
+      writer.exec("ROLLBACK");
+      writer.close();
+    }
+  }
+  /** The next call in the checkout, which records what the marker keeps. */
+  const nextCall = (root: string) => tool(root, "Read", { file_path: "apps/a.ts" });
+
+  it("refuses a merge whose session does not read, and records the check once", async () => {
+    const root = await repository(29);
+    await launched();
+    await corruptLaunchRecords();
+    const { answer, took } = await whileLocked(root, () => tool(root, "Bash", merge));
+    expect(took).toBeLessThan(HOOK_TIME_MS);
+    expect(answer.hookSpecificOutput).toMatchObject({ permissionDecision: "deny" });
+    const reason = answer.hookSpecificOutput!.permissionDecisionReason!;
+    expect(reason).toMatch(/^knowledge_gate_session_unreadable: /u);
+    expect(reason).toContain("knowledge_check_kept");
+    expect(await checks(root)).toEqual([]);
+    await nextCall(root);
+    expect(await checks(root)).toMatchObject([
+      { action: "merge", outcome: "failed_open", failedOpenCause: "session_unreadable" },
+    ]);
+  });
+
+  it("holds a commit the session has not acknowledged the rules for, and records it once", async () => {
+    const root = await repository(29);
+    await launched();
+    await sessionBeforeChange(root);
+    await changePathRule(root);
+    const { answer, took } = await whileLocked(root, () =>
+      tool(root, "Bash", { command: "git commit -m a" }),
+    );
+    expect(took).toBeLessThan(HOOK_TIME_MS);
+    expect(answer.hookSpecificOutput).toMatchObject({ permissionDecision: "deny" });
+    expect(answer.hookSpecificOutput!.permissionDecisionReason).toContain(
+      "knowledge_delivery_unrecorded",
+    );
+    await nextCall(root);
+    expect(await checks(root)).toMatchObject([{ action: "commit", outcome: "held" }]);
+  });
+
+  it("still refuses when the marker cannot keep the check either, and says it has no record", async () => {
+    const root = await repository(29);
+    await launched();
+    await corruptLaunchRecords();
+    await writeFile(resolve(root, ".git/lervo"), "");
+    const { answer } = await whileLocked(root, () => tool(root, "Bash", merge));
+    const { permissionDecision, permissionDecisionReason } = answer.hookSpecificOutput!;
+    expect(permissionDecision).toBe("deny");
+    expect(permissionDecisionReason).toMatch(/^knowledge_gate_session_unreadable: /u);
+    expect(permissionDecisionReason).toMatch(/knowledge_gate_unrecorded, Error:\w+/u);
+    expect(await checks(root)).toEqual([]);
+  });
+
+  it("refuses nothing for an unreadable session where the store takes no acknowledgement", async () => {
+    const root = await repository(19);
+    await launched();
+    await corruptLaunchRecords();
+    // The call may still be answered with rules of its own; no refusal names the session.
+    expect(JSON.stringify(await tool(root, "Bash", merge))).not.toContain("knowledge_gate_");
+  });
+
+  it("keeps no check for a store that takes no check events", async () => {
+    const root = await repository(19);
+    await launched();
+    expect(JSON.stringify(await tool(root, "Bash", merge))).not.toContain("knowledge_check_kept");
+    await expect(access(resolve(root, ".git/lervo/unrecorded-checks"))).rejects.toThrow();
+  });
+
+  it("gives a write its rules, and says that it could not record giving them", async () => {
+    const root = await repository(29);
+    await launched();
+    const { answer, took } = await whileLocked(root, () =>
+      tool(root, "Write", { file_path: "apps/cli/src/a.ts", content: "" }),
+    );
+    expect(took).toBeLessThan(HOOK_TIME_MS);
+    // A write that is first given its rules is refused with them, for the agent to make it again.
+    const text = answer.hookSpecificOutput!.permissionDecisionReason!;
+    expect(text).toContain(pathRule);
+    expect(text.match(/knowledge_delivery_unrecorded/gu)).toHaveLength(1);
+    expect(await deliveries(root)).toEqual([]);
+  });
+
+  it("keeps a check that could not finish once, within the time its record has", async () => {
+    const root = await repository(29);
+    const merging = [{ kind: "action", action: "merge" }] as const;
+    const { answer, took } = await whileLocked(root, () =>
+      recordUncheckedActions(root, merging, now, "deadline", () => "chk"),
+    );
+    expect(answer).toEqual([]);
+    expect(took).toBeLessThan(1_000);
+    expect(await readFile(resolve(root, ".git/lervo/failed-open"), "utf8")).toBe(
+      "merge provider_hook 2026-12-01T09:00:00Z deadline chk\n",
+    );
+  });
+
+  it("writes no second record once its caller went on and kept the check itself", async () => {
+    const root = await repository(29);
+    const failure = { cause: "deadline", checkId: "chk" } as const;
+    const bounds = { abandoned: AbortSignal.abort() };
+    expect(
+      await recordFailedOpenCheck(root, "merge", "provider_hook", now, failure, bounds),
+    ).toBeNull();
+    expect(await checks(root)).toEqual([]);
+    await expect(access(resolve(root, ".git/lervo/failed-open"))).rejects.toThrow();
   });
 });
 

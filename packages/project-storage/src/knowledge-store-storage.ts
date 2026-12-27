@@ -70,10 +70,12 @@ export async function knowledgeStoreDirectoryOf(
  * Opens the knowledge store of the project whose checkout is `repositoryRoot`. The checkout gives
  * only the project ID and the event schema its writer has activated; the store writes schema 20
  * only after the repository activates it, so a store never holds events a reader cannot read.
+ * `busyTimeoutMs` bounds how long each write waits for another writer. The wait blocks the calling
+ * thread, its timers included, so a caller with a deadline passes one shorter than that deadline.
  */
 export async function openKnowledgeStoreStorage(
   repositoryRoot: string,
-  options: { home?: string; backends?: ProjectStorageBackends } = {},
+  options: { home?: string; backends?: ProjectStorageBackends; busyTimeoutMs?: number } = {},
 ): Promise<KnowledgeStoreStorage> {
   const paths = resolveProjectPaths(repositoryRoot);
   await validateRepositoryRoot(paths);
@@ -92,6 +94,7 @@ export async function openKnowledgeStoreStorage(
     path: join(directory, "events.sqlite"),
     projectId: manifest.projectId,
     writableEventSchemaVersion,
+    ...(options.busyTimeoutMs === undefined ? {} : { busyTimeoutMs: options.busyTimeoutMs }),
   });
   let artifacts;
   try {
