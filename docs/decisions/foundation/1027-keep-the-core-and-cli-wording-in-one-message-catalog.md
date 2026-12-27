@@ -32,7 +32,7 @@ A code, an identifier, a prompt for a model, and a line of a log that only a pro
 
 ## What is moved, and what is left
 
-The 11 audited places are moved. Their output was compared with the old code over 420,039 combinations of values, and every text was the same.
+The 11 audited places are moved. Their output was compared with the old code over 420,039 combinations of values, and every text was the same. The health line then changed in one way: a missing count reads `unknown`, where the old code printed `undefined`.
 
 The rest of the core and CLI still words its text in code. A count on 2026-12-27 of string and template literals that read as prose (three or more words in a row, SQL left out) found:
 
