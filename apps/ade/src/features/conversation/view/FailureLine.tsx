@@ -9,8 +9,8 @@ export interface CommandFailure {
   readonly id: string;
   readonly code: string;
   readonly parameters: Readonly<Record<string, string | number | boolean>>;
-  /** What its sentence says, such as a count. */
-  readonly values?: Readonly<Record<string, number>>;
+  /** What its sentence says, such as a count or names. */
+  readonly values?: Readonly<Record<string, string | number>>;
   /** Tells this failure from an earlier one of the same command, so its line starts closed. */
   readonly key: string;
 }
