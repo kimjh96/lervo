@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { CI_TEST_LEDGER_ARTIFACT_GLOB } from "./ci-test-ledger-artifacts.mjs";
 import { readCiTestWorkspace, selectCiTests } from "./ci-test-selection.mjs";
 import { classifyFailure, decideMainGuard, failedLedgerFiles } from "./main-guard.mjs";
-import { dispatchGuard } from "./main-guard-dispatch.mjs";
 import { probeBranch } from "./main-guard-search.mjs";
 import { revertAfterMark } from "./main-guard-revert.mjs";
 import { contains, deleteMainRed, readMainRed, writeMainRed } from "./main-red-marker.mjs";
@@ -254,7 +253,6 @@ export function runMainGuard({ git, gh, repositoryRoot, environment, now, ledger
         repository,
         ...(decision.action === "rerun" ? ["--failed"] : []),
       ]);
-      dispatchGuard(gh, repository, runId);
     }
     if (decision.action === "clear") {
       try {
