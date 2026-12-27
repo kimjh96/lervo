@@ -15,7 +15,7 @@ import { MentionText } from "../../agents";
 import styles from "./Composer.module.css";
 import { withAttachedFiles } from "../model/files";
 import { attachmentNoticeValues, useAttachments } from "./attachments";
-import { useOpenImages } from "./ConversationImages";
+import { useOpenImages } from "./ImageOpener/ImageOpener";
 import { useDraft } from "./draft";
 import { type CommandFailure, FailureLine } from "./FailureLine";
 import { useFileDrop } from "./file-drop";

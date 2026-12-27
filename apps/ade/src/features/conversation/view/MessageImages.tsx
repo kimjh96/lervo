@@ -5,7 +5,8 @@ import { sizes } from "@lervo/design-tokens";
 import { ImageButton, Presence } from "@lervo/ui";
 
 import { imageCache } from "../model/images";
-import { type ShownImage, useOpenImages, useShownImage } from "./ConversationImages";
+import { type ShownImage, useShownImage } from "./ConversationImages";
+import { useOpenImages } from "./ImageOpener/ImageOpener";
 import styles from "./MessageImages.module.css";
 import { UnshownImage } from "./UnshownImage/UnshownImage";
 

@@ -6,12 +6,10 @@ import { IntlProvider } from "react-intl";
 import { describe, expect, it } from "vitest";
 
 import {
-  ImageCache,
-  imageCache,
-  sentImages,
   imageReadFailure,
   readAgainCanSucceed,
-} from "../src/features/conversation/model/images";
+} from "../src/features/conversation/model/image-reads";
+import { ImageCache, imageCache, sentImages } from "../src/features/conversation/model/images";
 import { ConversationImagesProvider } from "../src/features/conversation/view/ConversationImages";
 import { shownSize } from "../src/features/conversation/view/MessageImages";
 import { ConversationItemView } from "../src/features/conversation/view/renderers";

@@ -7,10 +7,10 @@ import {
   useMemo,
   useState,
 } from "react";
-import type { ViewedImage } from "@lervo/ui";
 
-import { imageCache, type ImageReadFailure, imageReadFailure } from "../model/images";
-import { type Opened, OpenedImages } from "./OpenedImages";
+import { type ImageReadFailure, imageReadFailure } from "../model/image-reads";
+import { imageCache } from "../model/images";
+import { ImageOpener } from "./ImageOpener/ImageOpener";
 
 interface Images {
   readonly read: (imageId: string, lane: string) => Promise<string>;
@@ -20,7 +20,6 @@ interface Images {
    * keep the same image, so a failure belongs to the session whose message carried it.
    */
   readonly failed: Map<string, ImageReadFailure>;
-  readonly open: (images: readonly ViewedImage[], index: number) => void;
 }
 
 const ImagesContext = createContext<Images | null>(null);
@@ -30,30 +29,11 @@ const ImagesContext = createContext<Images | null>(null);
  * when a message or a waiting thumbnail opens it (Lervo ADE sessions, "Images in a message").
  */
 export function ConversationImagesProvider(props: PropsWithChildren<{ read: Images["read"] }>) {
-  const [viewing, setViewing] = useState<Opened | null>(null);
   const { read } = props;
-  const images = useMemo<Images>(
-    () => ({
-      read,
-      failed: new Map(),
-      open: (shown, index) =>
-        setViewing((current) => ({ images: shown, index, opened: (current?.opened ?? 0) + 1 })),
-    }),
-    [read],
-  );
+  const images = useMemo<Images>(() => ({ read, failed: new Map() }), [read]);
   return (
     <ImagesContext value={images}>
-      {props.children}
-      {/* The viewer plays its own opening and closing; a presence around it would fade it as a
-          whole, and WebKit draws no backdrop blur under a fading element. */}
-      {/* motion: Overlays: command palette, menus, popovers */}
-      {viewing === null ? null : (
-        <OpenedImages
-          opened={viewing}
-          onIndex={(index) => setViewing({ ...viewing, index })}
-          onClose={() => setViewing(null)}
-        />
-      )}
+      <ImageOpener>{props.children}</ImageOpener>
     </ImagesContext>
   );
 }
@@ -62,11 +42,6 @@ function useImages(): Images {
   const images = useContext(ImagesContext);
   if (images === null) throw new Error("Images render inside ConversationImagesProvider.");
   return images;
-}
-
-/** Opens images at full size, from the image at `index`. */
-export function useOpenImages(): Images["open"] {
-  return useImages().open;
 }
 
 /** What a bubble shows for an image. */

@@ -1,7 +1,7 @@
 import { FailedImage } from "@lervo/ui";
 import { FormattedMessage } from "react-intl";
 
-import { type ImageReadFailure, readAgainCanSucceed, wasNotKept } from "../../model/images";
+import { type ImageReadFailure, readAgainCanSucceed, wasNotKept } from "../../model/image-reads";
 
 /**
  * Stands in a bubble where an image that failed to show would: one the session host could not save,

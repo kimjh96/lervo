@@ -1,4 +1,3 @@
-import { IMAGE_NOT_FOUND } from "@lervo/session-host-contract";
 import { useEffect, useRef } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import {
@@ -12,7 +11,7 @@ import {
   ViewPresence,
 } from "@lervo/ui";
 
-import { RequestFailure, useApplicationCommands, useFiles } from "../../../ports";
+import { useApplicationCommands, useFiles } from "../../../ports";
 import {
   chosenParticipants,
   ParticipantsChip,
@@ -22,12 +21,7 @@ import {
   useAgentStore,
 } from "../../agents";
 import { useHostKnows } from "../../connection";
-import {
-  ConversationImagesProvider,
-  useAttachments,
-  useFileDrop,
-  useOpenImages,
-} from "../../conversation";
+import { ImageOpener, useAttachments, useFileDrop, useOpenImages } from "../../conversation";
 import { useCurrentProject } from "../../projects";
 import { chooseProvider, useProviderStore } from "../../providers";
 import { useWorkspaceStore } from "../../workspaces";
@@ -38,9 +32,6 @@ import { FirstRunWelcome, useFirstRunWelcome } from "./LazyFirstRunWelcome";
 import { RemovalNotes } from "./LazyRemovalNotes";
 import { StartAlert } from "./StartAlert";
 import styles from "./StartScreen.module.css";
-
-/** Work not started yet keeps no images in a session host; the tray shows its own. */
-const readNothing = () => Promise.reject(new RequestFailure(IMAGE_NOT_FOUND));
 
 /**
  * The start screen: one instruction and the agent, in the switcher's project; Lervo does the rest. Images
@@ -61,9 +52,9 @@ export function StartScreen() {
       {view === "unknown" ? null : view === "first-run" ? (
         <FirstRunWelcome />
       ) : (
-        <ConversationImagesProvider read={readNothing}>
+        <ImageOpener>
           <StartForm />
-        </ConversationImagesProvider>
+        </ImageOpener>
       )}
     </ViewPresence>
   );

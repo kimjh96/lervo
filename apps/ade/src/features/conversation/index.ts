@@ -1,5 +1,5 @@
 export * from "./model";
-export { ConversationImagesProvider, useOpenImages } from "./view/ConversationImages";
+export { ImageOpener, useOpenImages } from "./view/ImageOpener/ImageOpener";
 export { usePartFailure } from "./view/parts";
 export { attachmentNoticeValues, useAttachments } from "./view/attachments";
 export { useFileDrop } from "./view/file-drop";
