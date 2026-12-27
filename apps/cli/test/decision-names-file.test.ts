@@ -34,10 +34,20 @@ describe("where the numbered documents are kept (ADR-0995)", () => {
     expect(await readdir(resolve(root, ".git/lervo"))).toEqual(["decision-names.json"]);
   });
 
+  it("names the record, and says that the list could not be kept", async () => {
+    const { root } = await checkout();
+    await mkdir(resolve(root, NAMES), { recursive: true });
+    const text = await before(root, "git push");
+    expect(text).toContain(`- ${RECORD}: src/wait.ts cites it.`);
+    expect(text).toMatch(/^\[decision_names_unkept\] .*decision-names\.json/mu);
+  });
+
   it("names the record though the kept list does not read", async () => {
     const { root } = await checkout();
     await mkdir(resolve(root, ".git/lervo"), { recursive: true });
     await writeFile(resolve(root, NAMES), "{");
-    expect(await before(root, "git push")).toContain(`- ${RECORD}: src/wait.ts cites it.`);
+    const text = await before(root, "git push");
+    expect(text).toContain(`- ${RECORD}: src/wait.ts cites it.`);
+    expect(text).not.toContain("decision_names_unkept");
   });
 });

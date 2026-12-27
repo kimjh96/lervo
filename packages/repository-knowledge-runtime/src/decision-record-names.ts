@@ -63,17 +63,28 @@ async function followedPaths(git: Git, kept: NumberedDocuments, commit: string) 
   return [...paths];
 }
 
-/** The numbered documents `commit`, a full commit ID, holds. */
+/** Keeps the list for the next check. Gives the reason when it could not be kept, or null. */
+async function unkeptReason(file: DecisionNamesFile, list: NumberedDocuments) {
+  try {
+    await file.write(`${JSON.stringify(list)}\n`);
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
+/**
+ * The numbered documents `commit`, a full commit ID, holds. `unkept` is why the list could not be
+ * kept: the paths are right all the same, but the next check lists the whole commit again.
+ */
 export async function numberedDocumentPaths(
   git: Git,
   commit: string,
   file: DecisionNamesFile | null,
-): Promise<string[]> {
+): Promise<{ paths: string[]; unkept: string | null }> {
   const kept = file === null ? null : await keptDocuments(file);
-  if (kept?.commit === commit) return kept.paths;
+  if (kept?.commit === commit) return { paths: kept.paths, unkept: null };
   const followed = kept === null ? null : await followedPaths(git, kept, commit);
   const paths = followed ?? (await listedPaths(git, commit));
-  // A list that cannot be kept costs the next check the whole listing, and changes no answer.
-  await file?.write(`${JSON.stringify({ commit, paths })}\n`).catch(() => undefined);
-  return paths;
+  return { paths, unkept: file === null ? null : await unkeptReason(file, { commit, paths }) };
 }

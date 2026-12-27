@@ -31,6 +31,8 @@ export interface DecisionLanding {
   change: DecisionLandingChange;
   /** The records the change edits or cites, as the branch's commit holds them. */
   records: DecisionRecordIdentity[];
+  /** Why the numbered documents could not be kept for the next check, or null. */
+  namesUnkept: string | null;
 }
 
 function landingChange(diff: string): DecisionLandingChange {
@@ -89,15 +91,17 @@ export async function readDecisionLanding(
       "--",
     ]),
   );
-  if (change.code.size === 0) return { change, records: [] };
+  if (change.code.size === 0) return { change, records: [], namesUnkept: null };
   // The records are the ones that commit holds. The checkout may be on another branch by now.
   const numbered =
-    change.cited.size === 0 ? [] : await numberedDocumentPaths(git, recordsAt, names);
-  const cited = numbered.filter((path) => change.cited.has(numberInName(path)));
+    change.cited.size === 0
+      ? { paths: [], unkept: null }
+      : await numberedDocumentPaths(git, recordsAt, names);
+  const cited = numbered.paths.filter((path) => change.cited.has(numberInName(path)));
   const candidates = new Set([...change.paths, ...cited].filter(relationWebReadsDocument));
   const contents = await readRevisionFiles(checkout, recordsAt, [...candidates]);
   const records = [...contents]
     .map(([path, content]) => ({ path, adr: documentAdr(path, content), content }))
     .filter(({ adr }) => adr !== null);
-  return { change, records };
+  return { change, records, namesUnkept: numbered.unkept };
 }

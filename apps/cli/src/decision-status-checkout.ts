@@ -66,11 +66,14 @@ async function finishedWithin(
 }
 
 async function rangeText(root: string, range: CheckoutRange, limitMs: number, recordsAt?: string) {
-  const { change, records } = await readDecisionLanding(root, range, limitMs, {
+  const { change, records, namesUnkept } = await readDecisionLanding(root, range, limitMs, {
     recordsAt,
     names: decisionNamesFile(root),
   });
-  return decisionsLeftProposedText(decisionsLeftProposed(records, change));
+  return joined([
+    decisionsLeftProposedText(decisionsLeftProposed(records, change)),
+    namesUnkept === null ? null : decisionStatusText.namesUnkept(namesUnkept),
+  ]);
 }
 
 /** Drops the oldest checks past the limit, and returns them so that the caller can say so. */

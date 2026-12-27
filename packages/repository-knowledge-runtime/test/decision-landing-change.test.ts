@@ -193,10 +193,15 @@ describe("the numbered documents kept between checks (ADR-0995)", () => {
     expect(paths(names)).toEqual([RECORD]);
   });
 
-  it("answers the same when the list can be neither read nor kept", async () => {
+  it("answers the same when the list can be neither read nor kept, and gives the reason", async () => {
     const { commit, read } = await branch();
     await commit({ "src/wait.ts": "// ADR-0001\n" });
     const refused = () => Promise.reject(new Error("EACCES"));
-    expect((await read({ read: refused, write: refused })).records).toHaveLength(1);
+    const kept = await read(namesInMemory());
+    expect(kept.namesUnkept).toBeNull();
+    expect(await read({ read: refused, write: refused })).toEqual({
+      ...kept,
+      namesUnkept: "EACCES",
+    });
   });
 });
