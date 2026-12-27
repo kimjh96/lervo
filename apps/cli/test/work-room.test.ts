@@ -448,8 +448,11 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
       string,
       string,
     ];
-    /** Orin's review ends with `approved`; then Juno gives `given`, while Yuna answers the owner. */
-    const shownAfterOwner = async (approved: string | null, given: string) => {
+    /**
+     * Orin's review ends with `approved`, and one of no work of Juno's with `elsewhere` when given;
+     * then Juno gives `given`, while Yuna answers the owner.
+     */
+    const shownAfterOwner = async (approved: string | null, given: string, elsewhere?: string) => {
       const host = new Host();
       host.merges.set(MERGE, [[MERGE, [APPROVED]]]);
       await host.owner("yuna");
@@ -462,6 +465,8 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
           ...{ title: "review", doneWhen: "a verdict", after: [], reviews: work, now: at },
         }),
       );
+      const other =
+        elsewhere === undefined ? null : host.assign("yuna", "orin", root, "the bundle");
       await host.deliver(await host.end("yuna"));
       const result = (by: Name, itemId: string, commit: string | null, verdict: "approve" | null) =>
         host.apply(
@@ -471,6 +476,7 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
           }),
         );
       result("orin", review, approved, "approve");
+      if (other !== null) result("orin", other, elsewhere!, "approve");
       await host.end("orin");
       result("juno", work, given, null);
       await host.end("juno");
@@ -479,7 +485,8 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
       expect(of(turns)).toEqual(["yuna"]);
       await host.deliver(turns);
       const next = await host.end("yuna", "Thanks, Juno.");
-      return { state: host.ledger.records.get(work)!.state, text: turns[0]!.text, next, work };
+      const { state } = host.ledger.records.get(work)!;
+      return { state, text: turns[0]!.text, next, work, other };
     };
 
     it("closes at its normal turn end when the approval named no commit", async () => {
@@ -492,6 +499,19 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
     it("closes at its normal turn end when its merge commit landed the approved one", async () => {
       const { state, text } = await shownAfterOwner(APPROVED, MERGE);
       expect(text).toContain(`Orin approved ${APPROVED}, which it lands`);
+      expect(state).toBe("done");
+    });
+
+    // pli_46e2931a: the approval that lets it close is named with the record it was said on.
+    it.each([
+      ["the commit it lands", MERGE, ", which it lands"],
+      ["its own commit", FIX, ""],
+    ])("closes when another record approved %s, and names it", async (_, given, lands) => {
+      const said = given === MERGE ? APPROVED : given;
+      const { state, text, other } = await shownAfterOwner("d".repeat(40), given, said);
+      expect(text).toContain(`Orin approved ${said} in ${other}${lands}`);
+      expect(text.includes(", which it lands")).toBe(lands !== "");
+      expect(text).not.toContain("it does not close");
       expect(state).toBe("done");
     });
 
