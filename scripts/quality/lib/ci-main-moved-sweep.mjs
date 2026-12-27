@@ -23,6 +23,7 @@ import { owedGate, reconcileGates } from "./ci-main-moved-gate.mjs";
 import { giveWay, givesWay } from "./ci-main-moved-give-way.mjs";
 import { refuseHolds, requiredChecksOf } from "./ci-main-moved-holds.mjs";
 import { notice } from "./ci-main-moved-notices.mjs";
+import { isLandingBranch, mergesItself } from "./landing-queue.mjs";
 
 export const MAIN_MOVED_WORKFLOW = "code-quality-main-moved.yml";
 // A run whose verification job has started ends within its last job, about 2.5 minutes on
@@ -38,7 +39,7 @@ const HELD_RERUN_LIMIT = 2;
 
 /** What the sweep and `hold` read of a listed pull request. */
 export function openPullRequest({ number, head, draft }) {
-  return { number, head: head?.sha, draft: draft === true };
+  return { number, head: head?.sha, ref: head?.ref, draft: draft === true };
 }
 
 const defaultSleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -75,10 +76,12 @@ function attemptOf(run) {
 /**
  * What one head needs, with nothing written. `finishing` marks a running run whose verification job
  * has started, and `verifyingAgain` a run past its first attempt that has not ended. A head to
- * rerun carries its `run` and its `holds`. A running run a newer `main` made stale has the decision
- * `gives_way` and carries its `run` and the `hold` it gives way to (ADR-0997).
+ * rerun carries its `run` and its `holds`. A held head that passed before is `awaits_landing`: its
+ * hold stays open, and no run starts, until a landing takes it to `main` (ADR-1047). A running run a
+ * newer `main` made stale has the decision `gives_way` and carries its `run` and the `hold` it gives
+ * way to (ADR-0997).
  */
-async function headNeed({ api, repository, headSha, draft, holds, passed, log }) {
+async function headNeed({ api, repository, headSha, ref, draft, holds, passed, log }) {
   const newest = newestOpenHold(holds);
   const run = newest ? await namedRun(api, repository, headSha, holdRequest(newest)) : null;
   const decision = sweepDecision({ holds, run, headSha });
@@ -99,19 +102,21 @@ async function headNeed({ api, repository, headSha, draft, holds, passed, log })
   if (decision !== "rerun") return { decision };
   // GitHub merges no draft, so its hold waits, costing nothing, until the draft is ready.
   if (draft) return { decision: "draft" };
+  // One landing verifies every passed head that waits; a rerun of each would grow with their number.
+  if (passed && !mergesItself(ref)) return { decision: "awaits_landing" };
   return { decision, run, holds };
 }
 
 /** What one head needs, and the `gate` its commit status owes its check runs (ADR-1000). */
-async function readHead({ api, repository, headSha, draft, log }) {
+async function readHead({ api, repository, headSha, ref, draft, log }) {
   const { checkRuns, holds, passed } = await requiredChecksOf(api, repository, headSha);
-  const need = await headNeed({ api, repository, headSha, draft, holds, passed, log });
+  const need = await headNeed({ api, repository, headSha, ref, draft, holds, passed, log });
   return { ...need, gate: owedGate(checkRuns) };
 }
 
 /** Reruns the ended `run` of a held head; returns the head's outcome. */
 async function rerunHead({ api, repository, headSha, run, holds, log }) {
-  // The other verifying run settles the holds or opens them again; a rerun here would cancel it.
+  // The other verifying run settles the holds or opens them again; a rerun here would verify it twice.
   const active = await activeRunBeside(api, repository, headSha, run.id);
   if (active) {
     log(`${headSha}: run ${run.id} ended with a hold open, but run ${active.id} verifies the head`);
@@ -144,25 +149,28 @@ async function orError(number, log, failed, act) {
 }
 
 /**
- * Reruns the heads in `waiting` while fewer than `HELD_RERUN_LIMIT` held heads verify again. The
- * head whose last attempt started longest ago goes first, so a head just rerun goes behind every
- * other one and each gets its turn. Each head is read again right before its rerun: the sweep may
- * have waited since the first reading, and rerunning a head a push replaced cancels the new head's
- * run (#1564). The rest keep their open holds, which cost no runner, for a later sweep; every push
+ * Reruns the heads in `waiting` while fewer than `HELD_RERUN_LIMIT` held heads verify again. A
+ * landing goes first, since several pull requests wait for it (ADR-1047). After it comes the head
+ * whose last attempt started longest ago, so a head just rerun goes behind every other one and each
+ * gets its turn. Each head is read again right before its rerun: the sweep may
+ * have waited since the first reading, and rerunning a head a push replaced verifies a commit
+ * nobody merges (#1564). The rest keep their open holds, which cost no runner, for a later sweep; every push
  * to `main` until then costs them one rerun together.
  */
 async function rerunWithinLimit({ api, repository, waiting, verifyingAgain, outcomes, log }) {
   let room = HELD_RERUN_LIMIT - verifyingAgain;
   const inTurn = waiting.toSorted(
-    (left, right) => attemptStartedAt(left.run) - attemptStartedAt(right.run),
+    (left, right) =>
+      Number(isLandingBranch(right.ref)) - Number(isLandingBranch(left.ref)) ||
+      attemptStartedAt(left.run) - attemptStartedAt(right.run),
   );
-  for (const { number, head: headSha, draft } of inTurn) {
+  for (const { number, head: headSha, ref, draft } of inTurn) {
     if (room <= 0) {
       outcomes.set(number, "waits");
       continue;
     }
     const result = await orError(number, log, { decision: "error" }, async () => {
-      const now = await readHead({ api, repository, headSha, draft, log });
+      const now = await readHead({ api, repository, headSha, ref, draft, log });
       if (now.decision !== "rerun") return now;
       const { run, holds } = now;
       return { decision: await rerunHead({ api, repository, headSha, run, holds, log }) };
@@ -197,9 +205,9 @@ export async function sweep({
   let pending = heads;
   for (let round = 0; pending.length > 0; round += 1) {
     if (round > 0) await sleep(SWEEP_GRACE_MS);
-    for (const { number, head: headSha, draft } of pending) {
+    for (const { number, head: headSha, ref, draft } of pending) {
       const result = await orError(number, log, { decision: "error" }, async () => {
-        const found = await readHead({ api, repository, headSha, draft, log });
+        const found = await readHead({ api, repository, headSha, ref, draft, log });
         if (found.decision !== "gives_way") return found;
         const { run, hold, gate } = found;
         return { decision: await giveWay({ api, repository, headSha, run, hold, log }), gate };

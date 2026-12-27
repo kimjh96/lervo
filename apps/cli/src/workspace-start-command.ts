@@ -1,6 +1,6 @@
 import { parseArgs, type ParseArgsConfig } from "node:util";
 
-import { CommandFailure, writeCommandError } from "./command-error-output.js";
+import { CommandFailure, CommandUsageError, writeCommandError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
 import { isWorkLine, ITEM_ID, MAXIMUM_WORK_LINE } from "./work-command-arguments.js";
 import { isNamedOrigin } from "./work-named-origin.js";
@@ -101,9 +101,9 @@ async function runOpen(args: string[], io: CliIo): Promise<number> {
 }
 
 /** A launch command line its action does not take; as text it is followed by the usage. */
-class LaunchUsageError extends CommandFailure {
+class LaunchUsageError extends CommandUsageError {
   constructor(message: string, options?: ErrorOptions) {
-    super("launch_intent_invalid", message, {}, options);
+    super(message, { ...options, code: "launch_intent_invalid" });
     this.name = "LaunchUsageError";
   }
 }
@@ -132,9 +132,7 @@ export async function runWorkspaceLaunchCommand(
     return await (action === "start" ? runStart(args, io) : runOpen(args, io));
   } catch (error) {
     const json = args.includes("--json");
-    if (!json && error instanceof LaunchUsageError)
-      io.stderr(`${error.message}\n${workspaceStartUsage}\n`);
-    else writeCommandError(io, error, { json });
+    writeCommandError(io, error, { json, usage: workspaceStartUsage });
     return 1;
   }
 }

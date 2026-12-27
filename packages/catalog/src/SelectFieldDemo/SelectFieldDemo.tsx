@@ -2,9 +2,9 @@ import { useState } from "react";
 import { SelectField } from "@lervo/ui";
 
 const roles = [
-  { value: "reviewer", text: "Release reviewer" },
-  { value: "designer", text: "Experience designer" },
-  { value: "new", text: "New role…" },
+  { value: "reviewer", text: "Release Reviewer" },
+  { value: "designer", text: "Experience Designer" },
+  { value: "new", text: "New Role" },
 ] as const;
 
 /** A role chosen in a sheet's field, kept as the menu changes it. */

@@ -1,7 +1,7 @@
 # Encapsulation and public surfaces
 
 Status: `active`
-As of: 2026-12-09
+As of: 2026-12-27
 
 This part of the [code convention](../code-convention.md) decides what a module, feature, or package exposes and what its callers may reach. A surface is a promise: everything exported can be depended on, so it changes only with its callers, migration, documentation, and verification in scope.
 
@@ -26,7 +26,8 @@ When a shared component owns a behavior or material, a feature composes that com
 
 ## E3. Do not widen a surface for tests
 
-A test reads the module it tests. A symbol is not exported from a package entry because only a test needs it.
+A test of a module lives in the `test` folder of the package that owns it and reads the module there. A test in another package uses the public entry. A symbol is not exported from a package entry because only a test needs it.
 
 - **Wrong:** a placement mark was read by tests through the runtime package index, which kept it on the reviewed public surface although no consumer used it.
-- **Right:** `026fc1142` reads the mark from the runtime source module, so the runtime index stays as reviewed.
+- **Wrong:** `026fc1142` took the mark off the index, but the CLI test then imported the runtime's source file, so a move inside the runtime broke another package's test.
+- **Right:** `61df70828` moves the tests of the knowledge store view into the runtime's `test` folder. The tests left in the CLI use the runtime's entry, and the index stays as reviewed.

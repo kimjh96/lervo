@@ -14,14 +14,13 @@ import { runKnowledgeMaterializationRecovery } from "./knowledge-materialization
 import { runKnowledgeStructure } from "./knowledge-structure-command.js";
 import { runKnowledgeDecisions } from "./knowledge-decisions-command.js";
 import { runKnowledgeFreshness } from "./knowledge-freshness-command.js";
-import { writeCommandError } from "./command-error-output.js";
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import {
   enclosingKnowledgeTransaction,
   foregroundKnowledgeMaterializationSettlement,
 } from "./knowledge-materialization-wait.js";
 import { runKnowledgeMigration } from "./knowledge-migration-command.js";
 import { runKnowledgeDuties } from "./knowledge-duties-command.js";
-import { runKnowledgeLessonComparison } from "./knowledge-lesson-comparison-command.js";
 import { runKnowledgeRuleViolations } from "./knowledge-rule-violations-command.js";
 import {
   runKnowledgeRuleEnforcement,
@@ -58,9 +57,8 @@ const SELF_SETTLING_SUBCOMMANDS = new Set([
   "rules",
   "skills",
   "ack",
-  // ADR-0928, ADR-0974: a trial's own state files.
+  // ADR-0974: a trial's own state files.
   "duties",
-  "lesson-comparison",
   // A Git hook's two-second check never waits on materialization.
   "gate",
   // ADR-0687 migration and exchange read the base branch and the store, not materialization.
@@ -162,8 +160,7 @@ export async function runKnowledgeCommand(
       return result.valid ? 0 : 1;
     } catch (error) {
       if (json) writeCommandError(io, error, { json });
-      else
-        io.stderr(`${error instanceof Error ? error.message : String(error)}\n${knowledgeUsage}\n`);
+      else writeCommandError(io, error, { usage: knowledgeUsage });
       return 1;
     }
   }
@@ -182,12 +179,13 @@ export async function runKnowledgeCommand(
   if (subcommand === "rules") return runKnowledgeRules(args.slice(1), io);
   if (subcommand === "skills") return runKnowledgeSkills(args.slice(1), io);
   if (subcommand === "duties") return runKnowledgeDuties(args.slice(1), io);
-  if (subcommand === "lesson-comparison") return runKnowledgeLessonComparison(args.slice(1), io);
   if (subcommand === "ack") return runKnowledgeAck(args.slice(1), io);
   if (subcommand === "gate")
     return runKnowledgeGate(args.slice(1), io, process.env, new Date(), GATE_WORK_UNTIL_MS);
   if (subcommand === "store") return runKnowledgeStoreMigration(args.slice(1), io);
   if (subcommand === "proposal") return runKnowledgeProposal(args.slice(1), io);
-  io.stderr(`Specify a supported knowledge subcommand.\n${knowledgeUsage}\n`);
+  writeCommandError(io, new CommandUsageError("Specify a supported knowledge subcommand."), {
+    usage: knowledgeUsage,
+  });
   return 1;
 }

@@ -63,6 +63,7 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
     vi.doUnmock("../src/features/start/view/AddedHooksNotice/AddedHooksNotice");
     vi.doUnmock("../src/features/projects");
     vi.doUnmock("../src/features/workspaces");
+    vi.doUnmock("../src/features/workspaces/model/retire");
     vi.doUnmock("react");
     vi.resetModules();
   });
@@ -150,6 +151,19 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
     expect(await ready("1")).toBe(false);
     line.preloadFailedStarts();
     await vi.waitFor(async () => expect(await ready("1")).toBe(true));
+  });
+
+  it("removes nothing and says why when the removal's code was cut off", async () => {
+    cutOff("../src/features/workspaces/model/retire");
+    const { retireWorkspace } = await import("../src/features/workspaces/model/removal-on-demand");
+    const touched: string[] = [];
+    // Any use of a port would be a step already taken.
+    const input = new Proxy({} as Parameters<typeof retireWorkspace>[0], {
+      get: (_, key) => touched.push(String(key)),
+    });
+    await expect(retireWorkspace(input)).rejects.toMatchObject({ code: "view_unavailable" });
+    expect(touched).toEqual([]);
+    expect(unhandled).toEqual([]);
   });
 
   it("leaves no rejection behind when the hire menu's chunk was cut off", async () => {

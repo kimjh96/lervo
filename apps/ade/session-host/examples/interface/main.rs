@@ -9,6 +9,7 @@
 //! and the roles it can hire, so the reply card's `@` offers the agents and the hire menu opens.
 //! Served `without-projects`, it lists nothing and can add a project, so the window shows the first
 //! run; its state directory then holds the folders it can add, where `projects.location` says.
+//! Served `with-held-answer`, the seeded conversation ends with a turn whose answer a hook held.
 //! Served `refusing`, it has a team, offers the changes a person makes and refuses each, and seeds
 //! two conversations with failure lines, so every place that shows a failure can be seen. Otherwise
 //! the scripted core lists four workspaces:
@@ -28,6 +29,7 @@
 mod commands;
 mod core;
 mod decoder;
+mod held;
 mod notices;
 mod projects;
 mod providers;
@@ -54,17 +56,29 @@ use crate::workspaces::{DEPLOY_SESSION, HISTORY_SESSION, STREAM_SESSION};
 /// Items in the seeded conversation.
 const HISTORY_ITEMS: u64 = 100_000;
 const USAGE: &str = "usage: interface serve <state-dir> \
-    [without-provider | with-team | without-projects | refusing] | emit | echo";
+    [without-provider | with-team | without-projects | with-held-answer | refusing] | emit | echo";
 /// The argument after the state directory that serves a core whose provider is missing.
 const WITHOUT_PROVIDER: &str = "without-provider";
 /// The argument after the state directory that serves a core with a team, for mention checks.
 const WITH_TEAM: &str = "with-team";
 /// The argument after the state directory that serves a core with no project yet.
 const WITHOUT_PROJECTS: &str = "without-projects";
+/// The argument after the state directory that serves a core whose conversation ends with a turn
+/// whose answer a hook held.
+const WITH_HELD_ANSWER: &str = "with-held-answer";
 /// The argument after the state directory that serves a core that refuses every change.
 const REFUSING: &str = "refusing";
 /// The folder of the state directory that holds the folders such a core can add.
 const FOLDERS: &str = "projects";
+
+/// How the seeded conversation ends.
+#[derive(Clone, Copy)]
+enum Ending {
+    /// With its last seeded item.
+    Seeded,
+    /// With a turn whose answer a hook held.
+    HeldAnswer,
+}
 
 fn main() -> ExitCode {
     let mut arguments = std::env::args().skip(1);
@@ -79,7 +93,7 @@ fn main() -> ExitCode {
             Some(core) if serving == Some(WITHOUT_PROJECTS) => {
                 let root = PathBuf::from(root);
                 match AddedFolders::made_in(root.join(FOLDERS)) {
-                    Ok(folders) => serve(&Layout::at(root), core.adding(folders)),
+                    Ok(folders) => serve(&Layout::at(root), core.adding(folders), Ending::Seeded),
                     Err(error) => {
                         eprintln!("interface: the folders could not be made: {error}");
                         ExitCode::FAILURE
@@ -89,14 +103,20 @@ fn main() -> ExitCode {
             Some(core) if serving == Some(REFUSING) => {
                 let layout = Layout::at(PathBuf::from(root));
                 match failure_lines(&layout) {
-                    Ok(()) => serve(&layout, core),
+                    Ok(()) => serve(&layout, core, Ending::Seeded),
                     Err(error) => {
                         eprintln!("interface: the failure lines could not be seeded: {error}");
                         ExitCode::FAILURE
                     }
                 }
             }
-            Some(core) => serve(&Layout::at(PathBuf::from(root)), core),
+            Some(core) => {
+                let ending = match serving {
+                    Some(WITH_HELD_ANSWER) => Ending::HeldAnswer,
+                    _ => Ending::Seeded,
+                };
+                serve(&Layout::at(PathBuf::from(root)), core, ending)
+            }
             None => usage(),
         },
         _ => usage(),
@@ -111,7 +131,7 @@ fn usage() -> ExitCode {
 /// The core that `serving`, the argument after the state directory, names.
 fn served(serving: Option<&str>) -> Option<InterfaceCore> {
     let (provider, team, projects) = match serving {
-        None => (Provider::Present, Team::None, Projects::Two),
+        None | Some(WITH_HELD_ANSWER) => (Provider::Present, Team::None, Projects::Two),
         Some(WITHOUT_PROVIDER) => (Provider::Missing, Team::None, Projects::Two),
         Some(WITH_TEAM) => (Provider::Present, Team::Hired, Projects::Two),
         Some(WITHOUT_PROJECTS) => (Provider::Present, Team::None, Projects::None),
@@ -133,12 +153,16 @@ fn failure_lines(layout: &Layout) -> Result<(), Box<dyn std::error::Error>> {
     notices::seed(&layout.indexes.join(STREAM_SESSION), notices::of_a_turn())
 }
 
-fn serve(layout: &Layout, core: InterfaceCore) -> ExitCode {
+fn serve(layout: &Layout, core: InterfaceCore, ending: Ending) -> ExitCode {
+    let history = layout.indexes.join(HISTORY_SESSION);
     let seeded = create_private_directory(&layout.root)
         .map_err(|error| error.to_string())
         .and_then(|()| {
-            seed::conversation(&layout.indexes.join(HISTORY_SESSION), HISTORY_ITEMS)
-                .map_err(|error| error.to_string())
+            seed::conversation(&history, HISTORY_ITEMS).map_err(|error| error.to_string())
+        })
+        .and_then(|()| match ending {
+            Ending::Seeded => Ok(()),
+            Ending::HeldAnswer => held::turn(&history).map_err(|error| error.to_string()),
         });
     if let Err(error) = seeded {
         eprintln!("interface: the conversation could not be seeded: {error}");

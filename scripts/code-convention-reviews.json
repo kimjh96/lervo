@@ -144,7 +144,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/document-normalization.ts",
-      "contentHash": "sha256:461843f7c9161ee98c1fb8603ff370ad945c11f00c348f8905fd3c474c7a4be7",
+      "contentHash": "sha256:7ff03859cb0a47162e5921310054d59e7ae98245e11c3a8b2096b678c3c2d535",
       "responsibility": "Reviewed document normalization lifecycle",
       "rationale": "One reviewed rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resource tracking, selection, caching, tool ownership, protected fragments, the failed-shard split (ADR-0752), bridge rebinding (ADR-0912), the refused-answer error (ADR-0952), and record authorship (ADR-0935) are separate modules. Shared coverage is guarded before provider calls; ADR-0604 treats a same-snapshot mismatch as stale, and ADR-0653 asks the split layout about oversized documents.",
       "disposition": "cohesive"
@@ -172,14 +172,14 @@
     },
     {
       "path": "packages/repository-knowledge/src/durable-apply.ts",
-      "contentHash": "sha256:4e9ce54b9a58abb6e6cd31b9e1e2ff8f4df751ea0ba5ac4153d2b3ffba4e7878",
+      "contentHash": "sha256:c7d8f5488b5efe71948ada0e86e5be27cea821c6d330815bbe75e8bcf83f61e4",
       "responsibility": "Durable knowledge filesystem transaction",
-      "rationale": "One transaction owns staging, exact before/after bindings, the order of publication, and crash settlement; materialization-originals owns undoing, kept-saves the saves with no free place, and transaction-disposal the clean-up. Apply snapshots operations, byte payloads and the document permit before acquiring its source gate; recovery captures the same root used for its gate. Receipt interpretation stays with the caller; no provider or artifact policy enters the transaction.",
+      "rationale": "One transaction owns staging, exact before/after bindings, the order of publication, and crash settlement; materialization-originals owns undoing, kept-saves the saves with no free place, and transaction-disposal the clean-up. Apply snapshots its inputs before acquiring its source gate; recovery captures the same root. It alone knows whether a failed apply left its writes, and tells the caller. Receipt interpretation stays with the caller; no provider or artifact policy enters the transaction.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/instruction-bridge.ts",
-      "contentHash": "sha256:5a50a5aad6a1e31f24d8b6ae59722d65e1e0383a1439988a0fd41c8e3b19bfc0",
+      "contentHash": "sha256:2a66f5c7cde40972a96478228542f981c7063151289495200ac64886f790d4b9",
       "responsibility": "Provider instruction bridge lifecycle",
       "rationale": "Plan creation, its wait on migration (ADR-0872), and exact-approved apply share one bridge lifecycle. The parts every plan is made of, the plan for a target Git ignores (ADR-0922), the profile, record shape, and rebinding (ADR-0912), target construction, and classification are separate modules. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713). No independent policy, provider, or persistence concern is added.",
       "disposition": "cohesive"
@@ -193,7 +193,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/lint-query.ts",
-      "contentHash": "sha256:e11b1af3c76684a8e931dc7a66e99eb382134573714dce85e6a7f97c3ed83ca1",
+      "contentHash": "sha256:0140db44802747f6efc6d72e1a7cdf935688e895f46b2768b5a3924c554b50ab",
       "responsibility": "Repository knowledge lifecycle lint",
       "rationale": "Query behavior, safe publication access, drift findings, and absent publications were extracted; the rest validates manifests, layout, normalization, lineage, and semantic sidecars and composes drift, publication-root, and store-mode lint (ADR-0687, knowledge-store-lint.ts). Layout lint maps the shared evaluator's blocking findings to errors and capacity advisories to warnings (ADR-0583). Completeness admission stays in scan-completeness.ts.",
       "disposition": "cohesive"
@@ -207,7 +207,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/types.ts",
-      "contentHash": "sha256:9f09e28cfa2321ac0a67797d5509c4366a19e129b81af8c0487117a00558b8c9",
+      "contentHash": "sha256:f4e9a19b8dc20f576f5f2d0158365e086641922546753782ed7132badf3d9d8b",
       "responsibility": "Repository knowledge public contract types",
       "rationale": "Declarative contracts for scan, source, projection, query, lint, impact, and migration: coverage, incomplete scans, retention markers (ADR-0544, ADR-0831), ranker entries' projection keys (ADR-0843), knowledge authority (ADR-0687), conversation language (ADR-0726), the scan's abort signal (ADR-0825), preparation caches (ADR-0831, ADR-0837, ADR-0839, ADR-0990), a cached scan's unit identity (ADR-0842), unsearched documents (ADR-0906), and replaced Lervo bytes (ADR-0933). No decisions or effects.",
       "disposition": "cohesive"

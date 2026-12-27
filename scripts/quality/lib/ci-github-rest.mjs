@@ -1,13 +1,28 @@
 // GitHub REST calls with an Actions job's token, for CI scripts that must stop before they spend
 // the hourly budget kept for releases (ADR-0718).
 
-/** A GitHub REST call that failed; `status` is the HTTP status, or 0 when none arrived. */
+/** The most entries GitHub returns on one page of a list. */
+export const PAGE_SIZE = 100;
+
+/** GitHub refuses a commit status whose description has more characters. */
+export const STATUS_DESCRIPTION_LIMIT = 140;
+
+/**
+ * A GitHub REST call that failed; `status` is the HTTP status, or 0 when none arrived. `rateLimited`
+ * tells a spent limit, which also comes as HTTP 403, from a refusal of what the call asked.
+ */
 export class GitHubCallError extends Error {
-  constructor(message, status) {
+  constructor(message, status, { rateLimited = status === 429 } = {}) {
     super(message);
     this.status = status;
+    this.rateLimited = rateLimited;
   }
 }
+
+/** GitHub names every limit in the answer's text; only some of these answers carry a header. */
+const isRateLimited = async (response) =>
+  response.status === 429 ||
+  (response.status === 403 && /rate limit/iu.test(await response.text().catch(() => "")));
 
 /** The Actions token's hour ran down to the release reserve (ADR-0718). */
 export class BudgetSpentError extends Error {}
@@ -46,6 +61,7 @@ export function githubApi({
       throw new GitHubCallError(
         `github_call_failed: HTTP ${response.status} ${method} ${path}`,
         response.status,
+        { rateLimited: await isRateLimited(response) },
       );
     return response.status === 204 ? null : response.json();
   };
@@ -80,7 +96,9 @@ export async function allPages(api, path, pick = (page) => page, { pageLimit = 3
   const items = [];
   for (let page = 1; page <= pageLimit; page += 1) {
     const batch =
-      pick(await api(`${path}${path.includes("?") ? "&" : "?"}per_page=100&page=${page}`)) ?? [];
+      pick(
+        await api(`${path}${path.includes("?") ? "&" : "?"}per_page=${PAGE_SIZE}&page=${page}`),
+      ) ?? [];
     items.push(...batch);
     if (batch.length < 100) return items;
   }

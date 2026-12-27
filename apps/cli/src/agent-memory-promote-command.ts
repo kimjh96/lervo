@@ -13,7 +13,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { noticeOwnerAct, requireOwnerTerminal } from "./agent-memory-caller.js";
-import { CommandFailure, writeCommandError } from "./command-error-output.js";
+import { CommandFailure, CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
@@ -24,7 +24,7 @@ export const agentMemoryPromoteUsage = [
 
 const MEMORY_ID = /^memory_[a-f0-9]{24}$/u;
 
-class AgentMemoryPromoteUsageError extends Error {}
+class AgentMemoryPromoteUsageError extends CommandUsageError {}
 
 /**
  * `lervo agent memory retire <memory-id>`: puts an entry to rest, such as a lesson that rose or an
@@ -171,11 +171,7 @@ export async function runAgentMemoryPromoteCommand(
     );
     return queued.status === "queued" || queued.status === "already_queued" ? 0 : 1;
   } catch (error) {
-    if (error instanceof AgentMemoryPromoteUsageError || error instanceof TypeError) {
-      io.stderr(`${error.message}\n${agentMemoryPromoteUsage}\n`);
-      return 1;
-    }
-    writeCommandError(io, error, { json });
+    writeCommandError(io, error, { json, usage: agentMemoryPromoteUsage });
     return 1;
   }
 }

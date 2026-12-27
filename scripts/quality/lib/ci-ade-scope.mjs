@@ -40,7 +40,7 @@ export function adeInput(path) {
 }
 
 /** The test units (ADR-0725) an affected selection names when its change reaches the ADE build. */
-const ADE_UNITS = new Set([
+export const ADE_UNITS = new Set([
   "apps/ade",
   "packages/session-host-contract",
   "packages/design-tokens",

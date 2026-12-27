@@ -379,6 +379,24 @@ it("shares canonical route recognition and prioritizes a role under research", (
   );
 });
 
+it("gives a priority to what is below a tree, not to the tree or a name that begins like it", () => {
+  const priority = (path: string, decisionRoot = "docs/decisions") =>
+    repositoryDocumentScanPriority(path, { ...defaultDecisionTaxonomy, decisionRoot });
+  expect(priority("docs/specs/a.md")).toBe("canonical_documents");
+  expect(priority("docs/specs/a/b.md")).toBe("canonical_documents");
+  expect(priority("docs/decisions/a.md")).toBe("canonical_documents");
+  for (const path of [
+    "docs/specs",
+    "docs/specsx/a.md",
+    "docs/spec",
+    "docsx/specs/a.md",
+    "specs/a.md",
+  ])
+    expect(priority(path), path).toBeNull();
+  expect(priority("a/b/specs/a.md", "a/b/decisions")).toBe("canonical_documents");
+  expect(priority("a/specs/a.md", "a/b/decisions")).toBeNull();
+});
+
 it("orders budget admission by Unicode code point, including astral paths", () => {
   expect(compareScanPaths("a.md", "a.md")).toBe(0);
   expect(compareScanPaths("docs/\uE000.md", "docs/\u{10000}.md")).toBeLessThan(0);
@@ -411,7 +429,7 @@ it("projects a batch of replacements and moves exactly as one at a time", async 
   const movedTogether = relocateRepositoryKnowledgeScanSources(batched, moves);
   expect(movedTogether).toEqual(movedOneByOne);
   expect(movedTogether.snapshotId).not.toBe(batched.snapshotId);
-  expect(upsertRepositoryKnowledgeScanSources(before, [])).toEqual(
-    expect.objectContaining({ snapshotId: before.snapshotId, sources: before.sources }),
-  );
+  // Nothing changed, so the same scan comes back and no snapshot identity is computed again.
+  expect(upsertRepositoryKnowledgeScanSources(before, [])).toBe(before);
+  expect(relocateRepositoryKnowledgeScanSources(before, [])).toBe(before);
 });

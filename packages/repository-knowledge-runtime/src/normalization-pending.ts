@@ -36,7 +36,7 @@ export async function admitPendingNormalization(
     obligationParkedSources(state),
   );
   const pending = admitNormalizationDocuments(
-    // ADR-0594: a protected skill path never holds the pipeline, like a parked document.
+    // ADR-0594: a protected rule or skill path never holds the pipeline, like a parked document.
     inspection.pendingDocuments.filter(normalizationMayRewrite),
     currentSourceHashes(state),
     normalizationRejections(state),

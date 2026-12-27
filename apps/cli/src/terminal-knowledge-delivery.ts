@@ -31,6 +31,7 @@ import { toolAnswerRecorder, type TerminalToolAnswer } from "./terminal-answer-r
 import { sessionWorkPaths } from "./session-work-paths.js";
 import { applyCarriedRules } from "./terminal-carried-rules.js";
 import {
+  DELIVERY_UNRECORDED_NOTICE,
   knowledgeDeliveryRecorder,
   type ObservedKnowledgeCall,
 } from "./terminal-knowledge-delivery-record.js";
@@ -106,6 +107,8 @@ export interface TerminalKnowledgeDeliveryInput extends TerminalCallRoom {
    * ledger yield to (ADR-0836).
    */
   deadlineMs: number;
+  /** How long each store write waits for another writer; the store's own default when absent. */
+  busyTimeoutMs?: number;
 }
 
 /**
@@ -175,6 +178,32 @@ function roomBeside(
   };
 }
 
+/** The knowledge store, opened with the wait for its write lock the caller gives, if it gives one. */
+function openDeliveryStore(input: TerminalKnowledgeDeliveryInput) {
+  return openKnowledgeStoreStorage(
+    input.evidenceRoot,
+    input.busyTimeoutMs === undefined ? {} : { busyTimeoutMs: input.busyTimeoutMs },
+  );
+}
+
+/** The documents that name the calls' files, in the room left after the texts said `before`. */
+function governingStep(
+  room: TerminalKnowledgeDeliveryInput,
+  triggers: readonly KnowledgeDeliveryTrigger[],
+  session: TerminalKnowledgeSession,
+  before: readonly string[],
+) {
+  return step("governing_documents", () =>
+    governingDocumentsNotice({
+      evidenceRoot: room.evidenceRoot,
+      triggers,
+      session,
+      characterLimit: room.governingCharacterLimit ?? room.characterLimit,
+      before,
+    }),
+  );
+}
+
 /** The session's state without the ending it last recorded, so the next one is recorded again. */
 function withoutRecordedEnding(session: TerminalKnowledgeSession): TerminalKnowledgeSession {
   const { everyReplyRecorded, ...rest } = session;
@@ -208,7 +237,7 @@ export async function deliverTerminalKnowledge(
     await kept.keep(adjusted).catch(() => undefined);
     // pli_9928a4a4: a store that cannot open throws; the pre-tool hook's caller then records the
     // call's actions and writes as unchecked (pli_c15a8772).
-    const opened = await step("open_store", () => openKnowledgeStoreStorage(input.evidenceRoot));
+    const opened = await step("open_store", () => openDeliveryStore(input));
     storage = opened;
     const seq = opened.events.latestSeq?.();
     if (seq !== undefined) input.opened?.(seq ?? 0);
@@ -227,8 +256,11 @@ export async function deliverTerminalKnowledge(
     if (starts) session = withoutRecordedEnding(session);
     // ADR-0726: a session without an agent selects no memory, so it has none to time.
     const meter = input.agentId === null ? undefined : input.memoryMeter;
+    // Set by the recorder, read after it; a holder keeps its type through the closure.
+    const missed = { delivery: false };
+    const unrecorded = () => void (missed.delivery = true);
     const { record, recordEnding } = toolAnswerRecorder(
-      knowledgeDeliveryRecorder(opened, rules, input, answering, meter),
+      knowledgeDeliveryRecorder(opened, rules, input, answering, unrecorded, meter),
       input.toolAnswer,
       input.calls,
     );
@@ -238,6 +270,7 @@ export async function deliverTerminalKnowledge(
     const texts: string[] = [];
     let denied = false;
     let replayFailure: GateMarkerReplayFailure | null = null;
+    let recordNotices: readonly string[] = [];
     // ADR-0687 enforcement first: a held action's reason is the whole answer, and a change the
     // session has not acknowledged leads the call's own rules and memory under one version line.
     if (input.enforcement !== undefined) {
@@ -255,7 +288,7 @@ export async function deliverTerminalKnowledge(
       session = enforced.session;
       texts.push(...enforced.texts);
       denied = enforced.denied;
-      replayFailure = enforced.replayFailure;
+      ({ replayFailure, recordNotices } = enforced);
     }
     const versionLine = knowledgeVersionLine(rules);
     const memory = denied
@@ -274,6 +307,8 @@ export async function deliverTerminalKnowledge(
     for (const { call, delivery } of chosen)
       session = await step("record", () => record({ session, ...delivery }, call));
     session = await step("record_ending", () => recordEnding(session, denied ? "deny" : "context"));
+    // The next answer's ending is recorded again, since this one's may not be on record.
+    if (missed.delivery) session = withoutRecordedEnding(session);
     session = shell.after(session, {
       denied,
       writtenRulesLeft: written.length > 0 && answered?.writtenRulesGiven !== true,
@@ -299,15 +334,7 @@ export async function deliverTerminalKnowledge(
     const after = [replayTold?.notice ?? null, launched.notice].filter((text) => text !== null);
     const governing = denied
       ? null
-      : await step("governing_documents", () =>
-          governingDocumentsNotice({
-            evidenceRoot: input.evidenceRoot,
-            triggers,
-            session,
-            characterLimit: room.governingCharacterLimit ?? room.characterLimit,
-            before: [...texts, ...after],
-          }),
-        );
+      : await governingStep(room, triggers, session, [...texts, ...after]);
     if (governing !== null) session = governing.session;
     // Past the deadline only the adjustment stays, such as an emptied set after a compaction.
     await kept.keep(answering() ? session : adjusted);
@@ -318,6 +345,9 @@ export async function deliverTerminalKnowledge(
       await step("told", () => launched.told());
     }
     if (governing !== null && governing.text !== null && answering()) texts.push(governing.text);
+    // ADR-0855: what the store refused to record is said last, so a refusal starts with its code.
+    texts.push(...recordNotices);
+    if (missed.delivery) texts.push(DELIVERY_UNRECORDED_NOTICE);
     if (texts.length === 0) return NOTHING;
     return {
       decision: denied ? "deny" : "context",

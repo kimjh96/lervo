@@ -1,8 +1,7 @@
-import { materializationEventRecorded } from "./knowledge-materialization-history.js";
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
+import { recoveredText, recoverMaterialization } from "./knowledge-materialization-recovery.js";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { recoverKnowledgeMaterialization } from "@lervo/repository-knowledge";
-import { openProjectStorage } from "@lervo/project-storage";
 import type { CliIo } from "./types.js";
 import { knowledgeUsage } from "./knowledge-usage.js";
 
@@ -22,25 +21,17 @@ export async function runKnowledgeMaterializationRecovery(
         json: { type: "boolean" },
       },
     });
-    if (!parsed.values.recover) throw new Error("materialize requires --recover.");
+    if (!parsed.values.recover) throw new CommandUsageError("materialize requires --recover.");
     const root = resolve(io.cwd, parsed.values.root ?? ".");
-    const storage = await openProjectStorage(root);
-    try {
-      const recovered = await recoverKnowledgeMaterialization({
-        repositoryRoot: root,
-        eventRecorded: (planId) => materializationEventRecorded(storage.events, planId),
-      });
-      io.stdout(
-        parsed.values.json
-          ? `${JSON.stringify(recovered, null, 2)}\n`
-          : `Knowledge materialization transaction recovered: ${recovered.disposition === "rolled_back" ? "changes before the event were rolled back" : "recorded event outputs were retained and markers removed"}\nplan: ${recovered.planId}\n`,
-      );
-    } finally {
-      await storage.close();
-    }
+    const recovered = await recoverMaterialization(root);
+    io.stdout(
+      parsed.values.json
+        ? `${JSON.stringify(recovered, null, 2)}\n`
+        : `Knowledge materialization transaction recovered: ${recoveredText(recovered)}\nplan: ${recovered.planId}\n`,
+    );
     return 0;
   } catch (error) {
-    io.stderr(`${error instanceof Error ? error.message : String(error)}\n${knowledgeUsage}\n`);
+    writeCommandError(io, error, { usage: knowledgeUsage });
     return 1;
   }
 }

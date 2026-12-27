@@ -14,6 +14,8 @@ import {
 } from "./failed-start";
 import { draftNotSaved, roomLines, turnLines } from "./failure-lines";
 import { firstRun, firstRunLit } from "./first-run";
+import { heldAnswer, heldAnswerClosed, heldAnswerOpened } from "./held-answer";
+import { imagePreparing } from "./image-preparing";
 import { startScreen, type Report, type WindowSize } from "./page";
 import {
   agentRenameRefused,
@@ -81,6 +83,14 @@ export const captureScenes: Record<string, Scene> = {
   "hooks-blocked-dark": shown(hooksBlocked),
   "hooks-undone-light": shown(hooksUndone),
   "hooks-undone-dark": shown(hooksUndone),
+  "held-answer-light": shown(heldAnswer),
+  "held-answer-dark": shown(heldAnswer),
+  "held-answer-opened-light": shown(heldAnswerOpened),
+  "held-answer-opened-dark": shown(heldAnswerOpened),
+  "held-answer-closed-light": shown(heldAnswerClosed),
+  "held-answer-closed-dark": shown(heldAnswerClosed),
+  "image-preparing-light": shown(imagePreparing),
+  "image-preparing-dark": shown(imagePreparing),
   ...everyWindow("failed-start", failedStart),
   ...everyWindow("failed-starts", failedStarts),
   ...everyWindow("failed-elsewhere", failedStartElsewhere),

@@ -46,9 +46,9 @@ fn main() -> ExitCode {
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
     let builder = builder.activate_ignoring_other_apps(focus.takes());
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let builder = builder.manage(notifications::SessionBus::default());
     let result = builder
-        // The plugin shows notifications where the shell has no native path (`notifications`).
-        .plugin(tauri_plugin_notification::init())
         // The system's open panel picks a project folder or a mark image (Lervo ADE projects).
         .plugin(tauri_plugin_dialog::init())
         .plugin(material::plugin())

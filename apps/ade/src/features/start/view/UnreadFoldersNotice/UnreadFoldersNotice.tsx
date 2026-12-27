@@ -50,7 +50,7 @@ export function UnreadFoldersNotice() {
                     <FormattedMessage id="start.unreadFolders.again" />
                   </Button>
                 ) : null}
-                <Button variant="quiet" onClick={() => dismiss(notice.code)}>
+                <Button variant="quiet" onClick={dismiss}>
                   <FormattedMessage id="start.leftFolders.dismiss" />
                 </Button>
               </span>

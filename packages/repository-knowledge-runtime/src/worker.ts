@@ -6,6 +6,7 @@ import { runPracticeLearningCycle } from "./practice-stage.js";
 import { loadConvergenceDelegation } from "./delegation.js";
 import { foregroundWorkPending } from "./foreground-admission.js";
 import type { ProjectStorage } from "@lervo/project-storage";
+import type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
 import {
   processRepositoryKnowledgeJobs,
   requeueStalledRepositoryKnowledgeJobs,
@@ -133,6 +134,26 @@ async function retainConvergenceState(storage: ProjectStorage): Promise<void> {
   });
 }
 
+/**
+ * Records what the cycle found of convergence, as soon as it is known: a cycle that gives way or
+ * fails in a later step has still looked at the repository. ADR-0562 section 3: the recorded stop
+ * names its cause, such as the failed verification command.
+ */
+async function recordConvergence(
+  storage: ProjectStorage,
+  owner: ConvergenceOwnerVerdict | null,
+  convergence: KnowledgeConvergenceStatus,
+): Promise<KnowledgeConvergenceStatus> {
+  await recordMaintenanceObservation({
+    root: storage.paths.repositoryRoot,
+    projectId: storage.manifest.projectId,
+    status: await withStopCauseStatus(storage, convergence),
+    owner,
+    source: "worker",
+  });
+  return convergence;
+}
+
 /** What every provider call of a cycle needs, whichever step makes it. */
 function providerCallContext(
   input: KnowledgeWorkerCycleInput,
@@ -213,11 +234,13 @@ async function runKnowledgeWorkerCycle(
     now: () => new Date(),
     providerQuantum: context.providerQuantum!,
   };
+  const record = (convergence: KnowledgeConvergenceStatus) =>
+    recordConvergence(input.storage, owner, convergence);
   const result = await withRepositoryKnowledgeWorkerLock(root, async () => {
     const transaction = await materializationTransactionState(root);
     if (transaction === "busy") return MATERIALIZATION_BUSY;
     if (transaction === "recovery_required")
-      return { outcomes: [], convergence: convergenceRecoveryStatus(input.storage) };
+      return { outcomes: [], convergence: await record(convergenceRecoveryStatus(input.storage)) };
     if (await mustYield()) return YIELDED;
     const freshnessCalls = input.maximumFreshnessPreparationCallsPerTurn ?? callsPerTurn;
     const prepared = await prepareDocumentFreshness(freshnessContext, freshnessCalls, mustYield);
@@ -226,7 +249,9 @@ async function runKnowledgeWorkerCycle(
       const observed = await readMaintenanceObservation(root, input.storage.manifest.projectId);
       return {
         outcomes: [],
-        convergence: observed?.status ?? (await inspectConvergenceDebt(input.storage)).status,
+        convergence: await record(
+          observed?.status ?? (await inspectConvergenceDebt(input.storage)).status,
+        ),
         freshness: prepared,
       };
     }
@@ -264,6 +289,7 @@ async function runKnowledgeWorkerCycle(
             host: createChangeReviewHost(context),
           }),
     );
+    kept.outcomes = outcomes;
     if (await mustYield()) return YIELDED;
     const delegation = await loadConvergenceDelegation(root);
     let convergence: KnowledgeConvergenceStatus;
@@ -282,22 +308,15 @@ async function runKnowledgeWorkerCycle(
     } catch (error) {
       const stopped = await convergenceStopReason(error, root);
       if (stopped === "busy") return MATERIALIZATION_BUSY;
-      return { outcomes, convergence: convergenceRecoveryStatus(input.storage), ownerTurns };
+      const recovery = await record(convergenceRecoveryStatus(input.storage));
+      return { outcomes, convergence: recovery, ownerTurns };
     }
-    const upkeep = await runDocumentUpkeep(freshnessContext, convergence, mustYield);
-    if (upkeep === null) return YIELDED;
-    return { outcomes, convergence, ...upkeep, ownerTurns };
+    kept.convergence = await record(convergence);
+    const freshness = await runDocumentUpkeep(freshnessContext, convergence, mustYield, kept);
+    if (freshness === null) return YIELDED;
+    return { outcomes, convergence, freshness, ownerTurns };
   });
   if (result.status === "busy" || result.result === MATERIALIZATION_BUSY) return { status: "busy" };
   if (result.result === YIELDED) return yielded(input);
-  // ADR-0562 section 3: the recorded stop names its cause, such as the failed verification command.
-  const convergence = result.result.convergence;
-  await recordMaintenanceObservation({
-    root,
-    projectId: input.storage.manifest.projectId,
-    status: await withStopCauseStatus(input.storage, convergence).catch(() => convergence),
-    owner,
-    source: "worker",
-  });
   return { status: "processed", ...result.result };
 }

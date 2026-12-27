@@ -14,6 +14,13 @@ import {
 import { holdEffect } from "./held-effect-debt.js";
 import { withCutOffUndoSaves } from "./held-saves.js";
 
+/** The refusal of a backup that holds another kind of effect than the caller undoes. */
+const BACKUP_EFFECT_MISMATCH = {
+  code: "backup_effect_mismatch",
+  message: (backupId: string) =>
+    `Backup ${backupId} holds another effect, so nothing was restored.`,
+} as const;
+
 /** A finished effect that the owner undid. */
 export interface UndoneEffect extends EffectBackupRestore {
   /** Whether Lervo holds the effect until `lervo repository release`. */
@@ -37,10 +44,7 @@ export async function undoEffectForOwner(input: {
 }): Promise<UndoneEffect> {
   const { repositoryRoot, backupId, only } = input;
   if (only !== undefined && (await readManifest(repositoryRoot, backupId)).effect !== only)
-    throw new CommandFailure(
-      "backup_effect_mismatch",
-      `Backup ${backupId} holds another effect, so nothing was restored.`,
-    );
+    throw new CommandFailure(BACKUP_EFFECT_MISMATCH.code, BACKUP_EFFECT_MISMATCH.message(backupId));
   const restored = await restoreEffectBackup({
     repositoryRoot,
     backupId,

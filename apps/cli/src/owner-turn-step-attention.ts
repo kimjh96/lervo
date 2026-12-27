@@ -2,16 +2,11 @@ import type {
   DetachedRunRecordUnreadableAttentionItemV1,
   OwnerTurnStepFailedAttentionItemV1,
 } from "@lervo/application-contract";
+import { messageText } from "@lervo/message-catalog";
 import type { DetachedRunReading, OwnerTurnStepFailure } from "@lervo/repository-knowledge-runtime";
 
 import { detachedRunFailuresOf } from "./detached-run-attention.js";
 import { KNOWLEDGE_RESIDENT_ACTOR } from "./knowledge-resident-actor.js";
-
-/** What runs a step again: the next cycle, or for the mark the next rule that needs one. */
-const nextRunOf = (step: OwnerTurnStepFailure["step"]) =>
-  step === "placement_mark"
-    ? "when the next owner rule is applied without a scope"
-    : "in the knowledge resident's next cycle";
 
 /**
  * One item per step of the owner-turn work whose latest run failed (pli_3f687473, owner rule
@@ -40,10 +35,12 @@ export function ownerTurnStepAttentionItems(
       actionOwner: "agent",
       requiresUserAction: false,
       blocking: false,
-      instruction:
-        `The owner-turn step ${failure.step} failed ${failure.failures === 1 ? "once" : `${failure.failures} times`} ` +
-        `since ${failure.firstAt}, last with ${failure.code}. The steps after it still ran, and it runs again ` +
-        `${nextRunOf(failure.step)}; a step that keeps failing is a defect of its module, unless its code names a cause outside it.`,
+      instruction: messageText("attention.ownerTurnStep.instruction", {
+        step: failure.step,
+        failures: failure.failures,
+        firstAt: failure.firstAt,
+        code: failure.code,
+      }),
     })),
   );
 }
@@ -53,6 +50,6 @@ export function ownerTurnStepStep(item: OwnerTurnStepFailedAttentionItemV1) {
   return {
     actor: KNOWLEDGE_RESIDENT_ACTOR,
     waitingSince: item.firstAt,
-    recommendation: `Run ${item.step} again ${nextRunOf(item.step)}; if it keeps failing, fix the cause its code names`,
+    recommendation: messageText("attention.ownerTurnStep.next", { step: item.step }),
   };
 }

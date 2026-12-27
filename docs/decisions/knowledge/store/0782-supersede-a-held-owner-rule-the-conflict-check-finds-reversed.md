@@ -2,9 +2,9 @@
 
 Status: `accepted`
 Decision date: 2026-12-08
-Amends: [rule lifecycle](../../../specifications/knowledge/knowledge-store/rule-lifecycle.md) (The later statement), [durable instruction intake](../../../specifications/execution/events-and-privacy/knowledge-and-terminal-integration/durable-instruction-intake.md), [instruction-capture runtime](../../../specifications/knowledge/instruction-capture/runtime.md)
+Amends: [rule lifecycle](../../../specifications/knowledge/knowledge-store/rule-lifecycle.md) (The later statement), [durable instruction intake](../../../specifications/execution/events-and-privacy/knowledge-and-terminal-integration/durable-instruction-intake.md), [instruction-capture runtime](../../../specifications/knowledge/instruction-capture/runtime.md), [ADR-0755](../maintenance/admission/0755-keep-a-captures-assessment-across-a-deferred-cross-check-and-alternate-the-foreground-share.md) (settling a kept assessment may also call the conflict check)
 Amended by: [ADR-0979](../documents/capture/0979-store-one-rule-for-what-one-owner-message-says-once.md) (the check also judges a rule from the same words that states the new one)
-Related: [ADR-0687](0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md), [ADR-0707](../documents/capture/0707-store-an-owner-amendment-of-one-clause-backed-by-the-rule-it-amends.md), [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md), [ADR-0755](../maintenance/admission/0755-keep-a-captures-assessment-across-a-deferred-cross-check-and-alternate-the-foreground-share.md)
+Related: [ADR-0687](0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md), [ADR-0707](../documents/capture/0707-store-an-owner-amendment-of-one-clause-backed-by-the-rule-it-amends.md), [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md)
 
 ## Context
 
@@ -93,7 +93,7 @@ Failure meaning across versions: an older binary refuses a candidate that carrie
 - `packages/repository-knowledge/test/instruction-capture-contract.test.ts`: `checkedSupersedes` round-trips, leaves the candidate ID unchanged when empty, and refuses each malformed entry.
 - `apps/cli/test/knowledge-rule-conflict-supersede.test.ts`: the replay of rule_105c over rule_7f11 supersedes rule_7f11 by Lervo in rule_105c's version with three evidence references; a rule rewritten after the check stays in force; a write without evidence supersedes nothing; each kept reason; a repeat as `merged`; an absent rule asks nothing.
 - `apps/cli/test/knowledge-store-writers.test.ts`: intake supersedes the held rule on a contradiction, in the version of the owner's statement, and keeps it as `unrelated` otherwise. A statement already current reports the reason its stated version recorded, and `check_not_run` when that version recorded none. It reports `rule_changed` for a held rule rewritten after the statement, even after the stated rule is restored, and keeps the recorded reason when the held rule changed only its profile.
-- `apps/cli/test/instruction-capture-held-check.test.ts`: capture's candidate carries the supersession, no rule ID reaches the provider, and the call records usage at `owner_rule_conflict_check`.
+- `packages/repository-knowledge-runtime/test/instruction-capture-held-check.test.ts`: capture's candidate carries the supersession, no rule ID reaches the provider, and the call records usage at `owner_rule_conflict_check`.
 
 For the amendment:
 
@@ -101,5 +101,5 @@ For the amendment:
 - `packages/repository-knowledge/test/instruction-capture-contract.test.ts`: `checkedKept` round-trips, leaves the candidate ID unchanged, and refuses each malformed entry, including a rule the check also superseded.
 - `apps/cli/test/knowledge-rule-conflict-supersede.test.ts`: the writer records each kept rule with the check's reason. It records `rule_changed` and `check_not_run`, and a later statement that holds nothing removes the list. A repeat makes the held rule a source of the newer rule, kept through a restatement and shown by `rules show`; after the source is restored, or superseded by another rule, `rules show` no longer lists it. A rule replaced by name, or reversed as `newer_statement`, is not a source. A held rule another statement superseded first is not recorded as kept.
 - `apps/cli/test/knowledge-store-writers.test.ts`: intake's version records `unrelated` and `rule_changed` on the statement's profile. A repeat lists the held rule as a source.
-- `apps/cli/test/instruction-capture-held-check.test.ts`: capture's candidate carries `checkedKept`. Its apply records the reason in the statement's profile and reports it.
+- `packages/repository-knowledge-runtime/test/instruction-capture-held-check.test.ts`: capture's candidate carries `checkedKept`. Its apply records the reason in the statement's profile and reports it.
 - `apps/cli/test/learned-notice-store.test.ts`: the learned notice shows `kept rule_x (scope_not_shared)` from the store and shows no kept list for a restored rule.

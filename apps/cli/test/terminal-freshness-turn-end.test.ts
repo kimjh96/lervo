@@ -5,15 +5,16 @@ import { dirname, resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { openProjectStorage } from "@lervo/project-storage";
-import { documentFreshnessCheckoutDigest, sha256 } from "@lervo/repository-knowledge";
+import {
+  confirmDocumentFreshnessSuspicion,
+  documentFreshnessCheckoutDigest,
+  listOpenDocumentFreshnessSuspicions,
+  refreshRelationWeb,
+  RELATION_WEB_STATE_PATH,
+  sha256,
+  WorkDeadlineExceededError,
+} from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it, vi } from "vitest";
-
-import { confirmDocumentFreshnessSuspicion } from "../../../packages/repository-knowledge/src/document-freshness-confirmation.js";
-import { readDocumentFreshnessSuspicionSets } from "../../../packages/repository-knowledge/src/document-freshness-suspicion-store.js";
-import { readDocumentFreshnessUncheckedStore } from "../../../packages/repository-knowledge/src/document-freshness-unchecked-store.js";
-import { refreshRelationWeb } from "../../../packages/repository-knowledge/src/relation-web-refresh.js";
-import { RELATION_WEB_STATE_PATH } from "../../../packages/repository-knowledge/src/relation-web-store.js";
-import { WorkDeadlineExceededError } from "../../../packages/repository-knowledge/src/work-deadline.js";
 
 import {
   freshnessContextBeforeCommit,
@@ -43,6 +44,19 @@ import {
 } from "../src/terminal-prepared-snapshot.js";
 import { captureTerminalRepositorySnapshot } from "../src/terminal-repository-snapshot.js";
 import { noteReachedCheckouts } from "../src/terminal-turn-reached-checkouts.js";
+import {
+  checkedTurnEnds,
+  forgetFreshnessHandover,
+  handedMisses,
+  unresolvedAtSecondStops,
+} from "./freshness-handover-fixture.js";
+
+vi.mock("@lervo/repository-knowledge", async (importOriginal) => {
+  const { notingFreshnessHandover } = await import("./freshness-handover-fixture.js");
+  return notingFreshnessHandover(
+    await importOriginal<typeof import("@lervo/repository-knowledge")>(),
+  );
+});
 
 let turns = 0;
 const TERMINAL_SESSION = terminalProviderSessionDigest("claude", "session-1");
@@ -191,6 +205,7 @@ async function breakGit(root: string, cases: readonly string[], action: string):
 const roots: string[] = [];
 afterEach(async () => {
   vi.unstubAllEnvs();
+  forgetFreshnessHandover();
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
@@ -413,8 +428,14 @@ describe("a turn that moves to another worktree (pli_c414a75e)", () => {
       writeMoved: (path: string, content: string) => writeFile(resolve(moved, path), content),
       commitMoved: () =>
         execFileSync("git", ["-C", moved, "commit", "-q", "-am", "change the runtime"]),
-      misses: async () => (await readDocumentFreshnessUncheckedStore(repo.root)).changes,
-      sets: () => readDocumentFreshnessSuspicionSets(repo.root),
+      misses: () => handedMisses(repo.root),
+      checked: () => checkedTurnEnds(repo.root),
+      /** The turn end that checked `root`. */
+      checkedAt: (root: string) =>
+        checkedTurnEnds(repo.root).find(
+          (check) => check.checkoutDigest === documentFreshnessCheckoutDigest(root),
+        ),
+      open: () => listOpenDocumentFreshnessSuspicions(repo.root),
     };
   }
 
@@ -425,10 +446,10 @@ describe("a turn that moves to another worktree (pli_c414a75e)", () => {
     const block = await at.block();
     expect(block).toContain("docs/specs/runtime.md");
     expect(block).not.toContain("where this turn began");
-    expect(await at.misses()).toEqual([]);
-    const [set] = await at.sets();
-    expect(set?.checkedCommits).toEqual([at.git("rev-parse", "side")]);
-    expect(set?.baseRevision).toBe(at.git("rev-parse", "main"));
+    expect(at.misses()).toEqual([]);
+    const [checked] = at.checked();
+    expect(checked?.change.createdCommits).toEqual([at.git("rev-parse", "side")]);
+    expect(checked?.change.baseRevision).toBe(at.git("rev-parse", "main"));
   });
 
   it("checks both checkouts, names the one the turn left, and settles each in its own", async () => {
@@ -445,16 +466,15 @@ describe("a turn that moves to another worktree (pli_c414a75e)", () => {
     // Only the checkout the turn left gets its document updated.
     await at.write("docs/specs/runtime.md", "# Runtime\n\nSee `src/runtime.ts`, now false.\n");
     await settleFreshnessAtReenteredStop(at.stop);
-    const settled = Object.fromEntries(
-      (await at.sets()).map((set) => [
-        set.checkoutDigest,
-        set.documents.map((document) => document.settlement?.settlement),
-      ]),
-    );
-    expect(settled).toEqual({
-      [documentFreshnessCheckoutDigest(at.root)]: ["updated"],
-      [documentFreshnessCheckoutDigest(at.moved)]: ["unresolved"],
-    });
+    // One of the two is left, and it is the one of the checkout the turn ended in.
+    expect(at.checked()).toHaveLength(2);
+    expect(unresolvedAtSecondStops()).toEqual([1]);
+    expect(await at.open()).toMatchObject([
+      {
+        suspicionSetId: at.checkedAt(at.moved)!.result.suspicionSetId,
+        document: { settlement: { settlement: "unresolved" } },
+      },
+    ]);
     const delta = (executionRoot: string) =>
       freshnessTurnDeltaLines({
         root: at.root,
@@ -473,32 +493,31 @@ describe("a turn that moves to another worktree (pli_c414a75e)", () => {
     await at.write("src/runtime.ts", "export const alive = false;\n");
     await at.writeMoved("src/runtime.ts", "export const alive = 0;\n");
     await at.block();
-    const confirmed = async () =>
-      (await at.sets())
-        .filter((set) => set.documents.every((document) => document.settlement !== null))
-        .map((set) => set.checkoutDigest);
-    for (const [root, settled] of [
-      [at.moved, [at.moved]],
-      [at.root, [at.root, at.moved]],
+    for (const [root, open] of [
+      [at.moved, 1],
+      [at.root, 0],
     ] as const) {
-      await confirmDocumentFreshnessSuspicion({
+      const confirmed = await confirmDocumentFreshnessSuspicion({
         root,
         stateRoot: at.root,
         documentPath: "docs/specs/runtime.md",
         sessionDigest: "sha256:session-1",
         now: new Date(),
       });
-      expect((await confirmed()).sort()).toEqual(
-        settled.map(documentFreshnessCheckoutDigest).sort(),
-      );
+      expect(confirmed).toMatchObject({
+        status: "confirmed",
+        suspicionSetId: at.checkedAt(root)!.result.suspicionSetId,
+      });
+      expect(await at.open()).toHaveLength(open);
     }
   });
 
   it("does not count what a worktree already held uncommitted before the turn", async () => {
     const at = await movedTurn(true);
     expect(await at.block()).toBeNull();
-    expect(await at.misses()).toEqual([]);
-    expect(await at.sets()).toEqual([]);
+    expect(at.misses()).toEqual([]);
+    expect(at.checked()).toEqual([]);
+    expect(await at.open()).toEqual([]);
     // Writing the same file again in the turn makes it the turn's.
     await at.writeMoved("src/runtime.ts", "export const alive = 2;\n");
     expect(await at.block()).toContain("docs/specs/runtime.md");
@@ -531,9 +550,10 @@ describe("a turn that moves to another worktree (pli_c414a75e)", () => {
     const block = await freshnessBlockAtStop({ ...back, ...at.turn });
     expect(block).toContain(`In ${at.moved}, where this turn also worked`);
     expect(block).toContain("docs/specs/runtime.md");
-    expect((await at.sets()).map((set) => set.checkoutDigest)).toEqual([
+    expect(at.checked().map((check) => check.checkoutDigest)).toEqual([
       documentFreshnessCheckoutDigest(at.moved),
     ]);
+    expect(await at.open()).toHaveLength(1);
     await confirmDocumentFreshnessSuspicion({
       root: at.moved,
       stateRoot: at.root,
@@ -541,7 +561,7 @@ describe("a turn that moves to another worktree (pli_c414a75e)", () => {
       sessionDigest: "sha256:session-1",
       now: new Date(),
     });
-    expect((await at.sets())[0]?.documents[0]?.settlement).not.toBeNull();
+    expect(await at.open()).toEqual([]);
   });
 
   it("records a change in a checkout it reached that no editing tool of the turn named", async () => {
@@ -556,7 +576,7 @@ describe("a turn that moves to another worktree (pli_c414a75e)", () => {
     await at.writeMoved("src/runtime.ts", "export const alive = false;\n");
     const back = { ...at.stop, workingDirectory: at.root };
     expect(await freshnessBlockAtStop({ ...back, ...at.turn })).toBeNull();
-    expect(await at.misses()).toMatchObject([
+    expect(at.misses()).toMatchObject([
       {
         reasonCode: "turn_authorship_unknown",
         failedStep: "turn_change",
@@ -583,7 +603,7 @@ describe("a turn that moves to another worktree (pli_c414a75e)", () => {
     await at.writeMoved("src/runtime.ts", "export const alive = 0;\n");
     execFileSync("git", ["-C", at.moved, "reflog", "expire", "--expire=now", "--all"]);
     expect(await at.block()).toContain(`In ${at.root}`);
-    expect(await at.misses()).toMatchObject([
+    expect(at.misses()).toMatchObject([
       { reasonCode: "store_unavailable", failedStep: "turn_change" },
     ]);
   });
@@ -612,7 +632,7 @@ describe("a turn that moves to another worktree (pli_c414a75e)", () => {
       const block = await at.block();
       expect(block).toContain("docs/specs/runtime.md");
       expect(block?.includes(`In ${at.root}, where this turn began`)).toBe(broken === "ended");
-      expect(await at.misses()).toMatchObject([
+      expect(at.misses()).toMatchObject([
         {
           reasonCode,
           failedStep: "turn_change",
@@ -620,7 +640,7 @@ describe("a turn that moves to another worktree (pli_c414a75e)", () => {
         },
       ]);
       const checked = at.digestOf[broken === "left" ? "ended" : "left"];
-      expect((await at.sets()).map((set) => set.checkoutDigest)).toEqual([
+      expect(at.checked().map((check) => check.checkoutDigest)).toEqual([
         documentFreshnessCheckoutDigest(checked),
       ]);
       vi.unstubAllEnvs();
@@ -646,7 +666,7 @@ describe("a turn that moves to another worktree (pli_c414a75e)", () => {
     const atBoth = await both.declare();
     expect(atBoth.documents).toEqual([]);
     expect(atBoth.unchecked?.split("\n")).toHaveLength(2);
-    expect(await both.misses()).toEqual([]);
+    expect(both.misses()).toEqual([]);
   });
 
   it("names the checkout Git could not read in the refusal of a declaration", async () => {
@@ -665,7 +685,7 @@ describe("a turn that moves to another worktree (pli_c414a75e)", () => {
     await at.writeMoved("src/runtime.ts", "export const alive = 0;\n");
     await breakGit(at.root, ['*" worktree list "*'], "exit 128");
     expect(await at.block()).toBeNull();
-    expect(await at.misses()).toMatchObject([
+    expect(at.misses()).toMatchObject([
       { reasonCode: "turn_change_unavailable", failedStep: "prepared_snapshot" },
     ]);
   });
@@ -673,9 +693,12 @@ describe("a turn that moves to another worktree (pli_c414a75e)", () => {
   it("records one miss for each checkout Git could not read", async () => {
     const at = await turnWithBrokenGit("fails", ["left", "ended"]);
     expect(await at.block()).toBeNull();
-    expect((await at.misses()).map((miss) => miss.checkoutDigest).sort()).toEqual(
-      [at.root, at.moved].map(documentFreshnessCheckoutDigest).sort(),
-    );
+    expect(
+      at
+        .misses()
+        .map((miss) => miss.checkoutDigest)
+        .sort(),
+    ).toEqual([at.root, at.moved].map(documentFreshnessCheckoutDigest).sort());
   });
 
   it("neither settles nor names the document of a checkout that is gone by another's", async () => {
@@ -696,7 +719,9 @@ describe("a turn that moves to another worktree (pli_c414a75e)", () => {
     // Nor does an update of the main checkout's document settle the one that is gone.
     await at.write("docs/specs/runtime.md", "# Runtime\n\nSee `src/runtime.ts`, now 0.\n");
     await settleFreshnessAtReenteredStop({ ...at.stop, workingDirectory: at.root });
-    expect((await at.sets())[0]?.documents[0]?.settlement?.settlement).toBe("unresolved");
+    expect(await at.open()).toMatchObject([
+      { document: { settlement: { settlement: "unresolved" } } },
+    ]);
   });
 
   it("records a turn whose snapshot no checkout holds", async () => {
@@ -705,11 +730,28 @@ describe("a turn that moves to another worktree (pli_c414a75e)", () => {
     expect(
       await freshnessBlockAtStop({ ...at.stop, ...at.turn, observationId: "tobs_nowhere0001" }),
     ).toBeNull();
-    expect(await at.misses()).toMatchObject([
+    expect(at.misses()).toMatchObject([
       { reasonCode: "store_unavailable", failedStep: "prepared_snapshot" },
     ]);
   });
 });
+
+/**
+ * What a turn end needs to tell the misses it made up for from those it did not: where each missed
+ * commit started, and which of the turn's commits it checked and where those started. Clearing them
+ * is the knowledge package's, whose tests take these same shapes.
+ */
+function handedAtStop(root: string) {
+  const checks = checkedTurnEnds(root);
+  expect(checks).toHaveLength(1);
+  const { createdCommits, commitStarts } = checks[0]!.change;
+  return {
+    missedFrom: handedMisses(root).map((miss) => miss.baseRevision),
+    checked: createdCommits,
+    // Newest first, as HEAD's reflog holds them.
+    starts: commitStarts.map(({ from, commit }) => [from, commit]),
+  };
+}
 
 describe("the commit gate's misses at Stop (pli_a46381fb)", () => {
   /** A turn whose commits each miss the gate's check, as a check without time left records it. */
@@ -735,46 +777,71 @@ describe("the commit gate's misses at Stop (pli_a46381fb)", () => {
         ...turn,
         now: new Date(),
       });
-      const store = await readDocumentFreshnessUncheckedStore(repo.root);
-      return { left: store.changes.map((miss) => miss.baseRevision), covered: store.coveredCount };
+      return handedAtStop(repo.root);
     };
     return { ...repo, start: repo.git("rev-parse", "HEAD"), commit, stop };
   }
 
   it("clears those of the branch it checked, an amended commit's included", async () => {
     const turn = await missingTurn();
-    await turn.commit("src/runtime.ts", "one\n");
-    await turn.commit("src/other.ts", "two\n", "--amend");
-    await turn.commit("src/more.ts", "three\n");
-    expect(await turn.stop()).toEqual({ left: [], covered: 3 });
+    const first = await turn.commit("src/runtime.ts", "one\n");
+    const amended = await turn.commit("src/other.ts", "two\n", "--amend");
+    const last = await turn.commit("src/more.ts", "three\n");
+    // The amended commit is held by the one that replaced it, so its start leads there.
+    expect(await turn.stop()).toEqual({
+      missedFrom: [turn.start, first, amended],
+      checked: [amended, last],
+      starts: [
+        [amended, last],
+        [first, amended],
+        [turn.start, amended],
+      ],
+    });
   });
 
   it("keeps that of a commit left on another branch", async () => {
     const turn = await missingTurn();
-    await turn.commit("src/runtime.ts", "one\n");
+    const fork = await turn.commit("src/runtime.ts", "one\n");
     turn.git("checkout", "-q", "-b", "side");
-    const fork = turn.git("rev-parse", "HEAD");
-    await turn.commit("src/other.ts", "side\n");
+    const side = await turn.commit("src/other.ts", "side\n");
     turn.git("checkout", "-q", "main");
-    expect(await turn.stop()).toEqual({ left: [fork], covered: 1 });
+    expect(await turn.stop()).toEqual({
+      missedFrom: [turn.start, fork],
+      checked: [fork],
+      starts: [
+        [fork, side],
+        [turn.start, fork],
+      ],
+    });
   });
 
   it("keeps both when a commit on each branch started at one commit", async () => {
     const turn = await missingTurn();
     turn.git("checkout", "-q", "-b", "side");
-    await turn.commit("src/other.ts", "side\n");
+    const side = await turn.commit("src/other.ts", "side\n");
     turn.git("checkout", "-q", "main");
-    await turn.commit("src/runtime.ts", "one\n");
-    expect(await turn.stop()).toEqual({ left: [turn.start, turn.start], covered: 0 });
+    const main = await turn.commit("src/runtime.ts", "one\n");
+    expect(await turn.stop()).toEqual({
+      missedFrom: [turn.start, turn.start],
+      checked: [main],
+      starts: [
+        [turn.start, main],
+        [turn.start, side],
+      ],
+    });
   });
 
   it("keeps that of another branch when the turn only edited a file after it came back", async () => {
     const turn = await missingTurn();
     turn.git("checkout", "-q", "-b", "side");
-    await turn.commit("src/other.ts", "side\n");
+    const side = await turn.commit("src/other.ts", "side\n");
     turn.git("checkout", "-q", "main");
     await turn.write("notes.txt", "a note\n");
-    expect(await turn.stop()).toEqual({ left: [turn.start], covered: 0 });
+    expect(await turn.stop()).toEqual({
+      missedFrom: [turn.start],
+      checked: [],
+      starts: [[turn.start, side]],
+    });
   });
 
   it("clears that of a resolved merge", async () => {
@@ -782,12 +849,23 @@ describe("the commit gate's misses at Stop (pli_a46381fb)", () => {
     turn.git("checkout", "-q", "-b", "side");
     await turn.write("src/runtime.ts", "side\n");
     turn.git("commit", "-q", "-am", "side");
+    const side = turn.git("rev-parse", "HEAD");
     turn.git("checkout", "-q", "main");
     await turn.write("src/runtime.ts", "main\n");
     turn.git("commit", "-q", "-am", "main");
+    const main = turn.git("rev-parse", "HEAD");
     expect(() => turn.git("merge", "-q", "side")).toThrow();
-    await turn.commit("src/runtime.ts", "resolved\n");
-    expect(await turn.stop()).toEqual({ left: [], covered: 1 });
+    const merge = await turn.commit("src/runtime.ts", "resolved\n");
+    const { checked, ...handed } = await turn.stop();
+    expect([...checked].sort()).toEqual([main, side, merge].sort());
+    expect(handed).toEqual({
+      missedFrom: [main],
+      starts: [
+        [main, merge],
+        [turn.start, main],
+        [turn.start, side],
+      ],
+    });
   });
 });
 
@@ -825,8 +903,8 @@ describe("the provider hook's misses at Stop, where no Lervo commit hook runs (p
         ...turn,
         now: new Date(),
       });
-      const store = await readDocumentFreshnessUncheckedStore(repo.root);
-      return { left: store.changes.length, covered: store.coveredCount };
+      // A miss that names no start is kept, whatever the turn end checked.
+      return handedAtStop(repo.root).missedFrom;
     };
     return { ...repo, commitOn, stop };
   }
@@ -837,7 +915,7 @@ describe("the provider hook's misses at Stop, where no Lervo commit hook runs (p
     turn.git("checkout", "-q", "main");
     await turn.write("src/runtime.ts", "main\n");
     turn.git("commit", "-q", "-am", "main");
-    expect(await turn.stop()).toEqual({ left: 1, covered: 0 });
+    expect(await turn.stop()).toEqual([undefined]);
   });
 
   it("keeps both when two commands commit the same path on two branches", async () => {
@@ -845,7 +923,7 @@ describe("the provider hook's misses at Stop, where no Lervo commit hook runs (p
     await turn.commitOn("side", "src/other.ts", "side\n");
     turn.git("checkout", "-q", "main");
     await turn.commitOn("main", "src/other.ts", "main\n");
-    expect(await turn.stop()).toEqual({ left: 2, covered: 0 });
+    expect(await turn.stop()).toEqual([undefined, undefined]);
   });
 });
 
@@ -944,7 +1022,7 @@ describe("lervo knowledge freshness confirm in an open turn (pli_1cef0c26)", () 
     vi.stubEnv("CLAUDE_CODE_SESSION_ID", "session-cli");
     const run = await freshnessCommand(repo.root, ["confirm", "docs/specs/runtime.md"]);
     expect(run.code).toBe(1);
-    expect(run.err).toMatch(/^\[store_unavailable\] Lervo could not check this turn's change/u);
+    expect(run.err).toMatch(/^store_unavailable: Lervo could not check this turn's change/u);
     expect(run.err).not.toContain("has no open freshness suspicion");
     // Nothing was recorded, so the turn end, else the resident, still checks the document.
     const listed = await freshnessCommand(repo.root, ["suspects", "--json"]);

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import type { BigIntStats } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 
@@ -31,19 +31,23 @@ vi.mock("node:fs/promises", async (original) => {
     await then?.();
     return content;
   };
-  const stat = async (path: string, ...rest: unknown[]) => {
-    const code = files.unreadable.get(String(path));
-    if (code !== undefined) throw Object.assign(new Error(code), { code });
-    return (
-      files.stamps.get(String(path)) ??
-      (await (real.stat as (...args: unknown[]) => Promise<unknown>)(path, ...rest))
-    );
-  };
-  return { ...real, readFile, stat, default: { ...real, readFile, stat } };
+  const lookAt =
+    (name: "stat" | "lstat") =>
+    async (path: string, ...rest: unknown[]) => {
+      const code = files.unreadable.get(String(path));
+      if (code !== undefined) throw Object.assign(new Error(code), { code });
+      return (
+        files.stamps.get(String(path)) ??
+        (await (real[name] as (...args: unknown[]) => Promise<unknown>)(path, ...rest))
+      );
+    };
+  const changed = { readFile, stat: lookAt("stat"), lstat: lookAt("lstat") };
+  return { ...real, ...changed, default: { ...real, ...changed } };
 });
 
 const { stat } = await import("node:fs/promises");
-const { refreshRelationWeb } = await import("../src/relation-web-refresh.js");
+const { readCurrentRelationWeb, refreshRelationWeb } =
+  await import("../src/relation-web-refresh.js");
 const { readRelationDocumentFiles } = await import("../src/relation-web-store-files.js");
 const { RELATION_WEB_STATE_PATH } = await import("../src/relation-web-store.js");
 
@@ -126,6 +130,34 @@ describe("a relation web refresh of files that were not written since", () => {
     expect(third.targets).not.toEqual(first.targets);
   });
 
+  it("builds the web a first build makes of the same files, its indexes included", async () => {
+    await refresh();
+    await write(RUNTIME, "# Runtime\n\nSee `src/b.ts` and [old](old.md).\n");
+    await rm(resolve(root, PLAIN));
+    const { web } = await refresh();
+    await rm(resolve(root, RELATION_WEB_STATE_PATH));
+    const first = await refresh();
+    expect(first.extracted).toBe(first.web.documents.size);
+    expect(web).toEqual(first.web);
+    expect(web.inbound.size).toBeGreaterThan(0);
+  });
+
+  it("answers from the stored web at its commit, and from the files once the commit moved", async () => {
+    const { web } = await refresh();
+    files.read = [];
+    // A build would read this uncommitted edit.
+    await write(RUNTIME, "# Runtime\n\nSee `src/b.ts`.\n");
+    expect(await readCurrentRelationWeb(root)).toEqual(web);
+    expect(files.read).toEqual([]);
+
+    await write("docs/notes/later.md", "# Later\n");
+    execFileSync("git", ["-C", root, "add", "-A"]);
+    execFileSync("git", ["-C", root, "commit", "-q", "-m", "later"]);
+    const moved = await readCurrentRelationWeb(root);
+    expect(moved.documents.has("docs/notes/later.md")).toBe(true);
+    expect(moved.observedRevision).not.toBeNull();
+  });
+
   it("sees a second edit in the same instant, whose stat equals the first one's", async () => {
     const before = await refresh(new Date());
     const file = resolve(root, RUNTIME);
@@ -146,6 +178,23 @@ describe("a relation web refresh of files that were not written since", () => {
     const after = await refresh();
     expect(after.read).toEqual([RUNTIME]);
     expect(after.targets).not.toEqual(before.targets);
+  });
+
+  it("reads a document written again with the same bytes once, not at every refresh", async () => {
+    await refresh();
+    const before = storedFiles().get(RUNTIME);
+    await utimes(resolve(root, RUNTIME), new Date(0), new Date(0));
+    expect((await refresh()).read).toEqual([RUNTIME]);
+    expect(storedFiles().get(RUNTIME)?.stamp).not.toBe(before?.stamp);
+    expect((await refresh()).read).toEqual([]);
+  });
+
+  it("skips a Markdown link that no file is behind, and builds the rest", async () => {
+    const before = await refresh();
+    await symlink("loop.md", resolve(root, "docs/specs/loop.md"));
+    await symlink("missing.md", resolve(root, "docs/specs/dead.md"));
+    const after = await refresh();
+    expect([...after.web.documents]).toEqual([...before.web.documents]);
   });
 
   it("drops a deleted document and keeps the rest unread", async () => {

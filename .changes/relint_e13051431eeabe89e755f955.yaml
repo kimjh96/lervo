@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e13051431eeabe89e755f955"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Owner orders that agents must follow each time are kept as rules, also about one screen, and a choice that settles how one thing looks is not made a rule"

@@ -13,6 +13,23 @@ export class CommandFailure extends Error {
   }
 }
 
+/** The code of a command line its command does not take, when the command names no code of its own. */
+const COMMAND_ARGUMENTS_INVALID = "command_arguments_invalid";
+
+/** The code of a failure that carries none, when the command names none of its own. */
+const COMMAND_FAILED = "command_failed";
+
+/** What Node's `parseArgs` puts before the name of each command-line fault it throws. */
+const PARSE_ARGUMENTS_CODE_PREFIX = "ERR_PARSE_ARGS_";
+
+/** A command line its command does not take. It is the one failure the usage text answers. */
+export class CommandUsageError extends CommandFailure {
+  constructor(message: string, options: ErrorOptions & { readonly code?: string } = {}) {
+    super(options.code ?? COMMAND_ARGUMENTS_INVALID, message, {}, options);
+    this.name = "CommandUsageError";
+  }
+}
+
 interface CommandErrorEnvelope {
   schemaVersion: 1;
   status: "failed";
@@ -22,9 +39,11 @@ interface CommandErrorEnvelope {
     issues?: unknown[];
     [detail: string]: unknown;
   };
+  /** What a text caller is told on stderr beside the failure; left out when there is nothing. */
+  warnings?: readonly string[];
 }
 
-/** The code a failure carries itself, never the `command_failed` fallback. */
+/** The code a failure carries itself, or undefined when it carries none. */
 function ownErrorCode(error: unknown): string | undefined {
   return error !== null &&
     typeof error === "object" &&
@@ -35,12 +54,23 @@ function ownErrorCode(error: unknown): string | undefined {
     : undefined;
 }
 
-/** The stable code of a failure, or `command_failed` when it carries none. */
-export function errorCode(error: unknown): string {
-  return ownErrorCode(error) ?? "command_failed";
+/** The stable code of a failure, or `fallback` when it carries none. */
+export function errorCode(error: unknown, fallback: string = COMMAND_FAILED): string {
+  return ownErrorCode(error) ?? fallback;
 }
 
-function commandErrorEnvelope(error: unknown): CommandErrorEnvelope {
+/** Whether the command line itself was wrong, so the usage is the next step. */
+export function isUsageError(error: unknown): boolean {
+  return (
+    error instanceof CommandUsageError ||
+    ownErrorCode(error)?.startsWith(PARSE_ARGUMENTS_CODE_PREFIX) === true
+  );
+}
+
+function commandErrorEnvelope(
+  error: unknown,
+  { fallbackCode, warnings = [] }: CommandErrorOptions,
+): CommandErrorEnvelope {
   const issues =
     error !== null && typeof error === "object" && "issues" in error && Array.isArray(error.issues)
       ? { issues: [...error.issues] }
@@ -49,33 +79,53 @@ function commandErrorEnvelope(error: unknown): CommandErrorEnvelope {
     schemaVersion: 1,
     status: "failed",
     error: {
-      code: errorCode(error),
+      code: errorCode(error, fallbackCode),
       message: error instanceof Error ? error.message : String(error),
       ...issues,
       ...(error instanceof CommandFailure ? error.details : {}),
     },
+    ...(warnings.length > 0 ? { warnings } : {}),
   };
 }
 
+/** `<code>: <prefix><message>`; a message that opens with its code, as Node's do, names it once. */
+function failureLine(error: unknown, prefix: string, fallbackCode?: string): string {
+  const message = error instanceof Error ? error.message : String(error);
+  const code = errorCode(error, fallbackCode);
+  const words = message.startsWith(code)
+    ? message.slice(code.length).replace(/^:\s*/u, "")
+    : message;
+  return `${prefix}${words}` === "" ? code : `${code}: ${prefix}${words}`;
+}
+
+interface CommandErrorOptions {
+  /** Write the failure as JSON on stdout. */
+  readonly json?: boolean;
+  /** The command's usage, printed only after a wrong command line. */
+  readonly usage?: string;
+  /** What the command was doing, said between the code and the message. */
+  readonly prefix?: string;
+  /** The command's own code for a failure that carries none. */
+  readonly fallbackCode?: string;
+  /** Lines said beside the failure, each with its own code first. */
+  readonly warnings?: readonly string[];
+}
+
 /**
- * Writes a command failure. JSON callers receive one parseable envelope on
- * stdout and no unstructured stderr text; text callers receive the failure's
- * own code first, then the message, which already lists any structured
- * issues. A failure without a code prints its message alone, and a message
- * that already starts with its code (as Node's system errors do) is not
- * given it twice.
+ * Writes a command failure; every command's failure leaves through here (ADR-1032). JSON callers
+ * receive one parseable envelope on stdout and no unstructured stderr text. Text callers receive
+ * the fixed code first, the same one JSON names, then the message. The usage follows only when
+ * the command line was wrong, because it answers no other failure and buries its code. A warning
+ * comes after the failure it is said beside, so the failure's code stays first.
  */
-export function writeCommandError(
-  io: CliIo,
-  error: unknown,
-  options: { json: boolean; prefix?: string },
-): void {
-  if (options.json) {
-    io.stdout(`${JSON.stringify(commandErrorEnvelope(error), null, 2)}\n`);
+export function writeCommandError(io: CliIo, error: unknown, options: CommandErrorOptions): void {
+  if (options.json === true) {
+    io.stdout(`${JSON.stringify(commandErrorEnvelope(error, options), null, 2)}\n`);
     return;
   }
-  const message = error instanceof Error ? error.message : String(error);
-  const code = ownErrorCode(error);
-  const lead = code === undefined || message.startsWith(code) ? "" : `${code}: `;
-  io.stderr(`${lead}${options.prefix ?? ""}${message}\n`);
+  const line = failureLine(error, options.prefix ?? "", options.fallbackCode);
+  const usage =
+    options.usage !== undefined && isUsageError(error) ? `${options.usage.trimEnd()}\n` : "";
+  const beside = (options.warnings ?? []).map((warning) => `${warning}\n`).join("");
+  io.stderr(`${line}\n${beside}${usage}`);
 }

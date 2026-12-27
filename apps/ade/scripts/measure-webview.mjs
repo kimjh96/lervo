@@ -35,11 +35,14 @@ const scenarios = [
   "idle-hidden",
   "conversation",
   "busy-conversation",
+  "growing-reply",
   "long-conversation-light",
   "long-conversation-dark",
   "streaming",
   "keystroke",
 ];
+/** The scenarios the runner reads the window's memory through. */
+const MEMORY_SCENARIOS = new Set(["busy-conversation", "growing-reply"]);
 // The page settles and observes an idle window before it reports, so sampling starts at once.
 const IDLE_SAMPLE_MS = 30_000;
 // `ps` counts CPU time in hundredths of a second, so 30 seconds resolve 0.03% per process. The
@@ -107,15 +110,14 @@ async function measure(scenario) {
       // What the shell could not set up for the measurement stands on its error stream.
       stdio: ["ignore", "ignore", "inherit"],
     });
-    const memory =
-      scenario === "busy-conversation"
-        ? watchMemory(
-            () =>
-              windowProcesses(window.pid, webkitBefore).find(
-                (process) => processRole(process, window.pid) === "WebContent",
-              )?.pid,
-          )
-        : null;
+    const memory = MEMORY_SCENARIOS.has(scenario)
+      ? watchMemory(
+          () =>
+            windowProcesses(window.pid, webkitBefore).find(
+              (process) => processRole(process, window.pid) === "WebContent",
+            )?.pid,
+        )
+      : null;
     try {
       await waitForFile(report, REPORT_WAIT_MS).finally(async () => {
         const samples = await memory?.stop();

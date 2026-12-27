@@ -17,7 +17,7 @@ The failure record could not say this. It held `knowledge_apply_failed` with the
 
 - The scan uses the write plan's test. A Markdown file under the publication root whose first line is the generated header is a Lervo page and never becomes a source, whether or not a generation recorded it (`packages/repository-knowledge/src/structural-publication-ownership.ts`, `packages/repository-knowledge/src/scanner-intake.ts`). `packages/repository-knowledge/src/generated-header-file.ts` reads only the header's length from disk.
 - Without the header the file is a person's, and the scan reads it as their document. The page's bytes stay in the scan's fingerprint, so taking the header off, or putting it on, is a change that is scanned.
-- An update that replaces single sources does not remove one. An edit that puts the header on a page therefore prepares the whole corpus again (`packages/repository-knowledge/src/patched-corpus.ts`).
+- An update that replaces single sources does not remove one. An edit that puts the header on a page therefore prepares the whole corpus again (`packages/repository-knowledge/src/edited-scan-sources.ts`).
 - Root entrypoints keep their own rule: they are Lervo's only while their bytes are the recorded ones (ADR-0975).
 - A page with the header that no generation records is still reported by lint as `publication_root_unmanaged_file`.
 - When lint stops the last lifecycle stage, the failure is `knowledge_lint_failed` with the code and path of each finding, as for the other stages (`packages/repository-knowledge-runtime/src/lifecycle-final.ts`). `knowledge_apply_failed` keeps the error it wraps as its cause (`packages/repository-knowledge/src/apply.ts`).

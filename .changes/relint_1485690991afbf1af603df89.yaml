@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_1485690991afbf1af603df89"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A held owner decision or rejected rule is no longer dropped when more than 16 are held; each one stays for its 30 days and names its removal date a week before."

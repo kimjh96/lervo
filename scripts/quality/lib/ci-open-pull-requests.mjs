@@ -1,11 +1,11 @@
 // Reads one set of GraphQL `fields` for every open pull request into `main`, so what it costs
 // follows the open pull requests and not their history.
 
+import { GitHubCallError, PAGE_SIZE } from "./ci-github-rest.mjs";
 import { MAIN_BRANCH } from "./ci-main-moved.mjs";
 
 // 1,000 open pull requests; more fails the read instead of leaving some unread.
 const OPEN_PAGE_LIMIT = 10;
-const PAGE_SIZE = 100;
 
 /**
  * The `fields` of every open pull request into `main`. An answer with errors, without its list, or
@@ -29,7 +29,10 @@ export async function openPullRequestNodes(api, repository, { fields, code }) {
       body: { query, variables: { owner, name, base: MAIN_BRANCH, after } },
     });
     if (answer?.errors?.length)
-      throw new Error(`${code}: ${answer.errors.map(({ message }) => message).join("; ")}`);
+      throw new GitHubCallError(
+        `${code}: ${answer.errors.map(({ message }) => message).join("; ")}`,
+        200,
+      );
     const pullRequests = answer?.data?.repository?.pullRequests;
     if (!pullRequests) throw new Error(`${code}: no pull request list`);
     nodes.push(...(pullRequests.nodes ?? []));

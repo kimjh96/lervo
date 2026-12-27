@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 
 import { sha256 } from "./integrity.js";
 import {
-  knowledgeIntakeDisposition,
+  compileKnowledgeIntakeDisposition,
   type KnowledgeIntakePolicy,
 } from "./knowledge-intake-policy.js";
 import {
@@ -51,11 +51,11 @@ function invalid(): never {
 }
 
 /** Version-4 manifests carry the planner's disposition; older ones are classified now. */
-function generated(entry: RepositoryKnowledgeSourceManifestEntry, intake: KnowledgeIntakePolicy) {
-  return (
-    entry.disposition === "generated" ||
-    knowledgeIntakeDisposition(entry.path, intake) === "generated"
-  );
+function generatedEntries(
+  intake: KnowledgeIntakePolicy,
+): (entry: RepositoryKnowledgeSourceManifestEntry) => boolean {
+  const disposition = compileKnowledgeIntakeDisposition(intake);
+  return (entry) => entry.disposition === "generated" || disposition(entry.path) === "generated";
 }
 
 /** Reject symlinks in every component, including a dangling parent of a missing path. */
@@ -121,7 +121,8 @@ export function reviewFenceEntries(
   manifest: RepositoryKnowledgeSourceManifest,
   intake: KnowledgeIntakePolicy,
 ): RepositoryKnowledgeSourceManifestEntry[] {
-  return manifest.paths.filter((entry) => !generated(entry, intake));
+  const generated = generatedEntries(intake);
+  return manifest.paths.filter((entry) => !generated(entry));
 }
 
 /** Synchronous fence: no awaited work can run between this check and the event transaction. */
@@ -176,8 +177,9 @@ export async function captureReviewSources(
   const capture: RepositoryKnowledgeReviewCapture = { sources: [], skipped: [] };
   const skip = (path: string, fileDisposition: RepositoryKnowledgeSkipDisposition) =>
     capture.skipped.push({ path, fileDisposition });
+  const generated = generatedEntries(intake);
   for (const entry of manifest.paths) {
-    if (generated(entry, intake)) {
+    if (generated(entry)) {
       skip(entry.path, "skipped_generated");
       continue;
     }

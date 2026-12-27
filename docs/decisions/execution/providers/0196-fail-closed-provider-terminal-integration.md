@@ -4,7 +4,7 @@
 - Decision date: 2026-08-24
 - Amended by: [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (backup, apply, verify, and restore replace the provider hook approval)
 
-> **Amended (2026-11-02).** Under ADR-0561, provider hook changes take no `--approve-item`. `lervo migrate knowledge --apply <plan-id>` and `lervo upgrade --apply` back up the provider hook files to `.lervo/data/backups/`, apply the exact plan, and verify that the integration inspects as current. A failed verification restores the backup and fails with `terminal_integration_verification_failed`. `lervo state restore <backup-id>` undoes an applied change. Blocked configurations still block.
+> **Amended (2026-11-02).** Under ADR-0561, provider hook changes take no `--approve-item`. `lervo migrate knowledge --apply <plan-id>` and `lervo upgrade --apply` back up the provider hook files to `.lervo/data/backups/`, apply the exact plan, and verify that the integration inspects as current. A failed verification restores the backup and fails with `terminal_integration_verification_failed`. Since 2026-12-28, a verification that finds other bytes than the plan wrote fails with `terminal_integration_changed_during_verification` instead and holds nothing, and an apply that left no writes of its own restores nothing ([terminal integration](../../../specifications/execution/provider-adapters/terminal-integration.md)). `lervo state restore <backup-id>` undoes an applied change. Blocked configurations still block.
 
 ## Context
 
