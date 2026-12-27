@@ -4,6 +4,7 @@ import type { ImageMark } from "@lervo/session-host-contract";
 
 import type { AttachedFile, PreparedImage } from "../../../ports";
 import type { HeldReply } from "./held-replies";
+import type { LentImages } from "./lent-images";
 import { newMessageNumber } from "./reply-sending";
 
 /** What a reply takes out of the card, and what goes back into it when the reply does. */
@@ -28,6 +29,8 @@ export interface OutgoingReply {
   readonly images: number;
   /** Whether the app ended and could not read the images it kept for it. */
   readonly unread: boolean;
+  /** Whether the Mac refused to keep its images, so they would not outlast the app. */
+  readonly unkept: boolean;
   /** When it left the card, which no other of the conversation's replies on their way shares. */
   readonly sentAtMs: number;
   /** Whether the app ended while it was on its way, so it is asked after instead of sent. */
@@ -60,13 +63,17 @@ export interface ReturnedReplies {
   readonly cause: ReturnCause;
 }
 
+/** What the card takes back: the replies, and where their images are still stored. */
+export interface TakenBack extends ReturnedReplies {
+  readonly lent: readonly LentImages[];
+}
+
 /** Whether the outbox still has something to do for a reply: hear its answer, or see it land. */
 export const unsettled = (reply: OutgoingReply): boolean =>
   !(reply.landed && reply.stage === "sent");
 
-/** The code of replies without their images: these could not be read, or are not there. */
-export const imagesCode = (replies: readonly OutgoingReply[]): string =>
-  replies.some((reply) => reply.unread) ? "reply_images_unreadable" : "reply_images_lost";
+/** The code of replies whose images did not come back. */
+export const IMAGES_LOST = "reply_images_lost";
 
 /** How many of a reply's images are gone: those the app did not keep, or cannot read, after it ended. */
 export const lostImages = ({ images, card }: OutgoingReply): number => images - card.images.length;
@@ -89,6 +96,7 @@ export function outgoing(held: HeldReply): OutgoingReply {
     key: replyKey(),
     marks: [],
     unread: false,
+    unkept: false,
     card: { words: held.text, images: [], files: [] },
     held: true,
     stage: "waiting",

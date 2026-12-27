@@ -11,7 +11,14 @@ import {
   useFiles,
   useImages,
 } from "../../../ports";
-import { type AttachmentPorts, Attachments, nothing, type Waiting } from "../model/attachments";
+import {
+  type AttachmentPorts,
+  Attachments,
+  nothing,
+  type Taken,
+  type Waiting,
+} from "../model/attachments";
+import type { LentImages, LentRecord } from "../model/lent-images";
 import { attachingChunk } from "./parts";
 
 /** An image's bytes as a webview address while it is prepared. */
@@ -34,6 +41,10 @@ export function useAttachments(options: {
   /** What the card starts with, such as what a failed start returned. */
   initialImages?: readonly PreparedImage[];
   initialFiles?: readonly AttachedFile[];
+  /** Whether images that left the card and are still on their way could not be kept. */
+  unkept?: boolean;
+  /** The record of the replies' images that are the card's, for a card that takes replies back. */
+  lent?: LentRecord;
 }) {
   const images = useImages();
   const files = useFiles();
@@ -43,7 +54,14 @@ export function useAttachments(options: {
   const [attachments] = useState(
     () =>
       new Attachments(
-        { images, files, preview: objectPreview, drafts, adding },
+        {
+          images,
+          files,
+          preview: objectPreview,
+          drafts,
+          adding,
+          ...(options.lent === undefined ? {} : { lent: options.lent }),
+        },
         {
           key: cardKey,
           ...(options.initialImages === undefined ? {} : { images: options.initialImages }),
@@ -55,6 +73,7 @@ export function useAttachments(options: {
   useLayoutEffect(() => attachments.follow(cardKey), [attachments, cardKey]);
   const state = useStore(attachments.store);
   const part = useViewChunk(attachingChunk, false);
+  const notice = state.notice ?? (options.unkept === true ? "draft_images_unkept" : null);
   const waiting = state.key === cardKey ? state.waiting : nothing;
 
   const paste = (event: ClipboardEvent<HTMLElement>) => {
@@ -67,8 +86,7 @@ export function useAttachments(options: {
 
   return {
     // Without the part that words it, the line says that the part could not load (`usePartFailure`).
-    notice:
-      state.notice === null || part.kind !== "loaded" ? null : part.view.noticeWords(state.notice),
+    notice: notice === null || part.kind !== "loaded" ? null : part.view.noticeWords(notice),
     clearNotice: () => attachments.notify(null),
     paste,
     drop: (paths: readonly string[]) => attachments.drop(cardKey, paths, acceptsImages),
@@ -81,9 +99,9 @@ export function useAttachments(options: {
     pathOf: (key: string) => waiting.files.find((item) => `file-${item.id}` === key)?.file.path,
     /** Takes what is ready for sending; the card empties. */
     take: () => attachments.take(cardKey),
-    /** Puts back what a failed send took. */
-    restore: (taken: { images: readonly PreparedImage[]; files: readonly AttachedFile[] }) =>
-      attachments.restore(cardKey, taken),
+    /** Puts back what a failed send took, whose images are still stored at `lent`. */
+    restore: (taken: Taken, lent: readonly LentImages[]) =>
+      attachments.restore(cardKey, taken, lent),
     /** What waits, as the card's tray shows it. */
     tray: (intl: IntlShape) =>
       trayOf(intl, waiting, part.kind === "loaded" ? part.view.trayFile : null),

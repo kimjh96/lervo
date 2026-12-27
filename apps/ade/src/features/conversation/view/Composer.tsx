@@ -24,11 +24,11 @@ import type { Mentionable } from "../model/mentionables";
 import { useRoomStore } from "../model/room-store";
 import { outgoingMarks } from "../model/images";
 import { JOIN_IMAGES_UNSUPPORTED } from "../model/joining-images";
+import { lentRecord } from "../model/lent-images";
 import { UNSURE_MESSAGE } from "../model/notices-over";
 import {
-  imagesCode,
+  IMAGES_LOST,
   lostImages,
-  type OutgoingReply,
   replyKey,
   type ReturnCause,
   type ReturnedReplies,
@@ -105,6 +105,10 @@ export function Composer(props: ComposerProps) {
   const attachments = useAttachments({
     acceptsImages: props.acceptsImages === true,
     resetKey: props.draftKey,
+    lent: lentRecord,
+    unkept: useStore(props.outbox.store, ({ replies }) =>
+      replies.some((reply) => reply.unkept && reply.stage !== "sent"),
+    ),
   });
   useReturnedReplies(props.outbox, {
     // What the person typed since stays, after the words that come back.
@@ -228,15 +232,14 @@ const refusalOf = (error: unknown): Pick<CommandFailure, "code" | "parameters"> 
   parameters: error instanceof RequestFailure ? error.parameters : {},
 });
 
-/** The code and parameters that `replies`, which their agents may not have, open to. */
+/** The code and parameters that replies, which their agents may not have, open to. */
 function causeOf(
   cause: ReturnCause | null,
-  replies: readonly OutgoingReply[],
   images: number,
 ): Pick<CommandFailure, "code" | "parameters"> {
   if (cause?.kind === "failed") return refusalOf(cause.failure);
   return {
-    code: cause === null || cause.kind === "unsure" ? UNSURE_MESSAGE : imagesCode(replies),
+    code: cause === null || cause.kind === "unsure" ? UNSURE_MESSAGE : IMAGES_LOST,
     parameters: images > 0 ? { images } : {},
   };
 }
@@ -257,7 +260,7 @@ function usePartlyReached(outbox: ReplyOutbox): ReplyFailure | null {
     ...(images > 0
       ? { id: "conversation.reply.partly.images_lost" }
       : { id: "conversation.reply.partly" }),
-    ...causeOf(cause, [reply], images),
+    ...causeOf(cause, images),
     values: { images },
     key,
     actions: (
@@ -314,10 +317,13 @@ function useReturnedReplies(
     if (back === null) return;
     const contents = back.replies.map((reply) => reply.card);
     card.words(contents.map((content) => content.words));
-    card.restore({
-      images: contents.flatMap((content) => content.images),
-      files: contents.flatMap((content) => content.files),
-    });
+    card.restore(
+      {
+        images: contents.flatMap((content) => content.images),
+        files: contents.flatMap((content) => content.files),
+      },
+      back.lent,
+    );
     card.failed(returnFailure(back));
   });
   useLayoutEffect(() => {
@@ -327,17 +333,23 @@ function useReturnedReplies(
 
 /**
  * Why replies came back, under the card, and how many of their images did not. One nothing was sent
- * of, with all it had, needs no words.
+ * of, with all it had, needs no words, and one whose images only could not be read leaves the words to
+ * the card's notice, which says how they come back.
  */
 function returnFailure({ cause, replies }: ReturnedReplies): ReplyFailure | null {
   const images = replies.reduce((sum, reply) => sum + lostImages(reply), 0);
-  const message = returnMessage(cause, images);
+  const gone = replies.some((reply) => !reply.unread && lostImages(reply) > 0);
+  const message = returnMessage(cause, images, gone);
   return message === null
     ? null
-    : { ...message, ...causeOf(cause, replies, images), values: { images }, key: failureKey() };
+    : { ...message, ...causeOf(cause, images), values: { images }, key: failureKey() };
 }
 
-function returnMessage(cause: ReturnCause, images: number): { readonly id: string } | null {
+function returnMessage(
+  cause: ReturnCause,
+  images: number,
+  gone: boolean,
+): { readonly id: string } | null {
   if (cause.kind === "failed")
     return failureCode(cause.failure) === JOIN_IMAGES_UNSUPPORTED
       ? { id: "conversation.reply.join_images_unsupported" }
@@ -346,5 +358,5 @@ function returnMessage(cause: ReturnCause, images: number): { readonly id: strin
     return images > 0
       ? { id: "conversation.reply.unsure.images_lost" }
       : { id: "notice.work_message_unsure" };
-  return images > 0 ? { id: "conversation.reply.images_lost" } : null;
+  return gone ? { id: "conversation.reply.images_lost" } : null;
 }

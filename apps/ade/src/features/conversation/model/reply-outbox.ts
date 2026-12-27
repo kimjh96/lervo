@@ -13,6 +13,7 @@ import {
   type OutgoingReply,
   type ReturnCause,
   type ReturnedReplies,
+  type TakenBack,
   unsettled,
 } from "./outgoing-reply";
 import {
@@ -119,6 +120,7 @@ export class ReplyOutbox {
           ...reply,
           images: reply.card.images.length,
           unread: false,
+          unkept: false,
           messageId: this.newNumber(),
           sentAtMs,
           to: [],
@@ -131,7 +133,10 @@ export class ReplyOutbox {
       ],
     }));
     this.keepNow();
-    if (reply.card.images.length > 0) this.held.writeImages(sentAtMs, reply.card.images);
+    if (reply.card.images.length > 0)
+      void this.held.writeImages(sentAtMs, reply.card.images).then((kept) => {
+        if (!kept) this.change(reply.key, { unkept: true });
+      });
     this.next();
   }
 
@@ -165,13 +170,19 @@ export class ReplyOutbox {
     }));
   }
 
-  /** Gives the card what came back, which is then the card's to keep. */
-  takeReturned(): ReturnedReplies | null {
+  /** Gives the card what came back, which is then the card's to keep, its stored images too. */
+  takeReturned(): TakenBack | null {
     const { returned } = this.store.getState();
     if (returned === null) return null;
     this.set(() => ({ returned: null }));
+    // Those the app did not keep are not in the card either, so its next start expects none.
+    const lent = this.held.lend(
+      returned.replies.map((reply) =>
+        reply.unread ? reply : { ...reply, images: reply.card.images.length },
+      ),
+    );
     this.keep();
-    return returned;
+    return { ...returned, lent };
   }
 
   private next(): void {

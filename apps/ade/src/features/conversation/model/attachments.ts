@@ -12,6 +12,7 @@ import {
 } from "../../../ports";
 import type { Adding } from "./adding";
 import { dataUrl } from "./images";
+import type { LentImages, LentRecord } from "./lent-images";
 
 /** Why something pasted or dropped was not added, as the line under the card says. */
 export type AttachmentNotice =
@@ -32,6 +33,8 @@ export interface WaitingImage {
   readonly id: number;
   readonly preview?: string;
   readonly image?: PreparedImage;
+  /** Whether it is stored where the reply that brought it back kept it. */
+  readonly lent?: boolean;
 }
 
 export interface WaitingFile {
@@ -66,6 +69,8 @@ export interface AttachmentPorts {
   readonly files: Pick<Files, "pasted" | "describe" | "readImage">;
   readonly preview: (blob: Blob) => { readonly url: string; readonly release: () => void };
   readonly drafts: Drafts;
+  /** Which replies' stored images are the card's; a card that takes no reply back has none. */
+  readonly lent?: LentRecord;
   /** The part that adds, or null when it could not load, which the card's failure line says. */
   readonly adding: () => Promise<typeof Adding | null>;
 }
@@ -130,7 +135,11 @@ export class Attachments {
       this.store.setState({ key, waiting: { images: this.places(key), files: [] } });
     const { images } = this.held(key);
     if (key !== undefined && images.some(isKept))
-      void this.ports.drafts.readImages(key).then((kept) => this.fill(key, kept));
+      void Promise.all(
+        [key, ...this.lent(key).map(({ place }) => place)].map((place) =>
+          this.ports.drafts.readImages(place),
+        ),
+      ).then((kept) => this.fill(key, kept.includes(null) ? null : kept.flatMap((of) => of ?? [])));
     else if (images.length > 0) this.keep(key, images);
     return () => {
       this.current = null;
@@ -174,12 +183,26 @@ export class Attachments {
     };
   }
 
-  /** Puts back what a failed send took, before what was added since. */
-  restore(key: string | undefined, taken: Taken): void {
-    this.update(key, (held) => ({
-      images: [...taken.images.map((image) => this.ready(image)), ...held.images],
+  /**
+   * Puts back what a failed send took, before what was added since. Its images are stored at `lent`
+   * until the card has stored them as its own. While some could not be read, all stay where they
+   * are, so the next start reads them again.
+   */
+  restore(key: string | undefined, taken: Taken, lent: readonly LentImages[] = []): void {
+    if (key !== this.current) return;
+    if (key !== undefined && lent.length > 0)
+      this.ports.lent?.write(this.ports.drafts, key, [...this.lent(key), ...lent]);
+    const back = (held: Waiting): Waiting => ({
+      images: [
+        ...taken.images.map((image) => ({ ...this.ready(image), lent: true })),
+        ...held.images,
+      ],
       files: [...taken.files.map((file) => ({ id: this.next(), file })), ...held.files],
-    }));
+    });
+    if (key === undefined || (this.unread !== key && !lent.some(({ unread }) => unread)))
+      return this.update(key, back);
+    this.leaveUnread(key, back(this.held(key)));
+    this.ports.drafts.save();
   }
 
   /** Adds to the card, at once when the part that does it is loaded. */
@@ -215,8 +238,17 @@ export class Attachments {
   /** A place for each image kept under `key`, until it is read. */
   private places(key: string | undefined): WaitingImage[] {
     if (key === undefined) return [];
-    const count = Number(this.ports.drafts.read(countPlace(key)));
-    return Array.from({ length: count }, () => ({ id: this.next() }));
+    const place = (count: number, lent: boolean) =>
+      Array.from({ length: count }, () => ({ id: this.next(), lent }));
+    return [
+      ...place(Number(this.ports.drafts.read(countPlace(key))), false),
+      ...this.lent(key).flatMap(({ images }) => place(images, true)),
+    ];
+  }
+
+  /** The replies' stored images that are the card's now. */
+  private lent(key: string): ReturnType<LentRecord["read"]> {
+    return this.ports.lent?.read(this.ports.drafts, key) ?? [];
   }
 
   /** Puts the images read under `key` in their places, and says when some are gone. */
@@ -224,10 +256,8 @@ export class Attachments {
     const { images, files } = this.held(key);
     if (!images.some(isKept)) return;
     if (kept === null) {
-      this.unread = key;
-      const added = images.filter((item) => !isKept(item));
-      this.store.setState({ waiting: { images: added, files }, notice: "draft_images_unreadable" });
-      if (added.length > 0) this.keep(key, added);
+      const added = this.leaveUnread(key, { images, files });
+      if (added.some((item) => item.lent !== true)) this.keep(key, added);
       return;
     }
     const left = [...kept];
@@ -244,20 +274,38 @@ export class Attachments {
     if (lost) this.notify("draft_images_lost");
   }
 
+  /** Shows `held` without the images that could not be read, which stay stored, and says so. */
+  private leaveUnread(key: string, held: Waiting): readonly WaitingImage[] {
+    this.unread = key;
+    const images = held.images.filter((item) => !isKept(item));
+    this.store.setState({
+      key,
+      waiting: { images, files: held.files },
+      notice: "draft_images_unreadable",
+    });
+    return images;
+  }
+
   /**
    * Stores the card's images and how many they are, those still being prepared too. While some are
-   * being read the stored ones stay as they are. Images that could not be stored still go with the
+   * being read the stored ones stay as they are; after that, those of replies are forgotten once the
+   * card has stored its own. Images that could not be stored still go with the
    * message, and the card says that they would not outlast the app.
    */
   private keep(key: string | undefined, images: readonly WaitingImage[]): void {
     if (key === undefined) return;
     const { drafts } = this.ports;
-    drafts.write(countPlace(key), images.length === 0 ? "" : String(images.length));
+    const reading = images.some(isKept);
+    const own = reading ? images.filter((item) => item.lent !== true) : images;
+    drafts.write(countPlace(key), own.length === 0 ? "" : String(own.length));
+    const lent = reading ? [] : this.lent(key);
+    if (lent.length > 0) this.ports.lent?.write(drafts, key, []);
     drafts.save();
-    if (images.some(isKept)) return;
+    if (reading) return;
     if (this.unread === key) this.unread = null;
     const ready = images.flatMap((item) => item.image ?? []);
     void drafts.writeImages(key, ready).then((kept) => {
+      for (const { place } of lent) void drafts.writeImages(place, []);
       if (!kept && ready.length > 0 && key === this.current && this.held(key).images.length > 0)
         this.notify("draft_images_unkept");
     });

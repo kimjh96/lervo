@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { HeldReplies } from "../src/features/conversation/model/held-replies";
 import { arrivedCopies, outgoingRows } from "../src/features/conversation/model/outgoing-rows";
 import { outboxFor } from "../src/features/conversation/model/outboxes";
-import { imagesCode, lostImages } from "../src/features/conversation/model/outgoing-reply";
+import { lostImages } from "../src/features/conversation/model/outgoing-reply";
 import { type Carrier, ReplyOutbox } from "../src/features/conversation/model/reply-outbox";
 import type { PreparedImage } from "../src/ports";
 import { type Stored, storedDrafts } from "./stored-drafts";
@@ -275,12 +275,30 @@ describe("a reply on its way when the app ended", () => {
     expect(outbox.store.getState().returned?.replies.map(lostImages)).toEqual([0]);
   });
 
-  it("forgets the images it was held with once the card took it back", async () => {
-    const stored = endedWith([picture("a")]);
+  it("hands the card its stored images with it, and counts only those that are there", async () => {
+    const stored = endedWith([picture("a"), picture("b")], [picture("c")], []);
+    const [first, second] = [...stored.images.keys()];
+    stored.images.set(first!, [picture("a")]);
     const outbox = await startAgain(stored);
-    expect(stored.images.size).toBe(1);
-    outbox.takeReturned();
-    expect(stored.images.size).toBe(0);
+    expect(outbox.takeReturned()?.lent).toEqual([
+      { place: first, images: 1, unread: false },
+      { place: second, images: 1, unread: false },
+    ]);
+    expect([...stored.images.keys()]).toEqual([first, second]);
+  });
+
+  it("says that its images could not be kept, while it is on its way", async () => {
+    for (const kept of [true, false]) {
+      const drafts = { ...storedDrafts(), writeImages: async () => kept };
+      const outbox = new ReplyOutbox(drafts, CARD, clock());
+      outbox.connect({ send: agent().send, check: undefined });
+      outbox.post({
+        ...reply("look"),
+        card: { words: "look", images: [picture("a")], files: [] },
+      });
+      await settled();
+      expect(outbox.store.getState().replies.map(({ unkept }) => unkept)).toEqual([!kept]);
+    }
   });
 
   it("comes back with how many of its images are gone", async () => {
@@ -289,10 +307,10 @@ describe("a reply on its way when the app ended", () => {
     const outbox = await startAgain(stored);
     const replies = outbox.store.getState().returned?.replies ?? [];
     expect(replies.map(lostImages)).toEqual([2]);
-    expect(imagesCode(replies)).toBe("reply_images_lost");
+    expect(replies.map(({ unread }) => unread)).toEqual([false]);
   });
 
-  it("comes back with another code when its images could not be read", async () => {
+  it("says so when its images could not be read", async () => {
     const drafts = storedDrafts(endedWith([picture("a")]));
     const outbox = new ReplyOutbox({ ...drafts, readImages: async () => null }, CARD, clock());
     outbox.connect({ send: agent().send, check: () => Promise.resolve("absent") });
@@ -300,10 +318,13 @@ describe("a reply on its way when the app ended", () => {
     await settled();
     const replies = outbox.store.getState().returned?.replies ?? [];
     expect(replies.map(lostImages)).toEqual([1]);
-    expect(imagesCode(replies)).toBe("reply_images_unreadable");
+    expect(replies.map(({ unread }) => unread)).toEqual([true]);
+    const [place] = drafts.stored.images.keys();
+    expect(outbox.takeReturned()?.lent).toEqual([{ place, images: 1, unread: true }]);
+    expect(drafts.stored.images.size).toBe(1);
   });
 
-  it("forgets its images once the agent has it, or the card took it back", async () => {
+  it("forgets its images once the agent has it, but not when it comes back", async () => {
     const saved = storedDrafts();
     const lead = agent();
     const outbox = new ReplyOutbox(saved, CARD, clock());
@@ -317,9 +338,8 @@ describe("a reply on its way when the app ended", () => {
     outbox.post({ ...reply("again"), card });
     lead.sent[1]?.refuse(new Error("gone"));
     await settled();
-    expect(saved.stored.images.size).toBe(1);
     outbox.takeReturned();
-    expect(saved.stored.images.size).toBe(0);
+    expect(saved.stored.images.size).toBe(1);
   });
 
   it("keeps its words whole, line breaks and all, and drops those stored before", () => {

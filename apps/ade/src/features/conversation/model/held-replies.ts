@@ -1,5 +1,6 @@
 // The replies on their way as the app stores them, so one that ends at once still has their words.
 import type { Drafts, PreparedImage } from "../../../ports";
+import type { LentImages } from "./lent-images";
 
 /** A stored reply: its number, when it left the card, its message, and whom it goes to. */
 export interface HeldReply {
@@ -96,6 +97,17 @@ export class HeldReplies {
     }
   }
 
+  /** Hands the stored images of `replies` over, which this then neither reads nor forgets. */
+  lend(
+    replies: readonly (Pick<HeldReply, "sentAtMs" | "images"> & { readonly unread: boolean })[],
+  ): readonly LentImages[] {
+    return replies.flatMap(({ sentAtMs, images, unread }) =>
+      this.draftKey !== undefined && this.withImages.delete(sentAtMs)
+        ? [{ place: imagesPlace(this.draftKey, sentAtMs), images, unread }]
+        : [],
+    );
+  }
+
   /** Puts what was written on disk now. */
   save(): void {
     this.drafts.save();
@@ -108,12 +120,12 @@ export class HeldReplies {
   }
 
   /**
-   * Stores a reply's images. The reply goes whether or not they are kept: its count of them says
-   * what is missing if the app ends before it went.
+   * Stores a reply's images, and answers whether they are kept. The reply goes either way: its count
+   * of them says what is missing if the app ends before it went.
    */
-  writeImages(sentAtMs: number, images: readonly PreparedImage[]): void {
-    if (this.draftKey === undefined) return;
+  async writeImages(sentAtMs: number, images: readonly PreparedImage[]): Promise<boolean> {
+    if (this.draftKey === undefined) return true;
     this.withImages.add(sentAtMs);
-    void this.drafts.writeImages(imagesPlace(this.draftKey, sentAtMs), images);
+    return this.drafts.writeImages(imagesPlace(this.draftKey, sentAtMs), images);
   }
 }
