@@ -1,6 +1,6 @@
 export const readableEventSchemaVersions = [
   1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
-  28, 29, 30, 31, 32, 33,
+  28, 29, 30, 31, 32, 33, 34,
 ] as const;
 /** An event schema version that every reader of this release accepts. */
 export type EventSchemaVersion = (typeof readableEventSchemaVersions)[number];
@@ -130,3 +130,8 @@ export const turnKnowledgeLinkEventSchemaVersion = 32 as const;
  * (ADR-1012); below 33 the record keeps its `failureReason` alone.
  */
 export const hookFailureCauseEventSchemaVersion = 33 as const;
+/**
+ * The writer version whose `knowledge.delivery.recorded` names which context of its session the
+ * answer went to, the session's own or a subagent's (ADR-1021); below 34 that is not recorded.
+ */
+export const deliveryContextEventSchemaVersion = 34 as const;
