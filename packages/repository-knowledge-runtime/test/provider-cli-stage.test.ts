@@ -21,7 +21,9 @@ vi.mock("../src/materialization-transaction.js", () => ({
   materializationTransactionState: async () => "none",
 }));
 vi.mock("../src/settled-output-boundary.js", () => ({ settledOutputBoundary: () => false }));
-vi.mock("../src/lifecycle-prefix.js", () => ({ prepareConvergenceLifecycle: async () => null }));
+vi.mock("../src/lifecycle-prefix.js", () => ({
+  prepareConvergenceLifecycle: async (_context: unknown, state: unknown) => ({ assess: state }),
+}));
 vi.mock("../src/canonical-assessment.js", () => ({ assessCanonicalBaseline: vi.fn() }));
 
 it("runs and staffs the stage with the admitted fallback instead of the rejected preferred provider", async () => {

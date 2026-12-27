@@ -9,6 +9,7 @@ import { withSqliteFileLock } from "@lervo/sqlite-connection";
 
 import {
   INSTRUCTION_CAPTURE_ROOT,
+  MAXIMUM_PRIVATE_RECORD_BYTES,
   readPrivate,
   writePrivate,
 } from "./instruction-capture-private-file.js";
@@ -40,7 +41,7 @@ export type {
 
 // One file per rule, so they are as many as the rules, which the rule folder bounds. Each holds at
 // most eight quotes or the owner's messages, which capture bounds.
-const RULE_SOURCE_ROOT = `${INSTRUCTION_CAPTURE_ROOT}/rule-sources`;
+export const RULE_SOURCE_ROOT = `${INSTRUCTION_CAPTURE_ROOT}/rule-sources`;
 // One lock for every source: a writer holds it only to read one small file and write it back.
 const RULE_SOURCE_LOCK_PATH = `${INSTRUCTION_CAPTURE_ROOT}/rule-sources.lock`;
 const RULE_ID = /^rule_[a-f0-9]{24}$/u;
@@ -58,8 +59,9 @@ function withSourceLock<T>(root: string, update: () => Promise<T>): Promise<T> {
  * run in different processes, so the read and the write are one step under one lock: a change made
  * from an older read would put back what another writer replaced. It must not call another writer.
  *
- * A source past the read bound reads as none, and the next statement of the rule would replace the
- * owner's words. So a change that does not fit beside them is not made, and the source stays.
+ * A source past the read bound is moved aside and reads as none, so the next statement of the rule
+ * would start without the owner's words. So a change that does not fit beside them is not made, and
+ * the source stays.
  */
 export async function updateRuleSource(
   root: string,
@@ -172,21 +174,30 @@ async function sourcedRuleIds(root: string): Promise<string[]> {
   return names.sort().flatMap((name) => RULE_SOURCE_FILE.exec(name)?.[1] ?? []);
 }
 
-async function ruleSourcesWhere(
-  root: string,
-  matches: (source: RuleSource) => boolean,
-): Promise<RuleSource[]> {
-  const sources: RuleSource[] = [];
-  for (const ruleId of await sourcedRuleIds(root)) {
-    const source = await readRuleSource(root, ruleId);
-    if (source !== null && matches(source)) sources.push(source);
-  }
-  return sources;
+/** A rule source that is there and did not read, with the code its read failed with. */
+export interface UnreadRuleSource {
+  readonly ruleId: string;
+  readonly cause: string | null;
 }
 
-/** ADR-0809: every rule this Mac keeps a source for that cites a canonical document section. */
-export function citingRuleSources(root: string): Promise<RuleSource[]> {
-  return ruleSourcesWhere(root, ({ citedSections }) => (citedSections?.length ?? 0) > 0);
+/**
+ * ADR-0809: every rule this Mac keeps a source for that cites a canonical document section. A
+ * source that does not read is named in `unread` and hides none of the others.
+ */
+export async function citingRuleSources(
+  root: string,
+): Promise<{ sources: RuleSource[]; unread: UnreadRuleSource[] }> {
+  const sources: RuleSource[] = [];
+  const unread: UnreadRuleSource[] = [];
+  for (const ruleId of await sourcedRuleIds(root)) {
+    try {
+      const source = await readRuleSource(root, ruleId);
+      if ((source?.citedSections?.length ?? 0) > 0) sources.push(source!);
+    } catch (error) {
+      unread.push({ ruleId, cause: (error as NodeJS.ErrnoException).code ?? null });
+    }
+  }
+  return { sources, unread };
 }
 
 /**
@@ -199,21 +210,37 @@ function sameMessage(left: RuleSourceMessage, right: RuleSourceMessage): boolean
     : left.via === right.via && left.saidAt !== null && left.saidAt === right.saidAt;
 }
 
-/** ADR-0979: every rule this Mac keeps a source for that came from one of these messages. */
-export function ruleSourcesFrom(
+/**
+ * ADR-0979: every rule this Mac keeps a source for that came from one of these messages. One that
+ * does not read could be such a rule, so it fails the whole read.
+ */
+export async function ruleSourcesFrom(
   root: string,
   messages: readonly RuleSourceMessage[],
 ): Promise<RuleSource[]> {
-  return ruleSourcesWhere(root, (source) =>
-    source.messages.some((kept) => messages.some((message) => sameMessage(kept, message))),
-  );
+  const sources: RuleSource[] = [];
+  for (const ruleId of await sourcedRuleIds(root)) {
+    const source = await readRuleSource(root, ruleId);
+    if (source?.messages.some((kept) => messages.some((message) => sameMessage(kept, message))))
+      sources.push(source);
+  }
+  return sources;
 }
 
-/** What this Mac keeps of who said a rule; null when it keeps nothing. */
+/**
+ * What this Mac keeps of who said a rule; null when it keeps nothing. A source this version does
+ * not know is moved aside whole, so the next write never replaces the owner's words in it.
+ */
 export async function readRuleSource(root: string, ruleId: string): Promise<RuleSource | null> {
   if (!RULE_ID.test(ruleId)) return null;
-  const record = await readPrivate(root, RULE_SOURCE_ROOT, `${ruleId}.json`);
-  return valid(record) && record.ruleId === ruleId ? record : null;
+  const ofThisRule = (record: unknown) => valid(record) && record.ruleId === ruleId;
+  return (await readPrivate(
+    root,
+    RULE_SOURCE_ROOT,
+    `${ruleId}.json`,
+    MAXIMUM_PRIVATE_RECORD_BYTES,
+    ofThisRule,
+  )) as RuleSource | null;
 }
 
 /** Forgets who said a rule once it is retired; Git history keeps the rule itself. */

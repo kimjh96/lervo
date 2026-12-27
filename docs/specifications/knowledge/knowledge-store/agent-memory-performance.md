@@ -304,7 +304,7 @@ Measured on a copy of the owner's store on the owner's Mac on 2026-12-09, with t
 | Compile cache only                       | 2    | 0.84 to 0.85 s |
 | Kept fold and compile cache (after)      | 3    | 0.58 to 0.61 s |
 
-Wall time in the same runs was 4.0 to 4.8 s before and 1.8 to 3.4 s after, moving with the host's load, so at this load the gate still often runs past its watchdog. The kept fold for this store is 2.9 MB. In a profile of the gate after both changes, folding the events after the kept fold took 9 ms. Loading every event validator is now the largest remaining part, and replacing it is the next change of pli_6867c925.
+Wall time in the same runs was 4.0 to 4.8 s before and 1.8 to 3.4 s after, moving with the host's load, so at this load the gate still often runs past its watchdog. The kept fold for this store is 2.9 MB. In a profile of the gate after both changes, folding the events after the kept fold took 9 ms. Loading every schema's validator was the largest part left in that build. Each validator is now a member of its own, loaded on first use ([ADR-0844](../../../decisions/execution/verification/0844-load-each-schema-validator-on-first-use.md)), so a gate loads 4 of 233: the project manifest's, the event reader capabilities', the event's, and the check record's. `apps/cli/test/knowledge-gate-bundle.test.ts` runs the built gate with no other validator beside it, and runs it over a ledger whose first event no longer reads, which only a fold from the start would meet.
 
 On 2026-12-23, 251 of the 256 stored unchecked changes were `deadline_exceeded`, 224 of them at the commit (pli_a46381fb). At least 142 of those 224 had no time left when the freshness check began: the gate had spent it. Three causes were in the gate before the check, and each is removed where it arose:
 
@@ -347,6 +347,20 @@ Measured on 2026-12-25 on a copy of the owner's store on the owner's Mac. Two co
 | CPU time of the process, median              | 44           | 782 ms                   | 332 ms               |
 
 These runs carried no hook claim. In the comparison every gate before the change met another code's fold. How often that happens in daily work, and so how many of the 67 it explains, is unknown until a day in an installed release is counted.
+
+Counted in one project's store, Lervo's own, on the owner's Mac from 2026-12-25T19:58Z to 2026-12-26T20:05Z, with CLI 0.106.0 to 0.106.4 installed. All three columns count that project alone. A check is one check ID at the Git hook:
+
+| Git-hook checks                         | 2026-12-24 | 2026-12-25, before 0.106.0 | The day counted |
+| --------------------------------------- | ---------- | -------------------------- | --------------- |
+| No decision within the hook's 2 seconds | 23 of 478  | 110 of 617                 | 23 of 832       |
+| Share                                   | 4.8%       | 17.8%                      | 2.8%            |
+
+- Of the 23, 19 finished late (18 `allowed`, 1 `held`), 2 failed with `check_failed` during a load average of 38 to 42, and 2 have no later result in the store. Whether those 2 finished, and why the 2 failed, is unknown.
+- For 21 of the 23, the provider's tool hook had decided the same action in time, so 2 of 832 actions had no check in time by ADR-0855's measure.
+- The goal of under 1% of Git-hook checks is not met. A profile of the installed gate at a load average near 22 took 175 to 238 ms up to its decision, with no single large part: 45 to 50 ms loading modules, about 35 ms reading the ledger, and about 2 ms on validators.
+- Two recorded times show part of where the 19 late gates spent their time. A late result carries the time the gate's own code began, once its modules were loaded, and the hook's `deadline` line carries the time the hook gave up, cut to whole seconds. The hook gives up at least 2 seconds after it starts the gate, so from the hook's start of the gate to the gate's own code took at least 1 second less the time between the two records. That is at least 0.3 seconds for 14 of the 19. For one of them it is at least 1.56 seconds, and for another at least 2.51, so that gate had passed the watchdog before its check began. For the other 5 the two times show less than 0.1 seconds or nothing.
+- The two times do not show when each gate finished, what it waited on after it began, or why its start was slow. Those are unknown.
+- A second project on this Mac had 129 Git-hook checks in the same period, 5 of them with no decision in time (3.9%). Together that is 28 of 961 (2.9%). Three other stores could not be read, so their checks are unknown.
 
 ## Two live sessions of one agent
 

@@ -1,5 +1,6 @@
 import {
   INSTRUCTION_CAPTURE_ROOT,
+  MAXIMUM_PRIVATE_RECORD_BYTES,
   readPrivate,
   writePrivate,
 } from "./instruction-capture-private-file.js";
@@ -11,6 +12,7 @@ import {
  * the largest size are kept, never the text; each count shows for seven days after its last turn.
  */
 const FILE = "long-owner-turns.json";
+export const LONG_OWNER_TURNS_PATH = `${INSTRUCTION_CAPTURE_ROOT}/${FILE}`;
 const SHOWN_MILLISECONDS = 7 * 24 * 3_600_000;
 
 export type LongOwnerTurnKind = "unkept" | "unassessed";
@@ -25,37 +27,49 @@ export interface LongOwnerTurnCount {
 
 export type LongOwnerTurns = { readonly [K in LongOwnerTurnKind]: LongOwnerTurnCount | null };
 
-function count(value: unknown, now: Date): LongOwnerTurnCount | null {
-  const entry = value as Partial<LongOwnerTurnCount> | null | undefined;
-  if (
-    typeof entry !== "object" ||
-    entry === null ||
-    !Number.isSafeInteger(entry.count) ||
-    entry.count! < 1 ||
-    !Number.isSafeInteger(entry.largestBytes) ||
-    entry.largestBytes! < 1 ||
-    typeof entry.since !== "string" ||
-    typeof entry.lastAt !== "string" ||
-    !Number.isFinite(Date.parse(entry.lastAt))
-  )
-    return null;
-  return now.getTime() - Date.parse(entry.lastAt) < SHOWN_MILLISECONDS
-    ? (entry as LongOwnerTurnCount)
-    : null;
+function isCount(value: unknown): value is LongOwnerTurnCount {
+  const entry = value as Partial<LongOwnerTurnCount> | null;
+  return (
+    typeof entry === "object" &&
+    entry !== null &&
+    Number.isSafeInteger(entry.count) &&
+    entry.count! > 0 &&
+    Number.isSafeInteger(entry.largestBytes) &&
+    entry.largestBytes! > 0 &&
+    typeof entry.since === "string" &&
+    typeof entry.lastAt === "string" &&
+    Number.isFinite(Date.parse(entry.lastAt))
+  );
 }
 
-/** The counts still shown; `null` when neither is. */
+/** Every write names both kinds, so a record that lacks one is not this version's. */
+function isStored(value: unknown): value is LongOwnerTurns {
+  const stored = value as Partial<LongOwnerTurns> | null;
+  return (
+    typeof stored === "object" &&
+    stored !== null &&
+    [stored.unkept, stored.unassessed].every((entry) => entry === null || isCount(entry))
+  );
+}
+
+const shown = (entry: LongOwnerTurnCount | null | undefined, now: Date) =>
+  entry != null && now.getTime() - Date.parse(entry.lastAt) < SHOWN_MILLISECONDS ? entry : null;
+
+/** The counts still shown; `null` when neither is. A damaged file is moved aside whole first. */
 export async function readLongOwnerTurns(
   repositoryRoot: string,
   now: Date,
 ): Promise<LongOwnerTurns | null> {
-  const stored = (await readPrivate(repositoryRoot, INSTRUCTION_CAPTURE_ROOT, FILE)) as {
-    unkept?: unknown;
-    unassessed?: unknown;
-  } | null;
+  const stored = (await readPrivate(
+    repositoryRoot,
+    INSTRUCTION_CAPTURE_ROOT,
+    FILE,
+    MAXIMUM_PRIVATE_RECORD_BYTES,
+    isStored,
+  )) as LongOwnerTurns | null;
   const turns = {
-    unkept: count(stored?.unkept, now),
-    unassessed: count(stored?.unassessed, now),
+    unkept: shown(stored?.unkept, now),
+    unassessed: shown(stored?.unassessed, now),
   };
   return turns.unkept === null && turns.unassessed === null ? null : turns;
 }

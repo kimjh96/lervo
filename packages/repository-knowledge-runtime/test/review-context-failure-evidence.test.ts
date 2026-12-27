@@ -8,7 +8,9 @@ import { discoverConvergenceBaseline } from "../src/baseline.js";
 import { createConvergenceRuntimeHost } from "../src/host.js";
 
 // Isolate assessment context selection from the separately tested structural prefix.
-vi.mock("../src/lifecycle-prefix.js", () => ({ prepareConvergenceLifecycle: async () => null }));
+vi.mock("../src/lifecycle-prefix.js", () => ({
+  prepareConvergenceLifecycle: async (_context: unknown, state: unknown) => ({ assess: state }),
+}));
 // Once the baseline is taken, the registry read can fail without changing any source byte.
 const registryFailure = vi.hoisted(() => ({ current: null as Error | null }));
 vi.mock("@lervo/project", async (load) => {

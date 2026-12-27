@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -7,6 +7,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   readRuleSource,
   recordRuleSource,
+  RULE_SOURCE_ROOT,
+  ruleSourcesFrom,
   rulesSaidLater,
 } from "../src/instruction-capture-rule-source.js";
 import { ruleSourceCheck, type RuleCheckOccasion } from "../src/instruction-capture-rule-check.js";
@@ -55,6 +57,47 @@ describe("who said each sentence of a rule", () => {
         { text: "Tell the team first", label: "checked_wording", message: null },
       ],
     });
+  });
+
+  it("keeps the owner's words of a source it does not know when the rule is stated again", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-rule-source-"));
+    roots.push(root);
+    const newer = JSON.stringify({ schemaVersion: 2, ruleId, ownerWords: ["Never on Fridays."] });
+    await mkdir(resolve(root, RULE_SOURCE_ROOT), { recursive: true });
+    await writeFile(resolve(root, RULE_SOURCE_ROOT, `${ruleId}.json`), newer, { mode: 0o600 });
+    await recordRuleSource(root, {
+      ruleId,
+      statement: "Never push on Fridays.",
+      exceptions: [],
+      turns: [
+        {
+          turn: "Never push on Fridays.",
+          precedingAgentTurn: null,
+          messageId: null,
+          saidAt: "2026-12-02T10:00:00.000Z",
+          via: "app",
+        },
+      ],
+      quotes: [],
+      check: agreed("registered"),
+      now: new Date("2026-12-02T10:00:00.000Z"),
+    });
+    expect(await readRuleSource(root, ruleId)).toMatchObject({ schemaVersion: 1, ruleId });
+    const aside = resolve(root, ".lervo/state/knowledge/set-aside");
+    const names = await readdir(aside);
+    expect(names).toHaveLength(1);
+    expect(await readFile(resolve(aside, names[0]!), "utf8")).toBe(newer);
+  });
+
+  // An unread source could hold the rule these words already gave, so the check must not pass.
+  it("fails the search for rules of a message when one source does not read", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-rule-source-"));
+    roots.push(root);
+    await mkdir(resolve(root, RULE_SOURCE_ROOT), { recursive: true });
+    const path = resolve(root, RULE_SOURCE_ROOT, `${ruleId}.json`);
+    await writeFile(path, "{}");
+    await chmod(path, 0);
+    await expect(ruleSourcesFrom(root, [])).rejects.toMatchObject({ code: "EACCES" });
   });
 
   it("names the rules whose owner's words were said after a time, and none it cannot compare", async () => {

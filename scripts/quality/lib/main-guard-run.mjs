@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { CI_TEST_LEDGER_ARTIFACT_GLOB } from "./ci-test-ledger-artifacts.mjs";
 import { readCiTestWorkspace, selectCiTests } from "./ci-test-selection.mjs";
 import { classifyFailure, decideMainGuard, failedLedgerFiles } from "./main-guard.mjs";
 import { dispatchGuard } from "./main-guard-dispatch.mjs";
@@ -120,7 +121,7 @@ export function ledgers(gh, repository, runId, directory) {
       "--repo",
       repository,
       "--pattern",
-      "lervo-ci-test-ledger-*",
+      CI_TEST_LEDGER_ARTIFACT_GLOB,
       "--dir",
       directory,
     ]);

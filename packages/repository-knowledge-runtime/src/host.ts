@@ -301,12 +301,14 @@ export function createConvergenceRuntimeHost(
         }
         const turn = { context: stageContext, state, assertLease };
         switch (stage) {
-          case "assessment":
+          case "assessment": {
+            const prefix = await prepareConvergenceLifecycle(stageContext, state, assertLease);
+            if ("recorded" in prefix) return prefix.recorded;
             return (
-              (await prepareConvergenceLifecycle(stageContext, state, assertLease)) ??
-              (await giveTurnToCarriedNormalization(stageContext, state)) ??
-              (await assessCanonicalBaseline(stageContext, state, assertLease))
+              (await giveTurnToCarriedNormalization(stageContext, prefix.assess)) ??
+              (await assessCanonicalBaseline(stageContext, prefix.assess, assertLease))
             );
+          }
           case "canonical_review":
             return await reviewCanonicalBaseline(stageContext, state, assertLease);
           case "canonical_integration":

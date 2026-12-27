@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ee862f95a411b5f0954806d8"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Keep a compaction's emptied rule set when the start hook ends early, and read a commit inside a subshell or after a reserved word, so its rules are delivered before it"

@@ -28,7 +28,7 @@ import { useRowKeys } from "./row-keys";
 import { type RowRooms, rowRooms } from "./row-marks";
 import { firstInFlow, OVERSCAN_ROWS, type RowLies, rowLies, withRowsTold } from "./rows-to-mount";
 import { startRoomOf } from "./start-room";
-import { rowsInView, useToldPlace } from "./told-place";
+import { knowsItsPlace, rowsInView, useToldPlace } from "./told-place";
 import type { useViewMoves } from "./view-moves";
 import { useViewSize } from "./view-size";
 
@@ -205,7 +205,8 @@ export function useConversationList<W extends ShownWindow>(input: ListInput<W>):
   });
   useLayoutEffect(() => {
     const first = virtualizer.getVirtualItemForOffset(virtualizer.scrollOffset ?? 0);
-    landing.committed(!virtualizer.isScrolling && !keyed.awaited(), first?.index ?? 0);
+    const rests = !virtualizer.isScrolling && !keyed.awaited() && knowsItsPlace(virtualizer);
+    landing.committed(rests, first?.index ?? 0);
   });
   const placed = usePlacement(count > 0, settled, input.continues, input.arriving);
   useEdges(scroller, virtualizer, input, window, settled && !landing.waits, live);

@@ -1,17 +1,18 @@
 import { randomUUID } from "node:crypto";
-import { chmod, lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import type { InstructionCaptureSurface } from "@lervo/repository-knowledge";
 
-import { INSTRUCTION_CAPTURE_ROOT } from "./instruction-capture-queue.js";
+import { INSTRUCTION_CAPTURE_ROOT, readPrivate } from "./instruction-capture-private-file.js";
 
 /**
  * Rebuildable capture bookkeeping (ADR-0467): the hourly and daily budget windows, tombstones
  * that stop a turn from being assessed twice, and held items that wait for the owner. Held items
  * contain only the provider's normalized title and statement, never owner or agent turn text.
  */
-export const INSTRUCTION_CAPTURE_STATE_PATH = `${INSTRUCTION_CAPTURE_ROOT}/state.json`;
+const STATE_FILE = "state.json";
+export const INSTRUCTION_CAPTURE_STATE_PATH = `${INSTRUCTION_CAPTURE_ROOT}/${STATE_FILE}`;
 
 export const MAXIMUM_ASSESSMENTS_PER_CYCLE = 4;
 export const MAXIMUM_ASSESSMENTS_PER_HOUR = 12;
@@ -130,25 +131,32 @@ export function emptyInstructionCaptureState(): InstructionCaptureState {
   };
 }
 
+function isCaptureState(value: unknown): value is InstructionCaptureState {
+  const state = value as Partial<InstructionCaptureState> | null;
+  return (
+    typeof state === "object" &&
+    state !== null &&
+    state.schemaVersion === 1 &&
+    typeof state.budget === "object" &&
+    state.budget !== null &&
+    Array.isArray(state.assessed) &&
+    Array.isArray(state.held)
+  );
+}
+
+/**
+ * The state, or an empty one when there is none. A damaged file is moved aside whole first; one
+ * that does not open throws, so no caller takes it for empty and writes over what it holds.
+ */
 export async function readInstructionCaptureState(root: string): Promise<InstructionCaptureState> {
-  const path = resolve(root, INSTRUCTION_CAPTURE_STATE_PATH);
-  try {
-    const observed = await lstat(path);
-    if (!observed.isFile() || observed.size > MAXIMUM_STATE_BYTES)
-      return emptyInstructionCaptureState();
-    const value = JSON.parse(await readFile(path, "utf8")) as Partial<InstructionCaptureState>;
-    if (
-      value.schemaVersion !== 1 ||
-      typeof value.budget !== "object" ||
-      value.budget === null ||
-      !Array.isArray(value.assessed) ||
-      !Array.isArray(value.held)
-    )
-      return emptyInstructionCaptureState();
-    return value as InstructionCaptureState;
-  } catch {
-    return emptyInstructionCaptureState();
-  }
+  const value = await readPrivate(
+    root,
+    INSTRUCTION_CAPTURE_ROOT,
+    STATE_FILE,
+    MAXIMUM_STATE_BYTES,
+    isCaptureState,
+  );
+  return value === null ? emptyInstructionCaptureState() : (value as InstructionCaptureState);
 }
 
 /**

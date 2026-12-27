@@ -65,7 +65,7 @@ import {
 import { awaitJoined, joinedAgents } from "./joined-agents";
 import { indexHolds, liveArrivals, readIndex, useSends } from "./live-arrivals";
 import { failOpen, OpenFailurePlace } from "./pane-failure";
-import { pagesRead, readBack, readWhole } from "./read-back";
+import { landPage, pagesRead, readBack, readWhole } from "./read-back";
 import { jumpToLatest, readRoomToItsEnd, showTeamRoom } from "./team-room";
 import {
   followRoomAnew,
@@ -318,6 +318,7 @@ const asked = () => earlierAsked;
 const takeMoves = (): ViewMove[] => moves.splice(0);
 
 const page = {
+  landPage,
   readBack,
   readWhole,
   pagesRead,

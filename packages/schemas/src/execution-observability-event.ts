@@ -213,6 +213,26 @@ export const terminalHookDeliverySchema = {
   },
 } as const;
 
+/** A name or code a failure record keeps as it is; anything else could carry a path or words. */
+const failureIdentifierSchema = { type: "string", pattern: "^[A-Za-z0-9_.-]{1,64}$" } as const;
+
+/**
+ * The error under a hook's `failureReason` (schema 33). `code` is null when neither the error nor a
+ * cause under it carried one; `inspection` is the `Stop` lifecycle issue that reported it.
+ */
+const terminalHookFailureCauseSchema = {
+  type: "object",
+  properties: {
+    code: { anyOf: [failureIdentifierSchema, { type: "null" }] },
+    errorName: failureIdentifierSchema,
+    resultCode: { type: "integer" },
+    inspection: failureIdentifierSchema,
+  },
+  required: ["code"],
+  additionalProperties: false,
+} as const;
+export type TerminalHookFailureCause = FromSchema<typeof terminalHookFailureCauseSchema>;
+
 const executionStagesObservedProperties = {
   executionMode: { type: "string", enum: ["managed", "unmanaged_terminal"] },
   workId: { anyOf: [workIdSchema, { type: "null" }] },
@@ -220,6 +240,7 @@ const executionStagesObservedProperties = {
     anyOf: [{ type: "string", pattern: "^tobs_[A-Za-z0-9][A-Za-z0-9_-]{7,63}$" }, { type: "null" }],
   },
   failureReason: { type: "string", enum: terminalHookFailureReasons },
+  failureCause: terminalHookFailureCauseSchema,
   delivery: terminalHookDeliverySchema,
   terminalHook: {
     anyOf: [{ type: "string", enum: ["UserPromptSubmit", "Stop"] }, { type: "null" }],
@@ -274,6 +295,8 @@ export const executionStagesObservedEventPayloadSchema = {
       required: ["executionMode", "workId", "terminalObservationId"],
     },
   ],
+  // A cause explains a reason; without one it says nothing about the hook.
+  dependentRequired: { failureCause: ["failureReason"] },
   // Catalogs 1 and 2 name no catalog 3 stage.
   if: { properties: { stageCatalogVersion: { type: "integer", enum: [1, 2] } } },
   then: {
@@ -307,6 +330,22 @@ export const executionStagesObservedBeforeV13 = {
   then: {
     properties: {
       payload: { type: "object", propertyNames: { not: { const: "delivery" } } },
+    },
+  },
+} as const;
+
+/** Keeps a stage observation's `failureCause` out of the envelope versions older readers accept. */
+export const executionStagesObservedBeforeV33 = {
+  if: {
+    properties: {
+      type: { const: "execution.stages.observed" },
+      schemaVersion: { type: "integer", maximum: 32 },
+    },
+    required: ["type", "schemaVersion"],
+  },
+  then: {
+    properties: {
+      payload: { type: "object", propertyNames: { not: { const: "failureCause" } } },
     },
   },
 } as const;

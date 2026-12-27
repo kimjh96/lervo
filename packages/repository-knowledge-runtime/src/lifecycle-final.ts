@@ -129,7 +129,6 @@ export async function verifyConvergenceLifecycle(
         ? await parkedForUserOwnedContent({
             context,
             state,
-            stage: "lifecycle_verification",
             kind: "instruction_bridge",
             plan,
           })
