@@ -1,6 +1,7 @@
 import { lstat } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import type { RepositorySnapshot } from "@lervo/orchestrator";
 import { openProjectStorage } from "@lervo/project-storage";
 import {
   inspectTerminalIntegration,
@@ -41,6 +42,16 @@ export async function terminalTurnDeclarationRequired(root: string): Promise<boo
   return (await inspectKnowledgeResidentHealth(root)).status !== "healthy";
 }
 
+/** Whether an inspection collects the knowledge lifecycle or takes the last recorded one. */
+type KnowledgeEvidence = "collected" | "as_recorded";
+
+/** What a reader that already holds part of the inspection hands it. */
+interface LifecycleInspectionReads {
+  knowledgeEvidence?: KnowledgeEvidence;
+  /** A capture of `checkoutRoot` the caller already started, taken instead of a second one. */
+  repositoryCapture?: Promise<RepositorySnapshot>;
+}
+
 /**
  * The checkout's knowledge lifecycle. `as_recorded` takes the last one recorded, for this revision
  * or an earlier one, and inspects completely only when none was ever recorded (ADR-0923): an
@@ -52,7 +63,7 @@ async function inspectLifecycleKnowledge(
     "supplementalSources"
   >,
   repositoryRoot: string,
-  knowledgeEvidence: "collected" | "as_recorded",
+  knowledgeEvidence: KnowledgeEvidence,
 ) {
   const recorded =
     knowledgeEvidence === "as_recorded"
@@ -83,10 +94,11 @@ export async function inspectTerminalLifecycle(
   checkoutRoot: string = root,
   /** Called once the repository is captured, after which the turn's bytes are fixed. */
   onRepositoryCaptured?: () => void,
-  knowledgeEvidence: "collected" | "as_recorded" = "collected",
+  { knowledgeEvidence = "collected", repositoryCapture }: LifecycleInspectionReads = {},
 ): Promise<TerminalLifecycleInspection> {
   // Execution-evidence sources scan the whole event log; only knowledge inspection needs them.
-  const currentRepository = await captureTerminalRepositorySnapshot(checkoutRoot);
+  const currentRepository = await (repositoryCapture ??
+    captureTerminalRepositorySnapshot(checkoutRoot));
   onRepositoryCaptured?.();
   const repositoryChange = {
     beforeRevision: expected?.repositoryRevision ?? currentRepository.revision,

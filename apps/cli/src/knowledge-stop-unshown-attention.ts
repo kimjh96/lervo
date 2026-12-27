@@ -153,45 +153,75 @@ export async function recordUnshownStops(
   });
 }
 
+type UnshownStopAttention = (
+  KnowledgeStopUnshownAttentionItemV1 | KnowledgeStopUnshownUnreadableAttentionItemV1
+)[];
+
 /**
- * The windows that wait to be shown, as attention items. An owner-facing read (`report`) marks
- * them reported under the record's lock, so the next read shows none and two reads never show one
- * window twice; the background projection reads without marking or locking. A record that does not
- * read, or whose lock does not open or another process holds past the wait, shows as one unreadable item: the
- * windows are then unknown, never none. Windows whose mark does not write still show, and may show
- * again.
+ * Makes a report from the windows that wait to be shown, as attention items. An owner-facing
+ * report (`markShown`) marks them shown under the record's lock, and only once `makeReport` has
+ * returned: a report that fails leaves them for the next one, and two reports never show one window
+ * twice. The background projection reads without marking or locking. A record that does not read,
+ * or whose lock does not open or another process holds past the wait, shows as one unreadable
+ * item: the windows are then unknown, never none. Windows whose mark does not write still show, and
+ * may show again.
  */
-export async function readUnshownStopAttention(
+export async function reportUnshownStops<Report>(
   root: string,
   now: Date,
-  report: boolean,
-): Promise<
-  (KnowledgeStopUnshownAttentionItemV1 | KnowledgeStopUnshownUnreadableAttentionItemV1)[]
-> {
-  try {
-    if (!report) return (await readWindows(root)).filter(waiting).map(unshownStopItem);
-    const path = join(root, UNSHOWN_STOPS_PATH);
-    return await withPrivateFileLock(
-      path,
-      async () => {
-        const recorded = await readWindows(root);
-        const shown = recorded.filter(waiting);
-        if (shown.length > 0)
+  markShown: boolean,
+  makeReport: (items: UnshownStopAttention) => Report,
+): Promise<Report> {
+  const recorded = markShown
+    ? await underRecordLock(root, async (windows) => {
+        // The report's own failure leaves the lock as a value, so it never reads as the record's.
+        const made = attempt(() => makeReport(windows.filter(waiting).map(unshownStopItem)));
+        if (made.ok && windows.some(waiting))
           await writeWindows(
             root,
-            recorded.map((window) =>
+            windows.map((window) =>
               waiting(window) ? { ...window, reportedAt: now.toISOString() } : window,
             ),
           ).catch(() => undefined);
-        return shown.map(unshownStopItem);
-      },
-      { waitMs: RECORD_LOCK_WAIT_MS },
-    );
+        return made;
+      })
+    : await readWindows(root).then(
+        (windows) => attempt(() => makeReport(windows.filter(waiting).map(unshownStopItem))),
+        unreadableRecord,
+      );
+  if ("unreadable" in recorded) return makeReport([recorded.unreadable]);
+  if (!recorded.ok) throw recorded.error;
+  return recorded.report;
+}
+
+type Made<Report> = { ok: true; report: Report } | { ok: false; error: unknown };
+
+function attempt<Report>(make: () => Report): Made<Report> {
+  try {
+    return { ok: true, report: make() };
   } catch (error) {
-    if (error instanceof UnshownStopsUnreadableError) return [unreadableItem(error.reason)];
-    // Any other failure is the lock file's own, such as a directory the user cannot write.
-    return [unreadableItem(isSqliteLockContention(error) ? "lock" : "file")];
+    return { ok: false, error };
   }
+}
+
+async function underRecordLock<Result>(
+  root: string,
+  use: (windows: RecordedWindow[]) => Promise<Result>,
+): Promise<Result | { unreadable: KnowledgeStopUnshownUnreadableAttentionItemV1 }> {
+  return withPrivateFileLock(
+    join(root, UNSHOWN_STOPS_PATH),
+    async () => use(await readWindows(root)),
+    { waitMs: RECORD_LOCK_WAIT_MS },
+  ).catch(unreadableRecord);
+}
+
+function unreadableRecord(error: unknown): {
+  unreadable: KnowledgeStopUnshownUnreadableAttentionItemV1;
+} {
+  if (error instanceof UnshownStopsUnreadableError)
+    return { unreadable: unreadableItem(error.reason) };
+  // Any other failure is the lock file's own, such as a directory the user cannot write.
+  return { unreadable: unreadableItem(isSqliteLockContention(error) ? "lock" : "file") };
 }
 
 function waiting(window: RecordedWindow): boolean {
