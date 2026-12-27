@@ -11,6 +11,7 @@ import { parse } from "yaml";
 import { BASE_CHANGE_HOLD_TITLE } from "../lib/ci-main-moved-gate.mjs";
 import { MAIN_MOVED_WORKFLOW } from "../lib/ci-main-moved-sweep.mjs";
 import { MAIN_BRANCH } from "../lib/ci-main-moved.mjs";
+import { PASSED_BASE_STEP } from "../lib/ci-passed-base.mjs";
 import { CI_TEST_SHARD_COUNT, ciTestShardJobName } from "../lib/ci-test-shard-jobs.mjs";
 import { CI_VERIFICATION_CONTRACT } from "../lib/ci-verification-plan.mjs";
 import { STATUS_DESCRIPTION_LIMIT } from "./fixtures/github-commit-status.mjs";
@@ -1289,6 +1290,17 @@ it("skips the tests of a main push that is no longer main's head (ADR-0741)", as
   // GitHub keeps it instead of cancelling it with the run.
   for (const step of verification.steps.slice(0, verification.steps.indexOf(baseChange) + 1))
     assert.match(step.if ?? "", /^always\(\)( && |$)/u, step.name);
+  // A pass records the main it was tested on under the name a rerun's plan reads (ADR-1035), and
+  // the plan step holds the token that read needs.
+  const passed = verification.steps[verification.steps.indexOf(baseChange) + 1];
+  assert.equal(passed.name, `${PASSED_BASE_STEP}\${{ needs.plan.outputs.testedBase }}`);
+  assert.equal(
+    passed.if,
+    "github.event_name == 'pull_request' && steps.disposition.outputs.status == 'passed'",
+  );
+  const planStep = workflow.jobs.plan.steps.find(({ id }) => id === "plan");
+  assert.equal(planStep.env.GH_TOKEN, "${{ github.token }}");
+  assert.equal(workflow.jobs.plan.permissions.actions, "read");
   // The receipts after the marks keep the default condition: a run that failed or was cancelled
   // publishes no receipt for later runs to reuse. The outcome step only writes the job's status to
   // an output for the base-change caller, which must hear a failure too, and the last step settles

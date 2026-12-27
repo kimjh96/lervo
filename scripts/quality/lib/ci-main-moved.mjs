@@ -2,7 +2,7 @@
 // open pull request (ADR-0786). `main` is not strict, so a pass on an older base admits the merge;
 // these decisions hold the required check on the heads a change on `main` can turn red and verify
 // them again on the new `main`, without a push to the head.
-import { adeInput } from "./ci-ade-scope.mjs";
+import { mainReach, sharedInput } from "./ci-main-reach.mjs";
 
 /** The check `main` requires, which a hold reopens on the pull request head. */
 export const REQUIRED_CHECK = "CI verification (lervo-ci-v1)";
@@ -18,16 +18,6 @@ const revisionPattern = /^[a-f0-9]{40}$/u;
 /** Whether `value` is a full commit id. */
 export function isRevision(value) {
   return revisionPattern.test(value ?? "");
-}
-
-/**
- * Whether a change to `path` can turn any pull request's verification red, whatever that pull
- * request changed: a repository root file other than Markdown (package manifests, the lockfile,
- * lint, format and TypeScript settings), the CI checks in `scripts/quality/`, or a workflow.
- */
-export function sharedInput(path) {
-  if (!path.includes("/")) return !path.endsWith(".md");
-  return path.startsWith("scripts/quality/") || path.startsWith(".github/workflows/");
 }
 
 /**
@@ -59,51 +49,26 @@ export function everyPullRequestReason({ changed, listed = new Map() }) {
   return changed.some((path) => sharedInput(path) && !listed.has(path)) ? "shared_input" : null;
 }
 
-/** Whether two paths are the same, or one is a folder above the other. */
-function pathsMeet(left, right) {
-  return left === right || left.startsWith(`${right}/`) || right.startsWith(`${left}/`);
-}
-
 /**
  * The open pull requests whose merge with the new `main` can differ from the merge they were
- * verified on: each that shares a changed path with the push, each that changed a path whose list
- * entry the push changed (`listed`, a file or a folder above it), each that changes an ADE input
- * when the push changed one too, or every one for the reasons of `everyPullRequestReason`. The ADE's
- * checks and WebKit suites read the whole ADE, so a check that `main` adds or changes there can fail
- * a pull request that shares no file with it (#1421 after #1464 and #1541, ADR-0800). A pull request
- * whose own paths are unknown (`files` null) is always included.
- *
- * A list both sides changed is no shared path by itself: `entries` maps such a list to the paths
- * whose entries the pull request changed, and it counts only when one of them names a path the push
- * changed or changed the entry of. A list missing from `entries` counts as shared (ADR-0889).
+ * verified on: every one for the reasons of `everyPullRequestReason`, each whose own paths are
+ * unknown (`files` null), and otherwise each the push reaches by `mainReach`: a path both changed, a
+ * path whose list entry the push changed, or an ADE input on both sides. #1421 failed that last way
+ * after #1464 and #1541 (ADR-0800).
  */
 export function affectedPullRequests({ changed, listed = new Map(), pullRequests }) {
   const reason = everyPullRequestReason({ changed, listed });
-  const touched = new Set(changed ?? []);
-  const adeChanged = (changed ?? []).some(adeInput);
-  const named = [...new Set([...listed.values()].flat())];
-  const reached = [...named, ...touched].filter((path) => !listed.has(path));
-  const shared = (path, entries) =>
-    touched.has(path) &&
-    (!listed.has(path) ||
-      (entries?.get(path)?.some((own) => reached.some((other) => pathsMeet(own, other))) ?? true));
-  const affected = [];
-  for (const pullRequest of pullRequests) {
-    if (reason) affected.push({ ...pullRequest, reason });
-    else if (pullRequest.files === null) affected.push({ ...pullRequest, reason: "files_unknown" });
-    else {
-      const overlap = pullRequest.files.filter((path) => shared(path, pullRequest.entries));
-      const entries = pullRequest.files.filter((path) =>
-        named.some((entry) => path === entry || path.startsWith(`${entry}/`)),
-      );
-      if (overlap.length > 0) affected.push({ ...pullRequest, reason: "same_path", overlap });
-      else if (entries.length > 0)
-        affected.push({ ...pullRequest, reason: "listed_path", overlap: entries });
-      else if (adeChanged && pullRequest.files.some(adeInput))
-        affected.push({ ...pullRequest, reason: "ade_input" });
-    }
-  }
-  return affected;
+  if (reason) return pullRequests.map((pullRequest) => ({ ...pullRequest, reason }));
+  const reachOf = mainReach({ changed, listed });
+  return pullRequests.flatMap((pullRequest) => {
+    if (pullRequest.files === null) return [{ ...pullRequest, reason: "files_unknown" }];
+    const reach = reachOf(pullRequest);
+    if (reach.samePaths.length > 0)
+      return [{ ...pullRequest, reason: "same_path", overlap: reach.samePaths }];
+    if (reach.listedPaths.length > 0)
+      return [{ ...pullRequest, reason: "listed_path", overlap: reach.listedPaths }];
+    return reach.ade.length > 0 ? [{ ...pullRequest, reason: "ade_input" }] : [];
+  });
 }
 
 /**
