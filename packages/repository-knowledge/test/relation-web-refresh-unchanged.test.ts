@@ -15,6 +15,7 @@ const files = vi.hoisted(() => ({
   read: [] as string[],
   afterRead: new Map<string, () => Promise<void>>(),
   stamps: new Map<string, unknown>(),
+  unreadable: new Map<string, string>(),
 }));
 
 vi.mock("node:fs/promises", async (original) => {
@@ -30,9 +31,14 @@ vi.mock("node:fs/promises", async (original) => {
     await then?.();
     return content;
   };
-  const stat = async (path: string, ...rest: unknown[]) =>
-    files.stamps.get(String(path)) ??
-    (await (real.stat as (...args: unknown[]) => Promise<unknown>)(path, ...rest));
+  const stat = async (path: string, ...rest: unknown[]) => {
+    const code = files.unreadable.get(String(path));
+    if (code !== undefined) throw Object.assign(new Error(code), { code });
+    return (
+      files.stamps.get(String(path)) ??
+      (await (real.stat as (...args: unknown[]) => Promise<unknown>)(path, ...rest))
+    );
+  };
   return { ...real, readFile, stat, default: { ...real, readFile, stat } };
 });
 
@@ -68,6 +74,7 @@ describe("a relation web refresh of files that were not written since", () => {
   afterEach(async () => {
     files.afterRead.clear();
     files.stamps.clear();
+    files.unreadable.clear();
     await rm(root, { recursive: true, force: true });
   });
 
@@ -149,6 +156,14 @@ describe("a relation web refresh of files that were not written since", () => {
     expect(after.web.documents.has(PLAIN)).toBe(false);
     expect([...storedFiles().keys()]).not.toContain(PLAIN);
     expect(storedFiles().size).toBe(after.web.documents.size);
+  });
+
+  it("is stale, and keeps the stored web, when a document's file cannot be looked at", async () => {
+    await refresh();
+    files.unreadable.set(resolve(root, PLAIN), "EACCES");
+    const failed = await refreshRelationWeb(root, { commands: [], now: new Date(later) });
+    expect(failed).toMatchObject({ status: "stale", code: "relation_web_stale" });
+    expect(failed.web?.documents.has(PLAIN)).toBe(true);
   });
 
   it("applies a changed document layout to documents it does not read", async () => {

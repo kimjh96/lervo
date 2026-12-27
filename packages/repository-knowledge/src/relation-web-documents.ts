@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import type { DecisionTaxonomy } from "@lervo/project";
 
 import { fileStamp, fileStampRacy } from "./file-stamp.js";
+import { LERVO_ROOT } from "./knowledge-store-migration-inventory.js";
 import { RELATION_WEB_EXTRACTOR_VERSION, type RelationDocument } from "./relation-web-model.js";
 import type { RelationDocumentFile } from "./relation-web-store-files.js";
 import type { RelationDocumentInput } from "./relation-web.js";
@@ -15,7 +16,17 @@ const MAXIMUM_DOCUMENT_BYTES = 1024 * 1024;
 
 /** The documents the relation web reads: Markdown outside Lervo's own `.lervo/` tree. */
 export function relationWebReadsDocument(path: string): boolean {
-  return /\.mdx?$/iu.test(path) && !path.startsWith(".lervo/");
+  return /\.mdx?$/iu.test(path) && !path.startsWith(LERVO_ROOT);
+}
+
+/** The file's stat, or null for a listed path no file has now. Any other failure is the caller's. */
+async function documentStat(file: string) {
+  try {
+    return await stat(file, { bigint: true });
+  } catch (error) {
+    if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return null;
+    throw error;
+  }
 }
 
 /** What an earlier build stored: its documents, and the files it read them from. */
@@ -57,7 +68,7 @@ export async function readRelationDocuments(input: {
   const documents = await Promise.all(
     input.files.filter(relationWebReadsDocument).map(async (path) => {
       const file = resolve(root, path);
-      const info = await stat(file, { bigint: true }).catch(() => null);
+      const info = await documentStat(file);
       if (info === null || !info.isFile() || info.size > MAXIMUM_DOCUMENT_BYTES) return null;
       const role = repositoryScanPriority(path, input.taxonomy);
       const stamp = fileStamp(info);
