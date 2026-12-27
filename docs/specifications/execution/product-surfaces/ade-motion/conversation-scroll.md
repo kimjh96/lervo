@@ -183,6 +183,22 @@ Both columns were measured before the live end was judged that way, so what is l
 
 These are figures of the interface harness in the system's web view. Not known: the figures in the installed app.
 
+## What a growing message draws
+
+A row is one layer, so a letter added to a long reply had the whole reply drawn again. Each new height also needed a picture of another size, and WebKit gives the old ones back late (pli_2e6bc861). While a reply grows, each of its blocks, and each item of a list, is therefore a layer of its own (`.growing` in `apps/ade/src/features/conversation/view/markdown/Markdown.module.css`). Only the one that grows is drawn again. Once the reply is whole, its row is one picture again.
+
+Memory of the web process in MB, two runs each, for about 45 seconds:
+
+| Conversation                                                                           | Before                           | After                          |
+| -------------------------------------------------------------------------------------- | -------------------------------- | ------------------------------ |
+| One reply that grows all the while, interface harness: at the end                      | 406 and 327, highest 425 and 356 | 148 and 177                    |
+| A new reply each 900 characters, interface harness: range once it has settled          | 149 to 221                       | 141 to 217                     |
+| One reply of 7,300 characters in the 100,000-item conversation, release shell: highest | 416 and 381, then 161 to 243     | 152 and 159, 116 at the lowest |
+
+The release shell was read every 1.5 seconds, and its row leaves out the first readings, which hold the opening (up to 310 MB before and 278 after). The opening is therefore still over the 200 MB that a growing reply is held to, and no scenario judges it ([ADE performance](../../../../foundation/ade-convention/performance.md), "Measurement"; pli_a13603ae). The change therefore matters for a long reply and hardly for short ones. In the owner's ten conversations of 2026-12-28 the median of 1,262 messages was 77 characters, and the longest 1,555.
+
+One long block, such as a code block or a table, is still drawn whole as it grows: 386 MB before and 385 after in one run of a code block. None of those 1,262 messages held one. Not known: the figures in the installed app.
+
 ## The mechanism
 
 - **Order.** Index 0 is the oldest row of the window. The mounted rows lie in one flow, placed by layout (`inset-block-start`) where the first of them starts. A mark placed where the last row ends (`.end`) makes the log scroll as far as every row; no box is that tall ([What an arriving message draws](#what-an-arriving-message-draws)). Rows mounted above them only to be measured lie aside, hidden and out of that flow (`data-aside`, `firstInFlow`), so they displace nothing in view. No row is placed by a transform ([What the whole list as a layer costs](#what-the-whole-list-as-a-layer-costs)).
@@ -546,7 +562,7 @@ It reads a long window back to its live end and wheels up again in the next fram
 
 It opens a full window, and joins the pages of five agents, and fails when one task mounts more than 60 rows, when any row is never mounted, or when the view ends more than 1 px from its end (`opening-checks.mjs`). The list of `c56bbf13e` fails it. It counts rows, not time, so a loaded machine does not decide it.
 
-`list-layer-checks.mjs`, which it runs, opens a conversation that arrives and fails when anything between the scroller and a row could make the list a layer, or when the scroller does not run the arrival. It also fails when the pane is positioned, when the scroller is masked at its live end or a row reaches into the fade's room there, or when nothing fades above it. It opens a conversation at its live end and fails when the scroller says in any commit after the first that it left it; the list of `043ea071c` went off and on again in 24 of 24 runs, which drew the fade for a moment (pli_84bba1b0). It checks the causes and measures no memory. The `busy-conversation` scenario of `measure-webview.mjs` measures the memory in the release shell ([performance](../../../../foundation/ade-convention/performance.md)).
+`list-layer-checks.mjs`, which it runs, opens a conversation that arrives and fails when anything between the scroller and a row could make the list a layer, or when the scroller does not run the arrival. It also fails when the pane is positioned, when the scroller is masked at its live end or a row reaches into the fade's room there, or when nothing fades above it. It opens a conversation at its live end and fails when the scroller says in any commit after the first that it left it; the list of `043ea071c` went off and on again in 24 of 24 runs, which drew the fade for a moment (pli_84bba1b0). It also grows a reply, and fails when its blocks or list items are not layers of their own meanwhile, or when one is left once the reply is whole. It checks the causes and measures no memory. The `busy-conversation` and `growing-reply` scenarios of `measure-webview.mjs` measure the memory in the release shell ([performance](../../../../foundation/ade-convention/performance.md)).
 
 `apps/ade/scripts/view-move-checks.mjs`, which it also runs, moves the rows of a resting conversation for one painted frame, at the live end and further up, and fails when that leaves no record or when rest leaves one. It also lays rows aside for one frame with nothing in view moving, and fails when that leaves a record.
 

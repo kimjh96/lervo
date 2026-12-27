@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_748f5e936aa127a3d54ffc35"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Undo a finished effect only after its owner hold is recorded, finish an undo that was cut off when it runs again, and refuse a finished one with backup_already_restored."

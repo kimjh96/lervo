@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_5d8b9b717aeaf9b1dd1b02c7"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Name the canonical documents that name a file, in a knowledge query's answer and at the first call of a context that reads or writes the file, so an agent can read them before the edit"

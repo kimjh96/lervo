@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a40cf453df35710fc02d8122"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "On Linux, end a notification its server does not answer within 10 seconds, so the next ones still go out."

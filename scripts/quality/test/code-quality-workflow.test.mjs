@@ -248,11 +248,11 @@ describe("code-quality workflow", () => {
     const runs = job.steps.map(({ run }) => run).filter(Boolean);
     assert.ok(
       runs.findIndex((run) => run.includes("ci-build.mjs restore")) <
-        runs.findIndex((run) => run.startsWith("pnpm test")),
+        runs.findIndex((run) => run.startsWith("pnpm exec vitest run")),
     );
     assert.equal(
-      runs.find((run) => run.startsWith("pnpm test")),
-      "pnpm test --maxWorkers=2 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/" +
+      runs.find((run) => run.startsWith("pnpm exec vitest run")),
+      "pnpm exec vitest run --maxWorkers=2 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/" +
         CI_TEST_SHARD_COUNT,
     );
     // A pull request's plan hands the shards the units it affects (ADR-0725).
@@ -907,7 +907,7 @@ it("records test input ledgers without changing which tests run or the verdict",
   assert.equal(run.env.LERVO_CI_TEST_LEDGER_DIRECTORY, "${{ runner.temp }}/lervo-ci-test-ledger");
   assert.equal(
     run.run,
-    "pnpm test --maxWorkers=2 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/" +
+    "pnpm exec vitest run --maxWorkers=2 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/" +
       CI_TEST_SHARD_COUNT,
   );
   const upload = job.steps.at(-1);

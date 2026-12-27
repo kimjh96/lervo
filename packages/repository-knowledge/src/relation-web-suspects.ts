@@ -226,7 +226,12 @@ function flagRemovedCommands({ web, flag }: SuspectScope, commands: readonly str
   return groups;
 }
 
-const headerEdgeKinds = new Set<RelationEdgeKind>(["supersedes", "supersedes_part", "amends"]);
+/** The relations a document's header declares, which reach its subject and who names that. */
+export const relationHeaderEdgeKinds: ReadonlySet<RelationEdgeKind> = new Set([
+  "supersedes",
+  "supersedes_part",
+  "amends",
+]);
 
 /** The edge with both ends resolved to documents, or null when either end is no document. */
 function resolvedHeaderKey(web: RelationWeb, edge: RelationEdge): string | null {
@@ -254,7 +259,8 @@ function newHeaderDeclarations(
     declarations.set(
       path,
       declaring.edges.filter(
-        (edge) => headerEdgeKinds.has(edge.kind) && !declaredBefore.has(headerEdgeKey(edge)),
+        (edge) =>
+          relationHeaderEdgeKinds.has(edge.kind) && !declaredBefore.has(headerEdgeKey(edge)),
       ),
     );
   }

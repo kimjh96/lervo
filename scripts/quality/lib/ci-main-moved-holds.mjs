@@ -110,5 +110,5 @@ export function holdSummary(pullRequest, after) {
     changes_unknown: () => `What \`main\` at ${after} changed could not be read.`,
     files_unknown: () => "What this pull request changes could not be read.",
   }[pullRequest.reason]();
-  return `${why}\n\nCode quality verifies this head again on the new \`main\` (ADR-0786). A few held heads run at a time; to verify this one now, run its Code quality again (ADR-0971).`;
+  return `${why}\n\nThis head has to be verified on the new \`main\` (ADR-0786). If Code quality passed on it before and it is approved, land it with the others that wait: \`node scripts/quality/landing.mjs land\` (ADR-1047). If it never passed, Code quality runs on it again by itself, a few heads at a time (ADR-0971). To verify it alone, as a fix of a red \`main\` needs, run its Code quality again.`;
 }

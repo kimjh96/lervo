@@ -31,15 +31,18 @@ vi.mock("node:fs/promises", async (original) => {
     await then?.();
     return content;
   };
-  const stat = async (path: string, ...rest: unknown[]) => {
-    const code = files.unreadable.get(String(path));
-    if (code !== undefined) throw Object.assign(new Error(code), { code });
-    return (
-      files.stamps.get(String(path)) ??
-      (await (real.stat as (...args: unknown[]) => Promise<unknown>)(path, ...rest))
-    );
-  };
-  return { ...real, readFile, stat, default: { ...real, readFile, stat } };
+  const lookAt =
+    (name: "stat" | "lstat") =>
+    async (path: string, ...rest: unknown[]) => {
+      const code = files.unreadable.get(String(path));
+      if (code !== undefined) throw Object.assign(new Error(code), { code });
+      return (
+        files.stamps.get(String(path)) ??
+        (await (real[name] as (...args: unknown[]) => Promise<unknown>)(path, ...rest))
+      );
+    };
+  const changed = { readFile, stat: lookAt("stat"), lstat: lookAt("lstat") };
+  return { ...real, ...changed, default: { ...real, ...changed } };
 });
 
 const { stat } = await import("node:fs/promises");

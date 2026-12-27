@@ -20,7 +20,7 @@ import { openPullRequestNodes } from "./ci-open-pull-requests.mjs";
  */
 export const BASE_CHANGE_HOLD_TITLE = "Verification on the new base";
 const HOLD_TITLES = [MAIN_MOVED_HOLD_TITLE, BASE_CHANGE_HOLD_TITLE];
-// GitHub refuses a description longer than 140 characters.
+// Each stays within `STATUS_DESCRIPTION_LIMIT` of `ci-github-rest.mjs`.
 const DESCRIPTIONS = {
   pending: "A hold is open: Code quality has to verify this head on the current main.",
   success: "Code quality verified this head, and no hold is open.",

@@ -90,3 +90,18 @@ export function documentFreshnessNotice(
 export function documentFreshnessUncheckedNotice(subject: string, reasonCode: string): string {
   return `Lervo could not check documents for ${subject} (${reasonCode}); the turn end, else the resident, checks it.`;
 }
+
+interface SummaryDocument {
+  documentPath: string;
+  areas: number;
+}
+
+/** ADR-0716 section 6: one line for a document the change moved into the summary set. */
+export function documentFreshnessSummaryEntryText(item: SummaryDocument): string {
+  return `Lervo: ${item.documentPath} enters the summary set (${item.areas} areas).`;
+}
+
+/** ADR-0716 section 6: one line for a document the change moved out of the summary set. */
+export function documentFreshnessSummaryExitText(item: SummaryDocument, needed: number): string {
+  return `Lervo: ${item.documentPath} leaves the summary set (${item.areas} areas, needs ${needed}).`;
+}
