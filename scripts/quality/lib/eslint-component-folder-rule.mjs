@@ -12,45 +12,103 @@ const COMPONENT_MAKERS = new Set(["memo", "forwardRef", "lazy"]);
 /** What a component's file is named when it loads the component's own chunk late. */
 const LATE = "Lazy";
 
-/** Whether a declaration's value is a component when its name is one's: a function, or a maker's call. */
-function makesComponent(value) {
-  if (value?.type === "ArrowFunctionExpression" || value?.type === "FunctionExpression")
-    return true;
-  if (value?.type !== "CallExpression") return false;
-  const { callee } = value;
-  const name = callee.type === "MemberExpression" ? callee.property.name : callee.name;
-  return COMPONENT_MAKERS.has(name);
+/** The classes a class component extends. */
+const COMPONENT_BASES = new Set(["Component", "PureComponent"]);
+
+/** The last name of a plain or member reference: `memo` of both `memo` and `React.memo`. */
+function lastName(node) {
+  return node?.type === "MemberExpression" ? node.property.name : node?.name;
 }
 
-/** The components one top-level statement declares: PascalCase functions, by declaration or value. */
-function componentsOf(declaration) {
-  if (declaration?.type === "FunctionDeclaration")
-    return PASCAL_CASE.test(declaration.id?.name ?? "") ? [declaration.id.name] : [];
-  if (declaration?.type !== "VariableDeclaration") return [];
-  return declaration.declarations
-    .filter(({ id, init }) => PASCAL_CASE.test(id.name ?? "") && makesComponent(init))
-    .map(({ id }) => id.name);
+/** A value without the type assertions around it. */
+function withoutTypes(value) {
+  let inner = value;
+  while (inner?.type.startsWith("TS") && inner.expression) inner = inner.expression;
+  return inner;
+}
+
+function isMakerCall(value) {
+  return value.type === "CallExpression" && COMPONENT_MAKERS.has(lastName(value.callee));
+}
+
+/** The name a value carries itself: its own, or that of what a maker is given; null without one. */
+function nameOf(value) {
+  const inner = withoutTypes(value);
+  if (!inner) return null;
+  if (inner.type === "Identifier") return inner.name;
+  return isMakerCall(inner) ? nameOf(inner.arguments[0]) : (inner.id?.name ?? null);
+}
+
+/**
+ * Whether a value is a component under the name it goes by: a function, a maker's call, a class of
+ * a component base, or a name of the module's that stands for one. A name follows `bindings`.
+ */
+function isComponent(value, name, bindings, followed = new Set()) {
+  const inner = withoutTypes(value);
+  if (!inner || !PASCAL_CASE.test(name)) return false;
+  switch (inner.type) {
+    case "ArrowFunctionExpression":
+    case "FunctionDeclaration":
+    case "FunctionExpression":
+      return true;
+    case "ClassDeclaration":
+    case "ClassExpression":
+      return COMPONENT_BASES.has(lastName(inner.superClass));
+    case "Identifier":
+      if (followed.has(inner.name)) return false;
+      followed.add(inner.name);
+      return isComponent(bindings.get(inner.name), inner.name, bindings, followed);
+    default:
+      return isMakerCall(inner);
+  }
+}
+
+/** The names one top-level statement binds, each with its value; a type of the same name is none. */
+function bindingsOf(declaration) {
+  if (declaration?.type === "VariableDeclaration")
+    return declaration.declarations.map(({ id, init }) => [id.name, init]);
+  const binds =
+    declaration?.type === "FunctionDeclaration" || declaration?.type === "ClassDeclaration";
+  return binds && declaration.id ? [[declaration.id.name, declaration]] : [];
+}
+
+/** What a module exports of its own: each value under the name it goes by. */
+function exportsOf(statement, bindings, fileName) {
+  const { type, declaration } = statement;
+  if (type === "ExportDefaultDeclaration") return [[nameOf(declaration) ?? fileName, declaration]];
+  if (type !== "ExportNamedDeclaration" || statement.source) return [];
+  if (declaration) return bindingsOf(declaration);
+  return statement.specifiers.map(({ local, exported }) => [
+    exported.name === "default" ? local.name : exported.name,
+    bindings.get(local.name),
+  ]);
 }
 
 /** A module's own components, and the names of those it exports. */
-function moduleComponents(program) {
-  const declared = [];
-  const exported = new Set();
-  for (const statement of program.body) {
-    const { type, declaration } = statement;
-    const names = componentsOf(
-      type === "ExportNamedDeclaration" || type === "ExportDefaultDeclaration"
-        ? declaration
-        : statement,
-    );
-    declared.push(...names);
-    if (declaration) for (const name of names) exported.add(name);
-    if (type === "ExportDefaultDeclaration" && declaration.type === "Identifier")
-      exported.add(declaration.name);
-    if (type === "ExportNamedDeclaration" && statement.source === null)
-      for (const { local } of statement.specifiers) exported.add(local.name);
-  }
-  return { declared, exported: declared.filter((name) => exported.has(name)) };
+function moduleComponents(program, fileName) {
+  const bindings = new Map(
+    program.body.flatMap((statement) => bindingsOf(statement.declaration ?? statement)),
+  );
+  const components = (named) =>
+    named.filter(([name, value]) => isComponent(value, name, bindings)).map(([name]) => name);
+  const exported = program.body.flatMap((statement) => exportsOf(statement, bindings, fileName));
+  return {
+    declared: components([...bindings]),
+    exported: [...new Set(components(exported))],
+  };
+}
+
+/**
+ * The name a component without one goes by: its file's, in PascalCase. Only a `.tsx` file draws,
+ * so elsewhere a nameless value is no component.
+ */
+function nameFromFile(file) {
+  if (!file.endsWith(".tsx")) return "";
+  return file
+    .slice(0, -".tsx".length)
+    .split(/[^A-Za-z0-9]+/u)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join("");
 }
 
 /** The sources outside `packages/ui` whose components each take a folder. */
@@ -59,7 +117,8 @@ const COMPONENT_SOURCES = [join("apps", "ade", "src"), join("packages", "catalog
 /**
  * A component's place in the ADE interface and the catalog (ADE convention, "Component folders"):
  * the one component a module exports is in a flat folder of its name, whatever else the folder
- * holds beside it. The rule reads what a module declares, so a helper keeps any name and place.
+ * holds beside it. The rule reads what a module declares, so a helper keeps any name and place. A
+ * component made by another call than `COMPONENT_MAKERS` names is not seen.
  */
 export function componentFolderRule(root = REPOSITORY_ROOT) {
   return {
@@ -93,7 +152,7 @@ export function componentFolderRule(root = REPOSITORY_ROOT) {
           const around = parts.slice(0, -2).find((part) => PASCAL_CASE.test(part));
           if (around !== undefined)
             context.report({ node, messageId: "nestedFile", data: { file, folder: around } });
-          const { declared, exported } = moduleComponents(node);
+          const { declared, exported } = moduleComponents(node, nameFromFile(file));
           const names = (exported.length === 0 ? declared : exported).join(", ");
           if (exported.length > 1)
             context.report({

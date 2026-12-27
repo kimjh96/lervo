@@ -47,6 +47,32 @@ ruleTester.run("component-folder", componentFolderRule(root), {
       filename: at("apps/ade/src/features/a/index.ts"),
     },
     { code: 'import lines from "../lines.module.css";', filename: view("Row/row-height.ts") },
+    // A private component is what the exported one wraps, or stands beside it.
+    {
+      code: "function Row() { return <i />; }\nexport default memo(Row);",
+      filename: view("Row/Row.tsx"),
+    },
+    {
+      code: "function RowInner() { return <i />; }\nexport const Row = memo(RowInner) as typeof RowInner;",
+      filename: view("Row/Row.tsx"),
+    },
+    {
+      code: "function Row() { return <i />; }\nexport class Bound extends Component { render() { return <Row />; } }",
+      filename: view("Bound/Bound.tsx"),
+    },
+    {
+      code: "export function Row() { return <i />; }\nexport default memo(Row);",
+      filename: view("Row/Row.tsx"),
+    },
+    {
+      code: "function RowInner() { return <i />; }\nexport { RowInner as Row };",
+      filename: view("Row/Row.tsx"),
+    },
+    // A component without a name goes by its file's.
+    { code: "export default function () { return <i />; }", filename: view("Row/Row.tsx") },
+    { code: "export default () => 1;", filename: view("Row/count.ts") },
+    // Names that point at each other end the search.
+    { code: "const A = B;\nconst B = A;\nexport { A };", filename: view("a.ts") },
     // The rule's own places only: the shared package keeps its shape rule.
     { code: "export const Icon = () => <i />;", filename: at("packages/ui/src/icons/icons.tsx") },
   ],
@@ -71,6 +97,57 @@ ruleTester.run("component-folder", componentFolderRule(root), {
       code: "const Row = () => <i />;\nexport default Row;",
       filename: view("List/Row.tsx"),
       errors: [{ messageId: "outsideFolder" }],
+    },
+    {
+      code: "export default memo(function Row() { return <i />; });",
+      filename: view("x.tsx"),
+      errors: [{ messageId: "outsideFolder", data: { name: "Row" } }],
+    },
+    {
+      code: "export default function () { return <i />; }",
+      filename: view("late-row.tsx"),
+      errors: [{ messageId: "outsideFolder", data: { name: "LateRow" } }],
+    },
+    {
+      code: "export const Row = memo(() => <i />) as X;",
+      filename: view("x.tsx"),
+      errors: [{ messageId: "outsideFolder", data: { name: "Row" } }],
+    },
+    {
+      code: "export class Row extends Component {}",
+      filename: view("x.tsx"),
+      errors: [{ messageId: "outsideFolder", data: { name: "Row" } }],
+    },
+    {
+      code: "export const Row = () => <i />;\nexport { Row as default };\ninterface Row {}",
+      filename: view("x.tsx"),
+      errors: [{ messageId: "outsideFolder", data: { name: "Row" } }],
+    },
+    {
+      code: "const Demo = () => <i />;\ninterface Demo {}\nexport const entries = [Demo];",
+      filename: view("x.tsx"),
+      errors: [{ messageId: "hiddenComponent" }],
+    },
+    {
+      code: "function Row() { return <i />; }\nexport { Row as default };",
+      filename: view("x.tsx"),
+      errors: [{ messageId: "outsideFolder", data: { name: "Row" } }],
+    },
+    // Another module's component of the same name exports nothing of this one's.
+    {
+      code: 'const Row = () => <i />;\nexport { Row } from "../Row/Row";\nexport const rows = [Row];',
+      filename: view("rows.tsx"),
+      errors: [{ messageId: "hiddenComponent" }],
+    },
+    {
+      code: "export default class extends React.PureComponent {}",
+      filename: view("Row.tsx"),
+      errors: [{ messageId: "outsideFolder", data: { name: "Row" } }],
+    },
+    {
+      code: "function RowInner() { return <i />; }\nexport const Row = RowInner;",
+      filename: view("x.tsx"),
+      errors: [{ messageId: "outsideFolder", data: { name: "Row" } }],
     },
     {
       code: "export function A() { return <i />; }\nexport const B = () => <i />;",

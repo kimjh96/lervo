@@ -51,7 +51,7 @@ Each side has four layers. Dependencies point inward only.
 - A small component that only one file uses may stay private in that file. A `.tsx` file that exports no component, such as a table of catalog entries, declares none.
 - A helper that several components use stays in `view/`, or in a folder named in kebab-case for its concern, such as `conversation-list/`. A stylesheet that several components share is named in kebab-case too.
 - A component is imported from its own file. The feature's `index.ts` stays its public surface, so these folders have no `index.ts`; the folders of `@lervo/ui` have one, because its [package shape](ade-convention/design-system-packages.md) requires it.
-- The lint rule `component-folder` (`scripts/quality/lib/eslint-component-folder-rule.mjs`) reads what each module declares and rejects a component, a second exported component, a subfolder, or an imported stylesheet that breaks this. It does not see a stylesheet that nothing imports.
+- The lint rule `component-folder` (`scripts/quality/lib/eslint-component-folder-rule.mjs`) reads what each module declares and rejects a component, a second exported component, a subfolder, or an imported stylesheet that breaks this. A component is a function, a class that extends `Component` or `PureComponent`, or a call of `memo`, `forwardRef`, or `lazy`, under a PascalCase name; a default export without a name goes by its file's. The rule does not see a component that another call makes, such as `styled(Row)`, or a stylesheet that nothing imports.
 
 ### Size and cohesion
 
