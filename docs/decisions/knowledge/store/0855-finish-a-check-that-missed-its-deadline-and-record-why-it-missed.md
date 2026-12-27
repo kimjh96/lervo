@@ -2,9 +2,9 @@
 
 Status: `accepted`
 Decision date: 2026-12-19
-Amends: [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md#enforcement-points) (what a `failed_open` action check records, and what a late check does)
+Amends: [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md#enforcement-points) (what a `failed_open` action check records, and what a late check does), [ADR-0687](0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md) (an AI session Lervo cannot identify is refused, not only recorded; a person's commit is still not held)
 Amended by: [ADR-0857](../../execution/verification/0857-load-the-terminal-runtimes-validators-from-members-beside-it.md). The terminal hook runtime bound is 8 MiB again.
-Related: ADR-0853 (pull request #1906), [ADR-0852](0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md), [ADR-0687](0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md), [knowledge store events](../../../specifications/knowledge/knowledge-store/events.md), owner rule `rule_71ba2fb394f82b0827829cd2`, pli_4df4e079d1427540d07776ac
+Related: ADR-0853 (pull request #1906), [ADR-0852](0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md), [knowledge store events](../../../specifications/knowledge/knowledge-store/events.md), owner rule `rule_71ba2fb394f82b0827829cd2`, pli_4df4e079d1427540d07776ac
 
 ## Context
 
