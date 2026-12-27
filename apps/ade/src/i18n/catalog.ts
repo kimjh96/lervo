@@ -19,6 +19,7 @@ const viewCatalogs = {
   "failed-starts": () => import("./generated/en/failed-starts.json"),
   "first-run": () => import("./generated/en/first-run.json"),
   "hire-menu": () => import("./generated/en/hire-menu.json"),
+  measure: () => import("./generated/en/measure.json"),
   "notice-detail": () => import("./generated/en/notice-detail.json"),
   "project-sheet": () => import("./generated/en/project-sheet.json"),
   "project-switcher": () => import("./generated/en/project-switcher.json"),

@@ -1,0 +1,78 @@
+{
+  "agents.profile.failed": [
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ": Lervo could not change the agent."
+    }
+  ],
+  "agents.profile.rename": [
+    {
+      "type": 0,
+      "value": "Rename"
+    }
+  ],
+  "agents.sheet.failed": [
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ": Lervo could not hire the agent."
+    }
+  ],
+  "agents.sheet.hire.submit": [
+    {
+      "type": 0,
+      "value": "Hire"
+    }
+  ],
+  "connection.notice.attentionUnread.detail": [
+    {
+      "type": 1,
+      "value": "codes"
+    },
+    {
+      "type": 0,
+      "value": ": Whether something needs you is not known. Lervo checks again on its own."
+    }
+  ],
+  "conversation.draft.notSaved": [
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ": Lervo could not save this draft, so it is lost if Lervo closes. Send it, or clear another draft to make room."
+    }
+  ],
+  "start.unreadFolders.again": [
+    {
+      "type": 0,
+      "value": "Check again"
+    }
+  ],
+  "workspace.retire.action": [
+    {
+      "type": 0,
+      "value": "Remove workspace"
+    }
+  ],
+  "workspace.retire.confirm": [
+    {
+      "type": 0,
+      "value": "Remove"
+    }
+  ],
+  "workspaces.rename": [
+    {
+      "type": 0,
+      "value": "Rename"
+    }
+  ]
+}

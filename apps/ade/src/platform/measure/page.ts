@@ -4,6 +4,7 @@
 
 import { isMac } from "../environment";
 import { NEW_WORK_KEY } from "../keyboard";
+import { words } from "./words";
 
 /** What one scenario measured: milliseconds unless the name says otherwise. */
 export type Report = Record<string, number | boolean | string>;
@@ -95,17 +96,21 @@ export async function turnToAnotherProject(): Promise<void> {
 }
 
 /**
- * The switcher row's accessible name after the selected project's name ("projects.current"), so a
- * scene reads the selected project the way a screen reader does.
+ * The switcher row's accessible name after the selected project's name, so a scene reads the
+ * selected project the way a screen reader does.
  */
-const SWITCH_PROJECT = ", switch project";
+const switchProject = () => words("projects.current", { name: "" });
+
+/** The switcher's row, once it names the selected project. */
+export const switcher = () =>
+  document.querySelector<HTMLElement>(`[aria-label$="${switchProject()}"]`);
 
 /** The project the switcher shows as selected, or "unknown" before it shows one. */
 export function shownProject(): string {
-  const label = document
-    .querySelector(`[aria-label$="${SWITCH_PROJECT}"]`)
-    ?.getAttribute("aria-label");
-  return label === null || label === undefined ? "unknown" : label.slice(0, -SWITCH_PROJECT.length);
+  const label = switcher()?.getAttribute("aria-label");
+  return label === null || label === undefined
+    ? "unknown"
+    : label.slice(0, -switchProject().length);
 }
 
 /** Presses `⌘key` (`Ctrl+key` elsewhere) in the window, as a person does. */

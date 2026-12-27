@@ -18,14 +18,13 @@ import {
   waitFor,
   type WindowSize,
 } from "./page";
-
-/** The header's words, as a person reads them ("workspace.retire.action", "…confirm"). */
-const REMOVE = '[aria-label="Remove workspace"]';
-const CONFIRM = "Remove";
-/** The note's retry ("start.unreadFolders.again"). */
-const CHECK_AGAIN = "Check again";
+import { words } from "./words";
 
 const header = () => document.querySelector<HTMLElement>("main header");
+/** The header's trash button. */
+const trash = () =>
+  header()?.querySelector<HTMLElement>(`[aria-label="${words("workspace.retire.action")}"]`) ??
+  null;
 
 /** The workspace a scene removes. */
 interface Removed extends ScriptedRoom {
@@ -51,7 +50,7 @@ async function opened(workspace: Removed, size: WindowSize): Promise<HTMLElement
   await startScreenIn(size);
   await openWorkspace(workspace.title, workspace.project);
   if (workspace.terminal !== true) await replyField();
-  const remove = await waitFor(() => header()?.querySelector<HTMLElement>(REMOVE) ?? null);
+  const remove = await waitFor(trash);
   await atRest();
   return remove;
 }
@@ -62,7 +61,7 @@ async function confirmed(remove: HTMLElement): Promise<void> {
   const confirm = await waitFor(
     () =>
       [...(header()?.querySelectorAll("button") ?? [])].find(
-        (button) => button.textContent?.trim() === CONFIRM,
+        (button) => button.textContent?.trim() === words("workspace.retire.confirm"),
       ) ?? null,
   );
   confirm.click();
@@ -82,7 +81,7 @@ export async function removalRefused(workspace: Removed, size: WindowSize): Prom
     titleBefore: before.title,
     titleAfter: edges(title()),
     removeBefore: before.remove,
-    removeAfter: edges(document.querySelector(REMOVE)),
+    removeAfter: edges(trash()),
     alert: edges(alert),
     said: alert.textContent ?? "",
   };
@@ -104,9 +103,9 @@ export async function folderLeft(size: WindowSize): Promise<Report> {
 }
 
 /** A button of the start screen's note, by its words. */
-const noteButton = (words: string) =>
+const noteButton = (text: string) =>
   [...document.querySelectorAll<HTMLElement>('main [role="status"] button')].find(
-    (button) => button.textContent?.trim() === words,
+    (button) => button.textContent?.trim() === text,
   ) ?? null;
 
 /**
@@ -125,7 +124,7 @@ export async function foldersUnread(size: WindowSize, again = false): Promise<Re
     );
   await refusal("worktrees_unreadable");
   await atRest();
-  await confirmed(await waitFor(() => header()?.querySelector<HTMLElement>(REMOVE) ?? null));
+  await confirmed(await waitFor(trash));
   await refusal("work_not_handed_on");
   await atRest();
   turnToNewWork();
@@ -135,7 +134,7 @@ export async function foldersUnread(size: WindowSize, again = false): Promise<Re
   );
   await atRest();
   if (again) {
-    const check = await waitFor(() => noteButton(CHECK_AGAIN));
+    const check = await waitFor(() => noteButton(words("start.unreadFolders.again")));
     check.click();
     await waitFor(() =>
       notice.textContent?.includes("workspace_members_unknown") ? notice : null,

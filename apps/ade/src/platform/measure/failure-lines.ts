@@ -18,6 +18,7 @@ import {
   waitFor,
   type WindowSize,
 } from "./page";
+import { words } from "./words";
 
 /** The log of `room` once it holds `code`, at rest. */
 async function logged(room: ScriptedRoom, code: string, size: WindowSize): Promise<Report> {
@@ -60,7 +61,7 @@ function fillStorage(): void {
   }
 }
 
-/** A reply whose words the full storage cannot keep ("conversation.draft.notSaved"). */
+/** A reply whose words the full storage cannot keep. */
 export async function draftNotSaved(size: WindowSize): Promise<Report> {
   await startScreenIn(size);
   await openWorkspace(STREAM.title, STREAM.project);
@@ -70,10 +71,11 @@ export async function draftNotSaved(size: WindowSize): Promise<Report> {
   await type(field, "Keep the first line of each check, and say which of them is new.");
   // A draft is saved when the page hides.
   document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+  const notSaved = words("conversation.draft.notSaved", { code: "" });
   const line = await waitFor(
     () =>
       [...document.querySelectorAll<HTMLElement>('main [role="alert"], main [role="status"]')].find(
-        (candidate) => candidate.textContent?.includes("could not save this draft"),
+        (candidate) => candidate.textContent?.includes(notSaved),
       ) ?? null,
   );
   await atRest();

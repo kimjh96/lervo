@@ -3,19 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { createIntl } from "react-intl";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 // @ts-expect-error The catalog compiler is a plain build script without type declarations.
 import { compileCatalog } from "../scripts/build-catalog.mjs";
 // @ts-expect-error The catalog split is a plain build script without type declarations.
 import { splitMessages, START_CATALOG } from "../scripts/catalog-split.mjs";
-import {
-  chooseLocale,
-  type Messages,
-  messagesFor,
-  type ViewCatalog,
-  withMessages,
-} from "../src/i18n/catalog";
+import { chooseLocale, type Messages, messagesFor, type ViewCatalog } from "../src/i18n/catalog";
 
 /** The kinds of a compiled message's elements that need no plural rule or tag to format. */
 const TYPE = { literal: 0, argument: 1 };
@@ -137,17 +131,21 @@ describe("the catalogs the interface loads", () => {
   });
 
   it("adds a view's messages before it hands the view over, with nothing rendering again", async () => {
-    // An intl made before any view loads, as the application's is.
     const missing: string[] = [];
-    const intl = createIntl({
-      locale: "en",
-      messages: messagesFor("en"),
-      onError: (error) => missing.push(error.message),
-    });
+    const loadedIds = new Set<string>();
     const compiled = await compiledCatalogs(compiledDirectory);
     const views = Object.keys(compiled).filter((name) => name !== START_CATALOG) as ViewCatalog[];
     expect(views).not.toEqual([]);
     for (const view of views) {
+      // Each view loads into an interface that has only started, since two views may name one
+      // message, and an intl made before it loads, as the application's is, reads its messages.
+      vi.resetModules();
+      const started = await import("../src/i18n/catalog");
+      const intl = createIntl({
+        locale: "en",
+        messages: started.messagesFor("en"),
+        onError: (error) => missing.push(error.message),
+      });
       const text = compiled[view] ?? "{}";
       // A message of text and arguments, which formats with a value for each argument.
       const simple = Object.entries(JSON.parse(text) as Messages).find(([, elements]) =>
@@ -158,13 +156,14 @@ describe("the catalogs the interface loads", () => {
       const values = Object.fromEntries(
         elements.flatMap((element) => (element.type === TYPE.argument ? [[element.value, 1]] : [])),
       );
-      expect(messagesFor("en")[id], `${id} before ${view} loads`).toBeUndefined();
-      const loaded = await withMessages(view, () => Promise.resolve(view));
+      expect(started.messagesFor("en")[id], `${id} before ${view} loads`).toBeUndefined();
+      const loaded = await started.withMessages(view, () => Promise.resolve(view));
       expect(loaded).toBe(view);
       expect(intl.formatMessage({ id }, values)).not.toBe(id);
+      for (const held of Object.keys(started.messagesFor("en"))) loadedIds.add(held);
     }
     expect(missing).toEqual([]);
-    expect(Object.keys(messagesFor("en")).sort()).toEqual((await catalogIds()).sort());
+    expect([...loadedIds].sort()).toEqual((await catalogIds()).sort());
   });
 });
 
