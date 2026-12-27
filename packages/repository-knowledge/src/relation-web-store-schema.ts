@@ -23,10 +23,13 @@ export const relationWebTables = [
 ];
 
 /**
- * Created on every write when absent. An index changes no row, so a store written before one was
- * added stays valid: its next write adds the index, and until then the same query scans.
+ * Created on every write when absent. None changes a row another release reads, so a store written
+ * before one was added stays valid and no document is extracted again for it: the next write adds
+ * it. Until then a query scans where an index would serve, and every document is read, because no
+ * file is known unchanged.
  */
-export const relationWebIndexes = [
+export const relationWebAdditions = [
+  "CREATE TABLE IF NOT EXISTS document_files(path TEXT PRIMARY KEY, stamp TEXT NOT NULL, content_hash TEXT NOT NULL, marked_historical INTEGER NOT NULL)",
   "CREATE INDEX IF NOT EXISTS edges_by_source ON edges(source_document)",
   "CREATE INDEX IF NOT EXISTS edges_by_target ON edges(to_node)",
   "CREATE INDEX IF NOT EXISTS edges_by_origin ON edges(from_node)",
