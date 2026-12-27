@@ -92,6 +92,20 @@ describe("messageText", () => {
     );
   });
 
+  it("counts one failure as once, and says when each owner-turn step runs again", () => {
+    const failed = SHOWN["attention.ownerTurnStep.instruction"];
+    expect(
+      messageText("attention.ownerTurnStep.instruction", { ...failed, failures: 1 }),
+    ).toContain("The owner-turn step s failed once since t,");
+    const next = (step: string) => messageText("attention.ownerTurnStep.next", { step });
+    expect(next("placement_mark")).toContain(
+      "Run placement_mark again when the next owner rule is applied without a scope;",
+    );
+    expect(next("rule_report")).toContain(
+      "Run rule_report again in the knowledge resident's next cycle;",
+    );
+  });
+
   it("says unknown for a count Lervo does not have, without a percent sign", () => {
     const uncounted = "uncounted";
     const shown = messageText("health.find", {

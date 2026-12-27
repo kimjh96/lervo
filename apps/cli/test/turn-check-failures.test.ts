@@ -119,7 +119,7 @@ it("takes an unreadable launch file for a failure, and a session without a launc
 it("says why it checked nothing of a session whose provider it has no check for", async () => {
   const path = hostedLaunchRecordsPath();
   const file = JSON.parse(await readFile(path, "utf8")) as {
-    records: { sessionId: string; provider: string; access?: string }[];
+    records: { sessionId: string; provider: string; access?: string; agentId?: string }[];
   };
   const launch = file.records.find(({ sessionId }) => sessionId === app.second.sessionId)!;
   launch.provider = "another-provider";
@@ -136,7 +136,13 @@ it("says why it checked nothing of a session whose provider it has no check for"
     unverified: code,
   });
   // A session that only reads changed nothing to check.
+  const { access } = launch;
   launch.access = "read";
+  await writeFile(path, JSON.stringify(file));
+  expect(await reconcileExitedSession(app.second.sessionId)).toEqual(NOTHING);
+  // Nor is there anything to check for a session that no agent runs.
+  launch.access = access;
+  delete launch.agentId;
   await writeFile(path, JSON.stringify(file));
   expect(await reconcileExitedSession(app.second.sessionId)).toEqual(NOTHING);
 });
