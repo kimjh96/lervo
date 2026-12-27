@@ -76,8 +76,8 @@ export function observeReleaseCi({
   }
   let reason = "release_exact_ci_not_found";
   for (const run of runs) {
-    // A cancelled run only names a superseded one (ADR-1044); it never admits, so its jobs, of
-    // which a dropped run has none, are not read.
+    // A cancelled run only gives its reason (ADR-1044); it never admits, so its jobs, of which a
+    // dropped run has none, are not read.
     if (run.status !== "completed" || !["success", "cancelled"].includes(run.conclusion)) continue;
     const response =
       run.conclusion === "cancelled"
@@ -94,7 +94,7 @@ export function observeReleaseCi({
       prepared,
     });
     if (result.status === "ready") return result;
-    if (result.reason === "release_tests_superseded") reason = result.reason;
+    if (result.reason === "release_tests_cancelled") reason = result.reason;
   }
   return { status: "blocked", reason };
 }

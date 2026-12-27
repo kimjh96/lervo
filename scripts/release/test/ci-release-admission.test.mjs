@@ -135,7 +135,7 @@ describe("release effect CI admission", () => {
     });
   });
 
-  it("refuses a cancelled main push run as superseded, whatever jobs it has (ADR-1044)", () => {
+  it("refuses a cancelled main push run without claiming why, whatever jobs it has (ADR-1044)", () => {
     // GitHub drops a waiting run that a newer push overtakes before any of its jobs exists.
     const cancelled = { ...run, conclusion: "cancelled" };
     for (const requireFull of [false, true])
@@ -143,10 +143,10 @@ describe("release effect CI admission", () => {
         expect(evaluateReleaseCi({ ...input, run: cancelled, jobs: ownJobs, requireFull })).toEqual(
           {
             status: "blocked",
-            reason: "release_tests_superseded",
+            reason: "release_tests_cancelled",
           },
         );
-    // Another revision's superseded run says nothing about this one.
+    // Another revision's cancelled run says nothing about this one.
     expect(
       evaluateReleaseCi({
         ...input,
@@ -162,7 +162,7 @@ describe("release effect CI admission", () => {
     };
     expect(
       observeReleaseCi({ repository, revision, runId: 7, request, contains: () => true }),
-    ).toEqual({ status: "blocked", reason: "release_tests_superseded" });
+    ).toEqual({ status: "blocked", reason: "release_tests_cancelled" });
     // A run that failed is not read for jobs, and the result stays not found.
     const requested = [];
     const failed = (path) => {
@@ -285,7 +285,7 @@ describe("release effect CI admission", () => {
       "Close a stale lervo/release-cli or lervo/release-ade candidate",
     );
     const superseded = blockedPreparationNotice({
-      result: { status: "blocked", reason: "release_tests_superseded" },
+      result: { status: "blocked", reason: "release_tests_cancelled" },
       revision,
       eventName: "workflow_dispatch",
     });

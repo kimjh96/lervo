@@ -12,6 +12,8 @@ import { validSearch } from "./main-guard-search.mjs";
 
 export const MAIN_RED_REF = "refs/lervo/main-red";
 export const MAIN_RED_FILE = "main-red.json";
+/** The run attempt whose result the guard keeps: it reruns only an earlier one. */
+export const FINAL_ATTEMPT = 2;
 const COMMIT = /^[0-9a-f]{40}$/u;
 const MAXIMUM_FILES = 256;
 
@@ -103,14 +105,14 @@ export function failedLedgerFiles(ledgers) {
 export function decideMainGuard(input) {
   const { conclusion, attempt, marker, kind } = input;
   if (conclusion === "success") {
-    const cause = attempt >= 2 ? "flake" : null;
+    const cause = attempt >= FINAL_ATTEMPT ? "flake" : null;
     return marker !== null && input.containsLastRed
       ? { action: "clear", marker, cause }
       : { action: "none", cause };
   }
-  // An older cancelled run was superseded and gives no verdict. Without the newest one, `main`'s
-  // head would stay unverified until the next merge.
-  if (conclusion === "cancelled" && input.newestPush && attempt < 2)
+  // An older cancelled run gives no verdict, and a newer one follows it. Without the newest one,
+  // `main`'s head would stay unverified until the next merge.
+  if (conclusion === "cancelled" && input.newestPush && attempt < FINAL_ATTEMPT)
     return { action: "rerun_all", cause: "newest_push_dropped" };
   if (conclusion !== "failure" && conclusion !== "timed_out")
     return { action: "none", cause: null };
@@ -120,10 +122,10 @@ export function decideMainGuard(input) {
   // that survives a full rerun with the tag in place is a real break and marks `main` red.
   if (kind === "release_metadata") {
     if (!input.tagged) return { action: "none", cause: "release_metadata" };
-    if (attempt < 2) return { action: "rerun_all", cause: "release_metadata" };
+    if (attempt < FINAL_ATTEMPT) return { action: "rerun_all", cause: "release_metadata" };
     return mark(input);
   }
-  if (attempt < 2) return { action: "rerun", cause: null };
+  if (attempt < FINAL_ATTEMPT) return { action: "rerun", cause: null };
   return mark(input);
 }
 

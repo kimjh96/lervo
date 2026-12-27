@@ -59,10 +59,11 @@ export function evaluateReleaseCi({
     run.status !== "completed"
   )
     return { status: "blocked", reason: "release_ci_identity_or_result_invalid" };
-  // A cancelled `main` push run is no verdict. GitHub drops one that a newer push overtakes before
-  // any of its jobs exists, so no job can say why (ADR-1044).
+  // A cancelled `main` push run is no verdict. Usually a newer push replaced it while it waited, but
+  // a person can cancel one too and the run does not say which, so the reason claims no cause
+  // (ADR-1044).
   if (run.event === "push" && run.conclusion === "cancelled")
-    return { status: "blocked", reason: "release_tests_superseded" };
+    return { status: "blocked", reason: "release_tests_cancelled" };
   if (run.conclusion !== "success")
     return { status: "blocked", reason: "release_ci_identity_or_result_invalid" };
   const successful = new Set(
@@ -94,8 +95,9 @@ export function evaluateReleaseCi({
 }
 
 // Main's own head needs a passed push run before a dispatch admits it. On a main that merges every
-// few minutes that run usually still waits, or a newer push replaced it, so the dispatch names the way that works.
-const busyMainReasons = new Set(["release_exact_ci_not_found", "release_tests_superseded"]);
+// few minutes that run usually still waits, or a newer push replaced it, so the dispatch names the
+// way that works.
+const busyMainReasons = new Set(["release_exact_ci_not_found", "release_tests_cancelled"]);
 
 /**
  * What a blocked source admission shows (ADR-0781). A dispatched preparation was asked for, so a

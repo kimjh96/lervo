@@ -12,6 +12,7 @@ import { BASE_CHANGE_HOLD_TITLE } from "../lib/ci-main-moved-gate.mjs";
 import { MAIN_MOVED_WORKFLOW } from "../lib/ci-main-moved-sweep.mjs";
 import { MAIN_BRANCH } from "../lib/ci-main-moved.mjs";
 import { PASSED_BASE_STEP } from "../lib/ci-passed-base.mjs";
+import { RELEASE_PREPARATION_SUBJECTS } from "../lib/ci-release-metadata.mjs";
 import { CI_TEST_SHARD_COUNT, ciTestShardJobName } from "../lib/ci-test-shard-jobs.mjs";
 import { CI_VERIFICATION_CONTRACT } from "../lib/ci-verification-plan.mjs";
 import { STATUS_DESCRIPTION_LIMIT } from "./fixtures/github-commit-status.mjs";
@@ -41,11 +42,14 @@ describe("code-quality workflow", () => {
     assert.equal(groupOf("push", { messages: ["fix(core): a", "docs: b"] }), "main");
     assert.equal(groupOf("push"), "main");
     // No later push may drop the check that a release needs, nor a rerun someone asked for.
-    for (const component of ["cli", "ade"])
-      assert.equal(
-        groupOf("push", { messages: ["fix: a", `chore(${component}): prepare release\n\nBody`] }),
-        "42",
-      );
+    // The expression cannot read a constant, so its subjects are held to the named ones here.
+    const subjects = Object.values(RELEASE_PREPARATION_SUBJECTS);
+    for (const subject of subjects)
+      assert.equal(groupOf("push", { messages: ["fix: a", `${subject}\n\nBody`] }), "42");
+    assert.deepEqual(
+      [...expression.matchAll(/'([^']*prepare release)'/gu)].map(([, subject]) => subject),
+      subjects,
+    );
     assert.equal(groupOf("push", { messages: ["fix: a"], run_attempt: "2" }), "42");
     for (const event of ["pull_request", "workflow_dispatch"]) assert.equal(groupOf(event), "42");
     assert.equal(groupOf("schedule"), "schedule");

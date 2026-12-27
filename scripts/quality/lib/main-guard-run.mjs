@@ -2,9 +2,19 @@ import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { CODE_QUALITY_WORKFLOW } from "./ci-main-moved-head-runs.mjs";
+import {
+  PREPARED_CLI_RELEASE_COMMIT,
+  RELEASE_PREPARATION_SUBJECTS,
+} from "./ci-release-metadata.mjs";
 import { CI_TEST_LEDGER_ARTIFACT_GLOB } from "./ci-test-ledger-artifacts.mjs";
 import { readCiTestWorkspace, selectCiTests } from "./ci-test-selection.mjs";
-import { classifyFailure, decideMainGuard, failedLedgerFiles } from "./main-guard.mjs";
+import {
+  classifyFailure,
+  decideMainGuard,
+  failedLedgerFiles,
+  FINAL_ATTEMPT,
+} from "./main-guard.mjs";
 import { probeBranch } from "./main-guard-search.mjs";
 import { revertAfterMark } from "./main-guard-revert.mjs";
 import { contains, deleteMainRed, readMainRed, writeMainRed } from "./main-red-marker.mjs";
@@ -48,8 +58,8 @@ export function carriesRelease(git, commit) {
   const subjects = git(["log", "--format=%an%x00%s", `${commit}^1..${commit}`]).stdout.split("\n");
   return subjects.some(
     (line) =>
-      line === "lervo-release[bot]\0chore(cli): prepare release" ||
-      line.endsWith("\0chore(ade): prepare release"),
+      line === PREPARED_CLI_RELEASE_COMMIT ||
+      line.endsWith(`\0${RELEASE_PREPARATION_SUBJECTS.ade}`),
   );
 }
 
@@ -59,7 +69,7 @@ function codeQualityRuns(gh, repository, commit, event) {
     JSON.parse(
       gh([
         "api",
-        `repos/${repository}/actions/workflows/code-quality.yml/runs?head_sha=${commit}&event=${event}&per_page=5`,
+        `repos/${repository}/actions/workflows/${CODE_QUALITY_WORKFLOW}/runs?head_sha=${commit}&event=${event}&per_page=5`,
       ]),
     ).workflow_runs ?? []
   );
@@ -67,7 +77,7 @@ function codeQualityRuns(gh, repository, commit, event) {
 
 /**
  * The verdict of `commit`'s newest Code quality push run: `passed`, `superseded` (a cancelled push
- * run on `main`, which a newer push overtook while it waited, ADR-1044), or `other`.
+ * run on `main`, which gives no verdict of its own, ADR-1044), or `other`.
  */
 export function pushVerdict(gh, repository, commit) {
   const newest = codeQualityRuns(gh, repository, commit, "push")[0];
@@ -177,7 +187,7 @@ function isNewestPush(gh, repository, runId) {
   const { workflow_runs: runs } = JSON.parse(
     gh([
       "api",
-      `repos/${repository}/actions/workflows/code-quality.yml/runs?branch=main&event=push&per_page=1`,
+      `repos/${repository}/actions/workflows/${CODE_QUALITY_WORKFLOW}/runs?branch=main&event=push&per_page=1`,
     ]),
   );
   return String(runs?.[0]?.id) === String(runId);
@@ -198,12 +208,14 @@ function observe({
   const failed = conclusion === "failure" || conclusion === "timed_out";
   const jobs = failed ? failedJobs(gh, repository, runId, attempt) : [];
   const kind = failed ? classifyFailure(jobs) : null;
-  const red = failed && attempt >= 2;
+  const red = failed && attempt >= FINAL_ATTEMPT;
   const files = red ? failedLedgerFiles(ledgers(gh, repository, runId, ledgerDirectory)) : [];
   return {
     kind,
     newestPush:
-      conclusion === "cancelled" && attempt < 2 ? isNewestPush(gh, repository, runId) : false,
+      conclusion === "cancelled" && attempt < FINAL_ATTEMPT
+        ? isNewestPush(gh, repository, runId)
+        : false,
     failedJobs: jobs.map((job) => job.name),
     failedFiles: files,
     tagged: kind === "release_metadata" ? tagged(git, commit) : false,
