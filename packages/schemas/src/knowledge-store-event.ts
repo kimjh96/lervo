@@ -327,12 +327,19 @@ export const knowledgeDeliveryRecordedEventPayloadSchema = payload(
      * system prompt carries it. Absent when no emptying is known.
      */
     contextStartedAt: occurredAt,
+    /**
+     * From schema 34 (ADR-1021): whose context of the session the answer went to: the digest of the
+     * subagent's ID, or `null` for the session's own. Absent when that is not known, as for a
+     * command, whose environment names the session alone.
+     */
+    subagentDigest: { anyOf: [sha256Schema, { type: "null" }] },
     occurredAt,
   },
   // Schema 20 requires both and schema 19, as 0.76.0 shipped it, has neither
   // (`knowledgeStoreBeforeV20`, `knowledgeStoreFromV20`). The memory fields are schema 21's
   // (`knowledgeStoreBeforeV21`), and the memory measures 24's (`knowledgeStoreBeforeV24`).
-  // The rule forms, call kinds, and context start are schema 31's (`knowledgeStoreBeforeV31`).
+  // The rule forms, call kinds, and context start are schema 31's (`knowledgeStoreBeforeV31`), and
+  // the subagent 34's (`knowledgeStoreBeforeV34`).
   [
     "adapter",
     "decision",
@@ -344,6 +351,7 @@ export const knowledgeDeliveryRecordedEventPayloadSchema = payload(
     "ruleForms",
     "callKinds",
     "contextStartedAt",
+    "subagentDigest",
   ],
 );
 
