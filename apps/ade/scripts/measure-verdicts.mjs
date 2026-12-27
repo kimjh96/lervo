@@ -4,6 +4,9 @@
 
 const FRAME_MS = 1000 / 60;
 const PACE_MS = 120;
+/** "UI idle memory", and what a long conversation may add to it. */
+const IDLE_MEMORY_MB = 150;
+const CONVERSATION_MEMORY_MB = 50;
 
 /**
  * The budgets of `docs/foundation/ade-convention/performance.md` that the scenarios measure, and
@@ -18,10 +21,10 @@ const budgets = {
   firstPaintMs: 100,
   frameMaxMs: 50,
   // "UI memory with that conversation open: at most 50 MB above idle", held while rows arrive.
-  busyGrowthMb: 50,
-  // The same budget as a level: "UI idle memory", 150 MB, and those 50 MB above it. Pictures of a
-  // growing reply pile up and are given back, so the growth between two levels misses them.
-  longConversationHighestMb: 150 + 50,
+  busyGrowthMb: CONVERSATION_MEMORY_MB,
+  // The same budget as a level, above an idle app. Pictures of a growing reply pile up and are
+  // given back, so the growth between two levels misses them.
+  longConversationHighestMb: IDLE_MEMORY_MB + CONVERSATION_MEMORY_MB,
   deltaToPageP95Ms: 33,
   deltaToScreenP95Ms: 33 + PACE_MS,
   trailMaxMs: Math.round(PACE_MS + FRAME_MS),
