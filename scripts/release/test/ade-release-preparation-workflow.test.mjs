@@ -291,7 +291,7 @@ describe("ADE release preparation workflow", () => {
       // release does not own out of the pushed commit.
       [
         { FIXTURE_STRAY: "1" },
-        /Unexpected ADE release preparation path: \.changes\/ade\/stray\.md/u,
+        /release_preparation_path_unexpected: \.changes\/ade\/stray\.md: .+ Land that change/u,
       ],
     ]) {
       const repo = await fixture();

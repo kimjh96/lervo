@@ -6,11 +6,13 @@ release_bot_name='lervo-release[bot]'
 release_bot_email='lervo-release[bot]@users.noreply.github.com'
 release_prepare_subject='chore(cli): prepare release'
 
-# What each refusal of release_preparation_verify says after its code: the meaning and the next step.
+# What each refusal of a preparation check says after its code: the meaning and the next step.
 release_preparation_paths_unreadable='Git could not list what the preparation changed. Check that this checkout holds the source commit, then prepare the release again.'
 release_preparation_path_unexpected='a release preparation may not change this file. Land that change on its own first.'
 release_preparation_status_unreadable='Git could not say whether the worktree is clean. Run git status here and fix what it reports.'
 release_preparation_uncommitted='the prepared commit leaves these files out. Commit or remove them.'
+ade_release_check_failed='the ADE release files do not agree. Fix what the report below names, then prepare the release again.'
+ade_release_intent_pending='the preparation left an ADE release intent unused. Prepare the ADE release again from this source.'
 
 # Applies the exact approved plan through its owners and commits only release-owned paths.
 release_preparation_commit() {
@@ -22,21 +24,45 @@ release_preparation_commit() {
   pnpm release:sbom:check
 }
 
-# Proves the prepared HEAD against the completion base, changes nothing beyond release-owned paths
-# relative to its source, and leaves a clean worktree. Git's answers are read before they are judged:
-# a loop over `< <(git diff ...)` and a `test -z "$(git status ...)"` both take a failed read for no
-# change.
+# Proves the prepared HEAD against the completion base and leaves only release-owned changes.
 release_preparation_verify() {
-  local source_sha="$1" completion_base="$2" changed_paths uncommitted
+  local source_sha="$1" completion_base="$2"
   pnpm release:completion:check --base "${completion_base}" || return 1
+  release_preparation_changes_verify "${source_sha}" \
+    apps/cli/package.json apps/cli/release-artifact-manifest.json apps/cli/release-sbom.cdx.json \
+    pnpm-lock.yaml .changes/current-release.md '.changes/relint_*.yaml'
+}
+
+# Proves the prepared ADE HEAD: the ADE files agree, no ADE intent is left, and only ADE
+# release-owned changes remain.
+ade_preparation_verify() {
+  local source_sha="$1" report
+  report="$(pnpm --silent release:ade:check)" ||
+    { printf 'ade_release_check_failed: %s\n%s\n' "${ade_release_check_failed}" "${report}" >&2; return 1; }
+  [[ "${report}" == *"; 0 intent(s) pending." ]] ||
+    { printf 'ade_release_intent_pending: %s\n%s\n' "${ade_release_intent_pending}" "${report}" >&2; return 1; }
+  release_preparation_changes_verify "${source_sha}" \
+    apps/ade/package.json apps/ade/src-tauri/tauri.conf.json apps/ade/Cargo.toml apps/ade/Cargo.lock \
+    .changes/ade/current-release.md '.changes/ade/relint_*.yaml'
+}
+
+# Refuses a prepared HEAD that changed a path matching none of the given patterns since its source,
+# and a worktree that is not clean. Git's answers are read before they are judged: a loop over
+# `< <(git diff ...)` and a `test -z "$(git status ...)"` both take a failed read for no change.
+release_preparation_changes_verify() {
+  local source_sha="$1" changed_paths changed_path pattern owned uncommitted
+  shift
   changed_paths="$(git diff --name-only "${source_sha}" HEAD)" ||
     { echo "release_preparation_paths_unreadable: ${source_sha}: ${release_preparation_paths_unreadable}" >&2; return 1; }
   while IFS= read -r changed_path; do
-    case "${changed_path}" in
-      '') ;;
-      apps/cli/package.json|apps/cli/release-artifact-manifest.json|apps/cli/release-sbom.cdx.json|pnpm-lock.yaml|.changes/current-release.md|.changes/relint_*.yaml) ;;
-      *) echo "release_preparation_path_unexpected: ${changed_path}: ${release_preparation_path_unexpected}" >&2; return 1 ;;
-    esac
+    [ -n "${changed_path}" ] || continue
+    owned=false
+    for pattern in "$@"; do
+      # shellcheck disable=SC2053 # The right side is a pattern on purpose.
+      if [[ "${changed_path}" == ${pattern} ]]; then owned=true; fi
+    done
+    [ "${owned}" = true ] ||
+      { echo "release_preparation_path_unexpected: ${changed_path}: ${release_preparation_path_unexpected}" >&2; return 1; }
   done <<<"${changed_paths}"
   uncommitted="$(git status --porcelain)" ||
     { echo "release_preparation_status_unreadable: ${release_preparation_status_unreadable}" >&2; return 1; }
