@@ -190,7 +190,7 @@ describe("a relation web refreshed from what changed", () => {
     seen.read = [];
     const result = await refreshRelationWebOfChange(root, { now: new Date(), change });
     const read = [...new Set(seen.read.map((path) => relative(root, path)))].sort();
-    if (result === null) throw new Error("The refresh was stale.");
+    if ("failure" in result) throw new Error(result.failure);
     return { ...result, change, whole: seen.whole > 0, read };
   }
 
@@ -514,7 +514,7 @@ describe("a relation web refreshed from what changed", () => {
     expect(tables(store())).toEqual(await builtAlone());
   });
 
-  it("is null, and keeps the stored web, when a changed document cannot be read", async () => {
+  it("says why, and keeps the stored web, when a changed document cannot be read", async () => {
     await start();
     const before = tables(store());
     await write("docs/guide.md", "# Guide\n");
@@ -524,7 +524,9 @@ describe("a relation web refreshed from what changed", () => {
     const change = { changedPaths: ["docs/guide.md"], deletedPaths: [] };
     seen.whole = 0;
     // The next read would work, so a second way to the web would hide that this one failed.
-    expect(await refreshRelationWebOfChange(root, { now: new Date(), change })).toBeNull();
+    expect(await refreshRelationWebOfChange(root, { now: new Date(), change })).toEqual({
+      failure: "EACCES",
+    });
     expect(seen.whole).toBe(0);
     expect(tables(store())).toEqual(before);
   });

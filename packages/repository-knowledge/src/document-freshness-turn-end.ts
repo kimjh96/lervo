@@ -37,6 +37,7 @@ import { loadRepositoryKnowledgePolicy } from "./policy.js";
 import {
   refreshRelationWebOfChange,
   type RelationWebOfChange,
+  type RelationWebRefreshFailure,
 } from "./relation-web-change-refresh.js";
 import type { RelationNeighborhoodChange } from "./relation-web-neighborhood.js";
 import { readCurrentRelationWeb } from "./relation-web-refresh.js";
@@ -112,17 +113,21 @@ function confirmedThisTurn(
   return confirmed;
 }
 
-/** The web a turn is judged on; null when it cannot be brought up to date. */
+function failureOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** The web a turn is judged on, or why it cannot be brought up to date. */
 async function webForTurn(
   root: string,
   input: { record: boolean; now: Date; change: RelationNeighborhoodChange },
   deadlineAt: number | undefined,
-): Promise<RelationWebOfChange | null> {
+): Promise<RelationWebOfChange | RelationWebRefreshFailure> {
   if (input.record) return refreshRelationWebOfChange(root, { ...input, deadlineAt });
   try {
     return { web: await readCurrentRelationWeb(root), summaries: null };
-  } catch {
-    return null;
+  } catch (error) {
+    return { failure: failureOf(error) };
   }
 }
 
@@ -131,7 +136,7 @@ type TurnEndStep =
   "before_check" | "relation_web" | "policy" | "headers" | "suspicion_sets" | "judgment" | "record";
 
 type TurnEndLookup =
-  | { reasonCode: "relation_web_stale" }
+  | ({ reasonCode: "relation_web_stale" } & RelationWebRefreshFailure)
   | {
       suspicions: DocumentFreshnessSuspicion[];
       blockReason: string | null;
@@ -164,7 +169,7 @@ async function lookUpTurnEnd(
     { record: input.record, now: input.now, change: { changedPaths, deletedPaths } },
     deadlineAt,
   );
-  if (webs === null) return { reasonCode: "relation_web_stale" };
+  if ("failure" in webs) return { reasonCode: "relation_web_stale", failure: webs.failure };
   enter("policy");
   const { web } = webs;
   const { recordRoots, summaryMinimumAreas } = documentFreshnessPolicy(
@@ -183,8 +188,8 @@ async function lookUpTurnEnd(
   let previous;
   try {
     previous = await previousHeaderExtractions(input.root, web, change.baseRevision, changedPaths);
-  } catch {
-    return { reasonCode: "relation_web_stale" };
+  } catch (error) {
+    return { reasonCode: "relation_web_stale", failure: failureOf(error) };
   }
   enter("suspicion_sets");
   const sets = await readDocumentFreshnessSuspicionSets(input.stateRoot ?? input.root);
@@ -245,7 +250,10 @@ export async function checkDocumentFreshnessAtTurnEnd(input: {
     stopPastDeadline(deadlineAt);
     step = next;
   };
-  const unchecked = async (reasonCode: DocumentFreshnessUncheckedChange["reasonCode"]) => {
+  const unchecked = async (
+    reasonCode: DocumentFreshnessUncheckedChange["reasonCode"],
+    failure: string,
+  ) => {
     if (input.record)
       await recordDocumentFreshnessUncheckedChange(stateRoot, {
         enforcementPoint: "turn_end",
@@ -254,6 +262,7 @@ export async function checkDocumentFreshnessAtTurnEnd(input: {
         occurredAt: input.now.toISOString(),
         baseRevision: change.baseRevision,
         failedStep: step,
+        failure,
         checkoutDigest: input.checkoutDigest,
       }).catch(() => undefined);
     return {
@@ -266,13 +275,15 @@ export async function checkDocumentFreshnessAtTurnEnd(input: {
   try {
     found = await lookUpTurnEnd(input, deadlineAt, enter);
     // Nothing is recorded past the bound: the caller stopped waiting, and the turn never saw it.
-    enter("record");
+    // A lookup that failed keeps the step it failed at.
+    if (!("reasonCode" in found)) enter("record");
   } catch (error) {
     return unchecked(
       error instanceof WorkDeadlineExceededError ? "deadline_exceeded" : "check_failed",
+      failureOf(error),
     );
   }
-  if ("reasonCode" in found) return unchecked(found.reasonCode);
+  if ("reasonCode" in found) return unchecked(found.reasonCode, found.failure);
   const { suspicions, blockReason, summary, authored } = found;
   if (!input.record)
     return {
@@ -315,8 +326,8 @@ export async function checkDocumentFreshnessAtTurnEnd(input: {
       ...settleUpdatedEntries(current, input.checkoutDigest, authored, occurredAt),
       set,
     ]);
-  } catch {
-    const result = await unchecked("store_unavailable");
+  } catch (error) {
+    const result = await unchecked("store_unavailable", failureOf(error));
     return { ...result, notice: [blockReason, result.notice].filter(Boolean).join("\n") };
   }
   await clearMissesOfCheckedCommits(stateRoot, {

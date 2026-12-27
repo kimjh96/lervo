@@ -122,6 +122,11 @@ function summariesTouched(database: DatabaseSync, changed: ChangedRelationRows):
   return [...new Set([...paths, ...documentsNaming(database, moved.map(pathNode))])];
 }
 
+/** Why no web could be brought up to date; the stored one stays. It carries no document text. */
+export interface RelationWebRefreshFailure {
+  failure: string;
+}
+
 type ChangeRefreshInput = {
   now: Date;
   deadlineAt?: number | undefined;
@@ -207,13 +212,13 @@ async function refreshFromChange(
 /**
  * Refreshes the stored web and returns what judges `change` on it: the answers are those of the
  * whole web after `refreshRelationWeb`. A stored web that says what it was built from is brought up
- * to date from what Git says changed since; any other is built whole. A refresh that fails is null,
+ * to date from what Git says changed since; any other is built whole. A refresh that fails says why,
  * and one past `deadlineAt` writes nothing and throws `WorkDeadlineExceededError`.
  */
 export async function refreshRelationWebOfChange(
   root: string,
   input: ChangeRefreshInput,
-): Promise<RelationWebOfChange | null> {
+): Promise<RelationWebOfChange | RelationWebRefreshFailure> {
   try {
     const part = await refreshFromChange(root, input);
     if (part !== null) return part;
@@ -221,12 +226,12 @@ export async function refreshRelationWebOfChange(
     if (error instanceof WorkDeadlineExceededError) throw error;
     // A stored web that cannot be read was built whole above. What is left is the checkout or the
     // write, which the whole refresh needs too: the caller records the change as unchecked.
-    return null;
+    return { failure: error instanceof Error ? error.message : String(error) };
   }
   const { now, deadlineAt } = input;
   stopPastDeadline(deadlineAt);
   const refresh = await refreshRelationWeb(root, { commands: "stored", now, deadlineAt });
-  if (refresh.status !== "current") return null;
+  if (refresh.status !== "current") return { failure: refresh.message };
   return {
     web: refresh.web,
     summaries: refresh.previous === null ? null : { before: refresh.previous, after: refresh.web },
