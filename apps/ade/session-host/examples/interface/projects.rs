@@ -20,30 +20,35 @@ const UNDONE: &str = include_str!(
     "../../../../../packages/session-host-contract/test/fixtures/core-link/results/project-hooks-undo.json"
 );
 
-/// The answers in `ADDED`, each about the folder its `name` names.
-fn answers() -> impl Iterator<Item = Value> {
-    ADDED
-        .iter()
-        .filter_map(|answer| serde_json::from_str(answer).ok())
-}
-
 /// The folders the scripted core can add, and those it added as `project.add` answered them.
 #[derive(Default)]
 pub struct AddedFolders {
     /// The folder `projects.location` answers, when folders were made in one.
     location: Option<PathBuf>,
+    /// The answers in `ADDED`, each about the folder its `name` names.
+    answers: Vec<Value>,
+    undone: Value,
     added: Mutex<Vec<Value>>,
 }
 
 impl AddedFolders {
     /// Makes one empty folder in `location` for each answer, since the shell takes a dropped folder
-    /// only when it exists.
+    /// only when it exists. An answer that is not JSON or names no folder stops the core.
     pub fn made_in(location: PathBuf) -> std::io::Result<Self> {
-        for answer in answers() {
-            std::fs::create_dir_all(location.join(answer["name"].as_str().unwrap_or_default()))?;
+        let answers = ADDED
+            .iter()
+            .map(|answer| serde_json::from_str(answer))
+            .collect::<Result<Vec<Value>, _>>()?;
+        for answer in &answers {
+            let name = answer["name"]
+                .as_str()
+                .ok_or_else(|| std::io::Error::other("an answer to project.add names no folder"))?;
+            std::fs::create_dir_all(location.join(name))?;
         }
         Ok(Self {
             location: Some(location),
+            answers,
+            undone: serde_json::from_str(UNDONE)?,
             added: Mutex::default(),
         })
     }
@@ -57,7 +62,11 @@ impl AddedFolders {
     pub fn add(&self, path: Option<&Value>) -> Option<Value> {
         let path = path?.as_str()?;
         let name = Path::new(path).file_name()?.to_str()?;
-        let mut answer = answers().find(|answer| answer["name"] == name)?;
+        let mut answer = self
+            .answers
+            .iter()
+            .find(|answer| answer["name"] == name)?
+            .clone();
         answer["root"] = json!(path);
         self.added.lock().ok()?.push(answer.clone());
         Some(answer)
@@ -65,12 +74,11 @@ impl AddedFolders {
 
     /// Puts back the hooks of the added project `id`.
     pub fn undo_hooks(&self, id: Option<&Value>) -> Option<Value> {
-        let undone: Value = serde_json::from_str(UNDONE).ok()?;
         let added = self.added.lock().ok()?;
         let known = added
             .iter()
             .any(|project| Some(&project["projectId"]) == id);
-        (known && Some(&undone["projectId"]) == id).then_some(undone)
+        (known && Some(&self.undone["projectId"]) == id).then(|| self.undone.clone())
     }
 
     /// The added projects, as `repository.list` lists them.

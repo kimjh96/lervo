@@ -11,7 +11,9 @@ import {
   undoAddedHooks,
   useHooksUndo,
 } from "../../model/hooks-undo";
-import { InstalledDetails, NotInstalledDetails, UndoneDetails } from "../HookDetails/HookDetails";
+import { InstalledDetails } from "../InstalledDetails/InstalledDetails";
+import { NotInstalledDetails } from "../NotInstalledDetails/NotInstalledDetails";
+import { UndoneDetails } from "../UndoneDetails/UndoneDetails";
 import styles from "./AddedHooksNotice.module.css";
 
 /** Copies a command for the terminal and says so in its place, or why it could not beside it. */
@@ -171,7 +173,7 @@ export function AddedHooksNotice() {
             {added.hooks.status === "not_installed" ? (
               <NotInstalledDetails root={added.root} hooks={added.hooks} />
             ) : undone ? (
-              <UndoneDetails hooks={added.hooks} />
+              <UndoneDetails root={added.root} hooks={added.hooks} />
             ) : (
               <InstalledDetails root={added.root} hooks={added.hooks} />
             )}

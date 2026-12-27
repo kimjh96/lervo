@@ -10,7 +10,7 @@
   gap: var(--space-6);
 }
 
-.line {
+.details > p {
   margin: 0;
   overflow-wrap: anywhere;
 }

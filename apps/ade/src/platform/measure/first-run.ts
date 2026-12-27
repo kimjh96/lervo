@@ -14,6 +14,9 @@ function choices(): HTMLElement | null {
 /** The choices while a folder is held over the window. */
 const litChoices = () => (choices()?.dataset.lit === undefined ? null : choices());
 
+/** A folder the drag names; the scene never drops it, so nothing opens it. */
+const HELD_FOLDER = "/Users/lervo/projects/website";
+
 /** Longer than any of the welcome's own motions, so a capture holds the settled screen. */
 const REST_MS = 1_000;
 
@@ -32,7 +35,7 @@ export async function firstRun(): Promise<Report> {
 /** The welcome with a folder held over the window. */
 export async function firstRunLit(): Promise<Report> {
   await firstRun();
-  await dragFolder("enter", "/Users/lervo/projects/website");
+  await dragFolder("enter", HELD_FOLDER);
   await waitFor(litChoices);
   return rested();
 }
