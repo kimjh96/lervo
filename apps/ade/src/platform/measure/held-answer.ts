@@ -8,8 +8,6 @@ import { HISTORY, LOG, nextPaint, openWorkspace, type Report, rounded, waitFor }
 /** The held answer's first words, and the first of the words behind its line (`held.rs`). */
 const ANSWER = "The flaky test is fixed.";
 const BEHIND = "Next I read the record this fix belongs to.";
-/** The end of the line's words ("conversation.afterAnswer"). */
-const LINE = /after the answer$/u;
 /** Longer than any motion of the line, so the last frames read are at rest. */
 const WATCH_MS = 1_000;
 
@@ -18,10 +16,20 @@ const paragraph = (text: string): HTMLElement | null =>
     said.textContent.includes(text),
   ) ?? null;
 
-const line = (): HTMLButtonElement | null =>
-  [...document.querySelectorAll<HTMLButtonElement>(`${LOG} button[aria-expanded]`)].find((button) =>
-    LINE.test(button.textContent.trim()),
-  ) ?? null;
+/**
+ * The line: the one button after the answer that opens something. The tool calls `held.rs` puts
+ * there have nothing to open. Two such buttons would leave the line unnamed, so none is answered.
+ */
+const line = (): HTMLButtonElement | null => {
+  const answer = paragraph(ANSWER);
+  if (answer === null) return null;
+  const [found, ...others] = [
+    ...document.querySelectorAll<HTMLButtonElement>(`${LOG} button[aria-expanded]`),
+  ].filter(
+    (button) => (answer.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+  );
+  return found !== undefined && others.length === 0 ? found : null;
+};
 
 const topOf = (element: HTMLElement | null): number =>
   element?.getBoundingClientRect().top ?? Number.NaN;
