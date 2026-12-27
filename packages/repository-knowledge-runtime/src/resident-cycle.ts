@@ -20,7 +20,8 @@ export type ResidentCycleOutcome =
  * work. Returns that attempt time, or null when the result holds no parked retry.
  */
 function parkedRetryAt(result: WorkerResult, now: number): number | null {
-  if (result.status !== "processed" || result.convergence.state !== "retry_scheduled") return null;
+  // A cycle that gave way after convergence knows it too.
+  if (result.convergence?.state !== "retry_scheduled") return null;
   const due = Date.parse(result.convergence.retry?.nextAttemptAt ?? "");
   return Number.isFinite(due) && due > now ? due : null;
 }

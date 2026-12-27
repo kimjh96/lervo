@@ -5,6 +5,7 @@ import { stringify } from "yaml";
 import { listKnowledgeArtifactPaths } from "./artifact-paths.js";
 import { repositoryInstructionPaths } from "./document-layout.js";
 import { createKnowledgeInstructionBridgePlan } from "./instruction-bridge.js";
+import { MAINTAINED_INSTRUCTION_BRIDGE } from "./instruction-bridge-record.js";
 import { repositoryInstructionRouteBlock, routeBlockSpacedLike } from "./instruction-routes.js";
 import { sha256 } from "./integrity.js";
 import { INSTRUCTION_ENTRYPOINT_PATH } from "./recorded-entrypoints.js";
@@ -15,6 +16,7 @@ import {
   RepositoryKnowledgeError,
   type KnowledgeFileOperation,
   type RepositoryKnowledgeScan,
+  type RepositoryKnowledgePreparedScanOptions,
   type RepositoryKnowledgeScanOptions,
   type RepositorySource,
 } from "./types.js";
@@ -152,6 +154,7 @@ export function planRepositoryInstructionRouteRefresh(input: {
 export async function planInstructionBridgeRecordOperations(input: {
   root: string;
   supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
+  preparedScan?: RepositoryKnowledgePreparedScanOptions["preparedScan"];
   referenceChanges: ReadonlyMap<string, RepositoryLayoutReferenceChange>;
   managedAgentRouteOperation: KnowledgeFileOperation | null;
 }): Promise<KnowledgeFileOperation[]> {
@@ -176,10 +179,11 @@ export async function planInstructionBridgeRecordOperations(input: {
     return bridgeOperations;
   const bridge = await createKnowledgeInstructionBridgePlan({
     repositoryRoot: root,
-    provider: "claude",
+    provider: MAINTAINED_INSTRUCTION_BRIDGE,
     ...(input.supplementalSources === undefined
       ? {}
       : { supplementalSources: input.supplementalSources }),
+    ...(input.preparedScan === undefined ? {} : { preparedScan: input.preparedScan }),
   });
   // Git ignores CLAUDE.md: the plan removes the record instead of binding it (ADR-0922).
   if (bridge.target.classification === "git_ignored")

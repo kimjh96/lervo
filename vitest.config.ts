@@ -15,6 +15,7 @@ export default defineConfig({
         "./packages/conversation-deliberation-contract/src/index.ts",
       ),
       "@lervo/filesystem-durability": fromRoot("./packages/filesystem-durability/src/index.ts"),
+      "@lervo/message-catalog": fromRoot("./packages/message-catalog/src/index.ts"),
       "@lervo/node-work-admission": fromRoot("./packages/node-work-admission/src/index.ts"),
       "@lervo/request-grounding": fromRoot("./packages/request-grounding/src/index.ts"),
       "@lervo/agent-workforce": fromRoot("./packages/agent-workforce/src/index.ts"),

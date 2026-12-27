@@ -1,6 +1,7 @@
 # ADR-0928: Try holding a step once so the agent reads it against its lessons
 
-Status: `accepted`
+Status: `superseded`
+Superseded by: [ADR-1034](1034-end-the-lesson-trial-and-remove-its-hold.md)
 Decision date: 2026-12-24
 Amends: [ADR-0808](../0808-stop-reading-command-text-in-owner-rule-denials.md) (while the trial runs, the form of a command also chooses which calls are held once)
 Amended by: [ADR-0974](0974-try-having-an-agent-record-a-texts-duties-before-its-next-step.md)

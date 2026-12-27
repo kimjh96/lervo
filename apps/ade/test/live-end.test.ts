@@ -190,6 +190,15 @@ describe("readersScroll", () => {
     expect(standsAtEnd(place(), END)).toBe(false);
   });
 
+  it("leaves a reader where they stand when a list that became shorter still ends below them", () => {
+    const { element, hear, place, lay } = atEnd();
+    element.scrollHeight += 1000;
+    lay();
+    hear();
+    element.scrollHeight -= 200;
+    expect(place()).toBe(END);
+  });
+
   it("takes a reader to stand at a shorter list's end once a frame passes with no word of them", () => {
     const { element, hear, place, lay } = atEnd();
     element.scrollHeight += 164;

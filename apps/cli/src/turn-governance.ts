@@ -1,6 +1,6 @@
 import {
   decisionTaxonomyPath,
-  knowledgeIntakeDisposition,
+  compileKnowledgeIntakeDisposition,
   loadKnowledgeIntakePolicy,
   nearestGoverningLevelFor,
   REPOSITORY_KNOWLEDGE_POLICY_PATH,
@@ -144,9 +144,9 @@ async function reviewableCodePaths(
   for (const change of told) {
     const intake = await loadKnowledgeIntakePolicy(change.checkout).catch(() => null);
     if (intake === null) return { paths: [], unknown: "knowledge_policy_unreadable" };
+    const disposition = compileKnowledgeIntakeDisposition(intake);
     for (const path of change.paths)
-      if (!/\.mdx?$/iu.test(path) && knowledgeIntakeDisposition(path, intake) === "reviewable")
-        paths.add(path);
+      if (!/\.mdx?$/iu.test(path) && disposition(path) === "reviewable") paths.add(path);
   }
   return { paths: [...paths], unknown: null };
 }

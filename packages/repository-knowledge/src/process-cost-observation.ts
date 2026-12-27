@@ -14,10 +14,12 @@ import {
   type ProcessCostSoFar,
 } from "./process-cost-tally.js";
 
-/** A measured run's cost: its own Git processes, plus wall and process-wide CPU time. */
+/** A measured run's cost: its own Git processes, plus wall time and the process's CPU. */
 export interface ProcessCostMeasurement extends ProcessCostSnapshot {
   wallMilliseconds: number;
   cpuMicroseconds: number;
+  /** As for a scope: how long the main thread had work while the run was measured. */
+  loopActiveMilliseconds: number;
 }
 
 /** Hears which scope a run is in; `open` holds its open scopes in the order they started. */
@@ -34,7 +36,7 @@ interface CostContext {
 }
 
 const UNSCOPED = "unscoped";
-const MAXIMUM_SCOPE_DEPTH = 4;
+const MAXIMUM_SCOPE_DEPTH = 5;
 const SCOPE_NAME = /^[a-z][a-z0-9_.-]{0,47}$/u;
 
 /** A scope that started and has not settled, for a process that must say what it waits for. */
@@ -121,18 +123,22 @@ export function withProcessCostScope<T>(name: string, run: () => T): T {
   const followers = parent?.followers ?? [];
   const startedAt = performance.now();
   const cpuBefore = process.cpuUsage();
+  const loopBefore = performance.eventLoopUtilization();
   const left = followers.map((follower) => enterScope(follower, scope));
   const open = openScopeWatchers > 0 ? openRun(scope, startedAt) : null;
-  const measured: OpenScopeRun = { scope, startedAt, cpuBefore };
+  const measured: OpenScopeRun = { scope, startedAt, cpuBefore, loopBefore };
   for (const tally of tallies) tally.open(measured);
   const settle = () => {
     open?.();
     for (const leave of left) leave();
     if (tallies.length === 0 && processObservers.size === 0) return;
     const cpu = process.cpuUsage(cpuBefore);
-    const wall = performance.now() - startedAt;
-    for (const tally of [...tallies, ...processObservers])
-      tally.settle(measured, wall, cpu.user + cpu.system);
+    const cost = {
+      wallMilliseconds: performance.now() - startedAt,
+      cpuMicroseconds: cpu.user + cpu.system,
+      loopActiveMilliseconds: performance.eventLoopUtilization(loopBefore).active,
+    };
+    for (const tally of [...tallies, ...processObservers]) tally.settle(measured, cost);
   };
   let result: T;
   try {
@@ -261,6 +267,7 @@ export async function measureProcessCost<T>(
   updateSubscription();
   const startedAt = performance.now();
   const cpuBefore = process.cpuUsage();
+  const loopBefore = performance.eventLoopUtilization();
   const soFar = (): ProcessCostSoFar => {
     const cpu = process.cpuUsage(cpuBefore);
     return {
@@ -285,6 +292,7 @@ export async function measureProcessCost<T>(
         ...tally.snapshot(),
         wallMilliseconds: Math.round(performance.now() - startedAt),
         cpuMicroseconds: cpu.user + cpu.system,
+        loopActiveMilliseconds: Math.round(performance.eventLoopUtilization(loopBefore).active),
       },
     };
   } finally {

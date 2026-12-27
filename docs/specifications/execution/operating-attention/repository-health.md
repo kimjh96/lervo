@@ -236,6 +236,8 @@ has to fix the command, and one line per stream follows it
 The lines say when the command printed nothing or when a stream could not be read.
 `apps/cli/src/repository-health-projection.ts` puts the output in the projection, and
 `apps/cli/src/repository-health-format.ts` shortens it to the room left in the section.
+That file only counts for the line that says Find is unproven; its wording is the
+message `health.find` in `packages/message-catalog/src/messages.en.json`.
 `apps/cli/src/repository-health-validation.ts` refuses a cached health file whose fields
 do not have these shapes.
 

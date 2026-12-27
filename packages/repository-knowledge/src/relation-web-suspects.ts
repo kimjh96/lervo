@@ -6,7 +6,7 @@ import {
   type RelationEdge,
   type RelationEdgeKind,
   type RelationEdgeStrength,
-  type RelationDocumentExtraction,
+  type RelationHeaderExtraction,
   type RelationWorkspacePackage,
 } from "./relation-web-model.js";
 import { relationNodeDocument, type RelationWeb } from "./relation-web.js";
@@ -64,10 +64,10 @@ export interface RelationChange {
   /** Catalog commands that no longer exist; omitted when the previous catalog is unknown. */
   removedCommands?: readonly string[];
   /**
-   * The extractions of changed documents before the change. A header declaration already present
+   * The headers of changed documents before the change. A header declaration already present
    * there is not new, so it does not reach the documents it names again.
    */
-  previousExtractions?: ReadonlyMap<string, RelationDocumentExtraction>;
+  previousExtractions?: ReadonlyMap<string, RelationHeaderExtraction>;
   /** Packages whose manifests the change deleted, for a web built after the change. */
   deletedPackages?: readonly RelationWorkspacePackage[];
 }

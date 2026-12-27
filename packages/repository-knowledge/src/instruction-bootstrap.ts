@@ -260,6 +260,7 @@ export async function createKnowledgeInstructionBootstrapPlan(input: {
   await authorizeCurrentRepositoryDocumentLayout({
     repositoryRoot: root,
     operations: state.operations,
+    ...(input.preparedScan === undefined ? {} : { preparedScan: input.preparedScan }),
   });
   return { ...state, planId: stableId("kinstbootplan", state) };
 }

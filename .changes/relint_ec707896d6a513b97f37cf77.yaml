@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ec707896d6a513b97f37cf77"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Read the repository once for an attention report, beside its other reads, and find a workstream's newest snapshot without decoding a hundred events when it is a few events back"

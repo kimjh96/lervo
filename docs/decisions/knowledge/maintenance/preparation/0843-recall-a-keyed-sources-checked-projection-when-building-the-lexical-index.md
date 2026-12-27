@@ -26,7 +26,7 @@ A search source may carry a `projectionKey`. Equal keys promise equal path, titl
 
 Repository knowledge keys each ranked document without reading its text:
 
-- Each prepared entry has a `searchKey`: a SHA-256 hash of the search text format, the publication's content hash, and the linked claims. The content hash is the SHA-256 hash of the publication's bytes, and the search text is those bytes decoded, a newline, and the claims, so the three determine the text. The format number changes whenever that derivation changes.
+- Each prepared entry has a `searchKey`: the JSON text of the search text format, the publication's content hash, and the linked claims. The content hash is the SHA-256 hash of the publication's bytes, and the search text is those bytes decoded, a newline, and the claims, so the three determine the text. The format number changes whenever that derivation changes.
 - Each ranked document's `projectionKey` is a SHA-256 hash of that search key, its title, its path, and its labels.
 - A stored corpus keeps judgments and publication text, not entries, and rebuilds every entry, its search key included, when it is reused. A corpus stored before this change therefore gives keyed entries too.
 

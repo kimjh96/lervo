@@ -65,6 +65,15 @@ The CLI applies settlement as follows:
 | `lervo terminal status`, `lervo terminal declare`    | Use the 15-minute foreground settlement for knowledge lifecycle inspection.                                                                                                                                                                                  |
 | Terminal hooks and attention inspection              | Wait at most 10 seconds because provider hooks have a 30-second timeout, then report the precise refusal.                                                                                                                                                    |
 
+### A project start settles an interrupted marker (2026-12-28)
+
+`lervo init` with onboarding, and `lervo project add` for a folder that already has Lervo, run the recovery of `lervo knowledge materialize --recover` themselves when the marker is `interrupted`, and then install the provider hooks. Before this, a start cut off while it wrote left a marker that the next start only reported, together with `lervo upgrade --apply`, which refuses the same marker.
+
+- A person runs these commands in the foreground, so background work still never rolls a write back. A `live` marker is never touched.
+- The recovery is the existing one, so a save made meanwhile stays and is named. The start records it as the effect notice `knowledge_materialization_recovery`.
+- While the owner holds the repository, nothing is recovered. The command to run then names the release, the recovery, and the upgrade in that order.
+- When the recovery fails, the marker stays, and the command to run names the recovery before the upgrade.
+
 ### A command inside the owner's own transaction (2026-12-23)
 
 An effect is verified before its transaction commits, so the owner runs the repository's suite while its own journal is open. When a suite command was `lervo knowledge lint`, as in the default suite ([ADR-0655](../../knowledge/semantics/0655-give-a-repository-without-a-suite-a-default-knowledge-suite.md)), that command saw a live owner and waited for it, while the owner waited for the command. After the suite's 300-second limit the effect was rolled back. In one repository on this host this happened on all three attempts of 2026-12-23, each after about 300,010 ms, and the stop said only `knowledge_apply_failed`.
@@ -78,7 +87,7 @@ While waiting, a foreground command prints one stderr line per live owner: `Wait
 
 ## State, privacy, and failure meaning
 
-This decision adds no event, file, or persisted state. The upgrade writes only the existing admission row containing a PID, nonce, repository path hash, and lease times.
+This decision adds no event type, file, or persisted state; a recovery by a project start uses the existing effect notice journal. The upgrade writes only the existing admission row containing a PID, nonce, repository path hash, and lease times.
 
 - `knowledge_cycle_admission_wait_expired` is a new bounded failure code: a resident cycle held admission throughout the wait, and the upgrade applied nothing.
 - `knowledge_materialization_wait_expired` is a new bounded failure code: a live owner still held the marker when the budget expired, and nothing changed.
@@ -94,6 +103,7 @@ Focused tests must establish:
 - A live marker that settles allows the operation and prints one notice.
 - A live marker that outlasts the budget fails with `knowledge_materialization_wait_expired`, names its owner, and leaves journal bytes unchanged.
 - An interrupted marker immediately fails with `knowledge_recovery_required` and the recovery command, without sleeping or running the operation.
+- A project start over an interrupted marker recovers it and installs the hooks; a held repository keeps the marker.
 - A command inside the owner's own transaction never sleeps, and a marker with another owner or plan is still waited for.
 - An operation refused by a new live owner runs again after that owner settles.
 - `lervo upgrade` plans and applies the same plan ID after waiting; `lervo knowledge lint` and `lervo state status` also wait.
