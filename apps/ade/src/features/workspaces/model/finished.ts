@@ -7,7 +7,7 @@ import {
   type SessionHost,
 } from "../../../ports";
 import { sessionsOf, visibleStatus } from "./decisions";
-import { retireWorkspace } from "./retire";
+import { retireWorkspace } from "./removal-on-demand";
 import { useWorkspaceStore } from "./store";
 import type { Workspace } from "./types";
 

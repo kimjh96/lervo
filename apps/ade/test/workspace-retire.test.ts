@@ -6,11 +6,8 @@ import {
   restoreKeptChanges,
   restoreRetryable,
 } from "../src/features/workspaces/model/restore-changes";
-import {
-  checkLeftFoldersAgain,
-  unreadNotice,
-  useLeftFolders,
-} from "../src/features/workspaces/model/left-folders";
+import { unreadNotice, useLeftFolders } from "../src/features/workspaces/model/left-folders";
+import { checkLeftFoldersAgain } from "../src/features/workspaces/model/read-left-folders";
 import { retireWorkspace } from "../src/features/workspaces/model/retire";
 import { useWorkspaceStore } from "../src/features/workspaces/model/store";
 import type { Workspace } from "../src/features/workspaces/model/types";
