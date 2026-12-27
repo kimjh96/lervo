@@ -139,6 +139,10 @@ function validateBundle(bundle) {
   }
 }
 
+function failClosure() {
+  fail("release_artifact_closure_invalid", "The production dependency closure is invalid.");
+}
+
 function platformFamiliesValid(families) {
   return (
     Array.isArray(families) &&
@@ -161,8 +165,7 @@ function platformFamiliesValid(families) {
  */
 export function approvedPlatformFamilies(committedManifest) {
   const families = committedManifest?.dependencies?.platformSpecificFamilies;
-  if (!platformFamiliesValid(families))
-    fail("release_artifact_closure_invalid", "The production dependency closure is invalid.");
+  if (!platformFamiliesValid(families)) failClosure();
   return families;
 }
 
@@ -279,7 +282,7 @@ export function validateReleaseArtifactManifest(manifest) {
     dependencies.portableDigest !== canonicalDigest(dependencies.portable) ||
     !platformFamiliesValid(dependencies.platformSpecificFamilies)
   ) {
-    fail("release_artifact_closure_invalid", "The production dependency closure is invalid.");
+    failClosure();
   }
   const expectedArtifactDigest = releaseArtifactDigest(manifest);
   if (
