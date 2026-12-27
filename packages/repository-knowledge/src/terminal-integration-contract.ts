@@ -5,7 +5,14 @@ import type {
 } from "./durable-apply.js";
 import type { KnowledgeFileOperation } from "./types.js";
 
-export type TerminalIntegrationProvider = "codex" | "claude";
+/** The providers whose sessions Lervo's terminal hooks serve; the type and the predicate follow it. */
+export const PROVIDERS = ["codex", "claude"] as const;
+export type TerminalIntegrationProvider = (typeof PROVIDERS)[number];
+
+/** Whether a provider's recorded name is one whose sessions Lervo's terminal hooks serve. */
+export function isTerminalIntegrationProvider(name: string): name is TerminalIntegrationProvider {
+  return (PROVIDERS as readonly string[]).includes(name);
+}
 
 export interface TerminalIntegrationTarget {
   provider: TerminalIntegrationProvider;
@@ -78,7 +85,7 @@ export interface TerminalIntegrationPlan {
   projectId: string;
   repositoryRoot: string;
   contractId: "lervo_terminal_hooks_v2";
-  providers: readonly ["codex", "claude"];
+  providers: typeof PROVIDERS;
   runtime: TerminalIntegrationRuntimeTarget;
   targets: TerminalIntegrationTarget[];
   blockers: TerminalIntegrationBlocker[];
@@ -124,7 +131,6 @@ export const FORMAT = {
   eol: "\n",
   insertFinalNewline: true,
 } as const;
-export const PROVIDERS = ["codex", "claude"] as const;
 export const EVENTS = ["UserPromptSubmit", "Stop"] as const;
 /**
  * The hook events registered per provider. Claude also gets `SessionStart` (ADR-0562 section 4),
@@ -133,7 +139,7 @@ export const EVENTS = ["UserPromptSubmit", "Stop"] as const;
  * Codex keeps the two events until its session-start support is confirmed.
  */
 export function terminalIntegrationEvents(
-  provider: (typeof PROVIDERS)[number],
+  provider: TerminalIntegrationProvider,
 ): readonly ("SessionStart" | "PreCompact" | (typeof EVENTS)[number])[] {
   return provider === "claude" ? ["SessionStart", "PreCompact", ...EVENTS] : EVENTS;
 }

@@ -1,6 +1,6 @@
 // When a conversation reconciles (Lervo ADE coordination, "Reconciliation"): at the turn's `Stop`,
-// whose first run blocks once on a conflict and whose second run lets the turn end, and when the
-// resident observes the lead session's exit, which no `Stop` may have followed.
+// whose first run blocks once on a conflict and whose second run lets the turn end. The checks
+// the resident runs without a `Stop` are in `hosted-session-reconciliation.ts`.
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import { branchFindingsAtStop } from "./branch-claim-recheck.js";
@@ -18,7 +18,6 @@ import {
   type ReconciliationConflict,
   type ReconciliationPorts,
 } from "./conversation-reconciliation.js";
-import { hostedLaunchRecordsPath, readLaunchOfSession } from "./hosted-launch-records.js";
 import {
   reconciliationMessage,
   unverifiedReconciliationMessage,
@@ -39,8 +38,6 @@ import { noteUncheckedTurn } from "./unchecked-turn-stop.js";
  * its own deadline. It stays below half the hook budget, past which a context server exits.
  */
 export const STOP_RECONCILIATION_MS = 6_000;
-/** How long the reconciliation at a session's exit may spend before it takes no lock. */
-const EXIT_RECONCILIATION_MS = 10_000;
 
 export interface TurnReconciliationInput {
   readonly provider: TerminalIntegrationProvider;
@@ -89,7 +86,8 @@ export interface TurnReconciliation {
   readonly unrecorded?: string;
 }
 
-const NOTHING: TurnReconciliation = { blockReason: null, reconciliation: null };
+/** The result of a session with nothing to check. */
+export const NOTHING_TO_RECONCILE: TurnReconciliation = { blockReason: null, reconciliation: null };
 
 /**
  * Whether a reconciliation left the turn's changes unchecked: it could not finish, and no listing
@@ -117,7 +115,7 @@ export function deferredUntilResumed(reconciliation: ConversationReconciliation 
  * Records the unchecked turn for the resident, when the run records waits, and answers what the
  * result says about it: nothing, or why the wait could not be recorded.
  */
-async function recordUncheckedTurn(
+export async function recordUncheckedTurn(
   run: Pick<TurnReconciliationInput, "waitsPath" | "exited">,
   turn: Omit<Parameters<typeof recordTurnCheckWait>[1], "exited">,
 ): Promise<Pick<TurnReconciliation, "unrecorded">> {
@@ -180,7 +178,7 @@ export async function reconcileConversationTurn(
         input.ports ?? defaultClaimingConversationPorts,
       ),
     );
-    if (conversation === null) return NOTHING;
+    if (conversation === null) return NOTHING_TO_RECONCILE;
     workspaceId = conversation.workspaceId;
     const now = input.now ?? new Date();
     const pending = readPendingClaims(input.providerSessionId, conversation.workspaceId);
@@ -267,73 +265,6 @@ async function settle(
 }
 
 /**
- * Reconciles a session this host launched, within `allowedMs`. Finding its launch is the first
- * step: a session without one has nothing to check, and a launch that could not be read leaves the
- * turn unverified. It never throws.
- */
-async function reconcileHostedSession(
-  providerSessionId: string,
-  ports: ClaimingConversationPorts,
-  allowedMs: number,
-  run: Pick<TurnReconciliationInput, "final" | "resident" | "waitsPath" | "exited">,
-): Promise<TurnReconciliation> {
-  const deadline = performance.now() + allowedMs;
-  try {
-    const launch = await reconciliationSteps(deadline).read(() =>
-      ports.launchOfSession(providerSessionId),
-    );
-    if (launch === null || (launch.provider !== "claude" && launch.provider !== "codex"))
-      return NOTHING;
-    return await reconcileConversationTurn({
-      provider: launch.provider,
-      providerSessionId,
-      workingDirectory: process.cwd(),
-      ...run,
-      deadline,
-      // The launch is known, so finding the conversation reads no other session's launch.
-      ports: { ...ports, launchOfSession: () => Promise.resolve(launch) },
-    });
-  } catch (error) {
-    const cause = deferralCause(error);
-    const recorded = await recordUncheckedTurn(run, {
-      sessionId: providerSessionId,
-      workspaceId: "",
-      code: cause.code,
-      uncommittedPaths: null,
-    });
-    return {
-      blockReason: run.final ? null : unverifiedReconciliationMessage(cause),
-      reconciliation: { status: "deferred", ...cause },
-      unverified: cause.code,
-      ...recorded,
-    };
-  }
-}
-
-/** What a check of a hosted session reads: a launch file that does not read is a failure there. */
-const hostedSessionPorts: ClaimingConversationPorts = {
-  ...defaultClaimingConversationPorts,
-  launchOfSession: (sessionId) => readLaunchOfSession(hostedLaunchRecordsPath(), sessionId),
-};
-
-/**
- * Reconciles the conversation of a hosted session that exited (`session.exited`), since a crash
- * or a killed process runs no `Stop`. Only a lead's session reconciles; what still conflicts then
- * becomes `unresolved`. When the check could not run, the turn waits for the resident's check, which
- * runs once the session is opened again (ADR-0981). It never throws.
- */
-export function reconcileExitedSession(
-  providerSessionId: string,
-  ports: ClaimingConversationPorts = hostedSessionPorts,
-): Promise<TurnReconciliation> {
-  return reconcileHostedSession(providerSessionId, ports, EXIT_RECONCILIATION_MS, {
-    final: true,
-    exited: true,
-    waitsPath: turnCheckWaitsPath(),
-  });
-}
-
-/**
  * The `Stop` answer's block reason for the session's conversation, or null. Its first run blocks
  * once on a conflict; its second run, with `stop_hook_active`, lets the turn end.
  */
@@ -369,22 +300,4 @@ export async function reconcileAtStop(input: {
   await noteUncheckedTurn(input, turn);
   const reasons = [turn.blockReason, branchFindings].filter((reason) => reason !== null);
   return reasons.length === 0 ? null : reasons.join("\n\n");
-}
-
-/** How long the resident's check of a turn that ended unchecked may spend. */
-const WAITING_RECONCILIATION_MS = 15_000;
-
-/**
- * The resident's check of a hosted session whose last turn ended unchecked (#819). It is not
- * final: a conflict comes back as the block reason for the agent to handle when it resumes, and
- * nothing becomes `unresolved` without the agent having seen it. It never throws.
- */
-export function reconcileWaitingSession(
-  providerSessionId: string,
-  ports: ClaimingConversationPorts = hostedSessionPorts,
-): Promise<TurnReconciliation> {
-  return reconcileHostedSession(providerSessionId, ports, WAITING_RECONCILIATION_MS, {
-    final: false,
-    resident: true,
-  });
 }

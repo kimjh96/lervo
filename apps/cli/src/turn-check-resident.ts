@@ -1,6 +1,6 @@
 // The resident's ports for checking again after a turn that ended unchecked (#819): the waits
 // file the `Stop` hook writes, the conversation's check, and timers that never hold the process.
-import { reconcileWaitingSession } from "./conversation-turn-reconciliation.js";
+import { reconcileWaitingSession } from "./hosted-session-reconciliation.js";
 import type { TurnCheckRetryPorts } from "./turn-check-retry.js";
 import {
   clearTurnCheckWait,
