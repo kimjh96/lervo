@@ -108,12 +108,17 @@ it("judges a stamp racy at the time its stat was asked for, not when the scan re
   expect(repositoryScanFingerprintRacy(later.fingerprint!)).toBe(false);
 });
 
-it("reads every racy file, so one with the same stamp but other bytes counts as changed", async () => {
+/** A scan of racy files alone, more of them than are read at once. */
+async function scannedInGroups() {
   const root = await repository();
-  // More files than are read at once, so the changed one is in a later group than the first.
   for (let file = 0; file < 130; file++)
     await writeFile(resolve(root, `docs/more-${file}.md`), `# File ${file}\n`);
-  const { fingerprint, scan } = await scanned(root, new RepositoryScanObservations(Date.now));
+  return scanned(root, new RepositoryScanObservations(Date.now));
+}
+
+it("reads every racy file, so one with the same stamp but other bytes counts as changed", async () => {
+  // The changed file is in a later group than the first.
+  const { fingerprint, scan } = await scannedInGroups();
   const files = [...fingerprint!.files.keys()];
   const holds = (contentHashOf: (path: string) => string | null) =>
     repositoryScanFingerprintHolds(
@@ -128,6 +133,29 @@ it("reads every racy file, so one with the same stamp but other bytes counts as 
     expect(
       await holds((path) => (path === changed ? "other bytes" : (contentHash(scan, path) ?? null))),
     ).toBe(false);
+});
+
+it("reads no further group of racy files once it is aborted", async () => {
+  const { fingerprint, scan } = await scannedInGroups();
+  const reason = new Error("stopped");
+  const controller = new AbortController();
+  const compared = new Set<string>();
+
+  await expect(
+    repositoryScanFingerprintHolds(
+      fingerprint!,
+      (path) => {
+        compared.add(path);
+        controller.abort(reason);
+        return contentHash(scan, path) ?? null;
+      },
+      new RepositoryScanObservations(Date.now),
+      controller.signal,
+    ),
+  ).rejects.toBe(reason);
+
+  expect(compared.size).toBeGreaterThan(0);
+  expect(compared.size).toBeLessThan(fingerprint!.files.size / 2);
 });
 
 it.each([
