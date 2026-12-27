@@ -6,6 +6,7 @@ import { IntlProvider } from "react-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { START_CARD, START_INTERRUPTED } from "../src/features/start/model/held-start";
+import { storedFailures } from "../src/features/start/model/failed-starts";
 import { openFailedStart } from "../src/features/start/model/open-failed-start";
 import { refusalWords } from "../src/features/start/model/refusal-words";
 import type { StartFailure } from "../src/features/start/model/store";
@@ -16,7 +17,7 @@ import { StartAlert } from "../src/features/start/view/StartAlert/StartAlert";
 import { sendFailure } from "../src/platform/session-host/requests";
 import { type Adapters, AdaptersProvider, type Drafts, RequestFailure } from "../src/ports";
 import { everyMessage } from "./every-message";
-import { again, app, awayFrom, reset, SENT, settled, written } from "./start-card";
+import { again, app, awayFrom, never, reset, SENT, settled, written } from "./start-card";
 import { storageCutAtEachPlace, storedDrafts } from "./stored-drafts";
 
 afterEach(reset);
@@ -170,6 +171,53 @@ describe("a start without an answer, back in the card", () => {
     openFailedStart({ drafts, memory }, useStartStore.getState().failures![0]!.id);
     await take(card);
     expect((await again(drafts)).shown()).toEqual(warned);
+  });
+
+  it.each([
+    ["got no answer", code],
+    ["was cut off", START_INTERRUPTED],
+  ])("goes on saying so when a refused start is opened into it: one that %s", async (_, why) => {
+    const { drafts, card } = await written(storedDrafts());
+    await (
+      await awayFrom(card)
+    )("git_failed");
+    card.type("Fix the logout");
+    let held = { drafts, ...card };
+    if (why === code) {
+      await held.start(silent);
+      await take(held);
+    } else {
+      void held.start(never);
+      held = await again(drafts);
+    }
+    expect(held.shown().code).toBe(why);
+    const refused = storedFailures(held.drafts)[0]!;
+    openFailedStart({ drafts: held.drafts, memory }, refused.id);
+    await take(held);
+    const both = { ...SENT, words: `${SENT.words}\n\nFix the logout`, code: why };
+    expect(held.shown()).toEqual(both);
+    held.drafts.save();
+    expect((await again(held.drafts)).shown()).toEqual(both);
+  });
+
+  it("says a failure's own code when the card warns of nothing, or when it too got no answer", async () => {
+    for (const [warned, opened, shown] of [
+      [false, "git_failed", "git_failed"],
+      [true, "request_timeout", "request_timeout"],
+    ] as const) {
+      const { drafts, card } = await written(storedDrafts());
+      await (
+        await awayFrom(card)
+      )(opened);
+      if (warned) {
+        card.type("Fix the logout");
+        await card.start(silent);
+        await take(card);
+      }
+      openFailedStart({ drafts, memory }, storedFailures(drafts)[0]!.id);
+      expect(card.shown().code).toBe(shown);
+      reset();
+    }
   });
 
   it("says nothing more once the person changed the draft", async () => {

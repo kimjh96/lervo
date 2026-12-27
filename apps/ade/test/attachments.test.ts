@@ -32,6 +32,7 @@ import {
   ImageFailure,
   type PreparedImage,
 } from "../src/ports";
+import { attachingChunk } from "../src/features/conversation/view/parts";
 import { everyMessage } from "./every-message";
 import { storageCutAtEachPlace, storedDrafts } from "./stored-drafts";
 
@@ -897,5 +898,30 @@ it("says that a draft is not saved whichever part of it the storage refused", ()
     drafts.save();
     expect(draftUnkept(drafts, "card"), part).toBe(true);
     expect(draftUnkept(drafts, "other"), part).toBe(false);
+  }
+});
+
+it("says under the card that its draft is not saved, only while the storage refuses it", async () => {
+  await attachingChunk.load();
+  const intl = createIntl({ locale: "en", messages: everyMessage });
+  function Line() {
+    const { notice } = useAttachments({ acceptsImages: true, resetKey: "card" });
+    return createElement("p", null, notice(intl)?.values.code ?? "");
+  }
+  const under = (drafts: Drafts) => {
+    const { images, files } = ports({}).fake;
+    const adapters = { images, files, drafts } as unknown as Adapters;
+    return renderToStaticMarkup(
+      createElement(AdaptersProvider, { value: adapters, children: createElement(Line) }),
+    );
+  };
+  for (const [room, code] of [
+    [0, "draft_unkept"],
+    [Infinity, ""],
+  ] as const) {
+    const { drafts } = storageCutAtEachPlace(undefined, room);
+    drafts.write("card", "Fix the login");
+    drafts.save();
+    expect(under(drafts), `${room} characters of room`).toBe(`<p>${code}</p>`);
   }
 });

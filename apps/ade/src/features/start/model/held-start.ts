@@ -25,6 +25,10 @@ const GOING = `${START_CARD}\u0000going`;
 const WARNING = "-";
 const warns = (id: string) => id.startsWith(WARNING);
 
+/** Whether a card with this failure says that the work of its draft may already exist. */
+export const warnsOfWork = (error: StartFailure | null): boolean =>
+  error?.unconfirmed === true || error?.code === START_INTERRUPTED;
+
 /** Which starts failed while another view showed, one a line (`failed-starts.ts`). */
 export const FAILED = `${START_CARD}\u0000failed`;
 

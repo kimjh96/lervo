@@ -80,17 +80,23 @@ it("leaves nothing stored once the work exists", async () => {
   expect(next.shown()).toEqual({ words: "", images: [], files: [], code: null, notice: null });
 });
 
-it("returns from a start that failed once, with its warning", async () => {
-  const { drafts, card } = await written(storedDrafts());
+type Card = Awaited<ReturnType<typeof app>>;
+
+/** A start whose answer is lost, and what the start screen does with what comes back. */
+async function unanswered(card: Card) {
   await card.start(() => Promise.reject(new RequestFailure("application_timeout")));
   const { returnedImages, returnedFiles, returnedHold, error } = useStartStore.getState();
   expect(error?.code).toBe("application_timeout");
-  // What the start screen does with a start that came back.
   card.attachments.restore(START_CARD, { images: returnedImages, files: returnedFiles }, [
     returnedHold!.lent,
   ]);
   await settled();
   returnedHold!.release();
+}
+
+it("returns from a start that failed once, with its warning", async () => {
+  const { drafts, card } = await written(storedDrafts());
+  await unanswered(card);
   drafts.save();
   const next = await again(drafts);
   expect(next.shown()).toEqual({ ...SENT, code: "application_timeout" });
@@ -184,23 +190,28 @@ describe("an app that ends between two places it writes", () => {
     }
   });
 
-  it("has it in a storage with little or no room beside the card", async () => {
+  it.each([
+    ["cut off", SENT.code, async (card: Card) => void card.start(never)],
+    ["without an answer", "application_timeout", unanswered],
+  ])("has one %s in a storage with little or no room beside the card", async (_, code, start) => {
     const roomy = storageCutAtEachPlace();
     await written(roomy.drafts);
     roomy.drafts.save();
     const from = roomy.cuts.at(-1)!;
     const used = [...from.words].flat().join("").length;
+    const unwarned: number[] = [];
     for (let spare = 0; spare <= 400; spare += 20) {
       reset();
       const { drafts, cuts } = storageCutAtEachPlace(from, used + spare);
-      const card = await app(drafts);
-      void card.start(never);
+      await start(await app(drafts));
       await settled();
       drafts.save();
       const [shown] = await shownAfter([cuts.at(-1)!]);
-      const { words, images, files } = WHOLE;
-      expect(shown, `${spare} to spare`).toMatchObject({ words, images, files });
+      expect(shown, `${spare} to spare`).toMatchObject(WHOLE);
+      if (shown!.code !== code) unwarned.push(spare);
     }
+    // Without room for the start's own record only the warning is lost ("A start cut off").
+    expect(unwarned).toEqual([0, 20, 40, 60]);
   });
 
   it("still finds a start that the storage did not let into the card", async () => {
