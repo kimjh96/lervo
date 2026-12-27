@@ -111,11 +111,12 @@ const FAILURES = {
 };
 
 /** What each message shows for its images, once every read has been refused. */
-async function refusedImages(page, messages, sentence) {
+async function refusedImages(page, messages, sentence, { lanes = [], answers = FAILURES } = {}) {
   await page.evaluate(() => globalThis.__viewer.words());
   await page.evaluate(
-    ([lists, failures, words]) => globalThis.__viewer.refused(lists, failures, words),
-    [messages, FAILURES, sentence],
+    ([lists, failures, words, sessions]) =>
+      globalThis.__viewer.refused(lists, failures, words, sessions),
+    [messages, answers, sentence, lanes],
   );
   // An image still being read is a button of its name, which each refused one replaces.
   await page.waitForFunction(
@@ -184,6 +185,30 @@ const checks = {
       [[[UNKEPT]], FAILURES],
     );
     assert.deepEqual(words, [true, "image_not_kept"]);
+  },
+
+  "one session's unsaved image leaves the same image of another session quiet": async (page) => {
+    const messages = [[UNKEPT], [UNKEPT]];
+    const lanes = [undefined, "ses_joined"];
+    const answers = {
+      ...FAILURES,
+      [`ses_joined:${UNKEPT.imageId}`]: { code: "image_not_found" },
+    };
+    const [[unkept], [quiet]] = await refusedImages(page, messages, undefined, { lanes, answers });
+    assert.equal(unkept.words[0], "image_not_kept");
+    assert.deepEqual(quiet.words, []);
+    // Back in view, each message shows at once only what its own session said.
+    const codes = await page.evaluate(
+      ([lists, failures, sessions]) => {
+        globalThis.__viewer.refused([], failures);
+        globalThis.__viewer.refused(lists, failures, undefined, sessions);
+        return [...document.querySelectorAll("[data-message]")].map(
+          (message) => message.querySelector("code")?.textContent ?? null,
+        );
+      },
+      [messages, answers, lanes],
+    );
+    assert.deepEqual(codes, ["image_not_kept", null]);
   },
 
   "an image whose read got no answer says so with its code, and is read again when asked": async (

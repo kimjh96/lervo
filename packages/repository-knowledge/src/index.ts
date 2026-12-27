@@ -8,6 +8,7 @@ export {
 } from "./durable-instruction-candidate.js";
 export type { DurableInstructionRestatedWords } from "./durable-instruction-restated-words.js";
 export {
+  DURABLE_INSTRUCTION_CANDIDATE_ROOT,
   listDurableInstructionCandidates,
   loadDurableInstructionCandidate,
   removeDurableInstructionCandidate,
@@ -414,6 +415,7 @@ export * from "./knowledge-rule-scope-due.js";
 export * from "./knowledge-rule-held-kept.js";
 export * from "./knowledge-rule-scope-contract.js";
 export * from "./owner-rule-turn-judgment-contract.js";
+export * from "./owner-rule-written-answer-contract.js";
 export * from "./owner-rule-written-judgment-contract.js";
 export * from "./owner-rule-written-text.js";
 export * from "./owner-rule-turn-judgment-decision.js";
@@ -467,6 +469,7 @@ export * from "./work-record-lift.js";
 export * from "./work-record-moves.js";
 export * from "./work-record-drop.js";
 export * from "./work-record-names.js";
+export { originUnknown } from "./work-record-origin.js";
 export * from "./work-record-next.js";
 export * from "./work-record-pushed.js";
 export * from "./work-record-shown.js";

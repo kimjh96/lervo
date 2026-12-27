@@ -22,7 +22,12 @@ export {
 export { readWorkLedgerFoldNote } from "./work-ledger-fold-file.js";
 export { readKnowledgeStoreFoldNote } from "./knowledge-store-fold-file.js";
 export type { KeptFoldNote } from "./kept-fold-file.js";
-export { moveWork, recordWorkCalled, WorkRecordsInactiveError } from "./work-record-store.js";
+export {
+  moveWork,
+  readActiveWorkLedger,
+  recordWorkCalled,
+  WorkRecordsInactiveError,
+} from "./work-record-store.js";
 export {
   workClosedSince,
   workOpenAtTurnEnd,
@@ -351,26 +356,46 @@ export {
   type WrittenRule,
 } from "./owner-rule-written-judge.js";
 export {
+  answerWrittenBreak,
+  claimWrittenReviews,
+  finishWrittenReview,
+  postponedItemsDue,
+  reopenPostponed,
+  waitingWrittenReviews,
+  withPostponedUnread,
+  type ClaimedWrittenAnswer,
+  type SpokenWrittenAnswer,
+  type WrittenAnswerResult,
+} from "./owner-rule-written-answer.js";
+export {
+  writtenBreakState,
+  type WrittenBreak,
+  type WrittenBreakState,
+  type WrittenLinePresence,
+} from "./owner-rule-written-break.js";
+export {
   claimWrittenCommits,
   finishWrittenCommit,
   firstWrittenRecord,
+  withNewCommits,
+  withOutsideHead,
+  withUnlistedCommits,
+  writtenCommitsWait,
+  type OutsideHead,
+  type WrittenCommit,
+  type WrittenRecord,
+} from "./owner-rule-written-record.js";
+export { reviewWrittenAnswer, type WrittenReviewDecision } from "./owner-rule-written-review.js";
+export {
+  askWrittenBreaks,
   followedWrittenBreaks,
   returnWrittenBreaks,
   settleWrittenBreaks,
   takeWrittenBreaks,
-  undeliveredWrittenBreaks,
-  withNewCommits,
-  withOutsideHead,
-  withUnlistedCommits,
-  writtenBreakState,
-  writtenCommitsWait,
-  type OutsideHead,
-  type WrittenBreak,
-  type WrittenBreakState,
-  type WrittenCommit,
-  type WrittenLinePresence,
-  type WrittenRecord,
-} from "./owner-rule-written-record.js";
+  unansweredWrittenBreaks,
+  untoldWrittenBreaks,
+  type WrittenPlaces,
+} from "./owner-rule-written-told.js";
 export {
   readWrittenRecord,
   readWrittenRecords,
@@ -475,10 +500,12 @@ export { assertFreshnessEventsWritable } from "./freshness-events.js";
 export {
   countUnreadTerminalText,
   readUnreadTerminalTexts,
+  TERMINAL_TEXTS_PATH,
   type UnreadTerminalTexts,
 } from "./instruction-capture-terminal.js";
 export {
   countLongOwnerTurn,
+  LONG_OWNER_TURNS_PATH,
   readLongOwnerTurns,
   type LongOwnerTurnCount,
   type LongOwnerTurnKind,
@@ -487,12 +514,15 @@ export {
 export {
   clearHeldOwnerRule,
   dismissHeldCapture,
+  HELD_RULES_ROOT,
+  heldCaptures,
   heldOwnerRuleClosure,
   holdOwnerRule,
   proposedOwnerRule,
   pruneHeldOwnerRules,
   readClosedHeldCaptures,
   readHeldCaptures,
+  readHeldRules,
   reopenClosedHeldCapture,
   type ProposedOwnerRule,
 } from "./instruction-capture-held-rule.js";
@@ -528,13 +558,13 @@ export {
   type SameWordsSettlement,
 } from "./instruction-capture-same-words.js";
 export {
-  citingRuleSources,
   forgetRuleSource,
   LATER_WORDS_CONFLICT,
   newestSaidAt,
   readRuleSource,
   recordCorrectedRuleSource,
   recordRuleSource,
+  RULE_SOURCE_ROOT,
   rulePathsSaidAfter,
   rulesSaidLater,
   writeRuleSourceCitations,
@@ -552,12 +582,15 @@ export {
   residentRestatesDivergedRule,
   type CitedRuleJudgment,
   type CitedRuleOutcome,
+  type DivergedCitedRule,
 } from "./instruction-capture-cited-rejudge.js";
 export {
   enqueueInstructionCapture,
   readPrecedingAgentTurn,
   recordPrecedingAgentTurn,
+  INSTRUCTION_CAPTURE_QUEUE_ROOT,
   listQueuedInstructionCaptures,
+  readQueuedInstructionCaptures,
   type InstructionCaptureEnqueueResult,
 } from "./instruction-capture-queue.js";
 export { assessableInstructionCaptureWaits } from "./instruction-capture-assessable.js";
@@ -567,6 +600,7 @@ export {
   type UnreadOwnerTurns,
 } from "./instruction-capture-unread-turns.js";
 export {
+  INSTRUCTION_CAPTURE_STATE_PATH,
   readInstructionCaptureState,
   type HeldCapture,
   type InstructionCaptureState,
@@ -624,6 +658,7 @@ export {
   type OwnerTurnStepFailure,
 } from "./owner-turn-step-failures.js";
 export {
+  INSTRUCTION_APPLY_FAILURES_PATH,
   readInstructionApplyFailures,
   type InstructionApplyFailure,
 } from "./instruction-apply-failures.js";
@@ -632,6 +667,7 @@ export {
   commitAppliedInstructionCandidate,
   commitRetiredInstruction,
   appliedInstructionCandidateCommitted,
+  CONVERGENCE_OWNER_HOST_INVALID,
   instructionCandidateApplyAuthority,
   type InstructionCandidateApplyAuthority,
   restoreUncommittedRuleDeletions,

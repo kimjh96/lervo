@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readlinkSync } from "node:fs";
+import { readlinkSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readlink, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, resolve } from "node:path";
@@ -24,6 +24,26 @@ import { GATE_WORK_UNTIL_MS, runKnowledgeGate } from "../src/knowledge-gate-comm
 import { GATE_SECONDS, knowledgeGitHookScript } from "../src/knowledge-git-hooks.js";
 import { heldOwnerRuleDeletion } from "../src/knowledge-rule-deletion-gate.js";
 import { knowledgeReading } from "../src/terminal-knowledge-reading.js";
+
+/** What runs once a gate has asked its claim whether HEAD, read by then, is the commit's start. */
+const startRead = vi.hoisted(() => ({ done: () => {} }));
+vi.mock("../src/knowledge-late-check.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../src/knowledge-late-check.js")>();
+  return {
+    ...original,
+    checkClaimAt: (...input: Parameters<typeof original.checkClaimAt>) => {
+      const claim = original.checkClaimAt(...input);
+      if (claim === null) return null;
+      const open = async () => {
+        const answer = await claim.open();
+        // After every step that waits on this answer, so the gate knows its start by then.
+        setImmediate(() => startRead.done());
+        return answer;
+      };
+      return { ...claim, open };
+    },
+  };
+});
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -254,36 +274,6 @@ describe("ADR-0716 commit gate in the CLI", () => {
     expect(listed).toBe(false);
   });
 
-  // Under load the gate's time was gone before its document check began, and 67 of 71 such misses
-  // named no start, so no turn end could make up for them (pli_a46381fb).
-  it("names the commit's start in a miss with no time left, and none once the hook let it run", async () => {
-    const root = await stagedCodeChange();
-    const head = execFileSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" });
-    const claims = await mkdtemp(resolve(tmpdir(), "lervo-gate-claims-"));
-    roots.push(claims);
-    const gate = (id: string) =>
-      runKnowledgeGate(
-        ["--action", "commit", "--claim", resolve(claims, id)],
-        io(root).io,
-        environment,
-        new Date(),
-        performance.now(),
-      );
-    expect(await gate("in-time")).toBe(0);
-    // The hook stopped waiting before the gate read HEAD, which may be on the new commit by then.
-    await symlink("deadline", resolve(claims, "too-late"));
-    expect(await gate("too-late")).toBe(0);
-    expect(
-      (await readDocumentFreshnessUncheckedChanges(root)).map(({ failedStep, baseRevision }) => ({
-        failedStep,
-        baseRevision,
-      })),
-    ).toEqual([
-      { failedStep: "before_check", baseRevision: head.trim() },
-      { failedStep: "before_check", baseRevision: undefined },
-    ]);
-  });
-
   it("names the commit HEAD was on in a miss, also from a linked worktree's hook (pli_a46381fb)", async () => {
     const root = await stagedCodeChange();
     const git = (...args: string[]) =>
@@ -335,18 +325,56 @@ describe("ADR-0716 commit gate in the CLI", () => {
     root: string,
     script: (folder: string) => string,
     claim: string[] = [],
+    until?: number,
   ) {
     const { folder, path } = await gitRunningFirst(script);
     vi.stubEnv("PATH", path);
     const run = io(root);
     try {
       const session = { ...environment, PATH: path, CLAUDE_CODE_SESSION_ID: "session-1" };
-      expect(await runKnowledgeGate(["--action", "commit", ...claim], run.io, session)).toBe(0);
+      const args = ["--action", "commit", ...claim];
+      expect(await runKnowledgeGate(args, run.io, session, new Date(), until)).toBe(0);
     } finally {
       vi.unstubAllEnvs();
     }
     return { folder, err: run.err() };
   }
+
+  // Under load the gate's time was gone before its document check began, and 67 of 71 such misses
+  // named no start, so no turn end could make up for them (pli_a46381fb).
+  it("names the commit's start in a miss with no time left, and none once the hook let it run", async () => {
+    const root = await stagedCodeChange();
+    const head = execFileSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" });
+    const claims = await mkdtemp(resolve(tmpdir(), "lervo-gate-claims-"));
+    roots.push(claims);
+    // The rule check's Git answers only once the start is read, so the gate decides after it on
+    // any host. Without that order a slow host decides first, and the miss rightly names no start.
+    const gate = (id: string) =>
+      gateWithGit(
+        root,
+        (at) => {
+          startRead.done = () => writeFileSync(resolve(at, "start-read"), "");
+          return `case "$*" in *instructions/generated*) while [ -d '${at}' ] && [ ! -e '${at}/start-read' ]; do sleep 0.05; done ;; esac`;
+        },
+        ["--claim", resolve(claims, id)],
+        performance.now(),
+      ).finally(() => {
+        startRead.done = () => {};
+      });
+    await gate("in-time");
+    // The hook stopped waiting before the gate read HEAD, which may be on the new commit by then.
+    await symlink("deadline", resolve(claims, "too-late"));
+    await gate("too-late");
+    expect(
+      (await readDocumentFreshnessUncheckedChanges(root)).map(({ failedStep, baseRevision }) => ({
+        failedStep,
+        baseRevision,
+      })),
+    ).toEqual([
+      { failedStep: "before_check", baseRevision: head.trim() },
+      { failedStep: "before_check", baseRevision: undefined },
+    ]);
+  });
 
   it("lists what is staged once, and the rules' folder for the rule check (pli_a46381fb)", async () => {
     const root = await stagedCodeChange();

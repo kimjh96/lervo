@@ -27,20 +27,20 @@ impl<C: Core> Host<C> {
         match message {
             ClientMessage::HelloMessage(_) => {}
             ClientMessage::ApplicationCommandMessage(mut command) => {
-                // What the owner's instruction keeps as it arrives, so a stop of the session while
-                // it is prepared holds for it after later words lift that stop.
-                let arrived = self.room.turns.arrived();
-                // Images pasted with an instruction go with its first message; the core gets the
-                // text alone.
-                let images = if command.command.as_str() == "workspace.start" {
-                    images::take(&mut command.arguments)
-                } else {
-                    Vec::new()
-                };
                 // An agent joining a conversation runs beside its lead, never as the workspace's
                 // session (Lervo ADE rooms).
                 let joins = command.command.as_str() == "room.join";
                 let starts = command.command.as_str() == "workspace.start";
+                // What the owner's instruction keeps as it arrives, so a stop of the session while
+                // it is prepared holds for it after later words lift that stop.
+                let arrived = self.room.turns.arrived();
+                // Images pasted with an instruction, or with the turn a join carries, go with that
+                // message; the core gets the text alone.
+                let images = if starts || joins {
+                    images::take(&mut command.arguments)
+                } else {
+                    Vec::new()
+                };
                 // The owner's turn a join carries, for an agent the interface could not write to.
                 let turn = joins
                     .then(|| command.arguments.get("instruction").and_then(Value::as_str))
@@ -80,7 +80,9 @@ impl<C: Core> Host<C> {
                                 // It takes the turn as the owner's message, or the turn would
                                 // reach no session.
                                 if let Some(text) = turn.filter(|_| !from_turn) {
-                                    host.say(&launch.session_id, request, text, reply).await;
+                                    let images = launch.initial_images;
+                                    host.say(&launch.session_id, request, text, images, reply)
+                                        .await;
                                 }
                             }
                         }
@@ -279,7 +281,14 @@ impl<C: Core> Host<C> {
     /// Sends `text` to the session as the owner's message, answered on `reply` as a
     /// `session.send` is. A session that does not run takes nothing: its start already failed
     /// the request.
-    async fn say(&self, session: &str, request: Identifier, text: String, reply: Reply) {
+    async fn say(
+        &self,
+        session: &str,
+        request: Identifier,
+        text: String,
+        images: Vec<SentImage>,
+        reply: Reply,
+    ) {
         let Some(session) = messages::identifier(session) else {
             return;
         };
@@ -287,7 +296,7 @@ impl<C: Core> Host<C> {
         let command = Command::Send {
             request,
             text,
-            images: Vec::new(),
+            images,
             message_id: None,
             arrived,
             reply,

@@ -1,7 +1,6 @@
 import { hostOutcomeTask, observeHostContextOutcomes } from "@lervo/repository-context";
 import { recordTurnGovernance } from "./turn-governance.js";
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
-import type { TerminalHookFailureReason } from "@lervo/schemas";
 import type {
   ParsedTerminalHookInput,
   PreparedTerminalTurnExpectation,
@@ -13,10 +12,10 @@ import type { CliIo } from "./types.js";
 import { writeTerminalActivationReceipt } from "./terminal-activation-state.js";
 import { launchDetachedKnowledgeWorker } from "./detached-knowledge-worker.js";
 import { startStopKnowledgeWorker } from "./terminal-stop-knowledge-worker.js";
+import { lifecycleFailureRecord, storageFailureRecord } from "./terminal-failure-cause.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import { TERMINAL_OBSERVATION_POLICY_VERSION } from "./terminal-event-coordinates.js";
 import { inspectTerminalLifecycle } from "./terminal-lifecycle-inspection.js";
-import { REPOSITORY_REPLICA_SERVICE_INSPECTION_FAILED } from "./terminal-repository-replica-service-inspection.js";
 import { settleTerminalAgentTurn } from "./terminal-instruction-capture.js";
 import { recordTerminalStageObservation } from "./terminal-stage-persistence.js";
 import { recordObservedTerminalTurn } from "./terminal-turn-observation.js";
@@ -28,31 +27,6 @@ import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.
 import { answerStop } from "./terminal-stop-answer.js";
 import { joinStopBlocks } from "./terminal-stop-decision.js";
 import { endTurnRuleChecksAtStop } from "./terminal-turn-rules-stop.js";
-
-/**
- * Knowledge inspections own every `*_inspection_failed` code except the replica service's, which
- * is a host lifecycle check; it keeps its own issue code and degrades the turn as a lifecycle
- * failure, never as skipped knowledge checks.
- */
-function lifecycleFailureReason(
-  issues: Array<{ code: string }>,
-): TerminalHookFailureReason | undefined {
-  if (
-    issues.some(
-      (issue) =>
-        issue.code.endsWith("_inspection_failed") &&
-        issue.code !== REPOSITORY_REPLICA_SERVICE_INSPECTION_FAILED,
-    )
-  )
-    return "knowledge_inspection_failed";
-  return issues.some(
-    (issue) =>
-      issue.code === REPOSITORY_REPLICA_SERVICE_INSPECTION_FAILED ||
-      issue.code === "workstream_state_invalid",
-  )
-    ? "lifecycle_inspection_failed"
-    : undefined;
-}
 
 /** A Stop's launch, within the hook's observation deadline, or one second when it has none. */
 function launchWithin<T>(
@@ -134,9 +108,8 @@ export async function completeTerminalHookTurn({
   const lifecycle = await timing.measure("lifecycle_inspection", () =>
     inspectTerminalLifecycle(root, expectation, undefined, executionRoot, onRepositoryCaptured),
   );
-  let failureReason: TerminalHookFailureReason | undefined = lifecycleFailureReason(
-    lifecycle.issues,
-  );
+  // The first failure is the one the turn's stages record.
+  let failure = lifecycleFailureRecord(lifecycle.issues);
   let workspaceCheckpointEventId: string | null = null;
   if (
     lifecycle.status === "current" &&
@@ -158,13 +131,13 @@ export async function completeTerminalHookTurn({
           checkpoint,
           occurredAt,
         });
-      } catch {
+      } catch (error) {
         lifecycle.issues.push({
           code: "workspace_checkpoint_failed",
           command: "lervo workspace inspect --json",
         });
         lifecycle.status = "action_required";
-        failureReason ??= "event_persistence_failed";
+        failure ??= storageFailureRecord(error);
       }
     });
   }
@@ -193,8 +166,8 @@ export async function completeTerminalHookTurn({
       lastAssistantMessage: input.lastAssistantMessage,
       workspaceBinding: expectation.workspaceBinding,
       now: new Date(occurredAt),
-    }).catch(() => {
-      failureReason ??= "event_persistence_failed";
+    }).catch((error: unknown) => {
+      failure ??= storageFailureRecord(error);
       return { capturePending: false };
     }),
   );
@@ -232,7 +205,7 @@ export async function completeTerminalHookTurn({
     hookEvent: input.event,
     timing,
     outcome: "completed",
-    ...(failureReason === undefined ? {} : { failureReason }),
+    ...failure,
     policyVersion: TERMINAL_OBSERVATION_POLICY_VERSION,
   });
   // The judgment's reason joins every block, a worker's included, so a turn it records as held

@@ -8,7 +8,7 @@
 
 It stores documents (path, content hash, extractor version, observed revision, ADR number, header status, scan role, historical flag, truncation), edges with evidence, tracked files, workspace packages, the CLI command catalog, and lineage facts. It stores no document text.
 
-A refresh reads every tracked or untracked, not ignored, Markdown file of at most 1 MiB outside `.lervo/`. A document whose content hash and extractor version match the stored extraction keeps it, so unchanged documents are extracted once. The write replaces the stored web in one transaction.
+A refresh reads every tracked or untracked, not ignored, Markdown file of at most 1 MiB outside `.lervo/`. A document whose content hash and extractor version match the stored extraction keeps it, so unchanged documents are extracted once. The write brings the stored web to the new one in one transaction and writes only the rows that differ: a document whose content hash, extractor version, and observed revision are the stored ones keeps its edges. The rows written follow what changed. Finding them still reads every stored document row and tracked path, but no edge.
 
 If the build or the write fails, the previous web stays in place and the refresh reports `relation_web_stale` with the failure message. A store that cannot be opened or has another schema version is deleted and created again.
 

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import {
   hookDeliveryEventSchemaVersion,
+  hookFailureCauseEventSchemaVersion,
   stopStageCatalogEventSchemaVersion,
   stageObservationEventSchemaVersion,
 } from "@lervo/event-contract";
@@ -10,6 +11,7 @@ import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage"
 import {
   validateSchema,
   type ExecutionStagesObservedEventPayload,
+  type TerminalHookFailureCause,
   type TerminalHookFailureReason,
 } from "@lervo/schemas";
 
@@ -30,6 +32,8 @@ export async function recordTerminalStageObservation(input: {
   outcome: "completed" | "failed";
   policyVersion: string;
   failureReason?: TerminalHookFailureReason;
+  /** The identity of the error under the reason; absent when there was none. */
+  failureCause?: TerminalHookFailureCause;
   storage?: ProjectStorage;
 }): Promise<string | null> {
   const operation = () => persistTerminalStageObservation(input);
@@ -39,14 +43,19 @@ export async function recordTerminalStageObservation(input: {
       : await withinTerminalDeadline(input.timing.observationDeadlineMs, "stage_record", operation);
   } catch (error) {
     if (error instanceof TerminalHookFailure) throw error;
-    throw new TerminalHookFailure("event_persistence_failed");
+    throw new TerminalHookFailure("event_persistence_failed", { cause: error });
   }
 }
 
 /** The oldest envelope version that carries every field and stage the payload records. */
 function stageEventSchemaVersion(
   payload: ExecutionStagesObservedEventPayload,
-): 2 | typeof hookDeliveryEventSchemaVersion | typeof stopStageCatalogEventSchemaVersion {
+):
+  | typeof stageObservationEventSchemaVersion
+  | typeof hookDeliveryEventSchemaVersion
+  | typeof stopStageCatalogEventSchemaVersion
+  | typeof hookFailureCauseEventSchemaVersion {
+  if (payload.failureCause !== undefined) return hookFailureCauseEventSchemaVersion;
   if (payload.stageCatalogVersion === 3) return stopStageCatalogEventSchemaVersion;
   return payload.delivery === undefined
     ? stageObservationEventSchemaVersion
@@ -68,6 +77,9 @@ async function persistTerminalStageObservation(
   if (writerVersion < stopStageCatalogEventSchemaVersion)
     finalized.payload = foldTerminalStopStages(finalized.payload);
   if (input.failureReason !== undefined) finalized.payload.failureReason = input.failureReason;
+  // The error under the reason is a schema-33 field; an older writer records the reason alone.
+  if (input.failureCause !== undefined && writerVersion >= hookFailureCauseEventSchemaVersion)
+    finalized.payload.failureCause = input.failureCause;
   // How the answer was delivered is a schema-13 field; an older writer records the stages alone.
   const delivery = input.timing.delivery?.();
   if (delivery !== undefined && writerVersion >= hookDeliveryEventSchemaVersion)

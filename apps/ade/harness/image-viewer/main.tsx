@@ -95,16 +95,19 @@ interface NamedImage {
   height: number;
 }
 
-/** The failures the session host refuses each image with, by the image's identity. */
+/**
+ * The failures the session host refuses each image with, by the image's identity, or by
+ * `<lane>:<identity>` where one session answers otherwise than the rest.
+ */
 let failures: Readonly<Record<string, { code: string; reason?: string }>> = {};
 
 /** How often each image was asked for since the page opened, by its identity. */
 const asked: Record<string, number> = {};
 
 /** One function for every mount, as a conversation has, so its provider stays. */
-const refuse = (imageId: string): Promise<string> => {
+const refuse = (imageId: string, lane: string): Promise<string> => {
   asked[imageId] = (asked[imageId] ?? 0) + 1;
-  const { code, reason } = failures[imageId]!;
+  const { code, reason } = failures[`${lane}:${imageId}`] ?? failures[imageId]!;
   return Promise.reject(new RequestFailure(code, reason === undefined ? {} : { reason }));
 };
 
@@ -114,12 +117,14 @@ const words = () => withMessages("conversation", () => Promise.resolve());
 /**
  * Mounts a message of images for each list, on an opaque ground, whose images the session host
  * refuses as `answers` says. Mounted again, the conversation's provider stays. `sentence` stands
- * in for the words of an image it did not keep.
+ * in for the words of an image it did not keep. `lanes` names the session of each message, the
+ * lead's where it names none.
  */
 function refused(
   messages: readonly (readonly NamedImage[])[],
   answers: typeof failures,
   sentence?: string,
+  lanes: readonly string[] = [],
 ): void {
   failures = answers;
   const shown: Record<string, MessageFormatElement[]> = { ...messagesFor(defaultLocale) };
@@ -134,7 +139,7 @@ function refused(
                 <ConversationItemView
                   item={{
                     kind: "user_message",
-                    itemId: `i${index}`,
+                    itemId: lanes[index] === undefined ? `i${index}` : `${lanes[index]}:i${index}`,
                     createdAtMs: 0,
                     state: "complete",
                     text: "",

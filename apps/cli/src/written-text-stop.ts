@@ -18,10 +18,12 @@ export async function writtenTextAtStop(
   provider: TerminalIntegrationProvider,
   providerSessionId: string,
   openAsk: OpenTurnJudgmentAsk | undefined,
+  /** Whether this was the turn's first `Stop`, which may be held. */
+  turnGoesOn: boolean,
 ): Promise<void> {
   const roots = await resolveTerminalRoots(io.cwd).catch(() => null);
   if (roots === null) return;
-  await settleWrittenBreaksAtStop(roots, new Date());
+  await settleWrittenBreaksAtStop(roots, turnGoesOn, new Date());
   if (io.answer !== undefined && openAsk !== undefined)
     void startWrittenCheck(Promise.resolve(roots), { provider, providerSessionId }, openAsk);
 }

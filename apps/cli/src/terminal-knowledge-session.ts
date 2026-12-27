@@ -165,9 +165,10 @@ async function prune(directory: string, keep: string): Promise<void> {
 }
 
 /**
- * Replaces the state of one context, named as `readTerminalKnowledgeSession` names it. Two tool
- * calls the provider runs at once may each write; the last one wins, so at worst a rule is
- * delivered twice, never withheld.
+ * Replaces the state of one context, named as `readTerminalKnowledgeSession` names it. No lock is
+ * held between a read and its write, and the last write wins. When that undoes a delivery's, a rule
+ * is delivered twice. When it undoes an emptying, rules the model lost stay counted as delivered,
+ * so an emptying is written as soon as the state is read (ADR-0989).
  */
 export async function writeTerminalKnowledgeSession(
   root: string,

@@ -13,6 +13,7 @@ export * from "./private-record-attention.js";
 export * from "./turn-settlement-attention.js";
 export * from "./owner-turn-step-attention.js";
 export * from "./unchecked-turn-attention.js";
+export * from "./capture-source-attention.js";
 export * from "./git-push-attention.js";
 export * from "./repository-rule-set-attention.js";
 export * from "./session-block-attention.js";

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e156efc31851aa7d6f51b074"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Remove the Hub connection notice that nothing could show"

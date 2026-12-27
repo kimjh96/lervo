@@ -78,6 +78,7 @@ export function attributeOperatingAttention(
     case "private_records_set_aside":
     case "turn_left_unchecked":
     case "unchecked_turns_unreadable":
+    case "instruction_capture_source_unreadable":
       ({ actor, waitingSince, recommendation } = failedStep(item));
       break;
     case "held_effect":

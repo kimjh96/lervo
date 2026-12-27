@@ -30,6 +30,16 @@ const SET_TAG = "$set";
 /** 2 tags only the ledger's own fields; 1 tagged a Map at any depth. */
 const SCHEMA_VERSION = 2;
 
+/**
+ * What a fold's code is known by. `modules` are the files of the modules that fold. `rules`, when
+ * the build named them, is a digest of what those modules hold, so bundles with the same rules
+ * share a fold; without it the code is known by its files (ADR-1017).
+ */
+export interface FoldCodeSource {
+  readonly modules: readonly string[];
+  readonly rules: string | null;
+}
+
 const identities = new Map<string, string | null>();
 
 /** The fold modules' path, size, inode, and modification time now; `null` when one is not a file. */
@@ -48,19 +58,34 @@ function statIdentity(modules: readonly string[]): string | null {
 }
 
 /**
- * The code that folds: `modules` as this process first found them. A fold is reused only by the
- * code that made it, so an install of another release or a rebuild of a fold module folds the store
- * again. Their stat, not their bytes, keeps the check cheap: the installed bundle that holds them is
- * megabytes, and a new file at any of them has a new inode. `null` when a module is not a file, and
- * no fold is kept.
+ * The files of `modules` as this process first found them, by their stat, not their bytes: the
+ * installed bundle that holds them is megabytes, and a new file at any of them has a new inode.
+ * `null` when a module is not a file.
  */
-function foldCodeIdentity(modules: readonly string[]): string | null {
+function firstStatIdentity(modules: readonly string[]): string | null {
   const key = modules.join("\0");
   const known = identities.get(key);
   if (known !== undefined) return known;
   const identity = statIdentity(modules);
   identities.set(key, identity);
   return identity;
+}
+
+/**
+ * The code that folds. A fold is reused only by code that folds the same way: code with the same
+ * `rules` when the build named them, else the very files that made it. The rules' identity takes in
+ * the file's form, so releases that keep a fold in another form keep it under another name. `null`
+ * when a module is not a file, and no fold is kept.
+ */
+function foldCodeIdentity({ modules, rules }: FoldCodeSource): string | null {
+  const files = firstStatIdentity(modules);
+  if (files === null || rules === null) return files;
+  return `sha256:${createHash("sha256").update(`${SCHEMA_VERSION}\0${rules}`).digest("hex")}`;
+}
+
+/** An install has replaced the files this process first found its fold modules in. */
+function isSuperseded(modules: readonly string[]): boolean {
+  return statIdentity(modules) !== firstStatIdentity(modules);
 }
 
 /** The code that folds, and whether an install has since replaced it. */
@@ -74,10 +99,10 @@ export interface KeptFoldCode {
  * a superseded process keeps no fold the installed code would only ignore (pli_d5b8519c). `null`
  * when a fold module is not a file, and no fold is kept.
  */
-export function keptFoldCode(modules: readonly string[]): KeptFoldCode | null {
-  const code = foldCodeIdentity(modules);
+export function keptFoldCode(source: FoldCodeSource): KeptFoldCode | null {
+  const code = foldCodeIdentity(source);
   if (code === null) return null;
-  return { code, superseded: statIdentity(modules) !== code };
+  return { code, superseded: isSuperseded(source.modules) };
 }
 
 /** A ledger's own Maps and Sets as tagged arrays, the one level a fold file tags. */
@@ -124,14 +149,14 @@ function decodeLedger(value: unknown): Record<string, unknown> | null {
 
 /**
  * The fields kept at `path` and the ledger among them, its Maps and Sets restored, or `null` when no
- * file there holds a fold the code of `modules` made. The caller checks what they hold, and the fold
+ * file there holds a fold the code of `source` made. The caller checks what they hold, and the fold
  * against its store, before it folds on from it.
  */
 export function readKeptFoldFile(
   path: string,
-  modules: readonly string[],
+  source: FoldCodeSource,
 ): { readonly fields: Record<string, unknown>; readonly ledger: Record<string, unknown> } | null {
-  const code = foldCodeIdentity(modules);
+  const code = foldCodeIdentity(source);
   if (code === null) return null;
   let descriptor: number;
   try {
@@ -214,13 +239,13 @@ function contentOf(
  */
 export function writeKeptFoldFile(
   path: string,
-  modules: readonly string[],
+  source: FoldCodeSource,
   fields: Record<string, unknown>,
   ledger: object,
 ): KeptFoldWrite {
-  const code = foldCodeIdentity(modules);
+  const code = foldCodeIdentity(source);
   if (code === null) return refused("no_code_identity");
-  if (statIdentity(modules) !== code) return "superseded";
+  if (isSuperseded(source.modules)) return "superseded";
   const content = contentOf(fields, code, ledger);
   if (typeof content !== "string") return content;
   const directory = dirname(path);

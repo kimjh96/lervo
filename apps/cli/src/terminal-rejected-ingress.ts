@@ -1,7 +1,6 @@
 // A hook whose input was rejected (ADR-0635) still leaves a failed stage observation, so its
 // failure is visible, but nothing in its input can be trusted to attribute it.
-import type { TerminalHookFailureReason } from "@lervo/schemas";
-
+import type { TerminalHookFailureRecord } from "./terminal-failure-cause.js";
 import {
   newTerminalIdentifier,
   TERMINAL_OBSERVATION_POLICY_VERSION,
@@ -18,7 +17,7 @@ import { recordTerminalStageObservation } from "./terminal-stage-persistence.js"
 export async function recordRejectedIngress(
   cwd: string,
   timing: TerminalStageObservationPort,
-  failureReason: TerminalHookFailureReason,
+  failure: TerminalHookFailureRecord,
   startedAt: number,
 ): Promise<void> {
   const observationId = newTerminalIdentifier("tobs");
@@ -33,7 +32,7 @@ export async function recordRejectedIngress(
       observationId,
       timing,
       outcome: "failed",
-      failureReason,
+      ...failure,
       policyVersion: TERMINAL_OBSERVATION_POLICY_VERSION,
     });
   }).catch(() => undefined);

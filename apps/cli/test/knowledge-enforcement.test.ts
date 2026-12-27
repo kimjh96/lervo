@@ -7,13 +7,16 @@ import {
   appendFile,
   chmod,
   mkdir,
-  readdir,
+  mkdtemp,
   readFile,
+  readdir,
   readlink,
   rename,
+  rm,
   symlink,
   writeFile,
 } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
 import { knowledgeStoreDirectoryOf, openKnowledgeStoreStorage } from "@lervo/project-storage";
@@ -24,7 +27,7 @@ import {
   readDeliverableKnowledgeRules,
   writeKnowledge,
 } from "@lervo/repository-knowledge-runtime";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { readDocumentFreshnessUncheckedChanges } from "../../../packages/repository-knowledge/src/document-freshness-unchecked-store.js";
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
@@ -39,7 +42,10 @@ import { runKnowledgeAck } from "../src/knowledge-store-command.js";
 import { readTerminalKnowledgeSession } from "../src/terminal-knowledge-session.js";
 import type { ParsedPreToolUseInput } from "../src/terminal-hook-contract.js";
 import type { SessionAgentLookup } from "../src/session-agent.js";
-import { enforceBeforeToolCall } from "../src/terminal-knowledge-enforcement.js";
+import {
+  enforceBeforeToolCall,
+  recordUncheckedActions,
+} from "../src/terminal-knowledge-enforcement.js";
 import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
 import { runWorkforceCommand } from "../src/workforce-command.js";
 import {
@@ -474,6 +480,19 @@ describe("who acts, as only the launch records say (ADR-0696 part 1)", () => {
     ]);
     // Nothing the unknown session did passed as a person's allowed action.
     expect((await checks(root)).some((check) => check.outcome === "allowed")).toBe(false);
+  });
+
+  it("says a claim whose unchecked run nothing could record, and still lets it proceed", async () => {
+    const outside = await mkdtemp(resolve(tmpdir(), "lervo-claim-outside-"));
+    const stderr: string[] = [];
+    try {
+      await assertClaimAcknowledged(outside, { stderr: (line) => stderr.push(line) }, {});
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+    expect(stderr.join("")).toContain("(knowledge_claim_check_failed, ");
+    expect(stderr.join("")).not.toContain(outside);
+    expect(stderr.join("")).toContain("(knowledge_gate_unrecorded, no_git_directory)");
   });
 
   it("says only that the replay failed when the gates also let the action run unchecked (pli_05498a90)", async () => {
@@ -1073,6 +1092,89 @@ describe("a provider hook that cannot finish its check (owner rule rule_71ba2fb3
       `merge provider_hook 2026-12-01T09:00:00Z deadline ${mergeCheck}\n`,
     );
   });
+
+  /** What the hook adds to a call's context. */
+  const added = (output: string): string =>
+    (JSON.parse(output) as { hookSpecificOutput: { additionalContext: string } }).hookSpecificOutput
+      .additionalContext;
+  /** A directory where the marker file goes, so no line can be appended to it. */
+  const blockMarker = (root: string) =>
+    mkdir(resolve(root, ".git/lervo/failed-open"), { recursive: true });
+
+  it("says with a code when neither the store nor the marker keeps the check (pli_86e9bc18)", async () => {
+    const root = await repository(19);
+    await blockMarker(root);
+    const output = await answer(root, merge(root));
+    expect(added(output)).toMatch(
+      /^knowledge_gate_unrecorded \(Error:EISDIR\): Lervo did not finish checking this merge/u,
+    );
+    // The call still runs, and the failure's own message, which names a path, is not shown.
+    expect(output).not.toContain("permissionDecision");
+    expect(output).not.toContain("failed-open");
+    expect(await checks(root)).toEqual([]);
+  });
+
+  it("names each action of the call that left no record once", async () => {
+    const root = await repository(19);
+    await blockMarker(root);
+    const command = "git commit -m a && git commit -m b && gh pr merge 878 --merge";
+    const said = added(await answer(root, { ...merge(root), toolInput: { command } }));
+    expect(said.match(/checking this \w+/gu)).toEqual([
+      "checking this commit",
+      "checking this merge",
+    ]);
+  });
+
+  /**
+   * Records a merge whose record has no time left: the clock the record's second is counted from
+   * reads long past, so the store, which could take the record here, is not waited for.
+   */
+  const recordedLate = async (root: string) => {
+    const clock = vi.spyOn(performance, "now").mockReturnValueOnce(-1_000_000);
+    try {
+      return await recordUncheckedActions(
+        root,
+        [{ kind: "action", action: "merge" }],
+        now,
+        "deadline",
+        () => mergeCheck,
+      );
+    } finally {
+      clock.mockRestore();
+    }
+  };
+
+  it("says so when the record runs out of time and the marker does not take it either", async () => {
+    const root = await repository();
+    await blockMarker(root);
+    expect(await recordedLate(root)).toEqual([
+      expect.stringMatching(/^knowledge_gate_unrecorded \(Error:EISDIR\): /u),
+    ]);
+  });
+
+  it("says nothing when the marker takes a record that ran out of time", async () => {
+    const root = await repository();
+    expect(await recordedLate(root)).toEqual([]);
+    expect(await checks(root)).toEqual([]);
+    expect(await readFile(resolve(root, ".git/lervo/failed-open"), "utf8")).toBe(
+      `merge provider_hook 2026-12-01T09:00:00Z deadline ${mergeCheck}\n`,
+    );
+  });
+
+  it("says so where no Git directory can hold the marker", async () => {
+    const outside = await mkdtemp(resolve(tmpdir(), "lervo-no-git-"));
+    const merging = [{ kind: "action", action: "merge" }] as const;
+    expect(
+      await recordUncheckedActions(outside, merging, now, "deadline", () => mergeCheck),
+    ).toEqual([expect.stringMatching(/^knowledge_gate_unrecorded \(no_git_directory\): /u)]);
+  });
+
+  it("says nothing of a record for a call that runs no action the gate checks", async () => {
+    const root = await repository(19);
+    await blockMarker(root);
+    const read = { toolName: "Read", toolInput: { file_path: "apps/a.ts" } };
+    expect(await answer(root, { ...merge(root), ...read })).toBe("");
+  });
 });
 
 describe("digests, not version numbers, once the store holds the rules", () => {
@@ -1308,7 +1410,9 @@ describe("a Git hook's gate that finishes after the hook stopped waiting (ADR-08
         now,
       ),
     ).toBe(1);
-    expect(output.stderr.join("")).toContain("--claim names a file whose name is a check ID.");
+    expect(output.stderr.join("")).toMatch(
+      /^knowledge_gate_claim_invalid: --claim names a file whose name is a check ID\./u,
+    );
     expect(await checks(root)).toEqual([]);
   });
 

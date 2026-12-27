@@ -1,5 +1,7 @@
 # Agent workspace coordination
 
+This page is history. [ADR-0694](../../../decisions/coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md) retired the Hub, and the `hub_coordinated` mode and its reservations described here no longer exist. [Agent workspaces](../../execution/agent-workspaces.md) says what holds today.
+
 ## Mode and authority
 
 Agent workspace coordination is a separate, optional Hub surface. Local execution defaults to `local_first`, using the repository-instance scheduler without Hub access. A repository may explicitly select `hub_coordinated` for assignments spanning multiple Nodes. Connectivity never changes the mode implicitly.

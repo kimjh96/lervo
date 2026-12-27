@@ -1,6 +1,5 @@
-// A session's own transcript, through its provider's adapter (Lervo ADE rooms, "Answers across a
-// restart"): the core keeps no message text, so the transcript is the only place a message lives
-// once the process that followed it ended.
+// A session's own transcript, through its provider's adapter: the core keeps no message text, so the
+// transcript is the only place a message lives once the process that followed it ended.
 import { hasTranscriptReader, type HostedTranscriptItem } from "@lervo/adapter-contract";
 import {
   defaultRepositoryRegistryPath,

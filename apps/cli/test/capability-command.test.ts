@@ -157,7 +157,7 @@ it("installs a project capability after two agreeing cross-checks and undoes it"
   // The second session prefers the other provider.
   expect(checks.asked).toEqual(["codex", "claude"]);
   const receipt = JSON.parse(applied.out.join("")) as { undo: string };
-  expect(receipt.undo).toMatch(/^lervo state restore lbk_[a-f0-9]{24}$/u);
+  expect(receipt.undo).toMatch(/^lervo state restore lbk_[a-f0-9]{24} --root \/\S+$/u);
   // ADR-0561: the learned notice reports the install with both reviewers and its undo.
   expect(await readEffectNotices(value.repositoryRoot)).toMatchObject([
     {

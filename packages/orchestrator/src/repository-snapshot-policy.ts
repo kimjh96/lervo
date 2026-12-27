@@ -35,10 +35,58 @@ export const defaultRepositorySnapshotPolicy: RepositorySnapshotPolicy = Object.
   maxBytes: 1024 * 1024 * 1024,
 });
 
+/** Where a capture failed. Many places share one code, so each names itself (ADR-1012). */
+export type RepositorySnapshotFault =
+  | "policy_invalid"
+  | "root_unsafe"
+  | "directory_unreadable"
+  | "file_unreadable"
+  | "file_changed"
+  | "git_entry_unreadable"
+  | "git_repository_unreadable"
+  | "git_head_timed_out"
+  | "git_head_unanswered"
+  | "git_head_not_a_commit"
+  | "git_head_unreadable"
+  | "git_head_changed"
+  | `git_ignored_${string}`;
+
+export interface RepositorySnapshotErrorOptions extends ErrorOptions {
+  fault?: RepositorySnapshotFault;
+  /** The system's own code where no `cause` may carry it, as for Git, whose text stays out. */
+  systemCode?: string;
+}
+
+/** A code or signal such as `EACCES` or `SIGKILL`, never free text. */
+const SYSTEM_CODE = /^[A-Za-z0-9_]{1,40}$/u;
+
+/** How many causes deep the system's code is looked for. */
+const CAUSES = 3;
+
+/** The code nearest the system: a reader that wraps an error gives it a wider code of its own. */
+function deepestCode(cause: unknown): string | undefined {
+  let found: string | undefined;
+  let current = cause;
+  for (let depth = 0; current instanceof Error && depth < CAUSES; depth += 1) {
+    if ("code" in current && typeof current.code === "string") found = current.code;
+    current = current.cause;
+  }
+  return found;
+}
+
+function faultName({ fault, systemCode, cause }: RepositorySnapshotErrorOptions) {
+  if (fault === undefined) return undefined;
+  const code = systemCode ?? deepestCode(cause);
+  return code !== undefined && SYSTEM_CODE.test(code) ? `${fault}.${code}` : fault;
+}
+
 export class RepositorySnapshotError extends Error {
+  /** The place that failed, then the system's code when it gave one: `file_unreadable.EACCES`. */
+  readonly fault: string | undefined;
+
   constructor(
     message: string,
-    options?: ErrorOptions,
+    options?: RepositorySnapshotErrorOptions,
     readonly code:
       | "repository_snapshot_limit_exceeded"
       | "repository_snapshot_deadline_exceeded"
@@ -47,7 +95,24 @@ export class RepositorySnapshotError extends Error {
   ) {
     super(message, options);
     this.name = "RepositorySnapshotError";
+    this.fault = faultName(options ?? {});
   }
+}
+
+/** An entry that is no longer what the capture began to read. */
+export const snapshotFileChanged = () =>
+  new RepositorySnapshotError("Could not snapshot the repository file safely.", {
+    fault: "file_changed",
+  });
+
+/** Throws the capture's typed deadline error once `deadlineMs` has passed. */
+export function checkSnapshotDeadline(deadlineMs: number | undefined): void {
+  if (deadlineMs !== undefined && performance.now() >= deadlineMs)
+    throw new RepositorySnapshotError(
+      "The repository snapshot deadline was exceeded.",
+      undefined,
+      "repository_snapshot_deadline_exceeded",
+    );
 }
 
 export function resolveRepositorySnapshotPolicy(
@@ -83,7 +148,9 @@ export function resolveRepositorySnapshotPolicy(
         path.split("/").some((part) => part.length === 0 || part === "." || part === ".."),
     )
   ) {
-    throw new RepositorySnapshotError("The repository snapshot policy is invalid.");
+    throw new RepositorySnapshotError("The repository snapshot policy is invalid.", {
+      fault: "policy_invalid",
+    });
   }
   return Object.freeze({
     ...resolved,

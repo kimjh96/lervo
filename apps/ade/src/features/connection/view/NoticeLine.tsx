@@ -10,7 +10,6 @@ import styles from "./FooterNotices.module.css";
  */
 const sentences: Readonly<Record<Exclude<NoticeKind, "attention">, { id: string }>> = {
   startFailed: { id: "connection.notice.startFailed" },
-  hubUnreachable: { id: "connection.notice.hubUnreachable" },
   restartFailed: { id: "connection.notice.restartFailed" },
   updated: { id: "connection.notice.updated" },
   knowledgeEmpty: { id: "connection.notice.knowledgeEmpty" },
@@ -53,7 +52,6 @@ type Tone = "failed" | "attention" | "accent" | "waiting" | "quiet";
  */
 const tones: Readonly<Record<NoticeKind, Tone>> = {
   startFailed: "failed",
-  hubUnreachable: "attention",
   restartFailed: "failed",
   updated: "accent",
   knowledgeEmpty: "attention",

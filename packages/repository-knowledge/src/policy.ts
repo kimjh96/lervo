@@ -58,7 +58,6 @@ export const defaultRepositoryKnowledgePolicy: RepositoryKnowledgePolicy = {
     "vendor/**",
     "**/vendor/**",
     "apps/node-runtime-dependencies/**",
-    "apps/hub-runtime-dependencies/**",
   ],
   limits: {
     maxFiles: 20_000,

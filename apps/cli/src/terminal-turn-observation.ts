@@ -1,7 +1,4 @@
-import {
-  findLatestPreparedContext,
-  preparedContextHint,
-} from "./terminal-prepared-context-query.js";
+import { findLatestPreparedContext } from "./terminal-prepared-context-query.js";
 import {
   appliedInstructionsEventSchemaVersion,
   convergenceStopShownEventSchemaVersion,
@@ -255,10 +252,9 @@ export async function preparedTerminalTurnExpectation(
   provider: TerminalIntegrationProvider,
   providerSessionId: string,
 ): Promise<PreparedTerminalTurnExpectation | null> {
-  const hint = await preparedContextHint(root, coordinates);
   const storage = await openProjectStorage(root);
   try {
-    const context = findLatestPreparedContext(storage.events, coordinates, provider, hint);
+    const context = findLatestPreparedContext(storage.events, coordinates, provider);
     if (context === null) return null;
     // ADR-0645: a turn the launcher answered from the cached base prepared nothing, so the
     // session's latest context is an earlier turn's. Its own Stop observed it; or, when the owner
