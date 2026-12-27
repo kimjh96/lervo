@@ -60,16 +60,22 @@ export async function readCycleState(
   return { state, base: structuredClone(state) };
 }
 
-/** Writes a cycle's state, keeping what was dismissed or reopened since it read `base`. */
+/**
+ * Writes a cycle's state, keeping what was dismissed or reopened since it read `base`. The cycle
+ * goes on with the state and base returned here: what is dismissed after this write is then told
+ * from what the cycle held itself.
+ */
 export async function writeCycleState(
   root: string,
   base: InstructionCaptureState,
   mine: InstructionCaptureState,
   now: Date,
-): Promise<void> {
-  await withStateLock(root, async () => {
+): Promise<{ state: InstructionCaptureState; base: InstructionCaptureState }> {
+  return withStateLock(root, async () => {
     const latest = await readInstructionCaptureState(root);
-    await writeInstructionCaptureState(root, keepStateEdits(base, latest, mine), now);
+    const state = keepStateEdits(base, latest, mine);
+    await writeInstructionCaptureState(root, state, now);
+    return { state, base: structuredClone(state) };
   });
 }
 

@@ -74,6 +74,8 @@ jobs:
       testUnits: ${{ steps.plan.outputs.testUnits }}
       # ADR-0779: the placement profile measured on recent main runs; empty places by the committed one.
       testProfile: ${{ steps.profile.outputs.testProfile }}
+      # ADR-1037: a `main` push whose checks a newer run carries starts only lint after this job.
+      superseded: ${{ steps.head.outputs.superseded }}
     # The workflow's own read scopes, the pull request's current base for the merge step, and the
     # cancellation of older runs.
     permissions:
@@ -154,6 +156,20 @@ jobs:
       - name: Choose the test placement profile
         id: profile
         run: node scripts/quality/ci-test-profile.mjs select "${RUNNER_TEMP}/lervo-ci-test-profile"
+      - name: Decide whether another main run carries the checks
+        id: head
+        # It stays last: its shallow fetch of newer commits cuts this checkout's history (ADR-1037).
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.plan.outputs.coverage == 'full'
+        # The plan has passed, so nothing here may fail it: no output runs every check.
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          MOMENT: planned
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          DISTRIBUTION_REQUIRED: ${{ steps.distribution.outputs.required }}
+          ADE_REQUIRED: ${{ steps.plan.outputs.ade }}
+        run: node scripts/quality/ci-supersede-gate.mjs
 
   quality:
     name: ESLint and Prettier
@@ -247,7 +263,7 @@ jobs:
   ade:
     name: ADE checks
     needs: plan
-    if: needs.plan.outputs.ade == 'true'
+    if: needs.plan.outputs.ade == 'true' && needs.plan.outputs.superseded != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -303,19 +319,23 @@ jobs:
   # beside it on a second runner: together they took about 383 s of this job's 15 minutes
   # (PR #1460), and each half took about 200 s (pli_48f21e6b). The conversation's checks run on a
   # third: they had come to about 530 s of the 849 s the layout checks took, and the accessibility
-  # pass after them met the 15 minutes (PR #2238).
+  # pass after them met the 15 minutes (PR #2238). The reply card's and questions' checks run on a
+  # fourth: they had come to 473 to 506 s of the 795 to 837 s the layout checks took, and the job
+  # was cut off at the 15 minutes (PR #2663 and PR #2623).
   ade-browser:
     name: ADE ${{ matrix.suite }}
     needs: plan
-    if: needs.plan.outputs.ade == 'true'
+    if: needs.plan.outputs.ade == 'true' && needs.plan.outputs.superseded != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: ${{ matrix.minutes }}
     strategy:
       fail-fast: false
       matrix:
-        suite: [layout, conversation, motion]
+        suite: [layout, questions, conversation, motion]
         include:
           - suite: layout
+            minutes: 15
+          - suite: questions
             minutes: 15
           - suite: conversation
             minutes: 15
@@ -377,7 +397,7 @@ jobs:
   native-runtime-reuse:
     name: Reuse native runtime artifacts
     needs: plan
-    if: needs.plan.outputs.coverage == 'full' && needs.plan.outputs.reuseBuild == ''
+    if: needs.plan.outputs.superseded != 'true' && needs.plan.outputs.coverage == 'full' && needs.plan.outputs.reuseBuild == ''
     # Most changes leave the darwin native inputs alone, so this Linux job installs the bytes that a
     # build on main produced for the same inputs instead of compiling them on macOS (ADR-0590).
     # Every step may fail; then `restored` stays unset and native-runtime builds.
@@ -454,7 +474,7 @@ jobs:
   native-runtime:
     name: Native runtime artifacts
     needs: [plan, native-runtime-reuse]
-    if: ${{ !cancelled() && needs.plan.outputs.coverage == 'full' && needs.plan.outputs.reuseBuild == '' && needs.native-runtime-reuse.outputs.restored != 'true' }}
+    if: ${{ !cancelled() && needs.plan.outputs.superseded != 'true' && needs.plan.outputs.coverage == 'full' && needs.plan.outputs.reuseBuild == '' && needs.native-runtime-reuse.outputs.restored != 'true' }}
     # The release manifest records these bytes, so the job names an image and an Xcode instead of
     # following macos-latest and its default Xcode (ADR-0581).
     runs-on: macos-15
@@ -562,7 +582,7 @@ jobs:
     name: Release manifest and SBOM
     # The build consumes only the plan, so it runs beside lint; the aggregate still requires both.
     needs: [plan, native-runtime-reuse, native-runtime]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.coverage == 'full' && (needs.native-runtime.result == 'success' || needs.native-runtime-reuse.outputs.restored == 'true' || needs.plan.outputs.reuseBuild != '') }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.superseded != 'true' && needs.plan.outputs.coverage == 'full' && (needs.native-runtime.result == 'success' || needs.native-runtime-reuse.outputs.restored == 'true' || needs.plan.outputs.reuseBuild != '') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
@@ -692,21 +712,24 @@ jobs:
         continue-on-error: true
         timeout-minutes: 3
         env:
+          MOMENT: built
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
           DISTRIBUTION_REQUIRED: ${{ needs.plan.outputs.distribution }}
+          ADE_REQUIRED: ${{ needs.plan.outputs.ade }}
         run: node scripts/quality/ci-supersede-gate.mjs
 
   supersede:
     name: Cancel a superseded main push run
-    # The build job decides (ADR-0983) as soon as the build is shared, so the shards never start. The cancel waits
+    # The plan job decides first, so an overtaken run starts no build and no ADE jobs (ADR-1037); the
+    # build job decides (ADR-0983) as soon as the build is shared, so the shards never start. The cancel waits
     # for lint, which ended 1 to 6 minutes after the build on 2026-12-06, and cancels only when both
     # passed: a build that fails after its decision, or a lint or commit convention failure, fails
     # the run and names the broken commit. A cancelled main push run is the `superseded` no verdict
     # that the main guard, release preparation, and release admission read (decision 2). Only this
     # job of a push run may write Actions.
-    needs: [release-artifacts, quality]
-    if: ${{ !cancelled() && needs.release-artifacts.result == 'success' && needs.release-artifacts.outputs.superseded == 'true' && needs.quality.result == 'success' }}
+    needs: [plan, release-artifacts, quality]
+    if: ${{ !cancelled() && needs.quality.result == 'success' && (needs.plan.outputs.superseded == 'true' || (needs.release-artifacts.result == 'success' && needs.release-artifacts.outputs.superseded == 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -788,7 +811,9 @@ jobs:
           LERVO_CI_TEST_LEDGER_DIRECTORY: ${{ runner.temp }}/lervo-ci-test-ledger
           # ADR-0779: one profile for every shard of the run; empty places by the committed one.
           LERVO_CI_TEST_PROFILE: ${{ needs.plan.outputs.testProfile }}
-        run: pnpm test --maxWorkers=2 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/6
+        # Not `pnpm test`: a package script hands every test the path of the pnpm that started it,
+        # which is new for each job, so no two runs would share a toolchain digest (ADR-1030).
+        run: pnpm exec vitest run --maxWorkers=2 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/6
       - name: Salvage the test input ledger of a cancelled shard
         # A cancelled shard never reaches the end of its run, where the full ledger is written; this
         # writes a partial ledger from the results it recorded so far. It never fails the shard.

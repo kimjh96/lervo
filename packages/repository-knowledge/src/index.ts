@@ -152,6 +152,7 @@ export {
 } from "./materialization-owner.js";
 export * from "./materialization-settlement.js";
 export * from "./durable-instruction.js";
+export { RULE_TEXT_INVALID } from "./durable-instruction-text.js";
 export * from "./durable-instruction-catalog.js";
 export * from "./durable-instruction-amendment.js";
 export {
@@ -531,12 +532,9 @@ export * from "./relation-web-stats.js";
 export * from "./relation-web-store.js";
 export { relationWebSuccessors } from "./relation-web-supersession.js";
 export { stopPastDeadline, WorkDeadlineExceededError } from "./work-deadline.js";
-export {
-  refreshRelationWeb,
-  relationWebTaxonomy,
-  repositoryTrackedFiles,
-  type RelationWebRefresh,
-} from "./relation-web-refresh.js";
+export { relationWebTaxonomy } from "./relation-web-checkout.js";
+export { repositoryTrackedFiles } from "./relation-web-git-change.js";
+export { refreshRelationWeb, type RelationWebRefresh } from "./relation-web-refresh.js";
 export { relationWebReadsDocument } from "./relation-web-documents.js";
 export * from "./document-lifecycle-model.js";
 export * from "./normalization-protected-paths.js";

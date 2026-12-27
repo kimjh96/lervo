@@ -1,10 +1,10 @@
 import type { DocumentLifecycleGitPort } from "./document-lifecycle-git.js";
 import { extractRelationHeader } from "./relation-web-extraction.js";
 import type { RelationHeaderExtraction } from "./relation-web-model.js";
+import { relationHeaderEdgeKinds } from "./relation-web-suspects.js";
 import type { RelationWeb } from "./relation-web.js";
 
 const markdownPattern = /\.mdx?$/iu;
-const declarationKinds = new Set(["supersedes", "supersedes_part", "amends"]);
 
 /**
  * The headers at `base` of every changed document that declares a header
@@ -24,7 +24,7 @@ export async function previousHeaderExtractions(
       (web.documents
         .get(path)
         ?.edges.some(
-          (edge) => declarationKinds.has(edge.kind) && edge.evidence.sourceDocument === path,
+          (edge) => relationHeaderEdgeKinds.has(edge.kind) && edge.evidence.sourceDocument === path,
         ) ??
         false),
   );

@@ -941,6 +941,7 @@ export {
   type KnowledgeRuleEnforcementProfileInput,
 } from "./knowledge-rule-enforcement-write.js";
 export { readDecisionLanding, type DecisionLanding } from "./decision-landing-change.js";
+export type { DecisionNamesFile } from "./decision-record-names.js";
 export {
   checkoutChangedDocuments,
   checkoutRange,

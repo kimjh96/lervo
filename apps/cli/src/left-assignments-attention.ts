@@ -1,4 +1,5 @@
 // Finished background knowledge work whose assignments Lervo could not close, as one attention issue.
+import { WORKFORCE_LOCK_FILE } from "@lervo/agent-workforce";
 import { readLeftAssignments } from "@lervo/repository-knowledge-runtime";
 
 import type { TerminalLifecycleInspection } from "./terminal-hook-contract.js";
@@ -6,8 +7,7 @@ import type { TerminalLifecycleInspection } from "./terminal-hook-contract.js";
 type Issue = TerminalLifecycleInspection["issues"][number];
 
 /** What the reader does about it. */
-const NEXT_STEP =
-  "nothing for one cycle: the next knowledge cycle tries again, and this notice goes when it succeeds. If workforce_busy stays, the scheduler.lock file in the workforce folder of Lervo's coordination records names the process that holds the lock; assignments after the first were then not tried";
+const NEXT_STEP = `nothing for one cycle: the next knowledge cycle tries again, and this notice goes when it succeeds. If workforce_busy stays, the ${WORKFORCE_LOCK_FILE} file in the workforce folder of Lervo's coordination records names the process that holds the lock; assignments after the first were then not tried`;
 
 /** One issue while the last knowledge cycle left an assignment it should have closed, or none. */
 export async function readLeftAssignmentsAttention(root: string): Promise<Issue[]> {

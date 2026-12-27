@@ -7,9 +7,11 @@
  * above an input. Writes by a file's own processes do not count: they follow from its own inputs.
  * A process that wrote through a path the recorder could not read could have written anything.
  * A child without a record of its own, started inside the repository, is treated the same way;
- * one started elsewhere is assumed to write there, which is a known gap. Only such unseen writers
- * are ordered: a file that finished before one started is untouched by it. Seen writes are not
- * ordered, because a path may be read again after its file's last record.
+ * one started elsewhere is assumed to write there. The comparison of the shard's trees
+ * (`ci-test-ledger-changes.mjs`) shows what they all changed; these unseen writers decide only when
+ * a shard has no comparison (ADR-1031). Only they are ordered: a file that finished before one
+ * started is untouched by it. Seen writes are not ordered, because a path may be read again after
+ * its file's last record.
  */
 // Git subcommands that change nothing outside `.git`. A file that reads `.git` is already
 // `git_in_repository`, so these cannot change another file's closure. `status` and `diff` may
@@ -160,16 +162,16 @@ export function createCiTestShardWrites(records, observed = () => false) {
         afterMs: Number.isFinite(from) && Number.isFinite(shardStart) ? from - shardStart : null,
       })),
     /**
-     * The first of `paths` that another process of the shard may have changed, or `null`.
-     * `endedAt` is when the file's last process spooled its final record; unknown is `Infinity`.
+     * Whether an unseen writer of another file may have written before this file ended. `endedAt`
+     * is when the file's last process spooled its final record; unknown is `Infinity`.
      */
-    writtenByOthers(file, paths, endedAt = Infinity) {
-      if (
-        unseenWriters.some(
-          ({ owner, from }) => owner !== file && !(endedAt + orderingMarginMs < from),
-        )
-      )
-        return "<unobserved write>";
+    unseenBefore(file, endedAt = Infinity) {
+      return unseenWriters.some(
+        ({ owner, from }) => owner !== file && !(endedAt + orderingMarginMs < from),
+      );
+    },
+    /** The first of `paths` that another process of the shard was seen to write, or `null`. */
+    writtenByOthers(file, paths) {
       for (const path of paths) {
         if (owners.has(path) && byOther(path, file)) return path;
         if (owners.has(".") && byOther(".", file)) return path;

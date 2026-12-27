@@ -2,27 +2,31 @@ import { expect, it, vi } from "vitest";
 
 import type { KnowledgeConvergenceInput } from "@lervo/repository-knowledge";
 
-const skill = ".agents/skills/deploy-lervo-release/SKILL.md";
+const pending = vi.hoisted(() => ({ path: "" }));
 
 vi.mock("@lervo/repository-knowledge", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@lervo/repository-knowledge")>()),
-  // An earlier normalization record makes the skill look pending, as on main since 2026-11-14.
+  // An earlier normalization record makes a protected file look pending, as on main since 2026-11-14.
   inspectConfiguredDocumentNormalization: async () => ({
     schemaVersion: 1,
     outputLanguage: "en",
     formatVersion: "lervo.document.v1",
     eligibleDocuments: 1,
     currentDocuments: 0,
-    pendingDocuments: [skill],
+    pendingDocuments: [pending.path],
     records: [],
   }),
 }));
 
 const { generateNormalizationBatch } = await import("../src/normalization-generation.js");
 
-// ADR-0594: when a protected skill is the only pending document, normalization generation does
+// ADR-0594: when a protected skill or owner rule is the only pending document, normalization generation does
 // not wait "outside delegation"; it completes so normalization review and verification still run.
-it("never lets a protected skill hold the stages after normalization generation", async () => {
+it.each([
+  ".agents/skills/deploy-lervo-release/SKILL.md",
+  "docs/instructions/generated/rule_aaaaaaaaaaaaaaaaaaaaaaaa.md",
+])("never lets %s hold the stages after normalization generation", async (path) => {
+  pending.path = path;
   const snapshotHash = `sha256:${"a".repeat(64)}`;
   const capture = { snapshotHash, sources: [], head: undefined };
   const state = {
@@ -34,7 +38,7 @@ it("never lets a protected skill hold the stages after normalization generation"
       projectId: "prj_protected_skill",
       policyHash: `sha256:${"b".repeat(64)}`,
       delegationHash: `sha256:${"c".repeat(64)}`,
-      sources: [{ path: skill, contentHash: `sha256:${"d".repeat(64)}`, kind: "text" }],
+      sources: [{ path, contentHash: `sha256:${"d".repeat(64)}`, kind: "text" }],
     },
     stageData: { canonicalOffset: 1 },
   } as unknown as KnowledgeConvergenceInput;

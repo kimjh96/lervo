@@ -183,6 +183,113 @@ describe("which sources a tool result shows", () => {
     });
   });
 
+  describe("a source whose lines a call cut short", () => {
+    const LONG = "/work/repo/docs/long.md";
+    const long = [
+      "The long source opens with a line long enough to cut.",
+      "Its second line is long enough to be cut short as well.",
+      "Its third line is long enough to be cut short as well.",
+      "Its fourth line is long enough to be cut short as well.",
+      "Its fifth line closes the long source for this test.",
+    ];
+    const cut = long.map((line) => line.slice(0, 30));
+    const other = "Another document's own line, long enough to count.";
+    const source = shownSources([{ path: LONG, text: long.join("\n") }]);
+    const possibly = { shown: [], possible: [LONG] };
+    const nothing = { shown: [], possible: [] };
+
+    it("leaves it possibly shown, with or without line prefixes", () => {
+      // `cut -c1-30`, `cat -n | cut`, and `grep -n | cut` of the whole source.
+      expect(source.shownIn(cut.join("\n"))).toEqual(possibly);
+      expect(source.shownIn(cut.map((line, at) => `     ${at + 1}\t${line}`).join("\n"))).toEqual(
+        possibly,
+      );
+      expect(
+        source.shownIn(cut.map((line, at) => `docs/long.md:${at}:${line}`).join("\n")),
+      ).toEqual(possibly);
+      // The shortest beginnings that count.
+      expect(source.shownIn(long.map((line) => line.slice(0, 20)).join("\n"))).toEqual(possibly);
+      // A part of it, and one after another document's line.
+      expect(source.shownIn(cut.slice(1, 4).join("\n"))).toEqual(possibly);
+      expect(source.shownIn([other, ...cut.slice(1, 4)].join("\n"))).toEqual(possibly);
+    });
+
+    it("carries one run over whole and cut lines, and never counts it as read", () => {
+      // `cut` leaves the lines that are short enough whole.
+      expect(source.shownIn([long[0], cut[1], long[2]].join("\n"))).toEqual(possibly);
+      expect(source.shownIn([cut[0], long[1], long[2]].join("\n"))).toEqual(possibly);
+      expect(source.shownIn([long[0], long[1], cut[2], long[3], long[4]].join("\n"))).toEqual(
+        possibly,
+      );
+    });
+
+    it("leaves whole lines after a cut line to the rule for text that begins inside other text", () => {
+      expect(source.shownIn([cut[1], long[2], long[3], long[4]].join("\n"))).toEqual(possibly);
+      // Beside three whole lines from the source's first, a cut line changes nothing.
+      expect(source.shownIn([...long.slice(0, 3), cut[3]].join("\n"))).toEqual({
+        shown: [LONG],
+        possible: [],
+      });
+    });
+
+    it("does not count two cut lines, cut lines out of order, or beginnings too short to count", () => {
+      expect(source.shownIn(cut.slice(0, 2).join("\n"))).toEqual(nothing);
+      expect(source.shownIn([cut[2], cut[1], cut[0]].join("\n"))).toEqual(nothing);
+      expect(source.shownIn(long.map((line) => line.slice(0, 19)).join("\n"))).toEqual(nothing);
+      // The prefix makes the line long enough, but only 19 characters are the source's.
+      expect(
+        source.shownIn(long.map((line) => `docs/long.md:${line.slice(0, 19)}`).join("\n")),
+      ).toEqual(nothing);
+    });
+
+    it("does not take a line that goes on differently for a cut one", () => {
+      expect(source.shownIn(cut.map((line) => `${line} but another ending`).join("\n"))).toEqual(
+        nothing,
+      );
+    });
+
+    it("keeps a source's whole run across a line that cuts another source's line short", () => {
+      const both = shownSources([
+        { path: LONG, text: long.join("\n") },
+        { path: DECISION, text: decision },
+      ]);
+      expect(both.shownIn([long[0], long[1], lines[4]!.slice(0, 30), long[2]].join("\n"))).toEqual({
+        shown: [LONG],
+        possible: [],
+      });
+    });
+
+    it("reads a whole line that also ends in the middle of itself as whole", () => {
+      // A table's rule repeats its own beginning, so its end is a beginning of it too.
+      const table = [
+        "| Name | First | Second | Third | Fourth |",
+        "| --- | --- | --- | --- | --- |",
+        "| one | a first value | a second value |",
+        "| two | a first value | a second value |",
+      ];
+      const tabled = shownSources([{ path: LONG, text: table.join("\n") }]);
+      const read = { shown: [LONG], possible: [] };
+      expect(tabled.shownIn(table.join("\n"))).toEqual(read);
+      expect(tabled.shownIn(table.slice(0, 3).join("\n"))).toEqual(read);
+      expect(tabled.shownIn(table.slice(1).join("\n"))).toEqual(read);
+    });
+
+    it("keeps a whole run when the same line comes again cut short", () => {
+      expect(source.shownIn([long[0], long[1], cut[1], long[2]].join("\n"))).toEqual({
+        shown: [LONG],
+        possible: [],
+      });
+      // The cut lines still make a run of their own past the whole line.
+      expect(source.shownIn([long[2], cut[1], cut[2], cut[3]].join("\n"))).toEqual(possibly);
+    });
+
+    it("leaves a source with fewer counted lines possibly shown by all of them", () => {
+      const short = shownSources([{ path: OTHER, text: long.slice(0, 2).join("\n") }]);
+      expect(short.shownIn(cut.slice(0, 2).join("\n"))).toEqual({ shown: [], possible: [OTHER] });
+      expect(short.shownIn(cut[0]!)).toEqual(nothing);
+    });
+  });
+
   it("names a source with no line long enough to count as unjudged", () => {
     const short = shownSources([
       { path: OTHER, text: "# Title\n\nShort.\n" },

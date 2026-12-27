@@ -2,7 +2,7 @@
 // that was not written since without reading it.
 import type { DatabaseSync } from "node:sqlite";
 
-import { integer, rows, text } from "./relation-web-store-rows.js";
+import { integer, rows, text, type Row } from "./relation-web-store-rows.js";
 import { readStoredRelationWeb } from "./relation-web-store-schema.js";
 
 /**
@@ -16,34 +16,52 @@ export interface RelationDocumentFile {
   markedHistorical: boolean;
 }
 
+function documentFilesOf(found: readonly Row[]): Map<string, RelationDocumentFile> {
+  return new Map(
+    found.map((row) => [
+      text(row, "path"),
+      {
+        stamp: text(row, "stamp"),
+        contentHash: text(row, "content_hash"),
+        markedHistorical: integer(row, "marked_historical") === 1,
+      },
+    ]),
+  );
+}
+
 /** The files a build may decide without reading them. A store that never kept any gives none. */
 export function readRelationDocumentFiles(path: string): Map<string, RelationDocumentFile> {
   return (
-    readStoredRelationWeb(
-      path,
-      (database) =>
-        new Map(
-          rows(database, "SELECT * FROM document_files").map((row) => [
-            text(row, "path"),
-            {
-              stamp: text(row, "stamp"),
-              contentHash: text(row, "content_hash"),
-              markedHistorical: integer(row, "marked_historical") === 1,
-            },
-          ]),
-        ),
+    readStoredRelationWeb(path, (database) =>
+      documentFilesOf(rows(database, "SELECT * FROM document_files")),
     ) ?? new Map<string, RelationDocumentFile>()
   );
 }
 
-/** Makes the stored files equal `files`, writing only those that differ. */
+const FILES_AT = "SELECT * FROM document_files WHERE path IN (SELECT value FROM json_each(?))";
+
+/** The files at `paths` alone. */
+export function relationDocumentFilesAt(
+  database: DatabaseSync,
+  paths: readonly string[],
+): Map<string, RelationDocumentFile> {
+  return documentFilesOf(rows(database, FILES_AT, paths));
+}
+
+/**
+ * Makes the stored files equal `files`, writing only those that differ. With `paths`, only the rows
+ * at those paths are read, and the others stay.
+ */
 export function updateRelationDocumentFiles(
   database: DatabaseSync,
   files: ReadonlyMap<string, RelationDocumentFile>,
+  paths?: readonly string[],
 ): void {
-  const gone = new Map(
-    rows(database, "SELECT * FROM document_files").map((row) => [text(row, "path"), row]),
-  );
+  const found =
+    paths === undefined
+      ? rows(database, "SELECT * FROM document_files")
+      : rows(database, FILES_AT, paths);
+  const gone = new Map(found.map((row) => [text(row, "path"), row]));
   const replace = database.prepare("INSERT OR REPLACE INTO document_files VALUES (?, ?, ?, ?)");
   for (const [path, file] of files) {
     const stored = gone.get(path);

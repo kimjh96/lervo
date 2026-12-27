@@ -12,6 +12,9 @@ import {
 import { readdir } from "node:fs/promises";
 import { workforceLimits } from "./limits.js";
 
+/** The file in the workforce folder whose lock serializes assignment changes (ADR-0986). */
+export const WORKFORCE_LOCK_FILE = "scheduler.lock";
+
 /** Assignment states that end its work; a record in one grants nothing and only keeps history. */
 export const TERMINAL_ASSIGNMENT_STATUSES: ReadonlySet<AssignmentStatus> = new Set([
   "completed",
@@ -52,7 +55,7 @@ export async function assignmentPath(
   const current = await state(root);
   return {
     path: resolve(current.base, "assignments", `${assignmentId}.json`),
-    lockPath: resolve(current.base, "scheduler.lock"),
+    lockPath: resolve(current.base, WORKFORCE_LOCK_FILE),
     projectId: current.manifest.projectId,
     workforceDirectory: current.base,
   };
@@ -129,7 +132,7 @@ export async function listRawAssignmentStates(root: string): Promise<RawAssignme
         fail("workforce_state_invalid", "The assignment state is invalid.");
       return {
         path,
-        lockPath: resolve(current.base, "scheduler.lock"),
+        lockPath: resolve(current.base, WORKFORCE_LOCK_FILE),
         source: source!,
         value,
         projectId: current.manifest.projectId,
