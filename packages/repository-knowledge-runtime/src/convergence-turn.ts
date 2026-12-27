@@ -4,7 +4,7 @@ import type { KnowledgeConvergenceStatus } from "@lervo/repository-knowledge";
 
 import type { convergenceRuntimeContext } from "./convergence-runtime-context.js";
 import { convergenceStageTurn } from "./convergence-stage-turn.js";
-import { withConvergenceCalls } from "./convergence-turn-calls.js";
+import { withTurnCalls } from "./convergence-turn-calls.js";
 import { processConvergenceByWriteRoute } from "./convergence-write-route.js";
 import { createConvergenceRuntimeHost } from "./host.js";
 import { convergenceStageAdmitted } from "./stage-admission-wait.js";
@@ -33,7 +33,7 @@ export function runConvergenceTurn(input: {
   boundaries: ReturnType<typeof workerCycleBoundaries>;
 }): Promise<KnowledgeConvergenceStatus> {
   const { storage, workerId, shouldYield } = input.cycle;
-  return withConvergenceCalls(input.shared, input.maximumCalls, (calls) =>
+  return withTurnCalls(input.shared, input.maximumCalls, (calls) =>
     processConvergenceByWriteRoute({
       storage,
       workerId,

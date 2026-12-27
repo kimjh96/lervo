@@ -62,10 +62,15 @@ export const imageMarksSchema = {
   items: imageMarkSchema,
 } as const;
 
+/** The code of an image the session host does not keep. */
+export const IMAGE_NOT_FOUND = "image_not_found";
+
 /**
  * Asks for the bytes of an image a session's message carried. The session host answers with
- * `image.data`, or `request.failed` with `image_not_found` when it keeps no such image, such as
- * one read back from the provider's transcript that this session host never sent.
+ * `image.data`, or `request.failed` with `image_not_found`. Its parameter `reason` is there only
+ * when the image was sent here and could not be saved; without it, nothing says the image ever was,
+ * as with one read back from the provider's transcript that this session host never sent. A code of
+ * its own would end the connection of a window from before it, which refuses codes it does not know.
  */
 export const imageReadMessageSchema = {
   title: "ImageReadMessage",

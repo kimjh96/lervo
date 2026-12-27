@@ -1,43 +1,26 @@
 // Where the knowledge store view starts while the default branch has no Lervo setup (ADR-0942).
-import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 
-import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
+import { describe, expect, it } from "vitest";
+
+import { storedProposalBaseRef } from "../src/document-proposal-base.js";
 import {
   applyKnowledgeStoreMigration,
   planKnowledgeStoreMigration,
-} from "@lervo/repository-knowledge-runtime";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+} from "../src/knowledge-store-migration.js";
+import { syncKnowledgeStoreView } from "../src/knowledge-store-view-sync.js";
+import {
+  isolateKnowledgeStoreState,
+  storeRepository,
+  withStore,
+} from "./knowledge-store-checkout-fixture.js";
+import { FakeForge, git, write } from "./knowledge-store-migration-fixture.js";
 
-import { storedProposalBaseRef } from "../../../packages/repository-knowledge-runtime/src/document-proposal-base.js";
-import { syncKnowledgeStoreView } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-view-sync.js";
-import { FakeForge, git, storeRepository, write } from "./knowledge-store-fixture.js";
-
-const roots: string[] = [];
-const configured = process.env.LERVO_USER_STATE_DIRECTORY;
-beforeEach(async () => {
-  const state = await mkdtemp(resolve(tmpdir(), "lervo-setup-branch-state-"));
-  roots.push(state);
-  process.env.LERVO_USER_STATE_DIRECTORY = state;
-});
-afterEach(async () => {
-  if (configured === undefined) delete process.env.LERVO_USER_STATE_DIRECTORY;
-  else process.env.LERVO_USER_STATE_DIRECTORY = configured;
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
-});
+isolateKnowledgeStoreState();
 
 const SETUP = "fix/set-up-lervo";
 const GUIDE = "docs/guide.md";
-
-async function withStore<T>(root: string, use: (storage: KnowledgeStoreStorage) => Promise<T>) {
-  const storage = await openKnowledgeStoreStorage(root);
-  try {
-    return await use(storage);
-  } finally {
-    await storage.close();
-  }
-}
 
 async function commitGuide(root: string, line: string): Promise<void> {
   await write(root, GUIDE, `# Guide\n\n${line}\n`);
@@ -51,7 +34,7 @@ async function commitGuide(root: string, line: string): Promise<void> {
  * from a commit only this checkout has, before the clone learned which branch is origin's default.
  */
 async function setUpOnBranch(unpushedLine?: string): Promise<string> {
-  const root = await storeRepository(roots, { [GUIDE]: "# Guide\n\nPushed line.\n" });
+  const root = await storeRepository({ [GUIDE]: "# Guide\n\nPushed line.\n" });
   git(root, "branch", "-m", "main", SETUP);
   git(root, "push", "--quiet", "origin", SETUP);
   const emptyTree = git(root, "hash-object", "-t", "tree", "/dev/null").trim();

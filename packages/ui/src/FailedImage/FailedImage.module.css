@@ -1,0 +1,27 @@
+/* A quiet fill in the image's place, with the words of a failure in it: its code, then what
+   happened in the failed color (ADE design patterns, "Failures"). */
+.failed {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: var(--space-6);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-hover-filled);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line-height);
+}
+
+.sentence {
+  margin: 0;
+  color: var(--color-status-failed);
+}
+
+.code {
+  color: var(--color-text-secondary);
+  font-family: var(--font-family-mono);
+  font-size: inherit;
+  overflow-wrap: anywhere;
+  user-select: text;
+}

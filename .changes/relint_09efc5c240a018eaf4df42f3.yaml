@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_09efc5c240a018eaf4df42f3"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Knowledge recovery finishes after a write was cut off before a document's original moved, also when the write kept the same bytes. Before, it ended with knowledge_rollback_failed each time."
