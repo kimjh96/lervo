@@ -399,12 +399,21 @@ describe("base-change required check steps", () => {
 
   // Runs a step's script with fake `gh`, `date`, and `sleep`. `gh` refuses `refusals` calls with
   // `error` before answering `42`, every call that names `refused`, and reports the budget reset at
-  // `reset`. The list of older runs answers each of `older` in turn, then its last one; an empty
-  // answer is a failed read. `sleep` moves the clock on. The pull request is into `main` unless `env` names another base.
+  // `reset`. The list of older Code quality runs answers each of `older` in turn, then its last one,
+  // and the list of older base-change runs does so from `olderBaseChanges`; an empty answer is a
+  // failed read. `sleep` moves the clock on. The pull request is into `main` unless `env` names another base.
   async function runStep(
     step,
     caller,
-    { env = {}, refusals = 0, refused = "", error, reset = NOW + 600, older = ["0"] } = {},
+    {
+      env = {},
+      refusals = 0,
+      refused = "",
+      error,
+      reset = NOW + 600,
+      older = ["0"],
+      olderBaseChanges = ["0"],
+    } = {},
   ) {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-ci-base-change-"));
     try {
@@ -413,7 +422,11 @@ describe("base-change required check steps", () => {
       await writeFile(trace, "");
       await writeFile(output, "");
       await writeFile(resolve(root, "refusals"), String(refusals));
-      await writeFile(resolve(root, "older"), `${older.join("\n")}\n`);
+      for (const [workflow, answers] of [
+        ["code-quality.yml", older],
+        ["code-quality-base-change.yml", olderBaseChanges],
+      ])
+        await writeFile(resolve(root, `older-${workflow}`), `${answers.join("\n")}\n`);
       await writeFile(resolve(root, "now"), String(NOW));
       await writeFile(
         resolve(root, "gh"),
@@ -422,9 +435,10 @@ describe("base-change required check steps", () => {
           `if [ "$2" = rate_limit ]; then echo ${reset}; exit 0; fi`,
           `printf '%s\\n' "$*" >>"${trace}"`,
           `if [ -n "${refused}" ] && [[ "$*" == *"${refused}"* ]]; then echo 'gh: Not Found (HTTP 404)' >&2; exit 1; fi`,
-          `if [[ "$2" == *"/actions/workflows/code-quality.yml/runs?"* ]]; then`,
-          `  answer=$(head -1 "${root}/older")`,
-          `  if [ "$(wc -l <"${root}/older")" -gt 1 ]; then sed 1d "${root}/older" >"${root}/rest"; mv "${root}/rest" "${root}/older"; fi`,
+          `if [[ "$2" =~ /actions/workflows/([a-z.-]+)/runs\\? ]]; then`,
+          `  list="${root}/older-\${BASH_REMATCH[1]}"`,
+          `  { read -r answer; IFS= read -r -d '' rest; } <"$list"`,
+          `  [ -z "$rest" ] || printf '%s' "$rest" >"$list"`,
           "  [ -n \"$answer\" ] || { echo 'gh: HTTP 502' >&2; exit 1; }",
           '  echo "$answer"; exit 0',
           "fi",
@@ -546,10 +560,11 @@ describe("base-change required check steps", () => {
     const [step] = caller.jobs.settle.steps;
     const DISPATCH = `api --method POST repos/owner/lervo/actions/workflows/${MAIN_MOVED_WORKFLOW}/dispatches -f ref=${MAIN_BRANCH}`;
     // Only runs older than this one, and only those still going.
-    const OLDER_RUNS = new RegExp(
-      `^api repos/owner/lervo/actions/workflows/code-quality\\.yml/runs\\?event=pull_request&head_sha=${HEAD}&per_page=100 --jq .*\\.id < 7 and \\.status != "completed"`,
-      "u",
-    );
+    const olderRuns = (workflow) =>
+      new RegExp(
+        `^api repos/owner/lervo/actions/workflows/${workflow}\\.yml/runs\\?event=pull_request&head_sha=${HEAD}&per_page=100 --jq .*\\.id < 7 and \\.status != "completed"`,
+        "u",
+      );
     const settle = async (VERIFICATION, VERIFY_RESULT, CHECK_RUN = "41", options = {}) =>
       runStep(step, caller, { env: { VERIFICATION, VERIFY_RESULT, CHECK_RUN }, ...options });
     for (const [verification, result, conclusion] of [
@@ -565,11 +580,12 @@ describe("base-change required check steps", () => {
     ]) {
       const settled = await settle(verification, result);
       assert.equal(settled.status, 0, `${verification}:${result}`);
-      assert.equal(settled.calls.length, 3);
-      assert.match(settled.calls[0], OLDER_RUNS);
-      assert.equal(settled.calls[2], DISPATCH);
+      assert.equal(settled.calls.length, 4);
+      assert.match(settled.calls[0], olderRuns("code-quality"));
+      assert.match(settled.calls[1], olderRuns("code-quality-base-change"));
+      assert.equal(settled.calls[3], DISPATCH);
       assert.match(
-        settled.calls[1],
+        settled.calls[2],
         new RegExp(
           `^api --method PATCH repos/owner/lervo/check-runs/41 -f status=completed -f conclusion=${conclusion} `,
           "u",
@@ -580,7 +596,7 @@ describe("base-change required check steps", () => {
     // Without a held check run it creates a completed one under the required name.
     const created = await settle("success", "success", "");
     assert.match(
-      created.calls[1],
+      created.calls[2],
       new RegExp(
         `^api --method POST repos/owner/lervo/check-runs -f name=CI verification \\(lervo-ci-v1\\) -f head_sha=${HEAD} -f status=completed -f conclusion=success `,
         "u",
@@ -608,7 +624,7 @@ describe("base-change required check steps", () => {
       },
     });
     assert.equal(stacked.status, 0);
-    assert.equal(stacked.calls.length, 2);
+    assert.equal(stacked.calls.length, 3);
   }, 30_000);
 
   it("publishes its verdict only after the run it cancelled ended (ADR-1033)", async () => {
@@ -651,6 +667,18 @@ describe("base-change required check steps", () => {
       assert.equal(published(refused).length, 1);
       assert.match(published(refused)[0], new RegExp(` -f conclusion=failure .*${code}: `, "u"));
       assert.match(refused.stdout, new RegExp(`^::error::${code}: `, "mu"));
+    }
+    // The run of an earlier base change publishes a verdict too, a pass or a cancel (pli_41444020).
+    for (const verdict of ["failure", "success"]) {
+      const second = await runStep(step, caller, {
+        env: { VERIFICATION: verdict, VERIFY_RESULT: verdict, CHECK_RUN: "41" },
+        olderBaseChanges: ["1", "1", "", "0"],
+      });
+      assert.equal(second.status, 0);
+      assert.equal(waits(second), 3);
+      assert.equal(published(second).length, 1);
+      assert.ok(second.calls.indexOf(published(second)[0]) > second.calls.lastIndexOf(poll));
+      assert.match(published(second)[0], new RegExp(` -f conclusion=${verdict} `, "u"));
     }
     // The job outlives both of its waits.
     assert.ok(

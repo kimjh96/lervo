@@ -38,6 +38,8 @@ env:
   # The hourly budget resets within an hour; each job's timeout leaves room for that wait.
   WAIT_SECONDS: 3900
   # A cancelled run ends once its last report job got a runner; the longest seen took 23 minutes.
+  # Both workflows verify a pull request's head, and each run of either has its say on the check.
+  OLDER_RUN_WORKFLOWS: code-quality.yml code-quality-base-change.yml
   OLDER_RUN_WAIT_SECONDS: 2700
   OLDER_RUN_POLL_SECONDS: 15
   OLDER_RUN_READ_ATTEMPTS: 4
@@ -147,11 +149,17 @@ jobs:
             *) conclusion=failure ;;
           esac
           summary="The verification job reported '${VERIFICATION}'; the called workflow ended '${VERIFY_RESULT}'."
-          # An older run of the head that this one cancelled gives way with a pass (ADR-0783). The
-          # verdict below has to come after it, or that pass is the head's last word (ADR-1033).
+          # An older Code quality run of the head that this one cancelled gives way with a pass
+          # (ADR-0783), and the run of an earlier base change publishes a verdict of its own. The
+          # verdict below has to come after both, or theirs is the head's last word (ADR-1033).
           older_runs() {
-            within_budget gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/code-quality.yml/runs?event=pull_request&head_sha=${HEAD_SHA}&per_page=${OLDER_RUN_PAGE_SIZE}" \
-              --jq "[.workflow_runs[] | select(.id < ${GITHUB_RUN_ID} and .status != \"completed\")] | length"
+            local workflow count total=0
+            for workflow in ${OLDER_RUN_WORKFLOWS}; do
+              count=$(within_budget gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/${workflow}/runs?event=pull_request&head_sha=${HEAD_SHA}&per_page=${OLDER_RUN_PAGE_SIZE}" \
+                --jq "[.workflow_runs[] | select(.id < ${GITHUB_RUN_ID} and .status != \"completed\")] | length") || return 1
+              total=$((total + count))
+            done
+            printf '%s' "${total}"
           }
           deadline=$(($(date +%s) + OLDER_RUN_WAIT_SECONDS)) unread=0
           until older=$(older_runs) && [ "${older}" = 0 ]; do
@@ -159,9 +167,9 @@ jobs:
             if ((unread == OLDER_RUN_READ_ATTEMPTS || $(date +%s) >= deadline)); then
               conclusion=failure
               if [ -z "${older}" ]; then
-                summary="ci_base_change_older_runs_unread: GitHub did not list the older Code quality runs of this head, so one could still replace this result. Run this job again."
+                summary="ci_base_change_older_runs_unread: GitHub did not list the older verification runs of this head, so one could still replace this result. Run this job again."
               else
-                summary="ci_base_change_older_run_unended: An older Code quality run of this head has not ended, so its result could replace this one. Run this job again once it ended."
+                summary="ci_base_change_older_run_unended: An older verification run of this head has not ended, so its result could replace this one. Run this job again once it ended."
               fi
               echo "::error::${summary}"
               break
