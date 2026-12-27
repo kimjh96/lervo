@@ -16,7 +16,8 @@ export {
 } from "./decisions";
 export { type KeptSentence, keptNotice, useKeptChanges } from "./kept-changes";
 export { restoreKeptChanges, restoreRetryable } from "./restore-changes";
-export { checkLeftFoldersAgain, unreadNotice, useLeftFolders } from "./left-folders";
+export { useLeftFolders } from "./left-folders";
+export { checkLeftFoldersAgain, unreadNotice } from "./unread-folders";
 export { coalescedReload } from "./reloading";
 export { type RetireStep, retireWorkspace } from "./retire";
 export { finishedSubConversations, useClosesFinishedSubConversations } from "./finished";

@@ -50,6 +50,8 @@ let refuses = new Set<string>();
 let lists = true;
 /** Whom the core routes the instruction to. */
 let mentioned: string[] = [];
+/** Runs as an agent is asked to join, before it has the instruction. */
+let joining: (agentId: string) => Promise<void> | void = () => undefined;
 
 const commands = {
   run: async (name: string, input: Record<string, never>) => {
@@ -61,6 +63,7 @@ const commands = {
     if (name === "room.route") return { agents: mentioned };
     if (name === "room.join") {
       const { agentId } = input as { agentId: string };
+      await joining(agentId);
       if (refuses.has(agentId)) throw new RequestFailure("application_timeout");
       got.push(`${agentId} ${images}`);
       return { sessionId: `ses_${agentId}` };
@@ -89,6 +92,7 @@ beforeEach(() => {
   refuses = new Set(["agt_juno"]);
   lists = true;
   mentioned = ["agt_remi", "agt_juno"];
+  joining = () => undefined;
   drafts = storedDrafts();
   useWorkspaceStore.setState({ advertisedCommands: ["room.route"] });
 });
@@ -100,13 +104,13 @@ afterEach(async () => {
     store.setState(store.getInitialState() as never);
 });
 
-const start = () =>
+const start = (instruction = TEXT) =>
   startWork(
-    commands as never,
+    { commands: commands as never, drafts },
     {
       ...useStartStore.getInitialState().draft,
       repository: "/repo",
-      instruction: TEXT,
+      instruction,
       participants: ["agt_lead", "agt_remi", "agt_juno"],
     },
     "web",
@@ -125,7 +129,6 @@ async function open(): Promise<void> {
     files: { watchDrags: () => () => undefined },
     replacement: { identity: { hostVersion: "99.0.0" }, onIdentity: () => () => undefined },
   } as unknown as Adapters;
-  const outbox = outboxFor(drafts, CARD);
   root = createRoot(emptyPage());
   await act(async () =>
     root?.render(
@@ -139,12 +142,19 @@ async function open(): Promise<void> {
       }),
     ),
   );
+  const outbox = outboxFor(drafts, (pane.props as Pane).draftKey);
   await act(async () => outbox.connect({ send: (pane.props as Pane).onSend!, check: undefined }));
 }
 
 async function close(): Promise<void> {
   await act(async () => root?.unmount());
   root = null;
+}
+
+/** What is stored now, as an app that ends at once leaves it to its next start. */
+function killed(): Drafts {
+  const { words, images } = (drafts as ReturnType<typeof storedDrafts>).stored;
+  return storedDrafts({ words: new Map(words), images: new Map(images) });
 }
 
 const waiting = () => outboxFor(drafts, CARD).store.getState().replies;
@@ -173,7 +183,6 @@ it("keeps who lacks the instruction, with the code of the agent that could not j
   expect(lacking(reply!)).toEqual(["agt_juno", "agt_mira"]);
   expect(reply).toMatchObject({ stage: "partly", text: TEXT, landed: true });
   expect(reply?.cause).toMatchObject({ failure: { code: "application_timeout" } });
-  expect(useRoomStore.getState().unreached).toEqual({});
 });
 
 it.each([
@@ -210,9 +219,87 @@ it("still says so after the app ends, without a second copy in the conversation"
   expect(lacking(waiting()[0]!)).toEqual(["agt_juno"]);
 });
 
+it("still says so when the app ends before the conversation was ever opened", async () => {
+  await start();
+  drafts = killed();
+  await open();
+  expect(waiting()).toMatchObject([{ stage: "partly", text: TEXT, landed: true, images: 1 }]);
+  expect(lacking(waiting()[0]!)).toEqual(["agt_juno"]);
+  refuses.clear();
+  await again();
+  expect(got).toEqual(["start 1", "agt_remi 1", "agt_juno 1"]);
+});
+
+it.each([
+  ["agt_remi", ["agt_remi", "agt_juno"]],
+  ["agt_juno", ["agt_juno"]],
+])("says who may lack it when the app ends while %s joins", async (agentId, without) => {
+  refuses.clear();
+  let ended: Drafts | null = null;
+  joining = (id) => {
+    if (id === agentId) ended = killed();
+  };
+  await start();
+  drafts = ended!;
+  await open();
+  expect(waiting()).toMatchObject([{ stage: "partly", text: TEXT, landed: true }]);
+  expect(lacking(waiting()[0]!)).toEqual(without);
+});
+
+it("says that an agent may lack it when the app ends before the core named any", async () => {
+  let ended: Drafts | null = null;
+  const run = commands.run;
+  commands.run = async (name, input) => {
+    if (name === "room.route") ended ??= killed();
+    return run(name, input);
+  };
+  await start();
+  commands.run = run;
+  drafts = ended!;
+  await open();
+  expect(waiting()).toMatchObject([{ stage: "partly", text: TEXT, landed: true }]);
+  refuses.clear();
+  got = [];
+  await again();
+  expect(got).toEqual(["agt_remi 1", "agt_juno 1"]);
+});
+
+it("keeps nothing once every agent has it", async () => {
+  refuses.clear();
+  await start();
+  expect(waiting()).toEqual([]);
+  const { words, images } = (drafts as ReturnType<typeof storedDrafts>).stored;
+  expect([[...words], [...images]]).toEqual([[], []]);
+});
+
+it("stores nothing for an instruction that mentions nobody", async () => {
+  const write = vi.spyOn(drafts, "write");
+  await start("Split this");
+  expect(got).toEqual(["start 1"]);
+  expect(write).not.toHaveBeenCalled();
+});
+
+it("sends a reply posted while the agents join after them", async () => {
+  refuses.clear();
+  let join = () => undefined as void;
+  joining = () => new Promise<void>((resolve) => (join = resolve));
+  mentioned = ["agt_juno"];
+  const started = start();
+  await vi.waitFor(() => expect(waiting()).toMatchObject([{ stage: "going" }]));
+  await open();
+  const card = { words: "go on", images: [], files: [] };
+  outboxFor(drafts, CARD).post({ key: "later", text: "go on", marks: [], card });
+  expect(got).toEqual(["start 1"]);
+  await act(async () => {
+    join();
+    await started;
+  });
+  expect(got).toEqual(["start 1", "agt_juno 1", "agt_lead again"]);
+});
+
 it("says so in a conversation that was open before the agent failed to join", async () => {
   await open();
-  await act(start);
+  await act(() => start());
   expect(waiting().map(lacking)).toEqual([["agt_juno"]]);
 });
 

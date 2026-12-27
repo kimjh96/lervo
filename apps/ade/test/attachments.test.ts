@@ -7,12 +7,13 @@ import { AttachmentTray } from "@lervo/ui";
 
 import { hostKnows } from "../src/features/connection/model/update";
 import {
+  type AttachmentNotice,
   type AttachmentPorts,
   Attachments,
   type Waiting,
 } from "../src/features/conversation/model/attachments";
 import { MAX_ATTACHED_FILES } from "../src/features/conversation/model/files";
-import { Adding } from "../src/features/conversation/view/attaching";
+import { Adding, noticeWords } from "../src/features/conversation/view/attaching";
 import { trayOf, useAttachments, viewable } from "../src/features/conversation/view/attachments";
 import {
   type AttachedFile,
@@ -594,6 +595,11 @@ describe("files that wait in a card", () => {
       paths.map((path) =>
         gone.includes(path) ? file(path, { exists: false, size: null }) : file(path, { size: 20 }),
       );
+  const intl = createIntl({ locale: "en", messages: everyMessage });
+  const said = (code: AttachmentNotice, files: Waiting["files"]) => {
+    const { values, ...message } = noticeWords(intl, code, files);
+    return intl.formatMessage(message, values);
+  };
   const paths = (card: Attachments, key = "reply:1") =>
     card.held(key).files.map((item) => item.file.path);
   /** The card under `key` as the app starts, or starts again, with what was stored. */
@@ -625,14 +631,14 @@ describe("files that wait in a card", () => {
     expect(notice()).toBeNull();
   });
 
-  it("come back as folders, and with the size they have by now", async () => {
+  it("come back as they were, so a chip never changes after it showed", async () => {
     const folder = file("/w/docs", { directory: true, size: null });
     const { stored } = await start(undefined, async () => [folder, file("/w/a.ts")], {
       files: [folder, file("/w/a.ts")],
     });
     const again = await start(stored, async () => [folder, file("/w/a.ts", { size: 99 })]);
     expect(again.first).toEqual([folder, file("/w/a.ts")]);
-    expect(again.card.held("reply:1").files.map((item) => item.file.size)).toEqual([null, 99]);
+    expect(again.card.held("reply:1").files.map((item) => item.file)).toEqual(again.first);
   });
 
   it("do not come back once they were removed or sent", async () => {
@@ -657,12 +663,42 @@ describe("files that wait in a card", () => {
     expect((await start(stored, mac(), { key: "reply:2" })).first).toHaveLength(1);
   });
 
-  it("leave the card with a code when they are gone, once", async () => {
+  it("stay in their places when they are gone, named with the code until they are removed", async () => {
     const { stored } = await dropped("reply:1", "/w/a.ts", "/w/b.ts");
-    const { card, notice, stored: left } = await start(stored, mac("/w/a.ts"));
-    expect(paths(card)).toEqual(["/w/b.ts"]);
+    await start(stored, mac("/w/a.ts"));
+    const { card, notice } = await start(stored, mac("/w/a.ts"));
+    expect(paths(card)).toEqual(["/w/a.ts", "/w/b.ts"]);
     expect(notice()).toBe("draft_files_gone");
-    expect((await start(left, mac("/w/a.ts"))).notice()).toBeNull();
+    const { files } = card.held("reply:1");
+    expect(said("draft_files_gone", files)).toMatch(
+      /^Lervo could not find a\.ts \(draft_files_gone\)\. It /u,
+    );
+    card.remove("reply:1", `file-${files[0]?.id}`);
+    expect(notice()).toBeNull();
+    await settle();
+    expect((await start(stored, mac("/w/a.ts"))).notice()).toBeNull();
+  });
+
+  it("are named together when several are gone", async () => {
+    const { stored } = await dropped("reply:1", "/w/a.ts", "/w/b.ts", "/w/c.ts");
+    const { card } = await start(stored, mac("/w/a.ts", "/w/c.ts"));
+    expect(said("draft_files_gone", card.held("reply:1").files)).toMatch(
+      /^Lervo could not find a\.ts and c\.ts \(draft_files_gone\)\. They /u,
+    );
+  });
+
+  it("are no longer gone once they are added again from the same path", async () => {
+    const { stored } = await dropped("reply:1", "/w/a.ts", "/w/b.ts");
+    let there = false;
+    const { card, notice } = await start(stored, async (asked) =>
+      mac(...(there ? [] : ["/w/a.ts"]))(asked),
+    );
+    there = true;
+    card.drop("reply:1", ["/w/a.ts"], true);
+    await settle();
+    expect(paths(card)).toEqual(["/w/a.ts", "/w/b.ts"]);
+    expect(card.held("reply:1").files.every(({ file }) => file.exists)).toBe(true);
+    expect(notice()).toBeNull();
   });
 
   it("stay, and the card says so, when the Mac could not check them", async () => {
@@ -672,6 +708,8 @@ describe("files that wait in a card", () => {
     expect(paths(card)).toEqual(["/w/a.ts"]);
     expect(notice()).toBe("draft_files_unchecked");
     expect((await start(left)).first).toHaveLength(1);
+    card.remove("reply:1", `file-${card.held("reply:1").files[0]?.id}`);
+    expect(notice()).toBeNull();
   });
 
   it("are told after the images that are lost, so neither is missed", async () => {
@@ -703,7 +741,7 @@ describe("files that wait in a card", () => {
     await settle();
     answer();
     await settle();
-    card.remove("reply:1", `file-${card.held("reply:1").files[0]?.id}`);
+    for (const { id } of card.held("reply:1").files) card.remove("reply:1", `file-${id}`);
     await settle();
     expect(paths(card)).toEqual([]);
     const next = await start(stored);
@@ -729,8 +767,8 @@ describe("files that wait in a card", () => {
     expect(paths(card)).toEqual(["/w/first.ts", "/w/gone.ts", "/w/later.ts"]);
     await settle();
     expect((await start(stored)).first.map(({ path, size }) => [path, size])).toEqual([
-      ["/w/first.ts", 20],
-      ["/w/gone.ts", 20],
+      ["/w/first.ts", null],
+      ["/w/gone.ts", null],
       ["/w/later.ts", 20],
     ]);
   });

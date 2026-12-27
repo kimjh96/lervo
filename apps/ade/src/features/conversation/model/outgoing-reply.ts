@@ -90,9 +90,14 @@ export const lostImages = ({ images, card }: OutgoingReply): number => images - 
 export const holders = (reply: OutgoingReply): readonly string[] =>
   reply.landed && reply.has.length === 0 ? reply.to.slice(0, 1) : reply.has;
 
-/** Whether everyone a reply goes to has it. One whose agents are not known has only the lead. */
+/**
+ * Whether everyone a reply goes to has it. One that names nobody goes to the lead, and its copy says
+ * so. A first instruction that the lead has goes to others the core has not named yet.
+ */
 export const reachedAll = (reply: OutgoingReply): boolean =>
-  reply.to.length === 0 ? reply.landed : reply.to.every((id) => holders(reply).includes(id));
+  reply.to.length === 0
+    ? reply.landed && reply.has.length === 0
+    : reply.to.every((id) => holders(reply).includes(id));
 
 /** The agents that may not have a reply, in the order it goes to them. */
 export const lacking = ({ to, has }: OutgoingReply): readonly string[] =>

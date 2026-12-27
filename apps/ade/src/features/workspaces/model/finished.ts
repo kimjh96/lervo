@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 
+import { VIEW_UNAVAILABLE, viewChunk } from "../../../chunks";
 import {
   type ApplicationCommands,
   type ListCache,
@@ -7,9 +8,11 @@ import {
   type SessionHost,
 } from "../../../ports";
 import { sessionsOf, visibleStatus } from "./decisions";
-import { retireWorkspace } from "./retire";
 import { useWorkspaceStore } from "./store";
 import type { Workspace } from "./types";
+
+/** What removes a conversation loads with the first one to close; the start screen shows none. */
+const retiring = viewChunk(() => import("./retire").then((module) => module.retireWorkspace));
 
 /**
  * The sub-conversations ready to close (ADR-0700): all their work has ended, none of their sessions
@@ -49,7 +52,8 @@ export function endingOf(workspace: Pick<Workspace, "workspaceId" | "doneAt">): 
  * checks that its work has ended and that nothing is lost. A close refused while the stopped
  * sessions' processes still leave is tried again a little later; one refused for another reason is
  * tried again when its work ends again or the interface starts, and the person's list says why it
- * stays.
+ * stays. When the part that closes it could not load, the console names the code, and the next start
+ * of the interface tries again.
  */
 export function useClosesFinishedSubConversations(ports: {
   host: SessionHost;
@@ -67,9 +71,18 @@ export function useClosesFinishedSubConversations(ports: {
       const attempts = (tried.current.get(ending) ?? 0) + 1;
       tried.current.set(ending, attempts);
       const workspaceId = ending.split(" ")[0]!;
-      void retireWorkspace({ ...ports, workspaceId, finished: true }).catch((failure: unknown) => {
-        if (leaving(failure) && attempts < ATTEMPTS) setTimeout(() => close(ending), RETRY_MS);
-      });
+      void retiring
+        .load()
+        .then((retire) => {
+          if (retire === null) {
+            console.warn("finished_conversation_not_closed", VIEW_UNAVAILABLE, workspaceId);
+            return;
+          }
+          return retire({ ...ports, workspaceId, finished: true });
+        })
+        .catch((failure: unknown) => {
+          if (leaving(failure) && attempts < ATTEMPTS) setTimeout(() => close(ending), RETRY_MS);
+        });
     };
     for (const ending of finished === "" ? [] : finished.split(","))
       if (!tried.current.has(ending)) close(ending);

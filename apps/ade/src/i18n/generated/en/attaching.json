@@ -2,7 +2,15 @@
   "conversation.files.gone": [
     {
       "type": 0,
-      "value": "Lervo could not find every file you attached: it was moved or deleted. Attach it again from its new place ("
+      "value": "Lervo could not find "
+    },
+    {
+      "type": 1,
+      "value": "names"
+    },
+    {
+      "type": 0,
+      "value": " ("
     },
     {
       "type": 1,
@@ -10,7 +18,31 @@
     },
     {
       "type": 0,
-      "value": ")."
+      "value": "). "
+    },
+    {
+      "type": 6,
+      "value": "count",
+      "options": {
+        "one": {
+          "value": [
+            {
+              "type": 0,
+              "value": "It may have been moved or deleted. Remove it, or attach it again from its new place."
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": "They may have been moved or deleted. Remove them, or attach them again from their new places."
+            }
+          ]
+        }
+      },
+      "offset": 0,
+      "pluralType": "cardinal"
     }
   ],
   "conversation.files.tooMany": [
@@ -30,7 +62,7 @@
   "conversation.files.unchecked": [
     {
       "type": 0,
-      "value": "Lervo could not check whether your attached files are still there. They stay attached ("
+      "value": "Lervo could not check your attached files ("
     },
     {
       "type": 1,
@@ -38,7 +70,7 @@
     },
     {
       "type": 0,
-      "value": ")."
+      "value": "). They stay attached, but may have been moved or deleted."
     }
   ],
   "conversation.images.drawingUnavailable": [

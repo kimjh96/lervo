@@ -13,6 +13,7 @@ import { useWorkspaceStore } from "../src/features/workspaces";
 import { type Adapters, AdaptersProvider, RequestFailure, type SessionHost } from "../src/ports";
 import { emptyPage } from "./empty-page";
 import { everyMessage } from "./every-message";
+import { storedDrafts } from "./stored-drafts";
 
 type Pane = Parameters<typeof ConversationPane>[0];
 
@@ -68,7 +69,7 @@ afterEach(async () => {
 
 const start = () =>
   startWork(
-    commands as never,
+    { commands: commands as never, drafts: storedDrafts() },
     {
       ...useStartStore.getInitialState().draft,
       repository: "/repo",

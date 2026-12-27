@@ -84,7 +84,10 @@ export function useAttachments(options: {
 
   return {
     // Without the part that words it, the line says that the part could not load (`usePartFailure`).
-    notice: notice === null || part.kind !== "loaded" ? null : part.view.noticeWords(notice),
+    notice: (intl: IntlShape) =>
+      notice === null || part.kind !== "loaded"
+        ? null
+        : part.view.noticeWords(intl, notice, waiting.files),
     clearNotice: () => attachments.notify(null),
     paste,
     drop: (paths: readonly string[]) => attachments.drop(cardKey, paths, acceptsImages),

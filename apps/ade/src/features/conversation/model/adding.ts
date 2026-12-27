@@ -4,7 +4,7 @@
 import { MAX_SENT_IMAGES } from "@lervo/session-host-contract";
 
 import { type AttachedFile, ImageFailure } from "../../../ports";
-import type { AttachmentNotice, AttachmentPorts, Waiting } from "./attachments";
+import { type AttachmentNotice, type AttachmentPorts, isGone, type Waiting } from "./attachments";
 import { isAttachablePath, isImagePath } from "./file-kinds";
 import { MAX_ATTACHED_FILES } from "./files";
 import { dataUrl } from "./data-url";
@@ -58,19 +58,21 @@ export class Adding {
   }
 
   /**
-   * Asks the Mac about the files the card holds, which may have moved since they were added. Those
-   * that are gone leave the card, which says so; when the Mac cannot answer, they stay.
+   * Asks the Mac about the files the card holds, which may have moved since they were added. All
+   * stay where they stand, and the card names those that are gone, or says that nobody could tell.
    */
   check(key: string | undefined): void {
     this.ports.files.describe(this.card.held(key).files.map(({ file }) => file.path)).then(
       (described) => {
-        const now = new Map(described.map((file) => [file.path, file]));
-        const { images, files } = this.card.held(key);
-        const left = files
-          .map((item) => ({ ...item, file: now.get(item.file.path) ?? item.file }))
-          .filter(({ file }) => file.exists);
-        this.card.update(key, () => ({ images, files: left }));
-        if (left.length < files.length) this.card.tell("draft_files_gone");
+        const gone = new Set(described.flatMap(({ path, exists }) => (exists ? [] : [path])));
+        this.card.update(key, ({ images, files }) => ({
+          images,
+          files: files.map(({ id, file }) => ({
+            id,
+            file: { ...file, exists: !gone.has(file.path) },
+          })),
+        }));
+        if (this.card.held(key).files.some(isGone)) this.card.tell("draft_files_gone");
       },
       (failure: unknown) => {
         console.warn("draft_files_unchecked", failure);
@@ -135,7 +137,15 @@ export class Adding {
 
   private addFile(key: string | undefined, file: AttachedFile): void {
     const kept = this.card.held(key).files;
-    if (!isAttachablePath(file.path) || kept.some((item) => item.file.path === file.path)) return;
+    if (!isAttachablePath(file.path)) return;
+    if (kept.some((item) => item.file.path === file.path)) {
+      // One that was gone is back at its path.
+      this.card.update(key, (held) => ({
+        ...held,
+        files: held.files.map((item) => (item.file.path === file.path ? { ...item, file } : item)),
+      }));
+      return;
+    }
     if (kept.length >= MAX_ATTACHED_FILES) {
       this.card.notify("tooManyFiles");
       return;

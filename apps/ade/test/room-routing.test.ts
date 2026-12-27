@@ -8,6 +8,7 @@ import type { RoomMembers } from "../src/features/conversation/model/room-member
 import { routeTurn } from "../src/features/conversation/model/room-routing";
 import { useRoomStore } from "../src/features/conversation/model/room-store";
 import { type ApplicationCommands, RequestFailure, type SessionHost } from "../src/ports";
+import { storedDrafts } from "./stored-drafts";
 
 /**
  * A core whose `room.route` answers `agents`, or fails with `failing`: every time, or only until
@@ -300,7 +301,7 @@ describe("the images of a turn that mentions agents", () => {
     const { commands, calls } = core({ agents: ["agt_lead", "agt_arin"] });
     const text = "@Arin look";
     const lead = { workspaceId: "wsp_1", leadAgentId: "agt_lead" };
-    await routeFirstTurn({ commands, ...lead, text, images: [PICTURE] });
+    await routeFirstTurn({ commands, drafts: storedDrafts(), ...lead, text, images: [PICTURE] });
     expect(calls.at(-1)?.input).toEqual({
       workspaceId: "wsp_1",
       agentId: "agt_arin",
@@ -332,6 +333,7 @@ describe("routing a new conversation's first turn (ADR-0661)", () => {
     const { commands, calls } = core({ agents: ["agt_lead", "agt_arin", "agt_iris"] });
     await routeFirstTurn({
       commands,
+      drafts: storedDrafts(),
       workspaceId: "wsp_1",
       leadAgentId: "agt_lead",
       images: [],
@@ -347,6 +349,7 @@ describe("routing a new conversation's first turn (ADR-0661)", () => {
     const { commands, calls } = core({ failing: "command_unsupported" });
     await routeFirstTurn({
       commands,
+      drafts: storedDrafts(),
       workspaceId: "wsp_1",
       leadAgentId: "agt_lead",
       images: [],
@@ -364,6 +367,7 @@ describe("routing a new conversation's first turn (ADR-0661)", () => {
     });
     await routeFirstTurn({
       commands,
+      drafts: storedDrafts(),
       workspaceId: "wsp_1",
       leadAgentId: "agt_lead",
       images: [],

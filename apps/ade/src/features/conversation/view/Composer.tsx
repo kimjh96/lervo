@@ -213,7 +213,7 @@ export function Composer(props: ComposerProps) {
           onStop={stop}
         />
       </InputCard>
-      <ReplyAlert alert={alert} notice={attachments.notice} />
+      <ReplyAlert alert={alert} notice={attachments.notice(intl)} />
     </div>
   );
 }

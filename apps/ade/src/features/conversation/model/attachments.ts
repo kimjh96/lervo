@@ -85,6 +85,9 @@ export interface AttachmentPorts {
 
 export const nothing: Waiting = { images: [], files: [] };
 
+/** Whether the Mac found nothing at a waiting file's path. */
+export const isGone = ({ file }: WaitingFile) => !file.exists;
+
 const isKept = (item: WaitingImage) => item.preview === undefined;
 
 /**
@@ -172,6 +175,15 @@ export class Attachments {
     else if (said !== notice && !this.later.includes(notice)) this.later.push(notice);
   }
 
+  /** Ends what the card says of files that it no longer holds, or that are back. */
+  private untell(files: readonly WaitingFile[]): void {
+    const over = (notice: AttachmentNotice | null) =>
+      (notice === "draft_files_gone" && !files.some(isGone)) ||
+      (notice === "draft_files_unchecked" && files.length === 0);
+    this.later = this.later.filter((notice) => !over(notice));
+    if (over(this.store.getState().notice)) this.notify(null);
+  }
+
   /** Files and images pasted together, as `Adding` takes them. */
   paste(key: string | undefined, pasted: readonly File[], acceptsImages: boolean): void {
     this.add((adding) => adding.paste(key, pasted, acceptsImages));
@@ -253,6 +265,7 @@ export class Attachments {
     const before = this.held(key);
     const waiting = change(before);
     this.store.setState({ key, waiting });
+    this.untell(waiting.files);
     // Images that could not be read stay stored until the card's images change.
     const changed =
       waiting.images.length !== before.images.length ||
