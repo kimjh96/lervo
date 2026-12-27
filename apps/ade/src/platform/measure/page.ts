@@ -3,6 +3,7 @@
 // DOM, as a person would.
 
 import { isMac } from "../environment";
+import { NEW_WORK_KEY } from "../keyboard";
 
 /** What one scenario measured: milliseconds unless the name says otherwise. */
 export type Report = Record<string, number | boolean | string>;
@@ -71,7 +72,7 @@ export function pressCommand(key: string): void {
 }
 
 /** Turns to a new start card with the app's own shortcut for new work. */
-export const turnToNewWork = () => pressCommand("n");
+export const turnToNewWork = () => pressCommand(NEW_WORK_KEY);
 
 /** The keys a room is looked for under: none for the selected project, then `⌘1` to `⌘9`. */
 const PROJECT_KEYS = ["", "1", "2", "3", "4", "5", "6", "7", "8", "9"] as const;

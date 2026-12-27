@@ -15,7 +15,7 @@ import { bindAgentMarks, bindProfile, bindTeamChanges } from "../../features/age
 import { bindStart, bindStartDraft, useFailedStartsReady } from "../../features/start";
 import { bindWorkspaces, notificationMessages, useWorkspaceStore } from "../../features/workspaces";
 import { chooseLocale, defaultLocale, messagesFor } from "../../i18n/catalog";
-import { isCommandKey } from "../../platform/keyboard";
+import { isCommandKey, NEW_WORK_KEY } from "../../platform/keyboard";
 import { whileSeen } from "../../platform/visibility";
 import { type Adapters, AdaptersProvider, type Notifier } from "../../ports";
 import { Frame } from "../Frame/Frame";
@@ -93,7 +93,7 @@ export function App(props: { adapters: Adapters; notifier: Notifier }) {
     ];
     // ⌘N (Ctrl+N elsewhere) opens the start screen, as the "New work" row shows.
     const shortcut = (event: KeyboardEvent) => {
-      if (!isCommandKey(event, "n")) return;
+      if (!isCommandKey(event, NEW_WORK_KEY)) return;
       event.preventDefault();
       useWorkspaceStore.getState().newWork();
     };
