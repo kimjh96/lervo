@@ -5,14 +5,26 @@
 import assert from "node:assert/strict";
 
 import { LATE_MS, measured, SHOWN_FIRST } from "./history-reader.mjs";
+import { REPOSITORY_ROOT } from "./interface-sources.mjs";
+import { readTokensSync } from "./token-file.mjs";
 
 /** The pages of a full window, all loaded, so the scroll brings no item. */
 const PAGES = 6;
 /** Far enough from the live end that the view has left it before the rows are counted. */
 const LEAVES_END_PX = 600;
-/** The steps the reader scrolls, and how far each goes: a flick's pace, a row or two a frame. */
+/** The steps the reader scrolls, and how far each goes: a row or two. */
 const STEPS = 40;
 const STEP_PX = 150;
+/**
+ * The frames without a commit after which a step is over. What a row shows is whole a commit or two
+ * after the row mounts, and draws again to say so. A slow machine did that after a fixed two frames.
+ */
+const QUIET_FRAMES = 4;
+/** How long what a row shows dwells once it is whole. */
+const DWELL_MS = Number.parseInt(
+  readTokensSync(REPOSITORY_ROOT, "drawn-rows-checks").motion.duration.dwell.$value,
+  10,
+);
 
 /**
  * Opens the page again with React telling it of each commit, as it tells its developer tools, and
@@ -26,6 +38,8 @@ async function noteDrawnRows(page) {
     let before = new Set();
     let standing = new Set();
     let drawn = new Set();
+    /** The frames since React last committed. */
+    let quiet = 0;
     const indexOf = (fiber) => fiber?.memoizedProps?.["data-index"];
     /** The index of the row a component is: the one that gives its index to what it draws. */
     const rowAt = (fiber) => (indexOf(fiber) === undefined ? indexOf(fiber.child) : undefined);
@@ -34,6 +48,7 @@ async function noteDrawnRows(page) {
       inject: () => 1,
       onCommitFiberUnmount: () => {},
       onCommitFiberRoot: (_renderer, root) => {
+        quiet = 0;
         const now = new Set();
         standing = new Set();
         const left = [{ fiber: root.current, within: undefined }];
@@ -51,6 +66,31 @@ async function noteDrawnRows(page) {
         before = now;
       },
     };
+    /** Waits until `frames` frames in a row have passed without a commit. */
+    globalThis.__drawingRests = async (frames) => {
+      for (quiet = 0; quiet < frames; quiet += 1)
+        await new Promise((next) => requestAnimationFrame(next));
+    };
+    /**
+     * Holds the timers set from now on that wait `ms` or longer, and answers how to set them after
+     * all. What a row shows dwells, and draws again when its dwell's timer ends, whatever scrolls.
+     */
+    globalThis.__holdTimers = (ms) => {
+      const set = globalThis.setTimeout;
+      const held = new Map();
+      const clear = globalThis.clearTimeout;
+      globalThis.setTimeout = (...timer) => {
+        if (!(timer[1] >= ms)) return set(...timer);
+        const id = -1 - held.size;
+        held.set(id, timer);
+        return id;
+      };
+      globalThis.clearTimeout = (id) => (held.has(id) ? void held.set(id, null) : clear(id));
+      return () => {
+        globalThis.setTimeout = set;
+        for (const timer of held.values()) if (timer !== null) set(...timer);
+      };
+    };
     /** The rows that stand now, and those that drew since this was last asked, by their index. */
     globalThis.__takeRows = () => {
       const rows = { standing: [...standing], drawn: [...drawn] };
@@ -63,33 +103,35 @@ async function noteDrawnRows(page) {
 }
 
 /**
- * Scrolls up a step a frame, and counts the rows each step brings and draws, and those it draws that
- * stood before it. No item loads meanwhile, so a row keeps its index.
+ * Scrolls up in steps, each once the last one's drawing rests, and counts the rows each step brings
+ * and draws, and those it draws that stood before it. No item loads meanwhile, so a row keeps its
+ * index, and no row's dwell ends, so a slow machine counts what a fast one does.
  */
 const scrollOn = (page) =>
   page.evaluate(
-    async ([leaves, steps, px]) => {
+    async ([leaves, steps, px, frames, dwellMs]) => {
       const view = document.querySelector('[role="log"]');
-      const painted = async () => {
-        for (let frame = 0; frame < 2; frame += 1)
-          await new Promise((next) => requestAnimationFrame(next));
-      };
+      // The rows that stand set their timers before this one, so theirs end first.
+      await new Promise((ended) => setTimeout(ended, dwellMs));
+      await globalThis.__drawingRests(frames);
+      const release = globalThis.__holdTimers(dwellMs);
       view.scrollBy(0, -leaves);
-      await painted();
+      await globalThis.__drawingRests(frames);
       let { standing } = globalThis.__takeRows();
       const seen = [];
       for (let step = 0; step < steps; step += 1) {
         const stood = new Set(standing);
         view.scrollBy(0, -px);
-        await painted();
+        await globalThis.__drawingRests(frames);
         const rows = globalThis.__takeRows();
         standing = rows.standing;
         const again = rows.drawn.filter((row) => stood.has(row)).length;
         seen.push({ brought: rows.drawn.length - again, again });
       }
+      release();
       return seen;
     },
-    [LEAVES_END_PX, STEPS, STEP_PX],
+    [LEAVES_END_PX, STEPS, STEP_PX, QUIET_FRAMES, DWELL_MS],
   );
 
 /** Each check by its name. */
