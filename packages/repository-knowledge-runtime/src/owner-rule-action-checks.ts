@@ -41,7 +41,10 @@ export interface OwnerRuleActionCheckRow {
   actions: number;
   /** Actions a check decided, `allowed` or `held`, before its deadline. */
   decidedInTime: number;
-  /** Actions no check decided in time; they ran unchecked. */
+  /**
+   * Actions no check decided in time. A commit, push, or merge ran unchecked; an assignment claim
+   * was refused, or went ahead when CLI 0.106.4 or earlier recorded it.
+   */
   missed: number;
   /** The missed actions by the cause of their first missed check. */
   causes: Partial<Record<ActionCheckCause, number>>;

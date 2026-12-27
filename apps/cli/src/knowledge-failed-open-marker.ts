@@ -40,7 +40,7 @@ export async function failedOpenMarkerPath(directory: string): Promise<string | 
 }
 
 /**
- * Appends one line for an action that ran without a recorded check, with why it ran unchecked.
+ * Appends one line for a check that did not finish and could not be recorded, with why.
  * False when no Git directory can hold the marker, so nothing was kept.
  */
 export async function leaveFailedOpenMarker(

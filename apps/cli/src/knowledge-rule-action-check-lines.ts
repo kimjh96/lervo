@@ -1,6 +1,7 @@
 // ADR-0855 section 6: the day report's lines for consequential actions per agent. A report written
 // before Lervo counted them says so, and a store that could not be read names its code; neither is
-// shown as a day without actions.
+// shown as a day without actions. A miss does not say whether the action ran: a commit, push, or merge
+// did, and a refused assignment claim did not.
 import type { OwnerRuleDayReport } from "@lervo/repository-knowledge-runtime";
 
 type Section = NonNullable<OwnerRuleDayReport["actionChecks"]>;
@@ -12,7 +13,7 @@ function rowLine(row: Row): string {
   const parts = [
     `${row.actions} actions`,
     `${row.decidedInTime} decided in time`,
-    `${row.missed} ran unchecked`,
+    `${row.missed} not decided in time`,
   ];
   const causes = Object.entries(row.causes)
     .sort(([left], [right]) => (left < right ? -1 : 1))

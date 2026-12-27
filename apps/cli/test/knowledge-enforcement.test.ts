@@ -522,6 +522,31 @@ describe("who acts, as only the launch records say (ADR-0696 part 1)", () => {
     ]);
   });
 
+  it("says a notice about the records before the refusal, each on a line of its own", async () => {
+    const root = await repository();
+    await corruptLaunchRecords();
+    Object.assign(process.env, agentEnvironment());
+    await leaveFailedOpenMarker(root, "commit", "git_hook", now, GAVE_UP);
+    const directory = resolve(root, ".git/lervo");
+    const command = io(root);
+    const claim = ["claim", "--assignment", `asg_${"1".repeat(24)}`, "--agent", agentId];
+    await chmod(directory, 0o000);
+    let status;
+    try {
+      status = await runWorkforceCommand(
+        "assignment",
+        [...claim, "--session", "ses_claimant", "--write"],
+        command.value,
+      );
+    } finally {
+      await chmod(directory, 0o700);
+    }
+    expect(status).toBe(1);
+    const [notice, refusal] = command.stderr.join("").split("\n");
+    expect(notice).toBe(markersUnreadable);
+    expect(refusal).toMatch(/^knowledge_claim_session_unreadable: Lervo could not/u);
+  });
+
   it("refuses a claim whose check failed, and says when nothing could record the miss", async () => {
     const outside = await mkdtemp(resolve(tmpdir(), "lervo-claim-outside-"));
     const stderr: string[] = [];
