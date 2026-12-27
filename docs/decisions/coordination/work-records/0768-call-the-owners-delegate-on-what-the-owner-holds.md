@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-08
 Amends: [ADR-0700](0700-call-agents-only-when-work-changes.md) (who a change calls), [ADR-0765](0765-let-the-owners-delegate-act-on-what-the-owner-holds.md) (Consequences, the call left out of scope), [reach](../../../specifications/knowledge/work-records/reach.md)
+Amended by: [ADR-0980](looks/0980-read-only-the-repositories-where-something-may-have-moved.md) (a pass skips a repository at rest, so a failed read is tried again after 30 seconds or another cause)
 
 ## Context
 
