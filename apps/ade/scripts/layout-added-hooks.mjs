@@ -128,6 +128,48 @@ export const addedHooksChecks = {
       assert.deepEqual(seen.buttons, buttons.map(words), coreCode);
     }
   },
+  "Undo from the keyboard keeps the focus in the notice, and Dismiss asks for the instruction":
+    async (page) => {
+      const focused = () => page.evaluate(() => globalThis.document.activeElement?.innerText ?? "");
+      const enter = async (name) => {
+        await page.getByRole("button", { name: words(name), exact: true }).focus();
+        await page.keyboard.press("Enter");
+      };
+      for (const [undo, sentence, next] of [
+        [{ ownerRelease }, "held", "copyRelease"],
+        [{ coreCode: "restore_conflict" }, "undoConflict", "dismiss"],
+        [{ coreCode: "store_busy" }, "undoFailed", "undo"],
+      ]) {
+        await show(page, { added: INSTALLED, undo });
+        await enter("undo");
+        await says(page, said(sentence, undo.coreCode));
+        assert.equal(await focused(), words(next), sentence);
+      }
+      // Refused with the same code again: the same buttons come back, and so does the focus.
+      await enter("undo");
+      await settle(page);
+      assert.equal(await focused(), words("undo"), "a second refusal");
+      // The person moves the focus on while the core undoes: it stays where they put it.
+      await show(page, { added: INSTALLED, undo: { ownerRelease } });
+      await page.getByRole("button", { name: words("undo"), exact: true }).evaluate((button) => {
+        const elsewhere = globalThis.document.body.appendChild(
+          globalThis.document.createElement("textarea"),
+        );
+        button.focus();
+        button.click();
+        elsewhere.focus();
+      });
+      await says(page, words("held"));
+      assert.equal(
+        await page.evaluate(() => globalThis.document.activeElement?.tagName),
+        "TEXTAREA",
+      );
+      const asked = () => page.evaluate(() => globalThis.__layout.newWorkRequests());
+      const before = await asked();
+      await enter("dismiss");
+      await goneOnceSettled(page, NOTICE, "it was dismissed");
+      assert.equal(await asked(), before + 1);
+    },
   "a core that cannot undo gives the command, and a refused copy says so": async (page) => {
     await show(page, { added: INSTALLED, undoes: false });
     await press(page, "copyUndo");

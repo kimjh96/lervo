@@ -23,13 +23,6 @@
   min-height: var(--size-control-md);
 }
 
-.actions {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-6);
-}
-
 .more {
   flex-basis: 100%;
   min-width: 0;

@@ -29,6 +29,7 @@ import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLine
 import { UnsureMessage } from "../../src/features/conversation/view/UnsureMessage";
 import { NoticeLine } from "../../src/features/connection/view/NoticeLine";
 import { WholeMessages } from "../../src/features/conversation/view/whole-messages";
+import { useWorkspaceStore } from "../../src/features/workspaces";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { arrivals } from "./arrivals";
 import {
@@ -291,6 +292,7 @@ function notice(): void {
       openedFolders: string[];
       addedHooks: (shown: ShownHooks) => void;
       copiedCommands: string[];
+      newWorkRequests: () => number;
     };
   }
 ).__layout = {
@@ -328,4 +330,5 @@ function notice(): void {
     });
   },
   copiedCommands,
+  newWorkRequests: () => useWorkspaceStore.getState().newWorkRequests,
 };

@@ -1,6 +1,6 @@
-import { type ReactNode, useState } from "react";
+import { type MouseEvent, type ReactNode, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
-import { Button, Presence, Waiting } from "@lervo/ui";
+import { Button, holdsFocus, Presence, Waiting } from "@lervo/ui";
 
 import { failureCode, useApplicationCommands, useClipboard } from "../../../../ports";
 import { type AddedHooks, projectName, useAddedHooks } from "../../../projects";
@@ -12,6 +12,7 @@ import {
   useHooksUndo,
 } from "../../model/hooks-undo";
 import { InstalledDetails } from "../InstalledDetails/InstalledDetails";
+import { NoticeActions } from "../NoticeActions/NoticeActions";
 import { NotInstalledDetails } from "../NotInstalledDetails/NotInstalledDetails";
 import { UndoneDetails } from "../UndoneDetails/UndoneDetails";
 import styles from "./AddedHooksNotice.module.css";
@@ -87,8 +88,12 @@ function Sentence(props: { added: AddedHooks; undone: boolean; failure: string |
 }
 
 /** What the person can do: undo here, or run a command when only the terminal can. */
-function Offer(props: { added: AddedHooks; ownerRelease: string | null; failure: string | null }) {
-  const commands = useApplicationCommands();
+function Offer(props: {
+  added: AddedHooks;
+  ownerRelease: string | null;
+  failure: string | null;
+  onUndo: (event: MouseEvent<HTMLButtonElement>) => void;
+}) {
   const undoes = useWorkspaceStore(
     (store) => store.advertisedCommands?.includes("project.hooks.undo") === true,
   );
@@ -112,7 +117,7 @@ function Offer(props: { added: AddedHooks; ownerRelease: string | null; failure:
   if (props.failure !== null && hooksUndoRefusal(props.failure) !== "retryable") return null;
   if (undoes && hooks.backupId !== null)
     return (
-      <Button variant="quiet" onClick={() => void undoAddedHooks(commands)}>
+      <Button variant="quiet" onClick={props.onUndo}>
         <FormattedMessage id="start.addedHooks.undo" />
       </Button>
     );
@@ -134,6 +139,18 @@ export function AddedHooksNotice() {
   const { added, dismiss } = useAddedHooks();
   const { undoing, ownerRelease, failure } = useHooksUndo(added);
   const undone = ownerRelease !== null;
+  const commands = useApplicationCommands();
+  const heldRef = useRef(false);
+  const undo = (event: MouseEvent<HTMLButtonElement>) => {
+    heldRef.current = holdsFocus(event.currentTarget);
+    void undoAddedHooks(commands);
+  };
+  // Nothing takes the notice's place, so the focus it held goes to the instruction above it.
+  const close = (event: MouseEvent<HTMLButtonElement>) => {
+    const focused = holdsFocus(event.currentTarget);
+    dismiss();
+    if (focused) useWorkspaceStore.getState().newWork();
+  };
   const phase = undone ? "undone" : (failure ?? "told");
   return (
     <Presence>
@@ -156,13 +173,13 @@ export function AddedHooksNotice() {
                 label={intl.formatMessage({ id: "start.addedHooks.undoing" })}
               />
             ) : (
-              <span className={styles.actions}>
+              <NoticeActions heldRef={heldRef}>
                 {/* motion: Changing in place */}
-                <Offer added={added} ownerRelease={ownerRelease} failure={failure} />
-                <Button variant="quiet" onClick={dismiss}>
+                <Offer added={added} ownerRelease={ownerRelease} failure={failure} onUndo={undo} />
+                <Button variant="quiet" onClick={close}>
                   <FormattedMessage id="start.addedHooks.dismiss" />
                 </Button>
-              </span>
+              </NoticeActions>
             )}
           </Presence>
           {/* motion: Changing in place */}
