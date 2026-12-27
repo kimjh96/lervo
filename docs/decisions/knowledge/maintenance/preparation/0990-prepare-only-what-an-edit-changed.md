@@ -27,7 +27,7 @@ It names the snapshot it was made from. An index of another snapshot is not used
 
 ### The kept corpus is patched
 
-`packages/repository-knowledge/src/patched-corpus.ts` reads only the edited files, with the checks a scan makes, and extracts their units. Then:
+`packages/repository-knowledge/src/edited-scan-sources.ts` reads only the edited files, with the checks a scan makes, and extracts their units. `packages/repository-knowledge/src/patched-corpus.ts` then makes the corpus from them:
 
 - An edited publication is read and judged again. A document no concept file registers gets a new concept from its new bytes.
 - Impact analysis judges stored concepts against the replaced units, as before.
