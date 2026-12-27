@@ -1,5 +1,6 @@
 import type { RepositoryHealthProjectionV1 } from "@lervo/application-contract";
 import { cutDiagnosticText } from "@lervo/event-contract";
+import { messageText } from "@lervo/message-catalog";
 
 export const MAXIMUM_HEALTH_SECTION_BYTES = 520;
 /** A shortened excerpt line below this many bytes would hold little more than its own label. */
@@ -130,21 +131,67 @@ export function carriedConvergenceStop(
 
 type FindValue = NonNullable<RepositoryHealthProjectionV1["measures"]["find"]["value"]>;
 
+/** The case of a count the projection does not hold; the message words it. */
+const UNCOUNTED = "uncounted";
+
+const wholePercent = (rate: number | null) => (rate === null ? UNCOUNTED : Math.round(rate * 100));
+
 /**
- * The governance check's gap (ADR-0852, section 5): each count with its own denominator, and its
- * unknowns apart. A projection written before the check names no canon-named turns and shows none.
+ * What the governance check counted (ADR-0852, section 5): each count with its own denominator, and
+ * its unknowns apart. A projection written before the check names no canon-named turns, and the
+ * line then shows none.
  */
-function governanceGap(v: FindValue): string {
-  const untold = v.untoldTurnCount
-    ? `; ${v.untoldTurnCount} turns with changes Lervo could not read`
-    : "";
-  if (v.namedTurnCount === undefined || v.namedTurnCount === 0) return untold;
-  const unknown = (count: number | undefined) => (count ? `, ${count} unknown` : "");
-  const query = `; ${v.noQueryTurnCount ?? 0}/${v.namedTurnCount} turns changed canon-named paths without a query${unknown(v.queryUnknownTurnCount)}`;
-  const selected = (v.governedTurnCount ?? 0) + (v.missedUnknownTurnCount ?? 0);
-  return selected === 0
-    ? `${query}${untold}`
-    : `${query}; ${v.missedTurnCount ?? 0}/${v.governedTurnCount ?? 0} turns missed the canon they selected${unknown(v.missedUnknownTurnCount)}${untold}`;
+function governanceCounts(v: FindValue) {
+  const named = v.namedTurnCount ?? 0;
+  const governed = v.governedTurnCount ?? 0;
+  const missedUnknown = v.missedUnknownTurnCount ?? 0;
+  return {
+    named,
+    noQuery: v.noQueryTurnCount ?? 0,
+    queryUnknown: v.queryUnknownTurnCount ?? 0,
+    selected: named === 0 ? 0 : governed + missedUnknown,
+    missed: v.missedTurnCount ?? 0,
+    governed,
+    missedUnknown,
+    untold: v.untoldTurnCount ?? 0,
+  };
+}
+
+function findLine(v: FindValue, now: Date): string {
+  const governance = governanceCounts(v);
+  const codePaths = v.codePathCount ?? 0;
+  const checked = governance.named > 0 || governance.untold > 0 || codePaths > 0;
+  const since = (at: string) => duration(now.getTime() - Date.parse(at));
+  return messageText("health.find", {
+    ...(v.turnCount === undefined
+      ? { turns: UNCOUNTED }
+      : {
+          turns: "counted",
+          turnCount: v.turnCount,
+          selectedTurns: v.selectedTurnCount ?? UNCOUNTED,
+          cited: v.pathMentionCount ?? UNCOUNTED,
+          citedUnknown: v.pathMentionUnknownTurnCount ?? 0,
+        }),
+    ...(v.lastInjectedAt === null
+      ? { injection: "unknown" }
+      : { injection: "known", injectedAgo: since(v.lastInjectedAt) }),
+    references: v.referencedCount,
+    // Counts that began less than seven days ago say so before them, never as seven-day counts.
+    ...(v.countedSince === undefined || !checked
+      ? { reach: "whole" }
+      : { reach: "shorter", countedFor: since(v.countedSince) }),
+    ...governance,
+    codePaths,
+    namedPaths: v.namedPathCount ?? UNCOUNTED,
+    ...(v.replay == null
+      ? { replay: "none" }
+      : {
+          replay: "run",
+          replayCases: v.replay.caseCount,
+          recall: wholePercent(v.replay.recall),
+          precision: wholePercent(v.replay.precision),
+        }),
+  });
 }
 
 /**
@@ -251,36 +298,7 @@ export function formatRepositoryHealth(
     const orphans = v.orphanCount ? `, ${v.orphanCount} canonical documents unlinked` : "";
     lines.push(`Lervo health: ${v.count} broken links${backlinks}${orphans}; freshness cycle.`);
   }
-  if (m.find.status === "gap" && m.find.value !== null) {
-    const v = m.find.value;
-    const injected =
-      v.lastInjectedAt === null
-        ? "last recorded injection unknown"
-        : `last injection ${duration(now.getTime() - Date.parse(v.lastInjectedAt))} ago`;
-    const terminal =
-      v.turnCount === undefined
-        ? ""
-        : `${v.selectedTurnCount}/${v.turnCount} turns selected governing documents, ${v.pathMentionCount} cited${v.pathMentionUnknownTurnCount ? `, unknown for ${v.pathMentionUnknownTurnCount} turns` : ""}; `;
-    const percent = (rate: number | null) =>
-      rate === null ? "unknown" : `${Math.round(rate * 100)}%`;
-    const replay =
-      v.replay == null
-        ? ""
-        : `; replay of ${v.replay.caseCount} past changes: recall ${percent(v.replay.recall)}, precision ${percent(v.replay.precision)}`;
-    const missed = governanceGap(v);
-    const named =
-      v.codePathCount === undefined || v.codePathCount === 0
-        ? ""
-        : `; ${v.namedPathCount}/${v.codePathCount} changed code paths named by canon`;
-    // Counts that began less than seven days ago say so before them, never as seven-day counts.
-    const reach =
-      v.countedSince === undefined || missed + named === ""
-        ? ""
-        : `; turn checks counted only for the last ${duration(now.getTime() - Date.parse(v.countedSince))}`;
-    lines.push(
-      `Lervo health: Find unproven in 7d (${terminal}${injected}; ${v.referencedCount} managed references${reach}${missed}${named}${replay}); context preparer.`,
-    );
-  }
+  if (m.find.status === "gap" && m.find.value !== null) lines.push(findLine(m.find.value, now));
   const unknown = unknownLines(m);
   if (unknown !== null) lines.push(unknown.whole);
   const tag = ` [age ${age}]`;

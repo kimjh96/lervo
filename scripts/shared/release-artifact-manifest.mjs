@@ -68,6 +68,77 @@ function fail(code, message) {
   throw new ReleaseArtifactManifestError(code, message);
 }
 
+/** Where the CLI bundle starts, where it is written, and the packages it loads at run time. */
+const bundleEntry = "apps/cli/src/bin.ts";
+const bundleOutput = "dist/bin.js";
+const runtimeImports = ["@anthropic-ai/claude-agent-sdk"];
+
+/** The outside packages the CLI bundle may hold; a new one is added here in review. */
+const approvedExternalPackages = [
+  "@babel/parser@7.29.8",
+  "@formatjs/fast-memoize@3.1.7",
+  "@formatjs/icu-messageformat-parser@3.5.23",
+  "@formatjs/icu-skeleton-parser@2.1.13",
+  "ajv@8.20.0",
+  "character-entities@2.0.2",
+  "decode-named-character-reference@1.3.0",
+  "fast-deep-equal@3.1.3",
+  "intl-messageformat@12.2.0",
+  "jsonc-parser@3.3.1",
+  "mdast-util-from-markdown@2.0.3",
+  "mdast-util-to-string@4.0.0",
+  "micromark-core-commonmark@2.0.3",
+  "micromark-factory-destination@2.0.1",
+  "micromark-factory-label@2.0.1",
+  "micromark-factory-space@2.0.1",
+  "micromark-factory-title@2.0.1",
+  "micromark-factory-whitespace@2.0.1",
+  "micromark-util-character@2.1.1",
+  "micromark-util-chunked@2.0.1",
+  "micromark-util-classify-character@2.0.1",
+  "micromark-util-combine-extensions@2.0.1",
+  "micromark-util-decode-numeric-character-reference@2.0.2",
+  "micromark-util-decode-string@2.0.1",
+  "micromark-util-encode@2.0.1",
+  "micromark-util-html-tag-name@2.0.1",
+  "micromark-util-normalize-identifier@2.0.1",
+  "micromark-util-resolve-all@2.0.1",
+  "micromark-util-sanitize-uri@2.0.1",
+  "micromark-util-subtokenize@2.1.0",
+  "micromark@4.0.2",
+  "nanoid@3.3.18",
+  "picocolors@1.1.1",
+  "postcss@8.5.26",
+  "source-map-js@1.2.1",
+  "unist-util-stringify-position@4.0.0",
+  "yaml@2.9.0",
+];
+
+function validateBundle(bundle) {
+  const workspacePackagesValid =
+    Array.isArray(bundle?.workspacePackages) &&
+    bundle.workspacePackages.length > 0 &&
+    isSortedUnique(bundle.workspacePackages) &&
+    bundle.workspacePackages.every((value) => /^@lervo\/[a-z0-9-]+@\d+\.\d+\.\d+$/.test(value));
+  const bundleFields = {
+    entry: bundle?.entry,
+    output: bundle?.output,
+    workspacePackages: bundle?.workspacePackages,
+    externalPackages: bundle?.externalPackages,
+    externalImports: bundle?.externalImports,
+  };
+  if (
+    bundle?.entry !== bundleEntry ||
+    bundle.output !== bundleOutput ||
+    !workspacePackagesValid ||
+    canonicalJson(bundle.externalPackages) !== canonicalJson(approvedExternalPackages) ||
+    canonicalJson(bundle.externalImports) !== canonicalJson(runtimeImports) ||
+    bundle.bundleDigest !== canonicalDigest(bundleFields)
+  ) {
+    fail("release_artifact_bundle_invalid", "The CLI bundle boundary is invalid.");
+  }
+}
+
 export function validateReleaseArtifactManifest(manifest) {
   if (manifest === null || typeof manifest !== "object" || Array.isArray(manifest)) {
     fail(
@@ -106,7 +177,7 @@ export function validateReleaseArtifactManifest(manifest) {
     artifact.access !== "public" ||
     artifact.type !== "module" ||
     artifact.node !== ">=22.13" ||
-    artifact.bin !== "dist/bin.js" ||
+    artifact.bin !== bundleOutput ||
     canonicalJson(artifact.files) !==
       canonicalJson(
         manifest.schemaVersion >= 10
@@ -136,63 +207,7 @@ export function validateReleaseArtifactManifest(manifest) {
   ) {
     fail("release_artifact_dependencies_invalid", "The direct dependency coordinates are invalid.");
   }
-  const workspacePackagesValid =
-    Array.isArray(bundle?.workspacePackages) &&
-    bundle.workspacePackages.length > 0 &&
-    isSortedUnique(bundle.workspacePackages) &&
-    bundle.workspacePackages.every((value) => /^@lervo\/[a-z0-9-]+@\d+\.\d+\.\d+$/.test(value));
-  const bundleFields = {
-    entry: bundle?.entry,
-    output: bundle?.output,
-    workspacePackages: bundle?.workspacePackages,
-    externalPackages: bundle?.externalPackages,
-    externalImports: bundle?.externalImports,
-  };
-  if (
-    bundle?.entry !== "apps/cli/src/bin.ts" ||
-    bundle.output !== "dist/bin.js" ||
-    !workspacePackagesValid ||
-    canonicalJson(bundle.externalPackages) !==
-      canonicalJson([
-        "@babel/parser@7.29.8",
-        "ajv@8.20.0",
-        "character-entities@2.0.2",
-        "decode-named-character-reference@1.3.0",
-        "fast-deep-equal@3.1.3",
-        "jsonc-parser@3.3.1",
-        "mdast-util-from-markdown@2.0.3",
-        "mdast-util-to-string@4.0.0",
-        "micromark-core-commonmark@2.0.3",
-        "micromark-factory-destination@2.0.1",
-        "micromark-factory-label@2.0.1",
-        "micromark-factory-space@2.0.1",
-        "micromark-factory-title@2.0.1",
-        "micromark-factory-whitespace@2.0.1",
-        "micromark-util-character@2.1.1",
-        "micromark-util-chunked@2.0.1",
-        "micromark-util-classify-character@2.0.1",
-        "micromark-util-combine-extensions@2.0.1",
-        "micromark-util-decode-numeric-character-reference@2.0.2",
-        "micromark-util-decode-string@2.0.1",
-        "micromark-util-encode@2.0.1",
-        "micromark-util-html-tag-name@2.0.1",
-        "micromark-util-normalize-identifier@2.0.1",
-        "micromark-util-resolve-all@2.0.1",
-        "micromark-util-sanitize-uri@2.0.1",
-        "micromark-util-subtokenize@2.1.0",
-        "micromark@4.0.2",
-        "nanoid@3.3.18",
-        "picocolors@1.1.1",
-        "postcss@8.5.26",
-        "source-map-js@1.2.1",
-        "unist-util-stringify-position@4.0.0",
-        "yaml@2.9.0",
-      ]) ||
-    canonicalJson(bundle.externalImports) !== canonicalJson(["@anthropic-ai/claude-agent-sdk"]) ||
-    bundle.bundleDigest !== canonicalDigest(bundleFields)
-  ) {
-    fail("release_artifact_bundle_invalid", "The CLI bundle boundary is invalid.");
-  }
+  validateBundle(bundle);
   const archiveFilesValid =
     Array.isArray(archive?.files) &&
     archive.files.length === expectedFiles.length &&

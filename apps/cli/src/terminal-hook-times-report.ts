@@ -3,6 +3,8 @@
 // A bucket is a range, so a percentile is reported as the range that holds it, never as a point.
 // A file that could not be read may hold any of the day's answers, so while one is unreadable
 // every count is a lower bound and no percentile is judged.
+import { messageText } from "@lervo/message-catalog";
+
 import { TOOL_HOOK_KIND, TOOL_HOOK_P95_TARGET_MS } from "./performance-targets.js";
 import { TERMINAL_HOOK_CONDITION_UNKNOWN } from "./terminal-hook-conditions.js";
 import {
@@ -255,7 +257,7 @@ const share = (times: HookTimeBand) =>
   `${((100 * times.overTarget) / times.answered).toFixed(1)}% over ${TOOL_HOOK_P95_TARGET_MS} ms`;
 
 function bandText(times: HookTimeBand): string {
-  if (times.p95 === null) return `${times.band}: none answered`;
+  if (times.p95 === null) return messageText("hookTimes.band.none", { band: times.band });
   const few = times.answered < HOOK_TIMES_MINIMUM_SAMPLES ? `; ${TOO_FEW_ANSWERS}` : "";
   return `${times.band}: ${times.answered} answered; p95 ${range(times.p95)}; ${share(times)}${few}`;
 }
@@ -268,9 +270,9 @@ function conditionLines({ load, beside, both }: HookTimeConditions): string[] {
     return `      ${bandText(times)}${split.length === 0 ? "" : ` (${split.join("; ")})`}`;
   };
   return [
-    "    by the host's load per core as the answer left:",
+    `    ${messageText("hookTimes.load.heading")}`,
     ...load.map(loadLine),
-    "    by the most other hooks held at one moment beside it:",
+    `    ${messageText("hookTimes.beside.heading")}`,
     ...beside.map((times) => `      ${bandText(times)}`),
   ];
 }

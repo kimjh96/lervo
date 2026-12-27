@@ -131,7 +131,6 @@
     "scripts/release/first-publication/adapters/npm-interactive-first-publisher.mjs:prepareNpmInteractiveFirstPublisher": 167,
     "scripts/release/first-publication/adapters/npm-staged-package-review-observer.mjs:observeNpmStagedPackageReview": 182,
     "scripts/release/first-publication/stage/first-publication-stage-result-report.mjs:validateFirstPublicationStageResultReportDocument": 166,
-    "scripts/release/first-publication/workflow/first-publication-workflow-execution-report.mjs:validateFirstPublicationWorkflowExecutionReportDocument": 180,
-    "scripts/shared/release-artifact-manifest.mjs:validateReleaseArtifactManifest": 194
+    "scripts/release/first-publication/workflow/first-publication-workflow-execution-report.mjs:validateFirstPublicationWorkflowExecutionReportDocument": 180
   }
 }
