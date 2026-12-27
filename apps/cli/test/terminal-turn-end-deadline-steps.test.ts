@@ -6,6 +6,8 @@ import { dirname, resolve } from "node:path";
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { suspicionSetsOnDisk, uncheckedChangesOnDisk } from "./freshness-state-fixture.js";
+
 // Every Git command the turn end runs goes through `execFile`, and every read of the turn's own
 // files goes through `lstat`. The clock moves past the turn end's bound once `bound` Git commands
 // have finished or `readBound` such reads have started, so each step after that must see the bound.
@@ -66,14 +68,8 @@ vi.mock("@lervo/bounded-process", async (original) => {
   return { ...real, execFile: await countingGit(real.execFile) };
 });
 
-const { refreshRelationWeb } =
-  await import("../../../packages/repository-knowledge/src/relation-web-refresh.js");
-const { readRelationWebStore, RELATION_WEB_STATE_PATH } =
-  await import("../../../packages/repository-knowledge/src/relation-web-store.js");
-const { readDocumentFreshnessSuspicionSets } =
-  await import("../../../packages/repository-knowledge/src/document-freshness-suspicion-store.js");
-const { readDocumentFreshnessUncheckedChanges } =
-  await import("../../../packages/repository-knowledge/src/document-freshness-unchecked-store.js");
+const { readRelationWebStore, refreshRelationWeb, RELATION_WEB_STATE_PATH } =
+  await import("@lervo/repository-knowledge");
 const { terminalProviderSessionDigest } = await import("../src/terminal-event-coordinates.js");
 const { freshnessBlockAtStop } = await import("../src/terminal-freshness-turn-end.js");
 const { writePreparedRepositorySnapshot } = await import("../src/terminal-prepared-snapshot.js");
@@ -154,8 +150,8 @@ async function turnWithChange() {
       readRelationWebStore(resolve(root, RELATION_WEB_STATE_PATH))?.observedRevision,
       step,
     ).toBe(base);
-    expect(await readDocumentFreshnessSuspicionSets(root), step).toEqual([]);
-    const missed = await readDocumentFreshnessUncheckedChanges(root);
+    expect(await suspicionSetsOnDisk(root), step).toEqual([]);
+    const missed = await uncheckedChangesOnDisk(root);
     expect(
       missed.map((change) => change.reasonCode),
       step,
