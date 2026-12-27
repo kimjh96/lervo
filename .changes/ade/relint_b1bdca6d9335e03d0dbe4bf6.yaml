@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_b1bdca6d9335e03d0dbe4bf6"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Read the commands a newer core names in a list of their own, so that the app can use every command the core has"
