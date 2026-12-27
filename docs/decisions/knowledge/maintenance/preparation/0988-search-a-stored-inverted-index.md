@@ -54,4 +54,4 @@ The field analysis cache and the per-process term postings are removed. ADR-0833
 - The cost of a query still grows with the repository: checking that no file changed reads the stat of every file, and the stored corpus is decoded whole. After an edit, the scan, its snapshot ids, and the corpus preparation run over the whole repository again. `pli_e51f399e` stays open for them.
 - Finding a term searches the string of all terms, and the vocabulary of titles, paths, and labels is read from every exact term's postings. Both grow with the vocabulary, inside the 34 ms above.
 - The first query after upgrading analyzes every document again.
-- The built CLI was measured, not the installed one, and under load, not idle.
+- The before and after pairs measured the built CLI under load. The installed CLI was measured later, loaded and idle, in the same evidence page.

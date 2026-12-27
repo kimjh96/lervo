@@ -36,17 +36,13 @@ import {
   type ObservedKnowledgeCall,
 } from "./terminal-knowledge-delivery-record.js";
 
-import {
-  keepAdjustment,
-  readKeptSession,
-  withoutRecordedEnding,
-  type KeptSession,
-} from "./terminal-kept-session.js";
+import { keepAdjustment, readKeptSession, type KeptSession } from "./terminal-kept-session.js";
 import type { TerminalKnowledgeSession } from "./terminal-knowledge-session.js";
 import { writesByHeldRules } from "./terminal-held-rules.js";
 import { appendCallWrites } from "./terminal-turn-rules-record.js";
 import type { TerminalCallRoom } from "./terminal-call-selection.js";
 import { answerCallSteps } from "./terminal-call-steps.js";
+import { governingDocumentsNotice } from "./terminal-governing-documents.js";
 import { firstEntryGiven } from "./terminal-given-entry.js";
 import { readShellWrites, type ShellWrites } from "./terminal-shell-writes.js";
 
@@ -182,6 +178,38 @@ function roomBeside(
   };
 }
 
+/** The knowledge store, opened with the wait for its write lock the caller gives, if it gives one. */
+function openDeliveryStore(input: TerminalKnowledgeDeliveryInput) {
+  return openKnowledgeStoreStorage(
+    input.evidenceRoot,
+    input.busyTimeoutMs === undefined ? {} : { busyTimeoutMs: input.busyTimeoutMs },
+  );
+}
+
+/** The documents that name the calls' files, in the room left after the texts said `before`. */
+function governingStep(
+  room: TerminalKnowledgeDeliveryInput,
+  triggers: readonly KnowledgeDeliveryTrigger[],
+  session: TerminalKnowledgeSession,
+  before: readonly string[],
+) {
+  return step("governing_documents", () =>
+    governingDocumentsNotice({
+      evidenceRoot: room.evidenceRoot,
+      triggers,
+      session,
+      characterLimit: room.governingCharacterLimit ?? room.characterLimit,
+      before,
+    }),
+  );
+}
+
+/** The session's state without the ending it last recorded, so the next one is recorded again. */
+function withoutRecordedEnding(session: TerminalKnowledgeSession): TerminalKnowledgeSession {
+  const { everyReplyRecorded, ...rest } = session;
+  return everyReplyRecorded === undefined ? session : rest;
+}
+
 /**
  * Delivers knowledge for `calls`, in order, within `characterLimit` each, and keeps the session's
  * state. `session` adjusts the state first: it empties it after a compaction, or marks that the
@@ -209,12 +237,7 @@ export async function deliverTerminalKnowledge(
     await kept.keep(adjusted).catch(() => undefined);
     // pli_9928a4a4: a store that cannot open throws; the pre-tool hook's caller then records the
     // call's actions and writes as unchecked (pli_c15a8772).
-    const opened = await step("open_store", () =>
-      openKnowledgeStoreStorage(
-        input.evidenceRoot,
-        input.busyTimeoutMs === undefined ? {} : { busyTimeoutMs: input.busyTimeoutMs },
-      ),
-    );
+    const opened = await step("open_store", () => openDeliveryStore(input));
     storage = opened;
     const seq = opened.events.latestSeq?.();
     if (seq !== undefined) input.opened?.(seq ?? 0);
@@ -306,6 +329,13 @@ export async function deliverTerminalKnowledge(
     // version line, and only on an answer the call is not held by; the session remembers its kind.
     const replayTold = !denied && answering() ? tellReplayFailure(session, replayFailure) : null;
     if (replayTold !== null) session = replayTold.session;
+    // ADR-1022: last, in the room the provider's answer has left, since the first call on a file is
+    // also the one its rules fill their own room at; never on a held call, whose repeat brings it.
+    const after = [replayTold?.notice ?? null, launched.notice].filter((text) => text !== null);
+    const governing = denied
+      ? null
+      : await governingStep(room, triggers, session, [...texts, ...after]);
+    if (governing !== null) session = governing.session;
     // Past the deadline only the adjustment stays, such as an emptied set after a compaction.
     await kept.keep(answering() ? session : adjusted);
     // Told after the call's own rules, unless the call is held, whose reason is the whole answer.
@@ -314,6 +344,7 @@ export async function deliverTerminalKnowledge(
       texts.push(launched.notice);
       await step("told", () => launched.told());
     }
+    if (governing !== null && governing.text !== null && answering()) texts.push(governing.text);
     // ADR-0855: what the store refused to record is said last, so a refusal starts with its code.
     texts.push(...recordNotices);
     if (missed.delivery) texts.push(DELIVERY_UNRECORDED_NOTICE);

@@ -1,6 +1,5 @@
-// The state one delivery keeps of its session: the adjustment the hook made to it, the write that
-// skips what the disk already holds, and what a delivery that fails still keeps (ADR-0989). It lives
-// outside the knowledge store, so a store that cannot open or record never loses it.
+// The state one knowledge delivery reads and keeps for the context its answer goes to: adjusted
+// first, written only when it changed, and kept even when the delivery fails (ADR-0989).
 import {
   withProcessCostScope as step,
   type TerminalIntegrationProvider,
@@ -13,15 +12,18 @@ import {
   type TerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
 
-/** Whose state it is, and how the hook adjusts it before the delivery. */
-export interface KeptSessionInput {
+/** Which context's state it is, and how the caller adjusts it. */
+interface SessionStateInput {
   evidenceRoot: string;
   provider: TerminalIntegrationProvider;
   providerSessionId: string;
-  /** The subagent whose context the answer goes to, when it is not the session's own (ADR-0941). */
+  /** The subagent whose own context it is (ADR-0941); absent for the session's. */
   subagentId?: string;
-  session?: (current: TerminalKnowledgeSession) => TerminalKnowledgeSession;
+  session?: (session: TerminalKnowledgeSession) => TerminalKnowledgeSession;
 }
+
+const subagentKeyOf = ({ subagentId }: SessionStateInput): string | null =>
+  subagentId === undefined ? null : knowledgeSubagentKey(subagentId);
 
 /** The session's state as `session` adjusted it, and the writes this delivery makes of it. */
 export interface KeptSession {
@@ -30,16 +32,14 @@ export interface KeptSession {
   keep: (session: TerminalKnowledgeSession) => Promise<void>;
 }
 
-/** Reads the session's state and adjusts it; nothing is written until `keep`. */
-export async function readKeptSession(input: KeptSessionInput): Promise<KeptSession> {
-  const subagentKey =
-    input.subagentId === undefined ? null : knowledgeSubagentKey(input.subagentId);
+/** Reads the state of the context the answer goes to, and adjusts it as the caller asks. */
+export async function readKeptSession(input: SessionStateInput): Promise<KeptSession> {
   const stored = await step("session_read", () =>
     readTerminalKnowledgeSession(
       input.evidenceRoot,
       input.provider,
       input.providerSessionId,
-      subagentKey,
+      subagentKeyOf(input),
     ),
   );
   const adjusted = input.session?.(stored) ?? stored;
@@ -55,18 +55,12 @@ export async function readKeptSession(input: KeptSessionInput): Promise<KeptSess
           input.provider,
           input.providerSessionId,
           session,
-          subagentKey,
+          subagentKeyOf(input),
         ),
       );
       onDisk = next;
     },
   };
-}
-
-/** The session's state without the ending it last recorded, so the next one is recorded again. */
-export function withoutRecordedEnding(session: TerminalKnowledgeSession): TerminalKnowledgeSession {
-  const { everyReplyRecorded, ...rest } = session;
-  return everyReplyRecorded === undefined ? session : rest;
 }
 
 /**
