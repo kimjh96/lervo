@@ -1,65 +1,142 @@
 import type { DecisionTaxonomy } from "@lervo/project";
 
+import { documentFreshnessRecord } from "./document-freshness-kind.js";
 import { archiveScopes, historicalDocumentMarker } from "./historical-documents.js";
-import { relationNodeParts } from "./relation-web-model.js";
+import { relationNodeParts, type RelationDocument } from "./relation-web-model.js";
 import type { RelationWeb } from "./relation-web.js";
 import { repositoryScanPriority } from "./scan-priority.js";
 
-/** Repository paths (files or directories) named by current canonical documents. */
+/**
+ * Why a document that names a path does not govern it (ADR-1023):
+ *
+ * - `historical`: the ADR-0464 classifier says it is no longer current.
+ * - `roadmap`: it names a path as delivery evidence, not as a rule over it.
+ * - `record`: it stands under a declared record root and says what was seen on its date.
+ * - `skill`: a skill reaches the agent as a skill, not as a document.
+ * - `path_full`: the path already has as many governing documents as the index keeps for one path.
+ */
+export type GoverningExclusion = "historical" | "roadmap" | "record" | "skill" | "path_full";
+
+/** The documents one reason leaves out at one path: their exact count and the first few. */
+export interface LeftOutDocuments {
+  count: number;
+  /** Indexes into the left-out documents, in path order. */
+  documents: number[];
+}
+
+/** Repository paths (files or directories) named by current documents. */
 export interface GoverningIndex {
+  /** Declared canon first, then every other governing document, each part in path order. */
   documents: string[];
   /** Referenced path → indexes into `documents`, each list sorted. */
   entries: Record<string, number[]>;
   /** Documents that reached the reference bound; they may govern more than recorded. */
   truncated: string[];
+  /** Referenced path → what names it and does not govern it; absent in an index before ADR-1023. */
+  leftOut?: {
+    documents: string[];
+    entries: Record<string, Partial<Record<GoverningExclusion, LeftOutDocuments>>>;
+  };
 }
+
+/** Changes whenever the same documents would give another index, so a stored one is made again. */
+export const GOVERNING_INDEX_RULE_VERSION = 2;
 
 const MAXIMUM_DOCUMENTS_PER_PATH = 16;
-const GOVERNING_ROLES = new Set(["instructions", "canonical_documents"]);
+const MAXIMUM_LEFT_OUT_NAMED = 2;
+const DECLARED_CANON_ROLES = new Set(["instructions", "canonical_documents"]);
+const SKILL_ROLE = "portable_skills";
+const ROADMAP_FOLDER = "roadmap";
 
 /**
- * ADR-0552 as a view of the relation web (ADR-0562, roadmap item 8): a current canonical document
- * governs the code and configuration paths it names. Only strong references count: Markdown links,
- * fenced file names, and inline code paths with an extension or a trailing slash. Historical
- * documents and roadmaps, which name paths as delivery evidence, govern nothing.
+ * ADR-0552 as a view of the relation web (ADR-0562, roadmap item 8): a current document governs
+ * the code and configuration paths it names, wherever it stands (ADR-1023). Only strong references
+ * count: Markdown links, fenced file names, and inline code paths with an extension or a trailing
+ * slash. A document that is left out is kept beside the index with its reason.
  */
-export function governingIndexFromRelationWeb(web: RelationWeb): GoverningIndex {
-  const documents = [...web.documents.values()]
-    .filter(documentGoverns)
-    .sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
+export function governingIndexFromRelationWeb(
+  web: RelationWeb,
+  recordRoots: readonly string[],
+): GoverningIndex {
+  const inPathOrder = [...web.documents.values()].sort((left, right) =>
+    left.path < right.path ? -1 : left.path > right.path ? 1 : 0,
+  );
+  const governing = inPathOrder.filter((item) => governingExclusion(item, recordRoots) === null);
+  const documents = [
+    ...governing.filter((item) => DECLARED_CANON_ROLES.has(item.role)),
+    ...governing.filter((item) => !DECLARED_CANON_ROLES.has(item.role)),
+  ];
   const entries: Record<string, number[]> = {};
-  const truncated: string[] = [];
+  const leftOut = leftOutCollector();
   documents.forEach((document, index) => {
-    if (document.truncated) truncated.push(document.path);
-    for (const edge of document.edges) {
-      if (
-        edge.kind !== "links_to" &&
-        !(edge.kind === "names_path" && edge.evidence.strength === "strong")
-      )
-        continue;
-      const { kind, key } = relationNodeParts(edge.to);
-      if (kind !== "path" || /\.mdx?$/iu.test(key)) continue;
+    for (const key of codePathsNamedBy(document)) {
       const list = (entries[key] ??= []);
-      if (list.at(-1) !== index && list.length < MAXIMUM_DOCUMENTS_PER_PATH) list.push(index);
+      if (list.length < MAXIMUM_DOCUMENTS_PER_PATH) list.push(index);
+      else leftOut.add(key, document.path, "path_full");
     }
   });
-  return { documents: documents.map((document) => document.path), entries, truncated };
+  for (const document of inPathOrder) {
+    const reason = governingExclusion(document, recordRoots);
+    if (reason !== null)
+      for (const key of codePathsNamedBy(document)) leftOut.add(key, document.path, reason);
+  }
+  return {
+    documents: documents.map((document) => document.path),
+    entries,
+    truncated: documents.filter((document) => document.truncated).map((document) => document.path),
+    leftOut: leftOut.value,
+  };
+}
+
+/** Each path other than Markdown the document names by a strong reference, once. */
+function codePathsNamedBy(document: RelationDocument): Set<string> {
+  const paths = new Set<string>();
+  for (const edge of document.edges) {
+    if (
+      edge.kind !== "links_to" &&
+      !(edge.kind === "names_path" && edge.evidence.strength === "strong")
+    )
+      continue;
+    const { kind, key } = relationNodeParts(edge.to);
+    if (kind === "path" && !/\.mdx?$/iu.test(key)) paths.add(key);
+  }
+  return paths;
+}
+
+function leftOutCollector() {
+  const value: NonNullable<GoverningIndex["leftOut"]> = { documents: [], entries: {} };
+  const positions = new Map<string, number>();
+  const position = (path: string): number => {
+    const known = positions.get(path);
+    if (known !== undefined) return known;
+    positions.set(path, value.documents.length);
+    return value.documents.push(path) - 1;
+  };
+  return {
+    value,
+    add(key: string, document: string, reason: GoverningExclusion): void {
+      const kept = ((value.entries[key] ??= {})[reason] ??= { count: 0, documents: [] });
+      kept.count += 1;
+      if (kept.documents.length < MAXIMUM_LEFT_OUT_NAMED) kept.documents.push(position(document));
+    },
+  };
 }
 
 /**
- * ADR-0552's one rule for which documents govern: a current instruction or canonical document
- * outside a roadmap. The index applies it to the relation web's documents.
+ * The one rule for which documents govern: a current document does, unless this names a reason.
+ * A folder decides only where the repository declared what the folder holds: declared canon governs
+ * even under a record root, as decision records do, and a document in no declared folder is not
+ * left out for that (ADR-1023).
  */
-export function documentGoverns(document: {
-  path: string;
-  role: string;
-  historical: boolean;
-}): boolean {
-  return (
-    GOVERNING_ROLES.has(document.role) &&
-    !document.historical &&
-    !document.path.split("/").includes("roadmap")
-  );
+export function governingExclusion(
+  document: { path: string; role: string; historical: boolean },
+  recordRoots: readonly string[],
+): GoverningExclusion | null {
+  if (document.historical) return "historical";
+  if (document.path.split("/").includes(ROADMAP_FOLDER)) return "roadmap";
+  if (DECLARED_CANON_ROLES.has(document.role)) return null;
+  if (document.role === SKILL_ROLE) return "skill";
+  return documentFreshnessRecord(document.path, recordRoots) ? "record" : null;
 }
 
 /**
@@ -70,17 +147,37 @@ export function documentGovernsNow(input: {
   path: string;
   content: string;
   taxonomy: DecisionTaxonomy;
+  recordRoots: readonly string[];
 }): boolean {
-  return documentGoverns({
-    path: input.path,
-    role: repositoryScanPriority(input.path, input.taxonomy),
-    historical:
-      historicalDocumentMarker({
+  return (
+    governingExclusion(
+      {
         path: input.path,
-        content: input.content,
-        archiveScopes: archiveScopes(input.taxonomy),
-      }) !== null,
-  });
+        role: repositoryScanPriority(input.path, input.taxonomy),
+        historical:
+          historicalDocumentMarker({
+            path: input.path,
+            content: input.content,
+            archiveScopes: archiveScopes(input.taxonomy),
+          }) !== null,
+      },
+      input.recordRoots,
+    ) === null
+  );
+}
+
+/** What names the file itself and does not govern it, by reason (ADR-1023). */
+export function documentsLeftOutAt(
+  index: GoverningIndex,
+  path: string,
+): { reason: GoverningExclusion; count: number; documents: string[] }[] {
+  const { leftOut } = index;
+  if (leftOut === undefined) return [];
+  return Object.entries(leftOut.entries[path] ?? {}).map(([reason, kept]) => ({
+    reason: reason as GoverningExclusion,
+    count: kept.count,
+    documents: kept.documents.map((entry) => leftOut.documents[entry]!),
+  }));
 }
 
 /** Documents governing a changed path: the path itself and every directory above it. */

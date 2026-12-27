@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-27
 Amends: [ADR-0965](0965-answer-a-query-with-documents-and-their-best-passages-first.md) (the order of a query's answer)
+Amended by: [ADR-1023](1023-let-any-current-document-that-names-a-file-govern-it-wherever-it-stands.md) (any current document that names the file, and what names it without governing it)
 Related: [ADR-0903](0903-weigh-canon-that-names-only-a-directory-as-weak-evidence.md), [ADR-0556](0556-rank-canonical-documents-that-name-the-task-paths-first.md), [ADR-0862](0862-find-changed-code-no-canon-names-and-have-its-author-name-it.md), [ADR-0941](../../knowledge/store/delivery-evidence/0941-keep-what-each-subagent-received-apart-from-its-session.md)
 
 ## Context
@@ -26,7 +27,7 @@ So a query's answer can reach a quarter of these misses at most, and the first c
 
 **At the first call that reads or writes a file.** The pre-tool answer names the file's documents, once per file in each context. A subagent's context is its own, and a compaction empties what was told.
 
-- It comes last and takes only the room that rules, memories, and other notices left, at most 1,500 characters. A file that did not fit is not counted as told, so its next call names its documents.
+- It is the last notice to take room: it gets only what rules, memories, and other notices left, at most 1,500 characters. The every-reply rules still end the answer after it, as [ADR-0822](../../knowledge/store/0822-end-tool-answers-with-the-every-reply-rules-by-title.md) decides. A file that did not fit is not counted as told, so its next call names its documents.
 - It never holds a call. A call held for another reason carries no line; its repeat does.
 - Without a stored index the hook adds nothing. The query and the turn's own judgment say that the index is missing.
 - The session's host-private state keeps at most 128 told files. A file dropped from it is told about again.

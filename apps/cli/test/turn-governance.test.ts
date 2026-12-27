@@ -32,6 +32,8 @@ function webOf(documents: { path: string; content: string; role: string }[]) {
   }).web;
 }
 
+const RECORD_ROOTS = ["docs/evidence"];
+
 const index = governingIndexFromRelationWeb(
   webOf([
     {
@@ -49,13 +51,18 @@ const index = governingIndexFromRelationWeb(
       content: "---\nstatus: superseded\n---\n# Old\n\n`apps/cli/src/upgrade.ts`\n",
       role: "canonical_documents",
     },
-    { path: "docs/evidence/run.md", content: "`apps/cli/src/upgrade.ts`\n", role: "evidence" },
+    {
+      path: "docs/evidence/run.md",
+      content: "`apps/cli/src/upgrade.ts`\n",
+      role: "other_documents",
+    },
     {
       path: "docs/roadmap/plan.md",
       content: "Delivered in `apps/cli/src/upgrade.ts`.\n",
       role: "canonical_documents",
     },
   ]),
+  RECORD_ROOTS,
 );
 
 describe("governing index", () => {
@@ -79,6 +86,7 @@ describe("governing index", () => {
           role: "canonical_documents",
         },
       ]),
+      RECORD_ROOTS,
     );
     // `apps/cli` alone is a weak mention; the later `apps/cli/` is strong and must win.
     expect(governingDocumentsFor(later, "apps/cli/src/upgrade.ts")).toEqual([
@@ -100,6 +108,7 @@ describe("governing index bound", () => {
           role: "canonical_documents",
         },
       ]),
+      RECORD_ROOTS,
     );
     expect(big.truncated).toEqual(["docs/decisions/0009-big.md"]);
   });
@@ -265,7 +274,7 @@ describe("turn governance", () => {
     state = await readTurnGovernance(root);
     expect(pendingTurnGovernance(state, "ses_b")).toBeNull();
     expect(pendingTurnGovernance(state, "ses_c")?.line).toBe(
-      "Lervo check: No canonical document names packages/x/src/a.ts, which an earlier turn of this session changed. Name each as its full repository path in inline code or a link, in the canonical document whose rule it carries out, such as docs/decisions/0001-upgrade.md, docs/specifications/cli.md; a file no rule is about needs no name.",
+      "Lervo check: No governing document names packages/x/src/a.ts, which an earlier turn of this session changed. Name each as its full repository path in inline code or a link, in the canonical document whose rule it carries out, such as docs/decisions/0001-upgrade.md, docs/specifications/cli.md; a file no rule is about needs no name.",
     );
     expect(state!.turns.find((turn) => turn.turnKey === "evt_unknown")).toMatchObject({
       missedCount: null,
@@ -484,7 +493,7 @@ describe("turn governance", () => {
       },
     ]);
     expect(pendingTurnGovernance(state, "ses_a")?.line).toBe(
-      "Lervo check: No canonical document names apps/cli/src/other.ts, packages/x/src/a.ts, which an earlier turn of this session changed. Name each as its full repository path in inline code or a link, in the canonical document whose rule it carries out, such as docs/specifications/cli.md, docs/decisions/0001-upgrade.md; a file no rule is about needs no name.",
+      "Lervo check: No governing document names apps/cli/src/other.ts, packages/x/src/a.ts, which an earlier turn of this session changed. Name each as its full repository path in inline code or a link, in the canonical document whose rule it carries out, such as docs/specifications/cli.md, docs/decisions/0001-upgrade.md; a file no rule is about needs no name.",
     );
   });
 
@@ -546,13 +555,15 @@ describe("turn governance", () => {
       await mkdir(join(root, path, ".."), { recursive: true });
       await writeFile(join(root, path), content);
     };
-    // An edited canonical document names one path in inline code, a new one links another, and
-    // a new roadmap names a third, which governs nothing.
+    // An edited canonical document names one path in inline code, a new one links another, a new
+    // document outside every declared folder names a third (ADR-1023), and a new roadmap names a
+    // fourth, which governs nothing.
     await write(
       "docs/specifications/cli.md",
       "Everything under `apps/cli/`; `apps/cli/src/a.ts`.\n",
     );
     await write("docs/specifications/new.md", "See [the store](../../apps/cli/src/b.ts#L3).\n");
+    await write("notes/plan.md", "Keep `apps/cli/src/d.ts` small.\n");
     await write("docs/roadmap/next.md", "Delivered in `apps/cli/src/c.ts`.\n");
     await stop({
       root,
@@ -562,8 +573,10 @@ describe("turn governance", () => {
         "apps/cli/src/a.ts",
         "apps/cli/src/b.ts",
         "apps/cli/src/c.ts",
+        "apps/cli/src/d.ts",
         "docs/specifications/cli.md",
         "docs/specifications/new.md",
+        "notes/plan.md",
         "docs/roadmap/next.md",
       ],
       selectedPaths: ["docs/specifications/cli.md"],
@@ -571,7 +584,7 @@ describe("turn governance", () => {
       checkout: root,
     });
     const state = await readTurnGovernance(root);
-    expect(state!.turns.at(-1)).toMatchObject({ codePathCount: 3, namedPathCount: 2 });
+    expect(state!.turns.at(-1)).toMatchObject({ codePathCount: 4, namedPathCount: 3 });
     expect(state!.pending).toMatchObject([{ unnamed: ["apps/cli/src/c.ts"] }]);
     // From a checkout that does not hold the edited canon, only the index counts.
     await stop({
@@ -588,7 +601,7 @@ describe("turn governance", () => {
     });
     expect(
       turnGovernanceSummary(await readTurnGovernance(root), new Date("2026-11-01T03:00:00.000Z")),
-    ).toMatchObject({ codePathCount: 4, namedPathCount: 2 });
+    ).toMatchObject({ codePathCount: 5, namedPathCount: 3 });
   });
 
   it("takes no name from a document that does not govern and asks none of a generated path (Bora, pli_a512616f)", async () => {
@@ -647,6 +660,39 @@ describe("turn governance", () => {
     expect(last).toMatchObject({ turnKey: "evt_policy_unread", changedCount: 7 });
     expect(last).not.toHaveProperty("codePathCount");
     expect(last).not.toHaveProperty("namedPathCount");
+  });
+
+  it("leaves the code counts unknown when the layout of the checkout cannot be read (ADR-1023)", async () => {
+    const root = await mkdtemp(join(tmpdir(), "lervo-governance-layout-unread-"));
+    await writeGoverningIndex(root, index);
+    const write = async (path: string, content: string) => {
+      await mkdir(join(root, path, ".."), { recursive: true });
+      await writeFile(join(root, path), content);
+    };
+    await write("notes/plan.md", "Keep `apps/cli/src/d.ts` small.\n");
+    const turn = (turnKey: string, at: string) =>
+      stop({
+        root,
+        session: "ses_a",
+        turnKey,
+        changedPaths: ["apps/cli/src/c.ts", "apps/cli/src/d.ts", "notes/plan.md"],
+        selectedPaths: [],
+        at,
+        checkout: root,
+      });
+    await turn("evt_read", "2026-11-01T01:00:00.000Z");
+    let state = (await readTurnGovernance(root))!;
+    expect(state.turns.at(-1)).toMatchObject({ codePathCount: 2, namedPathCount: 1 });
+    expect(state.pending).toMatchObject([{ unnamed: ["apps/cli/src/c.ts"] }]);
+    // The policy still reads, so only which documents govern is unknown.
+    await write(".lervo/knowledge/document-layout.yaml", "roles: [\n");
+    await turn("evt_unread", "2026-11-01T02:00:00.000Z");
+    state = (await readTurnGovernance(root))!;
+    expect(state.turns.at(-1)).toMatchObject({ turnKey: "evt_unread", changedCount: 3 });
+    expect(state.turns.at(-1)).not.toHaveProperty("codePathCount");
+    expect(state.turns.at(-1)).not.toHaveProperty("namedPathCount");
+    // The path asked before stays asked, and the turn whose names are unknown asks none of its own.
+    expect(state.pending).toMatchObject([{ unnamed: ["apps/cli/src/c.ts"] }]);
   });
 
   it("resolves relative links to repository paths and skips external or escaping ones", () => {

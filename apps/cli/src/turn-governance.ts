@@ -26,6 +26,17 @@ const MAXIMUM_SHOWN_CHANGES = 3;
 /** Provider sessions whose unshown check is kept; the oldest go first. */
 const MAXIMUM_PENDING_SESSIONS = 64;
 
+/** What the next owner turn of a session is told of its unshown check. */
+const PENDING_CHECK_TEXT = {
+  noQuery: (changed: readonly string[]) =>
+    `an earlier turn of this session changed ${changed.join(", ")}, which canon names, without a knowledge query. Run lervo knowledge query for the change before building on it.`,
+  missed: (changed: readonly string[], missed: readonly string[]) =>
+    `an earlier turn of this session changed ${changed.join(", ")} without first reading the selected canon that names it: ${missed.join(", ")}. Verify the change against these sources before building on it.`,
+  unnamed: (unnamed: readonly string[], nameIn: readonly string[]) =>
+    `No governing document names ${unnamed.join(", ")}, which an earlier turn of this session changed. Name each as its full repository path in inline code or a link, in the canonical document whose rule it carries out${nameIn.length === 0 ? "" : `, such as ${nameIn.join(", ")}`}; a file no rule is about needs no name.`,
+  line: (sentences: readonly string[]) => `Lervo check: ${sentences.join(" ")}`,
+};
+
 /** What stands in the index's place when the index is over its bound. */
 interface GoverningIndexTooLarge {
   schemaVersion: 1;
@@ -82,7 +93,7 @@ export async function readGoverningIndex(root: string): Promise<GoverningIndex |
 }
 
 /**
- * ADR-0862: the changed code paths no canonical document names, in the index or in a document the
+ * ADR-0862: the changed code paths no governing document names, in the index or in a document the
  * turn wrote, and the documents to name them in: those naming the nearest directory below the top
  * level, else the canon the turn selected.
  */
@@ -129,7 +140,7 @@ async function reviewableCodePaths(told: readonly CheckoutChange[]): Promise<str
 /**
  * As a turn ends, at its Stop or when it is settled without one, the turn's check over the canon it
  * selected (ADR-0852, section 5; ADR-0552 before it).
- * ADR-0862: changed code paths no canonical document names are counted and shown with it. A missing
+ * ADR-0862: changed code paths no governing document names are counted and shown with it. A missing
  * index records nothing, so absence never reads as zero. A turn counts once over all its checkouts,
  * a path changed in two of them once; a checkout whose changes cannot be told leaves its reason.
  */
@@ -158,7 +169,6 @@ export async function recordTurnGovernance(input: {
   const missed = verdict.missed ?? [];
   const noQuery = verdict.query === "none" && verdict.namedChanges.length > 0;
   const reviewable = await reviewableCodePaths(told);
-  const codePaths = reviewable ?? [];
   const namedByEdits = async (paths: readonly string[]) => {
     const named = await Promise.all(
       told.map((change) =>
@@ -169,10 +179,20 @@ export async function recordTurnGovernance(input: {
         }),
       ),
     );
-    return new Set(named.flatMap((each) => [...each]));
+    // One checkout whose documents cannot be judged leaves the names of the turn unknown.
+    return named.some((each) => each === null)
+      ? null
+      : new Set(named.flatMap((each) => [...(each ?? [])]));
   };
-  const namedInTurn = await namedByEdits(codePaths);
-  const { unnamed, nameIn } = unnamedCodePaths(index, codePaths, input.selectedPaths, namedInTurn);
+  const namedInTurn = await namedByEdits(reviewable ?? []);
+  const counted = reviewable !== null && namedInTurn !== null;
+  const codePaths = counted ? reviewable : [];
+  const { unnamed, nameIn } = unnamedCodePaths(
+    index,
+    codePaths,
+    input.selectedPaths,
+    namedInTurn ?? new Set(),
+  );
   await updateTurnGovernance(input.root, async (previous) => {
     // A retried Stop may have lost its turn selection, so only the first record of a turn counts.
     if (previous?.turns.some((turn) => turn.turnKey === input.turnKey)) return null;
@@ -184,7 +204,7 @@ export async function recordTurnGovernance(input: {
       governingCount: verdict.governing.length,
       missedCount: verdict.missed === null ? null : verdict.missed.length,
       query: verdict.query,
-      ...(reviewable === null
+      ...(!counted
         ? {}
         : { codePathCount: codePaths.length, namedPathCount: codePaths.length - unnamed.length }),
       ...(untold.length === 0 ? {} : { untold: untold.map((entry) => entry.reason) }),
@@ -201,7 +221,9 @@ export async function recordTurnGovernance(input: {
     // replaces it, so the paths it asked to name, and nothing names yet, are asked with this one.
     const waiting = kept.find((entry) => entry.session === input.session && entry.shownAt === null);
     const asked = waiting?.unnamed ?? [];
-    const still = unnamedCodePaths(index, asked, [], await namedByEdits(asked)).unnamed;
+    // Names that cannot be told leave the paths asked, never answered.
+    const namedSince = (await namedByEdits(asked)) ?? new Set<string>();
+    const still = unnamedCodePaths(index, asked, [], namedSince).unnamed;
     const toName = [...new Set([...unnamed, ...still])];
     const suggested = new Set([...nameIn, ...(still.length > 0 ? (waiting?.nameIn ?? []) : [])]);
     const pending = [
@@ -244,22 +266,12 @@ export function pendingTurnGovernance(
   const pending = state?.pending.find((entry) => entry.session === session);
   if (pending === undefined || pending.shownAt !== null) return null;
   const sentences: string[] = [];
-  if (pending.kind === "no_query")
-    sentences.push(
-      `an earlier turn of this session changed ${pending.changed.join(", ")}, which canon names, without a knowledge query. Run lervo knowledge query for the change before building on it.`,
-    );
+  if (pending.kind === "no_query") sentences.push(PENDING_CHECK_TEXT.noQuery(pending.changed));
   else if (pending.missed.length > 0)
-    sentences.push(
-      `an earlier turn of this session changed ${pending.changed.join(", ")} without first reading the selected canon that names it: ${pending.missed.join(", ")}. Verify the change against these sources before building on it.`,
-    );
+    sentences.push(PENDING_CHECK_TEXT.missed(pending.changed, pending.missed));
   const unnamed = pending.unnamed ?? [];
-  if (unnamed.length > 0) {
-    const nameIn = pending.nameIn ?? [];
-    sentences.push(
-      `No canonical document names ${unnamed.join(", ")}, which an earlier turn of this session changed. Name each as its full repository path in inline code or a link, in the canonical document whose rule it carries out${nameIn.length === 0 ? "" : `, such as ${nameIn.join(", ")}`}; a file no rule is about needs no name.`,
-    );
-  }
-  return { session, pendingAt: pending.at, line: `Lervo check: ${sentences.join(" ")}` };
+  if (unnamed.length > 0) sentences.push(PENDING_CHECK_TEXT.unnamed(unnamed, pending.nameIn ?? []));
+  return { session, pendingAt: pending.at, line: PENDING_CHECK_TEXT.line(sentences) };
 }
 
 /** Marks only the check this session's turn showed; a newer one, or another session's, stays. */

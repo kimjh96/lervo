@@ -23,7 +23,7 @@ interface PendingTurnGovernance {
   kind?: "missed" | "no_query";
   changed: string[];
   missed: string[];
-  /** ADR-0862: changed code paths no canonical document names, and where to name them. */
+  /** ADR-0862: changed code paths no governing document names, and where to name them. */
   unnamed?: string[];
   nameIn?: string[];
   shownAt: string | null;

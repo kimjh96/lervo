@@ -13,7 +13,7 @@ import { writeGoverningIndex } from "../src/turn-governance.js";
 import { repository, sessionStart, tool } from "./knowledge-delivery-fixture.js";
 
 const NOTICE =
-  "Canonical documents that name a file this call reads or writes. Before you edit the file, read them; only their paths are given here:";
+  "Current documents that name a file this call reads or writes. Before you edit the file, read them; only their paths are given here:";
 
 /** The fixture with an index in which one document names `apps/a.ts` and one only its directory. */
 async function governed() {
