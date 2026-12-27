@@ -1,7 +1,14 @@
 // One room with the real command, records, and work room: Juno's turn for the owner's words runs,
 // and the other agents rest. A test says a change and sees what its call does (pli_50ee5baf).
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
-import { ownerWrote, sha256, type WorkAgent, type WorkRecord } from "@lervo/repository-knowledge";
+import {
+  ownerWrote,
+  sha256,
+  type WorkAgent,
+  type WorkLedger,
+  type WorkMove,
+  type WorkRecord,
+} from "@lervo/repository-knowledge";
 import { moveWork, readWorkLedger } from "@lervo/repository-knowledge-runtime";
 import { expect } from "vitest";
 
@@ -9,7 +16,7 @@ import type { RoomContext, RoomDelivery } from "../src/room-delivery.js";
 import { runWorkCommand } from "../src/work-command.js";
 import { residentRoomPorts } from "../src/work-link-resident.js";
 import { WorkRoom } from "../src/work-room.js";
-import { readWorkWords, workWordsDirectory } from "../src/work-words-store.js";
+import { readWorkWords, workMovesPath, workWordsDirectory } from "../src/work-words-store.js";
 import { caller, CONVERSATION, io, repository, sessionOf } from "./agent-session-fixture.js";
 import { withOrigin } from "./work-origin-fixture.js";
 
@@ -109,7 +116,12 @@ export async function setup() {
       });
       return room.due();
     },
+    /** A change the core writes itself, such as a wait's end: it says no words and takes no lock. */
+    coreWrites: (decide: (ledger: WorkLedger) => WorkMove) =>
+      store((storage) => moveWork(storage, decide, { now: new Date().toISOString() })),
     ledger: () => store((storage) => readWorkLedger(storage)),
+    /** What a command of this project locks while it writes its change. */
+    movesPath: () => store(({ manifest }) => workMovesPath(manifest.projectId, caller(juno))),
     words: (itemId: string) => readWorkWords(itemId, workWordsDirectory(caller(juno))),
     run: async (agentId: string, ...args: string[]) => {
       const session = io(root);
@@ -124,6 +136,12 @@ export async function setup() {
         error?: { code: string; message: string };
       };
       return { code, ...answer };
+    },
+    /** The same command for a caller that reads text, with what it is told on stderr. */
+    runText: async (agentId: string, ...args: string[]) => {
+      const session = io(root);
+      const code = await runWorkCommand(args, session.value, caller(agentId));
+      return { code, stderr: session.stderr.join("") };
     },
   };
 }

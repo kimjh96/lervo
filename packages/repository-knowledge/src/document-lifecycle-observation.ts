@@ -62,7 +62,7 @@ export async function recordDocumentLifecycle(input: {
   if (reading === null) return { status: "skipped_unfenced" };
   const record = await readDocumentLifecycleRecord(input.root);
   if (record.fence === reading.coordinate) return { status: "skipped_current" };
-  const { web, files } = await buildRepositoryRelationWeb(input.root, {
+  const { web, files, basis } = await buildRepositoryRelationWeb(input.root, {
     commands: "stored",
     now: input.now,
   });
@@ -85,6 +85,7 @@ export async function recordDocumentLifecycle(input: {
     input.now.toISOString(),
     [...evaluation.entries.values()],
     files,
+    basis,
   );
   await writeDocumentLifecycleRecord(input.root, {
     ...evaluation.record,

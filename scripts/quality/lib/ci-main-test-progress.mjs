@@ -8,6 +8,8 @@ const JOBS_READ = 100;
 const MAIN_BRANCH = "main";
 /** The job whose last step decides whether its run tests; `code-quality.yml` names it. */
 const DECIDING_JOB = "Release manifest and SBOM";
+/** The job whose last step decides whether its run starts a build at all; `code-quality.yml` names it. */
+const PLAN_JOB = "Plan verification";
 const passing = new Set(["success", "skipped", "neutral"]);
 
 /** What another `main` push run does with the one place for the full tests (ADR-0983, ADR-1011, ADR-1024). */
@@ -18,8 +20,15 @@ export const MAIN_TEST_PLACE = Object.freeze({
   free: "free",
 });
 
+/** When a `main` push run asks whether another run carries its checks (ADR-0983, ADR-1037). */
+export const GATE_MOMENT = Object.freeze({ planned: "planned", built: "built" });
+
 /**
- * Who holds the one place for `main`'s full tests, seen from a push run whose build has ended.
+ * Who holds the one place for `main`'s full tests, seen from a push run whose plan or build has ended.
+ *
+ * At `planned`, a run that is past its own plan and still builds holds the place too, so one run at a
+ * time goes on to its build while merges continue. At `built` it does not: were a build to give way
+ * to a later build, merges that keep coming could put the tests off without end.
  *
  * - `taken`: another run's shards are queued or running and none of its jobs has failed, or a newer
  *   run's shards all passed. An older run gives the place back when its last shard ends, not when
@@ -35,6 +44,7 @@ export const MAIN_TEST_PLACE = Object.freeze({
  */
 export async function mainTestPlace({
   api,
+  moment,
   repository,
   runId,
   runNumber,
@@ -61,7 +71,8 @@ export async function mainTestPlace({
       continue;
     }
     const jobs = await jobsOf(run);
-    const holds = holdsPlace(jobs, newer);
+    const holds =
+      holdsPlace(jobs, newer) || (moment === GATE_MOMENT.planned && buildsForItsTests(jobs));
     if (holds && headRunsTheChecks) return MAIN_TEST_PLACE.taken;
     held ||= holds;
     if (newer && (holds || waitsForItsBuild(jobs))) followers.push(run);
@@ -101,6 +112,14 @@ function holdsPlace(jobs, newer) {
   const shards = shardsOf(jobs);
   if (shards.length === 0 || jobs.some(failed)) return false;
   return newer || shards.some(({ status }) => status !== "completed");
+}
+
+/** Whether the run went on past its plan and has yet to decide on its tests. */
+function buildsForItsTests(jobs) {
+  return (
+    waitsForItsBuild(jobs) &&
+    jobs.some(({ name, status }) => name === PLAN_JOB && status === "completed")
+  );
 }
 
 /** When the run gave the place back: its first failure or its last shard's end; 0 if it never had it. */

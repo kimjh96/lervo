@@ -48,6 +48,21 @@ describe("writeCommandError text output (pli_d5ca9411)", () => {
     );
   });
 
+  it("says what is told beside a failure after it, and before the usage", () => {
+    const beside = { usage: "Usage:\n  lervo thing", warnings: ["words_left: Some stayed."] };
+    const text = capture();
+    writeCommandError(text.io, new CommandUsageError("--root is required."), beside);
+    expect(text.stderr.join("")).toBe(
+      "command_arguments_invalid: --root is required.\nwords_left: Some stayed.\nUsage:\n  lervo thing\n",
+    );
+    const json = capture();
+    writeCommandError(json.io, new Error("Something broke."), { ...beside, json: true });
+    expect(JSON.parse(json.stdout.join(""))).toMatchObject({ warnings: beside.warnings });
+    const alone = capture();
+    writeCommandError(alone.io, new Error("Something broke."), { json: true, warnings: [] });
+    expect(JSON.parse(alone.stdout.join(""))).not.toHaveProperty("warnings");
+  });
+
   it("keeps the usage from every failure but a wrong command line (pli_fc301b18)", () => {
     const usage = "Usage:\n  lervo thing";
     const written = (error: unknown) => {

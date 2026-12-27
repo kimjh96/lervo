@@ -2,11 +2,10 @@ import type { DocumentLifecycleEvidence } from "./document-lifecycle-model.js";
 import type { DocumentLifecycleGitPort } from "./document-lifecycle-git.js";
 import { previousHeaderExtractions } from "./document-freshness-previous-headers.js";
 import { resolveLifecycleReason } from "./document-lifecycle-resolution.js";
+import { relationPackageDirectory, relationPackageManifest } from "./relation-web-checkout.js";
 import { relationNodeParts, type RelationWorkspacePackage } from "./relation-web-model.js";
 import { relationSuspectsFor } from "./relation-web-suspects.js";
 import type { RelationWeb } from "./relation-web.js";
-
-const manifestPattern = /^(?:apps|packages)\/[^/]+\/package\.json$/u;
 
 /** Documents assessed through the same baseline revision, evaluated with one diff. */
 export interface DocumentLifecycleGroup {
@@ -36,7 +35,7 @@ async function deletedPackages(
   baseline: string,
   deletedPaths: readonly string[],
 ): Promise<RelationWorkspacePackage[]> {
-  const manifests = deletedPaths.filter((path) => manifestPattern.test(path));
+  const manifests = deletedPaths.filter(relationPackageManifest);
   const blobs = await git.blobs(manifests.map((path) => `${baseline}:${path}`));
   const packages: RelationWorkspacePackage[] = [];
   for (const path of manifests) {
@@ -44,7 +43,7 @@ async function deletedPackages(
       const name = (JSON.parse(blobs.get(`${baseline}:${path}`) ?? "{}") as { name?: unknown })
         .name;
       if (typeof name === "string")
-        packages.push({ name, directory: path.slice(0, -"/package.json".length) });
+        packages.push({ name, directory: relationPackageDirectory(path) });
     } catch {
       // An unreadable deleted manifest names no package; its directory is still a removed path.
     }
