@@ -163,7 +163,7 @@ const SHOWN: Readonly<Record<MessageId, MessageValues>> = {
   "workUsage.note.reason": {},
   "workUsage.note.ruleResults": {},
   "workUsage.note.tested": {},
-  "workUsage.note.wait": {},
+  "workUsage.note.wait": { maximumHours: 2 },
   "workUsage.optionNotTaken": { action: "list", option: "to" },
   "workUsage.ownerQuestionOptions": {},
   "workUsage.ownerQuestionTitle": {},

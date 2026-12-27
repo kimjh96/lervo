@@ -2,7 +2,11 @@
 import { parseArgs } from "node:util";
 
 import { messageText, type MessageId } from "@lervo/message-catalog";
-import { MAXIMUM_NEXT_STEPS, type WorkVerdict } from "@lervo/repository-knowledge";
+import {
+  MAXIMUM_HANDED_WAIT_HOURS,
+  MAXIMUM_NEXT_STEPS,
+  type WorkVerdict,
+} from "@lervo/repository-knowledge";
 
 import { CommandUsageError } from "./command-error-output.js";
 import { EXCHANGE_CHARACTERS } from "./work-words-store.js";
@@ -47,7 +51,12 @@ const USAGE_NOTES = [
 
 /** The usage of `lervo work`, made when it is shown: no other command pays for its messages. */
 export const workUsage = (): string =>
-  [...syntaxLines(), ...USAGE_NOTES.map((id) => `    ${messageText(id)}`)].join("\n");
+  [
+    ...syntaxLines(),
+    ...USAGE_NOTES.map(
+      (id) => `    ${messageText(id, { maximumHours: MAXIMUM_HANDED_WAIT_HOURS })}`,
+    ),
+  ].join("\n");
 
 export const ITEM_ID = /^pli_[a-f0-9]{24}$/u;
 export const AGENT_ID = /^agt_[a-f0-9]{24}$/u;
