@@ -112,22 +112,13 @@ export async function checkedKnowledgeAnswer({
   // Set inside the bounded work, read after it; a holder keeps its type through the closure.
   const compared: { with: LessonComparison | null } = { with: null };
   const answer = await withinTerminalDeadline(deadline, "knowledge_delivery", async (abandoned) => {
-    const { evidenceRoot, executionRoot } = await withProcessCostScope("roots", () =>
-      resolveTerminalRoots(workingDirectory),
-    );
-    // ADR-0693: the session's agent from its launch record; a served hook's environment is the
-    // context server's. Records that do not read deliver no agent's rules or memory, and say so;
-    // the gate then refuses a commit, push, merge, or claim, whose check it cannot finish.
-    const lookup = await withProcessCostScope("session_agent", () =>
-      memorySessionLookup({
-        root: evidenceRoot,
-        provider,
-        providerSessionId: input.providerSessionId,
-        occasion: "delivery",
-        occurredAt: now.toISOString(),
-        environment,
-      }),
-    );
+    const { evidenceRoot, executionRoot, lookup } = await callSession({
+      input,
+      provider,
+      workingDirectory,
+      environment,
+      now,
+    });
     session = { evidenceRoot, agent: lookup.status === "agent" ? lookup.agent : null };
     // A call denied for the words before it delivers and records nothing: its rules, its gate
     // checks, and its writes come with the same call when the agent makes it next.
@@ -221,6 +212,41 @@ export async function checkedKnowledgeAnswer({
         )
       : [];
   return { answer, session, unrecorded };
+}
+
+/**
+ * The roots the call works in and its session's agent. ADR-0693: the agent comes from its launch
+ * record; a served hook's environment is the context server's. Records that do not read deliver no
+ * agent's rules or memory, and say so; the gate then refuses a commit, push, merge, or claim, whose
+ * check it cannot finish.
+ */
+async function callSession({
+  input,
+  provider,
+  workingDirectory,
+  environment,
+  now,
+}: {
+  input: Pick<ParsedPreToolUseInput, "providerSessionId">;
+  provider: TerminalIntegrationProvider;
+  workingDirectory: string;
+  environment: NodeJS.ProcessEnv;
+  now: Date;
+}) {
+  const { evidenceRoot, executionRoot } = await withProcessCostScope("roots", () =>
+    resolveTerminalRoots(workingDirectory),
+  );
+  const lookup = await withProcessCostScope("session_agent", () =>
+    memorySessionLookup({
+      root: evidenceRoot,
+      provider,
+      providerSessionId: input.providerSessionId,
+      occasion: "delivery",
+      occurredAt: now.toISOString(),
+      environment,
+    }),
+  );
+  return { evidenceRoot, executionRoot, lookup };
 }
 
 /**
