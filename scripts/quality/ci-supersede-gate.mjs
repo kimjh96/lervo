@@ -5,7 +5,7 @@ import { githubApi, retryTransient } from "./lib/ci-github-rest.mjs";
 import { mainTestPlace } from "./lib/ci-main-test-progress.mjs";
 import { decideSupersede, UNREAD_REASONS } from "./lib/ci-supersede-gate.mjs";
 
-// ADR-0741, decision 1, ADR-0983, and ADR-1011. A failed gate step would fail a build that passed,
+// ADR-0741, decision 1, ADR-0983, ADR-1011, and ADR-1024. A failed gate step would fail a build that passed,
 // so every failure here runs the tests and the step still succeeds.
 const git = (args) =>
   execFileSync("git", args, {
@@ -23,13 +23,13 @@ try {
     commits: event.commits,
     distributionRequired: process.env.DISTRIBUTION_REQUIRED === "true",
     git,
-    testPlace: (runsTheChecks) =>
+    testPlace: (asked) =>
       mainTestPlace({
         api: retryTransient(githubApi()),
         repository: process.env.REPOSITORY,
         runId: process.env.GITHUB_RUN_ID,
         runNumber: Number(process.env.GITHUB_RUN_NUMBER),
-        runsTheChecks,
+        ...asked,
       }),
   });
 } catch {
