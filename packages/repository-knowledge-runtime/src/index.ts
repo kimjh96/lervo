@@ -294,25 +294,6 @@ export {
   type LineCheckClaim,
 } from "./owner-rule-line-check-cursor.js";
 export {
-  coverCall,
-  LESSON_COMPARISON_ARMS,
-  LESSON_HOLD_STATES,
-  withoutUnsentHold,
-  withRefusedAnswer,
-  type DraftRelation,
-  type LessonComparisonArm,
-  type LessonComparisonTurn,
-  type LessonHoldState,
-} from "./lesson-comparison.js";
-export {
-  countUnnamedTurnCall,
-  readLessonComparisonTrial,
-  readLessonComparisonTurns,
-  startLessonComparisonTrial,
-  updateLessonComparisonTurn,
-  writeLessonComparisonTrial,
-} from "./lesson-comparison-store.js";
-export {
   DUTY_CHECK_ARMS,
   placeAnswer,
   withDuties,

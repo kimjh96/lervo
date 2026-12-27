@@ -15,10 +15,6 @@ import {
   withoutUnsentPlace,
 } from "../src/duty-check.js";
 import { dutyCheckStore } from "../src/duty-check-store.js";
-import {
-  readLessonComparisonTrial,
-  startLessonComparisonTrial,
-} from "../src/lesson-comparison-store.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -135,13 +131,11 @@ describe("the duties of a text an agent was just given (ADR-0974)", () => {
 });
 
 describe("where a duty check trial is kept (ADR-0974)", () => {
-  it("reads back its turns, and shares neither trial nor lock with a lesson trial", async () => {
+  it("reads back its trial and its turns", async () => {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-duty-check-"));
     roots.push(root);
     const trial = { id: TRIAL, startedAt: now.toISOString(), endsAt: "2026-12-27T09:00:00.000Z" };
     await dutyCheckStore.startTrial(root, trial);
-    expect(await readLessonComparisonTrial(root)).toBeNull();
-    await startLessonComparisonTrial(root, { ...trial, id: "trial-2" });
     expect(await dutyCheckStore.readTrial(root)).toEqual(trial);
     const { turn } = after([given()]);
     const place = { trialId: TRIAL, key: turn.key };
