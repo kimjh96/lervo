@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-08
 Amends: [ADR-0765](0765-let-the-owners-delegate-act-on-what-the-owner-holds.md) (decision 2, what the delegate may do), [ADR-0700](0700-call-agents-only-when-work-changes.md) (a closed record takes no change), [work records](../../../specifications/knowledge/work-records.md) (taking a result)
+Amended by: [ADR-1026](reviews/1026-count-a-reviewers-approval-of-a-commit-wherever-it-was-said.md) (an approval of the result on any record ends the problem)
 Related: [ADR-0737](0737-judge-work-records-by-what-they-wait-for.md), [ADR-0768](0768-call-the-owners-delegate-on-what-the-owner-holds.md), [approvals](../../../specifications/knowledge/work-records/approvals.md), [commands](../../../specifications/knowledge/work-records/commands.md)
 
 ## Context

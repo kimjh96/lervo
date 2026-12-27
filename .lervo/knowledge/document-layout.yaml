@@ -173,6 +173,10 @@ routes:
     path: coordination/work-records/send-backs
     priority: 86
     description: "What happens to a result that does not hold: whom it goes back to, how often, and when it goes one step up."
+  - id: coordination.work-records.reviews
+    path: coordination/work-records/reviews
+    priority: 86
+    description: "Which verdicts judge a result: whose approval counts, where it may have been said, and what ends it."
   - id: coordination.work-records.looks
     path: coordination/work-records/looks
     priority: 86

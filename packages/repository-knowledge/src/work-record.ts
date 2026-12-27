@@ -418,6 +418,11 @@ export interface WorkLedger {
    * Order, never a clock, says which result a verdict is about.
    */
   readonly resultOfVerdict: ReadonlyMap<string, readonly number[]>;
+  /**
+   * By commit: each verdict that named it, on any record, in the store's order (ADR-1026), so a
+   * reader finds what a reviewer said of a commit without reading every record ever made.
+   */
+  readonly verdictsNaming: ReadonlyMap<string, readonly WorkVerdictPlace[]>;
   readonly holds: ReadonlyMap<string, WorkHold>;
   /** The change each of the owner's messages made, so one is recorded once. */
   readonly messages: ReadonlyMap<string, { readonly itemId: string; readonly revision: number }>;
@@ -460,6 +465,12 @@ export interface WorkLedger {
    * events written since the kept head; `planLedgerOf` reads them as the plan ledger.
    */
   readonly planItems: IndexedMap<PlanItem>;
+}
+
+/** Where a verdict stands: its record, and its place among that record's verdicts. */
+export interface WorkVerdictPlace {
+  readonly itemId: string;
+  readonly index: number;
 }
 
 /** The place of the change a record's last call gave, and the place before that call. */
@@ -554,6 +565,7 @@ export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
   changedAt: LayeredMap.empty(CHANGED_AT_SHAPE),
   resultsGiven: LayeredMap.empty(plainShape<number>()),
   resultOfVerdict: LayeredMap.empty(plainShape<readonly number[]>()),
+  verdictsNaming: LayeredMap.empty(plainShape<readonly WorkVerdictPlace[]>()),
   holds: LayeredMap.empty(plainShape<WorkHold>()),
   messages: LayeredMap.empty(plainShape<{ itemId: string; revision: number }>()),
   unbacked: LayeredMap.empty(plainShape<readonly string[]>()),
@@ -686,6 +698,7 @@ export function foldWorkLedger(
   const changedAt = derivedMap(base.changedAt, CHANGED_AT_SHAPE);
   const resultsGiven = derivedMap(base.resultsGiven, plainShape());
   const resultOfVerdict = derivedMap(base.resultOfVerdict, plainShape());
+  const verdictsNaming = derivedMap(base.verdictsNaming, plainShape());
   const holds = derivedMap(base.holds, plainShape());
   const messages = derivedMap(base.messages, plainShape());
   const unbacked = derivedMap(base.unbacked, plainShape());
@@ -754,7 +767,8 @@ export function foldWorkLedger(
     const fold = { records, questions, changedOrder, waits, causedBy, notByWorker, forOwner };
     const said = { writtenBy, causes, actedRevision, askedRevision, changedAt, reached, messages };
     const standing = { answered, problemsGiven };
-    const writes = { ...fold, ...said, ...standing, resultsGiven, resultOfVerdict };
+    const judged = { resultsGiven, resultOfVerdict, verdictsNaming };
+    const writes = { ...fold, ...said, ...standing, ...judged };
     if (foldRecordChange(writes, event.payload, changes + 1)) changes += 1;
   }
   return {
@@ -776,6 +790,7 @@ export function foldWorkLedger(
     changedAt,
     resultsGiven,
     resultOfVerdict,
+    verdictsNaming,
     holds,
     messages,
     unbacked,
@@ -808,6 +823,7 @@ type RecordChangeFold = {
       | "reached"
       | "resultsGiven"
       | "resultOfVerdict"
+      | "verdictsNaming"
       | "messages"
       | "answered"
       | "problemsGiven"
@@ -881,10 +897,22 @@ function foldRecordChange(ledger: RecordChangeFold, change: WorkChange, order: n
     const added = record.verdicts.slice(seen.length).map(() => about);
     resultOfVerdict.set(record.itemId, [...seen, ...added]);
   }
+  noteVerdicts(ledger.verdictsNaming, record, current?.verdicts.length ?? 0);
   const { message } = change;
   if (message !== undefined)
     messages.set(message.id, { itemId: record.itemId, revision: record.revision });
   return true;
+}
+
+/** Notes each verdict the record was given since its first `known` ones, by the commit it named. */
+function noteVerdicts(
+  verdictsNaming: Mutable<WorkLedger["verdictsNaming"]>,
+  { itemId, verdicts }: WorkRecord,
+  known: number,
+): void {
+  for (const [index, { commit }] of verdicts.entries())
+    if (index >= known && commit !== null)
+      verdictsNaming.set(commit, [...(verdictsNaming.get(commit) ?? []), { itemId, index }]);
 }
 
 /** An agent's hold is set, or lifted by a null reason. */

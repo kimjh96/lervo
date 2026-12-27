@@ -2,11 +2,13 @@ import { type WorkAgent, type WorkLedger, type WorkParty, type WorkRecord } from
 import { refuseWork, type WorkMove } from "./work-record-draft.js";
 import { childrenOf, partyGone, reviewsOf } from "./work-record-links.js";
 import { openReviews } from "./work-record-shown.js";
+import { type Said, saidOn, standingApproval } from "./work-record-verdicts.js";
 
 /**
  * ADR-0700: whether what a record brings is approved. A result may always be given; it closes only
- * once every reviewer's last word approves its commit. A reviewer's problem stays until that
- * reviewer approves, whatever became of the review record.
+ * once every reviewer's last word approves its commit, or that reviewer approved the commit on any
+ * record and found no problem since ({@link standingApproval}, ADR-1026). A reviewer's problem
+ * stays until that reviewer approves, whatever became of the review record.
  *
  * An approval of its commit is one that names it, a commit that it lands as a merge, or a later
  * commit the default branch holds that carries it ({@link WorkLanded}). One that
@@ -37,28 +39,10 @@ export type WorkLanded = ReadonlyMap<string, readonly string[]>;
 
 const NOTHING_LANDED: WorkLanded = new Map();
 
-/** One verdict said on a review of the record, and its place among that review's verdicts. */
-interface Said {
-  readonly review: WorkRecord;
-  readonly index: number;
-  readonly verdict: WorkRecord["verdicts"][number];
-}
-
-/** Every verdict that counts on the record, oldest first: a dropped review's approval says nothing. */
-function said(ledger: WorkLedger, itemId: string): Said[] {
-  const all = reviewsOf(ledger, itemId).flatMap((review) => {
-    const dropped = review.state === "cancelled" || review.state === "aside";
-    return review.verdicts.flatMap((verdict, index) =>
-      dropped && verdict.verdict === "approve" ? [] : [{ review, index, verdict }],
-    );
-  });
-  return all.sort((left, right) => left.verdict.at.localeCompare(right.verdict.at));
-}
-
 /** Each reviewer's last word on the record. */
 function words(ledger: WorkLedger, record: WorkRecord): Word[] {
   const latest = new Map<string, Word>();
-  for (const { review, index, verdict } of said(ledger, record.itemId)) {
+  for (const { review, index, verdict } of saidOn(ledger, record.itemId)) {
     const { by, commit } = verdict;
     latest.set(by.agentId, {
       by,
@@ -123,7 +107,7 @@ function problemsSaid(
 ): ProblemSaid[] {
   const works = new Set(reviewsCalling(ledger, record).map(({ reviews }) => reviews!));
   return [...works].flatMap((work) => {
-    const theirs = said(ledger, work).filter(({ verdict }) => verdict.by.agentId === agentId);
+    const theirs = saidOn(ledger, work).filter(({ verdict }) => verdict.by.agentId === agentId);
     return theirs.flatMap(({ verdict }, index) =>
       verdict.verdict === "problem" && (at === null || verdict.at === at)
         ? [
@@ -160,6 +144,20 @@ function answersProblem(
   return covers({ commit: approved, about }, result, currentResult(ledger, record), landed);
 }
 
+/**
+ * Whether its reviewer approved, on any record since, the result the work has now, as the closing
+ * gate counts it ({@link standingApproval}).
+ */
+function resultApproved(
+  ledger: WorkLedger,
+  { work }: ProblemSaid,
+  agentId: string,
+  landed: WorkLanded,
+): boolean {
+  const commit = ledger.records.get(work)?.result?.commit ?? null;
+  return standingApproval(ledger, work, agentId, coveredBy(commit, landed)) !== null;
+}
+
 /** What only Git can say of the problem; empty when the ledger alone decides. */
 export function problemQuestions(
   ledger: WorkLedger,
@@ -168,10 +166,11 @@ export function problemQuestions(
 ): ProblemQuestion[] {
   return problemsSaid(ledger, record, problem).flatMap((given) => {
     const { work, commit, approvals } = given;
-    if (commit === null || approvals.length === 0) return [];
-    if (approvals.some((one) => answersProblem(ledger, given, one, NO_PROBLEM_ANSWERS))) return [];
-    const approved = approvals.flatMap(({ verdict }) => verdict.commit ?? []).reverse();
     const result = ledger.records.get(work)?.result?.commit ?? null;
+    if (commit === null || (approvals.length === 0 && result === null)) return [];
+    if (approvals.some((one) => answersProblem(ledger, given, one, NO_PROBLEM_ANSWERS))) return [];
+    if (resultApproved(ledger, given, problem.agentId, NOTHING_LANDED)) return [];
+    const approved = approvals.flatMap(({ verdict }) => verdict.commit ?? []).reverse();
     return [{ problem: commit, approved: [...new Set(approved)], result }];
   });
 }
@@ -179,7 +178,7 @@ export function problemQuestions(
 /**
  * Whether a problem that an agent gave and that called `record` still stands. It stands until the same
  * reviewer later approves the work it was said on, in that review or another one, by an approval
- * that answers it ({@link answersProblem}); nobody else's approval does. One whose reason was lost
+ * that answers it ({@link answersProblem}), or approves its result on any record; nobody else's approval does. One whose reason was lost
  * stands while any problem of theirs that may have called the record does. A problem whose review
  * is not found, or on whose commits Git gave no answer, stands: a list shows one too many rather
  * than hide one (pli_d1b5974c).
@@ -193,9 +192,17 @@ export function problemStands(
   const given = problemsSaid(ledger, record, problem);
   return (
     given.length === 0 ||
-    given.some((one) => !one.approvals.some((by) => answersProblem(ledger, one, by, answers)))
+    given.some(
+      (one) =>
+        !one.approvals.some((by) => answersProblem(ledger, one, by, answers)) &&
+        !resultApproved(ledger, one, problem.agentId, answers.landed),
+    )
   );
 }
+
+/** The commits whose approval approves a result that names `commit`; none when it names none. */
+const coveredBy = (commit: string | null, landed: WorkLanded): readonly string[] =>
+  commit === null ? [] : [commit, ...(landed.get(commit) ?? [])];
 
 /** Whether `word` approves result number `number` of the record, whose commit is `commit`. */
 function covers(
@@ -206,8 +213,7 @@ function covers(
 ): boolean {
   // It approved the result it speaks of, never a later one, also when that one has no commit.
   if (word.commit === null) return number === word.about;
-  if (word.commit === commit) return true;
-  return commit !== null && (landed.get(commit) ?? []).includes(word.commit);
+  return coveredBy(commit, landed).includes(word.commit);
 }
 
 /** The number of the result the record has now, counted as `resultsGiven` counts. */
@@ -266,7 +272,9 @@ export function unapprovedWords(
     with: null,
   }));
   const all = words(ledger, record);
-  const approves = (word: Word) => word.approves && covers(word, commit, number, landed);
+  const approves = (word: Word) =>
+    (word.approves && covers(word, commit, number, landed)) ||
+    standingApproval(ledger, record.itemId, word.by.agentId, coveredBy(commit, landed)) !== null;
   // Nobody approves its own work, and another may speak for a reviewer that is gone.
   const own = (word: Word) => word.by.agentId === record.worker.agentId;
   const approved = all.some((word) => approves(word) && !own(word));
@@ -303,25 +311,42 @@ export function unapprovedBy(
 export const notApproved = (record: WorkRecord, holding: readonly HoldingWord[]): WorkMove =>
   refuseWork("work_not_approved", record.itemId, heldReviews(holding), holding);
 
+/** An approval a requester's call names, since the result does not show it by itself. */
+export interface ApprovalBeside {
+  readonly by: WorkAgent;
+  readonly commit: string | null;
+  readonly counts: boolean;
+  /** The record it was said on, when that is no review of this work; null when it is one. */
+  readonly on: string | null;
+}
+
 /**
- * The approvals that do not name the result's commit itself: none, one it lands, or another one.
- * The requester's call shows them, so what its turn end takes, or leaves open, is never silent.
+ * The approvals that do not name the result's commit itself: none, one it lands, or another one;
+ * and those that let it close from another record (ADR-1026), with that record. The requester's
+ * call shows them, so what its turn end takes, or leaves open, is never silent.
  */
 export function approvalsBeside(
   ledger: WorkLedger,
   record: WorkRecord,
   landed: WorkLanded = NOTHING_LANDED,
-): {
-  readonly by: WorkAgent;
-  readonly commit: string | null;
-  readonly counts: boolean;
-}[] {
+): ApprovalBeside[] {
   const commit = record.result?.commit ?? null;
-  return words(ledger, record)
-    .filter((word) => word.approves && word.commit !== commit)
-    .map((word) => ({
-      by: word.by,
-      commit: word.commit,
-      counts: covers(word, commit, currentResult(ledger, record), landed),
-    }));
+  const number = currentResult(ledger, record);
+  return words(ledger, record).flatMap((word): ApprovalBeside[] => {
+    const { by } = word;
+    const covered = word.approves && covers(word, commit, number, landed);
+    const own = by.agentId === record.worker.agentId;
+    const standing =
+      covered || own
+        ? null
+        : standingApproval(ledger, record.itemId, by.agentId, coveredBy(commit, landed));
+    if (standing !== null) {
+      const { review, verdict } = standing;
+      const on = review.reviews === record.itemId ? null : review.itemId;
+      return [{ by, commit: verdict.commit, counts: true, on }];
+    }
+    return word.approves && word.commit !== commit
+      ? [{ by, commit: word.commit, counts: covered, on: null }]
+      : [];
+  });
 }
