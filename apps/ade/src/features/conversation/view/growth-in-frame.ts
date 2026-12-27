@@ -1,7 +1,9 @@
 import { movesItsSpace } from "@lervo/ui";
-import type { Virtualizer } from "@tanstack/react-virtual";
+import type { VirtualItem, Virtualizer } from "@tanstack/react-virtual";
 import { useReducer, useRef } from "react";
 import { flushSync } from "react-dom";
+
+import { drawnFor, type DrawnRows, OVERSCAN_ROWS } from "./rows-to-mount";
 
 type List = Virtualizer<HTMLDivElement, Element>;
 
@@ -35,38 +37,68 @@ export function measureMounted(list: List, node: HTMLDivElement | null): void {
 }
 
 /**
- * Lays the list out for a row that grew in the frame that paints the growth, while the view stands
- * at the live end. These are two of the virtualizer's options, and neither scrolls.
+ * Which of the list's changes are drawn in the frame that paints them, and which after it. Its
+ * `options` are the virtualizer's, and none scrolls.
  *
- * The virtualizer renders in the frame of a measurement only when it scrolled for it. Between a
- * scroll to the end and that scroll's event it leaves the view to the scroll already asked for, and
- * renders later. A reply that grew then was painted in a list still as long as before, so the rows
- * under it came down by the growth and went back up a frame later (pli_ea76bd83).
+ * The rows a scroll brings are drawn after its frame, and those mounted beyond the view stand for
+ * them until then. Drawn in the scroll's event, as the virtualizer does by itself, they are part of
+ * WebKit's rendering update, for which the thread that scrolls waits about half a frame: a longer one
+ * left the view still for that frame, and the next made it up (pli_60caf0c9). A scroll that
+ * goes past the rows drawn is drawn in its frame, or the view would paint without them. So is a
+ * change that moves a row already drawn: while the wheel runs in WebKit the virtualizer holds its
+ * corrections, and as it writes their sum, the rows move by as much. Drawn after that frame, they
+ * went up by 468 px and came back.
+ *
+ * A row that grew is laid out in the frame that paints the growth, while the view stands at the live
+ * end or the virtualizer scrolled for it.
+ *
+ * The virtualizer asks for a render in the frame of a measurement only when it scrolled for it
+ * (`sync`), so that the rows move with the scroll. Between a scroll to the end and that scroll's event
+ * it leaves the view to the scroll already asked for, and asks for none. A reply that grew then was
+ * painted in a list still as long as before, so the rows under it came down by the growth and went
+ * back up a frame later (pli_ea76bd83).
  */
-export function useGrowthInFrame(live: boolean): {
-  measureElement: (element: Element, entry: ResizeObserverEntry | undefined, list: List) => number;
-  onChange: (list: List, sync: boolean) => void;
+export function useDrawnInFrame(live: boolean): {
+  options: {
+    useFlushSync: false;
+    measureElement: (
+      element: Element,
+      entry: ResizeObserverEntry | undefined,
+      list: List,
+    ) => number;
+    onChange: (list: List, sync: boolean) => void;
+  };
+  /** Takes the rows the view shows and those mounted, as the list is drawn. */
+  committed: (view: List["range"], rows: readonly VirtualItem[]) => void;
 } {
   const [, render] = useReducer((renders: number) => renders + 1, 0);
   /** Whether the browser told of a new height that the virtualizer has not passed on yet. */
   const grew = useRef(false);
+  const drawn = useRef<DrawnRows>({ view: null, starts: new Map() });
   return {
-    // A row is measured as the browser lays it out, to the fraction of a pixel, so the rows not
-    // mounted keep the height they had. The virtualizer's own measure rounds a row that mounts, half
-    // a pixel on each of 600 rows, and answers one it knows with the height it had before.
-    measureElement: (element, entry, list) => {
-      const box = entry?.borderBoxSize[0];
-      if (box === undefined) return laidOutHeight(element);
-      const key = list.options.getItemKey(list.indexFromElement(element));
-      if (list.itemSizeCache.get(key) !== box.blockSize) grew.current = true;
-      return box.blockSize;
+    options: {
+      useFlushSync: false,
+      // A row is measured as the browser lays it out, to the fraction of a pixel, so the rows not
+      // mounted keep the height they had. The virtualizer's own measure rounds a row that mounts, half
+      // a pixel on each of 600 rows, and answers one it knows with the height it had before.
+      measureElement: (element, entry, list) => {
+        const box = entry?.borderBoxSize[0];
+        if (box === undefined) return laidOutHeight(element);
+        const key = list.options.getItemKey(list.indexFromElement(element));
+        if (list.itemSizeCache.get(key) !== box.blockSize) grew.current = true;
+        return box.blockSize;
+      },
+      // Any other change can come while React commits, where it cannot be drawn at once.
+      onChange: (list, sync) => {
+        const grown = grew.current && (sync || live);
+        grew.current = false;
+        const waits =
+          !sync || drawnFor(list.range, list.getVirtualItems(), drawn.current, OVERSCAN_ROWS);
+        if (grown || !waits) flushSync(render);
+      },
     },
-    // Only a height the browser told of is rendered at once: any other change can come while React
-    // commits, where it cannot be.
-    onChange: (_, sync) => {
-      const late = grew.current && !sync;
-      grew.current = false;
-      if (late && live) flushSync(render);
+    committed: (view, rows) => {
+      drawn.current = { view, starts: new Map(rows.map(({ key, start }) => [key, start])) };
     },
   };
 }
