@@ -7,8 +7,8 @@ import { runKnowledgeMigration } from "./knowledge-command.js";
 export interface OnboardingResult {
   /**
    * `background_owned`: ADR-0469 continuity owns the remaining normalization debt. `lervo_debt`
-   * (ADR-0561): a stage Lervo could not apply yet, held as its own debt with `debtReason` and
-   * retried by `lervo upgrade --apply`; nothing waits for the owner.
+   * (ADR-0561): a stage Lervo could not plan or apply yet, with the code that says why in
+   * `debtReason`. `lervo upgrade --apply` retries it, unless the reason is the owner's own hold.
    */
   status: "lervo_debt" | "provider_ready" | "background_owned" | "blocked";
   completedStages: string[];
@@ -64,6 +64,16 @@ export async function bootstrapOnboarding(root: string): Promise<OnboardingResul
         },
       };
     }
+    // The command failed before it had a plan: its own code says why, and no stage is known.
+    const planFailure = plan.status === "failed" ? commandErrorCode(stdout) : null;
+    if (planFailure !== null)
+      return {
+        status: "lervo_debt",
+        completedStages,
+        pendingStage: "knowledge",
+        pendingPlan: plan,
+        debtReason: planFailure,
+      };
     // ADR-0561: a reviewed plan applies like a ready one; `--apply` cross-checks it first in a fresh
     // no-capability session, and a disagreement or a missing reviewer holds it as Lervo debt.
     if (

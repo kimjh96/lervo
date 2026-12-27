@@ -67,18 +67,18 @@ export class CallTexts {
     private readonly words: Pick<TurnWords, "of" | "writers">,
   ) {}
 
-  /** ADR-0882: the owner's words the records come from, as text; null when none names a message. */
+  /** ADR-0882: the owner's words the records come from, the called one first, as text. */
   private async ownerWordsOf(root: string, records: readonly WorkRecord[]): Promise<string | null> {
-    const { shown, left } = originsOf(records);
+    const origins = originsOf(records);
     const read = this.ports.ownerWords;
     const words = await Promise.all(
-      shown.map((origin): Promise<OriginWords> =>
+      origins.shown.map(({ origin }): Promise<OriginWords> =>
         read === undefined
           ? Promise.resolve({ origin, unknown: "owner_words_unread", unreadable: 0 })
           : read(root, origin),
       ),
     );
-    return originWordsText(words, left);
+    return originWordsText(origins, words);
   }
 
   /**

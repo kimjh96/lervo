@@ -16,7 +16,11 @@ import {
   type HostedWriteTarget,
   MAX_CLAIM_REASON_CHARACTERS,
 } from "@lervo/adapter-contract";
-import { shellStatements, shellWordsFromCommand } from "@lervo/adapter-contract/shell";
+import {
+  shellStatements,
+  shellWordsFromCommand,
+  subshellDirectories,
+} from "@lervo/adapter-contract/shell";
 
 import { gitBranchTargets, gitHeadMove } from "./git-branch-targets.js";
 
@@ -250,8 +254,7 @@ function shellIntent(command: string, workingDirectory: string): HostedWriteInte
   const branches: HostedBranchTarget[] = [];
   // A switch is on disk, so it outlasts the subshell it runs in.
   const headMoves: HostedHeadMove[] = [];
-  // The directory of the shell and of each subshell open inside it, innermost last.
-  const directories: (string | null)[] = [workingDirectory];
+  const directories = subshellDirectories<string | null>(workingDirectory);
   let undetected = false;
   const add = (operand: string, directory: string | null, kind: "file" | "directory") => {
     // An operand that starts like an operator, such as `>>>>>`, is a misread word, not a path.
@@ -262,11 +265,8 @@ function shellIntent(command: string, workingDirectory: string): HostedWriteInte
         if (!item.path.startsWith("/dev/")) writeTargets.push({ ...item, operand });
   };
   for (const statement of shellStatements(command)) {
-    const closed = statement.closed ?? [];
-    for (let open = statement.opened ?? 0; open > 0; open -= 1)
-      directories.push(directories.at(-1) ?? null);
-    const inner = directories.length - 1;
-    const directory = directories[inner] ?? null;
+    directories.enter(statement);
+    const directory = directories.current();
     const words: string[] = [];
     for (let at = 0; at < statement.words.length; at += 1) {
       const word = statement.words[at]!;
@@ -282,24 +282,21 @@ function shellIntent(command: string, workingDirectory: string): HostedWriteInte
       }
       const operator = redirect[1]!;
       const operand = redirect[2] !== "" ? redirect[2] : statement.words[(at += 1)];
-      if (operand !== undefined && !namesDescriptor(operator, operand)) {
-        // A redirection after a subshell's `)`, as in `(cd x) > a`, is the outer shell's.
-        const outer = closed.filter((before) => before <= at).length;
-        add(operand, directories[inner - outer] ?? null, "file");
-      }
+      if (operand !== undefined && !namesDescriptor(operator, operand))
+        add(operand, directories.ofWord(statement, at), "file");
     }
     const invoked = shellWordsFromCommand(words);
     if (invoked[0] === "cd") {
       const moved = movedDirectory(invoked.slice(1), directory);
       if (moved === null) undetected = true;
-      directories[inner] = moved;
+      directories.move(moved);
     } else {
       for (const { operand, kind } of written(invoked)) add(operand, directory, kind);
       branches.push(...gitBranchTargets(invoked, directory, workingDirectory, headMoves));
       const move = gitHeadMove(invoked, directory, workingDirectory);
       if (move !== null) headMoves.push(move);
     }
-    directories.length -= closed.length;
+    directories.leave(statement);
   }
   return {
     toolClass: "shell",

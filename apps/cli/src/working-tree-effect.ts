@@ -2,6 +2,7 @@ import { lstat } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { withNewerSaves, type PlannedWrites } from "@lervo/repository-knowledge";
+import { repositoryReleaseCommand } from "@lervo/repository-registry";
 import {
   applyCommittedKnowledgeEffect,
   knowledgeStoreViewOf,
@@ -59,7 +60,7 @@ export async function assertNoOwnerHold(repositoryRoot: string, planId: string):
   if ((await readRepositoryHold(repositoryRoot)) !== null)
     throw new CommandFailure(
       "repository_owner_hold",
-      `Plan ${planId} was not applied, because the owner holds this repository; lervo repository release --root <repository> ends the hold.`,
+      `Plan ${planId} was not applied, because the owner holds this repository; ${repositoryReleaseCommand(repositoryRoot)} ends the hold.`,
       { planId },
     );
 }
@@ -164,7 +165,7 @@ export async function applyWorkingTreeEffect<T>(input: {
       keptUntil: effectBackupKeptUntil(now),
       ...failures,
     },
-    undo: effectBackupUndoCommand(backup.backupId),
+    undo: effectBackupUndoCommand(backup.backupId, repositoryRoot),
   };
 }
 
