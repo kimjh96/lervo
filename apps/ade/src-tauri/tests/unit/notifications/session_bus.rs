@@ -43,7 +43,7 @@ async fn connected() -> (SessionBus, Connection, UnboundedReceiver<Shown>) {
     let server = Builder::unix_stream(theirs)
         .server(Guid::generate())
         .p2p()
-        .serve_at("/org/freedesktop/Notifications", Server(shows))
+        .serve_at(SERVER_PATH, Server(shows))
         .build();
     let client = Builder::unix_stream(ours).p2p().build();
     let (server, client) = tokio::try_join!(server, client).expect("both ends connect");
