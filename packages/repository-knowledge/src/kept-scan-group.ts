@@ -82,23 +82,29 @@ export function keptGroupSources(group: KeptScanGroup): RepositorySource[] {
   return sourceLines(group).map((json) => JSON.parse(json) as RepositorySource);
 }
 
-/** The group's units, read one at a time. */
-export function* keptGroupUnits(group: KeptScanGroup): Generator<KeptUnit> {
+/** The group's units, or its whole-file units alone, read one at a time. */
+export function* keptGroupUnits(
+  group: KeptScanGroup,
+  { wholeFiles = false }: { wholeFiles?: boolean } = {},
+): Generator<KeptUnit> {
   const unitId = idReader(group.unitIds);
   const unitVersionId = idReader(group.unitVersionIds);
-  for (let row = 0; row < group.unitSources.length; row += 1)
+  for (let row = 0; row < group.unitSources.length; row += 1) {
+    if (wholeFiles && group.fileUnits[row] !== 1) continue;
     yield {
       unitId: unitId(row),
       unitVersionId: unitVersionId(row),
       source: group.unitSources[row]!,
       file: group.fileUnits[row] === 1,
     };
+  }
 }
 
 /** What the publication snapshot takes from the group: its sources there and their file units. */
 export function keptGroupPublication(group: KeptScanGroup) {
   if (group.publicationDigest === null) return { sources: [], units: [] };
-  return groupPublication(keptGroupSources(group), sourceLines(group), [...keptGroupUnits(group)]);
+  const wholeFiles = [...keptGroupUnits(group, { wholeFiles: true })];
+  return groupPublication(keptGroupSources(group), sourceLines(group), wholeFiles);
 }
 
 function groupPublication(

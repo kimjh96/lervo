@@ -54,9 +54,9 @@ The old reading is temporary. `pli_07017eabf4a9955d94259501` removes it when no 
 
 ## Verification
 
-- `packages/repository-knowledge/test/kept-scan-index.test.ts` checks that an edit moves only its own group, that the replaced index equals the index of a full scan, that the content and publication ids stay when only the revision moves, also in a group that holds both, and that ids of scheme 1 equal ids the old code made.
+- `packages/repository-knowledge/test/kept-scan-index.test.ts` checks that an edit moves only its own group, that the replaced index equals the index of a full scan, that the content and publication ids stay when only the revision moves, also in a group that holds both, and that ids of scheme 1 equal ids the old code made. It also holds the scan, content, and publication ids scheme 2 gave one scan when it was defined, so a change of what an id covers fails until the scheme moves with it.
 - `packages/repository-knowledge/test/patched-corpus.test.ts`, `concept-publication-lint.test.ts`, and `document-normalization-stale-selection.test.ts` in the same folder check each stored thing of scheme 1: it is current until a source moves.
-- Fourteen planted faults, each removing one comparison or one part of an id, each fail at least one of these tests.
+- Ten planted faults each fail `kept-scan-index.test.ts`: the units, the sources, the scheme, or the group names left out of an id; groups of another size; a revision's source or unit kept in the content id; a revision or inner units kept in the publication id; and other units than whole files read for the old id.
 - [The measurements](../../../../evidence/quality/knowledge-query-after-an-edit.md#ids-made-of-group-hashes) compare each part at this repository's size and at ten times it, and built CLIs at this size.
 
 ## Limits
@@ -64,6 +64,6 @@ The old reading is temporary. `pli_07017eabf4a9955d94259501` removes it when no 
 - The number of groups is fixed, so one group grows with the repository: an edit costs 1/256 of it per edited source's group. An edit of files in every group costs the whole.
 - A full scan makes its ids and its index with more work than before: about 140 ms more CPU time for this repository when that part runs alone. In eight pairs of queries that scanned in full no difference was shown.
 - Finding the units of moved versions among kept ones, checking every file's stat, and reading the stored corpus and index still follow the repository. `pli_593cccfad81295b67ee6730c` is open for the check and the reading.
-- While a repository keeps a bundle without a scheme, each query after an edit also makes the old publication id, which passes over the whole index, until the next compile.
+- While a repository keeps a bundle without a scheme, each query after an edit also makes the old publication id from every source and whole-file unit. That costs more than the change saves: about 24 ms more CPU time per query at the paired median, higher in 13 of 20 pairs. It is accepted because, without it, a bundle would read as stale only because the definition changed. It ends for a repository at its next compile, which can be weeks away, and for all of them when `pli_07017eabf4a9955d94259501` removes the old reading.
 - An older CLI reads a bundle of scheme 2 as stale.
 - Ids already written in evidence and events stay as they are. An id of scheme 1 and one of scheme 2 cannot be compared.
