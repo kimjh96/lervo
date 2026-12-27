@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f12552069a604dcb190fc19e"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Every failure a command writes beside its answer now starts with its fixed code, such as an owner rule or learned skill that does not exist, a query run that could not be recorded, and a memory that was not kept."

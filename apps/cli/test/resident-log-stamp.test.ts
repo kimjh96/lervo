@@ -195,6 +195,8 @@ describe("repository resident command (knowledge worker --watch)", () => {
       runKnowledgeWorkerCommand(["--watch", "--provider", "codex"], port, { stamp: stamper() }),
     ).resolves.toBe(1);
     expect(io.out).toEqual([]);
-    expect(io.err).toEqual([`${lead}Knowledge worker failed: database is locked\n`]);
+    expect(io.err).toEqual([
+      `${lead}knowledge_worker_failed: Knowledge worker failed. database is locked\n`,
+    ]);
   });
 });

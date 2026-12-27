@@ -20,6 +20,7 @@ import {
   createKnowledgeConvergenceContinuity,
   createKnowledgeConvergenceOwnership,
 } from "./knowledge-convergence-ownership.js";
+import { errorCode } from "./command-error-output.js";
 import { knowledgeWorkerFailureLine } from "./knowledge-worker-failure.js";
 import { untilTerminated } from "./process-termination.js";
 import { asCliResident } from "./cli-resident-record.js";
@@ -196,7 +197,7 @@ export async function runKnowledgeWorkerCommand(
     io.stderr(
       stampedTextLine(
         stamp(),
-        `Knowledge worker failed: ${error instanceof Error ? error.message : "unknown"}\n`,
+        `${errorCode(error, "knowledge_worker_failed")}: Knowledge worker failed. ${error instanceof Error ? error.message : "unknown"}\n`,
       ),
     );
     return 1;

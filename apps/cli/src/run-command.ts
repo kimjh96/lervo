@@ -132,7 +132,11 @@ export async function runManagedCommand(
       parsed.positionals.length !== 0 ||
       Object.keys(parsed.values).some((key) => !["supervised-stdin", "root", "json"].includes(key))
     ) {
-      io.stderr("A supervised invocation accepts only --root and --json.\n");
+      writeCommandError(
+        io,
+        new CommandUsageError("A supervised invocation accepts only --root and --json."),
+        { usage: runUsage },
+      );
       return 1;
     }
     return runSupervisedManagedCommand(resolve(io.cwd, parsed.values.root ?? "."), io, services);
@@ -141,7 +145,13 @@ export async function runManagedCommand(
   let instructions = parsed.positionals.join(" ").trim();
   if (parsed.values.stdin) {
     if (parsed.positionals.length > 0 || io.stdin === undefined) {
-      io.stderr("--stdin requires available standard input and no positional request.\n");
+      writeCommandError(
+        io,
+        new CommandUsageError(
+          "--stdin requires available standard input and no positional request.",
+        ),
+        { usage: runUsage },
+      );
       return 1;
     }
     try {
@@ -149,8 +159,11 @@ export async function runManagedCommand(
       if (Buffer.byteLength(input, "utf8") > MAX_MANAGED_INSTRUCTION_BYTES)
         throw new Error("The managed task request is too large.");
       instructions = input.trim();
-    } catch {
-      io.stderr("Could not read the managed task request from standard input.\n");
+    } catch (error) {
+      writeCommandError(io, error, {
+        prefix: "Could not read the managed task request from standard input. ",
+        fallbackCode: "managed_request_unreadable",
+      });
       return 1;
     }
   }

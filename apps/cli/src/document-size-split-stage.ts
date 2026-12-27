@@ -120,7 +120,7 @@ export async function runDocumentSizeSplitStage(input: {
   } catch (error) {
     // A split that cannot be planned is named and waits; it never stops normalization (ADR-0653).
     input.io.stderr(
-      `large documents not split this run (${errorCode(error)}): ${sourcePaths.join(", ")}\n`,
+      `${errorCode(error)}: large documents not split this run: ${sourcePaths.join(", ")}\n`,
     );
     return null;
   }
