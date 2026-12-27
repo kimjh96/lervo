@@ -55,7 +55,7 @@ it("refuses a path no release owns", () => {
     status: 1,
     stdout: "",
     stderr: expect.stringMatching(
-      /^release_preparation_path_unexpected: packages\/core\/src\/x\.ts is not a file .+/u,
+      /^release_preparation_path_unexpected: packages\/core\/src\/x\.ts: .+ Land that change .+/u,
     ),
   });
 });
@@ -66,7 +66,7 @@ it("refuses when Git cannot say which paths changed", () => {
     status: 1,
     stdout: "",
     stderr: expect.stringMatching(
-      new RegExp(`^release_preparation_paths_unreadable: Git could not .+ ${source}\\. .+`, "u"),
+      new RegExp(`^release_preparation_paths_unreadable: ${source}: Git could not .+`, "u"),
     ),
   });
 });
