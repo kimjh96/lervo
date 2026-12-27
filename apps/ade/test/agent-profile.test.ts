@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { bindProfile, openProfile, useAgentStore } from "../src/features/agents";
-import { showsNewWork, surfaceOf } from "../src/features/start/model/surface";
+import { showsNewWork } from "../src/features/start";
+import { surfaceOf } from "../src/features/start/model/surface";
 import { useWorkspaceStore } from "../src/features/workspaces";
 
 const unbind: (() => void)[] = [];
