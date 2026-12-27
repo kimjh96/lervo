@@ -8,7 +8,7 @@ Related: [ADR-0737](0737-judge-work-records-by-what-they-wait-for.md), [ADR-0768
 
 ## Context
 
-After [ADR-0768](0768-call-the-owners-delegate-on-what-the-owner-holds.md) shipped (#1467), Lervo called the owner's delegate on 34 records the owner held. The delegate could not close or move two kinds of them (pli_2e58b9df).
+After [ADR-0768](0768-call-the-owners-delegate-on-what-the-owner-holds.md) shipped (#1467), Lervo called the owner's delegate on 34 records the owner held. The delegate could not close or move two kinds of them (pli_2e58b9df). A third case is a problem on a closed review.
 
 **A result with no commit.** pli_86a2d925: a review approved the fix as `5854eaeb9`, and #1159 and #1160 merged it on 2026-12-04. The worker gave its result without naming a commit, and then its conversation was removed. Every way to close the record was refused:
 
@@ -42,13 +42,18 @@ When a result names no commit, `lervo work done <item-id> --commit <sha>` takes 
 - the project's main branch holds the commit;
 - the reviews approve the commit, under the approvals rule as it stands, including a merge that lands an approved commit.
 
-The record closes with that commit and the main branch as its result, so the record names what was delivered. This holds for every holder, not only the delegate. A requester can meet the same result.
+The record closes with that commit and the main branch as its result, so the record names what was delivered. This holds for every holder, not only the delegate, since a requester can meet the same result.
 
 Main must hold the commit. The result named none, so only main can show that the approved work was delivered, as [ADR-0737](0737-judge-work-records-by-what-they-wait-for.md) closes work on `--branch main`. An approved commit on a side branch is refused with `work_take_off_main`, and nothing changes.
 
 Lervo still refuses `--commit` when the result already names a commit (`work_take_has_no_verdict`). A take never replaces a commit the worker named.
 
-**Where the rule lives.** The core decides. `finishWork` takes an `onMain` input and refuses without it. `lervo work done` only reads Git for it, in `readTakeOnMain`. The main branch is the default branch Lervo starts workspaces from: the default a remote advertises (`origin` first), else a local `main` or `master`. A ref counts as main when its local branch, `origin/<branch>`, or a remote branch of that name holds the commit. Lervo asks Git only when a commit is named for a result that names none. When the main branch cannot be told, the command refuses with `work_main_unknown` and changes nothing. It never refuses as off main without looking (rule_71ba2fb3).
+**Where the rule lives.** The core decides: `finishWork` takes an `onMain` input and refuses without it. `lervo work done` only reads Git for it, in `readTakeOnMain`.
+
+- The main branch is the default branch Lervo starts workspaces from: the default a remote advertises (`origin` first), else a local `main` or `master`.
+- A ref counts as main when its local branch, `origin/<branch>`, or a remote branch of that name holds the commit.
+- Lervo asks Git only when a commit is named for a result that names none.
+- When the main branch cannot be told, the command refuses with `work_main_unknown` and changes nothing. It never refuses as off main without looking (rule_71ba2fb3).
 
 When a named merge does not count as landing the approved commit, the refusal names that merge and its reason, as it does for a result's own commit.
 
@@ -72,7 +77,13 @@ Anyone else, any other verdict, and a review whose reviewed work ended are refus
 
 The review stays closed and keeps its result. Its record gains the approval as one more verdict and one more revision, with cause `done`. The approval counts under the approvals rule as it stands, so the reviewed result closes once every other word approves it too. Whoever waits for the reviewed work is called, as when an open review approves.
 
-**What the ledger takes.** `foldWorkLedger` still skips every change to a closed record, except one: `liftsOwnProblem` in `work-record-closed-review.ts` admits a change to a review that closed as done which adds exactly one approval of a named commit, by a reviewer whose last word on it was a problem, and changes nothing else. The change must be written by that reviewer: the fold compares the change's writer with the approval's, so no agent lifts another's problem by naming it in a verdict. No event or schema changes. A reader without this rule skips the change, so its reviewed work stays held, as before. The store writes no second `plan.item.closed` for the review: a plan item closes once.
+**What the ledger takes.** `foldWorkLedger` still skips every change to a closed record, except one. `liftsOwnProblem` in `work-record-closed-review.ts` admits a change to a review that closed as done when the change:
+
+- adds exactly one approval of a named commit, by a reviewer whose last word on it was a problem;
+- changes nothing else;
+- is written by that reviewer: the fold compares the change's writer with the approval's, so no agent lifts another's problem by naming it in a verdict.
+
+No event or schema changes. A reader without this rule skips the change, so its reviewed work stays held, as before. The store writes no second `plan.item.closed` for the review: a plan item closes once.
 
 Main must hold the commit for the same reason as in decision 1: the review is over, so only main can show that the approved fix was delivered. A reviewer that wants to judge a commit not yet on main asks its requester for a new review instead.
 
@@ -98,5 +109,8 @@ Main must hold the commit for the same reason as in decision 1: the review is ov
   - When Git names no main branch, the take is refused with `work_main_unknown` and the ledger is unchanged.
   - The hand-over succeeds, a non-delegate is refused, and `return` is refused.
   - A reviewer's approval on its closed review is refused before the fix merges, leaving the review's verdicts and state unchanged, and after the merge it lets the requester take the result.
-- `packages/repository-knowledge/test/work-record-lift.test.ts` replays pli_800a1a52: the approval lifts the problem and calls whoever waits; it is refused off main, without a commit, to another agent, a second time, as a problem, and once the reviewed work ended; and the fold skips every other change to a closed review, including the approval when the change's writer is not the reviewer it names.
+- `packages/repository-knowledge/test/work-record-lift.test.ts` replays pli_800a1a52:
+  - The approval lifts the problem and calls whoever waits.
+  - It is refused off main, without a commit, to another agent, a second time, as a problem, and once the reviewed work ended.
+  - The fold skips every other change to a closed review, including the approval when the change's writer is not the reviewer it names.
 - `packages/repository-knowledge-runtime/test/work-record-store.test.ts`: the review's plan item is closed once, by the change that closed it.
