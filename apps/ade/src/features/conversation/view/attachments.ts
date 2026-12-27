@@ -1,25 +1,27 @@
 import { MAX_SENT_IMAGES } from "@lervo/session-host-contract";
-import { type ClipboardEvent, useEffect, useState } from "react";
+import { type ClipboardEvent, useLayoutEffect, useState } from "react";
 import { type IntlShape, type MessageDescriptor } from "react-intl";
 import { useStore } from "zustand";
-import type { TrayFile, TrayImage } from "@lervo/ui";
+import type { TrayFile, TrayImage, ViewedImage } from "@lervo/ui";
 
-import { type AttachedFile, type PreparedImage, useFiles, useImages } from "../../../ports";
+import { useViewChunk } from "../../../chunks";
+import {
+  type AttachedFile,
+  type PreparedImage,
+  useDrafts,
+  useFiles,
+  useImages,
+} from "../../../ports";
 import {
   type AttachmentNotice,
   type AttachmentPorts,
   Attachments,
+  DRAFT_IMAGES_LOST,
   nothing,
   type Waiting,
 } from "../model/attachments";
-import {
-  type SizeUnit,
-  baseName,
-  extension,
-  fileSize,
-  folderName,
-  MAX_ATTACHED_FILES,
-} from "../model/files";
+import { MAX_ATTACHED_FILES } from "../model/files";
+import { attachingChunk } from "./parts";
 
 /** Each notice's words, as the line under the card says it. */
 const notices = {
@@ -29,16 +31,24 @@ const notices = {
   image_too_large: { id: "conversation.images.tooLarge" },
   image_drawing_unavailable: { id: "conversation.images.drawingUnavailable" },
   tooManyFiles: { id: "conversation.files.tooMany" },
+  [DRAFT_IMAGES_LOST]: { id: "conversation.images.lost" },
 } as const satisfies Record<AttachmentNotice, MessageDescriptor>;
 
-/** The values every notice formats with: the limits it names. */
-export const attachmentNoticeValues = { count: MAX_SENT_IMAGES, files: MAX_ATTACHED_FILES };
+/** The values every notice formats with: the limits and the code it names. */
+export const attachmentNoticeValues = {
+  count: MAX_SENT_IMAGES,
+  files: MAX_ATTACHED_FILES,
+  code: DRAFT_IMAGES_LOST,
+};
 
 /** An image's bytes as a webview address while it is prepared. */
 const objectPreview: AttachmentPorts["preview"] = (blob) => {
   const url = URL.createObjectURL(blob);
   return { url, release: () => URL.revokeObjectURL(url) };
 };
+
+/** The part that adds; it also words the files, which only it brings into a card. */
+const adding = () => attachingChunk.load().then((part) => part?.Adding ?? null);
 
 /**
  * An input card's attachments (`model/attachments.ts`) as the card uses them: paste and drop,
@@ -54,12 +64,13 @@ export function useAttachments(options: {
 }) {
   const images = useImages();
   const files = useFiles();
+  const drafts = useDrafts();
   const cardKey = options.resetKey;
   const { acceptsImages } = options;
   const [attachments] = useState(
     () =>
       new Attachments(
-        { images, files, preview: objectPreview },
+        { images, files, preview: objectPreview, drafts, adding },
         {
           key: cardKey,
           ...(options.initialImages === undefined ? {} : { images: options.initialImages }),
@@ -67,8 +78,10 @@ export function useAttachments(options: {
         },
       ),
   );
-  useEffect(() => attachments.follow(cardKey), [attachments, cardKey]);
+  // Before the card is drawn, so the images kept for it have their places in its first frame.
+  useLayoutEffect(() => attachments.follow(cardKey), [attachments, cardKey]);
   const state = useStore(attachments.store);
+  const part = useViewChunk(attachingChunk, false);
   const waiting = state.key === cardKey ? state.waiting : nothing;
 
   const paste = (event: ClipboardEvent<HTMLElement>) => {
@@ -97,14 +110,29 @@ export function useAttachments(options: {
     restore: (taken: { images: readonly PreparedImage[]; files: readonly AttachedFile[] }) =>
       attachments.restore(cardKey, taken),
     /** What waits, as the card's tray shows it. */
-    tray: (intl: IntlShape) => trayOf(intl, waiting),
+    tray: (intl: IntlShape) =>
+      trayOf(intl, waiting, part.kind === "loaded" ? part.view.trayFile : null),
   };
 }
 
-/** What waits in a card as its tray shows it: images as their previews, then files as chips. */
+/** The tray's images that are read, as the full-size viewer takes them, and where `pressed` stands. */
+export function viewable(
+  images: readonly TrayImage[],
+  pressed: number,
+): [images: ViewedImage[], index: number] {
+  const read = (shown: readonly TrayImage[]) =>
+    shown.flatMap(({ src, alt }) => (src === undefined ? [] : [{ src, alt }]));
+  return [read(images), read(images.slice(0, pressed)).length];
+}
+
+/**
+ * What waits in a card as its tray shows it: images as their previews, then files as chips. A file
+ * waits only once the part that adds has loaded, so `trayFile` is there whenever one does.
+ */
 export function trayOf(
   intl: IntlShape,
   waiting: Waiting,
+  trayFile: ((intl: IntlShape, key: string, file: AttachedFile) => TrayFile) | null,
 ): { images: TrayImage[]; files: TrayFile[] } {
   return {
     images: waiting.images.map((item, index) => ({
@@ -120,42 +148,9 @@ export function trayOf(
               { number: index + 1, width: item.image.width, height: item.image.height },
             ),
     })),
-    files: waiting.files.map(({ id, file }) => trayFile(intl, `file-${id}`, file)),
-  };
-}
-
-/** Each size unit's words. */
-const SIZE_UNITS: Readonly<Record<SizeUnit, MessageDescriptor>> = {
-  B: { id: "conversation.files.size.B" },
-  KB: { id: "conversation.files.size.KB" },
-  MB: { id: "conversation.files.size.MB" },
-  GB: { id: "conversation.files.size.GB" },
-  TB: { id: "conversation.files.size.TB" },
-};
-
-/** A size in the locale's numbers, such as "84 KB" or "1.2 MB". */
-function sizeText(intl: IntlShape, size: ReturnType<typeof fileSize>): string {
-  const value = intl.formatNumber(size.value, { maximumFractionDigits: size.decimals });
-  return intl.formatMessage(SIZE_UNITS[size.unit], { value });
-}
-
-/** A waiting file as its chip shows it: the folder it is in, and its size or that it is a folder. */
-function trayFile(intl: IntlShape, key: string, file: AttachedFile): TrayFile {
-  const folder = folderName(file.path);
-  const kind = file.directory
-    ? intl.formatMessage({ id: "conversation.files.folder" })
-    : file.size === null
-      ? "none"
-      : sizeText(intl, fileSize(file.size));
-  return {
-    key,
-    name: file.name,
-    badge: extension(file.name).slice(0, 4).toUpperCase(),
-    folder: file.directory,
-    detail: intl.formatMessage({ id: "conversation.files.detail" }, { folder, kind }),
-    removeLabel: intl.formatMessage(
-      { id: "conversation.files.remove" },
-      { name: baseName(file.path) },
-    ),
+    files:
+      trayFile === null
+        ? []
+        : waiting.files.map(({ id, file }) => trayFile(intl, `file-${id}`, file)),
   };
 }

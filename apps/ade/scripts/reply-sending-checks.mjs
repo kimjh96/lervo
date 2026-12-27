@@ -4,6 +4,8 @@
 /* global document */
 import assert from "node:assert/strict";
 
+import { loseImages } from "./kept-image-checks.mjs";
+
 const WORDS = "Ship it once.";
 const NEXT_WORDS = "And then rest.";
 const PARTLY = /Lervo could not confirm that every agent you mentioned has your message/u;
@@ -135,6 +137,7 @@ function partlyChecks(theme, { show, settle, shoot }) {
     ),
     [`a reply whose images are gone says so before it goes again, in ${theme}`]: async (page) => {
       await sendPartly(page, theme, { show, settle, images: [IMAGE, IMAGE] });
+      await loseImages(page);
       await page.evaluate(() => globalThis.__questions.restart("absent"));
       await settle(page);
       const alert = page.getByRole("alert");
@@ -185,6 +188,8 @@ function failureChecks(theme, { show, settle, shoot, send }) {
           await page.evaluate(() => globalThis.__questions.hold());
           await page.locator("textarea").fill(WORDS);
           await page.locator("textarea").press("Enter");
+          await settle(page);
+          await loseImages(page);
           await page.evaluate((next) => globalThis.__questions.restart(next), outcome);
           await settle(page);
           assert.equal((await state(page)).card, WORDS, theme);

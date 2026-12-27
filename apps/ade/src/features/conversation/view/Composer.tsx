@@ -14,7 +14,7 @@ import { failureCode, RequestFailure, useFiles } from "../../../ports";
 import { MentionText } from "../../agents";
 import styles from "./Composer.module.css";
 import { withAttachedFiles } from "../model/files";
-import { attachmentNoticeValues, useAttachments } from "./attachments";
+import { attachmentNoticeValues, useAttachments, viewable } from "./attachments";
 import { useOpenImages } from "./ConversationImages";
 import { useDraft } from "./draft";
 import { type CommandFailure, FailureLine } from "./FailureLine";
@@ -24,13 +24,8 @@ import { useRoomStore } from "../model/room-store";
 import { outgoingMarks } from "../model/images";
 import { JOIN_IMAGES_UNSUPPORTED } from "../model/joining-images";
 import { UNSURE_MESSAGE } from "../model/notices-over";
-import {
-  IMAGES_LOST,
-  lostImages,
-  type ReplyOutbox,
-  replyKey,
-  type ReturnCause,
-} from "../model/reply-outbox";
+import { IMAGES_LOST, lostImages, replyKey, type ReturnCause } from "../model/outgoing-reply";
+import type { ReplyOutbox } from "../model/reply-outbox";
 import { useMentions } from "./mentions";
 import { ReplyButton } from "./ReplyButton";
 
@@ -164,7 +159,7 @@ export function Composer(props: ComposerProps) {
               images={tray.images}
               files={tray.files}
               onRemove={attachments.remove}
-              onOpenImage={(index) => open(tray.images, index)}
+              onOpenImage={(index) => open(...viewable(tray.images, index))}
               onOpenFile={(key) => {
                 const path = attachments.pathOf(key);
                 if (path !== undefined) files.reveal(path);

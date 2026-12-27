@@ -21,6 +21,7 @@ import {
   SheetHeading,
   SuggestionList,
   TextField,
+  type TrayImage,
 } from "@lervo/ui";
 
 export function SegmentedDemo(props: { disabled?: boolean }) {
@@ -108,7 +109,7 @@ export function samplePicture(hue: number): string {
 }
 
 export function AttachmentTrayDemo() {
-  const [images, setImages] = useState([
+  const [images, setImages] = useState<TrayImage[]>([
     {
       key: "a",
       src: samplePicture(220),
@@ -120,6 +121,13 @@ export function AttachmentTrayDemo() {
       src: samplePicture(20),
       alt: "Preparing image 2",
       removeLabel: "Remove image 2",
+      preparing: true,
+    },
+    {
+      key: "d",
+      src: undefined,
+      alt: "Reading image 3",
+      removeLabel: "Remove image 3",
       preparing: true,
     },
   ]);

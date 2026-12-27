@@ -29,6 +29,7 @@ import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 import { pictured, readImage } from "./message-images";
 import { noPageScrolls } from "../page-scrolls";
+import { keptWithin } from "./kept-images";
 import { FILES, IMAGES, replyCard } from "./reply-card";
 import { AGENTS, asked, lanesOf, NOW, owner, said, type Scene, YUNA } from "./scenes";
 
@@ -286,6 +287,7 @@ function restart(outcome: ReplyOutcome): void {
       picture: typeof picture;
       restart: typeof restart;
       unroute: typeof unroute;
+      keptWithin: typeof keptWithin;
     };
   }
 ).__questions = {
@@ -307,4 +309,5 @@ function restart(outcome: ReplyOutcome): void {
   picture,
   restart,
   unroute,
+  keptWithin,
 };

@@ -78,6 +78,26 @@ describe("drafts in local storage", () => {
   });
 });
 
+describe("draft images", () => {
+  const image = { mediaType: "image/png", data: "AAAA", width: 1, height: 1 } as const;
+
+  it("read as none when their part does not load, and load again with the next call", async () => {
+    let loads = 0;
+    const store = localDrafts(memory(), {
+      page: null,
+      images: async () => {
+        loads += 1;
+        if (loads === 1) throw new Error("gone");
+        return { readImages: async () => [image], writeImages: () => undefined };
+      },
+    });
+    expect(await store.readImages("reply:1")).toEqual([]);
+    expect(await store.readImages("reply:1")).toEqual([image]);
+    expect(await store.readImages("reply:1")).toEqual([image]);
+    expect(loads).toBe(2);
+  });
+});
+
 describe("window visibility", () => {
   it("marks the document while the window is hidden", () => {
     const target = new EventTarget();

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_2c4753f45b718dc9281cc110"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Images that wait in an unsent reply or draft, or in a reply on its way, come back after the app ends."

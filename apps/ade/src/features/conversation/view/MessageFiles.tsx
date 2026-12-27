@@ -3,7 +3,8 @@ import { useIntl } from "react-intl";
 import { FileChip } from "@lervo/ui";
 
 import { type AttachedFile, type Files, useFiles } from "../../../ports";
-import { baseName, extension, folderName } from "../model/files";
+import { extension } from "../model/file-kinds";
+import { baseName, folderName } from "../model/files";
 import styles from "./MessageFiles.module.css";
 
 /**

@@ -1,0 +1,95 @@
+{
+  "conversation.files.detail": [
+    {
+      "type": 1,
+      "value": "folder"
+    },
+    {
+      "type": 5,
+      "value": "kind",
+      "options": {
+        "none": {
+          "value": []
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": " · "
+            },
+            {
+              "type": 1,
+              "value": "kind"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "conversation.files.folder": [
+    {
+      "type": 0,
+      "value": "Folder"
+    }
+  ],
+  "conversation.files.remove": [
+    {
+      "type": 0,
+      "value": "Remove "
+    },
+    {
+      "type": 1,
+      "value": "name"
+    }
+  ],
+  "conversation.files.size.B": [
+    {
+      "type": 1,
+      "value": "value"
+    },
+    {
+      "type": 0,
+      "value": " B"
+    }
+  ],
+  "conversation.files.size.GB": [
+    {
+      "type": 1,
+      "value": "value"
+    },
+    {
+      "type": 0,
+      "value": " GB"
+    }
+  ],
+  "conversation.files.size.KB": [
+    {
+      "type": 1,
+      "value": "value"
+    },
+    {
+      "type": 0,
+      "value": " KB"
+    }
+  ],
+  "conversation.files.size.MB": [
+    {
+      "type": 1,
+      "value": "value"
+    },
+    {
+      "type": 0,
+      "value": " MB"
+    }
+  ],
+  "conversation.files.size.TB": [
+    {
+      "type": 1,
+      "value": "value"
+    },
+    {
+      "type": 0,
+      "value": " TB"
+    }
+  ]
+}

@@ -9,12 +9,22 @@ import { hostKnows } from "../src/features/connection/model/update";
 import {
   type AttachmentPorts,
   Attachments,
+  DRAFT_IMAGES_LOST,
   type Waiting,
 } from "../src/features/conversation/model/attachments";
 import { MAX_ATTACHED_FILES } from "../src/features/conversation/model/files";
-import { trayOf } from "../src/features/conversation/view/attachments";
-import { type AttachedFile, ImageFailure, type PreparedImage } from "../src/ports";
+import { Adding, trayFile } from "../src/features/conversation/view/attaching";
+import { trayOf, useAttachments, viewable } from "../src/features/conversation/view/attachments";
+import {
+  type AttachedFile,
+  type Adapters,
+  AdaptersProvider,
+  type Drafts,
+  ImageFailure,
+  type PreparedImage,
+} from "../src/ports";
 import { everyMessage } from "./every-message";
+import { storedDrafts } from "./stored-drafts";
 
 const prepared: PreparedImage = { mediaType: "image/png", data: "AAAA", width: 2, height: 1 };
 const file = (path: string, more: Partial<AttachedFile> = {}): AttachedFile => ({
@@ -31,6 +41,8 @@ function ports(input: {
   prepare?: () => Promise<PreparedImage>;
   pasted?: AttachedFile[];
   described?: AttachedFile[];
+  drafts?: Drafts;
+  addingFails?: boolean;
 }) {
   const released: string[] = [];
   let previews = 0;
@@ -46,12 +58,17 @@ function ports(input: {
       const url = `blob:${previews}`;
       return { url, release: () => released.push(url) };
     },
+    drafts: input.drafts ?? storedDrafts(),
+    adding: async () => (input.addingFails === true ? null : Adding),
   };
   return { fake, released };
 }
 
 const png = (name = "shot.png") => new File(["png"], name, { type: "image/png" });
-const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+/** Lets the part that adds load, and its work run. */
+const settle = async () => {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+};
 
 describe("what waits in an input card", () => {
   it("shows a pasted image at once, then the prepared image, and releases its preview", async () => {
@@ -81,6 +98,17 @@ describe("what waits in an input card", () => {
     await settle();
     expect(card.held("reply:1").images).toEqual([]);
     expect(card.store.getState().notice).toBe("image_too_large");
+  });
+
+  it("adds nothing, and blames no image, when the part that adds could not load", async () => {
+    const { fake, released } = ports({ addingFails: true, described: [file("/w/a.ts")] });
+    const card = new Attachments(fake, { key: "reply:1" });
+    card.paste("reply:1", [png()], true);
+    card.drop("reply:1", ["/w/a.ts"], true);
+    await settle();
+    expect(card.held("reply:1")).toEqual({ images: [], files: [] });
+    expect(card.store.getState().notice).toBeNull();
+    expect(released).toEqual([]);
   });
 
   it("refuses an image past the limit", async () => {
@@ -149,10 +177,135 @@ describe("what waits in an input card", () => {
   });
 });
 
+describe("images that wait in a card", () => {
+  const picture = (data: string): PreparedImage => ({ ...prepared, data });
+  const shown = (card: Attachments, key = "reply:1") =>
+    card.held(key).images.map(({ image }) => image?.data);
+
+  /** A card under `reply:1` whose images are stored. */
+  const holding = async (...data: string[]) => {
+    const drafts = storedDrafts();
+    const { fake } = ports({ drafts });
+    const card = new Attachments(fake, { key: "reply:1", images: data.map(picture) });
+    card.follow("reply:1");
+    await settle();
+    return { card, fake, stored: drafts.stored };
+  };
+  /** The card as the app starts again with what was stored. */
+  const again = (stored: ReturnType<typeof storedDrafts>["stored"]) =>
+    new Attachments(ports({ drafts: storedDrafts(stored) }).fake, { key: "reply:1" });
+
+  it("come back after the app ended, in places the first frame already has", async () => {
+    const { stored } = await holding("a", "b");
+    const card = again(stored);
+    expect(shown(card)).toEqual([undefined, undefined]);
+    const places = card.held("reply:1").images.map(({ id }) => id);
+    card.follow("reply:1");
+    await settle();
+    expect(shown(card)).toEqual(["a", "b"]);
+    expect(card.held("reply:1").images.map(({ id }) => id)).toEqual(places);
+    expect(card.store.getState().notice).toBeNull();
+  });
+
+  it("say so when fewer come back, and count the rest from then on", async () => {
+    const { stored } = await holding("a", "b");
+    stored.images.set("reply:1", [picture("a")]);
+    const card = again(stored);
+    card.follow("reply:1");
+    await settle();
+    expect(shown(card)).toEqual(["a"]);
+    expect(card.store.getState().notice).toBe(DRAFT_IMAGES_LOST);
+    const next = again(stored);
+    next.follow("reply:1");
+    await settle();
+    expect(shown(next)).toEqual(["a"]);
+    expect(next.store.getState().notice).toBeNull();
+  });
+
+  it("do not come back once sent or removed", async () => {
+    for (const leave of [
+      (card: Attachments) => void card.take("reply:1"),
+      (card: Attachments) => card.remove("reply:1", "image-1"),
+    ]) {
+      const { card, stored } = await holding("a");
+      leave(card);
+      await settle();
+      expect(again(stored).held("reply:1").images).toEqual([]);
+      expect(stored.images.size).toBe(0);
+    }
+  });
+
+  it("are forgotten only after whoever took them had its turn to store them", async () => {
+    const { card, stored } = await holding("a");
+    card.take("reply:1");
+    expect(stored.images.size).toBe(1);
+    await settle();
+    expect(stored.images.size).toBe(0);
+  });
+
+  it("hold back sending until they are read", async () => {
+    const { stored } = await holding("a");
+    function Card() {
+      const { preparing, holds } = useAttachments({ acceptsImages: true, resetKey: "reply:1" });
+      return createElement("p", null, `${preparing} ${holds}`);
+    }
+    const { images, files } = ports({}).fake;
+    const adapters = { images, files, drafts: storedDrafts(stored) } as unknown as Adapters;
+    const drawn = renderToStaticMarkup(
+      createElement(AdaptersProvider, { adapters, children: createElement(Card) }),
+    );
+    expect(drawn).toBe("<p>true false</p>");
+  });
+
+  it("stay with their conversation while the card shows another", async () => {
+    const { card } = await holding("a");
+    card.follow("reply:2");
+    expect(shown(card, "reply:2")).toEqual([]);
+    card.follow("reply:1");
+    await settle();
+    expect(shown(card)).toEqual(["a"]);
+  });
+
+  it("are not stored over while they are read, and one added meanwhile stays behind them", async () => {
+    const { stored } = await holding("a");
+    const card = again(stored);
+    card.follow("reply:1");
+    card.restore("reply:1", { images: [], files: [] });
+    await Promise.resolve();
+    expect(stored.images.get("reply:1")).toHaveLength(1);
+    card.paste("reply:1", [png()], true);
+    await settle();
+    await settle();
+    expect(shown(card)).toEqual(["a", prepared.data]);
+    expect(stored.images.get("reply:1")).toHaveLength(2);
+  });
+
+  it("count toward the limit before they are read", async () => {
+    const { stored } = await holding(...Array.from({ length: MAX_SENT_IMAGES }, () => "a"));
+    const drafts = { ...storedDrafts(stored), readImages: () => new Promise<never>(() => {}) };
+    const card = new Attachments(ports({ drafts }).fake, { key: "reply:1" });
+    card.follow("reply:1");
+    card.paste("reply:1", [png()], true);
+    await settle();
+    expect(card.store.getState().notice).toBe("tooMany");
+  });
+
+  it("open in the viewer without those that are still read, at the one pressed", () => {
+    const tray = [
+      { key: "1", src: undefined, alt: "one" },
+      { key: "2", src: "two.png", alt: "two" },
+      { key: "3", src: "three.png", alt: "three" },
+    ] as unknown as Parameters<typeof viewable>[0];
+    const [images, index] = viewable(tray, 2);
+    expect(images.map(({ src }) => src)).toEqual(["two.png", "three.png"]);
+    expect(images[index]?.src).toBe("three.png");
+  });
+});
+
 describe("an image in the card's tray", () => {
   const intl = createIntl({ locale: "en", messages: everyMessage });
   const tray = (waiting: Waiting) => {
-    const shown = trayOf(intl, waiting);
+    const shown = trayOf(intl, waiting, trayFile);
     return renderToStaticMarkup(
       createElement(
         IntlProvider,
@@ -186,5 +339,27 @@ describe("an image in the card's tray", () => {
     expect(markup).toContain('src="data:image/png;base64,AAAA"');
     expect(markup).toContain('alt="Image 1, 2 × 1"');
     expect(markup).not.toContain(">PNG<");
+  });
+});
+
+describe("an image in the tray that cannot be opened yet", () => {
+  const tile = (src: string | undefined) =>
+    renderToStaticMarkup(
+      createElement(AttachmentTray, {
+        images: [{ key: "1", src, alt: "Image 1", removeLabel: "Remove", preparing: true }],
+        files: [],
+        onRemove: () => undefined,
+        onOpenImage: () => undefined,
+        onOpenFile: () => undefined,
+      }),
+    );
+
+  it("sweeps while it is prepared, and holds its place still while it is read", () => {
+    expect(tile("blob:1")).toContain("data-preparing");
+    expect(tile(undefined)).not.toContain("data-preparing");
+    for (const shown of [tile("blob:1"), tile(undefined)]) {
+      expect(shown).toMatch(/<button[^>]*disabled/u);
+      expect(shown).not.toContain("Remove");
+    }
   });
 });

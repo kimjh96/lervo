@@ -347,6 +347,10 @@
     "defaultMessage": "Image {number}, {width} × {height}",
     "description": "The accessible name of a pasted image waiting above a card: its place and the size it goes at. It opens the image at full size."
   },
+  "conversation.images.lost": {
+    "defaultMessage": "Lervo could not keep every image you added. Add the missing ones again ({code}).",
+    "description": "Under a message's card when it opens again, such as after the app ended, and fewer images came back than waited there. {code} is the code."
+  },
   "conversation.images.missing": {
     "defaultMessage": "{sized, select, yes {{width} × {height}} other {Image}}",
     "description": "Inside the quiet tile that stands in a bubble for an image the session host does not keep, such as one read back from Claude Code's transcript: its size when known."

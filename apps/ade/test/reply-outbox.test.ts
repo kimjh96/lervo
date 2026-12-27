@@ -2,31 +2,22 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { describe, expect, it } from "vitest";
 
-import { readHeld, writeHeld } from "../src/features/conversation/model/held-replies";
+import { HeldReplies } from "../src/features/conversation/model/held-replies";
 import { arrivedCopies, outgoingRows } from "../src/features/conversation/model/outgoing-rows";
 import { outboxFor } from "../src/features/conversation/model/outboxes";
-import {
-  type Carrier,
-  lostImages,
-  ReplyOutbox,
-} from "../src/features/conversation/model/reply-outbox";
+import { lostImages } from "../src/features/conversation/model/outgoing-reply";
+import { type Carrier, ReplyOutbox } from "../src/features/conversation/model/reply-outbox";
+import type { PreparedImage } from "../src/ports";
+import { type Stored, storedDrafts } from "./stored-drafts";
 
 const CARD = "reply:wsp_1";
 
-/** The app's drafts, with what a restart would find: only what was stored by `save`. */
-function drafts(stored = new Map<string, string>()) {
-  const live = new Map(stored);
-  return {
-    stored,
-    read: (key: string) => live.get(key) ?? "",
-    write: (key: string, text: string) =>
-      void (text === "" ? live.delete(key) : live.set(key, text)),
-    save: () => {
-      stored.clear();
-      for (const [key, text] of live) stored.set(key, text);
-    },
-  };
-}
+const picture = (data: string): PreparedImage => ({
+  mediaType: "image/png",
+  data,
+  width: 1,
+  height: 1,
+});
 
 /** A clock whose waits run when told. */
 function clock() {
@@ -65,12 +56,14 @@ const said = (itemId: string, text: string, createdAtMs = 10_000): ConversationI
 
 describe("a reply on its way", () => {
   it("is stored before it goes out", () => {
-    const saved = drafts();
+    const saved = storedDrafts();
     const storedAtSend: string[] = [];
     const outbox = new ReplyOutbox(saved, CARD, clock());
     outbox.connect({
       send: () => {
-        storedAtSend.push(...readHeld(drafts(saved.stored), CARD).map((held) => held.text));
+        storedAtSend.push(
+          ...new HeldReplies(storedDrafts(saved.stored), CARD).read().map((held) => held.text),
+        );
         return new Promise(() => undefined);
       },
       check: undefined,
@@ -81,7 +74,7 @@ describe("a reply on its way", () => {
 
   it("goes out once and in order while another is on its way", async () => {
     const { sent, send, texts } = agent();
-    const outbox = new ReplyOutbox(drafts(), CARD, clock());
+    const outbox = new ReplyOutbox(storedDrafts(), CARD, clock());
     outbox.connect({ send, check: undefined });
     outbox.post(reply("one"));
     outbox.post(reply("two"));
@@ -93,18 +86,18 @@ describe("a reply on its way", () => {
   });
 
   it("is forgotten by the store once the agent has it", async () => {
-    const saved = drafts();
+    const saved = storedDrafts();
     const { sent, send } = agent();
     const outbox = new ReplyOutbox(saved, CARD, clock());
     outbox.connect({ send, check: undefined });
     outbox.post(reply("go on"));
     sent[0]?.answer();
     await settled();
-    expect(readHeld(saved, CARD)).toEqual([]);
+    expect(new HeldReplies(saved, CARD).read()).toEqual([]);
   });
 
   it("comes back with those behind it, in order, and stays stored until the card has them", async () => {
-    const saved = drafts();
+    const saved = storedDrafts();
     const { sent, send, texts } = agent();
     const outbox = new ReplyOutbox(saved, CARD, clock());
     outbox.connect({ send, check: undefined });
@@ -115,17 +108,17 @@ describe("a reply on its way", () => {
     await settled();
     expect(texts()).toEqual(["one"]);
     expect(outbox.store.getState().replies).toEqual([]);
-    expect(readHeld(saved, CARD).map((held) => held.text)).toEqual(["one", "two"]);
+    expect(new HeldReplies(saved, CARD).read().map((held) => held.text)).toEqual(["one", "two"]);
     const back = outbox.takeReturned();
     expect(back?.replies.map((returned) => returned.card.words)).toEqual(["one", "two"]);
     expect(back?.cause).toEqual({ kind: "failed", failure });
-    expect(readHeld(saved, CARD)).toEqual([]);
+    expect(new HeldReplies(saved, CARD).read()).toEqual([]);
     expect(outbox.takeReturned()).toBeNull();
   });
 
   it("has reached the agent once its copy arrived, whatever the answer says", async () => {
     const { sent, send } = agent();
-    const outbox = new ReplyOutbox(drafts(), CARD, clock());
+    const outbox = new ReplyOutbox(storedDrafts(), CARD, clock());
     outbox.connect({ send, check: undefined });
     outbox.post(reply("go on"));
     outbox.land(new Map([["itm_1", "sending_go on"]]));
@@ -140,7 +133,7 @@ describe("a reply on its way", () => {
   it("leaves the conversation in the end when its copy never comes", async () => {
     const time = clock();
     const { sent, send } = agent();
-    const outbox = new ReplyOutbox(drafts(), CARD, time);
+    const outbox = new ReplyOutbox(storedDrafts(), CARD, time);
     outbox.connect({ send, check: undefined });
     outbox.post(reply("go on"));
     sent[0]?.answer();
@@ -151,7 +144,7 @@ describe("a reply on its way", () => {
   });
 
   it("stores the number a retry takes in place of its first", () => {
-    const saved = drafts();
+    const saved = storedDrafts();
     const next = `msg_${"b".repeat(24)}`;
     const outbox = new ReplyOutbox(saved, CARD, clock());
     outbox.connect({
@@ -162,11 +155,11 @@ describe("a reply on its way", () => {
       check: () => Promise.resolve("written"),
     });
     outbox.post(reply("go on"));
-    expect(readHeld(drafts(saved.stored), CARD)[0]?.messageId).toBe(next);
+    expect(new HeldReplies(storedDrafts(saved.stored), CARD).read()[0]?.messageId).toBe(next);
   });
 
   it("belongs to its conversation, also after the person left it", () => {
-    const saved = drafts();
+    const saved = storedDrafts();
     expect(outboxFor(saved, CARD)).toBe(outboxFor(saved, CARD));
     expect(outboxFor(saved, CARD)).not.toBe(outboxFor(saved, "reply:wsp_2"));
     expect(outboxFor(saved, undefined)).not.toBe(outboxFor(saved, undefined));
@@ -176,8 +169,8 @@ describe("a reply on its way", () => {
 describe("a reply on its way when the app ended", () => {
   const number = `msg_${"a".repeat(24)}`;
   const ended = (messageId: string | undefined) => {
-    const saved = drafts();
-    writeHeld(saved, CARD, [
+    const saved = storedDrafts();
+    new HeldReplies(saved, CARD).write([
       { messageId, sentAtMs: 10_000, text: "go on", to: [], has: [], images: 0 },
     ]);
     return saved;
@@ -204,7 +197,7 @@ describe("a reply on its way when the app ended", () => {
     expect(texts()).toEqual([]);
     expect(outbox.store.getState().returned?.cause ?? null).toEqual(cause);
     outbox.takeReturned();
-    expect(readHeld(saved, CARD)).toEqual([]);
+    expect(new HeldReplies(saved, CARD).read()).toEqual([]);
   });
 
   it("waits for a session host that can be asked, and then says nothing is known", async () => {
@@ -235,22 +228,89 @@ describe("a reply on its way when the app ended", () => {
     }
   });
 
-  it("comes back with how many of its images are gone", async () => {
-    const saved = drafts();
-    const image = { mediaType: "image/png" as const, data: "", width: 1, height: 1 };
+  /** The app as it ended with a reply of each of these images on its way. */
+  const endedWith = (...replies: PreparedImage[][]) => {
+    const saved = storedDrafts();
     const before = new ReplyOutbox(saved, CARD, clock());
     before.connect({ send: agent().send, check: () => Promise.resolve("absent") });
-    before.post({ ...reply("look"), card: { words: "look", images: [image, image], files: [] } });
-    expect(before.store.getState().replies.map(lostImages)).toEqual([0]);
-
-    const outbox = new ReplyOutbox(drafts(saved.stored), CARD, clock());
+    replies.forEach((images, index) =>
+      before.post({
+        ...reply(`look ${index}`),
+        card: { words: `look ${index}`, images, files: [] },
+      }),
+    );
+    expect(before.store.getState().replies.map(lostImages)).toEqual(replies.map(() => 0));
+    return saved.stored;
+  };
+  const startAgain = async (stored: Stored) => {
+    const outbox = new ReplyOutbox(storedDrafts(stored), CARD, clock());
     outbox.connect({ send: agent().send, check: () => Promise.resolve("absent") });
     await settled();
+    await settled();
+    return outbox;
+  };
+
+  it("comes back with its own images, also beside one sent in the same millisecond", async () => {
+    const outbox = await startAgain(endedWith([picture("a"), picture("b")], [picture("c")]));
+    const back = outbox.takeReturned()?.replies ?? [];
+    expect(back.map(lostImages)).toEqual([0, 0]);
+    expect(back.map(({ card }) => card.images.map(({ data }) => data))).toEqual([
+      ["a", "b"],
+      ["c"],
+    ]);
+  });
+
+  it("comes back only once its images are read, however fast the session host answers", async () => {
+    const drafts = storedDrafts(endedWith([picture("a")]));
+    let read = () => {};
+    const reading = new Promise<void>((resolve) => (read = resolve));
+    const readImages = (key: string) => reading.then(() => drafts.readImages(key));
+    const outbox = new ReplyOutbox({ ...drafts, readImages }, CARD, clock());
+    outbox.connect({ send: agent().send, check: () => Promise.resolve("absent") });
+    await settled();
+    expect(outbox.store.getState().returned).toBeNull();
+    read();
+    await settled();
+    await settled();
+    expect(outbox.store.getState().returned?.replies.map(lostImages)).toEqual([0]);
+  });
+
+  it("forgets the images it was held with once the card took it back", async () => {
+    const stored = endedWith([picture("a")]);
+    const outbox = await startAgain(stored);
+    expect(stored.images.size).toBe(1);
+    outbox.takeReturned();
+    expect(stored.images.size).toBe(0);
+  });
+
+  it("comes back with how many of its images are gone", async () => {
+    const stored = endedWith([picture("a"), picture("b")]);
+    stored.images.clear();
+    const outbox = await startAgain(stored);
     expect(outbox.store.getState().returned?.replies.map(lostImages)).toEqual([2]);
   });
 
+  it("forgets its images once the agent has it, or the card took it back", async () => {
+    const saved = storedDrafts();
+    const lead = agent();
+    const outbox = new ReplyOutbox(saved, CARD, clock());
+    outbox.connect({ send: lead.send, check: undefined });
+    const card = { words: "look", images: [picture("a")], files: [] };
+    outbox.post({ ...reply("look"), card });
+    expect(saved.stored.images.size).toBe(1);
+    lead.sent[0]?.answer();
+    await settled();
+    expect(saved.stored.images.size).toBe(0);
+    outbox.post({ ...reply("again"), card });
+    lead.sent[1]?.refuse(new Error("gone"));
+    await settled();
+    expect(saved.stored.images.size).toBe(1);
+    outbox.takeReturned();
+    expect(saved.stored.images.size).toBe(0);
+  });
+
   it("keeps its words whole, line breaks and all, and drops those stored before", () => {
-    const saved = drafts();
+    const saved = storedDrafts();
     const three = { messageId: undefined, sentAtMs: 2, text: "three", to: [], has: [], images: 0 };
     const one = {
       ...three,
@@ -259,17 +319,17 @@ describe("a reply on its way when the app ended", () => {
       to: ["agt_a", "agt_b"],
       images: 2,
     };
-    writeHeld(saved, CARD, [{ ...one, has: ["agt_a"] }, three]);
-    expect(readHeld(saved, CARD)).toEqual([{ ...one, has: ["agt_a"] }, three]);
-    writeHeld(saved, CARD, [three]);
-    expect(readHeld(saved, CARD)).toEqual([three]);
+    new HeldReplies(saved, CARD).write([{ ...one, has: ["agt_a"] }, three]);
+    expect(new HeldReplies(saved, CARD).read()).toEqual([{ ...one, has: ["agt_a"] }, three]);
+    new HeldReplies(saved, CARD).write([three]);
+    expect(new HeldReplies(saved, CARD).read()).toEqual([three]);
   });
 });
 
 describe("a reply on its way in the conversation", () => {
   /** What the outbox holds after `keys` were sent with the same words: the first goes, the rest wait. */
   const going = (text: string, ...keys: string[]) => {
-    const outbox = new ReplyOutbox(drafts(), CARD, clock());
+    const outbox = new ReplyOutbox(storedDrafts(), CARD, clock());
     outbox.connect({ send: () => new Promise(() => undefined), check: undefined });
     for (const key of keys) outbox.post({ ...reply(text), key });
     return outbox.store.getState().replies;

@@ -9,6 +9,7 @@ import type {
 import { LEAD_LANE } from "../../src/features/conversation/model/questions";
 import { NOTHING_QUEUED } from "../../src/features/conversation/model/turns";
 import { type Drafts, RequestFailure } from "../../src/ports";
+import { localDrafts } from "../../src/platform/storage";
 import type { FileDrag } from "../../src/ports/files";
 
 /** The reply card's drag listener, which the driver feeds as Finder would. */
@@ -42,26 +43,34 @@ export const FILES = {
   },
 };
 
+const IMAGE_SIDE_PX = 64;
+
+/** Prepares an image as the shell does, to one flat color. */
 export const IMAGES = {
-  prepare: () => Promise.resolve({ mediaType: "image/png", data: "", width: 64, height: 64 }),
+  prepare: () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = IMAGE_SIDE_PX;
+    canvas.height = IMAGE_SIDE_PX;
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "rebeccapurple";
+    context.fillRect(0, 0, IMAGE_SIDE_PX, IMAGE_SIDE_PX);
+    const data = canvas.toDataURL("image/png").split(",")[1] ?? "";
+    return Promise.resolve({
+      mediaType: "image/png",
+      data,
+      width: IMAGE_SIDE_PX,
+      height: IMAGE_SIDE_PX,
+    });
+  },
 };
 
-/** What an app that ends at once leaves behind: the drafts stored before typing paused. */
-let stored: ReadonlyMap<string, string> = new Map();
+/**
+ * The app's own drafts, without the pause in typing that stores them. A restart ends the app at
+ * once, so it finds only what `save` stored; a page that loads again stores the rest as it goes.
+ */
+const storedDrafts = (): Drafts => localDrafts(localStorage, { schedule: () => 0 as never });
 
-/** An app's drafts, from what the one before it stored. */
-function draftsFrom(before: ReadonlyMap<string, string>): Drafts {
-  const live = new Map(before);
-  return {
-    read: (key) => live.get(key) ?? "",
-    write: (key, text) => void (text === "" ? live.delete(key) : live.set(key, text)),
-    save: () => {
-      stored = new Map(live);
-    },
-  };
-}
-
-let drafts = draftsFrom(stored);
+let drafts = storedDrafts();
 /** The replies whose answer the driver gives, once it holds them. */
 let held: { answer: () => void; refuse: (failure: Error) => void }[] | null = null;
 /** The agents a reply goes to, the first of which takes it at once; none when the lead takes it. */
@@ -99,7 +108,7 @@ export const replyCard = {
   /** Ends the app and starts it again; the session host then says `next` of a reply on its way. */
   restart: (next: ReplyOutcome) => {
     outcome = next;
-    drafts = draftsFrom(stored);
+    drafts = storedDrafts();
   },
   outcome: () => outcome,
   stops: () => stopped,

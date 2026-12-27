@@ -2,68 +2,25 @@
 // the press that sends it: its words go from the card into here in one step, so no press can find
 // them in the card again. They went out twice while the card kept them until the agent's answer had
 // been drawn.
-import type { ImageMark } from "@lervo/session-host-contract";
 import { createStore, type StoreApi } from "zustand/vanilla";
 
-import type { AttachedFile, Drafts, PreparedImage } from "../../../ports";
-import { type HeldReply, readHeld, writeHeld } from "./held-replies";
+import type { Drafts, PreparedImage } from "../../../ports";
+import { HeldReplies } from "./held-replies";
+import {
+  comesBack,
+  holders,
+  outgoing,
+  type OutgoingReply,
+  type ReturnCause,
+  type ReturnedReplies,
+  unsettled,
+} from "./outgoing-reply";
 import {
   type HandingOver,
   type MessageNumbering,
   newMessageNumber,
   type ReplyOutcome,
 } from "./reply-sending";
-
-/** What a reply takes out of the card, and what goes back into it when the reply does. */
-export interface CardContent {
-  readonly words: string;
-  readonly images: readonly PreparedImage[];
-  readonly files: readonly AttachedFile[];
-}
-
-/** A reply that left the card, until the conversation shows the session's own copy of it. */
-export interface OutgoingReply {
-  /** Names the reply's row, also once the session's copy stands in it. */
-  readonly key: string;
-  /** Its number, where the session host takes one; a retry gives it another. */
-  readonly messageId: string | undefined;
-  /** The message as the agent receives it. */
-  readonly text: string;
-  /** Its images as its row shows them. */
-  readonly marks: readonly ImageMark[];
-  readonly card: CardContent;
-  /** How many images it left the card with, also once the app that had them ended. */
-  readonly images: number;
-  readonly sentAtMs: number;
-  /** Whether the app ended while it was on its way, so it is asked after instead of sent. */
-  readonly held: boolean;
-  /** Everyone a reply that mentions agents goes to, in order, once that is known. */
-  readonly to: readonly string[];
-  /** Those of them that have it. */
-  readonly has: readonly string[];
-  /** Waits behind another, is on its way, reached some of the agents, or reached them all. */
-  readonly stage: "waiting" | "going" | "partly" | "sent";
-  /** Why it is `partly` there. */
-  readonly cause: ReturnCause | null;
-  /** Whether the session's copy of it arrived. */
-  readonly landed: boolean;
-}
-
-/**
- * Why replies came back: a send that failed, what the session host said of one held before, or one
- * before them that reached only some of its agents.
- */
-export type ReturnCause =
-  | { readonly kind: "failed"; readonly failure: unknown }
-  | { readonly kind: "unsure" }
-  | { readonly kind: "not_sent" }
-  | { readonly kind: "behind" };
-
-/** Replies that came back, in the order they were sent, until the card takes them. */
-export interface ReturnedReplies {
-  readonly replies: readonly OutgoingReply[];
-  readonly cause: ReturnCause;
-}
 
 export interface OutboxState {
   readonly replies: readonly OutgoingReply[];
@@ -118,19 +75,25 @@ export class ReplyOutbox {
   readonly store: StoreApi<OutboxState>;
   private carrier: Carrier | undefined;
   private readonly asking: (() => void)[] = [];
+  private readonly held: HeldReplies;
+  /** Reads the images of the replies held when the app ended; null when they had none. */
+  private readonly reading: Promise<unknown> | null;
 
   /** Replies the app held when it ended wait here first, to be asked after. */
   constructor(
-    private readonly drafts: Drafts,
-    private readonly draftKey: string | undefined,
+    drafts: Drafts,
+    draftKey: string | undefined,
     private readonly clock: OutboxClock = CLOCK,
   ) {
-    const held = draftKey === undefined ? [] : readHeld(drafts, draftKey);
+    this.held = new HeldReplies(drafts, draftKey);
     this.store = createStore<OutboxState>(() => ({
-      replies: held.map((reply) => outgoing(reply)),
+      replies: this.held.read().map((reply) => outgoing(reply)),
       rows: new Map(),
       returned: null,
     }));
+    const withImages = this.store.getState().replies.filter(({ images }) => images > 0);
+    this.reading =
+      withImages.length === 0 ? null : Promise.all(withImages.map((reply) => this.reread(reply)));
   }
 
   /** Takes the open conversation's way to send, each time it changes, and sends what waits. */
@@ -142,9 +105,13 @@ export class ReplyOutbox {
 
   /**
    * Takes a reply out of the card. Its words are stored before anything is sent, so an app that ends
-   * at once still has them.
+   * at once still has them. Its images follow, and sending does not wait for them.
    */
   post(reply: Pick<OutgoingReply, "key" | "text" | "marks" | "card">): void {
+    const sentAtMs = Math.max(
+      this.clock.now(),
+      ...this.unsent().map((other) => other.sentAtMs + 1),
+    );
     this.set((state) => ({
       replies: [
         ...state.replies,
@@ -152,7 +119,7 @@ export class ReplyOutbox {
           ...reply,
           images: reply.card.images.length,
           messageId: this.newNumber(),
-          sentAtMs: this.clock.now(),
+          sentAtMs,
           to: [],
           has: [],
           held: false,
@@ -163,6 +130,7 @@ export class ReplyOutbox {
       ],
     }));
     this.keepNow();
+    if (reply.card.images.length > 0) this.held.writeImages(sentAtMs, reply.card.images);
     this.next();
   }
 
@@ -262,6 +230,8 @@ export class ReplyOutbox {
    * says nothing.
    */
   private async ask({ messageId, to }: OutgoingReply): Promise<ReturnCause | null> {
+    // Whatever the answer brings back to the card, or sends on, has its images by then.
+    if (this.reading !== null) await this.reading;
     if (messageId === undefined) return { kind: "unsure" };
     if (this.carrier?.check === undefined)
       await new Promise<void>((resolve) => {
@@ -345,51 +315,23 @@ export class ReplyOutbox {
   /** Stores the replies at once, so an app that ends now still has them. */
   private keepNow(): void {
     this.keep();
-    this.drafts.save();
+    this.held.save();
   }
 
-  /** Stores the words not every agent has yet, those that came back first until the card takes them. */
+  /** Stores the words not every agent has yet. */
   private keep(): void {
-    if (this.draftKey === undefined) return;
+    this.held.write(this.unsent());
+  }
+
+  /** The replies not every agent has yet, those that came back first until the card takes them. */
+  private unsent(): readonly OutgoingReply[] {
     const { replies, returned } = this.store.getState();
-    const unsent = replies.filter((reply) => reply.stage !== "sent");
-    writeHeld(this.drafts, this.draftKey, [...(returned?.replies ?? []), ...unsent]);
+    return [...(returned?.replies ?? []), ...replies.filter((reply) => reply.stage !== "sent")];
+  }
+
+  /** Gives a reply held when the app ended the images stored for it. */
+  private async reread({ key, card, sentAtMs }: OutgoingReply): Promise<void> {
+    const images = await this.held.readImages(sentAtMs);
+    this.change(key, { card: { ...card, images } });
   }
 }
-
-/** Whether the outbox still has something to do for a reply: hear its answer, or see it land. */
-const unsettled = (reply: OutgoingReply): boolean => !(reply.landed && reply.stage === "sent");
-
-/** The code of a reply that came back unsent and without its images. */
-export const IMAGES_LOST = "reply_images_lost";
-
-/** How many of a reply's images are gone: those the app held when it ended. */
-export const lostImages = ({ images, card }: OutgoingReply): number => images - card.images.length;
-
-/** The agents that have a reply. The first it went to has it when its copy arrived unanswered. */
-const holders = (reply: OutgoingReply): readonly string[] =>
-  reply.landed && reply.has.length === 0 ? reply.to.slice(0, 1) : reply.has;
-
-/**
- * Whether a reply comes back with the one before it. One that some agents have never does, and one
- * held when the app ended is first asked after when the one before it is already with some.
- */
-const comesBack = (reply: OutgoingReply, partly: boolean): boolean =>
-  reply.stage === "waiting" && reply.has.length === 0 && !(partly && reply.held);
-
-/** A reply the app held when it ended, as it waits to be asked after. */
-function outgoing(held: HeldReply): OutgoingReply {
-  return {
-    ...held,
-    key: replyKey(),
-    marks: [],
-    card: { words: held.text, images: [], files: [] },
-    held: true,
-    stage: "waiting",
-    cause: null,
-    landed: false,
-  };
-}
-
-/** A new reply's row key. It holds no colon, which names a joined agent's session in an item ID. */
-export const replyKey = (): string => `sending_${newMessageNumber()}`;

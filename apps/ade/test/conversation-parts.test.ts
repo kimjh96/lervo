@@ -8,6 +8,7 @@ import { everyMessage } from "./every-message";
 
 const markdownModule = "../src/features/conversation/view/markdown";
 const viewerModule = "../src/features/conversation/view/image-viewer";
+const attachingModule = "../src/features/conversation/view/attaching";
 
 /** A viewer that shows the opened image's text, as a document-free stand-in for the real one. */
 const stubViewer = {
@@ -19,7 +20,7 @@ const stubViewer = {
  * Loads the conversation's parts with the named chunks failing, as a fetch the page refused, and
  * the viewer, when it loads, as `stubViewer`.
  */
-async function partsFailing(failing: { markdown: boolean; viewer: boolean }) {
+async function partsFailing(failing: { markdown: boolean; viewer: boolean; attaching?: boolean }) {
   vi.resetModules();
   const refused = () => {
     throw new Error("Failed to fetch dynamically imported module");
@@ -28,8 +29,15 @@ async function partsFailing(failing: { markdown: boolean; viewer: boolean }) {
     failing.markdown ? refused() : importOriginal(),
   );
   vi.doMock(viewerModule, async () => (failing.viewer ? refused() : stubViewer));
+  vi.doMock(attachingModule, async (importOriginal) =>
+    failing.attaching === true ? refused() : importOriginal(),
+  );
   const parts = await import("../src/features/conversation/view/parts");
-  await Promise.all([parts.markdownChunk.load(), parts.viewerChunk.load()]);
+  await Promise.all([
+    parts.markdownChunk.load(),
+    parts.viewerChunk.load(),
+    parts.attachingChunk.load(),
+  ]);
   const { AgentLine, AgentText } = await import("../src/features/conversation/view/agent-text");
   const failure = () =>
     renderToStaticMarkup(
@@ -58,6 +66,7 @@ describe("a conversation part whose chunk failed to load (pli_a94c365f)", () => 
   afterEach(() => {
     vi.doUnmock(markdownModule);
     vi.doUnmock(viewerModule);
+    vi.doUnmock(attachingModule);
     vi.resetModules();
   });
 
@@ -78,7 +87,12 @@ describe("a conversation part whose chunk failed to load (pli_a94c365f)", () => 
     expect(failure()).toBe("<output>view_unavailable</output>");
   });
 
-  it("names nothing and renders Markdown once both parts have loaded", async () => {
+  it("names the failure of what adds images and files, under the card that cannot add them", async () => {
+    const { failure } = await partsFailing({ markdown: false, viewer: false, attaching: true });
+    expect(failure()).toBe("<output>view_unavailable</output>");
+  });
+
+  it("names nothing and renders Markdown once every part has loaded", async () => {
     const { AgentText, failure } = await partsFailing({ markdown: false, viewer: false });
     const text = renderToStaticMarkup(
       createElement(AgentText, { text: "First **one**", className: "agent" }),

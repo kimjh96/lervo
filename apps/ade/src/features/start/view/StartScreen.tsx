@@ -24,6 +24,7 @@ import { useHostKnows } from "../../connection";
 import {
   ConversationImagesProvider,
   useAttachments,
+  viewable,
   useFileDrop,
   useOpenImages,
 } from "../../conversation";
@@ -218,7 +219,7 @@ function StartForm() {
                 images={tray.images}
                 files={tray.files}
                 onRemove={attachments.remove}
-                onOpenImage={(index) => open(tray.images, index)}
+                onOpenImage={(index) => open(...viewable(tray.images, index))}
                 onOpenFile={(key) => {
                   const path = attachments.pathOf(key);
                   if (path !== undefined) files.reveal(path);
