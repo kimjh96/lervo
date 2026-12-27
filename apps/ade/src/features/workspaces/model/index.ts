@@ -14,16 +14,11 @@ export {
   visibleStatus,
   workspaceStatus,
 } from "./decisions";
-export {
-  type KeptSentence,
-  keptNotice,
-  restoreKeptChanges,
-  restoreRetryable,
-  useKeptChanges,
-} from "./kept-changes";
-export { checkLeftFoldersAgain, unreadNotice, useLeftFolders } from "./left-folders";
+export { type KeptSentence, keptNotice, restoreRetryable, useKeptChanges } from "./kept-changes";
+export { unreadNotice, useLeftFolders } from "./left-folders";
 export { coalescedReload } from "./reloading";
-export { type RetireStep, retireWorkspace } from "./retire";
+export { checkLeftFoldersAgain, restoreKeptChanges, retireWorkspace } from "./removal-on-demand";
+export type { RetireStep } from "./retire";
 export { finishedSubConversations, useClosesFinishedSubConversations } from "./finished";
 export { type NestedRow, nearestListedAncestor, nestedRows, revealedRows } from "./nesting";
 export { useWorkspaceStore } from "./store";

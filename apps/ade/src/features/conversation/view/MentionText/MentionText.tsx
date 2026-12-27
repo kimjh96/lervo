@@ -1,6 +1,5 @@
-import { teamAgents } from "../model/decisions";
-import { mentionParts } from "../model/mentions";
-import { useAgentStore } from "../model/store";
+import { teamAgents, useAgentStore } from "../../../agents";
+import { mentionParts } from "../../model/mention-parts";
 import styles from "./MentionText.module.css";
 
 /**

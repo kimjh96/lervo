@@ -1,5 +1,4 @@
 export * from "./model";
-export { MentionText } from "./view/MentionText";
 export { AgentList } from "./view/AgentList";
 export { preloadHireMenu } from "./view/LazyHireMenu";
 export { ParticipantMarks } from "./view/ParticipantMarks";

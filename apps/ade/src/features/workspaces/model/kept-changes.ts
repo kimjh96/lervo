@@ -1,9 +1,5 @@
 import { create } from "zustand";
 
-import { type ApplicationCommands, type ListCache, RequestFailure } from "../../../ports";
-import { reloadWorkspaces } from "./controller";
-import { useWorkspaceStore } from "./store";
-
 /**
  * The changes the last removal kept, which the start screen shows until the person dismisses it,
  * restores them, or removes another workspace: the removed workspace, the Git command that brings
@@ -64,39 +60,4 @@ const FINAL_RESTORE_FAILURES: ReadonlySet<string> = new Set([
 /** Whether pressing Restore again can succeed after the core refused with `code`. */
 export function restoreRetryable(code: string): boolean {
   return !FINAL_RESTORE_FAILURES.has(code);
-}
-
-/**
- * Restores the kept changes as a new workspace through the core (ADR-0671) and opens it: a new
- * branch from where the removed one ended, with the changes back uncommitted, and a new session.
- * The wait holds until the new workspace is selected, so the start screen never shows empty in
- * between. A refusal keeps the notice and names the core's code.
- */
-export async function restoreKeptChanges(
-  commands: ApplicationCommands,
-  lists?: ListCache,
-): Promise<void> {
-  const { workspaceId, restoring } = useKeptChanges.getState();
-  if (workspaceId === null || restoring) return;
-  useKeptChanges.setState({ restoring: true, failure: null });
-  try {
-    const result = await commands.run("workspace.restore", { workspaceId });
-    await reloadWorkspaces(commands, lists).catch(() => undefined);
-    useWorkspaceStore.getState().select(result.workspaceId);
-    useKeptChanges.setState({
-      restore: null,
-      workspaceId: null,
-      uncertain: false,
-      restoring: false,
-    });
-  } catch (failure) {
-    const core = failure instanceof RequestFailure ? failure.parameters.coreCode : undefined;
-    const code =
-      typeof core === "string"
-        ? core
-        : failure instanceof RequestFailure
-          ? failure.code
-          : "workspace_restore_failed";
-    useKeptChanges.setState({ restoring: false, failure: code });
-  }
 }

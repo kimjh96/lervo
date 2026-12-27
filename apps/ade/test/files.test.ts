@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
+import { fileSize } from "../src/features/conversation/model/file-size";
 import {
   attachedFiles,
   baseName,
   extension,
-  fileSize,
   folderName,
   isAttachablePath,
   isImagePath,

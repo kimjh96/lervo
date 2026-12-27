@@ -8,14 +8,13 @@ import {
 } from "react";
 import { FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
 import { useStore } from "zustand";
-import { AttachmentTray, Button, InlineAlert, InputCard, InputField, Presence } from "@lervo/ui";
+import { Button, InlineAlert, InputCard, InputField, Presence } from "@lervo/ui";
 
-import { failureCode, RequestFailure, useFiles } from "../../../ports";
-import { MentionText } from "../../agents";
+import { failureCode, RequestFailure } from "../../../ports";
 import styles from "./Composer.module.css";
 import { withAttachedFiles } from "../model/files";
+import { WaitingTray } from "./WaitingTray/WaitingTray";
 import { attachmentNoticeValues, useAttachments } from "./attachments";
-import { useOpenImages } from "./ConversationImages";
 import { useDraft } from "./draft";
 import { type CommandFailure, FailureLine } from "./FailureLine";
 import { useFileDrop } from "./file-drop";
@@ -32,6 +31,7 @@ import {
   type ReturnCause,
 } from "../model/reply-outbox";
 import { useMentions } from "./mentions";
+import { MentionText } from "./MentionText/MentionText";
 import { ReplyButton } from "./ReplyButton";
 
 /** Lines the input grows to before it scrolls. */
@@ -76,7 +76,6 @@ interface ComposerProps {
 
 export function Composer(props: ComposerProps) {
   const intl = useIntl();
-  const open = useOpenImages();
   const [text, setText] = useDraft(props.draftKey);
   const writing = text.trim() !== "";
   const { onWriting } = props;
@@ -98,7 +97,6 @@ export function Composer(props: ComposerProps) {
     (unrouted === null
       ? null
       : { id: "conversation.route.failed", code: unrouted, parameters: {}, key: unrouted });
-  const files = useFiles();
   const attachments = useAttachments({
     acceptsImages: props.acceptsImages === true,
     resetKey: props.draftKey,
@@ -145,7 +143,6 @@ export function Composer(props: ComposerProps) {
     });
     props.onSent?.();
   };
-  const tray = attachments.tray(intl);
   // The button shows only when it can act: there is text or what waits to send, or a turn to stop.
   // A press on the empty card moves nothing (mockup ade-owner-feedback-0606, item 1).
   const acts = text !== "" || stops || attachments.holds;
@@ -159,17 +156,8 @@ export function Composer(props: ComposerProps) {
         dropHint={dragging ? intl.formatMessage({ id: "conversation.files.drop" }) : undefined}
         attachments={
           /* motion: Coming and going */
-          tray.images.length === 0 && tray.files.length === 0 ? undefined : (
-            <AttachmentTray
-              images={tray.images}
-              files={tray.files}
-              onRemove={attachments.remove}
-              onOpenImage={(index) => open(tray.images, index)}
-              onOpenFile={(key) => {
-                const path = attachments.pathOf(key);
-                if (path !== undefined) files.reveal(path);
-              }}
-            />
+          attachments.waiting === null ? undefined : (
+            <WaitingTray waiting={attachments.waiting} onRemove={attachments.remove} />
           )
         }
       >

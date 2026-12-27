@@ -1,7 +1,9 @@
 // An agent message's @Name mentions as the core judged them (Lervo ADE rooms, "The ADE").
 import { type ComponentType, createContext, type ReactNode, useContext } from "react";
 
-import { MentionText, mentionParts, teamAgents, useAgentStore } from "../../agents";
+import { teamAgents, useAgentStore } from "../../agents";
+import { mentionParts } from "../model/mention-parts";
+import { MentionText } from "./MentionText/MentionText";
 import type { BackedName, BackedWorkReader } from "../model/backed-work";
 import { isUnsent, type MentionJudgment } from "../model/mention-judgments";
 

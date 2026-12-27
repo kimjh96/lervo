@@ -15,6 +15,5 @@ export {
   takesParticipants,
   teamAgents,
 } from "./decisions";
-export { type MentionPart, mentionParts } from "./mentions";
 export { useAgentStore } from "./store";
 export { type AgentMarkDependencies, bindAgentMarks } from "./marks";

@@ -2,7 +2,6 @@ import { useEffect, useRef } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import {
   ArrowUpIcon,
-  AttachmentTray,
   IconButton,
   InputCard,
   InputField,
@@ -11,7 +10,7 @@ import {
   ViewPresence,
 } from "@lervo/ui";
 
-import { useApplicationCommands, useFiles } from "../../../ports";
+import { useApplicationCommands } from "../../../ports";
 import {
   chosenParticipants,
   ParticipantsChip,
@@ -25,7 +24,7 @@ import {
   ConversationImagesProvider,
   useAttachments,
   useFileDrop,
-  useOpenImages,
+  useWaitingTray,
 } from "../../conversation";
 import { useCurrentProject } from "../../projects";
 import { chooseProvider, useProviderStore } from "../../providers";
@@ -131,8 +130,6 @@ function StartNotes(props: { noRepository: boolean; olderProvider: boolean }) {
 
 function StartForm() {
   const intl = useIntl();
-  const open = useOpenImages();
-  const files = useFiles();
   const commands = useApplicationCommands();
   const repositories = useWorkspaceStore((store) => store.repositories);
   const newWork = useWorkspaceStore((store) => store.newWorkRequests);
@@ -182,7 +179,8 @@ function StartForm() {
   const offeredTeam = offers ? team : [];
   const proposesOwner = offers && proposesProductOwner(team);
   const participants = offers ? chosenParticipants(draft.participants, offeredTeam) : [];
-  const tray = attachments.tray(intl);
+  // motion: Coming and going
+  const tray = useWaitingTray(attachments.waiting, attachments.remove);
 
   // The input takes focus when the screen opens and on each "New work".
   useEffect(() => input.current?.focus(), [newWork]);
@@ -213,21 +211,7 @@ function StartForm() {
           layout="stacked"
           onSubmit={submit}
           dropHint={dragging ? intl.formatMessage({ id: "conversation.files.drop" }) : undefined}
-          attachments={
-            /* motion: Coming and going */
-            tray.images.length === 0 && tray.files.length === 0 ? undefined : (
-              <AttachmentTray
-                images={tray.images}
-                files={tray.files}
-                onRemove={attachments.remove}
-                onOpenImage={(index) => open(tray.images, index)}
-                onOpenFile={(key) => {
-                  const path = attachments.pathOf(key);
-                  if (path !== undefined) files.reveal(path);
-                }}
-              />
-            )
-          }
+          attachments={tray}
         >
           <InputField
             ref={input}

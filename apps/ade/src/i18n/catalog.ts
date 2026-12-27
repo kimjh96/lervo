@@ -21,6 +21,7 @@ const viewCatalogs = {
   "project-sheet": () => import("./generated/en/project-sheet.json"),
   "project-switcher": () => import("./generated/en/project-switcher.json"),
   "removal-notes": () => import("./generated/en/removal-notes.json"),
+  "waiting-tray": () => import("./generated/en/waiting-tray.json"),
   "workspace-header": () => import("./generated/en/workspace-header.json"),
 } satisfies Record<string, () => Promise<{ default: unknown }>>;
 

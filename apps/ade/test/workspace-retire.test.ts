@@ -3,15 +3,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   keptNotice,
-  restoreKeptChanges,
   restoreRetryable,
   useKeptChanges,
 } from "../src/features/workspaces/model/kept-changes";
-import {
-  checkLeftFoldersAgain,
-  unreadNotice,
-  useLeftFolders,
-} from "../src/features/workspaces/model/left-folders";
+import { unreadNotice, useLeftFolders } from "../src/features/workspaces/model/left-folders";
+import { checkLeftFoldersAgain } from "../src/features/workspaces/model/read-left-folders";
+import { restoreKeptChanges } from "../src/features/workspaces/model/restore-kept";
 import { retireWorkspace } from "../src/features/workspaces/model/retire";
 import { useWorkspaceStore } from "../src/features/workspaces/model/store";
 import type { Workspace } from "../src/features/workspaces/model/types";
