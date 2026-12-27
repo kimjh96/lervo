@@ -1,6 +1,6 @@
 // The replies on their way as the app stores them, so one that ends at once still has their words.
 import type { Drafts, PreparedImage } from "../../../ports";
-import type { LentImages } from "./lent-images";
+import type { LentImages } from "./kept-images";
 
 /** A stored reply: its number, when it left the card, its message, and whom it goes to. */
 export interface HeldReply {
@@ -126,6 +126,9 @@ export class HeldReplies {
   async writeImages(sentAtMs: number, images: readonly PreparedImage[]): Promise<boolean> {
     if (this.draftKey === undefined) return true;
     this.withImages.add(sentAtMs);
-    return this.drafts.writeImages(imagesPlace(this.draftKey, sentAtMs), images);
+    const kept = await this.drafts.writeImages(imagesPlace(this.draftKey, sentAtMs), images);
+    // Nothing is stored to hand over, so a card that takes the reply back stores them itself.
+    if (!kept) this.withImages.delete(sentAtMs);
+    return kept;
   }
 }

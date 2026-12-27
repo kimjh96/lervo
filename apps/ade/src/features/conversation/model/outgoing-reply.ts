@@ -4,7 +4,7 @@ import type { ImageMark } from "@lervo/session-host-contract";
 
 import type { AttachedFile, PreparedImage } from "../../../ports";
 import type { HeldReply } from "./held-replies";
-import type { LentImages } from "./lent-images";
+import type { LentImages } from "./kept-images";
 import { newMessageNumber } from "./reply-sending";
 
 /** What a reply takes out of the card, and what goes back into it when the reply does. */

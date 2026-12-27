@@ -172,6 +172,27 @@ function sentChecks(theme, { show, settle, shoot }) {
       assert.equal(await page.getByRole("alert").count(), 0, theme);
       await shoot(page, `kept-reply-images-${theme}`);
     },
+    [`a reply that came back keeps its images though the app cannot save, in ${theme}`]: async (
+      page,
+    ) => {
+      await post(page, []);
+      await refuseWrites(page);
+      await page.evaluate(() => globalThis.__questions.restart("absent"));
+      await send(page).waitFor();
+      await settle(page);
+      await startAgain(page, theme, show);
+      await send(page).waitFor();
+      await settle(page);
+      assert.deepEqual(await card(page), { words: WORDS, images: IMAGES.length }, theme);
+      assert.equal(await page.getByRole("alert").count(), 0, theme);
+      await page.getByRole("img", { name: "Image 1" }).hover(); // Its remove button shows on hover.
+      await page.getByRole("button", { name: "Remove image 1" }).click();
+      await settle(page);
+      await startAgain(page, theme, show);
+      await send(page).waitFor();
+      await settle(page);
+      assert.deepEqual(await card(page), { words: WORDS, images: 1 }, `${theme}: one removed`);
+    },
     [`a reply whose images could not be read gets them back with the next start, in ${theme}`]:
       async (page) => {
         await post(page, []);

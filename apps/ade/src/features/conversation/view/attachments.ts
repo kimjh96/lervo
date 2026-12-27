@@ -18,7 +18,7 @@ import {
   type Taken,
   type Waiting,
 } from "../model/attachments";
-import type { LentImages, LentRecord } from "../model/lent-images";
+import type { LentImages } from "../model/kept-images";
 import { attachingChunk } from "./parts";
 
 /** An image's bytes as a webview address while it is prepared. */
@@ -43,8 +43,6 @@ export function useAttachments(options: {
   initialFiles?: readonly AttachedFile[];
   /** Whether images that left the card and are still on their way could not be kept. */
   unkept?: boolean;
-  /** The record of the replies' images that are the card's, for a card that takes replies back. */
-  lent?: LentRecord;
 }) {
   const images = useImages();
   const files = useFiles();
@@ -60,7 +58,6 @@ export function useAttachments(options: {
           preview: objectPreview,
           drafts,
           adding,
-          ...(options.lent === undefined ? {} : { lent: options.lent }),
         },
         {
           key: cardKey,

@@ -4,7 +4,7 @@ import type { GivesUpImages } from "../../../ports";
 /** Base64 characters kept at most over all drafts, which is room for 50 of the largest images. */
 const MAX_CHARACTERS = 12_000_000;
 
-/** The drafts written longest ago give up their images until the rest fit, never the one just written. */
+/** The images written longest ago go until the rest fit, never those just written. */
 export const oldestGiveUp =
   (maxCharacters = MAX_CHARACTERS): GivesUpImages =>
   (kept, written) => {

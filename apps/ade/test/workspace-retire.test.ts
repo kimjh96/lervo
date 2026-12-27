@@ -1,12 +1,11 @@
 import type { HostMessage } from "@lervo/session-host-contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { keptNotice, useKeptChanges } from "../src/features/workspaces/model/kept-changes";
 import {
-  keptNotice,
   restoreKeptChanges,
   restoreRetryable,
-  useKeptChanges,
-} from "../src/features/workspaces/model/kept-changes";
+} from "../src/features/workspaces/model/restore-changes";
 import {
   checkLeftFoldersAgain,
   unreadNotice,

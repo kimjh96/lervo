@@ -13,7 +13,6 @@ import {
 } from "../src/features/conversation/model/attachments";
 import { MAX_ATTACHED_FILES } from "../src/features/conversation/model/files";
 import { Adding, trayFile } from "../src/features/conversation/view/attaching";
-import { lentRecord } from "../src/features/conversation/model/lent-images";
 import { trayOf, useAttachments, viewable } from "../src/features/conversation/view/attachments";
 import {
   type AttachedFile,
@@ -59,7 +58,6 @@ function ports(input: {
       return { url, release: () => released.push(url) };
     },
     drafts: input.drafts ?? storedDrafts(),
-    lent: lentRecord,
     adding: async () => (input.addingFails === true ? null : Adding),
   };
   return { fake, released };
@@ -195,6 +193,11 @@ describe("images that wait in a card", () => {
   /** The card as the app starts again with what was stored. */
   const again = (stored: ReturnType<typeof storedDrafts>["stored"]) =>
     new Attachments(ports({ drafts: storedDrafts(stored) }).fake, { key: "reply:1" });
+  /** The places that hold `data`. */
+  const placesOf = (stored: ReturnType<typeof storedDrafts>["stored"], data: string) =>
+    [...stored.images].flatMap(([place, images]) =>
+      images.some((image) => image.data === data) ? [place] : [],
+    );
 
   it("come back after the app ended, in places the first frame already has", async () => {
     const { stored } = await holding("a", "b");
@@ -210,7 +213,7 @@ describe("images that wait in a card", () => {
 
   it("say so when fewer come back, and count the rest from then on", async () => {
     const { stored } = await holding("a", "b");
-    stored.images.set("reply:1", [picture("a")]);
+    for (const place of placesOf(stored, "b")) stored.images.delete(place);
     const card = again(stored);
     card.follow("reply:1");
     await settle();
@@ -240,7 +243,7 @@ describe("images that wait in a card", () => {
     card.paste("reply:1", [png()], true);
     await settle();
     await settle();
-    expect(stored.images.get("reply:1")).toEqual([prepared]);
+    expect([...stored.images.values()]).toEqual([[prepared]]);
   });
 
   it("are forgotten when the message goes without those that could not be read", async () => {
@@ -251,11 +254,11 @@ describe("images that wait in a card", () => {
     await settle();
     expect(card.take("reply:1").images).toEqual([]);
     await settle();
-    expect(stored.images.has("reply:1")).toBe(false);
+    expect(stored.images.size).toBe(0);
     expect(shown(again(stored))).toEqual([]);
   });
 
-  it("keep the one added while the others turned out unreadable", async () => {
+  it("all come back when one was added while the others turned out unreadable", async () => {
     const { stored } = await holding("a");
     let answer: (images: null) => void = () => undefined;
     const readImages = () => new Promise<null>((resolve) => (answer = resolve));
@@ -268,7 +271,10 @@ describe("images that wait in a card", () => {
     answer(null);
     await settle();
     expect(shown(card)).toEqual([prepared.data]);
-    expect(stored.images.get("reply:1")).toEqual([prepared]);
+    const next = again(stored);
+    next.follow("reply:1");
+    await settle();
+    expect(shown(next)).toEqual(["a", prepared.data]);
   });
 
   it("say at once when they could not be saved, and stay in the card", async () => {
@@ -294,6 +300,42 @@ describe("images that wait in a card", () => {
     first(false);
     await settle();
     expect(card.store.getState().notice).toBeNull();
+  });
+
+  it("come back without the one removed, though the Mac has not forgotten it yet", async () => {
+    const { stored } = await holding("a", "b");
+    const writeImages = () => new Promise<boolean>(() => undefined);
+    const card = new Attachments(ports({ drafts: { ...storedDrafts(stored), writeImages } }).fake, {
+      key: "reply:1",
+    });
+    card.follow("reply:1");
+    await settle();
+    card.remove("reply:1", `image-${card.held("reply:1").images[0]?.id}`);
+    await Promise.resolve();
+    const next = again(stored);
+    next.follow("reply:1");
+    await settle();
+    expect(shown(next)).toEqual(["b"]);
+    expect(next.store.getState().notice).toBeNull();
+  });
+
+  it("are stored with the card's next change when the Mac refused them", async () => {
+    const drafts = storedDrafts();
+    let full = true;
+    const writeImages: Drafts["writeImages"] = async (key, images) =>
+      full && images.length > 0 ? false : drafts.writeImages(key, images);
+    const card = new Attachments(ports({ drafts: { ...drafts, writeImages } }).fake, {
+      key: "reply:1",
+      images: [picture("a")],
+    });
+    card.follow("reply:1");
+    await settle();
+    expect(drafts.stored.images.size).toBe(0);
+    full = false;
+    card.paste("reply:1", [png()], true);
+    await settle();
+    await settle();
+    expect(placesOf(drafts.stored, "a")).toHaveLength(1);
   });
 
   it("do not come back once sent or removed", async () => {
@@ -348,13 +390,16 @@ describe("images that wait in a card", () => {
       return shown(next);
     };
 
-    it("are the card's own once it stored them, and the reply's are forgotten", async () => {
+    it("stay where the reply stored them, until none of them is the card's", async () => {
       const { card: first, stored } = await holding("mine");
       stored.images.set(place, [picture("reply")]);
       first.restore("reply:1", { images: [picture("reply")], files: [] }, lent(1));
       await settle();
-      expect([...stored.images.keys()]).toEqual(["reply:1"]);
+      expect(placesOf(stored, "reply")).toEqual([place]);
       expect(await nextStart(stored)).toEqual(["reply", "mine"]);
+      first.take("reply:1");
+      await settle();
+      expect(stored.images.size).toBe(0);
     });
 
     it("come back with the next start when the reply's could not be read", async () => {
@@ -365,14 +410,13 @@ describe("images that wait in a card", () => {
       expect(shown(first)).toEqual(["mine"]);
       expect(first.store.getState().notice).toBe("draft_images_unreadable");
       expect(await nextStart(stored)).toEqual(["mine", "reply"]);
-      expect([...stored.images.keys()]).toEqual(["reply:1"]);
       expect(await nextStart(stored)).toEqual(["mine", "reply"]);
     });
 
     it("come back when the card's own could not be read, or are read once more in vain", async () => {
       const { stored } = await holding("mine");
       stored.images.set(place, [picture("reply")]);
-      const second = card(without(stored, "reply:1"));
+      const second = card(without(stored, ...placesOf(stored, "mine")));
       await settle();
       second.restore("reply:1", { images: [picture("reply")], files: [] }, lent(1));
       await settle();
@@ -380,17 +424,17 @@ describe("images that wait in a card", () => {
       const third = card(without(stored, place));
       await settle();
       expect(third.store.getState().notice).toBe("draft_images_unreadable");
-      expect(await nextStart(stored)).toEqual(["mine", "reply"]);
+      expect(await nextStart(stored)).toEqual(["reply", "mine"]);
     });
 
     it("come back when they arrived while the card's own turned out unreadable", async () => {
       const { stored } = await holding("mine");
       stored.images.set(place, [picture("reply")]);
-      const second = card(without(stored, "reply:1"));
+      const second = card(without(stored, ...placesOf(stored, "mine")));
       second.restore("reply:1", { images: [picture("reply")], files: [] }, lent(1));
       await settle();
       expect(shown(second)).toEqual(["reply"]);
-      expect(await nextStart(stored)).toEqual(["mine", "reply"]);
+      expect(await nextStart(stored)).toEqual(["reply", "mine"]);
     });
 
     it("come back when they could not be read while the card's own still were", async () => {
@@ -401,6 +445,66 @@ describe("images that wait in a card", () => {
       await settle();
       expect(shown(second)).toEqual([]);
       expect(await nextStart(stored)).toEqual(["mine", "reply"]);
+    });
+
+    it("come back whenever the app ends, also while the Mac stores or refuses other images", async () => {
+      for (const answer of [() => new Promise<boolean>(() => undefined), async () => false]) {
+        const { stored } = await holding();
+        stored.images.set(place, [picture("a"), picture("b")]);
+        const drafts = storedDrafts(stored);
+        const writeImages: Drafts["writeImages"] = (key, images) =>
+          images.length > 0 ? answer() : drafts.writeImages(key, images);
+        const first = card({ ...drafts, writeImages });
+        const back = { images: [picture("a"), picture("b")], files: [] };
+        first.restore("reply:1", back, lent(2));
+        await settle();
+        expect(await nextStart(stored)).toEqual(["a", "b"]);
+      }
+    });
+
+    it("come back without the one removed, however soon the app ends", async () => {
+      const { stored } = await holding();
+      stored.images.set(place, [picture("a"), picture("b")]);
+      // Nothing more is stored or forgotten from here on, only the record.
+      const drafts = {
+        ...storedDrafts(stored),
+        writeImages: () => new Promise<boolean>(() => undefined),
+      };
+      const first = card(drafts);
+      const back = { images: [picture("a"), picture("b")], files: [] };
+      first.restore("reply:1", back, lent(2));
+      first.remove("reply:1", `image-${first.held("reply:1").images[0]?.id}`);
+      await Promise.resolve();
+      expect(await nextStart(stored)).toEqual(["b"]);
+      first.take("reply:1");
+      await Promise.resolve();
+      expect(await nextStart(stored)).toEqual([]);
+    });
+
+    it("are stored by the card when the reply could not store them", async () => {
+      const { card: first, stored } = await holding();
+      first.restore("reply:1", { images: [picture("reply")], files: [] }, []);
+      await settle();
+      expect(await nextStart(stored)).toEqual(["reply"]);
+    });
+
+    it("are not stored over the card's own that could not be read, whatever was removed before", async () => {
+      for (let removed = 0; removed < 6; removed += 1) {
+        const drafts = storedDrafts();
+        const { stored } = drafts;
+        const first = card(drafts);
+        for (let turn = 0; turn < removed; turn += 1) {
+          first.restore("reply:1", { images: [picture("sent")], files: [] });
+          first.take("reply:1");
+        }
+        first.restore("reply:1", { images: [picture("own")], files: [] });
+        await settle();
+        const second = card({ ...storedDrafts(stored), readImages: async () => null });
+        await settle();
+        second.restore("reply:1", { images: [picture("reply"), picture("too")], files: [] });
+        await settle();
+        expect((await nextStart(stored)).sort()).toEqual(["own", "reply", "too"]);
+      }
     });
 
     it("are forgotten, read or not, once the person sends or adds", async () => {
@@ -450,12 +554,12 @@ describe("images that wait in a card", () => {
     card.follow("reply:1");
     card.restore("reply:1", { images: [], files: [] });
     await Promise.resolve();
-    expect(stored.images.get("reply:1")).toHaveLength(1);
+    expect(placesOf(stored, "a")).toHaveLength(1);
     card.paste("reply:1", [png()], true);
     await settle();
     await settle();
     expect(shown(card)).toEqual(["a", prepared.data]);
-    expect(stored.images.get("reply:1")).toHaveLength(2);
+    expect(stored.images.size).toBe(2);
   });
 
   it("count toward the limit before they are read", async () => {

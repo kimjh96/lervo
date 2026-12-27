@@ -22,9 +22,8 @@ import { type CommandFailure, FailureLine } from "./FailureLine";
 import { useFileDrop } from "./file-drop";
 import type { Mentionable } from "../model/mentionables";
 import { useRoomStore } from "../model/room-store";
-import { outgoingMarks } from "../model/images";
+import { outgoingMarks } from "../model/outgoing-marks";
 import { JOIN_IMAGES_UNSUPPORTED } from "../model/joining-images";
-import { lentRecord } from "../model/lent-images";
 import { UNSURE_MESSAGE } from "../model/notices-over";
 import {
   IMAGES_LOST,
@@ -105,7 +104,6 @@ export function Composer(props: ComposerProps) {
   const attachments = useAttachments({
     acceptsImages: props.acceptsImages === true,
     resetKey: props.draftKey,
-    lent: lentRecord,
     unkept: useStore(props.outbox.store, ({ replies }) =>
       replies.some((reply) => reply.unkept && reply.stage !== "sent"),
     ),
