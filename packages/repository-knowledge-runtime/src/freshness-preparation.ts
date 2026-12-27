@@ -13,6 +13,9 @@ import { reserveFreshnessPreparation } from "./maintenance-schedule.js";
  */
 export const FRESHNESS_PREPARATION_CALLS_PER_TURN = 8;
 
+/** ADR-1025: the findings one reserved cycle admits, so that the calls settle one instead of starting many. */
+const FINDINGS_PER_RESERVED_CYCLE = 1;
+
 type ReservedCycleContext = Parameters<typeof runReservedFreshnessCycle>[0]["context"];
 type CompletedCycle = Extract<DocumentFreshnessCycleResult, { status: "completed" }>;
 
@@ -35,7 +38,7 @@ export async function prepareDocumentFreshness(
       withProcessCostScope("freshness_prepare", () =>
         runReservedFreshnessCycle({
           context: { ...context, providerQuantum: calls },
-          maximumCandidates: 1,
+          maximumCandidates: FINDINGS_PER_RESERVED_CYCLE,
           convergence: observed?.status ?? null,
         }),
       );
