@@ -1346,6 +1346,13 @@ describe("a pre-tool hook while another process holds the knowledge store (ADR-0
     expect(JSON.stringify(await tool(root, "Bash", merge))).not.toContain("knowledge_gate_");
   });
 
+  it("keeps no check for a store that takes no check events", async () => {
+    const root = await repository(19);
+    await launched();
+    expect(JSON.stringify(await tool(root, "Bash", merge))).not.toContain("knowledge_check_kept");
+    await expect(access(resolve(root, ".git/lervo/unrecorded-checks"))).rejects.toThrow();
+  });
+
   it("gives a write its rules, and says that it could not record giving them", async () => {
     const root = await repository(29);
     await launched();
