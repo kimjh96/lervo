@@ -146,12 +146,11 @@ describe("relation web store", () => {
     return () => {
       const counted = openSqliteDatabase(path, { busyTimeoutMs: 0 });
       try {
-        const rows = counted.prepare("SELECT name, count(*) AS n FROM writes GROUP BY name").all();
+        const rows = counted
+          .prepare("SELECT name, count(*) AS n FROM writes GROUP BY name")
+          .all() as { name: string; n: number }[];
         counted.exec("DELETE FROM writes");
-        return Object.fromEntries(rows.map((row) => [row["name"], row["n"]])) as Record<
-          string,
-          number
-        >;
+        return Object.fromEntries(rows.map(({ name, n }) => [name, n]));
       } finally {
         counted.close();
       }

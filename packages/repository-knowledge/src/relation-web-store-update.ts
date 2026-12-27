@@ -1,5 +1,6 @@
-// Brings the stored relation web to a new one by writing only the rows that differ, so a write
-// costs what the repository changed and not what it holds. It runs inside its caller's transaction.
+// Brings the stored relation web to a new one by writing only the rows that differ. The rows written
+// follow what changed; finding them still reads each stored document row and path once, but no edge.
+// It runs inside its caller's transaction.
 import type { DatabaseSync } from "node:sqlite";
 
 import type { RelationDocument } from "./relation-web-model.js";
