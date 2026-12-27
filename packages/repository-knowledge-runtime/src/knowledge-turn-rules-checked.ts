@@ -40,7 +40,7 @@ export function recordKnowledgeTurnRulesChecked(
   if (!turnRulesCheckedWritable(storage))
     throw new KnowledgeStoreError(
       "knowledge_store_inactive",
-      "A turn's rule check writes event schema 23, which this repository activates once every reader supports it.",
+      `A turn's rule check writes event schema ${TURN_RULES_CHECKED_EVENT_SCHEMA_VERSION}, which this repository activates once every reader supports it.`,
     );
   return appendKnowledgeStoreEvent(
     storage,

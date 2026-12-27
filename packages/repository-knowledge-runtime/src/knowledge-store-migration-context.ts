@@ -12,6 +12,7 @@ import type {
   KnowledgeStoreMigrationGateOverrides,
 } from "./knowledge-store-migration-gate.js";
 import { knowledgeStoreWritable } from "./knowledge-store.js";
+import { KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION } from "./knowledge-store-writability.js";
 
 export type KnowledgeStoreMigrationErrorCode =
   | "knowledge_store_inactive"
@@ -58,7 +59,7 @@ export function requireWritable(storage: KnowledgeStoreStorage): void {
   if (!knowledgeStoreWritable(storage))
     throw new KnowledgeStoreMigrationError(
       "knowledge_store_inactive",
-      "The knowledge store writes event schema 20, which this checkout has not activated; run `lervo upgrade --apply` first.",
+      `The knowledge store writes event schema ${KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION}, which this checkout has not activated; run \`lervo upgrade --apply\` first.`,
     );
 }
 

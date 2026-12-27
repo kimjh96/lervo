@@ -1,18 +1,17 @@
+import { knowledgeConvergenceEventSchemaVersion } from "@lervo/event-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  KNOWLEDGE_RESIDENT_EVENT_SCHEMA_VERSION,
   knowledgeResidentHoldReason,
   startKnowledgeResidentHold,
 } from "../src/resident-admission.js";
 
 describe("knowledge resident admission", () => {
   it("holds every writer older than the resident's event schema and admits the rest", () => {
-    expect(KNOWLEDGE_RESIDENT_EVENT_SCHEMA_VERSION).toBe(4);
     expect(knowledgeResidentHoldReason(undefined)).toBe("event_schema_outdated");
-    for (const version of [1, 2, 3])
+    for (let version = 1; version < knowledgeConvergenceEventSchemaVersion; version += 1)
       expect(knowledgeResidentHoldReason(version)).toBe("event_schema_outdated");
-    expect(knowledgeResidentHoldReason(4)).toBeNull();
+    expect(knowledgeResidentHoldReason(knowledgeConvergenceEventSchemaVersion)).toBeNull();
   });
 
   it("records attention once with its presence, arms no timer, then records stopped (ADR-0602)", async () => {

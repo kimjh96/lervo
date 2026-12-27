@@ -56,7 +56,7 @@ function append(
   )
     throw new PlanLedgerError(
       "plan_ledger_inactive",
-      "The plan ledger writes schema 9 events, which this repository activates once every reader supports them (`lervo upgrade`).",
+      `The plan ledger writes schema ${PLAN_LEDGER_EVENT_SCHEMA_VERSION} events, which this repository activates once every reader supports them (\`lervo upgrade\`).`,
     );
   const id = sha256(JSON.stringify([type, payload])).slice(7, 39);
   const eventId = `evt_${id}`;

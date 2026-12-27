@@ -9,6 +9,7 @@ import { knowledgeAuthority } from "@lervo/repository-knowledge";
 
 import { knowledgeStoreWritable, readKnowledgeStore } from "./knowledge-store.js";
 import { knowledgeStoreViewOf } from "./knowledge-store-view-location.js";
+import { KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION } from "./knowledge-store-writability.js";
 
 /**
  * Stores opened from inside a convergence view. Every writer there writes the view's repository
@@ -74,7 +75,7 @@ export class KnowledgeWriterUpgradePendingError extends Error {
 
   constructor(readonly writableEventSchemaVersion: number) {
     super(
-      `Held, not in force: this project's knowledge is in the Lervo store, which takes event schema 20, and this checkout writes schema ${writableEventSchemaVersion}. It applies after this checkout upgrades (lervo upgrade); nothing is lost.`,
+      `Held, not in force: this project's knowledge is in the Lervo store, which takes event schema ${KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION}, and this checkout writes schema ${writableEventSchemaVersion}. It applies after this checkout upgrades (lervo upgrade); nothing is lost.`,
     );
     this.name = "KnowledgeWriterUpgradePendingError";
   }

@@ -2,6 +2,8 @@
 // write yet. A store never holds an event a reader of the repository cannot read.
 import {
   actionCheckCauseEventSchemaVersion,
+  agentMemoryEventSchemaVersion,
+  knowledgeStoreWriteEventSchemaVersion,
   memoryDeliveryMeasureEventSchemaVersion,
   deliveryContextEventSchemaVersion,
   ruleDeliveryFormEventSchemaVersion,
@@ -15,13 +17,13 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
  * 20 once a repository activates that writer. Schema 19 stays frozen as shipped in 0.76.0, so a
  * 0.76.0 reader never meets a field it refuses; it blocks activating 20 instead.
  */
-export const KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION = 20;
+export const KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION = knowledgeStoreWriteEventSchemaVersion;
 /**
  * Agent memory (ADR-0693) is schema 21: its item kind and the memory fields of delivery. Once a
  * repository's writer selects 21, every store event is written at 21; below it, at 20, and no
  * memory is written.
  */
-export const AGENT_MEMORY_EVENT_SCHEMA_VERSION = 21;
+export const AGENT_MEMORY_EVENT_SCHEMA_VERSION = agentMemoryEventSchemaVersion;
 /**
  * `knowledge.turn.rules_checked` (pli_c15a8772) is schema 23's only addition. It is written at 23
  * once a repository's writer selects 23, and not at all below it; every other store event keeps
@@ -156,7 +158,7 @@ export function requireMemoryWritable(storage: KnowledgeStoreStorage): void {
   if (!agentMemoryWritable(storage))
     throw new KnowledgeStoreError(
       "knowledge_store_inactive",
-      "Agent memory writes event schema 21, which this repository activates once every reader supports it (`lervo upgrade`).",
+      `Agent memory writes event schema ${AGENT_MEMORY_EVENT_SCHEMA_VERSION}, which this repository activates once every reader supports it (\`lervo upgrade\`).`,
     );
 }
 
@@ -164,6 +166,6 @@ export function requireWritable(storage: KnowledgeStoreStorage): void {
   if (!knowledgeStoreWritable(storage))
     throw new KnowledgeStoreError(
       "knowledge_store_inactive",
-      "The knowledge store writes event schema 20, which this repository activates once every reader supports it (`lervo upgrade`).",
+      `The knowledge store writes event schema ${KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION}, which this repository activates once every reader supports it (\`lervo upgrade\`).`,
     );
 }

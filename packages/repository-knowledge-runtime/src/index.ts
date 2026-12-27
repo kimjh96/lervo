@@ -714,7 +714,6 @@ export {
   type ConvergenceContinuityInspection,
 } from "./continuity-inspection.js";
 export {
-  KNOWLEDGE_RESIDENT_EVENT_SCHEMA_VERSION,
   isKnowledgeResidentHoldReason,
   knowledgeResidentHoldReason,
   startKnowledgeResidentHold,
