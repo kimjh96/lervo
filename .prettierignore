@@ -2729,6 +2729,4 @@ apps/ade/src/i18n/generated/
 /docs/specs/repository-knowledge-lifecycle-convergence/branch-and-stage-convergence.md
 # sha256:5f39482ce2d22a66be3dd65432cc4840894fa047f01654b91e88d2f4890ce6ed
 /docs/specs/repository-knowledge-lifecycle-convergence/rewrite-ownership.md
-# sha256:2f20ff9fa883808a9eb4ef1b387b4f23a9337c59a9ac0e7447d1c765ad63f248
-/docs/specs/repository-knowledge-lifecycle-convergence/semantic-durable-rule-intake.md
 # lervo:end knowledge-format-frozen
