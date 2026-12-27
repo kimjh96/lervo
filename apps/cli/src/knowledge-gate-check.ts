@@ -252,8 +252,22 @@ export async function recordFailedOpenCheck(
   } catch {
     // The marker below keeps the gap.
   }
+  return markFailedOpenCheck(executionRoot, action, enforcementPoint, now, failure);
+}
+
+/**
+ * Leaves the checkout's marker for a check no store record holds. Never throws: answers null once
+ * the marker holds it, and otherwise the kind of the failure that kept it out.
+ */
+export async function markFailedOpenCheck(
+  directory: string,
+  action: KnowledgeGateAction,
+  enforcementPoint: KnowledgeActionCheck["enforcementPoint"],
+  now: Date,
+  failure: KnowledgeActionCheckFailure,
+): Promise<string | null> {
   try {
-    const left = await leaveFailedOpenMarker(executionRoot, action, enforcementPoint, now, failure);
+    const left = await leaveFailedOpenMarker(directory, action, enforcementPoint, now, failure);
     return left ? null : NO_GIT_DIRECTORY;
   } catch (error) {
     return failedOpenReplayKind(error);

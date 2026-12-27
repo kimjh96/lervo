@@ -1,8 +1,8 @@
 // Where the pre-tool hook delivers knowledge for one tool call (ADR-0687, delivery); a session start
 // and a prompt deliver theirs in terminal-session-knowledge.ts. It answers within its budget and
-// fails open: a hook that cannot deliver says nothing and never blocks the session. The part its
-// deadline bounds, and the record of a call that runs unchecked, is
-// terminal-knowledge-checked-answer.ts.
+// fails open: a hook that cannot deliver never blocks the session, and says so only for an action it
+// let run unchecked and could not record. The part its deadline bounds, and the record of a call
+// that runs unchecked, is terminal-knowledge-checked-answer.ts.
 import { homedir } from "node:os";
 
 import { HOOK_NO_ANSWER, type KnowledgeDeliveryReading } from "@lervo/adapter-contract";
@@ -152,7 +152,7 @@ async function knowledgeHookAnswer(
         now,
       }),
     );
-  const { answer, session } = await checkedKnowledgeAnswer({
+  const { answer, session, unrecorded } = await checkedKnowledgeAnswer({
     input,
     provider,
     workingDirectory,
@@ -203,7 +203,8 @@ async function knowledgeHookAnswer(
   ]);
   const present = (texts: readonly (string | null | undefined)[]) =>
     texts.filter((text): text is string => typeof text === "string" && text !== "");
-  const knowledge = answer?.decision === "context" ? answer.text : null;
+  // An unfinished check delivers no knowledge, so what it could not record takes that place.
+  const knowledge = answer?.decision === "context" ? [answer.text] : unrecorded;
   const endingText = (await ending)?.text ?? null;
   // pli_88758379: these lines take only the room the provider's limit leaves, so what they tell is
   // never something the provider cut to a preview.
@@ -211,7 +212,15 @@ async function knowledgeHookAnswer(
     contextRoom(
       reading.contextCharacterLimit,
       rewrite,
-      present([knowledge, duties, outgrown, proposals.text, freshness, decisions, decisionStatus]),
+      present([
+        ...knowledge,
+        duties,
+        outgrown,
+        proposals.text,
+        freshness,
+        decisions,
+        decisionStatus,
+      ]),
       endingText,
     );
   const outgrown = await outgrownCommandLines(
@@ -222,7 +231,7 @@ async function knowledgeHookAnswer(
   const room = roomBeside(outgrown?.text ?? null);
   const work = await workChangeWithin(session, provider, input, now, room);
   const context = present([
-    knowledge,
+    ...knowledge,
     duties,
     outgrown?.text,
     proposals.text,
