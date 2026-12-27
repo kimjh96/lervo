@@ -45,7 +45,13 @@ it("refuses with work_busy and changes nothing while another change is being wri
     return at.run(at.orin, ...verdict);
   });
   locks.waitMs = null;
-  expect(refused).toMatchObject({ code: 1, error: { code: "work_busy" } });
+  expect(refused).toMatchObject({
+    code: 1,
+    error: {
+      code: "work_busy",
+      message: expect.stringContaining("Other changes of this project's work"),
+    },
+  });
   expect(await state()).toEqual(before);
   expect((await at.run(at.orin, ...verdict)).code).toBe(0);
 }, 60_000);
