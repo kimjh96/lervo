@@ -1,7 +1,7 @@
 # Measurements of a query over a stored inverted index
 
 Status: `measured`
-As of: 2026-12-26
+As of: 2026-12-27
 
 This page records how [ADR-0988](../../decisions/knowledge/maintenance/preparation/0988-search-a-stored-inverted-index.md) was measured. [The evidence](knowledge-query-stored-index.json) holds each run.
 
@@ -56,8 +56,25 @@ One edited document therefore still costs about 2 seconds more CPU time than an 
 
 The first query of a new clone, with no stored preparation, used 12,945 ms of CPU time before and 12,955 ms after on full, and 11,111 ms and 9,372 ms on small. That is one run each and shows only that no large cost was added.
 
+## Installed
+
+The installed CLI ran the same six queries, two passes one after another, in the host's own checkout of this repository. These six queries are not the six of the pairs above. A set is 12 runs. Each run is one process, timed from its start to its end. ADR-0988 shipped in 0.106.4.
+
+| Installed build | Runs | Load average | Wall p50 | Wall p95 | Wall max |  CPU p50 |  CPU p95 | Under 1 second |
+| --------------- | ---: | -----------: | -------: | -------: | -------: | -------: | -------: | -------------: |
+| 0.105.20 before |   12 | 14.7 to 16.1 | 1,460 ms | 2,160 ms | 2,160 ms | 1,655 ms | 2,030 ms |        1 of 12 |
+| 0.106.4 loaded  |   24 | 20.1 to 24.6 |   840 ms | 1,180 ms | 1,490 ms | 1,350 ms | 1,610 ms |       18 of 24 |
+| 0.106.5 idle    |   24 |   2.3 to 2.8 |   525 ms |   610 ms |   630 ms |   930 ms | 1,090 ms |       24 of 24 |
+
+All 60 runs exited 0 and completed their retrieval.
+
+- On an idle host the query meets the 1 second target at p95.
+- Under load it does not: p95 is 180 ms above the target, though the load was higher than in the set before.
+- No idle set was measured before the change, so the idle row has no before.
+- The sets ran on 2026-12-26 and 2026-12-27, and other changes shipped between these builds. The difference is that of the builds, not of ADR-0988 alone.
+
 ## Limits
 
-- The built CLI was measured, not the installed CLI.
-- No idle host was measured, so nothing here compares with the 1 second target on an idle host.
+- The pairs, the edited-document runs, and the first query measured the built CLI under load. Only the runs under "Installed" measured the installed CLI, and only they include an idle host.
+- No installed run followed an edit, so the cost right after one is known only for the built CLI.
 - Two sizes of one repository were measured. Their files outside `docs` are nearly the same, so the pairs show how cost follows the documents, not every tracked file.
