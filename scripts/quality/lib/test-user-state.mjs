@@ -62,7 +62,18 @@ function keepBuildTools(developerHome) {
   }
 }
 
-/** Gives this test process private Lervo state below `parent`, and no agent's identity. */
+/**
+ * Drops every Git variable the environment brought. Git gives its hooks the repository they run for
+ * in `GIT_DIR`, and a test's own Git command follows it instead of its working directory: on
+ * 2026-12-27 a run that inherited one committed its fixtures to the real `main` and rewrote the
+ * settings its worktrees share (pli_3a9a4f26). A test that needs a Git variable sets its own.
+ */
+function forgetInheritedGit() {
+  for (const name of Object.keys(process.env))
+    if (name.startsWith("GIT_")) delete process.env[name];
+}
+
+/** Gives this test process private Lervo state below `parent`, and no agent's or Git's context. */
 export function isolateTestUserState(parent) {
   // ADR-0470: every test process reads and writes a private user state directory, so no test can
   // touch the developer's host repository registry, continuity policy, host resident status, or
@@ -97,4 +108,5 @@ export function isolateTestUserState(parent) {
   // The same holds for the profile the plan handed the shard (ADR-0779): a test of the sequencer
   // places by the committed profile.
   delete process.env.LERVO_CI_TEST_PROFILE;
+  forgetInheritedGit();
 }
