@@ -33,7 +33,6 @@ export type TerminalWorkName =
   /** The comparison of a drafted step with the agent's lessons, in a trial (ADR-0928). */
   | "lesson_comparison"
   | "merge_refusal_record"
-  | "note_recall"
   | "observation_close"
   | "old_messages"
   | "prompt_knowledge"
