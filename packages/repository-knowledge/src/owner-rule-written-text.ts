@@ -1,6 +1,7 @@
 // ADR-0968: the text one commit wrote, as a judgment reads it. A commit's files are unified diffs;
-// this module splits them into parts one call can read, and answers whether a quote is in a line
-// the commit wrote. It reads the diff's form only, never what a line says.
+// this module tells the lines it wrote from those it only moved, splits the diffs into parts one call
+// can read, and answers whether a quote is in a line the commit wrote. It reads the diff's form
+// only, never what a line says.
 
 /** One file a commit wrote, as its unified diff. */
 export interface WrittenFile {
@@ -13,6 +14,44 @@ export interface WrittenParts {
   parts: WrittenFile[][];
   /** Files with a stretch of the diff left out, because one line of it is longer than a part. */
   notRead: string[];
+}
+
+/** The diff's lines, each with whether it stands in a hunk; the lines before a file's first hunk are its head. */
+function diffLines(diff: string): { line: string; inHunk: boolean }[] {
+  let inHunk = false;
+  return diff.split("\n").map((line) => {
+    if (line.startsWith("diff --git ")) inHunk = false;
+    else if (line.startsWith("@@ ")) inHunk = true;
+    return { line, inHunk };
+  });
+}
+
+/** A diff line's text without its mark and the space around it. */
+const textOf = (line: string) => line.slice(1).trim();
+
+/**
+ * The files of one whole commit, with the added lines it only moved shown as context. A line is
+ * moved when the commit removes as many lines of its text, in any of its files, as it adds; the
+ * space around the text is not compared, since a move often changes the indent. When more are added
+ * than removed, some are copies and which ones is not known, so all of them stay written.
+ */
+export function movedLinesAsContext(files: readonly WrittenFile[]): WrittenFile[] {
+  const balance = new Map<string, number>();
+  const read = files.map((file) => ({ path: file.path, lines: diffLines(file.diff) }));
+  for (const { line, inHunk } of read.flatMap(({ lines }) => lines)) {
+    const step = line.startsWith("+") ? 1 : line.startsWith("-") ? -1 : 0;
+    if (!inHunk || step === 0) continue;
+    balance.set(textOf(line), (balance.get(textOf(line)) ?? 0) + step);
+  }
+  const moved = (line: string) => balance.get(textOf(line))! <= 0;
+  return read.map(({ path, lines }) => ({
+    path,
+    diff: lines
+      .map(({ line, inHunk }) =>
+        inHunk && line.startsWith("+") && moved(line) ? ` ${line.slice(1)}` : line,
+      )
+      .join("\n"),
+  }));
 }
 
 /** The pieces of one diff that each fit `limit` with the diff's own head, cut at hunks, then lines. */
