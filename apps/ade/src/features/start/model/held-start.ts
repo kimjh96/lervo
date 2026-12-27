@@ -8,6 +8,7 @@ import {
   recordFiles,
   recordImages,
 } from "../../conversation/model";
+import type { StartFailure } from "./store";
 
 /** What the start card's draft is stored under. */
 export const START_CARD = "start";
@@ -15,9 +16,14 @@ export const START_CARD = "start";
 /** The code of a start the app's end cut off: the core may have created its work. */
 export const START_INTERRUPTED = "start_interrupted";
 
-/** Which starts are on their way, one a line, and `CUT_OFF` until the person acts on it. */
+/**
+ * Which starts are on their way, one a line, and what warns that the work of the card's draft may
+ * exist, until the person acts on it: `WARNING` alone for a start the app's end cut off, and with
+ * the code after it for one that got no answer.
+ */
 const GOING = `${START_CARD}\u0000going`;
-const CUT_OFF = "-";
+const WARNING = "-";
+const warns = (id: string) => id.startsWith(WARNING);
 
 /** Which starts failed while another view showed, one a line (`failed-starts.ts`). */
 export const FAILED = `${START_CARD}\u0000failed`;
@@ -48,15 +54,20 @@ export const holds = (drafts: Drafts, key: string) =>
 
 /**
  * Puts what the starts cut off by the app's end held back into the card's draft, before what was
- * written since. Answers whether there were any, also when the person has not acted on them yet.
+ * written since. Answers why the card's work may exist, also when the person has not acted on an
+ * earlier warning yet, or null when nothing says so.
  */
-export function bringBackStarts(drafts: Drafts): boolean {
+export function bringBackStarts(drafts: Drafts): StartFailure | null {
   const ids = going(drafts);
-  const cutOff = ids.filter((id) => id !== CUT_OFF).map(placeOf);
+  const cutOff = ids.filter((id) => !warns(id)).map(placeOf);
+  const warning = ids.find(warns);
+  const code = warning?.slice(WARNING.length) ?? "";
+  if (cutOff.length === 0 && code !== "") return { code, stage: null, unconfirmed: true };
+  const interrupted = { code: START_INTERRUPTED, stage: null };
   const keys = [...cutOff, START_CARD];
   // What a save that came late brought back, and the person has sent since, is not cut off.
-  if (ids.length === 0 || (!ids.includes(CUT_OFF) && !keys.some((key) => holds(drafts, key))))
-    return false;
+  if (ids.length === 0 || (warning === undefined && !keys.some((key) => holds(drafts, key))))
+    return null;
   const words = joinedWords(keys.map((key) => drafts.read(key)));
   const images = new Set(keys.flatMap((key) => recordedImages(drafts, key)));
   const files = new Map(
@@ -66,17 +77,18 @@ export function bringBackStarts(drafts: Drafts): boolean {
   for (const key of cutOff) record(drafts, key, "", [], []);
   // The starts are named until they hold nothing, which a full storage may put off.
   if (drafts.save()) {
-    setGoing(drafts, [CUT_OFF]);
+    setGoing(drafts, [WARNING]);
     drafts.save();
   }
-  return true;
+  return interrupted;
 }
 
-/** The person has acted on what came back. */
-export function settleCutOff(drafts: Drafts): void {
-  setGoing(
-    drafts,
-    going(drafts).filter((id) => id !== CUT_OFF),
-  );
+/** The card's failure, or its end: stores the warning of one that got no answer, and no other. */
+export function keepWarning(drafts: Drafts, error: StartFailure | null): void {
+  const ids = going(drafts);
+  const warning = error?.unconfirmed === true ? [`${WARNING}${error.code}`] : [];
+  const next = [...ids.filter((id) => !warns(id)), ...warning];
+  if (next.join() === ids.join()) return;
+  setGoing(drafts, next);
   drafts.save();
 }

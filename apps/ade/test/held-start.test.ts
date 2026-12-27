@@ -93,7 +93,7 @@ it("returns from a start that failed once, without that code", async () => {
   returnedHold!.release();
   drafts.save();
   const next = await again(drafts);
-  expect(next.shown()).toEqual({ ...SENT, code: null });
+  expect(next.shown()).toEqual({ ...SENT, code: "application_timeout" });
 });
 
 it("does not bring back an image the person removed after it returned", async () => {

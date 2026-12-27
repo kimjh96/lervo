@@ -94,7 +94,7 @@ it("opens in the card whole, and nothing of it stays stored elsewhere", async ()
   expect(named(drafts)).toEqual([]);
   expect([...drafts.stored.words.keys()].filter((key) => key.includes(FAILED_MARK))).toEqual([]);
   drafts.save();
-  expect((await again(drafts)).shown()).toEqual({ ...WHOLE, code: null });
+  expect((await again(drafts)).shown()).toEqual(WHOLE);
 });
 
 it("keeps what the card held after what came back", async () => {
