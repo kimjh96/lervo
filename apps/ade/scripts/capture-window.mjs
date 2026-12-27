@@ -16,6 +16,7 @@
 // `<scene>-<theme>-<n>.png` into the directory and prints what it captured as JSON. A capture needs
 // the terminal's Screen Recording permission.
 import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -112,10 +113,13 @@ let said = "";
 window.stderr.on("data", (chunk) => {
   said = (said + chunk).slice(-4000);
 });
+const ended = once(window, "exit").then(() => {
+  throw new Error("the shell ended before it reported");
+});
 let failure;
 const captured = [];
 try {
-  await waitForFile(reportPath, 90_000);
+  await Promise.race([waitForFile(reportPath, 90_000), ended]);
   const report = JSON.parse(readFileSync(reportPath, "utf8"));
   if (report.error !== undefined) throw new Error(`the scene failed: ${report.error}`);
   // The shell reads the store from the webview itself (`measure_store`), so a window opened in the

@@ -16,6 +16,9 @@
 //! - `wks_echo`, a CLI conversation whose provider echoes what is typed;
 //! - `wks_deploy`, an empty native conversation in a second repository.
 //!
+//! It starts no work: a start whose instruction `starts` names fails after a while, as a refusal or
+//! with no answer in time, and any other fails at once.
+//!
 //! The providers are this example itself: `emit` streams, and `echo` answers each reply with
 //! itself, or slowly until stopped for a reply that starts with `slow`.
 
@@ -24,6 +27,7 @@ mod decoder;
 mod projects;
 mod providers;
 mod seed;
+mod starts;
 mod team;
 mod workspaces;
 

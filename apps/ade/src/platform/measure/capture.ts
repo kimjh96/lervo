@@ -5,6 +5,13 @@
 
 import type { ApplicationCommands } from "../../ports/session-host";
 import { hooksBlocked, hooksInstalled, hooksUndone } from "./added-hooks";
+import {
+  failedStart,
+  failedStartElsewhere,
+  failedStarts,
+  refusedStartOpened,
+  unansweredStartOpened,
+} from "./failed-start";
 import { firstRun, firstRunLit } from "./first-run";
 import { startScreen, type Report } from "./page";
 import {
@@ -66,6 +73,11 @@ export const captureScenes: Record<string, Scene> = {
   "hooks-blocked-dark": shown(hooksBlocked),
   "hooks-undone-light": shown(hooksUndone),
   "hooks-undone-dark": shown(hooksUndone),
+  ...everyWindow("failed-start", failedStart),
+  ...everyWindow("failed-starts", failedStarts),
+  ...everyWindow("failed-elsewhere", failedStartElsewhere),
+  ...everyWindow("start-unanswered", unansweredStartOpened),
+  ...everyWindow("start-refused", refusedStartOpened),
   ...everyWindow("removal-refused", (size) => removalRefused(HOLDS_ONLY_COPY, size)),
   ...everyWindow("partly-removed", (size) => removalRefused(PARTLY_REMOVED, size)),
   ...everyWindow("folder-left", folderLeft),

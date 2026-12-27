@@ -10,6 +10,7 @@ use serde_json::{Map, Value, json};
 
 use crate::decoder::ScriptDecoder;
 use crate::projects::{AddedFolders, Projects};
+use crate::starts;
 use crate::team::Team;
 use crate::workspaces::{Removal, WORKSPACES, Workspace};
 
@@ -192,6 +193,7 @@ impl Core for InterfaceCore {
                     "workspace.list",
                     "repository.list",
                     "decoder.interrupt",
+                    "decoder.images",
                     "workspace.retire",
                     "workspace.left",
                 ];
@@ -217,6 +219,7 @@ impl Core for InterfaceCore {
                 .added
                 .undo_hooks(arguments.get("projectId"))
                 .ok_or_else(|| refused("backup_missing"))?,
+            "workspace.start" => return Err(starts::start(arguments.get("instruction")).await),
             // Each workspace answers its removal in its own way, so every answer the interface
             // words can be seen in the real window.
             "workspace.retire" => {
@@ -248,7 +251,7 @@ impl Core for InterfaceCore {
 }
 
 /// A command the core refused with `code`, as the core link carries it.
-fn refused(code: &str) -> Failure {
+pub fn refused(code: &str) -> Failure {
     Failure {
         core_code: Some(code.to_owned()),
         ..Failure::new(FailureCode::ApplicationFailed)

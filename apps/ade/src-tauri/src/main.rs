@@ -32,7 +32,13 @@ fn main() -> ExitCode {
     let started = std::time::SystemTime::now();
     let path = login_path::LoginPath::resolve();
     let relay = Relay::new(host_program::HostProgram::locate(path), Layout::for_user());
-    let measurement = measure::Measurement::from_environment(started);
+    let measurement = match measure::Measurement::from_environment(started) {
+        Ok(measurement) => measurement,
+        Err(code) => {
+            eprintln!("{code}: Lervo could not start this measurement.");
+            return ExitCode::FAILURE;
+        }
+    };
     let focus = window::LaunchFocus::for_launch(measurement.is_some());
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
