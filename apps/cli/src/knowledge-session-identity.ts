@@ -2,8 +2,9 @@
 // the session's hosted launch record names its agent (ADR-0696 part 1): the provider names its
 // session in a hook's input and in every command the session runs, and `session-agent.ts` reads
 // the record. An environment's `LERVO_AGENT_ID` alone names no one. A session with no agent is a
-// person's or one Lervo cannot identify, and records that do not read leave it unknown; neither
-// is ever held, and an unknown one is never recorded as a person's.
+// person's or one Lervo cannot identify, and is never held. Records that do not read leave an AI's
+// session unknown: its action is refused, and never recorded as a person's. A command that names no
+// provider session, as in a person's own terminal, reads no record and so is never refused for one.
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import { lookUpCommandSessionAgent, lookUpSessionAgent } from "./session-agent.js";

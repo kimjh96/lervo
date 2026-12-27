@@ -1,7 +1,6 @@
 import type { ProjectStorage } from "@lervo/project-storage";
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import type { UnmanagedTerminalCoordinates } from "./terminal-hook-contract.js";
-import { sessionOpenTerminalTurn } from "./terminal-open-turns.js";
 
 type TerminalEvent = ReturnType<ProjectStorage["events"]["list"]>[number];
 
@@ -28,51 +27,61 @@ function preparedContextMatches(
 }
 
 /**
- * The latest prepared context of this provider turn. `hintEventId`, the session's open-turn marker,
- * names the context the prompt hook recorded last; when it matches, only later prepared events of
- * the run are read, so a Stop no longer reads the whole session's history. A missing, stale, or
- * mismatched hint reads every prepared event of the run, which gives the same answer.
+ * The first page holds one context, since a Stop nearly always wants its run's latest. Only a turn
+ * named by its digest, or a run that holds another session's contexts, reads the wider pages.
+ */
+const LATEST_PAGE = 1;
+const EARLIER_PAGE = 100;
+const FORWARD_PAGE = 1000;
+
+/**
+ * The latest prepared context of this provider turn, read back from the run's newest event, so the
+ * cost follows what the run recorded since that context and not the session's or the store's
+ * history.
  */
 export function findLatestPreparedContext(
   events: ProjectStorage["events"],
   coordinates: UnmanagedTerminalCoordinates,
   provider: TerminalIntegrationProvider,
-  hintEventId: string | null = null,
-) {
+): TerminalEvent | null {
+  if (events.listNewestFirst === undefined)
+    return latestByForwardPages(events, coordinates, provider);
+  let beforeSeq: number | undefined;
+  let limit: number = LATEST_PAGE;
+  while (true) {
+    const page = events.listNewestFirst({
+      runId: coordinates.runId,
+      types: PREPARED_TYPES,
+      limit,
+      ...(beforeSeq === undefined ? {} : { beforeSeq }),
+    });
+    const found = page.find((event) => preparedContextMatches(event, coordinates, provider));
+    if (found !== undefined) return found;
+    if (page.length < limit) return null;
+    beforeSeq = page.at(-1)!.seq;
+    limit = EARLIER_PAGE;
+  }
+}
+
+/** The same answer from a store that cannot read newest first, over the whole run. */
+function latestByForwardPages(
+  events: ProjectStorage["events"],
+  coordinates: UnmanagedTerminalCoordinates,
+  provider: TerminalIntegrationProvider,
+): TerminalEvent | null {
   let afterSeq = 0;
   let found: TerminalEvent | null = null;
-  const hinted = hintEventId === null ? null : events.get(hintEventId);
-  if (hinted !== null && preparedContextMatches(hinted, coordinates, provider)) {
-    found = hinted;
-    afterSeq = hinted.seq;
-  }
   while (true) {
-    const batch = events.list({
+    const page = events.list({
       runId: coordinates.runId,
       afterSeq,
-      limit: 1000,
+      limit: FORWARD_PAGE,
       types: PREPARED_TYPES,
     });
-    for (const event of batch) {
+    for (const event of page) {
       afterSeq = event.seq;
       if (preparedContextMatches(event, coordinates, provider)) found = event;
     }
-    if (batch.length < 1000) break;
+    if (page.length < FORWARD_PAGE) return found;
   }
-  return found;
-}
-
-/**
- * The session's open-turn marker as a lookup hint; an unreadable marker gives no hint. `now` is the
- * hook's own time, so marker expiry agrees with the Stop that reads the marker again.
- */
-export async function preparedContextHint(
-  root: string,
-  coordinates: UnmanagedTerminalCoordinates,
-  now?: Date,
-): Promise<string | null> {
-  return (
-    (await sessionOpenTerminalTurn(root, coordinates.providerSessionDigest, now).catch(() => null))
-      ?.contextEventId ?? null
-  );
 }

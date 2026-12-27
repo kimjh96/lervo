@@ -1,11 +1,12 @@
 # ADR-0980: Read only the repositories where something may have moved
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-26
 Amends: [ADR-0873](../0873-look-at-the-work-records-in-parts-so-a-turns-end-waits-for-one.md) (a look has two parts for each repository)
 Amends: [ADR-0700](../0700-call-agents-only-when-work-changes.md) ("the only timer": one more, while a skipped repository waits)
 Amends: [ADR-0730](../0730-let-an-agent-hand-lervo-a-wait-that-outlives-its-session.md) (which looks read `exit.json`)
 Amends: [ADR-0737](../0737-judge-work-records-by-what-they-wait-for.md) (which looks read `landing`)
+Amends: [ADR-0768](../0768-call-the-owners-delegate-on-what-the-owner-holds.md) (which passes read the registry again)
 Related: [reach](../../../../specifications/knowledge/work-records/reach.md), `pli_420f7c4c`, `pli_af90f987`
 
 ## Context

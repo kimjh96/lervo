@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_7cb8cc76cf0a67f0c38c55ec"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A commit, push, or merge of an AI session whose launch records do not read is now refused with a code and the next step instead of running unchecked."

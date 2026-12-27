@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import type { ListEventsOptions } from "@lervo/storage-contract";
+import type { ListEventsOptions, ListNewestEventsOptions } from "@lervo/storage-contract";
 
 import { findLatestPreparedContext } from "../src/terminal-prepared-context-query.js";
 
@@ -21,53 +21,56 @@ function prepared(seq: number, sessionDigest = coordinates.providerSessionDigest
   };
 }
 
-/** A store that honors runId, types and afterSeq, recording each page request. */
+/** A store that honors the run, types, bound, and limit, recording each page request. */
 function store(events: ReturnType<typeof prepared>[]) {
+  const matching = (options: ListEventsOptions) =>
+    events.filter(
+      (event) =>
+        event.seq > (options.afterSeq ?? 0) &&
+        (options.runId === undefined || event.runId === options.runId) &&
+        (options.types === undefined || options.types.includes(event.type)),
+    );
   const list = vi.fn((options: ListEventsOptions) =>
-    events
-      .filter(
-        (event) =>
-          event.seq > (options.afterSeq ?? 0) &&
-          (options.runId === undefined || event.runId === options.runId) &&
-          (options.types === undefined || options.types.includes(event.type)),
-      )
-      .slice(0, options.limit ?? 100),
+    matching(options).slice(0, options.limit ?? 100),
   );
-  const get = vi.fn((eventId: string) => events.find((event) => event.eventId === eventId) ?? null);
-  return { list, get };
+  const listNewestFirst = vi.fn(({ beforeSeq, limit, ...options }: ListNewestEventsOptions) =>
+    matching(options)
+      .filter((event) => event.seq < (beforeSeq ?? Number.MAX_SAFE_INTEGER))
+      .reverse()
+      .slice(0, limit ?? 100),
+  );
+  return { list, listNewestFirst };
 }
 
-it("reads only prepared events after the open-turn hint", () => {
+it("reads only the run's latest prepared context, however many the session has", () => {
   const events = Array.from({ length: 50 }, (_, index) => prepared(index + 1));
   const fake = store(events);
-  const found = findLatestPreparedContext(
-    fake as never,
-    coordinates,
-    "claude",
-    events[49]!.eventId,
-  );
-  expect(found?.seq).toBe(50);
-  expect(fake.list).toHaveBeenCalledTimes(1);
-  expect(fake.list.mock.calls[0]![0]).toMatchObject({
-    afterSeq: 50,
-    runId: coordinates.runId,
-    types: ["terminal.context.prepared"],
-  });
+  expect(findLatestPreparedContext(fake as never, coordinates, "claude")?.seq).toBe(50);
+  expect(fake.listNewestFirst.mock.calls).toEqual([
+    [{ runId: coordinates.runId, types: ["terminal.context.prepared"], limit: 1 }],
+  ]);
+  expect(fake.list).not.toHaveBeenCalled();
 });
 
-it("finds a later context than a stale hint, and ignores a hint from another session", () => {
-  const events = [prepared(1), prepared(2), prepared(3, `sha256:${"b".repeat(64)}`), prepared(4)];
-  // The marker still names seq 1 because a later marker write failed.
-  expect(
-    findLatestPreparedContext(store(events) as never, coordinates, "claude", events[0]!.eventId)
-      ?.seq,
-  ).toBe(4);
-  // A hint naming another session's context is not taken; the run is read from the start.
+it("reads past later contexts of another session, and finds none when none matches", () => {
+  const other = `sha256:${"b".repeat(64)}`;
+  const events = [
+    prepared(1),
+    prepared(2),
+    ...Array.from({ length: 150 }, (_, index) => prepared(index + 3, other)),
+  ];
   const fake = store(events);
-  expect(
-    findLatestPreparedContext(fake as never, coordinates, "claude", events[2]!.eventId)?.seq,
-  ).toBe(4);
-  expect(fake.list.mock.calls[0]![0]).toMatchObject({ afterSeq: 0 });
-  // Without a hint the answer is the same.
-  expect(findLatestPreparedContext(store(events) as never, coordinates, "claude")?.seq).toBe(4);
+  expect(findLatestPreparedContext(fake as never, coordinates, "claude")?.seq).toBe(2);
+  expect(fake.listNewestFirst.mock.calls.map(([options]) => options.beforeSeq)).toEqual([
+    undefined,
+    152,
+    52,
+  ]);
+  expect(findLatestPreparedContext(fake as never, coordinates, "codex")).toBeNull();
+});
+
+it("gives the same answer from a store that only reads forward", () => {
+  const events = [prepared(1), prepared(2), prepared(3, `sha256:${"b".repeat(64)}`)];
+  const { list } = store(events);
+  expect(findLatestPreparedContext({ list } as never, coordinates, "claude")?.seq).toBe(2);
 });

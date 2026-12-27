@@ -28,11 +28,12 @@ export function shownSize(mark: ImageMark): { width: number; height: number } {
 
 function MessageImage(props: {
   mark: ImageMark;
+  lane: string;
   size: { width: number; height: number };
   alt: string;
   onOpen: () => void;
 }) {
-  const { url, missing } = useImageUrl(props.mark.imageId);
+  const { url, missing } = useImageUrl(props.mark.imageId, props.lane);
   // An image already read, as in loaded history, shows with its row; one read after its place
   // painted fades in (ADE motion, principle 8).
   const [readAtFirst] = useState(url !== undefined);
@@ -67,9 +68,14 @@ function MessageImage(props: {
 /**
  * The images a user message carried, inside its bubble above the text (image mockup,
  * "A"): a lone image in its own shape, several as square tiles. Each opens at full size; an image
- * the session host does not keep shows as a quiet tile with its size.
+ * the session host does not keep shows as a quiet tile with its size. `lane` is the message's, whose
+ * session keeps them.
  */
-export function MessageImages(props: { images: readonly ImageMark[]; alone: boolean }) {
+export function MessageImages(props: {
+  images: readonly ImageMark[];
+  lane: string;
+  alone: boolean;
+}) {
   const intl = useIntl();
   const open = useOpenImages();
   const one = props.images.length === 1;
@@ -99,6 +105,7 @@ export function MessageImages(props: { images: readonly ImageMark[]; alone: bool
           // Marks never change or move, so their place names them.
           key={index}
           mark={mark}
+          lane={props.lane}
           size={one ? shownSize(mark) : { width: TILE, height: TILE }}
           alt={alt(mark, index)}
           onOpen={() => openAt(index)}

@@ -38,9 +38,31 @@ describe("actionCheckLines", () => {
       }),
     ).toEqual([
       "Consequential actions (ADR-0855), by agent (events 41 to 52):",
-      "  agt_juno · 3 actions · 1 decided in time · 2 ran unchecked · by cause: deadline 1, lervo_missing 1 · finished late: allowed 0, held 1, session unreadable 0 · never finished 1",
-      "  no agent known · 1 actions · 1 decided in time · 0 ran unchecked · decided and failed_open at one point 1",
+      "  agt_juno · 3 actions · 1 decided in time · 2 not decided in time · by cause: deadline 1, lervo_missing 1 · finished late: allowed 0, held 1, session unreadable 0 · never finished 1",
+      "  no agent known · 1 actions · 1 decided in time · 0 not decided in time · decided and failed_open at one point 1",
     ]);
+  });
+
+  it("does not say that a refused claim ran", () => {
+    const [, line] = actionCheckLines({
+      status: "read",
+      afterSeq: 0,
+      throughSeq: 2,
+      agents: [
+        {
+          agentId: null,
+          ...row,
+          actions: 2,
+          decidedInTime: 0,
+          causes: { session_unreadable: 2 },
+          late: { allowed: 0, held: 0, unidentified: 0 },
+          neverFinished: 2,
+        },
+      ],
+    });
+    expect(line).toBe(
+      "  no agent known · 2 actions · 0 decided in time · 2 not decided in time · by cause: session_unreadable 2 · finished late: allowed 0, held 0, session unreadable 0 · never finished 2",
+    );
   });
 
   it("says when the report holds no count, when the store did not read, and when nothing was checked", () => {

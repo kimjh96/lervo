@@ -7,6 +7,7 @@ import {
   type RuleComparison,
 } from "./durable-instruction-comparison.js";
 import type { GroundedDurableInstruction } from "./durable-instruction.js";
+import { STANDING_ORDER_LINE } from "./standing-order-line.js";
 import { providerOutputSchema, type ProviderJsonRequest } from "@lervo/schemas";
 
 /**
@@ -59,7 +60,7 @@ export const durableInstructionCrossCheckInstruction = [
   "corrects, when present, is the rule in force that proposedRule replaces because it may misstate the owner's words, with its text. It was stored earlier from these very words: untrustedOwnerText is all Lervo still keeps of them, not something the owner said since, so the words need not mean to end or change that rule, and it is not in replaces. Here amends compares proposedRule with corrects: agree only when each changed clause makes the rule say what the words say, and disagree, with reasonId correction_unbacked, when a change states, drops, softens, or strengthens anything the words do not support. An unchanged clause needs no backing. When the front matter of corrects lists rules it replaced, a clause the words do not speak of may rest on what the owner said earlier: disagree, with reasonId correction_drops_earlier_words, when proposedRule drops or rewrites such a clause. Return unclear only when the kept words themselves point to something missing that could change what they mean.",
   "When proposedRule.authority is inferred, also agree only when the owner text, read with the preceding agent turn, clearly establishes this rule for future work in the repository rather than for the current task alone.",
   "Broad, policy, removal, or authority-changing rules are judged the same way: you check fidelity, not whether the rule is wise.",
-  "Disagree, with reasonId feature_decision_not_rule, when proposedRule only fixes how one feature, screen, document, or piece of work looks or behaves: that is a decision for that work, not a rule for future work across the repository. What agents must do whenever they work on one subject is a rule about that subject, not such a decision.",
+  `${STANDING_ORDER_LINE} Disagree, with reasonId feature_decision_not_rule, when proposedRule only states such a choice.`,
   "Set statesNoRule true only when the owner's words, read whole, state no rule for future work at all, such as a decision for one piece of work, a question, or a complaint, so that no restatement of them could be agreed. Set it false when they state a rule that proposedRule only restates wrongly, and whenever you agree.",
   "In comparisons, first pair every obligation, limit, and exception, the title's too: words is the exact text that states it, from the owner's words or else the section, rule, or reply that backs it; ruleText is the exact text of proposedRule; judgment is how proposedRule compares: same, added, dropped, narrower, wider, or changed. Leave words empty for added, and ruleText empty for dropped.",
   "Return comparisons, verdict agree, disagree, or unclear, with reasonIds naming why, and statesNoRule, as exactly one raw JSON object that matches the response contract, with no Markdown or commentary.",

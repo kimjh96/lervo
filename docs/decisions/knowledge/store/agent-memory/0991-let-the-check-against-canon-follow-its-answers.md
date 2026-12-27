@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-26
 Amends: [ADR-0973](0973-check-agents-memory-against-the-owner-rules-beside-the-cycles.md) (decision 2, one call every 30 seconds, and the 10 seconds after a refused call in decision 3)
+Amended by: [ADR-0996](0996-ask-a-changed-rule-about-many-entries-at-once.md) (a changed rule is asked about up to 20 settled entries in one call)
 Related: [ADR-0925](0925-check-every-memory-entry-against-each-owner-rule-once.md) (one entry in a call), [ADR-0810](../../maintenance/admission/0810-run-background-knowledge-one-call-at-a-time-while-turns-run.md) (background calls while turns run), [agent memory entries](../../../../specifications/knowledge/knowledge-store/agent-memory-entries.md), pli_bb8ec9ad8a39b65e79fe5f09, pli_523f7997bf42d2b4dba840b0
 
 ## Context

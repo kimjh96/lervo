@@ -98,6 +98,8 @@ export async function checkedKnowledgeAnswer({
 }): Promise<{
   answer: TerminalKnowledgeAnswer | null;
   session: { evidenceRoot: string; agent: SessionAgent | null } | null;
+  /** What to say of the call's unchecked actions whose record could not be kept. */
+  unrecorded: readonly string[];
 }> {
   let answering = true;
   const sendBack = sendBackBefore(input, provider, workingDirectory, now, () => answering);
@@ -115,7 +117,7 @@ export async function checkedKnowledgeAnswer({
     );
     // ADR-0693: the session's agent from its launch record; a served hook's environment is the
     // context server's. Records that do not read deliver no agent's rules or memory, and say so;
-    // the gate then holds nothing and records each action of the call as unchecked.
+    // the gate then refuses a commit, push, merge, or claim, whose check it cannot finish.
     const lookup = await withProcessCostScope("session_agent", () =>
       memorySessionLookup({
         root: evidenceRoot,
@@ -204,19 +206,21 @@ export async function checkedKnowledgeAnswer({
   // A call this check refused did not run, so it answered no hold (ADR-0928).
   if (answer?.decision === "deny")
     await withProcessCostScope("comparison_refused", async () => compared.with?.answerRefused?.());
-  if (answer === null)
-    await withProcessCostScope("unchecked_record", () =>
-      recordUncheckedCall({
-        workingDirectory,
-        provider,
-        input,
-        calls,
-        now,
-        uncheckedCause,
-        checkId,
-      }),
-    );
-  return { answer, session };
+  const unrecorded =
+    answer === null
+      ? await withProcessCostScope("unchecked_record", () =>
+          recordUncheckedCall({
+            workingDirectory,
+            provider,
+            input,
+            calls,
+            now,
+            uncheckedCause,
+            checkId,
+          }),
+        )
+      : [];
+  return { answer, session, unrecorded };
 }
 
 /**
@@ -302,7 +306,8 @@ function comparisonBefore(
 
 /**
  * A call that runs unchecked: each consequential action in it is recorded as `failed_open`, and
- * each write is counted in the turn's rule check (pli_c15a8772).
+ * each write is counted in the turn's rule check (pli_c15a8772). Answers what to say of the actions
+ * whose record could not be kept.
  */
 async function recordUncheckedCall({
   workingDirectory,
@@ -321,8 +326,14 @@ async function recordUncheckedCall({
   /** Why the call runs unchecked: its hook ran out of time, or its check failed. */
   uncheckedCause: "deadline" | "check_failed";
   checkId: (action: KnowledgeGateAction) => string;
-}): Promise<void> {
-  await recordUncheckedActions(workingDirectory, calls, now, uncheckedCause, checkId);
+}): Promise<string[]> {
+  const unrecorded = await recordUncheckedActions(
+    workingDirectory,
+    calls,
+    now,
+    uncheckedCause,
+    checkId,
+  );
   await countUncheckedWrites({
     workingDirectory,
     provider,
@@ -330,4 +341,5 @@ async function recordUncheckedCall({
     calls,
     now,
   });
+  return unrecorded;
 }

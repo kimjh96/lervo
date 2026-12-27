@@ -1,120 +1,39 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import { sha256 } from "@lervo/repository-knowledge";
 import {
   readWrittenRecord,
   updateWrittenRecord,
-  writtenBreakState,
+  type WrittenBreak,
 } from "@lervo/repository-knowledge-runtime";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { runKnowledgeRuleEnforcement } from "../src/knowledge-rule-enforcement-command.js";
+import { OWNER_RULE_MAY_HAVE_ENDED } from "../src/ended-owner-rules.js";
 import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
 import { writtenTextAtStop } from "../src/written-text-stop.js";
 import { writtenTextRules } from "../src/written-check-rules.js";
-import { startWrittenCheck } from "../src/written-check.js";
 import {
   settleWrittenBreaksAtStop,
+  unansweredBreaksAtStop,
   writtenSendBackWithinHook,
 } from "../src/written-send-back-delivery.js";
-import {
-  migrateRulesToStore,
-  storeCommandIo,
-  storeCommandRepository,
-} from "./knowledge-store-command-fixture.js";
 import { git, write } from "./knowledge-store-fixture.js";
+import {
+  broken,
+  check,
+  commit,
+  now,
+  openAsk,
+  removedAfterTest,
+  repository,
+  session,
+  states,
+  useWrittenBreaksHome,
+  VALUES,
+} from "./written-breaks-fixture.js";
 
-const roots: string[] = [];
-const configured = process.env.LERVO_USER_STATE_DIRECTORY;
-let home = "";
-beforeEach(async () => {
-  home = await mkdtemp(resolve(tmpdir(), "lervo-written-home-"));
-  roots.push(home);
-  process.env.LERVO_USER_STATE_DIRECTORY = home;
-});
-afterEach(async () => {
-  if (configured === undefined) delete process.env.LERVO_USER_STATE_DIRECTORY;
-  else process.env.LERVO_USER_STATE_DIRECTORY = configured;
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
-});
-
-const rule = (letter: string) => `rule_${letter.repeat(24)}`;
-const [VALUES, WORDS, EVERYWHERE] = [rule("a"), rule("b"), rule("c")] as const;
-const text = (title: string, paths?: string) =>
-  `---\nlervo:\n  durableInstruction:\n    ruleId: x\n${paths === undefined ? "" : `    scope:\n      paths: [${paths}]\n`}---\n\n# ${title}\n\nDo not embed literals in logic.\n`;
-
-/** A checkout with a rule for `src` left to a review, one judged in words, and one for every action. */
-async function repository(): Promise<string> {
-  const root = await storeCommandRepository(roots, text("Unused"));
-  git(root, "config", "user.name", "T");
-  git(root, "config", "user.email", "t@lervo.invalid");
-  await migrateRulesToStore(
-    root,
-    new Map([
-      [VALUES, text("Name values", "src/**")],
-      [WORDS, text("Say values", "src/**")],
-      [EVERYWHERE, text("Everywhere")],
-    ]),
-    home,
-  );
-  const evidence = sha256("the owner's turn");
-  for (const [ruleId, ...points] of [
-    [VALUES, "--point", "review"],
-    [WORDS, "--point", "turn_words=the turn judge at Stop"],
-    [EVERYWHERE, "--point", "review"],
-  ] as const) {
-    const io = storeCommandIo(root);
-    const args = ["set", ruleId, ...points, "--evidence", evidence];
-    const set = await runKnowledgeRuleEnforcement(args, io.value, async () => true);
-    expect(set, io.stderr.join("")).toBe(0);
-  }
-  return root;
-}
-const commit = async (root: string, line: string) => {
-  await write(root, "src/a.ts", `${line}\n`);
-  git(root, "add", "src");
-  git(root, "commit", "--quiet", "-m", "feat: step");
-};
-const session = { provider: "claude" as const, providerSessionId: "session-1" };
-const now = new Date("2026-12-25T10:00:00.000Z");
-/** Names every `wait(500)` a commit wrote and confirms it. */
-const openAsk = async () => ({
-  judge: { provider: "claude" as const, model: "sonnet" },
-  ask: async ({ stage }: { stage: string }) => ({
-    status: "answered" as const,
-    value:
-      stage === "check"
-        ? { schemaVersion: 1, reason: "It is.", verdict: "break" }
-        : {
-            schemaVersion: 1,
-            breaks: [
-              {
-                rule: 0,
-                file: 0,
-                quote: "wait(500)",
-                ruleWords: "Do not embed literals",
-                reason: "500 is a literal.",
-              },
-            ],
-          },
-  }),
-});
-const check = (root: string) =>
-  startWrittenCheck(Promise.resolve({ evidenceRoot: root, executionRoot: root }), session, openAsk);
-const states = async (root: string) =>
-  (await readWrittenRecord(root, root))!.breaks.map(writtenBreakState);
-
-/** A checkout whose commit was judged to break the rule. */
-async function broken() {
-  const root = await repository();
-  expect(await check(root)).toBe("first_look");
-  await commit(root, "wait(500);");
-  expect(await check(root)).toBe("finished");
-  expect(await states(root)).toEqual(["undelivered"]);
-  return { root, checkout: { evidenceRoot: root, executionRoot: root } };
-}
+useWrittenBreaksHome();
 
 describe("the rules a commit's text is judged against (ADR-0968)", () => {
   it("are those left to a review whose scope covers a file, each with its files", async () => {
@@ -129,7 +48,7 @@ describe("the rules a commit's text is judged against (ADR-0968)", () => {
 
   it("are no part of the rules when the store cannot be read", async () => {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-no-store-"));
-    roots.push(root);
+    removedAfterTest(root);
     await expect(
       writtenTextRules({ evidenceRoot: root, executionRoot: root, paths: ["src/a.ts"] }),
     ).rejects.toThrow();
@@ -143,9 +62,46 @@ describe("a tool call that delivers a break in a committed file (ADR-0968)", () 
     const reason = await writtenSendBackWithinHook(checkout, now, () => true);
     expect(reason).toContain("denied this one call");
     expect(reason).toContain(`${VALUES}: "`);
+    expect(reason).toContain("lervo knowledge rules answer <break-id>");
     expect(reason).toContain(`In src/a.ts, commit ${head}: "wait(500)". Why: 500 is a literal.`);
     expect(await writtenSendBackWithinHook(checkout, now, () => true)).toBeNull();
     expect(await states(root)).toEqual(["delivered"]);
+  });
+
+  it("says why a break is told once more", async () => {
+    const { root, checkout } = await broken();
+    const again = async (change: Partial<WrittenBreak>) => {
+      await updateWrittenRecord(
+        root,
+        root,
+        (current) => ({
+          record: current && {
+            ...current,
+            breaks: current.breaks.map((item) => ({
+              ...item,
+              deliveredAt: now.toISOString(),
+              turnEndedAt: now.toISOString(),
+              ...change,
+            })),
+          },
+          result: undefined,
+        }),
+        { waitMs: 1_000 },
+      );
+      return writtenSendBackWithinHook(checkout, now, () => true);
+    };
+    const upheld = (kind: "not_a_break" | "changed") => ({
+      tellAgain: "upheld" as const,
+      upheld: { kind, reason: "It still is.", at: now.toISOString() },
+    });
+    expect(await again({ tellAgain: "record_closed" })).toContain(
+      "no open work record holds it any more",
+    );
+    expect(await again(upheld("not_a_break"))).toContain("An earlier answer was reviewed");
+    const changed = await again(upheld("changed"));
+    expect(changed).toContain("The line was changed since");
+    expect(changed).toContain("It still is.");
+    expect(changed).not.toContain("An earlier answer");
   });
 
   it("comes through the hook itself, and never to a subagent's call", async () => {
@@ -223,7 +179,7 @@ describe("a tool call that delivers a break in a committed file (ADR-0968)", () 
       const told = await writtenSendBackWithinHook(checkout, now, () => true);
       expect(told, move).toContain('"wait(500)"');
       await commit(root, "wait(SETTLE_MS);");
-      await settleWrittenBreaksAtStop(checkout, now);
+      await settleWrittenBreaksAtStop(checkout, false, now);
       expect(await states(root), move).toEqual(["corrected_in_turn"]);
     }
   });
@@ -244,8 +200,8 @@ describe("a tool call that delivers a break in a committed file (ADR-0968)", () 
     git(root, "checkout", "--quiet", "--detach", made);
     expect(await told()).toContain('"wait(500)"');
     git(root, "checkout", "--quiet", "--detach", base);
-    await settleWrittenBreaksAtStop(checkout, now);
-    expect(await states(root)).toEqual(["delivered"]);
+    await settleWrittenBreaksAtStop(checkout, false, now);
+    expect(await states(root)).toEqual(["unseen"]);
   });
 
   it("keeps Git's answer until HEAD moves, and none where Git did not answer", async () => {
@@ -299,21 +255,32 @@ describe("a tool call that delivers a break in a committed file (ADR-0968)", () 
 });
 
 describe("a turn's end after a delivery (ADR-0968)", () => {
-  it("says whether the line was corrected in the turn, or left", async () => {
+  it("says whether the line was corrected later, or stands with nothing said of it", async () => {
     const { root, checkout } = await broken();
     await writtenSendBackWithinHook(checkout, now, () => true);
-    await settleWrittenBreaksAtStop(checkout, now);
-    expect(await states(root)).toEqual(["left"]);
+    await settleWrittenBreaksAtStop(checkout, false, now);
+    expect(await states(root)).toEqual(["unanswered"]);
     await writeFile(resolve(root, "src/a.ts"), "wait(SETTLE_MS);\n");
-    await settleWrittenBreaksAtStop(checkout, new Date(now.getTime() + 1));
+    await settleWrittenBreaksAtStop(checkout, false, new Date(now.getTime() + 1));
     expect(await states(root)).toEqual(["corrected_later"]);
+  });
+
+  it("asks about a break, and does not end it, where nobody can read whether its rule stands", async () => {
+    const { root, checkout } = await broken();
+    await writtenSendBackWithinHook(checkout, now, () => true);
+    const empty = await mkdtemp(resolve(tmpdir(), "lervo-no-rules-"));
+    removedAfterTest(empty);
+    process.env.LERVO_USER_STATE_DIRECTORY = empty;
+    const asked = await unansweredBreaksAtStop(checkout, new Date(now.getTime() + 1));
+    expect(asked).toContain(OWNER_RULE_MAY_HAVE_ENDED);
+    expect(await states(root)).toEqual(["delivered"]);
   });
 
   it("looks at the delivered breaks in any process, one that ends with its answer included", async () => {
     const { root, checkout } = await broken();
     await writtenSendBackWithinHook(checkout, now, () => true);
-    await writtenTextAtStop({ cwd: root }, "claude", session.providerSessionId, openAsk);
-    expect(await states(root)).toEqual(["left"]);
+    await writtenTextAtStop({ cwd: root }, "claude", session.providerSessionId, openAsk, false);
+    expect(await states(root)).toEqual(["unanswered"]);
   });
 
   it("starts the check of the turn's last commit only in a process that goes on", async () => {
@@ -321,7 +288,7 @@ describe("a turn's end after a delivery (ADR-0968)", () => {
     await check(root);
     await commit(root, "wait(500);");
     const stop = (io: object) =>
-      writtenTextAtStop({ cwd: root, ...io }, "claude", session.providerSessionId, openAsk);
+      writtenTextAtStop({ cwd: root, ...io }, "claude", session.providerSessionId, openAsk, false);
     await stop({});
     expect((await readWrittenRecord(root, root))!.commits).toEqual([]);
     await stop({ answer: () => undefined });

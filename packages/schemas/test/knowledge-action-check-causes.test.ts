@@ -58,7 +58,7 @@ describe("the cause, check ID, and late outcome of an action check", () => {
     expect(validateSchema("event", check(29, {})).valid).toBe(true);
   });
 
-  it("name a cause only for a check that let its action run unchecked", () => {
+  it("name a cause only for a check that did not decide in time", () => {
     const shape = (fields: Record<string, unknown>) =>
       validateSchema("knowledgeActionCheckedEventPayload", check(29, fields).payload).valid;
     for (const cause of [
