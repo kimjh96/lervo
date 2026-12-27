@@ -2,6 +2,7 @@ import type {
   OperatingAttentionItemV1,
   RepositoryHealthAttentionV1,
 } from "@lervo/application-contract";
+import { messageText } from "@lervo/message-catalog";
 
 import { checkSlotStep } from "./check-slot-attention.js";
 import { conversationCleanupStep } from "./conversation-cleanup-attention.js";
@@ -209,7 +210,7 @@ function knowledgeResidentStep(
       return {
         actor: "canonical reviewer",
         waitingSince: item.createdAt,
-        recommendation: "Resolve the candidate in the next background review",
+        recommendation: messageText("attention.canonicalReview.next"),
         inspectCommand: `lervo knowledge canonicalization status ${item.candidateId} --json`,
       };
     case "document_freshness_applied":
