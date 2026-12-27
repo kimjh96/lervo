@@ -31,14 +31,18 @@ export interface KnowledgeRuleScopeAttempt {
 /**
  * A proposal whose check could not run in the call it came with. The resident gives a cycle one
  * provider call, so the next cycle with a call runs the check on it rather than proposing again.
- * It holds only while the rule's text and the derivation's inputs are the ones it was made on.
+ * It holds while the rule's text and the instructions are the ones it was made on. The repository
+ * map may change meanwhile, because the check judges the proposal on the current one: most commits
+ * change the map, so dropping the proposal then would pay for it again (ADR-1010).
  */
 export interface KnowledgeRuleScopeHeldProposal {
   contentHash: string;
-  inputsDigest: string;
+  instructionsDigest: string;
   value: unknown;
   /** Who made it; absent in one held by a version that did not record it. */
   source?: KnowledgeRuleScopeAnswerSource;
+  /** The search its check needs failed, so other rules go before it (ADR-1010). */
+  searchFailed?: true;
   at: string;
 }
 
@@ -59,12 +63,13 @@ export interface KnowledgeRuleScopeState {
   placements: Record<string, KnowledgeRuleScopePlacementCalls>;
 }
 
-/** Proposals held at once; one call per cycle leaves one waiting, so this bound is never reached. */
-const MAXIMUM_HELD = 4;
-
-const identified = (value: Partial<KnowledgeRuleScopeAttempt> | undefined) =>
+/** Whether an entry names the text and the digest it was made on, and when. */
+const identified = (
+  value: { contentHash?: string; at?: string } | undefined,
+  digest: string | undefined,
+) =>
   HASH.test(value?.contentHash ?? "") &&
-  HASH.test(value?.inputsDigest ?? "") &&
+  HASH.test(digest ?? "") &&
   Number.isFinite(Date.parse(value?.at ?? ""));
 
 /** The record; a missing or unreadable one reads as empty, which only costs a provider call. */
@@ -91,11 +96,13 @@ export async function readKnowledgeRuleScopeState(root: string): Promise<Knowled
       ),
     ) as Record<string, T>;
   return {
-    attempts: entries<KnowledgeRuleScopeAttempt>(value.attempts, identified),
+    attempts: entries<KnowledgeRuleScopeAttempt>(value.attempts, (item) =>
+      identified(item, item?.inputsDigest),
+    ),
     held: entries<KnowledgeRuleScopeHeldProposal>(
       value.held,
       (item) =>
-        identified(item) &&
+        identified(item, item?.instructionsDigest) &&
         item.value !== undefined &&
         (item.source === undefined || validKnowledgeRuleScopeAnswerSource(item.source)),
     ),
@@ -124,11 +131,7 @@ async function writeKnowledgeRuleScopeState(
     {
       schemaVersion: 1,
       attempts: Object.fromEntries(current(state.attempts)),
-      held: Object.fromEntries(
-        current(state.held)
-          .sort(([, left], [, right]) => (left.at < right.at ? 1 : -1))
-          .slice(0, MAXIMUM_HELD),
-      ),
+      held: Object.fromEntries(current(state.held)),
       placements: Object.fromEntries(current(state.placements)),
     },
     MAXIMUM_PER_ITEM_RECORD_BYTES,

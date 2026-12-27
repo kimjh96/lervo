@@ -416,8 +416,22 @@ export * from "./knowledge-rule-enforcement-change.js";
 export * from "./knowledge-rule-enforcement-contract.js";
 export * from "./knowledge-rule-profile-item.js";
 export * from "./knowledge-rule-scope-due.js";
+export {
+  KNOWLEDGE_RULE_SCOPE_REACHES,
+  KNOWLEDGE_RULE_SCOPE_SCHEMES,
+  validKnowledgeRuleScopeAnswerSource,
+  type KnowledgeRuleScopeAnsweredBy,
+  type KnowledgeRuleScopeAnswerSource,
+  type KnowledgeRuleScopeDerivation,
+  type KnowledgeRuleScopeReach,
+} from "./knowledge-rule-scope-record.js";
 export * from "./knowledge-rule-held-kept.js";
 export * from "./knowledge-rule-scope-contract.js";
+export {
+  knowledgeRuleScopeProbeHits,
+  type KnowledgeRuleScopeProbeHit,
+  type KnowledgeRuleScopeTextMatch,
+} from "./knowledge-rule-scope-probes.js";
 export * from "./owner-rule-turn-judgment-contract.js";
 export * from "./owner-rule-written-answer-contract.js";
 export * from "./owner-rule-written-judgment-contract.js";

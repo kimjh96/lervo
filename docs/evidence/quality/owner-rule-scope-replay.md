@@ -147,6 +147,19 @@ With the reason field, the before arm answered `medium` for all nine. Five rules
 
 **What remains.** Every rule that stays unsure applies to every action, as before. On the final map, no part of an area is hidden, and the rules unsure in some run fall into three kinds. In some, the proposal covered less than the map shows, and the check caught it (`rule_2996940d`). In others, the proposal read the map less surely than the map allows (`rule_9e8793dd`, `rule_5a63f674`). The last needs paths and an action together (`rule_99b09a6c`). Each is derived again when its inputs change, no sooner than 7 days after its last attempt.
 
+## What a scope leaves out (2026-12-27)
+
+Two rules had scopes that left governed areas out (pli_f3bd4ab4). Two ways to show the check the gap were tried, each with 3 rules and 2 runs per rule, without writing any result. The third rule, `rule_482902df` about design tokens, is the control: its scope is narrow and should stay so.
+
+| Trial                                                  | `rule_60478b8d`: `packages/repository-knowledge` | `rule_c0f3ce29`: `packages/core` | Control stays narrow |
+| ------------------------------------------------------ | ------------------------------------------------ | -------------------------------- | -------------------- |
+| The check answers for every area                       | 0 of 2                                           | 2 of 2                           | 2 of 2               |
+| Lervo searches the proposal's probes outside its paths | 2 of 2                                           | 2 of 2                           | 2 of 2               |
+
+With the search, `rule_60478b8d` also gained `packages/repository-knowledge-runtime`, `packages/node-work-admission`, `packages/application-contract`, and the Claude adapter in 2 of 2 runs, and covered 5,326 and 5,364 of 10,839 files. `rule_c0f3ce29` covered 8,011 and 8,139 files, the control 1,004 and 1,249. The diagnostics package stayed out of `rule_60478b8d`, and `packages/node-work-admission` out of `rule_c0f3ce29`, in 2 of 2 runs. The occurrences added 243 to 5,519 characters to the check's request, and a search took 1.7 to 6.2 seconds.
+
+These are 12 draws on 3 rules in one repository, made with a trial script and not with the installed product. The scopes the installed release derives are recorded under pli_09c45409. [ADR-1010](../../decisions/knowledge/store/call-acts/1010-search-the-repository-for-what-a-rule-scope-leaves-out.md) decides the search.
+
 ## Limits
 
 - The replay holds the 2026-12-04 rule set fixed. The recorded deliveries ran against the rule set of their day, which had more rules, so their counts are worse than the baseline here.

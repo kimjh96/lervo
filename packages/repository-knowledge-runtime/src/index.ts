@@ -414,6 +414,7 @@ export {
   deriveKnowledgeRuleScopeNow,
   knowledgeRuleScopePlacementReport,
   placeKnowledgeRuleScopeAtWrite,
+  type KnowledgeRuleScopeNotPlacedReason,
   type KnowledgeRuleScopePlacement,
   type KnowledgeRuleScopePlacementReport,
 } from "./knowledge-rule-scope-place.js";
