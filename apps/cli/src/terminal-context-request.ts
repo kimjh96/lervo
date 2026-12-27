@@ -6,6 +6,7 @@ import { isAbsolute, join } from "node:path";
 
 import type { DetachedLaunch } from "./detached-knowledge-worker.js";
 import type { TerminalWorkName } from "./terminal-abandoned-work.js";
+import type { TerminalHookStages } from "./terminal-hook-stage-times.js";
 import {
   validTerminalContextSessionEnvironment,
   type TerminalContextSessionEnvironment,
@@ -96,6 +97,8 @@ export interface TerminalContextAnswer {
   stdout: string;
   stderr: string;
   exitCode: number;
+  /** Where the hook's run went until this answer; only a tool hook, which has a target, says. */
+  stages?: TerminalHookStages;
   /** Detached processes the hook asked for, which its client starts in the provider's session. */
   launches?: DetachedLaunch[];
   /**
