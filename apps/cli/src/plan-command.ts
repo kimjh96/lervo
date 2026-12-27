@@ -83,9 +83,12 @@ export async function runPlanCommand(
     return 1;
   }
   // A linked worktree's plan items belong to its registered repository, where its hooks read them.
-  const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
-  const repositoryRoot = roots.executionRoot;
-  const storage = await openProjectStorage(roots.evidenceRoot);
+  const opened = await openPlan(resolve(io.cwd, values.root ?? ".")).catch((error: unknown) => {
+    writeCommandError(io, error, { json, usage: planUsage });
+    return null;
+  });
+  if (opened === null) return 1;
+  const { repositoryRoot, storage } = opened;
   try {
     if (action === "list") {
       const ledger = readPlanLedger(storage);
@@ -170,6 +173,14 @@ export async function runPlanCommand(
   } finally {
     await storage.close();
   }
+}
+
+async function openPlan(path: string) {
+  const roots = await resolveCommandRoots(path);
+  return {
+    repositoryRoot: roots.executionRoot,
+    storage: await openProjectStorage(roots.evidenceRoot),
+  };
 }
 
 /**

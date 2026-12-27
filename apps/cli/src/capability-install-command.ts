@@ -14,7 +14,7 @@ import {
   strongerCapabilityCrossCheck,
   type CrossCheckCapability,
 } from "./capability-install-cross-check.js";
-import { CommandFailure } from "./command-error-output.js";
+import { CommandFailure, CommandUsageError } from "./command-error-output.js";
 import { effectBackupUndoCommand, sealEffectBackup, takeEffectBackup } from "./effect-backup.js";
 import { noticeEffect } from "./effect-notice.js";
 import { holdEffect, releaseHeldEffects } from "./held-effect-debt.js";
@@ -26,7 +26,7 @@ function planHash(value: object): string {
 
 function scope(value: string | undefined): LocalCapabilityScope {
   if (value === "project" || value === "user") return value;
-  throw new Error("Capability scope must be project or user.");
+  throw new CommandUsageError("Capability scope must be project or user.");
 }
 
 /**
@@ -48,7 +48,8 @@ export async function runCapabilityInstall(input: {
   crossCheckCapability?: CrossCheckCapability;
 }): Promise<number> {
   const { repositoryRoot } = input;
-  if (input.values.from === undefined) throw new Error("Capability install requires --from.");
+  if (input.values.from === undefined)
+    throw new CommandUsageError("Capability install requires --from.");
   const targetScope = scope(input.values.scope);
   const verified = await readCapabilityPackage(resolve(input.io.cwd, input.values.from));
   const planBody = {
@@ -80,7 +81,7 @@ export async function runCapabilityInstall(input: {
     input.values.provider !== "codex" &&
     input.values.provider !== "claude"
   )
-    throw new Error("--provider must be codex or claude.");
+    throw new CommandUsageError("--provider must be codex or claude.");
   const subject = `${plan.capabilityId}@${plan.version}`;
   // ADR-0561: every package grants an agent new capability, so the install takes the stronger
   // check: two agreeing independent sessions. A disagreement installs nothing and is held as

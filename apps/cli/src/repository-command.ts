@@ -85,7 +85,8 @@ function delegatedRepositoryCommand(args: string[], io: CliIo): Promise<number> 
  * are shown. Any other error is withheld and reported as `code`.
  */
 function writeRepositoryFailure(io: CliIo, error: unknown, code: string, summary: string): void {
-  if (error instanceof RepositoryRegistryError || error instanceof NodeFleetApplyError)
+  if (error instanceof CommandUsageError) writeCommandError(io, error, { usage: repositoryUsage });
+  else if (error instanceof RepositoryRegistryError || error instanceof NodeFleetApplyError)
     writeCommandError(io, error, { prefix: `${summary}: ` });
   else writeCommandError(io, new CommandFailure(code, `${summary}.`), {});
 }
@@ -277,9 +278,9 @@ export async function runRepositoryCommand(args: string[], io: CliIo): Promise<n
         parsed.values.root === undefined ||
         parsed.values.project !== undefined
       ) {
-        throw new RepositoryRegistryError(
-          "repository_write_required",
+        throw new CommandUsageError(
           "Repository registration requires --root and explicit --write.",
+          { code: "repository_write_required" },
         );
       }
       const result = await registerRepository({
@@ -342,10 +343,9 @@ export async function runRepositoryCommand(args: string[], io: CliIo): Promise<n
       return 0;
     }
     if (parsed.values.project === undefined)
-      throw new RepositoryRegistryError(
-        "repository_arguments_invalid",
-        "The resolve action requires --project.",
-      );
+      throw new CommandUsageError("The resolve action requires --project.", {
+        code: "repository_arguments_invalid",
+      });
     const registration = await resolveRegisteredRepository({
       registryPath: path,
       projectId: parsed.values.project,

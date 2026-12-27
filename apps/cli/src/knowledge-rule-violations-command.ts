@@ -9,13 +9,14 @@ import {
   readWrittenRecords,
   TURN_JUDGMENT_RETENTION_MS,
 } from "@lervo/repository-knowledge-runtime";
-import { writeCommandError } from "./command-error-output.js";
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { ownerRuleStandings } from "./ended-owner-rules.js";
 import { readRuleBreakReach } from "./rule-break-reach.js";
 import { sendBackSummary } from "./rule-send-back-report.js";
 import { settledReads } from "./settled-reads.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import { countedOnlyRuleIds } from "./turn-judgment-rules.js";
+import { knowledgeUsage } from "./knowledge-usage.js";
 import type { CliIo } from "./types.js";
 import { writtenBreakSummary } from "./written-break-report.js";
 import { formatRuleViolations, ruleViolationsReport } from "./rule-violations-report.js";
@@ -28,7 +29,7 @@ export function violationsSince(value: string | undefined, now: Date): Date {
     return new Date(now.getTime() - Number(span[1]) * (span[2] === "h" ? 3_600_000 : 86_400_000));
   const at = Date.parse(value);
   if (!Number.isFinite(at))
-    throw new Error("--since takes an ISO time or a span such as 6h or 2d.");
+    throw new CommandUsageError("--since takes an ISO time or a span such as 6h or 2d.");
   return new Date(at);
 }
 
@@ -99,7 +100,7 @@ export async function runKnowledgeRuleViolations(args: string[], io: CliIo): Pro
     io.stdout(json ? `${JSON.stringify(report, null, 2)}\n` : formatRuleViolations(report));
     return 0;
   } catch (error) {
-    writeCommandError(io, error, { json });
+    writeCommandError(io, error, { json, usage: knowledgeUsage });
     return 1;
   }
 }

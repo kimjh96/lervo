@@ -14,6 +14,7 @@ import {
   contextProjection,
   promoteAgentContext,
 } from "./agent-context-promotion.js";
+import { CommandUsageError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
 
 export const agentContextUsage = [
@@ -24,6 +25,43 @@ export const agentContextUsage = [
 
 function output(io: CliIo, value: unknown, json: boolean | undefined, message: string): void {
   io.stdout(json ? `${JSON.stringify(value, null, 2)}\n` : `${message}\n`);
+}
+
+async function handOffContext(
+  root: string,
+  handoff: { fromAgentId: string; toAgentId: string; contextEntryIds: string[] },
+) {
+  const { fromAgentId, toAgentId, contextEntryIds } = handoff;
+  return mutateAgentOrganization(root, async (storage) => {
+    const agents = await listAgents(root);
+    activeAgent(agents, toAgentId);
+    const source = contextProjection(storage, agents, fromAgentId);
+    if (
+      contextEntryIds.some(
+        (entryId) => !source.entries.some((entry) => entry.contextEntryId === entryId),
+      )
+    ) {
+      throw new Error("The handoff contains context not owned by the source agent.");
+    }
+    const recordedAt = new Date().toISOString();
+    const manifest = `${JSON.stringify({ schemaVersion: 1, fromAgentId, toAgentId, contextEntryIds, recordedAt }, null, 2)}\n`;
+    const artifact = await storage.artifacts.put(manifest);
+    const content = {
+      fromAgentId,
+      toAgentId,
+      contextEntryIds,
+      manifestArtifactId: artifactId(artifact.contentHash),
+      manifestContentHash: artifact.contentHash,
+      manifestByteCount: artifact.byteCount,
+      recordedAt,
+    };
+    const payload: AgentContextHandoffRecordedEventPayload = {
+      contextHandoffId: contextCoordinate("ach", content),
+      ...content,
+    };
+    appendContextEvent(storage, "agent.context.handoff.recorded", payload, recordedAt);
+    return contextProjection(storage, agents, toAgentId);
+  });
 }
 
 export async function runAgentContextCommand(args: string[], io: CliIo): Promise<number> {
@@ -60,12 +98,13 @@ export async function runAgentContextCommand(args: string[], io: CliIo): Promise
     io.stdout(`${agentContextUsage}\n`);
     return 0;
   }
-  if (parsed.positionals.length !== 1) throw new Error("The agent context action is invalid.");
+  if (parsed.positionals.length !== 1)
+    throw new CommandUsageError("The agent context action is invalid.");
   const action = parsed.positionals[0];
   const root = resolve(io.cwd, parsed.values.root ?? ".");
   if (action === "inspect") {
     if (parsed.values.write || parsed.values.agent === undefined) {
-      throw new Error("Agent context inspection is read-only and requires --agent.");
+      throw new CommandUsageError("Agent context inspection is read-only and requires --agent.");
     }
     const storage = await openProjectStorage(root);
     try {
@@ -118,7 +157,7 @@ export async function runAgentContextCommand(args: string[], io: CliIo): Promise
       !/^sha256:[a-f0-9]{64}$/u.test(sourceHash ?? "") ||
       reviewEventId === undefined
     ) {
-      throw new Error(
+      throw new CommandUsageError(
         "Agent context promotion requires exact source, review, summary, and --write.",
       );
     }
@@ -161,40 +200,13 @@ export async function runAgentContextCommand(args: string[], io: CliIo): Promise
       contextEntryIds.length === 0 ||
       contextEntryIds.length > 32
     ) {
-      throw new Error("Agent context handoff requires distinct agents, entries, and --write.");
+      throw new CommandUsageError(
+        "Agent context handoff requires distinct agents, entries, and --write.",
+      );
     }
-    const result = await mutateAgentOrganization(root, async (storage) => {
-      const agents = await listAgents(root);
-      activeAgent(agents, toAgentId);
-      const source = contextProjection(storage, agents, fromAgentId);
-      if (
-        contextEntryIds.some(
-          (entryId) => !source.entries.some((entry) => entry.contextEntryId === entryId),
-        )
-      ) {
-        throw new Error("The handoff contains context not owned by the source agent.");
-      }
-      const recordedAt = new Date().toISOString();
-      const manifest = `${JSON.stringify({ schemaVersion: 1, fromAgentId, toAgentId, contextEntryIds, recordedAt }, null, 2)}\n`;
-      const artifact = await storage.artifacts.put(manifest);
-      const content = {
-        fromAgentId,
-        toAgentId,
-        contextEntryIds,
-        manifestArtifactId: artifactId(artifact.contentHash),
-        manifestContentHash: artifact.contentHash,
-        manifestByteCount: artifact.byteCount,
-        recordedAt,
-      };
-      const payload: AgentContextHandoffRecordedEventPayload = {
-        contextHandoffId: contextCoordinate("ach", content),
-        ...content,
-      };
-      appendContextEvent(storage, "agent.context.handoff.recorded", payload, recordedAt);
-      return contextProjection(storage, agents, toAgentId);
-    });
+    const result = await handOffContext(root, { fromAgentId, toAgentId, contextEntryIds });
     output(io, result, parsed.values.json, `Handed context to ${toAgentId}.`);
     return 0;
   }
-  throw new Error("The agent context action is invalid.");
+  throw new CommandUsageError("The agent context action is invalid.");
 }

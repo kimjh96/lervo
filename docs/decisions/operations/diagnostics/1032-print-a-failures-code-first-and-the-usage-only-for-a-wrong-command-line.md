@@ -13,9 +13,11 @@ The cause was in the commands: more than 50 of them caught every error in one pl
 ## Decision
 
 - Every command's caught failure is written by `writeCommandError` in `apps/cli/src/command-error-output.ts`. Text is `<code>: <what the command was doing><message>` on stderr. JSON is the same envelope as before on stdout.
-- The usage follows only a wrong command line: a `CommandUsageError`, or an error Node's `parseArgs` throws. No other failure prints it.
+- The usage follows only a wrong command line: a `CommandUsageError`, or an error Node's `parseArgs` throws. No other failure prints it. A command checks its arguments before it reads any state, and throws `CommandUsageError` where it checks them, so an incomplete line gets its usage even outside a Lervo repository.
 - A failure always has a code. One that carries none is named by the command's own code (`trace_failed`, `doctor_failed`) or, without one, `command_failed`. PR #1721 printed such a failure without a code. The owner's rule that every failure shows a fixed code replaces that choice, and JSON already said `command_failed`.
-- State failures that had only a sentence got their own code, such as `workspace_record_absent`.
+- State failures that had only a sentence got their own code, such as `workspace_record_absent`. `lervo knowledge freshness` moved its code from brackets to the front.
+- `lervo research verify` prints `research_verification_failed` and one fixed sentence for every failure of the artifact itself. It never repeats what the artifact holds. Only a wrong command line explains itself there.
+- `lervo organization`, and `lervo plan` in a folder that is not a Lervo repository, used to let a failure escape the command. They now write it like the others.
 
 ## Consequences
 
@@ -26,4 +28,4 @@ The cause was in the commands: more than 50 of them caught every error in one pl
 
 ## Verification
 
-`apps/cli/test/command-error-output.test.ts` checks the order, the fallback codes and when the usage appears, and reads the command sources for a message and usage written by hand. The installed result is recorded with the work item after a release carries this change.
+`apps/cli/test/command-error-output.test.ts` checks the order, the fallback codes and when the usage appears, and reads the command sources for a message and usage written by hand. `apps/cli/test/command-usage-lines.test.ts` runs 61 wrong command lines and expects the code and then the usage, and runs 4 right ones that fail on state and expects no usage. The installed result is recorded with the work item after a release carries this change.

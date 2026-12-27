@@ -10,6 +10,7 @@ import {
   revokeRepositoryMandate,
   selectRepositoryMandateWorkScope,
 } from "./mandate-installation.js";
+import { CommandUsageError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
 import { observeSupervisionHostIdentity } from "@lervo/node-runtime";
 
@@ -47,7 +48,7 @@ export async function runAgentMandateCommand(args: string[], io: CliIo): Promise
     io.stdout(`${agentMandateUsage}\n`);
     return 0;
   }
-  if (positionals.length !== 1) throw new Error("Specify one mandate action.");
+  if (positionals.length !== 1) throw new CommandUsageError("Specify one mandate action.");
   const action = positionals[0];
   const allowed =
     action === "host"
@@ -76,11 +77,11 @@ export async function runAgentMandateCommand(args: string[], io: CliIo): Promise
     allowed === null ||
     Object.keys(values).some((key) => !["root", "json", ...allowed].includes(key))
   )
-    throw new Error("The mandate action or its options are invalid.");
+    throw new CommandUsageError("The mandate action or its options are invalid.");
   const required = (key: keyof typeof values): string => {
     const value = values[key];
     if (typeof value !== "string" || value.length === 0)
-      throw new Error(`Mandate ${action} requires --${key}.`);
+      throw new CommandUsageError(`Mandate ${action} requires --${key}.`);
     return value;
   };
   const root = resolve(io.cwd, values.root ?? ".");
@@ -94,7 +95,7 @@ export async function runAgentMandateCommand(args: string[], io: CliIo): Promise
     });
   } else if (action === "plan" || action === "install") {
     if (action === "install" && !values.write)
-      throw new Error("Mandate installation requires --write.");
+      throw new CommandUsageError("Mandate installation requires --write.");
     const content = await readFile(resolve(io.cwd, required("from")), "utf8");
     if (Buffer.byteLength(content) > 256 * 1024)
       throw new Error("The mandate input exceeds 256 KiB.");
@@ -121,7 +122,9 @@ export async function runAgentMandateCommand(args: string[], io: CliIo): Promise
     });
   } else if (action === "resolve-preflight") {
     if ((values.approve === undefined) !== !values.write)
-      throw new Error("Preflight resolution records only with both --approve and --write.");
+      throw new CommandUsageError(
+        "Preflight resolution records only with both --approve and --write.",
+      );
     result = await resolveRepositoryPreflight({
       root,
       supervisionId: required("supervision"),
@@ -131,7 +134,7 @@ export async function runAgentMandateCommand(args: string[], io: CliIo): Promise
       ...(values.approve === undefined ? {} : { approval: values.approve }),
     });
   } else {
-    if (!values.write) throw new Error("Mandate revocation requires --write.");
+    if (!values.write) throw new CommandUsageError("Mandate revocation requires --write.");
     result = await revokeRepositoryMandate({
       root,
       supervisionId: required("supervision"),

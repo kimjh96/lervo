@@ -58,7 +58,7 @@ export function errorCode(error: unknown, fallback: string = COMMAND_FAILED): st
 }
 
 /** Whether the command line itself was wrong, so the usage is the next step. */
-function isUsageError(error: unknown): boolean {
+export function isUsageError(error: unknown): boolean {
   return (
     error instanceof CommandUsageError ||
     ownErrorCode(error)?.startsWith(PARSE_ARGUMENTS_CODE_PREFIX) === true

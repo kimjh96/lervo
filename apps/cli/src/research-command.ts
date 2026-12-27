@@ -2,6 +2,12 @@ import { isAbsolute } from "node:path";
 import { parseArgs } from "node:util";
 import { FileSystemCas } from "@lervo/cas";
 import { MAX_RESEARCH_INPUT_BYTES, verifyResearchBrief, type ResearchInputsV1 } from "@lervo/roles";
+import {
+  CommandFailure,
+  CommandUsageError,
+  isUsageError,
+  writeCommandError,
+} from "./command-error-output.js";
 import type { CliIo } from "./types.js";
 
 export const researchUsage =
@@ -31,7 +37,8 @@ export async function runResearchCommand(
       io.stdout(`${researchUsage}\n`);
       return 0;
     }
-    if (parsed.positionals.join(",") !== "verify") throw new Error("Specify research verify.");
+    if (parsed.positionals.join(",") !== "verify")
+      throw new CommandUsageError("Specify research verify.");
     const artifactHash = parsed.values.artifact ?? environment.LERVO_RESEARCH_ARTIFACT_HASH;
     const inputHash = parsed.values.inputs ?? environment.LERVO_RESEARCH_INPUT_HASH;
     const root = parsed.values.cas ?? environment.LERVO_RESEARCH_CAS_ROOT;
@@ -42,7 +49,9 @@ export async function runResearchCommand(
         (hash) => typeof hash === "string" && /^sha256:[a-f0-9]{64}$/u.test(hash),
       )
     )
-      throw new Error("Research verification requires exact artifact/input hashes and a CAS root.");
+      throw new CommandUsageError(
+        "Research verification requires exact artifact/input hashes and a CAS root.",
+      );
     const cas = await FileSystemCas.openReadOnly(root);
     const original = await cas.get(`lervo-cas://sha256/${inputHash!.slice(7)}`);
     const result = await cas.get(`lervo-cas://sha256/${artifactHash!.slice(7)}`);
@@ -62,8 +71,18 @@ export async function runResearchCommand(
       throw new Error("Research verification differs from the requested exact artifacts.");
     io.stdout(`${JSON.stringify(report)}\n`);
     return 0;
-  } catch {
-    io.stderr("Research artifact schema or source traceability verification failed.\n");
+  } catch (error) {
+    // Only a wrong command line explains itself; what a verified artifact holds is never echoed.
+    writeCommandError(
+      io,
+      isUsageError(error)
+        ? error
+        : new CommandFailure(
+            "research_verification_failed",
+            "Research artifact schema or source traceability verification failed.",
+          ),
+      { usage: researchUsage },
+    );
     return 1;
   }
 }

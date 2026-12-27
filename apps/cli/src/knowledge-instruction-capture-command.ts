@@ -13,6 +13,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { resolveCommandRoots } from "./terminal-roots.js";
+import { CommandUsageError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
 
 /** ADR-0710: a wrong close is never final; the item is held again and no review closes it again. */
@@ -24,7 +25,7 @@ async function reopenClosedCapture(
   now: Date,
 ): Promise<number> {
   if (!/^kcap_[a-f0-9]{24}$/u.test(captureId))
-    throw new Error("--reopen requires a capture ID (kcap_...).");
+    throw new CommandUsageError("--reopen requires a capture ID (kcap_...).");
   const reopened = await reopenClosedHeldCapture(repositoryRoot, captureId, now);
   if (reopened) await requestKnowledgeResidentCycle(repositoryRoot);
   io.stdout(
@@ -64,7 +65,7 @@ export async function runKnowledgeInstructionCapture(args: string[], io: CliIo):
     return reopenClosedCapture(repositoryRoot, parsed.values.reopen, parsed.values.json, io, now);
   if (parsed.values.dismiss !== undefined) {
     if (!/^kcap_[a-f0-9]{24}$/u.test(parsed.values.dismiss))
-      throw new Error("--dismiss requires a capture ID (kcap_...).");
+      throw new CommandUsageError("--dismiss requires a capture ID (kcap_...).");
     const dismissed = await dismissHeldCapture(repositoryRoot, parsed.values.dismiss, now);
     // ADR-0606: a dismissal changes capture state no event records.
     if (dismissed) await requestKnowledgeResidentCycle(repositoryRoot);
