@@ -30,6 +30,9 @@ export interface Drafts extends DraftImages {
   read(key: string): string;
   /** Stores the text; an empty text forgets the key. */
   write(key: string, text: string): void;
-  /** Stores everything written so far at once, which otherwise waits for a pause in typing. */
-  save(): void;
+  /**
+   * Stores everything written so far at once, which otherwise waits for a pause in typing. Answers
+   * whether the storage took all of it; what it refused keeps the text stored before.
+   */
+  save(): boolean;
 }

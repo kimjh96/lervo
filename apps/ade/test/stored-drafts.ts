@@ -20,6 +20,7 @@ export function storedDrafts(
     save: () => {
       stored.words.clear();
       for (const [key, text] of live) stored.words.set(key, text);
+      return true;
     },
     readImages: async (key) => stored.images.get(key) ?? [],
     writeImages: async (key, images) => {
@@ -32,9 +33,9 @@ export function storedDrafts(
 
 /**
  * The app's own storage of drafts over `from`, and `cuts`: what a restart finds when the app ends
- * after each single place it wrote.
+ * after each single place it wrote. It refuses what would take it over `room` characters.
  */
-export function storageCutAtEachPlace(from?: Stored) {
+export function storageCutAtEachPlace(from?: Stored, room = Infinity) {
   const words = new Map(from?.words);
   const images = new Map(from?.images);
   const cuts: Stored[] = [];
@@ -46,6 +47,8 @@ export function storageCutAtEachPlace(from?: Stored) {
     key: (index) => [...words.keys()][index] ?? null,
     getItem: (key) => words.get(key) ?? null,
     setItem: (key, value) => {
+      const others = [...words].filter(([other]) => other !== key).flat();
+      if ([...others, key, value].join("").length > room) throw new Error("QuotaExceededError");
       words.set(key, value);
       wrote();
     },

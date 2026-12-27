@@ -277,6 +277,23 @@ describe("an app that ends between two places it writes", () => {
     expect([...cuts.at(-1)!.words.keys()].filter((key) => key.includes("going\u0000"))).toEqual([]);
   });
 
+  it("has it in a storage too full to hold it twice", async () => {
+    const long = "Fix the login. ".repeat(40).trim();
+    const first = storageCutAtEachPlace(undefined, 1000);
+    const card = await app(first.drafts);
+    card.type(long);
+    first.drafts.save();
+    void card.start(never);
+    first.drafts.save();
+    const second = storageCutAtEachPlace(first.cuts.at(-1), 1000);
+    for (let start = 0; start < 2; start += 1) {
+      reset();
+      const next = await app(second.drafts);
+      expect(next.shown()).toMatchObject({ words: long, code: "start_interrupted" });
+      second.drafts.save();
+    }
+  });
+
   it("has two starts and what was written since, each once", async () => {
     const { drafts, cuts } = storageCutAtEachPlace();
     const card = await app(drafts);

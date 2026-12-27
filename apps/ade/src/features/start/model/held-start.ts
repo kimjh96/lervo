@@ -24,18 +24,29 @@ const placeOf = (id: string) => `${GOING}\u0000${id}`;
 const going = (drafts: Drafts) => drafts.read(GOING).split("\n").filter(Boolean);
 const setGoing = (drafts: Drafts, ids: readonly string[]) => drafts.write(GOING, ids.join("\n"));
 
-/** Stores what the card or a start holds under `key`, on disk once this returns. */
+/** Stores what the card or a start holds under `key`; answers whether the storage took it all. */
 function store(
   drafts: Drafts,
   key: string,
   words: string,
   images: readonly string[],
   files: readonly AttachedFile[],
-): void {
+): boolean {
   drafts.write(key, words);
   recordImages(drafts, key, images);
   recordFiles(drafts, key, files);
-  drafts.save();
+  return drafts.save();
+}
+
+/**
+ * Moves what is stored from one place to another. The new place has it before the old one lets go,
+ * since the app may end between two writes. A storage too full to hold it twice refuses that, and
+ * takes it in the room the old place gives back.
+ */
+function move(take: () => boolean, letGo: () => void): void {
+  const taken = take();
+  letGo();
+  if (!taken) take();
 }
 
 export interface HeldStart {
@@ -66,13 +77,19 @@ export function holdStart(
     store(drafts, placeOf(id), "", [], []);
     drafts.save();
   };
-  // The storage writes one place at a time and the app may end between two: the start is named, then
-  // it has it all, and only then does the card let go.
-  setGoing(drafts, [...going(drafts), id]);
-  drafts.save();
-  store(drafts, placeOf(id), start.words, lent.kept, start.files);
-  drafts.write(START_CARD, "");
-  drafts.save();
+  // The start is named before it holds anything, so nothing stored is without a name.
+  const others = going(drafts);
+  move(
+    () => {
+      setGoing(drafts, [...others, id]);
+      const named = drafts.save();
+      return store(drafts, placeOf(id), start.words, lent.kept, start.files) && named;
+    },
+    () => {
+      drafts.write(START_CARD, "");
+      drafts.save();
+    },
+  );
   return {
     lent,
     release,
@@ -112,9 +129,11 @@ export function bringBackStarts(drafts: Drafts): boolean {
   const files = new Map(
     keys.flatMap((key) => recordedFiles(drafts, key)).map((file) => [file.path, file]),
   );
-  // The card has it all before the starts let go, and they are named until they hold nothing.
-  store(drafts, START_CARD, words, [...images], [...files.values()]);
-  for (const key of cutOff) store(drafts, key, "", [], []);
+  // The starts are named until they hold nothing.
+  move(
+    () => store(drafts, START_CARD, words, [...images], [...files.values()]),
+    () => cutOff.forEach((key) => store(drafts, key, "", [], [])),
+  );
   setGoing(drafts, [CUT_OFF]);
   drafts.save();
   return true;

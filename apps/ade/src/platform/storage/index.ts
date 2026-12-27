@@ -70,25 +70,29 @@ export function localDrafts(
     for (const { key } of stored.slice(0, Math.max(0, stored.length - MAX_DRAFTS)))
       storage.removeItem(key);
   };
-  const store = (key: string, text: string) => {
+  const store = (key: string, text: string): boolean => {
     try {
       if (text.length === 0) {
         storage.removeItem(PREFIX + key);
-        return;
+        return true;
       }
       const fresh = storage.getItem(PREFIX + key) === null;
       const entry: Entry = { text: text.slice(0, MAX_DRAFT_LENGTH), writtenAt: now() };
       storage.setItem(PREFIX + key, JSON.stringify(entry));
       if (fresh) trim();
+      return true;
     } catch {
       // A full or unavailable storage keeps the previous draft; the text stays in the input.
+      return false;
     }
   };
-  const flush = () => {
+  const flush = (): boolean => {
     if (timer !== undefined) cancel(timer);
     timer = undefined;
-    for (const [key, text] of unsaved) store(key, text);
+    let took = true;
+    for (const [key, text] of unsaved) took = store(key, text) && took;
     unsaved.clear();
+    return took;
   };
   page?.addEventListener("pagehide", flush);
   page?.addEventListener("visibilitychange", flush);
