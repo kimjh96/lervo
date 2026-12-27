@@ -62,7 +62,7 @@ Under `store` authority, canonicalization and normalization keep running, but Le
   - A document the ownership registry does not mark `lervo_generated`, including one with managed blocks, becomes a document proposal.
   - So do `.lervo/knowledge/document-layout.yaml`, a record under `.lervo/knowledge/instruction-bridges/`, and a file the registry marks `lervo_generated` outside every inventory root. Lervo's own layout moves, instruction bootstraps, and bridge updates write these files, and under `store` authority each change lands only once its proposal is applied with `lervo knowledge proposal apply`. A layout move is a proposal that deletes the old path and one that creates the new path; applying creates the new path's folder (`pli_125217f2`).
   - Some paths are skipped and reported as attention, once per path and content:
-    - an owner rule or learned skill file (`knowledge_store_view_rule_effect`);
+    - an owner rule or learned skill file (`knowledge_store_view_rule_effect`), which normalization never chooses, by the same rule ([ADR-1029](../../decisions/knowledge/semantics/normalization/1029-never-normalize-a-document-the-store-harvest-refuses.md));
     - any other Lervo-managed file that stays in the repository, such as a role or the terminal hook launcher (`knowledge_store_view_stays_effect`);
     - a `.lervo/knowledge` path the inventory does not name (`knowledge_store_view_path_unknown`);
     - an item over 64 KiB (`knowledge_store_view_item_too_large`);
