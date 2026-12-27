@@ -84,13 +84,14 @@ const forgeOf = (runs: readonly CheckRun[], reason: CheckForge["reason"] = async
   const checks = vi.fn(async () => [...runs]);
   return { checks, reason } satisfies CheckForge;
 };
-const step = (root: string, forge: CheckForge, now: Date) =>
+const step = (root: string, forge: CheckForge, now: Date, clock = () => 0) =>
   keepFailedChecks({
     root,
     store: {} as KnowledgeStoreStorage,
     forge,
     checkEvidence: async () => ({ verdict: "verified" }),
     now,
+    clock,
   });
 const push = (root: string, commits: readonly string[], at = 0) =>
   keepPushedHeads(root, {
@@ -193,6 +194,39 @@ describe("keeping the failed checks of a pushed commit (ADR-0896)", () => {
     expect(failedChecksUnread(gone)).toBeNull();
     expect((await step(root, none, minutes(1_440))).withoutForge).toBe(0);
     expect(none.checks).toHaveBeenCalledOnce();
+  });
+
+  it("reads every head due while the cycle has time, and leaves the rest to the next", async () => {
+    const { root } = await repository();
+    const shas = Array.from({ length: 12 }, (_, at) => (at + 1).toString(16).padStart(40, "0"));
+    await push(root, shas);
+    let time = 0;
+    const slow = forgeOf([{ ...failed, outcome: "passed" }]);
+    slow.checks.mockImplementation(async () => {
+      time += 10_000;
+      return [{ ...failed, outcome: "passed" }];
+    });
+    await step(root, slow, minutes(1_440), () => time);
+    expect(slow.checks.mock.calls).toEqual(shas.slice(0, 6).map((sha) => [sha]));
+    await step(root, slow, minutes(1_440), () => time);
+    expect(slow.checks).toHaveBeenCalledTimes(12);
+    expect((await listPushedHeads(root, minutes(1_440))).heads).toEqual([]);
+  });
+
+  it.each([
+    ["forge_rate_limited", 1],
+    ["forge_refused", 3],
+  ] as const)("after %s asks about %i of 3 heads", async (code, asked) => {
+    const { root } = await repository();
+    await push(
+      root,
+      [1, 2, 3].map((at) => at.toString(16).padStart(40, "0")),
+    );
+    const refusing = forgeOf([failed]);
+    refusing.checks.mockRejectedValue(new CheckForgeError(code));
+    expect((await step(root, refusing, minutes(1_440))).unread?.heads).toBe(asked);
+    expect(refusing.checks).toHaveBeenCalledTimes(asked);
+    expect((await listPushedHeads(root, minutes(1_440))).heads).toHaveLength(3);
   });
 
   it("keeps a head while nobody is signed in to the forge", async () => {
@@ -299,11 +333,11 @@ describe("keeping the failed checks of a pushed commit (ADR-0896)", () => {
     expect(failedChecksUnread(given)).toBe("1 pushed commits given up unread");
     await push(
       root,
-      Array.from({ length: 258 }, (_, at) => sha(at + 1)),
+      Array.from({ length: 1_026 }, (_, at) => sha(at + 1)),
     );
     const { heads, givenUp } = await listPushedHeads(root, minutes(1));
     expect(givenUp).toBe(2);
-    expect(heads).toHaveLength(256);
+    expect(heads).toHaveLength(1_024);
     expect(heads[0]?.commit).toBe(sha(3));
   });
 
