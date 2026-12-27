@@ -5,6 +5,7 @@ use lervo_session_core::ports::Failure;
 use serde_json::{Map, Value, json};
 
 use crate::core::refused;
+use crate::team::LIST_AGENTS;
 use crate::workspaces::SECOND_PROJECT;
 
 /// Whether the scripted core offers the changes a person makes in the sidebar, the sheets, and the
@@ -55,7 +56,7 @@ impl Changes {
         }
         match command {
             ATTENTION => Some(Ok(json!({ "items": [], "unread": UNREAD }))),
-            "agents.list" => (arguments.get("projectId") == Some(&json!(SECOND_PROJECT)))
+            LIST_AGENTS => (arguments.get("projectId") == Some(&json!(SECOND_PROJECT)))
                 .then(|| Err(refused(REGISTRY_PATH))),
             _ => REFUSALS
                 .iter()

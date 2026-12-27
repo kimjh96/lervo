@@ -12,8 +12,8 @@ use crate::decoder::ScriptDecoder;
 use crate::projects::{AddedFolders, Projects};
 use crate::refusals::Changes;
 use crate::starts;
-use crate::team::Team;
-use crate::workspaces::{Removal, WORKSPACES, Workspace};
+use crate::team::{LIST_AGENTS, Team};
+use crate::workspaces::{LIST_WORKSPACES, Removal, WORKSPACES, Workspace};
 
 /// Whether the scripted providers can start. A core whose provider is missing refuses every open
 /// as the Lervo core does when the provider's CLI is not installed, so the open failure shows in
@@ -192,7 +192,7 @@ impl Core for InterfaceCore {
             return outcome(answer?);
         }
         let result = match command {
-            "workspace.list" => {
+            LIST_WORKSPACES => {
                 let workspaces: Vec<Value> = self
                     .workspaces()
                     .iter()
@@ -201,7 +201,7 @@ impl Core for InterfaceCore {
                 // Like a current core, it advertises stopping a turn and removing a workspace.
                 let mut commands = vec![
                     "workspace.start",
-                    "workspace.list",
+                    LIST_WORKSPACES,
                     "repository.list",
                     "decoder.interrupt",
                     "decoder.images",
@@ -213,7 +213,7 @@ impl Core for InterfaceCore {
                 commands.extend(self.changes.commands());
                 json!({ "workspaces": workspaces, "commands": commands })
             }
-            "agents.list" => self.team.agents(arguments.get("projectId"))?,
+            LIST_AGENTS => self.team.agents(arguments.get("projectId"))?,
             "repository.list" => {
                 let mut repositories = self.projects.repositories();
                 repositories.extend(self.added.listed());
@@ -299,7 +299,7 @@ mod tests {
     #[tokio::test]
     async fn a_removal_is_offered_and_answered_as_each_workspace_says() {
         let core = InterfaceCore::new(Provider::Present, Team::None, Projects::Two);
-        let listed = core.command("workspace.list", Map::new()).await;
+        let listed = core.command(LIST_WORKSPACES, Map::new()).await;
         let offered = listed.is_ok_and(|outcome| {
             outcome.result["commands"]
                 .as_array()

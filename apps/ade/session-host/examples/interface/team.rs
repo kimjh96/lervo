@@ -3,6 +3,9 @@
 use lervo_session_core::ports::{Failure, FailureCode};
 use serde_json::{Value, json};
 
+/// The command that lists the agents of a project and the roles it can hire.
+pub const LIST_AGENTS: &str = "agents.list";
+
 /// Whether the scripted core has a team. With one, it lists two agents, the roles it can hire, and
 /// routes rooms, so the reply card's `@` offers names and the hire menu opens; without one it is the
 /// core the measurements compare against.
@@ -18,7 +21,7 @@ impl Team {
     pub fn commands(self) -> &'static [&'static str] {
         match self {
             Self::None => &[],
-            Self::Hired => &["agents.list", "room.route"],
+            Self::Hired => &[LIST_AGENTS, "room.route"],
         }
     }
 

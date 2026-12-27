@@ -9,7 +9,11 @@ pub const HISTORY_SESSION: &str = "ses_history";
 pub const STREAM_SESSION: &str = "ses_stream";
 /// The session of the second project's workspace.
 pub const DEPLOY_SESSION: &str = "ses_deploy";
-/// The project the scripted core lists second.
+/// The command that lists the workspaces and says which commands the core has.
+pub const LIST_WORKSPACES: &str = "workspace.list";
+/// The project the scripted core lists first.
+pub const FIRST_PROJECT: &str = "prj_interface_lervo";
+/// The project it lists second.
 pub const SECOND_PROJECT: &str = "prj_interface_shiflo";
 
 /// What the scripted core answers when a workspace is removed, with the Lervo core's own codes.
@@ -65,7 +69,7 @@ pub static WORKSPACES: [Workspace; 4] = [
         id: "wks_history",
         session: HISTORY_SESSION,
         repository: "lervo",
-        project: "prj_interface_lervo",
+        project: FIRST_PROJECT,
         branch: "desktop-design",
         title: "Design the desktop app",
         mode: ConversationMode::Native,
@@ -76,7 +80,7 @@ pub static WORKSPACES: [Workspace; 4] = [
         id: "wks_stream",
         session: STREAM_SESSION,
         repository: "lervo",
-        project: "prj_interface_lervo",
+        project: FIRST_PROJECT,
         branch: "stream-replies",
         title: "Stream a long reply",
         mode: ConversationMode::Native,
@@ -87,7 +91,7 @@ pub static WORKSPACES: [Workspace; 4] = [
         id: "wks_echo",
         session: "ses_echo",
         repository: "lervo",
-        project: "prj_interface_lervo",
+        project: FIRST_PROJECT,
         branch: "terminal-echo",
         title: "Echo in the terminal",
         mode: ConversationMode::Cli,

@@ -6,7 +6,7 @@ use std::sync::Mutex;
 
 use serde_json::{Value, json};
 
-use crate::workspaces::SECOND_PROJECT;
+use crate::workspaces::{FIRST_PROJECT, SECOND_PROJECT};
 
 /// The contract's own answers to adding a folder: hooks installed, and hooks kept out.
 const ADDED: [&str; 2] = [
@@ -116,7 +116,7 @@ impl Projects {
     pub fn repositories(self) -> Vec<Value> {
         match self {
             Self::Two => vec![
-                json!({ "projectId": "prj_interface_lervo", "name": "lervo" }),
+                json!({ "projectId": FIRST_PROJECT, "name": "lervo" }),
                 json!({ "projectId": SECOND_PROJECT, "name": "shiflo" }),
             ],
             Self::None => Vec::new(),

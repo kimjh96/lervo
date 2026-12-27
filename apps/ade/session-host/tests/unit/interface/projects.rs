@@ -4,6 +4,7 @@ use serde_json::{Map, Value, json};
 use super::{AddedFolders, Projects};
 use crate::core::{InterfaceCore, Provider};
 use crate::team::Team;
+use crate::workspaces::LIST_WORKSPACES;
 
 /// The window shows the first run only for a core that lists no project and manages projects.
 #[tokio::test]
@@ -15,7 +16,7 @@ async fn a_core_without_projects_lists_nothing_and_manages_projects() {
             outcome.expect(command).result
         };
         let count = |list: &Value| list.as_array().map(Vec::len);
-        let listed = answer("workspace.list").await;
+        let listed = answer(LIST_WORKSPACES).await;
         let known = answer("repository.list").await;
         assert_eq!(
             count(&listed["workspaces"]),
