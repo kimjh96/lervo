@@ -8,6 +8,7 @@ import { readOwnerRuleTurnAttention } from "./turn-judgment-attention.js";
 import { readOwnerRuleUnenforcedAttention } from "./owner-rule-enforcement-attention.js";
 import { readDenialEffectAttention } from "./denial-effect-attention.js";
 import type { OperatingAttentionReportV1 } from "@lervo/application-contract";
+import type { RepositorySnapshot } from "@lervo/orchestrator";
 import { openProjectStorage, openReadOnlyProjectStorage } from "@lervo/project-storage";
 import {
   defaultWorkstreamFreshnessPolicy,
@@ -93,14 +94,14 @@ function recordedCoverage(recorded: { current: boolean; at: Date }) {
  */
 async function readLifecycleAttention(
   input: InspectOperatingAttentionInput,
-  repositoryRevision: string,
+  repositoryCapture: Promise<RepositorySnapshot>,
   checkoutRoot: string,
 ): Promise<LifecycleAttention> {
   try {
     if (input.cachedSourcesOnly) {
       const recorded = await readRecordedKnowledgeLifecycle({
         root: input.repositoryRoot,
-        repositoryRevision,
+        repositoryRevision: (await repositoryCapture).revision,
       });
       if (recorded === null) return { coverage: "unavailable", issues: [] };
       return {
@@ -114,7 +115,11 @@ async function readLifecycleAttention(
       undefined,
       checkoutRoot,
       undefined,
-      "as_recorded",
+      {
+        knowledgeEvidence: "as_recorded",
+        // A linked worktree has files of its own, which the inspection captures itself.
+        ...(checkoutRoot === input.repositoryRoot ? { repositoryCapture } : {}),
+      },
     );
     return {
       ...(inspection.knowledgeRecorded === undefined
@@ -194,6 +199,38 @@ async function readStoreUpkeepIssues(repositoryRoot: string, observedAt: Date) {
   return issues.flat();
 }
 
+/** The checkout's current workstream, whether it could be read, and whether it is still fresh. */
+async function readWorkstreamAttention(
+  input: InspectOperatingAttentionInput,
+  storage: Awaited<ReturnType<typeof openReadOnlyProjectStorage>>,
+  checkoutRoot: string,
+  observedAt: Date,
+) {
+  const { snapshot, coverage } = input.cachedSourcesOnly
+    ? await readHealthWorkstream(storage)
+    : await inspectCurrentWorkstream(storage, checkoutRoot).then(({ snapshot, problem }) => ({
+        snapshot,
+        coverage:
+          problem !== null
+            ? ("unavailable" as const)
+            : snapshot === null
+              ? ("missing" as const)
+              : ("current" as const),
+      }));
+  if (snapshot === null) return { snapshot, coverage, freshness: null };
+  const policy = await loadRepositoryKnowledgePolicy(input.repositoryRoot).then(
+    workstreamFreshnessPolicy,
+    () => defaultWorkstreamFreshnessPolicy,
+  );
+  const freshness = await observeWorkstreamFreshness({
+    root: checkoutRoot,
+    snapshot,
+    policy,
+    observedAt,
+  });
+  return { snapshot, coverage, freshness };
+}
+
 export const inspectOperatingAttention: InspectOperatingAttention = async (input) => {
   const storage = await (input.cachedSourcesOnly ? openReadOnlyProjectStorage : openProjectStorage)(
     input.repositoryRoot,
@@ -201,10 +238,12 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
   try {
     const checkoutRoot = input.checkoutRoot ?? input.repositoryRoot;
     const observedAt = input.observedAt ?? new Date();
-    const snapshot = await captureTerminalRepositorySnapshot(input.repositoryRoot);
+    // One capture walks every file, so the report takes it once and no other read waits for it.
+    const repositoryCapture = captureTerminalRepositorySnapshot(input.repositoryRoot);
     const captureRead = readInstructionCaptureAttention(input.repositoryRoot);
     const [
-      workstreamObservation,
+      repository,
+      workstream,
       canonicalization,
       lifecycle,
       replica,
@@ -231,22 +270,13 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       work,
       unshownStops,
     ] = await Promise.all([
-      input.cachedSourcesOnly
-        ? readHealthWorkstream(storage)
-        : inspectCurrentWorkstream(storage, checkoutRoot).then(({ snapshot, problem }) => ({
-            snapshot,
-            coverage:
-              problem !== null
-                ? ("unavailable" as const)
-                : snapshot === null
-                  ? ("missing" as const)
-                  : ("current" as const),
-          })),
+      repositoryCapture,
+      readWorkstreamAttention(input, storage, checkoutRoot, observedAt),
       listCanonicalizationCandidates(input.repositoryRoot).then(
         (candidates) => ({ coverage: "complete" as const, candidates }),
         () => ({ coverage: "unavailable" as const, candidates: [] }),
       ),
-      readLifecycleAttention(input, snapshot.revision, checkoutRoot),
+      readLifecycleAttention(input, repositoryCapture, checkoutRoot),
       readRepositoryReplicaDivergence(input.repositoryRoot),
       readDocumentFreshnessAttention(input.repositoryRoot, observedAt),
       captureRead,
@@ -274,31 +304,18 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       // ADR-0852 decision 7: only an owner-facing read marks a window shown.
       readUnshownStopAttention(input.repositoryRoot, observedAt, !input.cachedSourcesOnly),
     ]);
-    const workstream = workstreamObservation.snapshot;
-    const workstreamFreshness =
-      workstream === null
-        ? null
-        : await observeWorkstreamFreshness({
-            root: checkoutRoot,
-            snapshot: workstream,
-            policy: await loadRepositoryKnowledgePolicy(input.repositoryRoot).then(
-              workstreamFreshnessPolicy,
-              () => defaultWorkstreamFreshnessPolicy,
-            ),
-            observedAt,
-          });
     const health = input.cachedSourcesOnly
       ? undefined
       : await readRepositoryHealth({
           root: input.repositoryRoot,
-          repositoryRevision: snapshot.revision,
+          repositoryRevision: repository.revision,
           now: observedAt,
         });
     return createOperatingAttentionReport({
       projectId: storage.manifest.projectId,
-      workstream,
-      workstreamCoverage: workstreamObservation.coverage,
-      workstreamFreshness,
+      workstream: workstream.snapshot,
+      workstreamCoverage: workstream.coverage,
+      workstreamFreshness: workstream.freshness,
       canonicalization,
       // ADR-0602: a service that cannot be woken by a change is attention, never silent.
       knowledgeLifecycle:
