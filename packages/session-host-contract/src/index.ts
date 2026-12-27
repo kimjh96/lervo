@@ -1,3 +1,4 @@
+export * from "./advertised-names.js";
 export * from "./application.js";
 export * from "./application-project-results.js";
 export * from "./application-agent-results.js";

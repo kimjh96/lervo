@@ -457,6 +457,15 @@
             "pattern": "^[a-z]+(\\.[a-z_]+)+$",
             "maxLength": 64
           }
+        },
+        "laterCommands": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z]+(\\.[a-z_]+)+$",
+            "maxLength": 64
+          }
         }
       }
     },
