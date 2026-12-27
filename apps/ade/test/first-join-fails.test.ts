@@ -25,7 +25,7 @@ import {
 } from "../src/ports";
 import { emptyPage } from "./empty-page";
 import { everyMessage } from "./every-message";
-import { lentImages, noImages, storedDrafts } from "./stored-drafts";
+import { lentImages, noImages, storedDrafts, wordsIn } from "./stored-drafts";
 
 type Pane = Parameters<typeof ConversationPane>[0];
 
@@ -269,15 +269,15 @@ it("keeps nothing once every agent has it", async () => {
   refuses.clear();
   await start();
   expect(waiting()).toEqual([]);
-  const { words, images } = (drafts as ReturnType<typeof storedDrafts>).stored;
-  expect([[...words], [...images]]).toEqual([[], []]);
+  const { stored } = drafts as ReturnType<typeof storedDrafts>;
+  expect([wordsIn(stored), [...stored.images]]).toEqual([[], []]);
 });
 
 it("leaves nothing stored for an instruction that mentions nobody", async () => {
   await start("Split this");
   expect(got).toEqual(["start 1"]);
-  const { words, images } = (drafts as ReturnType<typeof storedDrafts>).stored;
-  expect([[...words], [...images]]).toEqual([[], []]);
+  const { stored } = drafts as ReturnType<typeof storedDrafts>;
+  expect([wordsIn(stored), [...stored.images]]).toEqual([[], []]);
 });
 
 it("sends a reply posted while the agents join after them", async () => {

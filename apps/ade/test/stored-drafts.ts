@@ -8,6 +8,10 @@ export interface Stored {
   readonly images: Map<string, readonly PreparedImage[]>;
 }
 
+/** The words stored, without the empty room that the names of starts keep for themselves. */
+export const wordsIn = ({ words }: Stored) =>
+  [...words.values()].filter((text) => text.trim() !== "");
+
 /** The app's drafts. Give another the same `stored` to start the app again. */
 export function storedDrafts(
   stored: Stored = { words: new Map(), images: new Map() },

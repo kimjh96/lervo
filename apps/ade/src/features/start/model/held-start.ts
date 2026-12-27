@@ -17,9 +17,9 @@ export const START_CARD = "start";
 export const START_INTERRUPTED = "start_interrupted";
 
 /**
- * Which starts are on their way, one a line, and what warns that the work of the card's draft may
- * exist, until the person acts on it: `WARNING` alone for a start the app's end cut off, and with
- * the code after it for one that got no answer.
+ * Which starts are on their way, with spaces between, and what warns that the work of the card's
+ * draft may exist, until the person acts on it: `WARNING` alone for a start the app's end cut off,
+ * and with the code after it for one that got no answer.
  */
 const GOING = `${START_CARD}\u0000going`;
 const WARNING = "-";
@@ -33,9 +33,14 @@ export const warnsOfWork = (error: StartFailure | null): boolean =>
 export const FAILED = `${START_CARD}\u0000failed`;
 
 export const placeOf = (id: string) => `${GOING}\u0000${id}`;
-export const going = (drafts: Drafts) => drafts.read(GOING).split("\n").filter(Boolean);
+/**
+ * The characters `GOING` always takes, room for some 20 starts or a warning's code, so that naming
+ * one never needs room a full storage does not have: the warning would be lost without a word.
+ */
+const GOING_ROOM = 80;
+export const going = (drafts: Drafts) => drafts.read(GOING).split(" ").filter(Boolean);
 export const setGoing = (drafts: Drafts, ids: readonly string[]) =>
-  drafts.write(GOING, ids.join("\n"));
+  drafts.write(GOING, ids.join(" ").padEnd(GOING_ROOM));
 
 /** Records what the card or a start holds under `key`; the next save stores it. */
 export function record(
@@ -62,6 +67,7 @@ export const holds = (drafts: Drafts, key: string) =>
  * earlier warning yet, or null when nothing says so.
  */
 export function bringBackStarts(drafts: Drafts): StartFailure | null {
+  if (drafts.read(GOING) === "") setGoing(drafts, []);
   const ids = going(drafts);
   const cutOff = ids.filter((id) => !warns(id)).map(placeOf);
   const warning = ids.find(warns);

@@ -6,7 +6,7 @@ import { going, placeOf, setGoing, START_CARD } from "../src/features/start/mode
 import { useStartStore } from "../src/features/start/model/store";
 import { RequestFailure } from "../src/ports";
 import { again, app, never, NOTES, picture, reset, SENT, settled, written } from "./start-card";
-import { storageCutAtEachPlace, type Stored, storedDrafts } from "./stored-drafts";
+import { storageCutAtEachPlace, type Stored, storedDrafts, wordsIn } from "./stored-drafts";
 
 afterEach(reset);
 
@@ -75,7 +75,7 @@ it("leaves nothing stored once the work exists", async () => {
   await card.start(async () => ({ workspaceId: "wsp_1" }));
   await settled();
   expect([...drafts.stored.images.keys()]).toEqual([]);
-  expect([...drafts.stored.words.values()]).toEqual([]);
+  expect(wordsIn(drafts.stored)).toEqual([]);
   const next = await again(drafts);
   expect(next.shown()).toEqual({ words: "", images: [], files: [], code: null, notice: null });
 });
@@ -199,7 +199,6 @@ describe("an app that ends between two places it writes", () => {
     roomy.drafts.save();
     const from = roomy.cuts.at(-1)!;
     const used = [...from.words].flat().join("").length;
-    const unwarned: number[] = [];
     for (let spare = 0; spare <= 400; spare += 20) {
       reset();
       const { drafts, cuts } = storageCutAtEachPlace(from, used + spare);
@@ -207,11 +206,8 @@ describe("an app that ends between two places it writes", () => {
       await settled();
       drafts.save();
       const [shown] = await shownAfter([cuts.at(-1)!]);
-      expect(shown, `${spare} to spare`).toMatchObject(WHOLE);
-      if (shown!.code !== code) unwarned.push(spare);
+      expect(shown, `${spare} to spare`).toEqual({ ...SENT, code });
     }
-    // Without room for the start's own record only the warning is lost ("A start cut off").
-    expect(unwarned).toEqual([0, 20, 40, 60]);
   });
 
   it("still finds a start that the storage did not let into the card", async () => {
