@@ -185,6 +185,10 @@ routes:
     path: coordination/work-records/call-words
     priority: 86
     description: "The words a call carries to the agent it starts: who says them, when they are kept, and what a call waits for."
+  - id: coordination.work-records.owner-words
+    path: coordination/work-records/owner-words
+    priority: 86
+    description: "Which of the owner's messages a piece of work comes from: who names it, how it is checked, and what is said when it is unknown."
   - id: coordination.work-records
     path: coordination/work-records
     priority: 85
@@ -249,6 +253,14 @@ routes:
     path: operations/services/continuous-integration
     priority: 62
     description: "How a change is verified on its way to main: the host's pre-push check, the one integration branch, and which states run the full suite."
+  - id: operations.services.main-test-place
+    path: operations/services/main-test-place
+    priority: 62
+    description: "Which run of main tests while merges continue, when it gives the full test place back, and which waiting run takes it next."
+  - id: operations.services.merge-admission
+    path: operations/services/merge-admission
+    priority: 62
+    description: "What GitHub must see on a verified head before it admits the merge into main, and what refuses it."
   - id: operations.services
     path: operations/services
     priority: 61

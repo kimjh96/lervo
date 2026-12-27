@@ -42,7 +42,7 @@ import {
 import { readRepositoryReplicaDivergence } from "./repository-replica-divergence-source.js";
 import { inspectTerminalLifecycle } from "./terminal-lifecycle-inspection.js";
 import { observeWorkstreamFreshness } from "./workstream-repository-head.js";
-import { verifiedCurrentWorkstream } from "./workstream-services.js";
+import { inspectCurrentWorkstream } from "./workstream-services.js";
 import { readHealthWorkstream } from "./repository-health-workstream.js";
 import { captureTerminalRepositorySnapshot } from "./terminal-repository-snapshot.js";
 import { readRecordedKnowledgeLifecycle } from "./terminal-knowledge-lifecycle-cache.js";
@@ -143,7 +143,11 @@ async function readOwnerRuleAttention(repositoryRoot: string, observedAt: Date) 
 }
 
 /** What attention reads of the steps nobody watches, which keep a record of their own failures. */
-async function readBackgroundStepAttention(repositoryRoot: string, observedAt: Date) {
+async function readBackgroundStepAttention(
+  repositoryRoot: string,
+  observedAt: Date,
+  captureRead: Promise<unknown>,
+) {
   const [
     agentMemoryUnattributed,
     agentMemoryStepFailures,
@@ -155,7 +159,10 @@ async function readBackgroundStepAttention(repositoryRoot: string, observedAt: D
   ] = await Promise.all([
     readAgentMemoryUnattributed(repositoryRoot).catch(() => null),
     readAgentMemoryStepFailures(repositoryRoot).catch(() => null),
-    inspectSetAsidePrivateRecords(repositoryRoot, observedAt).catch(() => null),
+    // Reading the capture sources moves a damaged one aside, which this same report then names.
+    captureRead
+      .then(() => inspectSetAsidePrivateRecords(repositoryRoot, observedAt))
+      .catch(() => null),
     readKnowledgeObserverFailures(repositoryRoot).catch(() => null),
     terminalTurnSettlementFailures.read(repositoryRoot).catch(() => null),
     readOwnerTurnStepFailures(repositoryRoot).catch(() => null),
@@ -195,6 +202,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
     const checkoutRoot = input.checkoutRoot ?? input.repositoryRoot;
     const observedAt = input.observedAt ?? new Date();
     const snapshot = await captureTerminalRepositorySnapshot(input.repositoryRoot);
+    const captureRead = readInstructionCaptureAttention(input.repositoryRoot);
     const [
       workstreamObservation,
       canonicalization,
@@ -225,9 +233,14 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
     ] = await Promise.all([
       input.cachedSourcesOnly
         ? readHealthWorkstream(storage)
-        : verifiedCurrentWorkstream(storage, checkoutRoot).then((snapshot) => ({
+        : inspectCurrentWorkstream(storage, checkoutRoot).then(({ snapshot, problem }) => ({
             snapshot,
-            coverage: snapshot === null ? ("missing" as const) : ("current" as const),
+            coverage:
+              problem !== null
+                ? ("unavailable" as const)
+                : snapshot === null
+                  ? ("missing" as const)
+                  : ("current" as const),
           })),
       listCanonicalizationCandidates(input.repositoryRoot).then(
         (candidates) => ({ coverage: "complete" as const, candidates }),
@@ -236,7 +249,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readLifecycleAttention(input, snapshot.revision, checkoutRoot),
       readRepositoryReplicaDivergence(input.repositoryRoot),
       readDocumentFreshnessAttention(input.repositoryRoot, observedAt),
-      readInstructionCaptureAttention(input.repositoryRoot),
+      captureRead,
       readKnowledgeConvergenceAttention(input.repositoryRoot).catch(() => null),
       readHeldEffectsWithRepositoryHold(input.repositoryRoot),
       readWakeChannelAttention(input.repositoryRoot, storage.events),
@@ -251,7 +264,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readRepositoryRuleSetMisses(input.repositoryRoot, observedAt).catch(() => null),
       readSessionBlockRecord(input.repositoryRoot).catch(() => null),
       readOwnerRuleAttention(input.repositoryRoot, observedAt),
-      readBackgroundStepAttention(input.repositoryRoot, observedAt),
+      readBackgroundStepAttention(input.repositoryRoot, observedAt, captureRead),
       presentCleanupReport(conversationCleanupReportPath()).catch(() => null),
       unseenSetAsideReports(hostedLaunchRecordsPath()).catch(() => null),
       readKnowledgeProposalAttention(input.repositoryRoot, checkoutRoot, observedAt).catch(

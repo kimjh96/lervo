@@ -19,8 +19,11 @@ import {
 } from "./instruction-capture-queue-record.js";
 import {
   boundedUtf8Tail,
+  holdsSomething,
   INSTRUCTION_CAPTURE_ROOT,
+  MAXIMUM_PRIVATE_RECORD_BYTES,
   readPrivate,
+  readPrivateGoingOn,
   writePrivate,
 } from "./instruction-capture-private-file.js";
 import { countUnreadOwnerTurns } from "./instruction-capture-unread-turns.js";
@@ -223,11 +226,24 @@ async function queuedNames(repositoryRoot: string): Promise<string[]> {
   }
 }
 
-/** The queued captures in no order; malformed records are skipped, never repaired. */
-async function* readQueued(repositoryRoot: string): AsyncGenerator<QueuedInstructionCapture> {
+/**
+ * The queued records in no order. One that does not read is moved aside whole, so it never stops
+ * the others; one whose fields this version does not know stays where it is, with a null capture.
+ */
+async function* readQueued(
+  repositoryRoot: string,
+): AsyncGenerator<{ name: string; capture: QueuedInstructionCapture | null }> {
   for (const name of await queuedNames(repositoryRoot)) {
-    const value = await readPrivate(repositoryRoot, INSTRUCTION_CAPTURE_QUEUE_ROOT, name);
-    if (validCapture(value) && `${value.captureId}.json` === name) yield value;
+    const value = await readPrivateGoingOn(
+      repositoryRoot,
+      INSTRUCTION_CAPTURE_QUEUE_ROOT,
+      name,
+      MAXIMUM_PRIVATE_RECORD_BYTES,
+      holdsSomething,
+    );
+    if (value === null) continue;
+    const known = validCapture(value) && `${value.captureId}.json` === name;
+    yield { name, capture: known ? value : null };
   }
 }
 
@@ -236,21 +252,33 @@ export async function someQueuedInstructionCapture(
   repositoryRoot: string,
   wanted: (capture: QueuedInstructionCapture) => boolean,
 ): Promise<boolean> {
-  for await (const capture of readQueued(repositoryRoot)) if (wanted(capture)) return true;
+  for await (const { capture } of readQueued(repositoryRoot))
+    if (capture !== null && wanted(capture)) return true;
   return false;
+}
+
+/** The queued captures, oldest first, and the names of the records this version does not know. */
+export async function readQueuedInstructionCaptures(
+  repositoryRoot: string,
+): Promise<{ captures: QueuedInstructionCapture[]; unread: string[] }> {
+  const captures: QueuedInstructionCapture[] = [];
+  const unread: string[] = [];
+  for await (const { name, capture } of readQueued(repositoryRoot))
+    if (capture === null) unread.push(name);
+    else captures.push(capture);
+  captures.sort(
+    (left, right) =>
+      left.enqueuedAt.localeCompare(right.enqueuedAt) ||
+      left.captureId.localeCompare(right.captureId),
+  );
+  return { captures, unread };
 }
 
 /** The queued captures, oldest first. */
 export async function listQueuedInstructionCaptures(
   repositoryRoot: string,
 ): Promise<QueuedInstructionCapture[]> {
-  const records: QueuedInstructionCapture[] = [];
-  for await (const capture of readQueued(repositoryRoot)) records.push(capture);
-  return records.sort(
-    (left, right) =>
-      left.enqueuedAt.localeCompare(right.enqueuedAt) ||
-      left.captureId.localeCompare(right.captureId),
-  );
+  return (await readQueuedInstructionCaptures(repositoryRoot)).captures;
 }
 
 export async function removeQueuedInstructionCapture(

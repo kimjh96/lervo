@@ -96,7 +96,7 @@ export async function runCapabilityCommand(
             });
       const result = await applyCapabilityMigration(plan);
       if (backup !== null) await sealEffectBackup(repositoryRoot, backup);
-      const undo = backup === null ? null : effectBackupUndoCommand(backup.backupId);
+      const undo = backup && effectBackupUndoCommand(backup.backupId, repositoryRoot);
       if (backup !== null && undo !== null)
         await noticeEffect({
           repositoryRoot,

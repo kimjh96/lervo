@@ -10,6 +10,7 @@ import type {
   TurnLeftUncheckedAttentionItemV1,
   UncheckedTurnsUnreadableAttentionItemV1,
 } from "./unchecked-turn-attention.js";
+import type { InstructionCaptureSourceUnreadableAttentionItemV1 } from "./capture-source-attention.js";
 import type { DetachedRunRecordUnreadableAttentionItemV1 } from "./detached-run-attention.js";
 import type { PrivateRecordsSetAsideAttentionItemV1 } from "./private-record-attention.js";
 import type { RepositoryRuleSetMissedAttentionItemV1 } from "./repository-rule-set-attention.js";
@@ -544,6 +545,7 @@ export type OperatingAttentionItemV1 =
   | OwnerTurnStepFailedAttentionItemV1
   | TurnLeftUncheckedAttentionItemV1
   | UncheckedTurnsUnreadableAttentionItemV1
+  | InstructionCaptureSourceUnreadableAttentionItemV1
   | DetachedRunRecordUnreadableAttentionItemV1
   | PrivateRecordsSetAsideAttentionItemV1
   | WorkspaceWorktreeForeignAttentionItemV1

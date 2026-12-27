@@ -147,15 +147,18 @@ function context(storage: ProjectStorage, now: () => Date = () => new Date(start
 }
 
 /** A pass whose clock moves only by its waits and by `callMilliseconds` for each call. */
-function paced(storage: ProjectStorage, callMilliseconds = 0) {
+function paced(storage: ProjectStorage, callMilliseconds = 0, beforeMilliseconds = 0) {
   let at = Date.parse(start);
   const waits: number[] = [];
   const startedAt: number[] = [];
   const answer = governed.getMockImplementation()!;
   governed.mockImplementation(async (input) => {
     startedAt.push((at - Date.parse(start)) / 1000);
+    at += beforeMilliseconds;
+    // The answer's time starts where the call asks, as in the real one.
+    const request = await input.request();
     at += callMilliseconds;
-    return answer(input);
+    return answer({ ...input, request: async () => request });
   });
   const run = () =>
     checkAgentMemoryAgainstCanon(
@@ -224,6 +227,23 @@ describe("the pace of the check against canon (ADR-0973, ADR-0991)", () => {
     const pass = paced(storage, 1_000);
     expect(await pass.run()).toMatchObject({ calls: 2, checked: 1 });
     expect(pass.waits).toEqual([4_000]);
+  });
+
+  it("counts only the answer in the rest, not what came before the question", async () => {
+    const storage = await project();
+    await lessons(storage, ["a", "b"]);
+    const pass = paced(storage, 6_000, 40_000);
+    expect(await pass.run()).toMatchObject({ calls: 4, checked: 2, failed: 0 });
+    expect(pass.waits).toEqual([6_000, 6_000, 6_000]);
+  });
+
+  it("rests thirty seconds after a call that ended before it asked anything", async () => {
+    const storage = await project();
+    await lessons(storage, ["a", "b"]);
+    const pass = paced(storage, 1_000, 40_000);
+    governed.mockImplementationOnce(async () => ({ status: "failed" }));
+    expect(await pass.run()).toMatchObject({ failed: 1 });
+    expect(pass.waits[0]).toBe(30_000);
   });
 
   it("rests thirty seconds after a call that gave no answer to read, or longer if it took longer", async () => {

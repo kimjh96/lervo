@@ -11,6 +11,7 @@ import { residentRoomPorts } from "../src/work-link-resident.js";
 import { WorkRoom } from "../src/work-room.js";
 import { readWorkWords, workWordsDirectory } from "../src/work-words-store.js";
 import { caller, CONVERSATION, io, repository, sessionOf } from "./agent-session-fixture.js";
+import { withOrigin } from "./work-origin-fixture.js";
 
 export const party = (agentId: string): WorkAgent => ({
   kind: "agent",
@@ -112,7 +113,11 @@ export async function setup() {
     words: (itemId: string) => readWorkWords(itemId, workWordsDirectory(caller(juno))),
     run: async (agentId: string, ...args: string[]) => {
       const session = io(root);
-      const code = await runWorkCommand([...args, "--json"], session.value, caller(agentId));
+      const code = await runWorkCommand(
+        [...withOrigin(args), "--json"],
+        session.value,
+        caller(agentId),
+      );
       const answer = JSON.parse(session.stdout.join("")) as {
         record?: WorkRecord;
         warnings?: string[];

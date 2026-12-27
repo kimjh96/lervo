@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_2ed93a78fae5ea6d7f7b7072"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Starting a project installs the provider hooks even when knowledge must wait, says what changed or why not, and leaves a held repository alone; undo commands name the project."

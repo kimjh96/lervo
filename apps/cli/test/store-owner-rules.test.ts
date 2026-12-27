@@ -13,7 +13,10 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { instructionCaptureCompactLines } from "../src/instruction-capture-attention.js";
+import {
+  instructionCaptureAttentionItems,
+  instructionCaptureCompactLines,
+} from "../src/instruction-capture-attention.js";
 import { readInstructionCaptureAttention } from "../src/instruction-capture-attention-read.js";
 import { storeAppliedRules, storeOwnerRules } from "../src/store-owner-rules.js";
 import { FakeForge, git, ruleId, rulePath, storeRepository } from "./knowledge-store-fixture.js";
@@ -92,6 +95,24 @@ describe("owner rules a moved repository's reports count (pli_adb0cda4)", () => 
     } as unknown as Parameters<typeof instructionCaptureCompactLines>[0]);
     expect(lines).toEqual([
       "Applied owner rules: the Lervo store could not be read, so none is listed here. Delivery reads the same store; `lervo knowledge rules` tries again.",
+    ]);
+  });
+
+  it("names a store that is not there as unread, with why (pli_2d620337)", async () => {
+    const root = await moved();
+    const elsewhere = await mkdtemp(resolve(tmpdir(), "lervo-store-rules-empty-"));
+    roots.push(elsewhere);
+    process.env.LERVO_USER_STATE_DIRECTORY = elsewhere;
+    const items = instructionCaptureAttentionItems(await readInstructionCaptureAttention(root));
+    expect(
+      items.filter(({ kind }) => kind === "instruction_capture_source_unreadable"),
+    ).toMatchObject([
+      {
+        code: "owner_rule_store_unreadable",
+        path: null,
+        cause: "store_empty",
+        unreadRecords: null,
+      },
     ]);
   });
 

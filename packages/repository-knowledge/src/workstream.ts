@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
-import { lstat, mkdir, open, rename, rm } from "node:fs/promises";
-import { basename, dirname, posix, relative, resolve, sep } from "node:path";
+import { open } from "node:fs/promises";
+import { basename, posix, relative, resolve, sep } from "node:path";
 
 import { validateSchema, type WorkstreamSnapshot } from "@lervo/schemas";
 import {
@@ -12,6 +12,7 @@ import {
 import { authorizeCurrentRepositoryDocumentLayout } from "./document-layout-enforcement.js";
 import { normalizationRecordRetirementOperations } from "./document-normalization-record-retirement.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
+import { writeWorkstreamSelectionFile } from "./workstream-selection-file.js";
 import { pendingCoordinatesValid, startDraftResult } from "./workstream-snapshot.js";
 import {
   changesRetiredFields,
@@ -35,7 +36,8 @@ import {
 export * from "./workstream-branch-bindings.js";
 
 const HANDOFF_PATH = LEGACY_CONTINUATION_ALIAS;
-const CURRENT_WORKSTREAM_PATH = ".lervo/state/workstreams/current.json";
+/** The checkout's rebuildable projection of the workstream it continues. */
+export const CURRENT_WORKSTREAM_PATH = ".lervo/state/workstreams/current.json";
 const MAX_HANDOFF_BYTES = 128 * 1024;
 const HASH = /^sha256:[a-f0-9]{64}$/u;
 
@@ -567,30 +569,7 @@ export async function restoreCurrentWorkstreamState(input: {
       "The workstream recovery artifact does not satisfy the v1 contract.",
     );
   }
-  const directory = resolve(root, dirname(CURRENT_WORKSTREAM_PATH));
-  await mkdir(directory, { recursive: true, mode: 0o700 });
-  const stats = await lstat(directory);
-  if (!stats.isDirectory() || stats.isSymbolicLink()) {
-    throw new RepositoryKnowledgeError(
-      "knowledge_source_unsafe",
-      "The workstream projection directory is unsafe.",
-    );
-  }
-  const target = resolve(root, CURRENT_WORKSTREAM_PATH);
-  const temporary = `${target}.restore-${process.pid}`;
-  await rm(temporary, { force: true });
-  const handle = await open(
-    temporary,
-    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
-    0o600,
-  );
-  try {
-    await handle.writeFile(input.content);
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-  await rename(temporary, target);
+  await writeWorkstreamSelectionFile(root, CURRENT_WORKSTREAM_PATH, input.content);
   return value as WorkstreamSnapshot;
 }
 

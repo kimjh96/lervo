@@ -15,11 +15,12 @@ import { isIgnorableFilesystemMetadata } from "./filesystem-metadata.js";
 import { canonicalJson, sha256 } from "./integrity.js";
 import { RepositoryKnowledgeError } from "./types.js";
 
-const ROOT = ".lervo/state/knowledge/durable-instruction-candidates";
+export const DURABLE_INSTRUCTION_CANDIDATE_ROOT =
+  ".lervo/state/knowledge/durable-instruction-candidates";
 const MAXIMUM_ACTIVE_CANDIDATES = 64;
 
 function candidatePath(candidateId: string): string {
-  return `${ROOT}/${candidateId.slice("kinstruction_".length, "kinstruction_".length + 2)}/${candidateId}.json`;
+  return `${DURABLE_INSTRUCTION_CANDIDATE_ROOT}/${candidateId.slice("kinstruction_".length, "kinstruction_".length + 2)}/${candidateId}.json`;
 }
 
 async function readCandidateBytes(path: string): Promise<Buffer>;
@@ -54,7 +55,7 @@ async function readCandidateBytes(path: string, allowMissing = false): Promise<B
 }
 
 async function activeCandidatePaths(repositoryRoot: string): Promise<string[]> {
-  const directory = resolve(repositoryRoot, ROOT);
+  const directory = resolve(repositoryRoot, DURABLE_INSTRUCTION_CANDIDATE_ROOT);
   let shards;
   try {
     shards = await readdir(directory, { withFileTypes: true });
@@ -81,7 +82,7 @@ async function activeCandidatePaths(repositoryRoot: string): Promise<string[]> {
           "knowledge_source_unsafe",
           "The durable-instruction candidate registry contains an unsafe entry.",
         );
-      paths.push(`${ROOT}/${shard.name}/${entry.name}`);
+      paths.push(`${DURABLE_INSTRUCTION_CANDIDATE_ROOT}/${shard.name}/${entry.name}`);
     }
   }
   if (paths.length > MAXIMUM_ACTIVE_CANDIDATES)

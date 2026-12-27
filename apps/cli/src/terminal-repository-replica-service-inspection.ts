@@ -17,6 +17,7 @@ import {
 import { readCurrentNodeRuntime } from "./node-runtime-pointer.js";
 import { observeReplicaProcessRuntime } from "./repository-replica-process-runtime.js";
 import type { TerminalLifecycleInspection } from "./terminal-hook-contract.js";
+import { failureIdentity } from "./work-save-failures.js";
 
 const RUNTIME = "repository-replica";
 const serviceLabel = "dev.lervo.repository-replica";
@@ -143,7 +144,7 @@ export async function inspectTerminalRepositoryReplicaService(
     metadata = await lstat(definition);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return reported([]);
-    return reported([inspectionFailed]);
+    return reported([{ ...inspectionFailed, cause: failureIdentity(error) }]);
   }
   if (
     !metadata.isFile() ||
@@ -168,8 +169,8 @@ export async function inspectTerminalRepositoryReplicaService(
       uid,
       environment: input.environment ?? process.env,
     });
-  } catch {
-    return reported([inspectionFailed]);
+  } catch (error) {
+    return reported([{ ...inspectionFailed, cause: failureIdentity(error) }]);
   }
   if (!status.managerReachable)
     return {

@@ -8,6 +8,7 @@ export {
 } from "./durable-instruction-candidate.js";
 export type { DurableInstructionRestatedWords } from "./durable-instruction-restated-words.js";
 export {
+  DURABLE_INSTRUCTION_CANDIDATE_ROOT,
   listDurableInstructionCandidates,
   loadDurableInstructionCandidate,
   removeDurableInstructionCandidate,
@@ -467,6 +468,7 @@ export * from "./work-record-lift.js";
 export * from "./work-record-moves.js";
 export * from "./work-record-drop.js";
 export * from "./work-record-names.js";
+export { originUnknown } from "./work-record-origin.js";
 export * from "./work-record-next.js";
 export * from "./work-record-pushed.js";
 export * from "./work-record-shown.js";

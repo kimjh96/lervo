@@ -53,11 +53,11 @@ const execute = promisify(execFile);
 
 /** Starts a conversation whose work is given without a record; `workspace-start-work` tests that. */
 const startAgentConversation = (
-  options: Omit<Parameters<typeof startConversation>[0], "doneWhen">,
+  options: Omit<Parameters<typeof startConversation>[0], "doneWhen" | "from">,
   environment: NodeJS.ProcessEnv,
 ) =>
   startConversation(
-    { ...options, doneWhen: "It is done." },
+    { ...options, doneWhen: "It is done.", from: "none" },
     environment,
     new Date(),
     async () => async () => "",
@@ -521,6 +521,8 @@ describe("lervo workspace start and open", () => {
     [["start", "--repository", "prj_x", "--bogus"]],
     [["start", "--repository"]],
     [["start", "--repository", "prj_x", "--started-by", "agt_x", "--done-when", "x".repeat(241)]],
+    [["start", "--repository", "prj_x", "--from", "none"]],
+    [["start", "--repository", "prj_x", "--started-by", "agt_x", "--from", "pli_1"]],
     [["open", "--workspace", "wsp_x", "--bogus"]],
   ])("answers the refusal of %j with --json as one JSON error (pli_2c43deb9)", async (args) => {
     const session = io(tmpdir(), instruction);

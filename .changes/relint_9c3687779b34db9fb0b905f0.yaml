@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_9c3687779b34db9fb0b905f0"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Keep a live background wait or check slot from reading as ended after the host changes its time zone."

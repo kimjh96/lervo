@@ -22,11 +22,16 @@ use crate::session::{Command, Reply, SessionHandle};
 use crate::subscriber::{Outgoing, Output};
 use crate::turns::Turns;
 
+#[cfg(unix)]
+#[path = "../../tests/unit/native/adopted.rs"]
+mod adopted;
 mod beside;
 mod commands;
 #[path = "../../tests/unit/native/image_unkept.rs"]
 mod image_unkept;
 mod index;
+#[cfg(unix)]
+mod resumed;
 mod standing;
 mod stopped;
 mod stopped_while_saving;

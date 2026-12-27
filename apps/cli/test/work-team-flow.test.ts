@@ -24,6 +24,7 @@ import { describe, expect, it } from "vitest";
 import { runAgentCommand } from "../src/agent-command.js";
 import { runWorkCommand } from "../src/work-command.js";
 import { withLearned } from "./work-learned-fixture.js";
+import { withOrigin } from "./work-origin-fixture.js";
 import {
   caller,
   CONVERSATION,
@@ -129,7 +130,7 @@ async function team() {
     run: async (agentId: string, ...args: string[]) => {
       const session = io(root);
       const code = await runWorkCommand(
-        [...withLearned(args), "--json"],
+        [...withOrigin(withLearned(args)), "--json"],
         session.value,
         caller(agentId),
       );

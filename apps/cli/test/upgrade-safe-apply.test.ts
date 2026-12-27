@@ -265,7 +265,7 @@ describe("lervo upgrade --apply (ADR-0561)", () => {
     const hooks = await readFile(resolve(root, ".claude/settings.json"), "utf8");
     expect(hooks).toContain("UserPromptSubmit");
     const terminal = receipt.notices.find((item) => item.stage === "terminal_integration");
-    expect(terminal?.undo).toMatch(/^lervo state restore lbk_[a-f0-9]{24}$/u);
+    expect(terminal?.undo).toMatch(/^lervo state restore lbk_[a-f0-9]{24} --root \/\S+$/u);
 
     // The notice's undo restores the provider hook file from its backup.
     expect(
