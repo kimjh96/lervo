@@ -23,6 +23,11 @@ export interface TerminalCallRoom {
    */
   wholeCharacterLimit?: number;
   /**
+   * Where the answer's text ends for the documents that name its files (ADR-1022): the provider's
+   * whole answer less what the hook adds after it. Defaults to `characterLimit`.
+   */
+  governingCharacterLimit?: number;
+  /**
    * At a session start whose part handlers carry the rules that apply to every action: the start
    * leaves those rules to them. They count as delivered only by the evidence each part leaves,
    * which the session's next delivery takes (ADR-0719).
@@ -38,7 +43,7 @@ export interface TerminalCallRoom {
 }
 
 /** The length of the answer `texts` make so far, joined as the answer joins them. */
-const answerLength = (texts: readonly string[]) =>
+export const answerLength = (texts: readonly string[]) =>
   texts.filter((text) => text !== "").join("\n\n").length;
 
 /**

@@ -26,6 +26,11 @@ export const TERMINAL_HOOK_TIMES_DIRECTORY = "hook-times";
 /** How many UTC days a file keeps, and how long an untouched file stays. */
 const TERMINAL_HOOK_TIMES_DAYS = 14;
 const DAY_MILLISECONDS = 86_400_000;
+/**
+ * How long the first unwritten count waits for others before one write carries them all. It bounds
+ * a server's writes by the time it runs, not by its hooks, and what a forced kill loses.
+ */
+const TERMINAL_HOOK_TIMES_WRITE_WAIT_MS = 10_000;
 const FILE = /^server-\d{1,10}-\d{1,16}\.json$/u;
 const TEMPORARY = /^server-\d{1,10}-\d{1,16}\.json(?:\.exit)?\.tmp$/u;
 const SCHEMA_VERSION = 1;
@@ -145,7 +150,7 @@ export interface TerminalHookTimes {
    * in its own process; a client that left before any answer; or a client that sent no start.
    */
   untimed(): void;
-  /** Resolves once the latest write landed. */
+  /** Writes the counts that still wait for a write, and resolves once the latest write landed. */
   flush(): Promise<void>;
   /**
    * Writes every count so far before the process exits at once, as after an overrun, which waits
@@ -196,7 +201,10 @@ export function terminalHookTimes(
     };
     return `${JSON.stringify(file)}\n`;
   };
+  let waiting: NodeJS.Timeout | undefined;
   const write = () => {
+    clearTimeout(waiting);
+    waiting = undefined;
     const bytes = contents();
     const temporary = resolve(directory, `${name}.tmp`);
     writing = writing
@@ -207,6 +215,9 @@ export function terminalHookTimes(
       // Each write holds every count so far, so the next one carries what a failed write missed;
       // only a server whose last write failed leaves its file short.
       .catch(() => undefined);
+  };
+  const writeSoon = () => {
+    waiting ??= setTimeout(write, TERMINAL_HOOK_TIMES_WRITE_WAIT_MS).unref();
   };
   return {
     answered(kind, milliseconds, clientMilliseconds, runMilliseconds, conditions, stages) {
@@ -224,13 +235,16 @@ export function terminalHookTimes(
         }
       }
       if (stages !== undefined) countHookStages(counts.stages, stages);
-      write();
+      writeSoon();
     },
     untimed() {
       today().untimed += 1;
-      write();
+      writeSoon();
     },
-    flush: () => writing,
+    flush() {
+      if (waiting !== undefined) write();
+      return writing;
+    },
     writeBeforeExit() {
       const temporary = resolve(directory, `${name}.exit.tmp`);
       try {

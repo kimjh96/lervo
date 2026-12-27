@@ -6,6 +6,7 @@ import {
   knowledgeQueryHitLine,
   knowledgeQueryResultLines,
   knowledgeQueryUnpreparedLine,
+  targetNamingLines,
   readKnowledgeQueryOutput,
 } from "../src/knowledge-query-output.js";
 
@@ -44,6 +45,8 @@ const evidence = {
   verificationResults: { status: "complete" },
   executionEvents: { status: "complete" },
 } as const;
+
+const NO_TARGET_FILE = { status: "read", named: [], unnamed: [] } as const;
 
 describe("the knowledge query's text output", () => {
   it("reads back the count and hits it prints, in rank order", () => {
@@ -145,9 +148,21 @@ describe("the knowledge query's text output", () => {
         { path: "blocks.md", reason: "evidence_not_ranked" },
       ],
       [],
+      {
+        status: "read",
+        named: [
+          { path: "apps/a.ts", documents: ["1.md", "2.md", "3.md", "4.md", "5.md", "6.md"] },
+          { path: "apps/b.ts", documents: [hit.path] },
+        ],
+        unnamed: ["apps/c.ts"],
+      },
     );
     expect(lines).toEqual([
       knowledgeQueryHeadline(1),
+      "Canonical documents that name each target file. Read them before you edit the file:",
+      "- apps/a.ts: 1.md, 2.md, 3.md, 4.md, 5.md, and 1 more",
+      `- apps/b.ts: ${hit.path}`,
+      "No canonical document names 1 target file of this query itself.",
       knowledgeQueryHitLine(hit),
       "The passages that match the query best, from 1 of 1 recommended document. The rest of each document is not shown, and a condition, an exception, or a later decision may stand there: open the document before you answer, decide, or write by it.",
       `${hit.path} › Runtime › Exit codes`,
@@ -177,6 +192,7 @@ describe("the knowledge query's text output", () => {
         [],
         [],
         [],
+        NO_TARGET_FILE,
       ),
     ).toEqual([
       lines[0],
@@ -188,11 +204,31 @@ describe("the knowledge query's text output", () => {
   it("names the words of the query one bounded search did not take", () => {
     const short = { ...result, unsearchedDocuments: [], unstoredPreparationCaches: [] };
     const words = Array.from({ length: 12 }, (_, index) => `word${index}`);
-    const line = knowledgeQueryResultLines(short, "built", evidence, [], [], words).find((text) =>
-      text.startsWith("query_over_search_bound: "),
-    );
+    const line = knowledgeQueryResultLines(
+      short,
+      "built",
+      evidence,
+      [],
+      [],
+      words,
+      NO_TARGET_FILE,
+    ).find((text) => text.startsWith("query_over_search_bound: "));
     expect(line).toContain("12 words of this query were not searched");
     expect(line).toContain("word0 word1 word2");
     expect(line).toContain("word9, and 2 more.");
+  });
+
+  it("says the naming documents are unknown without an index, and counts the files past the bound", () => {
+    expect(targetNamingLines({ status: "unknown", files: ["a.ts", "b.ts"] })).toEqual([
+      "governing_index_missing: Lervo could not tell which canonical documents name 2 target files, because no governing index is stored.",
+    ]);
+    const named = Array.from({ length: 10 }, (_, index) => ({
+      path: `${index}.ts`,
+      documents: ["a.md"],
+    }));
+    const lines = targetNamingLines({ status: "read", named, unnamed: [] });
+    expect(lines).toHaveLength(10);
+    expect(lines.at(-1)).toBe("- and 2 target files more; ask for them in another query.");
+    expect(targetNamingLines(NO_TARGET_FILE)).toEqual([]);
   });
 });
