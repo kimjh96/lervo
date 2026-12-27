@@ -1,5 +1,5 @@
 "schemaVersion": 1
-"intentId": "relint_c3ce04c677c7325d224fb624"
+"intentId": "relint_130e994af6600067ea6743e4"
 "package": "@lervo/cli"
 "impact": "patch"
 "summary": "A knowledge query after an edit of more than 100 files now reads only the edited files, and a query stopped by its deadline keeps the files it finished for the next one."
