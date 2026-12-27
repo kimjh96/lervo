@@ -225,6 +225,12 @@ type DurableApplyInput<T> = {
   documentLayoutPermit?: DocumentLayoutPermit | null;
   receipt: T;
   recordApplied: (receipt: T) => void | Promise<void>;
+  /**
+   * Called before an apply fails with its writes still in place: it was interrupted, its event was
+   * already recorded, or its own rollback failed. Every other failure wrote nothing or put the
+   * files back, so what a path holds afterwards is not this apply's, even with the planned bytes.
+   */
+  onWritesKept?: () => void;
   failureInjector?: (
     checkpoint: KnowledgeMaterializationCheckpoint,
   ) => "interrupt" | void | Promise<"interrupt" | void>;
@@ -462,14 +468,17 @@ async function applyOperationsUnderGate<T>(input: DurableApplyInput<T>): Promise
     await finishTransaction(root, transaction, journal, "committed");
     return input.receipt;
   } catch (error) {
-    if (interrupted)
+    if (interrupted) {
+      input.onWritesKept?.();
       throw new RepositoryKnowledgeError(
         "knowledge_recovery_required",
         "Interrupted knowledge materialization requires explicit recovery.",
         undefined,
         { cause: error },
       );
+    }
     if (eventRecorded || journal.phase === "committed") {
+      input.onWritesKept?.();
       if (error instanceof RepositoryKnowledgeError) throw error;
       throw new RepositoryKnowledgeError(
         "knowledge_finalization_failed",
@@ -481,6 +490,7 @@ async function applyOperationsUnderGate<T>(input: DurableApplyInput<T>): Promise
     try {
       await finishTransaction(root, transaction, journal, "rolled_back");
     } catch (rollbackError) {
+      input.onWritesKept?.();
       throw rollbackError instanceof RepositoryKnowledgeError
         ? rollbackError
         : new RepositoryKnowledgeError(

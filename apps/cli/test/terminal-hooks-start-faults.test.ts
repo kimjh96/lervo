@@ -1,12 +1,15 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { access, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { applyInitPlan, createInitPlan } from "@lervo/project";
+import { applyInitPlan, createInitPlan, readEffectNotices } from "@lervo/project";
+import { applyTerminalIntegrationPlan } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { effectBackupUndoCommand } from "../src/effect-backup.js";
-import { readHeldEffects } from "../src/held-effect-debt.js";
+import { backupsRoot } from "../src/effect-backup-manifest.js";
+import { holdEffect, readHeldEffects } from "../src/held-effect-debt.js";
 import { runCli } from "../src/main.js";
 import { onboardTerminalHooks } from "../src/terminal-hooks-onboarding.js";
 import {
@@ -15,7 +18,16 @@ import {
 } from "../src/terminal-integration-stage.js";
 import { withIsolatedUpgradeHost } from "./upgrade-host-isolation.js";
 
-const fault = vi.hoisted(() => ({ seal: false, release: false, undo: false, verify: false }));
+const fault = vi.hoisted(() => ({
+  seal: false,
+  release: false,
+  undo: false,
+  verify: false,
+  /** Runs once, after the backup is taken and before the write begins. */
+  beforeWrite: null as (() => Promise<void>) | null,
+  /** Runs once, after the write and before its check reads the files. */
+  beforeCheck: null as (() => Promise<void>) | null,
+}));
 const planted = vi.hoisted(
   () => (message: string) => Object.assign(new Error(message), { code: "ENOSPC" }),
 );
@@ -23,6 +35,13 @@ vi.mock("../src/effect-backup.js", async (original) => {
   const actual = await original<typeof import("../src/effect-backup.js")>();
   return {
     ...actual,
+    takeEffectBackup: async (...args: Parameters<typeof actual.takeEffectBackup>) => {
+      const backup = await actual.takeEffectBackup(...args);
+      const between = fault.beforeWrite;
+      fault.beforeWrite = null;
+      await between?.();
+      return backup;
+    },
     sealEffectBackup: async (...args: Parameters<typeof actual.sealEffectBackup>) => {
       if (fault.seal) throw planted("no space to seal");
       return actual.sealEffectBackup(...args);
@@ -58,6 +77,9 @@ vi.mock("@lervo/repository-knowledge", async (original) => {
     inspectTerminalIntegration: async (
       ...args: Parameters<typeof actual.inspectTerminalIntegration>
     ) => {
+      const between = fault.beforeCheck;
+      fault.beforeCheck = null;
+      await between?.();
       const inspection = await actual.inspectTerminalIntegration(...args);
       return fault.verify ? { ...inspection, status: "drifted" as const } : inspection;
     },
@@ -87,7 +109,14 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.unstubAllEnvs();
-  Object.assign(fault, { seal: false, release: false, undo: false, verify: false });
+  Object.assign(fault, {
+    seal: false,
+    release: false,
+    undo: false,
+    verify: false,
+    beforeWrite: null,
+    beforeCheck: null,
+  });
   await Promise.all(roots.splice(0).map((path) => rm(path, { recursive: true, force: true })));
 });
 
@@ -178,6 +207,127 @@ describe("a start whose hook step fails", () => {
       code: "verification_failed",
     });
     expect(await settings()).toBe(THEIRS);
+  });
+});
+
+const RECOVER = "lervo knowledge materialize --recover";
+const TRANSACTION = ".lervo/state/knowledge/materialization-transaction";
+
+describe("two starts at once", () => {
+  it("leave the hooks of the one that wrote them, and no hold", async () => {
+    const first: Array<Awaited<ReturnType<typeof onboardTerminalHooks>>> = [];
+    fault.beforeWrite = async () => {
+      first.push(await onboardTerminalHooks(root, NOW));
+    };
+    const second = await onboardTerminalHooks(root, NOW);
+    expect(first).toMatchObject([{ status: "installed" }]);
+    expect(second).toMatchObject({ status: "not_installed", code: "knowledge_plan_stale" });
+    expect(await settings()).toContain("UserPromptSubmit");
+    expect(await readHeldEffects(root)).toEqual([]);
+    // Only the first start's backup covers a write, so only it stays.
+    const backups = await readdir(backupsRoot(root));
+    expect(first).toMatchObject(backups.map((backupId) => ({ backupId })));
+    expect(backups).toHaveLength(1);
+    expect(await onboardTerminalHooks(root, NOW)).toEqual({ status: "current" });
+  });
+
+  it.each(["init", "upgrade"])(
+    "hold nothing when the files changed during the check, so the next %s installs",
+    async (next) => {
+      fault.beforeCheck = () => writeFile(join(root, CLAUDE_SETTINGS), THEIRS);
+      const cut = await onboardTerminalHooks(root, NOW);
+      expect(cut).toMatchObject({
+        status: "not_installed",
+        code: "changed_during_verification",
+        retry: `lervo upgrade --root ${root} --apply`,
+      });
+      expect((cut as { detail: string }).detail).toContain("changed while Lervo checked them");
+      expect(await settings()).toBe(THEIRS);
+      expect(await readHeldEffects(root)).toEqual([]);
+      if (next === "init") await said(runCli, "init", "--onboard");
+      else await said(withIsolatedUpgradeHost(runCli), "upgrade", "--apply");
+      expect(await settings()).toContain("UserPromptSubmit");
+    },
+  );
+
+  it("an earlier version held are tried again once by this one", async () => {
+    const { plan } = await planTerminalIntegrationStage(root);
+    const operations: ReadonlyArray<{ path: string; ownership?: string; desiredHash?: string }> =
+      plan.operations;
+    const hooks = operations
+      .filter((operation) => operation.ownership === "user")
+      .map((operation) => `${operation.path}\0${operation.desiredHash}`)
+      .sort();
+    // The subject 0.106.7 wrote, without its version.
+    await holdEffect({
+      repositoryRoot: root,
+      effect: "upgrade_terminal_integration",
+      subject: `hooks:${createHash("sha256").update(hooks.join("\n")).digest("hex")}`,
+      reasonCode: "verification_failed",
+    });
+    expect(await onboardTerminalHooks(root, NOW)).toMatchObject({ status: "installed" });
+    expect(await readHeldEffects(root)).toEqual([]);
+  });
+});
+
+describe("a start after one that stopped while it wrote", () => {
+  /** Leaves the files and the journal as a process that ended at this point does. */
+  async function stopAt(checkpoint: string): Promise<void> {
+    await expect(
+      applyTerminalIntegrationPlan({
+        ...(await planTerminalIntegrationStage(root)),
+        now: NOW,
+        recordApplied: () => undefined,
+        failureInjector: (reached) => (reached.startsWith(checkpoint) ? "interrupt" : undefined),
+      }),
+    ).rejects.toMatchObject({ code: "knowledge_recovery_required" });
+  }
+  const marker = () => access(join(root, TRANSACTION));
+
+  it.each(["staged", "published:0", "original_moved", "published:1"] as const)(
+    "settles that write and installs the hooks (%s)",
+    async (checkpoint) => {
+      await stopAt(checkpoint);
+      const result = await onboardTerminalHooks(root, NOW);
+      expect(result).toMatchObject({ status: "installed", unfinished: [] });
+      await expect(marker()).rejects.toMatchObject({ code: "ENOENT" });
+      expect(await settings()).toContain("UserPromptSubmit");
+      // The undo gives back what the user had before the write that stopped.
+      const undo = (result as { undo: string }).undo.split(" ").slice(1);
+      expect(await runCli(undo, { cwd: root, ...silent })).toBe(0);
+      expect(await settings()).toBe(THEIRS);
+      expect(await readEffectNotices(root)).toContainEqual(
+        expect.objectContaining({ effect: "knowledge_materialization_recovery" }),
+      );
+    },
+  );
+
+  it("leaves it while the owner holds the repository, and names commands that work", async () => {
+    await stopAt("published:0");
+    expect(await runCli(["repository", "hold", "--root", root], { cwd: root, ...silent })).toBe(0);
+    const held = await onboardTerminalHooks(root, NOW);
+    await expect(marker()).resolves.toBeUndefined();
+    const retry = (held as { retry: string }).retry;
+    expect(retry.split(" && ")).toEqual([
+      `lervo repository release --root ${root}`,
+      `${RECOVER} --root ${root}`,
+      `lervo upgrade --root ${root} --apply`,
+    ]);
+    const upgrade = withIsolatedUpgradeHost(runCli);
+    for (const command of retry.split(" && "))
+      expect(await upgrade(command.split(" ").slice(1), { cwd: root, ...silent }), command).toBe(0);
+    expect(await settings()).toContain("UserPromptSubmit");
+  });
+
+  it("names the recovery first when it could not settle the write", async () => {
+    await stopAt("published:0");
+    await writeFile(join(root, TRANSACTION, "journal.json"), "{ cut");
+    const result = await onboardTerminalHooks(root, NOW);
+    expect(result).toMatchObject({
+      status: "not_installed",
+      retry: `${RECOVER} --root ${root} && lervo upgrade --root ${root} --apply`,
+    });
+    await expect(marker()).resolves.toBeUndefined();
   });
 });
 
