@@ -168,6 +168,6 @@ describe("an owner rule changed without the owner's words (pli_96f6034c)", () =>
     const ran = await gate(root, { CLAUDE_CODE_SESSION_ID: "session-1" });
     expect(ran.code).toBe(0);
     expect(ran.stderr).toContain("knowledge_gate_check_failed");
-    expect(ran.stderr).toContain("The commit goes on unchecked");
+    expect(ran.stderr).toContain("This checkout has no Lervo project");
   });
 });

@@ -345,10 +345,11 @@ async function owner(
 
 /**
  * What a check that failed does: refuses an AI session's action with the code, since no check will
- * finish for it, and lets a person's run, saying that it is unchecked. So does an action in a
- * checkout without a Lervo project, such as a branch from before it: no rule is kept there to check
- * against, and running again changes nothing. Past the hook's wait the action has run, and nothing
- * is refused. The record keeps only the cause, so the error's name is told here or nowhere.
+ * finish for it. A person's runs: the check holds only an AI session, so its answer is known
+ * without the rules that did not read. Any action in a checkout without a Lervo project, such as a
+ * branch from before it, runs too: no rule is kept there to check against. Both are told why. Past
+ * the hook's wait the action has run, and nothing is refused. The record keeps only the cause, so
+ * the error's name is told here or nowhere.
  */
 async function refusedUnchecked(
   { workingDirectory, action, io }: UncheckedGate,
@@ -357,13 +358,17 @@ async function refusedUnchecked(
   failure: unknown,
 ): Promise<boolean> {
   const error = failedOpenReplayKind(failure);
-  if (aiSession(environment) && (await enclosingRepositoryRoot(workingDirectory)) !== null) {
+  const inProject = (await enclosingRepositoryRoot(workingDirectory)) !== null;
+  if (inProject && aiSession(environment)) {
     const reason = messageText("knowledgeGate.checkFailed.refused", { action, error });
     if (claim === undefined) io.stderr(`${reason}\n`);
     return (await owner(claim, { outcome: "held", reason })) === "gate";
   }
   // Said before the claim settles, because the hook shows what the gate wrote by then.
-  io.stderr(`${messageText("knowledgeGate.checkFailed.unchecked", { action, error })}\n`);
+  const answer = inProject
+    ? "knowledgeGate.checkFailed.person"
+    : "knowledgeGate.checkFailed.noProject";
+  io.stderr(`${messageText(answer, { action, error })}\n`);
   await owner(claim);
   return false;
 }
