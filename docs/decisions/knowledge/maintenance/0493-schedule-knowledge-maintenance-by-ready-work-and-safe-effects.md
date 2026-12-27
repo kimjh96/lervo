@@ -6,6 +6,7 @@ Amends on acceptance: [ADR-0463](../documents/0463-refresh-stale-documents-with-
 Amended by: [ADR-0752](admission/0752-claim-a-convergence-stage-only-while-the-turn-has-its-provider-call.md) (convergence claims a stage only while the turn has its provider call), [ADR-0881](admission/0881-give-owner-turn-work-its-own-provider-call.md) (owner-turn work holds a provider call of its own), [ADR-0893](admission/0893-spend-a-convergence-turn-only-on-stages-that-run.md) (the 30 seconds of deterministic work start at the first stage)
 Amended by: [ADR-0909](../documents/freshness/0909-apply-freshness-edits-in-the-store-view-beside-queued-convergence.md) (the reserved preparation applies in the store view)
 Amended by: [ADR-0978](admission/0978-let-convergence-finish-one-batch-in-a-turn.md) (convergence may make three calls in one turn)
+Amended by: [ADR-1025](../documents/freshness/1025-settle-a-stale-document-finding-in-one-reserved-turn.md) (the reserved freshness preparation may make eight calls in one turn)
 Amended by: [ADR-0694](../../coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md)
 Related: [ADR-0466](../../coordination/sync/0466-coordinate-cross-host-knowledge-convergence-with-a-hub-owner-lease.md), [ADR-0494](0494-recover-missing-document-evidence-before-requesting-owner-input.md), [ADR-0495](0495-separate-fast-maintenance-status-from-expensive-verification.md)
 

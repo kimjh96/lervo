@@ -18,24 +18,45 @@ const LEAVING_WITHIN_MS = 1500;
  * Counts the page's timers from its first script on, so `settle` sees a change the page set to
  * happen later, such as a line that dwells before it leaves (`motion.duration.dwell`). Call it
  * before the page opens.
+ *
+ * `__holdTimers` keeps the timers that come due from running until the function it answers is
+ * called, which runs them in the order they came due. A scene whose reader moves by painted frames
+ * holds them, so that a slow machine cannot run a timer before the moment the scene is about.
  */
 export function watchTimers(page) {
   return page.addInitScript(() => {
     const due = new Map();
+    const held = new Map();
+    let holding = false;
     const set = globalThis.setTimeout;
     const clear = globalThis.clearTimeout;
     globalThis.setTimeout = (run, delay = 0, ...rest) => {
       if (typeof run !== "function") return set(run, delay, ...rest);
-      const id = set(() => {
+      const fire = () => {
         due.delete(id);
         run(...rest);
+      };
+      const id = set(() => {
+        if (holding) held.set(id, fire);
+        else fire();
       }, delay);
       due.set(id, performance.now() + Number(delay));
       return id;
     };
     globalThis.clearTimeout = (id) => {
       due.delete(id);
+      held.delete(id);
       clear(id);
+    };
+    globalThis.__holdTimers = () => {
+      holding = true;
+      return () => {
+        holding = false;
+        for (const [id, fire] of held) {
+          held.delete(id);
+          fire();
+        }
+      };
     };
     globalThis.__dueTimers = (within) =>
       [...due.values()].filter((at) => at <= performance.now() + within).length;

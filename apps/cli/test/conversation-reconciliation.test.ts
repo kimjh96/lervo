@@ -18,11 +18,11 @@ import { resolveRepositoryCoordinationHome } from "@lervo/project-storage";
 import { runAgentCommand } from "../src/agent-command.js";
 import { claimLogPath } from "../src/claim-log.js";
 import { claimWriterSessionId } from "../src/claim-conversation.js";
+import { reconcileConversationTurn } from "../src/conversation-turn-reconciliation.js";
 import {
-  reconcileConversationTurn,
   reconcileExitedSession,
   reconcileWaitingSession,
-} from "../src/conversation-turn-reconciliation.js";
+} from "../src/hosted-session-reconciliation.js";
 import { runTerminalHookCommand } from "../src/terminal-hook-command.js";
 import { HELD_MESSAGE_SHOWN } from "../src/terminal-stop-decision.js";
 import { parseTerminalHookIngress } from "../src/terminal-hook-input.js";

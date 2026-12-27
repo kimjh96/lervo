@@ -3,7 +3,7 @@
 Status: `accepted`  
 Date: 2026-12-21  
 Amends: [ADR-0552](0552-check-changes-against-the-canon-that-names-them.md) (what Stop records and the next turn shows), [ADR-0669](../providers/hooks/0669-keep-turn-evidence-for-cached-base-and-stop-less-turns.md) (what settling a turn without a Stop records)  
-Amended by: [ADR-0913](0913-note-the-checkouts-a-turn-reaches-as-its-calls-run.md) (a checkout the turn only reached is judged too), [ADR-0966](0966-count-work-on-the-local-base-branch-as-shared.md) (work on the local base branch is shared)  
+Amended by: [ADR-0913](0913-note-the-checkouts-a-turn-reaches-as-its-calls-run.md) (a checkout the turn only reached is judged too), [ADR-0966](0966-count-work-on-the-local-base-branch-as-shared.md) (work on the local base branch is shared), [ADR-1023](1023-let-any-current-document-that-names-a-file-govern-it-wherever-it-stands.md) (a name in any current document counts, not only in a canonical folder)  
 Related: [ADR-0852](../../knowledge/store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) section 8 (a query prefers the canon nearest its target; this decision gets the target named), [ADR-0716](../../knowledge/documents/freshness/0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md) (freshness of documents that name a path), [Find evidence](../../../evidence/quality/knowledge-query-find-2026-12-18.md), pli_354064ecaaa10e997f77dbf3
 
 ## Context
@@ -46,7 +46,7 @@ A late check can arrive after the session's next prompt was prepared. If a newer
 
 The agent that changed the path writes the name. Lervo never writes it, because only that agent knows which rule the file carries out, and a name Lervo wrote would put Lervo-managed bytes inside a user-owned document. The same session's next turn shows the line that ADR-0552 already shows, with one more sentence:
 
-> No canonical document names `<paths>`, which an earlier turn of this session changed. Name each as its full repository path in inline code or a link, in the canonical document whose rule it carries out, such as `<documents>`; a file no rule is about needs no name.
+> No governing document names `<paths>`, which an earlier turn of this session changed. Name each as its full repository path in inline code or a link, in the canonical document whose rule it carries out, such as `<documents>`; a file no rule is about needs no name.
 
 The line names up to three paths and three documents. It suggests the documents that name the path's nearest directory below the top level. When only a top-level directory such as `apps/` is named, or nothing is, it suggests the canonical documents the turn selected. A top-level convention covers every file under it, so naming the file there would not tell a query which rule the file carries out. The line is a check, not a block. A file no rule is about, such as a test helper, needs no name, and the agent decides that.
 

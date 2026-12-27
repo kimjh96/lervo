@@ -31,9 +31,17 @@ permissions:
   pull-requests: read
   checks: read
 
+# A pinned request that waits is never cancelled by a newer run (ADR-1003).
 concurrency:
   group: ade-release
+  queue: max
   cancel-in-progress: false
+
+env:
+  # A fetch that moves under 1,000 bytes a second for 30 seconds fails, so the checkout tries it
+  # again in the same job instead of waiting for the job's time limit (ADR-1019).
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "30"
 
 jobs:
   tag:

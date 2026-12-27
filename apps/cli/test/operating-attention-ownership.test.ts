@@ -2,6 +2,10 @@ import type { OperatingAttentionItemV1 } from "@lervo/application-contract";
 import { describe, expect, it } from "vitest";
 import { formatOperatingAttention } from "../src/operating-attention-format.js";
 import { attributeOperatingAttention } from "../src/operating-attention-ownership.js";
+import {
+  ownerTurnsUnreadItem,
+  UNREAD_COUNT_UNREADABLE,
+} from "../src/unread-owner-turns-attention.js";
 import { healthNow } from "./repository-health-fixture.js";
 
 const base = {
@@ -333,6 +337,16 @@ describe("attention authority at consequential effects", () => {
       itemId: "unchecked_turns_unreadable",
       path: ".lervo/state/terminal-integration/unchecked-turns.json",
     },
+    instruction_capture_source_unreadable: {
+      ...base,
+      kind: "instruction_capture_source_unreadable",
+      state: "observed",
+      itemId: "instruction_capture_source_unreadable:held_owner_rules_unreadable",
+      code: "held_owner_rules_unreadable",
+      path: ".lervo/state/knowledge/instruction-capture/held-rules",
+      cause: "EACCES",
+      unreadRecords: null,
+    },
     detached_run_record_unreadable: {
       ...base,
       kind: "detached_run_record_unreadable",
@@ -451,6 +465,8 @@ describe("attention authority at consequential effects", () => {
       unrecorded: 0,
       reasons: { budget: 1 },
       correctionsUnchecked: 0,
+      laterWordsUnchecked: 0,
+      laterWords: [],
       corrections: [],
       sendBacksUnattributed: 0,
       sendBackRecordsUnreadable: 0,
@@ -839,6 +855,18 @@ describe("attention authority at consequential effects", () => {
     expect(asks(null)).not.toContain("asks:");
   });
 
+  it("says how many of the owner's messages went unread, and when that is unknown", () => {
+    const since = "2026-12-03T00:00:00.000Z";
+    const counted = ownerTurnsUnreadItem({ count: 2, since, lastAt: since });
+    expect(counted.instruction).toMatch(/\b2\b/u);
+    expect(lineOf(counted)).toMatch(new RegExp(`\\b2\\b.*${since}`, "u"));
+    const unknown = ownerTurnsUnreadItem(UNREAD_COUNT_UNREADABLE);
+    expect(unknown.instruction).toContain(UNREAD_COUNT_UNREADABLE);
+    expect(unknown.instruction).not.toMatch(/\b\d+\b|null|undefined/u);
+    expect(lineOf(unknown)).toContain(UNREAD_COUNT_UNREADABLE);
+    expect(lineOf(unknown)).not.toMatch(/\b\d+\b|null|undefined/u);
+  });
+
   it.each(Object.values(items))("describes a $kind item in the report", (item) => {
     const line = lineOf(item);
     expect(line).toMatch(/ · owner [^·]+ · \S/u);
@@ -888,6 +916,7 @@ describe("attention authority at consequential effects", () => {
     // ADR-0981: the session's next checked turn drops it; an agent looks at the changes until then.
     ["turn_left_unchecked", "working agent", false],
     ["unchecked_turns_unreadable", "working agent", false],
+    ["instruction_capture_source_unreadable", "working agent", false],
     // The directory may hold an agent's work, so only the owner restores or moves it.
     ["workspace_worktree_foreign", "owner", true],
     // The user's hook stays as it is; the provider hook covers that repository, so nothing waits.

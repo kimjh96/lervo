@@ -11,10 +11,12 @@ import { defaultClaimingConversationPorts } from "../src/claim-conversation.js";
 import { claimLogPath } from "../src/claim-log.js";
 import {
   reconcileConversationTurn,
-  reconcileExitedSession,
-  reconcileWaitingSession,
   type TurnReconciliationInput,
 } from "../src/conversation-turn-reconciliation.js";
+import {
+  reconcileExitedSession,
+  reconcileWaitingSession,
+} from "../src/hosted-session-reconciliation.js";
 import { hostedLaunchRecordsPath } from "../src/hosted-launch-records.js";
 import { parseTerminalHookIngress } from "../src/terminal-hook-input.js";
 import { turnCheckWaitOf, turnCheckWaitsPath } from "../src/turn-check-waits.js";
@@ -112,6 +114,31 @@ it("takes an unreadable launch file for a failure, and a session without a launc
   await writeFile(hostedLaunchRecordsPath(), "{");
   for (const check of [reconcileWaitingSession, reconcileExitedSession])
     expect((await check(app.second.sessionId)).unverified).toBe("hosted_launches_unreadable");
+});
+
+it("says why it checked nothing of a session whose provider it has no check for", async () => {
+  const path = hostedLaunchRecordsPath();
+  const file = JSON.parse(await readFile(path, "utf8")) as {
+    records: { sessionId: string; provider: string; access?: string }[];
+  };
+  const launch = file.records.find(({ sessionId }) => sessionId === app.second.sessionId)!;
+  launch.provider = "another-provider";
+  await writeFile(path, JSON.stringify(file));
+  const code = "turn_check_provider_unsupported";
+  expect(await exitLog()).toContain(
+    `session_exit_unchecked (${code}): Lervo could not check what session ${app.second.sessionId} changed before it exited. It has no check for this session's provider and does not try again, so look at the uncommitted changes in its worktree with \`git status\`.\n`,
+  );
+  expect(await waiting()).toBeNull();
+  // A wait an earlier failure left ends with the code told, not as a finished check.
+  expect(await reconcileWaitingSession(app.second.sessionId)).toEqual({
+    blockReason: null,
+    reconciliation: { status: "deferred", code },
+    unverified: code,
+  });
+  // A session that only reads changed nothing to check.
+  launch.access = "read";
+  await writeFile(path, JSON.stringify(file));
+  expect(await reconcileExitedSession(app.second.sessionId)).toEqual(NOTHING);
 });
 
 it("records an exit it could not check until the session's next check, and logs its code", async () => {

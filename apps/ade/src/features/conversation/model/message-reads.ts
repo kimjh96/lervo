@@ -1,5 +1,5 @@
 import { RequestFailure, type SessionHost } from "../../../ports";
-import { dataUrl } from "./images";
+import { dataUrl } from "./data-url";
 
 /**
  * Reads by identity that a conversation's cards ask the session host for: a message's image, and

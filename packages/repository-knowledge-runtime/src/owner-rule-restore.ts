@@ -17,7 +17,7 @@ import {
 } from "./instruction-capture-private-file.js";
 
 const execute = promisify(execFile);
-const WATCH_FILE = "owner-rule-watch.json";
+export const WATCH_FILE = "owner-rule-watch.json";
 const RULE_PATH = /^docs\/instructions\/generated\/rule_[a-f0-9]{24}\.md$/u;
 
 async function git(root: string, args: string[]): Promise<string> {

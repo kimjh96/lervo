@@ -2,13 +2,14 @@ import { FormattedMessage, type MessageDescriptor } from "react-intl";
 import { InlineAlert, Presence } from "@lervo/ui";
 
 import { ChunkFailure } from "../../../chunks";
-import { attachmentNoticeValues, usePartFailure } from "../../conversation";
+import { JOIN_IMAGES_UNSUPPORTED, type NoticeWords, usePartFailure } from "../../conversation";
 import type { StartFailure } from "../model/store";
 
 /** The text of each start failure the interface explains; other codes show with their code. */
 const errorMessages: Readonly<Record<string, MessageDescriptor>> = {
   application_unavailable: { id: "start.error.application_unavailable" },
   conversation_mode_unsupported: { id: "start.error.conversation_mode_unsupported" },
+  [JOIN_IMAGES_UNSUPPORTED]: { id: "start.error.join_images_unsupported" },
   provider_cli_unavailable: { id: "start.error.provider_cli_unavailable" },
   session_host_unavailable: { id: "start.error.session_host_unavailable" },
   workspace_start_failed: { id: "start.error.workspace_start_failed" },
@@ -21,7 +22,7 @@ const errorMessages: Readonly<Record<string, MessageDescriptor>> = {
  */
 export function StartAlert(props: {
   error: StartFailure | null;
-  notice: MessageDescriptor | null;
+  notice: NoticeWords | null;
   className: string | undefined;
 }) {
   const partFailure = usePartFailure();
@@ -44,7 +45,7 @@ export function StartAlert(props: {
         <ChunkFailure code={partFailure} size="meta" place="inline" />
       ) : notice !== null && error === null ? (
         <InlineAlert size="note">
-          <FormattedMessage {...notice} values={attachmentNoticeValues} />
+          <FormattedMessage {...notice} />
         </InlineAlert>
       ) : error === null ? null : (
         <InlineAlert size="note">

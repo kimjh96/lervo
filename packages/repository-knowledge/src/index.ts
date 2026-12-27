@@ -8,6 +8,7 @@ export {
 } from "./durable-instruction-candidate.js";
 export type { DurableInstructionRestatedWords } from "./durable-instruction-restated-words.js";
 export {
+  DURABLE_INSTRUCTION_CANDIDATE_ROOT,
   listDurableInstructionCandidates,
   loadDurableInstructionCandidate,
   removeDurableInstructionCandidate,
@@ -62,9 +63,12 @@ export {
   withProcessCostScope,
   type OpenProcessCostScope,
   type ProcessCostMeasurement,
-  type ProcessCostScope,
-  type ProcessCostSnapshot,
 } from "./process-cost-observation.js";
+export type {
+  ProcessCostScope,
+  ProcessCostSnapshot,
+  ProcessCostSoFar,
+} from "./process-cost-tally.js";
 export * from "./canonicalization-candidate.js";
 export * from "./canonicalization-outcome.js";
 export * from "./canonicalization-responsibility.js";
@@ -159,6 +163,7 @@ export * from "./durable-instruction-comparison.js";
 export * from "./durable-instruction-cross-check.js";
 export * from "./durable-instruction-same-words.js";
 export * from "./held-capture-review.js";
+export * from "./standing-order-line.js";
 export * from "./generated-durable-instructions.js";
 export * from "./instruction-capture-contract.js";
 export * from "./instruction-capture-agent-instruction.js";
@@ -315,6 +320,7 @@ export { filesystemDocumentFreshnessOracle } from "./document-freshness-filesyst
 export * from "./document-freshness-surfaces.js";
 export * from "./markdown-split.js";
 export * from "./policy.js";
+export { decisionTaxonomyPath } from "./decision-taxonomy-refresh.js";
 export * from "./projection-ignore.js";
 export * from "./provider-surface-descriptors.js";
 export * from "./public-readme.js";
@@ -376,6 +382,7 @@ export {
 } from "./knowledge-convergence-replay.js";
 export { createStoredDocumentNormalizationSubsetCandidate } from "./document-normalization-subset.js";
 export * from "./knowledge-stage-lint.js";
+export { requireCompleteRepositoryKnowledgeCoverage } from "./scan-completeness.js";
 
 export { assertCompleteRepositoryKnowledgeScan } from "./scan-coverage.js";
 export { readObservedSourceText } from "./scanner-file-source.js";
@@ -411,9 +418,24 @@ export * from "./knowledge-rule-enforcement-change.js";
 export * from "./knowledge-rule-enforcement-contract.js";
 export * from "./knowledge-rule-profile-item.js";
 export * from "./knowledge-rule-scope-due.js";
+export {
+  KNOWLEDGE_RULE_SCOPE_REACHES,
+  KNOWLEDGE_RULE_SCOPE_SCHEMES,
+  validKnowledgeRuleScopeAnswerSource,
+  type KnowledgeRuleScopeAnsweredBy,
+  type KnowledgeRuleScopeAnswerSource,
+  type KnowledgeRuleScopeDerivation,
+  type KnowledgeRuleScopeReach,
+} from "./knowledge-rule-scope-record.js";
 export * from "./knowledge-rule-held-kept.js";
 export * from "./knowledge-rule-scope-contract.js";
+export {
+  knowledgeRuleScopeProbeHits,
+  type KnowledgeRuleScopeProbeHit,
+  type KnowledgeRuleScopeTextMatch,
+} from "./knowledge-rule-scope-probes.js";
 export * from "./owner-rule-turn-judgment-contract.js";
+export * from "./owner-rule-written-answer-contract.js";
 export * from "./owner-rule-written-judgment-contract.js";
 export * from "./owner-rule-written-text.js";
 export * from "./owner-rule-turn-judgment-decision.js";
@@ -467,6 +489,7 @@ export * from "./work-record-lift.js";
 export * from "./work-record-moves.js";
 export * from "./work-record-drop.js";
 export * from "./work-record-names.js";
+export { originUnknown } from "./work-record-origin.js";
 export * from "./work-record-next.js";
 export * from "./work-record-pushed.js";
 export * from "./work-record-shown.js";
@@ -487,6 +510,7 @@ export {
 export * from "./plan-item-capture-contract.js";
 export * from "./practice-privacy.js";
 export * from "./document-governing-index.js";
+export * from "./document-record-roots.js";
 export { taskCanonOf, type TaskCanon } from "./task-canon.js";
 export * from "./relation-web-model.js";
 export {
@@ -499,6 +523,7 @@ export {
   buildRelationWeb,
   type RelationWeb,
   type RelationWebBuild,
+  type RelationWebDocuments,
   type RelationWebInput,
 } from "./relation-web.js";
 export * from "./relation-web-suspects.js";
@@ -508,11 +533,11 @@ export { relationWebSuccessors } from "./relation-web-supersession.js";
 export { stopPastDeadline, WorkDeadlineExceededError } from "./work-deadline.js";
 export {
   refreshRelationWeb,
-  relationWebReadsDocument,
   relationWebTaxonomy,
   repositoryTrackedFiles,
   type RelationWebRefresh,
 } from "./relation-web-refresh.js";
+export { relationWebReadsDocument } from "./relation-web-documents.js";
 export * from "./document-lifecycle-model.js";
 export * from "./normalization-protected-paths.js";
 export {

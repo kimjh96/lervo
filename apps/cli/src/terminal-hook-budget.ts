@@ -30,9 +30,13 @@ export function terminalContextRunLimitMs(kind: TerminalContextKind): number {
   return kind === "stop" ? TERMINAL_STOP_RUN_LIMIT_MS : TERMINAL_CONTEXT_RUN_LIMIT_MS;
 }
 
+/** A hook's failure under its closed reason; `cause` is the error under it, when there was one. */
 export class TerminalHookFailure extends Error {
-  constructor(readonly code: TerminalHookFailureReason) {
-    super(code);
+  constructor(
+    readonly code: TerminalHookFailureReason,
+    options?: ErrorOptions,
+  ) {
+    super(code, options);
   }
 }
 
@@ -188,7 +192,7 @@ export function budgetTerminalStages(
         error instanceof RepositorySnapshotError ||
         error instanceof TerminalWorkspaceIsolationError
           ? error
-          : new TerminalHookFailure(stageFailure(stage));
+          : new TerminalHookFailure(stageFailure(stage), { cause: error });
       cancelled.abort(failure);
       throw failure;
     });

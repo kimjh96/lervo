@@ -18,6 +18,7 @@ import {
   type EnqueueOutboxResult,
   type EventChainReport,
   type ListEventsOptions,
+  type ListNewestEventsOptions,
   type ListOutboxOptions,
   type OutboxDelivery,
   type OutboxStore,
@@ -334,7 +335,7 @@ export class SQLiteEventStore implements OutboxStore {
     return this.events.list(options);
   }
 
-  listNewestFirst(options: { types: readonly string[]; beforeSeq?: number; limit?: number }) {
+  listNewestFirst(options: ListNewestEventsOptions) {
     this.assertOpen();
     return this.events.listNewestFirst(options);
   }

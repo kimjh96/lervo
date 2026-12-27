@@ -1,5 +1,6 @@
 import type { TurnQueryRuns } from "./knowledge-query-answered.js";
 import type { UntoldCheckout } from "./terminal-turn-changes.js";
+import type { CodePathsUnknownReason } from "./turn-governance-edited-canon.js";
 
 const HOUR_MS = 3_600_000;
 /** The period the counts are for, and after which an unshown check is dropped. */
@@ -28,6 +29,8 @@ export interface TurnGovernanceRecord {
   /** ADR-0862: changed code paths, and those a canonical document names; absent before it. */
   codePathCount?: number;
   namedPathCount?: number;
+  /** ADR-1023: why the two counts above are absent although the turn's changes were told. */
+  codePathsUnknown?: CodePathsUnknownReason;
   /** Why the turn's changes in some of its checkouts are in none of these counts. */
   untold?: UntoldCheckout["reason"][];
 }
@@ -50,6 +53,8 @@ interface TurnGovernanceTally {
    */
   codePathCount?: number;
   namedPathCount?: number;
+  /** ADR-1023: turns whose code paths could not be judged; absent when there is none. */
+  codePathsUnknownTurnCount?: number;
   /** Turns with a checkout whose changes could not be told; absent when there is none. */
   untoldTurnCount?: number;
 }
@@ -97,13 +102,16 @@ function tallyOf(turn: TurnGovernanceRecord): TurnGovernanceTally {
     ...(turn.codePathCount === undefined || turn.namedPathCount === undefined
       ? {}
       : { codePathCount: turn.codePathCount, namedPathCount: turn.namedPathCount }),
+    ...(turn.codePathsUnknown === undefined ? {} : { codePathsUnknownTurnCount: 1 }),
     ...((turn.untold ?? []).length === 0 ? {} : { untoldTurnCount: 1 }),
   };
 }
 
 function plus(left: TurnGovernanceTally, right: TurnGovernanceTally): TurnGovernanceTally {
   /** Absent on both sides stays absent, so a count nobody made never reads as zero. */
-  const optional = (key: "codePathCount" | "namedPathCount" | "untoldTurnCount") =>
+  const optional = (
+    key: "codePathCount" | "namedPathCount" | "codePathsUnknownTurnCount" | "untoldTurnCount",
+  ) =>
     left[key] === undefined && right[key] === undefined
       ? {}
       : { [key]: (left[key] ?? 0) + (right[key] ?? 0) };
@@ -116,6 +124,7 @@ function plus(left: TurnGovernanceTally, right: TurnGovernanceTally): TurnGovern
     missedUnknownTurnCount: left.missedUnknownTurnCount + right.missedUnknownTurnCount,
     ...optional("codePathCount"),
     ...optional("namedPathCount"),
+    ...optional("codePathsUnknownTurnCount"),
     ...optional("untoldTurnCount"),
   };
 }

@@ -1,6 +1,6 @@
 # ADR-0997: Let a stale run of a passed head give way
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-26
 Amends: [ADR-0786](0786-verify-open-pull-requests-again-when-main-changes-what-they-touch.md), decision 3; [ADR-0802](0802-let-a-hold-name-its-run-and-sweep-ended-runs-instead-of-waiting-on-a-runner.md), decisions 3 and 7; [ADR-0971](0971-rerun-a-few-held-heads-at-a-time.md), decision 2; [Code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md), "The merge a pull request run verifies"
 Related: [ADR-0783](0783-let-a-pull-request-run-a-base-change-cancelled-give-way-to-its-hold.md), [ADR-0899](0899-never-rerun-a-held-head-beside-its-other-verification.md), `pli_e8846a5cf4285e654d8c9b3e`, `pli_b19ea2f684e7a345e8a4ec2e`, `pli_3a7f8eab5434e416b459fec5`

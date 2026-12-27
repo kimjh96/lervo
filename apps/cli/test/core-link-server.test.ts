@@ -1,8 +1,12 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+
 import {
   ADVERTISED_NAMES_FIRST_BOUND,
   advertisedNames,
   applicationResultSchemas,
   coreLinkProtocolDocument,
+  laterAdvertisedNames,
 } from "@lervo/session-host-contract";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
@@ -415,6 +419,35 @@ describe("the core-link server", () => {
     expect(validResult("room.route")(routed?.result)).toBe(true);
   });
 
+  it("shows its conversations in a session host that refuses more names than the first", async () => {
+    // What the 0.27.24 session host checks the answer by, from its release.
+    const held = JSON.parse(
+      await readFile(
+        join(import.meta.dirname, "fixtures/session-host-0.27.24/workspace-list.schema.json"),
+        "utf8",
+      ),
+    ) as { $id: string };
+    const older = new Ajv2020({ strict: true });
+    older.addSchema(held);
+    const accepts = older.getSchema(`${held.$id}#/$defs/WorkspaceListResult`)!;
+    const { written } = await serve([
+      { kind: "core.command", id: 1, command: "workspace.list", arguments: {} },
+    ]);
+    const list = written[0]?.result as { commands: string[]; laterCommands: string[] };
+    expect(accepts(list), JSON.stringify(accepts.errors)).toBe(true);
+    // The names since are why: that host refuses them in the list it reads, and takes any number
+    // beside it, as a later session host does.
+    expect(list.laterCommands).toContain("project.hooks.undo");
+    expect(accepts({ ...list, commands: [...list.commands, ...list.laterCommands] })).toBe(false);
+    const more = Array.from({ length: 200 }, (_, index) => {
+      const letter = (at: number) => String.fromCharCode(97 + at);
+      return `later.${letter(Math.floor(index / 26))}${letter(index % 26)}`;
+    });
+    const grown = { ...list, laterCommands: [...list.laterCommands, ...more] };
+    expect(accepts(grown)).toBe(true);
+    expect(validResult("workspace.list")(grown)).toBe(true);
+  });
+
   it("answers list commands with their result and no launch", async () => {
     const { written } = await serve([
       { kind: "core.command", id: 1, command: "repository.list", arguments: {} },
@@ -433,7 +466,8 @@ describe("the core-link server", () => {
         id: 2,
         result: {
           workspaces: [],
-          commands: [...advertisedNames],
+          commands: advertisedNames,
+          laterCommands: laterAdvertisedNames,
         },
       },
     ]);

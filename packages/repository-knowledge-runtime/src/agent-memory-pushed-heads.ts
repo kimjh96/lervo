@@ -11,8 +11,8 @@ import { readPrivate, writePrivate } from "./instruction-capture-private-file.js
  * in silence.
  */
 export const PUSHED_HEADS = `${AGENT_MEMORY_STATE_ROOT}/pushed`;
-/** Far over what one team pushes in the day a head waits; past it the oldest go, and are counted. */
-const MAXIMUM_HEADS = 256;
+/** Four days of the most one team pushed in a day (239); past it the oldest go, and are counted. */
+const MAXIMUM_HEADS = 1_024;
 /** A forge out of reach for longer than this loses the head's checks. */
 const RETENTION_MS = 7 * 24 * 3_600_000;
 const COMMIT = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;

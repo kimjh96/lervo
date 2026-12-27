@@ -12,6 +12,8 @@ The versioned requirements below are supported by ADR-0503, ADR-0215 and ADR-050
 
 For `lervo knowledge gate`, `dist/bin.js` imports `dist/repository-runtime-knowledge-gate.js` instead. Lervo's Git hooks wait two seconds for that command at every commit and push, and loading the whole runtime took a large part of them (pli_a46381fb). The member is a separate minified bundle of `apps/cli/src/knowledge-gate-entry.ts`: it repeats the code it shares with the runtime, because a shared chunk would also hold what only other commands use. Its bytes are in the runtime inventory. The build fails when it exceeds `KNOWLEDGE_GATE_MEMBER_MAXIMUM_BYTES` in `scripts/distribution/lib/repository-runtime-bundle.mjs`, so an import that pulls the CLI into the gate is refused too. The `lervo-node` package has no such member.
 
+The runtime, the knowledge gate, and the terminal hook each carry a digest of the knowledge ledger's fold rules, `__LERVO_KNOWLEDGE_LEDGER_FOLD_RULES__`. `scripts/distribution/lib/knowledge-ledger-fold-rules.mjs` computes it from the built `packages/repository-knowledge/dist`, so bundles and releases with the same rules read one kept fold ([ADR-1017](../../decisions/knowledge/store/ledger/1017-name-the-knowledge-ledger-fold-by-its-rules.md)).
+
 | Source entrypoint                      | CLI package output                          |
 | -------------------------------------- | ------------------------------------------- |
 | `apps/cli/src/bin.ts`                  | `dist/bin.js`                               |

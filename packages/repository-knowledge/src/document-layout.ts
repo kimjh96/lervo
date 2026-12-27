@@ -84,7 +84,22 @@ const RESERVED_DOCUMENT_TREES = {
   specs: "canonical_documents",
 } as const;
 
+const reservedDocumentTrees = Object.entries(RESERVED_DOCUMENT_TREES);
+
 const BYTE_PRESERVED_DOCUMENT_TREES = new Set(["archive", "inherited"]);
+
+/**
+ * Whether `path` is below `tree`. Every path of a checkout is asked about every tree the layout
+ * names, so this builds no string.
+ */
+function inTree(path: string, tree: string): boolean {
+  return path[tree.length] === "/" && path.startsWith(tree);
+}
+
+/** `path` relative to the directory it is below, or null. */
+function pathBelow(path: string, directory: string): string | null {
+  return inTree(path, directory) ? path.slice(directory.length + 1) : null;
+}
 
 function documentRoot(taxonomy: DecisionTaxonomy): string {
   return posix.dirname(taxonomy.decisionRoot);
@@ -95,17 +110,27 @@ export function repositoryDocumentationRoot(taxonomy: DecisionTaxonomy): string 
   return documentRoot(taxonomy);
 }
 
+/**
+ * The reserved trees under the documentation root whose documents are not canonical, such as
+ * `docs/evidence`: what they hold says what was seen on its date.
+ */
+export function reservedRecordTrees(taxonomy: DecisionTaxonomy): string[] {
+  return Object.entries(RESERVED_DOCUMENT_TREES)
+    .filter(([, priority]) => priority === "other_documents")
+    .map(([tree]) => `${documentRoot(taxonomy)}/${tree}`);
+}
+
 /** Priority admission uses the same documentation root and reserved trees as layout. */
 export function repositoryDocumentScanPriority(
   path: string,
   taxonomy: DecisionTaxonomy,
 ): "instructions" | "canonical_documents" | "other_documents" | null {
-  const root = documentRoot(taxonomy);
   if (path === "README.md" || taxonomy.documentPolicy.roles.some((role) => role.path === path))
     return "canonical_documents";
   if (canonicalDocumentTreePath(path, taxonomy)) return "canonical_documents";
-  for (const [tree, priority] of Object.entries(RESERVED_DOCUMENT_TREES))
-    if (path.startsWith(`${root}/${tree}/`)) return priority;
+  const below = pathBelow(path, documentRoot(taxonomy));
+  if (below === null) return null;
+  for (const [tree, priority] of reservedDocumentTrees) if (inTree(below, tree)) return priority;
   return null;
 }
 
@@ -121,13 +146,13 @@ export function bytePreservedDocumentCollection(path: string, taxonomy: Decision
 }
 
 function canonicalDocumentTreePath(path: string, taxonomy: DecisionTaxonomy): boolean {
-  const root = documentRoot(taxonomy);
+  if (inTree(path, taxonomy.decisionRoot)) return true;
+  const below = pathBelow(path, documentRoot(taxonomy));
+  if (below === null) return false;
   return (
-    path.startsWith(`${taxonomy.decisionRoot}/`) ||
-    taxonomy.routes.some((route) => path.startsWith(`${root}/${route.path}/`)) ||
-    Object.entries(RESERVED_DOCUMENT_TREES).some(
-      ([tree, priority]) =>
-        priority === "canonical_documents" && path.startsWith(`${root}/${tree}/`),
+    taxonomy.routes.some((route) => inTree(below, route.path)) ||
+    reservedDocumentTrees.some(
+      ([tree, priority]) => priority === "canonical_documents" && inTree(below, tree),
     )
   );
 }

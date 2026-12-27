@@ -1,15 +1,11 @@
 import type { ImageMark, SentImage } from "@lervo/session-host-contract";
 
 import type { PreparedImage } from "../../../ports";
+import { dataUrl } from "./data-url";
 
 /** The protocol's images for prepared ones: format and bytes, without the size the card shows. */
 export function sentImages(images: readonly PreparedImage[]): SentImage[] {
   return images.map(({ mediaType, data }) => ({ mediaType, data }));
-}
-
-/** An image the browser can draw, from its format and Base64 bytes. */
-export function dataUrl(mediaType: string, data: string): string {
-  return `data:${mediaType};base64,${data}`;
 }
 
 /**

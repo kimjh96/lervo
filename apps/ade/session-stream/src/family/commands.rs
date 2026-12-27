@@ -107,6 +107,11 @@ impl Commands {
             .filter(|(pid, _)| !provider.contains(pid))
     }
 
+    /// Every child a kernel session was seen under, each with its start time.
+    pub(super) fn children_mut(&mut self) -> impl Iterator<Item = (&u32, &mut String)> {
+        self.of.values_mut().flatten()
+    }
+
     /// Whether a look saw the kernel session `session` under a child of `provider`.
     pub(super) fn noted(&self, provider: &BTreeSet<u32>, session: Option<u32>) -> bool {
         self.seen(provider, session).next().is_some()

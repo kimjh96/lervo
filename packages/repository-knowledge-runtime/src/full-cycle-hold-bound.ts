@@ -3,7 +3,8 @@ import type { KnowledgeCycleYieldReason } from "./worker-cycle-contract.js";
 
 /**
  * ADR-0982: while another repository waits, a cycle that has held the host's slot this long starts
- * no further step. What is left stays due for its next turn.
+ * no further step. What is left stays due for its next turn. A round of convergence stages is one
+ * step here, so one that began in the share finishes within the bound (ADR-1028).
  */
 const SHARE_MILLISECONDS = 10 * 60_000;
 

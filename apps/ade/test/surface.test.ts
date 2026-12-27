@@ -93,6 +93,7 @@ describe("the start screen's draft", () => {
     const drafts = {
       read: (key: string) => stored.get(key) ?? "",
       write: (key: string, text: string) => void stored.set(key, text),
+      save: () => undefined,
     };
     useStartStore.setState({ draft: { instruction: "", repository: "", provider: "claude" } });
     const unbind = bindStartDraft(drafts);

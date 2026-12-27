@@ -23,7 +23,7 @@ vi.mock("../src/relation-web-store.js", async (original) => {
   const real = await original<typeof import("../src/relation-web-store.js")>();
   return {
     ...real,
-    readRelationWebStore: step("previous", real.readRelationWebStore),
+    readRelationWebBuildBase: step("previous", real.readRelationWebBuildBase),
     writeRelationWebStore: step("write", real.writeRelationWebStore),
   };
 });
@@ -100,9 +100,9 @@ it("starts no later step and writes no web once the bound passes after any refre
     const step = `past the bound after ${passAfter}`;
     await expect(refresh(), step).rejects.toBeInstanceOf(WorkDeadlineExceededError);
     steps.on = false;
-    // The checkout reads end at one check, so no step after them starts; the stored web's read and
-    // the build are local and synchronous, so the check before the write is the next one.
-    expect(steps.started, step).toEqual(passAfter === "lineage" ? ["lineage"] : [...ORDER]);
+    // A check follows the checkout reads, the stored web with the documents it leaves to read, and
+    // the build, so the step the bound passed in is the last one started.
+    expect(steps.started, step).toEqual(ORDER.slice(0, ORDER.indexOf(passAfter) + 1));
     expect(observed()?.observedRevision, step).toBe(base);
   }
 

@@ -7,7 +7,7 @@
  */
 import type { FromSchema } from "json-schema-to-ts";
 
-import { applicationCommandNames, baseApplicationCommandNames } from "./application-results.js";
+import { applicationCommandNames } from "./application-results.js";
 import { providerIdSchema } from "./application-workspace-results.js";
 import { codeSchema, identifierSchema } from "./primitives.js";
 import { watchedListNames } from "./lists-changed.js";
@@ -222,7 +222,7 @@ export const changesWatchRequestSchema = request("ChangesWatchRequest", "changes
 
 /**
  * Core-link requests and request fields beyond the base ones that a core advertises in
- * `workspace.list`'s `commands`, beside its application commands, so a session host sends them
+ * `workspace.list`, beside its application commands, so a session host sends them
  * only to a core that answers them. `decoder.session` names `decoder.open`'s `sessionId`,
  * `decoder.images` names `decoder.send`'s `images`, `workspace.participants` names
  * `workspace.start`'s `participants`, `decoder.peer_origin` names the `peerOrigin` of
@@ -281,18 +281,6 @@ export const advertisedCoreRequestNames = [
   "transcript.resume",
   "decoder.held_answers",
 ] as const;
-
-/**
- * What a core names in `workspace.list`'s `commands`: every application command and core-link
- * request a session host sends only to a core that names it. The base commands are not among them,
- * since every session host sends those unasked and the names have a bound.
- */
-export const advertisedNames: readonly string[] = [
-  ...applicationCommandNames.filter(
-    (name) => !(baseApplicationCommandNames as readonly string[]).includes(name),
-  ),
-  ...advertisedCoreRequestNames,
-];
 
 export const coreLinkRequestSchemas = [
   coreCommandRequestSchema,

@@ -1,14 +1,19 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, relative, resolve } from "node:path";
 
 import { describe, it } from "vitest";
 import { parse } from "yaml";
 
+import { BASE_CHANGE_HOLD_TITLE } from "../lib/ci-main-moved-gate.mjs";
+import { MAIN_MOVED_WORKFLOW } from "../lib/ci-main-moved-sweep.mjs";
+import { MAIN_BRANCH } from "../lib/ci-main-moved.mjs";
 import { CI_TEST_SHARD_COUNT, ciTestShardJobName } from "../lib/ci-test-shard-jobs.mjs";
 import { CI_VERIFICATION_CONTRACT } from "../lib/ci-verification-plan.mjs";
+import { STATUS_DESCRIPTION_LIMIT } from "./fixtures/github-commit-status.mjs";
 import { workflowConditionHolds } from "./fixtures/workflow-expression.mjs";
 
 const repositoryRoot = resolve(import.meta.dirname, "../../..");
@@ -271,7 +276,8 @@ it("verifies a pull request merged into its base as it is when the run starts", 
   );
   // Every job that checks out after the plan rebuilds the same merge right after its checkout.
   for (const [name, job] of Object.entries(workflow.jobs)) {
-    if (name === "plan" || name === "release-matrix") continue;
+    // The dispatched status runs only on a dispatch, whose plan makes no merge.
+    if (["plan", "release-matrix", "dispatched-status"].includes(name)) continue;
     const steps = job.steps ?? [];
     const checkout = steps.findIndex(({ uses }) => uses?.startsWith("actions/checkout@"));
     if (checkout < 0) continue;
@@ -307,10 +313,15 @@ it("verifies a pull request again when its base changes, and only then", async (
   assert.equal(hold.if, "github.event.changes.base != null");
   assert.deepEqual(settle.needs, ["hold", "verify"]);
   assert.equal(settle.if, "${{ always() && github.event.changes.base != null }}");
+  // The hold also closes the head's commit status, and the settlement asks for the sweep that
+  // writes its verdict (ADR-1000).
+  assert.deepEqual(hold.permissions, { checks: "write", statuses: "write" });
+  assert.deepEqual(settle.permissions, { checks: "write", actions: "write" });
+  assert.equal(caller.env.BASE_REF, "${{ github.event.pull_request.base.ref }}");
+  assert.equal(caller.env.MAIN_BRANCH, MAIN_BRANCH);
   for (const job of [hold, settle]) {
     // One step that checks out nothing, so holding is the run's first API call, and a failure
     // shows instead of hiding behind continue-on-error.
-    assert.deepEqual(job.permissions, { checks: "write" });
     assert.equal(job.steps.length, 1);
     assert.equal(job.steps[0]["continue-on-error"], undefined);
     assert.equal(job.steps[0].env.HEAD_SHA, "${{ github.event.pull_request.head.sha }}");
@@ -379,8 +390,13 @@ describe("base-change required check steps", () => {
     );
 
   // Runs a step's script with fake `gh`, `date`, and `sleep`. `gh` refuses `refusals` calls with
-  // `error` before answering `42`, and reports the budget reset at `reset`.
-  async function runStep(step, caller, { env = {}, refusals = 0, error, reset = NOW + 600 } = {}) {
+  // `error` before answering `42`, every call that names `refused`, and reports the budget reset at
+  // `reset`. The pull request is into `main` unless `env` names another base.
+  async function runStep(
+    step,
+    caller,
+    { env = {}, refusals = 0, refused = "", error, reset = NOW + 600 } = {},
+  ) {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-ci-base-change-"));
     try {
       const trace = resolve(root, "trace.log");
@@ -394,6 +410,7 @@ describe("base-change required check steps", () => {
           "#!/bin/bash",
           `if [ "$2" = rate_limit ]; then echo ${reset}; exit 0; fi`,
           `printf '%s\\n' "$*" >>"${trace}"`,
+          `if [ -n "${refused}" ] && [[ "$*" == *"${refused}"* ]]; then echo 'gh: Not Found (HTTP 404)' >&2; exit 1; fi`,
           `left=$(cat "${root}/refusals")`,
           `if [ "$left" -gt 0 ]; then echo $((left - 1)) >"${root}/refusals"; echo '${error ?? "gh: API rate limit exceeded for installation (HTTP 403)"}' >&2; exit 1; fi`,
           "echo 42",
@@ -414,6 +431,7 @@ describe("base-change required check steps", () => {
           GITHUB_OUTPUT: output,
           RUNNER_TEMP: root,
           HEAD_SHA: HEAD,
+          BASE_REF: MAIN_BRANCH,
           ...env,
         },
         encoding: "utf8",
@@ -435,10 +453,36 @@ describe("base-change required check steps", () => {
     const held = await runStep(step, caller);
     assert.equal(held.status, 0);
     assert.equal(held.output, "check-run=42\n");
-    assert.equal(held.calls.length, 1);
+    assert.equal(held.calls.length, 2);
     assert.match(held.calls[0], /^api --method POST repos\/owner\/lervo\/check-runs /u);
     assert.match(held.calls[0], /-f name=CI verification \(lervo-ci-v1\) /u);
     assert.match(held.calls[0], new RegExp(`-f head_sha=${HEAD} -f status=in_progress `, "u"));
+    // The sweep knows this hold by its title, and the status keeps it in force once Code quality
+    // runs on the head again (ADR-1000).
+    assert.ok(held.calls[0].includes(`-f output[title]=${BASE_CHANGE_HOLD_TITLE} `));
+    assert.match(
+      held.calls[1],
+      new RegExp(
+        `^api --method POST repos/owner/lervo/statuses/${HEAD} -f state=pending -f context=CI verification \\(lervo-ci-v1\\) `,
+        "u",
+      ),
+    );
+    // The sweep repeats the hold's summary as the status, so that summary says how a hold nobody
+    // completed is settled, within the length GitHub allows a status.
+    const { HOLD_TEXT } = caller.env;
+    assert.match(HOLD_TEXT, /run its failed jobs again, or push/u);
+    assert.ok(HOLD_TEXT.length <= STATUS_DESCRIPTION_LIMIT);
+    assert.ok(held.calls[0].includes(` -f output[summary]=${HOLD_TEXT} `));
+    assert.ok(held.calls[1].endsWith(` -f description=${HOLD_TEXT}`));
+    // Only `main` requires the check, and no sweep would settle the status of another base's head.
+    const stacked = await runStep(step, caller, { env: { BASE_REF: "sena/parent" } });
+    assert.equal(stacked.status, 0);
+    assert.equal(stacked.output, "check-run=42\n");
+    assert.equal(stacked.calls.length, 1);
+    // A status that cannot be written fails the job visibly; the check run is held by then.
+    const open = await runStep(step, caller, { refused: "/statuses/" });
+    assert.equal(open.status, 1);
+    assert.equal(open.output, "check-run=42\n");
 
     // Refused twice for the budget: it sleeps until the reset each time, then holds.
     const waited = await runStep(step, caller, { refusals: 2 });
@@ -480,6 +524,7 @@ describe("base-change required check steps", () => {
   it("settles the required check with the verification job's own outcome", async () => {
     const caller = await readCaller();
     const [step] = caller.jobs.settle.steps;
+    const DISPATCH = `api --method POST repos/owner/lervo/actions/workflows/${MAIN_MOVED_WORKFLOW}/dispatches -f ref=${MAIN_BRANCH}`;
     const settle = async (VERIFICATION, VERIFY_RESULT, CHECK_RUN = "41", options = {}) =>
       runStep(step, caller, { env: { VERIFICATION, VERIFY_RESULT, CHECK_RUN }, ...options });
     for (const [verification, result, conclusion] of [
@@ -495,7 +540,8 @@ describe("base-change required check steps", () => {
     ]) {
       const settled = await settle(verification, result);
       assert.equal(settled.status, 0, `${verification}:${result}`);
-      assert.equal(settled.calls.length, 1);
+      assert.equal(settled.calls.length, 2);
+      assert.equal(settled.calls[1], DISPATCH);
       assert.match(
         settled.calls[0],
         new RegExp(
@@ -523,6 +569,20 @@ describe("base-change required check steps", () => {
     });
     assert.equal(late.status, 1);
     assert.equal((await settle("success", "success", "41; rm")).status, 1);
+    // The check run is settled by the time the sweep is asked for, so a refusal only warns.
+    const undispatched = await settle("success", "success", "41", { refused: "/dispatches" });
+    assert.equal(undispatched.status, 0);
+    assert.match(undispatched.stdout, /^::warning::ci_main_moved_sweep_undispatched: /mu);
+    const stacked = await runStep(step, caller, {
+      env: {
+        VERIFICATION: "success",
+        VERIFY_RESULT: "success",
+        CHECK_RUN: "41",
+        BASE_REF: "sena/parent",
+      },
+    });
+    assert.equal(stacked.status, 0);
+    assert.equal(stacked.calls.length, 1);
   }, 30_000);
 });
 
@@ -814,6 +874,8 @@ it("compares predicted test reuse in a shadow job that can never fail the run", 
     ]),
     [
       ["always()", "lervo-ci-test-input-index", 7],
+      // The next shadow of this event and branch starts from it (ADR-0998); it covers a 30 h window.
+      ["always()", "lervo-ci-test-history", 2],
       ["always()", "lervo-ci-test-shadow", 30],
     ],
   );
@@ -932,54 +994,78 @@ it("shows a dispatched verification on its exact commit as a commit status", asy
   const workflow = parse(await readFile(workflowPath, "utf8"));
   const job = workflow.jobs["dispatched-status"];
   assert.deepEqual(job.needs, ["verification"]);
-  assert.deepEqual(job.permissions, { statuses: "write" });
+  // It reads the commit's holds, so a pass cannot admit a held head (ADR-1000).
+  assert.deepEqual(job.permissions, { contents: "read", statuses: "write", checks: "read" });
   assert.match(job.if, /always\(\)/u);
   assert.match(job.if, /github\.event_name == 'workflow_dispatch'/u);
   assert.match(job.if, /inputs\.expected_sha != ''/u);
-  const [step] = job.steps;
+  const step = job.steps.at(-1);
   assert.equal(step.env.EXPECTED_SHA, "${{ inputs.expected_sha }}");
   assert.equal(step.env.VERIFICATION, "${{ needs.verification.result }}");
-  const root = await mkdtemp(resolve(tmpdir(), "lervo-ci-status-"));
-  try {
-    const trace = resolve(root, "trace.log");
-    await writeFile(resolve(root, "gh"), `#!/bin/bash\nprintf '%s\\n' "$*" >>"${trace}"\n`, {
-      mode: 0o755,
+  const sha = "c".repeat(40);
+  const report = async (env, checkRuns = []) => {
+    const calls = [];
+    const server = createServer(async (request, response) => {
+      let body = "";
+      for await (const chunk of request) body += chunk;
+      calls.push([request.method, request.url.split("?")[0], body && JSON.parse(body)]);
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ check_runs: checkRuns }));
     });
-    const post = async (env) => {
-      await writeFile(trace, "");
-      const result = spawnSync("bash", ["-e", "-c", step.run], {
+    await new Promise((done) => server.listen(0, "127.0.0.1", done));
+    try {
+      const child = spawn("bash", ["-e", "-c", step.run], {
+        cwd: repositoryRoot,
         env: {
           ...process.env,
-          PATH: `${root}:${process.env.PATH}`,
+          GH_TOKEN: "t",
+          GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`,
           GITHUB_REPOSITORY: "owner/lervo",
           GITHUB_RUN_ID: "42",
-          GITHUB_SERVER_URL: "https://github.com",
+          RUN_URL: "https://github.com/owner/lervo/actions/runs/42",
+          EXPECTED_SHA: sha,
           ...env,
         },
-        encoding: "utf8",
+        stdio: "ignore",
       });
-      return { status: result.status, calls: await readFile(trace, "utf8") };
-    };
-    const sha = "c".repeat(40);
-    const passed = await post({ EXPECTED_SHA: sha, VERIFICATION: "success" });
-    assert.equal(passed.status, 0);
-    assert.match(passed.calls, new RegExp(`--method POST repos/owner/lervo/statuses/${sha}`, "u"));
-    assert.match(passed.calls, /-f state=success -f context=CI verification \(lervo-ci-v1\)/u);
-    assert.match(
-      passed.calls,
-      /target_url=https:\/\/github\.com\/owner\/lervo\/actions\/runs\/42/u,
-    );
-    for (const result of ["failure", "cancelled"])
-      assert.match(
-        (await post({ EXPECTED_SHA: sha, VERIFICATION: result })).calls,
-        /-f state=failure /u,
-      );
-    const invalid = await post({ EXPECTED_SHA: "main", VERIFICATION: "success" });
-    assert.equal(invalid.status, 1);
-    assert.equal(invalid.calls, "");
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
+      const status = await new Promise((done) => child.on("close", done));
+      return { status, calls, written: calls.filter(([method]) => method === "POST") };
+    } finally {
+      await new Promise((done) => server.close(done));
+    }
+  };
+  const passed = await report({ VERIFICATION: "success" });
+  assert.equal(passed.status, 0);
+  assert.deepEqual(passed.written, [
+    [
+      "POST",
+      `/repos/owner/lervo/statuses/${sha}`,
+      {
+        state: "success",
+        context: "CI verification (lervo-ci-v1)",
+        description: "Code quality run 42: success",
+        target_url: "https://github.com/owner/lervo/actions/runs/42",
+      },
+    ],
+  ]);
+  for (const VERIFICATION of ["failure", "cancelled"])
+    assert.equal((await report({ VERIFICATION })).written[0][2].state, "failure");
+  const held = await report({ VERIFICATION: "success" }, [
+    {
+      id: 1,
+      name: "CI verification (lervo-ci-v1)",
+      status: "in_progress",
+      output: { title: BASE_CHANGE_HOLD_TITLE },
+    },
+  ]);
+  assert.equal(held.status, 0);
+  assert.deepEqual(
+    held.written.map(([, , { state }]) => state),
+    ["pending"],
+  );
+  const invalid = await report({ EXPECTED_SHA: "main", VERIFICATION: "success" });
+  assert.equal(invalid.status, 1);
+  assert.deepEqual(invalid.calls, []);
 });
 
 it("starts the CLI release matrix only after verifying a release-preparation commit", async () => {
@@ -1136,15 +1222,24 @@ it("skips the tests of a main push that is no longer main's head (ADR-0741)", as
     // request; a lint failure fails the run instead of hiding in a cancelled one.
     assert.deepEqual(supersede.needs, ["release-artifacts", "quality"]);
     assert.deepEqual(supersede.permissions, { actions: "write" });
-    const gated = (quality, superseded = "true") => ({
-      needs: { "release-artifacts": { outputs: { superseded } }, quality: { result: quality } },
+    const gated = (quality, build = "success") => ({
+      needs: {
+        "release-artifacts": { result: build, outputs: { superseded: "true" } },
+        quality: { result: quality },
+      },
     });
     assert.equal(holds(supersede.if, gated("success")), true);
     for (const quality of ["failure", "cancelled", "skipped"])
       assert.equal(holds(supersede.if, gated(quality)), false);
+    // A build that fails after its decision fails the run; a cancel would hide it.
+    for (const build of ["failure", "cancelled"])
+      assert.equal(holds(supersede.if, gated("success", build)), false);
     assert.equal(
       holds(supersede.if, {
-        needs: { "release-artifacts": { outputs: {} }, quality: { result: "success" } },
+        needs: {
+          "release-artifacts": { result: "success", outputs: {} },
+          quality: { result: "success" },
+        },
       }),
       false,
     );
@@ -1263,6 +1358,18 @@ it("records a superseded run's receipt as superseded, and a failed cancel as fai
       receipt: "failed",
       output: "status=failed\nsuperseded-by=\ncancelled=false\n",
     });
+    // The build failed after it decided, which no cancel may turn into "no verdict".
+    for (const cancelled of ["cancelled", "success", "skipped"])
+      assert.deepEqual(
+        await record(cancelled, "success", {
+          "release-artifacts": { result: "failure", outputs: { superseded: "true" } },
+        }),
+        {
+          status: 1,
+          receipt: "failed",
+          output: "status=failed\nsuperseded-by=\ncancelled=false\n",
+        },
+      );
     // Lint failed, so the cancel was skipped: the run fails and names the commit (pli_8f0ea657).
     assert.deepEqual(await record("skipped", "failure"), {
       status: 1,

@@ -1,18 +1,14 @@
 // The record of a conversation an agent starts (ADR-0700): the work is given to its lead there, as a
 // record of its own or under the starter's record it names, so its result comes back like any other.
-import { workRecordEventSchemaVersion, writerEventSchemaVersion } from "@lervo/event-contract";
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import { assignWork, type WorkLedger, type WorkMove } from "@lervo/repository-knowledge";
-import {
-  moveWork,
-  readWorkLedger,
-  WorkRecordsInactiveError,
-} from "@lervo/repository-knowledge-runtime";
+import { moveWork, readActiveWorkLedger } from "@lervo/repository-knowledge-runtime";
 
 import { CommandFailure } from "./command-error-output.js";
 import { defaultHostedProvider } from "./hosted-session-adapters.js";
 import { callerOfWork } from "./work-caller.js";
 import { refusalText } from "./work-command-text.js";
+import { namedOrigin } from "./work-named-origin.js";
 import { refuseRuleDeniedMove } from "./work-rule-move-refusal.js";
 import { addCheckedMove, pendingRulePoints, recordRulePoints } from "./work-rule-point-results.js";
 import { newWorkItemId } from "./work-room-ports.js";
@@ -31,6 +27,8 @@ export interface StartedWork {
   readonly doneWhen: string;
   /** The starter's record the work is a step of, or null for a record of its own. */
   readonly parentId?: string | null;
+  /** The owner's message the work comes from, as `--from` says it; undefined when it says none. */
+  readonly from: string | undefined;
   /** The provider the conversation runs on, as `--provider` names it; Claude when it names none. */
   readonly provider?: string;
   readonly now: Date;
@@ -43,10 +41,13 @@ function checked(move: WorkMove): void {
   if (!move.ok) throw new CommandFailure(move.code, refusalText(move.code, move.involves));
 }
 
-async function inStore<T>(root: string, work: (storage: ProjectStorage) => T): Promise<T> {
+async function inStore<T>(
+  root: string,
+  work: (storage: ProjectStorage) => T | Promise<T>,
+): Promise<T> {
   const storage = await openProjectStorage(root);
   try {
-    return work(storage);
+    return await work(storage);
   } finally {
     await storage.close();
   }
@@ -73,25 +74,35 @@ export async function givesWorkThere(
     ),
   );
   const itemId = newWorkItemId();
-  const decide = (workspaceId: string) => (ledger: WorkLedger) =>
+  const parentId = work.parentId ?? null;
+  const decide = (origin: string | null, workspaceId: string) => (ledger: WorkLedger) =>
     assignWork(ledger, {
       itemId,
       by: caller.agent,
       to: { kind: "agent", agentId: work.agentId, workspaceId },
-      parentId: work.parentId ?? null,
+      parentId,
       title: work.title,
       doneWhen: work.doneWhen,
       after: [],
+      origin,
       now: work.now.toISOString(),
     });
-  await inStore(repositoryRoot, (storage) => {
-    if (writerEventSchemaVersion(storage.writableEventSchemaVersion) < workRecordEventSchemaVersion)
-      throw new WorkRecordsInactiveError();
-    checked(decide(NO_CONVERSATION)(readWorkLedger(storage)));
+  const origin = await inStore(repositoryRoot, async (storage) => {
+    const ledger = readActiveWorkLedger(storage);
+    const named = await namedOrigin({
+      root: repositoryRoot,
+      ledger,
+      from: work.from,
+      agentId: caller.agent.agentId,
+      near: parentId === null ? [] : [parentId],
+      now: work.now,
+    });
+    checked(decide(named, NO_CONVERSATION)(ledger));
+    return named;
   });
   return async (workspaceId) => {
     await inStore(repositoryRoot, (storage) =>
-      checked(moveWork(storage, decide(workspaceId), { now: work.now.toISOString() })),
+      checked(moveWork(storage, decide(origin, workspaceId), { now: work.now.toISOString() })),
     );
     return recordRulePoints(repositoryRoot, kept);
   };

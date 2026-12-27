@@ -7,10 +7,8 @@ import { join, resolve } from "node:path";
 import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import {
-  reconcileWaitingSession,
-  type TurnReconciliation,
-} from "../src/conversation-turn-reconciliation.js";
+import { type TurnReconciliation } from "../src/conversation-turn-reconciliation.js";
+import { reconcileWaitingSession } from "../src/hosted-session-reconciliation.js";
 import { readEnvelope } from "../src/room-envelope.js";
 import { RoomLink } from "../src/room-link.js";
 import {

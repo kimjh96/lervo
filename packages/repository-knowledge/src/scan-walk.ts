@@ -19,7 +19,7 @@ export type ScanWalkStep =
   | { kind: "failure"; error: unknown };
 
 /** `skipped` once the walk passed the file limit, which then fails the scan. */
-type ScanWalkFileStat =
+export type ScanWalkFileStat =
   | { kind: "observed"; stats: BigIntStats; observedAtMilliseconds: number }
   | { kind: "failed"; error: unknown }
   | { kind: "skipped" };

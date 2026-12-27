@@ -309,12 +309,6 @@
       "value": "Connecting to Lervo"
     }
   ],
-  "connection.notice.hubUnreachable": [
-    {
-      "type": 0,
-      "value": "Hub unreachable"
-    }
-  ],
   "connection.notice.knowledgeEmpty": [
     {
       "type": 0,
@@ -411,117 +405,10 @@
       "value": "Lervo updated"
     }
   ],
-  "conversation.files.detail": [
-    {
-      "type": 1,
-      "value": "folder"
-    },
-    {
-      "type": 5,
-      "value": "kind",
-      "options": {
-        "none": {
-          "value": []
-        },
-        "other": {
-          "value": [
-            {
-              "type": 0,
-              "value": " · "
-            },
-            {
-              "type": 1,
-              "value": "kind"
-            }
-          ]
-        }
-      }
-    }
-  ],
   "conversation.files.drop": [
     {
       "type": 0,
       "value": "Drop to attach"
-    }
-  ],
-  "conversation.files.folder": [
-    {
-      "type": 0,
-      "value": "Folder"
-    }
-  ],
-  "conversation.files.remove": [
-    {
-      "type": 0,
-      "value": "Remove "
-    },
-    {
-      "type": 1,
-      "value": "name"
-    }
-  ],
-  "conversation.files.size.B": [
-    {
-      "type": 1,
-      "value": "value"
-    },
-    {
-      "type": 0,
-      "value": " B"
-    }
-  ],
-  "conversation.files.size.GB": [
-    {
-      "type": 1,
-      "value": "value"
-    },
-    {
-      "type": 0,
-      "value": " GB"
-    }
-  ],
-  "conversation.files.size.KB": [
-    {
-      "type": 1,
-      "value": "value"
-    },
-    {
-      "type": 0,
-      "value": " KB"
-    }
-  ],
-  "conversation.files.size.MB": [
-    {
-      "type": 1,
-      "value": "value"
-    },
-    {
-      "type": 0,
-      "value": " MB"
-    }
-  ],
-  "conversation.files.size.TB": [
-    {
-      "type": 1,
-      "value": "value"
-    },
-    {
-      "type": 0,
-      "value": " TB"
-    }
-  ],
-  "conversation.files.tooMany": [
-    {
-      "type": 0,
-      "value": "A message takes up to "
-    },
-    {
-      "type": 1,
-      "value": "files"
-    },
-    {
-      "type": 0,
-      "value": " files."
     }
   ],
   "conversation.images.attached": [
@@ -550,12 +437,6 @@
       "value": "height"
     }
   ],
-  "conversation.images.drawingUnavailable": [
-    {
-      "type": 0,
-      "value": "Lervo could not open its image drawing. Paste the image again to try once more."
-    }
-  ],
   "conversation.images.preparing": [
     {
       "type": 0,
@@ -574,38 +455,6 @@
     {
       "type": 1,
       "value": "number"
-    }
-  ],
-  "conversation.images.tooLarge": [
-    {
-      "type": 0,
-      "value": "The pasted image stays too large to send, even scaled down."
-    }
-  ],
-  "conversation.images.tooMany": [
-    {
-      "type": 0,
-      "value": "A reply takes up to "
-    },
-    {
-      "type": 1,
-      "value": "count"
-    },
-    {
-      "type": 0,
-      "value": " images."
-    }
-  ],
-  "conversation.images.unreadable": [
-    {
-      "type": 0,
-      "value": "The pasted image could not be read."
-    }
-  ],
-  "conversation.images.unsupported": [
-    {
-      "type": 0,
-      "value": "This session cannot take images yet. Update Lervo to send them."
     }
   ],
   "images.viewer.close": [
@@ -774,6 +623,20 @@
     {
       "type": 0,
       "value": "This agent cannot run here yet."
+    }
+  ],
+  "start.error.join_images_unsupported": [
+    {
+      "type": 0,
+      "value": "Lervo could not send the images to the agents you mention. Restart Lervo to send them, or start without them ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
     }
   ],
   "start.error.other": [

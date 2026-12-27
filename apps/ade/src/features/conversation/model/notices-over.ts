@@ -11,13 +11,15 @@ const UNSAVED = new Set(["stop_unsaved", "work_stop_unsaved", "stop_unkept"]);
 const UNKEPT = "stop_unkept";
 /** The line that the agent's next turn waits for the computer's memory. */
 const MEMORY_WAIT = "work_waits_for_memory";
+/** The core's line that nobody can tell whether a message of the owner's arrived. */
+export const UNSURE_MESSAGE = "work_message_unsure";
 
 /** Whether the conversation stops showing `item` once it is over. */
 export const goesWhenOver = (item: ConversationItem): boolean =>
   item.kind === "lervo_notice" &&
   (UNSAVED.has(item.code) ||
     item.code === "turns_waiting" ||
-    item.code === "work_message_unsure" ||
+    item.code === UNSURE_MESSAGE ||
     item.code === "work_inactive" ||
     item.code === MEMORY_WAIT);
 
@@ -78,7 +80,7 @@ function follow(lane: Lane, item: Notice, over: Set<string>): void {
       if (says !== null) over.add(says.itemId);
       lane.stop = { itemId, code };
     }
-  } else if (code === "work_message_unsure") {
+  } else if (code === UNSURE_MESSAGE) {
     // One line for each message, by its number; a core without numbers names it by its words.
     const { message, text } = item.parameters;
     const key = message ?? `text:${String(text)}`;

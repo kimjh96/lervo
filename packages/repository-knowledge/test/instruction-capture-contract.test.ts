@@ -411,7 +411,11 @@ describe("instruction capture assessment contract (ADR-0467)", () => {
   it("lists applied generated rules by title and skips malformed files", async () => {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-generated-rules-"));
     roots.push(root);
-    expect(await listGeneratedDurableInstructions(root)).toEqual({ rules: [], totalCount: 0 });
+    expect(await listGeneratedDurableInstructions(root)).toEqual({
+      rules: [],
+      totalCount: 0,
+      unreadCount: 0,
+    });
     const directory = resolve(root, "docs/instructions/generated");
     await mkdir(directory, { recursive: true });
     await writeFile(
@@ -429,6 +433,7 @@ describe("instruction capture assessment contract (ADR-0467)", () => {
         },
       ],
       totalCount: 2,
+      unreadCount: 1,
     });
   });
 

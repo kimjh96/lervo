@@ -23,8 +23,8 @@ function processEnded(processId: number): boolean {
 /**
  * Removes the staged files in `directory` whose process has ended, and answers how many. The rename
  * that would have made one real can no longer happen, so nothing is lost. A file whose process
- * number is in use stays until a later call. It reads the whole directory: call it from upkeep,
- * never beside a write.
+ * number is in use stays until a later call. It reads the whole directory: call it from upkeep, and
+ * beside a write only where the directory holds a fixed few files.
  */
 export async function removeAbandonedStagedFiles(directory: string): Promise<number> {
   let removed = 0;

@@ -16,7 +16,7 @@ import {
   type WorkLedger,
   type WorkMove,
 } from "@lervo/repository-knowledge";
-import { moveWork, readWorkLedger } from "@lervo/repository-knowledge-runtime";
+import { moveWork, readActiveWorkLedger } from "@lervo/repository-knowledge-runtime";
 
 import { CommandFailure } from "./command-error-output.js";
 import type { WorkCaller } from "./work-caller.js";
@@ -33,6 +33,8 @@ import {
 import { readDoneLanded, type RefusalMisses } from "./work-done-landed.js";
 import { readTakeOnMain } from "./work-main-holds.js";
 import { receiverOf, resultCommit } from "./work-named-inputs.js";
+import { isNamedOrigin, namedOrigin } from "./work-named-origin.js";
+import { ORIGIN_FORM_TEXT } from "./work-named-origin-text.js";
 import { broughtChanges, sentBackCommit } from "./work-newness.js";
 import { decideWithSteps, nameNextSteps, type NextStepsCaller } from "./work-next-steps.js";
 import { ownerDelegateFor } from "./work-owner-delegate.js";
@@ -92,7 +94,7 @@ const assign: Action = async (context, ledger) => {
   const { values, caller } = context;
   const to = await receiverOf(context);
   if (context.item !== undefined) {
-    const extra = (["title", "done-when", "parent", "after", "reviews"] as const).find(
+    const extra = (["title", "done-when", "from", "parent", "after", "reviews"] as const).find(
       (name) => values[name] !== undefined,
     );
     if (extra !== undefined)
@@ -122,6 +124,17 @@ const assign: Action = async (context, ledger) => {
   );
   if (!named.every((value) => ITEM_ID.test(value)))
     throw new WorkUsageError("--parent, --after, and --reviews take the ID of work.");
+  if (values.from !== undefined && !isNamedOrigin(values.from))
+    throw new WorkUsageError(ORIGIN_FORM_TEXT);
+  const turnItem = turnItemOf(context, ledger);
+  const origin = await namedOrigin({
+    root: context.repositoryRoot,
+    ledger,
+    from: values.from,
+    agentId: caller.agent.agentId,
+    near: [...named, ...(turnItem === null ? [] : [turnItem])],
+    now: context.now,
+  });
   addCheckedMove(
     context.rulePoints,
     await refuseRuleDeniedMove(context, to.agentId, "assign", values.reviews !== undefined, {
@@ -139,7 +152,7 @@ const assign: Action = async (context, ledger) => {
       doneWhen,
       after: [...new Set(values.after ?? [])],
       reviews: values.reviews ?? null,
-      turnItemId: turnItemOf(context, latest),
+      origin,
       now: context.now.toISOString(),
     });
 };
@@ -299,7 +312,8 @@ export async function change(
   for (let attempt = 1; ; attempt += 1) {
     // A move that starts over decides its rule results again from the records it reads.
     clearRulePoints(context.rulePoints);
-    const decided = await ACTIONS[action](context, readWorkLedger(context.storage));
+    const ledger = readActiveWorkLedger(context.storage);
+    const decided = await ACTIONS[action](context, ledger);
     // A move that names its next steps names them in the same write (pli_a0cabb24).
     const decide = decideWithSteps(action, decided, stepsCaller(context), context.next);
     try {
@@ -324,7 +338,7 @@ function writeWithWords(context: Context, decide: Decide, words: MoveWords): Pro
   const { storage, environment, now, executedBy } = context;
   return withWorkMoveLock(storage.manifest.projectId, environment, async () => {
     try {
-      const planned = decide(readWorkLedger(storage));
+      const planned = decide(readActiveWorkLedger(storage));
       if (planned.ok && planned.events.length > 0) await words.keep(planned);
       const stamp = { now: now.toISOString(), executedBy };
       return moveWork(storage, asPlanned(decide, planned), stamp);

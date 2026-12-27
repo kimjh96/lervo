@@ -58,7 +58,6 @@ export const defaultRepositoryKnowledgePolicy: RepositoryKnowledgePolicy = {
     "vendor/**",
     "**/vendor/**",
     "apps/node-runtime-dependencies/**",
-    "apps/hub-runtime-dependencies/**",
   ],
   limits: {
     maxFiles: 20_000,
@@ -207,10 +206,13 @@ export function parseRepositoryKnowledgePolicy(
   return validateRepositoryKnowledgePolicy(value);
 }
 
+/** Where a checkout keeps its knowledge policy. */
+export const REPOSITORY_KNOWLEDGE_POLICY_PATH = ".lervo/knowledge/policy.yaml";
+
 export async function loadRepositoryKnowledgePolicy(
   root: string,
 ): Promise<RepositoryKnowledgePolicy> {
-  const path = resolve(root, ".lervo/knowledge/policy.yaml");
+  const path = resolve(root, REPOSITORY_KNOWLEDGE_POLICY_PATH);
   let bytes: string;
   try {
     bytes = await readFile(path, "utf8");
@@ -233,7 +235,7 @@ export async function loadRepositoryKnowledgeAuthority(
   root: string,
 ): Promise<"repository" | "store"> {
   try {
-    await readFile(resolve(root, ".lervo/knowledge/policy.yaml"));
+    await readFile(resolve(root, REPOSITORY_KNOWLEDGE_POLICY_PATH));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return "repository";
   }

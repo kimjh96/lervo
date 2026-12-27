@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
@@ -241,6 +241,24 @@ describe("ADR-0716 turn change at Stop", () => {
     });
     expect(change?.createdCommits).toContain(code);
     expect(change?.authoredPaths).not.toContain("other/elsewhere.txt");
+  });
+
+  it("asks Git once for HEAD, its reflog, and the untracked files (pli_6695a197)", async () => {
+    const repo = await repository();
+    const turn = await startTurn(repo.root);
+    await repo.write("src/runtime.ts", "export const alive = false;\n");
+    repo.git("add", "-A");
+    repo.git("commit", "-q", "-m", "change the runtime");
+    await repo.write("notes.txt", "not yet committed\n");
+    const prepared = await readPreparedRepositorySnapshot(repo.root, turn.observationId);
+    const log = `${repo.root}-git.log`;
+    roots.push(log);
+    await breakGit(repo.root, ["*"], `echo "$3" >> "${log}"`);
+    const change = await freshnessTurnChange(repo.root, turn.turnStartedAt, prepared!);
+    const commands = (await readFile(log, "utf8")).trim().split("\n");
+    const asked = (command: string) => commands.filter((name) => name === command).length;
+    expect(change?.authoredPaths).toEqual(["notes.txt", "src/runtime.ts"]);
+    expect([asked("rev-parse"), asked("reflog"), asked("ls-files")]).toEqual([1, 1, 1]);
   });
 
   it("reads no more of the turn's change once its deadline passed (pli_0112a7d7)", async () => {

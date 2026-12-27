@@ -35,16 +35,13 @@ import {
   type ObservedKnowledgeCall,
 } from "./terminal-knowledge-delivery-record.js";
 
-import {
-  knowledgeSubagentKey,
-  readTerminalKnowledgeSession,
-  writeTerminalKnowledgeSession,
-  type TerminalKnowledgeSession,
-} from "./terminal-knowledge-session.js";
+import { keepAdjustment, readKeptSession, type KeptSession } from "./terminal-kept-session.js";
+import type { TerminalKnowledgeSession } from "./terminal-knowledge-session.js";
 import { writesByHeldRules } from "./terminal-held-rules.js";
 import { appendCallWrites } from "./terminal-turn-rules-record.js";
 import type { TerminalCallRoom } from "./terminal-call-selection.js";
 import { answerCallSteps } from "./terminal-call-steps.js";
+import { governingDocumentsNotice } from "./terminal-governing-documents.js";
 import { firstEntryGiven } from "./terminal-given-entry.js";
 import { readShellWrites, type ShellWrites } from "./terminal-shell-writes.js";
 
@@ -178,24 +175,6 @@ function roomBeside(
   };
 }
 
-/** Keeps the state of the context the answer goes to. */
-const keepSession = (
-  input: TerminalKnowledgeDeliveryInput,
-  session: TerminalKnowledgeSession,
-): Promise<void> =>
-  step("session_write", () =>
-    writeTerminalKnowledgeSession(
-      input.evidenceRoot,
-      input.provider,
-      input.providerSessionId,
-      session,
-      subagentKeyOf(input),
-    ),
-  );
-
-const subagentKeyOf = ({ subagentId }: TerminalKnowledgeDeliveryInput): string | null =>
-  subagentId === undefined ? null : knowledgeSubagentKey(subagentId);
-
 /** The session's state without the ending it last recorded, so the next one is recorded again. */
 function withoutRecordedEnding(session: TerminalKnowledgeSession): TerminalKnowledgeSession {
   const { everyReplyRecorded, ...rest } = session;
@@ -205,33 +184,28 @@ function withoutRecordedEnding(session: TerminalKnowledgeSession): TerminalKnowl
 /**
  * Delivers knowledge for `calls`, in order, within `characterLimit` each, and keeps the session's
  * state. `session` adjusts the state first: it empties it after a compaction, or marks that the
- * session's pre-tool hook ran. With `enforcement`, the pre-tool hook's, a consequential action the
- * session has not acknowledged the rules for is held, and an unacknowledged change is told once
- * before the call's own rules. A store that cannot open fails the delivery as any other step does,
- * after the adjustment is kept (pli_9928a4a4): the caller says or records the failure, and its own
- * context still goes out.
+ * session's pre-tool hook ran. The adjustment is on disk before the store opens, because the hook's
+ * process may end at its deadline in any later step (ADR-0989). With `enforcement`, the pre-tool
+ * hook's, a consequential action the session has not acknowledged the rules for is held, and an
+ * unacknowledged change is told once before the call's own rules. A store that cannot open fails the delivery as any other step does
+ * (pli_9928a4a4): the caller says or records the failure, and its own context still goes out.
  */
 export async function deliverTerminalKnowledge(
   input: TerminalKnowledgeDeliveryInput,
 ): Promise<TerminalKnowledgeAnswer> {
   const answering = () => input.answering?.() ?? input.enforcement?.answering() ?? true;
-  // The session's state as read and as `session` adjusted it, once both are known. It lives outside
-  // the store, so a store that cannot open still keeps the adjustment.
-  let read: { stored: TerminalKnowledgeSession; adjusted: TerminalKnowledgeSession } | null = null;
+  // The session's state once it is read. It lives outside the store, so a store that cannot open
+  // still keeps the adjustment.
+  let state: KeptSession | null = null;
   let storage: KnowledgeStoreStorage | null = null;
   try {
     // Each awaited step runs in a named scope, so a context server that exits while one still
     // runs can say which (resident-context-socket.md).
-    const stored = await step("session_read", () =>
-      readTerminalKnowledgeSession(
-        input.evidenceRoot,
-        input.provider,
-        input.providerSessionId,
-        subagentKeyOf(input),
-      ),
-    );
-    const adjusted = input.session?.(stored) ?? stored;
-    read = { stored, adjusted };
+    const kept = await readKeptSession(input);
+    state = kept;
+    const { adjusted } = kept;
+    // One that fails here is tried again at the end, or beside the failure that ends the delivery.
+    await kept.keep(adjusted).catch(() => undefined);
     // pli_9928a4a4: a store that cannot open throws; the pre-tool hook's caller then records the
     // call's actions and writes as unchecked (pli_c15a8772).
     const opened = await step("open_store", () => openKnowledgeStoreStorage(input.evidenceRoot));
@@ -320,15 +294,30 @@ export async function deliverTerminalKnowledge(
     // version line, and only on an answer the call is not held by; the session remembers its kind.
     const replayTold = !denied && answering() ? tellReplayFailure(session, replayFailure) : null;
     if (replayTold !== null) session = replayTold.session;
+    // ADR-1022: last, in the room the provider's answer has left, since the first call on a file is
+    // also the one its rules fill their own room at; never on a held call, whose repeat brings it.
+    const after = [replayTold?.notice ?? null, launched.notice].filter((text) => text !== null);
+    const governing = denied
+      ? null
+      : await step("governing_documents", () =>
+          governingDocumentsNotice({
+            evidenceRoot: input.evidenceRoot,
+            triggers,
+            session,
+            characterLimit: room.governingCharacterLimit ?? room.characterLimit,
+            before: [...texts, ...after],
+          }),
+        );
+    if (governing !== null) session = governing.session;
     // Past the deadline only the adjustment stays, such as an emptied set after a compaction.
-    const kept = answering() ? session : adjusted;
-    if (JSON.stringify(kept) !== JSON.stringify(stored)) await keepSession(input, kept);
+    await kept.keep(answering() ? session : adjusted);
     // Told after the call's own rules, unless the call is held, whose reason is the whole answer.
     if (replayTold !== null) texts.push(replayTold.notice);
     if (launched.notice !== null && !denied && answering()) {
       texts.push(launched.notice);
       await step("told", () => launched.told());
     }
+    if (governing !== null && governing.text !== null && answering()) texts.push(governing.text);
     if (texts.length === 0) return NOTHING;
     return {
       decision: denied ? "deny" : "context",
@@ -336,33 +325,10 @@ export async function deliverTerminalKnowledge(
       given: firstEntryGiven(chosen, rules, memory),
     };
   } catch (error) {
-    if (read !== null) await keepAdjustment(input, read, error);
+    if (state !== null) await keepAdjustment(state, error);
     throw error;
   } finally {
     const opened = storage;
     if (opened !== null) await step("close_store", () => opened.close());
-  }
-}
-
-/**
- * A delivery that fails after `session` adjusted the state still keeps the adjustment, as one past
- * its deadline does: a compaction's emptied delivered set must outlive a failed record, or the
- * rules the model lost stay marked as delivered (pli_dcd2902f). The delivery's own failure is
- * rethrown; a failed write beside it is thrown with it.
- */
-async function keepAdjustment(
-  input: TerminalKnowledgeDeliveryInput,
-  read: { stored: TerminalKnowledgeSession; adjusted: TerminalKnowledgeSession },
-  failure: unknown,
-): Promise<void> {
-  if (JSON.stringify(read.adjusted) === JSON.stringify(read.stored)) return;
-  try {
-    await keepSession(input, read.adjusted);
-  } catch (writeFailure) {
-    throw new AggregateError(
-      [failure, writeFailure],
-      "The delivery failed, and so did keeping its session adjustment.",
-      { cause: writeFailure },
-    );
   }
 }

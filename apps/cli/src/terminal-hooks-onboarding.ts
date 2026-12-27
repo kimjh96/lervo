@@ -1,0 +1,95 @@
+import { repositoryReleaseCommand, shellWord } from "@lervo/repository-registry";
+
+import { errorCode } from "./command-error-output.js";
+import { effectBackupUndoCommand } from "./effect-backup.js";
+import { isOwnerHold } from "./held-effect-debt.js";
+import { terminalActivation } from "./terminal-integration-format.js";
+import { settleTerminalIntegration } from "./terminal-integration-settlement.js";
+import type { UnfinishedTerminalStep } from "./terminal-integration-unfinished.js";
+import { inspectTerminalIntegration } from "./upgrade-terminal-inspection.js";
+
+/** What the start of a project did with the provider hooks that carry Lervo's rules. */
+export type TerminalHooksOnboarding =
+  | { status: "current" }
+  | {
+      status: "installed";
+      /** Files Lervo wrote or merged into; it commits them only in a new project's first commit. */
+      changedPaths: string[];
+      /** Those of `changedPaths` that a new project's first commit holds. */
+      committedPaths: string[];
+      /** Puts the provider hook files back, or null when only the launcher changed. */
+      undo: string | null;
+      /** The backup `undo` restores, or null with it. */
+      backupId: string | null;
+      /** The one review Codex asks of the person before it runs project hooks. */
+      activation: typeof terminalActivation;
+      /** Steps after the write that failed; the hooks are in place. */
+      unfinished: UnfinishedTerminalStep[];
+    }
+  | {
+      status: "not_installed";
+      /** The stage's own reason, or the code of the failure that stopped it. */
+      code: string;
+      detail: string | null;
+      blockers: Array<{ code: string; path: string }>;
+      /** Ends the owner's hold that keeps the hooks out, or null when the owner holds nothing. */
+      ownerRelease: string | null;
+      /** Shows the stage and what holds it, and changes nothing. */
+      upgrade: string;
+      /** Tries the stage again. */
+      retry: string;
+    };
+
+type NotInstalled = Extract<TerminalHooksOnboarding, { status: "not_installed" }>;
+
+/**
+ * Installs the provider hooks when a project starts with Lervo. The stage depends on no knowledge
+ * stage, as in `lervo upgrade`, so a knowledge plan nobody can cross-check yet never keeps the
+ * owner's rules from the project's first session. A provider file of the user's is backed up,
+ * merged, and verified (ADR-0561); one Lervo cannot merge is left as it is and named. A failure
+ * is reported as the reason and does not undo the start: `lervo upgrade --apply` tries again.
+ */
+export async function onboardTerminalHooks(
+  repositoryRoot: string,
+  now: Date,
+): Promise<TerminalHooksOnboarding> {
+  const upgrade = `lervo upgrade --root ${shellWord(repositoryRoot)}`;
+  const notInstalled = (
+    code: string,
+    found: Partial<Pick<NotInstalled, "detail" | "blockers">> = {},
+  ): NotInstalled => ({
+    status: "not_installed",
+    code,
+    detail: found.detail ?? null,
+    blockers: found.blockers ?? [],
+    ownerRelease: isOwnerHold(code) ? repositoryReleaseCommand(repositoryRoot) : null,
+    upgrade,
+    retry: `${upgrade} --apply`,
+  });
+  try {
+    const { stage, prepared } = await inspectTerminalIntegration(repositoryRoot);
+    if (stage.disposition === "current") return { status: "current" };
+    if (stage.disposition !== "safe_apply")
+      return notInstalled(stage.reason, {
+        blockers: prepared.plan.blockers.map(({ code, path }) => ({ code, path })),
+      });
+    const settled = await settleTerminalIntegration({ repositoryRoot, prepared, now });
+    if (settled.status !== "applied") return notInstalled(settled.status);
+    return {
+      status: "installed",
+      changedPaths: settled.changedPaths,
+      committedPaths: [],
+      undo:
+        settled.backupId === null
+          ? null
+          : effectBackupUndoCommand(settled.backupId, repositoryRoot),
+      backupId: settled.backupId,
+      activation: terminalActivation,
+      unfinished: settled.unfinished,
+    };
+  } catch (error) {
+    return notInstalled(errorCode(error), {
+      detail: error instanceof Error ? error.message : String(error),
+    });
+  }
+}

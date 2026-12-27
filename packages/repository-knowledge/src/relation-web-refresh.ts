@@ -1,4 +1,4 @@
-import { lstat, mkdir, readFile, stat } from "node:fs/promises";
+import { lstat, mkdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
@@ -12,30 +12,35 @@ import {
 } from "@lervo/project";
 
 import { archiveScopes } from "./historical-documents.js";
+import { readRelationDocuments } from "./relation-web-documents.js";
 import {
   RELATION_WEB_EXTRACTOR_VERSION,
   type RelationLineageRecord,
   type RelationWorkspacePackage,
 } from "./relation-web-model.js";
 import {
+  readRelationDocumentFiles,
+  type RelationDocumentFile,
+} from "./relation-web-store-files.js";
+import {
+  readRelationWebBuildBase,
+  readRelationWebRevision,
   readRelationWebStore,
   RELATION_WEB_STATE_PATH,
   writeRelationWebStore,
 } from "./relation-web-store.js";
-import { buildRelationWeb, type RelationWeb } from "./relation-web.js";
-import { repositoryScanPriority } from "./scan-priority.js";
+import { buildRelationWeb, type RelationWeb, type RelationWebDocuments } from "./relation-web.js";
 import { loadDocumentMoveLineages } from "./source-lineage.js";
 import { stopPastDeadline, WorkDeadlineExceededError } from "./work-deadline.js";
 
 const execute = promisify(execFile);
-const MAXIMUM_DOCUMENT_BYTES = 1024 * 1024;
 const manifestPattern = /^(?:apps|packages)\/[^/]+\/package\.json$/u;
 
 /**
  * The outcome of one relation web refresh (ADR-0562).
  *
- * - `current`: the web was rebuilt from the checkout; `extracted` documents were read again and
- *   `reused` kept their extraction by content hash. `previous` is the web stored before it.
+ * - `current`: the web was rebuilt from the checkout; `extracted` documents were extracted
+ *   again and `reused` kept their extraction. `previous` holds the documents stored before it.
  * - `stale` (`relation_web_stale`): the build or the store write failed. The previous stored web,
  *   if any, stays in place and is returned; `message` carries no document text.
  */
@@ -43,7 +48,7 @@ export type RelationWebRefresh =
   | {
       status: "current";
       web: RelationWeb;
-      previous: RelationWeb | null;
+      previous: RelationWebDocuments | null;
       extracted: number;
       reused: number;
       durationMs: number;
@@ -102,32 +107,6 @@ export async function relationWebTaxonomy(root: string): Promise<DecisionTaxonom
       return defaultDecisionTaxonomy;
     throw error;
   }
-}
-
-/** The documents the relation web reads: Markdown outside Lervo's own `.lervo/` tree. */
-export function relationWebReadsDocument(path: string): boolean {
-  return /\.mdx?$/iu.test(path) && !path.startsWith(".lervo/");
-}
-
-async function readDocuments(root: string, files: readonly string[]) {
-  const taxonomy = await relationWebTaxonomy(root);
-  const markdown = files.filter(relationWebReadsDocument);
-  const documents = await Promise.all(
-    markdown.map(async (path) => {
-      const file = resolve(root, path);
-      const info = await stat(file).catch(() => null);
-      if (info === null || !info.isFile() || info.size > MAXIMUM_DOCUMENT_BYTES) return null;
-      return {
-        path,
-        content: await readFile(file, "utf8"),
-        role: repositoryScanPriority(path, taxonomy),
-      };
-    }),
-  );
-  return {
-    documents: documents.filter((item): item is NonNullable<typeof item> => item !== null),
-    archiveScopes: archiveScopes(taxonomy),
-  };
 }
 
 async function workspacePackages(
@@ -213,33 +192,52 @@ export async function relationWebStorePath(root: string): Promise<string> {
 
 export interface RelationWebBuildResult {
   web: RelationWeb;
-  previous: RelationWeb | null;
+  previous: RelationWebDocuments | null;
   extracted: number;
   reused: number;
+  /** What this build knows of the documents' files, for `writeRelationWebStore`. */
+  files: ReadonlyMap<string, RelationDocumentFile>;
 }
 
 /**
- * ADR-0562: builds the relation web of one checkout without writing it. Documents whose bytes are
- * unchanged keep their stored extraction. `commands` is the CLI command catalog; `"stored"` keeps
+ * ADR-0562: builds the relation web of one checkout without writing it. A document whose file was
+ * not written since the stored web is not read, and one whose bytes are unchanged keeps its stored
+ * extraction. A caller that stores the build gives `now`, a time no later than this call, so the
+ * files it read can be known unchanged later. `commands` is the CLI command catalog; `"stored"` keeps
  * the catalog of the stored web, because only the CLI knows its own usage text. Past `deadlineAt`
  * (`performance.now()`), the build stops before its next step with `WorkDeadlineExceededError`.
  */
 export async function buildRepositoryRelationWeb(
   root: string,
-  input: { commands: readonly string[] | "stored"; deadlineAt?: number | undefined },
+  input: {
+    commands: readonly string[] | "stored";
+    now?: Date | undefined;
+    deadlineAt?: number | undefined;
+  },
 ): Promise<RelationWebBuildResult> {
   const files = await repositoryTrackedFiles(root);
   stopPastDeadline(input.deadlineAt);
-  const [{ documents, archiveScopes: scopes }, packages, lineageRecords, revision] =
-    await Promise.all([
-      readDocuments(root, files),
-      workspacePackages(root, files),
-      lineage(root),
-      headRevision(root),
-    ]);
+  const [taxonomy, packages, lineageRecords, revision] = await Promise.all([
+    relationWebTaxonomy(root),
+    workspacePackages(root, files),
+    lineage(root),
+    headRevision(root),
+  ]);
   stopPastDeadline(input.deadlineAt);
   // Reading never creates the state directory, so a read-only caller writes nothing.
-  const previous = readRelationWebStore(resolve(root, RELATION_WEB_STATE_PATH));
+  const store = resolve(root, RELATION_WEB_STATE_PATH);
+  const previous = readRelationWebBuildBase(store);
+  const { documents, stamps } = await readRelationDocuments({
+    root,
+    files,
+    taxonomy,
+    stored: {
+      documents: previous?.documents ?? new Map(),
+      files: previous === null ? new Map() : readRelationDocumentFiles(store),
+    },
+    beganAt: input.now ?? null,
+  });
+  stopPastDeadline(input.deadlineAt);
   const build = buildRelationWeb(
     {
       documents,
@@ -247,12 +245,28 @@ export async function buildRepositoryRelationWeb(
       packages,
       commands: input.commands === "stored" ? (previous?.commands ?? []) : input.commands,
       lineage: lineageRecords,
-      archiveScopes: scopes,
+      archiveScopes: archiveScopes(taxonomy),
       observedRevision: revision,
     },
     previous?.documents,
   );
-  return { web: build.web, previous, extracted: build.extracted, reused: build.reused };
+  const known = new Map(
+    [...stamps].map(([path, stamp]): [string, RelationDocumentFile] => [
+      path,
+      {
+        stamp,
+        contentHash: build.web.documents.get(path)!.contentHash,
+        markedHistorical: build.markedHistorical.has(path),
+      },
+    ]),
+  );
+  return {
+    web: build.web,
+    previous,
+    extracted: build.extracted,
+    reused: build.reused,
+    files: known,
+  };
 }
 
 /**
@@ -260,11 +274,13 @@ export async function buildRepositoryRelationWeb(
  * under this extractor version, otherwise one built from the checkout.
  */
 export async function readCurrentRelationWeb(root: string): Promise<RelationWeb> {
-  const stored = readRelationWebStore(resolve(root, RELATION_WEB_STATE_PATH));
+  const store = resolve(root, RELATION_WEB_STATE_PATH);
   const head = await headRevision(root);
+  const stored =
+    head !== null && readRelationWebRevision(store) === head ? readRelationWebStore(store) : null;
   if (
     stored !== null &&
-    head !== null &&
+    // Another process may have stored a web of another revision between the two reads.
     stored.observedRevision === head &&
     [...stored.documents.values()].every(
       (document) => document.extractorVersion === RELATION_WEB_EXTRACTOR_VERSION,
@@ -296,7 +312,7 @@ export async function refreshRelationWeb(
     path = await relationWebStorePath(root);
     const build = await buildRepositoryRelationWeb(root, input);
     stopPastDeadline(input.deadlineAt);
-    writeRelationWebStore(path, build.web, input.now.toISOString(), "keep");
+    writeRelationWebStore(path, build.web, input.now.toISOString(), "keep", build.files);
     return {
       status: "current",
       web: build.web,

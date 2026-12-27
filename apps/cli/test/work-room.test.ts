@@ -293,7 +293,13 @@ class Host {
     this.running.add(session(to));
     if (!busy) this.began.set(session(to), this.now);
   }
-  assign(by: Name, to: Name, turnItemId: string, title = "work"): string {
+  assign(
+    by: Name,
+    to: Name,
+    turnItemId: string,
+    title = "work",
+    origin: string | null = null,
+  ): string {
     const itemId = id(this.next++);
     const move = this.apply(
       assignWork(this.ledger, {
@@ -304,6 +310,7 @@ class Host {
         title: `${title} ${itemId}`,
         doneWhen: "it is finished",
         after: [],
+        origin,
         now: at,
       }),
     );
@@ -441,8 +448,11 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
       string,
       string,
     ];
-    /** Orin's review ends with `approved`; then Juno gives `given`, while Yuna answers the owner. */
-    const shownAfterOwner = async (approved: string | null, given: string) => {
+    /**
+     * Orin's review ends with `approved`, and one of no work of Juno's with `elsewhere` when given;
+     * then Juno gives `given`, while Yuna answers the owner.
+     */
+    const shownAfterOwner = async (approved: string | null, given: string, elsewhere?: string) => {
       const host = new Host();
       host.merges.set(MERGE, [[MERGE, [APPROVED]]]);
       await host.owner("yuna");
@@ -455,6 +465,8 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
           ...{ title: "review", doneWhen: "a verdict", after: [], reviews: work, now: at },
         }),
       );
+      const other =
+        elsewhere === undefined ? null : host.assign("yuna", "orin", root, "the bundle");
       await host.deliver(await host.end("yuna"));
       const result = (by: Name, itemId: string, commit: string | null, verdict: "approve" | null) =>
         host.apply(
@@ -464,6 +476,7 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
           }),
         );
       result("orin", review, approved, "approve");
+      if (other !== null) result("orin", other, elsewhere!, "approve");
       await host.end("orin");
       result("juno", work, given, null);
       await host.end("juno");
@@ -472,7 +485,8 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
       expect(of(turns)).toEqual(["yuna"]);
       await host.deliver(turns);
       const next = await host.end("yuna", "Thanks, Juno.");
-      return { state: host.ledger.records.get(work)!.state, text: turns[0]!.text, next, work };
+      const { state } = host.ledger.records.get(work)!;
+      return { state, text: turns[0]!.text, next, work, other };
     };
 
     it("closes at its normal turn end when the approval named no commit", async () => {
@@ -485,6 +499,19 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
     it("closes at its normal turn end when its merge commit landed the approved one", async () => {
       const { state, text } = await shownAfterOwner(APPROVED, MERGE);
       expect(text).toContain(`Orin approved ${APPROVED}, which it lands`);
+      expect(state).toBe("done");
+    });
+
+    // pli_46e2931a: the approval that lets it close is named with the record it was said on.
+    it.each([
+      ["the commit it lands", MERGE, ", which it lands"],
+      ["its own commit", FIX, ""],
+    ])("closes when another record approved %s, and names it", async (_, given, lands) => {
+      const said = given === MERGE ? APPROVED : given;
+      const { state, text, other } = await shownAfterOwner("d".repeat(40), given, said);
+      expect(text).toContain(`Orin approved ${said} in ${other}${lands}`);
+      expect(text.includes(", which it lands")).toBe(lands !== "");
+      expect(text).not.toContain("it does not close");
       expect(state).toBe("done");
     });
 
@@ -2370,7 +2397,7 @@ describe("a name that shows a hand-over (rule_5a63f674)", () => {
     expect(host.ledger.records.get(root)).toMatchObject({ again: true });
   });
 
-  // pli_809926fe, pli_f4f22d8d: on 2026-12-04 the room sessions of Haru, Orin, and Bora got no new
+  // pli_809936fe, pli_f4f22d8d: on 2026-12-04 the room sessions of Haru, Orin, and Bora got no new
   // work after a turn end that could not be saved (work_turn_unrecorded), though they were idle.
   it("keeps no agent from its next work when its held end could not be saved", async () => {
     const host = new Host();
@@ -3033,12 +3060,12 @@ describe("the owner's words a call carries (ADR-0882)", () => {
     await host.owner("yuna");
     const root = [...host.ledger.records.keys()][0]!;
     const said = `- ${message(root)}, said ${at}:\n${words}`;
-    const work = host.assign("yuna", "juno", root);
+    const work = host.assign("yuna", "juno", root, "work", root);
     const first = await host.end("yuna");
     expect(of(first)).toEqual(["juno"]);
     expect(first[0]!.text).toContain(said);
     await host.deliver(first);
-    const step = host.assign("juno", "orin", work);
+    const step = host.assign("juno", "orin", work, "step", root);
     const second = await host.end("juno");
     expect(of(second)).toEqual(["orin"]);
     expect(second[0]!.text).toContain(said);
@@ -3072,7 +3099,7 @@ describe("the owner's words a call carries (ADR-0882)", () => {
     host.apply(
       assignWork(host.ledger, {
         ...{ itemId: step, by: agent("juno"), to: agent("orin"), title: "step", ...given },
-        ...{ parentId: own, turnItemId: root },
+        ...{ parentId: own, origin: root },
       }),
     );
     expect(host.ledger.records.get(own)!.origin).toBeUndefined();
@@ -3084,21 +3111,26 @@ describe("the owner's words a call carries (ADR-0882)", () => {
     const back = await host.end("orin");
     expect(of(back)).toEqual(["juno"]);
     expect(back[0]!.text).toContain(own);
-    expect(back[0]!.text).toContain(`- ${message(root)}, said ${at}:\n${words}`);
+    expect(back[0]!.text).toContain(
+      `owner_words_origin_unknown: Lervo does not know which of the owner's messages is behind ${own},`,
+    );
+    expect(back[0]!.text).toContain(
+      `The owner's words behind ${step}, newest first; the first is the message that started it:\n- ${message(root)}, said ${at}:\n${words}`,
+    );
   });
 
   it("says it could not show them, with its code, where no reader is wired", async () => {
     const host = new Host();
     await host.owner("yuna");
     const root = [...host.ledger.records.keys()][0]!;
-    host.assign("yuna", "juno", root);
+    const work = host.assign("yuna", "juno", root, "work", root);
     const turns = await host.end("yuna");
     expect(turns[0]!.text).toContain(
-      `[Lervo room] Lervo could not show the owner's words this work comes from (${message(root)}, owner_words_unread)`,
+      `[Lervo room] owner_words_unread: Lervo could not show the owner's words behind ${work} (${message(root)})`,
     );
   });
 
-  it("shows nothing of them for work no owner's message started", async () => {
+  it("says the origin is unknown for work that names no message, and reads nothing (ADR-0993)", async () => {
     const host = new Host();
     host.ownerWords = async () => {
       throw new Error("no record names a message, so nothing is read");
@@ -3113,6 +3145,8 @@ describe("the owner's words a call carries (ADR-0882)", () => {
     );
     const turns = await host.end("yuna");
     expect(of(turns)).toEqual(["juno"]);
-    expect(turns[0]!.text).not.toContain("owner's words");
+    expect(turns[0]!.text).toContain(
+      `owner_words_origin_unknown: Lervo does not know which of the owner's messages is behind ${work},`,
+    );
   });
 });

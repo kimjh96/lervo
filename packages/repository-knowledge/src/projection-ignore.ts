@@ -1,12 +1,12 @@
 // The ignore file that keeps the generated pages out of Git (ADR-0927). It is generated with the
 // pages and names itself, so Git never carries it, and the repository's own `.gitignore` is never a
 // place Lervo writes to.
-import { constants } from "node:fs";
-import { lstat, open, readFile } from "node:fs/promises";
+import { lstat, readFile } from "node:fs/promises";
 import { posix, resolve } from "node:path";
 
 import { replaceFile } from "@lervo/filesystem-durability";
 
+import { fileBeginsWithHeader } from "./generated-header-file.js";
 import { describeKnowledgeMaterializationOwner } from "./materialization-owner.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
 import {
@@ -20,15 +20,7 @@ const IGNORE_FILE_MODE = 0o644;
 async function heldByPerson(path: string, header: string): Promise<boolean> {
   try {
     if (!(await lstat(path)).isFile()) return true;
-    const line = Buffer.from(`${header}\n`);
-    const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-    try {
-      const first = Buffer.alloc(line.byteLength);
-      const { bytesRead } = await handle.read(first, 0, line.byteLength, 0);
-      return !first.subarray(0, bytesRead).equals(line);
-    } finally {
-      await handle.close();
-    }
+    return !(await fileBeginsWithHeader(path, header));
   } catch (error) {
     if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return false;
     throw error;

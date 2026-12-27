@@ -1,6 +1,7 @@
 // A full window of the main area harness that keeps taking items: it stays at its live end
-// with nobody scrolling, and a reader who wheels up slowly or presses Page Up leaves it. A
-// reader whose wheel goes back down before any scroll showed it is still followed.
+// with nobody scrolling and keeps the rows in view as others land above, and a reader who wheels
+// up slowly or presses Page Up leaves it. A reader whose wheel goes back down before any scroll
+// showed it is still followed.
 /* global document, requestAnimationFrame, WheelEvent -- handed to the page */
 import assert from "node:assert/strict";
 
@@ -30,6 +31,12 @@ const ROOMY = 100;
 const DROPPED_WHEELS = [-1, 1];
 /** How many items arrive together, as after a busy Mac caught up: more than a view of them. */
 const TOGETHER = 24;
+/** In how many frames a line has opened and the list has come to rest after it. */
+const FRAMES_TO_REST = 40;
+/** For how long a frame is held so that a line opens by several pixels at once. */
+const OPENS_MS = 60;
+/** Within how many frames the window opens, and the rows that wait land after a rest. */
+const LANDS_WITHIN = 600;
 /** For how many frames each lot is left before the next one. */
 const FRAMES_BETWEEN = 3;
 /** What arrives together, how often, and how long each frame is held meanwhile. */
@@ -163,8 +170,59 @@ const openLineAsItemsArrive = async (page) => {
   );
 };
 
+/**
+ * Opens a full window and brings a line in while the rows above are measured and wait. The scroll
+ * comes to rest in the frame whose growth the list follows, so the list has written its scroll by
+ * the commit that says so, and no scroll has told of it. The timers are held from before the window
+ * opens, or on a quick machine every row has landed by then. Answers how many rows were in view,
+ * how many of them left the document until the rows above landed, and whether those landed.
+ */
+const landAsListWrites = (page, theme) =>
+  page.evaluate(
+    async ([count, shown, restsWithin, held, landsWithin, first]) => {
+      const { arrive, show } = globalThis.__mainArea;
+      const frames = async (many, until = () => false) => {
+        for (let passed = 0; passed < many && !until(); passed += 1)
+          await new Promise(requestAnimationFrame);
+      };
+      const list = () => document.querySelector('[role="log"][data-live]');
+      const rows = () => [...(list()?.querySelectorAll("[data-index]") ?? [])];
+      const last = () => Math.max(...rows().map((row) => Number(row.dataset.index)));
+      const release = globalThis.__holdTimers();
+      show(count, shown);
+      await frames(landsWithin, () => rows().length > 0);
+      arrive("tool", first);
+      await frames(restsWithin);
+      const view = list().getBoundingClientRect();
+      const inView = rows().filter((row) => {
+        const { top, bottom } = row.getBoundingClientRect();
+        return Number(row.dataset.index) >= 0 && bottom > view.top && top < view.bottom;
+      });
+      arrive("tool", first + 1);
+      await frames(1);
+      const from = performance.now();
+      while (performance.now() - from < held);
+      await frames(1);
+      const before = last();
+      release();
+      await frames(landsWithin, () => last() > before);
+      const left = inView.filter((row) => !row.isConnected).length;
+      return { inView: inView.length, left, landed: last() > before };
+    },
+    [NEARLY_FULL, theme, FRAMES_TO_REST, OPENS_MS, LANDS_WITHIN, FIRST_ARRIVAL],
+  );
+
 /** Each check by its name. */
 export const fullWindowChecks = (theme) => [
+  [
+    `the rows in view stay in the document as rows land above them while the list writes, in ${theme}`,
+    async (page) => {
+      const { inView, left, landed } = await landAsListWrites(page, theme);
+      assert.ok(inView > 0, `${theme}: no row was in view`);
+      assert.equal(left, 0, `${theme}: ${left} of ${inView} rows in view left the document`);
+      assert.ok(landed, `${theme}: no row landed above the view`);
+    },
+  ],
   [
     `a full window stays at its live end with nobody scrolling as items keep arriving, in ${theme}`,
     async (page) => {

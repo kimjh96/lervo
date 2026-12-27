@@ -6,6 +6,8 @@ import { adeInput } from "./ci-ade-scope.mjs";
 
 /** The check `main` requires, which a hold reopens on the pull request head. */
 export const REQUIRED_CHECK = "CI verification (lervo-ci-v1)";
+/** The branch whose merges the required check guards. */
+export const MAIN_BRANCH = "main";
 /** The output title that marks a check run as a hold this workflow opened. */
 export const MAIN_MOVED_HOLD_TITLE = "Verification on current main";
 /** GitHub's compare lists at most 300 files; a list that long may be cut off. */
@@ -57,6 +59,11 @@ export function everyPullRequestReason({ changed, listed = new Map() }) {
   return changed.some((path) => sharedInput(path) && !listed.has(path)) ? "shared_input" : null;
 }
 
+/** Whether two paths are the same, or one is a folder above the other. */
+function pathsMeet(left, right) {
+  return left === right || left.startsWith(`${right}/`) || right.startsWith(`${left}/`);
+}
+
 /**
  * The open pull requests whose merge with the new `main` can differ from the merge they were
  * verified on: each that shares a changed path with the push, each that changed a path whose list
@@ -65,18 +72,27 @@ export function everyPullRequestReason({ changed, listed = new Map() }) {
  * checks and WebKit suites read the whole ADE, so a check that `main` adds or changes there can fail
  * a pull request that shares no file with it (#1421 after #1464 and #1541, ADR-0800). A pull request
  * whose own paths are unknown (`files` null) is always included.
+ *
+ * A list both sides changed is no shared path by itself: `entries` maps such a list to the paths
+ * whose entries the pull request changed, and it counts only when one of them names a path the push
+ * changed or changed the entry of. A list missing from `entries` counts as shared (ADR-0889).
  */
 export function affectedPullRequests({ changed, listed = new Map(), pullRequests }) {
   const reason = everyPullRequestReason({ changed, listed });
   const touched = new Set(changed ?? []);
   const adeChanged = (changed ?? []).some(adeInput);
   const named = [...new Set([...listed.values()].flat())];
+  const reached = [...named, ...touched].filter((path) => !listed.has(path));
+  const shared = (path, entries) =>
+    touched.has(path) &&
+    (!listed.has(path) ||
+      (entries?.get(path)?.some((own) => reached.some((other) => pathsMeet(own, other))) ?? true));
   const affected = [];
   for (const pullRequest of pullRequests) {
     if (reason) affected.push({ ...pullRequest, reason });
     else if (pullRequest.files === null) affected.push({ ...pullRequest, reason: "files_unknown" });
     else {
-      const overlap = pullRequest.files.filter((path) => touched.has(path));
+      const overlap = pullRequest.files.filter((path) => shared(path, pullRequest.entries));
       const entries = pullRequest.files.filter((path) =>
         named.some((entry) => path === entry || path.startsWith(`${entry}/`)),
       );
