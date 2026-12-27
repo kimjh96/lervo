@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_233049f27e40286b490f70d6"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The turn-end document check skips a Markdown link that leads to itself, instead of failing on every refresh."

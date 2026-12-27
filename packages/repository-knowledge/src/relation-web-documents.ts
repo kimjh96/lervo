@@ -19,12 +19,15 @@ export function relationWebReadsDocument(path: string): boolean {
   return /\.mdx?$/iu.test(path) && !path.startsWith(LERVO_ROOT);
 }
 
+/** What a stat fails with when no file is at the path: nothing there, or a link that leads to itself. */
+const NO_FILE_CODES: readonly string[] = ["ENOENT", "ENOTDIR", "ELOOP"];
+
 /** The file's stat, or null for a listed path no file has now. Any other failure is the caller's. */
 async function documentStat(file: string) {
   try {
     return await stat(file, { bigint: true });
   } catch (error) {
-    if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return null;
+    if (NO_FILE_CODES.includes((error as NodeJS.ErrnoException).code ?? "")) return null;
     throw error;
   }
 }
