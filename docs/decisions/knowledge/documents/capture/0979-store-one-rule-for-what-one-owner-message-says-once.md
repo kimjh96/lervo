@@ -77,4 +77,4 @@ Focused tests:
 - `packages/repository-knowledge/test/durable-instruction-same-words.test.ts`: the contract in `packages/repository-knowledge/src/durable-instruction-same-words.ts`.
 - `packages/repository-knowledge-runtime/test/instruction-capture-same-words.test.ts`: background capture through `packages/repository-knowledge-runtime/src/instruction-capture-agreed-rule.ts` and `packages/repository-knowledge-runtime/src/instruction-capture-same-words.ts`.
 - `apps/cli/test/knowledge-durable-instruction-same-words.test.ts`: intake through `apps/cli/src/durable-instruction-same-words.ts`.
-- `apps/cli/test/instruction-capture-held-check.test.ts`: a stating rule that ends with the held one, and one another writer stored meanwhile.
+- `packages/repository-knowledge-runtime/test/instruction-capture-held-check.test.ts`: a stating rule that ends with the held one, and one another writer stored meanwhile.

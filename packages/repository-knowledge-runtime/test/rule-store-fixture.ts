@@ -1,11 +1,12 @@
 // A committed checkout with one generated owner rule, and a store that took its rules as migration
-// apply does. The runtime's rule cycle tests and the CLI's knowledge store command tests share it.
+// apply does. The runtime's rule cycle tests share it.
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
+import type { ActivatableEventSchemaVersion } from "@lervo/event-contract";
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
@@ -23,7 +24,7 @@ export const STORE_COMMAND_RULE_ID = `rule_${"a".repeat(24)}`;
 export async function storeCommandRepository(
   roots: string[],
   text: string,
-  schema: 18 | 19 | 20 | 21 = 20,
+  schema: ActivatableEventSchemaVersion = 20,
 ): Promise<string> {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-knowledge-store-command-"));
   roots.push(root);
