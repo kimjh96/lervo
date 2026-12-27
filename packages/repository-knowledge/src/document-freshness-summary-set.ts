@@ -1,5 +1,5 @@
 import { pathNode, type RelationEdgeKind } from "./relation-web-model.js";
-import type { RelationWeb } from "./relation-web.js";
+import type { RelationWebDocuments } from "./relation-web.js";
 
 /**
  * ADR-0716 summary documents. A summary is a living document whose links reach living documents
@@ -38,7 +38,7 @@ export function documentFreshnessArea(path: string): string {
 
 /** The living Markdown documents a document links, each with the first line that links it. */
 export function documentFreshnessLinks(
-  web: RelationWeb,
+  web: RelationWebDocuments,
   documentPath: string,
   living: (path: string) => boolean,
 ): Map<string, number> {
@@ -60,7 +60,7 @@ export function documentFreshnessLinks(
 
 /** The distinct areas a document's links reach, its own area included. */
 export function documentFreshnessAreas(
-  web: RelationWeb,
+  web: RelationWebDocuments,
   documentPath: string,
   living: (path: string) => boolean,
 ): number {
@@ -72,7 +72,7 @@ export function documentFreshnessAreas(
 
 /** Every living document at or above the threshold, sorted by path. */
 export function documentFreshnessSummarySet(input: {
-  web: RelationWeb;
+  web: RelationWebDocuments;
   living: (path: string) => boolean;
   minimumAreas: number;
 }): DocumentFreshnessSummary[] {

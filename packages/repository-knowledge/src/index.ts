@@ -523,6 +523,7 @@ export {
   buildRelationWeb,
   type RelationWeb,
   type RelationWebBuild,
+  type RelationWebDocuments,
   type RelationWebInput,
 } from "./relation-web.js";
 export * from "./relation-web-suspects.js";
