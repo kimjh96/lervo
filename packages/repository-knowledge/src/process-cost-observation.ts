@@ -27,6 +27,30 @@ export interface ProcessCostMeasurement extends ProcessCostSnapshot {
   cpuMicroseconds: number;
 }
 
+/** One scope's inclusive cost so far; a run of it still open counts with its time until now. */
+export interface ProcessCostScopeSoFar {
+  calls: number;
+  wallMicroseconds: number;
+  /** Process-wide user plus system CPU while the scope ran, including concurrent work. */
+  cpuMicroseconds: number;
+}
+
+/** What a measured run cost until it was read, which may be before the run settled. */
+export interface ProcessCostSoFar {
+  wallMicroseconds: number;
+  cpuMicroseconds: number;
+  /** The part of the wall time in which at least one scope was open; the rest has no name. */
+  scopedMicroseconds: number;
+  scopes: Record<string, ProcessCostScopeSoFar>;
+}
+
+/** A run of a scope that has not settled, as the measurement it belongs to reads it. */
+interface OpenScopeRun {
+  readonly scope: string;
+  readonly startedAt: number;
+  readonly cpuBefore: NodeJS.CpuUsage;
+}
+
 interface ScopeTally {
   calls: number;
   wallMilliseconds: number;
@@ -35,9 +59,14 @@ interface ScopeTally {
 }
 
 interface CostTally {
-  scope(scope: string): ScopeTally;
+  /** Keeps `run` readable until it settles, for `soFar`. */
+  open(run: OpenScopeRun): void;
+  /** Counts `run`, which need not have been opened here, with its whole cost. */
+  settle(run: OpenScopeRun, wallMilliseconds: number, cpuMicroseconds: number): void;
   gitProcess(scope: string, subcommand: string): void;
   snapshot(): ProcessCostSnapshot;
+  /** Settled and open scopes alike, and how long any of them was open. */
+  soFar(): Pick<ProcessCostSoFar, "scopedMicroseconds" | "scopes">;
 }
 
 /** Hears which scope a run is in; `open` holds its open scopes in the order they started. */
@@ -88,6 +117,10 @@ function record<T>(entries: Iterable<readonly [string, T]>): Record<string, T> {
 function createTally(): CostTally {
   let gitProcesses = 0;
   const scopes = new Map<string, ScopeTally>();
+  const open = new Set<OpenScopeRun>();
+  /** Time with a scope open, up to when the last open one settled; `scopedSince` starts the next. */
+  let scopedMilliseconds = 0;
+  let scopedSince = 0;
   const scope = (name: string) => {
     const key = scopes.has(name) || scopes.size < MAXIMUM_SCOPES ? name : OVERFLOW;
     let entry = scopes.get(key);
@@ -98,7 +131,43 @@ function createTally(): CostTally {
     return entry;
   };
   return {
-    scope,
+    open(run) {
+      if (open.size === 0) scopedSince = run.startedAt;
+      open.add(run);
+    },
+    settle(run, wallMilliseconds, cpuMicroseconds) {
+      if (open.delete(run) && open.size === 0)
+        scopedMilliseconds += run.startedAt + wallMilliseconds - scopedSince;
+      const entry = scope(run.scope);
+      entry.calls += 1;
+      entry.wallMilliseconds += wallMilliseconds;
+      entry.cpuMicroseconds += cpuMicroseconds;
+    },
+    soFar() {
+      const now = performance.now();
+      const read = new Map<string, ProcessCostScopeSoFar>();
+      const add = (name: string, calls: number, wall: number, cpu: number) => {
+        const known = read.has(name) || read.size < MAXIMUM_SCOPES;
+        const entry = read.get(known ? name : OVERFLOW) ?? {
+          calls: 0,
+          wallMicroseconds: 0,
+          cpuMicroseconds: 0,
+        };
+        entry.calls += calls;
+        entry.wallMicroseconds += Math.round(wall * 1_000);
+        entry.cpuMicroseconds += cpu;
+        read.set(known ? name : OVERFLOW, entry);
+      };
+      for (const [name, entry] of scopes)
+        // A scope that only started Git processes has not settled; its open run is added below.
+        if (entry.calls > 0) add(name, entry.calls, entry.wallMilliseconds, entry.cpuMicroseconds);
+      for (const run of open) {
+        const cpu = process.cpuUsage(run.cpuBefore);
+        add(run.scope, 1, now - run.startedAt, cpu.user + cpu.system);
+      }
+      const scoped = scopedMilliseconds + (open.size === 0 ? 0 : now - scopedSince);
+      return { scopedMicroseconds: Math.round(scoped * 1_000), scopes: record(read) };
+    },
     gitProcess(name, subcommand) {
       gitProcesses += 1;
       const counts = scope(name).gitProcesses;
@@ -191,18 +260,16 @@ export function withProcessCostScope<T>(name: string, run: () => T): T {
   const cpuBefore = process.cpuUsage();
   const left = followers.map((follower) => enterScope(follower, scope));
   const open = openScopeWatchers > 0 ? openRun(scope, startedAt) : null;
+  const measured: OpenScopeRun = { scope, startedAt, cpuBefore };
+  for (const tally of tallies) tally.open(measured);
   const settle = () => {
     open?.();
     for (const leave of left) leave();
     if (tallies.length === 0 && processObservers.size === 0) return;
     const cpu = process.cpuUsage(cpuBefore);
     const wall = performance.now() - startedAt;
-    for (const tally of [...tallies, ...processObservers]) {
-      const entry = tally.scope(scope);
-      entry.calls += 1;
-      entry.wallMilliseconds += wall;
-      entry.cpuMicroseconds += cpu.user + cpu.system;
-    }
+    for (const tally of [...tallies, ...processObservers])
+      tally.settle(measured, wall, cpu.user + cpu.system);
   };
   let result: T;
   try {
@@ -319,10 +386,11 @@ export function observeProcessCost(): { snapshot(): ProcessCostSnapshot; close()
 
 /**
  * The cost of `run` alone: Git processes are attributed through its async context, so concurrent
- * work elsewhere in the process is not counted, while CPU is the whole process's.
+ * work elsewhere in the process is not counted, while CPU is the whole process's. `run` receives a
+ * reader of its cost so far, for a run whose answer goes out before the run settles.
  */
 export async function measureProcessCost<T>(
-  run: () => Promise<T>,
+  run: (soFar: () => ProcessCostSoFar) => Promise<T>,
 ): Promise<{ value: T; cost: ProcessCostMeasurement }> {
   const tally = createTally();
   const parent = contexts.getStore();
@@ -330,6 +398,14 @@ export async function measureProcessCost<T>(
   updateSubscription();
   const startedAt = performance.now();
   const cpuBefore = process.cpuUsage();
+  const soFar = (): ProcessCostSoFar => {
+    const cpu = process.cpuUsage(cpuBefore);
+    return {
+      wallMicroseconds: Math.round((performance.now() - startedAt) * 1_000),
+      cpuMicroseconds: cpu.user + cpu.system,
+      ...tally.soFar(),
+    };
+  };
   try {
     const value = await contexts.run(
       {
@@ -337,7 +413,7 @@ export async function measureProcessCost<T>(
         tallies: [...(parent?.tallies ?? []), tally],
         followers: parent?.followers ?? [],
       },
-      run,
+      () => run(soFar),
     );
     const cpu = process.cpuUsage(cpuBefore);
     return {

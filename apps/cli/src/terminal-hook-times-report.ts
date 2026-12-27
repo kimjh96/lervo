@@ -6,6 +6,11 @@
 import { TOOL_HOOK_KIND, TOOL_HOOK_P95_TARGET_MS } from "./performance-targets.js";
 import { TERMINAL_HOOK_CONDITION_UNKNOWN } from "./terminal-hook-conditions.js";
 import {
+  hookStageLines,
+  hookStageTimes,
+  type HookStageTimes,
+} from "./terminal-hook-stage-report.js";
+import {
   TERMINAL_HOOK_TIME_BOUNDS,
   type ConditionBuckets,
   type TerminalHookTimesRead,
@@ -74,6 +79,11 @@ export interface HookKindTimes {
   readonly run: HookTimePart | null;
   /** Null for a kind without a target, whose conditions are not counted. */
   readonly conditions: HookTimeConditions | null;
+  /**
+   * Where the hook's run went, by handler and run time. Null for a kind without a target, whose
+   * steps are not summed, and when no answer came with its steps, so they are unknown.
+   */
+  readonly stages: HookStageTimes | null;
   /**
    * Only the tool hook has a target. `not_judged` names fewer answers than the minimum;
    * `unknown` names a day with an unreadable file, whose answers may move the p95 either way.
@@ -209,6 +219,7 @@ export function hookTimesReport(day: string, read: TerminalHookTimesRead): HookT
         wait: partOf(read.wait[kind]),
         run: partOf(read.run[kind]),
         conditions: kind === TOOL_HOOK_KIND ? conditionsOf(kind, buckets, read.conditions) : null,
+        stages: kind === TOOL_HOOK_KIND ? hookStageTimes(read.stages) : null,
         target:
           kind === TOOL_HOOK_KIND
             ? { p95AtMostMs: TOOL_HOOK_P95_TARGET_MS, judgment: judged(complete, answered, p95) }
@@ -289,6 +300,7 @@ export function formatHookTimesReport(report: HookTimesReport): string {
     );
     lines.push(`    ${partText(times)}`);
     lines.push(`    ${runText(times)}`);
+    if (times.kind === TOOL_HOOK_KIND) lines.push(...hookStageLines(times.stages));
     if (times.conditions !== null) lines.push(...conditionLines(times.conditions));
   }
   if (report.files > 0 && !report.kinds.some((times) => times.kind === "tool"))

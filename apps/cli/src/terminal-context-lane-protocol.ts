@@ -6,6 +6,7 @@ import {
   terminalContextPhaseReport,
   type TerminalContextPhaseReport,
 } from "./terminal-context-holding.js";
+import { isTerminalHookStages, type TerminalHookStages } from "./terminal-hook-stage-times.js";
 
 /** What a lane sends the server that owns it. */
 export type TerminalContextLaneMessage =
@@ -19,7 +20,8 @@ export type TerminalContextLaneMessage =
   | { type: "served"; kind: TerminalContextKind; launcher?: string }
   /**
    * How long the provider waited for a request the lane took; null when unknown. With a known
-   * time, the client's part before it connected, and with an answer, the hook's run (`onTimed`).
+   * time, the client's part before it connected, with an answer, the hook's run, and with that
+   * run, where it went (`onTimed`).
    */
   | {
       type: "timed";
@@ -27,6 +29,7 @@ export type TerminalContextLaneMessage =
       milliseconds: number | null;
       clientMilliseconds?: number;
       runMilliseconds?: number;
+      stages?: TerminalHookStages;
     };
 
 /**
@@ -50,6 +53,7 @@ export function terminalContextTimedMessage(
   milliseconds: number | null,
   clientMilliseconds?: number,
   runMilliseconds?: number,
+  stages?: TerminalHookStages,
 ): TerminalContextLaneMessage {
   return {
     type: "timed",
@@ -57,6 +61,7 @@ export function terminalContextTimedMessage(
     milliseconds,
     ...(clientMilliseconds === undefined ? {} : { clientMilliseconds }),
     ...(runMilliseconds === undefined ? {} : { runMilliseconds }),
+    ...(stages === undefined ? {} : { stages }),
   };
 }
 
@@ -79,9 +84,17 @@ export function parseTerminalContextLaneMessage(value: unknown): TerminalContext
     return typeof message.launcher === "string"
       ? { type: "served", kind, launcher: message.launcher }
       : { type: "served", kind };
-  if (message.type !== "timed") return null;
-  const { milliseconds, clientMilliseconds, runMilliseconds } = message;
-  // Each part narrows the one before: a client's part needs a time, and a run needs a client's part.
+  return message.type === "timed" ? parseTimedMessage(kind, message) : null;
+}
+
+/** Each part narrows the one before: a client's part needs a time, a run that part, stages a run. */
+function parseTimedMessage(
+  kind: TerminalContextKind,
+  message: Record<string, unknown>,
+): TerminalContextLaneMessage | null {
+  const { milliseconds, clientMilliseconds, runMilliseconds, stages } = message;
+  if (stages !== undefined && (runMilliseconds === undefined || !isTerminalHookStages(stages)))
+    return null;
   if (milliseconds === null && clientMilliseconds === undefined && runMilliseconds === undefined)
     return { type: "timed", kind, milliseconds: null };
   if (typeof milliseconds !== "number") return null;
@@ -91,6 +104,6 @@ export function parseTerminalContextLaneMessage(value: unknown): TerminalContext
   if (runMilliseconds === undefined)
     return { type: "timed", kind, milliseconds, clientMilliseconds };
   return typeof runMilliseconds === "number"
-    ? { type: "timed", kind, milliseconds, clientMilliseconds, runMilliseconds }
+    ? terminalContextTimedMessage(kind, milliseconds, clientMilliseconds, runMilliseconds, stages)
     : null;
 }

@@ -10,7 +10,10 @@ import {
   type HostedClaimAnswering,
   type HostedClaimDecision,
 } from "@lervo/adapter-contract";
-import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
+import {
+  withProcessCostScope,
+  type TerminalIntegrationProvider,
+} from "@lervo/repository-knowledge";
 
 import {
   boundedRecheck,
@@ -206,7 +209,9 @@ export async function answerPreToolUse<Session extends WritingSession>(input: {
   const { hook, answering } = input;
   if (answering === null) return HOOK_NO_ANSWER;
   const workingDirectory = hook.workingDirectory ?? input.fallbackDirectory;
-  const intent = answering.writeIntent(hook.toolName, hook.toolInput, workingDirectory);
+  const intent = withProcessCostScope("write_intent", () =>
+    answering.writeIntent(hook.toolName, hook.toolInput, workingDirectory),
+  );
   const claims = claimsAnything(intent);
   const unchecked = input.uncheckedBranches?.(hook.providerSessionId) ?? false;
   if (!claims && !unchecked) return answering.claimAnswer({ decision: "allow" });
@@ -227,30 +232,36 @@ export async function answerPreToolUse<Session extends WritingSession>(input: {
   let session: Session | null = null;
   let deciding: Promise<ClaimDecision> | undefined;
   const decide = async (): Promise<ClaimDecision> => {
-    const found = await input.writing(hook.providerSessionId);
+    const found = await withProcessCostScope("claiming_conversation", () =>
+      input.writing(hook.providerSessionId),
+    );
     session = found;
     if (found === null) return { decision: "allow" };
     const recheck = input.recheck;
     const rechecking =
       unchecked && recheck !== undefined
-        ? boundedRecheck((signal) => recheck(found, signal), deadline)
+        ? withProcessCostScope("branch_recheck", () =>
+            boundedRecheck((signal) => recheck(found, signal), deadline),
+          )
         : Promise.resolve(null);
     if (!claims) return withNotice({ decision: "allow" }, await rechecking);
-    const claimed = await input.claim({
-      workspaceId: found.workspaceId,
-      agentId: found.agentId,
-      providerSessionId: hook.providerSessionId,
-      toolUseId: hook.toolUseId,
-      intent,
-      session: found,
-      deadline,
-      signal: answered.signal,
-      lockTaken: () =>
-        input.trackWork?.(
-          bounded(deciding!, input.settleMs ?? CLAIM_SETTLE_MS, "claim_decision"),
-          "claim",
-        ),
-    });
+    const claimed = await withProcessCostScope("claim_decision", () =>
+      input.claim({
+        workspaceId: found.workspaceId,
+        agentId: found.agentId,
+        providerSessionId: hook.providerSessionId,
+        toolUseId: hook.toolUseId,
+        intent,
+        session: found,
+        deadline,
+        signal: answered.signal,
+        lockTaken: () =>
+          input.trackWork?.(
+            bounded(deciding!, input.settleMs ?? CLAIM_SETTLE_MS, "claim_decision"),
+            "claim",
+          ),
+      }),
+    );
     return withNotice(claimed, await rechecking);
   };
   const deferred: ClaimDecision = { decision: "defer", code: CLAIM_DEFERRED };
@@ -300,7 +311,9 @@ export async function answerPreToolUse<Session extends WritingSession>(input: {
       ))
         await record(entry);
     };
-    await bounded(recordAll(), CLAIM_RECORD_MS, "claim_record");
+    await withProcessCostScope("claim_record", () =>
+      bounded(recordAll(), CLAIM_RECORD_MS, "claim_record"),
+    );
   }
   return answering.claimAnswer(hookDecision(decision));
 }

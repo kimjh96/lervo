@@ -1,12 +1,16 @@
 // One hook the context server or a lane serves (resident-context-socket.md): it runs the hook as
 // the in-process path would, with the session's values applied, hands its launches to the answer,
 // and reports work a deadline left running, so the process can drain it or exit before the next.
+import { measureProcessCost, type ProcessCostSoFar } from "@lervo/repository-knowledge";
+
 import { handOffDetachedLaunches, type DetachedLaunch } from "./detached-knowledge-worker.js";
 import { watchAbandonedTerminalWork, type TerminalWorkName } from "./terminal-abandoned-work.js";
 import { runTerminalHookCommand } from "./terminal-hook-command.js";
 import { openTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import { terminalContextRunLimitMs } from "./terminal-hook-budget.js";
 import type { TerminalContextAnswer, TerminalContextRequest } from "./terminal-context-request.js";
+import { TOOL_HOOK_KIND } from "./performance-targets.js";
+import { terminalHookStages, type TerminalHookStages } from "./terminal-hook-stage-times.js";
 import { applyTerminalContextSessionEnvironment } from "./terminal-context-session.js";
 import type { TerminalHookDelivery } from "./terminal-hook-delivery.js";
 import {
@@ -115,33 +119,48 @@ export async function runServedTerminalHook(
   const answeredEarly = new Promise<string>((resolve) => (early = resolve));
   // ADR-0799: the answer a `Stop` handed while it waits for its turn judgment; the first wins.
   let handed: Promise<string> | undefined;
+  // Only a tool hook has a target, so only its run is measured by step. Read as the answer is
+  // ready: the records after an early answer are no part of what the provider waited for.
+  let costSoFar: (() => ProcessCostSoFar) | undefined;
+  let stages: TerminalHookStages | undefined;
+  const readStages = () => {
+    if (costSoFar !== undefined) stages ??= terminalHookStages(request.args, costSoFar());
+  };
   const answered = (text: string): void => {
+    readStages();
     answerMilliseconds = Math.min(600_000, Math.round(performance.now() - startedAt));
     if (phase === "running") phase = "recording";
     early(text);
   };
-  const run = runTerminalHookCommand(
-    request.args,
-    {
-      cwd: request.cwd,
-      stdout: (message) => {
-        stdout += message;
+  const hook = () =>
+    runTerminalHookCommand(
+      request.args,
+      {
+        cwd: request.cwd,
+        stdout: (message) => {
+          stdout += message;
+        },
+        stderr: (message) => {
+          stderr += message;
+        },
+        stdin: async () => request.input,
+        answer: (message) => {
+          if (handed !== undefined) return;
+          handed = Promise.resolve(message);
+          // A ready answer is timed as it goes out; one that waits for its judgment, once it is in.
+          if (typeof message === "string") answered(message);
+          else void handed.then(answered, () => undefined);
+        },
       },
-      stderr: (message) => {
-        stderr += message;
-      },
-      stdin: async () => request.input,
-      answer: (message) => {
-        if (handed !== undefined) return;
-        handed = Promise.resolve(message);
-        // A ready answer is timed as it goes out; one that waits for its judgment, once it is in.
-        if (typeof message === "string") answered(message);
-        else void handed.then(answered, () => undefined);
-      },
-    },
-    { createTerminalStageObservation: observation.create, openTurnJudgmentAsk },
-    startedAt,
-  ).finally(() => {
+      { createTerminalStageObservation: observation.create, openTurnJudgmentAsk },
+      startedAt,
+    );
+  const measured = () =>
+    measureProcessCost((soFar) => {
+      costSoFar = soFar;
+      return hook();
+    }).then(({ value }) => value);
+  const run = (request.kind === TOOL_HOOK_KIND ? measured() : hook()).finally(() => {
     phase = "finished";
   });
   // A run that fails after an early answer is observed by the drain; this branch must not
@@ -177,11 +196,14 @@ export async function runServedTerminalHook(
       settle();
     }
   };
+  readStages();
+  const where = stages === undefined ? {} : { stages };
   if ("exitCode" in first)
     return {
       stdout,
       stderr,
       exitCode: first.exitCode,
+      ...where,
       launches: [...launches],
       // The hook ended with its answer still waiting for its turn judgment: the slot drains and
       // frees, and the answer follows once the judgment is in (ADR-0799).
@@ -194,6 +216,7 @@ export async function runServedTerminalHook(
     stdout: first.early,
     stderr,
     exitCode: 0,
+    ...where,
     launches: [...launches],
     pending: true,
     laterLaunches: () => [...later],

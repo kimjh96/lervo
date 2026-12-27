@@ -65,6 +65,7 @@ export {
   type ProcessCostMeasurement,
   type ProcessCostScope,
   type ProcessCostSnapshot,
+  type ProcessCostSoFar,
 } from "./process-cost-observation.js";
 export * from "./canonicalization-candidate.js";
 export * from "./canonicalization-outcome.js";

@@ -5,6 +5,7 @@
 import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
 import {
   KNOWLEDGE_ACTION_CHARACTERS,
+  withProcessCostScope,
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
 
@@ -109,39 +110,48 @@ export async function checkedKnowledgeAnswer({
   // Set inside the bounded work, read after it; a holder keeps its type through the closure.
   const compared: { with: LessonComparison | null } = { with: null };
   const answer = await withinTerminalDeadline(deadline, "knowledge_delivery", async (abandoned) => {
-    const { evidenceRoot, executionRoot } = await resolveTerminalRoots(workingDirectory);
+    const { evidenceRoot, executionRoot } = await withProcessCostScope("roots", () =>
+      resolveTerminalRoots(workingDirectory),
+    );
     // ADR-0693: the session's agent from its launch record; a served hook's environment is the
     // context server's. Records that do not read deliver no agent's rules or memory, and say so;
     // the gate then holds nothing and records each action of the call as unchecked.
-    const lookup = await memorySessionLookup({
-      root: evidenceRoot,
-      provider,
-      providerSessionId: input.providerSessionId,
-      occasion: "delivery",
-      occurredAt: now.toISOString(),
-      environment,
-    });
+    const lookup = await withProcessCostScope("session_agent", () =>
+      memorySessionLookup({
+        root: evidenceRoot,
+        provider,
+        providerSessionId: input.providerSessionId,
+        occasion: "delivery",
+        occurredAt: now.toISOString(),
+        environment,
+      }),
+    );
     session = { evidenceRoot, agent: lookup.status === "agent" ? lookup.agent : null };
     // A call denied for the words before it delivers and records nothing: its rules, its gate
     // checks, and its writes come with the same call when the agent makes it next.
-    const sentBack = await sendBack;
+    const sentBack = await withProcessCostScope("send_back_wait", () => sendBack);
     if (sentBack !== null) return refusedWith(sentBack);
     // ADR-0968: refused the same way for a line a commit wrote; a subagent's call is not told.
     const written =
       input.subagentId === undefined
-        ? await writtenSendBackWithinHook(
-            { evidenceRoot, executionRoot },
-            now,
-            () => answering && !abandoned.aborted,
+        ? await withProcessCostScope("written_send_back", () =>
+            writtenSendBackWithinHook(
+              { evidenceRoot, executionRoot },
+              now,
+              () => answering && !abandoned.aborted,
+            ),
           )
         : null;
     if (written !== null) return refusedWith(written);
     // ADR-0928: refused the same way, once, for the agent to compare the step with its lessons.
-    compared.with = await comparisonBefore(
-      input,
-      provider,
-      { evidenceRoot, agent: session.agent, calls, reading, now },
-      () => answering && !abandoned.aborted,
+    const { agent } = session;
+    compared.with = await withProcessCostScope("lesson_comparison", () =>
+      comparisonBefore(
+        input,
+        provider,
+        { evidenceRoot, agent, calls, reading, now },
+        () => answering && !abandoned.aborted,
+      ),
     );
     const request = compared.with?.request ?? null;
     if (request !== null) return refusedWith(request);
@@ -197,17 +207,20 @@ export async function checkedKnowledgeAnswer({
   });
   answering = false;
   // A call this check refused did not run, so it answered no hold (ADR-0928).
-  if (answer?.decision === "deny") await compared.with?.answerRefused?.();
+  if (answer?.decision === "deny")
+    await withProcessCostScope("comparison_refused", async () => compared.with?.answerRefused?.());
   if (answer === null)
-    await recordUncheckedCall({
-      workingDirectory,
-      provider,
-      input,
-      calls,
-      now,
-      uncheckedCause,
-      checkId,
-    });
+    await withProcessCostScope("unchecked_record", () =>
+      recordUncheckedCall({
+        workingDirectory,
+        provider,
+        input,
+        calls,
+        now,
+        uncheckedCause,
+        checkId,
+      }),
+    );
   return { answer, session };
 }
 
