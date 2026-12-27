@@ -1,12 +1,20 @@
 // When the end of a dwell draws a place again, and when a change takes its place (ADE motion, "The
 // six motion rules", 2).
-import { act, createElement, useLayoutEffect, useState } from "react";
+import { act, createElement, Fragment, useLayoutEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { motion } from "@lervo/design-tokens";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { useDwell } from "../src/Presence/dwell";
-import { differs, initialPresence, shownLayer, want, whole } from "../src/Presence/presence-layers";
+import {
+  differs,
+  initialPresence,
+  type PresenceState,
+  shownLayer,
+  showsNothing,
+  want,
+  whole,
+} from "../src/Presence/presence-layers";
 
 /** What React needs of a page to run a component that draws nothing. */
 function emptyPage(): HTMLElement {
@@ -25,6 +33,7 @@ function emptyPage(): HTMLElement {
 async function place() {
   const renders: (string | undefined)[] = [];
   const commits: (string | undefined)[] = [];
+  let change: (next: (state: PresenceState) => PresenceState) => void = () => undefined;
   const Place = ({ name }: { name: string }) => {
     const wanted = { key: name, node: name };
     const [state, setState] = useState(() => {
@@ -38,13 +47,22 @@ async function place() {
     useLayoutEffect(() => {
       commits.push(shown);
     });
+    useLayoutEffect(() => {
+      change = setState;
+    }, []);
+    return null;
+  };
+  /** Rendered after the place and before its commit, it lets `ms` pass between the two. */
+  const Between = ({ ms }: { ms: number }) => {
+    if (ms > 0) vi.advanceTimersByTime(ms);
     return null;
   };
   const root = createRoot(emptyPage());
-  /** Asks for `name`, and tells what the commits that followed showed. */
-  const show = async (name: string) => {
+  /** Asks for `name`, and tells what the commits that followed showed; `ms` pass before the first. */
+  const show = async (name: string, ms = 0) => {
     const before = commits.length;
-    await act(async () => root.render(createElement(Place, { name })));
+    const asked = [createElement(Place, { name }), createElement(Between, { ms })];
+    await act(async () => root.render(createElement(Fragment, null, ...asked)));
     return commits.slice(before);
   };
   await show("Saving");
@@ -57,6 +75,11 @@ async function place() {
       return renders.slice(before);
     },
     shown: () => renders.at(-1),
+    /** The shown content goes blank and then says something again, so it dwells anew. */
+    blankOnce: async () => {
+      for (const empty of [true, false])
+        await act(async () => change((state) => showsNothing(state, shownLayer(state)!.id, empty)));
+    },
   };
 }
 
@@ -84,4 +107,23 @@ it("shows a change that comes after the dwell in the commit that asks for it", a
   const { show, pass } = await place();
   await pass(motion.dwellMs);
   expect(await show("Saved")).toEqual(["Saved"]);
+});
+
+it("shows a change whose dwell ends between the render that asks for it and its commit", async () => {
+  const { show, pass, shown } = await place();
+  await pass(motion.dwellMs - 1);
+  await show("Saved", 1);
+  expect(shown()).toBe("Saved");
+});
+
+it("times a second dwell of the same content in full", async () => {
+  const { show, pass, shown, blankOnce } = await place();
+  await pass(motion.dwellMs);
+  await blankOnce();
+  await show("Saved");
+  expect(shown()).toBe("Saving");
+  await pass(motion.dwellMs - 1);
+  expect(shown()).toBe("Saving");
+  await pass(1);
+  expect(shown()).toBe("Saved");
 });
