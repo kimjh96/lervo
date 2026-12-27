@@ -1,11 +1,13 @@
 import { ProjectProfileError } from "@lervo/project";
 import {
   defaultRepositoryRegistryPath,
+  repositoryReleaseCommand,
   RepositoryRegistryError,
   unregisterRepository,
 } from "@lervo/repository-registry";
 
 import { CommandFailure } from "./command-error-output.js";
+import { undoEffectForOwner } from "./effect-backup-owner-undo.js";
 import {
   addProject,
   ProjectAddError,
@@ -15,6 +17,7 @@ import {
 import {
   addedProjectView,
   clearReportedProjectMark,
+  locateProject,
   readProjectMarkImage,
   renameReportedProject,
   setReportedProjectMark,
@@ -32,6 +35,7 @@ export const coreLinkProjectCommands = new Set([
   "project.mark.set",
   "project.mark.clear",
   "project.mark.read",
+  "project.hooks.undo",
   "project.unregister",
   "projects.location",
 ]);
@@ -94,6 +98,19 @@ async function answer(command: string, arguments_: Record<string, unknown>): Pro
   }
   if (command === "project.mark.read")
     return { projectId, image: await readProjectMarkImage(projectId) };
+  if (command === "project.hooks.undo") {
+    const { root } = await locateProject(projectId);
+    const undone = await undoEffectForOwner({
+      repositoryRoot: root,
+      backupId: text(arguments_, "backupId", 64),
+      only: "terminal_integration",
+    });
+    return {
+      projectId,
+      restoredPaths: undone.restoredPaths,
+      ownerRelease: repositoryReleaseCommand(root),
+    };
+  }
   await unregisterRepository({ registryPath: defaultRepositoryRegistryPath(), projectId });
   return { projectId };
 }

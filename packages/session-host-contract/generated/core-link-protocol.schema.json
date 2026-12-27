@@ -1054,6 +1054,232 @@
         },
         "lervoInitialized": {
           "type": "boolean"
+        },
+        "terminalHooks": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProjectTerminalHooks"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "ProjectTerminalHooks": {
+      "title": "ProjectTerminalHooks",
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "status"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "current"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "status",
+            "changedPaths",
+            "committedPaths",
+            "undo",
+            "backupId",
+            "activation",
+            "unfinished"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "installed"
+              ]
+            },
+            "changedPaths": {
+              "type": "array",
+              "maxItems": 256,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              }
+            },
+            "committedPaths": {
+              "type": "array",
+              "maxItems": 256,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              }
+            },
+            "undo": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 8192
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "backupId": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Identifier"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "activation": {
+              "type": "object",
+              "required": [
+                "requiredOnce"
+              ],
+              "properties": {
+                "requiredOnce": {
+                  "type": "object",
+                  "required": [
+                    "provider",
+                    "instruction"
+                  ],
+                  "properties": {
+                    "provider": {
+                      "$ref": "#/$defs/Identifier"
+                    },
+                    "instruction": {
+                      "type": "string",
+                      "maxLength": 8192
+                    }
+                  }
+                }
+              }
+            },
+            "unfinished": {
+              "type": "array",
+              "maxItems": 16,
+              "items": {
+                "type": "object",
+                "required": [
+                  "code",
+                  "detail"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "detail": {
+                    "type": "string",
+                    "maxLength": 8192
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "status",
+            "code",
+            "detail",
+            "blockers",
+            "ownerRelease",
+            "upgrade"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "not_installed"
+              ]
+            },
+            "code": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "detail": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 8192
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "blockers": {
+              "type": "array",
+              "maxItems": 64,
+              "items": {
+                "type": "object",
+                "required": [
+                  "code",
+                  "path"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "path": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  }
+                }
+              }
+            },
+            "ownerRelease": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 8192
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "upgrade": {
+              "type": "string",
+              "maxLength": 8192
+            }
+          }
+        }
+      ]
+    },
+    "ProjectHooksUndoResult": {
+      "title": "ProjectHooksUndoResult",
+      "type": "object",
+      "required": [
+        "projectId",
+        "restoredPaths",
+        "ownerRelease"
+      ],
+      "properties": {
+        "projectId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "restoredPaths": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ownerRelease": {
+          "type": "string",
+          "maxLength": 8192
         }
       }
     },
@@ -2075,6 +2301,7 @@
             "project.mark.set",
             "project.mark.clear",
             "project.mark.read",
+            "project.hooks.undo",
             "project.unregister",
             "projects.location",
             "agents.list",

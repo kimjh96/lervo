@@ -24,6 +24,84 @@ export const projectMarkOrNullSchema = { anyOf: [projectMarkSchema, { type: "nul
 
 const projectIdOnly = { projectId: identifierSchema } as const;
 
+const pathsSchema = { type: "array", maxItems: 256, items: rootSchema } as const;
+const codeSchema = { type: "string", minLength: 1, maxLength: 128 } as const;
+const wordsSchema = { type: "string", maxLength: 8192 } as const;
+const wordsOrNullSchema = { anyOf: [wordsSchema, { type: "null" }] } as const;
+
+/** What adding a project did with the provider hooks that carry Lervo's rules. */
+export const projectTerminalHooksSchema = {
+  title: "ProjectTerminalHooks",
+  anyOf: [
+    {
+      type: "object",
+      required: ["status"],
+      properties: { status: { enum: ["current"] } },
+    },
+    {
+      type: "object",
+      required: [
+        "status",
+        "changedPaths",
+        "committedPaths",
+        "undo",
+        "backupId",
+        "activation",
+        "unfinished",
+      ],
+      properties: {
+        status: { enum: ["installed"] },
+        changedPaths: pathsSchema,
+        committedPaths: pathsSchema,
+        // The command that puts the files back, and the backup `project.hooks.undo` restores.
+        undo: wordsOrNullSchema,
+        backupId: { anyOf: [identifierSchema, { type: "null" }] },
+        // The one review a provider asks of the person before it runs a project's hooks.
+        activation: {
+          type: "object",
+          required: ["requiredOnce"],
+          properties: {
+            requiredOnce: {
+              type: "object",
+              required: ["provider", "instruction"],
+              properties: { provider: identifierSchema, instruction: wordsSchema },
+            },
+          },
+        },
+        unfinished: {
+          type: "array",
+          maxItems: 16,
+          items: {
+            type: "object",
+            required: ["code", "detail"],
+            properties: { code: codeSchema, detail: wordsSchema },
+          },
+        },
+      },
+    },
+    {
+      type: "object",
+      required: ["status", "code", "detail", "blockers", "ownerRelease", "upgrade"],
+      properties: {
+        status: { enum: ["not_installed"] },
+        code: codeSchema,
+        detail: wordsOrNullSchema,
+        blockers: {
+          type: "array",
+          maxItems: 64,
+          items: {
+            type: "object",
+            required: ["code", "path"],
+            properties: { code: codeSchema, path: rootSchema },
+          },
+        },
+        ownerRelease: wordsOrNullSchema,
+        upgrade: wordsSchema,
+      },
+    },
+  ],
+} as const;
+
 /** `project.add`: the project the core added and registered, and what it set up. */
 export const projectAddResultSchema = {
   title: "ProjectAddResult",
@@ -37,6 +115,8 @@ export const projectAddResultSchema = {
     source: { enum: ["folder", "clone", "new"] },
     gitInitialized: { type: "boolean" },
     lervoInitialized: { type: "boolean" },
+    // Null when the start did not reach the hooks; absent from an older core.
+    terminalHooks: { anyOf: [projectTerminalHooksSchema, { type: "null" }] },
   },
 } as const;
 
@@ -88,6 +168,18 @@ export const projectMarkReadResultSchema = {
   },
 } as const;
 
+/** `project.hooks.undo`: the hook files are back, and the command that lets Lervo add them again. */
+export const projectHooksUndoResultSchema = {
+  title: "ProjectHooksUndoResult",
+  type: "object",
+  required: ["projectId", "restoredPaths", "ownerRelease"],
+  properties: {
+    ...projectIdOnly,
+    restoredPaths: { type: "integer", minimum: 0 },
+    ownerRelease: wordsSchema,
+  },
+} as const;
+
 /** `project.unregister`: this host no longer lists the project; its files stay. */
 export const projectUnregisterResultSchema = {
   title: "ProjectUnregisterResult",
@@ -105,10 +197,12 @@ export const projectsLocationResultSchema = {
 } as const;
 
 export type ProjectMark = FromSchema<typeof projectMarkSchema>;
+export type ProjectTerminalHooks = FromSchema<typeof projectTerminalHooksSchema>;
 export type ProjectAddResult = FromSchema<typeof projectAddResultSchema>;
 export type ProjectRenameResult = FromSchema<typeof projectRenameResultSchema>;
 export type ProjectMarkSetResult = FromSchema<typeof projectMarkSetResultSchema>;
 export type ProjectMarkClearResult = FromSchema<typeof projectMarkClearResultSchema>;
 export type ProjectMarkReadResult = FromSchema<typeof projectMarkReadResultSchema>;
+export type ProjectHooksUndoResult = FromSchema<typeof projectHooksUndoResultSchema>;
 export type ProjectUnregisterResult = FromSchema<typeof projectUnregisterResultSchema>;
 export type ProjectsLocationResult = FromSchema<typeof projectsLocationResultSchema>;

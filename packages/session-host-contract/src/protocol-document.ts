@@ -1,11 +1,13 @@
 import {
   projectAddResultSchema,
+  projectHooksUndoResultSchema,
   projectMarkClearResultSchema,
   projectMarkReadResultSchema,
   projectMarkSchema,
   projectMarkSetResultSchema,
   projectRenameResultSchema,
   projectsLocationResultSchema,
+  projectTerminalHooksSchema,
   projectUnregisterResultSchema,
 } from "./application-project-results.js";
 import {
@@ -129,6 +131,8 @@ const coreLinkDefinitions: readonly (readonly [string, object])[] = [
     workspacePinResultSchema,
     projectMarkSchema,
     projectAddResultSchema,
+    projectTerminalHooksSchema,
+    projectHooksUndoResultSchema,
     projectRenameResultSchema,
     projectMarkSetResultSchema,
     projectMarkClearResultSchema,

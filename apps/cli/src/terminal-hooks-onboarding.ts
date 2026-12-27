@@ -19,6 +19,8 @@ export type TerminalHooksOnboarding =
       committedPaths: string[];
       /** Puts the provider hook files back, or null when only the launcher changed. */
       undo: string | null;
+      /** The backup `undo` restores, or null with it. */
+      backupId: string | null;
       /** The one review Codex asks of the person before it runs project hooks. */
       activation: typeof terminalActivation;
       /** Steps after the write that failed; the hooks are in place. */
@@ -77,6 +79,7 @@ export async function onboardTerminalHooks(
         settled.backupId === null
           ? null
           : effectBackupUndoCommand(settled.backupId, repositoryRoot),
+      backupId: settled.backupId,
       activation: terminalActivation,
       unfinished: settled.unfinished,
     };

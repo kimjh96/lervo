@@ -83,6 +83,7 @@ export function commandAnswer(
     case "project.mark.set":
     case "project.mark.clear":
     case "project.mark.read":
+    case "project.hooks.undo":
     case "project.unregister":
     case "projects.location": {
       const run = handlers.runProjectCommand;

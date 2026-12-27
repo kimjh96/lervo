@@ -1,0 +1,22 @@
+{
+  "projectId": "prj_0123456789abcdef",
+  "name": "argo",
+  "displayName": "argo",
+  "root": "/Users/owner/Projects/argo",
+  "source": "folder",
+  "gitInitialized": false,
+  "lervoInitialized": true,
+  "terminalHooks": {
+    "status": "not_installed",
+    "code": "provider_configuration_blocked",
+    "detail": null,
+    "blockers": [
+      {
+        "code": "provider_configuration_invalid",
+        "path": ".claude/settings.json"
+      }
+    ],
+    "ownerRelease": null,
+    "upgrade": "lervo upgrade --root /Users/owner/Projects/argo"
+  }
+}
