@@ -1,10 +1,12 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
+import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { mainTestsElsewhere } from "../lib/ci-main-test-progress.mjs";
+import { MAIN_TEST_PLACE, mainTestPlace } from "../lib/ci-main-test-progress.mjs";
 import { decideSupersede } from "../lib/ci-supersede-gate.mjs";
 
 const repositoryRoot = resolve(import.meta.dirname, "../../..");
@@ -58,7 +60,7 @@ describe("superseded main push gate", () => {
     distributionRequired = true,
     listed,
     fail = {},
-    testedElsewhere = async () => true,
+    testPlace = async () => MAIN_TEST_PLACE.taken,
   }) => {
     const calls = [];
     const git = (args) => {
@@ -77,9 +79,9 @@ describe("superseded main push gate", () => {
       commits: listed ?? [{ author: { name: "Author" }, message: "feat: x\n\nbody" }],
       distributionRequired,
       git,
-      testedElsewhere: () => {
+      testPlace: (runsTheChecks) => {
         calls.push("main runs");
-        return testedElsewhere();
+        return testPlace(runsTheChecks);
       },
     });
     return { ...decision, calls };
@@ -125,19 +127,50 @@ describe("superseded main push gate", () => {
   it("runs the tests when no other main run carries them, or GitHub cannot say (ADR-0983)", async () => {
     // Merges that keep coming would otherwise supersede every run before its tests.
     expect(
-      await decide({ head: commits["later code"], testedElsewhere: async () => false }),
+      await decide({ head: commits["later code"], testPlace: async () => MAIN_TEST_PLACE.free }),
     ).toMatchObject({ superseded: false, reason: "no_other_run_tests" });
     expect(
       await decide({
         head: commits["later code"],
-        testedElsewhere: async () => {
+        testPlace: async () => {
           throw new Error("github_call_failed");
         },
       }),
     ).toMatchObject({ superseded: false, reason: "main_runs_unreadable" });
-    // A head that would not test this code settles it without a request.
-    expect((await decide({ head: commits.documentation })).calls).not.toContain("main runs");
+    // The head itself tests without a request.
     expect((await decide({ head: commits.code })).calls).not.toContain("main runs");
+  });
+
+  it("leaves a promised place to the newer waiting run, whatever the head changes (ADR-1011)", async () => {
+    const testPlace = async () => MAIN_TEST_PLACE.promised;
+    for (const head of [commits["later code"], commits.documentation, commits.intent])
+      expect(await decide({ head, testPlace })).toMatchObject({
+        superseded: true,
+        reason: "newer_run_takes_the_place",
+      });
+  });
+
+  it("promises the place only to a commit whose own run checks as much", async () => {
+    const asked = {};
+    const ask = (distributionRequired) =>
+      decide({
+        head: commits["later code"],
+        distributionRequired,
+        testPlace: async (runsTheChecks) => {
+          for (const name of ["later code", "documentation", "merge documentation", "intent"])
+            asked[name] = runsTheChecks(commits[name]);
+          return MAIN_TEST_PLACE.free;
+        },
+      });
+    await ask(true);
+    expect(asked).toEqual({
+      "later code": true,
+      documentation: false,
+      "merge documentation": false,
+      intent: false,
+    });
+    await ask(false);
+    expect(asked.intent).toBe(true);
   });
 
   it("runs the distribution checks when the newer head's pending intent skips them", async () => {
@@ -198,6 +231,63 @@ describe("superseded main push gate", () => {
     ).toMatchObject({ superseded: false, reason: "release_preparation_possible" });
   });
 
+  it("passes its own run number, so an older passed run never carries its tests", async () => {
+    const run = (id, number) => ({
+      id,
+      run_number: number,
+      status: "completed",
+      conclusion: "success",
+    });
+    let listed;
+    const server = createServer((request, response) => {
+      const jobs = [{ name: "Tests (shard 1/6)", status: "completed", conclusion: "success" }];
+      response.end(JSON.stringify(request.url.includes("/jobs?") ? { jobs } : listed));
+    });
+    await new Promise((ready) => server.listen(0, "127.0.0.1", ready));
+    const checkout = `${root}-checkout`;
+    try {
+      local("clone", "--quiet", root, checkout);
+      const event = resolve(checkout, "event.json");
+      await writeFile(event, JSON.stringify({ commits: [] }));
+      const gate = async (runs, name) => {
+        listed = { workflow_runs: runs };
+        const output = resolve(checkout, name);
+        await writeFile(output, "");
+        const { stdout } = await promisify(execFile)(
+          "node",
+          [resolve(repositoryRoot, "scripts/quality/ci-supersede-gate.mjs")],
+          {
+            cwd: checkout,
+            env: {
+              ...process.env,
+              // The fixture repository answers for GitHub's.
+              GIT_CONFIG_COUNT: "1",
+              GIT_CONFIG_KEY_0: `url.${root}.insteadOf`,
+              GIT_CONFIG_VALUE_0: "https://github.com/owner/lervo.git",
+              GH_TOKEN: "fixture",
+              GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`,
+              GITHUB_EVENT_PATH: event,
+              GITHUB_OUTPUT: output,
+              GITHUB_RUN_ID: "5",
+              GITHUB_RUN_NUMBER: "50",
+              GITHUB_SHA: commits.code,
+              REPOSITORY: "owner/lervo",
+              DISTRIBUTION_REQUIRED: "true",
+            },
+          },
+        );
+        return { stdout, output: await readFile(output, "utf8") };
+      };
+      const older = await gate([run(4, 49)], "older");
+      expect(older.stdout).toContain("no_other_run_tests");
+      expect(older.output).toBe("");
+      expect((await gate([run(6, 51)], "newer")).output).toBe("superseded=true\n");
+    } finally {
+      server.close();
+      await rm(checkout, { recursive: true, force: true });
+    }
+  });
+
   it("succeeds without an output when the gate itself fails, so the tests run", async () => {
     const output = resolve(root, "gate-output");
     await writeFile(output, "");
@@ -222,7 +312,7 @@ describe("superseded main push gate", () => {
 });
 
 // ADR-0983: at least one main push run carries the tests while merges keep coming.
-describe("main tests elsewhere", () => {
+describe("the place for main's full tests", () => {
   const shards = (status, conclusion = null) =>
     Array.from({ length: 6 }, (_, index) => ({
       name: `Tests (shard ${index + 1}/6)`,
@@ -235,20 +325,21 @@ describe("main tests elsewhere", () => {
     status: "completed",
     conclusion: "skipped",
   };
-  const ask = async (runs) => {
+  const ask = async (runs, runsTheChecks = () => true) => {
     const calls = [];
     const api = async (path) => {
       calls.push(path);
       const run = runs.find(({ id }) => path.includes(`/runs/${id}/jobs?`));
       return run ? { jobs: run.jobs } : { workflow_runs: runs };
     };
-    const elsewhere = await mainTestsElsewhere({
+    const place = await mainTestPlace({
       api,
       repository: "owner/lervo",
       runId: "5",
       runNumber: 50,
+      runsTheChecks,
     });
-    return { elsewhere, requests: calls.length };
+    return { place, requests: calls.length };
   };
   const run = (id, status, jobs, conclusion = null) => ({
     id,
@@ -262,7 +353,7 @@ describe("main tests elsewhere", () => {
     for (const id of [4, 6])
       for (const status of ["queued", "in_progress"])
         expect(await ask([run(id, "queued", [built, ...shards(status)])])).toEqual({
-          elsewhere: true,
+          place: MAIN_TEST_PLACE.taken,
           requests: 2,
         });
   });
@@ -271,11 +362,11 @@ describe("main tests elsewhere", () => {
     // Four main runs of 2026-12-25 at once, each still before its shards.
     const waiting = [6, 4, 3].map((id) => run(id, "queued", [built]));
     expect(await ask([run(5, "in_progress", shards("queued")), ...waiting])).toEqual({
-      elsewhere: false,
+      place: MAIN_TEST_PLACE.free,
       requests: 4,
     });
     expect(await ask([run(6, "in_progress", [built, skipped])])).toMatchObject({
-      elsewhere: false,
+      place: MAIN_TEST_PLACE.free,
     });
   });
 
@@ -283,26 +374,147 @@ describe("main tests elsewhere", () => {
     for (const conclusion of ["failure", "cancelled", "timed_out"]) {
       const jobs = [built, ...shards("in_progress")];
       jobs[2] = { ...jobs[2], status: "completed", conclusion };
-      expect(await ask([run(6, "in_progress", jobs)])).toMatchObject({ elsewhere: false });
+      expect(await ask([run(6, "in_progress", jobs)])).toMatchObject({
+        place: MAIN_TEST_PLACE.free,
+      });
     }
   });
 
   it("counts a finished run only when it is newer and passed with its shards", async () => {
     const passed = shards("completed", "success");
-    expect(await ask([run(6, "completed", passed, "success")])).toMatchObject({ elsewhere: true });
-    // An older pass does not hold this run's commit, and is not even read.
+    expect(await ask([run(6, "completed", passed, "success")])).toMatchObject({
+      place: MAIN_TEST_PLACE.taken,
+    });
+    // An older pass does not hold this run's commit, and is not even read when no run waits.
     expect(await ask([run(4, "completed", passed, "success")])).toEqual({
-      elsewhere: false,
+      place: MAIN_TEST_PLACE.free,
       requests: 1,
     });
     // A documentation-only head passes without its shards.
     expect(await ask([run(6, "completed", [skipped], "success")])).toMatchObject({
-      elsewhere: false,
+      place: MAIN_TEST_PLACE.free,
     });
     for (const conclusion of ["cancelled", "failure"])
       expect(await ask([run(6, "completed", passed, conclusion)])).toEqual({
-        elsewhere: false,
+        place: MAIN_TEST_PLACE.free,
         requests: 1,
       });
+  });
+
+  // ADR-1011: the newest run that was waiting when the place came free takes it.
+  describe("once the last testing run has ended", () => {
+    const at = (minute) => new Date(Date.UTC(2026, 11, 26, 12, minute)).toISOString();
+    const endedAt = (minute, conclusion = "success") =>
+      shards("completed", conclusion).map((job) => ({ ...job, completed_at: at(minute) }));
+    const building = { name: built.name, status: "queued", conclusion: null };
+    const waiting = (id, created, jobs = [building]) => ({
+      ...run(id, "queued", jobs),
+      head_sha: `commit-${id}`,
+      created_at: at(created),
+    });
+    const finished = (id, updated, jobs, conclusion = "success") => ({
+      ...run(id, "completed", jobs, conclusion),
+      updated_at: at(updated),
+    });
+    const tested = finished(1, 40, endedAt(30));
+
+    it("promises it to a newer run that waited, and not to one merged later", async () => {
+      expect(await ask([waiting(7, 29), tested])).toMatchObject({
+        place: MAIN_TEST_PLACE.promised,
+      });
+      expect(await ask([waiting(7, 31), tested])).toMatchObject({ place: MAIN_TEST_PLACE.free });
+      // An older waiting run would test less than this one.
+      expect(await ask([waiting(4, 10), tested])).toMatchObject({ place: MAIN_TEST_PLACE.free });
+    });
+
+    it("gives it to exactly one of the waiting runs while merges go on", async () => {
+      // Every run asks at its own build's end; those that leave no longer wait.
+      const created = { 3: 5, 5: 10, 6: 20, 7: 29, 8: 31, 9: 33 };
+      const runs = Object.entries(created).map(([id, minute]) => waiting(Number(id), minute));
+      const places = {};
+      for (const id of [3, 5, 6, 7]) {
+        const own = String(id);
+        places[id] = await mainTestPlace({
+          api: async (path) => {
+            const found = [...runs, tested].find((one) => path.includes(`/runs/${one.id}/jobs?`));
+            return found ? { jobs: found.jobs } : { workflow_runs: [...runs, tested] };
+          },
+          repository: "owner/lervo",
+          runId: own,
+          runNumber: id * 10,
+          runsTheChecks: () => true,
+        });
+        runs.find((one) => one.id === id).jobs = [built, skipped];
+      }
+      expect(places).toEqual({
+        3: MAIN_TEST_PLACE.promised,
+        5: MAIN_TEST_PLACE.promised,
+        6: MAIN_TEST_PLACE.promised,
+        7: MAIN_TEST_PLACE.free,
+      });
+    });
+
+    it("counts an older run's place as free when its last shard ends", async () => {
+      // Run 97a917dca passed its shards at 16:35Z and waited over 18 minutes for its last jobs.
+      const bookkeeping = { name: "Test reuse shadow", status: "queued", conclusion: null };
+      const older = run(4, "queued", [built, ...endedAt(30), bookkeeping]);
+      expect(await ask([older])).toMatchObject({ place: MAIN_TEST_PLACE.free });
+      expect(await ask([waiting(7, 29), older])).toMatchObject({
+        place: MAIN_TEST_PLACE.promised,
+      });
+      expect(await ask([waiting(7, 31), older])).toMatchObject({ place: MAIN_TEST_PLACE.free });
+      const newer = { ...older, id: 6, run_number: 60 };
+      expect(await ask([newer])).toMatchObject({ place: MAIN_TEST_PLACE.taken });
+    });
+
+    it("counts a failed run's place as free from its first failure", async () => {
+      const jobs = endedAt(30);
+      jobs[0] = { ...jobs[0], conclusion: "failure", completed_at: at(20) };
+      jobs[1] = { ...jobs[1], conclusion: "failure" };
+      const broken = finished(1, 40, jobs, "failure");
+      expect(await ask([waiting(7, 19), broken])).toMatchObject({
+        place: MAIN_TEST_PLACE.promised,
+      });
+      expect(await ask([waiting(7, 25), broken])).toMatchObject({ place: MAIN_TEST_PLACE.free });
+    });
+
+    it("passes over a run that can no longer test, or would check less", async () => {
+      for (const jobs of [
+        [built, skipped],
+        [{ ...built, conclusion: "skipped" }],
+        [{ ...built, conclusion: "cancelled" }],
+        [building, { name: "ESLint and Prettier", status: "completed", conclusion: "failure" }],
+      ])
+        expect(await ask([waiting(7, 29, jobs), tested])).toMatchObject({
+          place: MAIN_TEST_PLACE.free,
+        });
+      const asked = [];
+      const only = (commit) => {
+        asked.push(commit);
+        return commit === "commit-6";
+      };
+      expect(await ask([waiting(6, 20), waiting(7, 29), tested], only)).toMatchObject({
+        place: MAIN_TEST_PLACE.promised,
+      });
+      expect(asked).toEqual(["commit-7", "commit-6"]);
+      expect(await ask([waiting(7, 29), tested], () => false)).toMatchObject({
+        place: MAIN_TEST_PLACE.free,
+      });
+    });
+
+    it("promises nothing when no run it reads has tested", async () => {
+      const left = finished(3, 28, [built, skipped], "cancelled");
+      expect(await ask([waiting(7, 5), left])).toMatchObject({ place: MAIN_TEST_PLACE.free });
+    });
+
+    it("reads ended runs newest first and stops at the last place given back", async () => {
+      const left = finished(3, 45, [built, skipped], "cancelled");
+      const earlier = [2, 1].map((id) => finished(id, 25, endedAt(20)));
+      // The runs, the waiting run, the superseded run and the run that tested last.
+      expect(await ask([waiting(7, 29), left, ...earlier, { ...tested, id: 4 }])).toEqual({
+        place: MAIN_TEST_PLACE.promised,
+        requests: 4,
+      });
+    });
   });
 });

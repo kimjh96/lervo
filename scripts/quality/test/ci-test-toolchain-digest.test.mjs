@@ -117,7 +117,9 @@ it("changes with every toolchain component", async () => {
   changed.push((await digest({ ImageVersion: "20261117.1" })).digest);
   changed.push((await digest({ npm_config_user_agent: "pnpm/11.19.0" })).digest);
   changed.push((await digest({ NODE_OPTIONS: "--conditions=development" })).digest);
+  // The shadow reads only runs of its own ref and event, because no other run can share G (ADR-0998).
   changed.push((await digest({ GITHUB_REF: "refs/heads/feature" })).digest);
+  changed.push((await digest({ GITHUB_EVENT_NAME: "schedule" })).digest);
   expect(new Set([base, ...changed]).size).toBe(changed.length + 1);
 });
 

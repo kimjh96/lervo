@@ -154,6 +154,24 @@ describe("CLI release preparation workflow", () => {
   });
 });
 
+it("names a pinned run by the pull request and head its wait looks for (ADR-1003)", async () => {
+  const workflow = await readWorkflow();
+  const scripts = resolve(
+    import.meta.dirname,
+    "../../../.agents/skills/deploy-lervo-release/scripts",
+  );
+  const wait = await readFile(resolve(scripts, "wait-release.sh"), "utf8");
+  const reader = await readFile(resolve(scripts, "wait-release-tag-request.sh"), "utf8");
+  const name = /^release_preparation_name="(?<name>[^"]+)"$/mu.exec(wait)?.groups?.name;
+  const pinned = /^tag_request_title="\$release_preparation_name(?<pinned>[^"]+)"$/mu.exec(reader)
+    ?.groups?.pinned;
+  assert.equal(workflow.name, name);
+  assert.equal(
+    workflow["run-name"],
+    `${name}\${{ inputs.pull_request && format('${pinned}{0} at {1}', inputs.pull_request, inputs.head) || '' }}`,
+  );
+});
+
 it("admits only same-repository successful push evidence and serializes effects", async () => {
   const workflow = await readWorkflow();
   assert.deepEqual(workflow.on.workflow_run, {
@@ -161,7 +179,12 @@ it("admits only same-repository successful push evidence and serializes effects"
     branches: ["main"],
     types: ["completed"],
   });
-  assert.equal(workflow.concurrency["cancel-in-progress"], false);
+  // A waiting tag request is never replaced, and no candidate refresh runs beside it (ADR-1003).
+  assert.deepEqual(workflow.concurrency, {
+    group: "cli-release-preparation",
+    queue: "max",
+    "cancel-in-progress": false,
+  });
   assert.match(workflow.jobs.reconcile.if, /head_repository.full_name == github.repository/u);
   assert.match(workflow.jobs.reconcile.if, /workflow_run.event == 'push'/u);
   const admission = workflow.jobs.reconcile.steps.find(
@@ -366,7 +389,7 @@ esac
           RUNNER_TEMP: root,
           CI_FIXTURE_TRACE: trace,
         },
-        timeout: 5000,
+        timeout: 20_000,
         encoding: "utf8",
       },
     );

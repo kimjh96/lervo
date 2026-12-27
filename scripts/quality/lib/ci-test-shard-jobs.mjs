@@ -11,6 +11,9 @@ export const CI_TEST_SHARD_COUNT = 6;
 /** Matches any shard job name; the groups are the shard and the run's shard count. */
 export const CI_TEST_SHARD_JOB = /^Tests \(shard (\d+)\/(\d+)\)$/u;
 
+/** The step of a shard job that runs the tests, and so must leave a ledger. */
+export const CI_TEST_SHARD_STEP = "Run tests";
+
 export const ciTestShardJobName = (shard, count = CI_TEST_SHARD_COUNT) =>
   `Tests (shard ${shard}/${count})`;
 
