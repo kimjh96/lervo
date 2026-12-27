@@ -6,6 +6,7 @@ import {
   terminalHookRuntimeMaximumBytes,
 } from "../../../packages/runtime-security/dist/index.js";
 import {
+  approvedPlatformFamilies,
   canonicalDigest,
   releaseArchiveFileDifferences,
   releaseArtifactDifferences,
@@ -247,6 +248,26 @@ describe("release artifact manifest", () => {
     assert.throws(() => validateReleaseArtifactManifest(manifest), {
       code: "release_artifact_bundle_invalid",
     });
+  });
+
+  it("reads the approved platform families of a manifest whose bundle is older", () => {
+    const committed = fixture();
+    committed.bundle.externalPackages.pop();
+    assert.throws(() => validateReleaseArtifactManifest(committed), {
+      code: "release_artifact_bundle_invalid",
+    });
+    assert.deepEqual(approvedPlatformFamilies(committed), [
+      { prefix: "native-", version: "1.0.0" },
+    ]);
+  });
+
+  it("rejects platform families it cannot read", () => {
+    const family = { prefix: "native-", version: "1.0.0" };
+    for (const families of [undefined, [{ prefix: "native-" }], [family, family]])
+      assert.throws(
+        () => approvedPlatformFamilies({ dependencies: { platformSpecificFamilies: families } }),
+        { code: "release_artifact_closure_invalid" },
+      );
   });
 
   it("reports bounded sections instead of copying changed content", () => {

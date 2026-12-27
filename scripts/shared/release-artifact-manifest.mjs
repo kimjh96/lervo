@@ -139,6 +139,33 @@ function validateBundle(bundle) {
   }
 }
 
+function platformFamiliesValid(families) {
+  return (
+    Array.isArray(families) &&
+    families.every(
+      (family) =>
+        family !== null &&
+        typeof family === "object" &&
+        typeof family.prefix === "string" &&
+        family.prefix.length > 0 &&
+        typeof family.version === "string" &&
+        semanticVersionPattern.test(family.version),
+    ) &&
+    isSortedUnique(families.map((family) => `${family.prefix}@${family.version}`))
+  );
+}
+
+/**
+ * The platform package families that a committed manifest approves. The committed manifest may
+ * describe an older build (ADR-0572), so its bundle is not held to what this checkout approves.
+ */
+export function approvedPlatformFamilies(committedManifest) {
+  const families = committedManifest?.dependencies?.platformSpecificFamilies;
+  if (!platformFamiliesValid(families))
+    fail("release_artifact_closure_invalid", "The production dependency closure is invalid.");
+  return families;
+}
+
 export function validateReleaseArtifactManifest(manifest) {
   if (manifest === null || typeof manifest !== "object" || Array.isArray(manifest)) {
     fail(
@@ -243,17 +270,6 @@ export function validateReleaseArtifactManifest(manifest) {
   ) {
     fail("release_artifact_archive_invalid", "The release archive file contract is invalid.");
   }
-  const platformFamiliesValid =
-    Array.isArray(dependencies?.platformSpecificFamilies) &&
-    dependencies.platformSpecificFamilies.every(
-      (family) =>
-        family !== null &&
-        typeof family === "object" &&
-        typeof family.prefix === "string" &&
-        family.prefix.length > 0 &&
-        typeof family.version === "string" &&
-        semanticVersionPattern.test(family.version),
-    );
   if (
     !Array.isArray(dependencies?.portable) ||
     dependencies.portable.length === 0 ||
@@ -261,10 +277,7 @@ export function validateReleaseArtifactManifest(manifest) {
     dependencies.portable.some((value) => typeof value !== "string") ||
     dependencies.portable.some((value) => value.startsWith("@lervo/")) ||
     dependencies.portableDigest !== canonicalDigest(dependencies.portable) ||
-    !platformFamiliesValid ||
-    !isSortedUnique(
-      dependencies.platformSpecificFamilies.map((family) => `${family.prefix}@${family.version}`),
-    )
+    !platformFamiliesValid(dependencies.platformSpecificFamilies)
   ) {
     fail("release_artifact_closure_invalid", "The production dependency closure is invalid.");
   }
