@@ -54,7 +54,12 @@ describe("the prose of one file", () => {
       "Failed. Try again.",
       "lervo host upgrade supports macOS and Linux hosts.",
     ];
-    const left = ["{} of {}", "{} bytes, {} files", "lervo host upgrade <version> <host>"];
+    const left = [
+      "{} of {}",
+      "{} bytes, {} files",
+      "lervo host upgrade <version> <host>",
+      "  lervo work installed --check <check-id> -- <lervo argument>...",
+    ];
     assert.deepEqual(
       texts([...found, ...left].map((text) => `f(${JSON.stringify(text)});`).join("\n")),
       found,

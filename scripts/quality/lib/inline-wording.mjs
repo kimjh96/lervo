@@ -25,10 +25,10 @@ const SQL =
   /^\s*(?:SELECT|INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|PRAGMA|WITH|BEGIN|ORDER|WHERE|FROM|AND|JOIN|LEFT|ON)\b/u;
 /**
  * Code quoted in a text, and a line that is one Lervo command, name things and word nothing. A line
- * that ends as a sentence does is a sentence about a command.
+ * that ends as a sentence does is a sentence about a command; an ellipsis says an argument repeats.
  */
 const QUOTED_CODE = /`[^`\n]*`/gu;
-const COMMAND_LINE = /^\s*lervo .*(?<![.!?])$/gmu;
+const COMMAND_LINE = /^\s*lervo .*(?:\.{3}|[^.!?])$/gmu;
 
 function isProse(text) {
   if (SQL.test(text)) return false;
