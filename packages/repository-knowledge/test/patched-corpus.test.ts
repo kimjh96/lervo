@@ -100,12 +100,47 @@ async function answers(root: string, preparationCache: "reuse" | "disabled") {
  * preparation without any cache gives. The answers name the snapshot and the impact report.
  */
 async function prepared(root: string) {
+  return { ...(await reused(root)), expected: await answers(root, "disabled") };
+}
+
+/** The answers of one preparation with reuse, and how many times it scanned the repository. */
+async function reused(root: string) {
   const scan = vi.spyOn(scanner, "scanRepositoryKnowledgeFingerprinted");
   scan.mockClear();
   const results = await answers(root, "reuse");
   const scans = scan.mock.calls.length;
   scan.mockRestore();
-  return { results, scans, expected: await answers(root, "disabled") };
+  return { results, scans };
+}
+
+/** Code files no document names, one export each. */
+async function many(root: string, count: number) {
+  const paths = Array.from({ length: count }, (_, index) => `src/many/file-${index}.ts`);
+  for (const path of paths) await put(root, path, "export const ochrepatch = 1;\n");
+  return paths;
+}
+
+/** Stops a preparation as a deadline does while it reads its `count`th file; the paths it read. */
+async function stoppedAfter(root: string, count: number): Promise<string[]> {
+  const controller = new AbortController();
+  const paths: string[] = [];
+  const read = fileSource.readRepositoryFile;
+  const reads = vi.spyOn(fileSource, "readRepositoryFile").mockImplementation(async (...args) => {
+    paths.push(args[1].path);
+    if (paths.length === count) controller.abort();
+    return read(...args);
+  });
+  await expect(
+    RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot: root, signal: controller.signal }),
+  ).rejects.toMatchObject({ name: "AbortError" });
+  reads.mockRestore();
+  return paths;
+}
+
+/** The files whose readings stopped patches left for the next one. */
+async function leftReadings(root: string): Promise<string[]> {
+  const stored = await new PreparationCacheStore(root, () => Date.now()).read("patch-readings");
+  return [...(stored?.entries ?? [])].map(([key]) => key.split("\0")[0]!);
 }
 
 /** The stored scan index beside the one a scan of the repository as it is now makes. */
@@ -362,43 +397,149 @@ describe("patched corpus (ADR-0990)", () => {
     expect(after.results).toEqual(after.expected);
   });
 
-  it.each([
-    [100, 0],
-    [101, 1],
-  ])("after an edit of %i files, scans %i times", async (count, expectedScans) => {
+  it("patches an edit of 1,000 files without a scan", async () => {
     const root = await repository();
-    const paths = Array.from({ length: count }, (_, index) => `src/many/file-${index}.ts`);
-    for (const path of paths) await put(root, path, "export const ochrepatch = 1;\n");
+    const paths = await many(root, 1_000);
     pastRacyWindow();
     await answers(root, "reuse");
     for (const path of paths) await put(root, path, "export const ochrepatch = 22;\n");
     pastRacyWindow();
     const { results, scans, expected } = await prepared(root);
-    expect(scans).toBe(expectedScans);
+    expect(scans).toBe(0);
     expect(results).toEqual(expected);
   });
 
-  it("reads no further file once its deadline passes, and the next query patches again", async () => {
+  it("reads each edited file once across queries that stop, and leaves nothing of them after", async () => {
+    const root = await repository();
+    const paths = await many(root, 5);
+    pastRacyWindow();
+    await answers(root, "reuse");
+    for (const path of paths) await put(root, path, "export const ochrepatch = 22;\n");
+    pastRacyWindow();
+    const read: string[] = [];
+    for (let stop = 0; stop < 2; stop++) read.push(...(await stoppedAfter(root, 2)));
+    expect(read).toHaveLength(4);
+    expect((await leftReadings(root)).sort()).toEqual([...read].sort());
+    const reads = vi.spyOn(fileSource, "readRepositoryFile");
+    const { results, scans } = await reused(root);
+    read.push(...reads.mock.calls.map(([, source]) => source.path));
+    reads.mockRestore();
+    expect(scans).toBe(0);
+    expect([...read].sort()).toEqual([...paths].sort());
+    expect(await leftReadings(root)).toEqual([]);
+    expect(results).toEqual(await answers(root, "disabled"));
+  });
+
+  it("keeps what a patch finished when a later stage is stopped", async () => {
     const root = await repository();
     pastRacyWindow();
     await answers(root, "reuse");
-    for (const path of ["README.md", runtime, code])
-      await edit(root, path, (text) => `${text}\n// Moved.\n`);
+    for (const path of [runtime, code]) await edit(root, path, (text) => `${text}\n// Moved.\n`);
     pastRacyWindow();
     const controller = new AbortController();
-    const read = fileSource.readRepositoryFile;
-    const reads = vi.spyOn(fileSource, "readRepositoryFile").mockImplementation(async (...args) => {
-      controller.abort();
-      return read(...args);
-    });
     await expect(
-      RepositoryKnowledgeQueryIndex.prepare({ repositoryRoot: root, signal: controller.signal }),
+      RepositoryKnowledgeQueryIndex.prepare({
+        repositoryRoot: root,
+        signal: controller.signal,
+        ranker: {
+          prepare: () => {
+            controller.abort();
+            return { rank: () => [] } as never;
+          },
+        },
+      }),
     ).rejects.toMatchObject({ name: "AbortError" });
-    expect(reads).toHaveBeenCalledTimes(1);
+    expect((await leftReadings(root)).sort()).toEqual([runtime, code].sort());
+    const reads = vi.spyOn(fileSource, "readRepositoryFile");
+    const { results, scans } = await reused(root);
+    expect(reads).not.toHaveBeenCalled();
     reads.mockRestore();
-    const { results, scans, expected } = await prepared(root);
     expect(scans).toBe(0);
-    expect(results).toEqual(expected);
+    expect(results).toEqual(await answers(root, "disabled"));
+  });
+
+  it("reads a finished file again once it was edited after the stop", async () => {
+    const root = await repository();
+    pastRacyWindow();
+    await answers(root, "reuse");
+    await appendFile(resolve(root, runtime), "\nOchrepatch first.\n");
+    await edit(root, code, (text) => `${text}\n// Moved.\n`);
+    pastRacyWindow();
+    await stoppedAfter(root, 2);
+    expect(await leftReadings(root)).toHaveLength(2);
+    await appendFile(resolve(root, runtime), "\nOchrepatch second.\n");
+    pastRacyWindow();
+    const after = await prepared(root);
+    expect(after.scans).toBe(0);
+    expect(after.results).toEqual(after.expected);
+  });
+
+  it("keeps no reading of a file too recent for its stamp to vouch for", async () => {
+    const root = await repository();
+    pastRacyWindow();
+    await answers(root, "reuse");
+    const file = resolve(root, runtime);
+    await appendFile(file, "\nOchrepatch racy.\n");
+    const { ctimeNs } = await stat(file, { bigint: true });
+    vi.setSystemTime(Number(ctimeNs / 1_000_000n) + 1_999);
+    expect(await stoppedAfter(root, 1)).toEqual([runtime]);
+    expect(await leftReadings(root)).toEqual([]);
+  });
+
+  it.each([
+    {
+      left: "by another build",
+      header: (header: object) => ({ ...header, build: "other" }),
+      entry: (entry: unknown) => entry,
+    },
+    {
+      left: "under other inputs",
+      header: (header: object) => ({ ...header, inputs: "other" }),
+      entry: (entry: unknown) => entry,
+    },
+    {
+      left: "in another schema",
+      header: (header: object) => ({ ...header, schemaVersion: 0 }),
+      entry: (entry: unknown) => entry,
+    },
+    {
+      left: "with a damaged hash",
+      header: (header: object) => header,
+      entry: (entry: unknown) => (entry as unknown[]).with(1, "sha256:short"),
+    },
+    {
+      left: "with damaged units",
+      header: (header: object) => header,
+      entry: (entry: unknown) => (entry as unknown[]).with(3, []),
+    },
+  ])("reads again what a stopped patch left $left", async ({ header, entry }) => {
+    const root = await repository();
+    pastRacyWindow();
+    await answers(root, "reuse");
+    for (const path of [runtime, code]) await edit(root, path, (text) => `${text}\n// Moved.\n`);
+    pastRacyWindow();
+    await stoppedAfter(root, 2);
+    const cache = new PreparationCacheStore(root, () => Date.now());
+    const stored = (await cache.read("patch-readings"))!;
+    const [first, ...rest] = [...stored.entries];
+    // A write keeps a shard whose keys did not move, so the readings go away before others come.
+    await cache.write([["patch-readings", { header: stored.header, entries: [] }]]);
+    await cache.read("patch-readings");
+    await cache.write([
+      [
+        "patch-readings",
+        {
+          header: header(stored.header as object),
+          entries: [[first![0], entry(first![1])], ...rest],
+        },
+      ],
+    ]);
+    const reads = vi.spyOn(fileSource, "readRepositoryFile");
+    const { results, scans } = await reused(root);
+    expect(scans).toBe(0);
+    expect(reads).toHaveBeenCalledTimes(2);
+    reads.mockRestore();
+    expect(results).toEqual(await answers(root, "disabled"));
   });
 
   it("scans when an edit makes a recorded entrypoint the repository's, and back (ADR-0975)", async () => {

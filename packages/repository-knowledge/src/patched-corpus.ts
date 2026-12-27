@@ -24,7 +24,7 @@ import { repositoryPublicationMessages } from "./publication-language.js";
 import type { FreshPreparedCorpus } from "./query-corpus-preparation.js";
 import type { PreparedKnowledgeEntry } from "./query-evaluation.js";
 import { readKnowledgeQueryPublications } from "./query-publications.js";
-import { repositoryScanFingerprintRacy, type RepositoryScanChanges } from "./scan-fingerprint.js";
+import { repositoryScanFingerprintRacy } from "./scan-fingerprint.js";
 import { gitRevisionSource, type RepositoryKnowledgeScanInput } from "./scanner-intake.js";
 import {
   readRepositoryFile,
@@ -32,21 +32,18 @@ import {
   repositoryFileVerdict,
 } from "./scanner-file-source.js";
 import { memoizedScanUnits, unitSource } from "./scanner-units.js";
+import type { StoppedPatchReadings } from "./stopped-patch-readings.js";
 import { loadStoredBundleSnapshots, type StoredConcept } from "./store-reader.js";
 import { recordedEvidence, type SupplementalEvidenceUnits } from "./supplemental-evidence-units.js";
 import type { KnowledgeFreshness, RepositorySource } from "./types.js";
 import { walkedFileSource } from "./walked-file-source.js";
 
-/**
- * How many edited files a patch reads. A patch that stops keeps nothing it read, so the next query
- * reads them all again; past this many, a full scan is made, which keeps what it finished (ADR-0838).
- */
-const MAXIMUM_PATCHED_FILES = 100;
-
 interface PatchInput {
   scan: RepositoryKnowledgeScanInput;
   store: { cache: PreparationCacheStore; key: PreparedCorpusKey };
   kept: ChangedKeptCorpus;
+  /** What stopped patches finished; the caller keeps them when this one is stopped too. */
+  readings: StoppedPatchReadings;
   evidence?: SupplementalEvidenceUnits;
   signal?: AbortSignal;
 }
@@ -80,13 +77,13 @@ function codedFailure(error: unknown): boolean {
 async function patched(input: PatchInput): Promise<FreshPreparedCorpus | null> {
   const { scan, store, kept, signal } = input;
   const { changes } = kept;
-  if (changes.files.length > MAXIMUM_PATCHED_FILES) return null;
   const index = KeptScanIndex.restored(
     await store.cache.read("scan-index"),
     kept.corpus.sourceSnapshotId,
   );
   if (index === null) return null;
-  const replacements = await replacedSources(scan, changes, index, signal);
+  await input.readings.load();
+  const replacements = await replacedSources(input, index);
   if (replacements === null) return null;
   signal?.throwIfAborted();
   const next = index.replacing(replacements);
@@ -172,16 +169,20 @@ function ordinaryText(source: RepositorySource | null): source is RepositorySour
 
 /**
  * Each edited file, and a moved revision, as a scan reads them now; null when a file was or is
- * anything but included text, belongs to a verified skill package, or changed since its stat.
+ * anything but included text, belongs to a verified skill package, or changed since its stat. Each
+ * file is finished before the next is read, so a patch that stops leaves the files it finished.
  */
 async function replacedSources(
-  scan: RepositoryKnowledgeScanInput,
-  changes: RepositoryScanChanges,
+  { scan, kept: { changes }, readings, signal }: PatchInput,
   index: KeptScanIndex,
-  signal: AbortSignal | undefined,
 ): Promise<ReplacedScanSource[] | null> {
   const packages = [...changes.fingerprint.skillPackages.keys()].map((path) => `${path}${sep}`);
-  const sources: RepositorySource[] = [];
+  const extract = memoizedScanUnits.begin(scan);
+  const extracted = (source: RepositorySource): ReplacedScanSource | null =>
+    unitSource(source) && source.content !== undefined
+      ? { source, units: extract({ ...source, content: source.content }) }
+      : null;
+  const replacements: ReplacedScanSource[] = [];
   for (const { path, absolute, stats } of changes.files) {
     signal?.throwIfAborted();
     if (packages.some((directory) => absolute.startsWith(directory))) return null;
@@ -194,30 +195,41 @@ async function replacedSources(
       limits: scan.policy.limits,
     });
     if ("decided" in walked) return null;
+    const stamp = fileStamp(stats);
+    const finished = readings.finished(walked.unread, stamp);
+    if (finished !== null) {
+      const { units, ...verdict } = finished;
+      replacements.push({
+        source: repositoryFileSource(walked.unread, { ...verdict, notText: null }),
+        units,
+      });
+      continue;
+    }
     const { reading, stats: read } = await readRepositoryFile(absolute, walked.unread);
-    if (fileStamp(read) !== fileStamp(stats) || reading.content === null) return null;
+    if (fileStamp(read) !== stamp || reading.content === null) return null;
     const source = repositoryFileSource(
       walked.unread,
       repositoryFileVerdict(reading),
       reading.content,
     );
     if (!ordinaryText(source)) return null;
-    sources.push(source);
+    const replacement = extracted(source);
+    if (replacement === null) return null;
+    // A racy stamp may hide a later edit of the same size, so it vouches for no reading.
+    if (changes.fingerprint.files.get(path)?.racy === false)
+      readings.record({ ...source, contentHash: reading.contentHash }, stamp, replacement.units);
+    replacements.push(replacement);
   }
   if (changes.revision !== null) {
     const { before, now } = changes.revision;
     if (before.status !== "observed" || now.status !== "observed") return null;
-    sources.push(gitRevisionSource(scan.projectId, now));
-  }
-  const extract = memoizedScanUnits.begin(scan);
-  const replacements: ReplacedScanSource[] = [];
-  for (const source of sources) {
-    if (!unitSource(source) || source.content === undefined) return null;
-    replacements.push({ source, units: extract({ ...source, content: source.content }) });
+    const replacement = extracted(gitRevisionSource(scan.projectId, now));
+    if (replacement === null) return null;
+    replacements.push(replacement);
   }
   assertMovedSourceBindings(
     changes.lineages.records,
-    sources,
+    replacements.map(({ source }) => source),
     replacements.flatMap(({ units }) => units),
   );
   return replacements;

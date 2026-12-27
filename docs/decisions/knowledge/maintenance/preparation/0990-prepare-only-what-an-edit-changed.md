@@ -38,9 +38,15 @@ Full preparation and the patch share the code that reads a walked file (`package
 
 ### When the patch cannot be exact, the repository is scanned in full
 
-This is so when a file was added, removed, or renamed; when an edited file was or becomes anything other than ordinary included text; when it changed between its stat and its read; when the text no longer fits the budget; when the earlier scan released a source's text for the budget; when more than 100 files were edited; and when no revision can be observed. A coded failure while patching also leads to the full scan, which meets the same failure and reports it.
+This is so when a file was added, removed, or renamed; when an edited file was or becomes anything other than ordinary included text; when it changed between its stat and its read; when the text no longer fits the budget; when the earlier scan released a source's text for the budget; and when no revision can be observed. A coded failure while patching also leads to the full scan, which meets the same failure and reports it.
 
-The limit of 100 files bounds what a stopped patch loses. A patch keeps nothing it read when a deadline passes or an extraction fails, so the next query reads the same files again. Without a limit, a query after a large pull could stop at the same place each time, which is what [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md) ended for scans. Past the limit the full scan runs and keeps what it finished. Reading and extracting one file of this repository took 0.9 ms on average (400 files, warm, load 21), so a stopped patch loses about 0.1 s of such work. Of the last 300 merges to `main`, 95% changed 46 files or fewer, and the largest changed 161. A patch checks the deadline before each file.
+### A stopped patch keeps the files it finished
+
+The number of edited files does not decide between a patch and a scan. Until 2026-12-27 a patch kept nothing it read when a deadline passed, so more than 100 edited files led to a full scan, whose cost follows the repository.
+
+A patch now finishes one file before it starts the next: it checks the deadline, reads the file, checks it, extracts its units, and records the result. `packages/repository-knowledge/src/stopped-patch-readings.ts` owns these records. `packages/repository-knowledge/src/query.ts` stores them as the `patch-readings` cache when the preparation is stopped, also when a stage after the reads is stopped. The next patch takes a finished file from there and reads only the others, so a query that is stopped again and again still moves forward, as [ADR-0838](0838-keep-a-stopped-querys-file-readings-and-extractions.md) decided for scans.
+
+A record is keyed by the file's path and stamp and holds its byte count, its content hash, its source id, and its units' identities. It holds no text. It is used only by the same build, under the same scan inputs, for the same stamp. A file edited less than two seconds before its stat is not recorded, because its stamp does not vouch for its bytes. One entry that does not read drops them all. The records are removed once a corpus is stored.
 
 ## What still follows the repository
 
@@ -54,11 +60,14 @@ The first two are kept because leaving them out would change what a snapshot id 
 
 - `packages/repository-knowledge/test/patched-corpus.test.ts` compares the patch with a full preparation without caches after each kind of edit: the hits, freshness, snapshot id, and impact report id must be equal. It also checks each case that must be scanned in full.
 - Planted faults, each removing one guard or one comparison, fail at least one of these tests.
+- For stopped patches it counts reads: each edited file is read once across queries that stop, 1,000 edited files cause no scan, and records left by another build, other inputs, another schema, an older stamp, or a damaged write are not used.
 - [The measurements](../../../../evidence/quality/knowledge-query-after-an-edit.md) compare built CLIs before and after at two repository sizes.
 
 ## Limits
 
-- Adding, removing, or renaming a file costs a full scan, and so does editing more than 100 files between two queries.
+- Adding, removing, or renaming a file costs a full scan.
+- An edited publication is judged from its bytes, which `patch-readings` does not hold, so each attempt reads it again.
+- A patch that finds a reason to decline after it read some files has spent those reads, and the full scan then reads the repository.
 - The patch needs a stored corpus. The first query of a build scans in full, and so does each one after it until a query runs on files that have been still for two seconds.
 - A patch does not update the file-reading and source-unit caches, so the next full scan reads every file edited since the last one.
 - A patch does not observe the revision again when it ends. A commit made while a query runs is found by the next query.
