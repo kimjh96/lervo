@@ -291,7 +291,8 @@ jobs:
   # third: they had come to about 530 s of the 849 s the layout checks took, and the accessibility
   # pass after them met the 15 minutes (PR #2238). The reply card's and questions' checks run on a
   # fourth: they had come to 473 to 506 s of the 795 to 837 s the layout checks took, and the job
-  # was cut off at the 15 minutes (PR #2663 and PR #2623).
+  # was cut off at the 15 minutes (PR #2663 and PR #2623). What a reader's scrolling meets runs on a
+  # fifth: the conversation's checks had come to 793 to 883 s in 27 runs (pli_defd22d1).
   ade-browser:
     name: ADE ${{ matrix.suite }}
     needs: plan
@@ -301,13 +302,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [layout, questions, conversation, motion]
+        suite: [layout, questions, conversation, reading, motion]
         include:
           - suite: layout
             minutes: 15
           - suite: questions
             minutes: 15
           - suite: conversation
+            minutes: 15
+          - suite: reading
             minutes: 15
           - suite: motion
             minutes: 15
