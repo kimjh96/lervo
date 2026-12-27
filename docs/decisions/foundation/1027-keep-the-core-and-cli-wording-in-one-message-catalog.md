@@ -18,8 +18,8 @@ The ADE turns codes from the core into its own text. The texts here are differen
 4. **A message is parsed at its first use** by `intl-messageformat`, the formatter `react-intl` already brings to the ADE. A command pays only for the messages it shows.
 5. **A stored text stays as it was written.** A record keeps the title it was given. A later wording changes only new records, and nothing reads a title back to decide something.
 6. **Numbers are passed as `{n}`, never as `#`.** `#` groups digits (`1,000`), and these lines show plain ones.
-
-A code, an identifier, a prompt for a model, and a line of a log that only a program reads are not wording of this kind and stay with their owners.
+7. **New wording in code is refused.** `scripts/quality/check-inline-wording.mjs` reads the core and CLI files a change touched, where it left its base and at its head, and refuses each prose text the head holds more often than the base. A text that moved is not new; a reworded or copied one is. It runs before a push and in the pull request's quality job. `packages/ui` and `packages/catalog` follow the ADE convention and are left out.
+8. **Text no person reads says so where it is declared.** A code, an identifier, a prompt for a model, and a line that only a program reads stay with their owners. Prose among them carries a JSDoc tag on its declaration: `@reader model <reason>` or `@reader program <reason>`. A name cannot tell this: 788 texts sit under a name such as `instruction` or `schema`, and 40 of them, read by hand, mixed prompts, errors, schema titles, and command output. A tag with another reader or no reason fails the check.
 
 ## Rejected alternatives
 
@@ -34,17 +34,30 @@ A code, an identifier, a prompt for a model, and a line of a log that only a pro
 
 The 11 audited places are moved. Their output was compared with the old code over 420,039 combinations of values, and every text was the same. The health line then changed in one way: a missing count reads `unknown`, where the old code printed `undefined`.
 
-The rest of the core and CLI still words its text in code. A count on 2026-12-27 of string and template literals that read as prose (three or more words in a row, SQL left out) found:
+The rest of the core and CLI still words its text in code. `node scripts/quality/check-inline-wording.mjs --count` counts the string and template literals that read as prose: three or more words in a row, with SQL, quoted code, and `lervo` command lines left out. On 2026-12-27, before any text carried a tag, it found 8,453 in `apps/cli` and the core packages:
 
-| Source                              | In a `throw` | Elsewhere | Files with one elsewhere |
-| ----------------------------------- | -----------: | --------: | -----------------------: |
-| `apps/cli/src`                      |          971 |     3,056 |             455 of 1,137 |
-| `packages/repository-knowledge/src` |          428 |       700 |               121 of 489 |
+| Source                                      | In a `throw` | Elsewhere |
+| ------------------------------------------- | -----------: | --------: |
+| `apps/cli/src`                              |          971 |     2,634 |
+| `packages/repository-knowledge/src`         |          427 |       669 |
+| `packages/repository-knowledge-runtime/src` |          241 |       259 |
+| The other core packages                     |        1,901 |     1,351 |
+| All                                         |        3,540 |     4,913 |
 
-These are upper bounds of what is left to move, not a count of broken rules. They include prompts for models and texts only programs read, one text can be several literals, and other packages were not counted. `pli_5100819eab78cdcd27fbf6b9` holds the rest.
+Who reads them was sorted by hand in a random sample of 400. The 169 in a `throw` were counted as text for a person without a closer look. Of the 231 others, 188 were for a person, 31 for a model, and 12 for a program. Scaled to all texts, with 95% bounds for the 4,913 outside a `throw`:
+
+| Reader  | Estimate | Bounds         |
+| ------- | -------: | -------------- |
+| Person  |    7,538 | 7,267 to 7,759 |
+| Model   |      659 | 473 to 905     |
+| Program |      255 | 147 to 435     |
+
+One reader did the sorting, so the bounds hold the chance of the draw and not a wrong sorting. One text can be several literals. `pli_5100819eab78cdcd27fbf6b9` holds the rest; the count gives exact numbers per reader as texts are moved or tagged.
 
 ## Consequences
 
 - The CLI bundle now holds four more outside packages: `intl-messageformat` (BSD-3-Clause) and three `@formatjs` packages (MIT). `scripts/shared/release-artifact-manifest.mjs` names them in the approved list.
-- New wording in the core and the CLI goes into the catalog. No lint rule holds this yet: a rule would refuse the thousands of places above.
+- Rewording a sentence that still stands in code moves it to the catalog. Replayed over the last 80 merges on `main`, the check would have refused 20 of the 42 that touched these files, with 242 texts, 6 of them in a `throw`. It would refuse 8 of the 34 pull requests open on 2026-12-27, so it lands after them, or after their authors have moved those texts.
+- It keeps no list of the places above. A shared list would make pull requests collide, as [ADR-0889](../operations/services/continuous-integration/0889-hold-only-the-pull-requests-a-list-entry-names.md) found for another one.
+- It does not see text of fewer than three words in a row, so a sentence joined from shorter fragments passes. A review still looks for those.
 - A value the shown text needs and does not get is an error, so `packages/message-catalog/test/message-text.test.ts` holds values for every message and formats each one.

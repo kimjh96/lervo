@@ -205,6 +205,12 @@ jobs:
         env:
           BASE_SHA: ${{ needs.plan.outputs.base }}
         run: pnpm release:completion:check --base "$BASE_SHA"
+      # ADR-1027: new wording for a person in core and CLI code goes into the message catalog.
+      - name: Check pull-request wording
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ needs.plan.outputs.base }}
+        run: node scripts/quality/check-inline-wording.mjs --base "$BASE_SHA"
       # ADR-0615: a change to what the installed ADE does carries an ADE release intent.
       - name: Check pull-request ADE release intent
         if: github.event_name == 'pull_request'

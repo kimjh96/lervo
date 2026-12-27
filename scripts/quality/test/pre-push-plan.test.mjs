@@ -63,6 +63,14 @@ describe("the checks planned for a pushed branch", () => {
     ]);
   });
 
+  it("checks new wording only when core or CLI source changed", () => {
+    assert.deepEqual(command(plan(["apps/cli/src/a.ts"]), "inline-wording").slice(1), [
+      "scripts/quality/check-inline-wording.mjs",
+      ...["--base", A, "--head", B],
+    ]);
+    assert.ok(!ids(plan(["apps/ade/src/a.tsx", "docs/a.md"])).includes("inline-wording"));
+  });
+
   it("checks decision numbers only when a record that is still there changed", () => {
     const record = "docs/decisions/x/0002-alpha.md";
     assert.deepEqual(command(plan([record]), "decision-number").slice(2), [

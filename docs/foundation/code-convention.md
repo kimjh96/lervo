@@ -23,6 +23,8 @@ Production modules of at least 400 lines require exact-content review in `script
 
 A named production function longer than 150 lines also fails `pnpm code-convention:check`, unless `scripts/quality/function-length-baseline.json` lists it at no fewer lines. The baseline only shrinks: a listed function may not grow, a shortened one must lower or drop its entry (`node scripts/quality/check-function-length.mjs --write`), and a new long function is split instead of listed. A module under the 400-line review can still hide one function that holds its whole flow; this catches that.
 
+A sentence a person reads in `apps/cli` or a core package comes from `@lervo/message-catalog` by its ID ([ADR-1027](../decisions/foundation/1027-keep-the-core-and-cli-wording-in-one-message-catalog.md)). `node scripts/quality/check-inline-wording.mjs --base <commit>` refuses new prose in that code. Prose only a model or a program reads carries `@reader model <reason>` or `@reader program <reason>` in the JSDoc of its declaration.
+
 ## Design priorities
 
 Apply these priorities in order:

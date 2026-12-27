@@ -3,6 +3,7 @@
 // stay with the caller.
 
 import { ADE_RELEASE_CHECKER } from "./ci-ade-scope.mjs";
+import { holdsCoreWording } from "./inline-wording.mjs";
 
 const ZERO_SHA = /^0+$/u;
 
@@ -111,6 +112,11 @@ export function planPrePushChecks({ base, head, changedPaths, existing, defaultB
         ...["--base", base, "--head", head],
         ...["--remote", defaultBranch.remote, "--default-branch", defaultBranch.tracking],
       ],
+    });
+  if (changedPaths.some(holdsCoreWording))
+    checks.push({
+      id: "inline-wording",
+      command: ["node", "scripts/quality/check-inline-wording.mjs", "--base", base, "--head", head],
     });
   checks.push(
     { id: "docs", command: ["pnpm", "run", "--silent", "docs:check"] },
