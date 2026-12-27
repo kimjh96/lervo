@@ -129,10 +129,23 @@ export function shownSources(
         for (const entry of byEnding.get(line.slice(-SHOWN_LINE_CHARACTERS)) ?? [])
           if (line.endsWith(entry.line)) reach(entry, true);
         const wholeLine = next.size > 0;
-        for (const entry of cutShort(line, byBeginning, beginnings)) reach(entry, false);
-        // Only a whole line ends the runs it does not continue: a cut one may be other text.
+        // A line that repeats its own beginning, such as a table's rule, also ends in the middle of
+        // itself; the whole line is what the result shows.
+        for (const entry of cutShort(line, byBeginning, beginnings))
+          if (!next.has(entry.id)) reach(entry, false);
+        // Only a whole line ends the runs it does not continue: a cut one may be other text, so it
+        // leaves a whole run that stands at the same source line whole.
         if (wholeLine) runs = next;
-        else for (const [reached, state] of next) runs.set(reached, state);
+        else
+          for (const [reached, state] of next) {
+            const kept = runs.get(reached);
+            runs.set(
+              reached,
+              kept !== undefined && kept.whole > 0
+                ? { ...kept, length: Math.max(kept.length, state.length) }
+                : state,
+            );
+          }
         previous = new Set(
           [...next].flatMap(([reached, state]) =>
             state.whole === 0 || state.embedded ? [] : [sourceOf[reached]!],

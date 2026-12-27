@@ -259,6 +259,30 @@ describe("which sources a tool result shows", () => {
       });
     });
 
+    it("reads a whole line that also ends in the middle of itself as whole", () => {
+      // A table's rule repeats its own beginning, so its end is a beginning of it too.
+      const table = [
+        "| Name | First | Second | Third | Fourth |",
+        "| --- | --- | --- | --- | --- |",
+        "| one | a first value | a second value |",
+        "| two | a first value | a second value |",
+      ];
+      const tabled = shownSources([{ path: LONG, text: table.join("\n") }]);
+      const read = { shown: [LONG], possible: [] };
+      expect(tabled.shownIn(table.join("\n"))).toEqual(read);
+      expect(tabled.shownIn(table.slice(0, 3).join("\n"))).toEqual(read);
+      expect(tabled.shownIn(table.slice(1).join("\n"))).toEqual(read);
+    });
+
+    it("keeps a whole run when the same line comes again cut short", () => {
+      expect(source.shownIn([long[0], long[1], cut[1], long[2]].join("\n"))).toEqual({
+        shown: [LONG],
+        possible: [],
+      });
+      // The cut lines still make a run of their own past the whole line.
+      expect(source.shownIn([long[2], cut[1], cut[2], cut[3]].join("\n"))).toEqual(possibly);
+    });
+
     it("leaves a source with fewer counted lines possibly shown by all of them", () => {
       const short = shownSources([{ path: OTHER, text: long.slice(0, 2).join("\n") }]);
       expect(short.shownIn(cut.slice(0, 2).join("\n"))).toEqual({ shown: [], possible: [OTHER] });
