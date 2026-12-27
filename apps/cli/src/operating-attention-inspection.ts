@@ -35,7 +35,7 @@ import { readCheckSlotSnapshot } from "./check-slot-attention.js";
 import { readKnowledgeCycleSlot } from "./knowledge-cycle-slot.js";
 import { readInstructionCaptureAttention } from "./instruction-capture-attention-read.js";
 import { readKnowledgeConvergenceAttention } from "./knowledge-convergence-attention.js";
-import { readUnshownStopAttention } from "./knowledge-stop-unshown-attention.js";
+import { reportUnshownStops } from "./knowledge-stop-unshown-attention.js";
 import {
   createOperatingAttentionReport,
   type OperatingAttentionReportInput,
@@ -268,7 +268,6 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       setAsideLaunchRecords,
       knowledgeProposals,
       work,
-      unshownStops,
     ] = await Promise.all([
       repositoryCapture,
       readWorkstreamAttention(input, storage, checkoutRoot, observedAt),
@@ -301,8 +300,6 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
         () => null,
       ),
       readWorkAttention(storage, input.repositoryRoot, observedAt),
-      // ADR-0852 decision 7: only an owner-facing read marks a window shown.
-      readUnshownStopAttention(input.repositoryRoot, observedAt, !input.cachedSourcesOnly),
     ]);
     const health = input.cachedSourcesOnly
       ? undefined
@@ -311,51 +308,60 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
           repositoryRevision: repository.revision,
           now: observedAt,
         });
-    return createOperatingAttentionReport({
-      projectId: storage.manifest.projectId,
-      workstream: workstream.snapshot,
-      workstreamCoverage: workstream.coverage,
-      workstreamFreshness: workstream.freshness,
-      canonicalization,
-      // ADR-0602: a service that cannot be woken by a change is attention, never silent.
-      knowledgeLifecycle:
-        lifecycle.coverage === "unavailable"
-          ? lifecycle
-          : {
-              ...lifecycle,
-              issues: [
-                ...lifecycle.issues,
-                ...(replica.status === "invalid" ? [replica.issue] : []),
-                ...wakeChannel,
-                ...storeUpkeep,
-              ],
-            },
-      repositoryReplicaDivergence: replica.status === "observed" ? replica.divergence : null,
-      documentFreshness,
-      instructionCapture,
-      knowledgeConvergence: convergence,
-      heldEffects,
-      knowledgeProposals,
-      staleGitIndexLock: gitIndexLock,
-      keptSaves,
-      ...work,
-      foreignWorktrees,
-      skippedGitHooks,
-      structuralConceptsNearBound: conceptsNearBound,
-      gitPushVerifySkipped,
-      repositoryRuleSetMisses,
-      sessionBlock,
-      ...ownerRules,
-      ...backgroundSteps,
-      conversationCleanup,
-      setAsideLaunchRecords,
-      unshownStops,
-      cliResidents,
-      checkSlots: readCheckSlotSnapshot(observedAt),
-      knowledgeCycleSlot: await readKnowledgeCycleSlot(observedAt),
+    const knowledgeCycleSlot = await readKnowledgeCycleSlot(observedAt);
+    // ADR-0852 decision 7: only an owner-facing report marks a window shown, and it does so once
+    // the report is made, so nothing that can fail may follow this.
+    return await reportUnshownStops(
+      input.repositoryRoot,
       observedAt,
-      ...(health === undefined ? {} : { health }),
-    });
+      !input.cachedSourcesOnly,
+      (unshownStops) =>
+        createOperatingAttentionReport({
+          projectId: storage.manifest.projectId,
+          workstream: workstream.snapshot,
+          workstreamCoverage: workstream.coverage,
+          workstreamFreshness: workstream.freshness,
+          canonicalization,
+          // ADR-0602: a service that cannot be woken by a change is attention, never silent.
+          knowledgeLifecycle:
+            lifecycle.coverage === "unavailable"
+              ? lifecycle
+              : {
+                  ...lifecycle,
+                  issues: [
+                    ...lifecycle.issues,
+                    ...(replica.status === "invalid" ? [replica.issue] : []),
+                    ...wakeChannel,
+                    ...storeUpkeep,
+                  ],
+                },
+          repositoryReplicaDivergence: replica.status === "observed" ? replica.divergence : null,
+          documentFreshness,
+          instructionCapture,
+          knowledgeConvergence: convergence,
+          heldEffects,
+          knowledgeProposals,
+          staleGitIndexLock: gitIndexLock,
+          keptSaves,
+          ...work,
+          foreignWorktrees,
+          skippedGitHooks,
+          structuralConceptsNearBound: conceptsNearBound,
+          gitPushVerifySkipped,
+          repositoryRuleSetMisses,
+          sessionBlock,
+          ...ownerRules,
+          ...backgroundSteps,
+          conversationCleanup,
+          setAsideLaunchRecords,
+          unshownStops,
+          cliResidents,
+          checkSlots: readCheckSlotSnapshot(observedAt),
+          knowledgeCycleSlot,
+          observedAt,
+          ...(health === undefined ? {} : { health }),
+        }),
+    );
   } finally {
     await storage.close();
   }

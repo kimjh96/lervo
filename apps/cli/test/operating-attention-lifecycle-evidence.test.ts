@@ -15,6 +15,7 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { collectLocalKnowledgeSources } from "../src/knowledge-sources.js";
+import { recordUnshownStops } from "../src/knowledge-stop-unshown-attention.js";
 import { runCli } from "../src/main.js";
 import { inspectOperatingAttention } from "../src/operating-attention-inspection.js";
 import { captureTerminalRepositorySnapshot } from "../src/terminal-repository-snapshot.js";
@@ -145,11 +146,23 @@ describe("operating attention's knowledge lifecycle (pli_1f913751)", () => {
     expect(captured.mock.calls.map(([path]) => path).sort()).toEqual([worktree, root].sort());
   }, 60_000);
 
-  it("fails the report when the repository cannot be captured", async () => {
+  it("fails the report when the repository cannot be captured, and shows a waiting stop in the next", async () => {
     const root = await repository();
-    captured.mockRejectedValueOnce(new Error("repository_snapshot_failed"));
-    await expect(inspectOperatingAttention({ repositoryRoot: root })).rejects.toThrow(
-      "repository_snapshot_failed",
-    );
+    const observedAt = new Date("2026-10-30T00:00:00Z");
+    const stop = { since: "2026-10-28T00:00:00.000Z", until: "2026-10-29T00:00:00.000Z" };
+    await recordUnshownStops(root, [stop], observedAt);
+    const unshown = async () =>
+      (await inspectOperatingAttention({ repositoryRoot: root, observedAt })).items.filter(
+        (item) => item.kind === "knowledge_stop_unshown",
+      );
+
+    // The capture fails after the reads beside it have finished.
+    captured.mockImplementationOnce(async () => {
+      await new Promise((settle) => setTimeout(settle, 300));
+      throw new Error("repository_snapshot_failed");
+    });
+    await expect(unshown()).rejects.toThrow("repository_snapshot_failed");
+    expect(await unshown()).toMatchObject([stop]);
+    expect(await unshown()).toEqual([]);
   }, 60_000);
 });
