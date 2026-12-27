@@ -30,7 +30,7 @@ import { shownSources } from "./terminal-turn-shown-text.js";
 
 /**
  * One call of the turn: the absolute paths whose text it showed the model, whose text it may have
- * shown only inside other text, that it is proven to have written, or that it may have written
+ * shown only inside other text or cut short, that it is proven to have written, or that it may have written
  * without proof; or a call that may have written any path.
  */
 export type TurnFileStep =

@@ -590,6 +590,39 @@ describe("a selected source a call showed the model (ADR-0874)", () => {
     ).toEqual({ origin: "agent_read", status: "observed", documentIds: [], readCount: 0 });
   });
 
+  it("keeps a source whose lines a call cut short apart from a read", async () => {
+    const repo = await checkout();
+    const storagePath = resolve(repo.root, "docs/storage.md");
+    const { start, end } = await transcript(
+      "",
+      called(
+        "msg_1",
+        "Bash",
+        { command: "cut -c1-24 docs/storage.md" },
+        {
+          content: storageText
+            .split("\n")
+            .map((line) => line.slice(0, 24))
+            .join("\n"),
+        },
+      ),
+    );
+    expect(
+      await turnFileSteps({
+        provider: "claude",
+        start,
+        end,
+        workingDirectory: repo.root,
+        sources: [storagePath],
+      }),
+    ).toEqual({
+      status: "observed",
+      // The hook does not model `cut`, so the call may also have written any path (ADR-0860).
+      steps: [{ kind: "unbounded_write" }, { kind: "possible_read", paths: [storagePath] }],
+      unjudged: [],
+    });
+  });
+
   it("puts a call's shown read after its own writes", async () => {
     // The output came after the command ran, so whatever it wrote came first.
     const repo = await checkout();
