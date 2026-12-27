@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_2c4c064e5a1a5d20a41b2fda"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Let a round of background knowledge work finish once it has begun, so a slow repository scan no longer makes a busy Mac throw the round away and start it again."
