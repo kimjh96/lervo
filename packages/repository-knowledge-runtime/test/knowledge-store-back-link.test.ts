@@ -1,7 +1,6 @@
 // The back-link step against a real knowledge store: the view it writes in is a worktree of its
 // own under the checkout, so what belongs to the checkout and what belongs to the view differ.
-import { readFile, mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import {
@@ -14,41 +13,26 @@ import {
   applyKnowledgeStoreMigration,
   planKnowledgeStoreMigration,
   readKnowledgeStore,
-} from "@lervo/repository-knowledge-runtime";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+} from "../src/index.js";
+import { describe, expect, it, vi } from "vitest";
 
-import { runBackLinkStep } from "../../../packages/repository-knowledge-runtime/src/back-link-step.js";
-import { runDecisionComparisonStep } from "../../../packages/repository-knowledge-runtime/src/decision-comparison-step.js";
-import { convergenceDelegationPlanHash } from "../../../packages/repository-knowledge-runtime/src/delegation-contract.js";
-import { listFreshnessCandidates } from "../../../packages/repository-knowledge-runtime/src/freshness-state-store.js";
-import { readDocumentProposals } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-document-proposal.js";
+import { runBackLinkStep } from "../src/back-link-step.js";
+import { runDecisionComparisonStep } from "../src/decision-comparison-step.js";
+import { convergenceDelegationPlanHash } from "../src/delegation-contract.js";
+import { listFreshnessCandidates } from "../src/freshness-state-store.js";
+import { readDocumentProposals } from "../src/knowledge-store-document-proposal.js";
 import {
   retireKnowledgeStoreView,
   syncedKnowledgeStoreView,
-} from "../../../packages/repository-knowledge-runtime/src/knowledge-store-view-convergence.js";
-import { FakeForge, git, storeRepository, write } from "./knowledge-store-fixture.js";
+} from "../src/knowledge-store-view-convergence.js";
+import { isolateKnowledgeStoreState, storeRepository } from "./knowledge-store-checkout-fixture.js";
+import { FakeForge, git, write } from "./knowledge-store-migration-fixture.js";
 
-vi.mock(
-  "../../../packages/repository-knowledge-runtime/src/instruction-capture-assessment.js",
-  async (original) =>
-    (
-      await import("../../../packages/repository-knowledge-runtime/test/decision-comparison-model.js")
-    ).scriptedAssessment(original),
+vi.mock("../src/instruction-capture-assessment.js", async (original) =>
+  (await import("./decision-comparison-model.js")).scriptedAssessment(original),
 );
 
-const roots: string[] = [];
-const configured = process.env.LERVO_USER_STATE_DIRECTORY;
-beforeEach(async () => {
-  const state = await mkdtemp(resolve(tmpdir(), "lervo-back-link-state-"));
-  roots.push(state);
-  process.env.LERVO_USER_STATE_DIRECTORY = state;
-});
-afterEach(async () => {
-  if (configured === undefined) delete process.env.LERVO_USER_STATE_DIRECTORY;
-  else process.env.LERVO_USER_STATE_DIRECTORY = configured;
-  for (const root of roots.splice(0))
-    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
-});
+isolateKnowledgeStoreState();
 
 const OLDER = "docs/specs/decisions/0001-wait.md";
 const NEWER = "docs/specs/decisions/0002-limit.md";
@@ -117,7 +101,7 @@ async function withStore<T>(
 
 /** A repository whose knowledge moved to the store, holding two records; `header` is the newer's. */
 async function movedRepository(header: string) {
-  const root = await storeRepository(roots, { [OLDER]: older, [NEWER]: newer(header) });
+  const root = await storeRepository({ [OLDER]: older, [NEWER]: newer(header) });
   // The fixture's placeholder lineage is not a real one, so nothing could be observed beside it.
   git(root, "rm", "-q", ".lervo/knowledge/source-lineage/ab/lineage.json");
   git(root, "commit", "-qm", "chore: drop the placeholder lineage");

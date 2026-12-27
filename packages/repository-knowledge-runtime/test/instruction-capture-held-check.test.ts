@@ -9,27 +9,19 @@ import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { listDurableInstructionCandidates, sha256 } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import {
-  changeKnowledgeRule,
-  readKnowledgeRuleProfile,
-  readKnowledgeStore,
-  writeKnowledge,
-} from "@lervo/repository-knowledge-runtime";
+import { changeKnowledgeRule, readKnowledgeRuleProfile, readKnowledgeStore } from "../src/index.js";
 
-import { applyDurableInstructionCandidate } from "../../../packages/repository-knowledge-runtime/src/durable-instruction-apply.js";
-import { applyDurableInstructionByRoute } from "../../../packages/repository-knowledge-runtime/src/durable-instruction-store-apply.js";
-import {
-  readRuleSource,
-  recordRuleSource,
-} from "../../../packages/repository-knowledge-runtime/src/instruction-capture-rule-source.js";
-import { enqueueInstructionCapture } from "../../../packages/repository-knowledge-runtime/src/instruction-capture-queue.js";
-import { readHeldCaptures } from "../../../packages/repository-knowledge-runtime/src/instruction-capture-held-rule.js";
-import { readInstructionCaptureState } from "../../../packages/repository-knowledge-runtime/src/instruction-capture-state.js";
-import { runInstructionCaptureCycle } from "../../../packages/repository-knowledge-runtime/src/instruction-capture-stage.js";
-import { checkoutFixture } from "../../../packages/repository-knowledge-runtime/test/fixture.js";
-import { runEventContractCommand } from "../src/event-contract-command.js";
-import type { CliIo } from "../src/types.js";
-import { ruleSourceCheck, type RuleCheckOccasion } from "@lervo/repository-knowledge-runtime";
+import { applyDurableInstructionCandidate } from "../src/durable-instruction-apply.js";
+import { applyDurableInstructionByRoute } from "../src/durable-instruction-store-apply.js";
+import { readRuleSource, recordRuleSource } from "../src/instruction-capture-rule-source.js";
+import { enqueueInstructionCapture } from "../src/instruction-capture-queue.js";
+import { readHeldCaptures } from "../src/instruction-capture-held-rule.js";
+import { readInstructionCaptureState } from "../src/instruction-capture-state.js";
+import { runInstructionCaptureCycle } from "../src/instruction-capture-stage.js";
+import { checkoutFixture } from "./fixture.js";
+import { activateEventWriter } from "./knowledge-store-checkout-fixture.js";
+import { migrateRulesToStore } from "./rule-store-fixture.js";
+import { ruleSourceCheck, type RuleCheckOccasion } from "../src/index.js";
 
 const agreed = (occasion: RuleCheckOccasion) =>
   ruleSourceCheck(
@@ -80,33 +72,6 @@ afterEach(async () => {
   await rm(state, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
-function io(root: string, stdin = "") {
-  const stdout: string[] = [];
-  const stderr: string[] = [];
-  const value: CliIo = {
-    cwd: root,
-    stdin: async () => stdin,
-    stdout: (message) => stdout.push(message),
-    stderr: (message) => stderr.push(message),
-  };
-  return { value, stdout, stderr };
-}
-
-/** Activates the checkout's event writer at schema 20, which the knowledge store writes. */
-async function activateStoreWriter(root: string): Promise<void> {
-  const evidence = io(root);
-  expect(await runEventContractCommand(["evidence", "--json"], evidence.value)).toBe(0);
-  const plan = io(root, evidence.stdout.join(""));
-  const arguments_ = ["activate", "--stdin", "--schema-version", "20", "--json"];
-  expect(await runEventContractCommand(arguments_, plan.value), plan.stderr.join("")).toBe(0);
-  const planId = JSON.parse(plan.stdout.join("")).planId as string;
-  const applied = io(root, evidence.stdout.join(""));
-  expect(
-    await runEventContractCommand([...arguments_, "--apply", planId], applied.value),
-    applied.stderr.join(""),
-  ).toBe(0);
-}
-
 /** What the fixture provider answers for one owner turn. */
 function planned(durableInstruction: Record<string, unknown>, coveredBy: string | null = null) {
   return {
@@ -150,52 +115,8 @@ async function storeCaptureFixture(
   const executable = resolve(providerDirectory, "claude");
   await copyFile(fixtureProvider, executable);
   await execute("chmod", ["0700", executable]);
-  await activateStoreWriter(base.root);
-  const store = await openKnowledgeStoreStorage(base.root);
-  try {
-    const rules = Object.entries({ [oldRuleId]: oldRule, ...more }).map(([itemId, text]) => {
-      const bytes = new TextEncoder().encode(text);
-      return { itemId, bytes, contentHash: sha256(bytes) };
-    });
-    await writeKnowledge(store, {
-      request: {
-        requestId: `kwr_${"1".repeat(24)}`,
-        origin: "owner",
-        baseVersion: 0,
-        afterRequestIds: [],
-        changes: rules.map(({ itemId, contentHash }) => ({
-          itemId,
-          kind: "owner_rule" as const,
-          contentHash,
-        })),
-      },
-      contents: new Map(rules.map(({ contentHash, bytes }) => [contentHash, bytes])),
-      writer: "local",
-    });
-    store.events.append({
-      eventId: "evt_knowledgemigrated01",
-      projectId: store.manifest.projectId,
-      runId: "run_knowledgemigrate1",
-      sessionId: "ses_knowledgemigrate1",
-      type: "knowledge.migration.recorded",
-      schemaVersion: 20,
-      occurredAt: "2026-11-30T08:00:00.000Z",
-      actor: { kind: "system" },
-      policyVersion: sha256("lervo.knowledge-store.v1"),
-      payload: {
-        projectId: store.manifest.projectId,
-        repositoryId: store.manifest.projectId,
-        planId: `kmp_${"2".repeat(24)}`,
-        phase: "applied",
-        itemCount: rules.length,
-        planDigest: sha256("plan"),
-        storeVersion: 1,
-        occurredAt: "2026-11-30T08:00:00.000Z",
-      },
-    });
-  } finally {
-    await store.close();
-  }
+  await activateEventWriter(base.root, 20);
+  await migrateRulesToStore(base.root, new Map(Object.entries({ [oldRuleId]: oldRule, ...more })));
   await writeFile(
     resolve(providerDirectory, "instruction-capture-plan.json"),
     JSON.stringify(answers),

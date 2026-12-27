@@ -10,54 +10,42 @@ import {
   runKnowledgeRuleEnforcementCycle,
   type KnowledgeRuleEnforcementCycleResult,
   type KnowledgeRuleScopeAsk,
-} from "@lervo/repository-knowledge-runtime";
+} from "../src/index.js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { readKnowledgeRuleEnforcementState } from "../../../packages/repository-knowledge-runtime/src/knowledge-rule-enforcement-attempts.js";
+import { readKnowledgeRuleEnforcementState } from "../src/knowledge-rule-enforcement-attempts.js";
 import {
   migrateRulesToStore,
   STORE_COMMAND_RULE_ID,
   storeCommandRepository,
-} from "./knowledge-store-command-fixture.js";
+} from "./rule-store-fixture.js";
 
 const failing = vi.hoisted(() => ({ profiles: false, stateWrites: [] as boolean[] }));
-vi.mock(
-  "../../../packages/repository-knowledge-runtime/src/knowledge-rule-enforcement-write.js",
-  async (original) => {
-    const actual =
-      await original<
-        typeof import("../../../packages/repository-knowledge-runtime/src/knowledge-rule-enforcement-write.js")
-      >();
-    return {
-      ...actual,
-      recordKnowledgeRuleEnforcements: vi.fn(
-        async (...args: Parameters<typeof actual.recordKnowledgeRuleEnforcements>) => {
-          if (failing.profiles) throw new Error("profile store unwritable");
-          return actual.recordKnowledgeRuleEnforcements(...args);
-        },
-      ),
-    };
-  },
-);
-vi.mock(
-  "../../../packages/repository-knowledge-runtime/src/knowledge-rule-enforcement-attempts.js",
-  async (original) => {
-    const actual =
-      await original<
-        typeof import("../../../packages/repository-knowledge-runtime/src/knowledge-rule-enforcement-attempts.js")
-      >();
-    return {
-      ...actual,
-      // Each write takes the next planned outcome, `true` failing it; past the plan, writes succeed.
-      writeKnowledgeRuleEnforcementEntry: vi.fn(
-        async (...args: Parameters<typeof actual.writeKnowledgeRuleEnforcementEntry>) => {
-          if (failing.stateWrites.shift() === true) throw new Error("attempt state unwritable");
-          return actual.writeKnowledgeRuleEnforcementEntry(...args);
-        },
-      ),
-    };
-  },
-);
+vi.mock("../src/knowledge-rule-enforcement-write.js", async (original) => {
+  const actual = await original<typeof import("../src/knowledge-rule-enforcement-write.js")>();
+  return {
+    ...actual,
+    recordKnowledgeRuleEnforcements: vi.fn(
+      async (...args: Parameters<typeof actual.recordKnowledgeRuleEnforcements>) => {
+        if (failing.profiles) throw new Error("profile store unwritable");
+        return actual.recordKnowledgeRuleEnforcements(...args);
+      },
+    ),
+  };
+});
+vi.mock("../src/knowledge-rule-enforcement-attempts.js", async (original) => {
+  const actual = await original<typeof import("../src/knowledge-rule-enforcement-attempts.js")>();
+  return {
+    ...actual,
+    // Each write takes the next planned outcome, `true` failing it; past the plan, writes succeed.
+    writeKnowledgeRuleEnforcementEntry: vi.fn(
+      async (...args: Parameters<typeof actual.writeKnowledgeRuleEnforcementEntry>) => {
+        if (failing.stateWrites.shift() === true) throw new Error("attempt state unwritable");
+        return actual.writeKnowledgeRuleEnforcementEntry(...args);
+      },
+    ),
+  };
+});
 
 const roots: string[] = [];
 const configured = process.env.LERVO_USER_STATE_DIRECTORY;
