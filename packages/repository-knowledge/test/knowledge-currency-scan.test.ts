@@ -9,6 +9,7 @@ import {
   createKnowledgeInstructionBridgePlan,
   inspectConfiguredDocumentNormalization,
   inspectRepositoryKnowledgeCurrency,
+  lintRepositoryKnowledge,
   measureProcessCost,
   scanCompleteConfiguredRepositoryKnowledge,
 } from "../src/index.js";
@@ -67,6 +68,28 @@ it("answers from a prepared normalization what it answers from its own", async (
   expect(
     await inspectRepositoryKnowledgeCurrency(root, { preparedScan: scan, preparedNormalization }),
   ).toEqual(own);
+});
+
+it("reports a stale rewrite from the records of the prepared normalization", async () => {
+  const { root } = await repositoryWithPendingDocument();
+  const { scan } = await scanCompleteConfiguredRepositoryKnowledge(root);
+  const prepared = await inspectConfiguredDocumentNormalization({
+    repositoryRoot: root,
+    preparedScan: scan,
+  });
+  const path = "docs/operations/new.md";
+  const staleReported = async (status: "current" | "stale") => {
+    const record = { path, recordId: null, status, outputPaths: [path], reviewedRewritePaths: [] };
+    const { issues } = await lintRepositoryKnowledge(root, {
+      preparedScan: scan,
+      preparedNormalization: { ...prepared, records: [record] },
+    });
+    return issues
+      .filter((issue) => issue.code === "document_normalization_stale")
+      .map((issue) => issue.path);
+  };
+  expect(await staleReported("stale")).toEqual([path]);
+  expect(await staleReported("current")).toEqual([]);
 });
 
 it("names a change made after the prepared scan, and only then", async () => {
