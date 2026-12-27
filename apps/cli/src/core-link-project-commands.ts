@@ -43,6 +43,8 @@ export const coreLinkProjectCommands = new Set([
 const LINK_CLONE_TIMEOUT_MS = 100_000;
 /** Base64 characters of a mark: 512 KiB of bytes. */
 const MAXIMUM_MARK_CHARACTERS = 700_000;
+/** The most characters of an ID an argument names. */
+const MAXIMUM_ID_CHARACTERS = 64;
 
 function text(arguments_: Record<string, unknown>, name: string, maximum = 4096): string {
   const value = arguments_[name];
@@ -82,7 +84,7 @@ async function answer(command: string, arguments_: Record<string, unknown>): Pro
     );
     return addedProjectView(added);
   }
-  const projectId = text(arguments_, "projectId", 64);
+  const projectId = text(arguments_, "projectId", MAXIMUM_ID_CHARACTERS);
   if (command === "project.rename") {
     const view = await renameReportedProject(projectId, text(arguments_, "name", 256));
     return { projectId, displayName: view.displayName };
@@ -102,7 +104,7 @@ async function answer(command: string, arguments_: Record<string, unknown>): Pro
     const { root } = await locateProject(projectId);
     const undone = await undoEffectForOwner({
       repositoryRoot: root,
-      backupId: text(arguments_, "backupId", 64),
+      backupId: text(arguments_, "backupId", MAXIMUM_ID_CHARACTERS),
       only: "terminal_integration",
     });
     return {

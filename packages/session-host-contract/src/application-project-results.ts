@@ -81,7 +81,7 @@ export const projectTerminalHooksSchema = {
     },
     {
       type: "object",
-      required: ["status", "code", "detail", "blockers", "ownerRelease", "upgrade"],
+      required: ["status", "code", "detail", "blockers", "ownerRelease", "upgrade", "retry"],
       properties: {
         status: { enum: ["not_installed"] },
         code: codeSchema,
@@ -97,6 +97,7 @@ export const projectTerminalHooksSchema = {
         },
         ownerRelease: wordsOrNullSchema,
         upgrade: wordsSchema,
+        retry: wordsSchema,
       },
     },
   ],

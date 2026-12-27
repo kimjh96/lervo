@@ -1,5 +1,5 @@
 /* What adding a project did with its hooks, under the start card: the sentence with its actions
-   beside it, which wrap below it in a narrow window, then the files and what is left to do. */
+   beside it, which wrap below it in a narrow window, then the details. */
 .notice {
   display: flex;
   flex-wrap: wrap;
@@ -14,7 +14,7 @@
 
 .text {
   flex: 1;
-  min-width: min(100%, calc(var(--size-thumbnail) * 4));
+  min-width: min(100%, var(--layout-notice-text-min-width));
 }
 
 /* The actions' place keeps a control's height while it holds only the wait, so the notice keeps
@@ -33,20 +33,4 @@
 .more {
   flex-basis: 100%;
   min-width: 0;
-}
-
-.details {
-  display: grid;
-  gap: var(--space-6);
-}
-
-.files {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-6);
-}
-
-.line {
-  margin: 0;
-  overflow-wrap: anywhere;
 }

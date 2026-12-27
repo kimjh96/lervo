@@ -90,6 +90,7 @@ describe("the provider hooks of a project added over the core link", () => {
       code: "provider_configuration_blocked",
       blockers: [{ code: expect.any(String), path: CLAUDE_SETTINGS }],
       upgrade: `lervo upgrade --root ${added.root}`,
+      retry: `lervo upgrade --root ${added.root} --apply`,
     });
     expect(await readFile(join(added.root, CLAUDE_SETTINGS), "utf8")).toBe("{ not json");
   }, 120_000);

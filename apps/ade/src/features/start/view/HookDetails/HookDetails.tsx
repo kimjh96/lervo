@@ -4,7 +4,7 @@ import { FileChip } from "@lervo/ui";
 
 import { useFiles } from "../../../../ports";
 import { baseName, extension } from "../../../conversation";
-import styles from "./AddedHooksNotice.module.css";
+import styles from "./HookDetails.module.css";
 
 type Installed = Extract<ProjectTerminalHooks, { status: "installed" }>;
 type NotInstalled = Extract<ProjectTerminalHooks, { status: "not_installed" }>;

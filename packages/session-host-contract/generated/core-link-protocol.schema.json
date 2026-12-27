@@ -1195,7 +1195,8 @@
             "detail",
             "blockers",
             "ownerRelease",
-            "upgrade"
+            "upgrade",
+            "retry"
           ],
           "properties": {
             "status": {
@@ -1254,6 +1255,10 @@
               ]
             },
             "upgrade": {
+              "type": "string",
+              "maxLength": 8192
+            },
+            "retry": {
               "type": "string",
               "maxLength": 8192
             }

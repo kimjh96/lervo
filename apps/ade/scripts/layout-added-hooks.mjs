@@ -81,7 +81,7 @@ export const addedHooksChecks = {
     assert.equal((await page.evaluate(() => globalThis.__layout.openedFolders)).length, 1);
   },
   "hooks that were not added say the code, the files, and the command to run": async (page) => {
-    const { code, blockers, ownerRelease: release, upgrade } = NOT_INSTALLED.terminalHooks;
+    const { code, blockers, ownerRelease: release, retry } = NOT_INSTALLED.terminalHooks;
     for (const width of WIDTHS) {
       await page.setViewportSize({ width, height: 700 });
       await show(page, { added: NOT_INSTALLED });
@@ -97,7 +97,6 @@ export const addedHooksChecks = {
       assert.deepEqual([seen.cut, seen.outside], [0, 0], `${where}: cut, outside`);
     }
     await press(page, "copyAdd");
-    const retry = `${upgrade} --apply`;
     assert.deepEqual(await copied(page), [release === null ? retry : `${release} && ${retry}`]);
   },
   "an undo names its wait, then says what holds and how to allow the hooks": async (page) => {
@@ -136,7 +135,9 @@ export const addedHooksChecks = {
     await show(page, { added: INSTALLED, undoes: false, noClipboard: true });
     await press(page, "copyUndo");
     const seen = await notice(page);
-    assert.match(seen.text, /Lervo could not copy the command \([a-z_]+\)/u);
+    const [before, after] = words("copyFailed").split("{code}");
+    const code = seen.text.split(before)[1]?.split(after)[0] ?? "";
+    assert.match(code, /^[a-z_]+$/u);
     assert.equal(seen.outside, 0);
   },
 };

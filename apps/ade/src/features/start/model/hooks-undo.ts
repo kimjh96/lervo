@@ -29,20 +29,23 @@ export function useHooksUndo(added: AddedHooks | null): HooksUndo {
 }
 
 /**
- * The refusals no retry can change: the files are no longer as Lervo left them, or the backup
- * cannot be used. After one, the notice offers only Dismiss (Lervo ADE craft rules, 13).
+ * What a refused undo means for the person: the files changed since Lervo wrote them, the backup
+ * cannot be used, or another try can succeed. Only the last offers Undo again (Lervo ADE craft
+ * rules, 13).
  */
-const FINAL_UNDO_FAILURES: ReadonlySet<string> = new Set([
-  "restore_conflict",
-  "backup_missing",
-  "backup_damaged",
-  "backup_invalid",
-  "backup_effect_mismatch",
+export type HooksUndoRefusal = "conflict" | "impossible" | "retryable";
+
+const FINAL_REFUSALS: ReadonlyMap<string, HooksUndoRefusal> = new Map([
+  ["restore_conflict", "conflict"],
+  ["backup_missing", "impossible"],
+  ["backup_damaged", "impossible"],
+  ["backup_invalid", "impossible"],
+  ["backup_effect_mismatch", "impossible"],
 ]);
 
-/** Whether pressing Undo again can succeed after the core refused with `code`. */
-export function hooksUndoRetryable(code: string): boolean {
-  return !FINAL_UNDO_FAILURES.has(code);
+/** What the core's refusal with `code` means. */
+export function hooksUndoRefusal(code: string): HooksUndoRefusal {
+  return FINAL_REFUSALS.get(code) ?? "retryable";
 }
 
 /**

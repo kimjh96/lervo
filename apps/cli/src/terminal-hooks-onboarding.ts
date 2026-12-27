@@ -34,8 +34,10 @@ export type TerminalHooksOnboarding =
       blockers: Array<{ code: string; path: string }>;
       /** Ends the owner's hold that keeps the hooks out, or null when the owner holds nothing. */
       ownerRelease: string | null;
-      /** Shows the stage; with `--apply` it tries again. */
+      /** Shows the stage and what holds it, and changes nothing. */
       upgrade: string;
+      /** Tries the stage again. */
+      retry: string;
     };
 
 type NotInstalled = Extract<TerminalHooksOnboarding, { status: "not_installed" }>;
@@ -51,6 +53,7 @@ export async function onboardTerminalHooks(
   repositoryRoot: string,
   now: Date,
 ): Promise<TerminalHooksOnboarding> {
+  const upgrade = `lervo upgrade --root ${shellWord(repositoryRoot)}`;
   const notInstalled = (
     code: string,
     found: Partial<Pick<NotInstalled, "detail" | "blockers">> = {},
@@ -60,7 +63,8 @@ export async function onboardTerminalHooks(
     detail: found.detail ?? null,
     blockers: found.blockers ?? [],
     ownerRelease: isOwnerHold(code) ? repositoryReleaseCommand(repositoryRoot) : null,
-    upgrade: `lervo upgrade --root ${shellWord(repositoryRoot)}`,
+    upgrade,
+    retry: `${upgrade} --apply`,
   });
   try {
     const { stage, prepared } = await inspectTerminalIntegration(repositoryRoot);

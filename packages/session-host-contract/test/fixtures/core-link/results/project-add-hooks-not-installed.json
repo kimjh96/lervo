@@ -1,8 +1,8 @@
 {
-  "projectId": "prj_0123456789abcdef",
-  "name": "argo",
-  "displayName": "argo",
-  "root": "/Users/owner/Projects/argo",
+  "projectId": "prj_fedcba9876543210",
+  "name": "harbor",
+  "displayName": "harbor",
+  "root": "/Users/owner/Projects/harbor",
   "source": "folder",
   "gitInitialized": false,
   "lervoInitialized": true,
@@ -17,6 +17,7 @@
       }
     ],
     "ownerRelease": null,
-    "upgrade": "lervo upgrade --root /Users/owner/Projects/argo"
+    "upgrade": "lervo upgrade --root /Users/owner/Projects/harbor",
+    "retry": "lervo upgrade --root /Users/owner/Projects/harbor --apply"
   }
 }

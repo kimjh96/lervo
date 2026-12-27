@@ -8,7 +8,6 @@ import { type IntlShape, RawIntlProvider } from "react-intl";
 
 import { addFolder, useAddedHooks } from "../../src/features/projects/model";
 import { AddedHooksNotice } from "../../src/features/start/view/AddedHooksNotice/AddedHooksNotice";
-import { useWorkspaceStore } from "../../src/features/workspaces";
 import { RequestFailure } from "../../src/ports";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 
@@ -56,7 +55,6 @@ export function addedHooks(
     lists,
   } as unknown as Adapters;
   useAddedHooks.getState().dismiss();
-  useWorkspaceStore.setState({ repositories: [] });
   flushSync(() => root.render(null));
   flushSync(() => {
     root.render(

@@ -5,9 +5,14 @@ import { Button, Presence, Waiting } from "@lervo/ui";
 import { failureCode, useApplicationCommands, useClipboard } from "../../../../ports";
 import { type AddedHooks, projectName, useAddedHooks } from "../../../projects";
 import { useWorkspaceStore } from "../../../workspaces";
-import { hooksUndoRetryable, undoAddedHooks, useHooksUndo } from "../../model/hooks-undo";
+import {
+  hooksUndoRefusal,
+  type HooksUndoRefusal,
+  undoAddedHooks,
+  useHooksUndo,
+} from "../../model/hooks-undo";
+import { InstalledDetails, NotInstalledDetails, UndoneDetails } from "../HookDetails/HookDetails";
 import styles from "./AddedHooksNotice.module.css";
-import { InstalledDetails, NotInstalledDetails, UndoneDetails } from "./HookDetails";
 
 /** Copies a command for the terminal and says so in its place, or why it could not beside it. */
 function CopyCommand(props: { command: string; children: ReactNode }) {
@@ -40,6 +45,13 @@ function CopyCommand(props: { command: string; children: ReactNode }) {
   );
 }
 
+/** The sentence for each meaning of a refused undo. */
+const REFUSED = {
+  conflict: "start.addedHooks.undoConflict",
+  impossible: "start.addedHooks.undoImpossible",
+  retryable: "start.addedHooks.undoFailed",
+} as const satisfies Record<HooksUndoRefusal, string>;
+
 /** The sentence that says what happened to the hooks, or why the undo did not. */
 function Sentence(props: { added: AddedHooks; undone: boolean; failure: string | null }) {
   const { hooks, projectId } = props.added;
@@ -53,13 +65,12 @@ function Sentence(props: { added: AddedHooks; undone: boolean; failure: string |
       <FormattedMessage id="start.addedHooks.notInstalled" values={{ name, code: hooks.code }} />
     );
   if (props.undone) return <FormattedMessage id="start.addedHooks.undone" values={{ name }} />;
-  if (props.failure === "restore_conflict")
-    return <FormattedMessage id="start.addedHooks.undoConflict" values={{ code: props.failure }} />;
   if (props.failure !== null)
-    return hooksUndoRetryable(props.failure) ? (
-      <FormattedMessage id="start.addedHooks.undoFailed" values={{ code: props.failure }} />
-    ) : (
-      <FormattedMessage id="start.addedHooks.undoImpossible" values={{ code: props.failure }} />
+    return (
+      <FormattedMessage
+        id={REFUSED[hooksUndoRefusal(props.failure)]}
+        values={{ code: props.failure }}
+      />
     );
   return (
     <FormattedMessage
@@ -80,23 +91,23 @@ function Offer(props: { added: AddedHooks; ownerRelease: string | null; failure:
     (store) => store.advertisedCommands?.includes("project.hooks.undo") === true,
   );
   const { hooks } = props.added;
-  if (hooks.status === "not_installed") {
-    const retry = `${hooks.upgrade} --apply`;
+  if (hooks.status === "not_installed")
     return (
       <CopyCommand
-        command={hooks.ownerRelease === null ? retry : `${hooks.ownerRelease} && ${retry}`}
+        command={
+          hooks.ownerRelease === null ? hooks.retry : `${hooks.ownerRelease} && ${hooks.retry}`
+        }
       >
         <FormattedMessage id="start.addedHooks.copyAdd" />
       </CopyCommand>
     );
-  }
   if (props.ownerRelease !== null)
     return (
       <CopyCommand command={props.ownerRelease}>
         <FormattedMessage id="start.addedHooks.copyRelease" />
       </CopyCommand>
     );
-  if (props.failure !== null && !hooksUndoRetryable(props.failure)) return null;
+  if (props.failure !== null && hooksUndoRefusal(props.failure) !== "retryable") return null;
   if (undoes && hooks.backupId !== null)
     return (
       <Button variant="quiet" onClick={() => void undoAddedHooks(commands)}>

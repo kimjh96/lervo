@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { addFolder } from "../src/features/projects/model/add";
 import { removeProject } from "../src/features/projects/model/changes";
 import { useAddedHooks } from "../src/features/projects/model/added-hooks";
-import { hooksUndoRetryable, undoAddedHooks } from "../src/features/start/model/hooks-undo";
+import { hooksUndoRefusal, undoAddedHooks } from "../src/features/start/model/hooks-undo";
 import { type ApplicationCommands, RequestFailure } from "../src/ports";
 import installed from "../../../packages/session-host-contract/test/fixtures/core-link/results/project-add-hooks-installed.json";
 import refused from "../../../packages/session-host-contract/test/fixtures/core-link/results/project-add-hooks-not-installed.json";
@@ -130,9 +130,10 @@ describe("the hooks of an added project (pli_429ac7d8)", () => {
   });
 
   it("offers another try only for a refusal that can pass", () => {
-    expect(hooksUndoRetryable("application_timeout")).toBe(true);
-    for (const code of ["restore_conflict", "backup_missing", "backup_damaged"])
-      expect(hooksUndoRetryable(code)).toBe(false);
+    expect(hooksUndoRefusal("application_timeout")).toBe("retryable");
+    expect(hooksUndoRefusal("restore_conflict")).toBe("conflict");
+    for (const code of ["backup_missing", "backup_damaged", "backup_effect_mismatch"])
+      expect(hooksUndoRefusal(code)).toBe("impossible");
   });
 
   it("keeps an undo to its own project once another was added", async () => {
