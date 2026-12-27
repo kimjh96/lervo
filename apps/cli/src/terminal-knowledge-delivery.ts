@@ -341,8 +341,8 @@ export async function deliverTerminalKnowledge(
     // version line, and only on an answer the call is not held by; the session remembers its kind.
     const replayTold = !denied && answering() ? tellReplayFailure(session, replayFailure) : null;
     if (replayTold !== null) session = replayTold.session;
-    // ADR-1022: last, in the room everything else left, and never on a held call, whose repeat
-    // brings it.
+    // ADR-1022: last, in the room the provider's answer has left, since the first call on a file is
+    // also the one its rules fill their own room at; never on a held call, whose repeat brings it.
     const after = [replayTold?.notice ?? null, launched.notice].filter((text) => text !== null);
     const governing = denied
       ? null
@@ -351,7 +351,9 @@ export async function deliverTerminalKnowledge(
             evidenceRoot: input.evidenceRoot,
             triggers,
             session,
-            characterLimit: room.characterLimit - answerLength([...texts, ...after]),
+            characterLimit:
+              (room.governingCharacterLimit ?? room.characterLimit) -
+              answerLength([...texts, ...after]),
           }),
         );
     if (governing !== null) session = governing.session;
@@ -363,7 +365,7 @@ export async function deliverTerminalKnowledge(
       texts.push(launched.notice);
       await step("told", () => launched.told());
     }
-    if (governing !== null && answering()) texts.push(governing.text);
+    if (governing !== null && governing.text !== null && answering()) texts.push(governing.text);
     if (texts.length === 0) return NOTHING;
     return {
       decision: denied ? "deny" : "context",

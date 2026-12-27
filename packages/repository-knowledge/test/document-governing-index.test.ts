@@ -41,3 +41,12 @@ it("gives only the documents that name the file itself, not a directory above it
   expect(documentsNamingFile(index, "apps/cli/src/other.ts")).toEqual([]);
   expect(documentsNamingFile(index, "packages/x/a.ts")).toEqual([]);
 });
+
+it("reads a folder named as a member every object has as any other folder", () => {
+  for (const path of ["constructor/a.ts", "toString", "__proto__/a.ts"]) {
+    expect(nearestGoverningDocumentsFor(index, path)).toEqual([]);
+    expect(governingDocumentsFor(index, path)).toEqual([]);
+  }
+  const named = { ...index, entries: { ...index.entries, "constructor/a.ts": [1] } };
+  expect(documentsNamingFile(named, "constructor/a.ts")).toEqual(["docs/cli.md"]);
+});

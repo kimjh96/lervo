@@ -25,10 +25,36 @@ function namedFiles(triggers: readonly KnowledgeDeliveryTrigger[]): string[] {
   return [...new Set(paths)].filter((path) => !path.endsWith("/") && !isMarkdown(path));
 }
 
+/** What the answer says when documents name more files than it has room for. */
+const leftOutLine = (files: number) =>
+  `governing_documents_left_out: ${files} file${files === 1 ? "" : "s"} of this call named by current documents did not fit in this answer. The next call on such a file names its documents; \`lervo knowledge query "<purpose and path>"\` names them now.`;
+
+/** The lines that fit in `room`, then the line that counts the others, when that fits too. */
+function fittedNotice(
+  files: readonly { path: string; line: string }[],
+  room: number,
+): { text: string | null; given: string[] } {
+  const whole = [HEADING, ...files.map(({ line }) => line)].join("\n");
+  if (whole.length <= room) return { text: whole, given: files.map(({ path }) => path) };
+  const left = room - leftOutLine(files.length).length - "\n".length;
+  let text = HEADING;
+  const given: string[] = [];
+  for (const { path, line } of files) {
+    const next = `${text}\n${line}`;
+    if (next.length > left) continue;
+    text = next;
+    given.push(path);
+  }
+  const rest = leftOutLine(files.length - given.length);
+  if (given.length > 0) return { text: `${text}\n${rest}`, given };
+  return { text: rest.length <= room ? rest : null, given };
+}
+
 /**
  * The notice for files this context was not told about yet, and the session that remembers it; null
- * when no document names one, no index is stored, or the answer has no room. A file that did not
- * fit is not remembered, so its next call names its documents.
+ * when no document names one or no index is stored. A file that did not fit is not remembered, so
+ * its next call names its documents. It is counted in the session, and said in the answer unless
+ * the answer has no room even for that, when `text` is null.
  */
 export async function governingDocumentsNotice(input: {
   evidenceRoot: string;
@@ -36,29 +62,33 @@ export async function governingDocumentsNotice(input: {
   session: TerminalKnowledgeSession;
   /** The characters the answer has left, the separator before this notice included. */
   characterLimit: number;
-}): Promise<{ text: string; session: TerminalKnowledgeSession } | null> {
+}): Promise<{ text: string | null; session: TerminalKnowledgeSession } | null> {
   const told = input.session.governingToldPaths ?? [];
-  const files = namedFiles(input.triggers).filter((path) => !told.includes(path));
-  if (files.length === 0) return null;
+  const paths = namedFiles(input.triggers).filter((path) => !told.includes(path));
+  if (paths.length === 0) return null;
   const index = await readGoverningIndex(input.evidenceRoot);
   if (index === null) return null;
-  const room = Math.min(MAXIMUM_NOTICE_CHARACTERS, input.characterLimit - SEPARATOR_CHARACTERS);
-  let text = HEADING;
-  const given: string[] = [];
-  for (const path of files) {
+  const files = paths.flatMap((path) => {
     const documents = documentsNamingFile(index, path);
-    if (documents.length === 0) continue;
-    const next = `${text}\n${namedFileLine({ path, documents })}`;
-    if (next.length > room) continue;
-    text = next;
-    given.push(path);
-  }
-  if (given.length === 0) return null;
+    return documents.length === 0 ? [] : [{ path, line: namedFileLine({ path, documents }) }];
+  });
+  if (files.length === 0) return null;
+  const { text, given } = fittedNotice(
+    files,
+    Math.min(MAXIMUM_NOTICE_CHARACTERS, input.characterLimit - SEPARATOR_CHARACTERS),
+  );
+  const leftOut = files.length - given.length;
+  const { session } = input;
   return {
     text,
     session: {
-      ...input.session,
-      governingToldPaths: [...told, ...given].slice(-MAXIMUM_GOVERNING_TOLD_PATHS),
+      ...session,
+      ...(given.length === 0
+        ? {}
+        : { governingToldPaths: [...told, ...given].slice(-MAXIMUM_GOVERNING_TOLD_PATHS) }),
+      ...(leftOut === 0
+        ? {}
+        : { governingLeftOutCount: (session.governingLeftOutCount ?? 0) + leftOut }),
     },
   };
 }

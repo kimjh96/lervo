@@ -27,7 +27,7 @@ export function governingIndexFromRelationWeb(web: RelationWeb): GoverningIndex 
   const documents = [...web.documents.values()]
     .filter(documentGoverns)
     .sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
-  const entries: Record<string, number[]> = {};
+  const entries = new Map<string, number[]>();
   const truncated: string[] = [];
   documents.forEach((document, index) => {
     if (document.truncated) truncated.push(document.path);
@@ -39,11 +39,16 @@ export function governingIndexFromRelationWeb(web: RelationWeb): GoverningIndex 
         continue;
       const { kind, key } = relationNodeParts(edge.to);
       if (kind !== "path" || /\.mdx?$/iu.test(key)) continue;
-      const list = (entries[key] ??= []);
+      const list = entries.get(key) ?? [];
+      entries.set(key, list);
       if (list.at(-1) !== index && list.length < MAXIMUM_DOCUMENTS_PER_PATH) list.push(index);
     }
   });
-  return { documents: documents.map((document) => document.path), entries, truncated };
+  return {
+    documents: documents.map((document) => document.path),
+    entries: Object.fromEntries(entries),
+    truncated,
+  };
 }
 
 /**
@@ -83,6 +88,10 @@ export function documentGovernsNow(input: {
   });
 }
 
+/** What the index keeps at `key`; a folder may share its name with a member every object has. */
+const entriesAt = ({ entries }: GoverningIndex, key: string): readonly number[] =>
+  Object.hasOwn(entries, key) ? entries[key]! : [];
+
 /** Documents governing a changed path: the path itself and every directory above it. */
 export function governingDocumentsFor(index: GoverningIndex, path: string): string[] {
   const found = new Set<number>();
@@ -90,7 +99,7 @@ export function governingDocumentsFor(index: GoverningIndex, path: string): stri
   for (let length = segments.length; length >= 1; length -= 1) {
     const prefix = segments.slice(0, length).join("/");
     for (const key of length === segments.length ? [prefix] : [prefix, `${prefix}/`])
-      for (const entry of index.entries[key] ?? []) found.add(entry);
+      for (const entry of entriesAt(index, key)) found.add(entry);
   }
   return [...found].sort((left, right) => left - right).map((entry) => index.documents[entry]!);
 }
@@ -117,10 +126,7 @@ export function nearestGoverningLevelFor(
   const segments = path.split("/");
   for (let length = segments.length; length >= 1; length -= 1) {
     const prefix = segments.slice(0, length).join("/");
-    const found = new Set<number>([
-      ...(index.entries[prefix] ?? []),
-      ...(index.entries[`${prefix}/`] ?? []),
-    ]);
+    const found = new Set<number>([...entriesAt(index, prefix), ...entriesAt(index, `${prefix}/`)]);
     if (found.size > 0)
       return {
         key: prefix,
