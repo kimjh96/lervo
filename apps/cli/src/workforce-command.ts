@@ -306,7 +306,7 @@ export async function runWorkforceCommand(
         ? String(error.code)
         : "workforce_command_failed";
     io.stderr(
-      `Workforce command failed (${code}): ${error instanceof Error ? error.message : String(error)}\n${workforceUsage}\n`,
+      `${code}: ${error instanceof Error ? error.message : String(error)}\n${workforceUsage}\n`,
     );
     return 1;
   }

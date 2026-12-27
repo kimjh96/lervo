@@ -1,5 +1,6 @@
 import { failureCode } from "../../../ports";
 import { type Repository, reloadWorkspaces, useWorkspaceStore } from "../../workspaces/model";
+import { useAddedHooks } from "./added-hooks";
 import { bytesOf, keepMark, type ProjectDependencies } from "./controller";
 import { useProjectStore } from "./store";
 
@@ -73,9 +74,12 @@ export async function clearMark(dependencies: ProjectDependencies, projectId: st
 
 /** Removes the project from this host's list. Its files stay where they are. */
 export async function removeProject(dependencies: ProjectDependencies, projectId: string) {
-  await change(
+  const removed = await change(
     dependencies,
     () => dependencies.commands.run("project.unregister", { projectId }),
     (repositories) => repositories.filter((item) => item.projectId !== projectId),
   );
+  // What adding it did with its hooks has no project left to undo it in.
+  const { added, dismiss } = useAddedHooks.getState();
+  if (removed !== null && added?.projectId === projectId) dismiss();
 }

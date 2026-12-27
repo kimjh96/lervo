@@ -6,7 +6,10 @@
 import { homedir } from "node:os";
 
 import { HOOK_NO_ANSWER, type KnowledgeDeliveryReading } from "@lervo/adapter-contract";
-import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
+import {
+  withProcessCostScope,
+  type TerminalIntegrationProvider,
+} from "@lervo/repository-knowledge";
 import { readCallForDenials } from "@lervo/repository-knowledge-runtime";
 
 import type { ParsedPreToolUseInput } from "./terminal-hook-contract.js";
@@ -132,14 +135,18 @@ async function knowledgeHookAnswer(
   const workingDirectory = input.workingDirectory ?? cwd;
   // ADR-0728: the rules for every reply end this answer, a refusal included, by title (ADR-0822);
   // read beside the rest.
-  const ending = everyReplyEndingAt(workingDirectory, "pre_tool", now);
+  const ending = withProcessCostScope("every_reply_rules", () =>
+    everyReplyEndingAt(workingDirectory, "pre_tool", now),
+  );
   const deny = async (reason: string) =>
     only(reading.denyAnswer(endedWithEveryReplyRules(reason, await ending)));
   // ADR-0717: decided from the call alone, so an answer whose knowledge work ran out still has it.
   const rewrite = heavyCheckHookRewrite(reading, input, environment);
   // Classified before the deadline starts, so a check that cannot finish knows what it let run.
   const home = environment.HOME ?? homedir();
-  const { calls, classified, namedPaths } = readToolCall(reading, input, workingDirectory, home);
+  const { calls, classified, namedPaths } = withProcessCostScope("call_reading", () =>
+    readToolCall(reading, input, workingDirectory, home),
+  );
   // ADR-0704: in a checkout that runs its repository's pre-push check, a push without Git's hooks
   // is refused before anything else, whatever the session's rules say, since nothing would check it.
   if (skipsPushHooks(calls) && (await repositoryHooksOptedIn(workingDirectory)))
@@ -165,41 +172,53 @@ async function knowledgeHookAnswer(
   });
   // ADR-0974: after the delivery, so what it asks about was given; a refused call's next step is
   // the same call, sent again.
-  const duties = await dutyCheckAfterAnswer(input, provider, {
-    answer,
-    session,
-    now,
-    room: async (text) =>
-      contextRoom(
-        reading.contextCharacterLimit,
-        answer?.decision === "deny" ? { kind: "none" } : rewrite,
-        [text],
-        (await ending)?.text ?? null,
-      ),
-  });
+  const duties = await withProcessCostScope("duty_check", () =>
+    dutyCheckAfterAnswer(input, provider, {
+      answer,
+      session,
+      now,
+      room: async (text) =>
+        contextRoom(
+          reading.contextCharacterLimit,
+          answer?.decision === "deny" ? { kind: "none" } : rewrite,
+          [text],
+          (await ending)?.text ?? null,
+        ),
+    }),
+  );
   if (answer?.decision === "deny")
     return deny(duties === null ? answer.text : `${answer.text}\n\n${duties}`);
   // Before the call runs, so whatever it changes in another checkout comes after its note.
-  await noteReachedCheckouts({
-    provider,
-    providerSessionId: input.providerSessionId,
-    workingDirectory,
-    calls: classified ? calls : "unclassified",
-    now,
-  });
+  await withProcessCostScope("reached_checkouts", () =>
+    noteReachedCheckouts({
+      provider,
+      providerSessionId: input.providerSessionId,
+      workingDirectory,
+      calls: classified ? calls : "unclassified",
+      now,
+    }),
+  );
   // ADR-0687: a call the acknowledgement gate let run is offered the proposals it touches, after
   // that gate, so a refused call is never offered one.
-  const proposals = await proposalContextBeforeTool({
-    workingDirectory,
-    provider,
-    providerSessionId: input.providerSessionId,
-    calls: classified ? calls : "unclassified",
-    now,
-  });
+  const proposals = await withProcessCostScope("proposals", () =>
+    proposalContextBeforeTool({
+      workingDirectory,
+      provider,
+      providerSessionId: input.providerSessionId,
+      calls: classified ? calls : "unclassified",
+      now,
+    }),
+  );
   const [freshness, decisions, decisionStatus] = await Promise.all([
-    freshnessContextBeforeCommit({ workingDirectory, calls, now }),
-    decisionContextBeforeAction({ workingDirectory, calls, now }),
-    decisionStatusBeforeAction({ workingDirectory, calls, now }),
+    withProcessCostScope("freshness", () =>
+      freshnessContextBeforeCommit({ workingDirectory, calls, now }),
+    ),
+    withProcessCostScope("decision_context", () =>
+      decisionContextBeforeAction({ workingDirectory, calls, now }),
+    ),
+    withProcessCostScope("decision_status", () =>
+      decisionStatusBeforeAction({ workingDirectory, calls, now }),
+    ),
   ]);
   const present = (texts: readonly (string | null | undefined)[]) =>
     texts.filter((text): text is string => typeof text === "string" && text !== "");
@@ -223,10 +242,8 @@ async function knowledgeHookAnswer(
       ]),
       endingText,
     );
-  const outgrown = await outgrownCommandLines(
-    { ...input, provider },
-    environment,
-    roomBeside(null),
+  const outgrown = await withProcessCostScope("outgrown_command", () =>
+    outgrownCommandLines({ ...input, provider }, environment, roomBeside(null)),
   );
   const room = roomBeside(outgrown?.text ?? null);
   const work = await workChangeWithin(session, provider, input, now, room);

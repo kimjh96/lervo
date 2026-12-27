@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
 import {
   measureProcessCost,
@@ -12,6 +12,7 @@ import {
   recordSynchronousGitProcess,
   withProcessCostScope,
 } from "../src/process-cost-observation.js";
+import type { ProcessCostSoFar } from "../src/process-cost-tally.js";
 
 const execute = promisify(execFile);
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -204,4 +205,54 @@ it("settles a synchronous throw, then rethrows the same error", async () => {
   expect(capture.calls).toBe(1);
   expect(capture.wallMilliseconds).toBeGreaterThanOrEqual(0);
   expect({ ...capture.gitProcesses }).toEqual({ "rev-parse": 1 });
+});
+
+const pause = (milliseconds: number) => new Promise<void>((done) => setTimeout(done, milliseconds));
+
+it("reads a measured run's cost before it settles, with the scopes still open", async () => {
+  const outside = observed();
+  let release!: () => void;
+  const held = new Promise<void>((done) => (release = done));
+  let read!: () => ProcessCostSoFar;
+  const measuring = measureProcessCost(async (soFar) => {
+    read = soFar;
+    await withProcessCostScope("settled", () => pause(20));
+    await pause(30);
+    await withProcessCostScope("open", () => withProcessCostScope("inner", () => held));
+  });
+  await vi.waitFor(() => expect(Object.keys(read().scopes)).toHaveLength(3));
+  await pause(20);
+  const before = read();
+  expect(before.scopes.settled!.calls).toBe(1);
+  expect(before.scopes.open!.calls).toBe(1);
+  expect(before.scopes["open/inner"]!.wallMicroseconds).toBeGreaterThanOrEqual(19_000);
+  // Nested scopes count their shared time once, and the 30 ms between the scopes has no name.
+  const { settled, open } = before.scopes;
+  const named = settled!.wallMicroseconds + open!.wallMicroseconds;
+  expect(Math.abs(before.scopedMicroseconds - named)).toBeLessThan(2_000);
+  expect(before.wallMicroseconds - before.scopedMicroseconds).toBeGreaterThanOrEqual(28_000);
+  // A process observer counts a scope only once it settled.
+  expect(Object.keys(outside.snapshot().scopes)).toEqual(["settled"]);
+  release();
+  const { cost } = await measuring;
+  expect(cost.scopes.open!.calls).toBe(1);
+  const after = read();
+  expect(after.scopes.open!.calls).toBe(1);
+  await pause(20);
+  // With nothing open, the named time stands still.
+  expect(read().scopedMicroseconds).toBe(after.scopedMicroseconds);
+});
+
+it("counts time with several scopes open at once only once", async () => {
+  let soFar!: ProcessCostSoFar;
+  await measureProcessCost(async (read) => {
+    await Promise.all([
+      withProcessCostScope("long", () => pause(60)),
+      // Starts while the long one is open, so its start must not restart the counted time.
+      pause(20).then(() => withProcessCostScope("short", () => pause(10))),
+    ]);
+    soFar = read();
+  });
+  const long = soFar.scopes.long!.wallMicroseconds;
+  expect(Math.abs(soFar.scopedMicroseconds - long)).toBeLessThan(2_000);
 });

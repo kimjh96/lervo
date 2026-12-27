@@ -96,7 +96,7 @@ const GONE = { lastForm: "not_received", heldInFull: false };
 
 describe("a compaction whose start gives nothing", () => {
   it("is recorded, so a path rule delivered before it is not held after it", async () => {
-    const root = await repository(31);
+    const root = await repository(34);
     await rm(resolve(root, `docs/instructions/generated/${required}.md`));
     await sessionStart(root, "startup");
     await write(root);
@@ -115,7 +115,7 @@ describe("a compaction whose start gives nothing", () => {
   });
 
   it("is recorded for a launched session, whose system prompt keeps only the launch's rules", async () => {
-    const root = await repository(31);
+    const root = await repository(34);
     await launchCarrying(root, launchId, required);
     process.env[LAUNCH_VARIABLE] = launchId;
     await sessionStart(root, "startup");
@@ -126,7 +126,7 @@ describe("a compaction whose start gives nothing", () => {
   });
 
   it("is not claimed for a resumed session, which keeps its context", async () => {
-    const root = await repository(31);
+    const root = await repository(34);
     await sessionStart(root, "startup");
     await write(root);
     await sessionStart(root, "resume");
@@ -135,7 +135,7 @@ describe("a compaction whose start gives nothing", () => {
 });
 
 it("a relaunch that keeps the context drops the earlier launch's rule until a write brings it", async () => {
-  const root = await repository(31);
+  const root = await repository(34);
   await launchCarrying(root, launchId, required, pathRule);
   process.env[LAUNCH_VARIABLE] = launchId;
   await sessionStart(root, "startup");
@@ -150,7 +150,7 @@ it("a relaunch that keeps the context drops the earlier launch's rule until a wr
 });
 
 it("a relaunch's first write is held until the rule its system prompt dropped arrived", async () => {
-  const root = await repository(31);
+  const root = await repository(34);
   await launchCarrying(root, launchId, required, pathRule);
   process.env[LAUNCH_VARIABLE] = launchId;
   await sessionStart(root, "startup");
@@ -165,7 +165,7 @@ it("a relaunch's first write is held until the rule its system prompt dropped ar
 });
 
 it("a launch's first write counts as made with the rules its system prompt carries", async () => {
-  const root = await repository(31);
+  const root = await repository(34);
   await launchCarrying(root, launchId, required, pathRule);
   process.env[LAUNCH_VARIABLE] = launchId;
   await write(root);
@@ -181,7 +181,7 @@ it("a launch's first write counts as made with the rules its system prompt carri
 });
 
 it("records a prompt with no rule to end it only where every prompt starts a new context", async () => {
-  const root = await repository(31);
+  const root = await repository(34);
   const occurredAt = "2026-12-22T00:00:00.000Z";
   const prompt = (provider: "claude" | "codex") =>
     recordPromptRuleForms({
@@ -197,12 +197,17 @@ it("records a prompt with no rule to end it only where every prompt starts a new
   expect(await deliveries(root)).toEqual([]);
   await prompt("codex");
   expect(await deliveries(root)).toEqual([
-    expect.objectContaining({ trigger: "prompt", ruleForms: [], contextStartedAt: occurredAt }),
+    expect.objectContaining({
+      trigger: "prompt",
+      ruleForms: [],
+      subagentDigest: null,
+      contextStartedAt: occurredAt,
+    }),
   ]);
 });
 
 it("keeps the record of a command with more calls than a record names", async () => {
-  const root = await repository(31);
+  const root = await repository(34);
   await sessionStart(root, "startup");
   const command = Array.from({ length: 300 }, (_, index) => `cat apps/${index}.ts`).join("\n");
   await tool(root, "Bash", { command });

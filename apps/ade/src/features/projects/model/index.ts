@@ -3,6 +3,7 @@
  * the feature's index.ts, which also loads its views (ADE convention, "Features in the UI").
  */
 export { type AddDependencies, addFolder, useAddStore } from "./add";
+export { type AddedHooks, useAddedHooks } from "./added-hooks";
 export {
   bindProjects,
   bytesOf,

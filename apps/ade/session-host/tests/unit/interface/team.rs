@@ -3,12 +3,13 @@ use serde_json::{Map, json};
 
 use super::Team;
 use crate::core::{InterfaceCore, Provider};
+use crate::projects::Projects;
 
 #[tokio::test]
 async fn only_a_core_with_a_team_offers_and_lists_agents() {
     let project = Map::from_iter([("projectId".to_owned(), json!("prj_interface_lervo"))]);
     for (team, names) in [(Team::None, vec![]), (Team::Hired, vec!["Mina", "Theo"])] {
-        let core = InterfaceCore::new(Provider::Present, team);
+        let core = InterfaceCore::new(Provider::Present, team, Projects::Two);
         let listed = core.command("workspace.list", Map::new()).await;
         let offered = listed.is_ok_and(|outcome| {
             outcome.result["commands"]

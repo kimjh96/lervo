@@ -34,7 +34,7 @@ export * from "./PaneHeader";
 export * from "./Popover";
 export * from "./PopoverMenu";
 export * from "./PopoverScroll";
-export { Presence } from "./Presence";
+export { holdsFocus, Presence, useKeptFocus } from "./Presence";
 export * from "./SectionHeading";
 export * from "./SegmentedControl";
 export * from "./Select";

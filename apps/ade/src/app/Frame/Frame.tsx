@@ -24,6 +24,7 @@ import {
   useCurrentProject,
 } from "../../features/projects";
 import {
+  preloadAddedHooksNotice,
   preloadFirstRunWelcome,
   preloadRemovalNotes,
   StartScreen,
@@ -161,7 +162,7 @@ export function Frame() {
   const sidebar = useSidebarFold(folded);
   useClosesFinished();
   // The workspace's chunks, its conversation and header, the sheets, the hire menu, and the start
-  // screen's welcome and removal notes load once the start screen has painted.
+  // screen's welcome, removal notes, and added project's notice load once the start screen has painted.
   useEffect(() => {
     const timer = setTimeout(() => {
       preloadConversation();
@@ -172,6 +173,7 @@ export function Frame() {
       preloadProjectSheet();
       preloadFirstRunWelcome();
       preloadRemovalNotes();
+      preloadAddedHooksNotice();
     }, 0);
     return () => clearTimeout(timer);
   }, []);

@@ -8,7 +8,7 @@ import type { Adapters, Application } from "../src/ports";
 import { everyMessage } from "./every-message";
 
 // The start screen's own chunks (pli_a94c365f): the first-run welcome, the removal notes,
-// and the hire menu. A chunk whose request was cut off must leave a failed state that the place
+// the added project's notice, and the hire menu. A chunk whose request was cut off must leave a failed state that the place
 // it opens shows, never a rejection nobody handles and a place that stays blank.
 
 const FAILED_TEXT = "Lervo could not load this part of the window (view_unavailable).Restart";
@@ -60,6 +60,8 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
     vi.doUnmock("../src/features/start/view/FirstRunWelcome/FirstRunWelcome");
     vi.doUnmock("../src/features/start/view/RemovalNotes/RemovalNotes");
     vi.doUnmock("../src/features/agents/view/HireMenu/HireMenu");
+    vi.doUnmock("../src/features/start/view/AddedHooksNotice/AddedHooksNotice");
+    vi.doUnmock("../src/features/projects");
     vi.doUnmock("../src/features/workspaces");
     vi.doUnmock("react");
     vi.resetModules();
@@ -114,6 +116,22 @@ describe("a start screen chunk whose request was cut off (pli_a94c365f)", () => 
     left.unread = [];
     left.paths = ["/work/web-fix"];
     expect(await text(notes.RemovalNotes)).toBe(FAILED_TEXT);
+  });
+
+  it("shows the added project's notice's failure only after a project was added", async () => {
+    cutOff("../src/features/start/view/AddedHooksNotice/AddedHooksNotice");
+    const state = { added: null as object | null };
+    vi.doMock("../src/features/projects", () => ({
+      useAddedHooks: <T>(select: (from: typeof state) => T) => select(state),
+    }));
+    const notice = await import("../src/features/start/view/AddedHooksNotice/LazyAddedHooksNotice");
+    notice.preloadAddedHooksNotice();
+    await settle();
+
+    expect(unhandled).toEqual([]);
+    expect(await text(notice.AddedHooksNotice)).toBe("");
+    state.added = {};
+    expect(await text(notice.AddedHooksNotice)).toBe(FAILED_TEXT);
   });
 
   it("leaves no rejection behind when the hire menu's chunk was cut off", async () => {

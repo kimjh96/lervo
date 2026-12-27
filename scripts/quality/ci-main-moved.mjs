@@ -54,7 +54,7 @@ import { holdOne, lazySettleSince } from "./lib/ci-main-moved-hold-one.mjs";
 import { settle } from "./lib/ci-main-moved-settle.mjs";
 import { reportVerdict } from "./lib/ci-main-moved-gate.mjs";
 import { holdSummary } from "./lib/ci-main-moved-holds.mjs";
-import { changedListEntries } from "./lib/ci-main-moved-list-inputs.mjs";
+import { changedListEntries, pullRequestListEntries } from "./lib/ci-main-moved-list-inputs.mjs";
 import { notice } from "./lib/ci-main-moved-notices.mjs";
 import { openPullRequest, sweep } from "./lib/ci-main-moved-sweep.mjs";
 import { GITHUB_API_RELEASE_RESERVE, spendableGitHubApi } from "./lib/github-api-budget.mjs";
@@ -63,15 +63,17 @@ export { settle, sweep };
 
 /**
  * The paths the pull request at `head` changes against `main`, or null when GitHub may not list
- * them all or a read fails. A pull request's own file list compares with the base GitHub recorded
- * for it, so after a merge of `main` into the branch it also names files only `main` changed.
+ * them all or a read fails, and the merge base they are compared with. A pull request's own file
+ * list compares with the base GitHub recorded for it, so after a merge of `main` into the branch it
+ * also names files only `main` changed.
  */
 async function pullRequestFiles(api, repository, main, head) {
   try {
-    return comparedPaths(await api(`repos/${repository}/compare/${main}...${head}`));
+    const comparison = await api(`repos/${repository}/compare/${main}...${head}`);
+    return { files: comparedPaths(comparison), mergeBase: comparison?.merge_base_commit?.sha };
   } catch (error) {
     if (error instanceof BudgetSpentError) throw error;
-    return null;
+    return { files: null };
   }
 }
 
@@ -137,11 +139,13 @@ export async function hold({ api, repository, before, after, runUrl, sleep, log 
   // A shared input or unknown change holds every pull request, so their files are not read.
   const needFiles = everyPullRequestReason({ changed, listed }) === null;
   const pullRequests = [];
-  for (const pullRequest of open.map(openPullRequest)) {
-    pullRequests.push({
-      ...pullRequest,
-      files: needFiles ? await pullRequestFiles(api, repository, after, pullRequest.head) : [],
-    });
+  for (const listedPullRequest of open.map(openPullRequest)) {
+    const compared = needFiles
+      ? await pullRequestFiles(api, repository, after, listedPullRequest.head)
+      : { files: [] };
+    const pullRequest = { ...listedPullRequest, ...compared };
+    const entries = await pullRequestListEntries({ api, repository, listed, pullRequest, log });
+    pullRequests.push({ ...pullRequest, entries });
   }
   const affected = affectedPullRequests({ changed, listed, pullRequests }).filter((pullRequest) =>
     isRevision(pullRequest.head),

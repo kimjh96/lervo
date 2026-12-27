@@ -63,9 +63,12 @@ export {
   withProcessCostScope,
   type OpenProcessCostScope,
   type ProcessCostMeasurement,
-  type ProcessCostScope,
-  type ProcessCostSnapshot,
 } from "./process-cost-observation.js";
+export type {
+  ProcessCostScope,
+  ProcessCostSnapshot,
+  ProcessCostSoFar,
+} from "./process-cost-tally.js";
 export * from "./canonicalization-candidate.js";
 export * from "./canonicalization-outcome.js";
 export * from "./canonicalization-responsibility.js";
@@ -160,6 +163,7 @@ export * from "./durable-instruction-comparison.js";
 export * from "./durable-instruction-cross-check.js";
 export * from "./durable-instruction-same-words.js";
 export * from "./held-capture-review.js";
+export * from "./standing-order-line.js";
 export * from "./generated-durable-instructions.js";
 export * from "./instruction-capture-contract.js";
 export * from "./instruction-capture-agent-instruction.js";

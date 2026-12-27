@@ -9,7 +9,9 @@
 //   node scripts/with-shared-target.mjs cargo build --release --locked -p lervo-session-host --example interface
 //
 // Usage: node scripts/capture-window.mjs --theme light|dark --out <directory>
-//          [--scene start] [--frames 1] [--every-ms 100] [--shell <path>]
+//          [--scene start] [--core with-projects|without-projects] [--frames 1]
+//          [--every-ms 100] [--shell <path>]
+// `--core without-projects` serves a core with no project yet, so the window shows the first run.
 // It captures the installed app unless `--shell` names another shell. It writes
 // `<scene>-<theme>-<n>.png` into the directory and prints what it captured as JSON. A capture needs
 // the terminal's Screen Recording permission.
@@ -28,6 +30,8 @@ const INSTALLED = "/Applications/Lervo.app/Contents/MacOS/Lervo";
 /** What the shell reports when it reads the page's WebKit store in memory only (`measure.rs`). */
 const PRIVATE_STORE = "lervo-measure-private-store";
 const THEMES = ["light", "dark"];
+/** What each `--core` adds to the scripted core's arguments. */
+const CORES = { "with-projects": [], "without-projects": ["without-projects"] };
 // The window turns opaque once its page reports a frame, or after 600 ms (`window.rs`).
 const SETTLE_MS = 700;
 
@@ -59,6 +63,7 @@ const { values: options } = parseArgs({
     theme: { type: "string" },
     out: { type: "string" },
     scene: { type: "string", default: "start" },
+    core: { type: "string", default: "with-projects" },
     frames: { type: "string", default: "1" },
     "every-ms": { type: "string", default: "100" },
     shell: { type: "string", default: INSTALLED },
@@ -67,6 +72,7 @@ const { values: options } = parseArgs({
 const frames = Number(options.frames);
 const everyMs = Number(options["every-ms"]);
 if (!THEMES.includes(options.theme)) fail("--theme must be light or dark");
+if (!Object.hasOwn(CORES, options.core)) fail(`--core must be ${Object.keys(CORES).join(" or ")}`);
 if (options.out === undefined || !isAbsolute(options.out)) fail("--out must be an absolute path");
 if (!Number.isInteger(frames) || frames < 1 || !(everyMs >= 0)) fail("bad --frames or --every-ms");
 const shell = options.shell;
@@ -91,7 +97,7 @@ if (!existsSync(scriptedCore)) fail("Build the scripted core first; see the head
 
 const scenario = `${options.scene}-${options.theme}`;
 mkdirSync(options.out, { recursive: true });
-const { state, close } = await serveScriptedCore(scriptedCore);
+const { state, close } = await serveScriptedCore(scriptedCore, ...CORES[options.core]);
 const reportPath = join(state, "report.json");
 const window = spawn(shell, [], {
   env: environment({

@@ -33,6 +33,8 @@ export interface RuleDelivery {
   ruleForms: readonly { ruleId: string; form: KnowledgeRuleForm }[] | null;
   /** Null in a record written without them, whose calls are unknown. */
   callKinds: readonly KnowledgeCallKind[] | null;
+  /** Whose context of the session it went to; `unknown` in a record that does not say (ADR-1021). */
+  context: "session" | "subagent" | "unknown";
   /** When the session's context was last emptied; null in a record that does not know it. */
   contextStartedAt: number | null;
 }
@@ -93,6 +95,12 @@ function ruleForms(value: unknown): RuleDelivery["ruleForms"] {
   return forms;
 }
 
+/** Only a session's own context has the system prompt a launch carries its rules in. */
+function contextOf(payload: Payload): RuleDelivery["context"] {
+  if (payload.trigger === "launch" || payload.subagentDigest === null) return "session";
+  return text(payload.subagentDigest) === null ? "unknown" : "subagent";
+}
+
 function delivery(payload: Payload, at: number): RuleDelivery | null {
   const sessionDigest = text(payload.sessionDigest);
   const turnDigest = text(payload.turnDigest);
@@ -114,6 +122,7 @@ function delivery(payload: Payload, at: number): RuleDelivery | null {
     callKinds: Array.isArray(kinds)
       ? kinds.map((kind) => (known(KNOWLEDGE_CALL_KINDS, kind) ? kind : "unknown"))
       : null,
+    context: contextOf(payload),
     contextStartedAt: Number.isNaN(contextStartedAt) ? null : contextStartedAt,
   };
 }

@@ -258,6 +258,18 @@ describe("a push that changed only list entries (ADR-0889)", () => {
       })),
       files: Object.fromEntries(pullRequests.map(({ number, files }) => [number, files])),
     });
+    // `lists` is what a pull request's own copy of a list says at its merge base and at its head.
+    for (const { number, lists } of pullRequests.filter((pullRequest) => pullRequest.lists)) {
+      const head = String(number).padStart(40, "0");
+      const mergeBase = String(number).padStart(40, "a");
+      routes[`GET repos/${repository}/compare/${after}...${head}`].merge_base_commit = {
+        sha: mergeBase,
+      };
+      for (const [path, [base, own]] of Object.entries(lists)) {
+        routes[`GET repos/${repository}/contents/${path}?ref=${mergeBase}`] = base;
+        routes[`GET repos/${repository}/contents/${path}?ref=${head}`] = own;
+      }
+    }
     for (const [path, texts] of Object.entries(recorded.lists))
       for (const side of ["before", "after"])
         routes[`GET repos/${repository}/contents/${path}?ref=${recorded.push[side]}`] = base64(
@@ -343,6 +355,84 @@ describe("a push that changed only list entries (ADR-0889)", () => {
     assert.deepEqual(select("docs/a"), affected);
     assert.deepEqual(select("docs/other.md"), []);
     assert.match(holdSummary(affected[0], head1391), /list says about paths.*- `docs\/a\/b\.md`/su);
+  });
+
+  /** The allowlist of push 2446 with one more timer entry for each of `paths`. */
+  function allowlistWith(text, ...paths) {
+    const list = JSON.parse(text);
+    const added = paths.map((path) => ({ path, kind: "interval", count: 1, reason: "Ends." }));
+    return base64(JSON.stringify({ ...list, entries: [...list.entries, ...added] }));
+  }
+
+  it("does not hold a pull request that changed only other entries of the same list", async () => {
+    const { lists } = await replay(2446);
+    const base = lists[allowlist].before;
+    const own = (path) => ({ [allowlist]: [base64(base), allowlistWith(base, path)] });
+    const pushed = "packages/repository-knowledge-runtime/src/provider-call.ts";
+    const free = "packages/zeta/src/own.ts";
+    const { held } = await replay(2446, {
+      contents: { [allowlist]: allowlistWith(base, pushed) },
+      open: [
+        { number: 7, files: [allowlist, free], lists: own(free) },
+        { number: 8, files: [allowlist], lists: own(pushed) },
+      ],
+    });
+    assert.deepEqual(held, { 8: "same_path" });
+  });
+
+  it("holds a pull request whose own list entry names a file the push changed", async () => {
+    const { lists } = await replay(2446);
+    const base = lists[allowlist].before;
+    const changed = "packages/zeta/src/changed.ts";
+    const { held } = await replay(2446, {
+      extraChanged: [changed],
+      open: [
+        {
+          number: 7,
+          files: [allowlist],
+          lists: { [allowlist]: [base64(base), allowlistWith(base, changed)] },
+        },
+      ],
+    });
+    assert.deepEqual(held, { 7: "same_path" });
+  });
+
+  it("holds a pull request whose own list changed beyond its entries or cannot be read", async () => {
+    const { lists } = await replay(2446);
+    const base = lists[allowlist].before;
+    const scope = base.replace("packages/sync/src", "packages/core/src");
+    const refused = () => {
+      throw new GitHubCallError("HTTP 404", 404);
+    };
+    const open = [
+      { number: 7, files: [allowlist], lists: { [allowlist]: [base64(base), base64(scope)] } },
+      { number: 8, files: [allowlist], lists: { [allowlist]: [base64(base), refused] } },
+    ];
+    const { held } = await replay(2446, { open });
+    assert.deepEqual(held, { 7: "same_path", 8: "same_path" });
+    const spent = () => {
+      throw new BudgetSpentError("github_budget_spent");
+    };
+    open[1].lists[allowlist][1] = spent;
+    await assert.rejects(replay(2446, { open }), BudgetSpentError);
+  });
+
+  it("holds when one side's entry names a folder above the other's", () => {
+    const own = (path) => ({
+      number: 7,
+      head: otherHead,
+      files: [ignore],
+      entries: new Map([[ignore, [path]]]),
+    });
+    const select = (path) =>
+      affectedPullRequests({
+        changed: [ignore],
+        listed: new Map([[ignore, ["docs/a/b.md"]]]),
+        pullRequests: [own(path)],
+      }).map(({ reason }) => reason);
+    assert.deepEqual(select("docs/a"), ["same_path"]);
+    assert.deepEqual(select("docs/a/b.md/c"), ["same_path"]);
+    assert.deepEqual(select("docs/ab.md"), []);
   });
 
   it("holds every pull request when a list changed beyond its entries or cannot be read", async () => {

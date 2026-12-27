@@ -31,8 +31,8 @@ export function terminalHooksText(result: TerminalHooksOnboarding): string {
         ...result.blockers.map((blocker) => `  [${blocker.code}] ${blocker.path}`),
         "Until they are, a session you start in a terminal here gets no owner rule.",
         result.ownerRelease === null
-          ? `${result.upgrade} shows what holds them, and ${result.upgrade} --apply tries again.`
-          : `The owner holds them. ${result.ownerRelease} ends the hold, and then ${result.upgrade} --apply installs them.`,
+          ? `${result.upgrade} shows what holds them, and ${result.retry} tries again.`
+          : `The owner holds them. ${result.ownerRelease} ends the hold, and then ${result.retry} installs them.`,
       ].join("\n")}\n`;
   }
 }

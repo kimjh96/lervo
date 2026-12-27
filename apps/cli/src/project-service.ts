@@ -51,6 +51,7 @@ export function addedProjectView(added: AddedProject) {
     source: added.source,
     gitInitialized: added.gitInitialized,
     lervoInitialized: added.lervoInitialized,
+    terminalHooks: added.terminalHooks,
   };
 }
 

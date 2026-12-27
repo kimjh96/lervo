@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_cb6b0ce4b7d1fbd34f4610c7"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Keep the list of conversations open in app versions through 0.27.24 when the core gains a command: names added since then travel in a list of their own"
