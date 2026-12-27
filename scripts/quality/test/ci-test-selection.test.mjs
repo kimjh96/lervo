@@ -1,17 +1,19 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  RECORDED_READERS,
   ciTestInclude,
   importedUnits,
   namedPackages,
   namedUnits,
   readCiTestWorkspace,
   selectCiTests,
+  withFailingFiles,
 } from "../lib/ci-test-selection.mjs";
 
 const roots = [];
@@ -86,9 +88,16 @@ describe("affected test selection (ADR-0725)", () => {
     expect(select(["scripts/quality/check-docs.mjs"]).testUnits).toContain("apps/cli");
   });
 
+  it("names only recorded readers that exist", () => {
+    const root = resolve(import.meta.dirname, "../../..");
+    for (const [path, readers] of Object.entries(RECORDED_READERS))
+      for (const entry of [path, ...readers])
+        expect(existsSync(resolve(root, entry)), entry).toBe(true);
+  });
+
   it("runs the recorded readers of root files and documentation without their dependents", () => {
     expect(select([".prettierignore"]).testUnits).toEqual([
-      "packages/repository-knowledge-runtime",
+      "packages/repository-knowledge-runtime/test/knowledge-output-format.test.ts",
       "scripts/quality",
     ]);
     expect(select(["docs/foundation/code-convention.md", "apps/ade/src/a.ts"]).testUnits).toEqual([
@@ -199,12 +208,11 @@ describe("affected test selection (ADR-0725)", () => {
 
   it("adds a red main's failing files that the selection does not already run", () => {
     expect(
-      selectCiTests({
-        eventName: "pull_request",
-        paths: ["apps/ade/src/app.tsx"],
-        workspace,
-        failingFiles: ["apps/cli/test/a.test.ts", "apps/ade/test/b.test.ts", "../x.test.ts"],
-      }).testUnits,
+      withFailingFiles(select(["apps/ade/src/app.tsx"]), [
+        "apps/cli/test/a.test.ts",
+        "apps/ade/test/b.test.ts",
+        "../x.test.ts",
+      ]).testUnits,
     ).toEqual(["apps/ade", "apps/cli/test/a.test.ts", "scripts/quality"]);
     expect(ciTestInclude('["apps/ade","apps/cli/test/a.test.ts"]', []).include).toEqual([
       "apps/ade/**/*.test.ts",

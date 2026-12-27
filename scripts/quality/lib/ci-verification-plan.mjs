@@ -3,13 +3,24 @@ import { execFileSync } from "node:child_process";
 import { adeVerificationRequired } from "./ci-ade-scope.mjs";
 import { classifyCiChanges } from "./ci-change-classification.mjs";
 import { planReleaseMetadataVerification } from "./ci-release-metadata.mjs";
-import { readCiTestWorkspace, selectCiTests } from "./ci-test-selection.mjs";
+import { rerunScope } from "./ci-rerun-scope.mjs";
+import { readFileUsers } from "./ci-script-users.mjs";
+import { readCiTestWorkspace, selectCiTests, withFailingFiles } from "./ci-test-selection.mjs";
 import { contains, gitPort, readMainRed } from "./main-red-marker.mjs";
 
 export const CI_VERIFICATION_CONTRACT = "lervo-ci-v1";
 const revisionPattern = /^[a-f0-9]{40}$/u;
 
-export function createCiVerificationPlan({ repositoryRoot, event, expectedRevision = "" }) {
+/**
+ * The scope of one run. `passedBase` is the base an earlier attempt of the run passed on, or null
+ * (`readPassedBase`); with it the run verifies only what `main` changed since then (ADR-1035).
+ */
+export function createCiVerificationPlan({
+  repositoryRoot,
+  event,
+  expectedRevision = "",
+  passedBase = null,
+}) {
   const git = (args) =>
     execFileSync("git", args, {
       cwd: repositoryRoot,
@@ -48,12 +59,26 @@ export function createCiVerificationPlan({ repositoryRoot, event, expectedRevisi
     baseRevision = currentBase ?? suppliedBase ?? "0".repeat(40);
   }
   const classification = classifyCiChanges(paths, !["push", "pull_request"].includes(eventName));
+  const since = mainSincePass({
+    git,
+    passedBase,
+    base: currentBase,
+    head: event.pull_request?.head?.sha,
+  });
+  const mainPaths = paths === null ? null : since.mainPaths;
   // ADR-0725: a pull request runs the tests of what it affects, pending release intent included;
   // its merge's main check runs the full suite before release preparation admits it.
-  const selection =
+  const { ade, selection } =
     classification.coverage === "full"
-      ? planTestSelection(repositoryRoot, eventName, paths, revision)
-      : { testSelection: "none", testUnits: [], testSelectionReason: classification.reason };
+      ? planScope({ repositoryRoot, eventName, paths, revision, mainPaths })
+      : {
+          ade: adeVerificationRequired({ eventName, paths }),
+          selection: {
+            testSelection: "none",
+            testUnits: [],
+            testSelectionReason: classification.reason,
+          },
+        };
   return {
     schemaVersion: 1,
     verificationContract: CI_VERIFICATION_CONTRACT,
@@ -76,29 +101,71 @@ export function createCiVerificationPlan({ repositoryRoot, event, expectedRevisi
     }),
     changedPathCount: paths?.length ?? null,
     // ADR-0800: the ADE jobs run inside the required check whenever the change reaches the ADE.
-    ade: String(adeVerificationRequired({ eventName, paths })),
+    ade: String(ade),
     testSelection: selection.testSelection,
     testUnits: JSON.stringify(selection.testUnits),
     testSelectionReason: selection.testSelectionReason,
+    // ADR-1035: the base an earlier attempt passed on, and whether what `main` changed since was
+    // read. `testSelectionReason` says whether that narrowed the tests.
+    passedBase: passedBase ?? "",
+    mainSincePass: since.status,
   };
 }
 
+/**
+ * The paths `main` changed between the base an earlier attempt passed on and `base`, with why they
+ * are null otherwise. The merge `head` makes with each base differs only by those paths while both
+ * bases share its merge base; once `main` holds some of the head's own commits, that is not certain.
+ */
+function mainSincePass({ git, passedBase, base, head }) {
+  if (passedBase === null) return { status: "no_earlier_pass", mainPaths: null };
+  if (base === null) return { status: "base_unknown", mainPaths: null };
+  if (passedBase === base) return { status: "same_base", mainPaths: null };
+  try {
+    const mergeBase = (left, right) => git(["merge-base", left, right]).trim();
+    if (mergeBase(passedBase, base) !== passedBase)
+      return { status: "passed_base_not_on_main", mainPaths: null };
+    if (mergeBase(passedBase, head) !== mergeBase(base, head))
+      return { status: "merge_base_moved", mainPaths: null };
+    const mainPaths = git(["diff", "--no-renames", "--name-only", "-z", passedBase, base])
+      .split("\0")
+      .filter(Boolean);
+    return { status: "read", mainPaths };
+  } catch {
+    return { status: "main_changes_unread", mainPaths: null };
+  }
+}
+
+function full(testSelectionReason) {
+  return { testSelection: "full", testUnits: [], testSelectionReason };
+}
+
 // A workspace or red marker that cannot be read selects the full suite rather than failing the plan.
-function planTestSelection(repositoryRoot, eventName, paths, revision) {
-  const full = (testSelectionReason) => ({
-    testSelection: "full",
-    testUnits: [],
-    testSelectionReason,
-  });
+function planScope({ repositoryRoot, eventName, paths, revision, mainPaths }) {
+  const ownAde = adeVerificationRequired({ eventName, paths });
   let workspace;
   try {
     workspace = readCiTestWorkspace(repositoryRoot);
   } catch {
-    return full("workspace_unreadable");
+    return { ade: ownAde, selection: full("workspace_unreadable") };
   }
-  const selection = selectCiTests({ eventName, paths, workspace });
+  const own = selectCiTests({ eventName, paths, workspace });
+  const { ade, selection } =
+    mainPaths === null
+      ? { ade: ownAde, selection: own }
+      : rerunScope({
+          ownPaths: paths,
+          mainPaths,
+          own,
+          workspace,
+          fileUsers: readFileUsers(repositoryRoot),
+        });
+  return { ade, selection: withRedMain(repositoryRoot, revision, selection) };
+}
+
+/** ADR-0725, decision 2: a pull request tested on a red `main` also runs what failed there. */
+function withRedMain(repositoryRoot, revision, selection) {
   if (selection.testSelection !== "affected") return selection;
-  // ADR-0725, decision 2: a pull request tested on a red `main` also runs what failed there.
   const git = gitPort(repositoryRoot);
   const red = readMainRed(git);
   if (red.status === "none") return selection;
@@ -108,7 +175,7 @@ function planTestSelection(repositoryRoot, eventName, paths, revision) {
   if (!onRed) return selection;
   // A failure outside the tests, or one without failing files, has no files to stand for it.
   if (red.marker.selectFull) return full("main_red_not_tests");
-  return selectCiTests({ eventName, paths, workspace, failingFiles: red.marker.failedFiles });
+  return withFailingFiles(selection, red.marker.failedFiles);
 }
 
 // The first parent of a pull request's two-parent merge commit whose second parent is its head;
