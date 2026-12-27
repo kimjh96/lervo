@@ -102,11 +102,14 @@ let shownScene: Scene = "B";
 let shownTheme: "light" | "dark" = "light";
 /** Counts the app's starts: each mounts the conversation afresh. */
 let starts = 0;
+/** The core's code of a last reply it could not route, until a scene shows again. */
+let unrouted: string | null = null;
 
 /** Shows a scene in a theme. */
 function show(scene: Scene, theme: "light" | "dark"): void {
   shownScene = scene;
   shownTheme = theme;
+  unrouted = null;
   document.documentElement.dataset.theme = theme;
   const lanes = lanesOf(scene);
   useAgentStore.setState({ agents: AGENTS, loaded: true });
@@ -123,7 +126,6 @@ function show(scene: Scene, theme: "light" | "dark"): void {
       ses_sena: { agentId: "agt_sena", sessionId: "ses_sena", window: windowOf(lanes.sena) },
     },
     arrived: new Set(),
-    unrouted: null,
   });
   const line =
     scene === "B"
@@ -169,6 +171,7 @@ function render(line: readonly LineAgent[]): void {
                   draftKey="harness"
                   acceptsImages
                   readsMessages
+                  unrouted={unrouted}
                   onSend={(text, images, _numbering, handing) =>
                     replyCard.take(text, images.length, handing)
                   }
@@ -258,7 +261,8 @@ function picture(): void {
 
 /** The core could not route the last reply, so it went to the lead alone. */
 function unroute(code: string): void {
-  useRoomStore.setState({ unrouted: code });
+  unrouted = code;
+  render([]);
 }
 
 /** The app ends with a reply on its way and starts again in the same conversation. */

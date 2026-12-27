@@ -20,7 +20,6 @@ import { useDraft } from "./draft";
 import { type CommandFailure, FailureLine } from "./FailureLine";
 import { useFileDrop } from "./file-drop";
 import type { Mentionable } from "../model/mentionables";
-import { useRoomStore } from "../model/room-store";
 import { outgoingMarks } from "../model/images";
 import { JOIN_IMAGES_UNSUPPORTED } from "../model/joining-images";
 import { UNSURE_MESSAGE } from "../model/notices-over";
@@ -67,6 +66,8 @@ interface ComposerProps {
   acceptsImages?: boolean | undefined;
   /** The agents `@` offers: the conversation's, then the rest of the team (Lervo ADE rooms). */
   mentionables?: readonly Mentionable[] | undefined;
+  /** The core's code when it could not route the conversation's last turn to its mentions. */
+  unrouted?: string | null | undefined;
   /**
    * Hears whether the card holds text, so the question card above it gives its accent to the
    * send that can go now (composer mockup v5).
@@ -89,8 +90,8 @@ export function Composer(props: ComposerProps) {
     mentionables: props.mentionables ?? [],
   });
   const [failure, setFailure] = useState<ReplyFailure | null>(null);
-  // A reply whose mentions the core could not route went to the lead only, and says so.
-  const unrouted = useRoomStore((store) => store.unrouted);
+  // A turn whose mentions the core could not route went to the lead only, and says so.
+  const unrouted = props.unrouted ?? null;
   const partly = usePartlyReached(props.outbox);
   const alert =
     failure ??

@@ -132,7 +132,7 @@ const stages = (outbox: ReplyOutbox) =>
 const cameBack = (outbox: ReplyOutbox) =>
   outbox.store.getState().returned?.replies.map((held) => held.text) ?? [];
 
-afterEach(() => useRoomStore.setState({ unrouted: null }));
+afterEach(() => useRoomStore.setState({ unrouted: {} }));
 
 describe("a reply to several agents", () => {
   it.each([

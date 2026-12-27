@@ -724,8 +724,8 @@
     "description": "Under the reply card when the app ended while a reply with images was on its way and nobody knows if the agent has it: its words are back in the card and its images are gone. It opens to the code. {images} is how many."
   },
   "conversation.route.failed": {
-    "defaultMessage": "Lervo could not check this reply for mentions, so only the conversation's lead received it.",
-    "description": "The core could not route the owner's reply to the agents it may mention, so the reply went to the conversation's lead only. It opens to the code."
+    "defaultMessage": "Lervo could not check your last message for mentions, so only the conversation's lead received it.",
+    "description": "Under the reply card: the core could not route the owner's last message, a reply or the instruction that started the work, to the agents it may mention, so it went to the conversation's lead only. It opens to the code."
   },
   "conversation.stop": {
     "defaultMessage": "Stop",
