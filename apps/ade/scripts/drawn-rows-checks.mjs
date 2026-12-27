@@ -81,7 +81,7 @@ async function noteDrawnRows(page) {
      * Holds the timers set from now on that wait `ms` or longer, and answers how to set them after
      * all. What a row shows dwells, and draws again when its dwell's timer ends, whatever scrolls.
      */
-    globalThis.__holdTimers = (ms) => {
+    globalThis.__holdDwells = (ms) => {
       const set = globalThis.setTimeout;
       const held = new Map();
       const clear = globalThis.clearTimeout;
@@ -120,7 +120,7 @@ const scrollOn = (page) =>
       // The rows that stand set their timers before this one, so theirs end first.
       await new Promise((ended) => setTimeout(ended, dwellMs));
       await globalThis.__drawingRests(frames, within);
-      const release = globalThis.__holdTimers(dwellMs);
+      const release = globalThis.__holdDwells(dwellMs);
       view.scrollBy(0, -leaves);
       await globalThis.__drawingRests(frames, within);
       let { standing } = globalThis.__takeRows();
