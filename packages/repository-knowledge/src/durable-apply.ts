@@ -252,6 +252,38 @@ export function applyDurableKnowledgeOperations<T>(input: DurableApplyInput<T>):
   );
 }
 
+/** Takes an unfinished apply's writes back and throws its cause, or the failure to take them back. */
+async function rollBackFailedApply(
+  root: string,
+  transaction: string,
+  journal: KnowledgeMaterializationJournal,
+  error: unknown,
+  onWritesKept: (() => void) | undefined,
+): Promise<never> {
+  try {
+    await finishTransaction(root, transaction, journal, "rolled_back");
+  } catch (rollbackError) {
+    onWritesKept?.();
+    throw rollbackError instanceof RepositoryKnowledgeError
+      ? rollbackError
+      : new RepositoryKnowledgeError(
+          "knowledge_rollback_failed",
+          "The failed knowledge materialization could not be rolled back.",
+        );
+  }
+  const domainCode = (error as { code?: unknown } | null)?.code;
+  throw error instanceof RepositoryKnowledgeError ||
+    (typeof domainCode === "string" &&
+      (/^knowledge_[a-z0-9_]+$/u.test(domainCode) || domainCode === "source_bytes_changed"))
+    ? error
+    : new RepositoryKnowledgeError(
+        "knowledge_apply_failed",
+        "Knowledge materialization could not be applied and was rolled back to the original state.",
+        undefined,
+        { cause: error },
+      );
+}
+
 async function applyOperationsUnderGate<T>(input: DurableApplyInput<T>): Promise<T> {
   const root = resolve(input.repositoryRoot);
   const transaction = transactionRoot(root);
@@ -487,27 +519,6 @@ async function applyOperationsUnderGate<T>(input: DurableApplyInput<T>): Promise
         { cause: error },
       );
     }
-    try {
-      await finishTransaction(root, transaction, journal, "rolled_back");
-    } catch (rollbackError) {
-      input.onWritesKept?.();
-      throw rollbackError instanceof RepositoryKnowledgeError
-        ? rollbackError
-        : new RepositoryKnowledgeError(
-            "knowledge_rollback_failed",
-            "The failed knowledge materialization could not be rolled back.",
-          );
-    }
-    const domainCode = (error as { code?: unknown } | null)?.code;
-    throw error instanceof RepositoryKnowledgeError ||
-      (typeof domainCode === "string" &&
-        (/^knowledge_[a-z0-9_]+$/u.test(domainCode) || domainCode === "source_bytes_changed"))
-      ? error
-      : new RepositoryKnowledgeError(
-          "knowledge_apply_failed",
-          "Knowledge materialization could not be applied and was rolled back to the original state.",
-          undefined,
-          { cause: error },
-        );
+    return await rollBackFailedApply(root, transaction, journal, error, input.onWritesKept);
   }
 }

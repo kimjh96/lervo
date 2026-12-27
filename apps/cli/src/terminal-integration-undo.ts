@@ -18,13 +18,19 @@ import {
   type EffectBackup,
 } from "./effect-backup.js";
 import { undoFailedEffect } from "./effect-backup-undo.js";
-import { terminalIntegrationUndoFailedText } from "./terminal-integration-failure-text.js";
+import {
+  terminalIntegrationUndoFailedText,
+  terminalVerificationFailedText as said,
+  unneededBackupStaysText,
+} from "./terminal-integration-failure-text.js";
 
 /** The applied integration did not verify, and its files still held what the plan wrote. */
 export const TERMINAL_VERIFICATION_FAILED = "terminal_integration_verification_failed";
 /** The files no longer held what the plan wrote, so the check says nothing about the plan. */
 export const TERMINAL_CHANGED_DURING_VERIFICATION =
   "terminal_integration_changed_during_verification";
+/** The hook files could not be put back after a failure. */
+export const TERMINAL_UNDO_FAILED = "terminal_integration_undo_failed";
 
 interface FailedTerminalApply {
   repositoryRoot: string;
@@ -40,7 +46,7 @@ async function undoTerminalWrites(failed: FailedTerminalApply, error: unknown): 
   if (backup === null) return [];
   return undoFailedEffect(repositoryRoot, backup).catch((undoError: unknown) => {
     throw new CommandFailure(
-      "terminal_integration_undo_failed",
+      TERMINAL_UNDO_FAILED,
       terminalIntegrationUndoFailedText({
         error,
         undoError,
@@ -53,6 +59,13 @@ async function undoTerminalWrites(failed: FailedTerminalApply, error: unknown): 
   });
 }
 
+/** Deletes a backup that covers no write; false when it is still on disk. */
+async function deleteBackup(repositoryRoot: string, backupId: string): Promise<boolean> {
+  if (!(await releaseEffectBackup(repositoryRoot, backupId))) return false;
+  const undeleted = await deleteReleasedBackups(repositoryRoot);
+  return !undeleted.some((left) => left.backupId === backupId || left.backupId === null);
+}
+
 /**
  * Ends an apply that threw. Only writes still in place are undone (ADR-0561): an apply refused
  * because another start came first wrote nothing, and undoing the bytes both of them planned would
@@ -63,16 +76,25 @@ export async function failTerminalApply(
 ): Promise<never> {
   const { repositoryRoot, backup, error } = failed;
   if (failed.writesKept) throw withNewerSaves(error, await undoTerminalWrites(failed, error));
-  // A released folder that cannot be deleted now is tried again by the next effect.
-  if (backup !== null && (await releaseEffectBackup(repositoryRoot, backup.backupId)))
-    await deleteReleasedBackups(repositoryRoot);
+  if (backup !== null && !(await deleteBackup(repositoryRoot, backup.backupId)))
+    if (error instanceof Error) error.message += unneededBackupStaysText(backup.backupId);
   throw error;
+}
+
+/** The bytes of a file, or null when there is none. Any other failure to read is not an answer. */
+async function bytesAt(path: string): Promise<Buffer | null> {
+  try {
+    return await readFile(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
 }
 
 /** Whether every file still holds exactly what the plan wrote. */
 async function holdsPlannedBytes(plan: TerminalIntegrationPlan): Promise<boolean> {
   for (const operation of plan.operations) {
-    const bytes = await readFile(resolve(plan.repositoryRoot, operation.path)).catch(() => null);
+    const bytes = await bytesAt(resolve(plan.repositoryRoot, operation.path));
     // A planned removal wants no file there.
     const wanted = "desiredHash" in operation ? operation.desiredHash : null;
     if ((bytes === null ? null : sha256(bytes)) !== wanted) return false;
@@ -82,24 +104,23 @@ async function holdsPlannedBytes(plan: TerminalIntegrationPlan): Promise<boolean
 
 /**
  * Ends an apply whose result did not verify. The code says whether the check judged the plan's own
- * bytes: only then would the same plan fail again.
+ * bytes: only then would the same plan fail again. When a file cannot be read, the writes are undone
+ * and that failure is told, because nobody knows what the check judged.
  */
 export async function failTerminalVerification(
   failed: FailedTerminalApply & { problem: string },
 ): Promise<never> {
   const { plan, backup, problem } = failed;
   // Read before the undo, which puts the earlier bytes back.
-  const judged = await holdsPlannedBytes(plan);
-  const unverified = judged
-    ? `The applied terminal integration did not verify: ${problem}.`
-    : `The hook files changed while Lervo checked them, so the check says nothing about the change it made: ${problem}.`;
+  const judged = await holdsPlannedBytes(plan).catch(async (error: unknown) => {
+    throw withNewerSaves(error, await undoTerminalWrites(failed, error));
+  });
+  const unverified = judged ? said.unverified(problem) : said.changedMeanwhile(problem);
   const newer = await undoTerminalWrites(failed, unverified);
   throw new CommandFailure(
     judged ? TERMINAL_VERIFICATION_FAILED : TERMINAL_CHANGED_DURING_VERIFICATION,
     `${unverified} ${
-      backup === null
-        ? "No provider hook file was changed."
-        : `The provider hook files were restored from their backup.${newerSavesSentence(newer)}`
+      backup === null ? said.nothingChanged : `${said.restored}${newerSavesSentence(newer)}`
     }`,
     { planId: plan.planId },
   );

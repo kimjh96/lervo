@@ -8,6 +8,15 @@ import { readRepositoryHold } from "@lervo/repository-registry";
 import { noticeEffect } from "./effect-notice.js";
 import { materializationEventRecorded } from "./knowledge-materialization-history.js";
 
+/** What the effect notice of a recovery says. */
+const RECOVERY_NOTICE = {
+  effect: "knowledge_materialization_recovery",
+  target: "knowledge_materialization",
+  reviewer: "materialization journal",
+  reason: "a write that stopped part-way was settled before the hooks were installed",
+  undo: "none: the files hold what they held before the write, or all of what it recorded",
+} as const;
+
 type Recovered = Awaited<ReturnType<typeof recoverKnowledgeMaterialization>>;
 
 /** What a recovery did, in one phrase. */
@@ -50,13 +59,13 @@ export async function settleInterruptedMaterialization(
   }
   await noticeEffect({
     repositoryRoot,
-    effect: "knowledge_materialization_recovery",
+    effect: RECOVERY_NOTICE.effect,
     subject: recovered.planId,
-    targets: ["knowledge_materialization"],
-    reason: `a write that stopped part-way was settled before the hooks were installed: ${recoveredText(recovered)}`,
-    reviewers: ["materialization journal"],
+    targets: [RECOVERY_NOTICE.target],
+    reason: `${RECOVERY_NOTICE.reason}: ${recoveredText(recovered)}`,
+    reviewers: [RECOVERY_NOTICE.reviewer],
     verdict: recovered.disposition,
-    undo: "none: the files hold what they held before the write, or all of what it recorded",
+    undo: RECOVERY_NOTICE.undo,
     now,
   });
 }

@@ -250,6 +250,19 @@ describe("two starts at once", () => {
     },
   );
 
+  it("tell a hook file that cannot be read after the check, undo the rest, and hold nothing", async () => {
+    fault.verify = true;
+    fault.beforeCheck = async () => {
+      // A folder in the file's place fails to read with another error than a missing file.
+      await rm(join(root, CLAUDE_SETTINGS));
+      await mkdir(join(root, CLAUDE_SETTINGS));
+    };
+    const result = await onboardTerminalHooks(root, NOW);
+    expect(result).toMatchObject({ status: "not_installed" });
+    expect((result as { code: string }).code).not.toMatch(/^verification_failed/u);
+    expect(await readHeldEffects(root)).toEqual([]);
+  });
+
   it("an earlier version held are tried again once by this one", async () => {
     const { plan } = await planTerminalIntegrationStage(root);
     const operations: ReadonlyArray<{ path: string; ownership?: string; desiredHash?: string }> =
