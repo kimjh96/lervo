@@ -19,16 +19,16 @@ import {
   readKeptFoldNote,
   refused,
   writeKeptFoldFile,
+  type FoldCodeSource,
   type KeptFoldNote,
 } from "./kept-fold-file.js";
 
 /** The directory of the folds beside the store, private to this host's user. */
 const LEDGER_FOLD_DIRECTORY = "ledger";
 /**
- * Each code keeps its fold in a file of its own, named by its identity (ADR-0969). The CLI, the
- * Git-hook gate, and the terminal hook runtime are three bundles of one release with three
- * identities. In one shared file each replaced the others' fold, so a gate often folded the whole
- * store again before its document check began (pli_a46381fb).
+ * Each code keeps its fold in a file of its own, named by its identity (ADR-0969), so code with
+ * other rules never replaces the fold this code reads. The CLI, the Git-hook gate, and the terminal
+ * hook runtime hold the same rules, so they share one (ADR-1017).
  */
 const LEDGER_FOLD_FILE = /^fold-[0-9a-f]{64}\.json$/u;
 /** The one file every code kept its fold in before ADR-0969; another code's file now. */
@@ -43,6 +43,23 @@ const UNUSED_FOLD_MS = 24 * 60 * 60 * 1000;
 /** Why the last fold was not kept, outside the fold's directory, which may be what refused it. */
 const LEDGER_FOLD_NOTE = "ledger-fold-unkept.json";
 
+/**
+ * The digest of the ledger's fold rules this bundle was built with, set by
+ * `knowledge-ledger-fold-rules.mjs`; code that runs from its modules' own files has none.
+ */
+declare const __LERVO_KNOWLEDGE_LEDGER_FOLD_RULES__: string;
+
+/** What this process's fold code is known by. */
+function foldCode(): FoldCodeSource {
+  return {
+    modules: KNOWLEDGE_STORE_FOLD_MODULES,
+    rules:
+      typeof __LERVO_KNOWLEDGE_LEDGER_FOLD_RULES__ === "string"
+        ? __LERVO_KNOWLEDGE_LEDGER_FOLD_RULES__
+        : null,
+  };
+}
+
 /** A fold of a store's ledger events up to the one at `seq`, whose hash is `eventHash`. */
 interface KeptLedgerFold {
   ledger: KnowledgeStoreLedger;
@@ -52,7 +69,7 @@ interface KeptLedgerFold {
 
 /** This code's own fold file beside the store; `null` when the code has no identity to name it. */
 function ledgerFoldPath(storeDirectory: string): string | null {
-  const code = keptFoldCode(KNOWLEDGE_STORE_FOLD_MODULES)?.code;
+  const code = keptFoldCode(foldCode())?.code;
   const file = `fold-${code?.replace(/^sha256:/u, "")}.json`;
   return LEDGER_FOLD_FILE.test(file) ? join(storeDirectory, LEDGER_FOLD_DIRECTORY, file) : null;
 }
@@ -114,7 +131,7 @@ function foldOf(
  */
 export function readLedgerFoldFile(storeDirectory: string): KeptLedgerFold | null {
   const path = ledgerFoldPath(storeDirectory);
-  const kept = path === null ? null : readKeptFoldFile(path, KNOWLEDGE_STORE_FOLD_MODULES);
+  const kept = path === null ? null : readKeptFoldFile(path, foldCode());
   return kept === null ? null : foldOf(kept.fields, kept.ledger);
 }
 
@@ -132,7 +149,7 @@ export function writeLedgerFoldFile(storeDirectory: string, fold: KeptLedgerFold
       ? refused("no_code_identity")
       : writeKeptFoldFile(
           path,
-          KNOWLEDGE_STORE_FOLD_MODULES,
+          foldCode(),
           { seq: fold.seq, eventHash: fold.eventHash },
           fold.ledger,
         );
