@@ -1,7 +1,12 @@
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { isAbsolute, normalize, resolve, sep } from "node:path";
 
-import { taskCanonOf, type TaskCanon } from "@lervo/repository-knowledge";
+import {
+  documentsNamingFile,
+  taskCanonOf,
+  type GoverningIndex,
+  type TaskCanon,
+} from "@lervo/repository-knowledge";
 
 import { readGoverningIndex } from "./turn-governance.js";
 
@@ -37,4 +42,58 @@ export async function governingPreference(
   targetPaths: readonly string[],
 ): Promise<TaskCanon> {
   return taskCanonOf(await readGoverningIndex(root).catch(() => null), targetPaths);
+}
+
+/** A file and the canonical documents that name it. */
+export interface NamedFile {
+  path: string;
+  documents: readonly string[];
+}
+
+/** Which canonical documents name each target file (ADR-1022). */
+export type TargetNaming =
+  | { status: "read"; named: readonly NamedFile[]; unnamed: readonly string[] }
+  /** No governing index was read, so which documents name these files is not known. */
+  | { status: "unknown"; files: readonly string[] };
+
+/**
+ * The canonical documents that name each target file. A directory is no file one document decides,
+ * and a Markdown document governs itself, so neither is a target file here.
+ */
+function targetNaming(
+  root: string,
+  index: GoverningIndex | null,
+  targetPaths: readonly string[],
+): TargetNaming {
+  const files = targetPaths.filter((path) => !isMarkdown(path) && isFile(resolve(root, path)));
+  if (files.length === 0) return { status: "read", named: [], unnamed: [] };
+  if (index === null) return { status: "unknown", files };
+  const naming = files.map((path) => ({ path, documents: documentsNamingFile(index, path) }));
+  return {
+    status: "read",
+    named: naming.filter(({ documents }) => documents.length > 0),
+    unnamed: naming.filter(({ documents }) => documents.length === 0).map(({ path }) => path),
+  };
+}
+
+/** What one read of the stored index says of a query's target paths: their canon and its names. */
+export async function targetGovernance(
+  root: string,
+  targetPaths: readonly string[],
+): Promise<{ canon: TaskCanon; naming: TargetNaming }> {
+  const index = await readGoverningIndex(root).catch(() => null);
+  return { canon: taskCanonOf(index, targetPaths), naming: targetNaming(root, index, targetPaths) };
+}
+
+export const isMarkdown = (path: string): boolean => /\.mdx?$/iu.test(path);
+
+const isFile = (path: string): boolean =>
+  statSync(path, { throwIfNoEntry: false })?.isFile() === true;
+
+const MAXIMUM_DOCUMENTS_SHOWN = 5;
+
+/** One file with the documents that name it, at most five by name and the rest as a count. */
+export function namedFileLine({ path, documents }: NamedFile): string {
+  const more = documents.length - MAXIMUM_DOCUMENTS_SHOWN;
+  return `- ${path}: ${documents.slice(0, MAXIMUM_DOCUMENTS_SHOWN).join(", ")}${more > 0 ? `, and ${more} more` : ""}`;
 }

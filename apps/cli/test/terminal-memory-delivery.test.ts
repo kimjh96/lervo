@@ -443,6 +443,57 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     }
   });
 
+  it("matches a call's paths with what can reach the agent alone, however much the others keep (pli_bb37af07)", async () => {
+    const root = await agentRepository();
+    const storage = await openKnowledgeStoreStorage(root);
+    try {
+      const [template] = (await readAgentMemory(storage, agentId)).entries;
+      const matched = async () => {
+        let reads = 0;
+        const memory = await readSessionMemory({
+          storage,
+          evidenceRoot: root,
+          executionRoot: root,
+          agentId,
+          delivered: {},
+          triggers: [
+            {
+              kind: "read",
+              // Read once for each scope path an entry is matched by.
+              get paths() {
+                reads += 1;
+                return ["apps/a.ts"];
+              },
+            },
+          ],
+          deadlineMs: performance.now() + 10_000,
+          now: new Date(),
+        });
+        return { reads, subjects: memory?.entries.map((stored) => stored.entry.subject) };
+      };
+      const alone = await matched();
+      expect(alone.reads).toBeGreaterThan(0);
+      expect(alone.subjects).toEqual(["apps/layout"]);
+      for (const subject of ["apps/one", "apps/two", "apps/three"])
+        await recordAgentMemory(storage, {
+          entry: {
+            ...template!.entry,
+            agentId: other,
+            subject,
+            kind: "decision",
+            scope: { paths: ["apps/"], actions: [] },
+            anchors: [],
+            closesOn: [],
+          },
+          checkEvidence: async () => ({ verdict: "verified" }),
+        });
+      expect((await readAgentMemory(storage, other)).entries).toHaveLength(3);
+      expect(await matched()).toEqual(alone);
+    } finally {
+      await storage.close();
+    }
+  });
+
   it("records each delivery's memory characters, and selection time only from a tool hook, at schema 24 (ADR-0726)", async () => {
     const root = await agentRepository(24);
     await launchSession(hookSession);
