@@ -195,7 +195,7 @@ Memory of the web process in MB, two runs each, for about 45 seconds:
 | A new reply each 900 characters, interface harness: range once it has settled          | 149 to 221                       | 141 to 217                     |
 | One reply of 7,300 characters in the 100,000-item conversation, release shell: highest | 416 and 381, then 161 to 243     | 152 and 159, 116 at the lowest |
 
-The release shell was read every 1.5 seconds, and its row leaves out the first readings, which hold the opening (up to 310 MB before and 278 after). The change therefore matters for a long reply and hardly for short ones. In the owner's ten conversations of 2026-12-28 the median of 1,262 messages was 77 characters, and the longest 1,555.
+The release shell was read every 1.5 seconds, and its row leaves out the first readings, which hold the opening (up to 310 MB before and 278 after). The opening is therefore still over the 200 MB that a growing reply is held to, and no scenario judges it ([ADE performance](../../../../foundation/ade-convention/performance.md), "Measurement"; pli_a13603ae). The change therefore matters for a long reply and hardly for short ones. In the owner's ten conversations of 2026-12-28 the median of 1,262 messages was 77 characters, and the longest 1,555.
 
 One long block, such as a code block or a table, is still drawn whole as it grows: 386 MB before and 385 after in one run of a code block. None of those 1,262 messages held one. Not known: the figures in the installed app.
 
