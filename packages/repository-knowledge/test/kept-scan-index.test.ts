@@ -5,7 +5,7 @@ import { KeptScanIndex } from "../src/kept-scan-index.js";
 import { legacyPublicationSnapshotId, namesScan } from "../src/legacy-snapshot-ids.js";
 import { repositoryKnowledgePublicationSnapshotId } from "../src/publication-snapshot.js";
 import { scanSnapshotIds } from "../src/scan-snapshot-ids.js";
-import { snapshotGroupOf } from "../src/snapshot-groups.js";
+import { SNAPSHOT_ID_SCHEME, snapshotGroupOf } from "../src/snapshot-groups.js";
 import type {
   RepositoryKnowledgeScan,
   RepositorySource,
@@ -63,6 +63,20 @@ const digests = (index: KeptScanIndex) =>
   new Map(index.projection().entries.map(([key]) => [key.split("\0")[0]!, key]));
 
 describe("snapshot ids by group", () => {
+  // Stored bundles and corpora hold these ids. When what an id covers changes, its scheme moves too.
+  it("are the ones scheme 2 gave this scan when it was defined", () => {
+    expect(SNAPSHOT_ID_SCHEME).toBe(2);
+    expect({
+      scan: scan.snapshotId,
+      content: scan.contentSnapshotId,
+      publication: repositoryKnowledgePublicationSnapshotId(scan),
+    }).toEqual({
+      scan: "ksnap_c19088a33af5c43c575a27a4",
+      content: "ksnap_40c2f4667983c7d76139a165",
+      publication: "ksnap_e4a168c3ac09e7fc33e9120c",
+    });
+  });
+
   it("moves the digests of the edited source's group alone", () => {
     const before = digests(KeptScanIndex.of(scan)!);
     const after = digests(KeptScanIndex.of(editedScan)!);
