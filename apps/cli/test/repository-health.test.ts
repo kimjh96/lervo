@@ -161,6 +161,20 @@ it("uses unknown wording for unrecorded reporting and injection", () => {
   expect(text).not.toMatch(/never reported|none injected yet/u);
 });
 
+it("bounds a count that shows only turns nobody judged", () => {
+  const p = healthyProjection();
+  p.measures.find.status = "gap";
+  p.measures.find.value = {
+    ...p.measures.find.value!,
+    turnCount: 3,
+    countedSince: "2026-10-29T02:00:00.000Z",
+    codePathsUnknownTurnCount: 1,
+  };
+  expect(formatRepositoryHealth(p, healthNow)).toContain(
+    "turn checks counted only for the last 2d",
+  );
+});
+
 it("renders when a recorded stop was first shown, or that it never was", () => {
   const p = healthyProjection();
   p.measures.longestStop.status = "gap";
