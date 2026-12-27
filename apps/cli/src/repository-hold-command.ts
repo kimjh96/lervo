@@ -9,7 +9,7 @@ import {
   type RepositoryHold,
 } from "@lervo/repository-registry";
 
-import { writeCommandError } from "./command-error-output.js";
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { releaseOwnerHeldEffects } from "./held-effect-debt.js";
 import type { CliIo } from "./types.js";
 
@@ -43,16 +43,14 @@ export async function runRepositoryHoldCommand(args: string[], io: CliIo): Promi
       },
     });
   } catch (error) {
-    io.stderr(
-      `${error instanceof Error ? error.message : String(error)}\n${repositoryHoldUsage}\n`,
-    );
+    writeCommandError(io, error, { usage: repositoryHoldUsage });
     return 1;
   }
   const action = parsed.positionals[0];
   const json = parsed.values.json === true;
   try {
     if (parsed.positionals.length !== 1 || !["hold", "release", "holds"].includes(action ?? ""))
-      throw new Error(`Specify repository hold, release, or holds.\n${repositoryHoldUsage}`);
+      throw new CommandUsageError("Specify repository hold, release, or holds.");
     if (action === "holds") {
       const holds = await readRepositoryHolds();
       io.stdout(
@@ -64,9 +62,9 @@ export async function runRepositoryHoldCommand(args: string[], io: CliIo): Promi
       );
       return 0;
     }
-    if (parsed.values.root === undefined) throw new Error("--root is required.");
+    if (parsed.values.root === undefined) throw new CommandUsageError("--root is required.");
     if (action === "release" && parsed.values.reason !== undefined)
-      throw new Error("--reason applies only to repository hold.");
+      throw new CommandUsageError("--reason applies only to repository hold.");
     const repositoryRoot = resolve(io.cwd, parsed.values.root);
     if (action === "hold") {
       const hold = await holdRepository({
@@ -89,7 +87,11 @@ export async function runRepositoryHoldCommand(args: string[], io: CliIo): Promi
     );
     return 0;
   } catch (error) {
-    writeCommandError(io, error, { json, prefix: "Repository hold failed: " });
+    writeCommandError(io, error, {
+      json,
+      prefix: "Repository hold failed: ",
+      usage: repositoryHoldUsage,
+    });
     return 1;
   }
 }

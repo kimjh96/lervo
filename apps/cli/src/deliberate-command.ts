@@ -3,6 +3,7 @@ import { parseArgs } from "node:util";
 
 import { resolveAutomaticVerificationSuite } from "./automatic-verification-suite.js";
 import { runAssignedDeliberationWorkerCommand } from "./assigned-deliberation-worker-command.js";
+import { CommandFailure, CommandUsageError, writeCommandError } from "./command-error-output.js";
 import type { ManagedDeliberationOutcome } from "./managed-deliberation.js";
 import type { RunProvider } from "./managed-run.js";
 import type { CliIo, CliServices } from "./types.js";
@@ -38,7 +39,7 @@ async function runDeliberationArtifactCommand(
     });
     const contentHash = parsed.values["content-hash"];
     if (contentHash === undefined || !/^sha256:[a-f0-9]{64}$/u.test(contentHash)) {
-      throw new Error("An exact provider artifact --content-hash is required.");
+      throw new CommandUsageError("An exact provider artifact --content-hash is required.");
     }
     storage = await services.openProjectStorage(resolve(io.cwd, parsed.values.root ?? "."));
     const bytes = await storage.artifacts.get(`lervo-cas://sha256/${contentHash.slice(7)}`);
@@ -50,9 +51,9 @@ async function runDeliberationArtifactCommand(
     );
     return 0;
   } catch (error) {
-    io.stderr(
-      `Could not recover the quarantined provider artifact. (${errorCode(error)}) ${error instanceof Error ? error.message : "Unknown error."}\n`,
-    );
+    writeCommandError(io, deliberationFailure(error), {
+      prefix: "Could not recover the quarantined provider artifact. ",
+    });
     return 1;
   } finally {
     await storage?.close().catch(() => undefined);
@@ -76,9 +77,9 @@ async function runDeliberationStatusCommand(
       },
     });
     if (parsed.positionals.length !== 1)
-      throw new Error("Exactly one deliberation ID is required.");
+      throw new CommandUsageError("Exactly one deliberation ID is required.");
   } catch (error) {
-    io.stderr(`${error instanceof Error ? error.message : String(error)}\n${deliberateUsage}\n`);
+    writeCommandError(io, error, { usage: deliberateUsage });
     return 1;
   }
   let storage;
@@ -95,11 +96,9 @@ async function runDeliberationStatusCommand(
     );
     return report.sourceStatus === "consistent" ? 0 : 1;
   } catch (error) {
-    io.stderr(
-      `Could not inspect deliberation status. (${errorCode(error)}) ${
-        error instanceof Error ? error.message : "Unknown error."
-      }\n`,
-    );
+    writeCommandError(io, deliberationFailure(error), {
+      prefix: "Could not inspect deliberation status. ",
+    });
     return 1;
   } finally {
     await storage?.close().catch(() => undefined);
@@ -114,6 +113,12 @@ function errorCode(error: unknown): string {
   return typeof code === "string" && /^[a-z][a-z0-9_]{0,63}$/u.test(code)
     ? code
     : "deliberation_failed";
+}
+
+/** The failure under the code this command reports it by, the same one its JSON names. */
+function deliberationFailure(error: unknown): CommandFailure {
+  const message = error instanceof Error ? error.message : "Unknown error.";
+  return new CommandFailure(errorCode(error), message, {}, { cause: error });
 }
 
 function reason(outcome: ManagedDeliberationOutcome): string {
@@ -182,7 +187,7 @@ export async function runDeliberateCommand(
       },
     });
   } catch (error) {
-    io.stderr(`${error instanceof Error ? error.message : String(error)}\n${deliberateUsage}\n`);
+    writeCommandError(io, error, { usage: deliberateUsage });
     return 1;
   }
   if (parsed.values.help) {
@@ -226,8 +231,12 @@ export async function runDeliberateCommand(
             verificationSuiteIds.length > 0
           : caller !== undefined || inlineMode);
   if (invalidMode) {
-    io.stderr(
-      `Provide one resume ID, a stored policy with a topic, or distinct proposer and reviewer providers with a verification suite and topic.\n${deliberateUsage}\n`,
+    writeCommandError(
+      io,
+      new CommandUsageError(
+        "Provide one resume ID, a stored policy with a topic, or distinct proposer and reviewer providers with a verification suite and topic.",
+      ),
+      { usage: deliberateUsage },
     );
     return 1;
   }
@@ -261,15 +270,11 @@ export async function runDeliberateCommand(
     );
     return outcome.status === "converged" ? 0 : 2;
   } catch (error) {
-    const failure = {
-      code: errorCode(error),
-      message: error instanceof Error ? error.message : "Could not run deliberation.",
-    };
-    io.stderr(
-      parsed.values.json
-        ? `${JSON.stringify(failure)}\n`
-        : `Could not run deliberation. (${failure.code}) ${failure.message}\n`,
-    );
+    if (parsed.values.json) {
+      const message = error instanceof Error ? error.message : "Could not run deliberation.";
+      io.stderr(`${JSON.stringify({ code: errorCode(error), message })}\n`);
+    } else
+      writeCommandError(io, deliberationFailure(error), { prefix: "Could not run deliberation. " });
     return 1;
   }
 }

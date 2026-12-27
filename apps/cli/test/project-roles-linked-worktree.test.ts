@@ -198,7 +198,7 @@ describe("project roles in a linked worktree (ADR-0674)", () => {
     await writeFile(resolve(main, ".lervo/roles/learning-engineer.json"), copied);
     const refused = await attempt(first, [...learningEngineer, "--role", "learning-engineer"]);
     expect(refused.code).toBe(1);
-    expect(refused.stderr).toContain("(role_exists)");
+    expect(refused.stderr).toMatch(/^role_exists: /u);
     expect(await readFile(resolve(main, ".lervo/roles/learning-engineer.json"), "utf8")).toBe(
       copied,
     );
@@ -209,7 +209,7 @@ describe("project roles in a linked worktree (ADR-0674)", () => {
     const { main, first } = await repositoryWithWorktrees(false);
     const refused = await attempt(first, learningEngineer);
     expect(refused.code).toBe(1);
-    expect(refused.stderr).toContain("(role_checkout_unavailable)");
+    expect(refused.stderr).toMatch(/^role_checkout_unavailable: /u);
     expect(await exists(resolve(first, ".lervo/roles/learning-engineer.json"))).toBe(false);
     expect(await exists(resolve(main, ".lervo/roles/learning-engineer.json"))).toBe(false);
   });

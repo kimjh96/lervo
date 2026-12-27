@@ -161,13 +161,13 @@ describe("ADR-0716 commit gate in the CLI", () => {
     const listed = io(root);
     expect(await runKnowledgeFreshness(["suspects"], listed.io)).toBe(1);
     expect(listed.out()).toBe("");
-    expect(listed.err()).toContain("[freshness_suspicions_unreadable]");
+    expect(listed.err()).toMatch(/^freshness_suspicions_unreadable: /u);
     const confirmed = io(root);
     expect(
       await runKnowledgeFreshness(["confirm", "docs/architecture/system.md"], confirmed.io),
     ).toBe(1);
     expect(confirmed.err()).toContain(
-      "[freshness_suspicions_unreadable] Lervo could not read the recorded suspicions, so it is unknown whether docs/architecture/system.md is suspect.",
+      "freshness_suspicions_unreadable: Lervo could not read the recorded suspicions, so it is unknown whether docs/architecture/system.md is suspect.",
     );
   });
 

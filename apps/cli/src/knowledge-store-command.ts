@@ -19,7 +19,7 @@ import {
   readRuleSource,
 } from "@lervo/repository-knowledge-runtime";
 
-import { writeCommandError } from "./command-error-output.js";
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { knowledgeCommandIdentity, launchedKnowledgeAgent } from "./knowledge-session-identity.js";
 import { PROVIDER_SESSION_VARIABLES } from "./terminal-open-turns.js";
 import {
@@ -41,7 +41,7 @@ export const knowledgeStoreUsage = [
 
 const AGENT_ID = /^agt_[a-f0-9]{24}$/u;
 
-class KnowledgeStoreUsageError extends Error {}
+class KnowledgeStoreUsageError extends CommandUsageError {}
 
 /**
  * Who `rules restore` is recorded as (rule lifecycle, "Restore"). By default the restore is Lervo's
@@ -386,10 +386,6 @@ export async function runKnowledgeAck(
 }
 
 function fail(io: CliIo, error: unknown, json: boolean): number {
-  if (error instanceof KnowledgeStoreUsageError || error instanceof TypeError) {
-    io.stderr(`${error.message}\n${knowledgeStoreUsage}\n`);
-    return 1;
-  }
-  writeCommandError(io, error, { json });
+  writeCommandError(io, error, { json, usage: knowledgeStoreUsage });
   return 1;
 }

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_21915866cd3b7cf9c837fcb9"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Command failures print their fixed code first, and the usage only follows a wrong command line."
