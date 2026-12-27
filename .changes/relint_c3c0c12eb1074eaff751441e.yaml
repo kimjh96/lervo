@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c3c0c12eb1074eaff751441e"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A document an agent read with its long lines cut short is no longer counted as not read; it is reported as unknown."

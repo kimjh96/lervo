@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_8724b197159960c672d3344f"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A background document check that is told to stop or ends early keeps the answers and token counts it already has, and no longer rejects the stale document finding it was working on."
