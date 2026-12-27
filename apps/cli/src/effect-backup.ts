@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { capabilityRoot } from "@lervo/capabilities";
 import type { PlannedWrites } from "@lervo/repository-knowledge";
+import { shellWord } from "@lervo/repository-registry";
 
 import { CommandFailure } from "./command-error-output.js";
 import {
@@ -290,7 +291,7 @@ export async function restoreEffectBackup(input: {
   };
 }
 
-/** The one command that undoes a backed-up effect. */
-export function effectBackupUndoCommand(backupId: string): string {
-  return `lervo state restore ${backupId}`;
+/** The one command that undoes a backed-up effect, from whichever folder it is run. */
+export function effectBackupUndoCommand(backupId: string, repositoryRoot: string): string {
+  return `lervo state restore ${backupId} --root ${shellWord(repositoryRoot)}`;
 }

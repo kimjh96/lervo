@@ -85,6 +85,16 @@ interface RecordLine<Shown> {
   readonly shows: Shown | null;
 }
 
+/** A prompt reads the knowledge snapshot the resident cached; it never projects one itself. */
+class KnowledgeSnapshotNotCached extends Error {
+  readonly code = "knowledge_snapshot_not_cached";
+
+  constructor() {
+    super("The repository's knowledge snapshot is not cached.");
+    this.name = "KnowledgeSnapshotNotCached";
+  }
+}
+
 /** What a prompt's compact context is prepared from. */
 interface CompactTerminalPromptInput {
   root: string;
@@ -127,8 +137,7 @@ export async function prepareCompactTerminalPromptContext(
         // (ADR-0633). With none cached, this prompt degrades at once instead of at the deadline,
         // and Stop's prefetch computes it for the next prompt.
         const repository = await repositoryKnowledgeSnapshotId(input.root);
-        if (repository === null)
-          throw new Error("The repository's knowledge snapshot is not cached.");
+        if (repository === null) throw new KnowledgeSnapshotNotCached();
         return repository;
       }),
       input.timing.measure("query_projection", () =>

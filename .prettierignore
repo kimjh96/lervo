@@ -1946,7 +1946,7 @@ apps/ade/src/i18n/generated/
 /docs/specifications/coordination/conversation-runtime-composition/change-loop.md
 # sha256:c4c885198a34cbe3a3a290d2c6ad517b27d8774c8fc233ad478f99ebdbf700fc
 /docs/specifications/coordination/hub-and-node.md
-# sha256:d97a5396462883e584120d7942fe374394336e9570bed4409f8d50da96f40d96
+# sha256:56ff71abcde4cfd7dde2ed539d6ae3065a9671400330150532a5350890eb681a
 /docs/specifications/coordination/hub-and-node/agent-workspaces.md
 # sha256:3a89a0f1fa446b194df96a8032710f15f59e7976d360f9a10e2215a6a14c79b2
 /docs/specifications/coordination/hub-and-node/authentication.md
@@ -2006,11 +2006,11 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/adverse-condition-safety/security.md
 # sha256:2b8fdbd4bf5653d64d0b4fd59eac6dcc68de8bf246269ec6b51e425f577ae79e
 /docs/specifications/execution/adverse-condition-safety/verification.md
-# sha256:54781fa1b0ee1bef728538f5709cf8c5eec709cd414ddd7301a04ab5abfb51b0
+# sha256:2dd20e23b0c5b4cab608073237ec7338598431a605b840dc6336d4df92634d49
 /docs/specifications/execution/agent-workspaces.md
 # sha256:8f2205f43bf743d18cca80f4b392af98a822ac9b4946ac2d98d00ab8a67ef702
 /docs/specifications/execution/agent-workspaces/cleanup.md
-# sha256:195641fde562ff235bb4b6937723f641f2f1d492b16fbbf0a7590c28d990d3d0
+# sha256:18a8412e3f29cc747e612594e9e59b06df80e0e1c1a1de01fde37790fbe0c379
 /docs/specifications/execution/agent-workspaces/coordination-and-verification.md
 # sha256:1a4a2751281e7a44f526cddca83a6dd77dbe9d86202db4e6ddc55136e86097ff
 /docs/specifications/execution/agent-workspaces/integration.md
@@ -2050,7 +2050,7 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/capabilities/local-package-contract/discovery-and-selection.md
 # sha256:3764ed81454ca57e3d1a3e8a4529571b301ad1cde4e2bb63ddee7c10d578dde0
 /docs/specifications/execution/capabilities/local-package-contract/reader-and-secret-constraints.md
-# sha256:5e3d7b328d21bfa830fbeff2ed2c5d6ada27a6aacbe24e125df929c1cac429c4
+# sha256:73c5e33791e128f7f29fbbf5d60df62e5895a25ce26f10b33fc652bf142469d8
 /docs/specifications/execution/capabilities/repository-migration.md
 # sha256:8915c34a70be3efbaab25a0af8c975def4ae20ce843d37b89a2a1093c965557a
 /docs/specifications/execution/capabilities/repository-migration/portable-skill-authorization.md
@@ -2082,7 +2082,7 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/events-and-privacy/event-envelope-compatibility/payload-contracts.md
 # sha256:df13f76fb8218f2abb0ccf8e00e0fad3d2b5ff4d7e83c95373b7a0adb1120672
 /docs/specifications/execution/events-and-privacy/event-envelope-compatibility/payload-contracts/agent-liveness-observed.md
-# sha256:bd5ab65c6bb6e0352081c81060f831b211b28034eaf8a25842daf1aff099e134
+# sha256:a5fcfc00ab345b1655a404f71bb00b913f56eac01017bd5d1131855035558346
 /docs/specifications/execution/events-and-privacy/event-envelope-compatibility/payload-contracts/execution-stages-observed.md
 # sha256:791f6aa059cefc17a7eda5e83471e12b2ed9210853d72691a5446e7d1ccbacbc
 /docs/specifications/execution/events-and-privacy/event-envelope-compatibility/payload-contracts/repository-work-completed.md
@@ -2562,7 +2562,7 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/stage-observation-and-performance/compact-terminal-context.md
 # sha256:5b6d80ed5bccc10c5ae3283251b7a0386ab6ff514f2ef3286256cc6ea0c7af7a
 /docs/specifications/execution/stage-observation-and-performance/compact-terminal-context/compact-assembly.md
-# sha256:76d36c2a32cc0b1dd795a6b95766dd5ec1bb1bfb9c9300b71c8a297625956a10
+# sha256:e697bbd835c42b2cc785f03a93bff0d652f78a0cda4d213eb7dafb991cd355f8
 /docs/specifications/execution/stage-observation-and-performance/compact-terminal-context/knowledge-snapshot-cache.md
 # sha256:85b167dfaea468dcc3f93861b1a76788d4819b26c696249869f61a7a2301e75a
 /docs/specifications/execution/stage-observation-and-performance/compact-terminal-context/runtime-dispatch.md
