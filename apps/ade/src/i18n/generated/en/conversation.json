@@ -3099,6 +3099,12 @@
       "value": "Answered for an owner rule break"
     }
   ],
+  "lervo.command.knowledge.rules.derive": [
+    {
+      "type": 0,
+      "value": "Decided when an owner rule is shown"
+    }
+  ],
   "lervo.command.knowledge.rules.enforcement": [
     {
       "type": 0,
