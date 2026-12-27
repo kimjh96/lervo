@@ -108,6 +108,28 @@ it("judges a stamp racy at the time its stat was asked for, not when the scan re
   expect(repositoryScanFingerprintRacy(later.fingerprint!)).toBe(false);
 });
 
+it("reads every racy file, so one with the same stamp but other bytes counts as changed", async () => {
+  const root = await repository();
+  // More files than are read at once, so the changed one is in a later group than the first.
+  for (let file = 0; file < 130; file++)
+    await writeFile(resolve(root, `docs/more-${file}.md`), `# File ${file}\n`);
+  const { fingerprint, scan } = await scanned(root, new RepositoryScanObservations(Date.now));
+  const files = [...fingerprint!.files.keys()];
+  const holds = (contentHashOf: (path: string) => string | null) =>
+    repositoryScanFingerprintHolds(
+      fingerprint!,
+      contentHashOf,
+      new RepositoryScanObservations(Date.now),
+    );
+
+  expect(await holds((path) => contentHash(scan, path) ?? null)).toBe(true);
+  // A stamp's change time cannot be put back, so the scanned side is what differs here.
+  for (const changed of [files[0]!, files.at(-1)!])
+    expect(
+      await holds((path) => (path === changed ? "other bytes" : (contentHash(scan, path) ?? null))),
+    ).toBe(false);
+});
+
 it.each([
   ["one stat", (all: RepositoryScanObservations, path: string) => all.stat(path)],
   [

@@ -61,7 +61,7 @@ The first is kept because leaving it out would trust that no file changed withou
 - `packages/repository-knowledge/test/patched-corpus.test.ts` compares the patch with a full preparation without caches after each kind of edit: the hits, freshness, snapshot id, and impact report id must be equal. It also checks each case that must be scanned in full.
 - Planted faults, each removing one guard or one comparison, fail at least one of these tests.
 - For stopped patches it counts reads: each edited file is read once across queries that stop, 1,000 edited files cause no scan, and records left by another build, other inputs, another schema, an older stamp, or a damaged write are not used.
-- [The measurements](../../../../evidence/quality/knowledge-query-after-an-edit.md) compare built CLIs before and after at two repository sizes, and after edits of 1, 150, and 1,000 files at one size.
+- [The measurements](../../../../evidence/quality/knowledge-query-after-an-edit.md), with every run in `docs/evidence/quality/knowledge-query-after-an-edit.json`, compare built CLIs before and after at two repository sizes, and after edits of 1, 150, and 1,000 files at one size.
 
 ## Limits
 

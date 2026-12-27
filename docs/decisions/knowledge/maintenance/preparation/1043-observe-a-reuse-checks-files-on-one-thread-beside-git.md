@@ -20,6 +20,20 @@ Measured apart, the check is the larger one: 334 of the CPU milliseconds of a qu
 
 A scan's own walk keeps the thread pool of ADR-0835. It observes what the check did not, often for the first time.
 
+### Files a stamp cannot vouch for are read in groups
+
+A file written just before its stat was taken is compared by its bytes, as before. `packages/repository-knowledge/src/scan-fingerprint.ts` reads 64 of them at once. A repository just written or checked out has only such files, so reading them one after another would make its check slower than before this decision. Reading all of them at once would hold every file's bytes together.
+
+A check again in one process over 4,000 files of 4 KB, all just written, took these milliseconds. Each number is the median of nine checks, and the three versions ran in turns:
+
+| Round | Before this decision | One after another | 64 at once |
+| ----- | -------------------- | ----------------- | ---------- |
+| 1     | 318                  | 253               | 145        |
+| 2     | 280                  | 474               | 109        |
+| 3     | 634                  | 352               | 144        |
+
+In the reviewer's three rounds before this change, one after another took 845, 698, and 713 ms against 339, 437, and 383.
+
 ### The check runs while Git answers
 
 `packages/repository-knowledge/src/scan-fingerprint.ts` observes the walk's inputs while Git lists the ignored paths in its own process. Both end before the check returns, whatever either finds, so nothing is still reading when a scan starts. The revision is still observed before any file, and every part must still hold. Each observation stands for its own moment, as before; the order between the ignored paths and the files was never part of the promise.
@@ -42,9 +56,9 @@ Ranking needs a record of every document. Two ways to make the read cheaper were
 
 ## Verification
 
-- `packages/repository-knowledge/test/scan-observations.test.ts` checks that many paths are observed in order and kept for the scan, that one missing path fails and only that one is observed again, that other work gets a turn and an abort is seen, that a stat's time comes before the stat, and that the walk ends before a failed or changed Git answer is reported.
-- Seven planted faults each fail it or `scan-reuse.test.ts` in the same folder: no turn for other work, no look at the abort, observations not kept, the time taken after the stat, ignored paths or listings not compared, and a walk left running.
-- [The measurements](../../../../evidence/quality/knowledge-query-unchanged-check.md) compare built CLIs at two sizes. Over an unchanged repository a query used less CPU time in all 48 pairs, 125 ms and 119 ms less at the paired median, and less wall time in 41 of them. Every pair gave the same results.
+- `packages/repository-knowledge/test/scan-observations.test.ts` checks that many paths are observed in order and kept for the scan, that one missing path fails and only that one is observed again, that other work gets a turn and an abort is seen, that a stat's time comes before the stat, that a file with the same stamp but other bytes counts as changed, in the first group read and in the last, and that the walk ends before a failed or changed Git answer is reported.
+- Eleven planted faults each fail it or `scan-reuse.test.ts` in the same folder: no turn for other work, no look at the abort, observations not kept, the time taken after the stat, ignored paths or listings not compared, a walk left running, bytes never read, only the first group read, later groups trusted unread, and no look at the abort between groups.
+- [The measurements](../../../../evidence/quality/knowledge-query-unchanged-check.md), with every run in `docs/evidence/quality/knowledge-query-unchanged-check.json`, compare built CLIs at two sizes. Over an unchanged repository a query used less CPU time in all 48 pairs, 125 ms and 119 ms less at the paired median, and less wall time in 41 of them. Every pair gave the same results.
 
 ## Limits
 
