@@ -17,7 +17,7 @@ import { approvedCommitsOf } from "./work-landed.js";
 import { questionsTold } from "./work-answer-words.js";
 import type { LookContexts } from "./work-look-contexts.js";
 import { wordsBeforeClose } from "./work-closed-words.js";
-import { keptWordsFor } from "./work-move-words.js";
+import { type KeptWords, keptWordsFor, ownWordsBy, saidWith } from "./work-move-words.js";
 import type { OriginWords } from "./work-origin-words.js";
 import { originsOf, originWordsText } from "./work-origin-words-text.js";
 import { questionAsked } from "./work-question-words.js";
@@ -49,6 +49,9 @@ export interface CallMade {
 export interface StillWriting {
   readonly writing: string;
 }
+
+/** Said when the words that came with the change stand under their own heading in the call. */
+const WORDS_BELOW = "What they say about this work is below.";
 
 /** Where the program of the record's run wait wrote, for the call its end makes (ADR-0730). */
 function runWaitOutput(root: string, ledger: WorkLedger, itemId: string): string | null {
@@ -82,16 +85,30 @@ export class CallTexts {
   }
 
   /**
-   * The text of the call, with who sent its words; the session still writing while the turn or
-   * another agent's turn that made the change still writes, whose last words go with it.
+   * The text of the call, with who sent its words. A change that came with its own words goes out
+   * at once with them (pli_50ee5baf). Any other waits for the turn that made it, or another agent's
+   * turn that changed the record, whose last words go with it: the session still writing.
    */
   async of(at: CallAt): Promise<CallMade | StillWriting> {
     const { root, ledger, call, context, opening, sessions, contexts } = at;
     const record = ledger.records.get(call.itemId)!;
     const exchanges = (await this.ports.reasons?.(call.itemId)) ?? [];
+    const called = ledger.called.get(call.itemId) ?? 0;
+    const last = ledger.causedBy.get(call.itemId);
+    const others = last?.kind === "agent" && !sameParty(last, call.agent);
+    const own = ownWordsBy(exchanges, {
+      called,
+      made: others ? call.made : null,
+      to: call.agent,
+    });
+    const messages = keptWordsFor(exchanges, called, call.agent, "message");
+    const said =
+      own === null || opening !== null ? [] : messages.filter(({ by }) => sameParty(by, own));
     // Lervo's move from a closed conversation says nothing: the words before it are the call's.
-    const kept =
-      this.words.of(ledger, record, call.agent) ?? wordsBeforeClose(ledger, record, exchanges);
+    const kept: KeptWords | null =
+      own === null
+        ? (this.words.of(ledger, record, call.agent) ?? wordsBeforeClose(ledger, record, exchanges))
+        : { by: own, text: said.map(({ text }) => text).join("\n\n") || WORDS_BELOW };
     const by = kept?.by ?? ledger.causedBy.get(call.itemId);
     const causing = by === undefined ? null : await sessionOf(contexts, by);
     // The ledger notes a change time with every record it holds, from the event or else the record's
@@ -107,11 +124,12 @@ export class CallTexts {
     // when a change of the called agent's own came after it (Bora, #1074).
     for (const { writer, at } of this.words.writers(ledger, call.itemId, call.agent)) {
       const session = await sessionOf(contexts, writer);
-      if (session !== null && !sessions.includes(session) && this.ports.runs(session, at))
-        return { writing: session };
+      if (session === null || sessions.includes(session)) continue;
+      // Words that came with its change go now; the rest of its turn is about other work.
+      if (saidWith(exchanges, writer, at)) continue;
+      if (this.ports.runs(session, at)) return { writing: session };
     }
     const shown = shownResults(ledger, record);
-    const called = ledger.called.get(call.itemId) ?? 0;
     const reasons = keptWordsFor(exchanges, called, call.agent, "reason");
     // pli_d1c21572: the answers to the agent's questions, with what each asked.
     const told = await questionsTold(ledger, record, call.agent, exchanges, this.ports.reasons);
@@ -134,6 +152,7 @@ export class CallTexts {
       ),
       message,
       nameOf: (party) => nameOf(context, party),
+      messages: messages.filter((message) => !said.includes(message)),
       problems: reasons,
       ...told,
       question: questionAsked(ledger, record, exchanges),

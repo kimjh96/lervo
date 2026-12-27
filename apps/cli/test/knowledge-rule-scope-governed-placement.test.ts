@@ -56,6 +56,7 @@ vi.mock("@lervo/repository-knowledge-compiler", async (original) => ({
           documents: [],
           language: { tag: "ko", quote: "All language in the conversation is Korean" },
           confidence: "high",
+          probes: [],
         };
     return {
       resolveObserved: async () => ({
@@ -126,6 +127,7 @@ it("sends a marked rule's proposal and check to admission as placements while th
           map: { areas: [], documents: [] },
           trackedPaths: ["apps/cli/src/bin.ts"],
           head: "0".repeat(40),
+          findTexts: async () => [],
         }),
       },
     );

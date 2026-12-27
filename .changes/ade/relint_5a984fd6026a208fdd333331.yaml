@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_5a984fd6026a208fdd333331"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A line you press as new items arrive in a long conversation now opens. Before, older messages could join the list at that very moment, and the press, the focus, or the text you had selected in view was lost."

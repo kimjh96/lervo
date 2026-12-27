@@ -7,6 +7,8 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { REMOVED_CANONICALIZATION_REVIEW } from "./removed-approval-options.js";
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
+import { knowledgeUsage } from "./knowledge-usage.js";
 import type { CliIo } from "./types.js";
 
 /**
@@ -19,7 +21,7 @@ export async function runKnowledgeCanonicalization(args: string[], io: CliIo): P
     if (action === "review" || action === "promote")
       throw new Error(REMOVED_CANONICALIZATION_REVIEW);
     if (action !== "status" && action !== "reopen")
-      throw new Error("Canonicalization requires status or reopen.");
+      throw new CommandUsageError("Canonicalization requires status or reopen.");
     const parsed = parseArgs({
       args: args.slice(1),
       strict: true,
@@ -29,7 +31,7 @@ export async function runKnowledgeCanonicalization(args: string[], io: CliIo): P
     const root = resolve(io.cwd, parsed.values.root ?? ".");
     if (action === "reopen") {
       if (parsed.positionals.length !== 1)
-        throw new Error("Canonicalization reopen requires one candidate ID.");
+        throw new CommandUsageError("Canonicalization reopen requires one candidate ID.");
       const result = await reopenCanonicalizationCandidate({
         repositoryRoot: root,
         candidateId: parsed.positionals[0]!,
@@ -58,7 +60,7 @@ export async function runKnowledgeCanonicalization(args: string[], io: CliIo): P
     );
     return 0;
   } catch (error) {
-    io.stderr(`${error instanceof Error ? error.message : String(error)}\n`);
+    writeCommandError(io, error, { usage: knowledgeUsage });
     return 1;
   }
 }

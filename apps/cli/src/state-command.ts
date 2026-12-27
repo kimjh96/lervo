@@ -15,16 +15,15 @@ import { openProjectStorage } from "@lervo/project-storage";
 import {
   assertNoKnowledgeMaterializationTransaction,
   cutOffUndoSavesText,
-  listCutOffUndoSaves,
-  recordRevertedRepositoryLayoutMoves,
 } from "@lervo/repository-knowledge";
 import { repositoryReleaseCommand } from "@lervo/repository-registry";
 import { visitEventSnapshot } from "@lervo/storage-contract";
 
-import { holdEffect } from "./held-effect-debt.js";
-import { effectBackupUndoCommand, restoreEffectBackup, takeEffectBackup } from "./effect-backup.js";
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
+import { effectBackupUndoCommand, takeEffectBackup } from "./effect-backup.js";
+import { undoEffectForOwner } from "./effect-backup-owner-undo.js";
 import { noticeEffect } from "./effect-notice.js";
-import { assertHoldsNoSave, withCutOffUndoSaves } from "./held-saves.js";
+import { assertHoldsNoSave } from "./held-saves.js";
 import { foregroundKnowledgeMaterializationSettlement } from "./knowledge-materialization-wait.js";
 import { hasRemovedOption, REMOVED_APPLY_APPROVAL } from "./removed-approval-options.js";
 import { inspectStateRetentionEvidence } from "./state-retention-evidence.js";
@@ -215,10 +214,8 @@ async function runPrune(input: {
 }
 
 /**
- * `lervo state restore <backup-id>` (ADR-0561): puts the backed-up paths back, then keeps what the
- * owner undid from being done again. A restored layout move stays in place while the document's
- * bytes stay; a restored provider hook merge waits until `lervo repository release`. A save that a
- * cut-off undo still holds is named whether the restore succeeds or refuses, and stays where it is.
+ * `lervo state restore <backup-id>`: undoes the effect and names what the undo left. A save that a
+ * cut-off undo still holds is named whether the restore succeeds or refuses.
  */
 async function runRestore(
   repositoryRoot: string,
@@ -226,30 +223,11 @@ async function runRestore(
   json: boolean | undefined,
   io: CliIo,
 ): Promise<number> {
-  const restored = await restoreEffectBackup({ repositoryRoot, backupId }).catch(
-    async (error: unknown) => {
-      throw await withCutOffUndoSaves(repositoryRoot, error);
-    },
-  );
-  if (restored.layoutMoves.length > 0)
-    await recordRevertedRepositoryLayoutMoves({
-      repositoryRoot,
-      moves: restored.layoutMoves.map((move) => ({ ...move, commit: restored.backupId })),
-      now: new Date(),
-    });
-  const ownerHold = restored.effect === "terminal_integration";
-  if (ownerHold)
-    await holdEffect({
-      repositoryRoot,
-      effect: "upgrade_terminal_integration",
-      subject: restored.backupId,
-      reasonCode: "owner_restored",
-    });
-  const heldSaves = await listCutOffUndoSaves(repositoryRoot);
+  const undone = await undoEffectForOwner({ repositoryRoot, backupId });
   io.stdout(
     json
-      ? `${JSON.stringify({ schemaVersion: 1, operation: "effect_backup_restored", ...restored, ownerHold, heldSaves }, null, 2)}\n`
-      : `Restored backup ${restored.backupId} (${restored.effect}): ${restored.restoredPaths} path(s).${ownerHold ? ` Lervo does not merge the provider hooks again until ${repositoryReleaseCommand(repositoryRoot)}.` : ""}${cutOffUndoSavesText(heldSaves)}\n`,
+      ? `${JSON.stringify({ schemaVersion: 1, operation: "effect_backup_restored", ...undone }, null, 2)}\n`
+      : `Restored backup ${undone.backupId} (${undone.effect}): ${undone.restoredPaths} path(s).${undone.ownerHold ? ` Lervo does not merge the provider hooks again until ${repositoryReleaseCommand(repositoryRoot)}.` : ""}${cutOffUndoSavesText(undone.heldSaves)}\n`,
   );
   return 0;
 }
@@ -262,7 +240,7 @@ export async function runStateCommand(
   // Read-only; it must not wait on materialization or open a writable store.
   if (args[0] === "cas-retention") return runStateCasRetentionCommand(args.slice(1), io);
   try {
-    if (hasRemovedOption(args, "approval")) throw new Error(REMOVED_APPLY_APPROVAL);
+    if (hasRemovedOption(args, "approval")) throw new CommandUsageError(REMOVED_APPLY_APPROVAL);
     const parsed = parseArgs({
       args,
       strict: true,
@@ -285,7 +263,7 @@ export async function runStateCommand(
       !["status", "prune", "reset", "restore"].includes(action) ||
       parsed.positionals.length !== (action === "restore" ? 2 : 1)
     )
-      throw new Error("Specify state status, prune, reset, or restore <backup-id>.");
+      throw new CommandUsageError("Specify state status, prune, reset, or restore <backup-id>.");
     const repositoryRoot = resolve(io.cwd, parsed.values.root ?? ".");
     if (action === "restore")
       return await runRestore(repositoryRoot, parsed.positionals[1]!, parsed.values.json, io);
@@ -297,7 +275,7 @@ export async function runStateCommand(
     }).settle();
     if (action === "prune") {
       if (parsed.values.recover !== undefined && parsed.values.apply)
-        throw new Error("--recover cannot be combined with --apply.");
+        throw new CommandUsageError("--recover cannot be combined with --apply.");
       return await runPrune({
         repositoryRoot,
         apply: parsed.values.apply ?? false,
@@ -392,7 +370,7 @@ export async function runStateCommand(
     );
     return 0;
   } catch (error) {
-    io.stderr(`${error instanceof Error ? error.message : String(error)}\n${stateUsage}\n`);
+    writeCommandError(io, error, { usage: stateUsage });
     return 1;
   }
 }

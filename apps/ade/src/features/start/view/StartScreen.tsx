@@ -22,24 +22,23 @@ import {
 } from "../../agents";
 import { useHostKnows } from "../../connection";
 import {
-  ConversationImagesProvider,
+  ImageOpener,
   useAttachments,
   useFileDrop,
   useOpenImages,
+  viewable,
 } from "../../conversation";
 import { useCurrentProject } from "../../projects";
 import { chooseProvider, useProviderStore } from "../../providers";
 import { useWorkspaceStore } from "../../workspaces";
 import { canStart, type StartDraft, startWork } from "../model/start";
 import { useStartStore } from "../model/store";
+import { AddedHooksNotice } from "./AddedHooksNotice/LazyAddedHooksNotice";
 import { startView, useFirstRun } from "./first-run";
 import { FirstRunWelcome, useFirstRunWelcome } from "./LazyFirstRunWelcome";
 import { RemovalNotes } from "./LazyRemovalNotes";
 import { StartAlert } from "./StartAlert";
 import styles from "./StartScreen.module.css";
-
-/** Work not started yet keeps no images in a session host; the tray shows its own. */
-const readNothing = () => Promise.reject(new Error("image_not_found"));
 
 /**
  * The start screen: one instruction and the agent, in the switcher's project; Lervo does the rest. Images
@@ -60,9 +59,9 @@ export function StartScreen() {
       {view === "unknown" ? null : view === "first-run" ? (
         <FirstRunWelcome />
       ) : (
-        <ConversationImagesProvider read={readNothing}>
+        <ImageOpener>
           <StartForm />
-        </ConversationImagesProvider>
+        </ImageOpener>
       )}
     </ViewPresence>
   );
@@ -102,8 +101,8 @@ function ProviderChoice(props: {
 
 /**
  * The quiet notes under the start card: no repository to start in, a provider older than the
- * native conversation needs, and what a removed workspace left: its kept changes and
- * the folders Lervo did not remove.
+ * native conversation needs, what adding a project did with its provider hooks, and what a removed
+ * workspace left: its kept changes and the folders Lervo did not remove.
  */
 function StartNotes(props: { noRepository: boolean; olderProvider: boolean }) {
   return (
@@ -122,6 +121,7 @@ function StartNotes(props: { noRepository: boolean; olderProvider: boolean }) {
           </p>
         ) : null}
       </Presence>
+      <AddedHooksNotice />
       <RemovalNotes />
     </>
   );
@@ -218,7 +218,7 @@ function StartForm() {
                 images={tray.images}
                 files={tray.files}
                 onRemove={attachments.remove}
-                onOpenImage={(index) => open(tray.images, index)}
+                onOpenImage={(index) => open(...viewable(tray.images, index))}
                 onOpenFile={(key) => {
                   const path = attachments.pathOf(key);
                   if (path !== undefined) files.reveal(path);

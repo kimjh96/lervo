@@ -3,6 +3,7 @@
 import {
   actionCheckCauseEventSchemaVersion,
   memoryDeliveryMeasureEventSchemaVersion,
+  deliveryContextEventSchemaVersion,
   ruleDeliveryFormEventSchemaVersion,
   turnRulesCheckedEventSchemaVersion,
   writerEventSchemaVersion,
@@ -52,6 +53,12 @@ export const ACTION_CHECK_CAUSE_EVENT_SCHEMA_VERSION = actionCheckCauseEventSche
  * writer selects 31; below it, without them, and one that would carry nothing else is not written.
  */
 export const RULE_DELIVERY_FORM_EVENT_SCHEMA_VERSION = ruleDeliveryFormEventSchemaVersion;
+
+/**
+ * Which context of its session a delivery went to (ADR-1021) is schema 34's only addition. A
+ * delivery that names it is written at 34 once a repository's writer selects 34; below it, without.
+ */
+export const DELIVERY_CONTEXT_EVENT_SCHEMA_VERSION = deliveryContextEventSchemaVersion;
 
 export type KnowledgeStoreErrorCode =
   | "knowledge_store_inactive"
@@ -127,6 +134,14 @@ export function ruleDeliveryFormWritable(storage: KnowledgeStoreStorage): boolea
   return (
     writerEventSchemaVersion(storage.writableEventSchemaVersion) >=
     RULE_DELIVERY_FORM_EVENT_SCHEMA_VERSION
+  );
+}
+
+/** Whether this repository's writer records which context a delivery went to (schema 34) yet. */
+export function deliveryContextWritable(storage: KnowledgeStoreStorage): boolean {
+  return (
+    writerEventSchemaVersion(storage.writableEventSchemaVersion) >=
+    DELIVERY_CONTEXT_EVENT_SCHEMA_VERSION
   );
 }
 

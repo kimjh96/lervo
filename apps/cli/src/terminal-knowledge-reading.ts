@@ -44,6 +44,9 @@ export function knowledgeReading(provider: string): KnowledgeDeliveryReading | n
   return readers.get(provider) ?? null;
 }
 
+/** Room an answer keeps for what the hook adds after the knowledge, such as work changes. */
+const OTHER_LINES_CHARACTERS = 1000;
+
 /**
  * ADR-0719: room a prompt or tool call answer gives the rules that apply to every action the
  * session has not received, beside the rules its scope selects and the rest of the answer. What
@@ -52,9 +55,13 @@ export function knowledgeReading(provider: string): KnowledgeDeliveryReading | n
 export function repositoryWideAnswerCharacters(contextCharacterLimit: number): number {
   return Math.max(
     KNOWLEDGE_ACTION_CHARACTERS,
-    Math.min(4000, contextCharacterLimit - KNOWLEDGE_ACTION_CHARACTERS - 1000),
+    Math.min(4000, contextCharacterLimit - KNOWLEDGE_ACTION_CHARACTERS - OTHER_LINES_CHARACTERS),
   );
 }
+
+/** ADR-1022: where a tool answer's knowledge ends at most, the documents of its files included. */
+export const governingAnswerCharacters = (contextCharacterLimit: number): number =>
+  contextCharacterLimit - OTHER_LINES_CHARACTERS;
 
 /** The largest answer a provider takes into the model's context whole. */
 export const answerLimit = (provider: TerminalIntegrationProvider) =>

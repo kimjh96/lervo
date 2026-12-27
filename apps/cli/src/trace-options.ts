@@ -3,6 +3,8 @@ import { parseArgs } from "node:util";
 import { defaultTracePageSize, maximumTracePageSize } from "@lervo/diagnostics";
 import { eventTypes, type EventType } from "@lervo/schemas";
 
+import { CommandUsageError } from "./command-error-output.js";
+
 export const traceUsage = `  lervo trace [last|run-id] [--root <path>] [--json] [--page-size <1-${maximumTracePageSize}>] [--event-type <type>...] [--full]
   lervo trace --cursor <cursor> [--root <path>] [--json]
   lervo trace --deliberation <deliberation-id> [--root <path>] [--json]
@@ -52,7 +54,7 @@ export function parseTraceCommandOptions(args: string[]): TraceCommandOptions {
   });
   if (parsed.values.help) return { help: true };
   if (parsed.positionals.length > 1) {
-    throw new TypeError("Only one run ID may be specified.");
+    throw new CommandUsageError("Only one run ID may be specified.");
   }
   const requestedEventTypes = parsed.values["event-type"];
   if (
@@ -66,7 +68,7 @@ export function parseTraceCommandOptions(args: string[]): TraceCommandOptions {
       parsed.values["page-size"] !== undefined ||
       requestedEventTypes !== undefined)
   ) {
-    throw new TypeError(
+    throw new CommandUsageError(
       "capabilities cannot be combined with run ID, root, cursor, deliberation, full, page-size, or event-type.",
     );
   }
@@ -79,7 +81,7 @@ export function parseTraceCommandOptions(args: string[]): TraceCommandOptions {
       parsed.values.deliberation !== undefined ||
       parsed.values.work !== undefined)
   ) {
-    throw new TypeError(
+    throw new CommandUsageError(
       "cursor cannot be combined with run ID, full, page-size, event-type, or deliberation.",
     );
   }
@@ -91,7 +93,7 @@ export function parseTraceCommandOptions(args: string[]): TraceCommandOptions {
       requestedEventTypes !== undefined ||
       parsed.values.work !== undefined)
   ) {
-    throw new TypeError(
+    throw new CommandUsageError(
       "deliberation cannot be combined with run ID, full, page-size, or event-type.",
     );
   }
@@ -100,7 +102,7 @@ export function parseTraceCommandOptions(args: string[]): TraceCommandOptions {
     (new Set(requestedEventTypes).size !== requestedEventTypes.length ||
       requestedEventTypes.some((eventType) => !knownEventTypes.has(eventType)))
   ) {
-    throw new TypeError("event-type values must be supported and unique.");
+    throw new CommandUsageError("event-type values must be supported and unique.");
   }
 
   const common = {
@@ -116,7 +118,7 @@ export function parseTraceCommandOptions(args: string[]): TraceCommandOptions {
   }
   if (parsed.values.deliberation !== undefined) {
     if (!/^dlb_[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/u.test(parsed.values.deliberation)) {
-      throw new TypeError("The deliberation ID is invalid.");
+      throw new CommandUsageError("The deliberation ID is invalid.");
     }
     return {
       ...common,
@@ -130,17 +132,19 @@ export function parseTraceCommandOptions(args: string[]): TraceCommandOptions {
       parsed.values["page-size"] !== undefined ||
       requestedEventTypes !== undefined
     ) {
-      throw new TypeError("work cannot be combined with run ID, full, page-size, or event-type.");
+      throw new CommandUsageError(
+        "work cannot be combined with run ID, full, page-size, or event-type.",
+      );
     }
     if (!/^wrk_[a-f0-9]{24}$/.test(parsed.values.work)) {
-      throw new TypeError("The work ID is invalid.");
+      throw new CommandUsageError("The work ID is invalid.");
     }
     return { ...common, request: { kind: "work", workId: parsed.values.work } };
   }
   const selector = parsed.positionals[0] ?? "last";
   const paged = parsed.values["page-size"] !== undefined || requestedEventTypes !== undefined;
   if (parsed.values.full === true && paged) {
-    throw new TypeError("full cannot be combined with page-size or event-type.");
+    throw new CommandUsageError("full cannot be combined with page-size or event-type.");
   }
   if (parsed.values.full === true) {
     return {

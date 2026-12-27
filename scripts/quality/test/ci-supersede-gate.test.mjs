@@ -79,9 +79,9 @@ describe("superseded main push gate", () => {
       commits: listed ?? [{ author: { name: "Author" }, message: "feat: x\n\nbody" }],
       distributionRequired,
       git,
-      testPlace: (runsTheChecks) => {
+      testPlace: (asked) => {
         calls.push("main runs");
-        return testPlace(runsTheChecks);
+        return testPlace(asked);
       },
     });
     return { ...decision, calls };
@@ -150,13 +150,27 @@ describe("superseded main push gate", () => {
       });
   });
 
+  it("leaves the tests to a newer run when the head changes only documentation (ADR-1024)", async () => {
+    const asked = [];
+    const testPlace = async ({ headRunsTheChecks }) => {
+      asked.push(headRunsTheChecks);
+      return MAIN_TEST_PLACE.followed;
+    };
+    expect(await decide({ head: commits.documentation, testPlace })).toMatchObject({
+      superseded: true,
+      reason: "newer_run_runs_the_checks",
+    });
+    await decide({ head: commits["later code"], testPlace });
+    expect(asked).toEqual([false, true]);
+  });
+
   it("promises the place only to a commit whose own run checks as much", async () => {
     const asked = {};
     const ask = (distributionRequired) =>
       decide({
         head: commits["later code"],
         distributionRequired,
-        testPlace: async (runsTheChecks) => {
+        testPlace: async ({ runsTheChecks }) => {
           for (const name of ["later code", "documentation", "merge documentation", "intent"])
             asked[name] = runsTheChecks(commits[name]);
           return MAIN_TEST_PLACE.free;
@@ -325,7 +339,7 @@ describe("the place for main's full tests", () => {
     status: "completed",
     conclusion: "skipped",
   };
-  const ask = async (runs, runsTheChecks = () => true) => {
+  const ask = async (runs, runsTheChecks = () => true, headRunsTheChecks = true) => {
     const calls = [];
     const api = async (path) => {
       calls.push(path);
@@ -338,6 +352,7 @@ describe("the place for main's full tests", () => {
       runId: "5",
       runNumber: 50,
       runsTheChecks,
+      headRunsTheChecks,
     });
     return { place, requests: calls.length };
   };
@@ -401,6 +416,79 @@ describe("the place for main's full tests", () => {
       });
   });
 
+  // ADR-1024: c32b19e87 and 47b6a75a3 tested on 2026-12-27 while c17435d70 held the place and
+  // 5efdd1f5e waited, because main's head 051ce6fca changed only documentation.
+  describe("while another run holds the place and the head would not test", () => {
+    const building = { name: built.name, status: "queued", conclusion: null };
+    const holder = run(4, "in_progress", [built, ...shards("in_progress")]);
+    const newer = (id, jobs, status = "queued", conclusion = null) => ({
+      ...run(id, status, jobs, conclusion),
+      head_sha: `commit-${id}`,
+    });
+    const place = async (runs, runsTheChecks) => (await ask(runs, runsTheChecks, false)).place;
+
+    it("finds the newer run that will test, is testing, or has passed", async () => {
+      for (const follower of [
+        newer(7, [building]),
+        newer(7, [built, ...shards("queued")]),
+        newer(7, shards("completed", "success"), "completed", "success"),
+      ])
+        for (const runs of [
+          [follower, holder],
+          [holder, follower],
+        ])
+          expect(await place(runs)).toBe(MAIN_TEST_PLACE.followed);
+      // A newer run that tests holds the place itself.
+      expect(await place([newer(7, [built, ...shards("queued")])])).toBe(MAIN_TEST_PLACE.followed);
+    });
+
+    it("finds none in an older run, or one that checks less or cannot test any more", async () => {
+      expect(await place([holder])).toBe(MAIN_TEST_PLACE.taken);
+      expect(await place([newer(3, [building]), holder])).toBe(MAIN_TEST_PLACE.taken);
+      expect(await place([newer(7, [building]), holder], () => false)).toBe(MAIN_TEST_PLACE.taken);
+      const lintFailed = {
+        name: "ESLint and Prettier",
+        status: "completed",
+        conclusion: "failure",
+      };
+      for (const jobs of [
+        [built, skipped],
+        [building, lintFailed],
+        [built, lintFailed, ...shards("in_progress")],
+      ])
+        expect(await place([newer(7, jobs), holder])).toBe(MAIN_TEST_PLACE.taken);
+      for (const conclusion of ["cancelled", "failure"])
+        expect(await place([newer(7, [building], "completed", conclusion), holder])).toBe(
+          MAIN_TEST_PLACE.taken,
+        );
+    });
+
+    it("leaves the newest code run to test once every older one has left", async () => {
+      // The place is held throughout, and only documentation follows run 7.
+      const runs = [3, 5, 7].map((id) => newer(id, [building]));
+      const places = {};
+      for (const own of runs) {
+        places[own.id] = await mainTestPlace({
+          api: async (path) => {
+            const found = [...runs, holder].find((one) => path.includes(`/runs/${one.id}/jobs?`));
+            return found ? { jobs: found.jobs } : { workflow_runs: [...runs, holder] };
+          },
+          repository: "owner/lervo",
+          runId: String(own.id),
+          runNumber: own.run_number,
+          runsTheChecks: () => true,
+          headRunsTheChecks: false,
+        });
+        own.jobs = [built, skipped];
+      }
+      expect(places).toEqual({
+        3: MAIN_TEST_PLACE.followed,
+        5: MAIN_TEST_PLACE.followed,
+        7: MAIN_TEST_PLACE.taken,
+      });
+    });
+  });
+
   // ADR-1011: the newest run that was waiting when the place came free takes it.
   describe("once the last testing run has ended", () => {
     const at = (minute) => new Date(Date.UTC(2026, 11, 26, 12, minute)).toISOString();
@@ -443,6 +531,7 @@ describe("the place for main's full tests", () => {
           runId: own,
           runNumber: id * 10,
           runsTheChecks: () => true,
+          headRunsTheChecks: true,
         });
         runs.find((one) => one.id === id).jobs = [built, skipped];
       }

@@ -1,5 +1,7 @@
 import type { DoctorScope } from "@lervo/diagnostics";
 
+import { CommandUsageError } from "./command-error-output.js";
+
 export const doctorScopeValues = [
   "all",
   "knowledge",
@@ -25,7 +27,7 @@ function isDoctorScope(value: string): value is DoctorScope {
 export function parseDoctorScope(value: string | undefined): DoctorScope {
   const candidate = value ?? "all";
   if (isDoctorScope(candidate)) return candidate;
-  throw new TypeError(`Unsupported doctor scope: ${candidate}`);
+  throw new CommandUsageError(`Unsupported doctor scope: ${candidate}`);
 }
 
 export function doctorScopeLabel(scope: DoctorScope): string {

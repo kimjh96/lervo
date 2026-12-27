@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-25
 Amends: [ADR-0719](../../knowledge/store/0719-deliver-every-repository-wide-owner-rule-in-full-from-a-set-built-once.md) (what a query prints of the owner rules in an open turn), [exact evidence](../../../specifications/execution/context-quality/runtime-preparation.md#exact-evidence-passages)
+Amended by: [ADR-1022](1022-name-the-documents-that-govern-a-file-before-it-is-edited.md) (the documents that name a target file come before the hits)
 Related: [ADR-0501](0501-share-context-quality-contracts-across-product-surfaces.md), [ADR-0538](0538-find-governing-context-through-exact-prompt-anchors.md), [ADR-0634](../providers/hooks/0634-remove-the-retrieval-terminal-context-mode.md)
 
 ## Context

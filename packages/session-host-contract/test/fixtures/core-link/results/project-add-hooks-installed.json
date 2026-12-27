@@ -1,0 +1,28 @@
+{
+  "projectId": "prj_0123456789abcdef",
+  "name": "argo",
+  "displayName": "argo",
+  "root": "/Users/owner/Projects/argo",
+  "source": "folder",
+  "gitInitialized": false,
+  "lervoInitialized": true,
+  "terminalHooks": {
+    "status": "installed",
+    "changedPaths": [".claude/settings.json", ".codex/hooks.json"],
+    "committedPaths": [],
+    "undo": "lervo state restore lbk_0123456789abcdef01234567 --root /Users/owner/Projects/argo",
+    "backupId": "lbk_0123456789abcdef01234567",
+    "activation": {
+      "requiredOnce": {
+        "provider": "codex",
+        "instruction": "Open Codex in this repository, run /hooks, then review and trust the Lervo UserPromptSubmit and Stop command hooks. Codex skips untrusted project hooks."
+      }
+    },
+    "unfinished": [
+      {
+        "code": "effect_backup_not_sealed",
+        "detail": "The backup could not be sealed."
+      }
+    ]
+  }
+}

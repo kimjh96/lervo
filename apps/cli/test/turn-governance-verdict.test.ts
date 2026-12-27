@@ -33,6 +33,7 @@ const index = governingIndexFromRelationWeb(
     archiveScopes: [],
     observedRevision: null,
   }).web,
+  [],
 );
 
 const read = (...paths: string[]) => ({

@@ -24,13 +24,21 @@ import {
 import {
   readStoredRelationWeb,
   RELATION_WEB_SCHEMA_VERSION,
-  relationWebIndexes,
+  relationWebAdditions,
   relationWebTables,
   storedRevision,
   storedVersion,
 } from "./relation-web-store-schema.js";
+import {
+  updateRelationDocumentFiles,
+  type RelationDocumentFile,
+} from "./relation-web-store-files.js";
 import { updateStoredRelationWeb } from "./relation-web-store-update.js";
-import { assembleRelationWeb, type RelationWeb } from "./relation-web.js";
+import {
+  assembleRelationWeb,
+  type RelationWeb,
+  type RelationWebDocuments,
+} from "./relation-web.js";
 
 /** Repository-relative location of the private, rebuildable relation web (ADR-0562). */
 export const RELATION_WEB_STATE_PATH = ".lervo/state/relation-web.sqlite";
@@ -46,6 +54,15 @@ function openStore(path: string): DatabaseSync {
   return openSqliteDatabase(path, { busyTimeoutMs: SQLITE_BUSY_TIMEOUT_MS });
 }
 
+const storedDocuments = (database: DatabaseSync) =>
+  relationDocumentsOf(
+    rows(database, "SELECT * FROM documents"),
+    rows(database, "SELECT * FROM edges ORDER BY rowid"),
+  );
+
+const storedCommands = (database: DatabaseSync) =>
+  rows(database, "SELECT name FROM commands").map((row) => text(row, "name"));
+
 /**
  * Reads the stored web. A missing, unreadable, or differently versioned store is null, so the
  * caller extracts every document again; the store holds nothing that cannot be rebuilt.
@@ -53,19 +70,34 @@ function openStore(path: string): DatabaseSync {
 export function readRelationWebStore(path: string): RelationWeb | null {
   return readStoredRelationWeb(path, (database) =>
     assembleRelationWeb({
-      documents: relationDocumentsOf(
-        rows(database, "SELECT * FROM documents"),
-        rows(database, "SELECT * FROM edges ORDER BY rowid"),
-      ),
+      documents: storedDocuments(database),
       trackedFiles: rows(database, "SELECT path FROM tracked_files").map((row) =>
         text(row, "path"),
       ),
       packages: rows(database, "SELECT name, directory FROM packages").map(relationPackageOf),
-      commands: rows(database, "SELECT name FROM commands").map((row) => text(row, "name")),
+      commands: storedCommands(database),
       lineage: rows(database, "SELECT * FROM lineage").map(relationLineageOf),
       observedRevision: storedRevision(database),
     }),
   );
+}
+
+/** What a new build takes from the stored web. Its indexes are left out: the build makes its own. */
+export interface RelationWebBuildBase extends RelationWebDocuments {
+  commands: readonly string[];
+}
+
+/** The stored web as a new build takes it, or null where `readRelationWebStore` gives null. */
+export function readRelationWebBuildBase(path: string): RelationWebBuildBase | null {
+  return readStoredRelationWeb(path, (database) => ({
+    documents: new Map(storedDocuments(database).map((document) => [document.path, document])),
+    commands: storedCommands(database),
+  }));
+}
+
+/** The revision the stored web describes, without reading the web. Null is no web or no revision. */
+export function readRelationWebRevision(path: string): string | null {
+  return readStoredRelationWeb(path, storedRevision);
 }
 
 /** The stored document lifecycle rows, or an empty list when the store is missing or other. */
@@ -114,13 +146,15 @@ function writeLifecycle(
  * (`relation-web-store-update.ts`). A failure rolls back, so the previous web stays in place; the
  * caller reports `relation_web_stale`. A store that cannot be opened or migrated is deleted and
  * created again, because it is a rebuildable projection. `lifecycle` replaces the lifecycle rows,
- * or `"keep"` keeps the rows of documents that still exist.
+ * or `"keep"` keeps the rows of documents that still exist. `files` replaces what is known of the
+ * documents' files; without it that stays, because it names the bytes it was read from.
  */
 export function writeRelationWebStore(
   path: string,
   web: RelationWeb,
   builtAt: string,
   lifecycle: readonly DocumentLifecycleEntry[] | "keep",
+  files?: ReadonlyMap<string, RelationDocumentFile>,
 ): void {
   let database: DatabaseSync | undefined;
   try {
@@ -140,9 +174,10 @@ export function writeRelationWebStore(
         for (const statement of relationWebTables) database.exec(statement);
         database.exec(`PRAGMA user_version = ${RELATION_WEB_SCHEMA_VERSION}`);
       }
-      for (const statement of relationWebIndexes) database.exec(statement);
+      for (const statement of relationWebAdditions) database.exec(statement);
       updateStoredRelationWeb(database, web, builtAt);
       writeLifecycle(database, web, lifecycle);
+      if (files !== undefined) updateRelationDocumentFiles(database, files);
       database.exec("COMMIT");
     } catch (error) {
       database.exec("ROLLBACK");

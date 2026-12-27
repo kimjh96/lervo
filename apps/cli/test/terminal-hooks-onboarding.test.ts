@@ -110,6 +110,7 @@ describe("the provider hooks at a project's start", () => {
       blockers: [],
       ownerRelease: null,
       upgrade: `lervo upgrade --root ${root}`,
+      retry: `lervo upgrade --root ${root} --apply`,
     });
     expect(await text(root, ".codex")).toBe("a file\n");
     await expect(text(root, CLAUDE_SETTINGS)).rejects.toMatchObject({ code: "ENOENT" });
@@ -152,6 +153,7 @@ describe("the provider hooks at a project's start", () => {
       blockers: [],
       ownerRelease: `lervo repository release --root ${root}`,
       upgrade: `lervo upgrade --root ${root}`,
+      retry: `lervo upgrade --root ${root} --apply`,
     });
     await expect(text(root, CLAUDE_SETTINGS)).rejects.toMatchObject({ code: "ENOENT" });
   });

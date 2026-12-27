@@ -6,7 +6,8 @@
 // whose marks end on their own fades (`marks.tsx`), a question's choices (`options.tsx`), a
 // sub-conversation's header (`title.tsx`), mentions to hold (`mention-tints.tsx`), the reply card whose `@` offers agents
 // (`mentions.tsx`), the conversation header over a core that refuses to remove (`removal.tsx`), and the folders a
-// removal left (`left-folders.tsx`).
+// removal left (`left-folders.tsx`), and what adding a project did with its hooks
+// (`added-hooks.tsx`).
 // `scripts/check-layout.mjs` drives it in WebKit through `__layout`.
 //
 // It lives outside `src`, as the catalog does, and reaches the conversation's internals on
@@ -28,6 +29,7 @@ import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLine
 import { UnsureMessage } from "../../src/features/conversation/view/UnsureMessage";
 import { NoticeLine } from "../../src/features/connection/view/NoticeLine";
 import { WholeMessages } from "../../src/features/conversation/view/whole-messages";
+import { useWorkspaceStore } from "../../src/features/workspaces";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { arrivals } from "./arrivals";
 import {
@@ -39,6 +41,7 @@ import {
   marksUnfold,
   marksWorking,
 } from "./marks";
+import { addedHooks, type ShownHooks } from "./added-hooks";
 import { leftFolders } from "./left-folders";
 import { mentionTints } from "./mention-tints";
 import { mentions } from "./mentions";
@@ -106,10 +109,13 @@ function backgroundOf(count: number, command: string) {
 await withMessages("conversation", () => Promise.resolve());
 await withMessages("workspace-header", () => Promise.resolve());
 await withMessages("removal-notes", () => Promise.resolve());
+await withMessages("added-hooks", () => Promise.resolve());
 const intl = createIntl({ locale: defaultLocale, messages: messagesFor(defaultLocale) });
 startMotionsOnTheirFrame(document);
 /** The left folders a person opened since they were last shown. */
 const openedFolders: string[] = [];
+/** The commands a person copied since the added hooks were last shown. */
+const copiedCommands: string[] = [];
 const root = createRoot(document.getElementById("root")!);
 // Every agent the scenes name is on the team, so the line shows their marks as the app does.
 useAgentStore.setState({
@@ -284,6 +290,9 @@ function notice(): void {
       refuse: () => void;
       leftFolders: (paths: readonly string[], unread?: Parameters<typeof leftFolders>[3]) => void;
       openedFolders: string[];
+      addedHooks: (shown: ShownHooks) => void;
+      copiedCommands: string[];
+      newWorkRequests: () => number;
     };
   }
 ).__layout = {
@@ -312,4 +321,14 @@ function notice(): void {
     leftFolders(root, intl, paths, unread, (path) => openedFolders.push(path));
   },
   openedFolders,
+  addedHooks: (shown) => {
+    openedFolders.length = 0;
+    copiedCommands.length = 0;
+    addedHooks(root, intl, shown, {
+      opened: (path) => openedFolders.push(path),
+      copied: (text) => copiedCommands.push(text),
+    });
+  },
+  copiedCommands,
+  newWorkRequests: () => useWorkspaceStore.getState().newWorkRequests,
 };

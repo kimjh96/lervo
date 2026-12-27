@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-22
 Amends: [ADR-0739](../0739-show-scope-derivation-where-each-areas-work-lives.md) (what `high` confidence means, what the check is told), [rule lifecycle](../../../../specifications/knowledge/knowledge-store/rule-lifecycle.md#deriving-scope) (deriving scope: confidence, the check, and the decision)
+Amended by: [ADR-1010](1010-search-the-repository-for-what-a-rule-scope-leaves-out.md) (the check is also told where governed text occurs outside the paths)
 
 ## Context
 

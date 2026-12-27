@@ -13,6 +13,7 @@ import {
   terminalHookTimes,
   type TerminalHookTimesRead,
 } from "../src/terminal-hook-times.js";
+import type { TerminalHookStages } from "../src/terminal-hook-stage-times.js";
 import { TOOL_HOOK_P95_TARGET_MS } from "../src/performance-targets.js";
 
 const DAY = 86_400_000;
@@ -49,6 +50,7 @@ const read = (
   untimed = 0,
   split: Partial<Record<"client" | "server" | "wait" | "run", Record<string, number[]>>> = {},
   conditions: TerminalHookTimesRead["conditions"] = {},
+  stages: TerminalHookTimesRead["stages"] = {},
 ) => ({
   files: 1,
   answered,
@@ -57,6 +59,7 @@ const read = (
   wait: split.wait ?? {},
   run: split.run ?? {},
   conditions,
+  stages,
   untimed,
   unreadable: [],
 });
@@ -100,6 +103,7 @@ describe("a server's hook times", () => {
       wait: {},
       run: {},
       conditions: {},
+      stages: {},
       untimed: 1,
       unreadable: [],
     });
@@ -124,6 +128,7 @@ describe("a server's hook times", () => {
       wait: {},
       run: {},
       conditions: {},
+      stages: {},
       untimed: 1,
       unreadable: [],
     });
@@ -238,6 +243,7 @@ describe("a server's hook times", () => {
       wait: {},
       run: {},
       conditions: {},
+      stages: {},
       untimed: 0,
       unreadable: [],
     });
@@ -314,6 +320,58 @@ describe("a server's hook times", () => {
     });
   });
 
+  const stages = (runMicroseconds: number, rules: number): TerminalHookStages => ({
+    handler: "knowledge",
+    runMicroseconds,
+    cpuMicroseconds: 5_000,
+    namedMicroseconds: rules,
+    steps: { rules: [1, rules, 4_000] },
+  });
+
+  it("sums the steps of the runs that came with them per handler and band, over every server's file", async () => {
+    const times = await directory();
+    const one = terminalHookTimes(times, () => NOON, 16);
+    const two = terminalHookTimes(times, () => NOON, 17);
+    one.answered("tool", 180, 40, 90, undefined, stages(90_000, 30_000));
+    one.answered("tool", 400, 40, 300, undefined, stages(300_000, 250_000));
+    two.answered("tool", 420, 40, 310, undefined, stages(310_000, 260_000));
+    two.answered("tool", 90);
+    await Promise.all([one.flush(), two.flush()]);
+    expect(await readTerminalHookTimes(times, "2026-12-17")).toMatchObject({
+      stages: {
+        knowledge: {
+          "0-100": { answers: 1, steps: { rules: [1, 30_000, 4_000] } },
+          "200+": {
+            answers: 2,
+            runMicroseconds: 610_000,
+            cpuMicroseconds: 10_000,
+            namedMicroseconds: 510_000,
+            steps: { rules: [2, 510_000, 8_000] },
+          },
+        },
+      },
+      unreadable: [],
+    });
+  });
+
+  it("names a file whose steps are not sums per handler and band as unreadable", async () => {
+    const times = await directory();
+    await mkdir(times, { recursive: true });
+    await writeFile(
+      resolve(times, "server-1-1.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        bounds: TERMINAL_HOOK_TIME_BOUNDS,
+        days: { "2026-12-17": { answered: {}, untimed: 0, stages: { knowledge: { "0-100": 3 } } } },
+      }),
+    );
+    expect(await readTerminalHookTimes(times, "2026-12-17")).toMatchObject({
+      files: 0,
+      stages: {},
+      unreadable: ["server-1-1.json"],
+    });
+  });
+
   it("reads a file from before the split as whole times alone", async () => {
     const times = await directory();
     await mkdir(times, { recursive: true });
@@ -333,6 +391,7 @@ describe("a server's hook times", () => {
       wait: {},
       run: {},
       conditions: {},
+      stages: {},
       untimed: 0,
       unreadable: [],
     });
@@ -352,6 +411,7 @@ describe("a day's report", () => {
         server: null,
         wait: null,
         run: null,
+        stages: null,
         conditions: {
           load: [{ band: "unknown", answered: 100, p95: { over: 90, atMost: 100 }, overTarget: 5 }],
           beside: [
@@ -464,6 +524,39 @@ describe("a day's report", () => {
     expect(text.match(/by the host's load/gu)).toHaveLength(1);
   });
 
+  it("puts a tool run's steps beside each other per band, and says so when no answer came with them", () => {
+    const tool = buckets([100, 40]);
+    const sums = { answers: 2, runMicroseconds: 600_000, cpuMicroseconds: 40_000 };
+    const report = hookTimesReport(
+      "2026-12-17",
+      read(
+        { tool, stop: tool },
+        0,
+        {},
+        {},
+        {
+          claim: {
+            "200+": {
+              ...sums,
+              namedMicroseconds: 500_000,
+              steps: { write_intent: [2, 480_000, 9_000] },
+            },
+          },
+        },
+      ),
+    );
+    expect(report.kinds.find(({ kind }) => kind === "stop")!.stages).toBeNull();
+    const text = formatHookTimesReport(report);
+    expect(text).toContain(
+      "      claim, run 200+ ms: 2 answered; mean run 300 ms, process CPU 20, in no named step 50; write_intent 240",
+    );
+    const without = formatHookTimesReport(
+      hookTimesReport("2026-12-17", read({ tool, stop: tool })),
+    );
+    // The tool kind alone says so: no other kind's run is measured by step.
+    expect(without.match(/steps unknown: no answer came with them/gu)).toHaveLength(1);
+  });
+
   it("says no answer is without its conditions when every one came with them", () => {
     const tool = buckets([100, 40]);
     const text = formatHookTimesReport(
@@ -546,6 +639,7 @@ describe("a day's report", () => {
       wait: {},
       run: {},
       conditions: {},
+      stages: {},
       untimed: 0,
       unreadable: ["server-6-6.json"],
     });

@@ -122,6 +122,7 @@ impl Scene {
             room: Room {
                 work: sender,
                 turns: Arc::clone(&turns),
+                unnoted: Arc::default(),
             },
             ask,
             inputs: Inputs::default(),

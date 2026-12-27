@@ -1,0 +1,84 @@
+// The documents of one checkout as the relation web takes them: read again when their file was
+// written since the stored web, and kept from it otherwise.
+import { readFile, stat } from "node:fs/promises";
+import { resolve } from "node:path";
+
+import type { DecisionTaxonomy } from "@lervo/project";
+
+import { fileStamp, fileStampRacy } from "./file-stamp.js";
+import { LERVO_ROOT } from "./knowledge-store-migration-inventory.js";
+import { RELATION_WEB_EXTRACTOR_VERSION, type RelationDocument } from "./relation-web-model.js";
+import type { RelationDocumentFile } from "./relation-web-store-files.js";
+import type { RelationDocumentInput } from "./relation-web.js";
+import { repositoryScanPriority } from "./scan-priority.js";
+
+const MAXIMUM_DOCUMENT_BYTES = 1024 * 1024;
+
+/** The documents the relation web reads: Markdown outside Lervo's own `.lervo/` tree. */
+export function relationWebReadsDocument(path: string): boolean {
+  return /\.mdx?$/iu.test(path) && !path.startsWith(LERVO_ROOT);
+}
+
+/** The file's stat, or null for a listed path no file has now. Any other failure is the caller's. */
+async function documentStat(file: string) {
+  try {
+    return await stat(file, { bigint: true });
+  } catch (error) {
+    if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return null;
+    throw error;
+  }
+}
+
+/** What an earlier build stored: its documents, and the files it read them from. */
+export interface StoredRelationDocuments {
+  documents: ReadonlyMap<string, RelationDocument>;
+  files: ReadonlyMap<string, RelationDocumentFile>;
+}
+
+/**
+ * The stored document of a file that was not written since. A release that keeps no files may have
+ * stored the document last, so both must name the same bytes. Another extractor version has to see
+ * the text again.
+ */
+function keptDocument(path: string, stamp: string, stored: StoredRelationDocuments) {
+  const file = stored.files.get(path);
+  const extraction = stored.documents.get(path);
+  return file?.stamp === stamp &&
+    extraction?.contentHash === file.contentHash &&
+    extraction.extractorVersion === RELATION_WEB_EXTRACTOR_VERSION
+    ? { extraction, markedHistorical: file.markedHistorical }
+    : null;
+}
+
+/**
+ * Every document of `files`, and the stamps that vouch for what was read. The stat comes before the
+ * read, so an edit between them leaves a stamp the file no longer has. A file that changed too
+ * recently for its stamp to prove anything (`fileStampRacy`) gets none and is read again next time.
+ * `beganAt` is a time no later than the stats; null vouches for nothing.
+ */
+export async function readRelationDocuments(input: {
+  root: string;
+  files: readonly string[];
+  taxonomy: DecisionTaxonomy;
+  stored: StoredRelationDocuments;
+  beganAt: Date | null;
+}): Promise<{ documents: RelationDocumentInput[]; stamps: Map<string, string> }> {
+  const { root, stored, beganAt } = input;
+  const stamps = new Map<string, string>();
+  const documents = await Promise.all(
+    input.files.filter(relationWebReadsDocument).map(async (path) => {
+      const file = resolve(root, path);
+      const info = await documentStat(file);
+      if (info === null || !info.isFile() || info.size > MAXIMUM_DOCUMENT_BYTES) return null;
+      const role = repositoryScanPriority(path, input.taxonomy);
+      const stamp = fileStamp(info);
+      const kept = keptDocument(path, stamp, stored);
+      if (kept !== null || (beganAt !== null && !fileStampRacy(info, beganAt.getTime())))
+        stamps.set(path, stamp);
+      return kept === null
+        ? { path, role, content: await readFile(file, "utf8") }
+        : { path, role, kept };
+    }),
+  );
+  return { documents: documents.filter((item) => item !== null), stamps };
+}

@@ -35,8 +35,8 @@ export interface WorkCallMessage {
 export type NameOf = (party: WorkParty) => string;
 
 /**
- * One result, with each approval that does not name its commit: whether it counts, and what still
- * holds the result. So what the turn's end takes, or leaves open, is never silent (pli_a5c467f2).
+ * One result, with each approval the result does not show by itself: whether it counts, the record
+ * it was said on when that is another work's (ADR-1026), and what still holds the result. So what the turn's end takes, or leaves open, is never silent (pli_a5c467f2).
  */
 function result(
   ledger: WorkLedger,
@@ -47,11 +47,13 @@ function result(
   const { verdict, commit } = record.result!;
   const said =
     verdict === "problem" ? "found a problem" : verdict === "approve" ? "approves" : "is done";
-  const reviews = approvalsBeside(ledger, record, landed).map(({ by, commit: approved, counts }) =>
-    approved === null
-      ? `${nameOf(by)} approved without naming a commit${counts ? "" : ", before an earlier result"}`
-      : `${nameOf(by)} approved ${approved}${counts ? ", which it lands" : ""}`,
-  );
+  const reviews = approvalsBeside(ledger, record, landed).map((beside) => {
+    const { by, commit: approved, counts, on } = beside;
+    if (approved === null)
+      return `${nameOf(by)} approved without naming a commit${counts ? "" : ", before an earlier result"}`;
+    const where = on === null ? "" : ` in ${on}`;
+    return `${nameOf(by)} approved ${approved}${where}${counts && approved !== commit ? ", which it lands" : ""}`;
+  });
   // pli_b62c4560: each word that holds it, by its reviewer, not only the review record.
   const held = unapprovedWords(ledger, record, commit, landed);
   if (held.length > 0)
@@ -94,7 +96,7 @@ function why(
   // ADR-0789: a push of this work reached the default branch, and the record names no result.
   const pushed = landedPushOf(ledger, record);
   if (pushed !== null)
-    return `Your push of ${pushed.ref} at ${pushed.commit} is on the default branch now, and this record has no result commit. If it carried this work and the done-when is met, take it with \`lervo work done ${record.itemId} --commit ${pushed.commit} --branch main --learned <lesson>\`; if more remains, go on; if it carried other work, end.`;
+    return `Your push of ${pushed.ref} at ${pushed.commit} is on the default branch now, and this record has no result commit. If it carried this work and the done-when is met, take it with \`lervo work done ${record.itemId} --commit ${pushed.commit} --branch main --learned <lesson>\`, and with \`--message <text>\` when another agent asked for it; if more remains, go on; if it carried other work, end.`;
   const wait = waitEnded(ledger, record);
   // A wait the agent handed Lervo ended (ADR-0730): it says how.
   const handed = wait?.on == null ? null : handedWaitWhy(wait, waitOutput);
@@ -155,6 +157,8 @@ export function workCallText(input: {
   readonly nameOf: NameOf;
   /** Where the program of a run wait the agent handed wrote, when that wait calls now. */
   readonly waitOutput?: string | null;
+  /** Each `--message` kept for this record since its last call that the first words do not hold. */
+  readonly messages?: readonly { readonly by: WorkParty; readonly text: string }[];
   /** Each `done --problem` reason kept for this record since its last call (pli_58e7f215). */
   readonly problems?: readonly { readonly by: WorkParty; readonly text: string }[];
   /** Each answer kept for this record since its last call that no question below holds. */
@@ -170,6 +174,9 @@ export function workCallText(input: {
   const from = message.from ?? { name: "Lervo", role: "Lervo" };
   const lines = [
     `${MARK} From ${from.name} (${from.role}):\n${message.text.trim()}`,
+    ...(input.messages ?? []).map(
+      ({ by, text }) => `${MARK} Message from ${nameOf(by)}:\n${text.trim()}`,
+    ),
     // A verdict's own reason, apart from its turn's words, which may speak of other work.
     ...(input.problems ?? []).map(
       ({ by, text }) => `${MARK} Problem found by ${nameOf(by)}:\n${text.trim()}`,

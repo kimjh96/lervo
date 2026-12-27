@@ -24,7 +24,7 @@ Reconcile collects local supplemental sources and builds a reconciliation plan. 
 
 ### Lint
 
-Lint collects local supplemental sources and prints JSON or validity, concept count, error and warning counts, and issue details. It returns zero only when `result.valid` is truthy. Once JSON mode is parsed, caught errors use `writeCommandError`; otherwise, errors include the message and usage text.
+Lint collects local supplemental sources and prints JSON or validity, concept count, error and warning counts, and issue details. It returns zero only when `result.valid` is truthy. Once JSON mode is parsed, caught errors use `writeCommandError`; otherwise it prints the code and message, and the usage text only after a wrong command line.
 
 ### Query
 
@@ -32,4 +32,4 @@ Query uses interactive local supplemental sources and `productDefaultRepositoryK
 
 ## Other errors
 
-Other locally handled exceptions print the error message or string representation followed by usage and return one. Unsupported subcommands also print usage and return one. These paths do not establish a shared bounded or redacted error contract.
+Other locally handled exceptions leave through `writeCommandError` and return one: the fixed code first, then the message, and the usage text only after a wrong command line ([ADR-1032](../../decisions/operations/diagnostics/1032-print-a-failures-code-first-and-the-usage-only-for-a-wrong-command-line.md)). Unsupported subcommands are a wrong command line. The output is not redacted.

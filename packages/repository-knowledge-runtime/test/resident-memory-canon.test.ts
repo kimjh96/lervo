@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
+import { lervoRelativePaths } from "@lervo/project";
 import { expect, it, onTestFinished, vi } from "vitest";
 
 import type { AgentMemoryCanonResult } from "../src/agent-memory-canon.js";
@@ -134,7 +135,7 @@ it("checks nothing for a held repository, and arms nothing once the resident sto
 it("reports a pass whose outcome its record could not keep, beside the pass's own failure", async () => {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-canon-unkept-"));
   onTestFinished(() => rm(root, { recursive: true, force: true }));
-  const state = resolve(root, ".lervo/state/knowledge");
+  const state = resolve(root, lervoRelativePaths.knowledgeState);
   await mkdir(resolve(state, "agent-memory"), { recursive: true });
   await writeFile(resolve(state, "agent-memory/steps.json"), "{");
   await writeFile(resolve(state, "set-aside"), "");

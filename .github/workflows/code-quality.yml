@@ -29,13 +29,14 @@ permissions:
   # Reuse lookup reads earlier runs, jobs and receipt artifacts of this repository.
   actions: read
 
-# A push to main runs in a group of its own commit, so no other run cancels it and every commit on
-# main keeps a check that release preparation can admit (ADR-0712). Only its own gate cancels it,
-# once a newer main commit exists (ADR-0741). The scheduled run has its own group too. Superseded
-# pull request and dispatched runs still cancel.
+# Every run but the scheduled one has a group of its own, so none waits for another to end: GitHub
+# holds a run back until the last job of the run its group cancelled has ended (ADR-1033). The plan
+# job cancels the older runs of the same pull request or dispatched branch instead. No run cancels a
+# push to main, so every commit there keeps a check that release preparation can admit (ADR-0712);
+# only its own gate cancels it, once a newer main commit exists (ADR-0741).
 concurrency:
-  group: code-quality-${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}${{ github.event_name == 'schedule' && '-schedule' || '' }}
-  cancel-in-progress: ${{ github.event_name != 'push' }}
+  group: code-quality-${{ github.event_name == 'schedule' && 'schedule' || github.run_id }}
+  cancel-in-progress: true
 
 env:
   # A fetch that moves under 1,000 bytes a second for 30 seconds fails, so the checkout tries it
@@ -73,10 +74,11 @@ jobs:
       testUnits: ${{ steps.plan.outputs.testUnits }}
       # ADR-0779: the placement profile measured on recent main runs; empty places by the committed one.
       testProfile: ${{ steps.profile.outputs.testProfile }}
-    # The workflow's own read scopes, and the pull request's current base for the merge step.
+    # The workflow's own read scopes, the pull request's current base for the merge step, and the
+    # cancellation of older runs.
     permissions:
       contents: read
-      actions: read
+      actions: write
       pull-requests: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -93,6 +95,16 @@ jobs:
           token: ""
           node-version: 22.13.0
           package-manager-cache: false
+      - name: Cancel the older runs this run replaces
+        # They would only spend runners (ADR-1033), so nothing here fails or holds up this run.
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+        run: node scripts/quality/ci-older-runs.mjs
       - name: Verify the pull request against its base as it is now
         id: merge
         # GitHub's merge commit can predate the newest merges into the base (pli_50f1d9e5).
@@ -108,6 +120,8 @@ jobs:
         id: plan
         env:
           EXPECTED_REVISION: ${{ inputs.expected_sha }}
+          # A rerun reads the base an earlier attempt passed on from that attempt's jobs (ADR-1035).
+          GH_TOKEN: ${{ github.token }}
         run: node scripts/quality/ci-plan.mjs
       - name: Plan distribution verification
         id: distribution
@@ -662,8 +676,8 @@ jobs:
           retention-days: 3
           overwrite: true
       # ADR-0741, decision 1, and ADR-0983: a full main push that is no longer main's head leaves
-      # its test shards and distribution checks out, but only when the newer head's own change runs
-      # at least the same checks and another main run already carries the tests. A
+      # its test shards and distribution checks out, but only when the head's own change, or another
+      # newer run's (ADR-1024), runs at least the same checks and a main run already tests. A
       # documentation-only push then never leaves the code before it untested, and merges that keep
       # coming never supersede every run. When no run is testing, the newest run that was waiting for
       # its build when the place came free takes it (ADR-1011). It decides here, once the build is
@@ -1048,6 +1062,11 @@ jobs:
       - name: "Superseded: a base change verifies this head"
         if: always() && steps.disposition.outputs.superseded-by == 'base_change'
         run: echo "A base-change run holds the required check on this head; this cancelled run is no verdict (ADR-0783)."
+      # A later attempt of this run reads the base from this step's name and verifies only what main
+      # changed since (ADR-1035). A run without a verdict or a tested base records nothing.
+      - name: "Passed on base: ${{ needs.plan.outputs.testedBase }}"
+        if: github.event_name == 'pull_request' && steps.disposition.outputs.status == 'passed'
+        run: echo "This head passed on this base; a rerun verifies what main changed since (ADR-1035)."
       - name: Record receipts for components this run executed
         env:
           CI_JOBS: ${{ toJSON(needs) }}
@@ -1112,6 +1131,8 @@ jobs:
       statuses: write
       # A pass leaves the status pending while a hold is open on the commit (ADR-1000).
       checks: read
+      # A newer dispatched run of the commit reports its own verdict (ADR-1033).
+      actions: read
     steps:
       - name: Check out repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2

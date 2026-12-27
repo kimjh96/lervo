@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_9d1a2e77e61f8bc01642cbe8"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Background document upkeep now asks and reviews one stale document finding in a single reserved turn, so a finding of several pages settles before its sources change."

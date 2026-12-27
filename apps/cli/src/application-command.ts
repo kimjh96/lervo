@@ -3,6 +3,7 @@ import { parseArgs } from "node:util";
 
 import { serveCoreLinkOverStandardStreams } from "./application-serve-command.js";
 import { asCliResident } from "./cli-resident-record.js";
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import { formatOperatingAttention } from "./operating-attention-format.js";
 import { inspectOperatingAttention } from "./operating-attention-inspection.js";
 import { closeHostInnerWorktrees } from "./inner-worktrees-host.js";
@@ -39,7 +40,8 @@ export async function runApplicationCommand(
       return 0;
     }
     if (parsed.positionals.length === 1 && parsed.positionals[0] === "serve") {
-      if (parsed.values.stdio !== true) throw new Error("lervo application serve needs --stdio.");
+      if (parsed.values.stdio !== true)
+        throw new CommandUsageError("lervo application serve needs --stdio.");
       return await asCliResident("application_serve", serveCoreLinkOverStandardStreams);
     }
     // Lervo starts this one itself, as a process of its own (ADR-0888), so the usage leaves it out.
@@ -53,7 +55,7 @@ export async function runApplicationCommand(
       return 0;
     }
     if (parsed.positionals.length !== 1 || parsed.positionals[0] !== "attention") {
-      throw new Error("The application action is invalid.");
+      throw new CommandUsageError("The application action is invalid.");
     }
     // The repository's attention, with this checkout's workstream (ADR-0633).
     const roots = await resolveCommandRoots(resolve(io.cwd, parsed.values.root ?? "."));
@@ -68,9 +70,10 @@ export async function runApplicationCommand(
     );
     return 0;
   } catch (error) {
-    io.stderr(
-      `Application command failed: ${error instanceof Error ? error.message : String(error)}\n${applicationUsage}\n`,
-    );
+    writeCommandError(io, error, {
+      prefix: "Application command failed: ",
+      usage: applicationUsage,
+    });
     return 1;
   }
 }

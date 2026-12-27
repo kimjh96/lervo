@@ -272,6 +272,7 @@ Rollback the workflow graph to the prior full verification configuration if admi
 - [ ] Shards wait for a gate job that a newer `main` push supersedes, the receipt records `superseded`, and release preparation and admission refuse a superseded head with `release_tests_superseded` (Sena). Done when its pull request merges after the search runs on `main`.
 - [ ] One `main` run keeps testing while merges continue, and the build job decides instead of a gate job ([ADR-0983](../../decisions/operations/services/main-test-place/0983-keep-one-main-run-testing-while-merges-continue.md), Sena). Done when the time from a merge with CLI release intent to the first candidate that holds it is shorter than on 2026-12-25, measured with the same script, and reported on `pli_b93b362fd2ac36558b8df84a`.
 - [ ] The newest run that was waiting takes `main`'s free test place, and an older run gives it back when its last shard ends ([ADR-1011](../../decisions/operations/services/main-test-place/1011-give-mains-free-test-place-to-the-newest-waiting-run.md), Sena). Done when the first 10 `main` runs that test after the merge were each the newest that could take the place, no `main` run was cancelled by hand for a release in that time, and the times of the ADR's table are measured again, reported on `pli_2f37387bcc0882d2c1bebcc2`.
+- [ ] While a run holds the place, a push below a documentation head leaves its tests to a newer code run ([ADR-1024](../../decisions/operations/services/main-test-place/1024-leave-mains-tests-to-any-newer-run-that-checks-as-much.md), Sena). Done when no gate of 6 busy hours after the merge printed `head_runs_no_tests` while a newer run that checks as much was waiting, and the runners used and core pull requests' queue times before and after are reported on `pli_c455bbb3dc5134b2417329e3`.
 - [ ] The measurement day is reported on `pli_0acad109` (Sena). Done when the report compares queue and wall time with the 2026-12-06 baseline.
 
 ### Six test shards (2026-12-08)
@@ -294,6 +295,13 @@ Rollback the workflow graph to the prior full verification configuration if admi
 
 - [ ] `ade-release.yml` takes a pinned dispatch, ADE preparation refuses a tagged version, the release wait judges the bot's ADE preparation as it is, and the release-held, release-behind, and merge window hooks and their attention are removed (Haru, `pli_74f5686d`). Done when the pull request merges and Orin reviewed it.
 - [x] The merge-result turn hold of ADR-0748 is replaced by landing read from the heads an agent pushed that reach `main` ([ADR-0789](../../decisions/coordination/work-records/0789-land-a-record-by-the-heads-its-agent-pushed.md); Haru, `pli_74f5686d`). No hook in `apps/cli/src` matches a merge command, and `work-record-pushed.test.ts` shows a web or `gh api` merge landing the record.
+
+### Reruns after a pass (2026-12-27)
+
+[ADR-1035](../../decisions/operations/services/merge-admission/1035-rerun-what-mains-change-reaches-after-a-recorded-pass.md) limits the rerun of a head that already passed to the tests a newer `main` can have changed for it:
+
+- [ ] A passed attempt records its tested base, and a rerun reads it and narrows its tests and ADE jobs (Sena, `pli_e3f7bf5e10247b040ec8530f`). Done when its pull request merges.
+- [ ] Attempts for each merged pull request, time from opening to merge, and open holds are reported for one day after the merge against the day before (Sena, `pli_e3f7bf5e10247b040ec8530f`). The day before had a median of 3 attempts and 3.4 hours, and 22 of 31 open pull requests held.
 
 ## Related contracts
 

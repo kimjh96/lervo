@@ -9,7 +9,9 @@ import { openSqliteDatabase } from "@lervo/sqlite-connection";
 import { buildRelationWeb, type RelationWeb } from "../src/relation-web.js";
 import type { DocumentLifecycleEntry } from "../src/document-lifecycle-model.js";
 import {
+  readRelationWebBuildBase,
   readRelationWebLifecycle,
+  readRelationWebRevision,
   readRelationWebStore,
   writeRelationWebStore,
 } from "../src/relation-web-store.js";
@@ -67,6 +69,22 @@ describe("relation web store", () => {
     writeRelationWebStore(path, web, "2026-11-02T00:00:00.000Z", "keep");
     expect((await stat(path)).mode & 0o777).toBe(0o600);
     expect(comparable(readRelationWebStore(path)!)).toEqual(comparable(web));
+  });
+
+  it("gives a build the documents and commands without the indexes, and the revision alone", async () => {
+    expect(readRelationWebBuildBase(path)).toBeNull();
+    expect(readRelationWebRevision(path)).toBeNull();
+    const web = sample("rev1");
+    writeRelationWebStore(path, web, "2026-11-02T00:00:00.000Z", "keep");
+    const base = readRelationWebBuildBase(path)!;
+    expect(Object.keys(base).sort()).toEqual(["commands", "documents"]);
+    expect([...base.documents]).toEqual([...web.documents]);
+    expect(base.commands).toEqual(["lervo knowledge query"]);
+    expect(readRelationWebRevision(path)).toBe("rev1");
+
+    await writeFile(path, "not a database");
+    expect(readRelationWebBuildBase(path)).toBeNull();
+    expect(readRelationWebRevision(path)).toBeNull();
   });
 
   it("adds an index a store written before it lacks on the next write, and reads the store meanwhile", () => {
@@ -236,6 +254,55 @@ describe("relation web store", () => {
         comparable(readRelationWebStore(whole)!),
       );
     }
+  });
+
+  it("removes the edges of a document that is gone", () => {
+    const both = changed("rev1", sample("rev0"), { [older]: oldText, [next]: nextText });
+    writeRelationWebStore(path, both, "2026-11-02T00:00:00.000Z", "keep");
+    const declared = both.documents.get(next)!.edges.length;
+    expect(declared).toBe(2);
+    const writes = countWrites();
+    const without = changed("rev2", both, { [older]: oldText });
+    writeRelationWebStore(path, without, "2026-11-02T00:01:00.000Z", "keep");
+    expect(writes()).toEqual({ documents: 1, edges: declared, tracked_files: 1 });
+
+    // The document returns with the edges it declares now, and none of its earlier ones.
+    const back = changed("rev3", without, { [older]: oldText, [next]: nextText });
+    writeRelationWebStore(path, back, "2026-11-02T00:02:00.000Z", "keep");
+    expect(comparable(readRelationWebStore(path)!)).toEqual(comparable(back));
+  });
+
+  it("writes the edges of the same text again when it was extracted at another revision", () => {
+    const contents = { [older]: oldText, [next]: nextText };
+    writeRelationWebStore(
+      path,
+      changed("rev1", sample("rev0"), contents),
+      "2026-11-02T00:00:00.000Z",
+      "keep",
+    );
+    // Built on no earlier web, so each document is extracted again at the new revision.
+    const again = changed("rev2", changed("rev2", sample("rev0"), {}), contents);
+    writeRelationWebStore(path, again, "2026-11-02T00:01:00.000Z", "keep");
+    expect(comparable(readRelationWebStore(path)!)).toEqual(comparable(again));
+  });
+
+  it("replaces the packages, commands, and lineage that changed", () => {
+    const before = sample("rev1");
+    writeRelationWebStore(path, before, "2026-11-02T00:00:00.000Z", "keep");
+    const after = buildRelationWeb(
+      {
+        documents: [],
+        trackedFiles: [],
+        packages: [{ name: "@lervo/core", directory: "packages/kernel" }],
+        commands: ["lervo knowledge lint", "lervo knowledge query"],
+        lineage: [{ kind: "moved_to", from: "docs/gone.md", to: "docs/new.md", record: "l.yaml" }],
+        archiveScopes: [],
+        observedRevision: "rev2",
+      },
+      before.documents,
+    ).web;
+    writeRelationWebStore(path, after, "2026-11-02T00:01:00.000Z", "keep");
+    expect(comparable(readRelationWebStore(path)!)).toEqual(comparable(after));
   });
 
   it("replaces what another writer stored since the web was built", () => {

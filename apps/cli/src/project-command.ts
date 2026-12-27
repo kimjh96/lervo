@@ -2,17 +2,10 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { ProjectProfileError } from "@lervo/project";
-import { RepositoryRegistryError } from "@lervo/repository-registry";
-
+import { CommandUsageError, errorCode, writeCommandError } from "./command-error-output.js";
 import { KNOWLEDGE_UPKEEP_STARTED } from "./knowledge-continuity-onboarding-text.js";
 import { terminalHooksText } from "./terminal-hooks-onboarding-text.js";
-import {
-  addProject,
-  ProjectAddError,
-  projectsLocation,
-  setProjectsLocation,
-} from "./project-add.js";
+import { addProject, projectsLocation, setProjectsLocation } from "./project-add.js";
 import {
   addedProjectView,
   clearReportedProjectMark,
@@ -53,18 +46,9 @@ function parse(args: string[]) {
   });
 }
 
-class ProjectCommandError extends Error {
-  constructor(
-    readonly code: string,
-    message: string,
-  ) {
-    super(message);
-  }
-}
-
 function required(value: string | undefined, flag: string): string {
   if (value === undefined || value.length === 0)
-    throw new ProjectCommandError("project_argument_missing", `${flag} is required.`);
+    throw new CommandUsageError(`${flag} is required.`, { code: "project_argument_missing" });
   return value;
 }
 
@@ -85,18 +69,19 @@ async function runProjectSetup(
       return print({ path }, path);
     }
     if (values.write !== true)
-      throw new ProjectCommandError("write_required", "Setting the location needs --write.");
+      throw new CommandUsageError("Setting the location needs --write.", {
+        code: "write_required",
+      });
     const path = await setProjectsLocation(values.set);
     return print({ path }, path);
   }
   if (values.write !== true)
-    throw new ProjectCommandError("write_required", "Adding a project needs --write.");
+    throw new CommandUsageError("Adding a project needs --write.", { code: "write_required" });
   const chosen = [values.folder, values.clone, values.new].filter((value) => value !== undefined);
   if (chosen.length !== 1)
-    throw new ProjectCommandError(
-      "project_argument_missing",
-      "Give exactly one of --folder, --clone, or --new.",
-    );
+    throw new CommandUsageError("Give exactly one of --folder, --clone, or --new.", {
+      code: "project_argument_missing",
+    });
   const into = values.into ?? (await projectsLocation());
   const added = await addProject(
     values.folder !== undefined
@@ -108,7 +93,7 @@ async function runProjectSetup(
   const view = addedProjectView(added);
   const { knowledgeUpkeepStarted, terminalHooks } = added;
   return print(
-    { ...view, knowledgeUpkeepStarted, terminalHooks },
+    { ...view, knowledgeUpkeepStarted },
     [
       `${view.displayName} is a project at ${view.root}`,
       ...(knowledgeUpkeepStarted ? [KNOWLEDGE_UPKEEP_STARTED] : []),
@@ -135,10 +120,9 @@ async function run(args: string[], io: CliIo): Promise<number> {
     return output(shown, `${shown.displayName}${shown.mark === null ? "" : " (mark)"}`);
   }
   if (values.write !== true)
-    throw new ProjectCommandError(
-      "write_required",
-      "This command changes the project; pass --write.",
-    );
+    throw new CommandUsageError("This command changes the project; pass --write.", {
+      code: "write_required",
+    });
   if (verb === "rename") {
     const view = await renameReportedProject(
       projectId,
@@ -150,7 +134,7 @@ async function run(args: string[], io: CliIo): Promise<number> {
   if (verb === "mark" && sub === "set") {
     const file = required(values.image, "--image");
     if (file.includes("\0"))
-      throw new ProjectCommandError("project_mark_invalid", "The image path is invalid.");
+      throw new CommandUsageError("The image path is invalid.", { code: "project_mark_invalid" });
     const view = await setReportedProjectMark(
       projectId,
       await readFile(resolve(file)),
@@ -160,10 +144,7 @@ async function run(args: string[], io: CliIo): Promise<number> {
   }
   if (verb === "mark" && sub === "clear")
     return output(await clearReportedProjectMark(projectId, values.registry), "Mark cleared");
-  throw new ProjectCommandError(
-    "project_command_unknown",
-    `Unknown project command.\n${projectUsage}`,
-  );
+  throw new CommandUsageError("Unknown project command.", { code: "project_command_unknown" });
 }
 
 /** `lervo project`: a project's display name and mark (Lervo ADE projects, "Project profile"). */
@@ -175,19 +156,13 @@ export async function runProjectCommand(args: string[], io: CliIo): Promise<numb
   try {
     return await run(args, io);
   } catch (error) {
-    const code =
-      error instanceof ProjectProfileError ||
-      error instanceof ProjectAddError ||
-      error instanceof RepositoryRegistryError ||
-      error instanceof ProjectCommandError
-        ? error.code
-        : "project_command_failed";
-    const message = error instanceof Error ? error.message : String(error);
-    io.stderr(
-      args.includes("--json")
-        ? `${JSON.stringify({ error: code, message })}\n`
-        : `${code}: ${message}\n`,
-    );
+    if (args.includes("--json")) {
+      const message = error instanceof Error ? error.message : String(error);
+      io.stderr(
+        `${JSON.stringify({ error: errorCode(error, "project_command_failed"), message })}\n`,
+      );
+    } else
+      writeCommandError(io, error, { fallbackCode: "project_command_failed", usage: projectUsage });
     return 1;
   }
 }

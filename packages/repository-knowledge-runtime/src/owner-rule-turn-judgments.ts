@@ -12,6 +12,7 @@ import { withSqliteFileLock } from "@lervo/sqlite-connection";
 import {
   entryOf,
   settledTurnJudgment,
+  takesAfterHold,
   type TurnJudgmentEntry,
   unsettled,
 } from "./owner-rule-turn-judgment-entry.js";
@@ -170,9 +171,10 @@ function writtenRecord(entries: readonly TurnJudgmentEntry[]): {
  * another writer recorded meanwhile is undone. A turn the record does not hold yet starts where the
  * session's recorded turns end (`withUnjudgedStretch`), so its writer reads the stretch to judge
  * back from the record. An entry without an `afterHold` keeps the one the
- * record holds. With `only: "afterHold"`, each entry adds its `afterHold` to the entry the record holds now, where that one has none, and nothing else of it
- * is written: a second `Stop` read its named entries before its calls, and a judgment the
- * resident recorded meanwhile stays. The lock wait is at most `waitMs`; past it this throws the
+ * record holds. With `only: "afterHold"`, each entry adds its `afterHold` to the entry the record
+ * holds now, where that one has none or only this `Stop`'s own mark (`takesAfterHold`), and nothing
+ * else of it is written: a second `Stop` read its named entries before its calls, and a judgment
+ * the resident recorded meanwhile stays. The lock wait is at most `waitMs`; past it this throws the
  * lock's contention error, and nothing was written. `shape`, under the lock, gets the entries the
  * record will take and returns them as they are written, so a writer marks only those, such as the
  * entries a hold names; an entry of another turn key it returns is not written, and an entry it
@@ -216,7 +218,7 @@ export async function writeTurnJudgments(
                 ? withUnjudgedStretch(entry, current)
                 : entry,
           );
-        else if (latest !== undefined && latest.afterHold === undefined && entry.afterHold)
+        else if (entry.afterHold && latest && takesAfterHold(latest.afterHold, entry.afterHold))
           replaced.set(entry.turnKey, {
             ...latest,
             updatedAt: entry.updatedAt,

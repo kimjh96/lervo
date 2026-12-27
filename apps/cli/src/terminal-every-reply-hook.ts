@@ -2,7 +2,10 @@
 // send, such as `WebFetch`, `Agent`, or an MCP tool, so the rules for every reply end their answers
 // too. It prints only those rules, by title (ADR-0822): no delivery selection, claim, or record.
 import { HOOK_NO_ANSWER } from "@lervo/adapter-contract";
-import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
+import {
+  withProcessCostScope,
+  type TerminalIntegrationProvider,
+} from "@lervo/repository-knowledge";
 
 import type { ParsedPreToolUseInput } from "./terminal-hook-contract.js";
 import { everyReplyEndingAt } from "./terminal-every-reply-rules.js";
@@ -19,7 +22,9 @@ export async function answerEveryReplyHook(
   const ending =
     reading === null
       ? null
-      : await everyReplyEndingAt(input.workingDirectory ?? io.cwd, "every_reply", now);
+      : await withProcessCostScope("every_reply_rules", () =>
+          everyReplyEndingAt(input.workingDirectory ?? io.cwd, "every_reply", now),
+        );
   const answer =
     reading === null || ending === null ? HOOK_NO_ANSWER : reading.contextAnswer(ending.text);
   if (io.answer === undefined) io.stdout(answer);

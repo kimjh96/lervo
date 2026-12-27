@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import { createDoctorReport, type DoctorReport, type DoctorScope } from "@lervo/diagnostics";
 import { loadProjectManifest } from "@lervo/project";
 
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import {
   doctorScopeLabel,
   doctorScopeUsesProjectStorage,
@@ -112,7 +113,7 @@ export async function runDoctorCommand(
       },
     });
   } catch (error) {
-    io.stderr(`${error instanceof Error ? error.message : String(error)}\n${doctorUsage}\n`);
+    writeCommandError(io, error, { usage: doctorUsage });
     return 1;
   }
   if (parsed.values.help) {
@@ -120,14 +121,18 @@ export async function runDoctorCommand(
     return 0;
   }
   if (parsed.values.deliberation !== undefined && parsed.values.scope !== undefined) {
-    io.stderr(`deliberation and scope cannot be specified together.\n${doctorUsage}\n`);
+    writeCommandError(
+      io,
+      new CommandUsageError("deliberation and scope cannot be specified together."),
+      { usage: doctorUsage },
+    );
     return 1;
   }
   let scope: DoctorScope;
   try {
     scope = parseDoctorScope(parsed.values.scope);
   } catch (error) {
-    io.stderr(`${error instanceof Error ? error.message : String(error)}\n${doctorUsage}\n`);
+    writeCommandError(io, error, { usage: doctorUsage });
     return 1;
   }
   let storage;
@@ -181,15 +186,10 @@ export async function runDoctorCommand(
     );
     return report.status === "healthy" ? 0 : 1;
   } catch (error) {
-    const code =
-      typeof (error as { code?: unknown })?.code === "string"
-        ? (error as { code: string }).code
-        : "doctor_failed";
-    io.stderr(
-      `Could not diagnose Lervo state. (${code}) ${
-        error instanceof Error ? error.message : "Unknown error."
-      }\n`,
-    );
+    writeCommandError(io, error, {
+      prefix: "Could not diagnose Lervo state. ",
+      fallbackCode: "doctor_failed",
+    });
     return 1;
   } finally {
     await storage?.close().catch(() => undefined);

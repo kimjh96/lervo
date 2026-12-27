@@ -64,7 +64,9 @@ export interface RelationEdge {
 /**
  * Version 1: references, ADR header grammar, package, command, and ADR name mentions. Version 2: a
  * strong mention after a weak one of the same target keeps the strong evidence. Version 3
- * (ADR-0716): `Changes:` and `Contract:` header lines declare outgoing `amends`.
+ * (ADR-0716): `Changes:` and `Contract:` header lines declare outgoing `amends`. A change to what a
+ * document's text alone decides, its historical marker included, needs a new version too: a
+ * document of the current version whose file was not written since is not read again.
  */
 export const RELATION_WEB_EXTRACTOR_VERSION = 3;
 

@@ -177,3 +177,17 @@ export const knowledgeStoreBeforeV31 = {
     propertyNames: { not: { enum: ["ruleForms", "callKinds", "contextStartedAt"] } },
   }),
 } as const;
+
+/**
+ * ADR-1021: a delivery names which context of its session the answer went to. Nothing below 34 may
+ * carry it.
+ */
+export const knowledgeStoreBeforeV34 = {
+  if: {
+    properties: { schemaVersion: { type: "integer", maximum: 33 } },
+    required: ["schemaVersion"],
+  },
+  then: whenType("knowledge.delivery.recorded", {
+    propertyNames: { not: { enum: ["subagentDigest"] } },
+  }),
+} as const;
