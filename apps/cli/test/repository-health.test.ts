@@ -169,13 +169,13 @@ it("says unknown for find counts it does not hold, and bounds only counts it sho
     turnCount: 3,
     pathMentionCount: 1,
     countedSince: "2026-10-29T02:00:00.000Z",
-    replay: { caseCount: 2, recall: null, precision: null },
+    replay: { observedAt: healthNow.toISOString(), caseCount: 2, recall: null, precision: null },
   };
   const text = formatRepositoryHealth(p, healthNow);
   expect(text).toContain("(unknown/3 turns selected governing documents, 1 cited;");
   expect(text).toContain("replay of 2 past changes: recall unknown, precision unknown");
   expect(text).not.toContain("turn checks counted only");
-  p.measures.find.value.codePathCount = 4;
+  p.measures.find.value!.codePathCount = 4;
   expect(formatRepositoryHealth(p, healthNow)).toContain(
     "turn checks counted only for the last 2d",
   );
