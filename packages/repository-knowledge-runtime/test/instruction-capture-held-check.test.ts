@@ -9,12 +9,7 @@ import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { listDurableInstructionCandidates, sha256 } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import {
-  changeKnowledgeRule,
-  readKnowledgeRuleProfile,
-  readKnowledgeStore,
-  writeKnowledge,
-} from "../src/index.js";
+import { changeKnowledgeRule, readKnowledgeRuleProfile, readKnowledgeStore } from "../src/index.js";
 
 import { applyDurableInstructionCandidate } from "../src/durable-instruction-apply.js";
 import { applyDurableInstructionByRoute } from "../src/durable-instruction-store-apply.js";
@@ -25,6 +20,7 @@ import { readInstructionCaptureState } from "../src/instruction-capture-state.js
 import { runInstructionCaptureCycle } from "../src/instruction-capture-stage.js";
 import { checkoutFixture } from "./fixture.js";
 import { activateEventWriter } from "./knowledge-store-checkout-fixture.js";
+import { migrateRulesToStore } from "./rule-store-fixture.js";
 import { ruleSourceCheck, type RuleCheckOccasion } from "../src/index.js";
 
 const agreed = (occasion: RuleCheckOccasion) =>
@@ -120,51 +116,7 @@ async function storeCaptureFixture(
   await copyFile(fixtureProvider, executable);
   await execute("chmod", ["0700", executable]);
   await activateEventWriter(base.root, 20);
-  const store = await openKnowledgeStoreStorage(base.root);
-  try {
-    const rules = Object.entries({ [oldRuleId]: oldRule, ...more }).map(([itemId, text]) => {
-      const bytes = new TextEncoder().encode(text);
-      return { itemId, bytes, contentHash: sha256(bytes) };
-    });
-    await writeKnowledge(store, {
-      request: {
-        requestId: `kwr_${"1".repeat(24)}`,
-        origin: "owner",
-        baseVersion: 0,
-        afterRequestIds: [],
-        changes: rules.map(({ itemId, contentHash }) => ({
-          itemId,
-          kind: "owner_rule" as const,
-          contentHash,
-        })),
-      },
-      contents: new Map(rules.map(({ contentHash, bytes }) => [contentHash, bytes])),
-      writer: "local",
-    });
-    store.events.append({
-      eventId: "evt_knowledgemigrated01",
-      projectId: store.manifest.projectId,
-      runId: "run_knowledgemigrate1",
-      sessionId: "ses_knowledgemigrate1",
-      type: "knowledge.migration.recorded",
-      schemaVersion: 20,
-      occurredAt: "2026-11-30T08:00:00.000Z",
-      actor: { kind: "system" },
-      policyVersion: sha256("lervo.knowledge-store.v1"),
-      payload: {
-        projectId: store.manifest.projectId,
-        repositoryId: store.manifest.projectId,
-        planId: `kmp_${"2".repeat(24)}`,
-        phase: "applied",
-        itemCount: rules.length,
-        planDigest: sha256("plan"),
-        storeVersion: 1,
-        occurredAt: "2026-11-30T08:00:00.000Z",
-      },
-    });
-  } finally {
-    await store.close();
-  }
+  await migrateRulesToStore(base.root, new Map(Object.entries({ [oldRuleId]: oldRule, ...more })));
   await writeFile(
     resolve(providerDirectory, "instruction-capture-plan.json"),
     JSON.stringify(answers),

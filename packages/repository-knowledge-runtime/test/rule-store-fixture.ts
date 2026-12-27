@@ -12,6 +12,7 @@ import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
 
 import { writeKnowledge } from "../src/index.js";
+import { recordKnowledgeStoreEvent } from "../src/knowledge-store-events.js";
 import { activateEventWriter } from "./knowledge-store-checkout-fixture.js";
 
 const execute = promisify(execFile);
@@ -44,9 +45,9 @@ export async function storeCommandRepository(
 export async function migrateRulesToStore(
   root: string,
   rules: Map<string, string>,
-  home: string,
+  home?: string,
 ): Promise<void> {
-  const storage = await openKnowledgeStoreStorage(root, { home });
+  const storage = await openKnowledgeStoreStorage(root, home === undefined ? {} : { home });
   try {
     const contents = new Map<string, Uint8Array>();
     const changes = [...rules].map(([itemId, text]) => {
@@ -66,27 +67,22 @@ export async function migrateRulesToStore(
         contents,
         writer: "local",
       });
-    storage.events.append({
-      eventId: "evt_knowledgemigrated01",
-      projectId: storage.manifest.projectId,
-      runId: "run_knowledgemigrate1",
-      sessionId: "ses_knowledgemigrate1",
-      type: "knowledge.migration.recorded",
-      schemaVersion: 20,
-      occurredAt: "2026-11-30T08:00:00.000Z",
-      actor: { kind: "system" },
-      policyVersion: sha256("lervo.knowledge-store.v1"),
-      payload: {
+    const planId = `kmp_${"2".repeat(24)}`;
+    recordKnowledgeStoreEvent(
+      storage,
+      "knowledge.migration.recorded",
+      {
         projectId: storage.manifest.projectId,
         repositoryId: storage.manifest.projectId,
-        planId: `kmp_${"2".repeat(24)}`,
+        planId,
         phase: "applied",
         itemCount: changes.length,
         planDigest: sha256("plan"),
         storeVersion: changes.length > 0 ? 1 : 0,
         occurredAt: "2026-11-30T08:00:00.000Z",
       },
-    });
+      { planId, phase: "applied" },
+    );
   } finally {
     await storage.close();
   }
