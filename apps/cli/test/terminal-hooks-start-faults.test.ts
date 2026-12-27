@@ -1,5 +1,14 @@
 import { createHash } from "node:crypto";
-import { access, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -27,6 +36,7 @@ const fault = vi.hoisted(() => ({
   beforeWrite: null as (() => Promise<void>) | null,
   /** Runs once, after the write and before its check reads the files. */
   beforeCheck: null as (() => Promise<void>) | null,
+  afterCheck: null as (() => Promise<void>) | null,
 }));
 const planted = vi.hoisted(
   () => (message: string) => Object.assign(new Error(message), { code: "ENOSPC" }),
@@ -81,6 +91,9 @@ vi.mock("@lervo/repository-knowledge", async (original) => {
       fault.beforeCheck = null;
       await between?.();
       const inspection = await actual.inspectTerminalIntegration(...args);
+      const then = fault.afterCheck;
+      fault.afterCheck = null;
+      await then?.();
       return fault.verify ? { ...inspection, status: "drifted" as const } : inspection;
     },
   };
@@ -116,6 +129,7 @@ afterEach(async () => {
     verify: false,
     beforeWrite: null,
     beforeCheck: null,
+    afterCheck: null,
   });
   await Promise.all(roots.splice(0).map((path) => rm(path, { recursive: true, force: true })));
 });
@@ -252,14 +266,14 @@ describe("two starts at once", () => {
 
   it("tell a hook file that cannot be read after the check, undo the rest, and hold nothing", async () => {
     fault.verify = true;
-    fault.beforeCheck = async () => {
-      // A folder in the file's place fails to read with another error than a missing file.
+    fault.afterCheck = async () => {
+      // A link to itself fails to read with another error than a missing file.
       await rm(join(root, CLAUDE_SETTINGS));
-      await mkdir(join(root, CLAUDE_SETTINGS));
+      await symlink("settings.json", join(root, CLAUDE_SETTINGS));
     };
     const result = await onboardTerminalHooks(root, NOW);
-    expect(result).toMatchObject({ status: "not_installed" });
-    expect((result as { code: string }).code).not.toMatch(/^verification_failed/u);
+    expect(result).toMatchObject({ status: "not_installed", code: "ELOOP" });
+    await expect(access(join(root, ".codex/hooks.json"))).rejects.toThrow("ENOENT");
     expect(await readHeldEffects(root)).toEqual([]);
   });
 
