@@ -134,11 +134,26 @@ const followArrivals = (page, { everyMs, heldMs }, arriving = CHANGES) =>
 const HELD_AT = [0, 0.25, 0.5, 1];
 
 /**
- * Brings one row to the live end and holds its entrance at each of `HELD_AT`, so the machine's speed
- * has no part in what is read. Answers, for each, how far the newest row there before has risen and
- * how tall the arriving row stands.
+ * What brings each row, by what arrives: a provider opens a reply before its first words, and the
+ * reply arrives with them (pli_e47fb490).
  */
-const holdArrival = (page, kind) =>
+const ARRIVES = {
+  tool: [["arrive", "tool", 10_000]],
+  reply: [["arrive", "reply", 10_000]],
+  message: [["arrive", "message", 10_000]],
+  "reply that began without words": [
+    ["arrive", "wordless", 10_000],
+    ["grow", 10_000],
+  ],
+};
+
+/**
+ * Brings one row to the live end with `calls`, a few frames apart, and holds its entrance at each of
+ * `HELD_AT`, so the machine's speed has no part in what is read. Answers whether the row was there
+ * before the last call, and for each part how far the newest row there before has risen and how tall
+ * the arriving row stands.
+ */
+const holdArrival = (page, calls) =>
   page.evaluate(
     async ([arriving, rows, parts]) => {
       const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
@@ -148,7 +163,14 @@ const holdArrival = (page, kind) =>
         );
       const before = newest();
       const rested = before.getBoundingClientRect().top;
-      globalThis.__mainArea.arrive(arriving, 10_000);
+      const [last, ...earlier] = arriving.toReversed();
+      for (const [call, ...given] of earlier.toReversed()) {
+        globalThis.__mainArea[call](...given);
+        for (let count = 0; count < 3; count += 1) await frame();
+      }
+      const early = newest() !== before;
+      const [call, ...given] = last;
+      globalThis.__mainArea[call](...given);
       while (newest() === before) await frame();
       const row = newest();
       const moves = row.getAnimations();
@@ -167,9 +189,9 @@ const holdArrival = (page, kind) =>
           height: row.getBoundingClientRect().height,
         });
       }
-      return { moves: moves.length, held };
+      return { early, moves: moves.length, held };
     },
-    [kind, ROWS, HELD_AT],
+    [calls, ROWS, HELD_AT],
   );
 
 /**
@@ -317,12 +339,13 @@ export const arrivalChecks = (theme, open) => [
       );
     },
   ]),
-  ...["tool", "reply", "message"].map((kind) => [
+  ...Object.entries(ARRIVES).map(([kind, calls]) => [
     `a ${kind} that arrives at the live end opens its space as it fades in, in ${theme}`,
     async (page) => {
       await open(page);
-      const { moves, held } = await holdArrival(page, kind);
+      const { early, moves, held } = await holdArrival(page, calls);
       const told = `${theme}, ${kind}: ${JSON.stringify(held)}`;
+      assert.ok(!early, `${told}: the row was there before it had anything to show`);
       assert.ok(moves > 0, `${told}: the row arrived without an entrance`);
       const [start, , half, end] = held;
       assert.ok(end.rose > 20, `${told}: the arrival raised the rows too little to judge`);

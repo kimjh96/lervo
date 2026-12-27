@@ -41,6 +41,14 @@ export const showsNothing = (
 ): boolean => over.has(item.itemId) || (item.kind === "lervo_notice" && SILENT.has(item.code));
 
 /**
+ * Whether `item` is a reply that has no words yet. A provider opens a reply before its first words,
+ * and the reply has no row until they come: a row that stood empty had opened its space already, so
+ * its first words took their whole height in one frame (pli_e47fb490).
+ */
+export const unwritten = (item: ConversationItem): boolean =>
+  item.kind === "agent_message" && item.text.trim() === "";
+
+/**
  * The kind of the nearest item before `index` that shows, which sets the room above an item: a
  * reply after a run of tools keeps the room it keeps after any run, even with a compaction between
  * them, and a compaction inside a run leaves it one run (Mira, #942).
