@@ -6,6 +6,7 @@ Before each resident cycle, the owner computes a fingerprint in tens of millisec
 
 - `head`: the checked-out commit.
 - `status`: SHA-256 of `git status --porcelain=v2 -z --untracked-files=all`, run with `--no-optional-locks` so observation never rewrites the index.
+- `hidden`: SHA-256 of the `git ls-files -v` entries with the `skip-worktree` or `assume-unchanged` bit, which `status` does not compare.
 - `dirty`: type, size, `mtimeNs`, `ctimeNs` and inode of every path named by that status. This detects repeated edits to already modified files, whose porcelain output stays identical.
 - `policy` and `delegation`: hashes of the reviewed source-capture policy and Git-ignored `.lervo/knowledge/convergence-delegation.json`.
 - `candidates`: type, size, timestamps and inode of every directory and entry, two levels deep, below `.lervo/state/knowledge/*candidates`.

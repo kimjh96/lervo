@@ -128,6 +128,35 @@ describe("the index beside a running discovery (ADR-1051)", () => {
       ),
     ).toBe(2);
   });
+
+  // `git status` shows neither: the files leave and return, or stop being compared, by a bit alone.
+  it.each([
+    [
+      "a sparse checkout",
+      ["sparse-checkout", "set", "--no-cone", "/*", "!/docs/"],
+      ["sparse-checkout", "disable"],
+    ],
+    [
+      "assume-unchanged",
+      ["update-index", "--assume-unchanged", "README.md"],
+      ["update-index", "--no-assume-unchanged", "README.md"],
+    ],
+  ])(
+    "observes again after %s is set and after it is undone",
+    { timeout: 60_000 },
+    async (_, set, undo) => {
+      const f = await fixture(true);
+      fixtures.push(f);
+      const scans: number[] = [];
+      for (const change of [[], [], set, undo]) {
+        if (change.length > 0) await execute("git", ["-C", f.root, ...change]);
+        scan.calls = 0;
+        await cycleScopedConvergenceDiscovery(f.root, f.events, f.artifacts)();
+        scans.push(scan.calls);
+      }
+      expect(scans).toEqual([1, 0, 1, 1]);
+    },
+  );
 });
 
 it(

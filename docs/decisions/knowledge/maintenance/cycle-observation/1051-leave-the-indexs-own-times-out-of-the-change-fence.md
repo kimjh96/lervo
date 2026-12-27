@@ -17,6 +17,8 @@ On the installed CLI, 854 discovery cycles were counted in the host log. The cap
 
 **The change fence holds no size and no time of the index.** What the index can say about the repository is already in the other parts: a staged change, a staged deletion, and an intent to add all show in `git status --porcelain=v2`, and a commit shows in the head.
 
+**The fence holds the paths that `git status` does not compare.** They are the entries of `git ls-files -v` with the `skip-worktree` or the `assume-unchanged` bit. `git sparse-checkout set` and `disable` remove and restore files through the first bit, while the status, the head, and the metadata of modified paths stay the same. Without this part, discovery would reuse an observation of files that are gone, for up to 30 minutes.
+
 `convergenceRepositoryDigest` in `packages/repository-knowledge-runtime/src/source-fingerprint.ts` owns the fence. The digest of a host that does not own convergence ([ADR-0599](../0599-read-health-history-incrementally-and-fence-non-owners-without-git.md)) is a separate function and stays as it was.
 
 ## States, privacy, and failure meaning
@@ -31,10 +33,11 @@ No event, state, or code is new. A fingerprint stored by an older CLI differs on
 
 ## Consequences
 
-- A change of the `assume-unchanged` or `skip-worktree` bit alone no longer moves the fence, because `git status` does not show it. Such a file's later edits were already hidden from status before this decision. The reconciliation that runs at the ceiling interval still observes the repository.
+- Each look runs one more Git command. A reviewer measured a median of 14 ms more on a repository of 10,266 files.
+- An edit of a file that already has one of the two bits does not move the fence. It did not before this decision either, unless something else rewrote the index.
 - Discovery's own `git diff` can still take the index lock for a moment. This decision does not change that.
 
 ## Verification
 
-- `packages/repository-knowledge-runtime/test/baseline-discovery.test.ts` holds three cases. When a file's times moved and its bytes did not, discovery scans once, both when another Git command writes the new times into the index and when discovery's own `git diff` does. When a change is staged during the scan, discovery scans again.
+- `packages/repository-knowledge-runtime/test/baseline-discovery.test.ts` holds five cases. When a file's times moved and its bytes did not, discovery scans once, both when another Git command writes the new times into the index and when discovery's own `git diff` does. When a change is staged during the scan, discovery scans again. When a sparse checkout or an `assume-unchanged` bit is set and then undone, the next discovery scans each time.
 - Not measured yet on an installed CLI. Count the capture calls of each discovery in the host log before and after the installation, by the same method.
