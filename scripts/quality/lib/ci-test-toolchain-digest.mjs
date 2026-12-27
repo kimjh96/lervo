@@ -91,15 +91,17 @@ const RUN_UNIQUE_ENVIRONMENT = Object.freeze([
   "MEMORY_PRESSURE_WATCH",
 ]);
 
+/** Where the Actions runner makes every step command file, below its temporary directory. */
+const STEP_COMMAND_FILE_DIRECTORY = "_runner_file_commands";
+
 /**
- * The variables that name a step command file, such as `GITHUB_OUTPUT`. The runner makes every
- * such file in one directory below its temporary directory, under a fresh identifier for each
- * step, and a newer runner adds new ones.
+ * The variables that name a step command file, such as `GITHUB_OUTPUT`. The runner gives each
+ * file a fresh identifier for every step, and a newer runner adds new files.
  */
 function stepCommandFiles(environment) {
   const temporary = environment.RUNNER_TEMP;
   if (!temporary) return [];
-  const directory = `${temporary}/_runner_file_commands/`;
+  const directory = `${temporary}/${STEP_COMMAND_FILE_DIRECTORY}/`;
   return Object.keys(environment)
     .filter((name) => String(environment[name]).startsWith(directory))
     .sort();
