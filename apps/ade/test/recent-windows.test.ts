@@ -16,8 +16,8 @@ const message = (text: string): ConversationItem => ({
   state: "completed",
   text,
 });
-/** A tool line whose output preview holds `characters`, in lines of the longest length allowed. */
-const toolLine = (characters: number): ConversationItem => ({
+/** A tool line whose output preview holds `text`. */
+const toolLine = (text: string): ConversationItem => ({
   kind: "tool_activity",
   itemId: "ran",
   createdAtMs: 0,
@@ -29,7 +29,7 @@ const toolLine = (characters: number): ConversationItem => ({
     detail: {
       preview: {
         format: "output",
-        lines: Array.from({ length: characters / 200 }, () => "x".repeat(200)),
+        lines: [text],
         omittedLines: 0,
         omittedAt: 0,
       },
@@ -37,13 +37,15 @@ const toolLine = (characters: number): ConversationItem => ({
   },
 });
 
-const BUDGET = 20_000;
+/** Two of these texts fit the budget, and three do not. */
+const TEXT = "x".repeat(4_000);
+const BUDGET = 5 * TEXT.length;
 
 describe("RecentWindows", () => {
   it.each([
-    ["a message's text", message("x".repeat(4_000))],
+    ["a message's text", message(TEXT)],
     // Forty windows of real agents counted 8 MB and held about 100 (pli_8321c313).
-    ["a tool's output preview", toolLine(4_000)],
+    ["a tool's output preview", toolLine(TEXT)],
   ])("forgets the oldest window once %s fills the budget", (_, item) => {
     const recent = new RecentWindows(BUDGET);
     for (const session of ["first", "second", "third"]) recent.remember(session, windowOf(item));
@@ -55,7 +57,7 @@ describe("RecentWindows", () => {
   it("keeps no window whose tool output alone is over the budget", () => {
     const recent = new RecentWindows(BUDGET);
     recent.remember("small", windowOf(message("Done")));
-    recent.remember("large", windowOf(toolLine(4_000), toolLine(4_000), toolLine(4_000)));
+    recent.remember("large", windowOf(toolLine(TEXT), toolLine(TEXT), toolLine(TEXT)));
     expect(recent.get("large")).toBeUndefined();
     expect(recent.get("small")).toBeDefined();
   });
@@ -63,7 +65,7 @@ describe("RecentWindows", () => {
   it("counts a conversation remembered again once", () => {
     const recent = new RecentWindows(BUDGET);
     recent.remember("other", windowOf(message("Done")));
-    for (let visit = 0; visit < 5; visit += 1) recent.remember("same", windowOf(toolLine(4_000)));
+    for (let visit = 0; visit < 5; visit += 1) recent.remember("same", windowOf(toolLine(TEXT)));
     expect(recent.get("other")).toBeDefined();
     expect(recent.get("same")).toBeDefined();
   });
