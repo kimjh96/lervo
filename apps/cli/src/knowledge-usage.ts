@@ -1,3 +1,7 @@
+import { knowledgeProposalUsage } from "./knowledge-proposal-command.js";
+import { knowledgeRuleScopeDeriveUsage } from "./knowledge-rule-scope-derive-command.js";
+import { writtenAnswerUsage } from "./written-answer-command.js";
+
 export const knowledgeUsage = `  lervo knowledge refresh [--root <path>] [--rebuild] [--integration-head] [--apply <plan-id>] [--json]
   lervo knowledge canonicalization status [<candidate-id>] [--root <path>] [--json]
   lervo knowledge canonicalization reopen <candidate-id> [--root <path>] [--json]
@@ -34,13 +38,14 @@ export const knowledgeUsage = `  lervo knowledge refresh [--root <path>] [--rebu
   lervo knowledge rules violations [--agent <agent-id>] [--since <ISO time | 6h | 2d>] [--root <path>] [--json]
   lervo knowledge rules enforcement [set <rule-id> (--point <point>[=<check>]... [--no-mechanism <point>...] | --none <permission|policy|no_mechanism>) [--drop-denial] [--evidence <evt_…|sha256:…>...]] [--root <path>] [--json]
   lervo knowledge rules report [--day <YYYY-MM-DD>] [--root <path>] [--json]
-  lervo knowledge rules answer <break-id> (--not-a-break <reason> | --corrected <how> | --later <item-id>) [--see <path>]... [--rule <rule-id>]... [--root <path>]
+${writtenAnswerUsage}
+${knowledgeRuleScopeDeriveUsage}
   lervo knowledge lesson-comparison (start --days <1-14> | stop | report) [--root <path>] [--json]
   lervo knowledge duties (start --days <1-14> | stop | report) [--root <path>] [--json]
   lervo knowledge duties (<rule-id> | <memory-id>) [--root <path>] (the duties on standard input)
   lervo knowledge skills [show <name>] [--root <path>] [--json]
   lervo knowledge ack --version <n> [--applied <rule-id>...] [--session <provider-session-id>] [--agent <agent-id>] [--root <path>] [--json]
-  lervo knowledge proposal (list | apply <proposal-id> | decline <proposal-id> --reason <out_of_scope|incorrect|superseded>) [--root <path>] [--json]
+${knowledgeProposalUsage}
   lervo knowledge gate --action <commit|push> [--root <path>]
   lervo knowledge store status [--root <path>] [--json]
   lervo knowledge store plan [--base <branch>] [--remote <name>] [--root <path>] [--json]

@@ -19,7 +19,7 @@ import {
   type KnowledgeStoreMigrationContext,
 } from "@lervo/repository-knowledge-runtime";
 
-import { CommandFailure, writeCommandError } from "./command-error-output.js";
+import { CommandUsageError, writeCommandError } from "./command-error-output.js";
 import {
   formatKnowledgeStoreApply,
   formatKnowledgeStoreBackupCheck,
@@ -41,16 +41,18 @@ export const knowledgeStoreMigrationUsage = [
   "  lervo knowledge store import --from <bundle> [--root <path>] [--json]",
 ].join("\n");
 
+/** A `knowledge store` line its action does not take. */
+const wrongLine = (message: string) =>
+  new CommandUsageError(message, { code: "knowledge_store_arguments_invalid" });
+
+const ACTIONS = ["status", "plan", "apply", "verify", "restore", "export", "import"];
+
 const CHECK = /^([a-z][a-z0-9_]{0,63})=(passed|failed)$/u;
 
 function measuredChecks(values: readonly string[]) {
   return values.map((value) => {
     const match = CHECK.exec(value);
-    if (match === null)
-      throw new CommandFailure(
-        "knowledge_store_arguments_invalid",
-        `--check takes <check-id>=passed|failed, not ${value}.`,
-      );
+    if (match === null) throw wrongLine(`--check takes <check-id>=passed|failed, not ${value}.`);
     return { checkId: match[1]!, result: match[2] as "passed" | "failed" };
   });
 }
@@ -82,8 +84,17 @@ export async function runKnowledgeStoreMigration(args: string[], io: CliIo): Pro
       },
     });
     const [action] = positionals;
-    if (positionals.length !== 1)
-      throw new CommandFailure("knowledge_store_arguments_invalid", knowledgeStoreMigrationUsage);
+    // Checked before the store opens (ADR-1032).
+    if (action === undefined || positionals.length !== 1 || !ACTIONS.includes(action))
+      throw wrongLine(`knowledge store takes one action: ${ACTIONS.join(", ")}.`);
+    const planned =
+      action === "verify" ||
+      action === "restore" ||
+      (action === "status" && values.backup === true);
+    if (planned && values.plan === undefined) throw wrongLine("--plan is required.");
+    if (action === "import" && values.from === undefined) throw wrongLine("--from is required.");
+    const planId = values.plan!;
+    const measured = action === "verify" ? measuredChecks(values.check ?? []) : [];
     const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
     const storage = await openKnowledgeStoreStorage(roots.evidenceRoot);
     try {
@@ -95,18 +106,11 @@ export async function runKnowledgeStoreMigration(args: string[], io: CliIo): Pro
         ...(values.remote === undefined ? {} : { remote: values.remote }),
         ...(values.base === undefined ? {} : { baseBranch: values.base }),
       };
-      const requirePlan = () => {
-        if (values.plan === undefined)
-          throw new CommandFailure("knowledge_store_arguments_invalid", `--plan is required.`);
-        return values.plan;
-      };
       switch (action) {
         case "status": {
           if (values.backup === true) {
             // ADR-0708: the one-way move's undo check; it reads the backup and the store only.
-            const check = await checkKnowledgeStoreMigrationBackup(storage, {
-              planId: requirePlan(),
-            });
+            const check = await checkKnowledgeStoreMigrationBackup(storage, { planId });
             output(io, json, check, formatKnowledgeStoreBackupCheck(check));
             return knowledgeStoreBackupWhole(check) ? 0 : 1;
           }
@@ -133,20 +137,17 @@ export async function runKnowledgeStoreMigration(args: string[], io: CliIo): Pro
           return result.verification.checks.every((check) => check.result === "passed") ? 0 : 1;
         }
         case "verify": {
-          const result = await verifyKnowledgeStoreMigration(context, {
-            planId: requirePlan(),
-            measured: measuredChecks(values.check ?? []),
-          });
+          const result = await verifyKnowledgeStoreMigration(context, { planId, measured });
           output(
             io,
             json,
             result,
-            `Knowledge store plan ${requirePlan()} verified:\n${formatKnowledgeStoreVerification(result)}\n`,
+            `Knowledge store plan ${planId} verified:\n${formatKnowledgeStoreVerification(result)}\n`,
           );
           return result.checks.every((check) => check.result === "passed") ? 0 : 1;
         }
         case "restore": {
-          const result = await restoreKnowledgeStoreMigration(context, { planId: requirePlan() });
+          const result = await restoreKnowledgeStoreMigration(context, { planId });
           output(io, json, result, formatKnowledgeStoreRestore(result));
           return result.state === "restore_declined" ? 1 : 0;
         }
@@ -166,21 +167,14 @@ export async function runKnowledgeStoreMigration(args: string[], io: CliIo): Pro
           );
           return 0;
         }
-        case "import": {
-          if (values.from === undefined)
-            throw new CommandFailure("knowledge_store_arguments_invalid", "--from is required.");
+        default: {
           const result = await importKnowledgeStore(
             storage,
-            new Uint8Array(await readFile(resolve(io.cwd, values.from))),
+            new Uint8Array(await readFile(resolve(io.cwd, values.from!))),
           );
           output(io, json, result, formatKnowledgeStoreImport(result));
           return 0;
         }
-        default:
-          throw new CommandFailure(
-            "knowledge_store_arguments_invalid",
-            knowledgeStoreMigrationUsage,
-          );
       }
     } finally {
       await storage.close();
@@ -190,7 +184,7 @@ export async function runKnowledgeStoreMigration(args: string[], io: CliIo): Pro
       error !== null && typeof error === "object" && "blockers" in error
         ? (error as { blockers: readonly { code: string; path: string }[] }).blockers
         : [];
-    writeCommandError(io, error, { json });
+    writeCommandError(io, error, { json, usage: knowledgeStoreMigrationUsage });
     if (!json && blockers.length > 0)
       io.stderr(`${blockers.map((blocker) => `  ${blocker.code}: ${blocker.path}`).join("\n")}\n`);
     return 1;
