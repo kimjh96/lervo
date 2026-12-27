@@ -22,6 +22,7 @@ import { openFailed, openStep, type Shown } from "./open-failure";
 import { stillOpens } from "./opening";
 import { PageReader } from "./page-reader";
 import { RecentWindows } from "./recent";
+import { LEAD_LANE } from "./questions";
 import { type MessageNumbering, sendReply } from "./reply-sending";
 import type { ConversationSource } from "./source";
 import { FIRST_MESSAGE_ID, standInWindow } from "./stand-in";
@@ -170,8 +171,9 @@ export class ConversationController implements ConversationSource {
     );
   }
 
-  readImage(imageId: string): Promise<string> {
-    return readSessionImage(this.client, this.sessionId, imageId);
+  readImage(imageId: string, lane: string): Promise<string> {
+    const sessionId = lane === LEAD_LANE ? this.sessionId : lane;
+    return readSessionImage(this.client, sessionId, imageId);
   }
 
   checkMessage(messageId: string): ReturnType<typeof checkSentMessage> {
