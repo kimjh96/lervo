@@ -72,19 +72,33 @@ const shellWord = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
 
 /**
  * What the hook does when no check decided in time (ADR-0855, section 8). The miss is marked with
- * its cause whoever acts. An AI session is refused where no check will ever finish, and told where
- * the check goes on past the deadline; a person's action runs, and nothing is said.
+ * its cause, and the code is shown, whoever acts. An AI session is refused where no check will ever
+ * finish. A person's action runs, and so does any whose check goes on past the deadline.
  */
 function uncheckedAction(action: "commit" | "push"): string {
   // `printf` puts the hook's own path where the message asks for one.
   const missing = messageText("knowledgeGate.hook.lervoMissing", { action, hook: "%s" });
   const failed = messageText("knowledgeGate.hook.gateFailed", { action });
+  const missingRuns = messageText("knowledgeGate.hook.lervoMissing.unchecked", {
+    action,
+    hook: "%s",
+  });
+  const failedRuns = messageText("knowledgeGate.hook.gateFailed.unchecked", { action });
   const late = messageText("knowledgeGate.hook.deadline", { action, seconds: GATE_SECONDS });
   return `lervo_unchecked() {
   lervo_failed_open "$@"
-  ${AI_SESSION_SHELL_TEST} || return 0
+  if [ "$1" = deadline ]; then
+    printf '%s\\n' ${shellWord(late)} >&2
+    return 0
+  fi
+  if ! ${AI_SESSION_SHELL_TEST}; then
+    case "$1" in
+      lervo_missing) printf ${shellWord(`${missingRuns}\\n`)} "$0" >&2 ;;
+      *) printf '%s\\n' ${shellWord(failedRuns)} >&2 ;;
+    esac
+    return 0
+  fi
   case "$1" in
-    deadline) printf '%s\\n' ${shellWord(late)} >&2; return 0 ;;
     lervo_missing) printf ${shellWord(`${missing}\\n`)} "$0" >&2 ;;
     *) printf '%s\\n' ${shellWord(failed)} >&2 ;;
   esac
@@ -98,8 +112,8 @@ function uncheckedAction(action: "commit" | "push"): string {
  * The hook's script. It runs `lervo knowledge gate` with a two-second watchdog. Status 3 holds the
  * action. Any other failure, a missing `lervo`, or the timeout appends a line to the failed-open
  * marker, with its cause and the check's ID, which the next Lervo call in the checkout records. A
- * person's action then runs; an AI session's is refused, or, at the timeout, runs and the session
- * is told so (`uncheckedAction`). The watchdog and the gate race for one claim link named by the
+ * person's action then runs; an AI session's is refused, or, at the timeout, runs. Either is told
+ * with a code (`uncheckedAction`). The watchdog and the gate race for one claim link named by the
  * check ID (ADR-0855): the watchdog stops waiting only when its link wins, so a gate that has
  * decided is never stopped, and a gate that lost goes on to record its decision late. Git's stderr
  * shows what a gate that answered wrote before the hook acted on it, whether it held the action,
@@ -107,8 +121,8 @@ function uncheckedAction(action: "commit" | "push"): string {
  * named its decision, at the deadline, so what such a gate writes after that is not shown there;
  * Lervo keeps it elsewhere (see the delivery specification's "Lervo Git hooks"). What a gate the
  * hook gave up on wrote is dropped. The hook prints nothing about the watchdog: a gate that
- * finished in time stops and reaps it, and a gate it gave up on shows as that marker line and what
- * an AI session is told, never as the shell's job report. Whenever the gate lets the action run in
+ * finished in time stops and reaps it, and a gate it gave up on shows as that marker line and the
+ * line that says so, never as the shell's job report. Whenever the gate lets the action run in
  * a checkout that set `lervo.repositoryHooks` to true, the repository's own `.lervo/hooks/<hook>`
  * runs next with Git's arguments and input, and its status decides. One that is there but cannot
  * run refuses the action with the reason. A `pre-push` keeps Git's input in a file first, and once
@@ -122,7 +136,7 @@ export function knowledgeGitHookScript(hook: KnowledgeGitHookName): string {
 ${KNOWLEDGE_GIT_HOOK_MARKER} v7 (${hook}). Lervo replaces this file on upgrade.
 # It holds an agent session's ${action} until the session acknowledges changed owner rules, and lets
 # every other ${action} run. Where Lervo is missing or fails, it refuses an agent session's ${action}
-# and lets a person's run. After ${GATE_SECONDS} seconds it lets the ${action} run and tells an agent session.
+# and lets a person's run. After ${GATE_SECONDS} seconds it lets the ${action} run. It says so each time.
 # Where ${REPOSITORY_GIT_HOOKS_CONFIG} is true, ${REPOSITORY_GIT_HOOK_DIRECTORY}/${hook} then decides.
 action=${action}
 ${push ? PUSH_INPUT : "input="}
@@ -168,7 +182,7 @@ gate=$!
 watchdog=$!
 wait "$gate" 2>/dev/null
 # Both waits discard the shell's own job report, such as \`Terminated: 15\`: a gate the watchdog
-# gave up on shows only as the failed-open marker line below.
+# gave up on shows only as the failed-open marker line and the message below.
 kill "$watchdog" 2>/dev/null
 wait "$watchdog" 2>/dev/null
 status=$(cat "$output.status" 2>/dev/null)
@@ -181,7 +195,7 @@ case "$(readlink "$claim" 2>/dev/null)" in
   deadline) status= ;;
 esac
 # No status is the hook's own giving up: what the gate wrote so far is no answer, and it shows only
-# as the marker line and what an agent session is told. The gate records its result late.
+# as the marker line and the message that the ${action} goes on. The gate records its result late.
 if [ -z "$status" ]; then
   rm -f "$output"
   lervo_unchecked deadline "$check"

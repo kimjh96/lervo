@@ -1552,7 +1552,7 @@ describe("a Git hook's gate that finishes after the hook stopped waiting (ADR-08
       await runKnowledgeGate(["--action", "commit", "--root", root], output.value, {}, now),
     ).toBe(0);
     expect(output.stderr.join("")).toMatch(
-      /^Lervo could not check the owner rules for this commit \(knowledge_gate_check_failed, \w+(:\w+)?\); the commit runs unchecked\.$/mu,
+      /^knowledge_gate_check_failed: Lervo could not check .* its check failed \(\w+(:\w+)?\)\. The commit goes on unchecked\./mu,
     );
     expect(await readFile(resolve(root, ".git/lervo/failed-open"), "utf8")).toBe(
       "commit git_hook 2026-12-01T09:00:00Z check_failed\n",

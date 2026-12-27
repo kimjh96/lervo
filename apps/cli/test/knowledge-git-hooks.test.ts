@@ -228,20 +228,24 @@ describe("Lervo's pre-commit hook under a real commit", () => {
     expect(await marker()).toBeNull();
   });
 
-  it("lets a person's commit run with a marker naming the cause when lervo fails, is missing, or takes longer than two seconds", async () => {
+  it("lets a person's commit run, saying so with a code and marking the cause, when lervo fails, is missing, or takes longer than two seconds", async () => {
     const TIME = String.raw`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z`;
     const CHECK_ID = String.raw`lervo-gate\.[A-Za-z0-9]{10}`;
-    for (const [body, line] of [
-      ["exit 2", `gate_failed ${CHECK_ID}`],
-      [null, "lervo_missing"],
-      ["sleep 6", `deadline ${CHECK_ID}`],
+    for (const [body, line, code] of [
+      ["exit 2", `gate_failed ${CHECK_ID}`, "knowledge_gate_failed"],
+      [null, "lervo_missing", "knowledge_gate_lervo_missing"],
+      ["sleep 6", `deadline ${CHECK_ID}`, "knowledge_gate_deadline"],
     ] as const) {
       const { commit, marker } = await committing(body);
       const result = await commit();
       expect(result.committed, String(body)).toBe(true);
       expect(result.seconds).toBeLessThan(5);
       // A gate the watchdog gave up on shows only in the marker, never as the shell's job report.
-      expect(result.stderr, String(body)).toBe("");
+      const said = result.stderr.trimEnd().split("\n");
+      expect(said, String(body)).toHaveLength(1);
+      expect(said[0]).toMatch(new RegExp(`^${code}: .*commit goes on unchecked`, "u"));
+      // The one who removed Lervo learns which file to delete.
+      expect(said[0]!.includes(".git/hooks/pre-commit")).toBe(body === null);
       expect(await marker()).toMatch(new RegExp(`^commit git_hook ${TIME} ${line}\n$`, "u"));
     }
   }, 30_000);

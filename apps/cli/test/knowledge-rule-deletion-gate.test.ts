@@ -164,10 +164,10 @@ describe("an owner rule changed without the owner's words (pli_96f6034c)", () =>
     execFileSync("git", ["-C", root, "reset", "-q", "--", path]);
     execFileSync("git", ["-C", root, "checkout", "-q", "--", path]);
     execFileSync("git", ["-C", root, "rm", "-q", "README.md"]);
-    // The checkout holds no Lervo project, so no check can finish there: it is told, not refused.
+    // The checkout holds no Lervo project, so it has no owner rules to check: told, not refused.
     const ran = await gate(root, { CLAUDE_CODE_SESSION_ID: "session-1" });
     expect(ran.code).toBe(0);
     expect(ran.stderr).toContain("knowledge_gate_check_failed");
-    expect(ran.stderr).toContain("the commit runs unchecked");
+    expect(ran.stderr).toContain("The commit goes on unchecked");
   });
 });

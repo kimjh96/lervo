@@ -2,4 +2,4 @@
 "intentId": "relint_efb5dd614c7865db9803d666"
 "package": "@lervo/cli"
 "impact": "patch"
-"summary": "The Git hook refuses an AI session's commit or push, with a code and the next step, when Lervo is missing or its check fails, and tells the session when the check misses its deadline. A person's action still runs."
+"summary": "The Git hook refuses an AI session's commit or push, with a code and the next step, when Lervo is missing or its check fails, and tells the session when the check misses its deadline. A person's action still runs, and the hook says that it is unchecked."

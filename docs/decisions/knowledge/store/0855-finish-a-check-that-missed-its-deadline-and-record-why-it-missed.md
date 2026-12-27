@@ -49,12 +49,12 @@ On a copy of the store, the installed gate took 390 to 716 ms for a push in a re
    - **Why this does not make the gate an admission gate on a person.** Only a provider session's call or command reads the launch records. A person's own terminal names no provider session, so its commit runs. Section 8 says what a missing `lervo`, a failed gate, and a missed deadline do.
    - **What it costs.** An agent cannot commit, push, or merge until the file reads again, which the next launch brings about, or, when only its own record is damaged, until its session is started again. A Claude or Codex session a person started without Lervo is refused too while the file does not read. In the store of this repository, 0 of 24,998 checks from 2026-12-02T08:00Z to 2026-12-27T02:39Z name this cause. For 1,021 `failed_open` records without a cause, it is `unknown`.
 
-8. **An AI session's action does not pass a missing or failed check in silence.** Added on 2026-12-27 (pli_c813cb66c1af453b9b02ef64). Before this, the Git hook let the commit or push run for these causes and said nothing, or, for `check_failed`, said that it ran unchecked.
-   - **Refused:** `lervo_missing`, `gate_failed`, and `check_failed`. No process is left that would finish the check, so the rule leaves only refusing. The session sees a code, the reason, and the next step.
+8. **No action passes a missing or failed check in silence.** Added on 2026-12-27 (pli_c813cb66c1af453b9b02ef64). Before this, the Git hook let the commit or push run for these causes and said nothing, or, for `check_failed`, said that it ran unchecked.
+   - **Refused:** `lervo_missing`, `gate_failed`, and `check_failed`. No process is left that would finish the check, so the rule leaves only refusing. An AI session sees a code, the reason, and the next step.
    - **Told, and let run:** `deadline`. The check goes on and records its result (section 2). Refusing would make a busy computer stop commits whose checks then come out as allowed.
    - **Also told and let run:** `check_failed` in a checkout without a Lervo project, such as a branch from before the repository had one. Worktrees share the hook, so it runs there too. No rule is kept there, and a refusal would never end.
-   - **A person is never refused.** The hook and the gate tell an AI session from a person by the same variables, defined once. A person's action runs as before.
-   - **What it costs.** Of 11,062 Git hook records from 2026-12-02T08:04Z to 2026-12-27T08:10Z, 4 name `check_failed`, 0 name `lervo_missing`, and 0 name `gate_failed`. The cause of 723 more is `unknown`, as they are from before schema 29. An agent whose computer has a broken Lervo cannot commit until it is repaired.
+   - **A person is never refused.** The hook and the gate tell an AI session from a person by the same variables, defined once. A person's action runs as before, and the same code, reason, and next step now say that it runs unchecked.
+   - **What it costs.** Of 11,062 Git hook records from 2026-12-02T08:04Z to 2026-12-27T08:10Z, 4 name `check_failed`, 0 name `lervo_missing`, and 0 name `gate_failed`. The cause of 723 more is `unknown`, as they are from before schema 29. Where Lervo is broken, an agent cannot commit until it is repaired.
 
 ## Rejected alternatives
 
