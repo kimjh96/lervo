@@ -214,9 +214,9 @@ function sentChecks(theme, { show, settle, shoot }) {
       },
     [`a reply on its way says that its images could not be saved, in ${theme}`]: async (page) => {
       await show(page, "L2", theme);
+      await refuseWrites(page);
       await write(page, settle);
       await page.evaluate(() => globalThis.__questions.hold([]));
-      await refuseWrites(page);
       await page.locator("textarea").press("Enter");
       await page.getByText(UNKEPT).waitFor();
       await settle(page);
@@ -224,6 +224,25 @@ function sentChecks(theme, { show, settle, shoot }) {
       await shoot(page, `kept-reply-images-unkept-${theme}`);
       await page.evaluate(() => globalThis.__questions.answer());
       await page.getByText(UNKEPT).waitFor({ state: "detached" });
+    },
+    [`a reply keeps the images its card had saved though the app cannot save, in ${theme}`]: async (
+      page,
+    ) => {
+      await show(page, "L2", theme);
+      await write(page, settle);
+      await page.evaluate(() => globalThis.__questions.hold([]));
+      await refuseWrites(page);
+      await page.locator("textarea").press("Enter");
+      await settle(page);
+      assert.deepEqual(await card(page), { words: "", images: 0 }, theme);
+      assert.equal(await page.getByRole("alert").count(), 0, theme);
+      await startAgain(page, theme, show, (started) =>
+        started.evaluate(() => globalThis.__questions.restartUnshown("absent")),
+      );
+      await send(page).waitFor();
+      await settle(page);
+      assert.deepEqual(await card(page), { words: WORDS, images: IMAGES.length }, theme);
+      assert.equal(await page.getByRole("alert").count(), 0, theme);
     },
     [`a reply that only some agents took goes on with its images, in ${theme}`]: async (page) => {
       await post(page, ["agt_yuna", "agt_sena"]);
