@@ -345,6 +345,20 @@ describe("images that wait in a card", () => {
     expect(placesOf(drafts.stored, "a")).toHaveLength(1);
   });
 
+  it("are stored by the card they came back to when the Mac refused them before", async () => {
+    const drafts = storedDrafts();
+    const { fake } = ports({ drafts });
+    const card = new Attachments(fake, { key: "reply:1" });
+    card.follow("reply:1");
+    const place = "reply:1\u0000images\u0000refused";
+    card.restore("reply:1", { images: [picture("a")], files: [] }, [
+      { kept: [`0 ${place}`], stored: Promise.resolve(false), unread: false },
+    ]);
+    await settle();
+    expect(placesOf(drafts.stored, "a")).toEqual([place]);
+    expect(card.store.getState().notice).toBeNull();
+  });
+
   it("do not come back once sent or removed", async () => {
     for (const leave of [
       // Whoever took them forgets them once the agent has them.

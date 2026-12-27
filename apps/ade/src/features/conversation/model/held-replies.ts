@@ -1,6 +1,13 @@
 // The replies on their way as the app stores them, so one that ends at once still has their words.
 import type { Drafts, PreparedImage } from "../../../ports";
-import { forgetImages, type Kept, type LentImages, readKept } from "./kept-images";
+import {
+  forgetImages,
+  type Kept,
+  type LentImages,
+  readKept,
+  recordedImages,
+  recordImages,
+} from "./kept-images";
 
 /** A stored reply: its number, when it left the card, its message, and whom it goes to. */
 export interface HeldReply {
@@ -19,14 +26,13 @@ export interface HeldReply {
 
 /**
  * A stored reply's first line: its number, or `-` without one, when it left the card, whom it goes
- * to, who has it, how many images it has, and where they are. A line of an older version ends
- * before that last part.
+ * to, who has it, and how many images it has. Its form stays as it is, since a version that cannot
+ * read the line finds no reply there and stores its next one over the words.
  */
-const FIRST_LINE =
-  /^(msg_[0-9a-f]{24}|-) (\d+) to=([\w,]*) has=([\w,]*) images=(\d+)(?: (\[.*\]))?\n/u;
+const FIRST_LINE = /^(msg_[0-9a-f]{24}|-) (\d+) to=([\w,]*) has=([\w,]*) images=(\d+)\n/u;
 
-const firstLine = ({ messageId, sentAtMs, to, has, images, kept }: HeldReply) =>
-  `${messageId ?? "-"} ${sentAtMs} to=${to.join()} has=${has.join()} images=${images} ${JSON.stringify(kept)}`;
+const firstLine = ({ messageId, sentAtMs, to, has, images }: HeldReply) =>
+  `${messageId ?? "-"} ${sentAtMs} to=${to.join()} has=${has.join()} images=${images}`;
 
 const agentsIn = (list: string | undefined) => (list ?? "").split(",").filter((id) => id !== "");
 
@@ -44,12 +50,22 @@ const keptBefore = (draftKey: string, sentAtMs: string | undefined, images: stri
     (_, index): Kept => `${index} ${draftKey}\u0000sending\u0000${sentAtMs}`,
   );
 
+/**
+ * Where the images of the reply at `place` are, recorded beside it after when it left the card. An
+ * older version stores replies without that record, also over one that has it.
+ */
+function keptAt(drafts: Drafts, place: string, sentAt: string | undefined): Kept[] | undefined {
+  const [of, ...kept] = recordedImages(drafts, place);
+  return of === sentAt ? kept : undefined;
+}
+
 /** The stored replies, in the order they were sent. */
 function readHeld(drafts: Drafts, draftKey: string): HeldReply[] {
   const held: HeldReply[] = [];
   for (let index = 0; ; index += 1) {
-    const stored = drafts.read(placeOf(draftKey, index));
-    const [line, messageId, sentAt, to, has, images, kept] = FIRST_LINE.exec(stored) ?? [];
+    const place = placeOf(draftKey, index);
+    const stored = drafts.read(place);
+    const [line, messageId, sentAt, to, has, images] = FIRST_LINE.exec(stored) ?? [];
     if (line === undefined) return held;
     held.push({
       messageId: messageId === "-" ? undefined : messageId,
@@ -58,23 +74,27 @@ function readHeld(drafts: Drafts, draftKey: string): HeldReply[] {
       to: agentsIn(to),
       has: agentsIn(has),
       images: Number(images),
-      kept:
-        kept === undefined ? keptBefore(draftKey, sentAt, images) : (JSON.parse(kept) as Kept[]),
+      kept: keptAt(drafts, place, sentAt) ?? keptBefore(draftKey, sentAt, images),
     });
   }
 }
 
 /** Stores `replies` in place of the ones stored before. */
 function writeHeld(drafts: Drafts, draftKey: string, replies: readonly HeldReply[]): void {
-  replies.forEach((reply, index) =>
-    drafts.write(placeOf(draftKey, index), `${firstLine(reply)}\n${reply.text}`),
-  );
+  replies.forEach((reply, index) => {
+    const place = placeOf(draftKey, index);
+    const { kept, sentAtMs } = reply;
+    recordImages(drafts, place, kept.length === 0 ? [] : [String(sentAtMs), ...kept]);
+    drafts.write(place, `${firstLine(reply)}\n${reply.text}`);
+  });
   for (
     let index = replies.length;
     FIRST_LINE.test(drafts.read(placeOf(draftKey, index)));
     index += 1
-  )
+  ) {
     drafts.write(placeOf(draftKey, index), "");
+    recordImages(drafts, placeOf(draftKey, index), []);
+  }
 }
 
 /** One conversation's replies on their way, as stored. Without a draft key nothing is. */

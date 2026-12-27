@@ -1,4 +1,5 @@
 import type { LentImages } from "../src/features/conversation/model/kept-images";
+import { localDrafts } from "../src/platform/storage";
 import type { Drafts, PreparedImage } from "../src/ports";
 
 /** What was stored, which is all a restart finds. */
@@ -27,6 +28,41 @@ export function storedDrafts(
       return true;
     },
   };
+}
+
+/**
+ * The app's own storage of drafts over `from`, and `cuts`: what a restart finds when the app ends
+ * after each single place it wrote.
+ */
+export function storageCutAtEachPlace(from?: Stored) {
+  const words = new Map(from?.words);
+  const images = new Map(from?.images);
+  const cuts: Stored[] = [];
+  const wrote = () => void cuts.push({ words: new Map(words), images: new Map(images) });
+  const storage: Storage = {
+    get length() {
+      return words.size;
+    },
+    key: (index) => [...words.keys()][index] ?? null,
+    getItem: (key) => words.get(key) ?? null,
+    setItem: (key, value) => {
+      words.set(key, value);
+      wrote();
+    },
+    removeItem: (key) => {
+      if (words.delete(key)) wrote();
+    },
+    clear: () => words.clear(),
+  };
+  const imageStore = {
+    read: async (key: string) => images.get(key) ?? [],
+    write: async (key: string, next: readonly PreparedImage[]) => {
+      if (next.length === 0) images.delete(key);
+      else images.set(key, next);
+      wrote();
+    },
+  };
+  return { drafts: localDrafts(async () => imageStore, storage, { page: null }), cuts };
 }
 
 let places = 0;

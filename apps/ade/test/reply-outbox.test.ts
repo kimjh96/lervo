@@ -376,6 +376,57 @@ describe("a reply on its way when the app ended", () => {
     expect(back?.lent.map(({ kept }) => kept)).toEqual([[`0 ${place}`, `1 ${place}`]]);
   });
 
+  // 0.27.28 finds no reply behind a line it cannot read, and stores its next one over the words.
+  it("is stored as 0.27.28 reads it, with where its images are beside it", () => {
+    const saved = storedDrafts();
+    const held = { messageId: number, sentAtMs: 10_000, text: "look", to: [], has: [] };
+    const kept = ["0 reply:1\u0000images\u0000a"];
+    new HeldReplies(saved, CARD).write([
+      { ...held, images: 1, kept },
+      { ...held, sentAtMs: 10_001, images: 0, kept: [] },
+    ]);
+    expect(saved.read(`${CARD}\u0000sending`)).toBe(`${number} 10000 to= has= images=1\nlook`);
+    expect(saved.read(`${CARD}\u0000sending\u00001`)).toBe(
+      `${number} 10001 to= has= images=0\nlook`,
+    );
+    expect(new HeldReplies(saved, CARD).read().map((reply) => reply.kept)).toEqual([kept, []]);
+  });
+
+  it("does not take the images of another that 0.27.28 stored its own over", () => {
+    const saved = storedDrafts();
+    const held = { messageId: number, sentAtMs: 10_000, text: "look", to: [], has: [] };
+    new HeldReplies(saved, CARD).write([
+      { ...held, images: 1, kept: ["0 reply:1\u0000images\u0000a"] },
+    ]);
+    saved.write(`${CARD}\u0000sending`, `${number} 10002 to= has= images=1\nmine`);
+    expect(new HeldReplies(saved, CARD).read().map((reply) => reply.kept)).toEqual([
+      [`0 ${CARD}\u0000sending\u000010002`],
+    ]);
+  });
+
+  it("is no longer stored when its images are forgotten", async () => {
+    const saved = storedDrafts();
+    const [place, ...kept] = ["card\u0000images\u0000a", "0 card\u0000images\u0000a"];
+    await saved.writeImages(place!, [picture("a")]);
+    const named: boolean[] = [];
+    const held = new HeldReplies(
+      {
+        ...saved,
+        writeImages: (key, images) => {
+          named.push([...saved.stored.words.values()].some((text) => text.includes(key)));
+          return saved.writeImages(key, images);
+        },
+      },
+      CARD,
+    );
+    const look = { messageId: number, sentAtMs: 10_000, text: "look", to: [], has: [] };
+    held.write([{ ...look, images: 1, kept }]);
+    held.save();
+    expect([...saved.stored.words.values()].some((text) => text.includes(place!))).toBe(true);
+    held.write([]);
+    expect(named).toEqual([false]);
+  });
+
   it("keeps its words whole, line breaks and all, and drops those stored before", () => {
     const saved = storedDrafts();
     const none = { to: [], has: [], images: 0, kept: [] };

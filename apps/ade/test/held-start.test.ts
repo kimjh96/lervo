@@ -1,6 +1,6 @@
 // A start the app's end cut off (Lervo ADE sessions, "Keeping"): the start, the card's draft, and
 // its attachments are the app's own; the Mac's store is a map a second app starts from.
-import { afterEach, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { Attachments } from "../src/features/conversation/model/attachments";
 import { bindStartDraft } from "../src/features/start/model/draft";
@@ -8,7 +8,7 @@ import { startWork } from "../src/features/start/model/start";
 import { useStartStore } from "../src/features/start/model/store";
 import { useWorkspaceStore } from "../src/features/workspaces";
 import { type AttachedFile, type Drafts, type PreparedImage, RequestFailure } from "../src/ports";
-import { storedDrafts } from "./stored-drafts";
+import { storageCutAtEachPlace, type Stored, storedDrafts } from "./stored-drafts";
 
 const START = "start";
 const picture = (data: string): PreparedImage => ({
@@ -113,8 +113,7 @@ const SENT = {
 };
 
 /** An app whose person wrote the instruction with two images and a file, all stored. */
-async function written() {
-  const drafts = storedDrafts();
+async function written<Kept extends Drafts>(drafts: Kept) {
   const card = await app(drafts);
   card.type(SENT.words);
   card.attachments.restore(START, { images: [picture("aaaa"), picture("bbbb")], files: [NOTES] });
@@ -123,7 +122,7 @@ async function written() {
 }
 
 it("is back in the card whole, and says that its work may exist", async () => {
-  const { drafts, card } = await written();
+  const { drafts, card } = await written(storedDrafts());
   void card.start(never);
   // The app ends in the press itself, before anything else ran.
   const next = await again(drafts);
@@ -131,14 +130,14 @@ it("is back in the card whole, and says that its work may exist", async () => {
 });
 
 it("leaves the card in the press, so a second press finds nothing to start", async () => {
-  const { card } = await written();
+  const { card } = await written(storedDrafts());
   void card.start(never);
   expect(card.shown()).toMatchObject({ words: "", images: [], files: [] });
   expect(useStartStore.getState().pending?.images).toHaveLength(2);
 });
 
 it("is back when the app ends later, and still says so after a second end", async () => {
-  const { drafts, card } = await written();
+  const { drafts, card } = await written(storedDrafts());
   void card.start(never);
   await settled();
   expect(card.shown()).toMatchObject({ words: "", images: [], files: [] });
@@ -153,7 +152,7 @@ it("is back when the app ends later, and still says so after a second end", asyn
 });
 
 it("says so until the person acts, and not after", async () => {
-  const { drafts, card } = await written();
+  const { drafts, card } = await written(storedDrafts());
   void card.start(never);
   const next = await again(drafts);
   next.type("Fix the login page");
@@ -164,7 +163,7 @@ it("says so until the person acts, and not after", async () => {
 });
 
 it("comes back with every other start cut off, and what was written since", async () => {
-  const { drafts, card } = await written();
+  const { drafts, card } = await written(storedDrafts());
   void card.start(never);
   await settled();
   card.type("Then the header");
@@ -183,7 +182,7 @@ it("comes back with every other start cut off, and what was written since", asyn
 });
 
 it("leaves nothing stored once the work exists", async () => {
-  const { drafts, card } = await written();
+  const { drafts, card } = await written(storedDrafts());
   await card.start(async () => ({ workspaceId: "wsp_1" }));
   await settled();
   expect([...drafts.stored.images.keys()]).toEqual([]);
@@ -193,7 +192,7 @@ it("leaves nothing stored once the work exists", async () => {
 });
 
 it("returns from a start that failed once, without that code", async () => {
-  const { drafts, card } = await written();
+  const { drafts, card } = await written(storedDrafts());
   await card.start(() => Promise.reject(new RequestFailure("application_timeout")));
   const { returnedImages, returnedFiles, returnedHold, error } = useStartStore.getState();
   expect(error?.code).toBe("application_timeout");
@@ -209,7 +208,7 @@ it("returns from a start that failed once, without that code", async () => {
 });
 
 it("does not bring back an image the person removed after it returned", async () => {
-  const { drafts, card } = await written();
+  const { drafts, card } = await written(storedDrafts());
   void card.start(never);
   const next = await again(drafts);
   const [first] = next.attachments.held(START).images;
@@ -231,4 +230,69 @@ it("says that images are gone when the Mac had not stored them yet", async () =>
   void card.start(never);
   const next = await again(drafts);
   expect(next.shown()).toEqual({ ...SENT, images: [], notice: "draft_images_lost" });
+});
+
+describe("an app that ends between two places it writes", () => {
+  /** What the card of the app that starts from each of `cuts` shows. */
+  const shownAfter = async (cuts: readonly Stored[]) => {
+    const all = [];
+    for (const cut of cuts) {
+      reset();
+      const next = await app(storageCutAtEachPlace(cut).drafts);
+      await settled();
+      all.push(next.shown());
+    }
+    return all;
+  };
+  /** The places of the storage after a press whose core never answers, and all that led there. */
+  const pressed = async () => {
+    const { drafts, cuts } = storageCutAtEachPlace();
+    const { card } = await written(drafts);
+    await settled();
+    drafts.save();
+    cuts.length = 0;
+    void card.start(never);
+    const inPress = [...cuts];
+    await settled();
+    drafts.save();
+    return { inPress, after: cuts.at(-1)! };
+  };
+  const { code: _code, ...WHOLE } = SENT;
+
+  it("has the whole start once, wherever the press was cut off", async () => {
+    const { inPress } = await pressed();
+    expect(inPress.length).toBeGreaterThan(4);
+    for (const shown of await shownAfter(inPress)) expect(shown).toMatchObject(WHOLE);
+  });
+
+  it("has it once, with its code, wherever bringing it back was cut off", async () => {
+    const { after } = await pressed();
+    reset();
+    const { drafts, cuts } = storageCutAtEachPlace(after);
+    await app(drafts);
+    drafts.save();
+    expect(cuts.length).toBeGreaterThan(4);
+    for (const shown of await shownAfter(cuts)) expect(shown).toEqual(SENT);
+    // No place is left that nothing names.
+    expect([...cuts.at(-1)!.words.keys()].filter((key) => key.includes("going\u0000"))).toEqual([]);
+  });
+
+  it("has two starts and what was written since, each once", async () => {
+    const { drafts, cuts } = storageCutAtEachPlace();
+    const card = await app(drafts);
+    for (const words of ["Fix the login", "Fix the logout"]) {
+      card.type(words);
+      void card.start(never);
+      useStartStore.setState({ pending: null });
+    }
+    card.type("Fix");
+    drafts.save();
+    const last = cuts.at(-1)!;
+    reset();
+    const second = storageCutAtEachPlace(last);
+    await app(second.drafts);
+    second.drafts.save();
+    for (const { words } of await shownAfter([last, ...second.cuts]))
+      expect(words).toBe("Fix the login\n\nFix the logout\n\nFix");
+  });
 });

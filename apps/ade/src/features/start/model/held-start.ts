@@ -24,7 +24,7 @@ const placeOf = (id: string) => `${GOING}\u0000${id}`;
 const going = (drafts: Drafts) => drafts.read(GOING).split("\n").filter(Boolean);
 const setGoing = (drafts: Drafts, ids: readonly string[]) => drafts.write(GOING, ids.join("\n"));
 
-/** Stores what the card or a start holds under `key`, its files last since those save at once. */
+/** Stores what the card or a start holds under `key`, on disk once this returns. */
 function store(
   drafts: Drafts,
   key: string,
@@ -35,6 +35,7 @@ function store(
   drafts.write(key, words);
   recordImages(drafts, key, images);
   recordFiles(drafts, key, files);
+  drafts.save();
 }
 
 export interface HeldStart {
@@ -65,9 +66,12 @@ export function holdStart(
     store(drafts, placeOf(id), "", [], []);
     drafts.save();
   };
+  // The storage writes one place at a time and the app may end between two: the start is named, then
+  // it has it all, and only then does the card let go.
   setGoing(drafts, [...going(drafts), id]);
-  drafts.write(START_CARD, "");
+  drafts.save();
   store(drafts, placeOf(id), start.words, lent.kept, start.files);
+  drafts.write(START_CARD, "");
   drafts.save();
   return {
     lent,
@@ -80,6 +84,20 @@ export function holdStart(
   };
 }
 
+/** Whether `text` is all of `all`, or whole paragraphs of it. */
+const says = (all: string, text: string) =>
+  `\n\n${all.trim()}\n\n`.includes(`\n\n${text.trim()}\n\n`);
+
+/** `texts` in order, each once, also when the app ended with a start and the card both holding it. */
+const joined = (texts: readonly string[]) =>
+  texts
+    .filter(Boolean)
+    .reduce(
+      (all, text) =>
+        all === "" || says(text, all) ? text : says(all, text) ? all : `${all}\n\n${text}`,
+      "",
+    );
+
 /**
  * Puts what the starts cut off by the app's end held back into the card's draft, before what was
  * written since. Answers whether there were any, also when the person has not acted on them yet.
@@ -89,14 +107,15 @@ export function bringBackStarts(drafts: Drafts): boolean {
   if (ids.length === 0) return false;
   const cutOff = ids.filter((id) => id !== CUT_OFF).map(placeOf);
   const keys = [...cutOff, START_CARD];
-  const words = new Set(keys.map((key) => drafts.read(key)).filter(Boolean));
+  const words = joined(keys.map((key) => drafts.read(key)));
   const images = new Set(keys.flatMap((key) => recordedImages(drafts, key)));
   const files = new Map(
     keys.flatMap((key) => recordedFiles(drafts, key)).map((file) => [file.path, file]),
   );
-  setGoing(drafts, [CUT_OFF]);
-  store(drafts, START_CARD, [...words].join("\n\n"), [...images], [...files.values()]);
+  // The card has it all before the starts let go, and they are named until they hold nothing.
+  store(drafts, START_CARD, words, [...images], [...files.values()]);
   for (const key of cutOff) store(drafts, key, "", [], []);
+  setGoing(drafts, [CUT_OFF]);
   drafts.save();
   return true;
 }
