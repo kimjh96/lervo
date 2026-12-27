@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { HeldReplies } from "../src/features/conversation/model/held-replies";
 import { arrivedCopies, outgoingRows } from "../src/features/conversation/model/outgoing-rows";
 import { outboxFor } from "../src/features/conversation/model/outboxes";
-import { lostImages } from "../src/features/conversation/model/outgoing-reply";
+import { imagesCode, lostImages } from "../src/features/conversation/model/outgoing-reply";
 import { type Carrier, ReplyOutbox } from "../src/features/conversation/model/reply-outbox";
 import type { PreparedImage } from "../src/ports";
 import { type Stored, storedDrafts } from "./stored-drafts";
@@ -287,7 +287,20 @@ describe("a reply on its way when the app ended", () => {
     const stored = endedWith([picture("a"), picture("b")]);
     stored.images.clear();
     const outbox = await startAgain(stored);
-    expect(outbox.store.getState().returned?.replies.map(lostImages)).toEqual([2]);
+    const replies = outbox.store.getState().returned?.replies ?? [];
+    expect(replies.map(lostImages)).toEqual([2]);
+    expect(imagesCode(replies)).toBe("reply_images_lost");
+  });
+
+  it("comes back with another code when its images could not be read", async () => {
+    const drafts = storedDrafts(endedWith([picture("a")]));
+    const outbox = new ReplyOutbox({ ...drafts, readImages: async () => null }, CARD, clock());
+    outbox.connect({ send: agent().send, check: () => Promise.resolve("absent") });
+    await settled();
+    await settled();
+    const replies = outbox.store.getState().returned?.replies ?? [];
+    expect(replies.map(lostImages)).toEqual([1]);
+    expect(imagesCode(replies)).toBe("reply_images_unreadable");
   });
 
   it("forgets its images once the agent has it, or the card took it back", async () => {

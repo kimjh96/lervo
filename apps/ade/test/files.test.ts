@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  extension,
   fileSize,
   isAttachablePath,
   isImagePath,
@@ -9,6 +8,7 @@ import {
 import {
   attachedFiles,
   baseName,
+  fileBadge,
   folderName,
   withAttachedFiles,
 } from "../src/features/conversation/model/files";
@@ -37,14 +37,15 @@ describe("files in a message", () => {
     expect(attachedFiles(middle)).toEqual({ text: middle, paths: [] });
   });
 
-  it("names a path's file, folder, and extension", () => {
+  it("names a path's file and folder, and its extension as a badge", () => {
     expect(baseName("/Users/me/Downloads/report.pdf")).toBe("report.pdf");
     expect(baseName("/Users/me/design-handoff/")).toBe("design-handoff");
     expect(folderName("/Users/me/Downloads/report.pdf")).toBe("Downloads");
     expect(folderName("/report.pdf")).toBe("");
-    expect(extension("report.PDF")).toBe("pdf");
-    expect(extension(".env")).toBe("");
-    expect(extension("Makefile")).toBe("");
+    expect(fileBadge("report.pdf")).toBe("PDF");
+    expect(fileBadge(".env")).toBe("");
+    expect(fileBadge("Makefile")).toBe("");
+    expect(fileBadge("deck.keynote")).toBe("KEYN");
   });
 
   it("tells images and attachable paths apart", () => {

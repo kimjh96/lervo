@@ -1,6 +1,6 @@
 // The images of what the person has not sent, in the webview's IndexedDB. Local storage holds the
 // words; its few megabytes would not hold the images as well.
-import type { DraftImages } from "../../ports/drafts";
+import type { GivesUpImages, KeptImages } from "../../ports/drafts";
 import type { PreparedImage } from "../../ports/images";
 
 const DATABASE = "lervo.draft-images";
@@ -8,17 +8,15 @@ const DATABASE = "lervo.draft-images";
 const IMAGES = "images";
 /** Each key's size and when it was written, so making room reads no image. */
 const SIZES = "sizes";
-/**
- * Base64 characters kept at most over all drafts, which is room for 50 of the largest images. The
- * images written longest ago go first.
- */
-const MAX_CHARACTERS = 12_000_000;
-/** The longest a card waits for its images before it says that they are gone. */
+/** The longest a card waits for its images before it says that they could not be read. */
 const READS_WITHIN_MS = 5_000;
 
-interface Size {
-  readonly writtenAt: number;
-  readonly characters: number;
+type Size = Omit<KeptImages, "key">;
+
+/** Images by draft key, as the webview keeps them. A call it cannot carry out rejects with why. */
+export interface DraftImageStore {
+  read(key: string): Promise<readonly PreparedImage[]>;
+  write(key: string, images: readonly PreparedImage[]): Promise<void>;
 }
 
 function openDatabase(): Promise<IDBDatabase> {
@@ -48,37 +46,36 @@ function forget(change: IDBTransaction, key: IDBValidKey): void {
   change.objectStore(SIZES).delete(key);
 }
 
-/** Forgets the images written longest ago, never those under `key`, until the rest fit. */
-function makeRoom(change: IDBTransaction, key: string, maxCharacters: number): void {
-  const kept: { key: IDBValidKey; size: Size }[] = [];
+/** Forgets the images of the drafts that `givesUp` names, in the write that stored `written`. */
+function makeRoom(change: IDBTransaction, written: string, givesUp: GivesUpImages): void {
+  const kept: KeptImages[] = [];
   const walk = change.objectStore(SIZES).openCursor();
   walk.onsuccess = () => {
     const cursor = walk.result;
     if (cursor !== null) {
-      kept.push({ key: cursor.key, size: cursor.value as Size });
+      kept.push({ key: String(cursor.key), ...(cursor.value as Size) });
       cursor.continue();
       return;
     }
-    let total = kept.reduce((sum, { size }) => sum + size.characters, 0);
-    kept.sort((left, right) => left.size.writtenAt - right.size.writtenAt);
-    for (const { key: other, size } of kept) {
-      if (total <= maxCharacters) return;
-      if (other === key) continue;
-      forget(change, other);
-      total -= size.characters;
-    }
+    for (const key of givesUp(kept, written)) forget(change, key);
   };
 }
+
+/** Rejects once a read took too long, as when another process holds the database. */
+const tooLate = (): Promise<never> =>
+  new Promise((_resolve, reject) =>
+    setTimeout(() => reject(new Error("draft_images_late")), READS_WITHIN_MS),
+  );
 
 /**
  * Images by draft key. Calls take effect in the order they are made. A write the webview refuses,
  * for example because the disk is full, forgets the key, so images the person removed never come
- * back; whoever counted them finds fewer and says so.
+ * back.
  */
 export function databaseDraftImages(
-  options: { readonly maxCharacters?: number; readonly now?: () => number } = {},
-): DraftImages {
-  const { maxCharacters = MAX_CHARACTERS, now = Date.now } = options;
+  givesUp: GivesUpImages,
+  now: () => number = Date.now,
+): DraftImageStore {
   let opened: Promise<IDBDatabase> | null = null;
   const database = () =>
     (opened ??= openDatabase().then(
@@ -104,24 +101,17 @@ export function databaseDraftImages(
     const open = await database();
     if (images.length === 0) return transact(open, (change) => forget(change, key));
     const characters = images.reduce((sum, image) => sum + image.data.length, 0);
-    return transact(open, (change) => {
-      change.objectStore(IMAGES).put(images, key);
-      change.objectStore(SIZES).put({ writtenAt: now(), characters } satisfies Size, key);
-      makeRoom(change, key, maxCharacters);
-    }).catch(() => transact(open, (change) => forget(change, key)));
+    try {
+      await transact(open, (change) => {
+        change.objectStore(IMAGES).put(images, key);
+        change.objectStore(SIZES).put({ writtenAt: now(), characters } satisfies Size, key);
+        makeRoom(change, key, givesUp);
+      });
+    } catch (refusal) {
+      await transact(open, (change) => forget(change, key));
+      throw refusal;
+    }
   };
 
-  return {
-    readImages: (key) =>
-      Promise.race([
-        read(key).catch(() => []),
-        new Promise<readonly PreparedImage[]>((resolve) =>
-          setTimeout(() => resolve([]), READS_WITHIN_MS),
-        ),
-      ]),
-    writeImages(key, images) {
-      // The count kept beside the words says what is missing when the images are read again.
-      write(key, images).catch(() => undefined);
-    },
-  };
+  return { read: (key) => Promise.race([read(key), tooLate()]), write };
 }

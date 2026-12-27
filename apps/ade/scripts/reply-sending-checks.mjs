@@ -142,7 +142,7 @@ function partlyChecks(theme, { show, settle, shoot }) {
       await settle(page);
       const alert = page.getByRole("alert");
       assert.match(await alert.textContent(), PARTLY, theme);
-      assert.match(await alert.textContent(), /Its 2 images are gone/u, theme);
+      assert.match(await alert.textContent(), /bring back its 2 images/u, theme);
       assert.deepEqual(
         await actionsUnder(page),
         { gap: WRAP_GAP_PX, aside: 0 },
@@ -172,12 +172,12 @@ function failureChecks(theme, { show, settle, shoot, send }) {
       [
         [
           "absent",
-          /was not sent, and Lervo could not keep its image/u,
+          /was not sent, and Lervo could not bring back its image/u,
           "reply_images_lost images=1",
         ],
         [
           "unknown",
-          /does not know if the agent got this message, and could not keep its image/u,
+          /does not know if the agent got this message, and could not bring back its image/u,
           "work_message_unsure images=1",
         ],
       ].map(([outcome, says, code]) => [

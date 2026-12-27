@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
+import { FormattedMessage, useIntl } from "react-intl";
 import { useStore } from "zustand";
 import { AttachmentTray, Button, InlineAlert, InputCard, InputField, Presence } from "@lervo/ui";
 
@@ -14,7 +14,8 @@ import { failureCode, RequestFailure, useFiles } from "../../../ports";
 import { MentionText } from "../../agents";
 import styles from "./Composer.module.css";
 import { withAttachedFiles } from "../model/files";
-import { attachmentNoticeValues, useAttachments, viewable } from "./attachments";
+import type { NoticeWords } from "./attaching";
+import { useAttachments, viewable } from "./attachments";
 import { useOpenImages } from "./ConversationImages";
 import { useDraft } from "./draft";
 import { type CommandFailure, FailureLine } from "./FailureLine";
@@ -24,7 +25,14 @@ import { useRoomStore } from "../model/room-store";
 import { outgoingMarks } from "../model/images";
 import { JOIN_IMAGES_UNSUPPORTED } from "../model/joining-images";
 import { UNSURE_MESSAGE } from "../model/notices-over";
-import { IMAGES_LOST, lostImages, replyKey, type ReturnCause } from "../model/outgoing-reply";
+import {
+  imagesCode,
+  lostImages,
+  type OutgoingReply,
+  replyKey,
+  type ReturnCause,
+  type ReturnedReplies,
+} from "../model/outgoing-reply";
 import type { ReplyOutbox } from "../model/reply-outbox";
 import { useMentions } from "./mentions";
 import { ReplyButton } from "./ReplyButton";
@@ -220,14 +228,15 @@ const refusalOf = (error: unknown): Pick<CommandFailure, "code" | "parameters"> 
   parameters: error instanceof RequestFailure ? error.parameters : {},
 });
 
-/** The code and parameters a reply that its agents may not have opens to. */
+/** The code and parameters that `replies`, which their agents may not have, open to. */
 function causeOf(
   cause: ReturnCause | null,
+  replies: readonly OutgoingReply[],
   images: number,
 ): Pick<CommandFailure, "code" | "parameters"> {
   if (cause?.kind === "failed") return refusalOf(cause.failure);
   return {
-    code: cause === null || cause.kind === "unsure" ? UNSURE_MESSAGE : IMAGES_LOST,
+    code: cause === null || cause.kind === "unsure" ? UNSURE_MESSAGE : imagesCode(replies),
     parameters: images > 0 ? { images } : {},
   };
 }
@@ -248,7 +257,7 @@ function usePartlyReached(outbox: ReplyOutbox): ReplyFailure | null {
     ...(images > 0
       ? { id: "conversation.reply.partly.images_lost" }
       : { id: "conversation.reply.partly" }),
-    ...causeOf(cause, images),
+    ...causeOf(cause, [reply], images),
     values: { images },
     key,
     actions: (
@@ -268,7 +277,7 @@ function usePartlyReached(outbox: ReplyOutbox): ReplyFailure | null {
  * The line under the reply card: a failure to send or route, else an attachment notice. One
  * replacing another crossfades in place (ADE motion, "Changing in place").
  */
-function ReplyAlert(props: { alert: ReplyFailure | null; notice: MessageDescriptor | null }) {
+function ReplyAlert(props: { alert: ReplyFailure | null; notice: NoticeWords | null }) {
   const { alert, notice } = props;
   return (
     <Presence
@@ -279,7 +288,7 @@ function ReplyAlert(props: { alert: ReplyFailure | null; notice: MessageDescript
       {alert === null ? (
         notice === null ? null : (
           <InlineAlert size="meta">
-            <FormattedMessage {...notice} values={attachmentNoticeValues} />
+            <FormattedMessage {...notice} />
           </InlineAlert>
         )
       ) : (
@@ -309,8 +318,7 @@ function useReturnedReplies(
       images: contents.flatMap((content) => content.images),
       files: contents.flatMap((content) => content.files),
     });
-    const lost = back.replies.reduce((sum, reply) => sum + lostImages(reply), 0);
-    card.failed(returnFailure(back.cause, lost));
+    card.failed(returnFailure(back));
   });
   useLayoutEffect(() => {
     if (returned !== null) take();
@@ -318,14 +326,15 @@ function useReturnedReplies(
 }
 
 /**
- * Why replies came back, under the card, and that `images` of theirs did not. One nothing was sent
+ * Why replies came back, under the card, and how many of their images did not. One nothing was sent
  * of, with all it had, needs no words.
  */
-function returnFailure(cause: ReturnCause, images: number): ReplyFailure | null {
+function returnFailure({ cause, replies }: ReturnedReplies): ReplyFailure | null {
+  const images = replies.reduce((sum, reply) => sum + lostImages(reply), 0);
   const message = returnMessage(cause, images);
   return message === null
     ? null
-    : { ...message, ...causeOf(cause, images), values: { images }, key: failureKey() };
+    : { ...message, ...causeOf(cause, replies, images), values: { images }, key: failureKey() };
 }
 
 function returnMessage(cause: ReturnCause, images: number): { readonly id: string } | null {

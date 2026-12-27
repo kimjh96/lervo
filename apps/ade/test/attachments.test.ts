@@ -9,7 +9,6 @@ import { hostKnows } from "../src/features/connection/model/update";
 import {
   type AttachmentPorts,
   Attachments,
-  DRAFT_IMAGES_LOST,
   type Waiting,
 } from "../src/features/conversation/model/attachments";
 import { MAX_ATTACHED_FILES } from "../src/features/conversation/model/files";
@@ -214,12 +213,85 @@ describe("images that wait in a card", () => {
     card.follow("reply:1");
     await settle();
     expect(shown(card)).toEqual(["a"]);
-    expect(card.store.getState().notice).toBe(DRAFT_IMAGES_LOST);
+    expect(card.store.getState().notice).toBe("draft_images_lost");
     const next = again(stored);
     next.follow("reply:1");
     await settle();
     expect(shown(next)).toEqual(["a"]);
     expect(next.store.getState().notice).toBeNull();
+  });
+
+  it("stay stored when they could not be read, until the card's images change", async () => {
+    const { stored } = await holding("a");
+    const drafts = storedDrafts(stored);
+    const unreadable = { ...drafts, readImages: async () => null };
+    const card = new Attachments(ports({ drafts: unreadable }).fake, { key: "reply:1" });
+    card.follow("reply:1");
+    await settle();
+    expect(shown(card)).toEqual([]);
+    expect(card.store.getState().notice).toBe("draft_images_unreadable");
+    const next = again(stored);
+    next.follow("reply:1");
+    await settle();
+    expect(shown(next)).toEqual(["a"]);
+
+    card.paste("reply:1", [png()], true);
+    await settle();
+    await settle();
+    expect(stored.images.get("reply:1")).toEqual([prepared]);
+  });
+
+  it("are forgotten when the message goes without those that could not be read", async () => {
+    const { stored } = await holding("a");
+    const drafts = { ...storedDrafts(stored), readImages: async () => null };
+    const card = new Attachments(ports({ drafts }).fake, { key: "reply:1" });
+    card.follow("reply:1");
+    await settle();
+    expect(card.take("reply:1").images).toEqual([]);
+    await settle();
+    expect(stored.images.has("reply:1")).toBe(false);
+    expect(shown(again(stored))).toEqual([]);
+  });
+
+  it("keep the one added while the others turned out unreadable", async () => {
+    const { stored } = await holding("a");
+    let answer: (images: null) => void = () => undefined;
+    const readImages = () => new Promise<null>((resolve) => (answer = resolve));
+    const drafts = { ...storedDrafts(stored), readImages };
+    const card = new Attachments(ports({ drafts }).fake, { key: "reply:1" });
+    card.follow("reply:1");
+    card.paste("reply:1", [png()], true);
+    await settle();
+    await settle();
+    answer(null);
+    await settle();
+    expect(shown(card)).toEqual([prepared.data]);
+    expect(stored.images.get("reply:1")).toEqual([prepared]);
+  });
+
+  it("say at once when they could not be saved, and stay in the card", async () => {
+    const drafts = { ...storedDrafts(), writeImages: async () => false };
+    const card = new Attachments(ports({ drafts }).fake, { key: "reply:1" });
+    card.paste("reply:1", [png()], true);
+    await settle();
+    await settle();
+    expect(shown(card)).toEqual([prepared.data]);
+    expect(card.store.getState().notice).toBe("draft_images_unkept");
+  });
+
+  it("say nothing of a refused save once the card no longer holds them", async () => {
+    let refuse: (kept: boolean) => void = () => undefined;
+    const writeImages = () => new Promise<boolean>((resolve) => (refuse = resolve));
+    const drafts = { ...storedDrafts(), writeImages };
+    const card = new Attachments(ports({ drafts }).fake, { key: "reply:1" });
+    card.paste("reply:1", [png()], true);
+    await settle();
+    await settle();
+    const first = refuse;
+    card.take("reply:1");
+    first(false);
+    await settle();
+    expect(card.store.getState().notice).toBeNull();
   });
 
   it("do not come back once sent or removed", async () => {

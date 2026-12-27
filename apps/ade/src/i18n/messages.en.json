@@ -351,6 +351,10 @@
     "defaultMessage": "Lervo could not keep every image you added. Add the missing ones again ({code}).",
     "description": "Under a message's card when it opens again, such as after the app ended, and fewer images came back than waited there. {code} is the code."
   },
+  "conversation.images.keptUnreadable": {
+    "defaultMessage": "Lervo could not read the images that waited here. Restart Lervo to try once more, or add them again ({code}).",
+    "description": "Under a message's card when it opens again, such as after the app ended, and the images kept for it could not be read. They stay kept until the person changes the card's images. {code} is the code."
+  },
   "conversation.images.missing": {
     "defaultMessage": "{sized, select, yes {{width} × {height}} other {Image}}",
     "description": "Inside the quiet tile that stands in a bubble for an image the session host does not keep, such as one read back from Claude Code's transcript: its size when known."
@@ -374,6 +378,10 @@
   "conversation.images.tooMany": {
     "defaultMessage": "A reply takes up to {count} images.",
     "description": "Under the reply card when more images were pasted than one reply carries; {count} is the limit."
+  },
+  "conversation.images.unkept": {
+    "defaultMessage": "Lervo could not save these images. They still go with your message, but not if Lervo closes first ({code}).",
+    "description": "Under a message's card that holds images when the Mac refused to store them, for example because its disk is full. Sending works; the images are lost when the app ends before that. {code} is the code."
   },
   "conversation.images.unreadable": {
     "defaultMessage": "The pasted image could not be read.",
@@ -684,8 +692,8 @@
     "description": "Under the reply card when a reply failed; its words are back in the card. No code shows."
   },
   "conversation.reply.images_lost": {
-    "defaultMessage": "{images, plural, one {Your message was not sent, and Lervo could not keep its image. Add the image again.} other {Your message was not sent, and Lervo could not keep its # images. Add the images again.}}",
-    "description": "Under the reply card when the app ended before a reply with images went to the agent: its words are back in the card and its images are gone. It opens to the code. {images} is how many."
+    "defaultMessage": "{images, plural, one {Your message was not sent, and Lervo could not bring back its image. Add the image again.} other {Your message was not sent, and Lervo could not bring back its # images. Add the images again.}}",
+    "description": "Under the reply card when the app ended before a reply with images went to the agent: its words are back in the card and its images did not come back. It opens to the code. {images} is how many."
   },
   "conversation.reply.join_images_unsupported": {
     "defaultMessage": "Lervo could not send the images to an agent that has to start first. Restart Lervo to send them, or send your message without them.",
@@ -704,8 +712,8 @@
     "description": "Beside \"Lervo could not confirm that every agent you mentioned has your message\": closes the line and sends nothing."
   },
   "conversation.reply.partly.images_lost": {
-    "defaultMessage": "{images, plural, one {Lervo could not confirm that every agent you mentioned has your message. Its image is gone, so trying again sends only the words.} other {Lervo could not confirm that every agent you mentioned has your message. Its # images are gone, so trying again sends only the words.}}",
-    "description": "In place of \"Lervo could not confirm that every agent you mentioned has your message\" when the app ended since the reply was sent, so its images are gone. {images} is how many. It opens to the code. Try again and Dismiss stand beside it."
+    "defaultMessage": "{images, plural, one {Lervo could not confirm that every agent you mentioned has your message. Lervo could not bring back its image, so trying again sends only the words.} other {Lervo could not confirm that every agent you mentioned has your message. Lervo could not bring back its # images, so trying again sends only the words.}}",
+    "description": "In place of \"Lervo could not confirm that every agent you mentioned has your message\" when the app ended since the reply was sent, so its images did not come back. {images} is how many. It opens to the code. Try again and Dismiss stand beside it."
   },
   "conversation.reply.partly.retry": {
     "defaultMessage": "Try again",
@@ -724,8 +732,8 @@
     "description": "The reply card placeholder while the agent of work just sent has not started."
   },
   "conversation.reply.unsure.images_lost": {
-    "defaultMessage": "{images, plural, one {Lervo does not know if the agent got this message, and could not keep its image. If the agent has not acted on it, add the image and send it again.} other {Lervo does not know if the agent got this message, and could not keep its # images. If the agent has not acted on it, add the images and send it again.}}",
-    "description": "Under the reply card when the app ended while a reply with images was on its way and nobody knows if the agent has it: its words are back in the card and its images are gone. It opens to the code. {images} is how many."
+    "defaultMessage": "{images, plural, one {Lervo does not know if the agent got this message, and could not bring back its image. If the agent has not acted on it, add the image and send it again.} other {Lervo does not know if the agent got this message, and could not bring back its # images. If the agent has not acted on it, add the images and send it again.}}",
+    "description": "Under the reply card when the app ended while a reply with images was on its way and nobody knows if the agent has it: its words are back in the card and its images did not come back. It opens to the code. {images} is how many."
   },
   "conversation.route.failed": {
     "defaultMessage": "Lervo could not check this reply for mentions, so only the conversation's lead received it.",

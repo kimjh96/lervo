@@ -3,8 +3,7 @@ import { useIntl } from "react-intl";
 import { FileChip } from "@lervo/ui";
 
 import { type AttachedFile, type Files, useFiles } from "../../../ports";
-import { extension } from "../model/file-kinds";
-import { baseName, folderName } from "../model/files";
+import { baseName, fileBadge, folderName } from "../model/files";
 import styles from "./MessageFiles.module.css";
 
 /**
@@ -55,7 +54,7 @@ export function MessageFiles(props: { paths: readonly string[] }) {
             size="message"
             name={name}
             detail={missing ? intl.formatMessage({ id: "conversation.files.missing" }) : folder}
-            badge={extension(name).slice(0, 4).toUpperCase()}
+            badge={fileBadge(name)}
             folder={file?.directory}
             missing={missing}
             onOpen={() => files.reveal(path)}

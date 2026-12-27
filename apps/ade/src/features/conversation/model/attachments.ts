@@ -15,10 +15,14 @@ import { dataUrl } from "./images";
 
 /** Why something pasted or dropped was not added, as the line under the card says. */
 export type AttachmentNotice =
-  "unsupported" | "tooMany" | ImageFailure["code"] | "tooManyFiles" | typeof DRAFT_IMAGES_LOST;
+  "unsupported" | "tooMany" | ImageFailure["code"] | "tooManyFiles" | DraftImagesCode;
 
-/** The code of images that waited in a card and could not be kept. */
-export const DRAFT_IMAGES_LOST = "draft_images_lost";
+/**
+ * What went wrong with the images kept for a card: fewer came back than waited there, those kept
+ * could not be read, or those in it now could not be stored.
+ */
+export type DraftImagesCode =
+  "draft_images_lost" | "draft_images_unreadable" | "draft_images_unkept";
 
 /**
  * An image in a card: its preview, and the prepared image once it is ready. One without a preview
@@ -90,6 +94,8 @@ export class Attachments {
   private current: string | undefined | null;
   private added = 0;
   private adding: Adding | null = null;
+  /** The key whose stored images could not be read. They stay stored until the card changes. */
+  private unread: string | null = null;
 
   constructor(
     private readonly ports: AttachmentPorts,
@@ -202,7 +208,7 @@ export class Attachments {
     const waiting = change(before);
     this.store.setState({ key, waiting });
     // A send stores its images as the reply's own before the card forgets them.
-    if (before.images.length > 0 || waiting.images.length > 0)
+    if (before.images.length > 0 || waiting.images.length > 0 || this.unread === key)
       queueMicrotask(() => this.keep(key, waiting.images));
   }
 
@@ -214,8 +220,16 @@ export class Attachments {
   }
 
   /** Puts the images read under `key` in their places, and says when some are gone. */
-  private fill(key: string, kept: readonly PreparedImage[]): void {
-    if (!this.held(key).images.some(isKept)) return;
+  private fill(key: string, kept: readonly PreparedImage[] | null): void {
+    const { images, files } = this.held(key);
+    if (!images.some(isKept)) return;
+    if (kept === null) {
+      this.unread = key;
+      const added = images.filter((item) => !isKept(item));
+      this.store.setState({ waiting: { images: added, files }, notice: "draft_images_unreadable" });
+      if (added.length > 0) this.keep(key, added);
+      return;
+    }
     const left = [...kept];
     let lost = false;
     this.update(key, (held) => ({
@@ -227,12 +241,13 @@ export class Attachments {
         return image === undefined ? [] : [{ ...this.ready(image), id: item.id }];
       }),
     }));
-    if (lost) this.notify(DRAFT_IMAGES_LOST);
+    if (lost) this.notify("draft_images_lost");
   }
 
   /**
    * Stores the card's images and how many they are, those still being prepared too. While some are
-   * being read the stored ones stay as they are.
+   * being read the stored ones stay as they are. Images that could not be stored still go with the
+   * message, and the card says that they would not outlast the app.
    */
   private keep(key: string | undefined, images: readonly WaitingImage[]): void {
     if (key === undefined) return;
@@ -240,10 +255,12 @@ export class Attachments {
     drafts.write(countPlace(key), images.length === 0 ? "" : String(images.length));
     drafts.save();
     if (images.some(isKept)) return;
-    drafts.writeImages(
-      key,
-      images.flatMap((item) => item.image ?? []),
-    );
+    if (this.unread === key) this.unread = null;
+    const ready = images.flatMap((item) => item.image ?? []);
+    void drafts.writeImages(key, ready).then((kept) => {
+      if (!kept && ready.length > 0 && key === this.current && this.held(key).images.length > 0)
+        this.notify("draft_images_unkept");
+    });
   }
 
   private ready(image: PreparedImage): WaitingImage {

@@ -26,6 +26,8 @@ export interface OutgoingReply {
   readonly card: CardContent;
   /** How many images it left the card with, also when the app ended and kept fewer. */
   readonly images: number;
+  /** Whether the app ended and could not read the images it kept for it. */
+  readonly unread: boolean;
   /** When it left the card, which no other of the conversation's replies on their way shares. */
   readonly sentAtMs: number;
   /** Whether the app ended while it was on its way, so it is asked after instead of sent. */
@@ -62,10 +64,11 @@ export interface ReturnedReplies {
 export const unsettled = (reply: OutgoingReply): boolean =>
   !(reply.landed && reply.stage === "sent");
 
-/** The code of a reply that came back unsent and without its images. */
-export const IMAGES_LOST = "reply_images_lost";
+/** The code of replies without their images: these could not be read, or are not there. */
+export const imagesCode = (replies: readonly OutgoingReply[]): string =>
+  replies.some((reply) => reply.unread) ? "reply_images_unreadable" : "reply_images_lost";
 
-/** How many of a reply's images are gone: those the app could not keep when it ended. */
+/** How many of a reply's images are gone: those the app did not keep, or cannot read, after it ended. */
 export const lostImages = ({ images, card }: OutgoingReply): number => images - card.images.length;
 
 /** The agents that have a reply. The first it went to has it when its copy arrived unanswered. */
@@ -85,6 +88,7 @@ export function outgoing(held: HeldReply): OutgoingReply {
     ...held,
     key: replyKey(),
     marks: [],
+    unread: false,
     card: { words: held.text, images: [], files: [] },
     held: true,
     stage: "waiting",

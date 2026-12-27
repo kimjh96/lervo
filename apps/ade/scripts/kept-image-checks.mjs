@@ -1,12 +1,30 @@
 // The checks of images that were not sent when the app ended, in the questions harness (Lervo ADE
 // sessions, "Pasting"). The harness keeps drafts as the app does, in the webview's own storage, so
 // what comes back here went through a real database and a page that loaded again.
-/* global document, indexedDB */
+/* global document, indexedDB, IDBFactory, IDBObjectStore */
 import assert from "node:assert/strict";
 
 const WORDS = "Look at these.";
 const IMAGES = ["/Users/me/Pictures/a.png", "/Users/me/Pictures/b.png"];
 const LOST = /Lervo could not keep every image you added.*\(draft_images_lost\)/u;
+const UNREADABLE = /Lervo could not read the images.*\(draft_images_unreadable\)/u;
+const UNKEPT = /Lervo could not save these images.*\(draft_images_unkept\)/u;
+
+/** The webview refuses every image it is asked to store, as with a full disk, until it loads again. */
+const refuseWrites = (page) =>
+  page.evaluate(() => {
+    IDBObjectStore.prototype.put = () => {
+      throw new Error("full");
+    };
+  });
+
+/** The webview cannot open its databases until it loads again. */
+const refuseReads = (page) =>
+  page.evaluate(() => {
+    IDBFactory.prototype.open = () => {
+      throw new Error("unreadable");
+    };
+  });
 
 /**
  * Counts the records in the page's databases. With `empty`, it also empties them, as a webview that
@@ -60,10 +78,14 @@ async function write(page, settle) {
   await settle(page);
 }
 
-/** Ends the page and loads it again, as the app does when it ends and starts. */
-async function startAgain(page, theme, show) {
+/**
+ * Ends the page and loads it again, as the app does when it ends and starts. `first` runs before the
+ * card is there.
+ */
+async function startAgain(page, theme, show, first = async () => {}) {
   await page.reload();
   await page.waitForFunction(() => globalThis.__questions !== undefined);
+  await first(page);
   await show(page, "L2", theme);
 }
 
@@ -98,6 +120,35 @@ function waitingChecks(theme, { show, settle, shoot }) {
       assert.deepEqual(await card(page), { words: WORDS, images: 0 }, theme);
       await shoot(page, `kept-images-lost-${theme}`);
     },
+    [`images that could not be read are named and come back with the next start, in ${theme}`]:
+      async (page) => {
+        await show(page, "L2", theme);
+        await write(page, settle);
+        await startAgain(page, theme, show, refuseReads);
+        await page.getByText(UNREADABLE).waitFor();
+        await settle(page);
+        assert.deepEqual(await card(page), { words: WORDS, images: 0 }, theme);
+        await shoot(page, `kept-images-unreadable-${theme}`);
+        await startAgain(page, theme, show);
+        await send(page).waitFor();
+        await settle(page);
+        assert.deepEqual(await card(page), { words: WORDS, images: IMAGES.length }, theme);
+      },
+    [`images that could not be saved are named at once and still go, in ${theme}`]: async (
+      page,
+    ) => {
+      await show(page, "L2", theme);
+      await refuseWrites(page);
+      await write(page, settle);
+      await page.getByText(UNKEPT).waitFor();
+      await settle(page);
+      assert.deepEqual(await card(page), { words: WORDS, images: IMAGES.length }, theme);
+      await shoot(page, `kept-images-unkept-${theme}`);
+      await send(page).click();
+      await settle(page);
+      const sent = await page.evaluate(() => globalThis.__questions.replies.at(-1));
+      assert.deepEqual([sent.text, sent.images], [WORDS, IMAGES.length], theme);
+    },
   };
 }
 
@@ -131,7 +182,7 @@ function sentChecks(theme, { show, settle, shoot }) {
       await page.evaluate(() => globalThis.__questions.restart("absent"));
       await settle(page);
       const alert = page.getByRole("alert");
-      assert.doesNotMatch(await alert.textContent(), /gone/u, theme);
+      assert.doesNotMatch(await alert.textContent(), /bring back/u, theme);
       await alert.getByRole("button", { name: "Try again" }).click();
       await settle(page);
       const sent = await page.evaluate(() =>

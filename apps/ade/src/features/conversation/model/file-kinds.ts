@@ -1,6 +1,6 @@
 // What a file is, as a card takes it and its chip says it: an image or a path, and its size. Only
 // parts that load after the first screen need this.
-import { baseName } from "./files";
+import { baseName, extension } from "./files";
 
 /** Extensions of files attached as images: formats the webview draws and so can prepare. */
 const IMAGE_EXTENSIONS = new Set([
@@ -15,12 +15,6 @@ const IMAGE_EXTENSIONS = new Set([
   "tif",
   "tiff",
 ]);
-
-/** A file name's extension in lowercase, without the dot; empty when it has none. */
-export function extension(name: string): string {
-  const dot = name.lastIndexOf(".");
-  return dot <= 0 || dot === name.length - 1 ? "" : name.slice(dot + 1).toLowerCase();
-}
 
 /** Whether a path names an image the card prepares and sends as an image, not as a path. */
 export function isImagePath(path: string): boolean {

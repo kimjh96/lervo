@@ -20,7 +20,10 @@ export function storedDrafts(
       for (const [key, text] of live) stored.words.set(key, text);
     },
     readImages: async (key) => stored.images.get(key) ?? [],
-    writeImages: (key, images) =>
-      void (images.length === 0 ? stored.images.delete(key) : stored.images.set(key, images)),
+    writeImages: async (key, images) => {
+      if (images.length === 0) stored.images.delete(key);
+      else stored.images.set(key, images);
+      return true;
+    },
   };
 }

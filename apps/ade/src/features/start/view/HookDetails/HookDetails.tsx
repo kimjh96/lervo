@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { FileChip } from "@lervo/ui";
 
 import { useFiles } from "../../../../ports";
-import { baseName, extension } from "../../../conversation";
+import { baseName, fileBadge } from "../../../conversation";
 import styles from "./HookDetails.module.css";
 
 /** A file of the project by its path in it, which shows in Finder when pressed. */
@@ -16,7 +16,7 @@ function HookFile(props: { root: string; path: string }) {
       size="message"
       name={name}
       detail={folder}
-      badge={extension(name).toUpperCase()}
+      badge={fileBadge(name)}
       path={whole}
       onOpen={() => files.reveal(whole)}
     />

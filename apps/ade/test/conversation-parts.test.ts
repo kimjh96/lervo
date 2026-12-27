@@ -140,7 +140,8 @@ describe("a conversation part whose chunk failed to load (pli_a94c365f)", () => 
     const { render } = await partsFailing({ markdown: false, viewer: true });
     const { StartAlert } = await import("../src/features/start/view/StartAlert");
     const failed = { code: "workspace_start_failed", stage: null };
-    const tooMany = { id: "conversation.images.tooMany" };
+    const { noticeWords } = await import("../src/features/conversation/view/attaching");
+    const tooMany = noticeWords("tooMany");
     const alert = (error: typeof failed | null, notice: typeof tooMany | null) =>
       render(createElement(StartAlert, { error, notice, className: "alert" }));
     expect(alert(null, null)).toContain(partLine);

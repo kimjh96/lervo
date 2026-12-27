@@ -14,6 +14,19 @@ export function baseName(path: string): string {
   return parts.at(-1) ?? path;
 }
 
+/** A file name's extension in lowercase, without the dot; empty when it has none. */
+export function extension(name: string): string {
+  const dot = name.lastIndexOf(".");
+  return dot <= 0 || dot === name.length - 1 ? "" : name.slice(dot + 1).toLowerCase();
+}
+
+/** The characters of an extension that a file chip's badge has room for. */
+const BADGE_CHARACTERS = 4;
+
+/** A file name's extension as its chip's badge shows it, such as `PDF`. */
+export const fileBadge = (name: string): string =>
+  extension(name).slice(0, BADGE_CHARACTERS).toUpperCase();
+
 /** The name of the folder a path is in, such as `Downloads`; empty at the root. */
 export function folderName(path: string): string {
   const parts = path.split("/").filter((part) => part.length > 0);

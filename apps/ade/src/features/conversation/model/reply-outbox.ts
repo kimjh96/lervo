@@ -118,6 +118,7 @@ export class ReplyOutbox {
         {
           ...reply,
           images: reply.card.images.length,
+          unread: false,
           messageId: this.newNumber(),
           sentAtMs,
           to: [],
@@ -332,6 +333,6 @@ export class ReplyOutbox {
   /** Gives a reply held when the app ended the images stored for it. */
   private async reread({ key, card, sentAtMs }: OutgoingReply): Promise<void> {
     const images = await this.held.readImages(sentAtMs);
-    this.change(key, { card: { ...card, images } });
+    this.change(key, { card: { ...card, images: images ?? [] }, unread: images === null });
   }
 }

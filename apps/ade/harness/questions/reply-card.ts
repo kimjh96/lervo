@@ -9,6 +9,7 @@ import type {
 import { LEAD_LANE } from "../../src/features/conversation/model/questions";
 import { NOTHING_QUEUED } from "../../src/features/conversation/model/turns";
 import { type Drafts, RequestFailure } from "../../src/ports";
+import { draftImages } from "../../src/app/draft-images";
 import { localDrafts } from "../../src/platform/storage";
 import type { FileDrag } from "../../src/ports/files";
 
@@ -68,7 +69,8 @@ export const IMAGES = {
  * The app's own drafts, without the pause in typing that stores them. A restart ends the app at
  * once, so it finds only what `save` stored; a page that loads again stores the rest as it goes.
  */
-const storedDrafts = (): Drafts => localDrafts(localStorage, { schedule: () => 0 as never });
+const storedDrafts = (): Drafts =>
+  localDrafts(async () => draftImages(), localStorage, { schedule: () => 0 as never });
 
 let drafts = storedDrafts();
 /** The replies whose answer the driver gives, once it holds them. */

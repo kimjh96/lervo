@@ -1,4 +1,5 @@
-import type { DraftImages, Drafts } from "../../ports/drafts";
+import type { Drafts } from "../../ports/drafts";
+import type { DraftImageStore } from "./draft-images";
 
 const PREFIX = "lervo.draft.";
 /** Drafts kept at most; storing another forgets the one written longest ago. */
@@ -7,9 +8,6 @@ const MAX_DRAFTS = 64;
 const MAX_DRAFT_LENGTH = 64 * 1024;
 /** How long typing pauses before its draft is stored, so keystrokes do not each write. */
 const SAVE_AFTER_MS = 400;
-
-const loadImages = async (): Promise<DraftImages> =>
-  (await import("./draft-images")).databaseDraftImages();
 
 interface Entry {
   readonly text: string;
@@ -31,30 +29,30 @@ function parse(value: string | null): Entry | null {
 /**
  * Drafts in the webview's local storage, which persists with the app's data (ADE quality, "No
  * user input is lost"). Writes are coalesced: a draft is stored once typing pauses, and every
- * unsaved draft is stored when the page hides or unloads, or when `save` asks for it. At most 64 drafts of at most 64 Ki code
- * units each are kept. A storage that refuses a write, for example because it is full, keeps the
- * previous draft. Images are kept apart (`draft-images.ts`), and that part loads with the first one
- * read or written. Returns the drafts and the function that stops saving.
+ * unsaved draft is stored when the page hides or unloads, or when `save` asks for it. At most 64
+ * drafts of at most 64 Ki code units each are kept. A storage that refuses a write, for example
+ * because it is full, keeps the previous draft. Images are kept apart, by the part that
+ * `loadImages` brings with the first one read or written; why one could not be read or kept goes
+ * to the webview's log. Returns the drafts and the function that stops saving.
  */
 export function localDrafts(
+  loadImages: () => Promise<DraftImageStore>,
   storage: Storage = localStorage,
   options: {
     readonly now?: () => number;
     readonly schedule?: (run: () => void, ms: number) => ReturnType<typeof setTimeout>;
     readonly cancel?: (timer: ReturnType<typeof setTimeout>) => void;
     readonly page?: Pick<Window, "addEventListener" | "removeEventListener"> | null;
-    readonly images?: () => Promise<DraftImages>;
   } = {},
 ): Drafts & { dispose(): void } {
   const now = options.now ?? Date.now;
   const schedule = options.schedule ?? setTimeout;
   const cancel = options.cancel ?? clearTimeout;
   const page = options.page === undefined ? globalThis : options.page;
-  const load = options.images ?? loadImages;
-  let images: Promise<DraftImages> | null = null;
+  let images: Promise<DraftImageStore> | null = null;
   // A load that fails is tried again by the next call.
   const loaded = () =>
-    (images ??= load().catch((failure: unknown) => {
+    (images ??= loadImages().catch((failure: unknown) => {
       images = null;
       throw failure;
     }));
@@ -103,16 +101,22 @@ export function localDrafts(
       timer = schedule(flush, SAVE_AFTER_MS);
     },
     save: flush,
-    readImages: (key) =>
-      loaded().then(
-        (kept) => kept.readImages(key),
-        () => [],
-      ),
-    writeImages(key, next) {
-      loaded().then(
-        (kept) => kept.writeImages(key, next),
-        () => undefined,
-      );
+    async readImages(key) {
+      try {
+        return await (await loaded()).read(key);
+      } catch (failure) {
+        console.warn("draft_images_unreadable", failure);
+        return null;
+      }
+    },
+    async writeImages(key, next) {
+      try {
+        await (await loaded()).write(key, next);
+        return true;
+      } catch (failure) {
+        console.warn("draft_images_unkept", failure);
+        return false;
+      }
     },
     dispose() {
       flush();

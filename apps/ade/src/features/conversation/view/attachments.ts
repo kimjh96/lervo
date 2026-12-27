@@ -1,6 +1,5 @@
-import { MAX_SENT_IMAGES } from "@lervo/session-host-contract";
 import { type ClipboardEvent, useLayoutEffect, useState } from "react";
-import { type IntlShape, type MessageDescriptor } from "react-intl";
+import type { IntlShape } from "react-intl";
 import { useStore } from "zustand";
 import type { TrayFile, TrayImage, ViewedImage } from "@lervo/ui";
 
@@ -12,34 +11,8 @@ import {
   useFiles,
   useImages,
 } from "../../../ports";
-import {
-  type AttachmentNotice,
-  type AttachmentPorts,
-  Attachments,
-  DRAFT_IMAGES_LOST,
-  nothing,
-  type Waiting,
-} from "../model/attachments";
-import { MAX_ATTACHED_FILES } from "../model/files";
+import { type AttachmentPorts, Attachments, nothing, type Waiting } from "../model/attachments";
 import { attachingChunk } from "./parts";
-
-/** Each notice's words, as the line under the card says it. */
-const notices = {
-  unsupported: { id: "conversation.images.unsupported" },
-  tooMany: { id: "conversation.images.tooMany" },
-  image_unreadable: { id: "conversation.images.unreadable" },
-  image_too_large: { id: "conversation.images.tooLarge" },
-  image_drawing_unavailable: { id: "conversation.images.drawingUnavailable" },
-  tooManyFiles: { id: "conversation.files.tooMany" },
-  [DRAFT_IMAGES_LOST]: { id: "conversation.images.lost" },
-} as const satisfies Record<AttachmentNotice, MessageDescriptor>;
-
-/** The values every notice formats with: the limits and the code it names. */
-export const attachmentNoticeValues = {
-  count: MAX_SENT_IMAGES,
-  files: MAX_ATTACHED_FILES,
-  code: DRAFT_IMAGES_LOST,
-};
 
 /** An image's bytes as a webview address while it is prepared. */
 const objectPreview: AttachmentPorts["preview"] = (blob) => {
@@ -47,7 +20,7 @@ const objectPreview: AttachmentPorts["preview"] = (blob) => {
   return { url, release: () => URL.revokeObjectURL(url) };
 };
 
-/** The part that adds; it also words the files, which only it brings into a card. */
+/** The part that adds; it also words the notices, and the files, which only it brings into a card. */
 const adding = () => attachingChunk.load().then((part) => part?.Adding ?? null);
 
 /**
@@ -93,7 +66,9 @@ export function useAttachments(options: {
   };
 
   return {
-    notice: state.notice === null ? null : notices[state.notice],
+    // Without the part that words it, the line says that the part could not load (`usePartFailure`).
+    notice:
+      state.notice === null || part.kind !== "loaded" ? null : part.view.noticeWords(state.notice),
     clearNotice: () => attachments.notify(null),
     paste,
     drop: (paths: readonly string[]) => attachments.drop(cardKey, paths, acceptsImages),

@@ -92,7 +92,7 @@ export class HeldReplies {
     for (const sentAtMs of this.withImages) {
       if (replies.some((reply) => reply.sentAtMs === sentAtMs)) continue;
       this.withImages.delete(sentAtMs);
-      this.drafts.writeImages(imagesPlace(this.draftKey, sentAtMs), []);
+      void this.drafts.writeImages(imagesPlace(this.draftKey, sentAtMs), []);
     }
   }
 
@@ -101,15 +101,19 @@ export class HeldReplies {
     this.drafts.save();
   }
 
-  /** The images still stored for the reply that left the card at `sentAtMs`. */
-  async readImages(sentAtMs: number): Promise<readonly PreparedImage[]> {
+  /** The images still stored for the reply that left the card at `sentAtMs`; null when unreadable. */
+  async readImages(sentAtMs: number): Promise<readonly PreparedImage[] | null> {
     if (this.draftKey === undefined) return [];
     return this.drafts.readImages(imagesPlace(this.draftKey, sentAtMs));
   }
 
+  /**
+   * Stores a reply's images. The reply goes whether or not they are kept: its count of them says
+   * what is missing if the app ends before it went.
+   */
   writeImages(sentAtMs: number, images: readonly PreparedImage[]): void {
     if (this.draftKey === undefined) return;
     this.withImages.add(sentAtMs);
-    this.drafts.writeImages(imagesPlace(this.draftKey, sentAtMs), images);
+    void this.drafts.writeImages(imagesPlace(this.draftKey, sentAtMs), images);
   }
 }
