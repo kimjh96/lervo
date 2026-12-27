@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_801760d99fb39f6dd9461d3d"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Word the refusals of a wrong lervo workspace start or open line from the message catalog; every text reads as before"

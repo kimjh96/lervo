@@ -549,11 +549,35 @@ describe("lervo workspace start and open", () => {
     },
   );
 
-  it("refuses a missing --repository as text with its code and without the usage", async () => {
+  const inProject = ["start", "--repository", "prj_x"];
+  const byAgent = [...inProject, "--started-by", "agt_x"];
+  const doneWhenMissing = "--started-by needs --done-when: one line of 1 to 240 characters.";
+  it.each([
+    [["start"], "--repository is required."],
+    [[...inProject, "--lead", "agt_y"], "--lead needs --started-by."],
+    [[...inProject, "--parent", "pli_1"], "--parent needs --started-by."],
+    [[...inProject, "--from", "none"], "--from needs --started-by."],
+    [[...byAgent, "--parent", "pli_1"], "--parent takes the ID of work."],
+    [byAgent, doneWhenMissing],
+    [[...byAgent, "--done-when", "x".repeat(241)], doneWhenMissing],
+    [["open"], "--workspace is required."],
+  ])(
+    "refuses %j as text with its code and without the usage (pli_d5ca9411)",
+    async (args, said) => {
+      const session = io(tmpdir(), instruction);
+      expect(await runCli(["workspace", ...args], session.io)).toBe(1);
+      expect(session.stdout.join("")).toBe("");
+      expect(session.stderr.join("")).toBe(`launch_intent_invalid: ${said}\n`);
+    },
+  );
+
+  it("refuses a start without standard input as text with its code", async () => {
     const session = io(tmpdir(), instruction);
-    expect(await runCli(["workspace", "start"], session.io)).toBe(1);
-    // pli_d5ca9411: plain text leads with the fixed code, as JSON output carries it.
-    expect(session.stderr.join("")).toBe("launch_intent_invalid: --repository is required.\n");
+    const { stdin: _, ...withoutStdin } = session.io;
+    expect(await runCli(["workspace", ...inProject], withoutStdin)).toBe(1);
+    expect(session.stderr.join("")).toBe(
+      "launch_intent_invalid: The instruction must arrive on stdin.\n",
+    );
   });
 
   it("starts a conversation in a project whose .lervo/ the owner never committed, committing nothing of theirs (pli_9e6e6b8f)", async () => {

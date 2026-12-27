@@ -29,10 +29,16 @@ const SQL =
  */
 const QUOTED_CODE = /`[^`\n]*`/gu;
 const COMMAND_LINE = /^\s*lervo .*(?:\.{3}|[^.!?])$/gmu;
+/** In a line that ends as a sentence does, an option is a word of it; elsewhere it is an argument. */
+const SENTENCE_LINE = /^.*[.!?]\s*$/gmu;
+const OPTION_DASHES = /(?<![^\s(])--(?=[A-Za-z])/gu;
 
 function isProse(text) {
   if (SQL.test(text)) return false;
-  const worded = text.replace(QUOTED_CODE, "`").replace(COMMAND_LINE, "");
+  const worded = text
+    .replace(QUOTED_CODE, "`")
+    .replace(COMMAND_LINE, "")
+    .replace(SENTENCE_LINE, (line) => line.replace(OPTION_DASHES, ""));
   return (worded.match(RUN) ?? []).some((run) => run.match(WORDS)?.length >= SENTENCE_WORDS);
 }
 

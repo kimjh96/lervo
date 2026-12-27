@@ -33,9 +33,15 @@ async function runStart(args: string[], io: CliIo): Promise<number> {
     json: { type: "boolean" },
   });
   if (values.repository === undefined)
-    throw new CommandFailure("launch_intent_invalid", "--repository is required.");
+    throw new CommandFailure(
+      "launch_intent_invalid",
+      messageText("workspaceLaunch.optionMissing", { option: "--repository" }),
+    );
   if (io.stdin === undefined)
-    throw new CommandFailure("launch_intent_invalid", "The instruction must arrive on stdin.");
+    throw new CommandFailure(
+      "launch_intent_invalid",
+      messageText("workspaceLaunch.instructionMissing"),
+    );
   const mode = parseConversationMode(values.mode);
   const options = {
     instruction: await io.stdin(MAX_INSTRUCTION_BYTES),
@@ -47,20 +53,29 @@ async function runStart(args: string[], io: CliIo): Promise<number> {
   };
   const startedBy = values["started-by"];
   if (startedBy === undefined && values.lead !== undefined)
-    throw new CommandFailure("launch_intent_invalid", "--lead needs --started-by.");
+    throw new CommandFailure(
+      "launch_intent_invalid",
+      messageText("workspaceLaunch.needsStartedBy", { option: "--lead" }),
+    );
   if (startedBy === undefined && values.parent !== undefined)
-    throw new CommandFailure("launch_intent_invalid", "--parent needs --started-by.");
+    throw new CommandFailure(
+      "launch_intent_invalid",
+      messageText("workspaceLaunch.needsStartedBy", { option: "--parent" }),
+    );
   if (values.parent !== undefined && !ITEM_ID.test(values.parent))
-    throw new CommandFailure("launch_intent_invalid", "--parent takes the ID of work.");
+    throw new CommandFailure("launch_intent_invalid", messageText("workspaceLaunch.parentId"));
   if (startedBy === undefined && values.from !== undefined)
-    throw new CommandFailure("launch_intent_invalid", "--from needs --started-by.");
+    throw new CommandFailure(
+      "launch_intent_invalid",
+      messageText("workspaceLaunch.needsStartedBy", { option: "--from" }),
+    );
   if (values.from !== undefined && !isNamedOrigin(values.from))
     throw new CommandFailure("launch_intent_invalid", messageText("workOrigin.form"));
   const doneWhen = values["done-when"]?.trim() ?? "";
   if (startedBy !== undefined && !isWorkLine(doneWhen))
     throw new CommandFailure(
       "launch_intent_invalid",
-      `--started-by needs --done-when: one line of 1 to ${MAXIMUM_WORK_LINE} characters.`,
+      messageText("workspaceLaunch.doneWhenMissing", { maximum: MAXIMUM_WORK_LINE }),
     );
   // A conversation an agent starts, for itself or a teammate to lead, opens when its turn ends
   // (ADR-0657, ADR-0700).
@@ -91,7 +106,10 @@ async function runOpen(args: string[], io: CliIo): Promise<number> {
     json: { type: "boolean" },
   });
   if (values.workspace === undefined)
-    throw new CommandFailure("launch_intent_invalid", "--workspace is required.");
+    throw new CommandFailure(
+      "launch_intent_invalid",
+      messageText("workspaceLaunch.optionMissing", { option: "--workspace" }),
+    );
   const result = await openWorkspace(values.workspace, parseConversationMode(values.mode));
   io.stdout(
     values.json === true

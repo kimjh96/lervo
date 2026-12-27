@@ -738,5 +738,25 @@
   "workWords.wordless": {
     "defaultMessage": "This calls {called}, so say what they need to know with --message <text>{action, select, return {, or why it goes back with --reason <text>} other {}}: they may start with it before your turn ends. Nothing was changed.",
     "description": "Refuses a `lervo work` change that calls an agent without any words. called is a list of agents with their records; action is the command's name."
+  },
+  "workspaceLaunch.doneWhenMissing": {
+    "defaultMessage": "--started-by needs --done-when: one line of 1 to {maximum} characters.",
+    "description": "Shown to an agent or a person whose `lervo workspace start` or `open` command line is wrong. --done-when is missing, empty, too long, or more than one line. maximum is a whole number."
+  },
+  "workspaceLaunch.instructionMissing": {
+    "defaultMessage": "The instruction must arrive on stdin.",
+    "description": "Shown to an agent or a person whose `lervo workspace start` or `open` command line is wrong. Nothing can be read from standard input."
+  },
+  "workspaceLaunch.needsStartedBy": {
+    "defaultMessage": "{option} needs --started-by.",
+    "description": "Shown to an agent or a person whose `lervo workspace start` or `open` command line is wrong. option is an option with its dashes, such as --lead, that only a conversation started by an agent takes."
+  },
+  "workspaceLaunch.optionMissing": {
+    "defaultMessage": "{option} is required.",
+    "description": "Shown to an agent or a person whose `lervo workspace start` or `open` command line is wrong. option is an option with its dashes, such as --repository."
+  },
+  "workspaceLaunch.parentId": {
+    "defaultMessage": "--parent takes the ID of work.",
+    "description": "Shown to an agent or a person whose `lervo workspace start` or `open` command line is wrong. --parent had something else."
   }
 }

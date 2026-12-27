@@ -66,6 +66,25 @@ describe("the prose of one file", () => {
     );
   });
 
+  it("takes an option as a word of a sentence, and as an argument of a command", () => {
+    const found = [
+      "--lead needs --started-by.",
+      "Choose either --minimal or --onboard.",
+      "\nRe-run with --apply {} --write.",
+      "Specify report --since <time>.",
+    ];
+    const left = [
+      "See --help.",
+      "git rev-parse --is-inside-work-tree",
+      "node {} --provider {} --contract 2",
+      "git log --oneline\n--stat --no-color",
+    ];
+    assert.deepEqual(
+      texts([...found, ...left].map((text) => `f(${JSON.stringify(text)});`).join("\n")),
+      found,
+    );
+  });
+
   it("takes the reader from the nearest marked declaration around a text", () => {
     const { texts: found, invalidMarks } = read(
       [

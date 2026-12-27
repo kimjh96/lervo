@@ -34,7 +34,7 @@ The ADE turns codes from the core into its own text. The texts here are differen
 
 The 11 audited places are moved. Their output was compared with the old code over 420,039 combinations of values, and every text was the same. The health line then changed in one way: a missing count reads `unknown`, where the old code printed `undefined`.
 
-The rest of the core and CLI still words its text in code. `node scripts/quality/check-inline-wording.mjs --count` counts the string and template literals that read as prose: a run of three or more words, which a value, a number, or punctuation between them does not end. SQL, quoted code, and lines that are one `lervo` command are left out; a line that starts with `lervo` and ends as a sentence does is counted, and one that ends in an ellipsis is a command. On 2026-12-27, before any text carried a tag, it found 8,589 in `apps/cli` and the core packages:
+The rest of the core and CLI still words its text in code. `node scripts/quality/check-inline-wording.mjs --count` counts the string and template literals that read as prose: a run of three or more words, which a value, a number, or punctuation between them does not end. SQL, quoted code, and lines that are one `lervo` command are left out; a line that starts with `lervo` and ends as a sentence does is counted, and one that ends in an ellipsis is a command. An option such as `--from` is a word of the run when its line ends as a sentence does, and ends the run otherwise. On 2026-12-27, before any text carried a tag, it found 8,589 in `apps/cli` and the core packages:
 
 | Source                                      | In a `throw` | Elsewhere |
 | ------------------------------------------- | -----------: | --------: |
@@ -63,10 +63,13 @@ The wider reading added 136 texts and lost none. 34 of the 136 were read, and al
 | `lervo work`: its usage notes, refusals, answers of a change, list labels                            |       95 |  8,588 | 8,497 |
 | The words of a `lervo work` change, its lock, an unrecorded delivery, and the Git hook's own refusal |       11 |  8,497 | 8,486 |
 | `lervo work wait`, held agents, `--from`, recorded runs, and the hints of the work list              |       53 |  8,486 | 8,422 |
+| The refusals of a wrong `lervo workspace start` or `open` line                                       |        5 |  8,434 | 8,426 |
 
 The syntax lines of a usage stay in code: they are what a person types, not wording. A usage is made when it is shown, so a command that needs none does not format its messages. The output of `lervo work` was compared over 1,452 cases before and after; only the usage's note on `wait` changed, from five wrapped lines to one. In 40 new Node processes at load average 20, loading the package took a median of 5.5 ms (p95 10.7 ms), the first list of one record 3.5 ms (p95 40.5 ms), and the usage after it 1.0 ms (p95 6.4 ms), measured on the source build. In the second part, the nine texts of a change's words and the lock's were compared with the old code. They are the same, except that three or more called agents are now named "A, B, and C" instead of "A and B and C"; the hook's refusal gained its code and next step. One text is marked `@reader program`: the Git hook's script, which the shell runs.
 
 In the third part, 241 cases of `apps/cli/src/work-wait.ts`, `work-wait-text.ts`, `work-wait-landed.ts`, `work-held-target.ts`, `work-named-origin-text.ts`, `work-own-records.ts`, and `work-run-subject.ts` were compared on the source build. One text changed: an agent whose conversation was removed or that was retired "is held because its conversation was removed or it was retired", where it read "is held by its conversation was removed or it was retired". The two failures of `lervo work wait --run`, a program that does not start and a wait that is not saved, were not among the cases: their messages were compared with the old source text, and are the same.
+
+Until the fourth part, an option always ended the run, so `--lead needs --started-by.` was not counted. Counting it found 12 more texts at `57d8136d5`, all sentences for a person, and lost none; that is why the fourth part starts at 8,434. The same rule without the sentence's end would have found 22, 8 of them commands or scripts such as `git ls-files --others --ignored`. The eight refusals of the fourth part read as before.
 
 ## Consequences
 
