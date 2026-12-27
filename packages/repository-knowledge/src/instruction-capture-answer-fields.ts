@@ -14,6 +14,13 @@ export const MAXIMUM_TITLE_CHARACTERS = MAXIMUM_RULE_TITLE_BYTES;
 export const MAXIMUM_STATEMENT_CHARACTERS = MAXIMUM_RULE_STATEMENT_BYTES;
 export const MAXIMUM_EXCEPTION_CHARACTERS = MAXIMUM_RULE_EXCEPTION_BYTES;
 
+/** How many of each an answer may list, and how long a path or an identifier may be. */
+export const MAXIMUM_EXCEPTIONS = 16;
+export const MAXIMUM_SCOPE_PATHS = 16;
+export const MAXIMUM_REASONS = 8;
+export const MAXIMUM_PATH_CHARACTERS = 500;
+export const MAXIMUM_IDENTIFIER_CHARACTERS = 160;
+
 export const identifierPattern = "^[a-z][a-z0-9]*(?:[._/-][a-z0-9]+)*$";
 export const IDENTIFIER = new RegExp(identifierPattern, "u");
 
@@ -63,7 +70,12 @@ export function identifiers(value: unknown, maximum: number, field: string): str
   if (
     !Array.isArray(value) ||
     value.length > maximum ||
-    value.some((item) => typeof item !== "string" || item.length > 160 || !IDENTIFIER.test(item)) ||
+    value.some(
+      (item) =>
+        typeof item !== "string" ||
+        item.length > MAXIMUM_IDENTIFIER_CHARACTERS ||
+        !IDENTIFIER.test(item),
+    ) ||
     new Set(value).size !== value.length
   )
     throw new TypeError(`The capture assessment ${field} is invalid.`);

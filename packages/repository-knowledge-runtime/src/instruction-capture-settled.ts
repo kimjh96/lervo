@@ -12,6 +12,10 @@ import { isCoveredRuleUnknown, type InstructionCaptureState } from "./instructio
 
 /** How a settled turn leaves the queue: removed or held, and what the state keeps of it. */
 
+/** Why a rule the check or the owner's words did not bear out is held. */
+const CROSS_CHECK_DISAGREED = "cross_check_disagreed";
+const OWNER_WORDS_STATE_NO_RULE = "owner_words_state_no_rule";
+
 type SettledOutcome = Exclude<
   Awaited<ReturnType<typeof settleInstructionCapture>>,
   { deferred: string }
@@ -65,9 +69,9 @@ export async function removeSettledCapture(
   const outcome = settled === null ? null : outcomeName(settled);
   const reasonId =
     outcome === "rejected"
-      ? "cross_check_disagreed"
+      ? CROSS_CHECK_DISAGREED
       : outcome === "ignored" || outcome === "personal_preference"
-        ? "owner_words_state_no_rule"
+        ? OWNER_WORDS_STATE_NO_RULE
         : outcome === "unfit_text"
           ? RULE_TEXT_INVALID
           : restatementHoldReason(outcome);
