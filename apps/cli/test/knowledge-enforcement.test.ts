@@ -1558,6 +1558,53 @@ describe("a Git hook's gate that finishes after the hook stopped waiting (ADR-08
       "commit git_hook 2026-12-01T09:00:00Z check_failed\n",
     );
   });
+
+  const refusal =
+    /^knowledge_gate_check_failed: Lervo could not check .* its check failed \(\w+(:\w+)?\)\. The commit is refused/gmu;
+  const marked = (root: string) => readFile(resolve(root, ".git/lervo/failed-open"), "utf8");
+  /** A repository whose knowledge store is no database, so its check fails. */
+  async function unread() {
+    const root = await repository(29);
+    await checks(root);
+    await writeFile(resolve(await knowledgeStoreDirectoryOf(root), "events.sqlite"), "no store");
+    return root;
+  }
+
+  it("refuses an AI session's commit whose check failed, naming the error, and records the cause", async () => {
+    const plain = await unread();
+    const output = io(plain);
+    expect(
+      await runKnowledgeGate(
+        ["--action", "commit", "--root", plain],
+        output.value,
+        agentEnvironment(),
+        now,
+      ),
+    ).toBe(3);
+    expect(output.stderr.join("").match(refusal)).toHaveLength(1);
+    expect(await marked(plain)).toBe("commit git_hook 2026-12-01T09:00:00Z check_failed\n");
+  });
+
+  it("publishes that refusal as held under a hook's claim", async () => {
+    const claimed = await unread();
+    const held = await gate(claimed, false);
+    expect(held.status).toBe(3);
+    expect(held.stderr.join("").match(refusal)).toHaveLength(1);
+    expect(await readlink(held.claim)).toBe("held");
+    expect(await marked(claimed)).toBe(
+      `commit git_hook 2026-12-01T09:00:00Z check_failed ${CHECK_ID}\n`,
+    );
+  });
+
+  it("refuses nothing past the hook's wait, as the commit has run", async () => {
+    const late = await unread();
+    const ran = await gate(late, true);
+    expect(ran.status).toBe(0);
+    expect(ran.stderr.join("")).not.toContain("is refused");
+    expect(await marked(late)).toBe(
+      `commit git_hook 2026-12-01T09:00:00Z check_failed ${CHECK_ID}\n`,
+    );
+  });
 });
 
 describe("the failed-open marker's cause and check ID (ADR-0855)", () => {

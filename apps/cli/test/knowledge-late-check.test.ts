@@ -49,6 +49,15 @@ describe("checkClaimAt", () => {
     expect(claim.published()).toBe("held");
   });
 
+  it("shows a held decision's reason when the claim cannot be looked at, as the action is held", async () => {
+    const root = await directory();
+    await writeFile(join(root, "checks"), "a file where the directory belongs");
+    const seen: string[] = [];
+    const claim = checkClaimAt(join(root, "checks", ID), (reason) => seen.push(reason))!;
+    await expect(claim.settle({ outcome: "held", reason: "Held: x" })).rejects.toThrow();
+    expect(seen).toEqual(["Held: x"]);
+  });
+
   it("shows no held reason once the hook stopped waiting, since the action ran", async () => {
     const root = await directory();
     await symlink("deadline", join(root, ID));

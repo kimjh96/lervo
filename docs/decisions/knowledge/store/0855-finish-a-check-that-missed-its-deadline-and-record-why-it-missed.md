@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-19
-Amends: [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md#enforcement-points) (what a `failed_open` action check records, and what a late check does), [ADR-0687](0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md) (an AI session Lervo cannot identify is refused, not only recorded; a person's commit is still not held)
+Amends: [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md#enforcement-points) (what a `failed_open` action check records, and what a late check does), [ADR-0687](0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md) (an AI session is refused when Lervo cannot identify it or no check will finish for its action, not only recorded; a person's commit is still not held)
 Amended by: [ADR-0857](../../execution/verification/0857-load-the-terminal-runtimes-validators-from-members-beside-it.md). The terminal hook runtime bound is 8 MiB again.
 Related: ADR-0853 (pull request #1906), [ADR-0852](0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md), [knowledge store events](../../../specifications/knowledge/knowledge-store/events.md), owner rule `rule_71ba2fb394f82b0827829cd2`, pli_4df4e079d1427540d07776ac
 
@@ -46,11 +46,19 @@ On a copy of the store, the installed gate took 390 to 716 ms for a push in a re
 
 7. **An AI session that cannot be identified is refused, not let run.** Added on 2026-12-27 (pli_583a3d6e9ff79a0b82178814). When the launch records that name the session's agent do not read, no check can finish: nobody knows whose acknowledgement to compare. Before this, the commit, push, or merge ran, only a record said so, and nothing was shown at the act. Now the pre-tool hook and the Git hook's gate refuse it with `knowledge_gate_session_unreadable`, the reason, and the next step, and record the miss with cause `session_unreadable`. A check that is already late refuses nothing and records its result as section 2 says.
    - **Why refuse and not finish later.** A later check would need the agent that the records do not name. By the time they read again, the action has run and the session may have acknowledged since, as in the rejected replay below.
-   - **Why this does not make the gate an admission gate on a person.** Only a provider session's call or command reads the launch records. A person's own terminal names no provider session, so its commit runs. A missing `lervo`, a failed gate, and a missed deadline still let the action run.
+   - **Why this does not make the gate an admission gate on a person.** Only a provider session's call or command reads the launch records. A person's own terminal names no provider session, so its commit runs. Section 8 says what a missing `lervo`, a failed gate, and a missed deadline do.
    - **What it costs.** An agent cannot commit, push, or merge until the file reads again, which the next launch brings about, or, when only its own record is damaged, until its session is started again. A Claude or Codex session a person started without Lervo is refused too while the file does not read. In the store of this repository, 0 of 24,998 checks from 2026-12-02T08:00Z to 2026-12-27T02:39Z name this cause. For 1,021 `failed_open` records without a cause, it is `unknown`.
+
+8. **An AI session's action does not pass a missing or failed check in silence.** Added on 2026-12-27 (pli_c813cb66c1af453b9b02ef64). Before this, the Git hook let the commit or push run for these causes and said nothing, or, for `check_failed`, said that it ran unchecked.
+   - **Refused:** `lervo_missing`, `gate_failed`, and `check_failed`. No process is left that would finish the check, so the rule leaves only refusing. The session sees a code, the reason, and the next step.
+   - **Told, and let run:** `deadline`. The check goes on and records its result (section 2). Refusing would make a busy computer stop commits whose checks then come out as allowed.
+   - **Also told and let run:** `check_failed` in a checkout without a Lervo project, such as a branch from before the repository had one. Worktrees share the hook, so it runs there too. No rule is kept there, and a refusal would never end.
+   - **A person is never refused.** The hook and the gate tell an AI session from a person by the same variables, defined once. A person's action runs as before.
+   - **What it costs.** Of 11,062 Git hook records from 2026-12-02T08:04Z to 2026-12-27T08:10Z, 4 name `check_failed`, 0 name `lervo_missing`, and 0 name `gate_failed`. The cause of 723 more is `unknown`, as they are from before schema 29. An agent whose computer has a broken Lervo cannot commit until it is repaired.
 
 ## Rejected alternatives
 
+- **Refuse at the deadline too.** In the same records, 199 of the 201 checks that finished late came out as allowed. Each would have been a refused commit, and the retry would meet the same busy computer.
 - **Compare an unidentified session's acknowledgement by its session ID alone.** The provider names the session, so its digest could be compared without the agent. The record would then need an actor the schema does not have, a command that names two nested sessions would have to choose one without knowing which is the agent's, and `lervo knowledge ack` needs the agent. That is much machinery for a case the store has not recorded.
 - **A longer Git hook watchdog.** A longer watchdog makes every commit wait longer, and a check that takes longer still runs unchecked.
 - **Repeat the check at the next replay.** A replay runs later and compares the session as it is then. A session that acknowledged in the meantime would read as checked, but it was not checked at the act.
@@ -59,7 +67,7 @@ On a copy of the store, the installed gate took 390 to 716 ms for a push in a re
 ## Consequences
 
 - From schema 29, every `failed_open` record says why the check missed. Until a repository's writer selects 29, its records keep the pre-29 form.
-- An AI session's commit, push, or merge is refused while its launch records do not read. No action waits longer than before. The Git hook still stops waiting after 2 seconds, and the pre-tool hook after its budget.
+- An AI session's commit, push, or merge is refused while its launch records do not read. Its commit or push is refused when Lervo is missing or its check fails. No action waits longer than before. The Git hook still stops waiting after 2 seconds, and the pre-tool hook after its budget.
 - The terminal hook runtime grows by about 8 KB with this change and the selected canon check of pull request #1905. Main's `dist/terminal-hook.js` was already within 1 KB of its 8 MiB bound, because the one-file runtime carries the complete schema validator map, about 5.9 MB of 8.4 MB. The bound is 8 MiB plus 256 KiB until the runtime carries only the validators it uses. Then it returns to 8 MiB, tracked as pli_b3eb00b88070edd7a7197b3f; [ADR-0857](../../execution/verification/0857-load-the-terminal-runtimes-validators-from-members-beside-it.md) did so. The bound is defined once in `@lervo/runtime-security`, which the runtime store and the release manifest both read; before, the release manifest kept its own 8 MiB and refused the larger runtime (Bora, #1912).
 - A late gate runs past the hook. It finishes one check and exits. It does no other work, so it does not compete with foreground work for longer than the check takes.
 
