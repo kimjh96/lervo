@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_aaf997176b9fa63ce39a6cd4"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The context server writes its hook times at most once every 10 seconds instead of rewriting the whole file after every answer."

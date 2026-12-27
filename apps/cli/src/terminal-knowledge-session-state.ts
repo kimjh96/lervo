@@ -78,6 +78,16 @@ export interface TerminalKnowledgeSession extends KnowledgeDeliverySessionState 
    * rules for what the turn wrote back, before its next write (ADR-0908). Ends with the turn.
    */
   writtenRulesDue?: true;
+  /**
+   * Files whose canonical documents this context was told, newest last (ADR-1022); forgotten when
+   * the context is emptied.
+   */
+  governingToldPaths?: string[];
+  /**
+   * How many times a file's documents had no room in the answer to a call on it (ADR-1022). Kept
+   * when the context is emptied, since it counts the session and not what the context holds.
+   */
+  governingLeftOutCount?: number;
 }
 
 export interface LaunchHeldRules {
@@ -109,6 +119,8 @@ export interface KnowledgeSessionBaseline {
 
 /** Paths a turn's writes are remembered for; older ones are left out of a change's candidates. */
 export const MAXIMUM_WRITTEN_PATHS = 64;
+/** Files kept as told about their canonical documents; an older one is told about again. */
+export const MAXIMUM_GOVERNING_TOLD_PATHS = 128;
 
 /**
  * The delivered set's revision. Before revision 2 an observation that found a delivery missing
@@ -136,7 +148,13 @@ export function emptiedKnowledgeSession(
   session: TerminalKnowledgeSession,
   now: Date,
 ): TerminalKnowledgeSession {
-  const { everyReplyRecorded: _ending, launchRules: _launch, unprovenWrites, ...kept } = session;
+  const {
+    everyReplyRecorded: _ending,
+    launchRules: _launch,
+    governingToldPaths: _told,
+    unprovenWrites,
+    ...kept
+  } = session;
   const unproven = unprovenWrites !== undefined;
   return {
     ...kept,
@@ -164,6 +182,12 @@ function stringRecord(value: unknown): Record<string, string> {
 function memoryShownField(value: unknown): { memoryShown?: Record<string, string> } {
   const shown = stringRecord(value);
   return Object.keys(shown).length === 0 ? {} : { memoryShown: shown };
+}
+
+function pathList(value: unknown, maximum: number): string[] {
+  return Array.isArray(value)
+    ? value.filter((path): path is string => typeof path === "string").slice(-maximum)
+    : [];
 }
 
 function redeliveredField(value: unknown): { redelivered?: Record<string, number> } {
@@ -227,6 +251,8 @@ function enforcementFields(
   | "changeToldDigest"
   | "contextStartedAt"
   | "everyReplyRecorded"
+  | "governingLeftOutCount"
+  | "governingToldPaths"
   | "heldBefore"
   | "launchRules"
   | "replayFailureTold"
@@ -236,11 +262,8 @@ function enforcementFields(
   | "writtenRulesDue"
 > {
   const baseline = parsed.baseline as Partial<KnowledgeSessionBaseline> | null | undefined;
-  const writtenPaths = Array.isArray(parsed.writtenPaths)
-    ? parsed.writtenPaths
-        .filter((path): path is string => typeof path === "string")
-        .slice(-MAXIMUM_WRITTEN_PATHS)
-    : [];
+  const writtenPaths = pathList(parsed.writtenPaths, MAXIMUM_WRITTEN_PATHS);
+  const governingToldPaths = pathList(parsed.governingToldPaths, MAXIMUM_GOVERNING_TOLD_PATHS);
   return {
     ...(typeof baseline?.deliverySetDigest === "string" && Number.isSafeInteger(baseline.version)
       ? {
@@ -266,6 +289,11 @@ function enforcementFields(
     ...launchRulesField(parsed.launchRules),
     ...(parsed.writtenRulesDue === true ? { writtenRulesDue: true as const } : {}),
     ...(writtenPaths.length > 0 ? { writtenPaths } : {}),
+    ...(governingToldPaths.length > 0 ? { governingToldPaths } : {}),
+    ...(Number.isSafeInteger(parsed.governingLeftOutCount) &&
+    (parsed.governingLeftOutCount as number) > 0
+      ? { governingLeftOutCount: parsed.governingLeftOutCount as number }
+      : {}),
   };
 }
 

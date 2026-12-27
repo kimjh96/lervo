@@ -6,9 +6,11 @@ import { loadDecisionTaxonomy } from "@lervo/project";
 import {
   archiveScopes,
   buildDocumentLinkWeb,
+  GOVERNING_INDEX_RULE_VERSION,
   governingIndexFromRelationWeb,
   missingAmendmentBacklinks,
   refreshRelationWeb,
+  repositoryRecordRoots,
   repositoryScanPriority,
   repositoryTrackedFiles,
   type DocumentLinkWeb,
@@ -55,6 +57,8 @@ export interface LinkWebInput {
   files: readonly string[];
   documents: readonly { path: string; content: string }[];
   taxonomy: Awaited<ReturnType<typeof loadDecisionTaxonomy>>;
+  /** The folders whose documents are records, so none of them governs (ADR-1023). */
+  recordRoots: readonly string[];
   /** Content and every link target path decide the web, so both bind reuse. */
   inputDigest: string;
 }
@@ -93,7 +97,10 @@ export async function readLinkWebInput(root: string): Promise<LinkWebInput> {
   // The layout taxonomy decides canonical and archive scopes, so it binds reuse too.
   const taxonomy = await loadDecisionTaxonomy(root);
   digest.update(`\0${JSON.stringify(taxonomy)}`);
-  return { files, documents, taxonomy, inputDigest: `sha256:${digest.digest("hex")}` };
+  // So do the record roots and the rule that says which documents govern.
+  const recordRoots = await repositoryRecordRoots(root, taxonomy);
+  digest.update(`\0${JSON.stringify([GOVERNING_INDEX_RULE_VERSION, recordRoots])}`);
+  return { files, documents, taxonomy, recordRoots, inputDigest: `sha256:${digest.digest("hex")}` };
 }
 
 /** ADR-0551: the deterministic link web over the input; the one place it is built. */
@@ -140,7 +147,12 @@ export async function refreshLinkWeb(root: string, now: Date): Promise<LinkWebSu
   // An index over its bound is said in the summary; the link counts do not depend on it.
   const tooLargeBytes =
     relation.status === "current"
-      ? (await writeGoverningIndex(root, governingIndexFromRelationWeb(relation.web))).tooLargeBytes
+      ? (
+          await writeGoverningIndex(
+            root,
+            governingIndexFromRelationWeb(relation.web, input.recordRoots),
+          )
+        ).tooLargeBytes
       : null;
   const web = linkWebOf(input);
   const missingBacklinks =

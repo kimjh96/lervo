@@ -98,6 +98,52 @@ describe("link web projection", () => {
     expect(await readLinkWeb(root)).toEqual(idle);
   });
 
+  it("makes the governing index again when the record roots change, with the same Markdown", async () => {
+    const { execFileSync } = await import("node:child_process");
+    const { mkdir, mkdtemp, rm, writeFile } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { serializeDecisionTaxonomy } = await import("@lervo/project");
+    const { defaultRepositoryKnowledgePolicy, documentsLeftOutAt, documentsNamingFile } =
+      await import("@lervo/repository-knowledge");
+    const { refreshLinkWeb } = await import("../src/link-web-projection.js");
+    const { readGoverningIndex } = await import("../src/turn-governance.js");
+    const root = await mkdtemp(join(tmpdir(), "lervo-link-web-"));
+    try {
+      execFileSync("git", ["-C", root, "init", "-q"]);
+      for (const folder of [".lervo/knowledge", "notes", "src"])
+        await mkdir(join(root, folder), { recursive: true });
+      await writeFile(
+        join(root, ".lervo/knowledge/document-layout.yaml"),
+        serializeDecisionTaxonomy(),
+      );
+      const policy = join(root, ".lervo/knowledge/policy.yaml");
+      const declare = (recordRoots: string[]) =>
+        writeFile(
+          policy,
+          JSON.stringify({
+            ...defaultRepositoryKnowledgePolicy,
+            documentFreshness: { recordRoots },
+          }),
+        );
+      await declare([]);
+      await writeFile(join(root, "src/a.ts"), "");
+      await writeFile(join(root, "notes/a.md"), "# A\n\n`src/a.ts`\n");
+      await refreshLinkWeb(root, new Date("2026-11-01T00:00:00Z"));
+      const before = (await readGoverningIndex(root))!;
+      expect(documentsNamingFile(before, "src/a.ts")).toEqual(["notes/a.md"]);
+      await declare(["notes"]);
+      await refreshLinkWeb(root, new Date("2026-11-01T00:01:00Z"));
+      const after = (await readGoverningIndex(root))!;
+      expect(documentsNamingFile(after, "src/a.ts")).toEqual([]);
+      expect(documentsLeftOutAt(after, "src/a.ts")).toEqual([
+        { reason: "record", count: 1, documents: ["notes/a.md"] },
+      ]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("keeps the links and says why when the governing index is over its bound", async () => {
     const { execFileSync } = await import("node:child_process");
     const { mkdir, mkdtemp, readFile, rm, writeFile } = await import("node:fs/promises");

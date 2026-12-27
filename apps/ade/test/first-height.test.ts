@@ -1,7 +1,10 @@
 import type { VirtualItem, Virtualizer } from "@tanstack/react-virtual";
 import { describe, expect, it } from "vitest";
 
-import { judgeHeight } from "../src/features/conversation/view/conversation-list/first-height";
+import {
+  isNewHeight,
+  judgeHeight,
+} from "../src/features/conversation/view/conversation-list/first-height";
 
 type List = Virtualizer<HTMLDivElement, Element>;
 
@@ -19,6 +22,26 @@ const listAt = (offset: number, measured: readonly string[] = []) =>
 
 const movesReader = (list: List, start: number) =>
   list.shouldAdjustScrollPositionOnItemSizeChange?.({ start } as VirtualItem, -10, list);
+
+describe("a height the browser tells", () => {
+  const given = (room: number, measured?: number) =>
+    ({
+      options: { getItemKey: () => "row" },
+      indexFromElement: () => 0,
+      itemSizeCache: new Map(measured === undefined ? [] : [["row", measured]]),
+      measurementsCache: [{ size: room }],
+    }) as unknown as List;
+
+  it("is no new one when the row mounts at the height it had room for", () => {
+    expect(isNewHeight(given(42.1875), row, 42.1875)).toBe(false);
+    expect(isNewHeight(given(42.1875), row, 60)).toBe(true);
+  });
+
+  it("is counted from the height measured last, also before the list is laid out with it", () => {
+    expect(isNewHeight(given(42, 60), row, 60)).toBe(false);
+    expect(isNewHeight(given(42, 60), row, 42)).toBe(true);
+  });
+});
 
 describe("a row's first height", () => {
   it("moves the reader's place when the row starts in the room above their first row", () => {

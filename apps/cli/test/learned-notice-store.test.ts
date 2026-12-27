@@ -397,6 +397,7 @@ it("tells the owner where Lervo scoped a rule, with its undo", async () => {
           map: { areas: [], documents: [] },
           trackedPaths: ["apps/chat/src/reply.ts", "apps/cli/src/bin.ts"],
           head: "0".repeat(40),
+          findTexts: async () => [],
         }),
         ask:
           () =>
@@ -416,6 +417,7 @@ it("tells the owner where Lervo scoped a rule, with its undo", async () => {
                     documents: [],
                     language: null,
                     confidence: "high",
+                    probes: [],
                   },
                 },
       },

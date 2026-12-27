@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d6e196d1276bb01e3fc669b1"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Checks that failed on pushed commits become their agent's lessons even when a team pushes many commits a day."

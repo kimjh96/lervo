@@ -9,6 +9,7 @@ import {
   applyKnowledgeMigrationPlan,
   createKnowledgeMigrationPlan,
   lintRepositoryKnowledge,
+  scanCompleteConfiguredRepositoryKnowledge,
 } from "../src/index.js";
 
 const roots: string[] = [];
@@ -116,5 +117,40 @@ describe("structural publication regeneration", () => {
     expect(await readFile(resolve(root, "docs/adr/0001-decision.md"), "utf8")).toBe(
       `${header}# Decision 1\n`,
     );
+  });
+
+  // ADR-1014: a clone of a repository that committed its pages has the pages and no record of them.
+  it("reads a page that carries the header as Lervo's when no record names it", async () => {
+    const root = await materializedRepository();
+    const page = resolve(root, "docs/knowledge/index.md");
+    await rm(resolve(root, ".lervo/state/knowledge"), { recursive: true });
+    await rm(resolve(root, "docs/knowledge/.gitignore"), { force: true });
+    const scanned = async () =>
+      (await scanCompleteConfiguredRepositoryKnowledge(root)).scan.sources.map(({ path }) => path);
+    const generated = await readFile(page, "utf8");
+    await writeFile(page, "# My own index\n");
+    expect(await scanned()).toContain("docs/knowledge/index.md");
+    await writeFile(page, generated);
+    expect(await scanned()).not.toContain("docs/knowledge/index.md");
+
+    const plan = await createKnowledgeMigrationPlan({ repositoryRoot: root });
+    let lint: Awaited<ReturnType<typeof lintRepositoryKnowledge>> | undefined;
+    await applyKnowledgeMigrationPlan(plan, new Date("2026-10-01T00:02:00Z"), async () => {
+      lint = await lintRepositoryKnowledge(root);
+    });
+    expect(lint?.issues.filter((issue) => issue.severity === "error")).toEqual([]);
+  });
+
+  it("reads a marked document outside the publication root, and a marked README, as a person's", async () => {
+    const root = await materializedRepository();
+    const policyPath = resolve(root, ".lervo/knowledge/policy.yaml");
+    const policy = await readFile(policyPath, "utf8");
+    await writeFile(resolve(root, "docs/adr/0001-decision.md"), `${header}# Decision 1\n`);
+    await writeFile(resolve(root, "README.md"), `${header}# My project\n`);
+    const scanned = async () =>
+      (await scanCompleteConfiguredRepositoryKnowledge(root)).scan.sources.map(({ path }) => path);
+    expect(await scanned()).toContain("docs/adr/0001-decision.md");
+    await writeFile(policyPath, policy.replace(/^publicationRoot:.*$/mu, 'publicationRoot: "."'));
+    expect(await scanned()).toContain("README.md");
   });
 });

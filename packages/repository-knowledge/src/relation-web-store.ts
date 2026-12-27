@@ -24,11 +24,15 @@ import {
 import {
   readStoredRelationWeb,
   RELATION_WEB_SCHEMA_VERSION,
-  relationWebIndexes,
+  relationWebAdditions,
   relationWebTables,
   storedRevision,
   storedVersion,
 } from "./relation-web-store-schema.js";
+import {
+  updateRelationDocumentFiles,
+  type RelationDocumentFile,
+} from "./relation-web-store-files.js";
 import { updateStoredRelationWeb } from "./relation-web-store-update.js";
 import { assembleRelationWeb, type RelationWeb } from "./relation-web.js";
 
@@ -114,13 +118,15 @@ function writeLifecycle(
  * (`relation-web-store-update.ts`). A failure rolls back, so the previous web stays in place; the
  * caller reports `relation_web_stale`. A store that cannot be opened or migrated is deleted and
  * created again, because it is a rebuildable projection. `lifecycle` replaces the lifecycle rows,
- * or `"keep"` keeps the rows of documents that still exist.
+ * or `"keep"` keeps the rows of documents that still exist. `files` replaces what is known of the
+ * documents' files; without it that stays, because it names the bytes it was read from.
  */
 export function writeRelationWebStore(
   path: string,
   web: RelationWeb,
   builtAt: string,
   lifecycle: readonly DocumentLifecycleEntry[] | "keep",
+  files?: ReadonlyMap<string, RelationDocumentFile>,
 ): void {
   let database: DatabaseSync | undefined;
   try {
@@ -140,9 +146,10 @@ export function writeRelationWebStore(
         for (const statement of relationWebTables) database.exec(statement);
         database.exec(`PRAGMA user_version = ${RELATION_WEB_SCHEMA_VERSION}`);
       }
-      for (const statement of relationWebIndexes) database.exec(statement);
+      for (const statement of relationWebAdditions) database.exec(statement);
       updateStoredRelationWeb(database, web, builtAt);
       writeLifecycle(database, web, lifecycle);
+      if (files !== undefined) updateRelationDocumentFiles(database, files);
       database.exec("COMMIT");
     } catch (error) {
       database.exec("ROLLBACK");

@@ -13,6 +13,7 @@ import {
   freshnessCallAbandoned,
   generateFreshnessProposal,
   type FreshnessGenerationContext,
+  type FreshnessGenerationResult,
 } from "./freshness-generation.js";
 
 /**
@@ -84,7 +85,8 @@ function wellFormedReview(value: unknown): { agrees: boolean } | null {
  * ADR-0791: a page `reviewed` names agreed on an earlier day is not asked again, except the last,
  * whose answer is the review's. Before a page `tokensAvailable` cannot pay one request for, the
  * review stops with the pages agreed so far carried to a later day. `agreed` names every page
- * whose review agreed with known usage, earlier days included.
+ * whose review agreed with known usage, earlier days included. ADR-1025: `onAnswer` gets what each
+ * answered call spent and the review so far, before the next call.
  */
 export async function reviewOverPages(input: {
   context: FreshnessGenerationContext;
@@ -95,6 +97,7 @@ export async function reviewOverPages(input: {
   maximumTokens: number;
   reviewed?: readonly string[];
   tokensAvailable?: number;
+  onAnswer?: (answer: { tokens: number; observed: number; agreed: string[] }) => Promise<void>;
 }) {
   const { context, pages } = input;
   const agreed = [...(input.reviewed ?? [])];
@@ -125,29 +128,38 @@ export async function reviewOverPages(input: {
       schema: freshnessAssessmentReviewSchema,
       prompt,
     });
-    const charge = (value: { usage: { totalTokens: number } | null }) =>
-      value.usage?.totalTokens ?? estimate;
+    const read = async (answered: Exclude<FreshnessGenerationResult, { status: "deferred" }>) => {
+      const verdict = answered.status === "generated" ? wellFormedReview(answered.value) : null;
+      const tokens = answered.usage?.totalTokens ?? estimate;
+      observed += tokens;
+      if (
+        pageHash !== null &&
+        verdict?.agrees === true &&
+        answered.usage !== null &&
+        !agreed.includes(pageHash)
+      )
+        agreed.push(pageHash);
+      await input.onAnswer?.({ tokens, observed, agreed: [...agreed] });
+      return verdict;
+    };
+    const stopped = (deferral: Extract<FreshnessGenerationResult, { status: "deferred" }>) => ({
+      deferred: deferral.reason,
+      abandoned: freshnessCallAbandoned(deferral),
+      observed,
+      agreed,
+    });
     let result = await ask();
-    if (result.status === "deferred")
-      return {
-        deferred: result.reason,
-        abandoned: freshnessCallAbandoned(result),
-        observed,
-        agreed,
-      };
-    let answer = result.status === "generated" ? wellFormedReview(result.value) : null;
-    observed += charge(result);
+    if (result.status === "deferred") return stopped(result);
+    let answer = await read(result);
     if (answer === null && input.spent + observed < input.budget) {
       const again = await ask();
       if (again.status !== "deferred") {
         result = again;
-        answer = again.status === "generated" ? wellFormedReview(again.value) : null;
-        observed += charge(again);
-      }
+        answer = await read(again);
+      } else if (freshnessCallAbandoned(again)) return stopped(again);
     }
     reviewed = { result, answer, observed, agreed };
     if (answer === null || !answer.agrees || result.usage === null) return reviewed;
-    if (pageHash !== null && !agreed.includes(pageHash)) agreed.push(pageHash);
   }
   if (reviewed === undefined) throw new Error("a freshness assessment has no request to review");
   return reviewed;

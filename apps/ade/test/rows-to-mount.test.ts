@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  drawnFor,
   firstInFlow,
   rowLies,
   withRowsToMeasure,
@@ -63,5 +64,39 @@ describe("firstInFlow", () => {
 
   it("is the list's first row before the view is known", () => {
     expect(firstInFlow(null, 8)).toBe(0);
+  });
+});
+
+describe("drawnFor", () => {
+  /** Rows of 10 px each, moved by `by`. */
+  const rows = (first: number, last: number, by = 0) =>
+    Array.from({ length: last - first + 1 }, (_, at) => ({
+      key: `row-${first + at}`,
+      start: (first + at) * 10 + by,
+    }));
+  const drawn = {
+    view: { startIndex: 6, endIndex: 7 },
+    starts: new Map(rows(4, 9).map(({ key, start }) => [key, start])),
+  };
+
+  it("lets the rows drawn stand for a view that moved within their overscan", () => {
+    expect(drawnFor({ startIndex: 4, endIndex: 5 }, rows(2, 7), drawn, 2)).toBe(true);
+    expect(drawnFor({ startIndex: 8, endIndex: 9 }, rows(6, 11), drawn, 2)).toBe(true);
+  });
+
+  it("does not for a view that shows a row not drawn", () => {
+    expect(drawnFor({ startIndex: 3, endIndex: 4 }, rows(1, 6), drawn, 2)).toBe(false);
+    expect(drawnFor({ startIndex: 9, endIndex: 10 }, rows(7, 12), drawn, 2)).toBe(false);
+  });
+
+  it("does not once a row drawn starts elsewhere, as when corrections held back are written", () => {
+    expect(drawnFor({ startIndex: 6, endIndex: 7 }, rows(4, 9, 468), drawn, 2)).toBe(false);
+  });
+
+  it("does not before any row is drawn, and asks for none while no view is known", () => {
+    expect(
+      drawnFor({ startIndex: 0, endIndex: 1 }, rows(0, 3), { view: null, starts: new Map() }, 2),
+    ).toBe(false);
+    expect(drawnFor(null, [], drawn, 2)).toBe(true);
   });
 });
