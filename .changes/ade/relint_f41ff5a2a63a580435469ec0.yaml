@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f41ff5a2a63a580435469ec0"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Count tool output and commands, not only message text, toward the 8 MB of closed conversations the app keeps, so they no longer hold about ten times that."
