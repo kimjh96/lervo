@@ -460,7 +460,9 @@ describe("the repository's own hook after Lervo's gate", () => {
     });
     const result = await commit();
     expect(result.ran).toBe(false);
-    expect(result.stderr).toContain(".lervo/hooks/pre-commit is not an executable file");
+    expect(result.stderr).toMatch(
+      /^repository_hook_not_executable: \S+\/\.lervo\/hooks\/pre-commit is not an executable file/mu,
+    );
   });
 
   it("gives the repository pre-push hook Git's arguments and pushed refs", async () => {

@@ -68,8 +68,8 @@
     "description": "Shown by Lervo's Git hook to a person, whose commit or push it never refuses. action is commit or push, hook the path of the hook file."
   },
   "knowledgeGate.hook.notExecutable": {
-    "defaultMessage": "lervo: {hook} is not an executable file, so the {action} is refused.",
-    "description": "Printed by Lervo's Git hook when the repository's own hook is there but cannot run. hook is its path; action is commit or push."
+    "defaultMessage": "repository_hook_not_executable: {hook} is not an executable file, so the {action} is refused. Put an executable file there (chmod +x makes a script one), or remove it, then {action} again.",
+    "description": "Printed by Lervo's Git hook when the repository's own hook is there but cannot run. It starts with its code. hook is its path; action is commit or push."
   },
   "landedReview.findReviewer.doneWhen": {
     "defaultMessage": "Another reviewer's verdict on {head}: no word that holds it can be asked again",
