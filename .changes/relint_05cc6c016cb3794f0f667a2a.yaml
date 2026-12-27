@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_05cc6c016cb3794f0f667a2a"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Recording what a turn did no longer checks the whole stored history for private text again; it checks only the records that turn added or changed."
