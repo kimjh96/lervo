@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_120270f2aef6b6e426cb0750"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Answer a tool call within its set time while another process holds the knowledge store: a refused merge stays refused, and each check is recorded once."

@@ -9,7 +9,11 @@ import {
 } from "@lervo/repository-knowledge";
 
 import type { ParsedPreToolUseInput } from "./terminal-hook-contract.js";
-import { terminalHookFailureReason, withinTerminalDeadline } from "./terminal-hook-budget.js";
+import {
+  terminalHookFailureReason,
+  TOOL_HOOK_STORE_BUSY_MS,
+  withinTerminalDeadline,
+} from "./terminal-hook-budget.js";
 import {
   deliverTerminalKnowledge,
   type TerminalKnowledgeAnswer,
@@ -171,6 +175,7 @@ export async function checkedKnowledgeAnswer({
       // ADR-0726: a tool hook chooses memory alone in its process, so its clocks time only that.
       memoryMeter: memorySelectionMeter(),
       deadlineMs: deadline,
+      busyTimeoutMs: TOOL_HOOK_STORE_BUSY_MS,
       now,
       ...(input.transcriptPath === undefined || reading.modelContexts === undefined
         ? {}
