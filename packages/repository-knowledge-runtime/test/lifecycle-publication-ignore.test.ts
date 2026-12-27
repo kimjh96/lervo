@@ -3,6 +3,8 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
+import type * as RepositoryKnowledge from "@lervo/repository-knowledge";
+import type { KnowledgeLintIssue } from "@lervo/repository-knowledge";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { cycleScopedConvergenceDiscovery, discoverConvergenceBaseline } from "../src/baseline.js";
@@ -20,12 +22,28 @@ vi.mock(
   async () => (await import("./stage-seam-fixture.js")).workforceSeam.module,
 );
 
+const brokenPage = vi.hoisted(() => ({ issues: [] as KnowledgeLintIssue[] }));
+vi.mock("@lervo/repository-knowledge", async (original) => {
+  const actual = await original<typeof RepositoryKnowledge>();
+  return {
+    ...actual,
+    lintRepositoryKnowledge: async (
+      ...input: Parameters<typeof actual.lintRepositoryKnowledge>
+    ) => {
+      const result = await actual.lintRepositoryKnowledge(...input);
+      if (brokenPage.issues.length === 0) return result;
+      return { ...result, valid: false, issues: [...result.issues, ...brokenPage.issues] };
+    },
+  };
+});
+
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 const OWNER_RULES = "node_modules/\n";
 const execute = promisify(execFile);
 const fixtures: Fixture[] = [];
 afterEach(async () => {
   workforceSeam.reset();
+  brokenPage.issues = [];
   for (const f of fixtures.splice(0)) {
     await f.storage.close();
     await rm(f.directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
@@ -162,4 +180,35 @@ it("wakes a cycle for a page a person replaced, whose discovery shows it to Git"
   const shown = await convergenceRepositoryDigest(f.root);
   await expect(discover()).rejects.toMatchObject({ code: "knowledge_reconciliation_conflict" });
   expect(await convergenceRepositoryDigest(f.root)).toBe(shown);
+});
+
+// ADR-1014: the repository committed its pages, so a clone has them and no record of them.
+it("finishes a pass over committed pages that no record names", async () => {
+  const f = await repository("docs/knowledge");
+  await pass(f);
+  await git(f.root, "add", "-f", "docs/knowledge/index.md");
+  await git(f.root, "commit", "-m", "commit the index page");
+  await rm(resolve(f.root, ".lervo/state/knowledge"), { recursive: true });
+
+  await pass(f);
+  expect(await git(f.root, "status", "--porcelain", "-uall")).toBe("");
+});
+
+it("names the finding that stops the last stage, and rolls the pages back", async () => {
+  const f = await repository("docs/knowledge");
+  brokenPage.issues = [
+    {
+      code: "publication_path_conflict",
+      severity: "error",
+      path: "docs/knowledge/index.md",
+      message: "Two concepts publish one path.",
+    },
+  ];
+  await expect(pass(f)).rejects.toMatchObject({
+    code: "knowledge_lint_failed",
+    findings: [{ code: "publication_path_conflict", path: "docs/knowledge/index.md" }],
+  });
+  await expect(readFile(resolve(f.root, "docs/knowledge/index.md"))).rejects.toMatchObject({
+    code: "ENOENT",
+  });
 });

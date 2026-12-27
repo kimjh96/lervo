@@ -33,6 +33,11 @@ import {
 } from "./scanner-file-source.js";
 import { memoizedScanUnits, unitSource } from "./scanner-units.js";
 import { loadStoredBundleSnapshots, type StoredConcept } from "./store-reader.js";
+import {
+  beginsWithHeaderLine,
+  holdsPublicationPage,
+  structuralPublicationHeader,
+} from "./structural-publication-ownership.js";
 import { recordedEvidence, type SupplementalEvidenceUnits } from "./supplemental-evidence-units.js";
 import type { KnowledgeFreshness, RepositorySource } from "./types.js";
 import { walkedFileSource } from "./walked-file-source.js";
@@ -202,6 +207,12 @@ async function replacedSources(
       reading.content,
     );
     if (!ordinaryText(source)) return null;
+    // An edit that puts the generated header on a page takes the page out of the scan.
+    if (
+      holdsPublicationPage(path, scan.policy.publicationRoot) &&
+      beginsWithHeaderLine(Buffer.from(reading.content), structuralPublicationHeader)
+    )
+      return null;
     sources.push(source);
   }
   if (changes.revision !== null) {

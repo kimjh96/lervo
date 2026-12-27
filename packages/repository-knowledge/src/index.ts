@@ -381,6 +381,7 @@ export {
 } from "./knowledge-convergence-replay.js";
 export { createStoredDocumentNormalizationSubsetCandidate } from "./document-normalization-subset.js";
 export * from "./knowledge-stage-lint.js";
+export { requireCompleteRepositoryKnowledgeCoverage } from "./scan-completeness.js";
 
 export { assertCompleteRepositoryKnowledgeScan } from "./scan-coverage.js";
 export { readObservedSourceText } from "./scanner-file-source.js";
