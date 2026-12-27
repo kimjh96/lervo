@@ -6,6 +6,7 @@
 import type { ApplicationCommands } from "../../ports/session-host";
 import { hooksBlocked, hooksInstalled, hooksUndone } from "./added-hooks";
 import { firstRun, firstRunLit } from "./first-run";
+import { imagePreparing } from "./image-preparing";
 import { startScreen, type Report } from "./page";
 import {
   folderLeft,
@@ -66,6 +67,8 @@ export const captureScenes: Record<string, Scene> = {
   "hooks-blocked-dark": shown(hooksBlocked),
   "hooks-undone-light": shown(hooksUndone),
   "hooks-undone-dark": shown(hooksUndone),
+  "image-preparing-light": shown(imagePreparing),
+  "image-preparing-dark": shown(imagePreparing),
   ...everyWindow("removal-refused", (size) => removalRefused(HOLDS_ONLY_COPY, size)),
   ...everyWindow("partly-removed", (size) => removalRefused(PARTLY_REMOVED, size)),
   ...everyWindow("folder-left", folderLeft),

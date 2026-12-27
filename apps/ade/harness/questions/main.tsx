@@ -280,6 +280,7 @@ function restart(outcome: ReplyOutcome): void {
       stops: typeof replyCard.stops;
       stoppable: (can: boolean) => void;
       drop: typeof replyCard.drop;
+      holdPreparation: typeof replyCard.holdPreparation;
       hold: typeof replyCard.hold;
       answer: typeof replyCard.answer;
       refuse: typeof replyCard.refuse;
@@ -303,6 +304,7 @@ function restart(outcome: ReplyOutcome): void {
     render([]);
   },
   drop: replyCard.drop,
+  holdPreparation: replyCard.holdPreparation,
   hold: replyCard.hold,
   answer: replyCard.answer,
   refuse: replyCard.refuse,
