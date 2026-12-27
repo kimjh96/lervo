@@ -38,7 +38,19 @@ A document has at most 1,024 edges; a document at the bound is marked truncated.
 
 ## Governing index
 
-The governing index the ADR-0552 Stop check and the ADR-0556 preference read is derived from the web whenever the link web projection sees changed Markdown. Its documents are the current `instructions` and `canonical_documents` documents outside any `roadmap` directory, and each governs the targets of its `links_to` edges and strong `names_path` edges, Markdown targets excluded, at most 16 documents per path. A document at the reference bound is listed as truncated: references are bounded in document order, so a code path after 512 references is not recorded. The index file stays as a view, so its readers did not change. A web that cannot be refreshed keeps the last index and records no input digest, so the next refresh tries again. The query preference reads only the nearest level a document names for each named path, so a convention that names `apps/` counts only when nothing nearer is named, and a named Markdown document governs itself (ADR-0852 §8).
+The governing index the ADR-0552 Stop check and the ADR-0556 preference read is derived from the web whenever the link web projection sees changed Markdown. Each current document governs the targets of its `links_to` edges and strong `names_path` edges, Markdown targets excluded, in whatever folder it stands ([ADR-1023](../../decisions/execution/grounding/1023-let-any-current-document-that-names-a-file-govern-it-wherever-it-stands.md)). A path keeps at most 16 documents, the `instructions` and `canonical_documents` first. `governingExclusion` in `packages/repository-knowledge/src/document-governing-index.ts` is the one rule for what is left out:
+
+| Reason       | What it leaves out                                                        |
+| ------------ | ------------------------------------------------------------------------- |
+| `historical` | A document that is no longer current                                      |
+| `roadmap`    | A document in a `roadmap` directory                                       |
+| `record`     | A document under a record root that the layout does not declare canonical |
+| `skill`      | A portable skill                                                          |
+| `path_full`  | A document past the 16 of one path                                        |
+
+The record roots are `documentFreshness.recordRoots` of the knowledge policy and the layout's reserved trees that hold no canon (`repositoryRecordRoots`). The index keeps, for each path, the exact count of each reason and the first two documents, and a query's answer shows them. The record roots and the version of this rule are part of the input digest, so a change of either makes the index again.
+
+A document at the reference bound is listed as truncated: references are bounded in document order, so a code path after 512 references is not recorded. The index file stays as a view, so its readers did not change. A web that cannot be refreshed keeps the last index and records no input digest, so the next refresh tries again. The query preference reads only the nearest level a document names for each named path, so a convention that names `apps/` counts only when nothing nearer is named, and a named Markdown document governs itself (ADR-0852 §8).
 
 ## Suspects
 

@@ -320,6 +320,7 @@ export { filesystemDocumentFreshnessOracle } from "./document-freshness-filesyst
 export * from "./document-freshness-surfaces.js";
 export * from "./markdown-split.js";
 export * from "./policy.js";
+export { decisionTaxonomyPath } from "./decision-taxonomy-refresh.js";
 export * from "./projection-ignore.js";
 export * from "./provider-surface-descriptors.js";
 export * from "./public-readme.js";
@@ -509,6 +510,7 @@ export {
 export * from "./plan-item-capture-contract.js";
 export * from "./practice-privacy.js";
 export * from "./document-governing-index.js";
+export * from "./document-record-roots.js";
 export { taskCanonOf, type TaskCanon } from "./task-canon.js";
 export * from "./relation-web-model.js";
 export {
