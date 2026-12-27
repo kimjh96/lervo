@@ -8,7 +8,7 @@
 //! it refuses every open with `provider_cli_unavailable`; served `with-team`, it lists two agents
 //! and the roles it can hire, so the reply card's `@` offers the agents and the hire menu opens.
 //! Served `without-projects`, it lists nothing and can add a project, so the window shows the first
-//! run. Otherwise the scripted core lists four workspaces:
+//! run; its state directory then holds the folders it can add, where `projects.location` says. Otherwise the scripted core lists four workspaces:
 //!
 //! - `wks_history`, a native conversation over the seeded items;
 //! - `wks_stream`, a native conversation whose provider streams timestamped deltas after each
@@ -36,7 +36,7 @@ use lervo_session_transport::handshake::HostIdentity;
 use lervo_session_transport::token::create_private_directory;
 
 use crate::core::{InterfaceCore, Provider};
-use crate::projects::Projects;
+use crate::projects::{AddedFolders, Projects};
 use crate::team::Team;
 use crate::workspaces::HISTORY_SESSION;
 
@@ -50,6 +50,8 @@ const WITHOUT_PROVIDER: &str = "without-provider";
 const WITH_TEAM: &str = "with-team";
 /// The argument after the state directory that serves a core with no project yet.
 const WITHOUT_PROJECTS: &str = "without-projects";
+/// The folder of the state directory that holds the folders such a core can add.
+const FOLDERS: &str = "projects";
 
 fn main() -> ExitCode {
     let mut arguments = std::env::args().skip(1);
@@ -61,6 +63,16 @@ fn main() -> ExitCode {
         (Some("emit"), None, None) => providers::emit(),
         (Some("echo"), None, None) => providers::echo(),
         (Some("serve"), Some(root), serving) => match served(serving) {
+            Some(core) if serving == Some(WITHOUT_PROJECTS) => {
+                let root = PathBuf::from(root);
+                match AddedFolders::made_in(root.join(FOLDERS)) {
+                    Ok(folders) => serve(root, core.adding(folders)),
+                    Err(error) => {
+                        eprintln!("interface: the folders could not be made: {error}");
+                        ExitCode::FAILURE
+                    }
+                }
+            }
             Some(core) => serve(PathBuf::from(root), core),
             None => usage(),
         },

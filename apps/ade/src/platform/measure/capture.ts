@@ -3,6 +3,8 @@
 // so a scene sets no theme of its own: it stages its state, waits for it to paint, and reports what
 // the page shows, which the script checks before it keeps a frame.
 
+import type { ApplicationCommands } from "../../ports/session-host";
+import { hooksBlocked, hooksInstalled, hooksUndone } from "./added-hooks";
 import { firstRun, firstRunLit } from "./first-run";
 import { startScreen, type Report } from "./page";
 import {
@@ -15,6 +17,9 @@ import {
   type WindowSize,
 } from "./removal";
 
+/** Stages one state, running the core's commands where the state needs them. */
+type Scene = (commands: ApplicationCommands) => Promise<Report>;
+
 /** The appearance the page shows, as the window's own appearance gives it to the stylesheet. */
 const appearance = () => (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
 
@@ -25,16 +30,18 @@ async function start(): Promise<Report> {
 }
 
 /** A scene that reports what it staged and the appearance it shows in. */
-const shown = (scene: () => Promise<Report>) => async (): Promise<Report> => ({
-  ...(await scene()),
-  appearance: appearance(),
-});
+const shown =
+  (scene: Scene): Scene =>
+  async (commands) => ({
+    ...(await scene(commands)),
+    appearance: appearance(),
+  });
 
 /** One scene in light and dark, in the window as it opens and at its smallest. */
 function everyWindow(
   name: string,
   scene: (size: WindowSize) => Promise<Report>,
-): Record<string, () => Promise<Report>> {
+): Record<string, Scene> {
   const opened = shown(() => scene("opened"));
   const smallest = shown(() => scene("smallest"));
   return {
@@ -46,13 +53,19 @@ function everyWindow(
 }
 
 /** Each capture scene, by the scenario name the shell's window opens with. */
-export const captureScenes: Record<string, () => Promise<Report>> = {
+export const captureScenes: Record<string, Scene> = {
   "start-light": start,
   "start-dark": start,
   "first-run-light": shown(firstRun),
   "first-run-dark": shown(firstRun),
   "first-run-lit-light": shown(firstRunLit),
   "first-run-lit-dark": shown(firstRunLit),
+  "hooks-installed-light": shown(hooksInstalled),
+  "hooks-installed-dark": shown(hooksInstalled),
+  "hooks-blocked-light": shown(hooksBlocked),
+  "hooks-blocked-dark": shown(hooksBlocked),
+  "hooks-undone-light": shown(hooksUndone),
+  "hooks-undone-dark": shown(hooksUndone),
   ...everyWindow("removal-refused", (size) => removalRefused(HOLDS_ONLY_COPY, size)),
   ...everyWindow("partly-removed", (size) => removalRefused(PARTLY_REMOVED, size)),
   ...everyWindow("folder-left", folderLeft),

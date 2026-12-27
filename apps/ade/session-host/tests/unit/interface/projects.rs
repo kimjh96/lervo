@@ -1,7 +1,7 @@
 use lervo_session_core::ports::{ConversationMode, Core, FailureCode};
 use serde_json::{Map, Value, json};
 
-use super::Projects;
+use super::{AddedFolders, Projects};
 use crate::core::{InterfaceCore, Provider};
 use crate::team::Team;
 
@@ -44,4 +44,43 @@ async fn a_core_without_projects_has_no_workspace_to_open() {
         opened.err().map(|failure| failure.code),
         Some(FailureCode::WorkspaceNotFound)
     );
+}
+
+/// An added folder is listed and its hooks undone, so the start screen can show both.
+#[tokio::test]
+async fn a_folder_it_knows_is_added_listed_and_its_hooks_undone() {
+    let home = tempfile::tempdir().expect("a folder");
+    let folders = AddedFolders::made_in(home.path().to_owned()).expect("the folders");
+    let core = InterfaceCore::new(Provider::Present, Team::None, Projects::None).adding(folders);
+    let run = async |command: &str, name: &str, value: &Value| {
+        let arguments = Map::from_iter([(name.to_owned(), value.clone())]);
+        core.command(command, arguments).await
+    };
+    let location = run("projects.location", "none", &Value::Null).await;
+    assert_eq!(
+        location.expect("a location").result["path"],
+        json!(home.path())
+    );
+    for (name, status, undoes) in [
+        ("argo", "installed", true),
+        ("harbor", "not_installed", false),
+    ] {
+        let path = home.path().join(name);
+        assert!(path.is_dir(), "{name}");
+        let added = run("project.add", "path", &json!(path)).await;
+        let added = added.expect(name).result;
+        assert_eq!(added["root"], json!(path));
+        assert_eq!(added["terminalHooks"]["status"], json!(status));
+        let listed = run("repository.list", "path", &json!(path)).await;
+        let listed = listed.expect(name).result;
+        assert!(listed["repositories"].as_array().is_some_and(|known| {
+            known
+                .iter()
+                .any(|project| project["projectId"] == added["projectId"])
+        }));
+        let undone = run("project.hooks.undo", "projectId", &added["projectId"]).await;
+        assert_eq!(undone.is_ok(), undoes, "{name}");
+    }
+    let unknown = run("project.add", "path", &json!("/Users/owner/nowhere")).await;
+    assert!(unknown.is_err());
 }

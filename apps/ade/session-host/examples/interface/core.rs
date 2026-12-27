@@ -9,7 +9,7 @@ use lervo_session_core::ports::{
 use serde_json::{Map, Value, json};
 
 use crate::decoder::ScriptDecoder;
-use crate::projects::Projects;
+use crate::projects::{AddedFolders, Projects};
 use crate::team::Team;
 use crate::workspaces::{Removal, WORKSPACES, Workspace};
 
@@ -34,6 +34,7 @@ pub struct InterfaceCore {
     provider: Provider,
     team: Team,
     projects: Projects,
+    added: AddedFolders,
 }
 
 impl InterfaceCore {
@@ -45,6 +46,15 @@ impl InterfaceCore {
             provider,
             team,
             projects,
+            added: AddedFolders::default(),
+        }
+    }
+
+    /// The same core, able to add `folders`.
+    pub fn adding(self, folders: AddedFolders) -> Self {
+        Self {
+            added: folders,
+            ..self
         }
     }
 
@@ -190,7 +200,23 @@ impl Core for InterfaceCore {
                 json!({ "workspaces": workspaces, "commands": commands })
             }
             "agents.list" => self.team.agents(arguments.get("projectId"))?,
-            "repository.list" => json!({ "repositories": self.projects.repositories() }),
+            "repository.list" => {
+                let mut repositories = self.projects.repositories();
+                repositories.extend(self.added.listed());
+                json!({ "repositories": repositories })
+            }
+            "projects.location" => self
+                .added
+                .location()
+                .ok_or_else(|| refused("location_unknown"))?,
+            "project.add" => self
+                .added
+                .add(arguments.get("path"))
+                .ok_or_else(|| refused("project_folder_missing"))?,
+            "project.hooks.undo" => self
+                .added
+                .undo_hooks(arguments.get("projectId"))
+                .ok_or_else(|| refused("backup_missing"))?,
             // Each workspace answers its removal in its own way, so every answer the interface
             // words can be seen in the real window.
             "workspace.retire" => {

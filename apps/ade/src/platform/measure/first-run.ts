@@ -1,6 +1,7 @@
 // The first run's capture scenes: the welcome over a core with no project
 // (`capture-window.mjs --core without-projects`), at rest and with a folder held over the window.
 
+import { dragFolder } from "./folder-drag";
 import { nextPaint, waitFor, type Report } from "./page";
 
 /** The first run's choices: the group the welcome names after its own title. */
@@ -28,20 +29,10 @@ export async function firstRun(): Promise<Report> {
   return rested();
 }
 
-/**
- * The welcome with a folder held over the window. The page hears the event the shell sends for a
- * real drag, so the card lights through the app's own path and no pointer moves.
- */
+/** The welcome with a folder held over the window. */
 export async function firstRunLit(): Promise<Report> {
   await firstRun();
-  const [{ emitTo, TauriEvent }, { getCurrentWebview }] = await Promise.all([
-    import("@tauri-apps/api/event"),
-    import("@tauri-apps/api/webview"),
-  ]);
-  await emitTo({ kind: "Webview", label: getCurrentWebview().label }, TauriEvent.DRAG_ENTER, {
-    paths: ["/Users/lervo/projects/website"],
-    position: { x: 0, y: 0 },
-  });
+  await dragFolder("enter", "/Users/lervo/projects/website");
   await waitFor(litChoices);
   return rested();
 }
