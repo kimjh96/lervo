@@ -36,18 +36,27 @@ export type TerminalHooksOnboarding =
       ownerRelease: string | null;
       /** Shows the stage and what holds it, and changes nothing. */
       upgrade: string;
-      /** Tries the stage again, and first ends the owner's hold when one keeps the hooks out. */
-      retry: string;
+      /**
+       * Tries the stage again, and first ends the owner's hold when one keeps the hooks out. Null
+       * when the same change would fail again: a failed verification holds that exact plan.
+       */
+      retry: string | null;
     };
 
 type NotInstalled = Extract<TerminalHooksOnboarding, { status: "not_installed" }>;
+
+/** The reasons of a plan held for its failed verification: now, or in an earlier start. */
+const HELD_UNTIL_THE_PLAN_CHANGES: ReadonlySet<string> = new Set([
+  "verification_failed",
+  "verification_failed_restored",
+]);
 
 /**
  * Installs the provider hooks when a project starts with Lervo. The stage depends on no knowledge
  * stage, as in `lervo upgrade`, so a knowledge plan nobody can cross-check yet never keeps the
  * owner's rules from the project's first session. A provider file of the user's is backed up,
  * merged, and verified (ADR-0561); one Lervo cannot merge is left as it is and named. A failure
- * is reported as the reason and does not undo the start: `lervo upgrade --apply` tries again.
+ * is reported as the reason and does not undo the start; `retry` tries again when that can succeed.
  */
 export async function onboardTerminalHooks(
   repositoryRoot: string,
@@ -67,7 +76,11 @@ export async function onboardTerminalHooks(
       blockers: found.blockers ?? [],
       ownerRelease,
       upgrade,
-      retry: ownerRelease === null ? apply : `${ownerRelease} && ${apply}`,
+      retry: HELD_UNTIL_THE_PLAN_CHANGES.has(code)
+        ? null
+        : ownerRelease === null
+          ? apply
+          : `${ownerRelease} && ${apply}`,
     };
   };
   try {
